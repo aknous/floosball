@@ -31,6 +31,35 @@ class GmVoteRepository:
         self.session.flush()
         return vote
 
+    def undoLatestVote(self, userId: int, season: int, voteType: str,
+                       targetPlayerId: int = None) -> Optional[GmVote]:
+        """Delete the user's most-recent vote matching (voteType, target) and
+        return it (detached) so the caller can refund cost_paid. Popping the
+        newest vote keeps the escalating-cost ledger consistent: the next
+        re-vote on this target re-charges the same tier that was just refunded.
+        Returns None if the user has no matching vote."""
+        query = self.session.query(GmVote).filter_by(
+            user_id=userId, season=season, vote_type=voteType
+        )
+        if targetPlayerId is None:
+            query = query.filter(GmVote.target_player_id.is_(None))
+        else:
+            query = query.filter(GmVote.target_player_id == targetPlayerId)
+        vote = query.order_by(
+            GmVote.created_at.desc(), GmVote.id.desc()
+        ).first()
+        if not vote:
+            return None
+        # Capture fields before deletion (object is expired after delete/flush).
+        snapshot = GmVote(
+            id=vote.id, user_id=vote.user_id, team_id=vote.team_id,
+            season=vote.season, vote_type=vote.vote_type,
+            target_player_id=vote.target_player_id, cost_paid=vote.cost_paid,
+        )
+        self.session.delete(vote)
+        self.session.flush()
+        return snapshot
+
     def getVotesForTeam(self, teamId: int, season: int,
                         voteType: str = None) -> List[GmVote]:
         query = self.session.query(GmVote).filter_by(

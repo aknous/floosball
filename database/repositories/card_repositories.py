@@ -369,6 +369,29 @@ class CurrencyRepository:
 
         return currency
 
+    def refundFunds(self, userId: int, amount: int, transactionType: str,
+                    description: str = None, season: int = None, week: int = None) -> UserCurrency:
+        """Reverse a prior spend. Adds back to balance and walks back lifetime_spent
+        so an undone purchase doesn't count toward spend-based progress. Unlike
+        addFunds, this is NOT earned income — lifetime_earned is untouched and no
+        earnings achievement/toast hooks fire."""
+        currency = self.getOrCreate(userId)
+        currency.balance += amount
+        currency.lifetime_spent = max(0, currency.lifetime_spent - amount)
+
+        tx = CurrencyTransaction(
+            user_id=userId,
+            amount=amount,
+            balance_after=currency.balance,
+            transaction_type=transactionType,
+            description=description,
+            season=season,
+            week=week,
+        )
+        self.session.add(tx)
+        self.session.flush()
+        return currency
+
     def getTransactions(self, userId: int, limit: int = 20, offset: int = 0) -> List[CurrencyTransaction]:
         return (
             self.session.query(CurrencyTransaction)

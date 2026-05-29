@@ -8688,6 +8688,11 @@ class GmVoteRequest(BaseModel):
     targetPlayerId: Optional[int] = None
 
 
+class GmVoteUndoRequest(BaseModel):
+    voteType: str
+    targetPlayerId: Optional[int] = None
+
+
 class GmFaBallotRequest(BaseModel):
     rankings: List[int]
 
@@ -8866,6 +8871,102 @@ def cast_gm_vote(req: GmVoteRequest, user: _User = Depends(_getCurrentUser)):
         session.rollback()
         logger.error(f"GM vote error: {e}")
         raise HTTPException(500, "Failed to cast vote")
+    finally:
+        session.close()
+
+
+@app.post("/api/gm/vote/undo")
+def undo_gm_vote(req: GmVoteUndoRequest, user: _User = Depends(_getCurrentUser)):
+    """Retract the user's most-recent vote on a target and refund what they
+    paid for it. Pops the newest vote so the escalating cost ledger stays
+    consistent. Only valid while voting is open (before the offseason)."""
+    from database.connection import get_session
+    from database.repositories.gm_repository import GmVoteRepository
+    from database.repositories.card_repositories import CurrencyRepository
+    from database.models import User
+    from constants import GM_VOTE_TYPES
+    from managers.gmManager import GmManager
+
+    if req.voteType not in GM_VOTE_TYPES:
+        raise HTTPException(400, f"Invalid vote type: {req.voteType}")
+    if req.voteType == "sign_fa":
+        raise HTTPException(400, "Free agent ballots are managed via /api/gm/fa-ballot")
+
+    # Votes are resolved at the offseason boundary — once the board adjourns
+    # the outcome is locked, so undo is no longer meaningful.
+    sm = floosball_app.seasonManager if floosball_app else None
+    if sm and sm.currentSeason and sm.currentSeason.currentWeek == 'Offseason':
+        raise HTTPException(400, "The Board has adjourned — votes are final for the offseason")
+
+    session = get_session()
+    try:
+        dbUser = session.query(User).filter_by(id=user.id).first()
+        if not dbUser or not dbUser.favorite_team_id:
+            raise HTTPException(400, "You must have a favorite team to vote")
+        teamId = dbUser.favorite_team_id
+
+        currentSeason = sm.currentSeason.seasonNumber if sm and sm.currentSeason else 0
+
+        voteRepo = GmVoteRepository(session)
+        removed = voteRepo.undoLatestVote(
+            userId=user.id, season=currentSeason,
+            voteType=req.voteType, targetPlayerId=req.targetPlayerId,
+        )
+        if removed is None:
+            raise HTTPException(400, "You have no vote to undo on this directive")
+
+        # Refund what was paid for the popped vote.
+        currencyRepo = CurrencyRepository(session)
+        refunded = currencyRepo.refundFunds(
+            user.id, removed.cost_paid, "gm_vote_refund",
+            f"Undo GM vote: {req.voteType}", currentSeason,
+        )
+
+        session.commit()
+
+        # Recompute the target's tally for the response so the UI can update
+        # the meter without a full refetch.
+        tallies = voteRepo.getVoteTallies(teamId, currentSeason)
+        targetTally = next(
+            (t for t in tallies
+             if t["voteType"] == req.voteType
+             and t["targetPlayerId"] == req.targetPlayerId),
+            {"votes": 0},
+        )
+        gm = GmManager(session)
+        if req.voteType == "hire_coach":
+            hireVoteCounts = [
+                t["votes"] for t in tallies
+                if t["voteType"] == "hire_coach" and t.get("targetPlayerId")
+            ]
+            hireLeaderVotes = max(hireVoteCounts) if hireVoteCounts else 0
+            hireLeaderCount = (
+                sum(1 for v in hireVoteCounts if v == hireLeaderVotes)
+                if hireLeaderVotes > 0 else 0
+            )
+            threshold, probability = gm.hireCoachDisplay(
+                targetTally["votes"], hireLeaderVotes, hireLeaderCount
+            )
+        else:
+            teamFanCount = voteRepo.getTeamFanCount(teamId, season=currentSeason)
+            threshold = gm.calculateThreshold(teamFanCount)
+            probability = gm.calculateProbability(targetTally["votes"], threshold)
+
+        return build_success_response({
+            "voteType": req.voteType,
+            "targetPlayerId": req.targetPlayerId,
+            "refunded": removed.cost_paid,
+            "currentVotes": targetTally["votes"],
+            "threshold": threshold,
+            "probability": round(probability, 3),
+            "remainingBalance": refunded.balance,
+        })
+    except HTTPException:
+        raise
+    except Exception as e:
+        session.rollback()
+        logger.error(f"GM vote undo error: {e}")
+        raise HTTPException(500, "Failed to undo vote")
     finally:
         session.close()
 
