@@ -57003,3 +57003,932 @@ Shutting down API server...
 2026-02-28 23:09:56 - floosball.api - INFO - API server shutdown complete
 2026-02-28 23:09:56 - floosball.api_server - INFO - 
 Shutting down API server...
+2026-06-11 22:56:46 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-06-11 22:56:47 - floosball.api_server - INFO - ============================================================
+2026-06-11 22:56:47 - floosball.api_server - INFO - Floosball API Server
+2026-06-11 22:56:47 - floosball.api_server - INFO - ============================================================
+2026-06-11 22:56:47 - floosball.api_server - INFO - Timing Mode: PLAYOFF_TEST
+2026-06-11 22:56:47 - floosball.api_server - INFO - Fresh Start: True
+2026-06-11 22:56:47 - floosball.api_server - INFO - Card Reset: False
+2026-06-11 22:56:47 - floosball.api_server - INFO - Card Reset (current season only): False
+2026-06-11 22:56:47 - floosball.api_server - INFO - ============================================================
+2026-06-11 22:56:47 - floosball.api_server - INFO - Initializing Floosball Application...
+2026-06-11 22:56:47 - floosball.api_server - INFO - Fresh start requested - clearing database
+2026-06-11 22:56:47 - floosball.database - INFO - Database cleared (preserved beta_allowlist, app_settings, users, unused_names) at /tmp/floostest_resume/floosball.db
+2026-06-11 22:56:47 - floosball.database - INFO -   Migration: added player_attributes.demeanor
+2026-06-11 22:56:47 - floosball.database - INFO -   Migration: ensured showcase_slots table
+2026-06-11 22:56:47 - floosball.database - INFO -   Migration: ensured uq_teams_coach_id (one coach per team)
+2026-06-11 22:56:47 - floosball.database - INFO -   Migration: created play_reactions table
+2026-06-11 22:56:47 - floosball.database - INFO -   Migration: added users.auto_pick_favorites
+2026-06-11 22:56:47 - floosball.database - INFO -   Migration: added player_attributes.archetype
+2026-06-11 22:56:47 - floosball.database - INFO -   Migration: app_settings table ensured with default rows
+2026-06-11 22:56:47 - floosball.database - INFO -   Migration: ensured spectator_progress table
+2026-06-11 22:56:47 - floosball.database - INFO -   Migration: ensured supporter_dividends table
+2026-06-11 22:56:47 - floosball.database - INFO -   Migration: replaced 'random' powerup slugs in pending_rewards
+2026-06-11 22:56:47 - floosball.database - INFO -   Backfill diagnostic: game_player_stats has 0 rows
+2026-06-11 22:56:47 - floosball.database - INFO -   Backfill: no empty rows found. Total PSS rows: 0
+2026-06-11 22:56:47 - floosball.config - INFO - Cached configuration from config.json
+2026-06-11 22:56:47 - floosball.database - INFO -   Seeded 103 achievement templates
+2026-06-11 22:56:47 - floosball.database - INFO - Seeded 789 new names from config into unused_names pool
+2026-06-11 22:56:47 - floosball.application - INFO - Initializing FloosballApplication
+2026-06-11 22:56:47 - floosball.playerManager - INFO - PlayerManager using DATABASE storage
+2026-06-11 22:56:47 - floosball.playerManager - INFO - PlayerManager initialized
+2026-06-11 22:56:47 - floosball.team_manager - INFO - TeamManager using DATABASE storage
+2026-06-11 22:56:47 - floosball.leagueManager - INFO - LeagueManager using DATABASE storage
+2026-06-11 22:56:47 - floosball.leagueManager - INFO - LeagueManager initialized
+2026-06-11 22:56:47 - floosball.record_manager - INFO - RecordManager using DATABASE storage
+2026-06-11 22:56:47 - floosball.personalityReactionEngine - INFO - Loaded 28 personalities, 17 quirks, 247 hometowns, 10 favorite categories
+2026-06-11 22:56:47 - floosball.personalityManager - INFO - PersonalityManager initialized
+2026-06-11 22:56:47 - floosball.application - INFO - All managers using shared database session to prevent locking
+2026-06-11 22:56:47 - floosball.seasonManager - INFO - SeasonManager using DATABASE storage
+2026-06-11 22:56:47 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-06-11 22:56:47 - floosball.seasonManager - INFO - SeasonManager initialized
+2026-06-11 22:56:47 - floosball.application - INFO - Registered all managers with service container
+2026-06-11 22:56:47 - floosball.application - INFO - FloosballApplication initialized successfully
+2026-06-11 22:56:47 - floosball.application - INFO - Initializing league system
+2026-06-11 22:56:47 - floosball.timingManager - INFO - Timing mode changed to playoff-test
+2026-06-11 22:56:47 - floosball.seasonManager - INFO - Season timing mode set to playoff-test
+2026-06-11 22:56:47 - floosball.application - INFO - Application timing mode set to playoff-test
+2026-06-11 22:56:47 - floosball.record_manager - INFO - No records found in database, using empty structure
+2026-06-11 22:56:47 - floosball.application - INFO - Setting up players...
+2026-06-11 22:56:47 - floosball.playerManager - INFO - Generating initial player pool
+2026-06-11 22:56:47 - floosball.playerManager - INFO - No existing players found, generating new player pool
+2026-06-11 22:56:47 - floosball.playerManager - INFO - Loaded 789 unused names from database
+2026-06-11 22:56:47 - floosball.playerManager - INFO - Generated 144 total players
+2026-06-11 22:56:47 - floosball.application - INFO - Setting up teams...
+2026-06-11 22:56:47 - floosball.team_manager - INFO - Loaded 0 teams from data
+2026-06-11 22:56:47 - floosball.team_manager - INFO - Created 24 new teams from config
+2026-06-11 22:56:49 - floosball.team_manager - INFO - Generated 24 teams
+2026-06-11 22:56:49 - floosball.team_manager - INFO - Saved 24 teams to database
+2026-06-11 22:56:49 - floosball.application - INFO - Setting up leagues...
+2026-06-11 22:56:49 - floosball.leagueManager - INFO - Creating league structure from config
+2026-06-11 22:56:49 - floosball.leagueManager - INFO - Saved 2 leagues to database
+2026-06-11 22:56:49 - floosball.leagueManager - INFO - Created 2 leagues with 24 teams
+2026-06-11 22:56:49 - floosball.application - INFO - Assigning players to teams...
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Nico The Fox: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Commodore Blackshaw: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Gisel Thunderforge: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Maximus Tuggenay: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Robbie Tumbles: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Paleo Lookout: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Hambone Dealership: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Burly Circuit: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Willoughby Hedgemaze: term=1, termRemaining=1
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Woody Mallrat: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Kevin Oddly: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Bodie The Dog: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Leon Sly: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Wicca Wombat: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Locust Clambake: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Punchy MacMillan: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Billy Bloom: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Lefty Landscaper: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Master Murder: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Omens Rupert: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Biggs Petite: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Baba Do-Crimes: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Gratthew Seasoned: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Sama Broston: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Cal Blandin: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Izzy Two-Step: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Icky Hillerston: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Mikey Lookalike: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Flakey Bugle: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Fancy Ravenmaster: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Tomato Kablooey: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Sonora Powercry: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Menry Smooches: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Viggy Burningman: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Sweatervest Stanley: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Spanch Furrier: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Spuds Gato: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Terry Dozen-Dimes: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Pegleg Collette: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Hermundo Lowell: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Sol Pineneedle: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Lizzie Havoc: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Cantina Fawcette: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Norman Slithers: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Trim Aldebaran: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Misty Powerglove: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Grunge McBlaze: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Worldrunner Lopez: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for King Halfpipe: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Julius Freeware: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Chud Bumpington: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Harlan Paulsen: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Chicago Houston: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Loretta Brioche: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Chani Rational: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Butterscotch Vanderbilt: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Anger Brutale: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Tobias Clayhanger: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Salt Pulaski: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Emoji Jeffers: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Ellington Chadward: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Glutes Victorian: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Boony Kohn: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Ripper Garamond: term=1, termRemaining=1
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Gordy Wrangles: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Scan Muscalt: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Primrose Bannister: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Whoopee Dina: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Molly Dollarcoin: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Tock Klaxxon: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Ira Germani: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Admiral Deadly: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Henlo Cockatoo: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Vinth Lomare: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Wendel Boodle: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Tracksuit Phyllis: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Tuppence Firstdown: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Marty Longisland: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Junior Gravy: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Dollie Sealion: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Clod Grabfinkle: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Vape Robitaille: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Jean-Marc Rockwobble: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Anna-Mae Y. Fue: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Barth Eatfield: term=1, termRemaining=1
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Spacepope Burbank: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Rusty Apology: term=1, termRemaining=1
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Whiskey Scepter: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Mario Trolleyproblem: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Geronimo Framcis: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Taya McBride: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Rebecca Backtalk: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Rudeboy Marquette: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Serenity Candor: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Fold Madison: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Kudos Jenderson: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Dally Kneeslapper: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Tomny Mesquite: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Humberto Endzone: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Musicbox Watterson: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Vincent McNight: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Guv Branson: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Barney Crawly: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Warrick Sharpie: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Criminale Dupri: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Bernie Plackett: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Hopscotch Mechsuit: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Baby Grains: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Genny Brillips: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Piano Fivehead: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Aelfun, Priest of the Fire: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Zeta Falsies: term=1, termRemaining=1
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Panko Mars: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Switch Supertoe: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Gilligan Spawncamp: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Glint Gaspereaux: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Shoulder Raptor: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Jason Waterfalls: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Ashley Beetlunk: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Honor Carver: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Rich Flavor: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Trinity Pantsdown: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Swap Dreamy: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Kinda White Dragon: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Zathanael Spindizzy: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Jules Courtenay: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Priscilla Bass: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Klondike Fulltime: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Danielle Treasures: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Stocky Dipper: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Glenallen Cliffworm: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Mr. Vanilla: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Archduke Beefcake: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Francois Duggenay: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Zazie Nada: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Fondue Messaround: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for August Jerrica: term=1, termRemaining=1
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Kimora Barry: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Tevin Wantick: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Doncha Broski: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Penn Algiers: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Jacon Wheelie: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Senator Shoe: term=3, termRemaining=3
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract for Caldwell Flavahan: term=2, termRemaining=2
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Fixed contract state for 144 players during team assignment
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Assigned 0 players to team rosters, 144 free agents identified
+2026-06-11 22:56:49 - floosball.application - INFO - Draft check: 24/24 teams have empty rosters. Needs draft: True
+2026-06-11 22:56:49 - floosball.application - INFO - Conducting initial draft...
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Starting initial player draft
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Draft complete: 0 undrafted players moved to free agency
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Draft complete. 144 players drafted, 144 free agents
+2026-06-11 22:56:49 - floosball.application - INFO - Assigning personality traits...
+2026-06-11 22:56:49 - floosball.application - INFO - Personality assigned: 288 players (100 base, 180 common variants, 8 rare variants), 0 quirked
+2026-06-11 22:56:49 - floosball.application - INFO -   → rare variants in league: dramatic, fossil, prophet
+2026-06-11 22:56:49 - floosball.application - INFO - Initializing teams with rosters...
+2026-06-11 22:56:49 - floosball.team_manager - INFO - Assigned offense tiers for all teams
+2026-06-11 22:56:49 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:56:49 - floosball.team_manager - INFO - Avatar pre-generation complete: 0 new, 24 cached
+2026-06-11 22:56:49 - floosball.team_manager - INFO - Initialized 24 teams
+2026-06-11 22:56:49 - floosball.application - INFO - Calculating initial ELO ratings...
+2026-06-11 22:56:49 - floosball.team_manager - INFO - Calculating new ELO ratings for all teams
+2026-06-11 22:56:49 - floosball.team_manager - INFO - ELO ratings updated for 24 teams (mean rating: 77)
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Saved 144 players to database (144 active, 0 retired)
+2026-06-11 22:56:49 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:56:49 - floosball.leagueManager - INFO - Saved league data for 2 leagues
+2026-06-11 22:56:49 - floosball.team_manager - INFO - Saved 24 teams to database
+2026-06-11 22:56:49 - floosball.record_manager - INFO - Saved 0 records to database
+2026-06-11 22:56:49 - floosball.application - INFO - League initialization complete
+2026-06-11 22:56:49 - floosball.api - INFO - FloosballApplication reference set in API
+2026-06-11 22:56:49 - floosball.game_broadcaster - INFO - Game broadcasting ENABLED
+2026-06-11 22:56:49 - floosball.api_server - INFO - Game broadcasting enabled
+2026-06-11 22:56:49 - floosball.api_server - INFO - FloosballApplication initialized successfully
+2026-06-11 22:56:49 - floosball.api_server - INFO - Starting API server on http://0.0.0.0:8099
+2026-06-11 22:56:49 - floosball.api_server - INFO - API documentation: http://localhost:8099/docs
+2026-06-11 22:56:49 - floosball.api_server - INFO - WebSocket endpoints:
+2026-06-11 22:56:49 - floosball.api_server - INFO -   - ws://localhost:8000/ws/game/{game_id}
+2026-06-11 22:56:49 - floosball.api_server - INFO -   - ws://localhost:8000/ws/season
+2026-06-11 22:56:49 - floosball.api_server - INFO -   - ws://localhost:8000/ws/standings
+2026-06-11 22:56:49 - floosball.api_server - INFO - ============================================================
+2026-06-11 22:56:49 - floosball.application - INFO - Starting league simulation
+2026-06-11 22:56:49 - floosball.application - INFO - Starting new simulation - 10 seasons
+2026-06-11 22:56:49 - floosball.application - INFO - Simulating 10 seasons
+2026-06-11 22:56:49 - floosball.application - INFO - === SEASON 1 ===
+2026-06-11 22:56:49 - floosball.seasonManager - INFO - Starting season 1
+2026-06-11 22:56:49 - floosball.leagueManager - INFO - Cleared season data for all leagues
+2026-06-11 22:56:49 - floosball.team_manager - INFO - Cleared season stats for all teams
+2026-06-11 22:56:49 - floosball.seasonManager - INFO - Creating season schedule using original algorithm
+2026-06-11 22:56:49 - floosball.seasonManager - INFO - Created 28-week schedule with 28 games
+2026-06-11 22:56:49 - floosball.seasonManager - INFO - Funding tiers assigned for season 1: {'MID_MARKET': 24}
+2026-06-11 22:56:49 - floosball.seasonManager - INFO - Initialized team funding for season 1 (baseline=200F)
+2026-06-11 22:56:49 - floosball.team_manager - INFO - Setting prior-season pressure baselines for season 1
+2026-06-11 22:56:49 - floosball.team_manager - INFO - Prior-season pressure baselines set
+2026-06-11 22:56:49 - floosball.cardManager - INFO - Generated 299 card templates for season 1 (299 classified)
+2026-06-11 22:56:49 - floosball.seasonManager - INFO - Card template generation complete: 299 templates for season 1
+2026-06-11 22:56:50 - floosball.playerManager - INFO - Rating history: snapshotted 144 new entries for season 1
+2026-06-11 22:56:50 - floosball.playerManager - INFO - Generated rookie class of 24 for season 1
+2026-06-11 22:56:50 - floosball.seasonManager - INFO - Generated 24 upcoming rookies for season 1
+2026-06-11 22:56:50 - floosball.seasonManager - INFO - Saved season 1 to database
+2026-06-11 22:56:50 - floosball.seasonManager - INFO - Season 1 initialized with 28 games
+2026-06-11 22:56:50 - floosball.seasonManager - INFO - Running simulation for season 1
+2026-06-11 22:56:50 - floosball.seasonManager - INFO - Opened game stats file: logs/game_stats_season_1.txt
+2026-06-11 22:56:50 - floosball.seasonManager - INFO - Simulating Week 1 in playoff-test mode
+2026-06-11 22:56:50 - floosball.seasonManager - INFO - Weekly modifier for S1W1: Overdrive
+2026-06-11 22:56:50 - floosball.anomaly - INFO - Seeded threshold from 0 active users: base+perUser=20, jittered -> 120 (hidden)
+2026-06-11 22:56:50 - floosball.anomaly - INFO - Seeded LeagueAnomalyState season=1 threshold=120 (hidden)
+2026-06-11 22:56:50 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 1
+2026-06-11 22:56:50 - floosball.backup - INFO - DB backup loop: first in 300s, then every 24.0h, keeping 7.
+2026-06-11 22:56:50 - floosball.api - INFO - Starting Floosball API server
+2026-06-11 22:56:50 - floosball.game_broadcaster - INFO - Main event loop registered for cross-thread broadcasts
+2026-06-11 22:56:50 - floosball.api - INFO - API server ready - waiting for FloosballApplication initialization
+2026-06-11 22:56:51 - floosball.playerManager - INFO - Calculating performance ratings for week 1
+2026-06-11 22:56:51 - floosball.playerManager - INFO - Performance ratings calculated for week 1
+2026-06-11 22:56:51 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:56:52 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:56:52 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:56:52 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:56:52 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:56:52 - floosball.supporter - INFO - Supporter accrual s1 w1: 0/0 fans credited
+2026-06-11 22:56:52 - floosball.seasonManager - INFO - Pick-em resolved for S1W1: 0 users
+2026-06-11 22:56:52 - floosball.seasonManager - INFO - Unlocked equipped cards for week 1
+2026-06-11 22:56:52 - floosball.seasonManager - INFO - Simulating Week 2 in playoff-test mode
+2026-06-11 22:56:52 - floosball.seasonManager - INFO - Weekly modifier for S1W2: Synergy
+2026-06-11 22:56:52 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 2
+2026-06-11 22:56:52 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:56:53 - floosball.playerManager - INFO - Calculating performance ratings for week 2
+2026-06-11 22:56:53 - floosball.playerManager - INFO - Performance ratings calculated for week 2
+2026-06-11 22:56:53 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:56:53 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:56:53 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:56:53 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:56:53 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:56:53 - floosball.supporter - INFO - Supporter accrual s1 w2: 0/0 fans credited
+2026-06-11 22:56:53 - floosball.seasonManager - INFO - Pick-em resolved for S1W2: 0 users
+2026-06-11 22:56:53 - floosball.seasonManager - INFO - Unlocked equipped cards for week 2
+2026-06-11 22:56:53 - floosball.seasonManager - INFO - Simulating Week 3 in playoff-test mode
+2026-06-11 22:56:53 - floosball.seasonManager - INFO - Weekly modifier for S1W3: Steady
+2026-06-11 22:56:53 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 3
+2026-06-11 22:56:53 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:56:54 - floosball.playerManager - INFO - Calculating performance ratings for week 3
+2026-06-11 22:56:54 - floosball.playerManager - INFO - Performance ratings calculated for week 3
+2026-06-11 22:56:54 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:56:54 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:56:54 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:56:54 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:56:54 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:56:55 - floosball.supporter - INFO - Supporter accrual s1 w3: 0/0 fans credited
+2026-06-11 22:56:55 - floosball.seasonManager - INFO - Pick-em resolved for S1W3: 0 users
+2026-06-11 22:56:55 - floosball.seasonManager - INFO - Unlocked equipped cards for week 3
+2026-06-11 22:56:55 - floosball.seasonManager - INFO - Simulating Week 4 in playoff-test mode
+2026-06-11 22:56:55 - floosball.seasonManager - INFO - Weekly modifier for S1W4: Fortunate
+2026-06-11 22:56:55 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 4
+2026-06-11 22:56:55 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:56:56 - floosball.playerManager - INFO - Calculating performance ratings for week 4
+2026-06-11 22:56:56 - floosball.playerManager - INFO - Performance ratings calculated for week 4
+2026-06-11 22:56:56 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:56:56 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:56:56 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:56:56 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:56:56 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:56:56 - floosball.supporter - INFO - Supporter accrual s1 w4: 0/0 fans credited
+2026-06-11 22:56:56 - floosball.seasonManager - INFO - Pick-em resolved for S1W4: 0 users
+2026-06-11 22:56:56 - floosball.seasonManager - INFO - Unlocked equipped cards for week 4
+2026-06-11 22:56:56 - floosball.seasonManager - INFO - Simulating Week 5 in playoff-test mode
+2026-06-11 22:56:56 - floosball.seasonManager - INFO - Weekly modifier for S1W5: Frenzy
+2026-06-11 22:56:56 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 5
+2026-06-11 22:56:56 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:56:57 - floosball.playerManager - INFO - Calculating performance ratings for week 5
+2026-06-11 22:56:57 - floosball.playerManager - INFO - Performance ratings calculated for week 5
+2026-06-11 22:56:57 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:56:57 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:56:57 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:56:57 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:56:57 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:56:57 - floosball.supporter - INFO - Supporter accrual s1 w5: 0/0 fans credited
+2026-06-11 22:56:57 - floosball.seasonManager - INFO - Pick-em resolved for S1W5: 0 users
+2026-06-11 22:56:57 - floosball.seasonManager - INFO - Unlocked equipped cards for week 5
+2026-06-11 22:56:57 - floosball.seasonManager - INFO - Simulating Week 6 in playoff-test mode
+2026-06-11 22:56:57 - floosball.seasonManager - INFO - Weekly modifier for S1W6: Amplify
+2026-06-11 22:56:57 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 6
+2026-06-11 22:56:57 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:56:58 - floosball.playerManager - INFO - Calculating performance ratings for week 6
+2026-06-11 22:56:58 - floosball.playerManager - INFO - Performance ratings calculated for week 6
+2026-06-11 22:56:58 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:56:58 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:56:58 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:56:59 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:56:59 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:56:59 - floosball.supporter - INFO - Supporter accrual s1 w6: 0/0 fans credited
+2026-06-11 22:56:59 - floosball.seasonManager - INFO - Pick-em resolved for S1W6: 0 users
+2026-06-11 22:56:59 - floosball.seasonManager - INFO - Unlocked equipped cards for week 6
+2026-06-11 22:56:59 - floosball.seasonManager - INFO - Simulating Week 7 in playoff-test mode
+2026-06-11 22:56:59 - floosball.seasonManager - INFO - Weekly modifier for S1W7: Ironclad
+2026-06-11 22:56:59 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 7
+2026-06-11 22:56:59 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:57:00 - floosball.playerManager - INFO - Calculating performance ratings for week 7
+2026-06-11 22:57:00 - floosball.playerManager - INFO - Performance ratings calculated for week 7
+2026-06-11 22:57:00 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:57:00 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:57:00 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:57:00 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:57:00 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:57:00 - floosball.supporter - INFO - Supporter accrual s1 w7: 0/0 fans credited
+2026-06-11 22:57:00 - floosball.seasonManager - INFO - Pick-em resolved for S1W7: 0 users
+2026-06-11 22:57:00 - floosball.seasonManager - INFO - Unlocked equipped cards for week 7
+2026-06-11 22:57:00 - floosball.seasonManager - INFO - Simulating Week 8 in playoff-test mode
+2026-06-11 22:57:00 - floosball.seasonManager - INFO - Weekly modifier for S1W8: Overdrive
+2026-06-11 22:57:00 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 8
+2026-06-11 22:57:00 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:57:01 - floosball.playerManager - INFO - Calculating performance ratings for week 8
+2026-06-11 22:57:01 - floosball.playerManager - INFO - Performance ratings calculated for week 8
+2026-06-11 22:57:01 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:57:01 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:57:01 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:57:01 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:57:01 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:57:01 - floosball.supporter - INFO - Supporter accrual s1 w8: 0/0 fans credited
+2026-06-11 22:57:01 - floosball.seasonManager - INFO - Pick-em resolved for S1W8: 0 users
+2026-06-11 22:57:01 - floosball.seasonManager - INFO - Unlocked equipped cards for week 8
+2026-06-11 22:57:01 - floosball.seasonManager - INFO - Simulating Week 9 in playoff-test mode
+2026-06-11 22:57:01 - floosball.seasonManager - INFO - Weekly modifier for S1W9: Frenzy
+2026-06-11 22:57:01 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 9
+2026-06-11 22:57:01 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:57:02 - floosball.playerManager - INFO - Calculating performance ratings for week 9
+2026-06-11 22:57:02 - floosball.playerManager - INFO - Performance ratings calculated for week 9
+2026-06-11 22:57:02 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:57:03 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:57:03 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:57:03 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:57:03 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:57:03 - floosball.supporter - INFO - Supporter accrual s1 w9: 0/0 fans credited
+2026-06-11 22:57:03 - floosball.seasonManager - INFO - Pick-em resolved for S1W9: 0 users
+2026-06-11 22:57:03 - floosball.seasonManager - INFO - Unlocked equipped cards for week 9
+2026-06-11 22:57:03 - floosball.seasonManager - INFO - Simulating Week 10 in playoff-test mode
+2026-06-11 22:57:03 - floosball.seasonManager - INFO - Weekly modifier for S1W10: Synergy
+2026-06-11 22:57:03 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 10
+2026-06-11 22:57:03 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:57:04 - floosball.playerManager - INFO - Calculating performance ratings for week 10
+2026-06-11 22:57:04 - floosball.playerManager - INFO - Performance ratings calculated for week 10
+2026-06-11 22:57:04 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:57:04 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:57:04 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:57:04 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:57:04 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:57:04 - floosball.supporter - INFO - Supporter accrual s1 w10: 0/0 fans credited
+2026-06-11 22:57:04 - floosball.seasonManager - INFO - Pick-em resolved for S1W10: 0 users
+2026-06-11 22:57:04 - floosball.seasonManager - INFO - Unlocked equipped cards for week 10
+2026-06-11 22:57:04 - floosball.seasonManager - INFO - Simulating Week 11 in playoff-test mode
+2026-06-11 22:57:04 - floosball.seasonManager - INFO - Weekly modifier for S1W11: Grounded
+2026-06-11 22:57:04 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 11
+2026-06-11 22:57:04 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:57:05 - floosball.playerManager - INFO - Calculating performance ratings for week 11
+2026-06-11 22:57:05 - floosball.playerManager - INFO - Performance ratings calculated for week 11
+2026-06-11 22:57:05 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:57:05 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:57:05 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:57:05 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:57:05 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:57:05 - floosball.supporter - INFO - Supporter accrual s1 w11: 0/0 fans credited
+2026-06-11 22:57:05 - floosball.seasonManager - INFO - Pick-em resolved for S1W11: 0 users
+2026-06-11 22:57:05 - floosball.seasonManager - INFO - Unlocked equipped cards for week 11
+2026-06-11 22:57:05 - floosball.seasonManager - INFO - Simulating Week 12 in playoff-test mode
+2026-06-11 22:57:05 - floosball.seasonManager - INFO - Weekly modifier for S1W12: Amplify
+2026-06-11 22:57:05 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 12
+2026-06-11 22:57:05 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:57:07 - floosball.playerManager - INFO - Calculating performance ratings for week 12
+2026-06-11 22:57:07 - floosball.playerManager - INFO - Performance ratings calculated for week 12
+2026-06-11 22:57:07 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:57:07 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:57:07 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:57:07 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:57:07 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:57:07 - floosball.supporter - INFO - Supporter accrual s1 w12: 0/0 fans credited
+2026-06-11 22:57:07 - floosball.seasonManager - INFO - Pick-em resolved for S1W12: 0 users
+2026-06-11 22:57:07 - floosball.seasonManager - INFO - Unlocked equipped cards for week 12
+2026-06-11 22:57:07 - floosball.seasonManager - INFO - Simulating Week 13 in playoff-test mode
+2026-06-11 22:57:07 - floosball.seasonManager - INFO - Weekly modifier for S1W13: Fortunate
+2026-06-11 22:57:07 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 13
+2026-06-11 22:57:07 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:57:08 - floosball.playerManager - INFO - Calculating performance ratings for week 13
+2026-06-11 22:57:08 - floosball.playerManager - INFO - Performance ratings calculated for week 13
+2026-06-11 22:57:08 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:57:08 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:57:08 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:57:08 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:57:08 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:57:08 - floosball.supporter - INFO - Supporter accrual s1 w13: 0/0 fans credited
+2026-06-11 22:57:08 - floosball.seasonManager - INFO - Pick-em resolved for S1W13: 0 users
+2026-06-11 22:57:08 - floosball.seasonManager - INFO - Unlocked equipped cards for week 13
+2026-06-11 22:57:08 - floosball.seasonManager - INFO - Simulating Week 14 in playoff-test mode
+2026-06-11 22:57:08 - floosball.seasonManager - INFO - Weekly modifier for S1W14: Steady
+2026-06-11 22:57:08 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 14
+2026-06-11 22:57:08 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:57:09 - floosball.playerManager - INFO - Calculating performance ratings for week 14
+2026-06-11 22:57:09 - floosball.playerManager - INFO - Performance ratings calculated for week 14
+2026-06-11 22:57:09 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:57:09 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:57:09 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:57:09 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:57:09 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:57:09 - floosball.supporter - INFO - Supporter accrual s1 w14: 0/0 fans credited
+2026-06-11 22:57:09 - floosball.seasonManager - INFO - Pick-em resolved for S1W14: 0 users
+2026-06-11 22:57:09 - floosball.seasonManager - INFO - Unlocked equipped cards for week 14
+2026-06-11 22:57:09 - floosball.seasonManager - INFO - Simulating Week 15 in playoff-test mode
+2026-06-11 22:57:09 - floosball.seasonManager - INFO - Weekly modifier for S1W15: Synergy
+2026-06-11 22:57:09 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 15
+2026-06-11 22:57:09 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:57:11 - floosball.playerManager - INFO - Calculating performance ratings for week 15
+2026-06-11 22:57:11 - floosball.playerManager - INFO - Performance ratings calculated for week 15
+2026-06-11 22:57:11 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:57:11 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:57:11 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:57:11 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:57:11 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:57:11 - floosball.supporter - INFO - Supporter accrual s1 w15: 0/0 fans credited
+2026-06-11 22:57:11 - floosball.seasonManager - INFO - Pick-em resolved for S1W15: 0 users
+2026-06-11 22:57:11 - floosball.seasonManager - INFO - Unlocked equipped cards for week 15
+2026-06-11 22:57:11 - floosball.seasonManager - INFO - Simulating Week 16 in playoff-test mode
+2026-06-11 22:57:11 - floosball.seasonManager - INFO - Weekly modifier for S1W16: Longshot
+2026-06-11 22:57:11 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 16
+2026-06-11 22:57:11 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:57:12 - floosball.playerManager - INFO - Calculating performance ratings for week 16
+2026-06-11 22:57:12 - floosball.playerManager - INFO - Performance ratings calculated for week 16
+2026-06-11 22:57:12 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:57:12 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:57:12 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:57:12 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:57:12 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:57:12 - floosball.supporter - INFO - Supporter accrual s1 w16: 0/0 fans credited
+2026-06-11 22:57:12 - floosball.seasonManager - INFO - Pick-em resolved for S1W16: 0 users
+2026-06-11 22:57:12 - floosball.seasonManager - INFO - Unlocked equipped cards for week 16
+2026-06-11 22:57:12 - floosball.seasonManager - INFO - Simulating Week 17 in playoff-test mode
+2026-06-11 22:57:12 - floosball.seasonManager - INFO - Weekly modifier for S1W17: Overdrive
+2026-06-11 22:57:12 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 17
+2026-06-11 22:57:12 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:57:13 - floosball.playerManager - INFO - Calculating performance ratings for week 17
+2026-06-11 22:57:13 - floosball.playerManager - INFO - Performance ratings calculated for week 17
+2026-06-11 22:57:13 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:57:13 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:57:13 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:57:13 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:57:13 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:57:14 - floosball.supporter - INFO - Supporter accrual s1 w17: 0/0 fans credited
+2026-06-11 22:57:14 - floosball.seasonManager - INFO - Pick-em resolved for S1W17: 0 users
+2026-06-11 22:57:14 - floosball.seasonManager - INFO - Unlocked equipped cards for week 17
+2026-06-11 22:57:14 - floosball.seasonManager - INFO - Simulating Week 18 in playoff-test mode
+2026-06-11 22:57:14 - floosball.seasonManager - INFO - Weekly modifier for S1W18: Steady
+2026-06-11 22:57:14 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 18
+2026-06-11 22:57:14 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:57:15 - floosball.playerManager - INFO - Calculating performance ratings for week 18
+2026-06-11 22:57:15 - floosball.playerManager - INFO - Performance ratings calculated for week 18
+2026-06-11 22:57:15 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:57:15 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:57:15 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:57:15 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:57:15 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:57:15 - floosball.supporter - INFO - Supporter accrual s1 w18: 0/0 fans credited
+2026-06-11 22:57:15 - floosball.seasonManager - INFO - Pick-em resolved for S1W18: 0 users
+2026-06-11 22:57:15 - floosball.seasonManager - INFO - Unlocked equipped cards for week 18
+2026-06-11 22:57:15 - floosball.seasonManager - INFO - Simulating Week 19 in playoff-test mode
+2026-06-11 22:57:15 - floosball.seasonManager - INFO - Weekly modifier for S1W19: Payday
+2026-06-11 22:57:15 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 19
+2026-06-11 22:57:15 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:57:16 - floosball.playerManager - INFO - Calculating performance ratings for week 19
+2026-06-11 22:57:16 - floosball.playerManager - INFO - Performance ratings calculated for week 19
+2026-06-11 22:57:16 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:57:16 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:57:16 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:57:16 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:57:16 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:57:16 - floosball.supporter - INFO - Supporter accrual s1 w19: 0/0 fans credited
+2026-06-11 22:57:16 - floosball.seasonManager - INFO - Pick-em resolved for S1W19: 0 users
+2026-06-11 22:57:16 - floosball.seasonManager - INFO - Unlocked equipped cards for week 19
+2026-06-11 22:57:16 - floosball.seasonManager - INFO - Simulating Week 20 in playoff-test mode
+2026-06-11 22:57:16 - floosball.seasonManager - INFO - Weekly modifier for S1W20: Wildcard
+2026-06-11 22:57:16 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 20
+2026-06-11 22:57:16 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:57:17 - floosball.playerManager - INFO - Calculating performance ratings for week 20
+2026-06-11 22:57:17 - floosball.playerManager - INFO - Performance ratings calculated for week 20
+2026-06-11 22:57:17 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:57:17 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:57:17 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:57:18 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:57:18 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:57:18 - floosball.supporter - INFO - Supporter accrual s1 w20: 0/0 fans credited
+2026-06-11 22:57:18 - floosball.seasonManager - INFO - Pick-em resolved for S1W20: 0 users
+2026-06-11 22:57:18 - floosball.seasonManager - INFO - Unlocked equipped cards for week 20
+2026-06-11 22:57:18 - floosball.seasonManager - INFO - Simulating Week 21 in playoff-test mode
+2026-06-11 22:57:18 - floosball.seasonManager - INFO - Weekly modifier for S1W21: Frenzy
+2026-06-11 22:57:18 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 21
+2026-06-11 22:57:18 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:57:19 - floosball.playerManager - INFO - Calculating performance ratings for week 21
+2026-06-11 22:57:19 - floosball.playerManager - INFO - Performance ratings calculated for week 21
+2026-06-11 22:57:19 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:57:19 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:57:19 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:57:19 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:57:19 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:57:19 - floosball.supporter - INFO - Supporter accrual s1 w21: 0/0 fans credited
+2026-06-11 22:57:19 - floosball.seasonManager - INFO - Pick-em resolved for S1W21: 0 users
+2026-06-11 22:57:19 - floosball.seasonManager - INFO - Unlocked equipped cards for week 21
+2026-06-11 22:57:19 - floosball.seasonManager - INFO - Simulating Week 22 in playoff-test mode
+2026-06-11 22:57:19 - floosball.seasonManager - INFO - Weekly modifier for S1W22: Longshot
+2026-06-11 22:57:19 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 22
+2026-06-11 22:57:19 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:57:19 - floosball.seasonManager - INFO - FA voting window opened mid-season — stays open through end of regular season
+2026-06-11 22:57:20 - floosball.playerManager - INFO - Calculating performance ratings for week 22
+2026-06-11 22:57:20 - floosball.playerManager - INFO - Performance ratings calculated for week 22
+2026-06-11 22:57:20 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:57:20 - floosball.seasonManager - INFO - Front Office fan snapshot: 0 teams, total active fans = 0
+2026-06-11 22:57:20 - floosball.seasonManager - WARNING - FA coach candidate pre-generation failed: 'team_id' is an invalid keyword argument for Coach
+2026-06-11 22:57:20 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:57:20 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:57:21 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:57:21 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:57:21 - floosball.supporter - INFO - Supporter accrual s1 w22: 0/0 fans credited
+2026-06-11 22:57:21 - floosball.seasonManager - INFO - Pick-em resolved for S1W22: 0 users
+2026-06-11 22:57:21 - floosball.seasonManager - INFO - Unlocked equipped cards for week 22
+2026-06-11 22:57:21 - floosball.seasonManager - INFO - Simulating Week 23 in playoff-test mode
+2026-06-11 22:57:21 - floosball.seasonManager - INFO - Weekly modifier for S1W23: Overdrive
+2026-06-11 22:57:21 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 23
+2026-06-11 22:57:21 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:57:22 - floosball.playerManager - INFO - Calculating performance ratings for week 23
+2026-06-11 22:57:22 - floosball.playerManager - INFO - Performance ratings calculated for week 23
+2026-06-11 22:57:22 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:57:22 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:57:22 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:57:22 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:57:22 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:57:22 - floosball.supporter - INFO - Supporter accrual s1 w23: 0/0 fans credited
+2026-06-11 22:57:22 - floosball.seasonManager - INFO - Pick-em resolved for S1W23: 0 users
+2026-06-11 22:57:22 - floosball.seasonManager - INFO - Unlocked equipped cards for week 23
+2026-06-11 22:57:22 - floosball.seasonManager - INFO - Simulating Week 24 in playoff-test mode
+2026-06-11 22:57:22 - floosball.seasonManager - INFO - Weekly modifier for S1W24: Fortunate
+2026-06-11 22:57:22 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 24
+2026-06-11 22:57:22 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:57:24 - floosball.playerManager - INFO - Calculating performance ratings for week 24
+2026-06-11 22:57:24 - floosball.playerManager - INFO - Performance ratings calculated for week 24
+2026-06-11 22:57:24 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:57:24 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:57:24 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:57:24 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:57:24 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:57:24 - floosball.supporter - INFO - Supporter accrual s1 w24: 0/0 fans credited
+2026-06-11 22:57:24 - floosball.seasonManager - INFO - Pick-em resolved for S1W24: 0 users
+2026-06-11 22:57:24 - floosball.seasonManager - INFO - Unlocked equipped cards for week 24
+2026-06-11 22:57:24 - floosball.seasonManager - INFO - Simulating Week 25 in playoff-test mode
+2026-06-11 22:57:24 - floosball.seasonManager - INFO - Weekly modifier for S1W25: Amplify
+2026-06-11 22:57:24 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 25
+2026-06-11 22:57:24 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:57:25 - floosball.playerManager - INFO - Calculating performance ratings for week 25
+2026-06-11 22:57:25 - floosball.playerManager - INFO - Performance ratings calculated for week 25
+2026-06-11 22:57:25 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:57:25 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:57:25 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:57:25 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:57:25 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:57:25 - floosball.supporter - INFO - Supporter accrual s1 w25: 0/0 fans credited
+2026-06-11 22:57:25 - floosball.seasonManager - INFO - Pick-em resolved for S1W25: 0 users
+2026-06-11 22:57:25 - floosball.seasonManager - INFO - Unlocked equipped cards for week 25
+2026-06-11 22:57:25 - floosball.seasonManager - INFO - Simulating Week 26 in playoff-test mode
+2026-06-11 22:57:25 - floosball.seasonManager - INFO - Weekly modifier for S1W26: Longshot
+2026-06-11 22:57:25 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 26
+2026-06-11 22:57:25 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:57:27 - floosball.playerManager - INFO - Calculating performance ratings for week 26
+2026-06-11 22:57:27 - floosball.playerManager - INFO - Performance ratings calculated for week 26
+2026-06-11 22:57:27 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:57:27 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:57:27 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:57:27 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:57:27 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:57:27 - floosball.supporter - INFO - Supporter accrual s1 w26: 0/0 fans credited
+2026-06-11 22:57:27 - floosball.seasonManager - INFO - Pick-em resolved for S1W26: 0 users
+2026-06-11 22:57:27 - floosball.seasonManager - INFO - Unlocked equipped cards for week 26
+2026-06-11 22:57:27 - floosball.seasonManager - INFO - Simulating Week 27 in playoff-test mode
+2026-06-11 22:57:27 - floosball.seasonManager - INFO - Weekly modifier for S1W27: Overdrive
+2026-06-11 22:57:27 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 27
+2026-06-11 22:57:27 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:57:28 - floosball.playerManager - INFO - Calculating performance ratings for week 27
+2026-06-11 22:57:28 - floosball.playerManager - INFO - Performance ratings calculated for week 27
+2026-06-11 22:57:28 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:57:28 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:57:28 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:57:28 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:57:28 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:57:28 - floosball.supporter - INFO - Supporter accrual s1 w27: 0/0 fans credited
+2026-06-11 22:57:28 - floosball.seasonManager - INFO - Pick-em resolved for S1W27: 0 users
+2026-06-11 22:57:28 - floosball.seasonManager - INFO - Unlocked equipped cards for week 27
+2026-06-11 22:57:28 - floosball.seasonManager - INFO - Simulating Week 28 in playoff-test mode
+2026-06-11 22:57:28 - floosball.seasonManager - INFO - Weekly modifier for S1W28: Steady
+2026-06-11 22:57:28 - floosball.anomaly - INFO - Anomaly weekly tick complete — season 1, week 28
+2026-06-11 22:57:28 - floosball.seasonManager - INFO - Memory cleanup: cleared play-by-play data from 12 completed games
+2026-06-11 22:57:30 - floosball.playerManager - INFO - Calculating performance ratings for week 28
+2026-06-11 22:57:30 - floosball.playerManager - INFO - Performance ratings calculated for week 28
+2026-06-11 22:57:30 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:57:30 - floosball.seasonManager - INFO - Saved team season stats for season 1
+2026-06-11 22:57:30 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:57:30 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:57:30 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:57:30 - floosball.supporter - INFO - Supporter accrual s1 w28: 0/0 fans credited
+2026-06-11 22:57:30 - floosball.seasonManager - INFO - Pick-em resolved for S1W28: 0 users
+2026-06-11 22:57:30 - floosball.seasonManager - INFO - Unlocked equipped cards for week 28
+2026-06-11 22:57:30 - floosball.seasonManager - INFO - Season 1 MVP: Rebecca Backtalk (RB, Caddies) — z-score: 2.233
+2026-06-11 22:57:30 - floosball.seasonManager - INFO - Season 1 All-Pro: Tevin Wantick (QB), Rebecca Backtalk (RB), Punchy MacMillan (WR), Chud Bumpington (WR), Jean-Marc Rockwobble (TE), Emoji Jeffers (K)
+2026-06-11 22:57:30 - floosball.seasonManager - INFO - End of regular season S1: unequipped 0 cards
+2026-06-11 22:57:30 - floosball.seasonManager - INFO - Awarding season-end fantasy prizes
+2026-06-11 22:57:30 - floosball.seasonManager - INFO - Starting playoff simulation
+2026-06-11 22:57:30 - floosball.seasonManager - INFO - PLAYOFF_TEST: playoff anchor set, gap=60s between rounds
+2026-06-11 22:57:30 - floosball.seasonManager - INFO - Playoff bracket field frozen (12 teams)
+2026-06-11 22:57:30 - floosball.seasonManager - INFO - Playoff round 1: startTime=2026-06-12T02:58:30.527792, now=2026-06-12T02:57:30.538367, mode=playoff-test
+2026-06-11 22:57:30 - floosball.timingManager - INFO - PLAYOFF_TEST: waiting 40.0s for rollover (20s before start)
+2026-06-11 22:57:49 - floosball.api - INFO - Shutting down Floosball API server
+2026-06-11 22:57:49 - floosball.api - INFO - Closing 0 WebSocket connections
+2026-06-11 22:57:49 - floosball.api - INFO - API server shutdown complete
+2026-06-11 22:58:13 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-06-11 22:58:13 - floosball.api_server - INFO - ============================================================
+2026-06-11 22:58:13 - floosball.api_server - INFO - Floosball API Server
+2026-06-11 22:58:13 - floosball.api_server - INFO - ============================================================
+2026-06-11 22:58:13 - floosball.api_server - INFO - Timing Mode: PLAYOFF_TEST
+2026-06-11 22:58:13 - floosball.api_server - INFO - Fresh Start: False
+2026-06-11 22:58:13 - floosball.api_server - INFO - Card Reset: False
+2026-06-11 22:58:13 - floosball.api_server - INFO - Card Reset (current season only): False
+2026-06-11 22:58:13 - floosball.api_server - INFO - ============================================================
+2026-06-11 22:58:13 - floosball.api_server - INFO - Initializing Floosball Application...
+2026-06-11 22:58:13 - floosball.database - INFO -   Migration: ensured showcase_slots table
+2026-06-11 22:58:13 - floosball.database - INFO -   Migration: ensured uq_teams_coach_id (one coach per team)
+2026-06-11 22:58:13 - floosball.database - INFO -   Migration: created play_reactions table
+2026-06-11 22:58:13 - floosball.database - INFO -   Migration: app_settings table ensured with default rows
+2026-06-11 22:58:13 - floosball.database - INFO -   Migration: ensured spectator_progress table
+2026-06-11 22:58:13 - floosball.database - INFO -   Migration: ensured supporter_dividends table
+2026-06-11 22:58:13 - floosball.database - INFO -   Migration: replaced 'random' powerup slugs in pending_rewards
+2026-06-11 22:58:13 - floosball.database - INFO -   Backfill: fixing 24 player_season_stats rows with NULL team_id
+2026-06-11 22:58:13 - floosball.database - INFO -   Backfill: fixed 0 rows, 24 still NULL (no game data)
+2026-06-11 22:58:13 - floosball.database - INFO -   Backfill diagnostic: game_player_stats has 3932 rows
+2026-06-11 22:58:13 - floosball.database - INFO -   Backfill diagnostic: sample passing_stats = {"att": 39, "comp": 29, "compPerc": 74, "missedPass": 9, "tds": 1, "ints": 1, "yards": 183, "ypc": 6
+2026-06-11 22:58:13 - floosball.database - INFO -   Backfill: no empty rows found. Total PSS rows: 168
+2026-06-11 22:58:13 - floosball.database - INFO -   Backfill: sample PSS row: passing_yards=5882, rushing_yards=0, receiving_yards=0, passing_stats={"att": 1258, "comp": 721, "compPerc": 57, "missedPass": 448, "tds": 15, "ints":
+2026-06-11 22:58:13 - floosball.config - INFO - Cached configuration from config.json
+2026-06-11 22:58:13 - floosball.database - INFO - Seeded 0 new names from config into unused_names pool (skipped 168 already in use by coaches/players)
+2026-06-11 22:58:13 - floosball.database - INFO - Database initialized at /tmp/floostest_resume/floosball.db
+2026-06-11 22:58:13 - floosball.application - INFO - Initializing FloosballApplication
+2026-06-11 22:58:13 - floosball.playerManager - INFO - PlayerManager using DATABASE storage
+2026-06-11 22:58:13 - floosball.playerManager - INFO - PlayerManager initialized
+2026-06-11 22:58:13 - floosball.team_manager - INFO - TeamManager using DATABASE storage
+2026-06-11 22:58:13 - floosball.leagueManager - INFO - LeagueManager using DATABASE storage
+2026-06-11 22:58:13 - floosball.leagueManager - INFO - LeagueManager initialized
+2026-06-11 22:58:13 - floosball.record_manager - INFO - RecordManager using DATABASE storage
+2026-06-11 22:58:14 - floosball.personalityReactionEngine - INFO - Loaded 28 personalities, 17 quirks, 247 hometowns, 10 favorite categories
+2026-06-11 22:58:14 - floosball.personalityManager - INFO - PersonalityManager initialized
+2026-06-11 22:58:14 - floosball.application - INFO - All managers using shared database session to prevent locking
+2026-06-11 22:58:14 - floosball.seasonManager - INFO - SeasonManager using DATABASE storage
+2026-06-11 22:58:14 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-06-11 22:58:14 - floosball.seasonManager - INFO - SeasonManager initialized
+2026-06-11 22:58:14 - floosball.application - INFO - Registered all managers with service container
+2026-06-11 22:58:14 - floosball.application - INFO - FloosballApplication initialized successfully
+2026-06-11 22:58:14 - floosball.application - INFO - Initializing league system
+2026-06-11 22:58:14 - floosball.timingManager - INFO - Timing mode changed to playoff-test
+2026-06-11 22:58:14 - floosball.seasonManager - INFO - Season timing mode set to playoff-test
+2026-06-11 22:58:14 - floosball.application - INFO - Application timing mode set to playoff-test
+2026-06-11 22:58:14 - floosball.record_manager - INFO - No records found in database, using empty structure
+2026-06-11 22:58:14 - floosball.application - INFO - Setting up players...
+2026-06-11 22:58:14 - floosball.playerManager - INFO - Generating initial player pool
+2026-06-11 22:58:14 - floosball.playerManager - INFO - Found 168 players in database, loading...
+2026-06-11 22:58:14 - floosball.playerManager - INFO - Successfully loaded 168 players from database
+2026-06-11 22:58:14 - floosball.playerManager - INFO - Loaded 168 existing players from data files
+2026-06-11 22:58:14 - floosball.playerManager - INFO - Loaded 621 unused names from database
+2026-06-11 22:58:14 - floosball.application - INFO - Setting up teams...
+2026-06-11 22:58:14 - floosball.team_manager - INFO - Loaded 24 teams from database
+2026-06-11 22:58:14 - floosball.team_manager - INFO - Rebuilding rosters from 168 active players
+2026-06-11 22:58:14 - floosball.team_manager - INFO - Found players assigned to 24 teams
+2026-06-11 22:58:14 - floosball.team_manager - INFO - DEBUG: 24 players without team assignment
+2026-06-11 22:58:14 - floosball.team_manager - INFO - DEBUG: team_players keys = [15, 23, 21, 4, 12, 11, 6, 14, 5, 8, 19, 24, 16, 7, 22, 1, 20, 17, 9, 18, 13, 2, 3, 10]
+2026-06-11 22:58:14 - floosball.team_manager - INFO - DEBUG: First team roster keys: ['wr1', 'rb', 'qb', 'te', 'k', 'wr2']
+2026-06-11 22:58:14 - floosball.team_manager - INFO - Backfilled 1 jersey number(s) for Oysters
+2026-06-11 22:58:14 - floosball.team_manager - INFO - Rebuilt rosters for 24/24 teams
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Name pool had 1 polluted entry dropped during draw: 'Donnie Valentine'
+2026-06-11 22:58:15 - floosball.team_manager - INFO - Generated 24 teams from database
+2026-06-11 22:58:15 - floosball.team_manager - INFO - Saved 24 teams to database
+2026-06-11 22:58:15 - floosball.application - INFO - Setting up leagues...
+2026-06-11 22:58:15 - floosball.leagueManager - INFO - Creating league structure from config
+2026-06-11 22:58:15 - floosball.leagueManager - INFO - Saved 2 leagues to database
+2026-06-11 22:58:15 - floosball.leagueManager - INFO - Created 2 leagues with 24 teams
+2026-06-11 22:58:15 - floosball.application - INFO - Assigning players to teams...
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Fixed contract for Donnie Valentine: term=2, termRemaining=2
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Fixed contract for Katydid Flyfisher: term=2, termRemaining=2
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Fixed contract for Gootsy Porkins: term=1, termRemaining=1
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Fixed contract for Silencio Portland: term=2, termRemaining=2
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Fixed contract for Jevry Fluvial: term=2, termRemaining=2
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Fixed contract for Villain Commando: term=1, termRemaining=1
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Fixed contract for Musty Washington: term=2, termRemaining=2
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Fixed contract for Loubert Andrett: term=2, termRemaining=2
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Fixed contract for Antimony Robinson: term=2, termRemaining=2
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Fixed contract for Merrick Pearly: term=2, termRemaining=2
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Fixed contract for Pixar Character: term=2, termRemaining=2
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Fixed contract for Brother Beowulf: term=2, termRemaining=2
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Fixed contract for Frankie Cork: term=2, termRemaining=2
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Fixed contract for Airbreak Blacksmith: term=3, termRemaining=3
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Fixed contract for Juffo Meaty: term=2, termRemaining=2
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Fixed contract for Rumble Mayhap: term=3, termRemaining=3
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Fixed contract for Camella Sackville: term=2, termRemaining=2
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Fixed contract for Stimmy Hottson: term=1, termRemaining=1
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Fixed contract for Orville Duckey: term=2, termRemaining=2
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Fixed contract for Minotaur Petit: term=3, termRemaining=3
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Fixed contract for Tanuki Batman: term=2, termRemaining=2
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Fixed contract for Dialup McAvoy: term=2, termRemaining=2
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Fixed contract for Jerry: term=2, termRemaining=2
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Fixed contract for Boog Thackeray: term=2, termRemaining=2
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Fixed contract state for 24 players during team assignment
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Skipped 24 upcoming rookies from roster/FA assignment
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Jetskis already has 2 WRs, cannot assign Gisel Thunderforge
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Drivers already has 2 WRs, cannot assign Maximus Tuggenay
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Babies already has 2 WRs, cannot assign Willoughby Hedgemaze
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Melons already has 2 WRs, cannot assign Woody Mallrat
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Classics already has 2 WRs, cannot assign Locust Clambake
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Bachelorettes already has 2 WRs, cannot assign Punchy MacMillan
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Strangers already has 2 WRs, cannot assign Biggs Petite
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Caddies already has 2 WRs, cannot assign Baba Do-Crimes
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Pinecones already has 2 WRs, cannot assign Icky Hillerston
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Blouses already has 2 WRs, cannot assign Mikey Lookalike
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Oysters already has 2 WRs, cannot assign Menry Smooches
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Blouses already has 2 WRs, cannot assign Viggy Burningman
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Slippers already has 2 WRs, cannot assign Pegleg Collette
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Phones already has 2 WRs, cannot assign Hermundo Lowell
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Drivers already has 2 WRs, cannot assign Trim Aldebaran
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Melons already has 2 WRs, cannot assign Misty Powerglove
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Beans already has 2 WRs, cannot assign Chud Bumpington
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Dry Heat already has 2 WRs, cannot assign Harlan Paulsen
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Rocks already has 2 WRs, cannot assign Anger Brutale
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Moonlight already has 2 WRs, cannot assign Tobias Clayhanger
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Jetskis already has 2 WRs, cannot assign Boony Kohn
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Broads already has 2 WRs, cannot assign Ripper Garamond
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Cranes already has 2 WRs, cannot assign Molly Dollarcoin
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Oysters already has 2 WRs, cannot assign Tock Klaxxon
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Rocks already has 2 WRs, cannot assign Wendel Boodle
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Residents already has 2 WRs, cannot assign Tracksuit Phyllis
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Sand Dollars already has 2 WRs, cannot assign Clod Grabfinkle
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Babies already has 2 WRs, cannot assign Vape Robitaille
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Residents already has 2 WRs, cannot assign Rusty Apology
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Cranes already has 2 WRs, cannot assign Whiskey Scepter
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Bachelorettes already has 2 WRs, cannot assign Rudeboy Marquette
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Moonlight already has 2 WRs, cannot assign Serenity Candor
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Phones already has 2 WRs, cannot assign Humberto Endzone
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Slippers already has 2 WRs, cannot assign Musicbox Watterson
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Caddies already has 2 WRs, cannot assign Criminale Dupri
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Pinecones already has 2 WRs, cannot assign Bernie Plackett
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Strangers already has 2 WRs, cannot assign Aelfun, Priest of the Fire
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Classics already has 2 WRs, cannot assign Zeta Falsies
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Rhyme already has 2 WRs, cannot assign Shoulder Raptor
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Beans already has 2 WRs, cannot assign Jason Waterfalls
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Lattes already has 2 WRs, cannot assign Swap Dreamy
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Rhyme already has 2 WRs, cannot assign Kinda White Dragon
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Normals already has 2 WRs, cannot assign Danielle Treasures
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Dry Heat already has 2 WRs, cannot assign Stocky Dipper
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Lattes already has 2 WRs, cannot assign Zazie Nada
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Sand Dollars already has 2 WRs, cannot assign Fondue Messaround
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Normals already has 2 WRs, cannot assign Penn Algiers
+2026-06-11 22:58:15 - floosball.playerManager - WARNING - Team Broads already has 2 WRs, cannot assign Jacon Wheelie
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Assigned 96 players to team rosters, 0 free agents identified
+2026-06-11 22:58:15 - floosball.application - INFO - Draft check: 0/24 teams have empty rosters. Needs draft: False
+2026-06-11 22:58:15 - floosball.application - INFO - Assigning personality traits...
+2026-06-11 22:58:15 - floosball.application - INFO - Personality assigned: 168 players (59 base, 105 common variants, 4 rare variants), 0 quirked
+2026-06-11 22:58:15 - floosball.application - INFO -   → rare variants in league: dramatic, fossil, prophet
+2026-06-11 22:58:15 - floosball.application - INFO - Initializing teams with rosters...
+2026-06-11 22:58:15 - floosball.team_manager - INFO - Assigned offense tiers for all teams
+2026-06-11 22:58:15 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:58:15 - floosball.team_manager - INFO - Avatar pre-generation complete: 0 new, 24 cached
+2026-06-11 22:58:15 - floosball.team_manager - INFO - Initialized 24 teams
+2026-06-11 22:58:15 - floosball.application - INFO - Calculating initial ELO ratings...
+2026-06-11 22:58:15 - floosball.team_manager - INFO - Calculating new ELO ratings for all teams
+2026-06-11 22:58:15 - floosball.team_manager - INFO - ELO ratings updated for 24 teams (mean rating: 77)
+2026-06-11 22:58:15 - floosball.playerManager - INFO - Saving player data to database
+2026-06-11 22:58:16 - floosball.playerManager - INFO - Saved 168 players to database (168 active, 0 retired)
+2026-06-11 22:58:16 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 0 free agents, 0 retired, 0 null teams, 0 errors
+2026-06-11 22:58:16 - floosball.leagueManager - INFO - Saved league data for 2 leagues
+2026-06-11 22:58:16 - floosball.team_manager - INFO - Saved 24 teams to database
+2026-06-11 22:58:16 - floosball.record_manager - INFO - Saved 0 records to database
+2026-06-11 22:58:16 - floosball.application - INFO - League initialization complete
+2026-06-11 22:58:16 - floosball.api - INFO - FloosballApplication reference set in API
+2026-06-11 22:58:16 - floosball.game_broadcaster - INFO - Game broadcasting ENABLED
+2026-06-11 22:58:16 - floosball.api_server - INFO - Game broadcasting enabled
+2026-06-11 22:58:16 - floosball.api_server - INFO - FloosballApplication initialized successfully
+2026-06-11 22:58:16 - floosball.api_server - INFO - Starting API server on http://0.0.0.0:8099
+2026-06-11 22:58:16 - floosball.api_server - INFO - API documentation: http://localhost:8099/docs
+2026-06-11 22:58:16 - floosball.api_server - INFO - WebSocket endpoints:
+2026-06-11 22:58:16 - floosball.api_server - INFO -   - ws://localhost:8000/ws/game/{game_id}
+2026-06-11 22:58:16 - floosball.api_server - INFO -   - ws://localhost:8000/ws/season
+2026-06-11 22:58:16 - floosball.api_server - INFO -   - ws://localhost:8000/ws/standings
+2026-06-11 22:58:16 - floosball.api_server - INFO - ============================================================
+2026-06-11 22:58:16 - floosball.application - INFO - Starting league simulation
+2026-06-11 22:58:16 - floosball.application - INFO - Found saved simulation state: Season 1, Week 28
+2026-06-11 22:58:16 - floosball.application - INFO - Resuming simulation from Season 1, Week 28
+2026-06-11 22:58:16 - floosball.application - INFO - Simulating 10 seasons
+2026-06-11 22:58:16 - floosball.application - INFO - === SEASON 1 ===
+2026-06-11 22:58:16 - floosball.seasonManager - INFO - Starting season 1
+2026-06-11 22:58:16 - floosball.leagueManager - INFO - Cleared season data for all leagues
+2026-06-11 22:58:16 - floosball.team_manager - INFO - Cleared season stats for all teams
+2026-06-11 22:58:16 - floosball.seasonManager - INFO - Existing schedule found for season 1 — loading from database
+2026-06-11 22:58:16 - floosball.seasonManager - INFO - Restored season start date from DB: 2026-06-12T02:56:49.840451
+2026-06-11 22:58:16 - floosball.seasonManager - INFO - Loaded 336 games (28 weeks) from DB for season 1
+2026-06-11 22:58:16 - floosball.team_manager - INFO - Restored team season stats for season 1
+2026-06-11 22:58:16 - floosball.seasonManager - INFO - Resumed funding records for season 1: {'MID_MARKET': 24}
+2026-06-11 22:58:16 - floosball.team_manager - INFO - Setting prior-season pressure baselines for season 1
+2026-06-11 22:58:16 - floosball.team_manager - INFO - Prior-season pressure baselines set
+2026-06-11 22:58:16 - floosball.cardManager - INFO - Card templates already exist for season 1 (299 templates), skipping generation
+2026-06-11 22:58:16 - floosball.seasonManager - INFO - Card template generation complete: 0 templates for season 1
+2026-06-11 22:58:16 - floosball.playerManager - INFO - Rating history: snapshotted 24 new entries for season 1
+2026-06-11 22:58:16 - floosball.seasonManager - INFO - Upcoming rookie class already exists (24 players) — reusing
+2026-06-11 22:58:16 - floosball.seasonManager - INFO - Saved season 1 to database
+2026-06-11 22:58:16 - floosball.seasonManager - INFO - Season 1 initialized with 28 games
+2026-06-11 22:58:16 - floosball.seasonManager - INFO - Running simulation for season 1
+2026-06-11 22:58:16 - floosball.seasonManager - INFO - Opened game stats file: logs/game_stats_season_1.txt
+2026-06-11 22:58:16 - floosball.seasonManager - INFO - Restoring season 1 stats from week 28 checkpoint
+2026-06-11 22:58:16 - floosball.team_manager - INFO - Restored team season stats for season 1
+2026-06-11 22:58:16 - floosball.playerManager - INFO - Restored season 1 stats for 168 players
+2026-06-11 22:58:17 - floosball.playerManager - INFO - Calculating performance ratings for week 28
+2026-06-11 22:58:17 - floosball.playerManager - INFO - Performance ratings calculated for week 28
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 1 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 2 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 3 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 4 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 5 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 6 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 7 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 8 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 9 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 10 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 11 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 12 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 13 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 14 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 15 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 16 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 17 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 18 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 19 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 20 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 21 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 22 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 23 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 24 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 25 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 26 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 27 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Skipping Week 28 — already completed before restart
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Season 1 MVP: Rebecca Backtalk (RB, Caddies) — z-score: 2.233
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Season 1 All-Pro: Tevin Wantick (QB), Rebecca Backtalk (RB), Punchy MacMillan (WR), Chud Bumpington (WR), Jean-Marc Rockwobble (TE), Emoji Jeffers (K)
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - End of regular season S1: unequipped 0 cards
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Awarding season-end fantasy prizes
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Starting playoff simulation
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - PLAYOFF_TEST: playoff anchor set, gap=60s between rounds
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Playoff bracket field frozen (12 teams)
+2026-06-11 22:58:17 - floosball.seasonManager - INFO - Playoff round 1: startTime=2026-06-12T02:59:17.107935, now=2026-06-12T02:58:17.109850, mode=playoff-test
+2026-06-11 22:58:17 - floosball.timingManager - INFO - PLAYOFF_TEST: waiting 40.0s for rollover (20s before start)
+2026-06-11 22:58:17 - floosball.backup - INFO - DB backup loop: first in 300s, then every 24.0h, keeping 7.
+2026-06-11 22:58:17 - floosball.api - INFO - Starting Floosball API server
+2026-06-11 22:58:17 - floosball.game_broadcaster - INFO - Main event loop registered for cross-thread broadcasts
+2026-06-11 22:58:17 - floosball.api - INFO - API server ready - waiting for FloosballApplication initialization
+2026-06-11 22:58:57 - floosball.timingManager - INFO - PLAYOFF_TEST: waiting 20.0s for playoff games to start
+2026-06-11 22:59:17 - floosball.seasonManager - INFO - Pick-em resolved for S1W29: 0 users
+2026-06-11 22:59:17 - floosball.supporter - INFO - Supporter accrual s1 w29: 0/0 fans credited
+2026-06-11 22:59:17 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-06-11 22:59:17 - floosball.seasonManager - INFO - Persisted playoff state: completed round 1 (Playoffs Round 1), survivors per league + faOrder of 16
+2026-06-11 22:59:17 - floosball.seasonManager - INFO - Playoff round 2: startTime=2026-06-12T03:00:17.107935, now=2026-06-12T02:59:17.551358, mode=playoff-test
+2026-06-11 22:59:17 - floosball.timingManager - INFO - PLAYOFF_TEST: waiting 39.6s for rollover (20s before start)
+2026-06-11 22:59:29 - floosball.api - INFO - Shutting down Floosball API server
+2026-06-11 22:59:29 - floosball.api - INFO - Closing 0 WebSocket connections
+2026-06-11 22:59:29 - floosball.api - INFO - API server shutdown complete
