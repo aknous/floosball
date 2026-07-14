@@ -99,7 +99,7 @@ class GameRules:
     # 2 come from extraPointPoints / twoPointConversionPoints + their distances).
     # A complex collection, so it's excluded from applyPatch (mutated wholesale,
     # like fieldGoalUprights); the on/off gate is the votable scalar.
-    conversionLadderEnabled: bool = False
+    conversionLadderEnabled: bool = True
     conversionLadder: List[Dict[str, Any]] = field(default_factory=lambda: _defaultConversionLadder())
 
     # "No kick" modifier: when False, the safe extra-point KICK is removed and EVERY
@@ -107,7 +107,7 @@ class GameRules:
     # by aggressiveness when not in a Q4 comeback (aggressive → reach higher). On by
     # default (the kick exists); set False for "go-for-it" football. Works with or without
     # the ladder (ladder off → always go for 2).
-    conversionKickEnabled: bool = True
+    conversionKickEnabled: bool = False
 
     # ── Drive Clock (dormant mechanic) ─────────────────────────────
     # A shot-clock for possessions. `driveClockUnit` = what it counts
