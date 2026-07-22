@@ -57003,3 +57003,423 @@ Shutting down API server...
 2026-02-28 23:09:56 - floosball.api - INFO - API server shutdown complete
 2026-02-28 23:09:56 - floosball.api_server - INFO - 
 Shutting down API server...
+2026-07-20 12:31:33 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-20 12:31:33 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 12:31:33 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 12:31:33 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 12:31:33 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 12:31:33 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 12:31:33 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 12:31:33 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 12:31:33 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 12:32:24 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-20 12:32:24 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 12:32:24 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 12:32:24 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 12:32:24 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 12:32:24 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 12:32:24 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 12:32:24 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 12:32:24 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 12:32:24 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 12:32:24 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 12:32:24 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 12:32:24 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 12:32:24 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 12:32:24 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 12:32:24 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 19:34:21 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-20 19:34:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 19:34:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 19:34:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 19:34:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 19:34:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 19:34:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 19:34:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 19:34:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 19:34:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 19:34:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 19:34:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 19:34:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 19:34:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 19:34:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-20 19:34:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 11:04:33 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 11:04:33 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 11:04:33 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 11:04:33 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 11:04:33 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 11:04:33 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 11:04:33 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 11:04:33 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 11:04:33 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 11:04:33 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 11:04:33 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 11:04:33 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 11:04:33 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 11:04:33 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 11:04:33 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 11:04:33 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:20:14 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 12:20:14 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:20:14 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:20:14 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:20:14 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:20:14 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:20:14 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:20:14 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:20:14 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:20:14 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:20:14 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:20:14 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:20:14 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:20:14 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:20:14 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:20:14 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:20:14 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 12:20:15 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:20:15 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:20:15 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:20:15 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 12:20:15 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:20:15 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 12:20:15 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:20:15 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 12:20:15 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:20:15 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 12:20:15 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:20:15 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 12:27:48 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 12:27:48 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:27:48 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:27:48 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:27:48 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:27:48 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:27:48 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:27:48 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:27:48 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:27:48 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:27:48 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:27:48 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:27:48 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:27:48 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:27:48 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:27:48 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:27:51 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 12:27:52 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:27:52 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:27:52 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:27:52 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 12:27:52 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:27:52 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 12:27:52 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:27:52 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 12:27:52 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:27:52 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 12:27:52 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 12:27:52 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 13:39:32 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 13:44:15 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 13:44:15 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:44:15 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:44:15 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:44:15 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:44:15 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:44:15 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:44:15 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:44:15 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:44:15 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:44:15 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:44:15 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:44:15 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:44:15 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:44:15 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:44:15 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:44:16 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 13:44:16 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 13:44:17 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:44:17 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:44:17 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:44:17 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 13:44:17 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:44:17 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 13:44:17 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:44:17 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 13:44:17 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:44:17 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 13:44:17 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:44:17 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 13:44:17 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 13:44:18 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 13:45:19 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 13:45:20 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:45:20 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:45:20 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:45:20 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:45:20 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:45:20 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:45:20 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:45:20 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:45:20 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:45:20 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:45:20 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:45:20 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:45:20 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:45:20 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:45:20 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:45:21 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 13:45:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:45:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:45:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:45:21 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 13:45:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:45:21 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 13:45:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:45:21 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 13:45:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:45:21 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 13:45:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 13:45:21 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 14:01:40 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 14:01:40 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:01:40 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:01:40 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:01:40 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:01:40 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:01:40 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:01:40 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:01:40 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:01:40 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:01:40 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:01:40 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:01:40 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:01:40 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:01:40 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:01:40 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:01:42 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 14:01:42 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:01:42 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:01:42 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:01:42 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 14:01:42 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:01:42 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 14:01:42 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:01:42 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 14:01:42 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:01:42 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 14:01:42 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:01:42 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 14:48:47 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 14:48:47 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:48:47 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:48:47 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:48:47 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:48:47 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:48:47 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:48:47 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:48:47 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:48:47 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:48:47 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:48:47 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:48:47 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:48:47 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:48:47 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:48:47 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:48:48 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 14:48:49 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:48:49 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:48:49 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:48:49 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 14:48:49 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:48:49 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 14:48:49 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:48:49 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 14:48:49 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:48:49 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 14:48:49 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 14:48:49 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 16:35:26 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 16:35:26 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:35:26 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:35:26 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:35:26 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:35:26 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:35:26 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:35:26 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:35:26 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:35:26 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:35:26 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:35:26 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:35:26 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:35:26 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:35:26 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:35:26 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:35:30 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 16:35:30 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:35:30 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:35:30 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:35:30 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 16:35:30 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:35:30 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 16:35:30 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:35:30 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 16:35:30 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:35:30 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 16:35:30 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:35:30 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 16:52:12 - floosball.database - INFO -   Migration: ensured showcase_slots table
+2026-07-21 16:52:12 - floosball.database - INFO -   Migration: ensured uq_teams_coach_id (one coach per team)
+2026-07-21 16:52:12 - floosball.database - INFO -   Migration: created play_reactions table
+2026-07-21 16:52:12 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 16:52:12 - floosball.database - INFO -   Migration: app_settings table ensured with default rows
+2026-07-21 16:52:12 - floosball.database - INFO -   Migration: ensured spectator_progress table
+2026-07-21 16:52:12 - floosball.database - INFO -   Migration: ensured supporter_dividends table
+2026-07-21 16:52:12 - floosball.database - INFO -   Migration: ensured award_votes + hof_ballot_entries tables
+2026-07-21 16:52:12 - floosball.database - INFO -   Migration: ensured team_facilities table
+2026-07-21 16:52:12 - floosball.database - INFO -   Migration: ensured pending_names table
+2026-07-21 16:52:12 - floosball.database - INFO -   Migration: ensured facility_projects + team_treasury + upkeep_funded + facility_votes
+2026-07-21 16:52:12 - floosball.database - INFO -   Migration: replaced 'random' powerup slugs in pending_rewards
+2026-07-21 16:52:12 - floosball.database - INFO -   Migration: added games.format_state
+2026-07-21 16:52:12 - floosball.database - INFO -   Backfill: fixing 24 player_season_stats rows with NULL team_id
+2026-07-21 16:52:12 - floosball.database - INFO -   Backfill: fixed 0 rows, 24 still NULL (no game data)
+2026-07-21 16:52:12 - floosball.database - INFO -   Backfill diagnostic: game_player_stats has 1840 rows
+2026-07-21 16:52:12 - floosball.database - INFO -   Backfill diagnostic: sample passing_stats = {"att": 44, "comp": 35, "compPerc": 80, "missedPass": 7, "tds": 1, "ints": 0, "yards": 205, "ypc": 5
+2026-07-21 16:52:12 - floosball.database - INFO -   Backfill: no empty rows found. Total PSS rows: 168
+2026-07-21 16:52:12 - floosball.database - INFO -   Backfill: sample PSS row: passing_yards=2331, rushing_yards=0, receiving_yards=0, passing_stats={"att": 655, "comp": 402, "compPerc": 61, "missedPass": 228, "tds": 7, "ints": 2
+2026-07-21 16:52:44 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 16:52:44 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:52:45 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:52:45 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:52:45 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:52:45 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:52:45 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:52:45 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:52:45 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:52:45 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:52:45 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:52:45 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:52:45 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:52:45 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:52:45 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:52:45 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:52:46 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 16:52:46 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:52:46 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:52:46 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:52:46 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 16:52:46 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:52:46 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 16:52:46 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:52:46 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 16:52:46 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:52:46 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 16:52:46 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 16:52:46 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 20:31:57 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 20:31:57 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 20:31:57 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 20:31:57 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 20:31:57 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 20:31:57 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 20:31:57 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 20:31:57 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 20:31:57 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 20:31:57 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 20:31:57 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 20:31:57 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 20:31:57 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 20:31:57 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 20:31:57 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 20:31:57 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 20:31:59 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 20:31:59 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 20:31:59 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 20:31:59 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 20:31:59 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 20:31:59 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 20:31:59 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 20:31:59 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 20:31:59 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 20:31:59 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 20:31:59 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 20:31:59 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 20:31:59 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 22:55:56 - floosball.database - INFO -   Migration: ensured showcase_slots table
+2026-07-21 22:55:56 - floosball.database - INFO -   Migration: ensured uq_teams_coach_id (one coach per team)
+2026-07-21 22:55:56 - floosball.database - INFO -   Migration: created play_reactions table
+2026-07-21 22:55:56 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 22:55:56 - floosball.database - INFO -   Migration: app_settings table ensured with default rows
+2026-07-21 22:55:56 - floosball.database - INFO -   Migration: ensured spectator_progress table
+2026-07-21 22:55:56 - floosball.database - INFO -   Migration: ensured supporter_dividends table
+2026-07-21 22:55:56 - floosball.database - INFO -   Migration: ensured award_votes + hof_ballot_entries tables
+2026-07-21 22:55:56 - floosball.database - INFO -   Migration: ensured team_facilities table
+2026-07-21 22:55:56 - floosball.database - INFO -   Migration: ensured pending_names table
+2026-07-21 22:55:56 - floosball.database - INFO -   Migration: ensured facility_projects + team_treasury + upkeep_funded + facility_votes
+2026-07-21 22:55:56 - floosball.database - INFO -   Migration: replaced 'random' powerup slugs in pending_rewards
+2026-07-21 22:55:56 - floosball.database - INFO -   Backfill: fixing 24 player_season_stats rows with NULL team_id
+2026-07-21 22:55:56 - floosball.database - INFO -   Backfill: fixed 0 rows, 24 still NULL (no game data)
+2026-07-21 22:55:56 - floosball.database - INFO -   Backfill diagnostic: game_player_stats has 1840 rows
+2026-07-21 22:55:56 - floosball.database - INFO -   Backfill diagnostic: sample passing_stats = {"att": 44, "comp": 35, "compPerc": 80, "missedPass": 7, "tds": 1, "ints": 0, "yards": 205, "ypc": 5
+2026-07-21 22:55:56 - floosball.database - INFO -   Backfill: no empty rows found. Total PSS rows: 168
+2026-07-21 22:55:56 - floosball.database - INFO -   Backfill: sample PSS row: passing_yards=2331, rushing_yards=0, receiving_yards=0, passing_stats={"att": 655, "comp": 402, "compPerc": 61, "missedPass": 228, "tds": 7, "ints": 2
+2026-07-21 22:55:57 - floosball.config - INFO - Cached configuration from config.json
+2026-07-21 22:55:57 - floosball.database - INFO - Seeded 0 new names from config into unused_names pool (skipped 161 already in use by coaches/players)
+2026-07-21 22:55:57 - floosball.database - INFO - Database initialized at /Users/andrew/Projects/floosball/data/floosball.db
+2026-07-21 23:00:21 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 23:00:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:00:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:00:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:00:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:00:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:00:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:00:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:00:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:00:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:00:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:00:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:00:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:00:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:00:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:00:21 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:00:23 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 23:00:23 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:00:23 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:00:23 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:00:23 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 23:00:23 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:00:23 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 23:00:23 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:00:23 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 23:00:23 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:00:23 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 23:00:23 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:00:23 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 23:07:42 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 23:07:42 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:07:42 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:07:42 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:07:42 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:07:42 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:07:42 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:07:42 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:07:42 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:07:42 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:07:42 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:07:42 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:07:42 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:07:42 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:07:42 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:07:42 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:07:44 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-21 23:07:44 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:07:44 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:07:44 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:07:44 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 23:07:44 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:07:44 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 23:07:44 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:07:44 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 23:07:44 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:07:44 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-07-21 23:07:44 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-21 23:07:44 - floosball.random_batch - INFO - Cleared all random batch caches
