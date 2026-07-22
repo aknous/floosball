@@ -60788,3 +60788,651 @@ Shutting down API server...
 2026-07-18 18:05:17 - floosball.api - INFO - Shutting down Floosball API server
 2026-07-18 18:05:17 - floosball.api - INFO - Closing 0 WebSocket connections
 2026-07-18 18:05:17 - floosball.api - INFO - API server shutdown complete
+2026-07-22 10:46:59 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-22 10:47:00 - floosball.database - INFO -   Migration: added players.team_resign_count
+2026-07-22 10:47:00 - floosball.database - INFO -   Migration: ensured showcase_slots table
+2026-07-22 10:47:00 - floosball.database - WARNING -   Migration: coaches.team_id drop skipped: (sqlite3.OperationalError) error in table coaches after drop column: unknown column "team_id" in foreign key definition
+[SQL: ALTER TABLE coaches DROP COLUMN team_id]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-07-22 10:47:00 - floosball.database - INFO -   Migration: ensured uq_teams_coach_id (one coach per team)
+2026-07-22 10:47:00 - floosball.database - INFO -   Migration: created play_reactions table
+2026-07-22 10:47:00 - floosball.database - INFO -   Migration: added equipped_cards.slot
+2026-07-22 10:47:00 - floosball.database - INFO -   Migration: created uq_equipped_card_slot_pos index
+2026-07-22 10:47:00 - floosball.database - INFO -   Migration: added player_attributes.true_skill_speed
+2026-07-22 10:47:00 - floosball.database - INFO -   Migration: added player_attributes.true_skill_hands
+2026-07-22 10:47:00 - floosball.database - INFO -   Migration: added player_attributes.true_skill_reach
+2026-07-22 10:47:00 - floosball.database - INFO -   Migration: added player_attributes.true_skill_agility
+2026-07-22 10:47:00 - floosball.database - INFO -   Migration: added player_attributes.true_skill_power
+2026-07-22 10:47:00 - floosball.database - INFO -   Migration: added player_attributes.true_skill_arm_strength
+2026-07-22 10:47:00 - floosball.database - INFO -   Migration: added player_attributes.true_skill_accuracy
+2026-07-22 10:47:00 - floosball.database - INFO -   Migration: added player_attributes.true_skill_leg_strength
+2026-07-22 10:47:00 - floosball.database - INFO -   Migration: app_settings table ensured with default rows
+2026-07-22 10:47:00 - floosball.database - INFO -   Migration: ensured spectator_progress table
+2026-07-22 10:47:00 - floosball.database - INFO -   Migration: ensured supporter_dividends table
+2026-07-22 10:47:00 - floosball.database - INFO -   Migration: ensured award_votes + hof_ballot_entries tables
+2026-07-22 10:47:00 - floosball.database - INFO -   Migration: ensured team_facilities table
+2026-07-22 10:47:00 - floosball.database - INFO -   Migration: ensured pending_names table
+2026-07-22 10:47:00 - floosball.database - INFO -   Migration: ensured facility_projects + team_treasury + upkeep_funded + facility_votes
+2026-07-22 10:47:00 - floosball.database - INFO -   Migration: replaced 'random' powerup slugs in pending_rewards
+2026-07-22 10:47:00 - floosball.database - INFO -   Migration: added games.format_state
+2026-07-22 10:47:00 - floosball.database - INFO -   Backfill: fixing 2684 player_season_stats rows with NULL team_id
+2026-07-22 10:47:00 - floosball.database - INFO -   Backfill: fixed 0 rows, 2684 still NULL (no game data)
+2026-07-22 10:47:00 - floosball.database - INFO -   Backfill diagnostic: game_player_stats has 53106 rows
+2026-07-22 10:47:00 - floosball.database - INFO -   Backfill diagnostic: sample passing_stats = {"att": 0, "comp": 0, "compPerc": 0.0, "missedPass": 0, "tds": 0, "ints": 0, "yards": 0, "ypc": 0.0,
+2026-07-22 10:47:00 - floosball.database - INFO -   Backfill: no empty rows found. Total PSS rows: 4812
+2026-07-22 10:47:00 - floosball.database - INFO -   Backfill: sample PSS row: passing_yards=4703, rushing_yards=0, receiving_yards=0, passing_stats={"att": 1165, "comp": 584, "compPerc": 50, "missedPass": 514, "tds": 7, "ints": 
+2026-07-22 10:47:00 - floosball.config - INFO - Cached configuration from config.json
+2026-07-22 10:47:00 - floosball.database - INFO - Seeded 0 new names from config into unused_names pool (skipped 435 already in use by coaches/players)
+2026-07-22 10:47:00 - floosball.database - INFO - Database initialized at /var/folders/31/3g7nbpjs6b15vl_vrn6xdkj80000gn/T/floos_simcheck3_oad_9g1i/floosball.db
+2026-07-22 10:47:00 - floosball.application - INFO - Initializing FloosballApplication
+2026-07-22 10:47:00 - floosball.playerManager - INFO - PlayerManager using DATABASE storage
+2026-07-22 10:47:00 - floosball.playerManager - INFO - PlayerManager initialized
+2026-07-22 10:47:00 - floosball.team_manager - INFO - TeamManager using DATABASE storage
+2026-07-22 10:47:00 - floosball.leagueManager - INFO - LeagueManager using DATABASE storage
+2026-07-22 10:47:00 - floosball.leagueManager - INFO - LeagueManager initialized
+2026-07-22 10:47:00 - floosball.record_manager - INFO - RecordManager using DATABASE storage
+2026-07-22 10:47:00 - floosball.personalityReactionEngine - INFO - Loaded 28 personalities, 17 quirks, 247 hometowns, 10 favorite categories
+2026-07-22 10:47:00 - floosball.personalityManager - INFO - PersonalityManager initialized
+2026-07-22 10:47:00 - floosball.application - INFO - All managers using shared database session to prevent locking
+2026-07-22 10:47:00 - floosball.seasonManager - INFO - SeasonManager using DATABASE storage
+2026-07-22 10:47:00 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-22 10:47:00 - floosball.seasonManager - INFO - SeasonManager initialized
+2026-07-22 10:47:00 - floosball.application - INFO - Registered all managers with service container
+2026-07-22 10:47:00 - floosball.application - INFO - FloosballApplication initialized successfully
+2026-07-22 10:47:00 - floosball.application - INFO - Initializing league system
+2026-07-22 10:47:00 - floosball.timingManager - INFO - Timing mode changed to fast
+2026-07-22 10:47:00 - floosball.seasonManager - INFO - Season timing mode set to fast
+2026-07-22 10:47:00 - floosball.application - INFO - Application timing mode set to fast
+2026-07-22 10:47:00 - floosball.record_manager - INFO - Loaded 64 records from database
+2026-07-22 10:47:00 - floosball.application - INFO - Setting up players...
+2026-07-22 10:47:00 - floosball.playerManager - INFO - Generating initial player pool
+2026-07-22 10:47:00 - floosball.playerManager - INFO - Found 531 players in database, loading...
+2026-07-22 10:47:01 - floosball.playerManager - INFO - Successfully loaded 531 players from database
+2026-07-22 10:47:01 - floosball.playerManager - INFO - Loaded 255 existing players from data files
+2026-07-22 10:47:01 - floosball.playerManager - INFO - Loaded 24 held (pending) names from database
+2026-07-22 10:47:01 - floosball.playerManager - INFO - Loaded 465 unused names from database
+2026-07-22 10:47:01 - floosball.application - INFO - Setting up teams...
+2026-07-22 10:47:01 - floosball.team_manager - INFO - Loaded 24 teams from database
+2026-07-22 10:47:01 - floosball.team_manager - INFO - Rebuilding rosters from 255 active players
+2026-07-22 10:47:01 - floosball.team_manager - INFO - Found players assigned to 24 teams
+2026-07-22 10:47:01 - floosball.team_manager - INFO - DEBUG: 111 players without team assignment
+2026-07-22 10:47:01 - floosball.team_manager - INFO - DEBUG: team_players keys = [11, 4, 24, 18, 20, 5, 3, 19, 13, 1, 21, 23, 10, 16, 9, 2, 14, 17, 12, 8, 15, 6, 22, 7]
+2026-07-22 10:47:01 - floosball.team_manager - INFO - DEBUG: First team roster keys: ['te', 'k', 'wr1', 'qb', 'rb', 'wr2']
+2026-07-22 10:47:01 - floosball.team_manager - INFO - Backfilled 1 jersey number(s) for Phones
+2026-07-22 10:47:01 - floosball.team_manager - INFO - Rebuilt rosters for 24/24 teams
+2026-07-22 10:47:01 - floosball.team_manager - INFO - Generated 24 teams from database
+2026-07-22 10:47:01 - floosball.team_manager - INFO - Saved 24 teams to database
+2026-07-22 10:47:01 - floosball.application - INFO - Setting up leagues...
+2026-07-22 10:47:01 - floosball.leagueManager - INFO - Creating league structure from config
+2026-07-22 10:47:01 - floosball.leagueManager - INFO - Saved 2 leagues to database
+2026-07-22 10:47:01 - floosball.leagueManager - INFO - Created 2 leagues with 24 teams
+2026-07-22 10:47:01 - floosball.application - INFO - Assigning players to teams...
+2026-07-22 10:47:01 - floosball.playerManager - INFO - Fixed contract for Briam Flumpton: term=2, termRemaining=2
+2026-07-22 10:47:01 - floosball.playerManager - INFO - Fixed contract for Gibson Gnegy: term=2, termRemaining=2
+2026-07-22 10:47:01 - floosball.playerManager - INFO - Fixed contract for Tennis O'Diaz: term=3, termRemaining=3
+2026-07-22 10:47:01 - floosball.playerManager - INFO - Fixed contract for Donna Briefs: term=2, termRemaining=2
+2026-07-22 10:47:01 - floosball.playerManager - INFO - Fixed contract for Franklin Buttrock: term=2, termRemaining=2
+2026-07-22 10:47:01 - floosball.playerManager - INFO - Fixed contract for Stocky Dipper: term=1, termRemaining=1
+2026-07-22 10:47:01 - floosball.playerManager - INFO - Fixed contract for Paulo Staplegun: term=3, termRemaining=3
+2026-07-22 10:47:01 - floosball.playerManager - INFO - Fixed contract for Jules Courtenay: term=3, termRemaining=3
+2026-07-22 10:47:01 - floosball.playerManager - INFO - Fixed contract for Tommy Cardboard: term=3, termRemaining=3
+2026-07-22 10:47:01 - floosball.playerManager - INFO - Fixed contract for Killtron Kingsley: term=2, termRemaining=2
+2026-07-22 10:47:01 - floosball.playerManager - INFO - Fixed contract for Chainsaw Bradley: term=1, termRemaining=1
+2026-07-22 10:47:01 - floosball.playerManager - INFO - Fixed contract state for 11 players during team assignment
+2026-07-22 10:47:01 - floosball.playerManager - INFO - Restored 42 prospects to team pipelines
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Classics already has 2 WRs, cannot assign Sylvester Howard-Howard
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Melons already has 2 WRs, cannot assign Fenwick Keetes
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Jetskis already has 2 WRs, cannot assign Cottan Jean
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Bachelorettes already has 2 WRs, cannot assign Norway Samerston
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Rhyme already has 2 WRs, cannot assign Ordinary Cornetto
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Residents already has 2 WRs, cannot assign Lul Diggle
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Moonlight already has 2 WRs, cannot assign Chi Chi Eichelberger
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Cranes already has 2 WRs, cannot assign Vicky Wales
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Oysters already has 2 WRs, cannot assign Hermundo Lowell
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Caddies already has 2 WRs, cannot assign Gootsy Porkins
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Sand Dollars already has 2 WRs, cannot assign Jacon Wheelie
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Rhyme already has 2 WRs, cannot assign Rebecca Backtalk
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Broads already has 2 WRs, cannot assign Lily Goodchild
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Strangers already has 2 WRs, cannot assign Drunk Executioner
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Caddies already has 2 WRs, cannot assign Rhodes Alltime
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Drivers already has 2 WRs, cannot assign Casio Foxtrot
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Rocks already has 2 WRs, cannot assign Alvin DeTamble
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Pinecones already has 2 WRs, cannot assign Hannibal Truth
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Drivers already has 2 WRs, cannot assign Garfield Burlingame
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Sand Dollars already has 2 WRs, cannot assign Martha Fright
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Slippers already has 2 WRs, cannot assign Wet Kevin
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Classics already has 2 WRs, cannot assign Jamie Bassclef
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Oysters already has 2 WRs, cannot assign Elijah Pipe-Maxwell
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Beans already has 2 WRs, cannot assign Swap Dreamy
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Moonlight already has 2 WRs, cannot assign Grand Preacher Sighard
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Dry Heat already has 2 WRs, cannot assign Riverdale Dreamcast
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Slippers already has 2 WRs, cannot assign Antlers Glamrock
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Melons already has 2 WRs, cannot assign Bonkie Spunch
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Rocks already has 2 WRs, cannot assign Indiana Good
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Blouses already has 2 WRs, cannot assign Guv Branson
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Bachelorettes already has 2 WRs, cannot assign Moberto Stangley
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Phones already has 2 WRs, cannot assign Leon Sly
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Cranes already has 2 WRs, cannot assign Ashley Beetlunk
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Babies already has 2 WRs, cannot assign Savvy Cabbages
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Phones already has 2 WRs, cannot assign Georgetta Wickerbottom
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Dry Heat already has 2 WRs, cannot assign Loretta Brioche Jr.
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Pinecones already has 2 WRs, cannot assign Dorian Handness Jr.
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Strangers already has 2 WRs, cannot assign Pweston
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Blouses already has 2 WRs, cannot assign Orville Duckey
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Babies already has 2 WRs, cannot assign Ivy Linguine
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Beans already has 2 WRs, cannot assign Zealous Tiger
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Lattes already has 2 WRs, cannot assign Winslow Jormp
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Normals already has 2 WRs, cannot assign Ace Buttehole
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Jetskis already has 2 WRs, cannot assign Charlotte Ramsbottom
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Broads already has 2 WRs, cannot assign Billie Muzzles Jr.
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Residents already has 2 WRs, cannot assign Winnipeg Kennedy
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Normals already has 2 WRs, cannot assign Puritan Frederick Jr.
+2026-07-22 10:47:01 - floosball.playerManager - WARNING - Team Lattes already has 2 WRs, cannot assign Moop Eclaire
+2026-07-22 10:47:01 - floosball.playerManager - INFO - Assigned 96 players to team rosters, 69 free agents identified
+2026-07-22 10:47:01 - floosball.application - INFO - Draft check: 0/24 teams have empty rosters. Needs draft: False
+2026-07-22 10:47:01 - floosball.application - INFO - Assigning personality traits...
+2026-07-22 10:47:01 - floosball.application - INFO - Personality assigned: 324 players (118 base, 184 common variants, 22 rare variants), 28 quirked
+2026-07-22 10:47:01 - floosball.application - INFO -   → rare variants in league: alien, android, fossil, ghost, knight, mystic, poetic, sleepwalker, time_traveler
+2026-07-22 10:47:01 - floosball.application - INFO - Initializing teams with rosters...
+2026-07-22 10:47:01 - floosball.team_manager - INFO - Assigned offense tiers for all teams
+2026-07-22 10:47:01 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-07-22 10:47:01 - floosball.team_manager - INFO - Avatar pre-generation complete: 0 new, 24 cached
+2026-07-22 10:47:01 - floosball.team_manager - INFO - Initialized 24 teams
+2026-07-22 10:47:01 - floosball.application - INFO - Calculating initial ELO ratings...
+2026-07-22 10:47:01 - floosball.team_manager - INFO - Calculating new ELO ratings for all teams
+2026-07-22 10:47:01 - floosball.team_manager - INFO - ELO ratings updated for 24 teams (mean rating: 85)
+2026-07-22 10:47:01 - floosball.playerManager - INFO - Saving player data to database
+2026-07-22 10:47:01 - floosball.playerManager - INFO - Saved 531 players to database (255 active, 276 retired)
+2026-07-22 10:47:01 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 69 free agents, 0 retired, 276 null teams, 0 errors
+2026-07-22 10:47:01 - floosball.leagueManager - INFO - Saved league data for 2 leagues
+2026-07-22 10:47:01 - floosball.team_manager - INFO - Saved 24 teams to database
+2026-07-22 10:47:01 - floosball.record_manager - INFO - Saved 50 records to database
+2026-07-22 10:47:01 - floosball.application - INFO - League initialization complete
+2026-07-22 10:47:08 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-22 10:47:09 - floosball.database - INFO -   Migration: added players.team_resign_count
+2026-07-22 10:47:09 - floosball.database - INFO -   Migration: ensured showcase_slots table
+2026-07-22 10:47:09 - floosball.database - WARNING -   Migration: coaches.team_id drop skipped: (sqlite3.OperationalError) error in table coaches after drop column: unknown column "team_id" in foreign key definition
+[SQL: ALTER TABLE coaches DROP COLUMN team_id]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-07-22 10:47:09 - floosball.database - INFO -   Migration: ensured uq_teams_coach_id (one coach per team)
+2026-07-22 10:47:09 - floosball.database - INFO -   Migration: created play_reactions table
+2026-07-22 10:47:09 - floosball.database - INFO -   Migration: added equipped_cards.slot
+2026-07-22 10:47:09 - floosball.database - INFO -   Migration: created uq_equipped_card_slot_pos index
+2026-07-22 10:47:09 - floosball.database - INFO -   Migration: added player_attributes.true_skill_speed
+2026-07-22 10:47:09 - floosball.database - INFO -   Migration: added player_attributes.true_skill_hands
+2026-07-22 10:47:09 - floosball.database - INFO -   Migration: added player_attributes.true_skill_reach
+2026-07-22 10:47:09 - floosball.database - INFO -   Migration: added player_attributes.true_skill_agility
+2026-07-22 10:47:09 - floosball.database - INFO -   Migration: added player_attributes.true_skill_power
+2026-07-22 10:47:09 - floosball.database - INFO -   Migration: added player_attributes.true_skill_arm_strength
+2026-07-22 10:47:09 - floosball.database - INFO -   Migration: added player_attributes.true_skill_accuracy
+2026-07-22 10:47:09 - floosball.database - INFO -   Migration: added player_attributes.true_skill_leg_strength
+2026-07-22 10:47:09 - floosball.database - INFO -   Migration: app_settings table ensured with default rows
+2026-07-22 10:47:09 - floosball.database - INFO -   Migration: ensured spectator_progress table
+2026-07-22 10:47:09 - floosball.database - INFO -   Migration: ensured supporter_dividends table
+2026-07-22 10:47:09 - floosball.database - INFO -   Migration: ensured award_votes + hof_ballot_entries tables
+2026-07-22 10:47:09 - floosball.database - INFO -   Migration: ensured team_facilities table
+2026-07-22 10:47:09 - floosball.database - INFO -   Migration: ensured pending_names table
+2026-07-22 10:47:09 - floosball.database - INFO -   Migration: ensured facility_projects + team_treasury + upkeep_funded + facility_votes
+2026-07-22 10:47:09 - floosball.database - INFO -   Migration: replaced 'random' powerup slugs in pending_rewards
+2026-07-22 10:47:09 - floosball.database - INFO -   Migration: added games.format_state
+2026-07-22 10:47:09 - floosball.database - INFO -   Backfill: fixing 2684 player_season_stats rows with NULL team_id
+2026-07-22 10:47:09 - floosball.database - INFO -   Backfill: fixed 0 rows, 2684 still NULL (no game data)
+2026-07-22 10:47:09 - floosball.database - INFO -   Backfill diagnostic: game_player_stats has 53106 rows
+2026-07-22 10:47:09 - floosball.database - INFO -   Backfill diagnostic: sample passing_stats = {"att": 0, "comp": 0, "compPerc": 0.0, "missedPass": 0, "tds": 0, "ints": 0, "yards": 0, "ypc": 0.0,
+2026-07-22 10:47:09 - floosball.database - INFO -   Backfill: no empty rows found. Total PSS rows: 4812
+2026-07-22 10:47:09 - floosball.database - INFO -   Backfill: sample PSS row: passing_yards=4703, rushing_yards=0, receiving_yards=0, passing_stats={"att": 1165, "comp": 584, "compPerc": 50, "missedPass": 514, "tds": 7, "ints": 
+2026-07-22 10:47:09 - floosball.config - INFO - Cached configuration from config.json
+2026-07-22 10:47:09 - floosball.database - INFO - Seeded 0 new names from config into unused_names pool (skipped 435 already in use by coaches/players)
+2026-07-22 10:47:09 - floosball.database - INFO - Database initialized at /var/folders/31/3g7nbpjs6b15vl_vrn6xdkj80000gn/T/floos_simcheck3_sft7b62s/floosball.db
+2026-07-22 10:47:09 - floosball.application - INFO - Initializing FloosballApplication
+2026-07-22 10:47:09 - floosball.playerManager - INFO - PlayerManager using DATABASE storage
+2026-07-22 10:47:09 - floosball.playerManager - INFO - PlayerManager initialized
+2026-07-22 10:47:09 - floosball.team_manager - INFO - TeamManager using DATABASE storage
+2026-07-22 10:47:09 - floosball.leagueManager - INFO - LeagueManager using DATABASE storage
+2026-07-22 10:47:09 - floosball.leagueManager - INFO - LeagueManager initialized
+2026-07-22 10:47:09 - floosball.record_manager - INFO - RecordManager using DATABASE storage
+2026-07-22 10:47:09 - floosball.personalityReactionEngine - INFO - Loaded 28 personalities, 17 quirks, 247 hometowns, 10 favorite categories
+2026-07-22 10:47:09 - floosball.personalityManager - INFO - PersonalityManager initialized
+2026-07-22 10:47:09 - floosball.application - INFO - All managers using shared database session to prevent locking
+2026-07-22 10:47:09 - floosball.seasonManager - INFO - SeasonManager using DATABASE storage
+2026-07-22 10:47:09 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-22 10:47:09 - floosball.seasonManager - INFO - SeasonManager initialized
+2026-07-22 10:47:09 - floosball.application - INFO - Registered all managers with service container
+2026-07-22 10:47:09 - floosball.application - INFO - FloosballApplication initialized successfully
+2026-07-22 10:47:09 - floosball.application - INFO - Initializing league system
+2026-07-22 10:47:09 - floosball.timingManager - INFO - Timing mode changed to fast
+2026-07-22 10:47:09 - floosball.seasonManager - INFO - Season timing mode set to fast
+2026-07-22 10:47:09 - floosball.application - INFO - Application timing mode set to fast
+2026-07-22 10:47:09 - floosball.record_manager - INFO - Loaded 64 records from database
+2026-07-22 10:47:09 - floosball.application - INFO - Setting up players...
+2026-07-22 10:47:09 - floosball.playerManager - INFO - Generating initial player pool
+2026-07-22 10:47:09 - floosball.playerManager - INFO - Found 531 players in database, loading...
+2026-07-22 10:47:10 - floosball.playerManager - INFO - Successfully loaded 531 players from database
+2026-07-22 10:47:10 - floosball.playerManager - INFO - Loaded 255 existing players from data files
+2026-07-22 10:47:10 - floosball.playerManager - INFO - Loaded 24 held (pending) names from database
+2026-07-22 10:47:10 - floosball.playerManager - INFO - Loaded 465 unused names from database
+2026-07-22 10:47:10 - floosball.application - INFO - Setting up teams...
+2026-07-22 10:47:10 - floosball.team_manager - INFO - Loaded 24 teams from database
+2026-07-22 10:47:10 - floosball.team_manager - INFO - Rebuilding rosters from 255 active players
+2026-07-22 10:47:10 - floosball.team_manager - INFO - Found players assigned to 24 teams
+2026-07-22 10:47:10 - floosball.team_manager - INFO - DEBUG: 111 players without team assignment
+2026-07-22 10:47:10 - floosball.team_manager - INFO - DEBUG: team_players keys = [11, 4, 24, 18, 20, 5, 3, 19, 13, 1, 21, 23, 10, 16, 9, 2, 14, 17, 12, 8, 15, 6, 22, 7]
+2026-07-22 10:47:10 - floosball.team_manager - INFO - DEBUG: First team roster keys: ['te', 'k', 'wr1', 'qb', 'rb', 'wr2']
+2026-07-22 10:47:10 - floosball.team_manager - INFO - Backfilled 1 jersey number(s) for Phones
+2026-07-22 10:47:10 - floosball.team_manager - INFO - Rebuilt rosters for 24/24 teams
+2026-07-22 10:47:10 - floosball.team_manager - INFO - Generated 24 teams from database
+2026-07-22 10:47:10 - floosball.team_manager - INFO - Saved 24 teams to database
+2026-07-22 10:47:10 - floosball.application - INFO - Setting up leagues...
+2026-07-22 10:47:10 - floosball.leagueManager - INFO - Creating league structure from config
+2026-07-22 10:47:10 - floosball.leagueManager - INFO - Saved 2 leagues to database
+2026-07-22 10:47:10 - floosball.leagueManager - INFO - Created 2 leagues with 24 teams
+2026-07-22 10:47:10 - floosball.application - INFO - Assigning players to teams...
+2026-07-22 10:47:10 - floosball.playerManager - INFO - Fixed contract for Briam Flumpton: term=2, termRemaining=2
+2026-07-22 10:47:10 - floosball.playerManager - INFO - Fixed contract for Gibson Gnegy: term=2, termRemaining=2
+2026-07-22 10:47:10 - floosball.playerManager - INFO - Fixed contract for Tennis O'Diaz: term=3, termRemaining=3
+2026-07-22 10:47:10 - floosball.playerManager - INFO - Fixed contract for Donna Briefs: term=2, termRemaining=2
+2026-07-22 10:47:10 - floosball.playerManager - INFO - Fixed contract for Franklin Buttrock: term=2, termRemaining=2
+2026-07-22 10:47:10 - floosball.playerManager - INFO - Fixed contract for Stocky Dipper: term=1, termRemaining=1
+2026-07-22 10:47:10 - floosball.playerManager - INFO - Fixed contract for Paulo Staplegun: term=3, termRemaining=3
+2026-07-22 10:47:10 - floosball.playerManager - INFO - Fixed contract for Jules Courtenay: term=3, termRemaining=3
+2026-07-22 10:47:10 - floosball.playerManager - INFO - Fixed contract for Tommy Cardboard: term=3, termRemaining=3
+2026-07-22 10:47:10 - floosball.playerManager - INFO - Fixed contract for Killtron Kingsley: term=2, termRemaining=2
+2026-07-22 10:47:10 - floosball.playerManager - INFO - Fixed contract for Chainsaw Bradley: term=1, termRemaining=1
+2026-07-22 10:47:10 - floosball.playerManager - INFO - Fixed contract state for 11 players during team assignment
+2026-07-22 10:47:10 - floosball.playerManager - INFO - Restored 42 prospects to team pipelines
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Classics already has 2 WRs, cannot assign Sylvester Howard-Howard
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Melons already has 2 WRs, cannot assign Fenwick Keetes
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Jetskis already has 2 WRs, cannot assign Cottan Jean
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Bachelorettes already has 2 WRs, cannot assign Norway Samerston
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Rhyme already has 2 WRs, cannot assign Ordinary Cornetto
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Residents already has 2 WRs, cannot assign Lul Diggle
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Moonlight already has 2 WRs, cannot assign Chi Chi Eichelberger
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Cranes already has 2 WRs, cannot assign Vicky Wales
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Oysters already has 2 WRs, cannot assign Hermundo Lowell
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Caddies already has 2 WRs, cannot assign Gootsy Porkins
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Sand Dollars already has 2 WRs, cannot assign Jacon Wheelie
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Rhyme already has 2 WRs, cannot assign Rebecca Backtalk
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Broads already has 2 WRs, cannot assign Lily Goodchild
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Strangers already has 2 WRs, cannot assign Drunk Executioner
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Caddies already has 2 WRs, cannot assign Rhodes Alltime
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Drivers already has 2 WRs, cannot assign Casio Foxtrot
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Rocks already has 2 WRs, cannot assign Alvin DeTamble
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Pinecones already has 2 WRs, cannot assign Hannibal Truth
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Drivers already has 2 WRs, cannot assign Garfield Burlingame
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Sand Dollars already has 2 WRs, cannot assign Martha Fright
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Slippers already has 2 WRs, cannot assign Wet Kevin
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Classics already has 2 WRs, cannot assign Jamie Bassclef
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Oysters already has 2 WRs, cannot assign Elijah Pipe-Maxwell
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Beans already has 2 WRs, cannot assign Swap Dreamy
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Moonlight already has 2 WRs, cannot assign Grand Preacher Sighard
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Dry Heat already has 2 WRs, cannot assign Riverdale Dreamcast
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Slippers already has 2 WRs, cannot assign Antlers Glamrock
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Melons already has 2 WRs, cannot assign Bonkie Spunch
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Rocks already has 2 WRs, cannot assign Indiana Good
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Blouses already has 2 WRs, cannot assign Guv Branson
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Bachelorettes already has 2 WRs, cannot assign Moberto Stangley
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Phones already has 2 WRs, cannot assign Leon Sly
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Cranes already has 2 WRs, cannot assign Ashley Beetlunk
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Babies already has 2 WRs, cannot assign Savvy Cabbages
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Phones already has 2 WRs, cannot assign Georgetta Wickerbottom
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Dry Heat already has 2 WRs, cannot assign Loretta Brioche Jr.
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Pinecones already has 2 WRs, cannot assign Dorian Handness Jr.
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Strangers already has 2 WRs, cannot assign Pweston
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Blouses already has 2 WRs, cannot assign Orville Duckey
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Babies already has 2 WRs, cannot assign Ivy Linguine
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Beans already has 2 WRs, cannot assign Zealous Tiger
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Lattes already has 2 WRs, cannot assign Winslow Jormp
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Normals already has 2 WRs, cannot assign Ace Buttehole
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Jetskis already has 2 WRs, cannot assign Charlotte Ramsbottom
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Broads already has 2 WRs, cannot assign Billie Muzzles Jr.
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Residents already has 2 WRs, cannot assign Winnipeg Kennedy
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Normals already has 2 WRs, cannot assign Puritan Frederick Jr.
+2026-07-22 10:47:10 - floosball.playerManager - WARNING - Team Lattes already has 2 WRs, cannot assign Moop Eclaire
+2026-07-22 10:47:10 - floosball.playerManager - INFO - Assigned 96 players to team rosters, 69 free agents identified
+2026-07-22 10:47:10 - floosball.application - INFO - Draft check: 0/24 teams have empty rosters. Needs draft: False
+2026-07-22 10:47:10 - floosball.application - INFO - Assigning personality traits...
+2026-07-22 10:47:10 - floosball.application - INFO - Personality assigned: 324 players (118 base, 184 common variants, 22 rare variants), 28 quirked
+2026-07-22 10:47:10 - floosball.application - INFO -   → rare variants in league: alien, android, fossil, ghost, knight, mystic, poetic, sleepwalker, time_traveler
+2026-07-22 10:47:10 - floosball.application - INFO - Initializing teams with rosters...
+2026-07-22 10:47:10 - floosball.team_manager - INFO - Assigned offense tiers for all teams
+2026-07-22 10:47:10 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-07-22 10:47:10 - floosball.team_manager - INFO - Avatar pre-generation complete: 0 new, 24 cached
+2026-07-22 10:47:10 - floosball.team_manager - INFO - Initialized 24 teams
+2026-07-22 10:47:10 - floosball.application - INFO - Calculating initial ELO ratings...
+2026-07-22 10:47:10 - floosball.team_manager - INFO - Calculating new ELO ratings for all teams
+2026-07-22 10:47:10 - floosball.team_manager - INFO - ELO ratings updated for 24 teams (mean rating: 85)
+2026-07-22 10:47:10 - floosball.playerManager - INFO - Saving player data to database
+2026-07-22 10:47:10 - floosball.playerManager - INFO - Saved 531 players to database (255 active, 276 retired)
+2026-07-22 10:47:10 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 69 free agents, 0 retired, 276 null teams, 0 errors
+2026-07-22 10:47:10 - floosball.leagueManager - INFO - Saved league data for 2 leagues
+2026-07-22 10:47:10 - floosball.team_manager - INFO - Saved 24 teams to database
+2026-07-22 10:47:10 - floosball.record_manager - INFO - Saved 50 records to database
+2026-07-22 10:47:10 - floosball.application - INFO - League initialization complete
+2026-07-22 10:47:17 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-22 10:47:17 - floosball.database - INFO -   Migration: added players.team_resign_count
+2026-07-22 10:47:17 - floosball.database - INFO -   Migration: ensured showcase_slots table
+2026-07-22 10:47:17 - floosball.database - WARNING -   Migration: coaches.team_id drop skipped: (sqlite3.OperationalError) error in table coaches after drop column: unknown column "team_id" in foreign key definition
+[SQL: ALTER TABLE coaches DROP COLUMN team_id]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-07-22 10:47:17 - floosball.database - INFO -   Migration: ensured uq_teams_coach_id (one coach per team)
+2026-07-22 10:47:17 - floosball.database - INFO -   Migration: created play_reactions table
+2026-07-22 10:47:17 - floosball.database - INFO -   Migration: added equipped_cards.slot
+2026-07-22 10:47:17 - floosball.database - INFO -   Migration: created uq_equipped_card_slot_pos index
+2026-07-22 10:47:17 - floosball.database - INFO -   Migration: added player_attributes.true_skill_speed
+2026-07-22 10:47:17 - floosball.database - INFO -   Migration: added player_attributes.true_skill_hands
+2026-07-22 10:47:17 - floosball.database - INFO -   Migration: added player_attributes.true_skill_reach
+2026-07-22 10:47:17 - floosball.database - INFO -   Migration: added player_attributes.true_skill_agility
+2026-07-22 10:47:17 - floosball.database - INFO -   Migration: added player_attributes.true_skill_power
+2026-07-22 10:47:17 - floosball.database - INFO -   Migration: added player_attributes.true_skill_arm_strength
+2026-07-22 10:47:17 - floosball.database - INFO -   Migration: added player_attributes.true_skill_accuracy
+2026-07-22 10:47:17 - floosball.database - INFO -   Migration: added player_attributes.true_skill_leg_strength
+2026-07-22 10:47:17 - floosball.database - INFO -   Migration: app_settings table ensured with default rows
+2026-07-22 10:47:17 - floosball.database - INFO -   Migration: ensured spectator_progress table
+2026-07-22 10:47:17 - floosball.database - INFO -   Migration: ensured supporter_dividends table
+2026-07-22 10:47:17 - floosball.database - INFO -   Migration: ensured award_votes + hof_ballot_entries tables
+2026-07-22 10:47:17 - floosball.database - INFO -   Migration: ensured team_facilities table
+2026-07-22 10:47:17 - floosball.database - INFO -   Migration: ensured pending_names table
+2026-07-22 10:47:17 - floosball.database - INFO -   Migration: ensured facility_projects + team_treasury + upkeep_funded + facility_votes
+2026-07-22 10:47:17 - floosball.database - INFO -   Migration: replaced 'random' powerup slugs in pending_rewards
+2026-07-22 10:47:17 - floosball.database - INFO -   Migration: added games.format_state
+2026-07-22 10:47:17 - floosball.database - INFO -   Backfill: fixing 2684 player_season_stats rows with NULL team_id
+2026-07-22 10:47:18 - floosball.database - INFO -   Backfill: fixed 0 rows, 2684 still NULL (no game data)
+2026-07-22 10:47:18 - floosball.database - INFO -   Backfill diagnostic: game_player_stats has 53106 rows
+2026-07-22 10:47:18 - floosball.database - INFO -   Backfill diagnostic: sample passing_stats = {"att": 0, "comp": 0, "compPerc": 0.0, "missedPass": 0, "tds": 0, "ints": 0, "yards": 0, "ypc": 0.0,
+2026-07-22 10:47:18 - floosball.database - INFO -   Backfill: no empty rows found. Total PSS rows: 4812
+2026-07-22 10:47:18 - floosball.database - INFO -   Backfill: sample PSS row: passing_yards=4703, rushing_yards=0, receiving_yards=0, passing_stats={"att": 1165, "comp": 584, "compPerc": 50, "missedPass": 514, "tds": 7, "ints": 
+2026-07-22 10:47:18 - floosball.config - INFO - Cached configuration from config.json
+2026-07-22 10:47:18 - floosball.database - INFO - Seeded 0 new names from config into unused_names pool (skipped 435 already in use by coaches/players)
+2026-07-22 10:47:18 - floosball.database - INFO - Database initialized at /var/folders/31/3g7nbpjs6b15vl_vrn6xdkj80000gn/T/floos_simcheck3_5mmqe3ek/floosball.db
+2026-07-22 10:47:18 - floosball.application - INFO - Initializing FloosballApplication
+2026-07-22 10:47:18 - floosball.playerManager - INFO - PlayerManager using DATABASE storage
+2026-07-22 10:47:18 - floosball.playerManager - INFO - PlayerManager initialized
+2026-07-22 10:47:18 - floosball.team_manager - INFO - TeamManager using DATABASE storage
+2026-07-22 10:47:18 - floosball.leagueManager - INFO - LeagueManager using DATABASE storage
+2026-07-22 10:47:18 - floosball.leagueManager - INFO - LeagueManager initialized
+2026-07-22 10:47:18 - floosball.record_manager - INFO - RecordManager using DATABASE storage
+2026-07-22 10:47:18 - floosball.personalityReactionEngine - INFO - Loaded 28 personalities, 17 quirks, 247 hometowns, 10 favorite categories
+2026-07-22 10:47:18 - floosball.personalityManager - INFO - PersonalityManager initialized
+2026-07-22 10:47:18 - floosball.application - INFO - All managers using shared database session to prevent locking
+2026-07-22 10:47:18 - floosball.seasonManager - INFO - SeasonManager using DATABASE storage
+2026-07-22 10:47:18 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-22 10:47:18 - floosball.seasonManager - INFO - SeasonManager initialized
+2026-07-22 10:47:18 - floosball.application - INFO - Registered all managers with service container
+2026-07-22 10:47:18 - floosball.application - INFO - FloosballApplication initialized successfully
+2026-07-22 10:47:18 - floosball.application - INFO - Initializing league system
+2026-07-22 10:47:18 - floosball.timingManager - INFO - Timing mode changed to fast
+2026-07-22 10:47:18 - floosball.seasonManager - INFO - Season timing mode set to fast
+2026-07-22 10:47:18 - floosball.application - INFO - Application timing mode set to fast
+2026-07-22 10:47:18 - floosball.record_manager - INFO - Loaded 64 records from database
+2026-07-22 10:47:18 - floosball.application - INFO - Setting up players...
+2026-07-22 10:47:18 - floosball.playerManager - INFO - Generating initial player pool
+2026-07-22 10:47:18 - floosball.playerManager - INFO - Found 531 players in database, loading...
+2026-07-22 10:47:18 - floosball.playerManager - INFO - Successfully loaded 531 players from database
+2026-07-22 10:47:18 - floosball.playerManager - INFO - Loaded 255 existing players from data files
+2026-07-22 10:47:18 - floosball.playerManager - INFO - Loaded 24 held (pending) names from database
+2026-07-22 10:47:18 - floosball.playerManager - INFO - Loaded 465 unused names from database
+2026-07-22 10:47:18 - floosball.application - INFO - Setting up teams...
+2026-07-22 10:47:18 - floosball.team_manager - INFO - Loaded 24 teams from database
+2026-07-22 10:47:18 - floosball.team_manager - INFO - Rebuilding rosters from 255 active players
+2026-07-22 10:47:18 - floosball.team_manager - INFO - Found players assigned to 24 teams
+2026-07-22 10:47:18 - floosball.team_manager - INFO - DEBUG: 111 players without team assignment
+2026-07-22 10:47:18 - floosball.team_manager - INFO - DEBUG: team_players keys = [11, 4, 24, 18, 20, 5, 3, 19, 13, 1, 21, 23, 10, 16, 9, 2, 14, 17, 12, 8, 15, 6, 22, 7]
+2026-07-22 10:47:18 - floosball.team_manager - INFO - DEBUG: First team roster keys: ['te', 'k', 'wr1', 'qb', 'rb', 'wr2']
+2026-07-22 10:47:18 - floosball.team_manager - INFO - Backfilled 1 jersey number(s) for Phones
+2026-07-22 10:47:18 - floosball.team_manager - INFO - Rebuilt rosters for 24/24 teams
+2026-07-22 10:47:18 - floosball.team_manager - INFO - Generated 24 teams from database
+2026-07-22 10:47:18 - floosball.team_manager - INFO - Saved 24 teams to database
+2026-07-22 10:47:18 - floosball.application - INFO - Setting up leagues...
+2026-07-22 10:47:18 - floosball.leagueManager - INFO - Creating league structure from config
+2026-07-22 10:47:18 - floosball.leagueManager - INFO - Saved 2 leagues to database
+2026-07-22 10:47:18 - floosball.leagueManager - INFO - Created 2 leagues with 24 teams
+2026-07-22 10:47:18 - floosball.application - INFO - Assigning players to teams...
+2026-07-22 10:47:18 - floosball.playerManager - INFO - Fixed contract for Briam Flumpton: term=2, termRemaining=2
+2026-07-22 10:47:18 - floosball.playerManager - INFO - Fixed contract for Gibson Gnegy: term=2, termRemaining=2
+2026-07-22 10:47:18 - floosball.playerManager - INFO - Fixed contract for Tennis O'Diaz: term=3, termRemaining=3
+2026-07-22 10:47:18 - floosball.playerManager - INFO - Fixed contract for Donna Briefs: term=2, termRemaining=2
+2026-07-22 10:47:18 - floosball.playerManager - INFO - Fixed contract for Franklin Buttrock: term=2, termRemaining=2
+2026-07-22 10:47:18 - floosball.playerManager - INFO - Fixed contract for Stocky Dipper: term=1, termRemaining=1
+2026-07-22 10:47:18 - floosball.playerManager - INFO - Fixed contract for Paulo Staplegun: term=3, termRemaining=3
+2026-07-22 10:47:18 - floosball.playerManager - INFO - Fixed contract for Jules Courtenay: term=3, termRemaining=3
+2026-07-22 10:47:18 - floosball.playerManager - INFO - Fixed contract for Tommy Cardboard: term=3, termRemaining=3
+2026-07-22 10:47:18 - floosball.playerManager - INFO - Fixed contract for Killtron Kingsley: term=2, termRemaining=2
+2026-07-22 10:47:18 - floosball.playerManager - INFO - Fixed contract for Chainsaw Bradley: term=1, termRemaining=1
+2026-07-22 10:47:18 - floosball.playerManager - INFO - Fixed contract state for 11 players during team assignment
+2026-07-22 10:47:18 - floosball.playerManager - INFO - Restored 42 prospects to team pipelines
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Classics already has 2 WRs, cannot assign Sylvester Howard-Howard
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Melons already has 2 WRs, cannot assign Fenwick Keetes
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Jetskis already has 2 WRs, cannot assign Cottan Jean
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Bachelorettes already has 2 WRs, cannot assign Norway Samerston
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Rhyme already has 2 WRs, cannot assign Ordinary Cornetto
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Residents already has 2 WRs, cannot assign Lul Diggle
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Moonlight already has 2 WRs, cannot assign Chi Chi Eichelberger
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Cranes already has 2 WRs, cannot assign Vicky Wales
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Oysters already has 2 WRs, cannot assign Hermundo Lowell
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Caddies already has 2 WRs, cannot assign Gootsy Porkins
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Sand Dollars already has 2 WRs, cannot assign Jacon Wheelie
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Rhyme already has 2 WRs, cannot assign Rebecca Backtalk
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Broads already has 2 WRs, cannot assign Lily Goodchild
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Strangers already has 2 WRs, cannot assign Drunk Executioner
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Caddies already has 2 WRs, cannot assign Rhodes Alltime
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Drivers already has 2 WRs, cannot assign Casio Foxtrot
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Rocks already has 2 WRs, cannot assign Alvin DeTamble
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Pinecones already has 2 WRs, cannot assign Hannibal Truth
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Drivers already has 2 WRs, cannot assign Garfield Burlingame
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Sand Dollars already has 2 WRs, cannot assign Martha Fright
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Slippers already has 2 WRs, cannot assign Wet Kevin
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Classics already has 2 WRs, cannot assign Jamie Bassclef
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Oysters already has 2 WRs, cannot assign Elijah Pipe-Maxwell
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Beans already has 2 WRs, cannot assign Swap Dreamy
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Moonlight already has 2 WRs, cannot assign Grand Preacher Sighard
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Dry Heat already has 2 WRs, cannot assign Riverdale Dreamcast
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Slippers already has 2 WRs, cannot assign Antlers Glamrock
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Melons already has 2 WRs, cannot assign Bonkie Spunch
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Rocks already has 2 WRs, cannot assign Indiana Good
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Blouses already has 2 WRs, cannot assign Guv Branson
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Bachelorettes already has 2 WRs, cannot assign Moberto Stangley
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Phones already has 2 WRs, cannot assign Leon Sly
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Cranes already has 2 WRs, cannot assign Ashley Beetlunk
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Babies already has 2 WRs, cannot assign Savvy Cabbages
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Phones already has 2 WRs, cannot assign Georgetta Wickerbottom
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Dry Heat already has 2 WRs, cannot assign Loretta Brioche Jr.
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Pinecones already has 2 WRs, cannot assign Dorian Handness Jr.
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Strangers already has 2 WRs, cannot assign Pweston
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Blouses already has 2 WRs, cannot assign Orville Duckey
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Babies already has 2 WRs, cannot assign Ivy Linguine
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Beans already has 2 WRs, cannot assign Zealous Tiger
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Lattes already has 2 WRs, cannot assign Winslow Jormp
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Normals already has 2 WRs, cannot assign Ace Buttehole
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Jetskis already has 2 WRs, cannot assign Charlotte Ramsbottom
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Broads already has 2 WRs, cannot assign Billie Muzzles Jr.
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Residents already has 2 WRs, cannot assign Winnipeg Kennedy
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Normals already has 2 WRs, cannot assign Puritan Frederick Jr.
+2026-07-22 10:47:18 - floosball.playerManager - WARNING - Team Lattes already has 2 WRs, cannot assign Moop Eclaire
+2026-07-22 10:47:18 - floosball.playerManager - INFO - Assigned 96 players to team rosters, 69 free agents identified
+2026-07-22 10:47:18 - floosball.application - INFO - Draft check: 0/24 teams have empty rosters. Needs draft: False
+2026-07-22 10:47:18 - floosball.application - INFO - Assigning personality traits...
+2026-07-22 10:47:18 - floosball.application - INFO - Personality assigned: 324 players (118 base, 184 common variants, 22 rare variants), 28 quirked
+2026-07-22 10:47:18 - floosball.application - INFO -   → rare variants in league: alien, android, fossil, ghost, knight, mystic, poetic, sleepwalker, time_traveler
+2026-07-22 10:47:18 - floosball.application - INFO - Initializing teams with rosters...
+2026-07-22 10:47:18 - floosball.team_manager - INFO - Assigned offense tiers for all teams
+2026-07-22 10:47:18 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-07-22 10:47:18 - floosball.team_manager - INFO - Avatar pre-generation complete: 0 new, 24 cached
+2026-07-22 10:47:18 - floosball.team_manager - INFO - Initialized 24 teams
+2026-07-22 10:47:18 - floosball.application - INFO - Calculating initial ELO ratings...
+2026-07-22 10:47:18 - floosball.team_manager - INFO - Calculating new ELO ratings for all teams
+2026-07-22 10:47:18 - floosball.team_manager - INFO - ELO ratings updated for 24 teams (mean rating: 85)
+2026-07-22 10:47:18 - floosball.playerManager - INFO - Saving player data to database
+2026-07-22 10:47:19 - floosball.playerManager - INFO - Saved 531 players to database (255 active, 276 retired)
+2026-07-22 10:47:19 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 69 free agents, 0 retired, 276 null teams, 0 errors
+2026-07-22 10:47:19 - floosball.leagueManager - INFO - Saved league data for 2 leagues
+2026-07-22 10:47:19 - floosball.team_manager - INFO - Saved 24 teams to database
+2026-07-22 10:47:19 - floosball.record_manager - INFO - Saved 50 records to database
+2026-07-22 10:47:19 - floosball.application - INFO - League initialization complete
+2026-07-22 10:48:03 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-22 10:48:03 - floosball.database - INFO -   Migration: added players.team_resign_count
+2026-07-22 10:48:03 - floosball.database - INFO -   Migration: ensured showcase_slots table
+2026-07-22 10:48:03 - floosball.database - WARNING -   Migration: coaches.team_id drop skipped: (sqlite3.OperationalError) error in table coaches after drop column: unknown column "team_id" in foreign key definition
+[SQL: ALTER TABLE coaches DROP COLUMN team_id]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-07-22 10:48:03 - floosball.database - INFO -   Migration: ensured uq_teams_coach_id (one coach per team)
+2026-07-22 10:48:03 - floosball.database - INFO -   Migration: created play_reactions table
+2026-07-22 10:48:03 - floosball.database - INFO -   Migration: added equipped_cards.slot
+2026-07-22 10:48:03 - floosball.database - INFO -   Migration: created uq_equipped_card_slot_pos index
+2026-07-22 10:48:03 - floosball.database - INFO -   Migration: added player_attributes.true_skill_speed
+2026-07-22 10:48:03 - floosball.database - INFO -   Migration: added player_attributes.true_skill_hands
+2026-07-22 10:48:03 - floosball.database - INFO -   Migration: added player_attributes.true_skill_reach
+2026-07-22 10:48:03 - floosball.database - INFO -   Migration: added player_attributes.true_skill_agility
+2026-07-22 10:48:03 - floosball.database - INFO -   Migration: added player_attributes.true_skill_power
+2026-07-22 10:48:03 - floosball.database - INFO -   Migration: added player_attributes.true_skill_arm_strength
+2026-07-22 10:48:03 - floosball.database - INFO -   Migration: added player_attributes.true_skill_accuracy
+2026-07-22 10:48:03 - floosball.database - INFO -   Migration: added player_attributes.true_skill_leg_strength
+2026-07-22 10:48:03 - floosball.database - INFO -   Migration: app_settings table ensured with default rows
+2026-07-22 10:48:03 - floosball.database - INFO -   Migration: ensured spectator_progress table
+2026-07-22 10:48:03 - floosball.database - INFO -   Migration: ensured supporter_dividends table
+2026-07-22 10:48:03 - floosball.database - INFO -   Migration: ensured award_votes + hof_ballot_entries tables
+2026-07-22 10:48:03 - floosball.database - INFO -   Migration: ensured team_facilities table
+2026-07-22 10:48:03 - floosball.database - INFO -   Migration: ensured pending_names table
+2026-07-22 10:48:03 - floosball.database - INFO -   Migration: ensured facility_projects + team_treasury + upkeep_funded + facility_votes
+2026-07-22 10:48:03 - floosball.database - INFO -   Migration: replaced 'random' powerup slugs in pending_rewards
+2026-07-22 10:48:03 - floosball.database - INFO -   Migration: added games.format_state
+2026-07-22 10:48:03 - floosball.database - INFO -   Backfill: fixing 2684 player_season_stats rows with NULL team_id
+2026-07-22 10:48:03 - floosball.database - INFO -   Backfill: fixed 0 rows, 2684 still NULL (no game data)
+2026-07-22 10:48:03 - floosball.database - INFO -   Backfill diagnostic: game_player_stats has 53106 rows
+2026-07-22 10:48:03 - floosball.database - INFO -   Backfill diagnostic: sample passing_stats = {"att": 0, "comp": 0, "compPerc": 0.0, "missedPass": 0, "tds": 0, "ints": 0, "yards": 0, "ypc": 0.0,
+2026-07-22 10:48:04 - floosball.database - INFO -   Backfill: no empty rows found. Total PSS rows: 4812
+2026-07-22 10:48:04 - floosball.database - INFO -   Backfill: sample PSS row: passing_yards=4703, rushing_yards=0, receiving_yards=0, passing_stats={"att": 1165, "comp": 584, "compPerc": 50, "missedPass": 514, "tds": 7, "ints": 
+2026-07-22 10:48:04 - floosball.config - INFO - Cached configuration from config.json
+2026-07-22 10:48:04 - floosball.database - INFO - Seeded 0 new names from config into unused_names pool (skipped 435 already in use by coaches/players)
+2026-07-22 10:48:04 - floosball.database - INFO - Database initialized at /var/folders/31/3g7nbpjs6b15vl_vrn6xdkj80000gn/T/floos_simcheck3_u1lhbf70/floosball.db
+2026-07-22 10:48:04 - floosball.application - INFO - Initializing FloosballApplication
+2026-07-22 10:48:04 - floosball.playerManager - INFO - PlayerManager using DATABASE storage
+2026-07-22 10:48:04 - floosball.playerManager - INFO - PlayerManager initialized
+2026-07-22 10:48:04 - floosball.team_manager - INFO - TeamManager using DATABASE storage
+2026-07-22 10:48:04 - floosball.leagueManager - INFO - LeagueManager using DATABASE storage
+2026-07-22 10:48:04 - floosball.leagueManager - INFO - LeagueManager initialized
+2026-07-22 10:48:04 - floosball.record_manager - INFO - RecordManager using DATABASE storage
+2026-07-22 10:48:04 - floosball.personalityReactionEngine - INFO - Loaded 28 personalities, 17 quirks, 247 hometowns, 10 favorite categories
+2026-07-22 10:48:04 - floosball.personalityManager - INFO - PersonalityManager initialized
+2026-07-22 10:48:04 - floosball.application - INFO - All managers using shared database session to prevent locking
+2026-07-22 10:48:04 - floosball.seasonManager - INFO - SeasonManager using DATABASE storage
+2026-07-22 10:48:04 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-07-22 10:48:04 - floosball.seasonManager - INFO - SeasonManager initialized
+2026-07-22 10:48:04 - floosball.application - INFO - Registered all managers with service container
+2026-07-22 10:48:04 - floosball.application - INFO - FloosballApplication initialized successfully
+2026-07-22 10:48:04 - floosball.application - INFO - Initializing league system
+2026-07-22 10:48:04 - floosball.timingManager - INFO - Timing mode changed to fast
+2026-07-22 10:48:04 - floosball.seasonManager - INFO - Season timing mode set to fast
+2026-07-22 10:48:04 - floosball.application - INFO - Application timing mode set to fast
+2026-07-22 10:48:04 - floosball.record_manager - INFO - Loaded 64 records from database
+2026-07-22 10:48:04 - floosball.application - INFO - Setting up players...
+2026-07-22 10:48:04 - floosball.playerManager - INFO - Generating initial player pool
+2026-07-22 10:48:04 - floosball.playerManager - INFO - Found 531 players in database, loading...
+2026-07-22 10:48:04 - floosball.playerManager - INFO - Successfully loaded 531 players from database
+2026-07-22 10:48:04 - floosball.playerManager - INFO - Loaded 255 existing players from data files
+2026-07-22 10:48:04 - floosball.playerManager - INFO - Loaded 24 held (pending) names from database
+2026-07-22 10:48:04 - floosball.playerManager - INFO - Loaded 465 unused names from database
+2026-07-22 10:48:04 - floosball.application - INFO - Setting up teams...
+2026-07-22 10:48:04 - floosball.team_manager - INFO - Loaded 24 teams from database
+2026-07-22 10:48:04 - floosball.team_manager - INFO - Rebuilding rosters from 255 active players
+2026-07-22 10:48:04 - floosball.team_manager - INFO - Found players assigned to 24 teams
+2026-07-22 10:48:04 - floosball.team_manager - INFO - DEBUG: 111 players without team assignment
+2026-07-22 10:48:04 - floosball.team_manager - INFO - DEBUG: team_players keys = [11, 4, 24, 18, 20, 5, 3, 19, 13, 1, 21, 23, 10, 16, 9, 2, 14, 17, 12, 8, 15, 6, 22, 7]
+2026-07-22 10:48:04 - floosball.team_manager - INFO - DEBUG: First team roster keys: ['te', 'k', 'wr1', 'qb', 'rb', 'wr2']
+2026-07-22 10:48:04 - floosball.team_manager - INFO - Backfilled 1 jersey number(s) for Phones
+2026-07-22 10:48:04 - floosball.team_manager - INFO - Rebuilt rosters for 24/24 teams
+2026-07-22 10:48:04 - floosball.team_manager - INFO - Generated 24 teams from database
+2026-07-22 10:48:04 - floosball.team_manager - INFO - Saved 24 teams to database
+2026-07-22 10:48:04 - floosball.application - INFO - Setting up leagues...
+2026-07-22 10:48:04 - floosball.leagueManager - INFO - Creating league structure from config
+2026-07-22 10:48:04 - floosball.leagueManager - INFO - Saved 2 leagues to database
+2026-07-22 10:48:04 - floosball.leagueManager - INFO - Created 2 leagues with 24 teams
+2026-07-22 10:48:04 - floosball.application - INFO - Assigning players to teams...
+2026-07-22 10:48:04 - floosball.playerManager - INFO - Fixed contract for Briam Flumpton: term=2, termRemaining=2
+2026-07-22 10:48:04 - floosball.playerManager - INFO - Fixed contract for Gibson Gnegy: term=2, termRemaining=2
+2026-07-22 10:48:04 - floosball.playerManager - INFO - Fixed contract for Tennis O'Diaz: term=3, termRemaining=3
+2026-07-22 10:48:04 - floosball.playerManager - INFO - Fixed contract for Donna Briefs: term=2, termRemaining=2
+2026-07-22 10:48:04 - floosball.playerManager - INFO - Fixed contract for Franklin Buttrock: term=2, termRemaining=2
+2026-07-22 10:48:04 - floosball.playerManager - INFO - Fixed contract for Stocky Dipper: term=1, termRemaining=1
+2026-07-22 10:48:04 - floosball.playerManager - INFO - Fixed contract for Paulo Staplegun: term=3, termRemaining=3
+2026-07-22 10:48:04 - floosball.playerManager - INFO - Fixed contract for Jules Courtenay: term=3, termRemaining=3
+2026-07-22 10:48:04 - floosball.playerManager - INFO - Fixed contract for Tommy Cardboard: term=3, termRemaining=3
+2026-07-22 10:48:04 - floosball.playerManager - INFO - Fixed contract for Killtron Kingsley: term=2, termRemaining=2
+2026-07-22 10:48:04 - floosball.playerManager - INFO - Fixed contract for Chainsaw Bradley: term=1, termRemaining=1
+2026-07-22 10:48:04 - floosball.playerManager - INFO - Fixed contract state for 11 players during team assignment
+2026-07-22 10:48:04 - floosball.playerManager - INFO - Restored 42 prospects to team pipelines
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Classics already has 2 WRs, cannot assign Sylvester Howard-Howard
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Melons already has 2 WRs, cannot assign Fenwick Keetes
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Jetskis already has 2 WRs, cannot assign Cottan Jean
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Bachelorettes already has 2 WRs, cannot assign Norway Samerston
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Rhyme already has 2 WRs, cannot assign Ordinary Cornetto
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Residents already has 2 WRs, cannot assign Lul Diggle
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Moonlight already has 2 WRs, cannot assign Chi Chi Eichelberger
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Cranes already has 2 WRs, cannot assign Vicky Wales
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Oysters already has 2 WRs, cannot assign Hermundo Lowell
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Caddies already has 2 WRs, cannot assign Gootsy Porkins
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Sand Dollars already has 2 WRs, cannot assign Jacon Wheelie
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Rhyme already has 2 WRs, cannot assign Rebecca Backtalk
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Broads already has 2 WRs, cannot assign Lily Goodchild
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Strangers already has 2 WRs, cannot assign Drunk Executioner
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Caddies already has 2 WRs, cannot assign Rhodes Alltime
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Drivers already has 2 WRs, cannot assign Casio Foxtrot
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Rocks already has 2 WRs, cannot assign Alvin DeTamble
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Pinecones already has 2 WRs, cannot assign Hannibal Truth
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Drivers already has 2 WRs, cannot assign Garfield Burlingame
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Sand Dollars already has 2 WRs, cannot assign Martha Fright
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Slippers already has 2 WRs, cannot assign Wet Kevin
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Classics already has 2 WRs, cannot assign Jamie Bassclef
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Oysters already has 2 WRs, cannot assign Elijah Pipe-Maxwell
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Beans already has 2 WRs, cannot assign Swap Dreamy
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Moonlight already has 2 WRs, cannot assign Grand Preacher Sighard
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Dry Heat already has 2 WRs, cannot assign Riverdale Dreamcast
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Slippers already has 2 WRs, cannot assign Antlers Glamrock
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Melons already has 2 WRs, cannot assign Bonkie Spunch
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Rocks already has 2 WRs, cannot assign Indiana Good
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Blouses already has 2 WRs, cannot assign Guv Branson
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Bachelorettes already has 2 WRs, cannot assign Moberto Stangley
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Phones already has 2 WRs, cannot assign Leon Sly
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Cranes already has 2 WRs, cannot assign Ashley Beetlunk
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Babies already has 2 WRs, cannot assign Savvy Cabbages
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Phones already has 2 WRs, cannot assign Georgetta Wickerbottom
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Dry Heat already has 2 WRs, cannot assign Loretta Brioche Jr.
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Pinecones already has 2 WRs, cannot assign Dorian Handness Jr.
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Strangers already has 2 WRs, cannot assign Pweston
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Blouses already has 2 WRs, cannot assign Orville Duckey
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Babies already has 2 WRs, cannot assign Ivy Linguine
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Beans already has 2 WRs, cannot assign Zealous Tiger
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Lattes already has 2 WRs, cannot assign Winslow Jormp
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Normals already has 2 WRs, cannot assign Ace Buttehole
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Jetskis already has 2 WRs, cannot assign Charlotte Ramsbottom
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Broads already has 2 WRs, cannot assign Billie Muzzles Jr.
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Residents already has 2 WRs, cannot assign Winnipeg Kennedy
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Normals already has 2 WRs, cannot assign Puritan Frederick Jr.
+2026-07-22 10:48:04 - floosball.playerManager - WARNING - Team Lattes already has 2 WRs, cannot assign Moop Eclaire
+2026-07-22 10:48:04 - floosball.playerManager - INFO - Assigned 96 players to team rosters, 69 free agents identified
+2026-07-22 10:48:04 - floosball.application - INFO - Draft check: 0/24 teams have empty rosters. Needs draft: False
+2026-07-22 10:48:04 - floosball.application - INFO - Assigning personality traits...
+2026-07-22 10:48:04 - floosball.application - INFO - Personality assigned: 324 players (118 base, 184 common variants, 22 rare variants), 28 quirked
+2026-07-22 10:48:04 - floosball.application - INFO -   → rare variants in league: alien, android, fossil, ghost, knight, mystic, poetic, sleepwalker, time_traveler
+2026-07-22 10:48:04 - floosball.application - INFO - Initializing teams with rosters...
+2026-07-22 10:48:04 - floosball.team_manager - INFO - Assigned offense tiers for all teams
+2026-07-22 10:48:04 - floosball.team_manager - INFO - Sorted defense tiers for all teams
+2026-07-22 10:48:04 - floosball.team_manager - INFO - Avatar pre-generation complete: 0 new, 24 cached
+2026-07-22 10:48:04 - floosball.team_manager - INFO - Initialized 24 teams
+2026-07-22 10:48:04 - floosball.application - INFO - Calculating initial ELO ratings...
+2026-07-22 10:48:04 - floosball.team_manager - INFO - Calculating new ELO ratings for all teams
+2026-07-22 10:48:04 - floosball.team_manager - INFO - ELO ratings updated for 24 teams (mean rating: 85)
+2026-07-22 10:48:04 - floosball.playerManager - INFO - Saving player data to database
+2026-07-22 10:48:04 - floosball.playerManager - INFO - Saved 531 players to database (255 active, 276 retired)
+2026-07-22 10:48:04 - floosball.playerManager - INFO - Team assignment stats: 144 with teams, 69 free agents, 0 retired, 276 null teams, 0 errors
+2026-07-22 10:48:05 - floosball.leagueManager - INFO - Saved league data for 2 leagues
+2026-07-22 10:48:05 - floosball.team_manager - INFO - Saved 24 teams to database
+2026-07-22 10:48:05 - floosball.record_manager - INFO - Saved 50 records to database
+2026-07-22 10:48:05 - floosball.application - INFO - League initialization complete
+2026-07-22 11:13:07 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-22 11:13:17 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-22 11:13:18 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-22 11:13:19 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-22 11:13:52 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-22 11:14:05 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-22 11:14:06 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-07-22 11:56:56 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
