@@ -110,7 +110,8 @@ def degradeChance(differential: float) -> float:
 
 
 def pocketSequence(dropbackDepth: int, defensePassRush: float, qbMobility: float,
-                   blockingModifier: float, rng=None) -> List[Pocket]:
+                   blockingModifier: float, freeRushers: int = 0, *,
+                   rng=None) -> List[Pocket]:
     """The pocket's state AT each checkpoint, oldest first.
 
     Returns one `Pocket` per checkpoint. The first is the state the quarterback faces on
@@ -119,14 +120,44 @@ def pocketSequence(dropbackDepth: int, defensePassRush: float, qbMobility: float
 
     ⚠️ MONOTONIC: the walk only ever moves toward `COLLAPSING`, and stops there. A pocket
     that has been broken is not repaired by the next checkpoint arriving.
+
+    ⚠️ `freeRushers` IS THE BLITZ, AND IT IS A COUNT RATHER THAN A RATING. Erosion and
+    being outnumbered are different events: a strong rush wears protection down over
+    checkpoints, but an UNBLOCKED rusher is not a worse matchup, he is an immediate one.
+    Without this the model could not collapse a pocket before the second checkpoint at all
+    — one degrade step per checkpoint means `COLLAPSING` needs two of them — so a
+    quarterback always got one clean read no matter who was coming free. That is the
+    opposite of what an overload blitz does.
+    #
+    `BlitzPackage` already supplies the numerator (BASE sends none, LB and SAFETY one,
+    ALL_OUT two) and the play's protection the denominator — CLAUDE.md records that **14 of
+    the 24 pass plays leave only ONE back or TE in to block**, so being outnumbered is
+    common rather than exotic. The count is passed IN so this module stays pure and holds
+    no opinion about how the offence chose to protect.
+
+    ⚠️ Each free rusher forces one guaranteed step on the FIRST checkpoint, on top of the
+    normal roll. So one unblocked man means pressure right now, and two mean the pocket is
+    gone before the quarterback has read anybody — which is the sack that arrives "way
+    sooner" rather than the one he held the ball into. `heldTooLong` already refuses to
+    blame him for it.
     """
+    # ⚠️ `rng` IS KEYWORD-ONLY DELIBERATELY. Adding `freeRushers` ahead of it silently
+    # turned every positional `pocketSequence(d, rush, mob, blk, r)` into "four free
+    # rushers, no rng" — a Random object accepted as an int count. Six callers broke at
+    # once and the failure was a TypeError deep inside the walk rather than at the call.
+    # Forcing the keyword makes that mistake impossible to make again.
     r = rng or _random
     n = checkpointsFor(dropbackDepth)
     diff = rushDifferential(defensePassRush, qbMobility, blockingModifier)
     p = degradeChance(diff)
     out: List[Pocket] = []
     state = Pocket.CLEAN
-    for _ in range(n):
+    for step in range(n):
+        if step == 0 and freeRushers > 0:
+            for _ in range(int(freeRushers)):
+                if state is Pocket.COLLAPSING:
+                    break
+                state = Pocket(int(state) + 1)
         if state is not Pocket.COLLAPSING and r.random() < p:
             state = Pocket(int(state) + 1)
         out.append(state)

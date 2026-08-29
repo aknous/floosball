@@ -213,6 +213,64 @@ class PatienceBuysTheDEEPBall(unittest.TestCase):
         self.assertGreater(got[Decision.THROW], 0)
 
 
+class TheBlitzIsABetWithTwoFaces(unittest.TestCase):
+    """⚠️ Measured on an ALL_OUT overload (two unblocked rushers), 8,000 dropbacks a cell:
+
+        coverage intact     below average  sack 60%  |  above average  escape 67%, sack 2%
+        skeletal coverage   below average  throw 100% |  above average  throw 100%
+
+    The same call is a near-certain sack or a free completion depending only on whether the
+    coverage it stripped actually broke down — which is the real risk and reward of
+    blitzing, arrived at without either side being tuned in."""
+
+    def testAnOverloadSacksAQBWhoOwnsNothing(self):
+        r = random.Random(40)
+        tight = [{'openness': 34, 'route': t} for t in ('short', 'medium', 'long', 'deep')]
+        c = collections.Counter()
+        for _ in range(4000):
+            seq = pocket.pocketSequence(4, 84, 74, 3, freeRushers=2, rng=r)
+            c[qd.walk(seq, tight, BELOW, rng=r)['decision']] += 1
+        self.assertGreater(c[Decision.SACK] / 4000, 0.35,
+                           'an unblocked overload barely troubles a skill-less QB')
+
+    def testTheSAMEOverloadIsSurvivedByASkilledOne(self):
+        """The clearest statement of the option-count model there is: identical
+        catastrophe, opposite outcome, and the only difference is what he owns."""
+        r = random.Random(41)
+        tight = [{'openness': 34, 'route': t} for t in ('short', 'medium', 'long', 'deep')]
+        c = collections.Counter()
+        for _ in range(4000):
+            seq = pocket.pocketSequence(4, 84, 74, 3, freeRushers=2, rng=r)
+            c[qd.walk(seq, tight, ABOVE, rng=r)['decision']] += 1
+        self.assertGreater((c[Decision.ESCAPE] + c[Decision.SCRAMBLE]) / 4000, 0.5)
+        self.assertLess(c[Decision.SACK] / 4000, 0.15)
+
+    def testSKELETALCoverageFlipsItEntirely(self):
+        """`BlitzPackage` calls ALL_OUT 'massive pressure, skeletal coverage' — so on the
+        plays where the pocket dies fastest the receivers should be most open, and the bet
+        pays off instead."""
+        r = random.Random(42)
+        wide = [{'openness': 72, 'route': t} for t in ('short', 'medium', 'long', 'deep')]
+        for qb in (BELOW, ABOVE):
+            c = collections.Counter()
+            for _ in range(2000):
+                seq = pocket.pocketSequence(4, 84, 74, 3, freeRushers=2, rng=r)
+                c[qd.walk(seq, wide, qb, rng=r)['decision']] += 1
+            self.assertGreater(c[Decision.THROW] / 2000, 0.8)
+
+    def testSackRateRisesWithTheOVERLOAD(self):
+        r = random.Random(43)
+        tight = [{'openness': 34, 'route': t} for t in ('short', 'medium', 'long', 'deep')]
+        got = []
+        for free in (0, 1, 2):
+            c = collections.Counter()
+            for _ in range(3000):
+                seq = pocket.pocketSequence(4, 84, 74, 3, freeRushers=free, rng=r)
+                c[qd.walk(seq, tight, BELOW, rng=r)['decision']] += 1
+            got.append(c[Decision.SACK] / 3000)
+        self.assertEqual(got, sorted(got), f'sacks did not rise with free rushers: {got}')
+
+
 class TheGuardsThatMustHold(unittest.TestCase):
 
     def testMustThrowNeverCONCEDESThePossession(self):

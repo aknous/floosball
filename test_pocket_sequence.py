@@ -57,7 +57,7 @@ class DepthBuysCheckpoints(unittest.TestCase):
     def testTheSequenceIsOnePerCheckpoint(self):
         r = random.Random(0)
         for d in (0, 2, 4, 6):
-            seq = pocket.pocketSequence(d, 82, 78, 4, r)
+            seq = pocket.pocketSequence(d, 82, 78, 4, rng=r)
             self.assertEqual(len(seq), pocket.checkpointsFor(d))
 
     def testTheQUICKGAMECANNOTCOLLAPSE(self):
@@ -67,7 +67,7 @@ class DepthBuysCheckpoints(unittest.TestCase):
         assert what the shape already guarantees."""
         r = random.Random(1)
         for _ in range(500):
-            seq = pocket.pocketSequence(0, 95, 60, 0, r)   # worst protection available
+            seq = pocket.pocketSequence(0, 95, 60, 0, rng=r)   # worst protection available
             self.assertNotIn(Pocket.COLLAPSING, seq)
 
 
@@ -78,14 +78,14 @@ class ThePocketOnlyEverGetsWorse(unittest.TestCase):
         This is what makes "still holding at phase 3" a fact rather than a coincidence."""
         r = random.Random(2)
         for _ in range(400):
-            seq = pocket.pocketSequence(6, 88, 72, 3, r)
+            seq = pocket.pocketSequence(6, 88, 72, 3, rng=r)
             self.assertEqual(list(seq), sorted(seq),
                              f'pocket improved during the play: {[s.name for s in seq]}')
 
     def testCollapsingIsTerminal(self):
         r = random.Random(3)
         for _ in range(400):
-            seq = pocket.pocketSequence(6, 95, 60, 0, r)
+            seq = pocket.pocketSequence(6, 95, 60, 0, rng=r)
             if Pocket.COLLAPSING in seq:
                 first = seq.index(Pocket.COLLAPSING)
                 self.assertTrue(all(s is Pocket.COLLAPSING for s in seq[first:]))
@@ -134,7 +134,7 @@ class RiskRisesWithDepthWithoutBeingToldTo(unittest.TestCase):
         rates = []
         for d in (0, 2, 4, 6):
             hit = sum(1 for _ in range(3000)
-                      if max(pocket.pocketSequence(d, 82, 74, 3, r)) > Pocket.CLEAN)
+                      if max(pocket.pocketSequence(d, 82, 74, 3, rng=r)) > Pocket.CLEAN)
             rates.append(hit / 3000)
         self.assertEqual(rates, sorted(rates), f'pressure did not rise with depth: {rates}')
         self.assertGreater(rates[-1], rates[0] * 1.8,
@@ -144,13 +144,55 @@ class RiskRisesWithDepthWithoutBeingToldTo(unittest.TestCase):
         """Sanity band against the real matchup distribution — pressure should be common
         and a fully collapsed pocket should not."""
         r = random.Random(11)
-        worst = [max(pocket.pocketSequence(d, 82, 74, 3, r))
+        worst = [max(pocket.pocketSequence(d, 82, 74, 3, rng=r))
                  # weighted to the observed depth mix: 424/350/138/28
                  for d, n in ((0, 424), (2, 350), (4, 138), (6, 28)) for _ in range(n)]
         pressured = sum(1 for w in worst if w > Pocket.CLEAN) / len(worst)
         collapsed = sum(1 for w in worst if w is Pocket.COLLAPSING) / len(worst)
         self.assertTrue(0.20 < pressured < 0.45, f'pressure rate {pressured:.0%}')
         self.assertTrue(0.02 < collapsed < 0.15, f'collapse rate {collapsed:.0%}')
+
+
+class ABlitzThatIsNotPickedUpArrivesAtONCE(unittest.TestCase):
+    """⚠️ EROSION AND BEING OUTNUMBERED ARE DIFFERENT EVENTS, and the model could only do
+    the first. One degrade step per checkpoint means `COLLAPSING` needs two of them, so a
+    quarterback always got one clean read no matter who was coming free — the opposite of
+    what an overload blitz does. `BlitzPackage` already supplies the count (BASE none, LB
+    and SAFETY one, ALL_OUT two) and CLAUDE.md records that 14 of the 24 pass plays keep
+    only ONE back or TE in to block, so being outnumbered is common rather than exotic."""
+
+    def testOneFreeRusherMeansPressureIMMEDIATELY(self):
+        r = random.Random(20)
+        for _ in range(500):
+            seq = pocket.pocketSequence(4, 84, 74, 3, freeRushers=1, rng=r)
+            self.assertGreaterEqual(seq[0], Pocket.PRESSURED)
+
+    def testTwoFreeRushersMeanThePocketIsGONEBeforeTheFirstRead(self):
+        r = random.Random(21)
+        for _ in range(500):
+            seq = pocket.pocketSequence(4, 84, 74, 3, freeRushers=2, rng=r)
+            self.assertIs(seq[0], Pocket.COLLAPSING)
+
+    def testNoFreeRushersLeavesTheOldBehaviourUNCHANGED(self):
+        """The blitz path must not disturb the ordinary walk."""
+        a = pocket.pocketSequence(6, 84, 74, 3, rng=random.Random(5))
+        b = pocket.pocketSequence(6, 84, 74, 3, freeRushers=0, rng=random.Random(5))
+        self.assertEqual(a, b)
+
+    def testItIsSTILLMonotonic(self):
+        r = random.Random(22)
+        for free in (1, 2):
+            for _ in range(300):
+                seq = pocket.pocketSequence(6, 84, 74, 3, freeRushers=free, rng=r)
+                self.assertEqual(list(seq), sorted(seq))
+
+    def testAnOverloadIsNOTTheQuarterbacksFault(self):
+        """⚠️ `heldTooLong` refuses to blame him, and this is the case it was written for:
+        the sack that arrives way sooner rather than the one he held the ball into."""
+        r = random.Random(23)
+        for _ in range(300):
+            seq = pocket.pocketSequence(4, 84, 74, 3, freeRushers=2, rng=r)
+            self.assertFalse(pocket.heldTooLong(seq, threwAtCheckpoint=0))
 
 
 class HeldTooLongBecomesStatable(unittest.TestCase):
