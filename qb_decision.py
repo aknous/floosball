@@ -48,6 +48,10 @@ TUCK = 'tuck_and_run'
 
 # Openness a target needs before it counts as a throw rather than a force.
 THROW_BAR = 48.0
+# ⚠️ Above this a receiver is taken NOW, whatever else is developing. Declining a wide-open
+# man to wait is not patience, and without this guard better vision would start producing
+# worse decisions than worse vision.
+TAKE_IT_ANYWAY = 70.0
 # ⚠️ PRESSURE LOWERS THE BAR, it does not raise it. A quarterback with a defender arriving
 # throws into a window he would have passed up on a clean first read — that is what being
 # under pressure DOES. Raising it would model a QB who gets pickier as the pocket breaks.
@@ -212,8 +216,24 @@ def walk(sequence: List[Pocket], targets: List[dict], qb: QbProfile,
 
         # 1. Someone is open enough — throw it. Pressure widens what counts as open, but
         #    only slightly (see THROW_BAR_PRESSURE_RELIEF).
+        #
+        # ⚠️ AN ADEQUATE THROW MUST NOT PRE-EMPT A BETTER ONE, or "hold for the deep shot"
+        # cannot happen. This check used to return unconditionally, so the FIRST target to
+        # clear the bar was always taken — measured on a four-checkpoint shot play, the
+        # walk never once reached checkpoint 4, because the long route cleared at 3 and the
+        # deep route it was waiting on was never read. A patient quarterback passing up a
+        # marginal completion for a real one is the whole point of the deep drop.
+        #
+        # ⚠️ BUT A WIDE-OPEN RECEIVER IS ALWAYS TAKEN. Declining one to wait for something
+        # else is not patience, it is a mistake no quarterback makes, and without this
+        # guard high vision would start producing worse decisions than low vision.
         if best is not None and openness >= throwBar(state):
-            return _out(Decision.THROW, i, best, sequence)
+            if (openness >= TAKE_IT_ANYWAY
+                    or isFinal
+                    or state is Pocket.COLLAPSING
+                    or not willDefer(qb, targets, i, n, r)):
+                return _out(Decision.THROW, i, best, sequence)
+            continue                      # passed up an adequate throw for a better one
 
         # 2. Not final: is something better coming, and does he see it?
         if not isFinal:

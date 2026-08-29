@@ -156,6 +156,63 @@ class StateGatesTheSkillsHeOwns(unittest.TestCase):
                            'composure does not change whether he reaches for a skill')
 
 
+class PatienceBuysTheDEEPBall(unittest.TestCase):
+    """⚠️ THE CHECK THAT CAUGHT THE BIGGEST MISS. The throw check used to return
+    unconditionally, so the FIRST target clearing the bar was always taken — on a
+    four-checkpoint shot play the walk never once reached checkpoint 4, and the deep route
+    it was built around was never read. Passing up a marginal completion for a real one is
+    the entire point of a seven-step drop."""
+
+    def testAPatientQBReachesTheLastCheckpointAndAnImpatientOneDoesNot(self):
+        r = random.Random(31)
+        depth = {}
+        for name, qb in (('below', BELOW), ('above', ABOVE)):
+            hits = 0
+            for _ in range(4000):
+                seq = pocket.pocketSequence(6, *BEATEN_LINE, rng=r)
+                if qd.walk(seq, SHOT, qb, rng=r)['checkpoint'] == 4:
+                    hits += 1
+            depth[name] = hits / 4000
+        self.assertGreater(depth['above'], depth['below'] * 3,
+                           f'patience is not reaching the deep checkpoint: {depth}')
+
+    def testThePATIENTQBThrowsDeeperOnTheSamePlay(self):
+        r = random.Random(32)
+        deep = {}
+        for name, qb in (('below', BELOW), ('above', ABOVE)):
+            tiers = collections.Counter()
+            for _ in range(4000):
+                seq = pocket.pocketSequence(6, *BEATEN_LINE, rng=r)
+                w = qd.walk(seq, SHOT, qb, rng=r)
+                if w['decision'] is Decision.THROW and w['target']:
+                    tiers[w['target']['route']] += 1
+            total = sum(tiers.values()) or 1
+            deep[name] = tiers['deep'] / total
+        self.assertGreater(deep['above'], deep['below'],
+                           f'the better QB is not getting the deep shot: {deep}')
+
+    def testAWIDEOPENReceiverIsTakenImmediatelyByANYONE(self):
+        """⚠️ Declining a wide-open man to wait is not patience, it is a mistake nobody
+        makes — and without this guard better vision would start producing WORSE decisions
+        than worse vision, which is the failure mode the whole model exists to avoid."""
+        wide = [{'openness': 92, 'route': 'short'}, {'openness': 95, 'route': 'deep'}]
+        r = random.Random(33)
+        for qb in (BELOW, AVERAGE, ABOVE):
+            for _ in range(400):
+                w = qd.walk(CLEAN4, wide, qb, rng=r)
+                self.assertIs(w['decision'], Decision.THROW)
+                self.assertEqual(w['checkpoint'], 1, 'a wide-open receiver was passed up')
+
+    def testACollapsingPocketTAKESTheAdequateThrow(self):
+        """There is no next checkpoint worth waiting for when he is on the ground."""
+        seq = [Pocket.CLEAN, Pocket.COLLAPSING, Pocket.COLLAPSING, Pocket.COLLAPSING]
+        adequate = [{'openness': 55, 'route': 'medium'}, {'openness': 80, 'route': 'deep'}]
+        r = random.Random(34)
+        got = collections.Counter(qd.walk(seq, adequate, ABOVE, rng=r)['decision']
+                                  for _ in range(600))
+        self.assertGreater(got[Decision.THROW], 0)
+
+
 class TheGuardsThatMustHold(unittest.TestCase):
 
     def testMustThrowNeverCONCEDESThePossession(self):
