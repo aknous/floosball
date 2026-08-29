@@ -1079,6 +1079,18 @@ FORM_FORCE = float(_os.environ.get('FLOOS_FORM_FORCE', '0'))
 POSITION_FORCE = float(_os.environ.get('FLOOS_POS_FORCE', '0'))
 POSITION_FORCE_SLOT = _os.environ.get('FLOOS_POS_SLOT', 'qb')
 
+# ─── Pocket checkpoints (feature/pocket-checkpoints) ─────────────────────────
+# The pass rush as a SEQUENCE rather than one roll — see pocket.py / routes.py /
+# qb_decision.py / broken_play.py and docs/QB_PRESSURE_AND_PLAYMAKING_PLAN.md.
+#
+# ⚠️ TWO FLAGS, DELIBERATELY. `OBSERVE` computes the sequence and publishes it to play
+# insights while changing NOTHING about the outcome, so the model can be measured against
+# real games before it decides anything. `ENABLED` is what actually hands the decision
+# over. Calibrating a pre-game-adjacent layer against synthetic fixtures is exactly how
+# the sack curve was mis-tuned once already; this is the cheap way not to repeat it.
+POCKET_CHECKPOINTS_OBSERVE = True
+POCKET_CHECKPOINTS_ENABLED = False
+
 # ---- Kicking: field goals ----
 # FG success used to key off the kicker's OVERALL rating, which is
 # (legStrength+accuracy)/2 * 3/5 + playMaking/5 + xFactor/5 -- so leg strength was

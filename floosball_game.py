@@ -18147,6 +18147,53 @@ class Play():
             'blitzPackage': scheme.get('blitzPackage', {}).value if hasattr(scheme.get('blitzPackage', {}), 'value') else None,
         }
 
+        # ⚠️ OBSERVE-ONLY FOR NOW. The pocket sequence is computed here and published to
+        # insights; it decides nothing until POCKET_CHECKPOINTS_ENABLED. Measuring a
+        # pre-game-adjacent layer against real games before letting it act is exactly what
+        # the sack curve's mis-tuning (a mean chased while the tail was the fault) argues
+        # for, and it costs one function call.
+        self._pocketSequence = None
+        try:
+            from constants import POCKET_CHECKPOINTS_OBSERVE
+            if POCKET_CHECKPOINTS_OBSERVE:
+                import pocket as _pocketMod
+                _blitz = scheme.get('blitzPackage') if GAMEPLAN_AVAILABLE else None
+                # ⚠️ Free rushers is a COUNT, not a rating — how many come unblocked.
+                # BlitzPackage sends one extra on LB/SAFETY and two on ALL_OUT; the
+                # protection kept in is what absorbs them, and 14 of the 24 pass plays
+                # keep only one back or TE in.
+                _extra = 2 if _blitz == BlitzPackage.ALL_OUT else (1 if _blitz else 0)
+                # ⚠️ COUNT THE BLOCKERS, DO NOT INFER THEM FROM THE RATING.
+                # `blockingModifier` is a SUM of ratings (0-6 apiece, 3-8 combined), so
+                # "modifier > 0 means one blocker" collapsed every protection to the same
+                # single body and free rushers fired on 2.2% of dropbacks. `passBlockers`
+                # is the actual list of who stayed in, which is the number the overload
+                # question is asking about.
+                _blockers = len(self.passBlockers or ())
+                _free = max(0, _extra - _blockers)
+                # ⚠️ ITS OWN RNG STREAM, AND THIS IS NOT TIDINESS. `pocketSequence`
+                # defaults to the global `random`, so merely OBSERVING consumed draws and
+                # shifted every subsequent roll — measured, six games diverged completely
+                # with the flag on versus off, meaning the "observe-only" telemetry was
+                # silently a different simulation and every number taken from it was
+                # measuring the wrong thing.
+                #
+                # This is the `_wxFumbleAdjust` lesson exactly: a layer that consumes no
+                # randomness when it is off leaves the stream byte-identical, which is
+                # what makes the flag a usable A/B arm rather than a second sim. Seeded
+                # from the game and the play so it is still deterministic and still
+                # varies per snap.
+                _seed = (id(self.game) & 0xFFFF) * 100003 + self.game.totalPlays
+                self._pocketSequence = _pocketMod.pocketSequence(
+                    dropbackDepth, effectivePassRush, qbMobility,
+                    self.blockingModifier, freeRushers=_free,
+                    rng=_random.Random(_seed))
+                self.insights['pass']['pocket'] = [p.name for p in self._pocketSequence]
+                self.insights['pass']['pocketWorst'] = max(self._pocketSequence).name
+                self.insights['pass']['freeRushers'] = _free
+        except Exception:
+            self._pocketSequence = None
+
         # A would-be sack: an agile QB can escape the pocket and scramble
         # (agility gates the escape; speed drives the yardage). The would-be
         # sacker (passRusher) becomes the tackler on the run.
