@@ -1242,6 +1242,13 @@ SACK_CURVE_STEEPNESS = float(_os.environ.get('FLOOS_SACK_STEEPNESS', '0.12'))
 # Air-yard means per pass tier. The old bands were compressed -- "medium" at 6.5
 # air yards is really a short throw -- which held league aDOT at 6.29 against a
 # real-world ~7.8 and made every completion tiny.
+# ⚠️ HOW HARD A COACH LEANS ON THE COVERAGE TENDENCY when picking a concept. A concept's
+# edge runs roughly 0.9 to 1.15 against a coverage it is well or badly suited to, so at 6.0
+# a well-matched concept carries about a 30-50% weighting advantage in the pool for a sharp
+# staff and almost none for a neutral one — a tendency, not a script. Larger and every
+# offence in the league calls the same three plays against a zone team.
+CONCEPT_COVERAGE_WEIGHT = 6.0
+
 # ── Route development, converted to the engine's openness scale ──────────────
 # ⚠️ THE DEVELOPMENT CURVE CAN ONLY EVER SUBTRACT, AND THE ENGINE WAS CALIBRATED WITHOUT
 # IT. `routes.developmentFactor` peaks at exactly 1.0 — a receiver is at most as open as

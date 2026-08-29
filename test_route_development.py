@@ -245,5 +245,67 @@ class TheRouteTreeIsReal(unittest.TestCase):
         self.assertGreater(max(late.values()) - min(late.values()), 0.25, late)
 
 
+class CoverageHasAnOpinionAboutRoutes(unittest.TestCase):
+    """⚠️ It did not. A comeback and a dig were the same thing to the defense — coverage saw
+    a slot and a rating and nothing else — so nobody jumped a slant, sat on a comeback or
+    undercut a dig, and the offense had a timing dimension the defense could not answer.
+
+    The matrix's whole value is that the two coverages fail in OPPOSITE ways. If it ever
+    drifts toward "good routes are good against everything" it has stopped being a matrix
+    and become a second difficulty number.
+    """
+
+    def testMANANDZONEAREMIRRORSNotAScale(self):
+        """A curl is the worst route in football against man and among the best against
+        zone; a drag is the reverse. That inversion IS the feature."""
+        self.assertGreater(routes.coverageEdge('drag', 'man'),
+                           routes.coverageEdge('drag', 'zone'))
+        self.assertLess(routes.coverageEdge('curl', 'man'),
+                        routes.coverageEdge('curl', 'zone'))
+        self.assertGreater(routes.coverageEdge('shallowCross', 'man'),
+                           routes.coverageEdge('shallowCross', 'zone'))
+        self.assertLess(routes.coverageEdge('hitch', 'man'),
+                        routes.coverageEdge('hitch', 'zone'))
+
+    def testNoRouteBeatsEVERYTHING(self):
+        """The degenerate a matrix exists to prevent: one route that is simply the best
+        call whatever the defense is in."""
+        for name in routes.ROUTE_TREE:
+            m, z = routes.coverageEdge(name, 'man'), routes.coverageEdge(name, 'zone')
+            self.assertFalse(m > 1.05 and z > 1.05,
+                             f'{name} beats both coverages ({m}, {z})')
+
+    def testMATCHIsTheMEANNotAThirdTable(self):
+        """⚠️ It is zone until a receiver enters the zone and then man, so it inherits both
+        weaknesses at half strength. Authoring numbers for it would invent a coverage the
+        gameplan does not model."""
+        for name in ('drag', 'curl', 'comeback'):
+            self.assertAlmostEqual(
+                routes.coverageEdge(name, 'match'),
+                (routes.coverageEdge(name, 'man') + routes.coverageEdge(name, 'zone')) / 2,
+                places=6)
+
+    def testAConceptIsJudgedONAVERAGENotAtItsBestRoute(self):
+        """⚠️ A concept is a package. One route that beats the coverage does not help if the
+        quarterback reads the other two first, and calling a concept for its single best
+        matchup is the "always throw the same play" degenerate."""
+        pkg = {'wr1': 'drag', 'wr2': 'curl', 'te': 'curl'}
+        edge = routes.conceptEdge(pkg, 'zone')
+        self.assertLess(edge, routes.coverageEdge('curl', 'zone'))
+        self.assertGreater(edge, routes.coverageEdge('drag', 'zone'))
+
+    def testAnUnknownRouteIsNEUTRALNotZero(self):
+        """Every caller still holding a bare PassType must be unaffected."""
+        self.assertEqual(routes.coverageEdge('medium', 'man'), 1.0)
+        self.assertEqual(routes.conceptEdge({}, 'zone'), 1.0)
+
+    def testSeparationIsHarderTheDeeperYouGo(self):
+        """⚠️ Measured flat before this existed — short 59.4 / medium 59.5 / long 58.5 /
+        DEEP 61.4, with the deep band the MOST open of all."""
+        d = [routes.separationDifficulty(t) for t in ('short', 'medium', 'long', 'deep')]
+        self.assertEqual(d, sorted(d, reverse=True))
+        self.assertLess(d[3], d[0])
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

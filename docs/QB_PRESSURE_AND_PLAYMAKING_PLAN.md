@@ -1159,17 +1159,47 @@ is always open, and the bar is the only thing left that can produce a throwaway 
 was standing in for coverage. Expect it to need re-deriving now that coverage does its own
 job, and re-derive the ENGINE's own rates first.
 
-### Still open on the defensive side
+### The coverage-vs-concept interaction — BUILT
 
-- **Coverage does not respond to ROUTE, only to depth.** A comeback and a dig are the same
-  thing to it; nobody jumps a slant, sits on a comeback or undercuts a dig. The offense
-  gained a timing dimension and the defense got nothing to answer it with.
-- **The coach picks a DEPTH, not a CONCEPT.** `PASS_POOLS_BY_TIER` is chosen from with a
-  flat `choice()`, so Mesh and Four Verticals are interchangeable within their tier and no
-  concept is ever selected to beat what the defense is showing. Concepts exist to attack
-  specific coverages, and none of that reaches the play call yet.
-- Both of the above want the same missing piece — a coverage-vs-concept interaction — and
-  it is the natural pair to Part III's defensive skills.
+Both halves are live, and they are one mechanism seen from two sides.
+
+**Coverage now has an opinion about the route** (`routes.coverageEdge`). ⚠️ THE VALUE IS
+THAT MAN AND ZONE FAIL IN OPPOSITE WAYS, which is what makes it a matrix rather than a
+second difficulty number. MAN loses to traffic and change of direction — crossers, rubs, a
+comeback that runs the defender off, a double move — and WINS against anything that sits
+still, because he is in your hip pocket. ZONE loses to routes that find the hole between
+defenders and sit in it, and WINS against crossers, which are simply passed off. Measured
+live, openness by route:
+
+| route | vs man | vs zone |
+|---|---|---|
+| shallow cross | 69.2 | 49.1 |
+| drag | 62.5 | 54.8 |
+| curl | 42.3 | 63.3 |
+| hitch | 46.0 | 64.6 |
+
+⚠️ **MATCH is the MEAN of the other two, never a third table** — it is zone until a receiver
+enters the zone and then man, so it inherits both weaknesses at half strength, and
+authoring numbers for it would invent a coverage the gameplan does not model.
+
+**The coach reads the tendency, not the call.** He is choosing before the snap so he cannot
+know what is coming; what he CAN know is what this defense LIKES to play, which is exactly
+what `coverageTendency` holds. Scaled by `offensiveMind` like the personnel matchup beside
+it, because reading a tendency and calling into it is coaching. The preferences that fall
+out are not scripted anywhere:
+
+- against a MAN-heavy defense: Mesh, Drive, Comebacks, Whip, PostWheel — crossers and
+  double moves.
+- against a ZONE-heavy defense: CurlFlat, Stick, Spacing, Smash, SquareOut — routes that
+  sit in the holes.
+
+⚠️ **A CONCEPT IS JUDGED ON ITS AVERAGE, NOT ITS BEST ROUTE.** One route that beats the
+coverage does not help if the quarterback reads the other two first, and picking a concept
+for its single best matchup is the "always call the same play" degenerate the tendency read
+exists to avoid.
+
+⚠️ **NO ROUTE MAY BEAT BOTH COVERAGES**, asserted over the whole tree. A route that is good
+against everything is the same degenerate wearing a different hat.
 
 ### Still not built
 

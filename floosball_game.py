@@ -4433,6 +4433,8 @@ class Game:
         contributes a matchup delta to that play's weight. Coach offensiveMind scales
         how aggressively the coach exploits favourable matchups (60→neutral, 100→max).
         """
+        import routes as _routes
+        from constants import CONCEPT_COVERAGE_WEIGHT
         pools = PASS_POOLS_BY_TIER
         pool = pools[tier]
 
@@ -4449,14 +4451,39 @@ class Game:
             if player is not None:
                 receiverRatings[pos] = player.gameAttributes.routeRunning
 
+        # ⚠️ THE COACH READS THE DEFENCE'S COVERAGE TENDENCY, NOT ITS CALL. He is picking a
+        # play before the snap, so he cannot know what is coming — what he CAN know is what
+        # this defence likes to play, which is exactly what `coverageTendency` is. A concept
+        # exists to attack a coverage, and until now the coach picked a DEPTH and then took
+        # a concept from that tier at random, so Mesh and Four Verticals were
+        # interchangeable and no concept was ever called to beat anything.
+        #
+        # ⚠️ Scaled by `offensiveMind` like the personnel matchup beside it, and for the same
+        # reason: reading a tendency and calling into it is coaching, so a sharp staff does
+        # it and a poor one does not. A neutral coach barely tilts.
+        _tendency = None
+        try:
+            _dg = getattr(self.defensiveTeam, 'defensiveGameplan', None)
+            _tendency = getattr(_dg, 'coverageTendency', None)
+        except Exception:
+            _tendency = None
+
         weights = []
         for playKey in pool:
-            targets = passPlayBook[playKey]['targets']
+            entry = passPlayBook[playKey]
+            targets = entry['targets']
             weight = 1.0
             for pos, passType in targets.items():
                 if pos in ('wr1', 'wr2', 'te') and passType is not None and pos in receiverRatings:
                     matchup = receiverRatings[pos] - defCoverage
                     weight += (matchup / RECEIVER_MATCHUP_SCALE) * offMindScale
+            if _tendency:
+                # Expected edge against what this defence actually plays, weighted by how
+                # often it plays each coverage.
+                _tot = sum(_tendency.values()) or 1.0
+                _edge = sum(_routes.conceptEdge(entry.get('routes'), _cov) * _w
+                            for _cov, _w in _tendency.items()) / _tot
+                weight += (_edge - 1.0) * CONCEPT_COVERAGE_WEIGHT * offMindScale
             weights.append(max(0.1, weight))
 
         return _random.choices(pool, weights=weights, k=1)[0]
@@ -17579,7 +17606,8 @@ class Play():
             drift = 0.0
         return pressureMod + drift
 
-    def calculateReceiverOpenness(self, receiver, defensePassCoverage: int, route=None) -> float:
+    def calculateReceiverOpenness(self, receiver, defensePassCoverage: int, route=None,
+                                  coverage=None) -> float:
         """
         Stage 1: Calculate how open a receiver is on a scale of 0-100.
         Returns openness rating where:
@@ -17650,6 +17678,11 @@ class Play():
         if route is not None:
             import routes as _rtsep
             openness *= _rtsep.separationDifficulty(route)
+            # ⚠️ AND COVERAGE HAS AN OPINION ABOUT THE ROUTE, not just its depth. A comeback
+            # and a dig used to be the same thing to the defense. Man and zone fail in
+            # OPPOSITE ways — see routes.coverageEdge — so this is the term that lets a
+            # concept beat a coverage and lets the defense be wrong about what it called.
+            openness *= _rtsep.coverageEdge(route, coverage)
         return max(0, min(100, openness)), round(effectiveRouteRunning)
     
     def selectPassTarget(self, targetList: list, qbVision: int, qbDiscipline: int, mustThrow: bool = False, aggression: float = 0.0):
@@ -18479,7 +18512,8 @@ class Play():
                 # deeper was thrown at all. The concept says who runs what.
                 _routeName = (passPlayBook[playKey].get('routes') or {}).get(key)
                 openness, routeQuality = self.calculateReceiverOpenness(
-                    receiver, rcvDefRating, route=(_routeName or targets[key]))
+                    receiver, rcvDefRating, route=(_routeName or targets[key]),
+                    coverage=coverageType)
                 receiverStatusDict = {
                     'receiver': receiver,
                     'openness': openness,

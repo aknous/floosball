@@ -269,6 +269,74 @@ for _name, _spec in ROUTE_TREE.items():
 SEPARATION_BY_TIER = {'short': 1.00, 'medium': 0.96, 'long': 0.88, 'deep': 0.80}
 
 
+# ⚠️ COVERAGE HAD NO OPINION ABOUT ROUTES, only about depth. A comeback and a dig were the
+# same thing to the defense; nobody jumped a slant, sat on a comeback or undercut a dig. So
+# the offense had a timing dimension and the defense had nothing to answer it with — which
+# is the other half of "the defense does not know what it is covering".
+#
+# The two coverages fail in OPPOSITE ways, and that is what makes the matrix worth having
+# rather than a flat difficulty number:
+#
+#   MAN loses to traffic and to change of direction — crossers and rubs put a defender in a
+#   crowd, a comeback runs him off and stops, a double move sells him one thing and takes
+#   another. It WINS against anything that sits still, because he is in your hip pocket.
+#
+#   ZONE loses to routes that find the holes between defenders and sit in them, and to
+#   anything that stresses one zone with two receivers. It WINS against crossers, because
+#   they are simply passed off from one zone to the next.
+#
+# ⚠️ THESE ARE MIRROR IMAGES ON PURPOSE. A curl is the worst route in football against man
+# and one of the best against zone; a drag is the reverse. If the table ever drifts to
+# "good routes are good against everything" it has stopped being a matrix.
+_MAN = {
+    'drag': 1.18, 'shallowCross': 1.18, 'whip': 1.12, 'slant': 1.10, 'screen': 1.12,
+    'comeback': 1.15, 'postCorner': 1.18, 'wheel': 1.15,
+    'curl': 0.88, 'hitch': 0.88, 'stick': 0.90, 'squareOut': 0.95, 'flat': 0.95,
+    'dig': 1.05, 'post': 1.06, 'corner': 1.05, 'seam': 1.02, 'go': 1.00, 'quickOut': 1.00,
+}
+_ZONE = {
+    'curl': 1.18, 'hitch': 1.16, 'stick': 1.14, 'dig': 1.12, 'flat': 1.10,
+    'seam': 1.08, 'go': 1.04, 'quickOut': 1.02,
+    'drag': 0.88, 'shallowCross': 0.86, 'slant': 0.95, 'squareOut': 0.90,
+    'whip': 0.90, 'postCorner': 0.90, 'wheel': 0.92, 'comeback': 1.00,
+    'post': 1.00, 'corner': 1.00, 'screen': 1.00,
+}
+
+
+def coverageEdge(route, coverageType) -> float:
+    """How this route fares against this coverage. 1.0 is neutral.
+
+    ⚠️ MATCH IS THE MEAN OF THE OTHER TWO, not a third table. It is a hybrid — zone until a
+    receiver enters the zone, then man — so it inherits both weaknesses at half strength,
+    and giving it authored numbers would invent a coverage the gameplan does not model.
+    """
+    name = getattr(coverageType, 'value', coverageType)
+    key = route if route in ROUTE_TREE else None
+    if key is None:
+        return 1.0
+    if name == 'man':
+        return _MAN.get(key, 1.0)
+    if name == 'zone':
+        return _ZONE.get(key, 1.0)
+    if name == 'match':
+        return (_MAN.get(key, 1.0) + _ZONE.get(key, 1.0)) / 2.0
+    return 1.0
+
+
+def conceptEdge(routesBySlot: dict, coverageType) -> float:
+    """How a whole CONCEPT fares against a coverage — the mean edge of the routes it runs.
+
+    ⚠️ Averaged rather than taken at the best route, because a concept is a package: one
+    route that beats the coverage does not help if the quarterback is reading the other two
+    first, and calling a concept for its single best matchup is exactly the "always throw
+    the same play" degenerate the tendency read is meant to avoid.
+    """
+    live = [r for r in (routesBySlot or {}).values() if r in ROUTE_TREE]
+    if not live:
+        return 1.0
+    return sum(coverageEdge(r, coverageType) for r in live) / len(live)
+
+
 def separationDifficulty(route) -> float:
     """How much harder this route is to get open on, by how far it goes."""
     return SEPARATION_BY_TIER.get(routeSpec(route)['tier'], 1.0)
