@@ -18614,6 +18614,55 @@ class Play():
                     discipline=getattr(self.passer.gameAttributes, 'discipline', 78),
                     composure=self._confidenceState(self.passer),
                     skills=_skills, mobility=_mob)
+                # ── The route resolves over time, beat by beat ──
+                # ⚠️ RESOLVED ONCE, HERE, BEFORE ANYTHING READS IT. Openness used to be a
+                # single roll at the snap that the checkpoints merely revealed; each one is
+                # now its own contest between the receiver and his man. The walk reads a
+                # checkpoint many times over — the throw test, the defer comparison, the
+                # value ranking, the outcome — so drawing per read would have them
+                # disagreeing about the same instant, which is incoherence, not variance.
+                #
+                # ⚠️ The MEAN is untouched, which is what protects the throw bar, the
+                # throwaway rate, the interception rate and the deep share, all calibrated
+                # against the deterministic curve.
+                import routes as _rt
+                import skills as _skr
+
+                def _routeSave(_target, _cp, _deficit):
+                    # A receiver's own skill rescues a beat he has just lost.
+                    _r = _target.get('receiver')
+                    if _r is None:
+                        return False
+                    _rs = getattr(_r, 'skills', None)
+                    if not _rs and hasattr(_r, 'assignSkills'):
+                        _rs = _r.assignSkills()
+                    # ⚠️ A DOUBLE MOVE ONLY EXISTS BEFORE THE BREAK. It sells one move to
+                    # win a LATER one, so at or past the route's peak there is no later
+                    # beat to win and only the stutter step is available.
+                    _cands = ['stutter_step']
+                    if _cp < _rt.peakFor(_target.get('route') or 'medium'):
+                        _cands.append('double_move')
+                    _ra = getattr(_r, 'gameAttributes', None) or getattr(_r, 'attributes', None)
+                    _hit = _skr.attemptSave(_ra, _rs, _cands, _deficit, _random)
+                    if _hit:
+                        # ⚠️ RECORDED, NOT MARKED. Every receiver on the field runs a route,
+                        # so a save here happens whether or not the ball ever comes his way
+                        # — and a Craft badge on a man who was never targeted is a badge for
+                        # something nobody saw. It is stamped below, only if he is the one
+                        # the quarterback actually throws to.
+                        #
+                        # The trajectory change itself is kept either way, because a
+                        # receiver coming open genuinely changes what the QB reads.
+                        _target['_routeSaveSkill'] = _skr.labelFor(_hit)
+                        return True
+                    return False
+
+                _rt.resolveDevelopment(
+                    targetList, len(self._pocketSequence),
+                    _random.Random((id(self.game) & 0xFFFF) * 7919
+                                   + self.game.totalPlays * 31 + 17),
+                    saveFn=_routeSave)
+
                 _hasRb = self.offense.rosterDict.get('rb') is not None
                 _d = _qd.walk(self._pocketSequence, targetList, _profile,
                               hasCheckdown=_hasRb, mustThrow=_mustThrow,
@@ -18621,6 +18670,14 @@ class Play():
                               rng=_random.Random((id(self.game) & 0xFFFF) * 7919
                                                  + self.game.totalPlays * 31 + 5))
                 self._pocketDecision = _d
+                # The route save only becomes a marked play if that receiver got the ball.
+                _chosen = _d.get('target') or {}
+                if _chosen.get('_routeSaveSkill') and _d['decision'].value in ('throw', 'force'):
+                    self.isCraftPlay = True
+                    _rc = _chosen.get('receiver')
+                    self.craftPlayerName = getattr(_rc, 'name', None)
+                    self.craftPerformers = [self.craftPlayerName] if self.craftPlayerName else []
+                    self.craftSkill = _chosen['_routeSaveSkill']
                 self.insights['pass']['decision'] = _d['decision'].value
                 self.insights['pass']['decisionAt'] = _d['checkpoint']
                 self.insights['pass']['heldTooLong'] = _d['heldTooLong']

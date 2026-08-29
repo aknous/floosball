@@ -1037,13 +1037,52 @@ toe tap 0.14, jump cut 0.11 — on top of the carrier and receiver saves already
 totals 2.50 a game across ten skills. Completion is unmoved from the pre-wiring baseline
 (67.39% both arms), so the two save offsets are absorbing what the saves give back.
 
+### The route takes time — and that is what unblocked the last three
+
+⚠️ **Owner, 2026-08-29: "routes also take time and shouldn't be decided at stage 1."** They
+were. `calculateReceiverOpenness` rolls ONCE at the snap and `developmentFactor` applied a
+fixed multiplier to that single number, so a receiver won or lost his matchup before the
+ball was snapped and the checkpoints merely REVEALED a figure already decided. Nothing
+happened between them.
+
+That is the same fact as "these three skills have nowhere to attach": a skill that beats
+coverage at the break needs a break to EXIST, and a save needs a beat that can be LOST.
+`routes.resolveDevelopment` now resolves each checkpoint as its own contest, drawn around
+the developing mean, and `stutter_step` / `double_move` / `anticipation` are live.
+
+⚠️ **RESOLVED ONCE AND CACHED.** The walk reads a checkpoint many times over — the throw
+test, the defer comparison, the value ranking, the outcome — so drawing per read would have
+them disagreeing about the same instant. That is incoherence, not variance.
+
+⚠️ **PRESERVING THE MEAN DOES NOT PRESERVE ANYTHING DOWNSTREAM OF A THRESHOLD.** The draw is
+symmetric and leaves average openness exactly where it was, which is what protects
+everything calibrated against the curve — and the throw bar is a THRESHOLD, so for a mean
+sitting above it, variance REDUCES the chance of clearing it. That alone took throwaways
+3.56% -> 5.14%, past the target band, with nothing else changed. `THROW_BAR` 42 -> 39.
+**Any future change adding variance to openness has to re-check that constant.**
+
+⚠️ **TWO SIZING FAULTS, BOTH OF WHICH RECREATED PART II'S WALLPAPER.** A receiver first got
+a save attempt at EVERY checkpoint, and the stutter step fired **7.84 times a game** — one
+play in six. It is one attempt per ROUTE now. And a save was marked whether or not the ball
+came his way: every receiver on the field runs a route, so a badge was landing on men who
+were never targeted. The trajectory change is kept either way (a receiver coming open
+genuinely changes what the QB reads) but the MARKER only fires if he was thrown to.
+
+⚠️ `double_move` **exists only BEFORE the break** — it sells one move to win a LATER one, so
+at or past the peak there is no later beat and only the stutter step is available. Without
+that the two are one skill with two names.
+
+⚠️ `anticipation` reads **one** beat ahead. Reading the whole play at its peak is not
+anticipation, it is clairvoyance.
+
+Craft now totals ~4 a game across 12 named acts — 2.8% of plays, well inside the "one play
+in nine" that Part II rejected as wallpaper.
+
 ### Still not built
 
-- **WR/TE** `stutter_step` / `double_move` — beating coverage at the break. The only ones
-  left with nowhere to attach: openness is built once in STAGE 1 and there is no per-route
-  contest to lose.
-- **QB** `anticipation` — throwing before the break. Same problem, same missing hook.
 - ⚠️ **NO KICKOFF SKILLS ARE POSSIBLE**: there is no kickoff model in the engine at all.
+- No DEFENSIVE skills — Part III, and still the largest gap: a defender cannot earn a Craft
+  marker because defenders have no flair of any kind.
 
 ### Two sizing traps this catalogue already hit
 

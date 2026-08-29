@@ -84,6 +84,77 @@ def expectedValueAt(baseOpenness: float, tier: str, checkpoint: int) -> float:
     return opennessAt(baseOpenness, tier, checkpoint) * tierYards(tier)
 
 
+# ⚠️ A ROUTE TAKES TIME, AND UNTIL NOW IT DID NOT (owner, 2026-08-29: "routes also take
+# time and shouldn't be decided at stage 1"). `calculateReceiverOpenness` rolls ONCE at the
+# snap, and `developmentFactor` then applied a fixed multiplier to that one number — so a
+# receiver either won or lost his matchup before the ball was snapped, and the checkpoints
+# merely REVEALED a figure already decided. Nothing happened between them.
+#
+# That is also exactly why `stutter_step`, `double_move` and `anticipation` had nowhere to
+# attach: a skill that beats coverage at the break needs a break to exist, and a save needs
+# a beat that can be LOST. Neither did.
+#
+# So each checkpoint is now its own beat in the matchup, drawn around the developing mean.
+# ⚠️ THE MEAN IS UNCHANGED, which is what protects everything calibrated against it — the
+# throw bar, the throwaway rate, the interception rate and the deep share were all tuned to
+# `base x developmentFactor`, and a symmetric draw leaves that where it was while giving
+# the play something to actually resolve.
+ROUTE_BEAT_SD = 9.0            # how much a single beat can go for or against him
+# ⚠️ A LOST BEAT HAS TO BE A REAL ONE. At 5.0 (with sd 9) roughly a third of every beat in
+# the game qualified, and since a receiver got an attempt at EVERY checkpoint the stutter
+# step alone fired 7.84 times a game — one play in six, which is the wallpaper Part II
+# exists to avoid.
+ROUTE_BEAT_LOSS = 11.0         # falling this far under the mean is a beat he LOST
+TRAJECTORY_KEY = '_traj'
+
+
+def resolveDevelopment(targets, lastCheckpoint: int, rng, saveFn=None) -> None:
+    """Resolve every receiver's openness AT EACH CHECKPOINT, once, onto the target dict.
+
+    ⚠️ RESOLVED ONCE AND CACHED, NEVER DRAWN PER READ. The walk reads a checkpoint many
+    times over — the throw test, the defer comparison, the value ranking, the outcome — and
+    a fresh draw each time would have them disagreeing about the same instant, which is not
+    variance, it is incoherence.
+
+    `saveFn(target, checkpoint, deficit) -> bool` is how a receiver's own skill reaches a
+    beat he lost. Passed in rather than imported so this module stays pure.
+    """
+    for t in targets:
+        base = t.get('openness', 0) or 0
+        tier = t.get('route') or 'medium'
+        traj = []
+        spent = False
+        for cp in range(1, max(1, int(lastCheckpoint)) + 1):
+            mean = opennessAt(base, tier, cp)
+            drawn = mean + rng.gauss(0.0, ROUTE_BEAT_SD)
+            # ⚠️ ONE ATTEMPT PER ROUTE, NOT ONE PER BEAT. A receiver does not stutter-step
+            # at every checkpoint of the same route; giving him an attempt at each turned a
+            # rare act into one fired several times a play, and the marker with it.
+            if saveFn is not None and not spent and drawn < mean - ROUTE_BEAT_LOSS:
+                spent = True
+                if saveFn(t, cp, mean - drawn):
+                    drawn = mean
+            traj.append(max(0.0, min(100.0, drawn)))
+        t[TRAJECTORY_KEY] = traj
+
+
+def opennessOf(target: dict, checkpoint: int) -> float:
+    """What this receiver's openness ACTUALLY is at this checkpoint.
+
+    Falls back to the deterministic mean when no trajectory was resolved — which keeps
+    every direct caller of `opennessAt` (and the whole test suite) working unchanged.
+    """
+    traj = target.get(TRAJECTORY_KEY)
+    if traj and 1 <= checkpoint <= len(traj):
+        return traj[checkpoint - 1]
+    return opennessAt(target.get('openness', 0) or 0,
+                      target.get('route') or 'medium', checkpoint)
+
+
+def expectedValueOf(target: dict, checkpoint: int) -> float:
+    return opennessOf(target, checkpoint) * tierYards(target.get('route') or 'medium')
+
+
 def bestThrowableAt(targets: List[dict], checkpoint: int, bar: float) -> Optional[dict]:
     """The receiver a quarterback actually throws to: open ENOUGH, then most VALUABLE.
 
@@ -98,12 +169,10 @@ def bestThrowableAt(targets: List[dict], checkpoint: int, bar: float) -> Optiona
     throwable receiver at all, so the caller's FORCE path falls back to plain openness —
     when you are throwing into coverage you want the best chance, not the biggest prize.
     """
-    live = [t for t in targets
-            if opennessAt(t.get('openness', 0) or 0, t.get('route') or 'medium', checkpoint) >= bar]
+    live = [t for t in targets if opennessOf(t, checkpoint) >= bar]
     if not live:
         return None
-    return max(live, key=lambda t: expectedValueAt(t.get('openness', 0) or 0,
-                                                   t.get('route') or 'medium', checkpoint))
+    return max(live, key=lambda t: expectedValueOf(t, checkpoint))
 
 
 def peakFor(tier: str) -> int:
@@ -148,5 +217,4 @@ def bestAt(targets: List[dict], checkpoint: int) -> Optional[dict]:
     """
     if not targets:
         return None
-    return max(targets, key=lambda t: opennessAt(
-        t.get('openness', 0) or 0, getattr(t.get('route'), 'name', t.get('route')), checkpoint))
+    return max(targets, key=lambda t: opennessOf(t, checkpoint))

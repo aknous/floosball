@@ -102,6 +102,17 @@ CATALOGUE: Dict[str, dict] = {
                         'axis': ('power', 'agility'), 'label': 'contested catch'},
     'toe_tap':         {'kind': SAVE, 'positions': ('WR', 'TE'), 'attr': 'agility',
                         'axis': ('agility', 'reach'), 'label': 'toe tap'},
+    # ⚠️ THESE TWO NEEDED THE ROUTE TO TAKE TIME BEFORE THEY COULD EXIST. Openness used to
+    # be one roll at the snap, so there was no BREAK to beat a defender at and no beat that
+    # could be lost — which is why both sat designed-but-unbuilt. Now each checkpoint is
+    # its own contest and they rescue one the receiver lost.
+    #
+    # They are separated by WHEN: a stutter step wins the beat you are on, a double move
+    # sells one break to win a LATER one, so it only exists before the route peaks.
+    'stutter_step':    {'kind': SAVE, 'positions': ('WR', 'TE'), 'attr': 'agility',
+                        'axis': ('agility', 'speed'), 'label': 'stutter step'},
+    'double_move':     {'kind': SAVE, 'positions': ('WR', 'TE'), 'attr': 'speed',
+                        'axis': ('speed', 'reach'), 'label': 'double move'},
     # ⚠️ AN ABILITY, NOT A SAVE, AND THE DIFFERENCE IS WHEN IT HAPPENS. Laying out extends
     # a receiver's catch RANGE before the ball is resolved — it is something he can do, not
     # a rescue of a ball he already failed to catch. Routing it through `attemptSave` as
@@ -124,6 +135,12 @@ CATALOGUE: Dict[str, dict] = {
                         'axis': ('armStrength', 'agility'), 'label': 'off-platform throw'},
     'back_shoulder':   {'kind': SAVE, 'positions': ('QB',), 'attr': 'accuracy',
                         'axis': ('accuracy', 'agility'), 'label': 'back-shoulder throw'},
+    # ⚠️ AN ABILITY, NOT A SAVE — nothing has been lost. He throws to where the receiver
+    # WILL be, so he reads a route at the beat it is about to reach rather than the one it
+    # is on. Also impossible before routes developed over time: throwing early only means
+    # something once "early" is a different number from "late".
+    'anticipation':    {'kind': ABILITY, 'positions': ('QB',), 'attr': 'accuracy',
+                        'axis': ('accuracy', 'armStrength'), 'label': 'anticipation'},
     # ── kickers: abilities only, by the nature of the position ──
     'coffin_corner':   {'kind': ABILITY, 'positions': ('K',), 'attr': 'accuracy',
                         'axis': ('accuracy', 'legStrength'), 'label': 'coffin corner'},

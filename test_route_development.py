@@ -22,7 +22,7 @@ anything.
 
 Run: .venv/bin/python test_route_development.py
 """
-import os
+import os, random
 import sys
 import unittest
 
@@ -117,6 +117,72 @@ class TheBESTTargetChanges(unittest.TestCase):
             name = 'deep'
         targets = [{'openness': 60, 'route': _T()}, {'openness': 60, 'route': 'short'}]
         self.assertIs(routes.bestAt(targets, 4)['route'].__class__, _T)
+
+
+class TheRouteResolvesOverTime(unittest.TestCase):
+    """⚠️ Owner, 2026-08-29: "routes also take time and shouldn't be decided at stage 1."
+
+    They were. `calculateReceiverOpenness` rolls ONCE at the snap and `developmentFactor`
+    applied a fixed multiplier to that one number, so a receiver won or lost his matchup
+    before the ball was snapped and the checkpoints merely REVEALED a figure already
+    decided. That is also why `stutter_step`, `double_move` and `anticipation` had nowhere
+    to attach — a skill that beats coverage at the break needs a break to exist, and a save
+    needs a beat that can be lost.
+    """
+
+    def _targets(self):
+        return [{'openness': 55, 'route': 'medium'}, {'openness': 50, 'route': 'deep'}]
+
+    def testTheMEANISPRESERVED(self):
+        """⚠️ THE PROTECTION FOR EVERYTHING CALIBRATED AGAINST THE CURVE — the throw bar,
+        the throwaway rate, the interception rate, the deep share. A symmetric draw around
+        the developing mean leaves the average exactly where it was."""
+        sums = {1: 0.0, 2: 0.0, 3: 0.0, 4: 0.0}
+        n = 4000
+        for i in range(n):
+            t = [{'openness': 55, 'route': 'medium'}]
+            routes.resolveDevelopment(t, 4, random.Random(i))
+            for cp in (1, 2, 3, 4):
+                sums[cp] += routes.opennessOf(t[0], cp)
+        for cp in (1, 2, 3, 4):
+            expected = routes.opennessAt(55, 'medium', cp)
+            self.assertAlmostEqual(sums[cp] / n, expected, delta=1.0,
+                                   msg=f'checkpoint {cp} drifted off its mean')
+
+    def testItIsRESOLVEDONCENOTPERREAD(self):
+        """⚠️ The walk reads one checkpoint many times over — the throw test, the defer
+        comparison, the value ranking, the outcome. Drawing per read would have them
+        disagreeing about the same instant, which is incoherence rather than variance."""
+        t = self._targets()
+        routes.resolveDevelopment(t, 4, random.Random(3))
+        for cp in (1, 2, 3, 4):
+            first = routes.opennessOf(t[0], cp)
+            for _ in range(20):
+                self.assertEqual(routes.opennessOf(t[0], cp), first)
+
+    def testBeatsGENUINELYDIFFERBetweenRuns(self):
+        seen = set()
+        for i in range(40):
+            t = self._targets()
+            routes.resolveDevelopment(t, 4, random.Random(i))
+            seen.add(round(routes.opennessOf(t[0], 2), 3))
+        self.assertGreater(len(seen), 10, 'every play resolves the same route identically')
+
+    def testONEATTEMPTPERROUTENOTPERBEAT(self):
+        """⚠️ A receiver does not stutter-step at every checkpoint of the same route. With
+        an attempt per beat the stutter step fired 7.84 times a game — one play in six,
+        which is the wallpaper Part II exists to avoid."""
+        calls = []
+        t = [{'openness': 20, 'route': 'deep'}]        # low enough to lose beats often
+        routes.resolveDevelopment(t, 4, random.Random(1),
+                                  saveFn=lambda tgt, cp, d: calls.append(cp) or False)
+        self.assertLessEqual(len(calls), 1, f'saved at {calls}')
+
+    def testNoTrajectoryFallsBackToTheMean(self):
+        """Every direct caller of `opennessAt` — and this whole suite — must keep working
+        when nothing has resolved a trajectory."""
+        t = {'openness': 60, 'route': 'long'}
+        self.assertEqual(routes.opennessOf(t, 2), routes.opennessAt(60, 'long', 2))
 
 
 if __name__ == '__main__':

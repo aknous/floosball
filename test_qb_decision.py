@@ -260,7 +260,13 @@ class TheBlitzIsABetWithTwoFaces(unittest.TestCase):
 
     def testAnOverloadSacksAQBWhoOwnsNothing(self):
         r = random.Random(40)
-        tight = [{'openness': 34, 'route': t} for t in ('short', 'medium', 'long', 'deep')]
+        # ⚠️ MUST SIT BELOW THE BAR MINUS THE LARGEST PRESSURE RELIEF, not merely below
+        # THROW_BAR. A collapsing pocket widens what counts as open, so at bar 39 the
+        # effective floor here is 34 — and the old fixture used exactly 34, which meant
+        # every overload resolved as a clean throw the moment the bar was re-tuned. Derived
+        # from the constants so it cannot silently land on the boundary again.
+        _floor = qd.THROW_BAR - max(qd.THROW_BAR_PRESSURE_RELIEF.values()) - 6
+        tight = [{'openness': _floor, 'route': t} for t in ('short', 'medium', 'long', 'deep')]
         c = collections.Counter()
         for _ in range(4000):
             seq = pocket.pocketSequence(4, 84, 74, 3, freeRushers=2, rng=r)
@@ -280,7 +286,13 @@ class TheBlitzIsABetWithTwoFaces(unittest.TestCase):
         """The clearest statement of the option-count model there is: identical
         catastrophe, opposite outcome, and the only difference is what he owns."""
         r = random.Random(41)
-        tight = [{'openness': 34, 'route': t} for t in ('short', 'medium', 'long', 'deep')]
+        # ⚠️ MUST SIT BELOW THE BAR MINUS THE LARGEST PRESSURE RELIEF, not merely below
+        # THROW_BAR. A collapsing pocket widens what counts as open, so at bar 39 the
+        # effective floor here is 34 — and the old fixture used exactly 34, which meant
+        # every overload resolved as a clean throw the moment the bar was re-tuned. Derived
+        # from the constants so it cannot silently land on the boundary again.
+        _floor = qd.THROW_BAR - max(qd.THROW_BAR_PRESSURE_RELIEF.values()) - 6
+        tight = [{'openness': _floor, 'route': t} for t in ('short', 'medium', 'long', 'deep')]
         c = collections.Counter()
         for _ in range(4000):
             seq = pocket.pocketSequence(4, 84, 74, 3, freeRushers=2, rng=r)
@@ -303,7 +315,13 @@ class TheBlitzIsABetWithTwoFaces(unittest.TestCase):
 
     def testSackRateRisesWithTheOVERLOAD(self):
         r = random.Random(43)
-        tight = [{'openness': 34, 'route': t} for t in ('short', 'medium', 'long', 'deep')]
+        # ⚠️ MUST SIT BELOW THE BAR MINUS THE LARGEST PRESSURE RELIEF, not merely below
+        # THROW_BAR. A collapsing pocket widens what counts as open, so at bar 39 the
+        # effective floor here is 34 — and the old fixture used exactly 34, which meant
+        # every overload resolved as a clean throw the moment the bar was re-tuned. Derived
+        # from the constants so it cannot silently land on the boundary again.
+        _floor = qd.THROW_BAR - max(qd.THROW_BAR_PRESSURE_RELIEF.values()) - 6
+        tight = [{'openness': _floor, 'route': t} for t in ('short', 'medium', 'long', 'deep')]
         got = []
         for free in (0, 1, 2):
             c = collections.Counter()

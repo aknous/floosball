@@ -51,6 +51,7 @@ class Decision(Enum):
 # again — the exact failure Part I had just been dug out of. One definition, kept in the
 # module that owns the catalogue.
 from skills import ESCAPE, TUCK       # noqa: F401  (re-exported for this module's callers)
+ANTICIPATION = 'anticipation'
 
 # Openness a target needs before it counts as a throw rather than a force.
 # ⚠️ CALIBRATED AGAINST THE ENGINE THIS LAYER REPLACES, not chosen for feel. The bar
@@ -67,7 +68,15 @@ from skills import ESCAPE, TUCK       # noqa: F401  (re-exported for this module
 # two runs of 40 games, a 5.75-point swing at an unchanged setting — the documented
 # between-league scoring variance swamps anything this constant does. The rate metrics are
 # counted over thousands of dropbacks and are the only stable signal here.
-THROW_BAR = 42.0
+# ⚠️ RE-TUNED WHEN ROUTES STARTED DEVELOPING OVER TIME, and the reason is a threshold
+# effect rather than a balance opinion. Per-beat variance leaves the MEAN openness exactly
+# where it was, but the bar is a THRESHOLD — and for a mean sitting above it, variance
+# reduces the chance of clearing it. Measured, that alone took throwaways 3.56% -> 5.14%,
+# straight past the 3-5% target, with nothing else changed.
+#
+# ⚠️ So preserving a mean does NOT preserve anything downstream of a threshold. Any future
+# change that adds variance to openness has to re-check this constant.
+THROW_BAR = 39.0
 # ⚠️ Above this a receiver is taken NOW, whatever else is developing. Declining a wide-open
 # man to wait is not patience, and without this guard better vision would start producing
 # worse decisions than worse vision.
@@ -244,8 +253,7 @@ def somethingBetterIsComing(targets: List[dict], checkpoint: int,
     # collapsed into dump-offs. A deep route is worth waiting for because the completion
     # is worth four times the yards, not because the receiver gets more open.
     def _value(cp):
-        return max((_routes.expectedValueAt(t.get('openness', 0) or 0, _tierOf(t), cp)
-                    for t in targets), default=0.0)
+        return max((_routes.expectedValueOf(t, cp) for t in targets), default=0.0)
     now = _value(checkpoint)
     return any(_value(later) > now * DEFER_VALUE_MARGIN
                for later in range(checkpoint + 1, lastCheckpoint + 1))
@@ -334,8 +342,22 @@ def walk(sequence: List[Pocket], targets: List[dict], qb: QbProfile,
         # (open enough, then most valuable); `best` is the most open man on the field, which
         # is what the FORCE and defer paths want. Collapsing them into one gave the ball to
         # the shortest route nearly every time.
-        throwable = _routes.bestThrowableAt(targets, i, throwBar(sequence[i - 1]))
+        # ⚠️ `anticipation` READS ONE BEAT AHEAD, which is what throwing before the break
+        # means — he puts it where the man WILL be. An ABILITY and not a save: nothing has
+        # been lost, he simply sees it sooner. Bounded to ONE checkpoint, because reading
+        # the whole play at its peak is not anticipation, it is clairvoyance.
+        _readAt = i
+        if qb.has(ANTICIPATION) and i < n:
+            _ahead = _routes.bestThrowableAt(targets, i + 1, throwBar(sequence[i - 1]))
+            if _ahead is not None:
+                _here = _routes.bestThrowableAt(targets, i, throwBar(sequence[i - 1]))
+                if (_here is None
+                        or _routes.expectedValueOf(_ahead, i + 1)
+                        > _routes.expectedValueOf(_here, i)):
+                    _readAt = i + 1
+        throwable = _routes.bestThrowableAt(targets, _readAt, throwBar(sequence[i - 1]))
         best = throwable if throwable is not None else _routes.bestAt(targets, i)
+        _openAt = _readAt if throwable is not None else i
         # ⚠️ FORCING IT MEANS THROWING TO THE MAN YOU WANTED, INTO THE COVERAGE HE IS IN —
         # so the forced target is the most VALUABLE read, never the most open one. Handing
         # FORCE the most-open receiver makes it a safe throw wearing a dangerous name, and
@@ -343,10 +365,9 @@ def walk(sequence: List[Pocket], targets: List[dict], qb: QbProfile,
         # 0.51% -> 0.02% of dropbacks, because after the throw bar EVERY pass in the game
         # went to a receiver who was genuinely open. A tight window is where a pick comes
         # from, and the sim is required to hold its interception rate.
-        forced = (max(targets, key=lambda t: _routes.expectedValueAt(
-            t.get('openness', 0) or 0, _tierOf(t), i)) if targets else None)
-        openness = (_routes.opennessAt(best.get('openness', 0) or 0, _tierOf(best), i)
-                    if best else 0.0)
+        forced = (max(targets, key=lambda t: _routes.expectedValueOf(t, i))
+                  if targets else None)
+        openness = _routes.opennessOf(best, _openAt) if best else 0.0
 
         # 1. Someone is open enough — throw it. Pressure widens what counts as open, but
         #    only slightly (see THROW_BAR_PRESSURE_RELIEF).
@@ -508,8 +529,7 @@ def _out(decision: Decision, checkpoint: int, target, sequence) -> Dict:
     """
     openness = None
     if target is not None and checkpoint >= 1:
-        openness = _routes.opennessAt(target.get('openness', 0) or 0,
-                                      target.get('route') or 'medium', checkpoint)
+        openness = _routes.opennessOf(target, checkpoint)
     return {
         'decision': decision,
         'checkpoint': checkpoint,

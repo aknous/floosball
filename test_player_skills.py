@@ -172,6 +172,33 @@ class ASkillFiresWhereItBelongs(unittest.TestCase):
         self.assertIn('PRESSURED', window)
         self.assertRegex(window, r'throwQuality < _BTT4')
 
+    def testDoubleMoveOnlyExistsBEFORETheBreak(self):
+        """⚠️ It sells one move to win a LATER one, so at or past the route's peak there is
+        no later beat to win and only the stutter step is available. Without this the two
+        receiver route-saves are the same skill with two names."""
+        src = self._engine()
+        i = src.index("_cands.append('double_move')")
+        self.assertRegex(src[max(0, i - 300):i], r'_cp < _rt\.peakFor')
+
+    def testARouteSaveMarksCRAFTONLYIFHEGOTTHEBALL(self):
+        """⚠️ Every receiver on the field runs a route, so a save fires whether or not the
+        ball ever comes his way — and a badge on a man who was never targeted is a badge
+        for something nobody saw. The trajectory change is kept either way, because a
+        receiver coming open genuinely changes what the quarterback reads."""
+        src = self._engine()
+        self.assertIn("_target['_routeSaveSkill']", src)
+        i = src.index("_chosen.get('_routeSaveSkill')")
+        self.assertIn('self.isCraftPlay = True', src[i:i + 500])
+
+    def testAnticipationReadsONEBeatAheadAndNoMore(self):
+        """⚠️ Reading the whole play at its peak is not anticipation, it is clairvoyance."""
+        qb = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               'qb_decision.py')).read()
+        i = qb.index('ANTICIPATION')
+        window = qb[qb.index('_readAt = i'):]
+        self.assertIn('i + 1', window)
+        self.assertNotIn('i + 2', window)
+
     def testBackShoulderActsOnTheBALLNotTheCATCH(self):
         """It is the QB's skill and `contested_catch` is the receiver's; they can both fire
         on one throw precisely because they are different mechanics. If this ever starts
