@@ -152,6 +152,26 @@ BAIL_BASE = 0.5
 # it vacates become forced throws.
 BAIL_POCKET_BIAS = {Pocket.CLEAN: 0.12, Pocket.PRESSURED: -0.40, Pocket.COLLAPSING: -0.10}
 
+# ⚠️ A THROWAWAY IS NEARLY FREE AT MIDFIELD AND NEARLY WORTHLESS AT THE GOAL LINE, and a
+# field-position-blind bail roll cannot tell the two apart. Inside the ten the reward for
+# putting it up is a TOUCHDOWN and the cost of an incompletion is one down, so a
+# quarterback throws it into the end zone rather than into the bench.
+#
+# This was the whole scoring gap and nothing else. Measured by field position, the layer
+# threw it away inside the 10 on 5.47% of pass plays against the engine's 0.88% — SIX
+# TIMES as often — and the damage was almost perfectly localised there:
+#
+#                        baseline   layer
+#   passing TD / game        1.20    0.93   (-22%)
+#   rushing TD / game        0.63    0.66   (flat)
+#   completion, inside 10   76.47%  68.36%
+#   completion, league      69.04%  68.34%  (barely moved)
+#
+# The suppression ramps from nothing at the 20 to its full value at the goal line, so it
+# never touches the midfield throwaway rate this layer was built to fix.
+BAIL_REDZONE_YARDS = 20.0
+BAIL_REDZONE_MAX_SUPPRESSION = 0.38
+
 # ⚠️ THE COLLAPSE MENU HAD NO FORCED THROW IN IT, and that is one defect showing up as two
 # numbers. It ran scramble -> escape -> checkdown -> throwaway -> SACK, so a quarterback
 # with a defender arriving could never throw it up into coverage — the single most
@@ -255,11 +275,24 @@ def willFreeze(qb: QbProfile, rng) -> bool:
     return rng.random() < max(0.0, min(0.9, chance))
 
 
-def willBail(qb: QbProfile, rng, pocket=None) -> bool:
-    """Throw it away rather than force it. Discipline decides, the pocket sets the price."""
+def redZoneBailSuppression(yardsToEndzone) -> float:
+    """How much less willing he is to give the down up, this close to the end zone."""
+    if yardsToEndzone is None or yardsToEndzone >= BAIL_REDZONE_YARDS:
+        return 0.0
+    closeness = (BAIL_REDZONE_YARDS - max(0.0, yardsToEndzone)) / BAIL_REDZONE_YARDS
+    return BAIL_REDZONE_MAX_SUPPRESSION * closeness
+
+
+def willBail(qb: QbProfile, rng, pocket=None, yardsToEndzone=None) -> bool:
+    """Throw it away rather than force it.
+
+    Discipline decides, the pocket sets the price, and the field position says what the
+    down is worth giving up.
+    """
     chance = (BAIL_BASE
               + BAIL_DISCIPLINE_SLOPE * (qb.discipline - BAIL_DISCIPLINE_PIVOT)
-              + BAIL_POCKET_BIAS.get(pocket, 0.0))
+              + BAIL_POCKET_BIAS.get(pocket, 0.0)
+              - redZoneBailSuppression(yardsToEndzone))
     return rng.random() < max(0.02, min(0.97, chance))
 
 
@@ -275,7 +308,8 @@ def forcesItUnderDuress(qb: QbProfile, rng) -> bool:
 
 
 def walk(sequence: List[Pocket], targets: List[dict], qb: QbProfile,
-         hasCheckdown: bool = True, mustThrow: bool = False, rng=None) -> Dict:
+         hasCheckdown: bool = True, mustThrow: bool = False, rng=None,
+         yardsToEndzone=None) -> Dict:
     """Walk the checkpoints and return what happened.
 
     Returns `{'decision', 'checkpoint', 'target', 'heldTooLong'}`. `checkpoint` is
@@ -348,7 +382,7 @@ def walk(sequence: List[Pocket], targets: List[dict], qb: QbProfile,
                 # flag exists to prevent.
                 if hasCheckdown and not mustThrow and r.random() < CHECKDOWN_UNDER_COLLAPSE:
                     return _out(Decision.CHECKDOWN, i, None, sequence)
-                if not mustThrow and willBail(qb, r, state):
+                if not mustThrow and willBail(qb, r, state, yardsToEndzone):
                     return _out(Decision.THROWAWAY, i, None, sequence)
                 # He is not conceding it, so the ball comes out into coverage or it does
                 # not come out at all.
@@ -365,7 +399,7 @@ def walk(sequence: List[Pocket], targets: List[dict], qb: QbProfile,
             if state is Pocket.CLEAN:
                 # Clean pocket, nothing better coming, nobody open: he has time and no
                 # target. Forcing it here is the impatient throw.
-                if mustThrow or not willBail(qb, r, state):
+                if mustThrow or not willBail(qb, r, state, yardsToEndzone):
                     return _out(Decision.FORCE, i, forced, sequence)
                 return _out(Decision.THROWAWAY, i, None, sequence)
             # ⚠️ CONCEDING IS ONE DECISION, AND ROLLING IT TWICE MAKES IT ALMOST CERTAIN.
@@ -378,19 +412,21 @@ def walk(sequence: List[Pocket], targets: List[dict], qb: QbProfile,
             #
             # So: bail or throw, decided ONCE. Only then does the dump-off beat the
             # throwaway, because a back in the flat is the better of the two concessions.
-            if not mustThrow and willBail(qb, r, state):
+            if not mustThrow and willBail(qb, r, state, yardsToEndzone):
                 if hasCheckdown and r.random() < CHECKDOWN_RATE:
                     return _out(Decision.CHECKDOWN, i, None, sequence)
                 return _out(Decision.THROWAWAY, i, None, sequence)
             return _out(Decision.FORCE, i, forced, sequence)
 
         # 3. Final checkpoint — DEFER is gone, so the menu is what he owns.
-        return _out(_final(state, qb, best, hasCheckdown, mustThrow, r), i, best, sequence)
+        return _out(_final(state, qb, best, hasCheckdown, mustThrow, r, yardsToEndzone),
+                        i, best, sequence)
 
     return _out(Decision.THROWAWAY, n, None, sequence)
 
 
-def _final(state: Pocket, qb: QbProfile, best, hasCheckdown, mustThrow, rng) -> Decision:
+def _final(state: Pocket, qb: QbProfile, best, hasCheckdown, mustThrow, rng,
+           yardsToEndzone=None) -> Decision:
     """The last moment. Nothing is coming, so this is purely what is available."""
     if mustThrow:
         return Decision.FORCE
@@ -405,7 +441,7 @@ def _final(state: Pocket, qb: QbProfile, best, hasCheckdown, mustThrow, rng) -> 
             return Decision.ESCAPE
         if hasCheckdown and rng.random() < CHECKDOWN_UNDER_COLLAPSE:
             return Decision.CHECKDOWN
-        if willBail(qb, rng, state):
+        if willBail(qb, rng, state, yardsToEndzone):
             return Decision.THROWAWAY
         if forcesItUnderDuress(qb, rng):
             return Decision.FORCE
@@ -413,7 +449,7 @@ def _final(state: Pocket, qb: QbProfile, best, hasCheckdown, mustThrow, rng) -> 
     if state is Pocket.PRESSURED:
         if qb.has(TUCK) and qb.reaches(rng):
             return Decision.SCRAMBLE
-        if willBail(qb, rng, state):
+        if willBail(qb, rng, state, yardsToEndzone):
             return Decision.THROWAWAY
         return Decision.FORCE
     # Clean pocket, nobody open, nothing coming: the disciplined bail or the impatient
@@ -421,7 +457,7 @@ def _final(state: Pocket, qb: QbProfile, best, hasCheckdown, mustThrow, rng) -> 
     #
     # ⚠️ ONE BAIL ROLL, for the reason above — two consecutive rolls of the same predicate
     # square the odds of conceding and left forcing at (1-p)^2.
-    if willBail(qb, rng, state):
+    if willBail(qb, rng, state, yardsToEndzone):
         if hasCheckdown and rng.random() < CHECKDOWN_RATE:
             return Decision.CHECKDOWN
         return Decision.THROWAWAY

@@ -18434,6 +18434,7 @@ class Play():
                 _hasRb = self.offense.rosterDict.get('rb') is not None
                 _d = _qd.walk(self._pocketSequence, targetList, _profile,
                               hasCheckdown=_hasRb, mustThrow=_mustThrow,
+                              yardsToEndzone=getattr(self, 'yardsToEndzone', None),
                               rng=_random.Random((id(self.game) & 0xFFFF) * 7919
                                                  + self.game.totalPlays * 31 + 5))
                 self._pocketDecision = _d
@@ -18542,7 +18543,8 @@ class Play():
                     # developed read through moved the pick rate barely at all
                     # (0.26% -> 0.32% of dropbacks against a 0.55% baseline).
                     if selectedTarget is not None and _pd.get('openness') is not None:
-                        _devOpen = round(_pd['openness'], 1)
+                        from constants import DEVELOPED_OPENNESS_ENGINE_GAIN as _DOG
+                        _devOpen = round(min(100.0, _pd['openness'] * _DOG), 1)
                         selectedTarget['openness'] = _devOpen
                         selectedTarget['actualOpenness'] = _devOpen
                     if selectedTarget is None:

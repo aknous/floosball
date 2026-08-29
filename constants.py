@@ -1242,6 +1242,32 @@ SACK_CURVE_STEEPNESS = float(_os.environ.get('FLOOS_SACK_STEEPNESS', '0.12'))
 # Air-yard means per pass tier. The old bands were compressed -- "medium" at 6.5
 # air yards is really a short throw -- which held league aDOT at 6.29 against a
 # real-world ~7.8 and made every completion tiny.
+# ── Route development, converted to the engine's openness scale ──────────────
+# ⚠️ THE DEVELOPMENT CURVE CAN ONLY EVER SUBTRACT, AND THE ENGINE WAS CALIBRATED WITHOUT
+# IT. `routes.developmentFactor` peaks at exactly 1.0 — a receiver is at most as open as
+# the static number the engine computes for him, and less open at every other checkpoint —
+# so handing it straight to `calculateCatchProbability` taxes EVERY throw that is not at
+# its own peak and helps none. Measured over 4,143 throws the mean factor is 0.855, i.e. a
+# flat ~15% levy on the whole passing game, and it showed up exactly where a levy would:
+#
+#                    baseline    layer
+#   completion %        69.04    68.34
+#   yards per catch      8.38     7.97
+#   passing TD           1.20     0.93   (-22%)
+#   rushing              untouched
+#
+# This is a UNITS CONVERSION, not a balance dial. The engine's openness is calibrated to a
+# league where every throw is implicitly at its peak; the curve says when a receiver is
+# above and below his own average, and the two scales have to be reconciled or the feature
+# arrives as a global suppression of offense rather than a redistribution of it.
+#
+# ⚠️ APPLIED AT THE ENGINE BOUNDARY, NOT INSIDE THE CURVE. The decision layer compares
+# routes against each other and against THROW_BAR, all calibrated at the curve's own scale
+# — scaling the curve itself would silently move the throwaway, sack and interception rates
+# that were tuned against it. Same reasoning as the two win-probability models: one curve,
+# two consumers, converted where they meet.
+DEVELOPED_OPENNESS_ENGINE_GAIN = 1.17    # 1 / 0.855, the measured mean factor
+
 # ── Forced throws ─────────────────────────────────────────────────────────────
 # ⚠️ A FORCED THROW IS A WORSE THROW, AND HOW MUCH WORSE IS THE QUARTERBACK. Throwing into
 # a window that is not there, with a defender arriving, is the throw a poor passer sails
@@ -1255,7 +1281,12 @@ SACK_CURVE_STEEPNESS = float(_os.environ.get('FLOOS_SACK_STEEPNESS', '0.12'))
 # priced as a throw to an open receiver.
 #
 # At accuracy 60 the penalty is ~34% of throw quality; at 100, ~10%.
-FORCED_THROW_QUALITY_PENALTY = 0.22      # at the neutral 80
+# ⚠️ MEASURED FREE, WHICH IS WHY IT IS SET THIS HIGH. Removing the penalty entirely did
+# not recover any scoring (15.91 against 16.63 points a team-game, i.e. slightly worse and
+# inside noise) while it does carry the pick rate — 0.22 gives 0.34% of dropbacks and 0.34
+# gives 0.43%, against a 0.55% baseline, with points and completion BOTH better at the
+# higher value. A penalty that costs nothing and buys interceptions is not a trade.
+FORCED_THROW_QUALITY_PENALTY = 0.34      # at the neutral 80
 FORCED_THROW_QUALITY_SKILL_K = 0.006     # per point of accuracy either side of 80
 FORCED_THROW_QUALITY_PIVOT = 80.0
 FORCED_THROW_QUALITY_MIN = 0.05
