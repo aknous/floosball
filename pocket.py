@@ -1,0 +1,148 @@
+"""The pocket as a SEQUENCE, not a single roll.
+
+⚠️ WHY THIS EXISTS. `calculateSackProbability` fires once, before the throw resolves, and
+`dropbackDepth` — the one parameter that knows a seven-step drop takes longer than a
+three-step — is spent on a flat `rushDifferential += (dropbackDepth - 1) * 2`. So a deep
+drop is riskier by a MODIFIER, and nothing in a dropback has a time dimension at all. There
+is no duration for "held the ball too long" to be long relative to, and no moment at which
+a quarterback could have decided anything.
+
+This is the substitution `_resolveRunGates` already made on the ground. That replaced "a
+flat pass/fail cascade in which a broken tackle was a post-hoc yardage bonus" with three
+staged contests carrying state between them, for exactly this reason: a single roll cannot
+express a sequence. The passing game never got it.
+
+**Depth buys CHECKPOINTS, not a modifier.** A deep drop is dangerous because the
+quarterback is in the pocket for more moments, each of which can go wrong — and it is
+rewarding for the same reason, because a deep route needs those moments to arrive. The
+risk and reward of the deep ball become emergent rather than two hand-set constants.
+
+⚠️ DELIBERATELY NOT A REAL-TIME MODEL. `docs/FIELD_GRAPHIC_PLAN.md` costed a spatial
+simulation and deferred it. Three or four discrete phases are enough to make "too long"
+mean something without any geometry.
+
+⚠️ PURE, AND THAT IS THE POINT. No game object, no RNG of its own beyond an injected one,
+no side effects — so the sequence can be measured directly at every protection/rush
+matchup instead of inferred from played games. `calculateSackProbability` was retuned once
+by chasing a mean while the tail was the fault; this one can be swept.
+"""
+from enum import IntEnum
+from typing import List, Optional
+import random as _random
+
+
+class Pocket(IntEnum):
+    """How much room the quarterback has, worst-monotonic.
+
+    ⚠️ ORDERED AND ONE-WAY. A pocket never improves — protection that has been beaten
+    stays beaten — so the sequence is monotonic and `COLLAPSING` is terminal. That is what
+    makes "he was still holding it at phase 3" a fact rather than a coincidence.
+    """
+    CLEAN = 0
+    PRESSURED = 1
+    COLLAPSING = 2
+
+
+# Checkpoints per dropback depth. The playbook's `dropback` values are 0 / 2 / 4 / 6
+# across 5 / 7 / 7 / 5 of the 24 pass plays.
+#
+# ⚠️ ONE CHECKPOINT IS NOT A DEGENERATE CASE — it is the quick game, correctly. The ball is
+# out; there is barely a decision, and that is why a three-step drop is structurally safe
+# rather than safe because a constant says so.
+CHECKPOINTS_BY_DEPTH = {0: 1, 2: 2, 4: 3, 6: 4}
+DEFAULT_CHECKPOINTS = 2
+
+# Per-checkpoint chance the pocket gives ground, as a logistic in the rush differential.
+# ⚠️ CENTRE AND SLOPE ARE THE TUNING SURFACE and are deliberately separate: the sack model
+# was once retuned by moving a cap, which forced the base rate up to hold the mean and
+# flattened the curve into "pass rush quality is irrelevant". Keep the two apart.
+# ⚠️ PIVOTED ON THE MEASURED TYPICAL MATCHUP, NOT ON ZERO. Protection systematically
+# outweighs the rush — `qbProtection = qbMobility + blockingModifier * 4` — so a
+# differential of 0 is not a normal play, it is a bad one. Measured over 940 real
+# dropbacks: min -54, p25 -28, **median -17**, p75 -9, max +43. Centring on 0 put every
+# ordinary matchup at the clamp floor and made the whole curve dead.
+#
+# This is the same trap CLAUDE.md records for `SACK_BASE_RATE`: "a CURVE parameter, not
+# the realized rate ... the typical rushDifferential is negative and the logistic lands
+# well below it." Pivoting makes DEGRADE_BASE mean what it says — the chance at a
+# TYPICAL matchup — which is the number worth tuning.
+DEGRADE_PIVOT = -17.0      # measured median rush differential
+DEGRADE_BASE = 0.19        # per-checkpoint degrade chance at a typical matchup
+# ⚠️ The differential spans ~100 points, so a steep slope saturates the clamps and pass
+# rush quality stops mattering — the exact failure the sack curve had when its cap was
+# dropped. 0.008 gives roughly ±0.3 across the real range without pinning.
+# ⚠️ 0.008 WAS STILL TOO STEEP AT THE LOW END and the regression caught it: the best
+# protection in the league (-54, 37 points below the pivot) computed to a NEGATIVE chance
+# and clamped, so every elite line was on the floor together and protection quality
+# stopped separating them — the same saturation failure at the other end of the curve.
+# 0.004 keeps the whole observed range off both clamps: -54 lands at 0.042 and +43 at
+# 0.43, with the interquartile band spanning 0.15 to 0.22.
+DEGRADE_SLOPE = 0.004      # per point of rush differential away from the pivot
+DEGRADE_MIN = 0.02
+DEGRADE_MAX = 0.85
+
+
+def checkpointsFor(dropbackDepth: int) -> int:
+    """How many decision moments this play's depth buys."""
+    return CHECKPOINTS_BY_DEPTH.get(dropbackDepth, DEFAULT_CHECKPOINTS)
+
+
+def rushDifferential(defensePassRush: float, qbMobility: float,
+                     blockingModifier: float) -> float:
+    """Rush against protection — the same expression `calculateSackProbability` uses.
+
+    ⚠️ KEPT IDENTICAL ON PURPOSE so the two models are comparable during the changeover
+    and a difference in outcome can only come from the SEQUENCE, never from a different
+    reading of the matchup.
+
+    ⚠️ `blockingModifier` is the pocket's own attribute and it has been read ONCE in the
+    entire engine. Here it sets how fast the pocket gives ground, which is the job it
+    should always have had — the pressure signal the QB decision has never been able to
+    see is the same hole as the unused attribute.
+    """
+    return float(defensePassRush) - (float(qbMobility) + float(blockingModifier) * 4.0)
+
+
+def degradeChance(differential: float) -> float:
+    """Per-checkpoint probability the pocket gives ground, clamped."""
+    raw = DEGRADE_BASE + DEGRADE_SLOPE * (float(differential) - DEGRADE_PIVOT)
+    return max(DEGRADE_MIN, min(DEGRADE_MAX, raw))
+
+
+def pocketSequence(dropbackDepth: int, defensePassRush: float, qbMobility: float,
+                   blockingModifier: float, rng=None) -> List[Pocket]:
+    """The pocket's state AT each checkpoint, oldest first.
+
+    Returns one `Pocket` per checkpoint. The first is the state the quarterback faces on
+    his first read, not the state before the snap — a badly beaten line can be leaking
+    already.
+
+    ⚠️ MONOTONIC: the walk only ever moves toward `COLLAPSING`, and stops there. A pocket
+    that has been broken is not repaired by the next checkpoint arriving.
+    """
+    r = rng or _random
+    n = checkpointsFor(dropbackDepth)
+    diff = rushDifferential(defensePassRush, qbMobility, blockingModifier)
+    p = degradeChance(diff)
+    out: List[Pocket] = []
+    state = Pocket.CLEAN
+    for _ in range(n):
+        if state is not Pocket.COLLAPSING and r.random() < p:
+            state = Pocket(int(state) + 1)
+        out.append(state)
+    return out
+
+
+def heldTooLong(sequence: List[Pocket], threwAtCheckpoint: Optional[int]) -> bool:
+    """Did the quarterback still have the ball once the pocket was gone?
+
+    ⚠️ THIS IS THE FACT THE WHOLE MODULE EXISTS TO MAKE STATABLE. Before a sequence there
+    was no such thing as "too long", because there was no length. `threwAtCheckpoint` is
+    the index he got rid of it at, or None if he never did.
+    """
+    if not sequence:
+        return False
+    if threwAtCheckpoint is None:
+        return Pocket.COLLAPSING in sequence
+    reached = sequence[:threwAtCheckpoint + 1]
+    return Pocket.COLLAPSING in reached[:-1]
