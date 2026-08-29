@@ -17951,6 +17951,120 @@ class Play():
         airYards = _rnd(np.random.normal(params['mean'], params['stdDev']))
         return max(0, airYards)
 
+    def _resolveSack(self, passRusher, scheme, defGameplanObj, basePassRush, qbMobility):
+        """Resolve a sack: name the sacker, credit the stats, roll the fumble.
+
+        ⚠️ EXTRACTED SO THE DECISION CAN BE MADE SOMEWHERE ELSE. This was ninety-odd
+        lines inline in `passPlay`'s `elif wouldBeSacked:` branch, which meant the sack
+        could only be decided at that exact point — before the target list exists, and
+        therefore before anyone knows who is open. Since the whole pocket model says
+        pressure and coverage are two clocks that have to be read together, the
+        resolution had to become callable before the ordering could be fixed.
+
+        Pure lift: not a line of behaviour changed, only where it can be invoked from.
+
+        ⚠️ `basePassRush` and `qbMobility` are passed because they are `passPlay` LOCALS
+        that the strip-sack maths reads. An AST sweep for free names caught them — the
+        first extraction ran and raised `NameError: basePassRush` on the first sack, which
+        is the cheap version of this failure. Do not add a `getattr` fallback for them: a
+        silently-wrong strip-sack rate is worse than a crash.
+        """
+        self.insights['pass']['wasSacked'] = True
+        # Name the sacker based on blitz package
+        coverageAssignmentsForSack = getattr(defGameplanObj, 'coverageAssignments', {}) if defGameplanObj else {}
+        lbForSack = coverageAssignmentsForSack.get('te')   # LB = defense team's RB
+        safetyForSack = coverageAssignmentsForSack.get('rb') # S = defense team's QB
+        activeBlitz = scheme.get('blitzPackage') if GAMEPLAN_AVAILABLE else None
+        sackWhoRoll = batched_randint(1, 100)
+        if activeBlitz == BlitzPackage.LB_BLITZ:
+            # LB blitz: LB gets most sacks, DE secondary
+            if sackWhoRoll <= 55 and lbForSack:
+                self.sackedBy = lbForSack
+            else:
+                self.sackedBy = passRusher
+        elif activeBlitz == BlitzPackage.SAFETY_BLITZ:
+            # Safety blitz: safety gets some, DE still primary
+            if sackWhoRoll <= 40 and safetyForSack:
+                self.sackedBy = safetyForSack
+            elif sackWhoRoll <= 70:
+                self.sackedBy = passRusher
+            elif lbForSack:
+                self.sackedBy = lbForSack
+            else:
+                self.sackedBy = passRusher
+        elif activeBlitz == BlitzPackage.ALL_OUT:
+            # All-out: everyone rushing, split evenly
+            if sackWhoRoll <= 35:
+                self.sackedBy = passRusher
+            elif sackWhoRoll <= 60 and lbForSack:
+                self.sackedBy = lbForSack
+            elif safetyForSack:
+                self.sackedBy = safetyForSack
+            else:
+                self.sackedBy = passRusher
+        else:
+            # Base rush: DE dominates, small chance for others
+            if sackWhoRoll <= 80:
+                self.sackedBy = passRusher
+            elif sackWhoRoll <= 93 and lbForSack:
+                self.sackedBy = lbForSack
+            elif safetyForSack:
+                self.sackedBy = safetyForSack
+            else:
+                self.sackedBy = passRusher
+        if self.sackedBy:
+            self.insights['pass']['sackedBy'] = self.sackedBy.name
+            # Per-player defensive stats: sack + tackle + TFL
+            if hasattr(self.sackedBy, 'stat_tracker'):
+                isReg = self.game.isRegularSeasonGame
+                self.sackedBy.stat_tracker.add_defensive_sack(isReg)
+                self.sackedBy.stat_tracker.add_tackle(isReg)
+                self.sackedBy.stat_tracker.add_tfl(isReg)
+        # Sack yardage using exponential distribution (most 3-7 yards, occasional 10+)
+        rushAdvantage = max(0, basePassRush - qbMobility) / 20
+        sackYardages = np.arange(0, 16)
+        sackDecayRate = max(0.3, 0.5 - rushAdvantage)  # Better rush = deeper sacks
+        sackCurve = np.exp(-sackDecayRate * sackYardages)
+        sackCurve /= np.sum(sackCurve)
+            
+        self.yardage = -int(np.random.choice(sackYardages, p=sackCurve))
+        self.defense.gameDefenseStats['sacks'] += 1
+        self.isSack = True
+        # Sacks were credited to the defense but never charged to the QB, so
+        # nothing in a quarterback's own record showed he took them.
+        try:
+            from stat_tracker import StatCategory as _SC
+            if self.passer is not None:
+                self.passer.addAdvanced(_SC.PASSING, 'sacked', 1,
+                                        self.game.isRegularSeasonGame)
+        except Exception:
+            pass
+        fumbleRoll = batched_randint(1,100)
+        fumbleResist = round(((self.passer.gameAttributes.power*.7) + (self.passer.gameAttributes.discipline*1.3)/2) + self.passer.gameAttributes.luckModifier)
+        fumbleResistModifyer = 0
+        if fumbleResist >= 92:
+            fumbleResistModifyer = -2
+        elif fumbleResist >= 84 and fumbleResist <= 91:
+            fumbleResistModifyer = -1
+        elif fumbleResist >= 68 and fumbleResist <= 75:
+            fumbleResistModifyer = 1
+        elif fumbleResist >= 60 and fumbleResist <= 67:
+            fumbleResistModifyer = 2
+        if (fumbleRoll+fumbleResistModifyer) > 96:
+            #fumble
+            self.isFumble = True
+            if (basePassRush + batched_randint(-5,5)) >= (self.passer.gameAttributes.power + self.passer.gameAttributes.luckModifier + batched_randint(-5,5)):
+                self.passer.updateInGameConfidence(-.02, source='mistake')
+                self.defense.updateInGameConfidence(.02)
+                self.defense.gameDefenseStats['fumRec'] += 1
+                self.isFumbleLost = True
+                self.forcedFumbleBy = self.sackedBy
+                if self.forcedFumbleBy:
+                    self.insights['pass']['forcedFumbleBy'] = self.forcedFumbleBy.name
+                    if hasattr(self.forcedFumbleBy, 'stat_tracker'):
+                        self.forcedFumbleBy.stat_tracker.add_forced_fumble(self.game.isRegularSeasonGame)
+                self.playResult = PlayResult.Fumble
+
     def passPlay(self, playKey):
         self.play = passPlayBook[playKey]
         self.playType = PlayType.Pass
@@ -18234,101 +18348,7 @@ class Play():
             # Safety valve: dump it to the RB instead of taking the sack.
             self._resolveRbCheckdown(passRusher, reason='pressure', chargeAttempt=True)
         elif wouldBeSacked:
-            self.insights['pass']['wasSacked'] = True
-            # Name the sacker based on blitz package
-            coverageAssignmentsForSack = getattr(defGameplanObj, 'coverageAssignments', {}) if defGameplanObj else {}
-            lbForSack = coverageAssignmentsForSack.get('te')   # LB = defense team's RB
-            safetyForSack = coverageAssignmentsForSack.get('rb') # S = defense team's QB
-            activeBlitz = scheme.get('blitzPackage') if GAMEPLAN_AVAILABLE else None
-            sackWhoRoll = batched_randint(1, 100)
-            if activeBlitz == BlitzPackage.LB_BLITZ:
-                # LB blitz: LB gets most sacks, DE secondary
-                if sackWhoRoll <= 55 and lbForSack:
-                    self.sackedBy = lbForSack
-                else:
-                    self.sackedBy = passRusher
-            elif activeBlitz == BlitzPackage.SAFETY_BLITZ:
-                # Safety blitz: safety gets some, DE still primary
-                if sackWhoRoll <= 40 and safetyForSack:
-                    self.sackedBy = safetyForSack
-                elif sackWhoRoll <= 70:
-                    self.sackedBy = passRusher
-                elif lbForSack:
-                    self.sackedBy = lbForSack
-                else:
-                    self.sackedBy = passRusher
-            elif activeBlitz == BlitzPackage.ALL_OUT:
-                # All-out: everyone rushing, split evenly
-                if sackWhoRoll <= 35:
-                    self.sackedBy = passRusher
-                elif sackWhoRoll <= 60 and lbForSack:
-                    self.sackedBy = lbForSack
-                elif safetyForSack:
-                    self.sackedBy = safetyForSack
-                else:
-                    self.sackedBy = passRusher
-            else:
-                # Base rush: DE dominates, small chance for others
-                if sackWhoRoll <= 80:
-                    self.sackedBy = passRusher
-                elif sackWhoRoll <= 93 and lbForSack:
-                    self.sackedBy = lbForSack
-                elif safetyForSack:
-                    self.sackedBy = safetyForSack
-                else:
-                    self.sackedBy = passRusher
-            if self.sackedBy:
-                self.insights['pass']['sackedBy'] = self.sackedBy.name
-                # Per-player defensive stats: sack + tackle + TFL
-                if hasattr(self.sackedBy, 'stat_tracker'):
-                    isReg = self.game.isRegularSeasonGame
-                    self.sackedBy.stat_tracker.add_defensive_sack(isReg)
-                    self.sackedBy.stat_tracker.add_tackle(isReg)
-                    self.sackedBy.stat_tracker.add_tfl(isReg)
-            # Sack yardage using exponential distribution (most 3-7 yards, occasional 10+)
-            rushAdvantage = max(0, basePassRush - qbMobility) / 20
-            sackYardages = np.arange(0, 16)
-            sackDecayRate = max(0.3, 0.5 - rushAdvantage)  # Better rush = deeper sacks
-            sackCurve = np.exp(-sackDecayRate * sackYardages)
-            sackCurve /= np.sum(sackCurve)
-            
-            self.yardage = -int(np.random.choice(sackYardages, p=sackCurve))
-            self.defense.gameDefenseStats['sacks'] += 1
-            self.isSack = True
-            # Sacks were credited to the defense but never charged to the QB, so
-            # nothing in a quarterback's own record showed he took them.
-            try:
-                from stat_tracker import StatCategory as _SC
-                if self.passer is not None:
-                    self.passer.addAdvanced(_SC.PASSING, 'sacked', 1,
-                                            self.game.isRegularSeasonGame)
-            except Exception:
-                pass
-            fumbleRoll = batched_randint(1,100)
-            fumbleResist = round(((self.passer.gameAttributes.power*.7) + (self.passer.gameAttributes.discipline*1.3)/2) + self.passer.gameAttributes.luckModifier)
-            fumbleResistModifyer = 0
-            if fumbleResist >= 92:
-                fumbleResistModifyer = -2
-            elif fumbleResist >= 84 and fumbleResist <= 91:
-                fumbleResistModifyer = -1
-            elif fumbleResist >= 68 and fumbleResist <= 75:
-                fumbleResistModifyer = 1
-            elif fumbleResist >= 60 and fumbleResist <= 67:
-                fumbleResistModifyer = 2
-            if (fumbleRoll+fumbleResistModifyer) > 96:
-                #fumble
-                self.isFumble = True
-                if (basePassRush + batched_randint(-5,5)) >= (self.passer.gameAttributes.power + self.passer.gameAttributes.luckModifier + batched_randint(-5,5)):
-                    self.passer.updateInGameConfidence(-.02, source='mistake')
-                    self.defense.updateInGameConfidence(.02)
-                    self.defense.gameDefenseStats['fumRec'] += 1
-                    self.isFumbleLost = True
-                    self.forcedFumbleBy = self.sackedBy
-                    if self.forcedFumbleBy:
-                        self.insights['pass']['forcedFumbleBy'] = self.forcedFumbleBy.name
-                        if hasattr(self.forcedFumbleBy, 'stat_tracker'):
-                            self.forcedFumbleBy.stat_tracker.add_forced_fumble(self.game.isRegularSeasonGame)
-                    self.playResult = PlayResult.Fumble
+            self._resolveSack(passRusher, scheme, defGameplanObj, basePassRush, qbMobility)
         else:
             self.passer.addPassAttempt(self.game.isRegularSeasonGame)
             targets:dict = passPlayBook[playKey]['targets']
