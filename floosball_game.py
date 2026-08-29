@@ -17161,7 +17161,8 @@ class Play():
         """
         from constants import (RUN_CONTACT_SWING, RUN_MOVE_ELECT_BASE,
                                RUN_MOVE_ELECT_FLAIR, RUN_MOVE_BONUS,
-                               RUN_SECOND_BREAK_PENALTY, RUNNER_MOVES)
+                               RUN_SECOND_BREAK_PENALTY, RUNNER_MOVES,
+                               RUN_CONTACT_SAVE_OFFSET)
         if carrier is None:
             return (False, None)
         a = getattr(carrier, 'gameAttributes', None) or carrier.attributes
@@ -17178,27 +17179,68 @@ class Play():
             except Exception:
                 pass
 
+        # ⚠️ THE BASE CONTEST RESOLVES WITHOUT ANY MOVE — this is the load-bearing half of
+        # Part V and it is not how this worked. A move used to be a PRE-EMPTIVE bonus
+        # (`carrierRating = bestVal + RUN_MOVE_BONUS`), one roll decided everything, and
+        # `_miss` was a relabel applied afterwards. Three things are wrong with that. It
+        # inflates the BASELINE, because a carrier who was going to win the rep anyway
+        # collects the bonus too — which is why the run gates needed seven tuning passes.
+        # It fires everywhere rather than only in the moments worth watching. And it is
+        # illegible: "+5 to his contact rating" is not a sentence a fan can read, where
+        # "he lost that rep and got out of it anyway" is.
+        #
+        # So: run through it first, on power and the discipline to keep your feet.
         moveName = None
-        elect = RUN_MOVE_ELECT_BASE + RUN_MOVE_ELECT_FLAIR * self._flair(carrier)
-        if _random.random() < max(0.0, min(1.0, elect)):
-            # Pick the move this carrier is built for, same selection as _runnerMove.
-            best, bestVal = None, -1e9
-            for name, spec in RUNNER_MOVES.items():
-                val = sum(getattr(a, attr, 80) * w for attr, w in spec['attrs'].items())
-                if val > bestVal:
-                    best, bestVal = name, val
-            carrierRating = bestVal + RUN_MOVE_BONUS
-            moveName = best
-        else:
-            # Run through it: power carries the contact, discipline keeps the feet.
-            carrierRating = getattr(a, 'power', 80) * 0.75 + getattr(a, 'discipline', 80) * 0.25
-
+        carrierRating = getattr(a, 'power', 80) * 0.75 + getattr(a, 'discipline', 80) * 0.25
         chance = baseChance + (carrierRating - defRating) * RUN_CONTACT_SWING
         if breaksUsed:
             chance -= RUN_SECOND_BREAK_PENALTY   # a second break is genuinely rare
-        broke = batched_randint(1, 100) <= max(2, min(95, chance))
-        if not broke and moveName:
-            moveName = f'{moveName}_miss'
+        # See RUN_CONTACT_SAVE_OFFSET: the base gives up what the save takes back, so the
+        # league's break rate is unchanged and only its DISTRIBUTION moves — toward the
+        # players who own a move and away from the ones who do not.
+        chance -= RUN_CONTACT_SAVE_OFFSET
+        chance = max(2, min(95, chance))
+        roll = batched_randint(1, 100)
+        broke = roll <= chance
+
+        # ⚠️ ONLY NOW, AND ONLY IF HE LOST. A skill is what a player has LEARNED, so it is
+        # spent to rescue a rep he was losing — never collected on one he had already won.
+        # That is also what makes every skill use worth marking: by construction it is a
+        # play he would otherwise have failed, which is the gate Part II spent its whole
+        # design searching for.
+        #
+        # ⚠️ AND IT IS GATED ON OWNERSHIP. Every carrier used to be able to elect all three
+        # moves; a third of the league now owns none at all and simply goes down.
+        if not broke:
+            import skills as _sk
+            # ⚠️ A player who never came through the DB load path has none assigned, and
+            # that fails SILENTLY as "nobody ever uses a move" — measured, 0.0% of 4,925
+            # contests, which reads exactly like a rate tuned to zero rather than like
+            # missing data. Every carrier reaching contact has earned his skills by then.
+            _owned = getattr(carrier, 'skills', None)
+            if not _owned and hasattr(carrier, 'assignSkills'):
+                _owned = carrier.assignSkills()
+            owned = [m for m in RUNNER_MOVES
+                     if _sk.has(_owned, _sk.skillForMove(m))]
+            if owned:
+                elect = RUN_MOVE_ELECT_BASE + RUN_MOVE_ELECT_FLAIR * self._flair(carrier)
+                if _random.random() < max(0.0, min(1.0, elect)):
+                    # How badly he lost it. A stiff arm rescues a rep lost narrowly; it
+                    # does not rescue one lost comprehensively.
+                    saved = _sk.attemptSave(a, _owned,
+                                            [_sk.skillForMove(m) for m in owned],
+                                            roll - chance, _random)
+                    if saved:
+                        broke = True
+                        moveName = _sk.moveForSkill(saved)
+                    else:
+                        best, bestVal = None, -1e9
+                        for name in owned:
+                            val = sum(getattr(a, at, 80) * w
+                                      for at, w in RUNNER_MOVES[name]['attrs'].items())
+                            if val > bestVal:
+                                best, bestVal = name, val
+                        moveName = f'{best}_miss' if best else None
         return (broke, moveName)
 
     def _resolveRunGates(self, gapQuality, gapType, gate2Chance, gate3Chance, scheme):

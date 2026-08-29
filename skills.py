@@ -87,6 +87,25 @@ def positionName(position) -> str:
     return str(name).upper()
 
 
+# ⚠️ THE ENGINE NAMES THESE DIFFERENTLY — `RUNNER_MOVES` is keyed 'stiff arm' (with a
+# space) while the catalogue is keyed 'stiff_arm'. Kept here rather than in the engine so
+# there is one translation and not two: a mismatched skill name fails SILENTLY as 'nobody
+# owns anything', which has already cost this feature once (qb_decision called escape
+# 'escape' where the catalogue calls it 'escape_and_throw').
+RUNNER_MOVE_SKILLS = {'stiff arm': 'stiff_arm', 'spin': 'spin', 'hurdle': 'hurdle'}
+
+
+def skillForMove(moveName: str) -> Optional[str]:
+    return RUNNER_MOVE_SKILLS.get(moveName)
+
+
+def moveForSkill(skill: str) -> Optional[str]:
+    for move, key in RUNNER_MOVE_SKILLS.items():
+        if key == skill:
+            return move
+    return None
+
+
 def eligible(position) -> List[str]:
     pos = positionName(position)
     return [k for k, v in CATALOGUE.items() if pos in v['positions']]
@@ -141,10 +160,18 @@ def labelFor(skill: str) -> str:
 # head-to-head and lost it; this decides whether the skill rescues the rep anyway. Sized so
 # a save is a real event and not a formality — a player who owns the skill and is good at
 # it still fails more often than he succeeds.
-SAVE_BASE = 0.30
+# ⚠️ `deficit` IS IN PERCENTAGE POINTS OF THE CONTEST — the margin the roll missed the
+# threshold by, on the engine's 1-100 scale. Stating the scale matters: the first version
+# said only 'per point the contest was lost by' and was sized as though a deficit were a
+# handful of points, when a LOST rep averages a margin near 35. At K=0.014 that put every
+# save on the floor and moves landed on 2.1% of contests against a ~30% design rate.
+#
+# Sized so a rep lost NARROWLY is very rescuable and one lost comprehensively is not:
+#   deficit  5 -> ~0.38    deficit 35 -> ~0.16    deficit 60 -> the floor
+SAVE_BASE = 0.42
 SAVE_ATTR_PIVOT = 78.0
 SAVE_ATTR_SLOPE = 0.010
-SAVE_DEFICIT_K = 0.014          # per point the contest was lost by
+SAVE_DEFICIT_K = 0.0075
 SAVE_MIN = 0.02
 SAVE_MAX = 0.80
 

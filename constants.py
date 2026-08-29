@@ -1400,9 +1400,27 @@ RUN_CONTACT_PLUGGED = 16   # line, closed gap: only a genuinely elite back busts
 RUN_BREAK_BASE = 18       # second level / open field: an actual broken tackle
 RUN_BLITZ_EDGE = 14        # blitzing LB is out of the run fit: easier clean second level
 RUN_CONTACT_SWING = 0.30   # rating points -> percentage points in a contact contest
-RUN_MOVE_ELECT_BASE = 0.18 # baseline chance of trying a move instead of lowering a shoulder
-RUN_MOVE_ELECT_FLAIR = 0.55  # ...scaled by flair, so flashy backs try things plodders don't
-RUN_MOVE_BONUS = 5         # a move that lands beats the tackler by this much
+# ⚠️ RETUNED FOR A POST-LOSS SAVE, AND THE OLD VALUES DO NOT TRANSFER. These were sized
+# when electing a move REPLACED the base carrier rating — it was the same roll, so
+# electing cost nothing and a high rate was free. A save is now a SECOND chance on top of
+# a contest already resolved, so every landed one is an extra broken tackle: at the old
+# rate, moves landed on 6.4% of contests and took yards per carry from 3.84 to 4.45.
+# Reaching for something audacious is meant to be rare and worth watching.
+RUN_MOVE_ELECT_BASE = 0.06 # baseline chance of reaching for a move on a rep he just lost
+RUN_MOVE_ELECT_FLAIR = 0.22  # ...scaled by flair, so flashy backs try things plodders don't
+RUN_MOVE_BONUS = 5         # (legacy) pre-emptive bonus, no longer used by _contactContest
+# ⚠️ THE SPLIT IS A RE-ATTRIBUTION, NOT A NEW SOURCE OF BROKEN TACKLES. Moving the runner
+# move from a pre-emptive bonus to a post-loss save turns every landed save into an EXTRA
+# break on top of a contest already resolved, where before it was folded into the same
+# roll. Left uncompensated, saves landing on just 2.3% of contests took yards per carry
+# from 3.84 to 4.13 (+7.6%) — a broken tackle is worth a great deal downstream in the gate
+# model, so even a rare save moves the run game.
+#
+# So the base contest gives up what the save takes back. ⚠️ Applied to EVERYONE rather
+# than only to players who own a move, and that asymmetry is the feature: a third of the
+# league owns nothing, and those carriers are now genuinely worse at breaking a tackle
+# than the ones who have learned something.
+RUN_CONTACT_SAVE_OFFSET = 2.3   # points of base break chance made available to the save
 # Entry-state modifier on the gate-2 / gate-3 roll. The negatives are deliberately
 # steep: breaking a tackle should keep a run ALIVE, not routinely convert it into a
 # housecall. Without that, every broken tackle cascaded to the open field.

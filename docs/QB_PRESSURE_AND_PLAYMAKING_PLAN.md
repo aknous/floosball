@@ -934,12 +934,22 @@ the quarterback walks the checkpoints and defers / throws / forces / checks down
 away / escapes / is sacked. Phase 4 (the broken play) is live. Throwaways went 0.5% -> 3.4%
 of dropbacks, which is the code's own NFL benchmark and the report this plan opened with.
 
-**Part V — LIVE (ownership).** `skills.py`: quality decides how many, identity decides
+**Part V — LIVE (ownership AND the save).** `skills.py`: quality decides how many, identity decides
 which. Measured on 192 real rostered players, 32/45/20/2% own 0/1/2/3 skills, across 27
 distinct sets. The pocket layer consumes owned skills instead of deriving them from
-mobility. ⚠️ THE SAVE ITSELF (lose the rep, THEN spend the skill) IS BUILT AND TESTED BUT
-NOT WIRED — runner moves still fold their move in as a pre-emptive bonus, which is the
-conversion Part V exists for and the next piece of work.
+mobility. The save is wired into the run game: `_contactContest` resolves the base contest on
+power and discipline, and only a carrier who LOST it and OWNS a move may spend it, with the
+chance scaled by how badly he lost. ⚠️ The split is a RE-ATTRIBUTION, not a new source of
+broken tackles — a landed save is an extra break on top of a resolved contest where before
+it was folded into the same roll, so `RUN_CONTACT_SAVE_OFFSET` takes the base down by what
+the save gives back. Uncompensated, saves landing on 2.3% of contests took ypc 3.84 -> 4.13.
+Landed: ypc 3.92, break rate 28.9% against a 28.0% baseline, stuff rate unmoved. Controlled,
+owning a move is worth +2.76pp of break rate; a third of the league owns none and is now
+genuinely worse at breaking a tackle rather than merely no better.
+
+⚠️ STILL PRE-EMPTIVE ELSEWHERE: `_runnerMove` (the post-contact bonus-yards path), the
+diving catch and the coffin-corner punt are all still universal and unowned. They are the
+same conversion and want the same treatment.
 
 **Throw distance — LIVE.** Owner question, 2026-08-29: is under-center vs shotgun modeled,
 and does the drop depth affect how far he can throw? Answers: no formation model exists

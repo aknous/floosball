@@ -146,8 +146,14 @@ class TheSaveOnlyRescuesALostRep(unittest.TestCase):
         self.assertGreater(near, blown * 1.8, f'{near} vs {blown}')
 
     def testItStillFAILSMOREOFTENTHANITWORKS(self):
-        """A save is an event, not a formality — otherwise owning a skill is just winning."""
-        self.assertLess(skills.saveChance(POWER, 'stiff_arm', 8.0), 0.5)
+        """A save is an event, not a formality — otherwise owning a skill is just winning.
+
+        ⚠️ Measured at a TYPICAL deficit, not a small one. A lost rep misses the threshold
+        by ~35 points on the engine's 1-100 scale, so testing at 8 tests a rep that was
+        very nearly won and tells you nothing about the common case.
+        """
+        self.assertLess(skills.saveChance(POWER, 'stiff_arm', 35.0), 0.5)
+        self.assertLess(skills.saveChance(POWER, 'stiff_arm', 8.0), 0.62)
 
     def testTHREESKILLSISNOTTHREEATTEMPTS(self):
         """⚠️ One attempt, not one per owned skill, or the top tier is untouchable."""
@@ -156,6 +162,74 @@ class TheSaveOnlyRescuesALostRep(unittest.TestCase):
         hits = sum(bool(skills.attemptSave(POWER, owned, owned, 6.0, r)) for _ in range(4000))
         best = skills.saveChance(POWER, max(owned, key=lambda s: skills.saveChance(POWER, s, 6.0)), 6.0)
         self.assertAlmostEqual(hits / 4000, best, delta=0.04)
+
+
+class ThePostLossSaveInTheRunGame(unittest.TestCase):
+    """⚠️ The conversion Part V exists for. A runner move used to be a PRE-EMPTIVE bonus
+    folded into the same roll, so a carrier who was going to win the rep anyway collected
+    it too — which inflates the baseline and is why the run gates needed seven tuning
+    passes. Now the contest resolves first and the skill only rescues a rep already lost.
+
+    These replicate `_contactContest`'s arithmetic rather than driving the sim, because the
+    live measurement CANNOT see this: measured in a real season it read as owners breaking
+    22% FEWER tackles, off 276 contests belonging to a couple of low-rated backs. That is
+    selection noise, and a controlled comparison is the only way to see the mechanism.
+    """
+
+    class Build:
+        power = 84; agility = 82; speed = 82; discipline = 78; reach = 78
+        armStrength = 78; accuracy = 78; legStrength = 78; creativity = 80; xFactor = 80
+
+    def _contest(self, owned, rng, baseChance=45.0, defRating=80.0, flair=0.5):
+        from constants import (RUN_CONTACT_SWING, RUN_MOVE_ELECT_BASE,
+                               RUN_MOVE_ELECT_FLAIR, RUN_CONTACT_SAVE_OFFSET)
+        b = self.Build
+        carrierRating = b.power * 0.75 + b.discipline * 0.25
+        chance = (baseChance + (carrierRating - defRating) * RUN_CONTACT_SWING
+                  - RUN_CONTACT_SAVE_OFFSET)
+        chance = max(2, min(95, chance))
+        roll = rng.randint(1, 100)
+        if roll <= chance:
+            return True, False
+        live = [m for m in ('stiff arm', 'spin', 'hurdle')
+                if skills.has(owned, skills.skillForMove(m))]
+        if live and rng.random() < RUN_MOVE_ELECT_BASE + RUN_MOVE_ELECT_FLAIR * flair:
+            if skills.attemptSave(b, owned, [skills.skillForMove(m) for m in live],
+                                  roll - chance, rng):
+                return True, True
+        return False, False
+
+    def _rate(self, owned, n=30000, seed=11):
+        r = random.Random(seed)
+        res = [self._contest(owned, r) for _ in range(n)]
+        return sum(1 for b, _ in res if b) / n
+
+    def testOWNINGAMOVEISWORTHSOMETHING(self):
+        bare = self._rate([])
+        owner = self._rate(['stiff_arm'])
+        self.assertGreater(owner, bare, f'{owner:.4f} vs {bare:.4f}')
+        self.assertGreater(owner - bare, 0.015, 'the save is invisible')
+
+    def testAndAThirdOfTheLeagueGENUINELYCANNOTDOIT(self):
+        """⚠️ The asymmetry IS the feature. `RUN_CONTACT_SAVE_OFFSET` takes the base break
+        chance down for EVERYONE to make room for the save, so a carrier who has learned
+        nothing is now genuinely worse at breaking a tackle rather than merely no better."""
+        r = random.Random(5)
+        self.assertFalse(any(saved for _, saved in
+                             (self._contest([], r) for _ in range(2000))))
+
+    def testTHREESKILLSISNOTTHREETRIES(self):
+        """Owning the whole catalogue is worth exactly what owning the RIGHT one is worth —
+        the count buys options across different situations, never repeat attempts here."""
+        self.assertAlmostEqual(self._rate(['stiff_arm']),
+                               self._rate(['stiff_arm', 'spin', 'hurdle']), delta=0.004)
+
+    def testOWNINGTHEWRONGSKILLFORYOURBUILDISWORTHLESS(self):
+        """Identity has to pay off, or WHICH you own is decoration."""
+        b = self.Build
+        fitted = skills.saveChance(b, 'stiff_arm', 20.0)      # power 84, his strength
+        mismatched = skills.saveChance(b, 'spin', 20.0)       # agility 82
+        self.assertGreater(fitted, mismatched)
 
 
 if __name__ == '__main__':
