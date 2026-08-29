@@ -49,6 +49,14 @@ CLEAN4 = [Pocket.CLEAN] * 4
 
 
 def rates(qb, protection, n=8000, seed=4, targets=SHOT):
+    """⚠️ A TEST ABOUT WHAT REMAINS WHEN THE POCKET GOES MUST PASS `targets=COVERED`.
+
+    The sack, the escape and the reach are the bottom of the menu — they only happen when
+    there is nothing to throw — so measuring them against SHOT measures the THROW BAR
+    instead. Calibrating the bar from 48 to 42 made SHOT's long route throwable one
+    checkpoint earlier and four of these tests went to zero without the behaviour they
+    describe having changed at all.
+    """
     r = random.Random(seed)
     c = collections.Counter()
     cps = []
@@ -75,7 +83,7 @@ class QualityIsOptionCount(unittest.TestCase):
 
     def testEscapeAppearsONLYWhereTheSkillIsOwned(self):
         for qb, expected in ((BELOW, False), (AVERAGE, False), (ABOVE, True)):
-            got, _ = rates(qb, BEATEN_LINE)
+            got, _ = rates(qb, BEATEN_LINE, targets=COVERED)
             self.assertEqual(got.get(Decision.ESCAPE, 0) > 0, expected,
                              f'escape presence wrong for skills={qb.skills}')
 
@@ -94,14 +102,14 @@ class QualityIsOptionCount(unittest.TestCase):
 class TheSackIsWhatRemains(unittest.TestCase):
 
     def testItConcentratesInTheBelowAverageTier(self):
-        sacks = [rates(qb, BEATEN_LINE)[0].get(Decision.SACK, 0)
+        sacks = [rates(qb, BEATEN_LINE, targets=COVERED)[0].get(Decision.SACK, 0)
                  for qb in (BELOW, AVERAGE, ABOVE)]
         self.assertEqual(sacks, sorted(sacks, reverse=True), f'{sacks}')
         self.assertGreater(sacks[0], 0.0, 'nobody is ever sacked')
 
     def testItRisesWhenTheLINEIsBeaten(self):
-        good = rates(BELOW, GOOD_LINE)[0].get(Decision.SACK, 0)
-        beaten = rates(BELOW, BEATEN_LINE)[0].get(Decision.SACK, 0)
+        good = rates(BELOW, GOOD_LINE, targets=COVERED)[0].get(Decision.SACK, 0)
+        beaten = rates(BELOW, BEATEN_LINE, targets=COVERED)[0].get(Decision.SACK, 0)
         self.assertGreater(beaten, good, 'protection quality does not change the sack rate')
 
     def testAComposedSkilledQBEscapesTheSameSpotAPoorOneIsSackedIn(self):
@@ -127,11 +135,26 @@ class HoldingTheBallHasTwoCauses(unittest.TestCase):
         self.assertGreater(deferred / 2000, 0.5)
 
     def testNobodyDefersWhenNothingBetterIsComing(self):
-        """The deep route is the WORST here, so waiting cannot pay and the read says so."""
-        backwards = [{'openness': 70, 'route': 'short'}, {'openness': 20, 'route': 'deep'}]
-        self.assertFalse(qd.somethingBetterIsComing(backwards, 1, 4))
+        """Nothing better means nothing better ON VALUE, and the best of it is available now.
+
+        ⚠️ THIS FIXTURE USED TO BE `short 70 / deep 20` AND THAT IS NO LONGER "nothing
+        better" — a 20% look at 27 yards outvalues a 70% look at 3.35, so waiting for it is
+        correct and the walk now says so. The comparison moved from openness to openness x
+        yards precisely because peak openness is identical at every depth, which made
+        waiting never pay and collapsed the passing game into dump-offs.
+
+        To refuse, the best VALUE has to be on the field right now: a short route wide open
+        against a medium one that will not be worth as much even at its peak.
+        """
+        settled = [{'openness': 95, 'route': 'short'}, {'openness': 30, 'route': 'medium'}]
+        self.assertFalse(qd.somethingBetterIsComing(settled, 1, 4))
         r = random.Random(3)
-        self.assertEqual(sum(qd.willDefer(ABOVE, backwards, 1, 4, r) for _ in range(500)), 0)
+        self.assertEqual(sum(qd.willDefer(ABOVE, settled, 1, 4, r) for _ in range(500)), 0)
+
+    def testACoveredDeepRouteIsStillWorthWaitingFor(self):
+        """The half the value term exists for, pinned so it cannot quietly revert."""
+        shot = [{'openness': 70, 'route': 'short'}, {'openness': 20, 'route': 'deep'}]
+        self.assertTrue(qd.somethingBetterIsComing(shot, 1, 4))
 
     def testFreezingIsDrivenByTheABSENCEOfVisionAndComposure(self):
         r = random.Random(5)
@@ -150,8 +173,8 @@ class StateGatesTheSkillsHeOwns(unittest.TestCase):
                              skills={qd.ESCAPE, qd.TUCK})
         checkedOut = QbProfile(vision=90, discipline=88, composure=-0.9,
                                skills={qd.ESCAPE, qd.TUCK})
-        a = rates(lockedIn, BEATEN_LINE)[0]
-        b = rates(checkedOut, BEATEN_LINE)[0]
+        a = rates(lockedIn, BEATEN_LINE, targets=COVERED)[0]
+        b = rates(checkedOut, BEATEN_LINE, targets=COVERED)[0]
         self.assertGreater(a.get(Decision.ESCAPE, 0), b.get(Decision.ESCAPE, 0),
                            'composure does not change whether he reaches for a skill')
 
@@ -177,13 +200,25 @@ class PatienceBuysTheDEEPBall(unittest.TestCase):
                            f'patience is not reaching the deep checkpoint: {depth}')
 
     def testThePATIENTQBThrowsDeeperOnTheSamePlay(self):
+        """⚠️ THE DEEP ROUTE HAS TO BE UNAVAILABLE EARLY OR THIS TEST CANNOT DISCRIMINATE.
+
+        SHOT puts the deep man at 66, which clears the throw bar by checkpoint 3 — and once
+        a receiver is genuinely open and worth 27 yards, EVERY quarterback throws it, which
+        is the value read working rather than a patience failure. Measured on SHOT after
+        the read moved onto value: both tiers at 1.0.
+
+        Here the deep route only becomes throwable at its peak, so reaching it is the whole
+        difference between the two quarterbacks.
+        """
+        lateShot = [{'openness': 30, 'route': 'short'}, {'openness': 40, 'route': 'medium'},
+                    {'openness': 55, 'route': 'long'}, {'openness': 52, 'route': 'deep'}]
         r = random.Random(32)
         deep = {}
         for name, qb in (('below', BELOW), ('above', ABOVE)):
             tiers = collections.Counter()
             for _ in range(4000):
                 seq = pocket.pocketSequence(6, *BEATEN_LINE, rng=r)
-                w = qd.walk(seq, SHOT, qb, rng=r)
+                w = qd.walk(seq, lateShot, qb, rng=r)
                 if w['decision'] is Decision.THROW and w['target']:
                     tiers[w['target']['route']] += 1
             total = sum(tiers.values()) or 1

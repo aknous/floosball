@@ -47,7 +47,21 @@ ESCAPE = 'escape'
 TUCK = 'tuck_and_run'
 
 # Openness a target needs before it counts as a throw rather than a force.
-THROW_BAR = 48.0
+# ⚠️ CALIBRATED AGAINST THE ENGINE THIS LAYER REPLACES, not chosen for feel. The bar
+# decides how much of the passing game falls through into the nobody-open cell, and that
+# cell is where BOTH the throwaway and the interception come from — so the two move
+# together and neither can be tuned alone. Measured over ~2,000 dropbacks an arm:
+#
+#   bar   throwaway   interception   (baseline: 0.52%, 0.40%)
+#    42     3.57%        0.40%   <-- throwaway inside its 3-5% target, picks on baseline
+#    45     4.18%        0.15%
+#    48     5.41%        0.13%
+#
+# ⚠️ DO NOT TUNE THIS ON POINTS PER GAME. The same bar=48 arm measured 34.55 and 28.80 in
+# two runs of 40 games, a 5.75-point swing at an unchanged setting — the documented
+# between-league scoring variance swamps anything this constant does. The rate metrics are
+# counted over thousands of dropbacks and are the only stable signal here.
+THROW_BAR = 42.0
 # ⚠️ Above this a receiver is taken NOW, whatever else is developing. Declining a wide-open
 # man to wait is not patience, and without this guard better vision would start producing
 # worse decisions than worse vision.
@@ -67,6 +81,19 @@ THROW_BAR_PRESSURE_RELIEF = {Pocket.CLEAN: 0.0, Pocket.PRESSURED: 3.0,
 # makes a poor quarterback impatient rather than stupid.
 DEFER_VISION_PIVOT = 78.0
 DEFER_VISION_SLOPE = 0.02
+# ⚠️ A MARGIN, so a rounding-level improvement is not worth a collapsing pocket. Waiting
+# has a real cost and the upside has to clear it.
+DEFER_VALUE_MARGIN = 1.15
+# ⚠️ THE POCKET IS WHY YOU WAIT OR DO NOT, AND THE ROLL USED TO BE BLIND TO IT. With clean
+# protection there is no reason at all to bail out of a progression — the whole point of a
+# deep drop is that the line buys the route time — and under pressure there is every
+# reason. Measured with a state-blind roll: a designed deep shot became a checkpoint-1
+# dump-off often enough to HALVE the long and deep share of the passing game (long
+# 9.0% -> 5.6%, deep 1.7% -> 0.8%), which cost 5 points a game.
+#
+# COLLAPSING is listed for completeness and is nearly unreachable: the throw branch takes
+# the completion outright when the pocket is collapsing rather than asking to defer.
+DEFER_POCKET_BIAS = {Pocket.CLEAN: 0.25, Pocket.PRESSURED: -0.20, Pocket.COLLAPSING: -0.60}
 DEFER_BASE = 0.55
 # A disciplined QB waits; a gunslinger does not. `_undiscipline` is the willingness axis
 # used everywhere else in the sim for audacity, and it correlates NEGATIVELY with reading
@@ -97,7 +124,16 @@ FREEZE_COMPOSURE_K = 0.30        # checked out freezes; locked in commits
 # zero. The existing engine already carries the honest number:
 # `RB_CHECKDOWN_PRESSURE_CHANCE = 12`, "% of would-be sacks dumped to the RB instead".
 # Mirrored here rather than re-derived, so the two cannot drift.
-CHECKDOWN_UNDER_COLLAPSE = 0.12
+# ⚠️ THE CHECKDOWN IS A RELIEF VALVE, NOT THE DEFAULT CONCESSION, and treating it as the
+# first thing a quarterback reaches for is the single most expensive mistake this layer can
+# make. The engine it replaces dumps to the back on `wouldBeSacked AND a 12% roll` — about
+# 0.6% of dropbacks. Making it the automatic bail produced 9-21%, fifteen to thirty times
+# as many, every one of them a downfield throw turned into a two-yard flip, and it cost
+# 4-5 points a game on its own.
+#
+# One rate, used everywhere a dump-off is possible, mirroring RB_CHECKDOWN_PRESSURE_CHANCE.
+CHECKDOWN_RATE = 0.12
+CHECKDOWN_UNDER_COLLAPSE = CHECKDOWN_RATE
 
 # Bailing out (throwaway) is the disciplined alternative to forcing it.
 BAIL_DISCIPLINE_PIVOT = 76.0
@@ -146,20 +182,21 @@ def somethingBetterIsComing(targets: List[dict], checkpoint: int,
     """Is a later checkpoint genuinely better than this one? A fact, not a read."""
     if checkpoint >= lastCheckpoint:
         return False
-    best = _routes.bestAt(targets, checkpoint)
-    if best is None:
-        return False
-    now = _routes.opennessAt(best.get('openness', 0) or 0, _tierOf(best), checkpoint)
-    for later in range(checkpoint + 1, lastCheckpoint + 1):
-        b = _routes.bestAt(targets, later)
-        if b is None:
-            continue
-        if _routes.opennessAt(b.get('openness', 0) or 0, _tierOf(b), later) > now:
-            return True
-    return False
+    # ⚠️ COMPARED ON VALUE, NOT ON OPENNESS. The engine samples openness identically for
+    # every route depth, so peak openness at checkpoint 4 equals peak openness at
+    # checkpoint 1 and nothing is ever "better" — measured live, the walk decided at an
+    # average checkpoint of 1.36, threw short almost every time, and the passing game
+    # collapsed into dump-offs. A deep route is worth waiting for because the completion
+    # is worth four times the yards, not because the receiver gets more open.
+    def _value(cp):
+        return max((_routes.expectedValueAt(t.get('openness', 0) or 0, _tierOf(t), cp)
+                    for t in targets), default=0.0)
+    now = _value(checkpoint)
+    return any(_value(later) > now * DEFER_VALUE_MARGIN
+               for later in range(checkpoint + 1, lastCheckpoint + 1))
 
 
-def willDefer(qb: QbProfile, targets, checkpoint, lastCheckpoint, rng) -> bool:
+def willDefer(qb: QbProfile, targets, checkpoint, lastCheckpoint, rng, pocket=None) -> bool:
     """⚠️ THE READ THAT SEPARATES A PATIENT QB FROM AN IMPATIENT ONE.
 
     Deferring is only correct when something better really is coming — but SEEING that is
@@ -171,7 +208,8 @@ def willDefer(qb: QbProfile, targets, checkpoint, lastCheckpoint, rng) -> bool:
         return False
     chance = (DEFER_BASE
               + DEFER_VISION_SLOPE * (qb.vision - DEFER_VISION_PIVOT)
-              + DEFER_DISCIPLINE_K * ((qb.discipline - BAIL_DISCIPLINE_PIVOT) / 24.0))
+              + DEFER_DISCIPLINE_K * ((qb.discipline - BAIL_DISCIPLINE_PIVOT) / 24.0)
+              + DEFER_POCKET_BIAS.get(pocket, 0.0))
     return rng.random() < max(0.02, min(0.97, chance))
 
 
@@ -210,7 +248,21 @@ def walk(sequence: List[Pocket], targets: List[dict], qb: QbProfile,
     for i in range(1, n + 1):
         state = sequence[i - 1]
         isFinal = (i == n)
-        best = _routes.bestAt(targets, i)
+        # ⚠️ TWO READS, AND THEY ANSWER DIFFERENT QUESTIONS. `throwable` is who he throws to
+        # (open enough, then most valuable); `best` is the most open man on the field, which
+        # is what the FORCE and defer paths want. Collapsing them into one gave the ball to
+        # the shortest route nearly every time.
+        throwable = _routes.bestThrowableAt(targets, i, throwBar(sequence[i - 1]))
+        best = throwable if throwable is not None else _routes.bestAt(targets, i)
+        # ⚠️ FORCING IT MEANS THROWING TO THE MAN YOU WANTED, INTO THE COVERAGE HE IS IN —
+        # so the forced target is the most VALUABLE read, never the most open one. Handing
+        # FORCE the most-open receiver makes it a safe throw wearing a dangerous name, and
+        # it took the interception with it: measured over 4,687 dropbacks, picks fell
+        # 0.51% -> 0.02% of dropbacks, because after the throw bar EVERY pass in the game
+        # went to a receiver who was genuinely open. A tight window is where a pick comes
+        # from, and the sim is required to hold its interception rate.
+        forced = (max(targets, key=lambda t: _routes.expectedValueAt(
+            t.get('openness', 0) or 0, _tierOf(t), i)) if targets else None)
         openness = (_routes.opennessAt(best.get('openness', 0) or 0, _tierOf(best), i)
                     if best else 0.0)
 
@@ -231,7 +283,7 @@ def walk(sequence: List[Pocket], targets: List[dict], qb: QbProfile,
             if (openness >= TAKE_IT_ANYWAY
                     or isFinal
                     or state is Pocket.COLLAPSING
-                    or not willDefer(qb, targets, i, n, r)):
+                    or not willDefer(qb, targets, i, n, r, state)):
                 return _out(Decision.THROW, i, best, sequence)
             continue                      # passed up an adequate throw for a better one
 
@@ -259,7 +311,7 @@ def walk(sequence: List[Pocket], targets: List[dict], qb: QbProfile,
                 # ⚠️ Nothing is written here either — every option above has been ruled
                 # out by not owning a skill or not being composed enough to reach for one.
                 return _out(Decision.SACK, i, None, sequence)
-            elif willDefer(qb, targets, i, n, r):
+            elif willDefer(qb, targets, i, n, r, state):
                 continue                      # patient: something better is coming
             elif willFreeze(qb, r):
                 continue                      # indecisive: nothing is coming and he waits anyway
@@ -267,13 +319,23 @@ def walk(sequence: List[Pocket], targets: List[dict], qb: QbProfile,
                 # Clean pocket, nothing better coming, nobody open: he has time and no
                 # target. Forcing it here is the impatient throw.
                 if mustThrow or not willBail(qb, r):
-                    return _out(Decision.FORCE, i, best, sequence)
+                    return _out(Decision.FORCE, i, forced, sequence)
                 return _out(Decision.THROWAWAY, i, None, sequence)
-            if hasCheckdown and not mustThrow:
-                return _out(Decision.CHECKDOWN, i, None, sequence)
+            # ⚠️ CONCEDING IS ONE DECISION, AND ROLLING IT TWICE MAKES IT ALMOST CERTAIN.
+            # This used to check down UNCONDITIONALLY whenever a back was available and
+            # only then roll for the throwaway, so a pressured quarterback with nobody open
+            # essentially never threw the ball into a window. The engine it replaced threw
+            # into sub-48 coverage on 18.4% of dropbacks; this walk managed 3.9%, and the
+            # interception rate went with it (0.51% -> 0.02% of dropbacks) — a guardrail
+            # the sim is not allowed to move.
+            #
+            # So: bail or throw, decided ONCE. Only then does the dump-off beat the
+            # throwaway, because a back in the flat is the better of the two concessions.
             if not mustThrow and willBail(qb, r):
+                if hasCheckdown and r.random() < CHECKDOWN_RATE:
+                    return _out(Decision.CHECKDOWN, i, None, sequence)
                 return _out(Decision.THROWAWAY, i, None, sequence)
-            return _out(Decision.FORCE, i, best, sequence)
+            return _out(Decision.FORCE, i, forced, sequence)
 
         # 3. Final checkpoint — DEFER is gone, so the menu is what he owns.
         return _out(_final(state, qb, best, hasCheckdown, mustThrow, r), i, best, sequence)
@@ -307,9 +369,12 @@ def _final(state: Pocket, qb: QbProfile, best, hasCheckdown, mustThrow, rng) -> 
         return Decision.FORCE
     # Clean pocket, nobody open, nothing coming: the disciplined bail or the impatient
     # throw. This is the interception cell.
-    if hasCheckdown and willBail(qb, rng):
-        return Decision.CHECKDOWN
+    #
+    # ⚠️ ONE BAIL ROLL, for the reason above — two consecutive rolls of the same predicate
+    # square the odds of conceding and left forcing at (1-p)^2.
     if willBail(qb, rng):
+        if hasCheckdown and rng.random() < CHECKDOWN_RATE:
+            return Decision.CHECKDOWN
         return Decision.THROWAWAY
     return Decision.FORCE
 

@@ -56,6 +56,56 @@ PRE_PEAK_FLOOR = 0.25
 POST_PEAK_DECAY = 0.85
 
 
+# ⚠️ WAITING HAS TO BE WORTH SOMETHING, AND OPENNESS ALONE CANNOT SAY SO. The engine
+# samples openness as `50 + skillDifferential/2` for EVERY route regardless of depth, so a
+# deep receiver's peak openness equals a short receiver's peak openness — and a decision
+# that compares openness across checkpoints therefore finds nothing better ever coming.
+# Measured live: the walk decided at checkpoint 1.36 on average, threw short nearly every
+# time, and the passing game collapsed into dump-offs.
+#
+# What makes a deep route worth waiting for is not that the receiver gets MORE open. It is
+# that the completion is worth four times the yards. Air yards from `PASS_DEPTH_MEANS`.
+TIER_YARDS = {'short': 3.35, 'medium': 8.25, 'long': 17.0, 'deep': 27.0, 'hailMary': 40.0}
+DEFAULT_TIER_YARDS = 8.25
+
+
+def tierYards(tier: str) -> float:
+    return TIER_YARDS.get(tier, DEFAULT_TIER_YARDS)
+
+
+def expectedValueAt(baseOpenness: float, tier: str, checkpoint: int) -> float:
+    """Openness x what the completion is worth — the number a DEFER decision compares.
+
+    ⚠️ Deliberately NOT what `bestAt` uses. Who you throw to is a question about who is
+    open; whether you WAIT is a question about what is coming, and those are different.
+    Ranking the live read by value would have a quarterback passing up an open checkdown to
+    stare at a covered deep man, which is the opposite of the intended behaviour.
+    """
+    return opennessAt(baseOpenness, tier, checkpoint) * tierYards(tier)
+
+
+def bestThrowableAt(targets: List[dict], checkpoint: int, bar: float) -> Optional[dict]:
+    """The receiver a quarterback actually throws to: open ENOUGH, then most VALUABLE.
+
+    ⚠️ `bestAt` ranks on openness alone, and using it as the throw read gives the ball to
+    the shortest developed route almost every time — a short at 55 beats a long at 52 while
+    being worth a fifth as much. Measured against the pre-layer engine that halved the long
+    and deep share of the passing game (long 9.0% -> 6.4%, short 48.1% -> 57.6%).
+
+    ⚠️ THE BAR STILL COMES FIRST, and that is what keeps this from becoming "stare down the
+    deep man". Value only breaks the tie among receivers who are genuinely open; a covered
+    deep route is not throwable however much it would be worth. Below the bar there is no
+    throwable receiver at all, so the caller's FORCE path falls back to plain openness —
+    when you are throwing into coverage you want the best chance, not the biggest prize.
+    """
+    live = [t for t in targets
+            if opennessAt(t.get('openness', 0) or 0, t.get('route') or 'medium', checkpoint) >= bar]
+    if not live:
+        return None
+    return max(live, key=lambda t: expectedValueAt(t.get('openness', 0) or 0,
+                                                   t.get('route') or 'medium', checkpoint))
+
+
 def peakFor(tier: str) -> int:
     """The checkpoint at which this route tier is at its best."""
     return PEAK_CHECKPOINT.get(tier, DEFAULT_PEAK)

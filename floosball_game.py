@@ -18311,7 +18311,138 @@ class Play():
         # A would-be sack: an agile QB can escape the pocket and scramble
         # (agility gates the escape; speed drives the yardage). The would-be
         # sacker (passRusher) becomes the tackler on the run.
+        # ⚠️ COVERAGE IS READ BEFORE PRESSURE IS RESOLVED, AND THAT ORDERING IS THE
+        # POINT. This block used to sit INSIDE the not-sacked branch, so the play
+        # decided whether the quarterback went down about two hundred lines before
+        # anyone knew who was open. That made two things impossible: a collapsing
+        # pocket could never produce a throwaway (the play was already over — measured
+        # at 0%), and the decision walk could not run at all, because it needs the
+        # developed openness of every target.
+        #
+        # The whole pocket model says pressure and coverage are two clocks that have to
+        # be read together. They cannot be, while one is resolved first.
+        #
+        # ⚠️ Building the target list is READ-ONLY with respect to the rush — it touches
+        # receivers, coverage assignments and the scheme, none of which the sack
+        # decision writes — so hoisting it changes nothing about what it computes.
+        self.passer.addPassAttempt(self.game.isRegularSeasonGame)
+        targets:dict = passPlayBook[playKey]['targets']
+        targetList = []
+            
+        # STAGE 1: Calculate receiver openness (0-100 scale)
+        # Use individual defender coverage ratings from gameplan assignments
+        coverageAssignments = getattr(defGameplanObj, 'coverageAssignments', {}) if defGameplanObj else {}
+        coverageType = scheme.get('coverageType')
+        blitzPackage = scheme.get('blitzPackage')
+        for key in targets.keys():
+            if targets[key] is not None:
+                receiver = self.offense.rosterDict[key]
+                # Look up the assigned defender for this receiver slot
+                assignedDefender = coverageAssignments.get(key)
+                if assignedDefender:
+                    defAttrs = assignedDefender.attributes.getDefensiveAttributes(assignedDefender.position)
+                    individualCoverage = defAttrs.get('coverage', effectivePassDef)
+                    individualCoverage += self._defenderMentalMod(assignedDefender)
+
+                    # Coverage type modifies how individual coverage applies
+                    if GAMEPLAN_AVAILABLE and coverageType is not None:
+                        if coverageType == CoverageType.MAN:
+                            # Man: pure individual matchup, strong vs short/quick
+                            rcvDefRating = individualCoverage * scheme['passDefMult']
+                        elif coverageType == CoverageType.ZONE:
+                            # Zone: pooled coverage average — individual skill matters less
+                            teamAvgCoverage = effectivePassDef
+                            rcvDefRating = (individualCoverage * 0.4 + teamAvgCoverage * 0.6) * scheme['passDefMult']
+                        elif coverageType == CoverageType.MATCH:
+                            # Match: blend of man and zone
+                            safetyPlayer = coverageAssignments.get('rb')
+                            safetyPlayReading = 70
+                            if safetyPlayer:
+                                sAttrs = safetyPlayer.attributes.getDefensiveAttributes(safetyPlayer.position)
+                                safetyPlayReading = sAttrs.get('playReading', 70)
+                                safetyPlayReading += self._defenderMentalMod(safetyPlayer)
+                            # Better safety play-reading → more man-like (stronger)
+                            manWeight = 0.4 + (safetyPlayReading - 60) / 100
+                            manWeight = max(0.3, min(0.7, manWeight))
+                            rcvDefRating = (individualCoverage * manWeight + effectivePassDef * (1 - manWeight)) * scheme['passDefMult']
+                        else:
+                            rcvDefRating = individualCoverage * scheme['passDefMult']
+                    else:
+                        rcvDefRating = individualCoverage * scheme['passDefMult']
+
+                    # Blitz exposure: if a defender is blitzing, their coverage assignment is weakened
+                    if GAMEPLAN_AVAILABLE and blitzPackage is not None:
+                        if blitzPackage == BlitzPackage.LB_BLITZ and key == 'te':
+                            # LB is blitzing — TE has no dedicated coverage
+                            rcvDefRating *= 0.5
+                        elif blitzPackage == BlitzPackage.SAFETY_BLITZ and targets[key] in (PassType.long, PassType.hailMary):
+                            # Safety blitz — deep routes lose safety help
+                            rcvDefRating *= 0.85
+                        elif blitzPackage == BlitzPackage.ALL_OUT:
+                            # Everyone rushing — all coverage suffers
+                            rcvDefRating *= 0.65
+                            if key == 'te':
+                                rcvDefRating *= 0.6  # TE completely uncovered
+                else:
+                    rcvDefRating = effectivePassDef
+
+                # Hail Mary: defense is in prevent — every defender is
+                # collapsing on the deep target. Triple coverage in the
+                # endzone is the norm, not the exception.
+                if targets[key] == PassType.hailMary:
+                    rcvDefRating *= 1.5
+                openness, routeQuality = self.calculateReceiverOpenness(receiver, rcvDefRating)
+                receiverStatusDict = {
+                    'receiver': receiver,
+                    'openness': openness,
+                    'routeQuality': routeQuality,
+                    'route': targets[key],
+                    'coveringDefender': assignedDefender,
+                }
+                targetList.append(receiverStatusDict)
+            
+
+        # ⚠️ THE DECISION WALK OWNS THE PLAY WHEN THE FLAG IS ON. Everything it needs now
+        # exists at this point: the pocket sequence from the rush, and the target list with
+        # each receiver's openness from the hoist above. It maps onto the SAME flags the
+        # branch below has always used, so nothing downstream — the sacker, the fumble, the
+        # stats, the play text — needs to know a different model decided.
+        self._pocketDecision = None
         wouldBeSacked = sackRoll <= sackProbability
+        try:
+            from constants import POCKET_CHECKPOINTS_ENABLED as _POCKET_ON
+            if _POCKET_ON and self._pocketSequence and targetList:
+                import qb_decision as _qd
+                _mustThrow = bool(
+                    self.game.down == self.game.gameRules.downsPerSeries
+                    or (self.game.currentQuarter >= 4 and self.game.gameClockSeconds <= 30))
+                _skills = set()
+                # ⚠️ SKILLS ARE NOT OWNED YET — Part V of the plan is unbuilt, so they are
+                # derived from mobility as a stand-in. This is the ONE place the option-count
+                # model is faked, and it is faked visibly rather than silently: when
+                # ownership lands, this block is what it replaces.
+                _mob = getattr(self.passer.gameAttributes, 'agility', 78)
+                if _mob >= 82:
+                    _skills.add(_qd.ESCAPE)
+                if _mob >= 76:
+                    _skills.add(_qd.TUCK)
+                _profile = _qd.QbProfile(
+                    vision=getattr(self.passer.attributes, 'vision', 78),
+                    discipline=getattr(self.passer.gameAttributes, 'discipline', 78),
+                    composure=self._confidenceState(self.passer),
+                    skills=_skills, mobility=_mob)
+                _hasRb = self.offense.rosterDict.get('rb') is not None
+                _d = _qd.walk(self._pocketSequence, targetList, _profile,
+                              hasCheckdown=_hasRb, mustThrow=_mustThrow,
+                              rng=_random.Random((id(self.game) & 0xFFFF) * 7919
+                                                 + self.game.totalPlays * 31 + 5))
+                self._pocketDecision = _d
+                self.insights['pass']['decision'] = _d['decision'].value
+                self.insights['pass']['decisionAt'] = _d['checkpoint']
+                self.insights['pass']['heldTooLong'] = _d['heldTooLong']
+                wouldBeSacked = _d['decision'] is _qd.Decision.SACK
+        except Exception:
+            self._pocketDecision = None
         # ⚠️ THE POCKET DECIDES IT WHEN THE FLAG IS ON. A sack stops being a single roll
         # against a logistic and becomes what the sequence produced: the pocket actually
         # collapsed. Everything downstream — the escape, the dump-off, who is credited —
@@ -18331,11 +18462,20 @@ class Play():
         except Exception:
             pass
         qbScrambles = wouldBeSacked and self._qbEscapesSack()
+        if self._pocketDecision is not None:
+            import qb_decision as _qd2
+            _dec = self._pocketDecision['decision']
+            # ESCAPE resolves as a scramble for now — `broken_play.resolve` is the next
+            # step and is what turns it into a second chance to THROW.
+            qbScrambles = _dec in (_qd2.Decision.SCRAMBLE, _qd2.Decision.ESCAPE)
         from constants import (RB_CHECKDOWN_ENABLED, RB_CHECKDOWN_PRESSURE_CHANCE,
                                RB_SCREEN_ENABLED, RB_SCREEN_CHANCE)
         hasRb = self.offense.rosterDict.get('rb') is not None
         rbDumps = (wouldBeSacked and not qbScrambles and RB_CHECKDOWN_ENABLED and hasRb
                    and batched_random() * 100 < RB_CHECKDOWN_PRESSURE_CHANCE)
+        if self._pocketDecision is not None:
+            rbDumps = (self._pocketDecision['decision'] is _qd2.Decision.CHECKDOWN
+                       and RB_CHECKDOWN_ENABLED and hasRb)
         # Designed screen: a called play on a clean dropback (no would-be sack).
         screenCalled = (not wouldBeSacked and RB_SCREEN_ENABLED and hasRb
                         and batched_random() * 100 < RB_SCREEN_CHANCE)
@@ -18350,82 +18490,6 @@ class Play():
         elif wouldBeSacked:
             self._resolveSack(passRusher, scheme, defGameplanObj, basePassRush, qbMobility)
         else:
-            self.passer.addPassAttempt(self.game.isRegularSeasonGame)
-            targets:dict = passPlayBook[playKey]['targets']
-            targetList = []
-            
-            # STAGE 1: Calculate receiver openness (0-100 scale)
-            # Use individual defender coverage ratings from gameplan assignments
-            coverageAssignments = getattr(defGameplanObj, 'coverageAssignments', {}) if defGameplanObj else {}
-            coverageType = scheme.get('coverageType')
-            blitzPackage = scheme.get('blitzPackage')
-            for key in targets.keys():
-                if targets[key] is not None:
-                    receiver = self.offense.rosterDict[key]
-                    # Look up the assigned defender for this receiver slot
-                    assignedDefender = coverageAssignments.get(key)
-                    if assignedDefender:
-                        defAttrs = assignedDefender.attributes.getDefensiveAttributes(assignedDefender.position)
-                        individualCoverage = defAttrs.get('coverage', effectivePassDef)
-                        individualCoverage += self._defenderMentalMod(assignedDefender)
-
-                        # Coverage type modifies how individual coverage applies
-                        if GAMEPLAN_AVAILABLE and coverageType is not None:
-                            if coverageType == CoverageType.MAN:
-                                # Man: pure individual matchup, strong vs short/quick
-                                rcvDefRating = individualCoverage * scheme['passDefMult']
-                            elif coverageType == CoverageType.ZONE:
-                                # Zone: pooled coverage average — individual skill matters less
-                                teamAvgCoverage = effectivePassDef
-                                rcvDefRating = (individualCoverage * 0.4 + teamAvgCoverage * 0.6) * scheme['passDefMult']
-                            elif coverageType == CoverageType.MATCH:
-                                # Match: blend of man and zone
-                                safetyPlayer = coverageAssignments.get('rb')
-                                safetyPlayReading = 70
-                                if safetyPlayer:
-                                    sAttrs = safetyPlayer.attributes.getDefensiveAttributes(safetyPlayer.position)
-                                    safetyPlayReading = sAttrs.get('playReading', 70)
-                                    safetyPlayReading += self._defenderMentalMod(safetyPlayer)
-                                # Better safety play-reading → more man-like (stronger)
-                                manWeight = 0.4 + (safetyPlayReading - 60) / 100
-                                manWeight = max(0.3, min(0.7, manWeight))
-                                rcvDefRating = (individualCoverage * manWeight + effectivePassDef * (1 - manWeight)) * scheme['passDefMult']
-                            else:
-                                rcvDefRating = individualCoverage * scheme['passDefMult']
-                        else:
-                            rcvDefRating = individualCoverage * scheme['passDefMult']
-
-                        # Blitz exposure: if a defender is blitzing, their coverage assignment is weakened
-                        if GAMEPLAN_AVAILABLE and blitzPackage is not None:
-                            if blitzPackage == BlitzPackage.LB_BLITZ and key == 'te':
-                                # LB is blitzing — TE has no dedicated coverage
-                                rcvDefRating *= 0.5
-                            elif blitzPackage == BlitzPackage.SAFETY_BLITZ and targets[key] in (PassType.long, PassType.hailMary):
-                                # Safety blitz — deep routes lose safety help
-                                rcvDefRating *= 0.85
-                            elif blitzPackage == BlitzPackage.ALL_OUT:
-                                # Everyone rushing — all coverage suffers
-                                rcvDefRating *= 0.65
-                                if key == 'te':
-                                    rcvDefRating *= 0.6  # TE completely uncovered
-                    else:
-                        rcvDefRating = effectivePassDef
-
-                    # Hail Mary: defense is in prevent — every defender is
-                    # collapsing on the deep target. Triple coverage in the
-                    # endzone is the norm, not the exception.
-                    if targets[key] == PassType.hailMary:
-                        rcvDefRating *= 1.5
-                    openness, routeQuality = self.calculateReceiverOpenness(receiver, rcvDefRating)
-                    receiverStatusDict = {
-                        'receiver': receiver,
-                        'openness': openness,
-                        'routeQuality': routeQuality,
-                        'route': targets[key],
-                        'coveringDefender': assignedDefender,
-                    }
-                    targetList.append(receiverStatusDict)
-            
             # STAGE 2: QB selects target based on vision and discipline
             # Desperation: QB must force a throw when throwing away would end the drive
             # or the game unfavorably (4th down while trailing, time expiring while trailing)
@@ -18443,13 +18507,36 @@ class Play():
             # there's a reason to press: trailing or tied).
             if not mustThrow and self.game._driveClockLow() and (isTrailing or isTied):
                 mustThrow = True
-            selectedTarget, willThrowAway = self.selectPassTarget(
-                targetList,
-                self.passer.attributes.vision,
-                self.passer.gameAttributes.discipline,
-                mustThrow=mustThrow,
-                aggression=self._confidenceState(self.passer),
-            )
+            # ⚠️ THE WALK ALREADY MADE THIS CALL. Re-running `selectPassTarget` here would
+            # be a SECOND opinion on the same question, and the two would disagree — the
+            # walk knows about the pocket and this does not. Where a decision has been
+            # made, it is honoured; where the flag is off, nothing changes.
+            _pd = getattr(self, '_pocketDecision', None)
+            if _pd is not None:
+                import qb_decision as _qd3
+                _dec = _pd['decision']
+                if _dec is _qd3.Decision.THROWAWAY:
+                    selectedTarget, willThrowAway = None, True
+                else:
+                    selectedTarget, willThrowAway = _pd.get('target'), False
+                    if selectedTarget is None:
+                        selectedTarget, willThrowAway = self.selectPassTarget(
+                            targetList,
+                            self.passer.attributes.vision,
+                            self.passer.gameAttributes.discipline,
+                            mustThrow=mustThrow,
+                            aggression=self._confidenceState(self.passer))
+                # A FORCE is a throw into coverage — the interception cell. Flagged so the
+                # feed and any future throw-quality penalty can tell it from a clean throw.
+                self.insights['pass']['forced'] = _dec is _qd3.Decision.FORCE
+            else:
+                selectedTarget, willThrowAway = self.selectPassTarget(
+                    targetList,
+                    self.passer.attributes.vision,
+                    self.passer.gameAttributes.discipline,
+                    mustThrow=mustThrow,
+                    aggression=self._confidenceState(self.passer),
+                )
             
             if willThrowAway or selectedTarget is None:
                 self.passType = PassType.throwAway
