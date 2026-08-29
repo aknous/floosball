@@ -12791,6 +12791,10 @@ class Game:
                     'awayWpa': getattr(playObj, 'awayWpa', 0),
                     'isBigPlay': getattr(playObj, 'isBigPlay', False),
                     'isClutchPlay': getattr(playObj, 'isClutchPlay', False),
+                    'isCraftPlay': getattr(playObj, 'isCraftPlay', False),
+                    'craftPerformers': list(getattr(playObj, 'craftPerformers', []) or []),
+                    'craftPlayerName': getattr(playObj, 'craftPlayerName', None),
+                    'craftSkill': getattr(playObj, 'craftSkill', None),
                     'isChokePlay': getattr(playObj, 'isChokePlay', False),
                     'isMomentumShift': getattr(playObj, 'isMomentumShift', False),
                     'clockStopped': getattr(playObj, 'clockStopped', False),
@@ -12895,6 +12899,10 @@ class Game:
                 'awayWpa': round(awayWpa, 2),
                 'isBigPlay': self.play.isBigPlay,
                 'isClutchPlay': getattr(self.play, 'isClutchPlay', False),
+                'isCraftPlay': getattr(self.play, 'isCraftPlay', False),
+                'craftPerformers': list(getattr(self.play, 'craftPerformers', []) or []),
+                'craftPlayerName': getattr(self.play, 'craftPlayerName', None),
+                'craftSkill': getattr(self.play, 'craftSkill', None),
                 'isChokePlay': getattr(self.play, 'isChokePlay', False),
                 'isMomentumShift': getattr(self.play, 'isMomentumShift', False),
                 'clockStopped': getattr(self.play, 'clockStopped', False),
@@ -13044,6 +13052,9 @@ class Game:
                 self.gameFeed[0]['awayWpa'] = round(awayWpa, 2)
                 self.gameFeed[0]['isBigPlay'] = bool(abs(homeWpa) >= 7.0 or abs(awayWpa) >= 7.0)
                 self.gameFeed[0]['isClutchPlay'] = getattr(self.play, 'isClutchPlay', False)
+                self.gameFeed[0]['isCraftPlay'] = getattr(self.play, 'isCraftPlay', False)
+                self.gameFeed[0]['craftPlayerName'] = getattr(self.play, 'craftPlayerName', None)
+                self.gameFeed[0]['craftSkill'] = getattr(self.play, 'craftSkill', None)
                 self.gameFeed[0]['isChokePlay'] = getattr(self.play, 'isChokePlay', False)
                 self.gameFeed[0]['isMomentumShift'] = getattr(self.play, 'isMomentumShift', False)
 
@@ -15725,6 +15736,16 @@ class Play():
         self.scrambleReason = 'pressure' # 'pressure' (escaped a sack) | 'coverage' (no one open)
         self.preSnapRead = None          # the defense's run/pass commit, if the layer is on
         self.runnerMove = None           # 'stiff arm' | 'spin' | 'hurdle' | '<move>_miss'
+        # ── Craft: a player rescued a rep he had already lost, with something he owns ──
+        # ⚠️ A SEPARATE MARKER FROM CLUTCH, DELIBERATELY. They answer different questions —
+        # clutch is mental state under pressure, craft is a learned skill creating
+        # something — and a player can be both on one play (a rattled star making a great
+        # move). Collapsing them loses exactly the distinction that makes either
+        # interesting.
+        self.isCraftPlay = False
+        self.craftPerformers = []
+        self.craftPlayerName = None
+        self.craftSkill = None           # the label, e.g. 'stiff arm'
         self._moveClauseUsed = False     # the move is already in the tackle clause
         self.sneakConverted = None       # True/False on a QB sneak, None otherwise
         self.isSneakLook = False         # showed the sneak and did something else
@@ -17233,6 +17254,21 @@ class Play():
                     if saved:
                         broke = True
                         moveName = _sk.moveForSkill(saved)
+                        # ⚠️ THE MARKER NEEDS NO GATE OF ITS OWN, which is the whole payoff
+                        # of the post-loss model. Part II's entire difficulty was selection:
+                        # flair acts happened ~24 a game against a clutch marker firing 0.3,
+                        # so badging every stiff arm was wallpaper, and it proposed three
+                        # candidate gates to cut that down. A save is ALREADY the thing
+                        # those gates were trying to find — it only exists on a rep the
+                        # player was losing, and its chance IS his own attribute, which is
+                        # gate 1 ("an average player would probably have failed this")
+                        # arrived at by construction rather than by threshold.
+                        # Measured: 1.43 a game, inside the 1-2 target band, down from the
+                        # 14.65 successful moves a game the plan measured beforehand.
+                        self.isCraftPlay = True
+                        self.craftPlayerName = getattr(carrier, 'name', None)
+                        self.craftPerformers = [self.craftPlayerName] if self.craftPlayerName else []
+                        self.craftSkill = _sk.labelFor(saved)
                     else:
                         best, bestVal = None, -1e9
                         for name in owned:

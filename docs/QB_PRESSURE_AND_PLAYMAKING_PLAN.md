@@ -959,9 +959,19 @@ no range model at all (arm gated distance only on the hail-mary heave cap). The 
 point is now behind the line, the ball travels air yards + drop depth, and beyond a
 quarterback's comfortable range the throw degrades.
 
-**Not built: Parts II, III, IV, VI, VII.** Note Part II is largely DISSOLVED by Part V —
-once a skill only fires on a rep the player was losing, every use is by construction a play
-he would otherwise have failed, so there is nothing left to select.
+**Part II — LIVE, as `Craft`.** ⚠️ AN EARLIER REVISION OF THIS LINE SAID PART II WAS
+"DISSOLVED" BY PART V AND THAT WAS HALF TRUE AND MISLEADING. Part V dissolves Part II's
+DESIGN PROBLEM — the gate — because a skill only fires on a rep the player was losing and
+its chance IS his own attribute, which is gate 1 arrived at by construction rather than by
+threshold. It does NOT deliver Part II's ACTUAL ASK, which was a marker a fan can see. That
+is now built: `play.isCraftPlay` / `craftPerformers` / `craftPlayerName` / `craftSkill`,
+carried by all four payload sites and the API layer. Measured 1.43-1.64 a game against the
+plan's 1-2 target band, down from 14.65 successful moves a game. Named `Craft` because it
+rewards what a player has LEARNED; a separate marker from clutch, per the plan's explicit
+instruction, since a player can be both on one play. ⚠️ FRONTEND RENDERING IS NOT DONE —
+the payload carries it and nothing draws it yet.
+
+**Not built: Parts III, IV, VI, VII.**
 
 ⚠️ **FORMATION IS UNSPECCED AND SHOULD NOT BE BOLTED ON.** `QbDropback` (0/2/4/6) is a
 per-PLAY property from the playbook, not a formation the offense operates from. Shotgun
