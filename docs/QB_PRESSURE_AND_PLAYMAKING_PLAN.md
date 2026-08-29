@@ -1135,6 +1135,42 @@ timing, then the playbook) and sits at 46 with throwaways at 2.24%, still under 
 target. It tracks the openness distribution and is not a free parameter. **Do not tune the
 layer against a baseline that has itself shifted — re-derive the engine's own rates first.**
 
+## The defense does not know what it is covering
+
+⚠️ **Owner, 2026-08-29: "could the issue be that defenses don't know how to cover the new
+plays?" MEASURED, AND YES.** `calculateReceiverOpenness` took a receiver and a coverage
+rating and nothing else — no depth, no route — so a defender covered a go route exactly as
+well as he covered a screen. Over 4,189 routes, mean openness came out:
+
+| band | before | after |
+|---|---|---|
+| short | 59.4 | 59.5 |
+| medium | 59.5 | 57.4 |
+| long | 58.5 | 52.3 |
+| **deep** | **61.4** | **49.9** |
+
+Flat across the board, and the deep band the MOST open of all. `SEPARATION_BY_TIER` is the
+first half of the fix: separating from a man 20 yards downfield is not the same problem as
+separating 3 yards downfield.
+
+⚠️ **THIS IS A PRE-EXISTING DEFECT THE ROUTE WORK EXPOSED RATHER THAN CAUSED, and it is why
+`THROW_BAR` kept having to move.** If everyone is ~59 open whatever they run then somebody
+is always open, and the bar is the only thing left that can produce a throwaway — the bar
+was standing in for coverage. Expect it to need re-deriving now that coverage does its own
+job, and re-derive the ENGINE's own rates first.
+
+### Still open on the defensive side
+
+- **Coverage does not respond to ROUTE, only to depth.** A comeback and a dig are the same
+  thing to it; nobody jumps a slant, sits on a comeback or undercuts a dig. The offense
+  gained a timing dimension and the defense got nothing to answer it with.
+- **The coach picks a DEPTH, not a CONCEPT.** `PASS_POOLS_BY_TIER` is chosen from with a
+  flat `choice()`, so Mesh and Four Verticals are interchangeable within their tier and no
+  concept is ever selected to beat what the defense is showing. Concepts exist to attack
+  specific coverages, and none of that reaches the play call yet.
+- Both of the above want the same missing piece — a coverage-vs-concept interaction — and
+  it is the natural pair to Part III's defensive skills.
+
 ### Still not built
 
 - ⚠️ **NO KICKOFF SKILLS ARE POSSIBLE**: there is no kickoff model in the engine at all.

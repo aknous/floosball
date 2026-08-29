@@ -256,6 +256,24 @@ for _name, _spec in ROUTE_TREE.items():
     ROUTES_BY_TIER.setdefault(_spec['tier'], []).append(_name)
 
 
+# ⚠️ SEPARATION IS HARDER THE FURTHER YOU GO, AND NOTHING IN THE ENGINE SAID SO.
+# `calculateReceiverOpenness` takes a receiver and a coverage rating and nothing else — no
+# depth, no route — so a defender covered a go route exactly as well as he covered a
+# screen. Measured over 4,189 routes, mean openness came out short 59.4 / medium 59.5 /
+# long 58.5 / DEEP 61.4: flat across the board, and the deep band the MOST open of all.
+#
+# ⚠️ THIS IS A PRE-EXISTING DEFECT THAT THE ROUTE WORK EXPOSED RATHER THAN CAUSED, and it
+# is why the throw bar kept having to move. If everyone is ~59 open whatever they run, then
+# somebody is always open, and the only lever left to produce a throwaway is the bar
+# itself. The bar was standing in for coverage.
+SEPARATION_BY_TIER = {'short': 1.00, 'medium': 0.96, 'long': 0.88, 'deep': 0.80}
+
+
+def separationDifficulty(route) -> float:
+    """How much harder this route is to get open on, by how far it goes."""
+    return SEPARATION_BY_TIER.get(routeSpec(route)['tier'], 1.0)
+
+
 def routesForTier(tier: str) -> List[str]:
     return ROUTES_BY_TIER.get(tier, [])
 

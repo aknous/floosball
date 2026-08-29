@@ -17579,7 +17579,7 @@ class Play():
             drift = 0.0
         return pressureMod + drift
 
-    def calculateReceiverOpenness(self, receiver, defensePassCoverage: int) -> float:
+    def calculateReceiverOpenness(self, receiver, defensePassCoverage: int, route=None) -> float:
         """
         Stage 1: Calculate how open a receiver is on a scale of 0-100.
         Returns openness rating where:
@@ -17637,6 +17637,19 @@ class Play():
 
         # Sample from Gaussian and clamp to 0-100
         openness = np.random.normal(meanOpenness, stdDev)
+        # ⚠️ DEPTH IS PART OF COVERAGE, and nothing here said so. Separating from a man 20
+        # yards downfield is not the same problem as separating 3 yards downfield, and this
+        # function priced them identically — measured over 4,189 routes, mean openness came
+        # out short 59.4 / medium 59.5 / long 58.5 / DEEP 61.4. Flat, with the deep band
+        # the MOST open of all.
+        #
+        # ⚠️ A PRE-EXISTING DEFECT THE ROUTE WORK EXPOSED RATHER THAN CAUSED, and the reason
+        # THROW_BAR kept having to move: if everyone is ~59 open whatever they run, somebody
+        # is always open and the bar is the only thing left that can produce a throwaway.
+        # The bar was standing in for coverage.
+        if route is not None:
+            import routes as _rtsep
+            openness *= _rtsep.separationDifficulty(route)
         return max(0, min(100, openness)), round(effectiveRouteRunning)
     
     def selectPassTarget(self, targetList: list, qbVision: int, qbDiscipline: int, mustThrow: bool = False, aggression: float = 0.0):
@@ -18459,21 +18472,14 @@ class Play():
                 # endzone is the norm, not the exception.
                 if targets[key] == PassType.hailMary:
                     rcvDefRating *= 1.5
-                openness, routeQuality = self.calculateReceiverOpenness(receiver, rcvDefRating)
-                # ⚠️ THE RECEIVER RUNS A REAL ROUTE, not just a depth. Drawn from the
-                # routes belonging to the band the playbook called for him, so the play's
-                # shape is unchanged and only its TIMING becomes specific — a comeback
-                # breaks later than a dig at the same depth, a slant is there at once and
-                # gone, a go route is a race rather than a break.
-                #
-                # Seeded off the play and the slot so it is reproducible: weather and the
-                # pocket are already pure in the game's own identifiers and this has to be
-                # too, or two reads of one snap disagree about what was run.
-                # ⚠️ THE ROUTE COMES FROM THE PLAY CALLED, not from a draw. Picking one at
-                # random inside the depth band meant no play ran a coherent concept — the
-                # ten most-targeted routes came out 90% quick game, `curl` at 1.4%, and
-                # nothing deeper was thrown at all. The concept says who runs what.
+                # ⚠️ THE ROUTE COMES FROM THE PLAY CALLED, not from a draw, and it is read
+                # BEFORE openness because openness now depends on it. Picking one at random
+                # inside the depth band meant no play ran a coherent concept — the ten
+                # most-targeted routes came out 90% quick game, `curl` at 1.4%, and nothing
+                # deeper was thrown at all. The concept says who runs what.
                 _routeName = (passPlayBook[playKey].get('routes') or {}).get(key)
+                openness, routeQuality = self.calculateReceiverOpenness(
+                    receiver, rcvDefRating, route=(_routeName or targets[key]))
                 receiverStatusDict = {
                     'receiver': receiver,
                     'openness': openness,
