@@ -165,11 +165,23 @@ class HeldTooLongBecomesStatable(unittest.TestCase):
         seq = [Pocket.CLEAN, Pocket.PRESSURED, Pocket.COLLAPSING]
         self.assertFalse(pocket.heldTooLong(seq, threwAtCheckpoint=1))
 
-    def testThrowingAtTheMomentItCollapsedDoesNot(self):
-        """He got rid of it as it broke — that is not holding too long, and the boundary
-        is the whole distinction."""
+    def testCommittingINACollapsedPocketCounts(self):
+        """⚠️ THIS ASSERTION USED TO SAY THE OPPOSITE, and it was written before the
+        definition was pinned down. It claimed that getting rid of it AS the pocket broke
+        was not holding too long — which sounds reasonable and made the flag DEAD: the
+        walk resolves a collapsed pocket immediately, so there is never a later checkpoint
+        to still be holding at, and the flag was False in every one of 500 collapsed
+        dropbacks. With discrete checkpoints there is no gap between "as it collapsed" and
+        "after it collapsed"; the useful line is whether he was still holding the ball at
+        a checkpoint where the pocket was gone, having had an earlier chance to act."""
         seq = [Pocket.CLEAN, Pocket.COLLAPSING]
-        self.assertFalse(pocket.heldTooLong(seq, threwAtCheckpoint=1))
+        self.assertTrue(pocket.heldTooLong(seq, threwAtCheckpoint=1))
+
+    def testAnINSTANTCollapseIsNeverHisFault(self):
+        """No earlier checkpoint means no moment he could have acted in — calling that
+        "too long" blames a quarterback for his line."""
+        self.assertFalse(pocket.heldTooLong([Pocket.COLLAPSING, Pocket.COLLAPSING], 1))
+        self.assertFalse(pocket.heldTooLong([Pocket.COLLAPSING], None))
 
     def testNeverThrowingCountsIfItEverCollapsed(self):
         self.assertTrue(pocket.heldTooLong([Pocket.CLEAN, Pocket.COLLAPSING], None))

@@ -142,7 +142,19 @@ def heldTooLong(sequence: List[Pocket], threwAtCheckpoint: Optional[int]) -> boo
     """
     if not sequence:
         return False
+    if Pocket.COLLAPSING not in sequence:
+        return False
+    firstCollapse = sequence.index(Pocket.COLLAPSING)
+    # ⚠️ AN INSTANT COLLAPSE IS NOT HIS FAULT. If the pocket was gone on the first
+    # checkpoint he never had a moment to act in, and calling that "too long" blames a
+    # quarterback for his line. He must have had at least one earlier chance.
+    if firstCollapse == 0:
+        return False
     if threwAtCheckpoint is None:
-        return Pocket.COLLAPSING in sequence
-    reached = sequence[:threwAtCheckpoint + 1]
-    return Pocket.COLLAPSING in reached[:-1]
+        return True
+    # ⚠️ AND THE FIRST DRAFT WAS STRICTER THAN THE PHRASE. It required him to still be
+    # holding a checkpoint AFTER the collapse — but the walk resolves a collapsed pocket
+    # immediately, so that could never happen and the flag was dead (measured: False in
+    # every one of 500 collapsed-pocket dropbacks). Still having the ball WHEN it went is
+    # the thing the phrase means.
+    return threwAtCheckpoint >= firstCollapse
