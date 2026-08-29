@@ -435,10 +435,21 @@ def _final(state: Pocket, qb: QbProfile, best, hasCheckdown, mustThrow, rng,
         # option here is gated on owning a skill or on being composed enough to reach for
         # it, so a QB with neither has one outcome left. That is how "taking the sack is
         # for low-rated players" becomes true without being coded.
-        if qb.has(TUCK) and qb.reaches(rng):
-            return Decision.SCRAMBLE
+        # ⚠️ ESCAPE IS TRIED BEFORE TUCK, AND THE OTHER ORDER STARVES IT TO NOTHING. TUCK
+        # asks for LESS mobility (76) than ESCAPE (82), so every quarterback who can escape
+        # can also run — testing TUCK first means escape only ever fires when the tuck roll
+        # happens to fail. Measured: of the collapses reaching a quarterback who OWNED
+        # escape (81.8% of them, since the median mobility at collapse is 83 against a
+        # threshold of 82), the split was scramble 17 to escape 1.
+        #
+        # It is also backwards as football. Escaping the pocket is extending the play to
+        # keep LOOKING; tucking it is what he does when that produces nothing — which is
+        # precisely the ladder `broken_play.resolve` walks, and it cannot be reached from
+        # a decision that never fires.
         if qb.has(ESCAPE) and qb.reaches(rng):
             return Decision.ESCAPE
+        if qb.has(TUCK) and qb.reaches(rng):
+            return Decision.SCRAMBLE
         if hasCheckdown and rng.random() < CHECKDOWN_UNDER_COLLAPSE:
             return Decision.CHECKDOWN
         if willBail(qb, rng, state, yardsToEndzone):
@@ -447,6 +458,17 @@ def _final(state: Pocket, qb: QbProfile, best, hasCheckdown, mustThrow, rng,
             return Decision.FORCE
         return Decision.SACK
     if state is Pocket.PRESSURED:
+        # ⚠️ THIS BRANCH HAD NO ESCAPE IN IT AT ALL, and it is where nearly every scramble
+        # comes from — PRESSURED is far more common than COLLAPSING, so a pocket that was
+        # merely disturbed sent every mobile quarterback straight to tucking it. Escaping
+        # is MORE available here than under a full collapse, not less: he still has a
+        # moment, which is exactly what buying another look requires.
+        #
+        # Its absence made `broken_play.resolve` unreachable — 0 broken plays in 4,027
+        # dropbacks — so the whole off-script phase was dead code reached through a
+        # decision that could not fire.
+        if qb.has(ESCAPE) and qb.reaches(rng):
+            return Decision.ESCAPE
         if qb.has(TUCK) and qb.reaches(rng):
             return Decision.SCRAMBLE
         if willBail(qb, rng, state, yardsToEndzone):

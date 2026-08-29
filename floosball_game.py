@@ -18466,9 +18466,44 @@ class Play():
         if self._pocketDecision is not None:
             import qb_decision as _qd2
             _dec = self._pocketDecision['decision']
-            # ESCAPE resolves as a scramble for now — `broken_play.resolve` is the next
-            # step and is what turns it into a second chance to THROW.
-            qbScrambles = _dec in (_qd2.Decision.SCRAMBLE, _qd2.Decision.ESCAPE)
+            qbScrambles = _dec is _qd2.Decision.SCRAMBLE
+            # ⚠️ ESCAPING IS NOT RUNNING — it buys another look, and the play goes
+            # off-script. The receivers stop running their routes and start working back to
+            # the quarterback, so openness is rebuilt from INSTINCT rather than from route
+            # design, and the rush is still coming, so there are two looks at most.
+            #
+            # Mapped back onto the pocket decision rather than resolved here, so a broken
+            # play reuses every path a normal one takes — target selection, throw quality,
+            # the catch model, the sack, the crediting. A second resolution site would be a
+            # second set of rules to keep in sync.
+            if _dec is _qd2.Decision.ESCAPE:
+                try:
+                    import broken_play as _bp
+                    _cov = getattr(defGameplanObj, 'coverageAssignments', {}) or {}
+                    _discs = [getattr(d.gameAttributes, 'discipline', 78)
+                              for d in _cov.values() if d is not None]
+                    _rcvs = [{'instinct': getattr(t['receiver'].attributes, 'instinct', 78),
+                              '_t': t} for t in targetList if t.get('receiver') is not None]
+                    _res = _bp.resolve(
+                        _rcvs, qbMobility, effectivePassRush,
+                        defenderDiscipline=(sum(_discs) / len(_discs)) if _discs else 78.0,
+                        canThrowAway=not _mustThrow,
+                        rng=_random.Random((id(self.game) & 0xFFFF) * 7919
+                                           + self.game.totalPlays * 31 + 11))
+                    self.insights['pass']['brokenPlay'] = _res['decision'].value
+                    self.insights['pass']['brokenPlayAt'] = _res['checkpoint']
+                    if _res['decision'] is _bp.BrokenPlay.THROW and _res['receiver']:
+                        self._pocketDecision['decision'] = _qd2.Decision.THROW
+                        self._pocketDecision['target'] = _res['receiver']['_t']
+                        self._pocketDecision['openness'] = _res['openness']
+                    elif _res['decision'] is _bp.BrokenPlay.THROWAWAY:
+                        self._pocketDecision['decision'] = _qd2.Decision.THROWAWAY
+                    elif _res['decision'] is _bp.BrokenPlay.SACK:
+                        wouldBeSacked = True
+                    else:
+                        qbScrambles = True
+                except Exception:
+                    qbScrambles = True
         from constants import (RB_CHECKDOWN_ENABLED, RB_CHECKDOWN_PRESSURE_CHANCE,
                                RB_SCREEN_ENABLED, RB_SCREEN_CHANCE)
         hasRb = self.offense.rosterDict.get('rb') is not None
