@@ -123,6 +123,40 @@ class TheSackIsWhatRemains(unittest.TestCase):
         self.assertGreater(good[Decision.ESCAPE], 0)
 
 
+class TheEngineBaselineIsNotATarget(unittest.TestCase):
+    """⚠️ THE MOST EXPENSIVE MISREADING IN THIS BRANCH, recorded so it is not repeated.
+
+    `THROW_BAR` was re-tuned three times to chase the engine arm's throwaway rate, on the
+    assumption that the engine represented correct behaviour and this layer had drifted off
+    it. It does not. `selectPassTarget` accepts a receiver on `perceivedOpenness >= 30 OR a
+    "force it anyway" roll of 70-95%` per target — so with three targets it reaches its own
+    throwaway branch at most 0.3^3 ~= 2.7% of the time, and only when EVERY receiver is
+    under 30 openness.
+
+    Measured: the bail CONDITION is satisfied on 10.2% of reads while throwaways come out at
+    0.03%, because the acceptance loop above it has already returned. The engine is
+    STRUCTURALLY INCAPABLE of the 3-5% its own comment says it is calibrated to, and this
+    layer at ~3.7% is far closer to real football than the engine has ever been.
+    """
+
+    def testTheBarIsSetToTheBENCHMARKNotToTheEngine(self):
+        # 3-5% of dropbacks is the documented NFL target; the bar that produces it is ~51.
+        self.assertGreaterEqual(qd.THROW_BAR, 48.0)
+        self.assertLessEqual(qd.THROW_BAR, 56.0)
+
+    def testTheEnginesOwnAcceptanceLoopStillLooksTheWayThisAssumes(self):
+        """⚠️ If the acceptance thresholds are ever fixed, the reasoning above stops holding
+        and this layer should be re-derived against the repaired engine rather than the
+        benchmark. This asserts the loop is still the version that was measured."""
+        import os
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                'floosball_game.py')).read()
+        i = src.index('def selectPassTarget')
+        body = src[i:i + 9000]
+        self.assertIn('perceivedOpenness >= 30 or batched_randint(1, 100) <= 70', body,
+                      'the engine acceptance loop changed — re-derive the bar')
+
+
 class HoldingTheBallHasTwoCauses(unittest.TestCase):
     """⚠️ DEFER and FREEZE look identical from outside and are opposites. Without FREEZE a
     poor quarterback decided at the first checkpoint every time and was NEVER sacked —

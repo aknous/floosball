@@ -1126,7 +1126,42 @@ that is the single biggest per-play swing in the model. The old book kept him in
 24; a first pass sent him out on all of them, taking sacks to 5.38% and the throwaway rate
 to 0.04%. Nine concepts keep him in, weighted toward the slow-developing shots.
 
-⚠️ **THE PASSING CALIBRATION IS OPEN AND NEEDS ITS OWN PASS.** Real concepts distribute
+### The re-derive, and why the baseline was never a target
+
+⚠️ **THE ENGINE IS STRUCTURALLY INCAPABLE OF ITS OWN DOCUMENTED THROWAWAY RATE.** This is
+the most expensive misreading in the branch and it cost three re-tunes of `THROW_BAR`, each
+chasing the engine arm on the assumption that the engine was correct and the layer had
+drifted off it.
+
+`selectPassTarget` accepts a receiver on `perceivedOpenness >= 30 OR a "force it anyway"
+roll of 70-95%`, per target. With three targets it therefore reaches its own throwaway
+branch at most **0.3³ ≈ 2.7%** of the time, and only when EVERY receiver is under 30
+openness. Measured: the bail CONDITION holds on **10.2% of reads** while throwaways come
+out at **0.03%**, because the acceptance loop above has already returned. The comment on
+that loop says it is "calibrated so ~3-5% of attempts end in throwaway (NFL benchmark)";
+it has never produced it.
+
+**So the layer is tuned to the benchmark, not to the engine.** At ~3.7-4.2% it is far
+closer to real football than the engine has ever been. `test_qb_decision.py` asserts the
+engine's acceptance loop still looks the way this reasoning assumes — if it is ever
+repaired, re-derive against the repaired engine instead.
+
+Both constants re-derived against measurement rather than feel:
+
+| constant | why it moved | landed |
+|---|---|---|
+| `THROW_BAR` | tuned to the 3-5% benchmark | 51.0 → 3.7-4.2% |
+| `DEGRADE_BASE` | routes break earlier, so the ball comes out earlier and pockets collapsed less | 0.20 → sacks 3.93% vs the engine's 3.97-4.08% |
+
+⚠️ **STILL OPEN AND HONESTLY BELOW THE ENGINE**: the long+deep share of throws runs ~6.3%
+against the engine's ~10.5%, with explosive plays and scoring down in proportion. Some of
+that is correct — the engine has NO timing model, so it throws deep whenever the play calls
+for it, while the layer models a quarterback taking what is actually there. But not all of
+it, and the deep game is the one number this work has not recovered. ⚠️ Lowering
+`DEFER_VALUE_MARGIN` below 1.0 does move it and must NOT be used: a margin under 1.0 means
+waiting for something WORSE than what is open now.
+
+⚠️ **THE PASSING CALIBRATION WAS OPEN AND HAS NOW HAD ITS PASS.** Real concepts distribute
 openness far better than a random route did — a quarterback nearly always has something on
 schedule — and that moved the BASELINE, not just this layer: the engine's own throwaway
 rate fell **0.62% -> 0.01%** with the pocket layer disabled entirely. `THROW_BAR` has now

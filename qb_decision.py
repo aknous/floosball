@@ -68,24 +68,22 @@ ANTICIPATION = 'anticipation'
 # two runs of 40 games, a 5.75-point swing at an unchanged setting — the documented
 # between-league scoring variance swamps anything this constant does. The rate metrics are
 # counted over thousands of dropbacks and are the only stable signal here.
-# ⚠️ RE-TUNED WHEN ROUTES STARTED DEVELOPING OVER TIME, and the reason is a threshold
-# effect rather than a balance opinion. Per-beat variance leaves the MEAN openness exactly
-# where it was, but the bar is a THRESHOLD — and for a mean sitting above it, variance
-# reduces the chance of clearing it. Measured, that alone took throwaways 3.56% -> 5.14%,
-# straight past the 3-5% target, with nothing else changed.
+# ⚠️ TUNED TO THE NFL BENCHMARK, NOT TO THE ENGINE'S OWN RATE — and the re-derive that
+# settled this is the important part, because the baseline was never a valid target.
 #
-# ⚠️ So preserving a mean does NOT preserve anything downstream of a threshold. Any future
-# change that adds variance to openness has to re-check this constant.
-# ⚠️ AND RE-CHECKED AGAIN WHEN THE ROUTE TREE LANDED. Real routes changed WHEN receivers
-# come open — every short route and two medium ones break at the first checkpoint now — so
-# targets clear the bar earlier and throwaways fell to 2.77%, under the band this time.
-# The bar tracks the timing distribution; it is not a free parameter.
-# ⚠️ AND AGAIN FOR THE CONCEPT PLAYBOOK. Real concepts distribute openness far better than
-# a random route inside a depth band did — a quarterback nearly always has SOMETHING on
-# schedule now — so throwaways fell to 1.31%. That is the third time this constant has had
-# to move for a change that never touched it: variance, then route timing, now the
-# playbook. It tracks the openness distribution and is not a free parameter.
-THROW_BAR = 46.0
+# `selectPassTarget` accepts a receiver on `perceivedOpenness >= 30 OR a "force it anyway"
+# roll of 70-95%` per target. With three targets it therefore reaches its own throwaway
+# branch at most 0.3^3 ~= 2.7% of the time, and only when EVERY receiver is under 30 —
+# so the engine is STRUCTURALLY INCAPABLE of the 3-5% its own comment claims it is
+# calibrated to. Measured: the bail CONDITION is satisfied on 10.2% of reads while
+# throwaways come out at 0.03%, because the loop above it has already returned.
+#
+# ⚠️ SO DO NOT TUNE THIS LAYER TO MATCH THE ENGINE ARM. Three earlier re-tunes in this
+# branch were chasing a number that was broken by construction, and the layer at ~3.7% is
+# far CLOSER to real football than the engine has ever been.
+#
+#   bar 48 -> 3.01%    bar 51 -> 3.74%    bar 54 -> 4.72%
+THROW_BAR = 51.0
 # ⚠️ Above this a receiver is taken NOW, whatever else is developing. Declining a wide-open
 # man to wait is not patience, and without this guard better vision would start producing
 # worse decisions than worse vision.
