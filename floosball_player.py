@@ -289,6 +289,10 @@ class Player:
         # Players retire ONLY at the end of their contract — flag is set only
         # for those whose contract expires this offseason.
         self.willRetire = False
+        # Owned skills (Part V) — a list of `skills.CATALOGUE` keys. Empty is a real state:
+        # a third of the league owns nothing, which is the baseline that makes the rest
+        # legible. Assigned by `assignSkills` and persisted; see `skills.py`.
+        self.skills = []
         self.seasonPerformanceRating = 0
         self.playerRating = 0
         self.offensiveRating = 0
@@ -425,6 +429,28 @@ class Player:
             self.attributes.determinationModifier = round(self.attributes.determinationModifier * _CONF_DECAY, 3)
     def updateInGameRating(self):
         pass
+
+    def assignSkills(self, force: bool = False):
+        """Give this player the skills his build and quality earn him.
+
+        ⚠️ Called only when he has NONE stored, unless forced. Skills are learned, so they
+        must not be recomputed every boot: `assign` reads attributes, attributes DEVELOP,
+        and a player would quietly lose a skill he had earned the season his agility
+        slipped a point. Storage is what makes them history rather than a derivation.
+        """
+        if self.skills and not force:
+            return self.skills
+        try:
+            import skills as _sk
+            self.skills = _sk.assign(self.attributes, self.position,
+                                     getattr(self.attributes, 'overallRating', 0) or 0,
+                                     int(getattr(self, 'id', 0) or 0))
+        except Exception:
+            self.skills = []
+        return self.skills
+
+    def hasSkill(self, skill: str) -> bool:
+        return bool(self.skills) and skill in self.skills
 
     def updateRating(self):
         pass

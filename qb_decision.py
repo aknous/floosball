@@ -41,10 +41,16 @@ class Decision(Enum):
     SACK = 'sack'
 
 
-# Skills this module knows about. Owned per player (see the plan's Part V): quality decides
-# HOW MANY, identity decides WHICH.
-ESCAPE = 'escape'
-TUCK = 'tuck_and_run'
+# Skills this module knows about — IMPORTED, never re-declared. Owned per player (Part V):
+# quality decides HOW MANY, identity decides WHICH.
+#
+# ⚠️ THESE WERE TWO SEPARATE VOCABULARIES AND THEY DID NOT MATCH: this module called the
+# skill 'escape' while the catalogue calls it 'escape_and_throw', so the moment the engine
+# started passing OWNED skills instead of deriving them from mobility, no quarterback
+# would have owned escape and the whole broken-play phase would have gone silently dead
+# again — the exact failure Part I had just been dug out of. One definition, kept in the
+# module that owns the catalogue.
+from skills import ESCAPE, TUCK       # noqa: F401  (re-exported for this module's callers)
 
 # Openness a target needs before it counts as a throw rather than a force.
 # ⚠️ CALIBRATED AGAINST THE ENGINE THIS LAYER REPLACES, not chosen for feel. The bar

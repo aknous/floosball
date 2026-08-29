@@ -213,6 +213,12 @@ class Player(Base):
     # induction time) — drives the "Class of Season N" grouping in the Hall of
     # Fame gallery. Null for players inducted before this column existed.
     hof_season: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    # Owned skills — a JSON list of `skills.CATALOGUE` keys. STORED rather than derived:
+    # `skills.assign` is deterministic, so deriving at load would work today, but the
+    # attributes it reads CHANGE with development, so a derived set would drift year to
+    # year and a player could LOSE a skill he had learned. Storing it also gives offseason
+    # training something concrete to grant. NULL means never assigned (backfilled on load).
+    skills: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     # Career awards — same in-memory-only problem as is_hof. The player
     # profile page reads these to render the awards section; without
     # persistence they reset on every server restart.

@@ -419,6 +419,18 @@ class PlayerManager:
             player.willRetire = bool(getattr(db_player, 'will_retire', False))
             player.is_hof = bool(getattr(db_player, 'is_hof', False))
             player.hof_season = getattr(db_player, 'hof_season', None)
+            # ⚠️ Assigned here when the column is NULL, which is also the backfill for
+            # every player who predates the feature — `skills.assign` is deterministic in
+            # (attributes, position, rating, id), so a backfilled league gets exactly what
+            # generation would have given it, and the next save makes it permanent.
+            try:
+                import json as _json
+                _raw = getattr(db_player, 'skills', None)
+                player.skills = _json.loads(_raw) if _raw else []
+            except Exception:
+                player.skills = []
+            if not player.skills:
+                player.assignSkills()
             player.mvpAwards = list(getattr(db_player, 'mvp_awards', None) or [])
             player.allProSeasons = list(getattr(db_player, 'all_pro_seasons', None) or [])
             player.leagueChampionships = list(getattr(db_player, 'league_championships', None) or [])
@@ -1689,6 +1701,11 @@ class PlayerManager:
                     db_player.will_retire = bool(getattr(player, 'willRetire', False))
                     db_player.is_hof = bool(getattr(player, 'is_hof', False))
                     db_player.hof_season = getattr(player, 'hof_season', None)
+                    try:
+                        import json as _json
+                        db_player.skills = _json.dumps(list(getattr(player, 'skills', None) or []))
+                    except Exception:
+                        pass
                     db_player.mvp_awards = list(getattr(player, 'mvpAwards', None) or [])
                     db_player.all_pro_seasons = list(getattr(player, 'allProSeasons', None) or [])
                     db_player.league_championships = list(getattr(player, 'leagueChampionships', None) or [])

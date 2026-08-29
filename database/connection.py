@@ -1674,6 +1674,15 @@ def _runPendingMigrations():
             logger.info("  Migration: added users.auto_pick_never_against_favorite")
         except Exception:
             conn.rollback()
+        # Owned skills (Part V). NULL rather than an empty list, so "never assigned" is
+        # distinguishable from "owns nothing" — a third of the league legitimately owns
+        # nothing, and backfilling those every boot would be wasted work.
+        try:
+            conn.execute(text("ALTER TABLE players ADD COLUMN skills TEXT"))
+            conn.commit()
+            logger.info("  Migration: added players.skills")
+        except Exception:
+            conn.rollback()
     finally:
         conn.close()
 

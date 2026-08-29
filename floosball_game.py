@@ -18417,14 +18417,18 @@ class Play():
                     self.game.down == self.game.gameRules.downsPerSeries
                     or (self.game.currentQuarter >= 4 and self.game.gameClockSeconds <= 30))
                 _skills = set()
-                # ⚠️ SKILLS ARE NOT OWNED YET — Part V of the plan is unbuilt, so they are
-                # derived from mobility as a stand-in. This is the ONE place the option-count
-                # model is faked, and it is faked visibly rather than silently: when
-                # ownership lands, this block is what it replaces.
+                # ⚠️ OWNED, NOT DERIVED. This block used to fake the option-count model by
+                # reading mobility directly (escape at 82, tuck at 76), which made every
+                # mobile quarterback identical and meant the tiers differed only in how
+                # athletic they were. They now differ in what they have LEARNED — see
+                # `skills.py`: quality decides how many, identity decides which.
                 _mob = getattr(self.passer.gameAttributes, 'agility', 78)
-                if _mob >= 82:
+                _owned = getattr(self.passer, 'skills', None) or []
+                if not _owned and hasattr(self.passer, 'assignSkills'):
+                    _owned = self.passer.assignSkills()      # a player who never hit a load path
+                if _qd.ESCAPE in _owned:
                     _skills.add(_qd.ESCAPE)
-                if _mob >= 76:
+                if _qd.TUCK in _owned:
                     _skills.add(_qd.TUCK)
                 _profile = _qd.QbProfile(
                     vision=getattr(self.passer.attributes, 'vision', 78),
