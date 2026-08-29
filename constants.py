@@ -1089,7 +1089,7 @@ POSITION_FORCE_SLOT = _os.environ.get('FLOOS_POS_SLOT', 'qb')
 # over. Calibrating a pre-game-adjacent layer against synthetic fixtures is exactly how
 # the sack curve was mis-tuned once already; this is the cheap way not to repeat it.
 POCKET_CHECKPOINTS_OBSERVE = True
-POCKET_CHECKPOINTS_ENABLED = False
+POCKET_CHECKPOINTS_ENABLED = True
 
 # ---- Kicking: field goals ----
 # FG success used to key off the kicker's OVERALL rating, which is

@@ -18198,6 +18198,24 @@ class Play():
         # (agility gates the escape; speed drives the yardage). The would-be
         # sacker (passRusher) becomes the tackler on the run.
         wouldBeSacked = sackRoll <= sackProbability
+        # ⚠️ THE POCKET DECIDES IT WHEN THE FLAG IS ON. A sack stops being a single roll
+        # against a logistic and becomes what the sequence produced: the pocket actually
+        # collapsed. Everything downstream — the escape, the dump-off, who is credited —
+        # is left exactly as it was, so this flip changes WHY a sack happens and not what
+        # happens afterwards.
+        #
+        # ⚠️ Deliberately a PARTIAL flip. The full decision walk needs the target list,
+        # which is built two hundred lines below this, so handing it the whole play means
+        # moving the openness computation above the rush. That is the next step and a
+        # bigger one; this proves the sequence can carry the outcome first.
+        try:
+            from constants import POCKET_CHECKPOINTS_ENABLED as _POCKET_ON
+            if _POCKET_ON and self._pocketSequence:
+                import pocket as _pk
+                wouldBeSacked = max(self._pocketSequence) is _pk.Pocket.COLLAPSING
+                self.insights['pass']['sackFrom'] = 'pocket'
+        except Exception:
+            pass
         qbScrambles = wouldBeSacked and self._qbEscapesSack()
         from constants import (RB_CHECKDOWN_ENABLED, RB_CHECKDOWN_PRESSURE_CHANCE,
                                RB_SCREEN_ENABLED, RB_SCREEN_CHANCE)
