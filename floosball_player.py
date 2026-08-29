@@ -16,7 +16,7 @@ from stats_optimization import OptimizedPlayerStats, get_optimized_stats
 import numpy as np
 import floosball_methods as FloosMethods
 from floosball_team import Team
-from constants import POTENTIAL_HEADROOM
+from constants import POTENTIAL_HEADROOM, LONG_RANGE_FG_BONUS
 from stat_tracker import StatTracker
 from player_development import PlayerDevelopment
 
@@ -429,6 +429,20 @@ class Player:
             self.attributes.determinationModifier = round(self.attributes.determinationModifier * _CONF_DECAY, 3)
     def updateInGameRating(self):
         pass
+
+    def _longRangeBonus(self) -> float:
+        """`long_range` is an ABILITY: it lifts a limit rather than rescuing a contest.
+
+        ⚠️ APPLIED WHERE `maxFgDistance` IS DERIVED, both places, or the two copies drift.
+        Range is the ONE thing leg strength governs (it is deliberately not a success term
+        — see `fgMakeProbability`), so this is the only lever that makes a kicker reach
+        further, and it is what turns "he has a leg" into something a fan can name.
+        """
+        try:
+            import skills as _sk
+            return LONG_RANGE_FG_BONUS if _sk.has(getattr(self, 'skills', None), 'long_range') else 0.0
+        except Exception:
+            return 0.0
 
     def assignSkills(self, force: bool = False):
         """Give this player the skills his build and quality earn him.
@@ -1361,7 +1375,8 @@ class PlayerK(Player):
         # maxFgDistance here (same formula as updateRating) to keep the 4th-down /
         # OT / end-of-half FG-range gates consistent with what actually kicks.
         # (Only read in-game; never serialized, so overwriting the base is safe.)
-        self.maxFgDistance = round(50 + (self.gameAttributes.legStrength - 60) * 0.4)
+        self.maxFgDistance = round(50 + (self.gameAttributes.legStrength - 60) * 0.4
+                                   + self._longRangeBonus())
 
     def updateRating(self):
         self.attributes.calculateIntangibles()
@@ -1375,7 +1390,8 @@ class PlayerK(Player):
         # (60-100). Weakest leg can still attempt ~50-yarders; elite legs reach
         # the mid-60s. leg 60 -> 50, 80 -> 58, 100 -> 66. The make-probability
         # model (not this cap) gates whether a long attempt is worth taking.
-        self.maxFgDistance = round(50 + (self.attributes.legStrength - 60) * 0.4)
+        self.maxFgDistance = round(50 + (self.attributes.legStrength - 60) * 0.4
+                                   + self._longRangeBonus())
 
 
     def offseasonTraining(self, coachDevRating: int = None, fundingDevBonus: int = 0):

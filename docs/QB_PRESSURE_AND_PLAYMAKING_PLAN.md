@@ -971,6 +971,68 @@ rewards what a player has LEARNED; a separate marker from clutch, per the plan's
 instruction, since a player can be both on one play. ⚠️ FRONTEND RENDERING IS NOT DONE —
 the payload carries it and nothing draws it yet.
 
+## The skill catalogue, and the two kinds
+
+⚠️ **A SAVE NEEDS A CONTEST TO LOSE, AND NOT EVERY POSITION HAS ONE** (owner, 2026-08-29):
+*"kickers will probably be pretty light since there isn't really a contest for their plays,
+they just do them or they don't. it makes sense that they can do more special abilities
+like coffin corners."* That is a second KIND, not a special case:
+
+| kind | when | gated by |
+|---|---|---|
+| **SAVE** | rescues a rep already LOST | `attemptSave`, scaled by the deficit |
+| **ABILITY** | unlocks something others cannot attempt, or lifts a limit | ownership alone |
+
+⚠️ **An ability must never be routed through `attemptSave`** — it has no deficit, so the
+term reads 0 and every ability gets a flat `SAVE_BASE` roll, turning "he can do this" into
+"he does this 42% of the time". `attemptSave` refuses non-saves outright.
+
+**Live (11):** carriers `stiff_arm` / `spin` / `hurdle` (saves at contact); receivers
+`one_armed_catch` (rescues a BADLY THROWN ball — what the `bailouts` stat already counts)
+and `contested_catch` (rescues one thrown into coverage), plus `diving_catch` (an ABILITY —
+laying out extends catch RANGE before the ball resolves, so it is not a rescue and must not
+be paid twice); quarterbacks `tuck_and_run` / `escape_and_throw` / `pump_fake`, all
+abilities that unlock a branch of the pocket walk or buy a checkpoint; kickers
+`coffin_corner` and `long_range`, abilities by the nature of the position.
+
+⚠️ **NOTHING ENTERS `CATALOGUE` WITHOUT A CALL SITE.** An entry the engine never consumes
+looks identical to one that works — the player owns it, the UI lists it, it never fires.
+That is how the weather vocabulary shipped with ten authored keys read by nothing.
+`test_player_skills.py` sweeps the catalogue against the engine. **Designed-but-unbuilt
+skills belong in this document, not in the code.**
+
+### Designed, not built — the hooks exist but the wiring does not
+
+- **QB** `off_platform` (save: rescue throw quality when PRESSURED/COLLAPSING — hook is
+  `calculatePressureImpact`), `back_shoulder` (save on a contested throw — hook is
+  `CONTESTED_OPENNESS_THRESHOLD`), `anticipation` (throw before the break).
+- **RB** `jump_cut` (save at GATE 1 specifically, the line — `_resolveRunGates` resolves
+  the three gates separately, so a skill can attach to one), `second_effort` (save on a
+  stuff — the `stuffs` stat already exists).
+- **WR/TE** `toe_tap` (complete a sideline throw — `play.targetSideline` exists),
+  `stutter_step` / `double_move` (beat coverage at the break; needs a hook in STAGE 1's
+  openness build, which is the only one of these with nowhere to attach today).
+- **K** `hang_time` (raise hang so more balls are fair-caught or muffed and fewer returned
+  — `PUNT_HANG_SECONDS` / `PUNT_MUFF_BASE` / `PUNT_FAIRCATCH_BASE` are all real),
+  `knuckleball` (raise the muff rate specifically).
+- ⚠️ **NO KICKOFF SKILLS ARE POSSIBLE**: there is no kickoff model in the engine at all.
+
+### Two sizing traps this catalogue already hit
+
+⚠️ **AN ABILITY BUILT ON OWNERSHIP ALONE IS A PASSIVE BUFF, NOT AN EVENT.** `pump_fake`
+first gave every quarterback who owned it an extra checkpoint on EVERY dropback — measured
+27.4 a game, which is not a fake, it is a permanently longer pocket. It needs its own
+firing chance (`PUMP_FAKE_CHANCE`); measured 3.7 a game and provably scoring-neutral.
+
+⚠️ **A SAVE'S COMPENSATION MUST BE SIZED TO HOW OFTEN IT ACTUALLY FIRES.** Both receiver
+saves are narrow by design and land 0.12 times a game, so `CATCH_SAVE_OFFSET` at 2.0 points
+of catch probability charged every throw in the league to fund an event that almost never
+happens: completion 67.0% -> 65.9%, 15 passing yards a game. Sized at 0.3.
+
+⚠️ **A KICKER POSITION WITH ONE SKILL HAS NO IDENTITY.** With `coffin_corner` alone, every
+kicker rated 72+ owned it and the "which" half of the model was dead for the position;
+`long_range` is what makes a kicker's two skills a choice.
+
 **Not built: Parts III, IV, VI, VII.**
 
 ⚠️ **FORMATION IS UNSPECCED AND SHOULD NOT BE BOLTED ON.** `QbDropback` (0/2/4/6) is a

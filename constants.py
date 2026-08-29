@@ -1307,6 +1307,30 @@ ARM_STRAIN_FLOOR = 0.70
 #   -> strainMod 0.956, so 0.65 / 0.956 = 0.680
 PASS_DIFFICULTY_DEEP_COMPENSATED = 0.680      # was 0.65
 
+# ⚠️ A PUMP FAKE IS AN EVENT, NOT A PASSIVE BUFF, and building it as ownership alone made
+# it the latter: every quarterback who owned it got an extra checkpoint on EVERY dropback,
+# measured at 27.4 a game, which is not a fake — it is a permanently longer pocket.
+# It fires when he needs it and sells it, a few times a game.
+PUMP_FAKE_CHANCE = 0.12
+
+# ── Kicker abilities ─────────────────────────────────────────────────────────
+# ⚠️ A KICKER HAS NO CONTEST TO LOSE (owner, 2026-08-29), so his skills are all abilities:
+# things he can attempt or limits he is not bound by, never rescues. `long_range` lifts the
+# field-goal range ceiling — range is the ONE thing leg strength governs, since
+# `fgMakeProbability` deliberately keeps it out of the success term.
+#
+# Sized at 4 yards: enough to move real decisions (the 4th-down chart reads `maxFgDistance`
+# directly, so it changes when a coach will try one at all) without making a strong-legged
+# kicker with the skill outrange the whole league.
+LONG_RANGE_FG_BONUS = 4.0
+
+# ── Receiver saves ───────────────────────────────────────────────────────────
+# ⚠️ SAME RE-ATTRIBUTION RULE AS THE RUN GAME. A rescued ball is an EXTRA completion on top
+# of an outcome already rolled, so the catch probability gives up what the save takes back
+# or the league's completion rate climbs. Applied to everyone: a receiver who has learned
+# nothing is now genuinely worse at rescuing a bad ball rather than merely no better.
+CATCH_SAVE_OFFSET = 2.0        # points of catch probability made available to the save
+
 # ── Forced throws ─────────────────────────────────────────────────────────────
 # ⚠️ A FORCED THROW IS A WORSE THROW, AND HOW MUCH WORSE IS THE QUARTERBACK. Throwing into
 # a window that is not there, with a defender arriving, is the throw a poor passer sails

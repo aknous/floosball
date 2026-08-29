@@ -42,30 +42,83 @@ def skillCount(rating: float) -> int:
     return 0
 
 
+# ── Two kinds of skill, and the difference is structural ─────────────────────
+# ⚠️ A SAVE NEEDS A CONTEST TO LOSE, AND NOT EVERY POSITION HAS ONE (owner, 2026-08-29):
+# "kickers will probably be pretty light since there isn't really a contest for their
+# plays, they just do them or they don't. it makes sense that they can do more special
+# abilities like coffin corners."
+#
+# That is exactly right and it is not a special case for kickers — it is a second kind:
+#
+#   SAVE     rescues a rep the player has ALREADY LOST. Requires a resolved contest with
+#            a loser, so it belongs to carriers, receivers and quarterbacks under duress.
+#            Gated by `attemptSave`, scaled by how badly the contest went.
+#
+#   ABILITY  unlocks something the player can DO that others cannot attempt at all, or
+#            lifts a limit they are bound by. There is no contest and no deficit — you
+#            either have it or you do not. A coffin corner, a pump fake, extra range.
+#
+# ⚠️ AN ABILITY MUST NEVER BE ROUTED THROUGH `attemptSave`. It has no deficit to scale by,
+# so the deficit term would read 0 and hand every ability a flat SAVE_BASE roll — turning
+# "he can do this" into "he does this 42% of the time", which is a different feature.
+SAVE = 'save'
+ABILITY = 'ability'
+
+
 # ── The catalogue ────────────────────────────────────────────────────────────
 # `axis` is the CONTRAST that makes a player the sort of player who owns this — never a
 # level, for the reason in the module docstring. `attr` is what decides whether the save
 # actually works once he spends it.
+# ⚠️ NOTHING GOES IN HERE THAT THE ENGINE DOES NOT CONSUME. A catalogue entry with no
+# call site looks identical to one that works — the player owns it, the UI can show it, and
+# it never fires. That is the failure the weather vocabulary shipped with (ten authored
+# keys read by nothing), and `test_player_skills.py` sweeps this map against the engine so
+# a skill added without wiring fails rather than becoming a promise.
+# Designed-but-unbuilt skills live in the PLAN, not here.
 CATALOGUE: Dict[str, dict] = {
-    'stiff_arm':       {'positions': ('RB', 'WR', 'TE'), 'attr': 'power',
+    # ── carriers: saves at the point of contact ──
+    'stiff_arm':       {'kind': SAVE, 'positions': ('RB', 'WR', 'TE'), 'attr': 'power',
                         'axis': ('power', 'agility'), 'label': 'stiff arm'},
-    'spin':            {'positions': ('RB', 'WR', 'TE'), 'attr': 'agility',
+    'spin':            {'kind': SAVE, 'positions': ('RB', 'WR', 'TE'), 'attr': 'agility',
                         'axis': ('agility', 'power'), 'label': 'spin move'},
-    'hurdle':          {'positions': ('RB', 'WR', 'TE'), 'attr': 'agility',
+    'hurdle':          {'kind': SAVE, 'positions': ('RB', 'WR', 'TE'), 'attr': 'agility',
                         'axis': ('speed', 'power'), 'label': 'hurdle'},
-    'one_armed_catch': {'positions': ('WR', 'TE', 'RB'), 'attr': 'reach',
+    # ── receivers: saves on a ball that was not caught ──
+    # `one_armed_catch` rescues a BAD THROW (the `bailouts` stat already counts exactly
+    # this); `contested_catch` rescues a ball thrown into coverage. Different failures, so
+    # different skills — a receiver who plucks bad balls is not the same player as one who
+    # wins a jump ball.
+    'one_armed_catch': {'kind': SAVE, 'positions': ('WR', 'TE', 'RB'), 'attr': 'reach',
                         'axis': ('reach', 'speed'), 'label': 'one-handed catch'},
-    'stutter_step':    {'positions': ('WR', 'TE'), 'attr': 'agility',
-                        'axis': ('agility', 'speed'), 'label': 'stutter step'},
-    'diving_catch':    {'positions': ('WR', 'TE', 'RB'), 'attr': 'reach',
+    'contested_catch': {'kind': SAVE, 'positions': ('WR', 'TE'), 'attr': 'hands',
+                        'axis': ('power', 'agility'), 'label': 'contested catch'},
+    # ⚠️ AN ABILITY, NOT A SAVE, AND THE DIFFERENCE IS WHEN IT HAPPENS. Laying out extends
+    # a receiver's catch RANGE before the ball is resolved — it is something he can do, not
+    # a rescue of a ball he already failed to catch. Routing it through `attemptSave` as
+    # well would let one act be paid for twice on the same throw.
+    'diving_catch':    {'kind': ABILITY, 'positions': ('WR', 'TE', 'RB'), 'attr': 'reach',
                         'axis': ('reach', 'power'), 'label': 'diving catch'},
-    'tuck_and_run':    {'positions': ('QB',), 'attr': 'agility',
+    # ── quarterbacks ──
+    # ⚠️ Both existing QB entries are ABILITIES, not saves: they unlock a branch of the
+    # pocket walk (SCRAMBLE, ESCAPE) rather than rescuing a resolved contest. `pump_fake`
+    # is the same kind and buys a checkpoint.
+    'tuck_and_run':    {'kind': ABILITY, 'positions': ('QB',), 'attr': 'agility',
                         'axis': ('speed', 'armStrength'), 'label': 'tuck and run'},
-    'escape_and_throw':{'positions': ('QB',), 'attr': 'agility',
+    'escape_and_throw':{'kind': ABILITY, 'positions': ('QB',), 'attr': 'agility',
                         'axis': ('agility', 'power'), 'label': 'escape and throw'},
-    'coffin_corner':   {'positions': ('K',), 'attr': 'accuracy',
+    'pump_fake':       {'kind': ABILITY, 'positions': ('QB',), 'attr': 'accuracy',
+                        'axis': ('accuracy', 'speed'), 'label': 'pump fake'},
+    # ── kickers: abilities only, by the nature of the position ──
+    'coffin_corner':   {'kind': ABILITY, 'positions': ('K',), 'attr': 'accuracy',
                         'axis': ('accuracy', 'legStrength'), 'label': 'coffin corner'},
+    'long_range':      {'kind': ABILITY, 'positions': ('K',), 'attr': 'legStrength',
+                        'axis': ('legStrength', 'accuracy'), 'label': 'long range'},
 }
+
+
+def kindOf(skill: str) -> Optional[str]:
+    entry = CATALOGUE.get(skill)
+    return entry.get('kind') if entry else None
 
 # The two the pocket layer consumes, named so `qb_decision` need not know the catalogue.
 TUCK = 'tuck_and_run'
@@ -198,7 +251,11 @@ def attemptSave(attrs, skills, candidates, deficit: float, rng) -> Optional[str]
     player gets three bites and the top tier becomes untouchable — the count is meant to
     say what he CAN do, not how many times he may try.
     """
-    owned = [s for s in (candidates or []) if has(skills, s)]
+    # ⚠️ ABILITIES ARE REFUSED HERE. They have no contest and therefore no deficit, so the
+    # deficit term would read 0 and hand every ability a flat SAVE_BASE roll — turning "he
+    # can do this" into "he does this 42% of the time".
+    owned = [s for s in (candidates or [])
+             if has(skills, s) and CATALOGUE.get(s, {}).get('kind') == SAVE]
     if not owned:
         return None
     best = max(owned, key=lambda s: saveChance(attrs, s, deficit))

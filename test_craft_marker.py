@@ -37,15 +37,23 @@ class TheMarkerIsWiredEndToEnd(unittest.TestCase):
         for field in ('isCraftPlay', 'craftPerformers', 'craftPlayerName', 'craftSkill'):
             self.assertIn(f'self.{field} = ', ENGINE, f'{field} is never initialised')
 
-    def testItIsSETONLYWHERETHESAVELANDS(self):
-        """⚠️ The marker must sit INSIDE the `if saved:` branch. Anywhere else and it fires
-        on reps that were won or on moves that missed, which is the wallpaper the plan
-        rejected."""
-        i = ENGINE.index('if saved:')
-        window = ENGINE[i:i + 1800]
-        self.assertIn('self.isCraftPlay = True', window)
-        # and exactly once in the whole engine
-        self.assertEqual(ENGINE.count('self.isCraftPlay = True'), 1)
+    def testEVERYSITEISINSIDEASAVE(self):
+        """⚠️ The marker must only ever be set where a save LANDED. Anywhere else and it
+        fires on reps that were won or on attempts that missed, which is the wallpaper the
+        plan rejected.
+
+        ⚠️ Asserted as a PROPERTY OF EVERY SITE, not as a count. There are two now — the
+        carrier at contact and the receiver on a ball he failed to catch — and there will
+        be more as skills are wired, so pinning the number just makes this fail on the next
+        legitimate one and teaches nobody anything.
+        """
+        sites = [i for i in range(len(ENGINE))
+                 if ENGINE.startswith('self.isCraftPlay = True', i)]
+        self.assertGreaterEqual(len(sites), 1, 'the marker is never set')
+        for i in sites:
+            preceding = ENGINE[max(0, i - 1200):i]
+            self.assertRegex(preceding, r'if _?saved',
+                             'a craft marker is set outside a save branch')
 
     def testEverySerialiserThatCarriesCLUTCHAlsoCarriesCRAFT(self):
         """⚠️ There are four sites and they are easy to half-update — the marker existing on

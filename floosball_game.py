@@ -13395,8 +13395,19 @@ class Game:
         if yardsToEndzone >= PUNT_BOOMER_YTE:
             puntType = 'boomer'          # own end -- just flip the field
         elif PUNT_COFFIN_MIN_YTE <= yardsToEndzone <= PUNT_COFFIN_MAX_YTE:
-            elect = PUNT_COFFIN_ELECT_BASE + PUNT_COFFIN_ELECT_FLAIR * flairOf(kicker)
-            puntType = 'coffin' if _random.random() < elect else 'pin'
+            # ⚠️ OWNED. The coffin corner is the owner's own example of what a kicker's
+            # skills should be — there is no contest for a kicker to lose, so his skills
+            # are ABILITIES: things he can attempt that another kicker simply cannot.
+            # Every kicker in the league used to be able to try this one.
+            import skills as _sk
+            _kskills = getattr(kicker, 'skills', None)
+            if not _kskills and hasattr(kicker, 'assignSkills'):
+                _kskills = kicker.assignSkills()
+            if _sk.has(_kskills, 'coffin_corner'):
+                elect = PUNT_COFFIN_ELECT_BASE + PUNT_COFFIN_ELECT_FLAIR * flairOf(kicker)
+                puntType = 'coffin' if _random.random() < elect else 'pin'
+            else:
+                puntType = 'pin'
         elif yardsToEndzone <= PUNT_PIN_YTE:
             puntType = 'pin'
 
@@ -18534,6 +18545,19 @@ class Play():
                     _skills.add(_qd.ESCAPE)
                 if _qd.TUCK in _owned:
                     _skills.add(_qd.TUCK)
+                # ⚠️ `pump_fake` BUYS A CHECKPOINT, and that is the whole ability — it does
+                # not improve a throw, it gives him one more look before the pocket goes.
+                # Applied to the SEQUENCE rather than to the decision, because the pocket
+                # is what a fake actually buys time against; a quarterback who freezes a
+                # rusher gets to read the field one beat longer and nothing else changes.
+                #
+                # ⚠️ Only extends a sequence that has somewhere to go — a one-checkpoint
+                # quick game is decided at the snap and a fake cannot lengthen it.
+                from constants import PUMP_FAKE_CHANCE as _PFC
+                if ('pump_fake' in _owned and 1 < len(self._pocketSequence) < 5
+                        and _random.random() < _PFC):
+                    self._pocketSequence = self._pocketSequence + [self._pocketSequence[-1]]
+                    self.insights['pass']['pumpFake'] = True
                 _profile = _qd.QbProfile(
                     vision=getattr(self.passer.attributes, 'vision', 78),
                     discipline=getattr(self.passer.gameAttributes, 'discipline', 78),
@@ -18944,6 +18968,11 @@ class Play():
                 catchProbs['intProb'] = min(25, catchProbs['intProb'] + self._gunslingerTax(self.passer))
                 catchProbs['dropProb'] = min(30, catchProbs['dropProb'] + self._gunslingerTax(self.receiver))
 
+                # See CATCH_SAVE_OFFSET: the roll gives up what the save gives back, so the
+                # league's completion rate is unchanged and only its distribution moves.
+                from constants import CATCH_SAVE_OFFSET as _CSO
+                catchProbs['catchProb'] = max(1.0, catchProbs['catchProb'] - _CSO)
+
                 # Dive for a tough ball — on a CONTESTED (catchable-but-hard) throw, a
                 # confident receiver lays out, extending their catch range. The
                 # gunslinger drop tax above already punishes a reckless (undisciplined)
@@ -18954,7 +18983,14 @@ class Play():
                 # a diving catch. Only a contested downfield throw draws a lay-out.
                 _screenOrDump = (getattr(self, 'passConcept', 'standard') == 'screen'
                                  or getattr(self, 'isCheckdown', False))
-                if _diveC > 0 and 15 <= catchProbs['catchProb'] <= 60 and not _screenOrDump:
+                # ⚠️ OWNED NOW. Every receiver in the league used to be able to lay out;
+                # it is an ABILITY, so it belongs to the ones who have learned it.
+                import skills as _sk0
+                _rskills = getattr(self.receiver, 'skills', None)
+                if not _rskills and hasattr(self.receiver, 'assignSkills'):
+                    _rskills = self.receiver.assignSkills()
+                if (_diveC > 0 and 15 <= catchProbs['catchProb'] <= 60 and not _screenOrDump
+                        and _sk0.has(_rskills, 'diving_catch')):
                     # Confidence gets them off their feet; FLAIR (creativity +
                     # xFactor) and DETERMINATION decide how much a lay-out is
                     # really worth — the same three-part model the stretch and the
@@ -19010,6 +19046,45 @@ class Play():
 
                 # Roll for outcome
                 outcomeRoll = batched_randint(1, 100)
+
+                # ── The receiver's save ──
+                # ⚠️ AFTER THE BALL IS RESOLVED, NOT BEFORE. The same rule the run game
+                # uses: a skill rescues a rep already LOST, so it fires only on a ball this
+                # receiver has just failed to catch, and its chance scales with how badly.
+                # By construction every one is a play he would otherwise have failed —
+                # which is what makes it markable without inventing a gate.
+                #
+                # ⚠️ AN INTERCEPTION IS NOT RESCUABLE. The roll reads the pick FIRST, and a
+                # ball the defender has caught is not a ball the receiver dropped; letting a
+                # save reach into that band would quietly suppress the interception rate,
+                # which is a guardrail the sim holds.
+                #
+                # Two failures, two skills: `one_armed_catch` plucks a badly thrown ball
+                # (this is exactly what the `bailouts` stat already counts) and
+                # `contested_catch` wins one thrown into coverage. A receiver who does one
+                # is not the same player as one who does the other.
+                _catchCeiling = catchProbs['intProb'] + catchProbs['catchProb']
+                if (outcomeRoll > _catchCeiling and outcomeRoll > catchProbs['intProb']
+                        and catchProbs['catchProb'] >= 1):
+                    from constants import BAD_THROW_THRESHOLD as _BTT3
+                    _cands = []
+                    if getattr(self, 'throwQualityValue', 100) < _BTT3:
+                        _cands.append('one_armed_catch')
+                    if getattr(self, '_wasContested', False):
+                        _cands.append('contested_catch')
+                    if _cands:
+                        _rsk = getattr(self.receiver, 'skills', None)
+                        if not _rsk and hasattr(self.receiver, 'assignSkills'):
+                            _rsk = self.receiver.assignSkills()
+                        _rattrs = getattr(self.receiver, 'gameAttributes', None) or self.receiver.attributes
+                        _saved = _sk0.attemptSave(_rattrs, _rsk, _cands,
+                                                  outcomeRoll - _catchCeiling, _random)
+                        if _saved:
+                            outcomeRoll = int(catchProbs['intProb']) + 1   # into the catch band
+                            self.isCraftPlay = True
+                            self.craftPlayerName = getattr(self.receiver, 'name', None)
+                            self.craftPerformers = [self.craftPlayerName] if self.craftPlayerName else []
+                            self.craftSkill = _sk0.labelFor(_saved)
 
                 # ── Record catch probability insights ──
                 self.insights['pass']['contactProbability'] = round(catchProbs['contactProb'])

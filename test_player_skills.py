@@ -132,6 +132,55 @@ class OwnershipIsAFactAboutThePlayer(unittest.TestCase):
             self.assertNotIn('stiff_arm', skills.assign(POWER, 'K', 94, pid))
 
 
+class NoSkillIsAPromise(unittest.TestCase):
+    """⚠️ A CATALOGUE ENTRY WITH NO CALL SITE LOOKS IDENTICAL TO ONE THAT WORKS. The player
+    owns it, the UI can list it, and it never fires — which is exactly how the weather
+    vocabulary shipped with ten authored keys read by nothing. Designed-but-unbuilt skills
+    belong in the plan, not in `CATALOGUE`.
+    """
+
+    def _engineSource(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        return ''.join(open(os.path.join(here, f)).read()
+                       for f in ('floosball_game.py', 'floosball_player.py', 'qb_decision.py'))
+
+    def testEverySkillHasACallSite(self):
+        src = self._engineSource()
+        missing = []
+        for key in skills.CATALOGUE:
+            literal = f"'{key}'" in src
+            viaMove = key in skills.RUNNER_MOVE_SKILLS.values() and 'skillForMove' in src
+            viaConst = ((key == skills.ESCAPE and '_qd.ESCAPE' in src)
+                        or (key == skills.TUCK and '_qd.TUCK' in src))
+            if not (literal or viaMove or viaConst):
+                missing.append(key)
+        self.assertFalse(missing, f'catalogue skills the engine never consumes: {missing}')
+
+    def testEverySkillDeclaresItsKind(self):
+        for key, entry in skills.CATALOGUE.items():
+            self.assertIn(entry.get('kind'), (skills.SAVE, skills.ABILITY), key)
+
+    def testAKickerOwnsONLYAbilities(self):
+        """⚠️ Owner, 2026-08-29: there is no contest for a kicker to lose, so nothing he
+        owns can be a save. If a kicker skill is ever added as a SAVE it has nothing to
+        rescue and `attemptSave` will silently refuse it."""
+        for key in skills.eligible('K'):
+            self.assertEqual(skills.kindOf(key), skills.ABILITY, key)
+
+    def testAnABILITYIsRefusedByTheSaveMachinery(self):
+        """⚠️ An ability has no contest and therefore no deficit, so routing one through
+        `attemptSave` would hand it a flat SAVE_BASE roll — turning "he can do this" into
+        "he does this 42% of the time"."""
+        r = random.Random(4)
+        owned = ['coffin_corner', 'long_range', 'pump_fake', 'diving_catch']
+        for _ in range(200):
+            self.assertIsNone(skills.attemptSave(POWER, owned, owned, 5.0, r))
+
+    def testEveryPositionOwnsSomethingItCanActuallyUse(self):
+        for pos in ('QB', 'RB', 'WR', 'TE', 'K'):
+            self.assertTrue(skills.eligible(pos), f'{pos} has no skills at all')
+
+
 class TheSaveOnlyRescuesALostRep(unittest.TestCase):
     def testItIsGATEDONOWNERSHIP(self):
         r = random.Random(3)
