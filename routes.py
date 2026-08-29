@@ -121,11 +121,11 @@ def resolveDevelopment(targets, lastCheckpoint: int, rng, saveFn=None) -> None:
     """
     for t in targets:
         base = t.get('openness', 0) or 0
-        tier = t.get('route') or 'medium'
+        rt = routeOf(t)
         traj = []
         spent = False
         for cp in range(1, max(1, int(lastCheckpoint)) + 1):
-            mean = opennessAt(base, tier, cp)
+            mean = opennessAt(base, rt, cp)
             drawn = mean + rng.gauss(0.0, ROUTE_BEAT_SD)
             # ⚠️ ONE ATTEMPT PER ROUTE, NOT ONE PER BEAT. A receiver does not stutter-step
             # at every checkpoint of the same route; giving him an attempt at each turned a
@@ -138,6 +138,17 @@ def resolveDevelopment(targets, lastCheckpoint: int, rng, saveFn=None) -> None:
         t[TRAJECTORY_KEY] = traj
 
 
+def routeOf(target: dict):
+    """The concrete route this receiver is running, or his depth band if none was assigned.
+
+    ⚠️ `routeName` is the real route and `route` is the PassType it belongs to. Both stay on
+    the target: everything downstream of the catch — throw quality weights, air yards, the
+    interception proximity floor, YAC caps — is keyed on the BAND and must not start reading
+    a route name it has never heard of.
+    """
+    return target.get('routeName') or target.get('route') or 'medium'
+
+
 def opennessOf(target: dict, checkpoint: int) -> float:
     """What this receiver's openness ACTUALLY is at this checkpoint.
 
@@ -147,11 +158,12 @@ def opennessOf(target: dict, checkpoint: int) -> float:
     traj = target.get(TRAJECTORY_KEY)
     if traj and 1 <= checkpoint <= len(traj):
         return traj[checkpoint - 1]
-    return opennessAt(target.get('openness', 0) or 0,
-                      target.get('route') or 'medium', checkpoint)
+    return opennessAt(target.get('openness', 0) or 0, routeOf(target), checkpoint)
 
 
 def expectedValueOf(target: dict, checkpoint: int) -> float:
+    # ⚠️ Value comes from the BAND, timing from the ROUTE. A comeback is worth what a long
+    # throw is worth however late it breaks.
     return opennessOf(target, checkpoint) * tierYards(target.get('route') or 'medium')
 
 
@@ -175,34 +187,134 @@ def bestThrowableAt(targets: List[dict], checkpoint: int, bar: float) -> Optiona
     return max(live, key=lambda t: expectedValueOf(t, checkpoint))
 
 
-def peakFor(tier: str) -> int:
-    """The checkpoint at which this route tier is at its best."""
-    return PEAK_CHECKPOINT.get(tier, DEFAULT_PEAK)
 
 
-def developmentFactor(tier: str, checkpoint: int) -> float:
+
+# ── The route tree ───────────────────────────────────────────────────────────
+# ⚠️ THERE WERE NO ROUTES (owner, 2026-08-29: "I don't think there's anything that defines
+# quickouts, slants, comebacks, curls, square in/out, corner, posts, go routes"). Correct —
+# `PassType` is a DEPTH BAND and nothing else. Its own enum comments name real routes only
+# as examples of a band ("screen, quick hitch" / "go route, post, deep cross"), and the
+# play-by-play says "out route" and "comeback route" as pure phrasing over a number.
+#
+# ⚠️ AND THAT MADE DEPTH AND TIME THE SAME VARIABLE, which is the part that actually
+# mattered once checkpoints existed: `PEAK_CHECKPOINT` mapped short->1, medium->2, long->3,
+# deep->4, so a route came open in proportion to how far it went. Real routes do not work
+# that way and the interesting ones are precisely the exceptions —
+#
+#   a SLANT is short and is open at once, then the linebacker recovers;
+#   a COMEBACK runs deep and breaks LATE, so it develops slower than its depth suggests;
+#   a GO ROUTE never breaks at all — it is a race, won early or not at all;
+#   a DRAG is shallow but takes time to cross, and once open it STAYS open.
+#
+# `breaksAt` is when it comes open and `decay` is how fast the defender recovers after.
+#
+# ⚠️ BUILT AGAINST A REAL ROUTE REFERENCE (owner-supplied, throwdeeppublishing.com), which
+# corrected three things a first pass got wrong from intuition:
+#   - a GO ROUTE is SLOW to develop, not fast. Calling it "a race, not a break" had it
+#     peaking at checkpoint 3, which made it the QUICKEST deep route in the tree; you have
+#     to run past the man first. It breaks last and barely decays — the "race" character is
+#     the DECAY, not the break.
+#   - a DRAG is QUICK (6-8 yards), not slow. It was the latest-breaking medium route.
+#   - POST and CORNER are 10-12 yard routes, so they belong to the same band as the dig and
+#     the curl. Only the go, the seam and the wheel are genuinely deep — putting post and
+#     corner there made half the deep band routes that are not deep.
+#
+# ⚠️ The sim's own bands run DEEPER than real football (its `long` averages 17 air yards
+# against the reference's 10-12), so routes are placed by their ORDER within the tree
+# rather than by matching yardages. Do not re-band them off the reference's numbers.
+# Depth still comes from the tier, so everything calibrated on `PassType` — throw quality
+# weights, air yards, the interception proximity floor, YAC caps — is untouched.
+ROUTE_TREE = {
+    # ── quick game: there at the snap, and gone as fast ──
+    'screen':      {'tier': 'short',  'breaksAt': 1, 'decay': 0.70, 'label': 'screen'},
+    'flat':        {'tier': 'short',  'breaksAt': 1, 'decay': 0.80, 'label': 'flat'},
+    'whip':        {'tier': 'short',  'breaksAt': 1, 'decay': 0.78, 'label': 'whip'},
+    'shallowCross':{'tier': 'short',  'breaksAt': 1, 'decay': 0.90, 'label': 'shallow cross'},
+    'slant':       {'tier': 'short',  'breaksAt': 1, 'decay': 0.74, 'label': 'slant'},
+    # ── intermediate quick: still quick-hitting, a little further out ──
+    'quickOut':    {'tier': 'medium', 'breaksAt': 1, 'decay': 0.82, 'label': 'quick out'},
+    'stick':       {'tier': 'medium', 'breaksAt': 1, 'decay': 0.85, 'label': 'stick'},
+    'hitch':       {'tier': 'medium', 'breaksAt': 2, 'decay': 0.85, 'label': 'hitch'},
+    'drag':        {'tier': 'medium', 'breaksAt': 2, 'decay': 0.94, 'label': 'drag'},
+    # ── the 10-12 yard family: moderate to develop, and where most breaks live ──
+    'curl':        {'tier': 'long',   'breaksAt': 3, 'decay': 0.92, 'label': 'curl'},
+    'squareOut':   {'tier': 'long',   'breaksAt': 3, 'decay': 0.78, 'label': 'square out'},
+    'dig':         {'tier': 'long',   'breaksAt': 3, 'decay': 0.85, 'label': 'dig'},
+    'corner':      {'tier': 'long',   'breaksAt': 3, 'decay': 0.85, 'label': 'corner'},
+    'post':        {'tier': 'long',   'breaksAt': 3, 'decay': 0.85, 'label': 'post'},
+    'comeback':    {'tier': 'long',   'breaksAt': 4, 'decay': 0.90, 'label': 'comeback'},
+    # ── genuinely deep: slow, and the only band where the receiver is still running ──
+    'seam':        {'tier': 'deep',   'breaksAt': 3, 'decay': 0.92, 'label': 'seam'},
+    'go':          {'tier': 'deep',   'breaksAt': 4, 'decay': 0.95, 'label': 'go route'},
+    'wheel':       {'tier': 'deep',   'breaksAt': 4, 'decay': 0.90, 'label': 'wheel'},
+    'postCorner':  {'tier': 'deep',   'breaksAt': 4, 'decay': 0.88, 'label': 'post-corner'},
+}
+
+ROUTES_BY_TIER = {}
+for _name, _spec in ROUTE_TREE.items():
+    ROUTES_BY_TIER.setdefault(_spec['tier'], []).append(_name)
+
+
+def routesForTier(tier: str) -> List[str]:
+    return ROUTES_BY_TIER.get(tier, [])
+
+
+def routeSpec(route):
+    """Accepts a route name, and falls back to the tier's own timing when given a tier.
+
+    ⚠️ THE FALLBACK IS LOAD-BEARING, not defensive. Plenty of callers still hold only a
+    `PassType` — the tests, the broken play, anything reading a target that never had a
+    route assigned — and they must keep getting the behaviour they were calibrated against.
+    """
+    spec = ROUTE_TREE.get(route)
+    if spec is not None:
+        return spec
+    tier = getattr(route, 'name', route)
+    return {'tier': tier, 'breaksAt': PEAK_CHECKPOINT.get(tier, 2),
+            'decay': POST_PEAK_DECAY, 'label': str(tier)}
+
+
+def peakFor(route) -> int:
+    """The checkpoint at which this route BREAKS — when it is at its best.
+
+    ⚠️ NO LONGER A FUNCTION OF DEPTH. A comeback runs long and breaks at 4; a go route runs
+    deepest of all and is decided at 3, because it is a race rather than a break. Accepts a
+    route name or a bare tier.
+    """
+    return routeSpec(route)['breaksAt']
+
+
+def developmentFactor(route, checkpoint: int) -> float:
     """Multiplier on a route's base openness at `checkpoint` (1-based).
 
-    Rises from `PRE_PEAK_FLOOR` to 1.0 at the route's peak, then decays.
+    Rises from `PRE_PEAK_FLOOR` to 1.0 when the route BREAKS, then decays at the rate that
+    route recovers at. Accepts a route name or, for callers that only hold a depth band, a
+    tier — see `routeSpec`.
     """
-    peak = peakFor(tier)
+    spec = routeSpec(route)
+    peak = spec['breaksAt']
     cp = max(1, int(checkpoint))
     if cp == peak:
         return 1.0
     if cp < peak:
-        # One step of absence per checkpoint the route is early, floored — so a deep route
-        # on the first read is further away than a medium one on the same read.
+        # One step of absence per checkpoint the route is early, floored — a route that
+        # breaks late is further from being there on the first read than one that breaks
+        # at the snap.
         return max(PRE_PEAK_FLOOR, 1.0 - (peak - cp) * PRE_PEAK_STEP)
-    return POST_PEAK_DECAY ** (cp - peak)
+    # ⚠️ DECAY IS PER-ROUTE, and it is half of what distinguishes them. A slant is gone
+    # almost at once because the linebacker recovers underneath; a drag or a go route stays
+    # live because the defender's momentum is carried away from the ball.
+    return spec['decay'] ** (cp - peak)
 
 
-def opennessAt(baseOpenness: float, tier: str, checkpoint: int) -> float:
+def opennessAt(baseOpenness: float, route, checkpoint: int) -> float:
     """This receiver's openness at a given checkpoint, clamped to the 0-100 scale.
 
     `baseOpenness` is the existing per-play sample — the receiver's ceiling on this
     snap, from route running against coverage. Development says WHEN he reaches it.
     """
-    return max(0.0, min(100.0, float(baseOpenness) * developmentFactor(tier, checkpoint)))
+    return max(0.0, min(100.0, float(baseOpenness) * developmentFactor(route, checkpoint)))
 
 
 def bestAt(targets: List[dict], checkpoint: int) -> Optional[dict]:

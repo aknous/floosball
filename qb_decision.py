@@ -76,7 +76,16 @@ ANTICIPATION = 'anticipation'
 #
 # ⚠️ So preserving a mean does NOT preserve anything downstream of a threshold. Any future
 # change that adds variance to openness has to re-check this constant.
-THROW_BAR = 39.0
+# ⚠️ AND RE-CHECKED AGAIN WHEN THE ROUTE TREE LANDED. Real routes changed WHEN receivers
+# come open — every short route and two medium ones break at the first checkpoint now — so
+# targets clear the bar earlier and throwaways fell to 2.77%, under the band this time.
+# The bar tracks the timing distribution; it is not a free parameter.
+# ⚠️ AND AGAIN FOR THE CONCEPT PLAYBOOK. Real concepts distribute openness far better than
+# a random route inside a depth band did — a quarterback nearly always has SOMETHING on
+# schedule now — so throwaways fell to 1.31%. That is the third time this constant has had
+# to move for a change that never touched it: variance, then route timing, now the
+# playbook. It tracks the openness distribution and is not a free parameter.
+THROW_BAR = 46.0
 # ⚠️ Above this a receiver is taken NOW, whatever else is developing. Declining a wide-open
 # man to wait is not patience, and without this guard better vision would start producing
 # worse decisions than worse vision.

@@ -647,236 +647,143 @@ defPlayPickList = [
                     '{} puts it on the target, {} cuts in front for the interception',
                 ]
 
-passPlayBook = {
-                    'Play1': {
-                        'dropback': QbDropback.long,
-                        'targets': {
-                            'wr1': PassType.long,
-                            'wr2': PassType.medium,
-                            'te': PassType.medium,
-                            'rb': None
-                        }
-                    },
-                    'Play2': {
-                        'dropback': QbDropback.long,
-                        'targets': {
-                            'wr1': PassType.long,
-                            'wr2': PassType.long,
-                            'te': PassType.medium,
-                            'rb': None
-                        }
-                    },
-                    'Play3': {
-                        'dropback': QbDropback.medium,
-                        'targets': {
-                            'wr1': PassType.medium,
-                            'wr2': PassType.medium,
-                            'te': PassType.short,
-                            'rb': None
-                        }
-                    },
-                    'Play4': {
-                        'dropback': QbDropback.long,
-                        'targets': {
-                            'wr1': PassType.long,
-                            'wr2': PassType.long,
-                            'te': None,
-                            'rb': None
-                        }
-                    },
-                    'Play5': {
-                        'dropback': QbDropback.long,
-                        'targets': {
-                            'wr1': None,
-                            'wr2': PassType.long,
-                            'te': PassType.medium,
-                            'rb': None
-                        }
-                    },
-                    'Play6': {
-                        'dropback': QbDropback.medium,
-                        'targets': {
-                            'wr1': PassType.medium,
-                            'wr2': PassType.medium,
-                            'te': PassType.medium,
-                            'rb': None
-                        }
-                    },
-                    'Play7': {
-                        'dropback': QbDropback.medium,
-                        'targets': {
-                            'wr1': None,
-                            'wr2': PassType.medium,
-                            'te': PassType.medium,
-                            'rb': None
-                        }
-                    },
-                    'Play8': {
-                        'dropback': QbDropback.short,
-                        'targets': {
-                            'wr1': PassType.short,
-                            'wr2': PassType.short,
-                            'te': PassType.short,
-                            'rb': None
-                        }
-                    },
-                    'Play9': {
-                        'dropback': QbDropback.extraLong,
-                        'targets': {
-                            'wr1': PassType.hailMary,
-                            'wr2': PassType.hailMary,
-                            'te': None,
-                            'rb': None
-                        }
-                    },
-                    'Play10': {
-                        'dropback': QbDropback.short,
-                        'targets': {
-                            'wr1': None,
-                            'wr2': PassType.short,
-                            'te': None,
-                            'rb': None
-                        }
-                    },
-                    'Play11': {
-                        'dropback': QbDropback.short,
-                        'targets': {
-                            'wr1': None,
-                            'wr2': None,
-                            'te': PassType.short,
-                            'rb': None
-                        }
-                    },
-                    'Play12': {
-                        'dropback': QbDropback.short,
-                        'targets': {
-                            'wr1': PassType.short,
-                            'wr2': None,
-                            'te': None,
-                            'rb': None
-                        }
-                    },
-                    'Play13': {
-                        'dropback': QbDropback.medium,
-                        'targets': {
-                            'wr1': None,
-                            'wr2': None,
-                            'te': PassType.medium,
-                            'rb': None
-                        }
-                    },
-                    'Play14': {
-                        'dropback': QbDropback.short,
-                        'targets': {
-                            'wr1': PassType.short,
-                            'wr2': PassType.short,
-                            'te': None,
-                            'rb': None
-                        }
-                    },
-                    'Play15': {
-                        'dropback': QbDropback.medium,
-                        'targets': {
-                            'wr1': PassType.medium,
-                            'wr2': None,
-                            'te': None,
-                            'rb': None
-                        }
-                    },
-                    'Play16': {
-                        'dropback': QbDropback.medium,
-                        'targets': {
-                            'wr1': None,
-                            'wr2': PassType.medium,
-                            'te': None,
-                            'rb': None
-                        }
-                    },
-                    'Play17': {
-                        'dropback': QbDropback.medium,
-                        'targets': {
-                            'wr1': PassType.medium,
-                            'wr2': None,
-                            'te': PassType.short,
-                            'rb': None
-                        }
-                    },
-                    'Play18': {
-                        'dropback': QbDropback.long,
-                        'targets': {
-                            'wr1': PassType.long,
-                            'wr2': None,
-                            'te': None,
-                            'rb': None
-                        }
-                    },
-                    'Play19': {
-                        'dropback': QbDropback.long,
-                        'targets': {
-                            'wr1': None,
-                            'wr2': PassType.long,
-                            'te': PassType.medium,
-                            'rb': None
-                        }
-                    },
-                    'Play20': {
-                        'dropback': QbDropback.long,
-                        'targets': {
-                            'wr1': PassType.medium,
-                            'wr2': None,
-                            'te': PassType.medium,
-                            'rb': None
-                        }
-                    },
-                    # ── Deep shot plays (15+ air yards) ──────────────────
-                    # Used sparingly by aggressive coaches. Built around one
-                    # primary deep target with a checkdown option.
-                    'Play21': {
-                        'dropback': QbDropback.extraLong,
-                        'targets': {
-                            'wr1': PassType.deep,
-                            'wr2': PassType.medium,
-                            'te': None,
-                            'rb': None
-                        }
-                    },
-                    'Play22': {
-                        'dropback': QbDropback.extraLong,
-                        'targets': {
-                            'wr1': PassType.deep,
-                            'wr2': PassType.deep,
-                            'te': None,
-                            'rb': None
-                        }
-                    },
-                    'Play23': {
-                        'dropback': QbDropback.extraLong,
-                        'targets': {
-                            'wr1': None,
-                            'wr2': PassType.deep,
-                            'te': PassType.medium,
-                            'rb': None
-                        }
-                    },
-                    'Play24': {
-                        'dropback': QbDropback.extraLong,
-                        'targets': {
-                            'wr1': PassType.deep,
-                            'wr2': PassType.short,
-                            'te': PassType.short,
-                            'rb': None
-                        }
-                    },
-                }
+# ⚠️ THE PLAYBOOK NAMES REAL ROUTES NOW, AND THAT IS THE POINT OF HAVING A ROUTE TREE
+# (owner, 2026-08-29: "this also means we need to develop more plays that use these
+# routes"). It did not, and the measurement was stark: with routes drawn at random inside
+# whatever depth band a play called, the ten most-targeted routes were 90% quick game —
+# `curl` came in at 1.4% and nothing deeper was thrown at all. A tree nobody calls from is
+# a list of names.
+#
+# Each play is a CONCEPT: a combination of routes that work together, which is what a pass
+# play actually is. The depth band each receiver is running still comes out the other side
+# — derived from his route's tier — so everything downstream of the catch is untouched and
+# only what he is RUNNING becomes specific.
+#
+# ⚠️ THE DROPBACK IS AUTHORED PER CONCEPT, AND DERIVING IT FROM THE DEEPEST ROUTE WAS
+# MEASURABLY WRONG. That rule sounds right and is not: nearly every concept carries at
+# least one long route, so it put 17 of 22 plays on a long or extra-long drop where the old
+# book was balanced — and a concept with one deep route and three short ones does not need
+# a seven-step drop, because the quarterback can throw the quick one on rhythm. Measured, it
+# took sacks to 5.02% (dropback depth feeds the rush differential directly) and collapsed
+# the throwaway rate, since the offense was holding the ball on plays it should have been
+# getting rid of it on.
+#
+# The drop is the RHYTHM the play is designed around, which is a property of the concept
+# rather than of its deepest man.
+#
+# ⚠️ AND `te: None` MEANS HE STAYS IN TO BLOCK, WHICH IS THE BIGGEST PER-PLAY SWING IN THE
+# WHOLE MODEL. The old book kept the tight end in on 10 of its 24 plays; a first pass at
+# these concepts sent him out on ALL of them, which reads as generosity and is not — it
+# took sacks from ~4.0% to 5.38% and dropped the throwaway rate to 0.04%, because the
+# offense had an extra target open on every snap and no one left to protect. Nine concepts
+# keep him in, weighted toward the slow-developing shots that genuinely need the time.
+PASS_CONCEPTS = {
+    # ── quick game ──
+    'Mesh':        {'drop': 'short',  'wr1': 'shallowCross', 'wr2': 'shallowCross', 'te': 'hitch',   'rb': None},
+    'SlantFlat':   {'drop': 'short',  'wr1': 'slant',        'wr2': 'slant',        'te': 'flat',    'rb': None},
+    'Spacing':     {'drop': 'short',  'wr1': 'hitch',        'wr2': 'quickOut',     'te': 'stick',   'rb': None},
+    'Stick':       {'drop': 'short',  'wr1': 'stick',        'wr2': 'flat',         'te': 'stick',   'rb': None},
+    'DoubleSlant': {'drop': 'medium', 'wr1': 'slant',        'wr2': 'quickOut',     'te': 'slant',   'rb': None},
+    'Screen':      {'drop': 'short',  'wr1': 'screen',       'wr2': 'flat',         'te': None,      'rb': None},
+    'Whip':        {'drop': 'medium', 'wr1': 'whip',         'wr2': 'slant',        'te': None,      'rb': None},
+    # ── intermediate ──
+    'Drive':       {'drop': 'medium', 'wr1': 'dig',          'wr2': 'shallowCross', 'te': 'drag',    'rb': None},
+    'CurlFlat':    {'drop': 'medium', 'wr1': 'curl',         'wr2': 'curl',         'te': 'flat',    'rb': None},
+    'Levels':      {'drop': 'long',   'wr1': 'dig',          'wr2': 'drag',         'te': 'hitch',   'rb': None},
+    'Shallow':     {'drop': 'medium', 'wr1': 'curl',         'wr2': 'shallowCross', 'te': 'drag',    'rb': None},
+    'Sail':        {'drop': 'long',   'wr1': 'corner',       'wr2': 'squareOut',    'te': None,      'rb': None},
+    'Smash':       {'drop': 'medium', 'wr1': 'corner',       'wr2': 'hitch',        'te': None,      'rb': None},
+    'Comebacks':   {'drop': 'long',   'wr1': 'comeback',     'wr2': 'comeback',     'te': None,      'rb': None},
+    'SquareOut':   {'drop': 'long',   'wr1': 'squareOut',    'wr2': 'dig',          'te': 'stick',   'rb': None},
+    # ── shot plays ──
+    'Dagger':      {'drop': 'long',   'wr1': 'go',           'wr2': 'dig',          'te': None,      'rb': None},
+    'Flood':       {'drop': 'long',   'wr1': 'go',           'wr2': 'squareOut',    'te': 'flat',    'rb': None},
+    'YCross':      {'drop': 'long',   'wr1': 'post',         'wr2': 'drag',         'te': 'seam',    'rb': None},
+    'PostWheel':   {'drop': 'deep',   'wr1': 'post',         'wr2': 'wheel',        'te': None,      'rb': None},
+    'FourVerts':   {'drop': 'deep',   'wr1': 'go',           'wr2': 'go',           'te': 'seam',    'rb': None},
+    'DoublePost':  {'drop': 'deep',   'wr1': 'post',         'wr2': 'post',         'te': None,      'rb': None},
+    'CornerPost':  {'drop': 'deep',   'wr1': 'postCorner',   'wr2': 'curl',         'te': None,      'rb': None},
+    # ── desperation ──
+    'HailMary1':   {'wr1': None,           'wr2': None,           'te': None,      'rb': None},
+    'HailMary2':   {'wr1': None,           'wr2': None,           'te': None,      'rb': None},
+}
+
+# ⚠️ HAIL MARYS KEEP THEIR OWN BAND. There is no ROUTE for a jump ball in the end zone —
+# everybody runs to the same spot — so these two are declared directly rather than through
+# the tree, and the generator leaves them alone.
+_HAIL_MARY_TARGETS = {'wr1': PassType.hailMary, 'wr2': PassType.hailMary,
+                      'te': PassType.long, 'rb': None}
+
+_TIER_TO_PASSTYPE = {'short': PassType.short, 'medium': PassType.medium,
+                     'long': PassType.long, 'deep': PassType.deep}
+_TIER_ORDER = ('short', 'medium', 'long', 'deep')
+# How long the quarterback needs, from the deepest thing in the concept.
+_TIER_TO_DROPBACK = {'short': QbDropback.short, 'medium': QbDropback.medium,
+                     'long': QbDropback.long, 'deep': QbDropback.extraLong}
+
+
+def _buildPassPlayBook():
+    import routes as _rt
+    book = {}
+    for name, slots in PASS_CONCEPTS.items():
+        if name.startswith('HailMary'):
+            book[name] = {'dropback': QbDropback.extraLong,
+                          'targets': dict(_HAIL_MARY_TARGETS), 'routes': {}}
+            continue
+        targets, routes_ = {}, {}
+        for slot, route in slots.items():
+            if slot == 'drop':
+                continue
+            routes_[slot] = route
+            if route is None:
+                targets[slot] = None
+                continue
+            targets[slot] = _TIER_TO_PASSTYPE[_rt.ROUTE_TREE[route]['tier']]
+        book[name] = {'dropback': _TIER_TO_DROPBACK[slots.get('drop', 'medium')],
+                      'targets': targets, 'routes': routes_}
+    return book
+
+
+passPlayBook = _buildPassPlayBook()
+
+# ⚠️ THE POOLS ARE DERIVED FROM THE BOOK, NOT LISTED. They used to name plays one by one
+# ('Play8', 'Play10', ...), which meant adding a concept required editing four separate
+# lists to make it callable and a play missing from all of them was simply never run —
+# invisible, because a playbook entry looks identical whether anything calls it. A concept
+# is now playable the moment it exists.
+#
+# A play belongs to the tier of its DEEPEST route, which is the same rule the dropback uses
+# — that is what the play is asking the offense to do.
+def _poolsByTier():
+    pools = {'short': [], 'medium': [], 'long': [], 'deep': []}
+    for name, entry in passPlayBook.items():
+        if name.startswith('HailMary'):
+            continue
+        tiers = [t.name for t in entry['targets'].values() if t is not None]
+        if not tiers:
+            continue
+        deepest = max(tiers, key=lambda x: _TIER_ORDER.index(x) if x in _TIER_ORDER else 0)
+        if deepest in pools:
+            pools[deepest].append(name)
+    # ⚠️ Never hand back an empty pool — `choice([])` raises, and a tier can legitimately
+    # hold nothing while the book is being edited.
+    for tier in pools:
+        if not pools[tier]:
+            pools[tier] = [n for n in passPlayBook if not n.startswith('HailMary')]
+    return pools
+
+
+PASS_POOLS_BY_TIER = _poolsByTier()
+
 
 def returnShortPassPlay():
-    return choice(['Play8', 'Play10', 'Play11', 'Play12', 'Play14'])
+    return choice(PASS_POOLS_BY_TIER['short'])
 
 def returnMediumPassPlay():
-    return choice(['Play3', 'Play6', 'Play7', 'Play13', 'Play15', 'Play16', 'Play17'])
+    return choice(PASS_POOLS_BY_TIER['medium'])
 
 def returnLongPassPlay():
-    return choice(['Play1', 'Play2', 'Play4', 'Play5', 'Play18', 'Play19', 'Play20'])
+    return choice(PASS_POOLS_BY_TIER['long'])
     
 def flairOf(player) -> float:
     """0..1 — how likely this player is to TRY something audacious.
@@ -4526,12 +4433,7 @@ class Game:
         contributes a matchup delta to that play's weight. Coach offensiveMind scales
         how aggressively the coach exploits favourable matchups (60→neutral, 100→max).
         """
-        pools = {
-            'short':  ['Play8', 'Play10', 'Play11', 'Play12', 'Play14'],
-            'medium': ['Play3', 'Play6', 'Play7', 'Play13', 'Play15', 'Play16', 'Play17'],
-            'long':   ['Play1', 'Play2', 'Play4', 'Play5', 'Play18', 'Play19', 'Play20'],
-            'deep':   ['Play21', 'Play22', 'Play23', 'Play24'],
-        }
+        pools = PASS_POOLS_BY_TIER
         pool = pools[tier]
 
         coach = getattr(self.offensiveTeam, 'coach', None)
@@ -7473,7 +7375,7 @@ class Game:
                     'scoreDiff': scoreDiff,
                     'down': self.down,
                 }
-                self.play.passPlay('Play9')
+                self.play.passPlay('HailMary1')
                 self.play.targetSideline = False
                 return
 
@@ -18558,11 +18460,26 @@ class Play():
                 if targets[key] == PassType.hailMary:
                     rcvDefRating *= 1.5
                 openness, routeQuality = self.calculateReceiverOpenness(receiver, rcvDefRating)
+                # ⚠️ THE RECEIVER RUNS A REAL ROUTE, not just a depth. Drawn from the
+                # routes belonging to the band the playbook called for him, so the play's
+                # shape is unchanged and only its TIMING becomes specific — a comeback
+                # breaks later than a dig at the same depth, a slant is there at once and
+                # gone, a go route is a race rather than a break.
+                #
+                # Seeded off the play and the slot so it is reproducible: weather and the
+                # pocket are already pure in the game's own identifiers and this has to be
+                # too, or two reads of one snap disagree about what was run.
+                # ⚠️ THE ROUTE COMES FROM THE PLAY CALLED, not from a draw. Picking one at
+                # random inside the depth band meant no play ran a coherent concept — the
+                # ten most-targeted routes came out 90% quick game, `curl` at 1.4%, and
+                # nothing deeper was thrown at all. The concept says who runs what.
+                _routeName = (passPlayBook[playKey].get('routes') or {}).get(key)
                 receiverStatusDict = {
                     'receiver': receiver,
                     'openness': openness,
                     'routeQuality': routeQuality,
                     'route': targets[key],
+                    'routeName': _routeName,
                     'coveringDefender': assignedDefender,
                 }
                 targetList.append(receiverStatusDict)

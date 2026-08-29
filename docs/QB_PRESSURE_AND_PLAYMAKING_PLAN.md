@@ -1078,6 +1078,63 @@ anticipation, it is clairvoyance.
 Craft now totals ~4 a game across 12 named acts — 2.8% of plays, well inside the "one play
 in nine" that Part II rejected as wallpaper.
 
+## The route tree and the concept playbook
+
+⚠️ **THERE WERE NO ROUTES** (owner, 2026-08-29: *"I don't think there's anything that
+defines quickouts, slants, comebacks, curls, square in/out, corner, posts, go routes"*).
+`PassType` is a DEPTH BAND and nothing else — its own enum comments name real routes only
+as examples of a band, and the play-by-play says "out route" and "comeback route" as pure
+phrasing over a number.
+
+⚠️ **AND THAT MADE DEPTH AND DEVELOPMENT TIME THE SAME VARIABLE**, which is precisely wrong
+for the routes that matter. 19 routes now carry `breaksAt` (when it comes open) and `decay`
+(how fast the defender recovers), and depth still comes from the tier so everything keyed
+on `PassType` is untouched.
+
+Built against an owner-supplied reference (throwdeeppublishing.com), which corrected three
+things intuition got wrong and which are each pinned by a test:
+- a **go route is SLOW**, not fast. "A race, not a break" had it peaking at checkpoint 3 —
+  the QUICKEST deep route in the tree. You have to run past the man first; the race is the
+  DECAY, not the break.
+- a **drag is QUICK** (6-8 yards). It had been the latest-breaking medium route.
+- **post and corner are 10-12 yards**, so they belong with the dig and the curl. Only the
+  go, the seam and the wheel are genuinely deep.
+
+⚠️ **THE SIM'S BANDS RUN DEEPER THAN REAL FOOTBALL** (its `long` averages 17 air yards
+against the reference's 10-12), so routes are placed by their ORDER in the tree rather than
+by matching yardages. Do not re-band them off the reference's numbers.
+
+### The playbook calls concepts
+
+⚠️ **A TREE NOBODY CALLS FROM IS A LIST OF NAMES.** With routes drawn at random inside
+whatever band a play asked for, the ten most-targeted routes came out **90% quick game**,
+`curl` at 1.4%, and nothing deeper thrown at all. The 24 plays are now CONCEPTS naming real
+routes per receiver — Mesh, Dagger, Flood, Four Verticals, Smash, Sail, Levels, Y-Cross —
+and the depth band falls out of each route's tier. 18 distinct routes are targeted in a
+game. The pools are DERIVED from the book, so a new concept is playable the moment it is
+added rather than needing four separate lists edited.
+
+⚠️ **TWO AUTHORING TRAPS, BOTH MEASURED, BOTH OF WHICH SOUND RIGHT:**
+
+**Deriving the dropback from the concept's deepest route.** Nearly every concept carries a
+long route, so it put 17 of 22 plays on a long or extra-long drop where the old book was
+balanced — sacks to 5.02%, since dropback depth feeds the rush differential directly. The
+drop is the RHYTHM the play is designed around, so it is authored per concept.
+
+**Sending the tight end out on every concept.** `te: None` means he stays in to BLOCK, and
+that is the single biggest per-play swing in the model. The old book kept him in on 10 of
+24; a first pass sent him out on all of them, taking sacks to 5.38% and the throwaway rate
+to 0.04%. Nine concepts keep him in, weighted toward the slow-developing shots.
+
+⚠️ **THE PASSING CALIBRATION IS OPEN AND NEEDS ITS OWN PASS.** Real concepts distribute
+openness far better than a random route did — a quarterback nearly always has something on
+schedule — and that moved the BASELINE, not just this layer: the engine's own throwaway
+rate fell **0.62% -> 0.01%** with the pocket layer disabled entirely. `THROW_BAR` has now
+had to move three times for changes that never touched it (per-beat variance, then route
+timing, then the playbook) and sits at 46 with throwaways at 2.24%, still under the 3-5%
+target. It tracks the openness distribution and is not a free parameter. **Do not tune the
+layer against a baseline that has itself shifted — re-derive the engine's own rates first.**
+
 ### Still not built
 
 - ⚠️ **NO KICKOFF SKILLS ARE POSSIBLE**: there is no kickoff model in the engine at all.

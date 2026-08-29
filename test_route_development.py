@@ -185,5 +185,65 @@ class TheRouteResolvesOverTime(unittest.TestCase):
         self.assertEqual(routes.opennessOf(t, 2), routes.opennessAt(60, 'long', 2))
 
 
+class TheRouteTreeIsReal(unittest.TestCase):
+    """⚠️ Owner, 2026-08-29: nothing defined quickouts, slants, comebacks, curls, square
+    in/out, corners, posts or go routes — and that was right. `PassType` is a DEPTH BAND and
+    its own enum comments name real routes only as examples of one. So depth and DEVELOPMENT
+    TIME were the same variable, which is exactly wrong for the routes that matter.
+
+    Built against an owner-supplied reference (throwdeeppublishing.com), which corrected
+    three things a first pass got wrong from intuition. Each is pinned below, because each
+    would silently revert to "sounds about right".
+    """
+
+    def testAGoRouteIsSLOWToDevelop(self):
+        """⚠️ Calling it "a race, not a break" had it peaking at checkpoint 3 — the QUICKEST
+        deep route in the tree. You have to run past the man first. The race character is
+        the DECAY (it stays live), never an early break."""
+        self.assertEqual(routes.peakFor('go'), 4)
+        self.assertGreater(routes.ROUTE_TREE['go']['decay'], 0.9)
+
+    def testADragIsQUICK(self):
+        """It was the latest-breaking medium route; the reference has it quick, 6-8 yards."""
+        self.assertLessEqual(routes.peakFor('drag'), 2)
+        self.assertGreater(routes.ROUTE_TREE['drag']['decay'], 0.9,
+                           'a crosser should stay open once it is open')
+
+    def testPostAndCornerAreNOTTheDeepestBand(self):
+        """⚠️ They are 10-12 yard routes, so they belong with the dig and the curl. Putting
+        them in `deep` made half that band routes that are not deep."""
+        for r in ('post', 'corner'):
+            self.assertEqual(routes.ROUTE_TREE[r]['tier'], 'long', r)
+        self.assertEqual({routes.ROUTE_TREE[r]['tier'] for r in ('go', 'seam', 'wheel')},
+                         {'deep'})
+
+    def testDEPTHANDTIMINGAREDECOUPLED(self):
+        """The whole point. Two routes at the same depth must be able to break at different
+        times, or the tree is `PassType` with more names."""
+        self.assertEqual(routes.ROUTE_TREE['comeback']['tier'],
+                         routes.ROUTE_TREE['dig']['tier'])
+        self.assertGreater(routes.peakFor('comeback'), routes.peakFor('dig'))
+        self.assertEqual(routes.ROUTE_TREE['quickOut']['tier'],
+                         routes.ROUTE_TREE['hitch']['tier'])
+        self.assertLess(routes.peakFor('quickOut'), routes.peakFor('hitch'))
+
+    def testEveryBandHasRoutes(self):
+        for tier in ('short', 'medium', 'long', 'deep'):
+            self.assertTrue(routes.routesForTier(tier), tier)
+
+    def testABARETIERSTILLWORKS(self):
+        """⚠️ LOAD-BEARING, not defensive. Plenty of callers hold only a `PassType` — the
+        broken play, this suite, any target built before a route was assigned — and they
+        must keep the behaviour they were calibrated against."""
+        for tier in ('short', 'medium', 'long', 'deep'):
+            self.assertEqual(routes.peakFor(tier), routes.PEAK_CHECKPOINT[tier])
+
+    def testTheDECAYIsPerRouteAndActuallyDiffers(self):
+        """A slant dies underneath and a curl sits in the zone. Identical decay everywhere
+        would make the tree a list of break times."""
+        late = {n: routes.developmentFactor(n, 4) for n in routes.routesForTier('short')}
+        self.assertGreater(max(late.values()) - min(late.values()), 0.25, late)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
