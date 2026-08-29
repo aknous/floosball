@@ -17713,7 +17713,7 @@ class Play():
         # Otherwise force the throw to the most-open option.
         return (sortedTargets[0], False)
     
-    def calculateThrowQuality(self, passType, qbAccuracy: int, qbArmStrength: int, qbXFactor: int, rushDifferential: float, qbPressureMod: float) -> float:
+    def calculateThrowQuality(self, passType, qbAccuracy: int, qbArmStrength: int, qbXFactor: int, rushDifferential: float, qbPressureMod: float, dropbackDepth: int = 0) -> float:
         """
         Stage 3: Calculate throw quality (0-100) based on QB skill, pass type, and pressure.
 
@@ -17739,6 +17739,7 @@ class Play():
         mentalEffect = self._mentalDrift(self.passer) / 15
         baseAccuracy += mentalEffect
 
+        from constants import PASS_DIFFICULTY_DEEP_COMPENSATED as _DEEP_DIFFICULTY
         # Pass type difficulty multiplier — modestly steeper than the old curve.
         # Combined with the arm-strength weighting above, weak-armed QBs on
         # deep balls land in the bad-throw bucket, but average QBs can still
@@ -17747,7 +17748,11 @@ class Play():
             PassType.short:    1.00,
             PassType.medium:   0.92,
             PassType.long:     0.80,
-            PassType.deep:     0.65,
+            # ⚠️ Softened from 0.65 by exactly the strain a NEUTRAL arm now takes on a deep
+            # ball, so an average quarterback throws it exactly as well as before. See
+            # PASS_DIFFICULTY_DEEP_COMPENSATED — the tier multiplier was already a crude
+            # stand-in for distance, and charging both would tax the passing game.
+            PassType.deep:     _DEEP_DIFFICULTY,
             PassType.hailMary: 0.42,
         }
         difficultyMod = passTypeDifficulty.get(passType, 0.85)
@@ -17755,8 +17760,29 @@ class Play():
         # Calculate pressure impact from same rushDifferential used for sacks
         pressureDegradation = self.calculatePressureImpact(rushDifferential)
 
+        # ⚠️ THE BALL TRAVELS FROM WHERE HE RELEASES IT, NOT FROM THE LINE. A 27-yard throw
+        # off a 6-yard drop is a 33-yard throw, and until now `dropbackDepth` reached
+        # nothing but the sack roll. Beyond a quarterback's comfortable range the throw
+        # degrades — which is the only thing in the engine besides the hail-mary cap that
+        # lets arm strength govern DISTANCE rather than just accuracy-by-tier.
+        #
+        # ⚠️ Hail marys are exempt: `passDistance` already caps that heave by arm strength,
+        # so straining it here would charge the same arm twice on the one throw that
+        # already has a range model.
+        strainMod = 1.0
+        if passType is not PassType.hailMary:
+            from constants import (PASS_DEPTH_MEANS, ARM_COMFORT_YARDS, ARM_COMFORT_PIVOT,
+                                   ARM_COMFORT_PER_POINT, ARM_STRAIN_K, ARM_STRAIN_FLOOR)
+            _air = PASS_DEPTH_MEANS.get(getattr(passType, 'name', ''), 8.25)
+            _travel = _air + max(0, int(dropbackDepth or 0))
+            _comfort = (ARM_COMFORT_YARDS
+                        + (qbArmStrength - ARM_COMFORT_PIVOT) * ARM_COMFORT_PER_POINT)
+            _strain = max(0.0, _travel - _comfort)
+            strainMod = max(ARM_STRAIN_FLOOR, 1.0 - ARM_STRAIN_K * _strain)
+            self.insights.setdefault('pass', {})['throwTravel'] = round(_travel, 1)
+
         # Apply all modifiers
-        throwQuality = baseAccuracy * difficultyMod * pressureDegradation
+        throwQuality = baseAccuracy * difficultyMod * pressureDegradation * strainMod
 
         # Add natural variance
         throwQuality += batched_randint(-10, 10)
@@ -18700,7 +18726,8 @@ class Play():
                     self.passer.gameAttributes.armStrength,
                     self.passer.gameAttributes.xFactor,
                     self.rushDifferential,
-                    qbPressureMod
+                    qbPressureMod,
+                    dropbackDepth=dropbackDepth,
                 )
 
                 # Sideline throws are harder — tighter windows

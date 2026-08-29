@@ -1268,6 +1268,45 @@ SACK_CURVE_STEEPNESS = float(_os.environ.get('FLOOS_SACK_STEEPNESS', '0.12'))
 # two consumers, converted where they meet.
 DEVELOPED_OPENNESS_ENGINE_GAIN = 1.17    # 1 / 0.855, the measured mean factor
 
+# ── Throw distance and the arm that has to cover it ──────────────────────────
+# ⚠️ THE RELEASE POINT IS BEHIND THE LINE, and the sim did not know it. A quarterback
+# releasing from a 6-yard drop throwing 27 air yards downfield is making a 33-YARD THROW,
+# and `dropbackDepth` reached exactly one thing in the whole engine — the sack probability.
+# It never touched throw quality, throw distance, or arm strength.
+#
+# ⚠️ AND THERE WAS NO RANGE MODEL AT ALL. Arm strength gated DISTANCE in exactly one place
+# in the engine, the hail-mary heave cap; everywhere else air yards are drawn from
+# `PASS_DEPTH_MEANS` by tier regardless of who is throwing, so a weak arm drove the ball
+# as far as a cannon and was merely less accurate about it. `calculateThrowQuality`'s own
+# docstring claims "a weak-armed QB can be surgical underneath but struggles to drive the
+# ball downfield" — this is what makes that true rather than aspirational.
+#
+# Measured, 13.5% of throws are OFF-TIER (the drop does not match the depth thrown), and
+# those are where the geometry bites hardest: a short throw off a 6-yard drop travels 9.3
+# yards against a typical 3.4. The pocket layer makes those read-downs more common, so this
+# matters more now than it would have before.
+ARM_COMFORT_YARDS = 30.0          # what a neutral arm covers without strain
+ARM_COMFORT_PIVOT = 78.0
+ARM_COMFORT_PER_POINT = 0.35      # arm 62 -> 24.4 yds, arm 94 -> 35.6
+ARM_STRAIN_K = 0.020              # quality lost per yard beyond comfortable range
+ARM_STRAIN_FLOOR = 0.70
+
+# ⚠️ THE TIER DIFFICULTY MULTIPLIER IS ALREADY A CRUDE STAND-IN FOR DISTANCE, so adding a
+# real distance model without softening it charges twice for the same thing and taxes the
+# passing game league-wide — the exact mistake the route-development curve made, where a
+# term that could only ever subtract cost 15% of the passing game. `deep` is softened by
+# precisely the strain a NEUTRAL arm now takes on it (3.0 yards at k=0.020, i.e. 0.94), so
+# an average quarterback throws exactly as well as before and only the spread is new.
+# ⚠️ COMPENSATED AGAINST THE REAL LEAGUE'S MEDIAN QB, NOT AGAINST ARM_COMFORT_PIVOT. The
+# pivot is a curve parameter; what has to come out unchanged is the throw the typical
+# quarterback actually makes. Two corrections between those: the league's median QB arm is
+# 76 RAW, and league compression (mean 84, factor 0.45) pulls that to 80.4 IN GAME, which
+# is the number the strain term sees. Compensating on the pivot instead made deep balls 3%
+# EASIER than before rather than neutral.
+#   median QB: raw 76 -> in-game 80.4 -> comfort 30.8 -> deep travel 33.0 -> strain 2.2
+#   -> strainMod 0.956, so 0.65 / 0.956 = 0.680
+PASS_DIFFICULTY_DEEP_COMPENSATED = 0.680      # was 0.65
+
 # ── Forced throws ─────────────────────────────────────────────────────────────
 # ⚠️ A FORCED THROW IS A WORSE THROW, AND HOW MUCH WORSE IS THE QUARTERBACK. Throwing into
 # a window that is not there, with a defender arriving, is the throw a poor passer sails

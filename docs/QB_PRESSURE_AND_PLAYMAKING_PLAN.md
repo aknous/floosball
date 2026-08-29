@@ -927,6 +927,45 @@ club has got away with eleven of those" — rather than any single play.
 
 # Wiring log — what is live, and the wall the rest is behind
 
+## Status, 2026-08-29 (branch `feature/pocket-checkpoints`)
+
+**Part I — LIVE.** The pocket is a sequence of checkpoints, routes develop toward a peak,
+the quarterback walks the checkpoints and defers / throws / forces / checks down / throws
+away / escapes / is sacked. Phase 4 (the broken play) is live. Throwaways went 0.5% -> 3.4%
+of dropbacks, which is the code's own NFL benchmark and the report this plan opened with.
+
+**Part V — LIVE (ownership).** `skills.py`: quality decides how many, identity decides
+which. Measured on 192 real rostered players, 32/45/20/2% own 0/1/2/3 skills, across 27
+distinct sets. The pocket layer consumes owned skills instead of deriving them from
+mobility. ⚠️ THE SAVE ITSELF (lose the rep, THEN spend the skill) IS BUILT AND TESTED BUT
+NOT WIRED — runner moves still fold their move in as a pre-emptive bonus, which is the
+conversion Part V exists for and the next piece of work.
+
+**Throw distance — LIVE.** Owner question, 2026-08-29: is under-center vs shotgun modeled,
+and does the drop depth affect how far he can throw? Answers: no formation model exists
+anywhere, and `dropbackDepth` reached exactly ONE thing in the engine — the sack
+probability. It never touched throw quality, throw distance or arm strength, and there was
+no range model at all (arm gated distance only on the hail-mary heave cap). The release
+point is now behind the line, the ball travels air yards + drop depth, and beyond a
+quarterback's comfortable range the throw degrades.
+
+**Not built: Parts II, III, IV, VI, VII.** Note Part II is largely DISSOLVED by Part V —
+once a skill only fires on a rep the player was losing, every use is by construction a play
+he would otherwise have failed, so there is nothing left to select.
+
+⚠️ **FORMATION IS UNSPECCED AND SHOULD NOT BE BOLTED ON.** `QbDropback` (0/2/4/6) is a
+per-PLAY property from the playbook, not a formation the offense operates from. Shotgun
+versus under centre is a real design item — it trades release time against play-action
+viability and protection depth — and it wants its own part rather than an extra field.
+
+⚠️ **THE `Scenario` HARNESS CANNOT MEASURE ARCHETYPE EFFECTS.** Its in-game arm strength
+spans 79-85 where the real league spans 55-93 raw (71-88 after compression), so it measured
+the arm-range spread at +3.72 throw quality — a fraction of the real 12.3%. This is the
+same trap the sack curve documents: model against REAL rosters, never against synthetic
+uniformly-seeded teams.
+
+
+
 **Branch `feature/pocket-checkpoints`.** Four pure modules (`pocket.py`, `routes.py`,
 `qb_decision.py`, `broken_play.py`), 69 assertions, plus telemetry and one live behaviour
 change. Reversible in one constant (`POCKET_CHECKPOINTS_ENABLED`).
