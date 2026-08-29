@@ -139,6 +139,35 @@ CHECKDOWN_UNDER_COLLAPSE = CHECKDOWN_RATE
 BAIL_DISCIPLINE_PIVOT = 76.0
 BAIL_DISCIPLINE_SLOPE = 0.022
 BAIL_BASE = 0.5
+# ⚠️ WHERE A THROWAWAY COMES FROM AND WHERE A FORCED THROW COMES FROM ARE NOT THE SAME
+# POCKET, and a bail roll blind to the pocket makes them the same. Throwing the ball away
+# is a CALM act — you need the time to find the sideline and the feet to get there — so it
+# belongs to a clean pocket, while a quarterback about to be hit gets rid of it into
+# coverage or does not get rid of it at all. Blind, the walk produced its throwaways and
+# its forced throws in the same proportion everywhere, which is why pressure generated
+# neither interceptions nor the reported behaviour.
+#
+# The two biases are deliberately opposite and roughly cancel: the throwaway rate holds its
+# 3-5% target while MOVING to the clean pockets it belongs in, and the pressured dropbacks
+# it vacates become forced throws.
+BAIL_POCKET_BIAS = {Pocket.CLEAN: 0.12, Pocket.PRESSURED: -0.40, Pocket.COLLAPSING: -0.10}
+
+# ⚠️ THE COLLAPSE MENU HAD NO FORCED THROW IN IT, and that is one defect showing up as two
+# numbers. It ran scramble -> escape -> checkdown -> throwaway -> SACK, so a quarterback
+# with a defender arriving could never throw it up into coverage — the single most
+# recognisable interception in football. Every ball that should have been a pick was
+# absorbed by the sack instead, which is exactly what the rates said: interceptions 40%
+# light (0.29% of dropbacks against 0.51%) while sacks ran 39% heavy (4.80% against 3.46%).
+#
+# Getting it out with a defender on you is COMPOSURE, not discipline — discipline already
+# decided whether he was willing to concede, one rung above. A composed quarterback throws
+# it away or throws it up; a rattled one goes down holding it.
+# Measured at 90 games an arm, with DEGRADE_BASE at 0.16: 0.38 gives an interception rate
+# of 0.60% of dropbacks and 0.52 gives 0.72%, against a 0.55% baseline. Interceptions are
+# ~25 events an arm at this volume, so treat anything inside ~0.15pp as Poisson noise and
+# do not chase it.
+FORCE_UNDER_DURESS_BASE = 0.45
+FORCE_UNDER_DURESS_COMPOSURE_K = 0.30
 
 
 class QbProfile:
@@ -226,9 +255,22 @@ def willFreeze(qb: QbProfile, rng) -> bool:
     return rng.random() < max(0.0, min(0.9, chance))
 
 
-def willBail(qb: QbProfile, rng) -> bool:
-    """Throw it away rather than force it. Discipline decides."""
-    chance = BAIL_BASE + BAIL_DISCIPLINE_SLOPE * (qb.discipline - BAIL_DISCIPLINE_PIVOT)
+def willBail(qb: QbProfile, rng, pocket=None) -> bool:
+    """Throw it away rather than force it. Discipline decides, the pocket sets the price."""
+    chance = (BAIL_BASE
+              + BAIL_DISCIPLINE_SLOPE * (qb.discipline - BAIL_DISCIPLINE_PIVOT)
+              + BAIL_POCKET_BIAS.get(pocket, 0.0))
+    return rng.random() < max(0.02, min(0.97, chance))
+
+
+def forcesItUnderDuress(qb: QbProfile, rng) -> bool:
+    """He is going down. Does the ball come out anyway?
+
+    ⚠️ THE ANSWER USED TO BE ALWAYS NO — see FORCE_UNDER_DURESS_BASE. This is the throw
+    that produces the classic interception, and its absence was being paid for twice, in
+    the pick rate and in the sack rate.
+    """
+    chance = FORCE_UNDER_DURESS_BASE + FORCE_UNDER_DURESS_COMPOSURE_K * qb.composure
     return rng.random() < max(0.02, min(0.97, chance))
 
 
@@ -306,10 +348,15 @@ def walk(sequence: List[Pocket], targets: List[dict], qb: QbProfile,
                 # flag exists to prevent.
                 if hasCheckdown and not mustThrow and r.random() < CHECKDOWN_UNDER_COLLAPSE:
                     return _out(Decision.CHECKDOWN, i, None, sequence)
-                if not mustThrow and willBail(qb, r):
+                if not mustThrow and willBail(qb, r, state):
                     return _out(Decision.THROWAWAY, i, None, sequence)
+                # He is not conceding it, so the ball comes out into coverage or it does
+                # not come out at all.
+                if forcesItUnderDuress(qb, r):
+                    return _out(Decision.FORCE, i, forced, sequence)
                 # ⚠️ Nothing is written here either — every option above has been ruled
-                # out by not owning a skill or not being composed enough to reach for one.
+                # out by not owning a skill, not being composed enough to reach for one,
+                # or not getting the ball out with a defender arriving.
                 return _out(Decision.SACK, i, None, sequence)
             elif willDefer(qb, targets, i, n, r, state):
                 continue                      # patient: something better is coming
@@ -318,7 +365,7 @@ def walk(sequence: List[Pocket], targets: List[dict], qb: QbProfile,
             if state is Pocket.CLEAN:
                 # Clean pocket, nothing better coming, nobody open: he has time and no
                 # target. Forcing it here is the impatient throw.
-                if mustThrow or not willBail(qb, r):
+                if mustThrow or not willBail(qb, r, state):
                     return _out(Decision.FORCE, i, forced, sequence)
                 return _out(Decision.THROWAWAY, i, None, sequence)
             # ⚠️ CONCEDING IS ONE DECISION, AND ROLLING IT TWICE MAKES IT ALMOST CERTAIN.
@@ -331,7 +378,7 @@ def walk(sequence: List[Pocket], targets: List[dict], qb: QbProfile,
             #
             # So: bail or throw, decided ONCE. Only then does the dump-off beat the
             # throwaway, because a back in the flat is the better of the two concessions.
-            if not mustThrow and willBail(qb, r):
+            if not mustThrow and willBail(qb, r, state):
                 if hasCheckdown and r.random() < CHECKDOWN_RATE:
                     return _out(Decision.CHECKDOWN, i, None, sequence)
                 return _out(Decision.THROWAWAY, i, None, sequence)
@@ -358,13 +405,15 @@ def _final(state: Pocket, qb: QbProfile, best, hasCheckdown, mustThrow, rng) -> 
             return Decision.ESCAPE
         if hasCheckdown and rng.random() < CHECKDOWN_UNDER_COLLAPSE:
             return Decision.CHECKDOWN
-        if willBail(qb, rng):
+        if willBail(qb, rng, state):
             return Decision.THROWAWAY
+        if forcesItUnderDuress(qb, rng):
+            return Decision.FORCE
         return Decision.SACK
     if state is Pocket.PRESSURED:
         if qb.has(TUCK) and qb.reaches(rng):
             return Decision.SCRAMBLE
-        if willBail(qb, rng):
+        if willBail(qb, rng, state):
             return Decision.THROWAWAY
         return Decision.FORCE
     # Clean pocket, nobody open, nothing coming: the disciplined bail or the impatient
@@ -372,7 +421,7 @@ def _final(state: Pocket, qb: QbProfile, best, hasCheckdown, mustThrow, rng) -> 
     #
     # ⚠️ ONE BAIL ROLL, for the reason above — two consecutive rolls of the same predicate
     # square the odds of conceding and left forcing at (1-p)^2.
-    if willBail(qb, rng):
+    if willBail(qb, rng, state):
         if hasCheckdown and rng.random() < CHECKDOWN_RATE:
             return Decision.CHECKDOWN
         return Decision.THROWAWAY
@@ -380,9 +429,27 @@ def _final(state: Pocket, qb: QbProfile, best, hasCheckdown, mustThrow, rng) -> 
 
 
 def _out(decision: Decision, checkpoint: int, target, sequence) -> Dict:
+    """⚠️ `openness` IS THE DEVELOPED READ, AND IT HAS TO LEAVE THIS MODULE.
+
+    The whole route model says a deep route is not there yet at checkpoint 1 and a short
+    route is gone by checkpoint 3 — and none of that reached the engine, which scores the
+    catch and the interception off the RAW openness the receiver peaks at. So a forced
+    throw into coverage was resolved as a throw to an open man: measured, raising the bar
+    took forced throws from 3.7% of dropbacks to 8.2% and the interception rate did not
+    move at all (0.26% -> 0.23%), because every one of those throws was being priced as
+    though the receiver were wide open.
+
+    At a receiver's OWN peak this is exactly the raw value, so an ordinary throw is
+    unchanged and only the early and the late ones are repriced.
+    """
+    openness = None
+    if target is not None and checkpoint >= 1:
+        openness = _routes.opennessAt(target.get('openness', 0) or 0,
+                                      target.get('route') or 'medium', checkpoint)
     return {
         'decision': decision,
         'checkpoint': checkpoint,
         'target': target,
+        'openness': openness,
         'heldTooLong': _pocket.heldTooLong(sequence, checkpoint - 1),
     }

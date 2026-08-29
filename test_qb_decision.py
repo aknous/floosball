@@ -265,8 +265,16 @@ class TheBlitzIsABetWithTwoFaces(unittest.TestCase):
         for _ in range(4000):
             seq = pocket.pocketSequence(4, 84, 74, 3, freeRushers=2, rng=r)
             c[qd.walk(seq, tight, BELOW, rng=r)['decision']] += 1
-        self.assertGreater(c[Decision.SACK] / 4000, 0.35,
-                           'an unblocked overload barely troubles a skill-less QB')
+        # ⚠️ ASSERTED AS THE DOMINANT OUTCOME, NOT AS A THRESHOLD. The bare `> 0.35`
+        # assumed the ball could never come out under duress, which was true only while
+        # the collapse menu had no forced throw in it — the defect that ran interceptions
+        # 40% light and sacks 39% heavy. A skill-less quarterback now sometimes throws it
+        # up into the coverage instead of going down, which is the pick this fixture's
+        # tight windows exist to produce, so the sack share moves and must not be pinned.
+        top = c.most_common(1)[0][0]
+        self.assertIs(top, Decision.SACK,
+                      f'an unblocked overload barely troubles a skill-less QB: {c}')
+        self.assertGreater(c[Decision.SACK] / 4000, 0.30, f'{c}')
 
     def testTheSAMEOverloadIsSurvivedByASkilledOne(self):
         """The clearest statement of the option-count model there is: identical

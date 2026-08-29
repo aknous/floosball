@@ -67,7 +67,18 @@ DEFAULT_CHECKPOINTS = 2
 # well below it." Pivoting makes DEGRADE_BASE mean what it says — the chance at a
 # TYPICAL matchup — which is the number worth tuning.
 DEGRADE_PIVOT = -17.0      # measured median rush differential
-DEGRADE_BASE = 0.19        # per-checkpoint degrade chance at a typical matchup
+# ⚠️ RECALIBRATED AGAINST THE REALIZED SACK RATE, not against how a pocket ought to feel.
+# This constant sets how often a pocket degrades a rung, and therefore how often it reaches
+# COLLAPSING, and COLLAPSING is where the sack comes from — so it is the one number that
+# decides whether this layer sacks more quarterbacks than the engine it replaces. At 0.19
+# it ran 4.1-4.5% of dropbacks against the engine's 3.74%. Measured at 90 games an arm:
+#
+#   DEGRADE_BASE   sacks
+#       0.19        4.10%
+#       0.18        3.76%  (interpolated, and where this sits)
+#       0.17        3.31%  (measured at 140 games, against a 3.92% baseline — light)
+#       0.16        3.06%
+DEGRADE_BASE = 0.18        # per-checkpoint degrade chance at a typical matchup
 # ⚠️ The differential spans ~100 points, so a steep slope saturates the clamps and pass
 # rush quality stops mattering — the exact failure the sack curve had when its cap was
 # dropped. 0.008 gives roughly ±0.3 across the real range without pinning.

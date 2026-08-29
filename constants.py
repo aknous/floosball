@@ -1242,6 +1242,25 @@ SACK_CURVE_STEEPNESS = float(_os.environ.get('FLOOS_SACK_STEEPNESS', '0.12'))
 # Air-yard means per pass tier. The old bands were compressed -- "medium" at 6.5
 # air yards is really a short throw -- which held league aDOT at 6.29 against a
 # real-world ~7.8 and made every completion tiny.
+# ── Forced throws ─────────────────────────────────────────────────────────────
+# ⚠️ A FORCED THROW IS A WORSE THROW, AND HOW MUCH WORSE IS THE QUARTERBACK. Throwing into
+# a window that is not there, with a defender arriving, is the throw a poor passer sails
+# and a great one still fits — so the penalty is scaled by accuracy rather than flat.
+#
+# This is the honest way to reach the interception rate: `throwQuality` already feeds all
+# three interception paths, so degrading it lets the existing outcome model decide what
+# happens rather than tuning a pick rate directly. Raising the FORCED-THROW RATE alone
+# does not work and was measured not working — forced throws went 3.7% -> 8.2% of
+# dropbacks with the interception rate flat at ~0.25%, because the ball was still being
+# priced as a throw to an open receiver.
+#
+# At accuracy 60 the penalty is ~34% of throw quality; at 100, ~10%.
+FORCED_THROW_QUALITY_PENALTY = 0.22      # at the neutral 80
+FORCED_THROW_QUALITY_SKILL_K = 0.006     # per point of accuracy either side of 80
+FORCED_THROW_QUALITY_PIVOT = 80.0
+FORCED_THROW_QUALITY_MIN = 0.05
+FORCED_THROW_QUALITY_MAX = 0.45
+
 PASS_DEPTH_MEANS = {
     'short': float(_os.environ.get('FLOOS_DEPTH_SHORT', '3.35')),
     'medium': float(_os.environ.get('FLOOS_DEPTH_MEDIUM', '8.25')),

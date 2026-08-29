@@ -18519,6 +18519,32 @@ class Play():
                     selectedTarget, willThrowAway = None, True
                 else:
                     selectedTarget, willThrowAway = _pd.get('target'), False
+                    # ⚠️ THE DEVELOPED OPENNESS REPLACES THE RAW ONE, or the route model
+                    # stops at this line. `calculateCatchProbability` prices the catch and
+                    # the interception off `selectedTarget['openness']`, which is the value
+                    # the receiver peaks at — so without this a ball forced to a deep man
+                    # who has not come open yet resolves as a throw to an open receiver,
+                    # and the tight window that is supposed to produce the pick does not
+                    # exist downstream. Measured before: forced throws 3.7% -> 8.2% of
+                    # dropbacks moved the interception rate not at all.
+                    #
+                    # The dicts are built by STAGE 1 for this play alone, so writing to the
+                    # selected one is safe; at the receiver's own peak the value is
+                    # unchanged, which is why an ordinary throw is untouched.
+                    #
+                    # ⚠️ BOTH FIELDS, AND `actualOpenness` IS THE ONE THAT MATTERS FOR THE
+                    # PICK. The interception model reads `receiverActualOpenness` in
+                    # preference to `openness` — the split exists so a QB can be fooled
+                    # about how open a man is — but a route that has not broken yet is not
+                    # a misperception, it is the truth at the moment of release. Writing
+                    # only `openness` repriced the CATCH and left the INTERCEPTION still
+                    # reading the receiver as wide open, which is why carrying the
+                    # developed read through moved the pick rate barely at all
+                    # (0.26% -> 0.32% of dropbacks against a 0.55% baseline).
+                    if selectedTarget is not None and _pd.get('openness') is not None:
+                        _devOpen = round(_pd['openness'], 1)
+                        selectedTarget['openness'] = _devOpen
+                        selectedTarget['actualOpenness'] = _devOpen
                     if selectedTarget is None:
                         selectedTarget, willThrowAway = self.selectPassTarget(
                             targetList,
@@ -18639,6 +18665,27 @@ class Play():
                 # Sideline throws are harder — tighter windows
                 if self.targetSideline:
                     throwQuality = max(5, throwQuality * 0.90)
+
+                # ⚠️ A FORCED THROW IS A WORSE THROW, AND WORSE THE POORER THE PASSER.
+                # The decision layer knows the ball went into a window that was not there;
+                # without this the engine resolves it at the same quality as a clean throw
+                # to an open man, and the interception it is supposed to risk never
+                # materialises. Scaled by accuracy so forcing it is a mistake a poor
+                # quarterback pays for and a great one often gets away with.
+                #
+                # ⚠️ Gated on the flag, which only exists when the pocket layer decided the
+                # play — so this is a no-op with POCKET_CHECKPOINTS_ENABLED off.
+                if self.insights.get('pass', {}).get('forced'):
+                    from constants import (FORCED_THROW_QUALITY_PENALTY as _FQP,
+                                           FORCED_THROW_QUALITY_SKILL_K as _FQK,
+                                           FORCED_THROW_QUALITY_PIVOT as _FQV,
+                                           FORCED_THROW_QUALITY_MIN as _FQMIN,
+                                           FORCED_THROW_QUALITY_MAX as _FQMAX)
+                    _acc = getattr(self.passer.gameAttributes, 'accuracy', _FQV)
+                    _pen = _FQP - _FQK * (_acc - _FQV)
+                    _pen = max(_FQMIN, min(_FQMAX, _pen))
+                    throwQuality = max(5, throwQuality * (1.0 - _pen))
+                    self.insights['pass']['forcedThrowPenalty'] = round(_pen, 3)
 
                 # ── Advanced QB metrics, banked at release ──
                 # Throw quality is the sim's own measure of how well the ball was
