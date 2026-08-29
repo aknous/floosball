@@ -132,6 +132,57 @@ class OwnershipIsAFactAboutThePlayer(unittest.TestCase):
             self.assertNotIn('stiff_arm', skills.assign(POWER, 'K', 94, pid))
 
 
+class ASkillFiresWhereItBelongs(unittest.TestCase):
+    """⚠️ A save with no situation of its own is a fourth generic move wearing a new name.
+    These four are the ones whose whole identity is WHERE they happen, so the engine has to
+    keep them there — and each of these guards a specific miswiring that would silently
+    turn the skill into something else.
+    """
+
+    def _engine(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        return open(os.path.join(here, 'floosball_game.py')).read()
+
+    def testJumpCutIsGATE1ONLY(self):
+        """The three runner moves beat a tackler and can happen at any level; a jump cut is
+        avoiding a defender IN THE HOLE. Firing downfield would delete the distinction."""
+        src = self._engine()
+        self.assertIn("gate == 1 and _sk.has(_owned, 'jump_cut')", src)
+        self.assertIn('gate=1', src, 'nothing ever tells the contest which gate it is')
+
+    def testSecondEffortFiresONLYONASTOP(self):
+        """⚠️ The lost rep is being STOPPED, which the run game already names and counts
+        (`stuffs`, credited on yardage <= 0), so it needs no new contest of its own."""
+        src = self._engine()
+        i = src.index("'second_effort'")
+        self.assertRegex(src[max(0, i - 900):i], r'self\.yardage <= 0')
+
+    def testToeTapNeedsTheSIDELINE(self):
+        src = self._engine()
+        i = src.index("_cands.append('toe_tap')")
+        self.assertRegex(src[max(0, i - 400):i], r"targetSideline")
+
+    def testOffPlatformNeedsABROKENPOCKETANDABADBALL(self):
+        """⚠️ Pressure is a STATE and states cannot be lost. What he lost is the THROW, so
+        both conditions are required — the pocket had actually broken down AND the ball
+        came out below the bad-throw bar."""
+        src = self._engine()
+        i = src.index("'off_platform'")
+        window = src[max(0, i - 1200):i]
+        self.assertIn('PRESSURED', window)
+        self.assertRegex(window, r'throwQuality < _BTT4')
+
+    def testBackShoulderActsOnTheBALLNotTheCATCH(self):
+        """It is the QB's skill and `contested_catch` is the receiver's; they can both fire
+        on one throw precisely because they are different mechanics. If this ever starts
+        adjusting catch probability instead of openness they have collapsed into one."""
+        src = self._engine()
+        i = src.index("'back_shoulder'")
+        window = src[i:i + 900]
+        self.assertIn("selectedTarget['openness']", window)
+        self.assertIn("selectedTarget['actualOpenness']", window)
+
+
 class NoSkillIsAPromise(unittest.TestCase):
     """⚠️ A CATALOGUE ENTRY WITH NO CALL SITE LOOKS IDENTICAL TO ONE THAT WORKS. The player
     owns it, the UI can list it, and it never fires — which is exactly how the weather

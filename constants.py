@@ -1322,7 +1322,17 @@ PUMP_FAKE_CHANCE = 0.12
 # Sized at 4 yards: enough to move real decisions (the 4th-down chart reads `maxFgDistance`
 # directly, so it changes when a coach will try one at all) without making a strong-legged
 # kicker with the skill outrange the whole league.
+# ⚠️ DELIBERATELY SMALL. `second_effort` turns a stop into a modest gain, never into a
+# highlight run — a carrier who drives a pile forward gets the down moving again, and
+# sizing it larger would make being stopped BETTER than winning the rep cleanly for
+# anyone who owns it.
+SECOND_EFFORT_YARDS = (1, 3)
+
 LONG_RANGE_FG_BONUS = 4.0
+# ⚠️ A MULTIPLIER ON A RATE THAT IS ALREADY ~2%, so this is a couple of extra muffs a
+# season and not a swing play generator. `knuckleball` buys muffs WITHOUT the fair-catch
+# benefit that `hang_time` brings, which is the whole difference between the two.
+PUNT_KNUCKLEBALL_MUFF_MULT = 1.7
 
 # ── Receiver saves ───────────────────────────────────────────────────────────
 # ⚠️ SAME RE-ATTRIBUTION RULE AS THE RUN GAME. A rescued ball is an EXTRA completion on top

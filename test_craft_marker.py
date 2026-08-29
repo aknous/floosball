@@ -51,9 +51,17 @@ class TheMarkerIsWiredEndToEnd(unittest.TestCase):
                  if ENGINE.startswith('self.isCraftPlay = True', i)]
         self.assertGreaterEqual(len(sites), 1, 'the marker is never set')
         for i in sites:
-            preceding = ENGINE[max(0, i - 1200):i]
-            self.assertRegex(preceding, r'if _?saved',
-                             'a craft marker is set outside a save branch')
+            # ⚠️ A WIDE WINDOW ON PURPOSE. These branches carry long explanatory comments —
+            # one of them pushed the `attemptSave` call more than 1,200 characters above the
+            # marker it guards, and a narrow window reported a correct site as a violation.
+            preceding = ENGINE[max(0, i - 2600):i]
+            # ⚠️ ASSERTED AGAINST `attemptSave`, NOT AGAINST A VARIABLE NAME. The first
+            # version looked for `if saved:` and broke the moment a second and third site
+            # spelled the same thing `if _bs:` and `if _sk1.attemptSave(...):`. What has to
+            # be true is that a marker sits downstream of a SAVE ATTEMPT — the name of the
+            # local holding the result is not the invariant.
+            self.assertIn('attemptSave', preceding,
+                          'a craft marker is set without a save having been attempted')
 
     def testEverySerialiserThatCarriesCLUTCHAlsoCarriesCRAFT(self):
         """⚠️ There are four sites and they are easy to half-update — the marker existing on

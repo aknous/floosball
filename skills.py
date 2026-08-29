@@ -83,6 +83,14 @@ CATALOGUE: Dict[str, dict] = {
                         'axis': ('agility', 'power'), 'label': 'spin move'},
     'hurdle':          {'kind': SAVE, 'positions': ('RB', 'WR', 'TE'), 'attr': 'agility',
                         'axis': ('speed', 'power'), 'label': 'hurdle'},
+    # ⚠️ `jump_cut` IS A GATE-1 SAVE ONLY. The three moves above are beat-the-tackler acts
+    # and can happen at any level; a jump cut is avoiding a defender IN THE HOLE, which is
+    # a fact about the line of scrimmage. `_resolveRunGates` resolves its three gates
+    # separately, so a skill can attach to one of them.
+    'jump_cut':        {'kind': SAVE, 'positions': ('RB',), 'attr': 'agility',
+                        'axis': ('agility', 'speed'), 'label': 'jump cut'},
+    'second_effort':   {'kind': SAVE, 'positions': ('RB', 'WR', 'TE'), 'attr': 'power',
+                        'axis': ('power', 'speed'), 'label': 'second effort'},
     # ── receivers: saves on a ball that was not caught ──
     # `one_armed_catch` rescues a BAD THROW (the `bailouts` stat already counts exactly
     # this); `contested_catch` rescues a ball thrown into coverage. Different failures, so
@@ -92,6 +100,8 @@ CATALOGUE: Dict[str, dict] = {
                         'axis': ('reach', 'speed'), 'label': 'one-handed catch'},
     'contested_catch': {'kind': SAVE, 'positions': ('WR', 'TE'), 'attr': 'hands',
                         'axis': ('power', 'agility'), 'label': 'contested catch'},
+    'toe_tap':         {'kind': SAVE, 'positions': ('WR', 'TE'), 'attr': 'agility',
+                        'axis': ('agility', 'reach'), 'label': 'toe tap'},
     # ⚠️ AN ABILITY, NOT A SAVE, AND THE DIFFERENCE IS WHEN IT HAPPENS. Laying out extends
     # a receiver's catch RANGE before the ball is resolved — it is something he can do, not
     # a rescue of a ball he already failed to catch. Routing it through `attemptSave` as
@@ -108,11 +118,25 @@ CATALOGUE: Dict[str, dict] = {
                         'axis': ('agility', 'power'), 'label': 'escape and throw'},
     'pump_fake':       {'kind': ABILITY, 'positions': ('QB',), 'attr': 'accuracy',
                         'axis': ('accuracy', 'speed'), 'label': 'pump fake'},
+    # ⚠️ Both QB SAVES, unlike the three above them. They rescue a throw already spoiled —
+    # by pressure, or by the receiver being covered — rather than unlocking a branch.
+    'off_platform':    {'kind': SAVE, 'positions': ('QB',), 'attr': 'armStrength',
+                        'axis': ('armStrength', 'agility'), 'label': 'off-platform throw'},
+    'back_shoulder':   {'kind': SAVE, 'positions': ('QB',), 'attr': 'accuracy',
+                        'axis': ('accuracy', 'agility'), 'label': 'back-shoulder throw'},
     # ── kickers: abilities only, by the nature of the position ──
     'coffin_corner':   {'kind': ABILITY, 'positions': ('K',), 'attr': 'accuracy',
                         'axis': ('accuracy', 'legStrength'), 'label': 'coffin corner'},
     'long_range':      {'kind': ABILITY, 'positions': ('K',), 'attr': 'legStrength',
                         'axis': ('legStrength', 'accuracy'), 'label': 'long range'},
+    # ⚠️ These two look alike and are not. `hang_time` puts the ball UP — more fair catches
+    # AND more muffs, fewer return yards, because the coverage is there when it lands.
+    # `knuckleball` makes it hard to HANDLE without hanging it, so it buys muffs alone and
+    # no fair-catch benefit. A kicker who does one is not the other.
+    'hang_time':       {'kind': ABILITY, 'positions': ('K',), 'attr': 'legStrength',
+                        'axis': ('legStrength', 'agility'), 'label': 'hang time'},
+    'knuckleball':     {'kind': ABILITY, 'positions': ('K',), 'attr': 'accuracy',
+                        'axis': ('accuracy', 'power'), 'label': 'knuckleball'},
 }
 
 

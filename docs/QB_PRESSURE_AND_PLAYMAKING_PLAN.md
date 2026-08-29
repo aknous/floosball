@@ -1001,20 +1001,48 @@ That is how the weather vocabulary shipped with ten authored keys read by nothin
 `test_player_skills.py` sweeps the catalogue against the engine. **Designed-but-unbuilt
 skills belong in this document, not in the code.**
 
-### Designed, not built — the hooks exist but the wiring does not
+### All 18 are live. Where each one attaches
 
-- **QB** `off_platform` (save: rescue throw quality when PRESSURED/COLLAPSING — hook is
-  `calculatePressureImpact`), `back_shoulder` (save on a contested throw — hook is
-  `CONTESTED_OPENNESS_THRESHOLD`), `anticipation` (throw before the break).
-- **RB** `jump_cut` (save at GATE 1 specifically, the line — `_resolveRunGates` resolves
-  the three gates separately, so a skill can attach to one), `second_effort` (save on a
-  stuff — the `stuffs` stat already exists).
-- **WR/TE** `toe_tap` (complete a sideline throw — `play.targetSideline` exists),
-  `stutter_step` / `double_move` (beat coverage at the break; needs a hook in STAGE 1's
-  openness build, which is the only one of these with nowhere to attach today).
-- **K** `hang_time` (raise hang so more balls are fair-caught or muffed and fewer returned
-  — `PUNT_HANG_SECONDS` / `PUNT_MUFF_BASE` / `PUNT_FAIRCATCH_BASE` are all real),
-  `knuckleball` (raise the muff rate specifically).
+⚠️ **A SAVE WITH NO SITUATION OF ITS OWN IS A FOURTH GENERIC MOVE WEARING A NEW NAME.** The
+four below are the ones whose whole identity is WHERE they fire, and each is pinned by a
+regression, because a miswiring here does not break anything — it quietly turns the skill
+into something else.
+
+| skill | fires only when | hook |
+|---|---|---|
+| `jump_cut` | GATE 1 only — avoiding a man IN THE HOLE, not beating a tackler downfield | `_contactContest(gate=1)` |
+| `second_effort` | the carrier was STOPPED (`yardage <= 0`) | the `stuffs` condition |
+| `toe_tap` | the throw was aimed at the boundary | `play.targetSideline` |
+| `off_platform` | the pocket had broken down **and** the ball came out below the bad-throw bar | `_pocketSequence` + `BAD_THROW_THRESHOLD` |
+
+⚠️ **`off_platform` NEEDS BOTH CONDITIONS.** Pressure is a STATE and a state cannot be lost;
+what he lost is the THROW. Gating on pressure alone would fire on every pressured dropback.
+
+⚠️ **`back_shoulder` ACTS ON THE BALL, `contested_catch` ON THE CATCH.** That is what lets
+the quarterback's skill and the receiver's both exist on one throw without being the same
+mechanic — the QB places it where only his man can reach it (raising openness, which the
+INTERCEPTION model also reads, so a rescued throw is correctly less pickable), the receiver
+wins a ball thrown into coverage. If `back_shoulder` ever starts adjusting catch
+probability instead of openness they have collapsed into one skill.
+
+⚠️ **`hang_time` AND `knuckleball` ARE NOT THE SAME SKILL.** `hang` was a property of the
+PUNT TYPE alone — a pin or coffin hangs, a boomer does not — so no kicker could put one up
+on a punt hit for distance. `hang_time` is that ability and cuts both ways by construction:
+the coverage arrives with the ball, so more are fair caught AND more are muffed.
+`knuckleball` makes the ball hard to HANDLE without hanging it, so it buys muffs alone and
+no fair-catch benefit.
+
+Measured firing rates, per game: back-shoulder 0.44, off-platform 0.27, second effort 0.17,
+toe tap 0.14, jump cut 0.11 — on top of the carrier and receiver saves already live. Craft
+totals 2.50 a game across ten skills. Completion is unmoved from the pre-wiring baseline
+(67.39% both arms), so the two save offsets are absorbing what the saves give back.
+
+### Still not built
+
+- **WR/TE** `stutter_step` / `double_move` — beating coverage at the break. The only ones
+  left with nowhere to attach: openness is built once in STAGE 1 and there is no per-route
+  contest to lose.
+- **QB** `anticipation` — throwing before the break. Same problem, same missing hook.
 - ⚠️ **NO KICKOFF SKILLS ARE POSSIBLE**: there is no kickoff model in the engine at all.
 
 ### Two sizing traps this catalogue already hit

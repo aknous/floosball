@@ -13525,6 +13525,26 @@ class Game:
         a = (getattr(returner, 'gameAttributes', None) or
              getattr(returner, 'attributes', None)) if returner else None
         hang = 1.0 if puntType in ('pin', 'coffin') else 0.0
+        # ── Kicker abilities on the ball in the air ──
+        # ⚠️ `hang` was a PROPERTY OF THE PUNT TYPE alone — a pin or a coffin hangs, a
+        # boomer does not — so no kicker could put one up on a punt he was hitting for
+        # distance. `hang_time` is the ability to do exactly that, and it cuts both ways by
+        # construction: the coverage is there when the ball lands, so more balls are fair
+        # caught AND more are muffed, and the ones returned go nowhere.
+        #
+        # ⚠️ `knuckleball` is deliberately NOT the same thing. It makes the ball hard to
+        # HANDLE without hanging it, so it buys muffs and no fair-catch benefit — applied
+        # below to the muff roll alone. Two kicker skills that both "cause muffs" would be
+        # one skill wearing two names.
+        _punting = getattr(self, 'offense', None)
+        _kick = _punting.rosterDict.get('k') if _punting else None
+        _kSkills = getattr(_kick, 'skills', None) if _kick else None
+        if _kick is not None and not _kSkills and hasattr(_kick, 'assignSkills'):
+            _kSkills = _kick.assignSkills()
+        import skills as _skk
+        if _skk.has(_kSkills, 'hang_time'):
+            hang = 1.0
+        _knuckle = _skk.has(_kSkills, 'knuckleball')
 
         # ── Muff: hands and focus prevent it, a hanging ball with coverage arriving
         #    causes it. The swing play punting never had. ──
@@ -13541,6 +13561,9 @@ class Game:
         _muffMult = max(0.6, min(2.5, _muffMult))
         muffChance = max(0.0, PUNT_MUFF_BASE + PUNT_MUFF_HANG_K * hang - PUNT_MUFF_ATTR_K * handsEdge)
         muffChance *= _muffMult
+        if _knuckle:
+            from constants import PUNT_KNUCKLEBALL_MUFF_MULT as _KNM
+            muffChance *= _KNM
         if _random.random() < muffChance:
             out['action'] = 'muff'
             out['muffRecoveredBy'] = ('kicking' if _random.random() < PUNT_MUFF_RECOVER_KICKING
@@ -16767,6 +16790,28 @@ class Play():
             # Inside runs rarely go out
             oobChance = 5
 
+        # ── The carrier's save on a stop ──
+        # ⚠️ THE LOST REP IS BEING STOPPED, which the sim already has a name and a stat for
+        # (`stuffs`, credited on `yardage <= 0`). So this needs no new contest — it rescues
+        # the one outcome the run game already calls a failure, and by construction fires
+        # only there. Deficit is how far BACKWARDS he was going, so a carrier stood up at
+        # the line drives forward and one buried three yards deep does not.
+        if self.runner is not None and self.yardage <= 0:
+            import skills as _sk2
+            _rnsk = getattr(self.runner, 'skills', None)
+            if not _rnsk and hasattr(self.runner, 'assignSkills'):
+                _rnsk = self.runner.assignSkills()
+            if _sk2.has(_rnsk, 'second_effort'):
+                _rnattrs = getattr(self.runner, 'gameAttributes', None) or self.runner.attributes
+                if _sk2.attemptSave(_rnattrs, _rnsk, ['second_effort'],
+                                    abs(self.yardage) * 6.0, _random):
+                    from constants import SECOND_EFFORT_YARDS as _SEY
+                    self.yardage = min(batched_randint(*_SEY), self.yardsToEndzone - 1)
+                    self.isCraftPlay = True
+                    self.craftPlayerName = getattr(self.runner, 'name', None)
+                    self.craftPerformers = [self.craftPlayerName] if self.craftPlayerName else []
+                    self.craftSkill = _sk2.labelFor('second_effort')
+
         self.isInBounds, self._sidelineNote, _sbonus = self._sidelineDecision(self.runner, oobChance)
         if _sbonus:
             self.yardage = min(self.yardage + _sbonus, self.yardsToEndzone - 1)
@@ -17181,7 +17226,7 @@ class Play():
             return d.get('rb') or d.get('te')
         return d.get('qb') or d.get('wr1')
 
-    def _contactContest(self, carrier, tackler, baseChance, breaksUsed):
+    def _contactContest(self, carrier, tackler, baseChance, breaksUsed, gate=None):
         """One tackle attempt. Returns (broke, moveName).
 
         The carrier either lowers a shoulder and runs through it, or elects a
@@ -17254,17 +17299,23 @@ class Play():
                 _owned = carrier.assignSkills()
             owned = [m for m in RUNNER_MOVES
                      if _sk.has(_owned, _sk.skillForMove(m))]
-            if owned:
+            # ⚠️ `jump_cut` IS GATE 1 ONLY, and that is the point of passing the gate in.
+            # The three runner moves are beat-the-tackler acts and can happen at any level;
+            # a jump cut is avoiding a defender IN THE HOLE, which is a fact about the line
+            # of scrimmage. Letting it fire downfield would make it a fourth generic move
+            # and delete the distinction it exists for.
+            _extra = ['jump_cut'] if (gate == 1 and _sk.has(_owned, 'jump_cut')) else []
+            if owned or _extra:
                 elect = RUN_MOVE_ELECT_BASE + RUN_MOVE_ELECT_FLAIR * self._flair(carrier)
                 if _random.random() < max(0.0, min(1.0, elect)):
                     # How badly he lost it. A stiff arm rescues a rep lost narrowly; it
                     # does not rescue one lost comprehensively.
                     saved = _sk.attemptSave(a, _owned,
-                                            [_sk.skillForMove(m) for m in owned],
+                                            [_sk.skillForMove(m) for m in owned] + _extra,
                                             roll - chance, _random)
                     if saved:
                         broke = True
-                        moveName = _sk.moveForSkill(saved)
+                        moveName = _sk.moveForSkill(saved) or _sk.labelFor(saved)
                         # ⚠️ THE MARKER NEEDS NO GATE OF ITS OWN, which is the whole payoff
                         # of the post-loss model. Part II's entire difficulty was selection:
                         # flair acts happened ~24 a game against a clutch marker firing 0.3,
@@ -17334,7 +17385,7 @@ class Play():
             attempts += 1
             # The back meets the front a yard or two deep, not at the line itself.
             firstContactYards = batched_randint(0, 2)
-            broke, mv = self._contactContest(carrier, tackler, base, breaks)
+            broke, mv = self._contactContest(carrier, tackler, base, breaks, gate=1)
             if mv:
                 moves.append(mv)
             if not broke:
@@ -18857,6 +18908,34 @@ class Play():
                     throwQuality = max(5, throwQuality * (1.0 - _pen))
                     self.insights['pass']['forcedThrowPenalty'] = round(_pen, 3)
 
+                # ── The quarterback's save under duress ──
+                # ⚠️ THE LOST REP IS THE BAD BALL, not the pressure. Pressure is a state and
+                # states cannot be lost; what he lost is the throw — so this fires only when
+                # the pocket had actually broken down AND the ball came out below the
+                # bad-throw bar, which is a fact and not a probability. "He was hit as he
+                # threw and still put it on the money" is the sentence it produces.
+                from constants import BAD_THROW_THRESHOLD as _BTT4
+                _worstPocket = None
+                try:
+                    _worstPocket = max(self._pocketSequence) if self._pocketSequence else None
+                except Exception:
+                    _worstPocket = None
+                if (throwQuality < _BTT4 and _worstPocket is not None
+                        and getattr(_worstPocket, 'name', '') in ('PRESSURED', 'COLLAPSING')):
+                    import skills as _sk1
+                    _opk = getattr(self.passer, 'skills', None)
+                    if not _opk and hasattr(self.passer, 'assignSkills'):
+                        _opk = self.passer.assignSkills()
+                    _oattrs = getattr(self.passer, 'gameAttributes', None) or self.passer.attributes
+                    if _sk1.attemptSave(_oattrs, _opk, ['off_platform'],
+                                        _BTT4 - throwQuality, _random):
+                        throwQuality = float(_BTT4) + 3.0
+                        self.insights['pass']['offPlatform'] = True
+                        self.isCraftPlay = True
+                        self.craftPlayerName = getattr(self.passer, 'name', None)
+                        self.craftPerformers = [self.craftPlayerName] if self.craftPlayerName else []
+                        self.craftSkill = _sk1.labelFor('off_platform')
+
                 # ── Advanced QB metrics, banked at release ──
                 # Throw quality is the sim's own measure of how well the ball was
                 # put there. It drives resolution but was never kept, so a QB's
@@ -18937,6 +19016,35 @@ class Play():
                 else:
                     catchDefCoverage = self.defense.defensePassCoverageRating
                 self.insights['pass']['catchDefCoverage'] = round(catchDefCoverage)
+                # ── The quarterback's save on a covered receiver ──
+                # ⚠️ ACTS ON THE BALL, NOT ON THE CATCH, which is what separates it from the
+                # receiver's `contested_catch`. A back-shoulder throw is placed where only
+                # his man can reach it, so it makes the window less contested rather than
+                # making the receiver better at winning one — the two can both be owned and
+                # both fire on the same throw without being the same mechanic.
+                #
+                # ⚠️ Raises the openness handed to the CATCH MODEL, which is also what the
+                # interception model reads, so a rescued throw is correctly less pickable.
+                import skills as _sk0
+                from constants import CONTESTED_OPENNESS_THRESHOLD as _CONTESTED_BAR
+                if (self.selectedTarget is not None
+                        and self.selectedTarget.get('openness', 100) < _CONTESTED_BAR):
+                    _qsk = getattr(self.passer, 'skills', None)
+                    if not _qsk and hasattr(self.passer, 'assignSkills'):
+                        _qsk = self.passer.assignSkills()
+                    _qattrs = getattr(self.passer, 'gameAttributes', None) or self.passer.attributes
+                    _bs = _sk0.attemptSave(
+                        _qattrs, _qsk, ['back_shoulder'],
+                        _CONTESTED_BAR - self.selectedTarget.get('openness', 0), _random)
+                    if _bs:
+                        self.selectedTarget['openness'] = float(_CONTESTED_BAR)
+                        self.selectedTarget['actualOpenness'] = float(_CONTESTED_BAR)
+                        self.insights['pass']['backShoulder'] = True
+                        self.isCraftPlay = True
+                        self.craftPlayerName = getattr(self.passer, 'name', None)
+                        self.craftPerformers = [self.craftPlayerName] if self.craftPlayerName else []
+                        self.craftSkill = _sk0.labelFor('back_shoulder')
+
                 catchProbs = self.calculateCatchProbability(
                     throwQuality,
                     self.receiver.gameAttributes.hands,
@@ -18985,7 +19093,6 @@ class Play():
                                  or getattr(self, 'isCheckdown', False))
                 # ⚠️ OWNED NOW. Every receiver in the league used to be able to lay out;
                 # it is an ABILITY, so it belongs to the ones who have learned it.
-                import skills as _sk0
                 _rskills = getattr(self.receiver, 'skills', None)
                 if not _rskills and hasattr(self.receiver, 'assignSkills'):
                     _rskills = self.receiver.assignSkills()
@@ -19072,6 +19179,14 @@ class Play():
                         _cands.append('one_armed_catch')
                     if getattr(self, '_wasContested', False):
                         _cands.append('contested_catch')
+                    # ⚠️ `toe_tap` NEEDS THE SIDELINE, and the sim already knows when a
+                    # throw was aimed there — `play.targetSideline` is set by the clock
+                    # management that decides to work the boundary. So the skill attaches
+                    # to a real situation rather than firing on any incompletion, and it
+                    # cannot overlap the other two: those are about the BALL (badly thrown,
+                    # or covered) and this is about WHERE HIS FEET ARE.
+                    if getattr(self, 'targetSideline', False):
+                        _cands.append('toe_tap')
                     if _cands:
                         _rsk = getattr(self.receiver, 'skills', None)
                         if not _rsk and hasattr(self.receiver, 'assignSkills'):
