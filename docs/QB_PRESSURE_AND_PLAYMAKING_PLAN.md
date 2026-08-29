@@ -923,6 +923,69 @@ a fan would draw watching:
 which is what luck feels like. Over a season the tally is what makes it visible — "this
 club has got away with eleven of those" — rather than any single play.
 
+---
+
+# Wiring log — what is live, and the wall the rest is behind
+
+**Branch `feature/pocket-checkpoints`.** Four pure modules (`pocket.py`, `routes.py`,
+`qb_decision.py`, `broken_play.py`), 69 assertions, plus telemetry and one live behaviour
+change. Reversible in one constant (`POCKET_CHECKPOINTS_ENABLED`).
+
+## Live: the sack is caused by the pocket
+
+Measured over ~2,400 real dropbacks, sacks by the pocket state the sequence reported:
+
+| pocket reached | before | after |
+|---|---|---|
+| CLEAN | 3.0% | **0%** |
+| PRESSURED | 5.9% | **0%** |
+| COLLAPSING | 6.7% | **79.6%** |
+
+Overall rate barely moves (3.94% → 3.37%). A sack is now something that happened to the
+protection rather than a number that came up.
+
+⚠️ **Only within-arm comparisons are trustworthy here.** The sim is **not reproducible
+under a reseed** — the same arm run twice gives different results, which CLAUDE.md records
+as id-dependent behaviour. Cross-arm scoring and interception deltas at this sample size
+mean nothing and must not be quoted as effects.
+
+## ⚠️ THE WALL: the sack is decided ~200 lines before anyone knows who is open
+
+`passPlay` computes the rush, decides `wouldBeSacked`, and only then — inside the
+NOT-sacked branch — builds the target list and their openness. So:
+
+1. **A collapsing pocket can never produce a throwaway**, because the play is already
+   over. Measured after wiring pressure into the bail decision: throwaways on a COLLAPSING
+   pocket came out at **0%**, and the overall rate went **0.62% → 0.50%** — the change was
+   inert by construction and was reverted rather than left as dead code.
+2. **The full decision walk cannot run at all**, because it needs the developed openness of
+   every target, which does not exist yet at that point.
+
+⚠️ **AND THERE IS A SECOND BLOCKER BEHIND THE FIRST.** Even where the bail IS reachable
+(clean and pressured pockets), the loop above it returns the most-open target on a
+"force it anyway" roll of **70-95%** depending on discipline — so the bail branch is
+rarely reached whatever the pocket is doing. Measured: throwaways on a PRESSURED pocket
+(0.3%) came out LOWER than on a CLEAN one (0.6%), which is backwards and is that loop, not
+the pocket. **Fixing the ordering alone will not fix the throwaway rate.**
+
+## What the rest of the wiring needs
+
+**Hoist the openness computation above the rush decision.** Both problems are the same
+problem: the play resolves pressure before it resolves coverage, and the whole model says
+those are two clocks that have to be read together.
+
+⚠️ It is a real refactor, not a patch. The sack branch alone runs ~90 lines with sacker
+attribution, fumble resolution and per-player stats entangled in it, and the target build
+sits inside the branch that assumes no sack happened. The safe sequence is:
+
+1. Extract the sack resolution into a method so it can be called from either place.
+2. Move the target/openness build above the rush decision.
+3. Replace the `wouldBeSacked` / `qbScrambles` / `rbDumps` branch with `qb_decision.walk`,
+   mapping THROW/FORCE to the existing target path and SACK to the extracted method.
+4. Route ESCAPE into `broken_play.resolve`.
+5. Re-measure throwaways against the 3-5% target, and re-check completion percentage,
+   which is **already 72.5% against a real-world ~65%** before any of this lands.
+
 ## Open questions
 
 1. **Part I: what is the target throwaway rate?** The code says 3-5%; that is the NFL
