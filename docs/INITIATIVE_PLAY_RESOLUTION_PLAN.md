@@ -373,6 +373,95 @@ can be built and measured in isolation.
 
 ---
 
+## The sack is not a mechanic — it is an outcome
+
+**Owner, 2026-08-30: the sack model is built INTO the initiative model.** Right, and it is
+worth stating as a deletion rather than a feature, because that is what makes it credible.
+
+A rusher who wins his rep advances. **A sack is what happens when one reaches the
+quarterback before the ball is out.** Nothing computes it, nothing rolls for it, and no
+constant sets its rate.
+
+⚠️ **WHAT THAT DELETES**, all of which exists today to approximate a contest that would now
+be simulated:
+
+| gone | what it was |
+|---|---|
+| `calculateSackProbability` | a logistic over a raw attribute differential |
+| `SACK_BASE_RATE`, `SACK_PROB_CAP`, `SACK_CURVE_STEEPNESS` | its tuning surface, retuned at least twice |
+| the `wouldBeSacked` override in `passPlay` | the leftover partial flip that discards the walk's verdict |
+| `pocket.DEGRADE_*` and `CHECKPOINTS_BY_DEPTH` | a pocket-state abstraction standing in for reps |
+
+⚠️ **AND THE THINGS THAT WERE HAND-WIRED BECOME AUTOMATIC.** `dropbackDepth` currently feeds
+the sack through a `(depth - 1) * 2` term bolted onto the rush differential; under
+initiative a deeper drop simply means more rounds before the throw, so more chances for a
+rusher to arrive. Same for the tight end staying in to block — `te: None` stops being a
+number in a protection rating and becomes a body taking a turn.
+
+⚠️ **This is the strongest single argument for the whole design** and also its most testable
+claim: if a rusher-versus-blocker turn loop cannot produce a realistic sack rate, the design
+is wrong, and it can be found out in step two before anything else is committed.
+
+## Skills are REACTIONS, not actions — and that is what saves the calibration
+
+⚠️ **THE OPEN QUESTION WAS WHETHER THE POST-LOSS SAVE SURVIVES WHEN A REP IS A TURN.** It
+does, and the action/reaction verb is exactly the right home for it.
+
+The current model's load-bearing property is that a skill fires only on a rep the player was
+LOSING — measured, converting the runner move from a pre-emptive bonus to a post-loss save
+is what kept it from inflating the baseline, because a carrier who was going to win the
+contest anyway collects a bonus he did not need. It also makes every skill use worth
+marking, which is what `Craft` is built on.
+
+⚠️ **SO A SKILL MUST NOT BE AN ACTION.** If a player chooses "stiff arm" on his turn before
+the contest resolves, that is a pre-emptive bonus again, and the exact inflation the
+post-loss model was built to remove comes straight back.
+
+**A skill is a HELD REACTION whose trigger is losing the rep.** He acts normally, the
+contest resolves against him, and the skill fires. That preserves the property exactly, it
+needs no special case, and it means the 21 owned skills map onto the reaction half of the
+system rather than the action half.
+
+Two rules carry over unchanged and should not be re-derived:
+- **One reaction per play**, which is the "one attempt per route" rule already measured —
+  a receiver does not stutter-step at every checkpoint, and giving him an attempt per beat
+  took a rare act to 7.84 a game.
+- **The save's chance scales with how badly the rep was lost.** A stiff arm rescues a rep
+  lost narrowly and not one lost comprehensively.
+
+## The trigger vocabulary
+
+The expressiveness of the whole system, and the thing most likely to sprawl. ⚠️ **A TRIGGER
+MUST BE OBSERVABLE BY THAT PLAYER** — this is the rule that keeps it honest and it is what
+makes deception work at all. A defender cannot hold on something he cannot see, and a
+play-action bite is a trigger firing on a false observation rather than a penalty applied to
+a rating.
+
+| trigger | who holds it | what it is |
+|---|---|---|
+| a receiver enters my area | zone defender | zone coverage, entire |
+| the ball is thrown | everyone | the play changes phase |
+| my man breaks | man defender | jumping the route |
+| the carrier crosses my face | pursuit | the tackle attempt |
+| the quarterback leaves the pocket | spy | containment |
+| my blocker disengages | rusher | the second effort to the passer |
+| **I lose my rep** | anyone with a skill | the post-loss save, above |
+
+⚠️ **A HELD ACTION THAT NEVER TRIGGERS IS A WASTED TURN**, which is what makes a disguise
+cost something. Without that, holding is free and everyone holds everything.
+
+## The ball in the air is rounds too
+
+⚠️ **AND THIS IS WHERE THE DEEP-BALL DIFFICULTY COMES FROM, FOR FREE.** A throw is the
+quarterback's action; the catch is a contest resolved on the round the ball ARRIVES. Air
+time is distance over ball speed, so a deep ball hangs for more rounds — **during which the
+defender is still taking turns and closing.**
+
+That is the honest version of the `SEPARATION_BY_TIER` table added this session to stop deep
+passes completing at 61.7%. A deep throw is harder because the ball is in the air longer and
+the coverage gets more turns, which is a fact about distance and time. The table is a
+hand-tuned constant standing in for exactly that, and it goes.
+
 ## Open questions, before any of this is built
 
 1. ~~Does initiative apply to run plays too?~~ **SETTLED (owner): yes.** And the run gates
@@ -381,15 +470,27 @@ can be built and measured in isolation.
 2. ~~How many checkpoints for a run?~~ **SETTLED: unbounded, like everything else.** The
    three gates are replaced by "as many rounds as the carrier survives", which is also what
    removes the capped-draw defect behind both the YAC gap and the explosive-run tail.
-3. **What triggers exist?** The trigger vocabulary is the whole expressiveness of the held
-   action, and too rich a set is unmeasurable while too thin a set makes zone trivial.
+3. ~~What triggers exist?~~ **DRAFTED above.** Seven, with the rule that a trigger must be
+   OBSERVABLE by the player holding it — which is also what makes deception a real mechanic
+   rather than a rating penalty.
 4. ~~Does the quarterback still walk his progression?~~ **SETTLED (owner): it survives and
    folds in.** Initiative absorbs the progression rather than replacing it — the read order
    is what the quarterback is doing on HIS turn, and the checkpoints it already walks are
    the same checkpoints everyone else is now acting on.
-5. **Where does the existing skill catalogue attach?** 21 skills exist with owners and a
-   save mechanic. They should become ACTIONS, which is a clean mapping — but the post-loss
-   save ("lose the rep, then spend the skill") may need rethinking when a rep is a turn.
+5. ~~Where does the existing skill catalogue attach?~~ **SETTLED above: they are
+   REACTIONS, not actions**, triggered by losing the rep. Making them actions would
+   reintroduce the pre-emptive bonus the post-loss model was built to remove.
+
+### Still genuinely open
+
+- **What does an ACTION cost?** If a player may act every round, initiative order matters
+  less than it should. One reaction per play is settled; whether actions need a budget is
+  not.
+- **How does the run's first round work?** A pass has a snap-to-drop structure; a handoff is
+  instant, so the carrier may simply start live. The three gates suggest it already does.
+- **Does the kicker ever take a turn?** He has no defensive counterpart and never faces a
+  contest — the position may sit outside this system entirely, which is fine but should be
+  decided rather than discovered.
 
 ## Suggested build order, if it goes ahead
 
