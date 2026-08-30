@@ -481,16 +481,52 @@ hand-tuned constant standing in for exactly that, and it goes.
    REACTIONS, not actions**, triggered by losing the rep. Making them actions would
    reintroduce the pre-emptive bonus the post-loss model was built to remove.
 
-### Still genuinely open
+## The turn economy
 
-- **What does an ACTION cost?** If a player may act every round, initiative order matters
-  less than it should. One reaction per play is settled; whether actions need a budget is
-  not.
+**Owner, 2026-08-30: "like in DnD, movement is free, and an action on top of that. One
+action per turn."** Settled, and it is a better answer than the draft's — which had tried to
+split "continuing your assignment" from "doing something else" and would have needed a rule
+for every assignment.
+
+    MOVEMENT   free, every round, always      -> where you are
+    ACTION     one per turn                   -> what you are trying to do
+    REACTION   held, fires on a trigger       -> the post-loss skill save, zone coverage
+
+⚠️ **THREE SEPARATE RESOURCES, AND THE SEPARATION IS WHAT MAKES IT WORK.** Movement is
+position and always happens; the action is intent; the reaction is a held intent. A player
+who spends his action still has his reaction, so holding a skill costs him nothing he was
+using — which is what lets the post-loss save coexist with a player who is also doing his
+job.
+
+Concretely, a rusher MOVES toward the quarterback for free and spends his ACTION on the
+rip or the swim; a receiver MOVES along his route for free and spends his action on the
+release or the break; a zone defender MOVES to his area for free and HOLDS his action for
+whoever enters it.
+
+⚠️ **AND MOVEMENT BEING FREE IS WHAT KEEPS PURSUIT HONEST.** Nobody can decline to close —
+a defender always moves toward his target, every round, so the open question is never
+whether he pursues but what ANGLE he takes. That is exactly where the closing-speed risk
+above has to be solved, and it removes the degenerate case of a defender who simply stops.
+
+⚠️ **ONE DIVERGENCE FROM D&D, AND IT IS MEASURED RATHER THAN STYLISTIC.** A reaction there is
+once per ROUND; a SKILL reaction here is once per PLAY. Per-round skill reactions were built
+and measured in the current model and are wrong: a receiver given an attempt at every
+checkpoint used the stutter step **7.84 times a game**, one play in six, which is the
+wallpaper Part II exists to avoid. Non-skill reactions — a zone defender triggering on a
+receiver entering his area — are per-round as normal.
+
+### Still genuinely open
 - **How does the run's first round work?** A pass has a snap-to-drop structure; a handoff is
   instant, so the carrier may simply start live. The three gates suggest it already does.
 - **Does the kicker ever take a turn?** He has no defensive counterpart and never faces a
   contest — the position may sit outside this system entirely, which is fine but should be
   decided rather than discovered.
+- ⚠️ **Do the two sides ALTERNATE, or does each resolve as a block?** The phase order drafted
+  above (rush, protection, routes, coverage, ball) resolves each GROUP in turn. True
+  initiative interleaves individuals — a quick corner acting before a slow guard — which is
+  more faithful and is what would give `instinct` and `focus` a real job in the ordering.
+  Grouping is far easier to reason about and to narrate. **This shapes the whole engine and
+  should be decided deliberately rather than fallen into.**
 
 ## Suggested build order, if it goes ahead
 
