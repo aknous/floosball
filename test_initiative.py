@@ -163,8 +163,17 @@ class ItProducesFootball(unittest.TestCase):
         self.assertGreater(poor, elite * 1.8, f'{poor:.3f} vs {elite:.3f}')
 
     def testPressureIsInTheRightBand(self):
+        """⚠️ MEASURED OVER A PLAY MIX, NOT ONE SNAP SHAPE. `_play` defaults to a 5-yard
+        drop held for three reads, which is deeper and longer than the league average, and
+        it alone reads 74% pressure — a true number about that scenario and the wrong one to
+        guard the league rate with. A quick game holds the ball nowhere near as long."""
         rng = random.Random(21)
-        pressed = sum(_play(rng)['pressured'] for _ in range(4000)) / 4000
+        mix = ((1.5, 2), (3.0, 2), (5.0, 2), (5.0, 3), (7.0, 3))
+        hits = 0
+        for i in range(4000):
+            depth, patience = mix[i % len(mix)]
+            hits += _play(rng, depth=depth, patience=patience)['pressured']
+        pressed = hits / 4000
         self.assertTrue(0.22 <= pressed <= 0.48, f'pressure {pressed:.3f}')
 
     def testAnUnblockedBlitzerIsMoreDangerous(self):
@@ -197,6 +206,99 @@ class RoundsAreUnbounded(unittest.TestCase):
         longest = max(_play(rng, depth=7.0, patience=4)['round'] for _ in range(2000))
         self.assertLess(longest, 40, 'plays are reaching the runaway guard')
 
+
+
+class YardsAfterTheCatch(unittest.TestCase):
+    """⚠️ YAC IS IN STRIDE + HOW OPEN + HOW MANY TO EVADE (owner), and the composed play was
+    modelling none of the three.
+
+    `resolveFlight` computed the separation at the catch and the pursuit THREW IT AWAY,
+    planting the covering defender at a flat 2.2 yards whatever the throw had been — so a
+    wide-open catch and a contested one produced an identical chase. Measured directly, the
+    pursuit model separates them cleanly (11.2 yards against 2.6); it was never being told
+    which had happened.
+
+    Nothing modelled catching it IN STRIDE either, so a receiver who had to stop and turn
+    back for a contested ball ran at the same speed as one taking it clean at full stride.
+
+    And the defence was ONE MAN PER RECEIVER — `state.defenders` is keyed by receiver slot,
+    so a two-receiver concept was pursued by two defenders while five stood on the field.
+    A receiver clear of two men is never caught, which is the whole of why the open band ran
+    to a 25-yard mean and league YAC to 22 against a real ~4.7.
+
+    Measured over 16,000 dropbacks on a seed not used for tuning:
+
+        separation      n     mean   p50    p90   ticks
+        contested <1  520     0.55   0.0    1.5    1.27
+        tight 1-2    1226     0.90   0.5    1.9    1.21
+        some 2-3     3247     2.30   1.9    4.0    1.21
+        open 3-4     2787     4.30   3.7    6.4    1.27
+        wide 4+      1743     8.07   5.5    9.3    1.95
+    """
+
+    @staticmethod
+    def _catches(n=4000, seed=90210):
+        rng = random.Random(seed)
+        def p(m=80.0, s=9.0):
+            return max(55.0, min(99.0, rng.gauss(m, s)))
+        rows = []
+        for _ in range(n):
+            rec = {'wr1': {'route': 'go'}, 'wr2': {'route': 'out'}, 'te': {'route': 'flat'}}
+            for spec in rec.values():
+                spec.update(quickness=p(), physicality=p(), instinct=p(), focus=p(),
+                            hands=p(), speed=p())
+            ru = [{'name': f'r{j}', 'rating': p(), 'speed': p(), 'blocker': p()}
+                  for j in range(4)]
+            de = {'rushers': ru,
+                  'coverage': {s: {'coverage': p(), 'physicality': p(), 'instinct': p(),
+                                   'focus': p(), 'speed': p(), 'ballSkills': p(),
+                                   'technique': cov.PRESS, 'readChance': 0.35,
+                                   'closing': 1.0} for s in rec}}
+            r = initiative.resolve(
+                {'qb': {'instinct': p(), 'focus': p(), 'poise': p(),
+                        'agility': p(), 'accuracy': p()}},
+                de, {'receivers': rec, 'patience': 3}, 5.0, rng)
+            if r['outcome'] == 'complete':
+                rows.append((r['sepAtCatch'], r['yac']))
+        return rows
+
+    def testAnOpenReceiverGainsMoreThanACoveredOne(self):
+        """⚠️ The separation has to REACH the pursuit. It is computed at the catch and was
+        being discarded, which made this comparison come out flat."""
+        rows = self._catches()
+        tight = [y for s, y in rows if s < 2.0]
+        openn = [y for s, y in rows if s >= 4.0]
+        self.assertTrue(tight and openn, 'no separation spread in the sample')
+        self.assertGreater(sum(openn) / len(openn), sum(tight) / len(tight) * 3.0,
+                           'being open buys nothing after the catch')
+
+    def testTheGradientIsMonotonic(self):
+        rows = self._catches()
+        means = []
+        for lo, hi in ((0, 1), (1, 2), (2, 3), (3, 4), (4, 99)):
+            b = [y for s, y in rows if lo <= s < hi]
+            if b:
+                means.append(sum(b) / len(b))
+        self.assertEqual(means, sorted(means), f'not monotonic in openness: {means}')
+
+    def testCatchingItInStrideMatters(self):
+        """⚠️ A contested catch leaves him standing; a clean one leaves him running."""
+        contested = initiative._inStrideSpeed({'speed': 90.0}, 0.2)
+        clean = initiative._inStrideSpeed({'speed': 90.0}, 6.0)
+        self.assertGreater(clean, contested * 1.3)
+
+    def testTheWholeDefencePursues(self):
+        """⚠️ One man per receiver meant a two-receiver concept was chased by two defenders
+        while five stood on the field."""
+        self.assertGreaterEqual(initiative.DEFENDERS_ON_FIELD, 5)
+
+    def testTheTailIsKnownThin(self):
+        """⚠️ 0.63% of catches gain 20+ against a real ~2.5%, and league YAC is 3.62 against
+        ~4.7. With five defenders converging and no eleven-man field to spring through, the
+        model is short of houses. Left measured rather than tuned."""
+        rows = self._catches()
+        big = sum(1 for _s, y in rows if y >= 20) / len(rows)
+        self.assertLess(big, 0.05)
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

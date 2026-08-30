@@ -141,11 +141,20 @@ def flightRounds(airYards: float) -> float:
     return max(0.0, float(airYards)) / BALL_YARDS_PER_SECOND / _field.ROUND_SECONDS
 
 
+# ⚠️ CALIBRATED TO REAL SEPARATION AT THE CATCH, which is ~2.7 yards on average. The model
+# produced 4.05 and that single number was distorting everything downstream: 73% of catches
+# came with 4+ yards of space, and since a receiver 5 yards clear of a defender running the
+# same speed is never caught from behind, YAC came out at a mean of 22 against a real ~4.7.
+# The gradient was already right (2.25 yards contested against 34.5 wide open) -- the whole
+# distribution was simply shifted open.
+SEPARATION_SCALE = 0.65
+
+
 def separationAtCatch(separationAtThrow: float, airYards: float,
                       defenderClosing: float = 1.0) -> float:
     """What is left of his separation by the time the ball gets there."""
     closed = CLOSE_PER_FLIGHT_ROUND * flightRounds(airYards) * max(0.0, defenderClosing)
-    return max(0.0, separationAtThrow - closed)
+    return max(0.0, (separationAtThrow - closed) * SEPARATION_SCALE)
 
 
 # ── ⚠️ THE CLAIM THIS MODULE HAD TO EARN, AND WHAT IT MEASURED ───────────────
@@ -242,7 +251,7 @@ BAILOUT_SWING = 0.010
 # deliberately does not: the sim throws 0.45% interceptions on 73.5% completions against a
 # real ~2.3% and ~65%, so preserving it would have meant reproducing a known defect. The
 # owner asked for this one to be fixed.
-OFFTARGET_PICK_CHANCE = 0.45   # a badly missed ball can land in the wrong hands
+OFFTARGET_PICK_CHANCE = 0.25   # a badly missed ball can land in the wrong hands
 
 
 def onTargetChance(accuracy, airYards, forced, duressSkill=None):

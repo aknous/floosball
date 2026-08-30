@@ -50,6 +50,21 @@ ESCAPE_CEILING = 0.96
 ESCAPE_SECOND_EFFORT = 0.45
 ESCAPE_YARDS_BOUGHT = 5.0
 
+# ── the catch, and what kind of runner it leaves ─────────────────────────────
+IN_STRIDE_SEPARATION = 4.0   # yards of space at which he is running free
+IN_STRIDE_FLOOR = 0.55       # ...and what a fully contested catch leaves him
+HELP_SPREAD_BASE = 5.0
+HELP_SPREAD_PER_AIR_YARD = 0.42
+DEFENDERS_ON_FIELD = 5
+
+# ⚠️ THE BAR IS IN CORRECTED UNITS. It was 52, which under the old separation model meant
+# 4.4 yards of space -- so the quarterback only ever threw to a man who was wide open, and
+# every catch was uncontested by construction. Once separation was calibrated to the real
+# ~2.7 yard average the same NUMBER meant something far stricter, and he held the ball,
+# got pressured and forced instead. Move the two together or the read and the throw stop
+# describing the same football.
+DEFAULT_THROW_BAR = 34.0
+
 
 def rollInitiative(players: List[dict], rng) -> List[dict]:
     """One order for both sides, rolled per play and held for it.
@@ -80,6 +95,7 @@ class PlayState:
         self.pressured = False
         self.forced = False
         self.yac = None
+        self.sepAtCatch = None
         self.airYards = None
         self.tackleTicks = None
         self.pressures = 0
@@ -201,11 +217,11 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                 # down; wiring the two together is the open item.
                 forced = (st.pressured or readCheckpoint >= concept.get('patience', 3)) \
                     and best is not None
-                if bestOpen >= concept.get('throwBar', 52.0) or forced:
+                if bestOpen >= concept.get('throwBar', DEFAULT_THROW_BAR) or forced:
                     # ⚠️ THE THROW IS NOT THE END OF THE PLAY. Ball flight is its own ticks,
                     # the defence reacts during them, and a catch hands off into pursuit.
                     st.target, st.openness = best, bestOpen
-                    st.forced = bestOpen < concept.get('throwBar', 52.0)
+                    st.forced = bestOpen < concept.get('throwBar', DEFAULT_THROW_BAR)
                     return _resolveThrow(st, best, bestOpen, rng)
                 if readCheckpoint >= concept.get('patience', 3) + 1:
                     st.outcome, st.openness = 'throwaway', bestOpen
@@ -279,22 +295,58 @@ def _resolveThrow(state, receiver, openness, rng):
         return _out(state)
     # Caught. He is a ball carrier now and the ticks keep running.
     state.outcome = 'complete'
+    state.sepAtCatch = sepAtCatch
     state.yac, state.tackleTicks, _who = _field.resolveCarrier(
-        (air, 0.0), receiver.get('speed', 84.0),
-        _pursuitFrom(state, receiver, air, rng), rng,
+        (air, 0.0), _inStrideSpeed(receiver, sepAtCatch),
+        _pursuitFrom(state, receiver, air, sepAtCatch, rng), rng,
         goalLine=100.0 - air, startYards=air,
         blockers=_blockersFrom(state, receiver, air, rng))
     return _out(state)
 
 
-def _pursuitFrom(state, target, air, rng):
-    """Where everyone is when the ball comes down."""
+def _inStrideSpeed(receiver, sepAtCatch):
+    """How much of his speed he keeps through the catch.
+
+    ⚠️ CATCHING IT IN STRIDE IS HALF OF WHAT YARDS AFTER THE CATCH ARE. A receiver who
+    takes it clean at full speed is already running; one who has to stop, turn back, go up
+    for it or absorb a hit is starting from nothing with a defender on him. Nothing modelled
+    this, so a contested catch and a clean one produced the same carrier.
+    """
+    full = receiver.get('speed', 84.0)
+    stride = max(0.0, min(1.0, sepAtCatch / IN_STRIDE_SEPARATION))
+    return full * (IN_STRIDE_FLOOR + (1.0 - IN_STRIDE_FLOOR) * stride)
+
+
+def _pursuitFrom(state, target, air, sepAtCatch, rng):
+    """Where everyone is when the ball comes down.
+
+    ⚠️ THE COVERING DEFENDER STANDS WHERE THE SEPARATION PUTS HIM. He was planted at a flat
+    2.2 yards whatever the throw was, so `resolveFlight` computed the separation at the catch
+    and the pursuit threw it away -- a wide-open catch and a contested one produced an
+    IDENTICAL chase. Measured directly, the pursuit model separates them cleanly (11.2 yards
+    against 2.6); it was never being told which one had happened.
+
+    ⚠️ HELP THINS OUT DOWNFIELD. Scattering the other four at a fixed distance from the
+    catch point puts the same crowd around a 3-yard hitch and a 40-yard bomb, which is
+    exactly backwards: the deeper the catch, the fewer defenders are still in front of it.
+    """
     out = []
+    spread = HELP_SPREAD_BASE + air * HELP_SPREAD_PER_AIR_YARD
     for slot, d in state.defenders.items():
+        speed = d.get('speed', 84.0)
         if slot == target['slot']:
-            out.append(((air - 2.2, 0.0), d.get('speed', 84.0)))
+            out.append(((air - max(0.3, sepAtCatch), 0.0), speed))
         else:
-            out.append(((air + rng.gauss(9.0, 7.0), rng.gauss(0.0, 9.0)), d.get('speed', 84.0)))
+            out.append(((air + rng.gauss(spread, spread * 0.7),
+                         rng.gauss(0.0, 9.0)), speed))
+    # ⚠️ THE DEFENCE IS A UNIT, NOT ONE MAN PER RECEIVER. `state.defenders` is keyed by
+    # receiver SLOT, so a two-receiver concept was pursued by exactly TWO defenders while
+    # five stood on the field — and a receiver who is clear of two men is never caught,
+    # which is the whole of why the open band ran to a 25-yard mean. Whoever is not covering
+    # somebody is help, and help is what turns a catch in space into a modest gain.
+    for _ in range(max(0, DEFENDERS_ON_FIELD - len(state.defenders))):
+        out.append(((air + rng.gauss(spread * 1.4, spread * 0.8),
+                     rng.gauss(0.0, 11.0)), 84.0))
     return out
 
 
@@ -309,4 +361,5 @@ def _out(st):
     return {'outcome': st.outcome, 'round': st.round, 'sackedBy': st.sackedBy,
             'target': (st.target or {}).get('slot'), 'openness': st.openness,
             'pressured': st.pressured, 'pressures': st.pressures,
-            'yac': st.yac, 'airYards': st.airYards, 'forced': st.forced}
+            'yac': st.yac, 'airYards': st.airYards, 'forced': st.forced,
+            'sepAtCatch': st.sepAtCatch, 'tackleTicks': st.tackleTicks}

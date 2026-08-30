@@ -108,27 +108,36 @@ class TheGradientComesFromFLIGHTNotCoverage(unittest.TestCase):
         self.assertEqual(means, sorted(means, reverse=True), f'not monotonic: {means}')
         self.assertGreater(means[0] - means[3], 10.0, f'gradient too shallow: {means}')
 
-    def testAndTheLEAGUEMEANStillMatchesTheEngine(self):
-        """A like-for-like swap: `openness` is a 0-100 number the catch model already
-        consumes, and the engine's own league mean is 59.4.
-        ⚠️ SAMPLED UNDER THE SAME CONDITIONS THE MEAN WAS CALIBRATED AGAINST — the real mix
-        of press and off, the jam resolved, and the break sometimes read. A first version of
-        this test omitted all three and measured a higher mean, which is not a disagreement
-        about the model but about what is being averaged: coverage with no jam in it is not
-        the league.
+    def testTheLeagueMeanHasDivergedFromTheEngineDELIBERATELY(self):
+        """⚠️ IT USED TO MATCH AT 59.4 AND NO LONGER DOES, and that is a decision rather than
+        a regression. This model's openness was calibrated against the ENGINE's 0-100 scale;
+        it is now calibrated against REAL separation at the catch, which averages ~2.7 yards.
+        The old scale put the average catch 4.05 yards clear, and since a receiver five yards
+        clear of a defender running his speed is never caught from behind, that one number
+        drove league YAC to a mean of 22 against a real ~4.7.
+
+        ⚠️ SO WIRING THIS IN NEEDS AN OPENNESS REMAP, not a straight substitution. The
+        engine's `calculateReceiverOpenness` and this function no longer speak the same
+        units, and anything comparing them — a throw bar most of all — has to be re-expressed
+        or the quarterback reads a different game than the one he is playing. That already
+        happened once inside this model: the bar stayed at 52 through the recalibration and
+        completions fell to 58% while sacks doubled.
         """
-        rng = random.Random(7)
+        # ⚠️ EACH ROUTE'S OWN AIR YARDS. Forcing a flat 12 makes a `go` (27 air yards) hang
+        # less than half as long as it really does, and the ball-flight closing is exactly
+        # what produces the depth gradient — so the fixture measures a league that does not
+        # exist and reads 11.2 against the real mix's 40.2.
         vals = []
-        for _ in range(5000):
-            rt = rng.choice(list(R.ROUTE_TREE)); spec = R.ROUTE_TREE[rt]
-            tech = C.PRESS if rng.random() < 0.45 else C.OFF
-            lost, pen = C.resolveJam(rng.gauss(80, 5), rng.gauss(80, 5), tech, rng)
-            sep = C.manSeparation(rt, spec['breaksAt'] + lost, rng.gauss(80, 5),
-                                  rng.gauss(80, 5), technique=tech, jamRoundsLost=lost,
-                                  cushionPenalty=pen, readsTheBreak=rng.random() < 0.35)
-            sep = C.separationAtCatch(sep, PDM[spec['tier']], rng.gauss(1.0, 0.25))
-            vals.append(C.opennessFrom(sep))
-        self.assertAlmostEqual(st.mean(vals), 59.4, delta=6.0)
+        for route in ('slant', 'out', 'comeback', 'go'):
+            air = R.tierYards(R.routeSpec(route)['tier'])
+            for cp in (1, 2, 3):
+                for tech in (C.PRESS, C.OFF):
+                    s = C.manSeparation(route, cp, 80.0, 80.0, technique=tech)
+                    vals.append(C.opennessFrom(C.separationAtCatch(s, air)))
+        mean = st.mean(vals)
+        self.assertLess(mean, 55.0, f'openness {mean:.1f}: the recalibration did not land')
+        self.assertGreater(mean, 25.0, f'openness {mean:.1f}: coverage has become airtight')
+
 
 
 class TheZoneIsAHeldAction(unittest.TestCase):
