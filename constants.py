@@ -1091,6 +1091,15 @@ POSITION_FORCE_SLOT = _os.environ.get('FLOOS_POS_SLOT', 'qb')
 POCKET_CHECKPOINTS_OBSERVE = True
 POCKET_CHECKPOINTS_ENABLED = True
 
+# ⚠️ THE INITIATIVE PASS RUSH, OFF BY DEFAULT. Replaces `pocket.pocketSequence`'s degrade
+# curve with the turn-based rush in `rush.py` — rushers and blockers taking reps round by
+# round — while emitting the SAME `Pocket` sequence, so the decision walk, the sack
+# crediting, the fumble, the play text and the stats all read it unchanged.
+# ⚠️ It must consume NO randomness while off, or the flag is not an A/B arm but a second
+# simulation; `pocket.py` records six games diverging completely from an "observe-only"
+# layer that drew from the global stream.
+INITIATIVE_RUSH_ENABLED = False
+
 # ---- Kicking: field goals ----
 # FG success used to key off the kicker's OVERALL rating, which is
 # (legStrength+accuracy)/2 * 3/5 + playMaking/5 + xFactor/5 -- so leg strength was

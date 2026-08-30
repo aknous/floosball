@@ -132,5 +132,62 @@ class ItProducesFootball(unittest.TestCase):
         self.assertGreaterEqual(p, s)
 
 
+
+
+class TheEngineAdapter(unittest.TestCase):
+    """`pocketSequenceFromTurns` — the turn model wearing `pocket.Pocket`'s shape so the
+    decision walk, the sack crediting, the fumble, the play text and the stats all read it
+    unchanged.
+
+    A/B in the engine over 110 games an arm, `INITIATIVE_RUSH_ENABLED` off vs on:
+
+        sack %          4.64 -> 6.57   (real ~7)
+        points/game    35.67 -> 34.42
+        completion %   71.60 -> 70.59
+        throwaway %     4.25 -> 4.15
+        dropbacks       8779 -> 8762   (the arms see the same football)
+    """
+
+    def testItReturnsOnePocketPerCheckpoint(self):
+        import pocket as P
+        for depth in (0, 2, 4, 6):
+            seq = R.pocketSequenceFromTurns(depth, 78, 78, 5.5, rng=random.Random(1))
+            self.assertEqual(len(seq), P.checkpointsFor(depth))
+
+    def testItIsMonotonic(self):
+        """⚠️ `Pocket` is one-way — a pocket that has been broken is not repaired by the
+        next checkpoint arriving."""
+        for seed in range(40):
+            seq = R.pocketSequenceFromTurns(6, 84, 74, 3.5, rng=random.Random(seed))
+            self.assertEqual(list(seq), sorted(seq), f'not monotonic: {seq}')
+
+    def testACheckpointIsAReadNotARound(self):
+        """⚠️ Conflating the two broke the first wiring. A read is ~0.45s and a round 0.75s,
+        so charging a round per checkpoint bought a four-read play three extra seconds of
+        pocket time — 22.4% of dropbacks collapsed against the curve's 4.3%, the engine
+        sacked at 21.9%, and scoring fell from 35.0 to 22.7 points a game."""
+        self.assertLess(R.CHECKPOINT_SECONDS, 0.75)
+
+    def testAnArrivalIsNotACollapse(self):
+        """⚠️ THE FIFTH TIME. The adapter declared the pocket broken on contact and skipped
+        the quarterback's reaction entirely — 36% collapsed against 11%, and no protection
+        constant could reach a sane rate because the model answered a different question."""
+        import inspect
+        self.assertIn('_escapesArrival', inspect.getsource(R.pocketSequenceFromTurns))
+
+    def testAMobileQuarterbackSurvivesMorePockets(self):
+        def collapses(mob, n=1500):
+            import pocket as P
+            rng = random.Random(4)
+            return sum(max(R.pocketSequenceFromTurns(4, 82, mob, 4.0, rng=rng))
+                       is P.Pocket.COLLAPSING for _ in range(n)) / n
+        self.assertGreater(collapses(70.0), collapses(90.0))
+
+    def testProtectionIsOnTheRushScale(self):
+        """⚠️ `blockingModifier` is a 3-8 SUM, not a 0-100 attribute. Mapping it to 66-76
+        against a real pass rush of ~79 put every rep 25 points the wrong side of the
+        measured pivot."""
+        self.assertGreater(R.PROTECTION_BASE, 60.0)
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

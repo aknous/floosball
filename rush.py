@@ -224,3 +224,116 @@ def disrupting(rushers) -> bool:
     """Is anyone in the quarterback's lap? A hurry, not yet a sack to be escaped."""
     return any((not r.engaged) and r.distance is not None
                and r.distance <= DISRUPTION_YARDS for r in rushers)
+
+
+# ── the engine adapter ───────────────────────────────────────────────────────
+# ⚠️ IT RETURNS A `pocket.Pocket` SEQUENCE, NOT A VERDICT, and that is what makes this a
+# wiring change rather than a rewrite. Everything downstream of the pocket — the decision
+# walk, `wouldBeSacked`, who is credited with the sack, the fumble, the play text, the
+# stats — reads that list and nothing else, so the turn model can replace the degrade curve
+# underneath all of it without any of it knowing.
+#
+# ⚠️ CONSUME NOTHING WHEN THE FLAG IS OFF. `pocket.py` records the lesson: merely OBSERVING
+# with a layer that draws from the global `random` shifted every subsequent roll, and six
+# games diverged completely between arms — so the "observe-only" telemetry was silently a
+# different simulation. This takes its own seeded stream for the same reason, and the caller
+# must not call it at all when the flag is off.
+#
+# ⚠️ A CHECKPOINT IS A READ, NOT A ROUND, and conflating the two is what broke the first
+# wiring. A quarterback's read is roughly 0.45 seconds — he is scanning, not waiting — while
+# a round is 0.75. Charging a full round per checkpoint bought a four-read play three extra
+# seconds of pocket time: 3.75s of rush against a real play of ~3.2s, and over six rounds a
+# rusher gets home almost every time. Measured, the pocket collapsed on 22.4% of dropbacks
+# against the curve's 4.3%, the engine sacked at 21.9% against 4.25%, and scoring fell from
+# 35.0 to 22.7 points a game. No protection constant could reach it — at the most generous
+# mapping tried it was still 18.7% — because the fault was the clock, not the matchup.
+# ⚠️ ON THE SAME SCALE AS THE RUSH RATING, or the rep is decided by a units error. A first
+# mapping put protection at 66-76 against a real pass rush of ~79 — a differential of +8
+# against the measured pivot of -17, so rushers won nearly every rep and the pocket
+# collapsed on 44.7% of dropbacks against the curve's 11.3%. `blockingModifier` is a 3-8
+# SUM, not a 0-100 attribute; real `blocking` after compression sits near 77.
+# ⚠️ TUNED IN THE ENGINE, NOT IN A STANDALONE HARNESS. An offline proxy fed real attribute
+# distributions read 18.6% collapsed where the engine read 9.0% for the identical setting —
+# the engine passes an `effectivePassRush` that already carries modifiers the proxy knew
+# nothing about. Anything calibrating this constant has to run the sim.
+PROTECTION_BASE = 80.0
+PROTECTION_PER_MODIFIER = 1.5
+
+CHECKPOINT_SECONDS = 0.45
+
+# ⚠️ MIRRORS `initiative.ESCAPE_AT_PIVOT`, which was derived on real rosters. Kept as its
+# own constant rather than imported because the adapter has only `qbMobility` to work with
+# where the composed play reads instinct, poise and agility — so the two are the same idea
+# measured through different instruments, and pinning them together would be false
+# precision.
+ESCAPE_AT_PIVOT = 0.64
+ESCAPE_PIVOT = 80.0
+ESCAPE_SWING = 0.011
+ESCAPE_YARDS_BOUGHT = 5.0
+
+
+def _escapesArrival(qbMobility, rusher, rng):
+    """Does he work off the man who just got home?"""
+    p = ESCAPE_AT_PIVOT + (float(qbMobility) - ESCAPE_PIVOT) * ESCAPE_SWING
+    p -= (rusher.rating - ESCAPE_PIVOT) * 0.006
+    return rng.random() < max(0.04, min(0.96, p))
+
+
+def _readRounds():
+    return CHECKPOINT_SECONDS / _field.ROUND_SECONDS
+
+
+# ⚠️ MONOTONIC, because `Pocket` is. The turn loop can have a rusher shed a block and be
+# worked back off it, but a pocket that has been broken is not repaired by the next
+# checkpoint arriving, so the sequence only ever worsens.
+def pocketSequenceFromTurns(dropbackDepth, defensePassRush, qbMobility, blockingModifier,
+                            freeRushers=0, *, rng=None, checkpoints=None, rushers=4):
+    """The pocket at each checkpoint, resolved as turns instead of a degrade curve.
+
+    ⚠️ AN ARRIVAL IS NOT A COLLAPSE — the same lesson for the FIFTH time, and the reason the
+    first wiring measured 36% collapsed against the curve's 11%. The composed play gives the
+    quarterback a held reaction when a rusher gets home and he survives it most of the time;
+    the adapter declared the pocket broken on contact and skipped him entirely. Without the
+    reaction no protection constant can reach a sane rate — at the most generous mapping
+    tried it was still 18.7% — because the model is answering a different question.
+
+    ⚠️ IT USES `qbMobility`, which is the only thing the caller passes about him. The full
+    reaction reads instinct, poise and agility; here mobility is the available proxy, and
+    it is better than ignoring him.
+    """
+    import math as _math
+    import pocket as _pocket
+    rng = rng or _random
+    n = checkpoints or _pocket.checkpointsFor(int(dropbackDepth))
+    prot = PROTECTION_BASE + float(blockingModifier) * PROTECTION_PER_MODIFIER
+    men = [Rusher(f'r{i}', float(defensePassRush), 80.0, blocker=prot)
+           for i in range(max(1, rushers - int(freeRushers)))]
+    men += [Rusher(f'free{i}', float(defensePassRush), 80.0, blocker=None)
+            for i in range(int(freeRushers))]
+    for r in men:
+        r.start(float(dropbackDepth))
+    drop = max(1, dropRounds(float(dropbackDepth)))
+    # When each read happens, in rounds since the snap.
+    at = [drop + i * _readRounds() for i in range(n)]
+    total = int(_math.ceil(at[-1]))
+    out, worst, cp = [], _pocket.Pocket.CLEAN, 0
+    for rnd in range(1, total + 1):
+        got = resolveRound(men, rng)
+        if got is not None and not _escapesArrival(qbMobility, got, rng):
+            worst = _pocket.Pocket.COLLAPSING
+        elif got is not None:
+            # He worked off it. The rusher has to come again from the arc.
+            got.distance = ESCAPE_YARDS_BOUGHT
+            got.engaged = False
+            if worst is _pocket.Pocket.CLEAN:
+                worst = _pocket.Pocket.PRESSURED
+        elif disrupting(men) and worst is _pocket.Pocket.CLEAN:
+            worst = _pocket.Pocket.PRESSURED
+        while cp < n and at[cp] <= rnd:
+            out.append(worst)
+            cp += 1
+        if worst is _pocket.Pocket.COLLAPSING:
+            break
+    while len(out) < n:
+        out.append(worst)
+    return out

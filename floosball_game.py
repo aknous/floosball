@@ -18517,10 +18517,25 @@ class Play():
                 # from the game and the play so it is still deterministic and still
                 # varies per snap.
                 _seed = (id(self.game) & 0xFFFF) * 100003 + self.game.totalPlays
-                self._pocketSequence = _pocketMod.pocketSequence(
-                    dropbackDepth, effectivePassRush, qbMobility,
-                    self.blockingModifier, freeRushers=_free,
-                    rng=_random.Random(_seed))
+                # ⚠️ SAME SEED, SAME SHAPE, DIFFERENT MODEL. The turn-based rush emits the
+                # identical `Pocket` sequence, so everything downstream — the decision walk,
+                # who is credited with the sack, the fumble, the play text, the stats — is
+                # untouched by the swap. Seeded from its own stream for the reason the block
+                # above records: a layer drawing from the global `random` is a different
+                # simulation, not an observation of this one.
+                from constants import INITIATIVE_RUSH_ENABLED as _INIT_RUSH
+                if _INIT_RUSH:
+                    import rush as _rushMod
+                    self._pocketSequence = _rushMod.pocketSequenceFromTurns(
+                        dropbackDepth, effectivePassRush, qbMobility,
+                        self.blockingModifier, freeRushers=_free,
+                        rng=_random.Random(_seed))
+                    self.insights['pass']['rushModel'] = 'initiative'
+                else:
+                    self._pocketSequence = _pocketMod.pocketSequence(
+                        dropbackDepth, effectivePassRush, qbMobility,
+                        self.blockingModifier, freeRushers=_free,
+                        rng=_random.Random(_seed))
                 self.insights['pass']['pocket'] = [p.name for p in self._pocketSequence]
                 self.insights['pass']['pocketWorst'] = max(self._pocketSequence).name
                 self.insights['pass']['freeRushers'] = _free
