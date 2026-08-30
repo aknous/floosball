@@ -29,6 +29,82 @@ from typing import Dict, List, Optional, Tuple
 import field as _field
 
 FIELD_HALF_WIDTH = _field.FIELD_HALF_WIDTH
+
+# ── burst, and why speed was not enough ──────────────────────────────────────
+# ⚠️ NOTHING MODELLED ACCELERATION ANYWHERE (owner, 2026-08-30: "speed... doesnt really
+# describe how long it takes to get to top speed"). Every player moved a fixed
+# `yardsPerRound(speed)` from a standing start, so a receiver hit top speed in the first
+# tick and a runner reaching open field had nothing left to do — the burst that IS the play
+# had no representation.
+#
+# ⚠️ THERE IS NO ACCELERATION ATTRIBUTE AND ONE IS NOT NEEDED. Burst is leg drive plus
+# quickness, so it derives from `power` and `agility`. ⚠️ A BLEND OF THOSE CORRELATES +0.80
+# WITH SPEED and would merely rename it; what makes it say something new is that it feeds
+# time-to-top-speed as a RATIO — `topSpeed / acceleration` — so the same burst rating means
+# a different wind-up for a fast man than a slow one. Measured over the live league that
+# yields 1.26s to 1.55s to top speed against a real ~1.2-2.0s.
+#
+# ⚠️ Fast players are ALSO quicker off the mark here (corr −0.44), and that is the league's
+# attribute correlation showing through (speed x agility is +0.774), not a modelling error:
+# real generation makes good athletes good at everything.
+BURST_FLOOR_YPSS = 4.0       # yards/sec^2 at attribute 60
+BURST_CEIL_YPSS = 7.5        # ...and at 100
+BURST_AGILITY_WEIGHT = 0.55
+BURST_POWER_WEIGHT = 0.45
+
+
+def burstRating(agility: float, power: float) -> float:
+    return BURST_AGILITY_WEIGHT * float(agility) + BURST_POWER_WEIGHT * float(power)
+
+
+def accelerationOf(agility: float, power: float) -> float:
+    """Yards per second squared."""
+    b = burstRating(agility, power)
+    t = max(0.0, min(1.0, (b - 60.0) / 40.0))
+    return BURST_FLOOR_YPSS + (BURST_CEIL_YPSS - BURST_FLOOR_YPSS) * t
+
+
+# ── turning, and why a comeback works ────────────────────────────────────────
+# ⚠️ A PLAYER CANNOT TURN ON A DIME (owner). Before this a receiver running downfield cut
+# six yards laterally in one tick at full speed, which means a route break cost him nothing
+# — and a break that costs nothing cannot create separation, which is why `coverage.py` has
+# a hand-tuned `BREAK_SEPARATION` constant standing in for it. Redirecting sheds speed, and
+# AGILITY is what you keep: that is the attribute finally doing the job its name implies.
+#
+# ⚠️ THE DEFENDER PAYS IT TOO, and that is where the separation comes from. He is reacting
+# rather than initiating, so he turns a beat later — the receiver knows where he is going.
+TURN_SPEED_KEPT_AT_PIVOT = 0.55   # share of speed kept through a 90-degree cut, at agility 80
+TURN_AGILITY_SWING = 0.010
+TURN_PIVOT = 80.0
+# ⚠️ A TURN COSTS TIME, NOT ONLY SPEED, and without that the penalty is invisible. Cutting
+# speed and then accelerating for a FULL tick restores it immediately — acceleration is
+# ~4.3 yd/s per tick against a top speed of 8, so a 180-degree reversal left the defender at
+# top speed in the same call that charged him for it. Measured, that made a comeback gain
+# +4.20 yards for EVERY agility pairing, identical across a 96-v-70 mismatch.
+# Planting and redirecting takes real time, and quickness is how little of it you spend.
+TURN_SECONDS_AT_PIVOT = 0.30
+TURN_SECONDS_AGILITY_SWING = 0.006
+
+
+def secondsLostToTurn(agility: float, turnRadians: float) -> float:
+    import math as _m
+    if turnRadians <= 1e-6:
+        return 0.0
+    base = TURN_SECONDS_AT_PIVOT - (float(agility) - TURN_PIVOT) * TURN_SECONDS_AGILITY_SWING
+    base = max(0.05, min(0.55, base))
+    return base * min(1.0, abs(turnRadians) / _m.pi)
+
+
+def speedKeptThroughTurn(agility: float, turnRadians: float) -> float:
+    """How much of his speed survives a change of direction."""
+    import math as _m
+    if turnRadians <= 1e-6:
+        return 1.0
+    keep = TURN_SPEED_KEPT_AT_PIVOT + (float(agility) - TURN_PIVOT) * TURN_AGILITY_SWING
+    keep = max(0.15, min(0.95, keep))
+    # A gentle bend costs almost nothing; a hard cut costs the full penalty.
+    severity = min(1.0, abs(turnRadians) / _m.pi)
+    return 1.0 - (1.0 - keep) * severity
 GOAL_LINE = 100.0
 OWN_GOAL = 0.0
 
@@ -56,18 +132,46 @@ class Actor:
     hasBall: bool = False
     vx: float = 0.0                          # last tick's movement, for anticipation
     vy: float = 0.0
+    agility: float = 80.0
+    power: float = 80.0
+    currentSpeed: float = 0.0                # yards per second, ramps toward top
 
     @property
     def pos(self) -> Tuple[float, float]:
         return (self.x, self.y)
 
+    @property
+    def topSpeed(self) -> float:
+        """Yards per second at full stride."""
+        return _field.yardsPerRound(self.speed) / _field.ROUND_SECONDS
+
     def moveToward(self, target: Tuple[float, float], fraction: float = 1.0) -> float:
-        """Step toward a point at his own speed. Returns yards actually covered."""
-        step = _field.yardsPerRound(self.speed) * max(0.0, fraction)
+        """Step toward a point, accelerating and paying for any change of direction.
+
+        ⚠️ HE DOES NOT START AT TOP SPEED and he does not turn for free. Both were true
+        before: every actor moved a flat `yardsPerRound(speed)` from a standstill and could
+        reverse direction at full stride.
+        """
+        import math as _m
         dx, dy = target[0] - self.x, target[1] - self.y
         d = (dx * dx + dy * dy) ** 0.5
         if d <= 1e-9:
+            self.vx = self.vy = 0.0
             return 0.0
+        # What the turn costs: the angle between where he was going and where he now must.
+        seconds = _field.ROUND_SECONDS * max(0.0, fraction)
+        if self.currentSpeed > 0.1 and (abs(self.vx) > 1e-6 or abs(self.vy) > 1e-6):
+            prev = _m.atan2(self.vy, self.vx)
+            want = _m.atan2(dy, dx)
+            turn = abs((want - prev + _m.pi) % (2 * _m.pi) - _m.pi)
+            self.currentSpeed *= speedKeptThroughTurn(self.agility, turn)
+            # ⚠️ The plant costs him part of the tick, so there is less of it left to run
+            # AND less of it left to re-accelerate in. This is what makes the speed penalty
+            # survive long enough to be measured.
+            seconds = max(0.0, seconds - secondsLostToTurn(self.agility, turn))
+        accel = accelerationOf(self.agility, self.power)
+        self.currentSpeed = min(self.topSpeed, self.currentSpeed + accel * seconds)
+        step = self.currentSpeed * seconds
         move = min(step, d)
         ox, oy = self.x, self.y
         self.x += dx / d * move
@@ -117,6 +221,32 @@ def clampToField(pos: Tuple[float, float]) -> Tuple[float, float]:
 # measured from this gap, so merging the two bodies makes every throw look uncontested.
 MAN_CUSHION_YARDS = 1.5
 
+# ⚠️ HE HEDGES, HE DOES NOT COMMIT. Extrapolating his man's velocity in full made the
+# defender over-run every break: a comeback route gained +9.19 yards of separation where
+# real football gives 2-4, because he was sprinting to where a receiver running vertical
+# WOULD be while the receiver had stopped. That is the man-coverage dilemma made literal —
+# anticipating costs you the break, refusing to anticipate costs you the vertical — and the
+# honest model is a partial commitment, not a full one.
+# ⚠️ It is also what lets AGILITY matter. At full anticipation the over-run dominated
+# everything and a 92-agility receiver beat a 74 corner by 1 yard more than an even
+# matchup; the recovery is where quickness shows.
+ANTICIPATION_FRACTION = 0.45
+
+# ⚠️ A TICK IS TOO COARSE TO RESOLVE A BREAK, and that — not the turn cost — is what made a
+# comeback gain nine yards. The defender reads his man's motion at the top of the tick and
+# acts on it for the whole 0.75s, so a receiver who plants and reverses gets three quarters
+# of a second entirely unopposed. A real defensive back reads a break in about two tenths.
+#
+# ⚠️ RAISING THE TURN COST DOES NOT FIX IT because BOTH men pay it — it is symmetric and
+# creates no advantage. Measured, driving `TURN_SPEED_KEPT_AT_PIVOT` from 0.55 to 0.20 moved
+# the break gain only 5.70 -> 4.85, while the anticipation fraction moved it 4.85 -> 8.55
+# and traded vertical coverage against it the whole way.
+#
+# So the tick is split: he commits REACTION_SECONDS to what he last saw, then spends the
+# rest of it on the truth. The receiver's advantage is exactly his reaction time, which is
+# what it is on a real field.
+REACTION_SECONDS = 0.22
+
 OFFENSE_ALIGNMENT = {
     'qb':  (-1.5, 0.0),
     'rb':  (-4.5, 2.0),
@@ -151,7 +281,7 @@ class FieldState:
         self.ballInAir = False
 
     # ── setup ──
-    def align(self, offenseSpeeds=None, defenseSpeeds=None, techniques=None):
+    def align(self, offenseSpeeds=None, defenseSpeeds=None, techniques=None, attrs=None):
         """Put both sides on the field at their alignment, relative to the LOS.
 
         `techniques` maps a corner slot to 'press' or 'off' and decides how far off he sets
@@ -160,14 +290,21 @@ class FieldState:
         offenseSpeeds = offenseSpeeds or {}
         defenseSpeeds = defenseSpeeds or {}
         techniques = techniques or {}
+        attrs = attrs or {}
         for slot, (dx, dy) in OFFENSE_ALIGNMENT.items():
+            a = attrs.get(slot, {})
             self.actors[slot] = Actor(slot, OFFENSE, self.los + dx, dy,
-                                      speed=offenseSpeeds.get(slot, 80.0))
+                                      speed=offenseSpeeds.get(slot, 80.0),
+                                      agility=a.get('agility', 80.0),
+                                      power=a.get('power', 80.0))
         for slot, (dx, dy) in DEFENSE_ALIGNMENT.items():
             if slot in techniques:
                 dx = CORNER_DEPTH_BY_TECHNIQUE.get(techniques[slot], dx)
+            a = attrs.get(slot, {})
             self.actors[slot] = Actor(slot, DEFENSE, self.los + dx, dy,
-                                      speed=defenseSpeeds.get(slot, 80.0))
+                                      speed=defenseSpeeds.get(slot, 80.0),
+                                      agility=a.get('agility', 80.0),
+                                      power=a.get('power', 80.0))
         self.ballCarrier = 'qb'
         self.actors['qb'].hasBall = True
         return self
@@ -229,10 +366,35 @@ class FieldState:
             t = targets.get(slot) or self._defaultTarget(a, before)
             if t is not None:
                 plan[slot] = t
+        # ⚠️ THE TICK IS ONE BUDGET. A man defender spends REACTION_SECONDS on what he last
+        # saw and the rest on the truth — but it is the SAME tick, not a second one. Giving
+        # him a full move and then a corrective move on top handed him roughly 1.7 ticks of
+        # travel, and a receiver with an 18-point speed advantage stopped being able to pull
+        # away at all: separation pinned at 1.50 whatever the matchup.
+        early = REACTION_SECONDS / _field.ROUND_SECONDS
         for slot, t in plan.items():
             a = self.actors[slot]
-            a.moveToward(t, fractions.get(slot, 1.0))
+            share = fractions.get(slot, 1.0)
+            if isinstance(a.assignment, str) and slot not in targets:
+                share *= early
+            a.moveToward(t, share)
             a.x, a.y = clampToField(a.pos)
+        # ⚠️ THE LATE READ. Anyone covering a man now sees where that man actually went and
+        # spends the rest of his tick on it. Without this the defender is a full tick behind
+        # every change of direction, which is a quarter-second of real football stretched to
+        # three quarters.
+        rest = max(0.0, 1.0 - early)
+        if rest > 0:
+            for slot, a in self.actors.items():
+                if a.engagedWith is not None or slot in targets:
+                    continue
+                if not isinstance(a.assignment, str) or a.assignment not in self.actors:
+                    continue
+                mark = self.actors[a.assignment]
+                lateX = (mark.x + MAN_CUSHION_YARDS if mark.vx < -0.05
+                         else max(a.x, mark.x + MAN_CUSHION_YARDS))
+                a.moveToward((lateX, mark.y), rest)
+                a.x, a.y = clampToField(a.pos)
         self.tick += 1
         return self
 
@@ -278,8 +440,16 @@ class FieldState:
             # yards from the snap while off coverage sat glued at 0.04 — the two techniques
             # exactly inverted.
             vx = mark.vx if abs(mark.vx) > 1e-6 else _field.yardsPerRound(mark.speed)
-            wantX = mx + vx + MAN_CUSHION_YARDS
-            return (max(a.x, wantX), my + mark.vy)
+            wantX = mx + vx * ANTICIPATION_FRACTION + MAN_CUSHION_YARDS
+            # ⚠️ HOLD DEPTH ONLY WHILE HIS MAN IS RUNNING AWAY. "Never surrender depth" is
+            # correct against a vertical release and exactly wrong against a comeback: the
+            # receiver reverses and the defender, forbidden from following, stands there.
+            # Measured, that pinned the break gain at +8.07 for EVERY agility pairing —
+            # identical numbers across a 96-v-70 mismatch, which is the tell that a rule and
+            # not a matchup was deciding it.
+            if mark.vx < -0.05:
+                return (wantX, my + mark.vy * ANTICIPATION_FRACTION)
+            return (max(a.x, wantX), my + mark.vy * ANTICIPATION_FRACTION)
         if a.hasBall and a.side == OFFENSE:
             return (GOAL_LINE, a.y)          # a carrier runs for the line
         return None
