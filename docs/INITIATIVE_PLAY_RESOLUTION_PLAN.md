@@ -118,21 +118,43 @@ the clock what it should.
 
 ## The design
 
-### Turn order
+### Turn order: INTERLEAVED
 
-⚠️ **REAL FOOTBALL IS SIMULTANEOUS, so initiative is an abstraction and must be justified
-rather than borrowed.** The defensible version is not a free-for-all roll: order is mostly
-fixed by ROLE, with attribute-driven variance for who acts first *within* a phase.
+**Owner, 2026-08-30.** All ten players sit in ONE order, regardless of side — a quick corner
+may act before a slow guard. The draft's phase order (rush, protection, routes, coverage,
+ball) is discarded: it was a sensible football sequence but it makes the two sides resolve
+as blocks, which is not initiative.
 
-    rush        → who gets off the ball
-    protection  → reacts to the rush
-    routes      → receivers work their stems
-    coverage    → reacts to the routes
-    ball        → the quarterback decides last, on what he can see
+⚠️ **THIS IS WHAT GIVES `instinct` AND `focus` A REAL JOB**, which Part IV has been looking
+for — they decide where you sit in the order, and the order decides what you know when you
+choose.
 
-Within a phase, `instinct` and `focus` decide who moves first. ⚠️ **A player who acts LATER
-sees more** — that is the cost of being slow and the reward for being decisive, and it is
-what stops initiative being a flat "high instinct wins".
+⚠️ **AND ACTING FIRST IS NOT SIMPLY BETTER, which is what makes the order interesting rather
+than a second rating.** It cuts both ways by role:
+
+- **Initiating** — a rusher, a receiver off the line — acting first is good. You get where
+  you are going before anyone can adjust to it.
+- **Reacting** — a coverage defender, a linebacker reading run or pass — acting first is
+  BAD. You must commit before the play has told you anything.
+
+⚠️ **AND THE HELD ACTION IS WHAT RESOLVES THAT TENSION.** A player early in the order may
+HOLD, converting his disadvantage into an advantage: he keeps his action and spends it when
+a trigger tells him what is happening. A player late in the order already has the
+information and does not need to. **So high initiative buys a CHOICE, not an outcome** —
+which is a far better thing for an attribute to buy.
+
+### Two implementation notes this forces
+
+⚠️ **THE ORDER IS ROLLED PER PLAY AND HELD FOR IT**, not re-rolled each round. D&D's rule,
+and for the same reason: a player's place in the order should be a fact about the play, not
+a per-round lottery. A sharp reader usually goes early; sometimes he does not.
+
+⚠️ **MOVEMENT RESOLVES SIMULTANEOUSLY AT THE TOP OF THE ROUND; ONLY ACTIONS INTERLEAVE.**
+This is a deliberate divergence from D&D, where movement happens on your turn. If movement
+were on-turn, acting first would also mean MOVING first — so speed and initiative would
+compound, and a fast player with a high roll would reach his spot before a defender had
+moved at all. Geometry has to update together or the field is incoherent. Recommended rather
+than settled; it is an implementation detail with a real consequence.
 
 ### Action or reaction
 
@@ -613,12 +635,8 @@ receiver entering his area — are per-round as normal.
   See below — and the concepts already encode it under another name.
 - ⚠️ ~~Does the kicker ever take a turn?~~ **SETTLED (owner): kicks are IN, and the kick
   itself is turn 2.** See below — the draft had this backwards.
-- ⚠️ **Do the two sides ALTERNATE, or does each resolve as a block?** The phase order drafted
-  above (rush, protection, routes, coverage, ball) resolves each GROUP in turn. True
-  initiative interleaves individuals — a quick corner acting before a slow guard — which is
-  more faithful and is what would give `instinct` and `focus` a real job in the ordering.
-  Grouping is far easier to reason about and to narrate. **This shapes the whole engine and
-  should be decided deliberately rather than fallen into.**
+- ⚠️ ~~Do the two sides ALTERNATE, or does each resolve as a block?~~ **SETTLED (owner):
+  INTERLEAVED.** See below.
 
 ## Suggested build order, if it goes ahead
 
