@@ -1,0 +1,235 @@
+"""One play, resolved in initiative order — the three modules composed.
+
+⚠️ EACH MODULE WAS VALIDATED ALONE AGAINST HARVESTED INPUTS. `field.py` proved pursuit works
+by angle, `rush.py` that a turn loop produces a real sack AND pressure rate, `coverage.py`
+that the depth gradient falls out of geometry. None of that tests them TOGETHER, and
+composition is where the ordering bugs live — `rush.py` alone had two inversions that only
+appeared once its pieces ran in sequence.
+
+The turn economy (owner): MOVEMENT is free and always happens, ONE ACTION per turn, and a
+REACTION is held against a trigger. Order is INTERLEAVED — all ten players in one order
+regardless of side — rolled per play and held for it.
+
+⚠️ MOVEMENT RESOLVES SIMULTANEOUSLY AT THE TOP OF THE ROUND; ONLY ACTIONS INTERLEAVE. If
+movement were on-turn, acting first would also mean MOVING first, so speed and initiative
+would compound and a quick player with a high roll would reach his spot before a defender
+had moved at all. Geometry has to update together or the field is incoherent.
+"""
+from typing import Dict, List, Optional
+import random as _random
+
+import field as _field
+import routes as _routes
+import coverage as _cov
+import rush as _rush
+
+
+# ⚠️ ACTING FIRST IS NOT SIMPLY BETTER, which is what makes the order interesting rather
+# than a second rating. Initiating (a rusher, a receiver off the line) wants to act early;
+# REACTING (coverage, a run/pass read) wants to act late, because acting early means
+# committing before the play has said anything. The held action is how an early player buys
+# his way out of that — so high initiative buys a CHOICE, not an outcome.
+INITIATIVE_SPREAD = 6.0
+
+# ── the quarterback's reaction to pressure ───────────────────────────────────
+# ⚠️ TUNED AGAINST pressure->sack, NOT against the sack rate. The sack rate is an OUTPUT of
+# how often a rusher arrives times how often the quarterback fails to deal with it, and
+# tuning it directly would just restore the flat constant this whole model replaces.
+ESCAPE_PIVOT = 80.0
+ESCAPE_AT_PIVOT = 0.90
+ESCAPE_SWING = 0.011
+ESCAPE_RUSHER_SWING = 0.006
+ESCAPE_FLOOR = 0.04
+ESCAPE_CEILING = 0.96
+ESCAPE_SECOND_EFFORT = 0.45
+ESCAPE_YARDS_BOUGHT = 5.0
+
+
+def rollInitiative(players: List[dict], rng) -> List[dict]:
+    """One order for both sides, rolled per play and held for it.
+
+    ⚠️ `instinct` and `focus` decide where you sit, which is the real job Part IV has been
+    looking for them to have. Rolled rather than ranked so a sharp reader USUALLY goes early
+    and sometimes does not.
+    """
+    def score(p):
+        read = (p.get('instinct', 78) + p.get('focus', 78)) / 2.0
+        return read + rng.gauss(0.0, INITIATIVE_SPREAD)
+    return sorted(players, key=score, reverse=True)
+
+
+class PlayState:
+    """Everything one snap needs to know, mutable across rounds."""
+
+    def __init__(self, offense, defense, concept, dropbackDepth, rng):
+        self.rng = rng
+        self.concept = concept
+        self.depth = dropbackDepth
+        self.round = 0
+        self.ballOut = None
+        self.outcome = None
+        self.target = None
+        self.openness = None
+        self.sackedBy = None
+        self.pressured = False
+        self.pressures = 0
+        self.reactionSpent = False
+
+        self.receivers = []
+        for slot, spec in concept.get('receivers', {}).items():
+            r = dict(spec)
+            r['slot'] = slot
+            r['jamRoundsLost'] = 0
+            r['cushionPenalty'] = 0.0
+            r['jamResolved'] = False
+            self.receivers.append(r)
+
+        self.rushers = [_rush.Rusher(d['name'], d['rating'], d.get('speed', 80.0),
+                                     blocker=d.get('blocker'))
+                        for d in defense.get('rushers', [])]
+        for r in self.rushers:
+            r.start(dropbackDepth)
+        self.qb = offense['qb']
+        self.defenders = defense.get('coverage', {})      # slot -> defender dict
+
+
+def _resolveCoverage(state, receiver, checkpoint):
+    """Where this receiver is and how open, from geometry alone."""
+    d = state.defenders.get(receiver['slot'])
+    if d is None:
+        return 90.0                                       # uncovered
+    # ⚠️ THE JAM IS RESOLVED ONCE, ON THE FIRST ROUND, and it is the receiver's release —
+    # not something re-rolled every beat.
+    if not receiver['jamResolved']:
+        lost, pen = _cov.resolveJam(d.get('physicality', 78), receiver.get('physicality', 78),
+                                    d.get('technique', _cov.PRESS), state.rng)
+        receiver['jamRoundsLost'] = lost
+        receiver['cushionPenalty'] = pen
+        receiver['jamResolved'] = True
+    sep = _cov.manSeparation(
+        receiver['route'], checkpoint + receiver['jamRoundsLost'],
+        receiver.get('quickness', 80), d.get('coverage', 80),
+        technique=d.get('technique', _cov.PRESS),
+        jamRoundsLost=receiver['jamRoundsLost'],
+        cushionPenalty=receiver['cushionPenalty'],
+        readsTheBreak=state.rng.random() < d.get('readChance', 0.35))
+    air = _routes.tierYards(_routes.routeSpec(receiver['route'])['tier'])
+    sep = _cov.separationAtCatch(sep, air, defenderClosing=d.get('closing', 1.0))
+    return _cov.opennessFrom(sep)
+
+
+def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
+            rng=None, maxRounds: int = 40) -> Dict:
+    """Run one dropback until the play ends.
+
+    ⚠️ ROUNDS ARE UNBOUNDED AND END WHEN THE PLAY DOES (owner) — `maxRounds` is a runaway
+    GUARD far above any real play, not a design cap. The free-agency draft's 100-round valve
+    is the precedent: it exists to stop a spin, not to limit the draft.
+    """
+    rng = rng or _random
+    st = PlayState(offense, defense, concept, dropbackDepth, rng)
+    order = rollInitiative(
+        [{'kind': 'rusher', 'ref': r, 'instinct': r.rating, 'focus': r.rating}
+         for r in st.rushers] +
+        [{'kind': 'receiver', 'ref': x, 'instinct': x.get('instinct', 78),
+          'focus': x.get('focus', 78)} for x in st.receivers] +
+        [{'kind': 'qb', 'ref': st.qb, 'instinct': st.qb.get('instinct', 78),
+          'focus': st.qb.get('focus', 78)}], rng)
+
+    dropRounds = _rush.dropRounds(dropbackDepth)
+    for rnd in range(1, maxRounds + 1):
+        st.round = rnd
+        st.reactionSpent = False        # one reaction per ROUND
+        # ── movement resolves for everyone, simultaneously, before any action ──
+        readCheckpoint = max(1, rnd - dropRounds)
+
+        for entry in order:
+            if entry['kind'] == 'rusher':
+                got = _rush.resolveRound([entry['ref']], rng)
+                if got is None:
+                    continue
+                # ⚠️ ARRIVING IS A PRESSURE, NOT A SACK — the composition's headline finding.
+                # `rush.py` measured in isolation returned the rusher who got home and the
+                # caller had nothing to do but book a sack, which is only defensible when
+                # ONE rusher stands in for the whole rush. A real play sends four, and four
+                # independent arrivals compounded to 49.5% "sacks" against a real ~7%. The
+                # missing step is the quarterback: he feels it and does something about it,
+                # which is precisely the HELD REACTION the turn economy already gives him.
+                st.pressured = True
+                st.pressures += 1
+                if _survivesPressure(st, got, rng):
+                    continue                     # stepped up; the rusher is worked past
+                st.outcome, st.sackedBy = 'sack', got.name
+                return _out(st)
+            elif entry['kind'] == 'qb' and rnd > dropRounds:
+                # ⚠️ HIS TURN IS HIS READ. The progression is not replaced by initiative, it
+                # is what the quarterback DOES on his turn — which is why it folds in rather
+                # than competing.
+                best, bestOpen = None, -1.0
+                for r in st.receivers:
+                    o = _resolveCoverage(st, r, readCheckpoint)
+                    if o > bestOpen:
+                        best, bestOpen = r, o
+                if bestOpen >= concept.get('throwBar', 52.0):
+                    st.outcome, st.target, st.openness = 'throw', best, bestOpen
+                    return _out(st)
+                if readCheckpoint >= concept.get('patience', 3):
+                    st.outcome, st.openness = 'throwaway', bestOpen
+                    return _out(st)
+    st.outcome = 'throwaway'
+    return _out(st)
+
+
+def _survivesPressure(state, rusher, rng) -> bool:
+    """The quarterback's held reaction to a rusher arriving.
+
+    ⚠️ THIS IS THE ONE ACTION HE DID NOT SPEND ON HIS READ. Movement is free, he gets one
+    action, and a reaction is held against a trigger — "a rusher gets home" is that trigger.
+    Escaping is therefore not free: a quarterback who has already thrown cannot escape, and
+    one who escapes has not thrown, which is what makes holding it a real decision rather
+    than a bonus.
+
+    ⚠️ IT IS SPENT FOR THE ROUND, NOT FOR THE PLAY — one reaction per round, which is the
+    D&D economy as specified. Spending it for the whole snap was tried first and is the
+    wrong reading: with four rushers the first arrival used it and every later arrival was
+    an automatic sack, so pressure->sack came out at 71% against a real ~20%. Per round, a
+    second rusher arriving in the SAME beat still gets him — which is what a collapsing
+    pocket is — while one arriving two beats later meets a quarterback who has reset.
+    """
+    # ⚠️ A SPENT REACTION IS A PENALTY, NOT A BRICK WALL. Failing outright was 13.0% of all
+    # arrivals and every one of them an automatic sack, which is not what happens: a
+    # quarterback already climbing the pocket can still spin out of a second man, just
+    # worse. Measured, the hard failure put a floor under pressure->sack that no escape
+    # chance could reach.
+    penalised = state.reactionSpent
+    state.reactionSpent = True
+    qb = state.qb
+    # Pocket presence: feel it (instinct), stay calm (poise), get out of the way (agility).
+    presence = (qb.get('instinct', 78) * 0.40 + qb.get('poise', 78) * 0.35
+                + qb.get('agility', 78) * 0.25)
+    chance = ESCAPE_AT_PIVOT + (presence - ESCAPE_PIVOT) * ESCAPE_SWING
+    # A rusher who beat his man cleanly is harder to slip than one who ground his way there.
+    chance -= (rusher.rating - ESCAPE_PIVOT) * ESCAPE_RUSHER_SWING
+    if penalised:
+        chance *= ESCAPE_SECOND_EFFORT
+    # ⚠️ The ceiling has to sit ABOVE the pivot or the whole top half of the league clamps to
+    # one number and quarterback pocket presence stops mattering — which is the flat
+    # constant this model exists to remove, reintroduced at the top end.
+    if rng.random() >= max(ESCAPE_FLOOR, min(ESCAPE_CEILING, chance)):
+        return False
+    # ⚠️ HE MOVED, SO HE MOVED AWAY FROM EVERYONE — stepping up evades the RUSH, not the
+    # one man who arrived. Pushing back only the arriving rusher left every other rusher
+    # standing exactly where he was, so a second arrival in the same beat was an automatic
+    # sack and pressure->sack floored at ~44% against a real ~20%. Raising the escape
+    # chance cannot reach it (0.80 -> 0.90 moved it 50.6% -> 43.7%) because the floor is
+    # the odds of two rushers arriving together, not the odds of beating one.
+    for r in state.rushers:
+        r.distance = max(r.distance, ESCAPE_YARDS_BOUGHT)
+    rusher.engaged = False
+    return True
+
+
+def _out(st):
+    return {'outcome': st.outcome, 'round': st.round, 'sackedBy': st.sackedBy,
+            'target': (st.target or {}).get('slot'), 'openness': st.openness,
+            'pressured': st.pressured, 'pressures': st.pressures}

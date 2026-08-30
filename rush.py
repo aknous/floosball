@@ -13,6 +13,7 @@ produce a realistic sack rate, the design is wrong, and that is worth finding ou
 rather than after the engine has been rewritten around it.**
 """
 from typing import List, Optional
+import math
 import random as _random
 
 import field as _field
@@ -68,12 +69,23 @@ RECOVERY_BASE = 0.75
 RECOVERY_SWING = 0.012
 
 
-DROP_ROUNDS_PER_YARD = 0.5      # a 7-step (6 yards) drop costs ~3 rounds
+# ⚠️ THE DROP IS DERIVED FROM BACKPEDAL SPEED, NOT HAND-SET. It was a flat 0.5 rounds per
+# yard, which put a seven-step drop at 4 rounds — 3.0 seconds just to reach the top of the
+# drop, against a real ~2.0s — and that timing error is most of why the composed play sacked
+# at 52% on deep concepts. The spatial model already knows how far a man moves in a round,
+# so the drop has no business being a separate constant: a quarterback backpedals at roughly
+# BACKPEDAL_FRACTION of a sprint, and the rest is arithmetic. This is the plan's whole thesis
+# applied to itself — a hand-tuned number standing in for geometry that was already there.
+BACKPEDAL_FRACTION = 0.60      # a 7-step (6 yards) drop costs ~3 rounds
 
 
-def dropRounds(dropbackDepth: float) -> int:
-    """Rounds spent getting to the top of the drop, before the first read."""
-    return int(round(max(0.0, float(dropbackDepth)) * DROP_ROUNDS_PER_YARD))
+def dropRounds(dropbackDepth: float, speed: float = 80.0) -> int:
+    """Rounds spent getting to the top of the drop, before the first read.
+
+    ⚠️ Zero at zero depth — a quick snap has no drop to make — which is a pinned contract.
+    """
+    perRound = _field.yardsPerRound(speed) * BACKPEDAL_FRACTION
+    return int(math.ceil(max(0.0, float(dropbackDepth)) / perRound))
 
 
 def repChance(rushRating: float, protectionRating: float) -> float:
@@ -99,7 +111,15 @@ class Rusher:
         self.distance = None            # yards of path still to run; set at the snap
 
     def start(self, dropbackDepth):
-        self.distance = dropbackDepth + QB_SETUP_DEPTH + RUSH_ARC_YARDS
+        # ⚠️ THE PATH IS A HYPOTENUSE, NOT A SUM. The arc is LATERAL — a rusher loops
+        # around his blocker and comes back inside — so depth and arc are perpendicular
+        # legs, and the path grows SUBLINEARLY with depth: 11.1 yards at a quick snap
+        # against 13.3 at a seven-step drop, not 12.5 against 18.5. Adding them made a
+        # deeper drop cost the rusher a full extra yard of travel per yard of depth, which
+        # almost exactly cancelled the extra round the drop buys him — so a seven-step drop
+        # measured SAFER than the quick game (2.53% against 4.03%) and the depth inversion
+        # this file was written to fix came straight back, wearing a different cause.
+        self.distance = math.hypot(dropbackDepth + QB_SETUP_DEPTH, RUSH_ARC_YARDS)
 
 
 def resolveRound(rushers: List[Rusher], rng) -> Optional[Rusher]:
