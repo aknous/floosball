@@ -640,14 +640,33 @@ receiver entering his area — are per-round as normal.
 
 ## Suggested build order, if it goes ahead
 
-1. **Spatial first, alone, behind no flag.** Add lateral direction to `ROUTE_TREE` and a
-   coarse position for every player at each checkpoint. Nothing consumes it yet. It is
-   independently useful — zone coverage and the field graphic both want it — and it is the
-   only part with no calibration risk.
-   ⚠️ **Build the PURSUIT model in this step, not later**, and validate it against the
-   measurement above before anything consumes it: a chase that closes only 0.518 yards a
-   round is the single largest threat to the whole design, and it is cheapest to get right
-   while nothing depends on it.
+1. ~~Spatial first, alone, behind no flag.~~ ✅ **BUILT** — `field.py`, `test_field.py`, and
+   `break` added to every entry in `ROUTE_TREE`. Nothing consumes it yet, so the engine is
+   untouched and all suites pass.
+
+   **⚠️ THE PURSUIT CLAIM IS VALIDATED, WHICH WAS THE POINT OF DOING IT FIRST.** Measured on
+   the model as built:
+
+   | chase | result |
+   |---|---|
+   | slower man directly behind a faster carrier | never catches him — the footrace risk is REAL |
+   | slower man with POSITION (15 deep, 10 wide) | intercepts |
+   | a normal alignment (LB 5, CB 7, S 12 deep) vs an ELITE back | all three hold angles |
+   | faster defender 2 yards behind | catches him in 6.7 rounds |
+   | faster defender 8 yards behind | 26.7 rounds — never, in a real play |
+
+   ⚠️ **AND THE ANSWER TO THE BIG-PLAY WORRY IS THE ALIGNMENT, not the geometry.** Defenders
+   start DOWNFIELD, so they hold angles by default; a big play is beating the last man's
+   ANGLE rather than outrunning the field, which is both the football answer and a legible
+   one. An unblocked safety at 12 yards intercepts a breakaway back in under a round, which
+   is why an ordinary run is an ordinary gain.
+
+   ⚠️ **Two decisions changed while building.** Positions are CONTINUOUS YARDS, not the
+   coarse left/middle/right thirds this plan first specified — thirds cannot express an
+   ANGLE, and the angle is the entire fix; two floats are not a rendering engine. And
+   `BREAK_LATERAL_YARDS` is signed relative to the receiver's OWN side, which a first pass
+   got wrong: `across` was positive and sent a drag from the right hash to lateral 23,
+   running him off the field instead of across it.
 2. **Initiative for the PASS RUSH only.** The narrowest slice that fixes the sack, which is
    the concrete open defect. Rushers and blockers take turns; a sack is a rusher arriving.
    A/B against the current sack rate.

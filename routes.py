@@ -243,30 +243,42 @@ def bestThrowableAt(targets: List[dict], checkpoint: int, bar: float) -> Optiona
 # rather than by matching yardages. Do not re-band them off the reference's numbers.
 # Depth still comes from the tier, so everything calibrated on `PassType` — throw quality
 # weights, air yards, the interception proximity floor, YAC caps — is untouched.
+# ⚠️ `break` IS THE MISSING HALF OF THE GEOMETRY, and it came from the owner's own route
+# reference, which lists a direction for every route — inside, sideline, horizontal. It was
+# not captured when the tree was first built, and without it a route has a depth and a time
+# but no PATH, so nothing can ask whether a defender is in a position to make a play on it.
+#
+#   in       breaks toward the middle          out     breaks toward the sideline
+#   back     comes back toward the ball        across  crosses the formation
+#   straight never breaks at all — a race (go, seam)
+#
+# ⚠️ AND IT IS WHY PATH LENGTH IS NOT DEPTH. A comeback runs deeper than the point it is
+# caught at; a drag runs mostly sideways; a screen runs backwards. Derived timing that used
+# depth alone missed on exactly the routes that change direction.
 ROUTE_TREE = {
     # ── quick game: there at the snap, and gone as fast ──
-    'screen':      {'tier': 'short',  'breaksAt': 1, 'decay': 0.70, 'label': 'screen'},
-    'flat':        {'tier': 'short',  'breaksAt': 1, 'decay': 0.80, 'label': 'flat'},
-    'whip':        {'tier': 'short',  'breaksAt': 1, 'decay': 0.78, 'label': 'whip'},
-    'shallowCross':{'tier': 'short',  'breaksAt': 1, 'decay': 0.90, 'label': 'shallow cross'},
-    'slant':       {'tier': 'short',  'breaksAt': 1, 'decay': 0.74, 'label': 'slant'},
+    'screen':      {'tier': 'short',  'breaksAt': 1, 'decay': 0.70, 'break': 'back', 'label': 'screen'},
+    'flat':        {'tier': 'short',  'breaksAt': 1, 'decay': 0.80, 'break': 'out', 'label': 'flat'},
+    'whip':        {'tier': 'short',  'breaksAt': 1, 'decay': 0.78, 'break': 'out', 'label': 'whip'},
+    'shallowCross':{'tier': 'short',  'breaksAt': 1, 'decay': 0.90, 'break': 'across', 'label': 'shallow cross'},
+    'slant':       {'tier': 'short',  'breaksAt': 1, 'decay': 0.74, 'break': 'in', 'label': 'slant'},
     # ── intermediate quick: still quick-hitting, a little further out ──
-    'quickOut':    {'tier': 'medium', 'breaksAt': 1, 'decay': 0.82, 'label': 'quick out'},
-    'stick':       {'tier': 'medium', 'breaksAt': 1, 'decay': 0.85, 'label': 'stick'},
-    'hitch':       {'tier': 'medium', 'breaksAt': 2, 'decay': 0.85, 'label': 'hitch'},
-    'drag':        {'tier': 'medium', 'breaksAt': 2, 'decay': 0.94, 'label': 'drag'},
+    'quickOut':    {'tier': 'medium', 'breaksAt': 1, 'decay': 0.82, 'break': 'out', 'label': 'quick out'},
+    'stick':       {'tier': 'medium', 'breaksAt': 1, 'decay': 0.85, 'break': 'in', 'label': 'stick'},
+    'hitch':       {'tier': 'medium', 'breaksAt': 2, 'decay': 0.85, 'break': 'back', 'label': 'hitch'},
+    'drag':        {'tier': 'medium', 'breaksAt': 2, 'decay': 0.94, 'break': 'across', 'label': 'drag'},
     # ── the 10-12 yard family: moderate to develop, and where most breaks live ──
-    'curl':        {'tier': 'long',   'breaksAt': 3, 'decay': 0.92, 'label': 'curl'},
-    'squareOut':   {'tier': 'long',   'breaksAt': 3, 'decay': 0.78, 'label': 'square out'},
-    'dig':         {'tier': 'long',   'breaksAt': 3, 'decay': 0.85, 'label': 'dig'},
-    'corner':      {'tier': 'long',   'breaksAt': 3, 'decay': 0.85, 'label': 'corner'},
-    'post':        {'tier': 'long',   'breaksAt': 3, 'decay': 0.85, 'label': 'post'},
-    'comeback':    {'tier': 'long',   'breaksAt': 4, 'decay': 0.90, 'label': 'comeback'},
+    'curl':        {'tier': 'long',   'breaksAt': 3, 'decay': 0.92, 'break': 'back', 'label': 'curl'},
+    'squareOut':   {'tier': 'long',   'breaksAt': 3, 'decay': 0.78, 'break': 'out', 'label': 'square out'},
+    'dig':         {'tier': 'long',   'breaksAt': 3, 'decay': 0.85, 'break': 'in', 'label': 'dig'},
+    'corner':      {'tier': 'long',   'breaksAt': 3, 'decay': 0.85, 'break': 'out', 'label': 'corner'},
+    'post':        {'tier': 'long',   'breaksAt': 3, 'decay': 0.85, 'break': 'in', 'label': 'post'},
+    'comeback':    {'tier': 'long',   'breaksAt': 4, 'decay': 0.90, 'break': 'back', 'label': 'comeback'},
     # ── genuinely deep: slow, and the only band where the receiver is still running ──
-    'seam':        {'tier': 'deep',   'breaksAt': 3, 'decay': 0.92, 'label': 'seam'},
-    'go':          {'tier': 'deep',   'breaksAt': 4, 'decay': 0.95, 'label': 'go route'},
-    'wheel':       {'tier': 'deep',   'breaksAt': 4, 'decay': 0.90, 'label': 'wheel'},
-    'postCorner':  {'tier': 'deep',   'breaksAt': 4, 'decay': 0.88, 'label': 'post-corner'},
+    'seam':        {'tier': 'deep',   'breaksAt': 3, 'decay': 0.92, 'break': 'straight', 'label': 'seam'},
+    'go':          {'tier': 'deep',   'breaksAt': 4, 'decay': 0.95, 'break': 'straight', 'label': 'go route'},
+    'wheel':       {'tier': 'deep',   'breaksAt': 4, 'decay': 0.90, 'break': 'out', 'label': 'wheel'},
+    'postCorner':  {'tier': 'deep',   'breaksAt': 4, 'decay': 0.88, 'break': 'out', 'label': 'post-corner'},
 }
 
 ROUTES_BY_TIER = {}
