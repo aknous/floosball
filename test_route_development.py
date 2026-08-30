@@ -307,5 +307,47 @@ class CoverageHasAnOpinionAboutRoutes(unittest.TestCase):
         self.assertLess(d[3], d[0])
 
 
+class EveryConceptGivesItsRoutesTimeToBreak(unittest.TestCase):
+    """⚠️ THE DEEP GAME'S ACTUAL DEFECT, and it was invisible because nothing failed.
+
+    The dropback decides how many checkpoints a play has (`pocket.CHECKPOINTS_BY_DEPTH`),
+    and a route breaking at checkpoint 4 on a three-checkpoint play NEVER REACHES ITS PEAK.
+    Measured, 9 of 22 concepts did exactly that — including Dagger and Flood, the two
+    go-route shot plays, where the go breaks at 4 and the play had 3. That receiver is
+    capped at 0.78 development times the 0.80 deep separation penalty, so he is never
+    actually open and the quarterback correctly never throws it. It was a large part of why
+    the long+deep share sat at 6.3% against the engine's 10.5%.
+
+    ⚠️ REQUIRED FROM THE LATEST BREAK, NOT THE DEEPEST TIER. An earlier attempt derived the
+    drop from depth and put 17 of 22 plays on a long or extra-long drop, taking sacks to
+    5.02%. Break time is not depth: a curl is a long route breaking at 3, a drag a medium
+    one breaking at 2, a comeback a long one needing the deepest drop in the book.
+    """
+
+    def testNoConceptAsksForARouteItHasNoTimeToRun(self):
+        import floosball_game as FG
+        from pocket import CHECKPOINTS_BY_DEPTH
+        bad = []
+        for name, entry in FG.passPlayBook.items():
+            if name.startswith('HailMary'):
+                continue
+            cps = CHECKPOINTS_BY_DEPTH.get(entry['dropback'].value, 1)
+            latest = max((routes.peakFor(r) for r in (entry.get('routes') or {}).values()
+                          if r in routes.ROUTE_TREE), default=1)
+            if latest > cps:
+                bad.append(f'{name}: breaks at {latest}, has {cps} checkpoints')
+        self.assertFalse(bad, f'routes that never reach their break: {bad}')
+
+    def testTheBookIsWEIGHTEDTOWARDTheQuickGame(self):
+        """⚠️ Because the drop must cover the LATEST break, a book of 10-12 yard concepts is
+        a book of long drops — and dropback depth feeds the rush differential directly, so
+        that shows up as a league-wide sack rate. Real playbooks are roughly 40% quick."""
+        import floosball_game as FG
+        quick = sum(1 for n, e in FG.passPlayBook.items()
+                    if not n.startswith('HailMary') and e['dropback'].value <= 2)
+        total = sum(1 for n in FG.passPlayBook if not n.startswith('HailMary'))
+        self.assertGreater(quick / total, 0.30, f'{quick}/{total} quick-game concepts')
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

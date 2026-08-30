@@ -686,6 +686,17 @@ PASS_CONCEPTS = {
     'DoubleSlant': {'drop': 'medium', 'wr1': 'slant',        'wr2': 'quickOut',     'te': 'slant',   'rb': None},
     'Screen':      {'drop': 'short',  'wr1': 'screen',       'wr2': 'flat',         'te': None,      'rb': None},
     'Whip':        {'drop': 'medium', 'wr1': 'whip',         'wr2': 'slant',        'te': None,      'rb': None},
+    # ⚠️ THE BOOK HAS TO BE WEIGHTED TOWARD THE QUICK GAME, and a first pass was not.
+    # Because the drop must cover the concept's LATEST-BREAKING route, a book full of
+    # 10-12 yard concepts is a book of long drops — 8 of 22 on an extra-long drop, which
+    # took sacks to 4.85% against the engine's 3.91%, since dropback depth feeds the rush
+    # differential directly. Real playbooks are roughly 40% quick game. These four exist to
+    # make that true, and they are added rather than the intermediate concepts being
+    # distorted into something they are not.
+    'Snag':        {'drop': 'short',  'wr1': 'slant',        'wr2': 'flat',         'te': 'stick',   'rb': None},
+    'Bubble':      {'drop': 'short',  'wr1': 'screen',       'wr2': 'quickOut',     'te': None,      'rb': None},
+    'Hitches':     {'drop': 'medium', 'wr1': 'hitch',        'wr2': 'hitch',        'te': 'quickOut','rb': None},
+    'Crossers':    {'drop': 'medium', 'wr1': 'shallowCross', 'wr2': 'drag',         'te': 'flat',    'rb': None},
     # ── intermediate ──
     'Drive':       {'drop': 'medium', 'wr1': 'dig',          'wr2': 'shallowCross', 'te': 'drag',    'rb': None},
     'CurlFlat':    {'drop': 'medium', 'wr1': 'curl',         'wr2': 'curl',         'te': 'flat',    'rb': None},
@@ -720,6 +731,10 @@ _TIER_ORDER = ('short', 'medium', 'long', 'deep')
 # How long the quarterback needs, from the deepest thing in the concept.
 _TIER_TO_DROPBACK = {'short': QbDropback.short, 'medium': QbDropback.medium,
                      'long': QbDropback.long, 'deep': QbDropback.extraLong}
+# The shallowest drop that still gives a route breaking at N the checkpoints to get there —
+# the inverse of `pocket.CHECKPOINTS_BY_DEPTH`.
+_BREAK_TO_DROPBACK = {1: QbDropback.short, 2: QbDropback.medium,
+                      3: QbDropback.long, 4: QbDropback.extraLong}
 
 
 def _buildPassPlayBook():
@@ -739,7 +754,28 @@ def _buildPassPlayBook():
                 targets[slot] = None
                 continue
             targets[slot] = _TIER_TO_PASSTYPE[_rt.ROUTE_TREE[route]['tier']]
-        book[name] = {'dropback': _TIER_TO_DROPBACK[slots.get('drop', 'medium')],
+        # ⚠️ THE DROP MUST GIVE THE CONCEPT'S SLOWEST ROUTE TIME TO BREAK, and authoring it
+        # by "rhythm" alone did not. Measured, 9 of 22 concepts asked a receiver to run a
+        # route that never reached its break — including Dagger and Flood, the two go-route
+        # shot plays, where the go breaks at checkpoint 4 and the play had only 3. That
+        # receiver is capped at 0.78 development times the 0.80 deep separation penalty, so
+        # he is never actually open and the quarterback correctly never throws it. It is a
+        # large part of why the long+deep share sat at 6.3% against the engine's 10.5%.
+        #
+        # ⚠️ FROM THE LATEST BREAK, NOT THE DEEPEST TIER — the distinction an earlier
+        # attempt missed. Deriving from depth put 17 of 22 plays on a long or extra-long
+        # drop and took sacks to 5.02%, because nearly every concept carries one long route.
+        # Break time is not depth: a curl is a long route that breaks at 3, a drag is a
+        # medium one that breaks at 2, and a comeback is a long one that needs the deepest
+        # drop in the book.
+        #
+        # The authored rhythm is a FLOOR, not the answer — a concept may take a deeper drop
+        # than its routes require (max protect), never a shallower one.
+        latest = max((_rt.peakFor(r) for r in routes_.values() if r in _rt.ROUTE_TREE),
+                     default=1)
+        required = _BREAK_TO_DROPBACK.get(latest, QbDropback.extraLong)
+        authored = _TIER_TO_DROPBACK[slots.get('drop', 'medium')]
+        book[name] = {'dropback': max(authored, required, key=lambda d: d.value),
                       'targets': targets, 'routes': routes_}
     return book
 

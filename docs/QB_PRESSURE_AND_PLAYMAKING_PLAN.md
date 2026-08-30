@@ -1153,7 +1153,38 @@ Both constants re-derived against measurement rather than feel:
 | `THROW_BAR` | tuned to the 3-5% benchmark | 51.0 → 3.7-4.2% |
 | `DEGRADE_BASE` | routes break earlier, so the ball comes out earlier and pockets collapsed less | 0.20 → sacks 3.93% vs the engine's 3.97-4.08% |
 
-⚠️ **STILL OPEN AND HONESTLY BELOW THE ENGINE**: the long+deep share of throws runs ~6.3%
+### The deep game: what it needed
+
+⚠️ **NINE OF TWENTY-TWO CONCEPTS ASKED FOR A ROUTE THEY HAD NO TIME TO RUN**, and nothing
+failed — which is why it took a direct check to find. The dropback decides how many
+checkpoints a play has, and a route breaking at checkpoint 4 on a three-checkpoint play
+NEVER REACHES ITS PEAK. Dagger and Flood, the two go-route shot plays, were both in that
+set: the go breaks at 4 and the play had 3, so the receiver was capped at 0.78 development
+times the 0.80 deep separation penalty and was never actually open. The quarterback was
+correctly declining to throw a ball that could not be completed.
+
+The drop is now taken from the concept's LATEST BREAK, floored by the authored rhythm.
+⚠️ **From the break, NOT the deepest tier** — the distinction an earlier attempt missed,
+which put 17 of 22 plays on a long drop and took sacks to 5.02%. Break time is not depth:
+a curl is a long route breaking at 3, a drag a medium one breaking at 2, a comeback a long
+one needing the deepest drop in the book.
+
+⚠️ **AND THAT MADE THE BOOK ALL LONG DROPS, so it needed more quick game.** Once every
+concept must cover its slowest route, a book of 10-12 yard concepts is a book of seven-step
+drops — and dropback depth feeds the rush differential directly, so it surfaced as a
+league-wide sack rate on BOTH arms. Four quick-game concepts (Snag, Bubble, Hitches,
+Crossers) were ADDED rather than the intermediate concepts being distorted into something
+they are not. 28 concepts, 39% quick game.
+
+`DEGRADE_BASE` re-derived a second time as a result: deeper drops mean more checkpoints,
+more checkpoints mean more chances to degrade, and the identical 0.20 that produced 3.93%
+before produced 5.06% after. It is a per-checkpoint rate and the checkpoint count is not
+fixed — **anything that changes the drop distribution has to re-derive it.**
+
+Landed: throwaways 3.45%, sacks 4.19% against the engine arm's 4.01%, long+deep share
+6.6-7.5% against ~6.3% before the fix.
+
+⚠️ **STILL SHORT OF THE ENGINE**: the long+deep share of throws runs ~6.6-7.5%
 against the engine's ~10.5%, with explosive plays and scoring down in proportion. Some of
 that is correct — the engine has NO timing model, so it throws deep whenever the play calls
 for it, while the layer models a quarterback taking what is actually there. But not all of

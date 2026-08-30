@@ -77,7 +77,14 @@ DEGRADE_PIVOT = -17.0      # measured median rush differential
 # constant tracks the decision timing; it is not a feel dial.
 #
 #   0.20 -> 3.93%    0.23 -> 4.43%    0.26 -> 5.12%   (engine arm: 3.97-4.08%)
-DEGRADE_BASE = 0.20        # per-checkpoint degrade chance at a typical matchup
+#
+# ⚠️ RE-DERIVED AGAIN once the drop was made to cover each concept's latest-breaking route.
+# Deeper drops mean MORE checkpoints, and more checkpoints mean more chances to degrade, so
+# the identical 0.20 that produced 3.93% then produced 5.06% after. The constant is a
+# per-checkpoint rate and the number of checkpoints is not fixed — anything changing the
+# drop distribution has to re-derive it.
+#   0.13 -> 2.70%    0.16 -> 3.62%    0.19 -> 4.19%   (engine arm: 4.01-4.31%)
+DEGRADE_BASE = 0.19        # per-checkpoint degrade chance at a typical matchup
 # ⚠️ The differential spans ~100 points, so a steep slope saturates the clamps and pass
 # rush quality stops mattering — the exact failure the sack curve had when its cap was
 # dropped. 0.008 gives roughly ±0.3 across the real range without pinning.
