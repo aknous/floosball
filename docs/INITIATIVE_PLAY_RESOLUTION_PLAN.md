@@ -692,5 +692,30 @@ receiver entering his area — are per-round as normal.
    against the clamp and the rep constant could be moved 0.14 → 0.26 with no effect at all.
    And **the depth inverted twice** — first by leaving the drop out of the timing, then by
    making the rusher's arc a MULTIPLE of the distance instead of a fixed detour.
-3. **Coverage as held actions.** Zone becomes real. Defensive skills get their home.
+3. ~~Coverage as held actions.~~ ✅ **BUILT** — `coverage.py`, `test_coverage.py`, consumed
+   by nothing. The jam, the mirror, press-versus-off, the zone's held action, and the ball
+   in the air.
+
+   **⚠️ THE CLAIM IT HAD TO EARN: that the depth gradient falls out of geometry rather than
+   from `routes.SEPARATION_BY_TIER`, a table hand-tuned to stop deep passes completing at
+   61.7%.** Over 8,000 sampled routes at real attribute spreads:
+
+   | band | this model | engine native | the hand-tuned table |
+   |---|---|---|---|
+   | short | 65.9 | 59.4 | 59.5 |
+   | medium | 61.9 | 59.5 | 57.4 |
+   | long | 56.6 | 58.5 | 52.3 |
+   | deep | **48.6** | **61.4** | 49.9 |
+   | league mean | 58.5 | 59.4 | — |
+
+   It reproduces the table it would replace, at the right league mean, from distance and
+   time. The engine's NATIVE column is the defect: flat, with the deep band the MOST open.
+
+   ⚠️ **AND THE GRADIENT DOES NOT COME FROM COVERAGE.** A first version measured at each
+   route's own break and came out FLAT (88.4 / 88.3 / 87.0 / 87.9) — the mirror is
+   SYMMETRIC, so a quicker receiver pulls away, a better defender claws back, and neither
+   wins on average. **There is no depth effect in coverage alone.** The asymmetry is the
+   BALL FLIGHT: a deep ball hangs nearly two rounds while the defender keeps taking turns,
+   and a screen does not. The mechanism lives in `separationAtCatch`, not in the coverage.
+
 4. **Everything else**, only once 2 and 3 measure at least as well as the control.
