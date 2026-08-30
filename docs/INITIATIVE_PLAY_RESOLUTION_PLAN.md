@@ -667,8 +667,30 @@ receiver entering his area — are per-round as normal.
    `BREAK_LATERAL_YARDS` is signed relative to the receiver's OWN side, which a first pass
    got wrong: `across` was positive and sent a drag from the right hash to lateral 23,
    running him off the field instead of across it.
-2. **Initiative for the PASS RUSH only.** The narrowest slice that fixes the sack, which is
-   the concrete open defect. Rushers and blockers take turns; a sack is a rusher arriving.
-   A/B against the current sack rate.
+2. ~~Initiative for the PASS RUSH only.~~ ✅ **BUILT** — `rush.py`, `test_rush.py`, consumed
+   by nothing. **The design's most falsifiable claim holds: a turn loop produces a realistic
+   sack rate with no `calculateSackProbability` and no pocket-state abstraction.**
+
+   Driven by the sim's own harvested inputs over 2,456 dropbacks:
+
+   | | arc 11 (landed) | arc 9 | the sim today | real football |
+   |---|---|---|---|---|
+   | sacks | 4.76% | 6.47% | 4.36% | ~7% |
+   | pressure | 39.3% | 39.0% | **no concept** | ~35% |
+   | pressure → sack | 12% | 17% | n/a | ~20% |
+   | by rush quality | 3.6/4.3/6.8 | 4.6/5.4/10.4 | flat | — |
+
+   ⚠️ **LANDED ON THE SIM'S OWN RATE DELIBERATELY** — the point of this step is to prove the
+   MECHANISM, not to rebalance, so the sack rate is unchanged and only its CAUSE differs.
+   One physically meaningful constant produces real-football numbers instead; that is a
+   balance decision and it is the owner's.
+
+   ⚠️ **THREE FAULTS FOUND WHILE BUILDING, all recorded in the module and pinned by tests.**
+   An engaged rusher spending his whole round on the rep meant every sack came from an
+   unblocked blitzer and an elite rush sacked LESS than a poor one. The rep chance centred
+   on an even matchup rather than the measured -17 differential, so nearly every real rep sat
+   against the clamp and the rep constant could be moved 0.14 → 0.26 with no effect at all.
+   And **the depth inverted twice** — first by leaving the drop out of the timing, then by
+   making the rusher's arc a MULTIPLE of the distance instead of a fixed detour.
 3. **Coverage as held actions.** Zone becomes real. Defensive skills get their home.
 4. **Everything else**, only once 2 and 3 measure at least as well as the control.
