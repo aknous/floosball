@@ -161,13 +161,15 @@ class ItProducesFootball(unittest.TestCase):
         """⚠️ The third band. If disruption and arrival collapse back into one event,
         conversion returns to its ~34% floor and no constant can pull it down."""
         rng = random.Random(31)
-        pressed = arrivals = 0
+        disrupted = reached = 0
         for _ in range(4000):
             r = _play(rng)
-            pressed += r['pressured']
-            arrivals += r['pressures']
-        self.assertGreater(pressed, arrivals * 1.3,
-                           'disruption and arrival have collapsed into one event')
+            disrupted += bool(r['pressured'])
+            reached += bool(r['pressures'])          # ⚠️ PLAYS, not arrivals: `pressures`
+        # counts events and can be >1 on a snap, so comparing it against a play count is
+        # comparing two different units and fails on a model that is working.
+        self.assertGreater(disrupted, reached * 1.3,
+                           f'disruption and arrival have collapsed: {disrupted} vs {reached}')
 
     def testProtectionMatters(self):
         self.assertGreater(_rate(seed=17, prot=66.0), _rate(seed=17, prot=94.0))
