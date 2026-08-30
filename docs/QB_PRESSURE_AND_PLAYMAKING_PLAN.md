@@ -1376,6 +1376,61 @@ exists to avoid.
 ⚠️ **NO ROUTE MAY BEAT BOTH COVERAGES**, asserted over the whole tree. A route that is good
 against everything is the same degenerate wearing a different hat.
 
+## YAC, and the deep-completion defect underneath it
+
+⚠️ **YAC WAS NOT THE FIRST PROBLEM.** Measured, air yards per COMPLETION were 6.26 against
+a real-world ~5.6 — already slightly HIGH — while yards per catch were 8.90 against ~11.2.
+So the whole Y/C gap was YAC (2.64 a catch against ~5.6), and the reason air-per-completion
+was inflated turned out to be a separate defect:
+
+| tier | before | after | NFL |
+|---|---|---|---|
+| short | 74.9% | 76.6% | ~72% |
+| medium | 66.9% | 69.3% | ~66% |
+| long | 60.3% | 65.4% | ~55% |
+| **deep** | **61.7%** | **48.9%** | ~38% |
+
+⚠️ **A 27-YARD THROW WAS COMPLETING ALMOST AS OFTEN AS A 9-YARD ONE.** `SEPARATION_BY_TIER`
+was set from intuition and left deep openness at 66.2 against short's 72.8 — 9% tighter for
+a ball travelling nine times as far.
+
+⚠️ **THE REALISED RATE RUNS ~9 POINTS ABOVE THE CATCH MODEL'S OWN NUMBER**, because the
+quarterback only throws deep when it looks there. That is correct and true of real
+quarterbacks, but it means the model must be tuned BELOW the target rather than at it.
+
+⚠️ **AND TIGHTENING ONE TIER PUSHES THROWS INTO THE OTHERS.** Suppressing deep alone took
+LONG completion UP from 60.3% to 68.4% — fewer deep throws, more long ones, and the
+quarterback cherry-picking the best of those looks. Tune the table as a whole.
+
+### The pairing
+
+`YAC_GATE_A`'s own comment says fixing YAC alone overshoots (measured once at 262-282
+passing yards and 43-47 points) and proposes paying for it by cutting ATTEMPTS via
+`FIRST_DOWN_RUN_WEIGHT`. There is a second way to buy the same room that does not touch the
+pass/run balance: **complete fewer of them.** Tighter downfield coverage removes completions
+instead of attempts and lands in the same place — "the same yards from fewer, longer
+completions", which is what that note asked for.
+
+| | engine | layer | NFL |
+|---|---|---|---|
+| throwaways | 0.03% | **4.76%** | 3-5% |
+| sacks | 3.58% | **4.03%** | ~4% |
+| completion | 67.92% | **64.55%** | ~65% |
+| points/team-game | 19.89 | **18.39** | ~18 |
+| passing yards | 256.4 | **240.9** | ~235 |
+| yards per catch | 9.16 | 9.05 | ~11.2 |
+| YAC share | 35.5% | 33.3% | ~50% |
+
+**The layer is now closer to real football than the engine on completion, points, passing
+yards and throwaways.**
+
+⚠️ **STILL OPEN, and both are sim-wide rather than layer defects** — the two arms sit within
+a point of each other on both. **Y/C 9.05 against 11.2** and **YAC share 33% against 50%**
+persist for the reason `constants.py` already records: the sim completes ~26.5 passes a
+game against a real ~23, so it gets similar total yards from more, shorter completions.
+Closing that needs pass VOLUME to fall, which is a clock and drive-length question.
+⚠️ Interceptions run light in the layer (0.30% against the engine's 0.62%).
+
 ### Still not built
 
 - ⚠️ **NO KICKOFF SKILLS ARE POSSIBLE**: there is no kickoff model in the engine at all.

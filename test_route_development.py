@@ -299,6 +299,16 @@ class CoverageHasAnOpinionAboutRoutes(unittest.TestCase):
         self.assertEqual(routes.coverageEdge('medium', 'man'), 1.0)
         self.assertEqual(routes.conceptEdge({}, 'zone'), 1.0)
 
+    def testDeepSeparationIsMUCHHarderNotSlightlyHarder(self):
+        """⚠️ The first values were set from intuition and were far too shallow — they left
+        deep openness at 66.2 against short's 72.8, 9% tighter for a throw travelling nine
+        times as far, and deep passes completed 61.7% against a real-world ~38%. A 27-yard
+        ball completing nearly as often as a 9-yard one is why air yards per COMPLETION came
+        out above the NFL while yards per CATCH came out far below it."""
+        d = routes.SEPARATION_BY_TIER
+        self.assertLess(d['deep'], 0.70, f'deep separation is too easy: {d}')
+        self.assertGreater(d['short'] - d['deep'], 0.30, f'the gradient is too flat: {d}')
+
     def testSeparationIsHarderTheDeeperYouGo(self):
         """⚠️ Measured flat before this existed — short 59.4 / medium 59.5 / long 58.5 /
         DEEP 61.4, with the deep band the MOST open of all."""

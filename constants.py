@@ -1402,14 +1402,22 @@ YAC_TIER_CAPS = {
     'long':   {'pass': 6, 'bFail': 12, 'house': 14},
     'deep':   {'pass': 6, 'bFail': 15, 'house': 14},
 }
-YAC_GATE_A_BASE = float(_os.environ.get('FLOOS_YAC_BASE', '22'))
-YAC_GATE_A_CAP = float(_os.environ.get('FLOOS_YAC_CAP', '45'))
+# ⚠️ RAISED, AND PAIRED WITH TIGHTER DOWNFIELD COVERAGE rather than with fewer attempts.
+# The note above is right that fixing YAC alone overshoots yards and scoring — measured
+# once at 262-282 passing yards and 43-47 points — and it proposed paying for it by cutting
+# attempts via FIRST_DOWN_RUN_WEIGHT. There is a second way to buy the same room that does
+# NOT touch the pass/run balance: complete FEWER of them. Deep passes were completing 61.7%
+# against a real-world ~38%, so tightening `routes.SEPARATION_BY_TIER` removes completions
+# instead of attempts and lands in the same place — "the same yards from fewer, longer
+# completions", which is what that note asked for.
+YAC_GATE_A_BASE = float(_os.environ.get('FLOOS_YAC_BASE', '30'))
+YAC_GATE_A_CAP = float(_os.environ.get('FLOOS_YAC_CAP', '56'))
 YAC_GATE_A_FAIL_CAP = int(_os.environ.get('FLOOS_YAC_FAILCAP', '3'))
 # throwQuality -> YAC multiplier. Average league throw quality is ~66.6, so the
 # 60-79 band is the one that matters most for league-wide YAC.
 YAC_THROW_MULT = {
     'elite': float(_os.environ.get('FLOOS_YACM_ELITE', '1.0')),   # >= 80
-    'good': float(_os.environ.get('FLOOS_YACM_GOOD', '0.75')),    # 60-79
+    'good': float(_os.environ.get('FLOOS_YACM_GOOD', '0.85')),    # 60-79
     'poor': float(_os.environ.get('FLOOS_YACM_POOR', '0.45')),    # 40-59
     'bad': float(_os.environ.get('FLOOS_YACM_BAD', '0.20')),      # < 40
 }

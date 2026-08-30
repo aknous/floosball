@@ -284,7 +284,20 @@ for _name, _spec in ROUTE_TREE.items():
 # is why the throw bar kept having to move. If everyone is ~59 open whatever they run, then
 # somebody is always open, and the only lever left to produce a throwaway is the bar
 # itself. The bar was standing in for coverage.
-SEPARATION_BY_TIER = {'short': 1.00, 'medium': 0.96, 'long': 0.88, 'deep': 0.80}
+# ⚠️ THE FIRST VALUES WERE SET FROM INTUITION AND WERE FAR TOO SHALLOW. Measured, they left
+# deep openness at 66.2 against short's 72.8 — 9% tighter for a throw travelling nine times
+# as far — and deep passes completed 61.7% against a real-world ~38%. A 27-yard ball
+# completing nearly as often as a 9-yard one is why air yards per completion came out ABOVE
+# the NFL (6.26 against ~5.6) while yards per catch came out far below it.
+#
+# ⚠️ The realised rate runs ~9 points ABOVE the catch model's own number because the
+# quarterback only throws deep when it looks there, which is correct and is true of real
+# quarterbacks too — so the model has to be tuned below the target, not at it.
+# ⚠️ TIGHTENING ONE TIER PUSHES THROWS INTO THE OTHERS, so the realised rates do not move
+# independently. Suppressing deep alone took LONG completion UP from 60.3% to 68.4% — the
+# quarterback threw deep less, threw long more, and cherry-picked the best of those looks.
+# Tune the table as a whole and re-measure every row.
+SEPARATION_BY_TIER = {'short': 1.00, 'medium': 0.92, 'long': 0.74, 'deep': 0.55}
 
 
 # ⚠️ COVERAGE HAD NO OPINION ABOUT ROUTES, only about depth. A comeback and a dig were the
