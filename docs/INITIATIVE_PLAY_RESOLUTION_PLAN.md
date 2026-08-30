@@ -466,17 +466,61 @@ established finding that a kicker's skills are ABILITIES rather than saves ("the
 really a contest for their plays, they just do them or they don't") — his action is the
 kick, and its quality is his attributes.
 
-### ⚠️ A pattern worth naming: three flat stand-ins for one missing contest
+### ⚠️ A pattern worth naming: four flat stand-ins for one missing thing
 
 | today | what it stands in for |
 |---|---|
 | `calculateSackProbability`, a logistic over an attribute differential | a rusher beating a blocker |
 | `FG_BLOCK_CHANCE` / `PUNT_BLOCK_CHANCE`, flat percentages | the same rusher, on a kick |
 | `YAC_TIER_CAPS`, a bounded draw | a pursuer failing to make the tackle |
+| `RUN_CONCEPTS[*].deception` + `PRESNAP_CONCEPT_DISGUISE` | how long the exchange takes |
 
-Three different-looking constants, one missing thing: **nobody is contesting anything over
-time.** That is the case for the whole design in one table, and it is why the model keeps
-absorbing hand-tuned numbers rather than adding to them.
+Four different-looking constants, one missing thing: **nobody is contesting anything over
+time.** (The fourth is the same absence seen from the other side — it stands in for missing
+TIME rather than a missing contest.) That is the case for the whole design in one table, and
+it is why the model keeps absorbing hand-tuned numbers rather than adding to them.
+
+## A run's exchange time varies by concept — and `deception` already IS that time
+
+**Owner, 2026-08-30: "for runs, they can vary. How quickly does the runner get the ball?
+There are different run play types."** Right, and the exchange is to a run exactly what
+`breaksAt` is to a route: the round on which the carrier becomes live.
+
+⚠️ **AND THE SIM ALREADY ENCODES IT, UNDER A NAME THAT HIDES WHAT IT IS.** `RUN_CONCEPTS`
+carries a `deception` value per concept, and sorted by it the concepts come out in exactly
+the order of how long the exchange takes:
+
+| concept | deception | what the exchange actually is |
+|---|---|---|
+| sneak | 0.00 | instant — he already has it |
+| power | 0.10 | immediate handoff at the line |
+| sweep | 0.40 | a pitch, then get outside |
+| counter | 0.70 | a false step, then back |
+| draw | 0.80 | the quarterback drops back FIRST, then hands it |
+
+**Monotonic, across five independently authored concepts.** The same validation the route
+tree gave: a hand-tuned constant and a physical quantity agreeing without being made to.
+
+⚠️ **BECAUSE DECEPTION AND EXCHANGE TIME ARE THE SAME THING.** A run is deceptive precisely
+BECAUSE it takes longer to develop and looks like something else while it does. `deception`
+is not a property of the play that happens to correlate with its timing — it IS its timing,
+measured on the wrong axis.
+
+⚠️ **SO THE DISGUISE STOPS BEING A PENALTY AND BECOMES THE TRUTH.** `PRESNAP_CONCEPT_DISGUISE
+= {'draw': 0.24}` currently docks the defense's read when a draw is called. Under initiative
+there is nothing to dock: the quarterback really does drop back, the defense's pass read is
+**CORRECT** for those rounds, and it is wrong only later. The defense is not fooled by a
+modifier, it is fooled by the play.
+
+That is a fourth stand-in, and of a different kind from the other three — those substitute
+for a missing CONTEST, this one substitutes for missing TIME.
+
+### What it means for the first round
+
+A run does not have one answer; it has five. `sneak` and `power` put the carrier live
+immediately, which is what the existing three gates already assume. `draw` gives the defense
+two rounds of a pass look before a carrier exists at all — which is also why a draw beats a
+hard rush, arrived at without a `blitz: 0.45` edge term to say so.
 
 ## The trigger vocabulary
 
@@ -565,8 +609,8 @@ wallpaper Part II exists to avoid. Non-skill reactions — a zone defender trigg
 receiver entering his area — are per-round as normal.
 
 ### Still genuinely open
-- **How does the run's first round work?** A pass has a snap-to-drop structure; a handoff is
-  instant, so the carrier may simply start live. The three gates suggest it already does.
+- ⚠️ ~~How does the run's first round work?~~ **SETTLED (owner): it VARIES by run concept.**
+  See below — and the concepts already encode it under another name.
 - ⚠️ ~~Does the kicker ever take a turn?~~ **SETTLED (owner): kicks are IN, and the kick
   itself is turn 2.** See below — the draft had this backwards.
 - ⚠️ **Do the two sides ALTERNATE, or does each resolve as a block?** The phase order drafted
