@@ -1264,10 +1264,42 @@ silently retuned the whole offense. `test_route_development.py` pins the eight t
 | explosive plays | 2.18 | 2.15 |
 | long/deep share | 15.3 / 2.3 | 16.5 / 1.8 |
 
-⚠️ **DEEP CALLS ARE STILL LIGHT AT 5% AGAINST ~9%.** The base table asks for 8% on first
-down, so something in the modifier layers is suppressing it further — that is the next
-thread if a deeper league is wanted, and it is a caller question rather than a quarterback
-one.
+### Nothing was suppressing deep — the table was not asking for it
+
+⚠️ **CHECKED RATHER THAN ASSUMED, and the suspects were all innocent.** Traced through the
+whole modifier chain, deep loses **0.9 of a point** in total (7.3% -> 6.4% of pass weight),
+and every stage after `_applySituationalMods` is flat to two decimals. **98.6%** of pass
+calls come through the weighted path, and the realised rate tracks the weight.
+
+⚠️ **Weather measured EXACTLY 1.000 and never once below it.** `deepPassChance` is the
+obvious suspect — the weather file shipped as 92% penalties with that key lowered in 32 of
+32 conditions — and it does nothing here, because the harness runs at a zero anomaly dial.
+It WOULD bite in a live league with storms, so this is a fact about the measurement, not an
+all-clear for the key.
+
+The table simply was not asking. Third-and-short and second-and-short legitimately carry
+almost no deep, so the blend lands well under whatever first down says. Deep weights raised
+across the rows, **pass totals held constant again**:
+
+| called | original | after reshape | after deep raise | NFL |
+|---|---|---|---|---|
+| short | 42% | 42% | **41%** | ~40% |
+| medium | 42% | 31% | **28%** | ~30% |
+| long | 14% | 22% | **22%** | ~22% |
+| deep | 3% | 5% | **9%** | ~9% |
+
+Dropbacks with three or more checkpoints: **16.7% -> 31.6%**.
+
+⚠️ **AND THE COST IS COMPLETION PERCENTAGE, WHICH IS CORRECT.** A deeper passing game
+completes less: the layer falls to 64.2% against the engine's 67.6%, and **64% is closer to
+real football than 67.6% is**. Explosive plays rise (2.45 against 2.23) and the long/deep
+share of throws reaches 17.1 / 3.0.
+
+⚠️ **OPEN, AND AN OWNER CALL RATHER THAN A BUG**: scoring sits at 16.59 a team against the
+engine's 18.06. That is the price of a deeper, less-completed passing game under the sim's
+current YAC and completion model, and it is the same shape of decision as the compression
+question — a more realistic distribution that scores less. `LEAGUE_COMPRESSION_MEAN` is the
+documented dial if the scoring level matters more than the shape.
 
 ⚠️ **THE PASSING CALIBRATION WAS OPEN AND HAS NOW HAD ITS PASS.** Real concepts distribute
 openness far better than a random route did — a quarterback nearly always has something on
