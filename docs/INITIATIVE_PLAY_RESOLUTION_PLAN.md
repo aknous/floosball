@@ -144,6 +144,58 @@ route, spend a skill — or HOLDS, declaring a trigger: *when a receiver enters 
 what makes a disguise cost something, what makes play-action work, and what a bite on a
 false trigger actually is. Without a cost, everyone holds everything.
 
+### Speed IS movement, and it makes the timing derivable
+
+⚠️ **Owner, 2026-08-30: "attributes like speed map directly onto the spatial aspect. Speed
+determines how far a player can move per turn."** This is what makes the spatial model earn
+its place rather than being bookkeeping — and it has a consequence worth checking before
+anything is built, so it was checked.
+
+**Anchor:** a seven-step drop is ~3 seconds and yields four checkpoints, so a round is
+~0.75s. An NFL receiver runs ~9 yd/s at speed, a slow one ~7.5 — so **~6.75 yards a round**
+for a fast player and ~5.6 for a slow one. ⚠️ That anchor is a starting point to validate,
+not a measurement.
+
+**Tested against the hand-authored route tree — path length divided by yards-per-round,
+against the `breaksAt` that was authored by hand from a football reference:**
+
+    19 routes, 14 where speed-derived timing MATCHES the authored break (74%)
+    and not one of the five misses is off by more than a single round.
+
+Two independent methods — one hand-authored from a route reference, one derived from
+distance and speed — agreeing on three-quarters of a nineteen-route tree is the strongest
+evidence yet that the spatial model is describing something real.
+
+⚠️ **SO `breaksAt` SHOULD BECOME DERIVED, AND PER-PLAYER.** The authored table cannot express
+the thing that matters most: a FAST receiver reaches his break sooner than a slow one, on
+the same route. Under movement-per-round that is automatic, and `speed` stops being a
+modifier on a yardage draw and becomes the thing it actually is.
+
+⚠️ **PATH LENGTH IS NOT DEPTH**, and this is where the owner's route reference pays off a
+second time. A comeback runs deeper than the point it is caught at; a drag runs mostly
+sideways; a screen runs nowhere. The reference lists a DIRECTION for every route — inside,
+sideline, horizontal — which is exactly the missing term, and it was not captured when the
+tree was built.
+
+⚠️ **AND THE FIVE MISSES ARE ALL ONE FAMILY: routes with a STOP or a double move.** Hitch and
+comeback both come back to the ball and both derive one round FAST; wheel and post-corner
+both change direction twice and derive one round SLOW. That says path length alone is not
+enough — a turn costs time — which is a refinement the model needs and which the misses
+located precisely. (`seam` misses for a different reason: it never breaks at all, it is a
+race, so "break" is the wrong concept for it and for `go`.)
+
+### ⚠️ And separation stops being a rating contest
+
+If both players move by speed each round, openness is EMERGENT DISTANCE — the receiver got
+further than the defender could close — rather than a computed contest between
+`routeRunning` and a coverage rating.
+
+That would replace `calculateReceiverOpenness` and, notably, the `SEPARATION_BY_TIER` table
+added this session to stop deep passes completing at 61.7%. **That table is a hand-tuned
+stand-in for geometry**: a deep route is harder to complete because the defender has more
+rounds to close, which is a fact about distance and time and does not want a per-tier
+constant at all.
+
 ### Spatial awareness
 
 The smallest model that carries zone coverage, not a full field simulation.
