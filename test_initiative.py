@@ -127,27 +127,40 @@ class TheDropIsDerivedNotHandSet(unittest.TestCase):
 
 
 class ItProducesFootball(unittest.TestCase):
-    """Measured over 12,000 composed dropbacks on a seed NOT used for tuning:
+    """Measured over 15,000 composed dropbacks on a seed NOT used for tuning:
 
-        sacks          6.94%   (real ~7%,  sim today 4.36%)
-        pressure      33.50%   (real ~35%, sim today has NO concept of it)
-        press->sack    20.7%   (real ~20%)
+        sacks           6.75%   (real ~7%,  sim today 4.36%)
+        pressure       33.76%   (real ~35%, sim today has NO concept of it)
+        pressure->sack  20.0%   (real ~20%)
+        completions     67.6%   (real ~65%, sim today 73.5%)
+        interceptions   1.99%   (real ~2.3%, sim today 0.45%)
 
-    ⚠️ ALL THREE AT ONCE, which the model it would replace cannot do — `calculateSackProbability`
+    ⚠️ FIVE AT ONCE, which the model it would replace cannot do: `calculateSackProbability`
     is a single curve with no notion of pressure, so the RELATIONSHIP between pressure and
     sacks cannot be right or wrong there, only absent.
 
-    ⚠️ IT TOOK A THIRD BAND TO GET THERE, not tuning. While "pressure" and "a rusher in his
-    lap" were the same event, every pressure demanded an escape and conversion was pinned at
-    1 - escape^arrivals (~34%) whatever the escape chance was — 0.80 to 0.96 moved it 50.6%
-    to 30.0% and no further. Most real pressure never reaches the quarterback: it hurries the
-    throw and is gone.
+    ⚠️ THE SACK RATE IS AN OUTPUT AND HAD TO BE RE-DERIVED TWICE. It was right at 6.94%,
+    then the forced throw landed and took it to 3.69% without anything in the pass rush
+    changing -- plays that used to end with the quarterback on the ground now ended with a
+    bad ball. The fix was the ESCAPE chance, not the rusher's arc: shortening the arc buys
+    the sacks back but runs pressure to 57%, which prices the whole rush off one number
+    again. Tune the term the forced throw actually competes with.
+
+    ⚠️ IT DISCRIMINATES ON BOTH SIDES: pass rush 3.25 / 6.78 / 9.97, and quarterback pocket
+    presence 8.78 / 6.91 / 3.41 -- the second of which the sim has no concept of at all.
     """
 
     def testPassRushQualityDiscriminates(self):
         poor = _rate(seed=9, rushRating=68.0)
         elite = _rate(seed=9, rushRating=94.0)
         self.assertGreater(elite, poor * 1.5, f'flat rush: {poor:.3f} vs {elite:.3f}')
+
+    def testPocketPresenceMattersAsMuchAsTheRush(self):
+        """⚠️ Nearly 3x across the range, and the sim has nothing like it -- today no
+        attribute of the quarterback affects whether he is sacked."""
+        poor = _rate(seed=41, qbPresence=66.0)
+        elite = _rate(seed=41, qbPresence=96.0)
+        self.assertGreater(poor, elite * 1.8, f'{poor:.3f} vs {elite:.3f}')
 
     def testPressureIsInTheRightBand(self):
         rng = random.Random(21)

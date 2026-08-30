@@ -36,7 +36,13 @@ INITIATIVE_SPREAD = 6.0
 # how often a rusher arrives times how often the quarterback fails to deal with it, and
 # tuning it directly would just restore the flat constant this whole model replaces.
 ESCAPE_PIVOT = 80.0
-ESCAPE_AT_PIVOT = 0.90
+# ⚠️ RE-DERIVED AFTER THE FORCED THROW LANDED, and the earlier 0.90 was correct for a model
+# where a pressured quarterback had no way out. Once he could throw it away badly, plays
+# that used to end with him on the ground ended with a bad ball instead and sacks fell
+# 6.94% -> 3.69%. The temptation is to shorten the rusher's arc to buy them back; that runs
+# pressure to 57% and prices the whole rush off one number again. The escape is the right
+# dial because it is the term the forced throw actually competes with.
+ESCAPE_AT_PIVOT = 0.72
 ESCAPE_SWING = 0.011
 ESCAPE_RUSHER_SWING = 0.006
 ESCAPE_FLOOR = 0.04
