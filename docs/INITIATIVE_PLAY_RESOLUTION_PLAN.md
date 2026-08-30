@@ -112,10 +112,11 @@ the decisions legible and the tuning tractable.
     0.45 ms per play, 0.07 s per game, a full 28-week season in 0.5 min
     at 10x per-play cost: 5.4 min      at 30x: 16.2 min
 
-22 players x 4 checkpoints is ~88 decisions where there are now ~5, so ~20x is the honest
-estimate — a season in ~11 minutes offline, and in production games run on a real-time
-schedule where per-play cost is irrelevant. ⚠️ The cost lands entirely on the offline tuning
-harnesses, which is worth knowing but is not a blocker.
+⚠️ **AND THE ESTIMATE IS HALF WHAT THE FIRST DRAFT ASSUMED**, because it is five a side and
+not eleven: ten players x four checkpoints is ~40 decisions where there are now ~5, so ~10x
+rather than ~20x. **A full season in about five and a half minutes offline**, and in
+production games run on a real-time schedule where per-play cost is irrelevant. The cost
+lands entirely on the offline tuning harnesses.
 
 ### Recalibration IS the constraint
 
@@ -130,13 +131,32 @@ codebase already uses: **build it behind a flag and A/B it**, exactly as
 `POCKET_CHECKPOINTS_ENABLED` did. The current resolution stays the control arm until the
 new one measures at least as well on the rates that are already pinned.
 
-### Do NOT give all 22 players a meaningful turn
+### It is FIVE a side, not eleven — and that changes the shape of the problem
 
-⚠️ Most players on most snaps are doing nothing that matters — a backside receiver running a
-clear-out, a guard with nobody over him. If every one takes a real decision the system is
-both slow and illegible, and the interesting acts drown. **The default must be "continue
-your assignment", costing nothing and producing no output**; an ACTION is the exception and
-therefore the thing worth showing.
+⚠️ **A FIRST DRAFT OF THIS PLAN WORRIED ABOUT 22 PLAYERS AND WAS WRONG** (owner, 2026-08-30:
+"there's only 5 players on each side, we're not modeling a full 11 positions"). The roster
+is `qb, rb, wr1, wr2, te, k`, and the defense is DERIVED from the same five —
+QB→S, RB→LB, WR→CB, TE→DE, with the kicker not playing defense at all.
+
+**Ten players, and at most four checkpoints: forty decision points, not eighty-eight.**
+
+That is not merely smaller, it is a different problem. ⚠️ **THERE IS NO PLAYER DOING
+NOTHING.** The draft's caution — most of the field is a backside receiver on a clear-out or
+a guard with nobody over him, so the default must be "continue your assignment" — is an
+eleven-man concern and does not apply. With five a side every player is involved on every
+snap, so **every one of them can have a real turn**, which is what makes the design
+tractable rather than aspirational.
+
+The legibility concern survives in a different form: the constraint is not how many
+DECISIONS are taken but how many are NARRATED. Forty decisions a play must not become forty
+lines in the feed — the same rule the pre-snap commentary already lives under (at most one
+line per snap, and only on a state CHANGE or a decision).
+
+⚠️ And it makes the pass-rush slice genuinely small: a base rush is ONE defender (the DE,
+from the tight end) against the line, with blitz packages adding the LB or S, and the RB and
+TE staying in to block when they are not running a route — which the playbook already
+encodes as `te: None`. One to three rushers against one to three blockers is a contest that
+can be built and measured in isolation.
 
 ---
 
@@ -148,8 +168,10 @@ therefore the thing worth showing.
    no equivalent, and the three gates may already be the answer.
 3. **What triggers exist?** The trigger vocabulary is the whole expressiveness of the held
    action, and too rich a set is unmeasurable while too thin a set makes zone trivial.
-4. **Does the quarterback still walk his progression?** The progression model is new and
-   works; initiative must absorb it rather than replace it.
+4. ~~Does the quarterback still walk his progression?~~ **SETTLED (owner): it survives and
+   folds in.** Initiative absorbs the progression rather than replacing it — the read order
+   is what the quarterback is doing on HIS turn, and the checkpoints it already walks are
+   the same checkpoints everyone else is now acting on.
 5. **Where does the existing skill catalogue attach?** 21 skills exist with owners and a
    save mechanic. They should become ACTIONS, which is a clean mapping — but the post-loss
    save ("lose the rep, then spend the skill") may need rethinking when a rep is a turn.
