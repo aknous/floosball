@@ -251,6 +251,54 @@ Three consequences, each of which stops a break being an automatic score:
   down", it is "can he get to a point on the path in time".
 - **A missed angle is a real, legible mistake** — and the thing a big play should be made of.
 
+### ⚠️ AND MAN COVERAGE DOES NOT START AS A FOOTRACE — it starts with contact
+
+**Owner, 2026-08-30: "man on man coverage isn't immediately a foot race, there's always some
+contact in the first 5 yards."** Checked: there is **no press, jam or release concept
+anywhere in the engine**. Coverage is MAN / ZONE / MATCH with no physical contest at the
+line at all, so the first thing that happens in real man coverage is the one thing the sim
+has never modelled.
+
+⚠️ **THIS IS MOST OF THE ANSWER TO THE CLOSING PROBLEM.** A defender does not stay with a
+faster receiver by running with him — he never could, per the measurement above. He stays
+with him by **disrupting the release**. Contact in the first five yards is how a slower man
+covers a quicker one, and its absence is why the model above collapses into a footrace
+nobody can win.
+
+### ⚠️ The currency of the jam is TIME, not speed
+
+This is the part that makes it fit the initiative model exactly. A won jam should NOT reduce
+the receiver's speed — it should cost him a **ROUND**. His break slips by one, and the
+quarterback's progression arrives at that read before the receiver does.
+
+That is precisely how coverage works in real football: the throw is on time and the receiver
+is not. And it is the same unit the whole system already trades in, so it needs no velocity
+model, no acceleration curve, and no second set of numbers.
+
+### Press versus off becomes a real choice with a real trade
+
+The current model cannot express it at all. Under a jam it falls out:
+
+- **PRESS** — contest the release. Win and his timing is broken. ⚠️ **Lose and he is behind
+  you, and the footrace problem now applies FROM A LOSING START — which is correct**, and is
+  exactly what a beaten press looks like.
+- **OFF** — concede the quick throw, keep everything in front, never risk the double move.
+
+That is a genuine risk/reward the defense currently has no way to take, and it deepens the
+man/zone distinction well past the openness multipliers in `routes.coverageEdge`. ⚠️ **A
+zone defender does not jam** — he has an area, not a man — which is a third real difference
+between the coverages rather than a fourth multiplier.
+
+### Where it puts attributes and skills
+
+`power` on both sides of the line of scrimmage, and `discipline` for the defender staying
+square — the same pairing that already resists a runner move, reused rather than invented.
+
+⚠️ **AND IT IS THE NATURAL HOME OF `stutter_step`.** That skill currently rescues a lost beat
+anywhere in a route, which is vague; **beating the jam IS a release move**, and it is the
+single most specific thing it could attach to. The same refinement the other skills got when
+they were given situations of their own — `jump_cut` at gate one, `toe_tap` at the sideline.
+
 ### ⚠️ A spatial model is far MORE sensitive to league compression than the current one
 
 `LEAGUE_COMPRESSION_FACTOR` at 0.45 pulls speed from a raw 55-100 into an in-game 71-91.
