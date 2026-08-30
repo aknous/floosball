@@ -36,7 +36,13 @@ import field as _field
 # in for the whole rush and with an arrival counted as a sack; against four rushers and a
 # real disruption band it is far too short. Re-derived over 6,000 composed dropbacks, this
 # is the length at which sacks, pressure AND pressure->sack all land at once.
-RUSH_ARC_YARDS = 14.0
+# ⚠️ RE-DERIVED ON REAL ROSTERS. 14.0 was fitted against synthetic attributes drawn as
+# independent gaussians spanning 55-99; the real league, after league compression, puts
+# mean rusher quality in a band of 73.1 to 86.3 -- roughly THREE TIMES narrower. Tuning
+# against a spread that does not exist is the exact failure `CLAUDE.md` records for the
+# sack curve, where a synthetic harness "reproduced neither the real mean nor the real tail
+# and ranked candidates differently".
+RUSH_ARC_YARDS = 12.5
 
 # How far behind the line the quarterback sets up, on top of his drop. He does not stop the
 # instant he stops backpedalling.

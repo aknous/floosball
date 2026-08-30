@@ -1,0 +1,138 @@
+"""Run the composed initiative play over REAL rosters instead of synthetic draws.
+
+    .venv/bin/python realroster_check.py
+
+⚠️ EVERY CONSTANT IN THE INITIATIVE BUILD WAS FIRST TUNED AGAINST SYNTHETIC ATTRIBUTES
+drawn as INDEPENDENT gaussians spanning 55-99. Real players are neither. Two things the
+synthetic draw got structurally wrong:
+
+  1. THE SPREAD. After league compression the real band of mean rusher quality is 72.9 to
+     86.9 -- roughly THREE TIMES narrower than the synthetic draw. `CLAUDE.md` records the
+     identical failure for the sack curve: a synthetic harness "reproduced neither the real
+     mean nor the real tail and ranked candidates differently". Re-deriving here moved the
+     rusher arc 14.0 -> 12.5 and the escape chance 0.72 -> 0.64.
+
+  2. CORRELATION. Real generation makes good players good at everything -- measured, the
+     mean |correlation| across 91 attribute pairs is 0.258, with speed x agility at +0.774.
+     Independent draws assume 0.000 and therefore overstate how far apart a good matchup
+     and a bad one really are.
+
+⚠️ AND TWO COLUMNS ARE NOT ON THE ATTRIBUTE SCALE AT ALL. `pressure_handling` (mean -0.3,
+range -10..+10) and `defensive_talent` (mean -2.8, range -15..+10) are SIGNED MODIFIERS,
+not 55-99 attributes -- the model was being fed both as if they were. `accuracy` and
+`arm_strength` are QB-only and read 0 for everyone else; `leg_strength` is kicker-only.
+Defensive attributes are DERIVED (floosball_player.py:1167+), not stored.
+"""
+import sqlite3, statistics as st, random, collections, sys
+sys.path.insert(0,'/Users/andrew/Projects/floosball')
+import initiative, coverage as cov
+from constants import LEAGUE_COMPRESSION_MEAN, LEAGUE_COMPRESSION_FACTOR
+
+POS={1:'QB',2:'RB',3:'WR',4:'TE',5:'K'}
+def compress(v):
+    """The engine plays at compressed attributes, not profile ones."""
+    return LEAGUE_COMPRESSION_MEAN + (v - LEAGUE_COMPRESSION_MEAN) * LEAGUE_COMPRESSION_FACTOR
+
+c=sqlite3.connect('/Users/andrew/Projects/floosball/data/floosball.db')
+c.row_factory=sqlite3.Row
+raw=[dict(r) for r in c.execute("""select p.position, p.team_id, a.* from players p
+  join player_attributes a on a.player_id=p.id where p.service_time!='Retired'""")]
+P=collections.defaultdict(list)
+for r in raw:
+    d={k:(compress(r[k]) if isinstance(r[k],(int,float)) and k in
+        ('speed','agility','power','accuracy','hands','instinct','focus','discipline',
+         'creativity','x_factor','blocking','route_running','vision','arm_strength')
+        else r[k]) for k in r.keys()}
+    # the real derivations (floosball_player.py:1167+)
+    d['cbCoverage']=0.4*d['speed']+0.3*d['agility']+0.2*d['instinct']+0.1*d['discipline']
+    d['cbTackling']=0.5*d['power']+0.3*d['speed']+0.2*d['discipline']
+    d['sCoverage'] =0.3*d['vision']+0.3*d['instinct']+0.2*d['agility']+0.2*d['focus']
+    d['passRush']  =0.4*d['power']+0.3*d['speed']+0.2*d['agility']+0.1*d['instinct']
+    P[POS[r['position']]].append(d)
+
+CONCEPTS={
+ 'flood':{'r':{'wr1':'go','wr2':'out','te':'flat'},'pat':3,'depth':5.0},
+ 'mesh':{'r':{'wr1':'drag','wr2':'drag','te':'corner'},'pat':2,'depth':3.0},
+ 'smash':{'r':{'wr1':'hitch','wr2':'corner'},'pat':2,'depth':5.0},
+ 'slants':{'r':{'wr1':'slant','wr2':'slant'},'pat':2,'depth':1.5},
+ 'deepshot':{'r':{'wr1':'post','wr2':'go'},'pat':3,'depth':7.0},
+}
+SLOTPOS={'wr1':'WR','wr2':'WR','te':'TE'}
+
+VERBOSE=False
+def run(n=16000, seed=90210):
+    rng=random.Random(seed)
+    o=collections.Counter(); pr=0; rows=[]
+    rq=collections.defaultdict(lambda:[0,0]); qbb=collections.defaultdict(lambda:[0,0]); samples=[]
+    for _ in range(n):
+        nm=rng.choice(list(CONCEPTS)); spec=CONCEPTS[nm]
+        qb=rng.choice(P['QB'])
+        recs={}
+        for slot,route in spec['r'].items():
+            pl=rng.choice(P[SLOTPOS[slot]])
+            recs[slot]={'route':route,'quickness':pl['agility'],'physicality':pl['power'],
+                        'instinct':pl['instinct'],'focus':pl['focus'],'hands':pl['hands'],
+                        'speed':pl['speed']}
+        rushers=[]
+        for j in range(4):
+            d=rng.choice(P['TE'] if j<2 else P['RB'])         # DE<-TE, LB<-RB
+            b=rng.choice(P['RB'])
+            rushers.append({'name':f'r{j}','rating':d['passRush'],'speed':d['speed'],
+                            'blocker':b['blocking']})
+        if rng.random()<0.25:
+            d=rng.choice(P['RB'])
+            rushers.append({'name':'b','rating':d['passRush'],'speed':d['speed'],'blocker':None})
+        covd={}
+        for slot in recs:
+            d=rng.choice(P['WR'] if slot!='te' else P['QB'])   # CB<-WR, S<-QB
+            covd[slot]={'coverage':d['cbCoverage'] if slot!='te' else d['sCoverage'],
+                        'physicality':d['power'],'instinct':d['instinct'],'focus':d['focus'],
+                        'speed':d['speed'],'ballSkills':d['hands'],
+                        'technique':rng.choice([cov.PRESS,cov.OFF]),'readChance':0.35,'closing':1.0}
+        r=initiative.resolve(
+            {'qb':{'instinct':qb['instinct'],'focus':qb['focus'],
+                   'poise':qb['focus']*0.5+qb['discipline']*0.5,   # real poise proxy
+                   'agility':qb['agility'],'accuracy':qb['accuracy']}},
+            {'rushers':rushers,'coverage':covd},
+            {'receivers':recs,'patience':spec['pat']}, spec['depth'], rng)
+        o[r['outcome']]+=1
+        if r['pressured']: pr+=1
+        if r['outcome']=='complete': rows.append((r['sepAtCatch'],r['yac'],r['airYards']))
+        rr=st.mean([x['rating'] for x in rushers])
+        samples.append((rr,r['outcome']=='sack'))
+        pres=qb['instinct']*.4+(qb['focus']*.5+qb['discipline']*.5)*.35+qb['agility']*.25
+        k='elite' if pres>84 else 'poor' if pres<78 else 'mid'
+        qbb[k][0]+=1; qbb[k][1]+=(r['outcome']=='sack')
+    # ⚠️ BAND ON THE ACTUAL SAMPLED SPREAD, not on a pool mean. Rushers are drawn from two
+    # different pools here, so a pivot taken from one of them mislabels the other.
+    vals=sorted(x[0] for x in samples)
+    lo,hi=vals[len(vals)//3],vals[2*len(vals)//3]
+    for rr,sk in samples:
+        b='poor' if rr<lo else 'elite' if rr>hi else 'mid'
+        rq[b][0]+=1; rq[b][1]+=sk
+    if VERBOSE: print(f"  rusher rating terciles: <{lo:.1f} | {lo:.1f}-{hi:.1f} | >{hi:.1f}"
+          f"   (spread {vals[0]:.1f} to {vals[-1]:.1f})")
+    return o,pr,rows,rq,qbb,n
+
+
+import rush, coverage as _c
+
+VERBOSE=True
+o,pr,rows,rq,qbb,n=run(n=18000,seed=777)
+att=o['complete']+o['incomplete']+o['interception']
+yac=[y for _s,y,_a in rows]
+print(f"\n=== REAL ROSTERS, re-tuned, n={n}, fresh seed ===\n")
+print(f"  {'':<17}{'REAL':>8}{'synth':>8}{'target':>8}{'sim':>8}")
+for lbl,v,syn,real,sim in (
+  ('sack %',100*o['sack']/n,6.04,7.0,4.36),
+  ('pressure %',100*pr/n,32.27,35.0,None),
+  ('press->sack',100*o['sack']/pr,18.73,20.0,None),
+  ('completion %',100*o['complete']/att,64.50,65.0,73.5),
+  ('INT % of att',100*o['interception']/att,2.25,2.3,0.45),
+  ('YAC mean',st.mean(yac),3.62,4.7,None),
+  ('yds/completion',st.mean([a+y for _s,y,a in rows]),12.79,11.2,None)):
+    sm=f"{sim:>8.2f}" if sim else f"{'-':>8}"
+    print(f"  {lbl:<17}{v:>8.2f}{syn:>8.2f}{real:>8.1f}{sm}")
+print("\n  sack% by PASS RUSH:  ", "  ".join(f"{b} {100*rq[b][1]/rq[b][0]:.2f}%" for b in ('poor','mid','elite') if rq[b][0]))
+print("  sack% by QB PRESENCE:", "  ".join(f"{b} {100*qbb[b][1]/qbb[b][0]:.2f}%" for b in ('poor','mid','elite') if qbb[b][0]))
+print("  synthetic claimed:    rush 3.25/6.78/9.97   presence 8.78/6.91/3.41")

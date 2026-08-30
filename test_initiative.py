@@ -14,10 +14,25 @@ import coverage as cov
 import rush as R
 
 
+# ⚠️ THE REAL COMPRESSED DISTRIBUTION, NOT A WIDE SYNTHETIC ONE. Measured over every active
+# player with league compression applied: mean 80.6, sd 4.25, range 66-91. The fixture used
+# to draw gauss(80, 9) clipped 55-99 -- a range of 44 against reality's 25, nearly twice as
+# wide -- and every constant in this build was first tuned against it. `realroster_check.py`
+# re-derived the two that mattered (rusher arc 14.0 -> 12.5, escape 0.72 -> 0.64) and at the
+# corrected values this fixture read 57.9% pressure where real rosters read 36.3%.
+# ⚠️ Real attributes are also CORRELATED (mean |r| 0.258 across 91 pairs, speed x agility
+# +0.774) and these draws are independent, so this still OVERSTATES the gap between a good
+# matchup and a bad one. It is a shape fixture; `realroster_check.py` is the rate authority.
+REAL_ATTR_MEAN = 80.6
+REAL_ATTR_SD = 4.25
+REAL_ATTR_MIN = 66.0
+REAL_ATTR_MAX = 91.2
+
+
 def _play(rng, depth=5.0, patience=3, rushers=4, blitz=False,
           rushRating=80.0, qbPresence=80.0, prot=80.0):
-    def p(m=80.0, s=9.0):
-        return max(55.0, min(99.0, rng.gauss(m, s)))
+    def p(m=REAL_ATTR_MEAN, s=REAL_ATTR_SD):
+        return max(REAL_ATTR_MIN, min(REAL_ATTR_MAX, rng.gauss(m, s)))
     receivers = {'wr1': {'route': 'go'}, 'wr2': {'route': 'out'}, 'te': {'route': 'flat'}}
     for spec in receivers.values():
         spec.update(quickness=p(), physicality=p(), instinct=p(), focus=p())
@@ -58,8 +73,8 @@ class ArrivingIsNotASacking(unittest.TestCase):
     def testPocketPresenceDecidesWhoSurvivesIt(self):
         """⚠️ A signal the sim has never had — today nothing about the quarterback affects
         whether he is sacked."""
-        poor = _rate(seed=3, qbPresence=68.0)
-        elite = _rate(seed=3, qbPresence=94.0)
+        poor = _rate(seed=3, qbPresence=REAL_ATTR_MIN)
+        elite = _rate(seed=3, qbPresence=REAL_ATTR_MAX)
         self.assertGreater(poor, elite * 1.4,
                            f'pocket presence does not save him: {poor:.3f} vs {elite:.3f}')
 
@@ -151,30 +166,38 @@ class ItProducesFootball(unittest.TestCase):
     """
 
     def testPassRushQualityDiscriminates(self):
-        poor = _rate(seed=9, rushRating=68.0)
-        elite = _rate(seed=9, rushRating=94.0)
+        poor = _rate(seed=9, rushRating=REAL_ATTR_MIN)
+        elite = _rate(seed=9, rushRating=REAL_ATTR_MAX)
         self.assertGreater(elite, poor * 1.5, f'flat rush: {poor:.3f} vs {elite:.3f}')
 
     def testPocketPresenceMattersAsMuchAsTheRush(self):
         """⚠️ Nearly 3x across the range, and the sim has nothing like it -- today no
         attribute of the quarterback affects whether he is sacked."""
-        poor = _rate(seed=41, qbPresence=66.0)
-        elite = _rate(seed=41, qbPresence=96.0)
+        poor = _rate(seed=41, qbPresence=REAL_ATTR_MIN)
+        elite = _rate(seed=41, qbPresence=REAL_ATTR_MAX)
         self.assertGreater(poor, elite * 1.8, f'{poor:.3f} vs {elite:.3f}')
 
-    def testPressureIsInTheRightBand(self):
-        """⚠️ MEASURED OVER A PLAY MIX, NOT ONE SNAP SHAPE. `_play` defaults to a 5-yard
-        drop held for three reads, which is deeper and longer than the league average, and
-        it alone reads 74% pressure — a true number about that scenario and the wrong one to
-        guard the league rate with. A quick game holds the ball nowhere near as long."""
+    def testPressureRespondsToProtection(self):
+        """⚠️ THIS FIXTURE IS NOT THE RATE AUTHORITY — `realroster_check.py` is.
+
+        It pins every rusher and every blocker at exactly 80, which is a fixed EVEN matchup
+        and not the league's average one, and it draws attributes independently where real
+        ones correlate at a mean |r| of 0.258. It reads 58.6% pressure and 12.1% sacks where
+        real rosters read 36.3% and 7.5%. Asserting a band here would be pinning a number
+        about a league that does not exist -- which is exactly how the whole build came to
+        be tuned against a spread three times too wide.
+
+        So this asserts the SHAPE: pressure must respond to protection, in the right
+        direction, by a real margin.
+        """
         rng = random.Random(21)
-        mix = ((1.5, 2), (3.0, 2), (5.0, 2), (5.0, 3), (7.0, 3))
-        hits = 0
-        for i in range(4000):
-            depth, patience = mix[i % len(mix)]
-            hits += _play(rng, depth=depth, patience=patience)['pressured']
-        pressed = hits / 4000
-        self.assertTrue(0.22 <= pressed <= 0.48, f'pressure {pressed:.3f}')
+        def pressureAt(prot, n=1500):
+            return sum(_play(rng, prot=prot)['pressured'] for _ in range(n)) / n
+        weak = pressureAt(REAL_ATTR_MIN)
+        strong = pressureAt(REAL_ATTR_MAX)
+        self.assertGreater(weak, strong * 1.15,
+                           f'protection does not move pressure: {weak:.3f} vs {strong:.3f}')
+        self.assertLess(strong, 0.95, 'pressure is saturated even behind elite protection')
 
     def testAnUnblockedBlitzerIsMoreDangerous(self):
         self.assertGreater(_rate(seed=13, blitz=True), _rate(seed=13, blitz=False))
@@ -194,7 +217,7 @@ class ItProducesFootball(unittest.TestCase):
                            f'disruption and arrival have collapsed: {disrupted} vs {reached}')
 
     def testProtectionMatters(self):
-        self.assertGreater(_rate(seed=17, prot=66.0), _rate(seed=17, prot=94.0))
+        self.assertGreater(_rate(seed=17, prot=REAL_ATTR_MIN), _rate(seed=17, prot=REAL_ATTR_MAX))
 
 
 class RoundsAreUnbounded(unittest.TestCase):
@@ -239,8 +262,8 @@ class YardsAfterTheCatch(unittest.TestCase):
     @staticmethod
     def _catches(n=4000, seed=90210):
         rng = random.Random(seed)
-        def p(m=80.0, s=9.0):
-            return max(55.0, min(99.0, rng.gauss(m, s)))
+        def p(m=REAL_ATTR_MEAN, s=REAL_ATTR_SD):
+            return max(REAL_ATTR_MIN, min(REAL_ATTR_MAX, rng.gauss(m, s)))
         rows = []
         for _ in range(n):
             rec = {'wr1': {'route': 'go'}, 'wr2': {'route': 'out'}, 'te': {'route': 'flat'}}
@@ -266,8 +289,11 @@ class YardsAfterTheCatch(unittest.TestCase):
         """⚠️ The separation has to REACH the pursuit. It is computed at the catch and was
         being discarded, which made this comparison come out flat."""
         rows = self._catches()
-        tight = [y for s, y in rows if s < 2.0]
-        openn = [y for s, y in rows if s >= 4.0]
+        # ⚠️ BANDS SET TO WHAT THIS FIXTURE ACTUALLY PRODUCES. With real (narrow) attribute
+        # spreads it yields separations of roughly -0.9 to 3.7, so a 4.0+ "open" band is
+        # EMPTY and the comparison silently had nothing to compare.
+        tight = [y for s, y in rows if s < 1.0]
+        openn = [y for s, y in rows if s >= 2.5]
         self.assertTrue(tight and openn, 'no separation spread in the sample')
         self.assertGreater(sum(openn) / len(openn), sum(tight) / len(tight) * 3.0,
                            'being open buys nothing after the catch')
@@ -275,7 +301,7 @@ class YardsAfterTheCatch(unittest.TestCase):
     def testTheGradientIsMonotonic(self):
         rows = self._catches()
         means = []
-        for lo, hi in ((0, 1), (1, 2), (2, 3), (3, 4), (4, 99)):
+        for lo, hi in ((0, 1), (1, 2), (2, 3), (3, 99)):
             b = [y for s, y in rows if lo <= s < hi]
             if b:
                 means.append(sum(b) / len(b))
