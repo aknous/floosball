@@ -1100,6 +1100,14 @@ POCKET_CHECKPOINTS_ENABLED = True
 # layer that drew from the global stream.
 INITIATIVE_RUSH_ENABLED = False
 
+# ⚠️ THE INITIATIVE INTERCEPTION MODEL, OFF BY DEFAULT. Replaces `catchProbs['intProb']`
+# with `coverage.interceptionChance` — a THROW-driven model rather than a coverage-driven
+# one. The engine's three additive terms are led by openness against coverage and produce
+# 0.45% interceptions against a real ~2.3%, because a ball that is simply MISSED is not
+# represented: accuracy, depth and being forced to throw are what put it where it should
+# not be. Catch and drop are left exactly as they are.
+INITIATIVE_INTERCEPTIONS_ENABLED = False
+
 # ---- Kicking: field goals ----
 # FG success used to key off the kicker's OVERALL rating, which is
 # (legStrength+accuracy)/2 * 3/5 + playMaking/5 + xFactor/5 -- so leg strength was

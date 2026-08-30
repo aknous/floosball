@@ -209,5 +209,60 @@ class InterceptionsAreAnOutput(unittest.TestCase):
     def testABadlyMissedBallCanGoTheOtherWay(self):
         self.assertGreater(C.OFFTARGET_PICK_CHANCE, 0.0)
 
+
+
+class TheBridgeToTheEngineScale(unittest.TestCase):
+    """⚠️ THE TWO OPENNESS SCALES DIVERGED DELIBERATELY and neither is wrong: this model is
+    calibrated against real separation at the catch, the engine's `calculateReceiverOpenness`
+    is its own 0-100 construct. Measured live against a matched model run:
+
+                             p10   p50   p90   mean
+        engine                27    53    81   53.4
+        model, AT THE THROW   11    42    65   38.4
+        model, at the catch    6    34    59   32.9
+
+    ⚠️ FIT AGAINST THE THROW, NOT THE CATCH. The first fit used the model's CATCH openness,
+    which already has the defender's ball-flight closing subtracted, so the wiring treated a
+    throw-time number as a catch-time one and never applied the closing at all.
+    """
+
+    def testItIsAnOffsetNotACurveFit(self):
+        """The slope is ~1 across the deciles, which is what makes it safe both ways."""
+        for e in (30.0, 50.0, 70.0):
+            self.assertAlmostEqual(C.toEngineOpenness(C.fromEngineOpenness(e)), e, delta=0.01)
+
+    def testAirYardsCarryItForwardToTheCatch(self):
+        """⚠️ Omitting them made every throw look more open than it was."""
+        atThrow = C.separationFromEngineOpenness(60.0)
+        atCatch = C.separationFromEngineOpenness(60.0, 20.0)
+        self.assertLess(atCatch, atThrow)
+
+    def testADeepBallClosesMoreThanAHitch(self):
+        self.assertLess(C.separationFromEngineOpenness(60.0, 30.0),
+                        C.separationFromEngineOpenness(60.0, 5.0))
+
+
+class TheClosedFormMatchesTheSimulation(unittest.TestCase):
+    """⚠️ `interceptionChance` and `resolveFlight` are the SAME model in two forms — the
+    engine resolves a pass through competing percentages rather than by playing the ball
+    out, so the flight model has to be able to state its answer as a number. Pinned against
+    each other so a change to one that forgets the other fails."""
+
+    def testTheyAgree(self):
+        rng = random.Random(5)
+        D = {'instinct': 80, 'focus': 80, 'coverage': 80, 'ballSkills': 80}
+        R = {'hands': 78, 'physicality': 78}
+        for sep in (0.5, 2.0, 4.0):
+            for air in (5.0, 17.0):
+                for forced in (False, True):
+                    closed = C.interceptionChance(sep, air, D, R, accuracy=78,
+                                                  forced=forced, poise=78)
+                    hits = sum(C.resolveFlight(sep, air, D, R, rng, accuracy=78,
+                                               forced=forced, poise=78)[0] == 'intercepted'
+                               for _ in range(6000))
+                    mc = 100.0 * hits / 6000
+                    self.assertAlmostEqual(closed, mc, delta=2.0,
+                                           msg=f'sep={sep} air={air} forced={forced}')
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

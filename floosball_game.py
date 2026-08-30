@@ -19202,6 +19202,39 @@ class Play():
                     receiverActualOpenness=self.selectedTarget.get('actualOpenness', self.selectedTarget['openness']),
                 )
 
+                # ── The initiative interception model ──
+                # ⚠️ REPLACES ONLY `intProb`. Catch and drop keep the engine's model, so
+                # this changes what puts the ball in the wrong hands and nothing else about
+                # how a pass resolves. Placed BEFORE the choke and gunslinger boosts so
+                # those still apply on top — they are situational modifiers on whatever the
+                # base rate is, and skipping them would silently delete two features.
+                try:
+                    from constants import INITIATIVE_INTERCEPTIONS_ENABLED as _INIT_INT
+                    if _INIT_INT:
+                        import coverage as _covMod
+                        _eo = self.selectedTarget.get(
+                            'actualOpenness', self.selectedTarget.get('openness', 50))
+                        from constants import PASS_DEPTH_MEANS as _PDM
+                        _air = float(_PDM.get(
+                            getattr(self.passType, 'name', 'medium'), 10.0))
+                        _sep = _covMod.separationFromEngineOpenness(_eo, _air)
+                        _rc = self.receiver.gameAttributes
+                        _pa = self.passer.gameAttributes
+                        catchProbs['intProb'] = _covMod.interceptionChance(
+                            _sep, _air,
+                            {'instinct': getattr(_rc, 'instinct', 78),
+                             'focus': getattr(_rc, 'focus', 78),
+                             'coverage': catchDefCoverage,
+                             'ballSkills': catchDefCoverage},
+                            {'hands': getattr(_rc, 'hands', 78),
+                             'physicality': getattr(_rc, 'power', 78)},
+                            accuracy=getattr(_pa, 'accuracy', 78),
+                            forced=bool((self.insights.get('pass') or {}).get('forced')),
+                            poise=getattr(_pa, 'discipline', 78))
+                        self.insights['pass']['intModel'] = 'initiative'
+                except Exception:
+                    pass
+
                 # Choke boosts only in high-pressure situations (Q4 close games, etc.)
                 if self.game.gamePressure >= CLUTCH_PRESSURE_THRESHOLD:
                     # QB choking under pressure increases INT risk. DAMPENED: boost
