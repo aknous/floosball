@@ -214,6 +214,62 @@ the decisions legible and the tuning tractable.
 
 ---
 
+## ⚠️ THE BIGGEST RISK: a footrace model cannot close a gap
+
+**Owner, 2026-08-30: "I have a feeling it will create more big plays just because nobody
+can close the gap fast enough."** Measured against the real league, and it is correct — but
+the failure is worse and more interesting than extra big plays.
+
+    in-game speed spans 71-91   (compression pulls it in from a raw 55-100)
+    fastest realistic closing speed:        0.518 yards per round
+    rounds to close a 3-yard gap:           6      (a play is ~4-8 rounds)
+    if the CARRIER is the faster man:       it never closes at all
+
+⚠️ **SO THE REAL FAILURE IS THAT SEPARATION BECOMES STATIC.** A gap that exists at round two
+still exists at round eight, essentially unchanged. That is not merely "more big plays" — it
+is **the same defect the owner identified in the route model, reappearing in spatial form**:
+the outcome is decided at the moment of separation and the rounds that follow change
+nothing. Uncapping YAC without solving this replaces one bounded draw with one unbounded
+one.
+
+### Why real football does not have this problem: pursuit is INTERCEPTION, not a footrace
+
+A defender does not run at where the carrier IS. He runs at where the carrier WILL BE, and
+cutting the corner closes ground far faster than the difference in top speeds ever could. A
+slower defender routinely catches a faster carrier by taking a better angle — and a carrier
+who breaks a long run has usually beaten the ANGLE, not the speed.
+
+**So the closing model must be geometric, and `speed` must not be the only term in it.**
+The angle is where `instinct` and `vision` belong — reading where to go — which also gives
+two more of Part IV's inert attributes a real job.
+
+Three consequences, each of which stops a break being an automatic score:
+
+- **The nearest defender is not always the tackler.** With five a side, a second defender
+  with a better angle matters more than the closest one with a bad one.
+- **A tackle is an INTERSECTION, not a catch-up.** The question is never "can he run him
+  down", it is "can he get to a point on the path in time".
+- **A missed angle is a real, legible mistake** — and the thing a big play should be made of.
+
+### ⚠️ A spatial model is far MORE sensitive to league compression than the current one
+
+`LEAGUE_COMPRESSION_FACTOR` at 0.45 pulls speed from a raw 55-100 into an in-game 71-91.
+Under the present model that flattening is mild, because speed feeds bounded yardage draws.
+Under a spatial model it is the difference between a chase that resolves and one that
+cannot: on RAW attributes the same pursuit closes at 1.151 yards a round and catches him in
+3, against 0.518 and 6 after compression.
+
+**Any spatial work must be measured at the compressed values**, and compression may need
+re-deriving for movement specifically — the dial was tuned for a sim where speed never had
+to close a distance.
+
+### ⚠️ AND THE YAC UNCAP MUST BE MEASURED WITH THE SPATIAL MODEL, NOT BEFORE IT
+
+These two changes interact and each looks safe alone. `YAC_TIER_CAPS` is currently the only
+thing bounding yards after the catch; removing it is right, but it is the SUPPRESSOR that
+has been hiding the absence of pursuit. Uncapping first, or in a separate arm, would show a
+big-play explosion and invite exactly the wrong fix — putting the cap back.
+
 ## What it costs, honestly
 
 ### Performance is NOT the constraint — measured
@@ -293,6 +349,10 @@ can be built and measured in isolation.
    coarse position for every player at each checkpoint. Nothing consumes it yet. It is
    independently useful — zone coverage and the field graphic both want it — and it is the
    only part with no calibration risk.
+   ⚠️ **Build the PURSUIT model in this step, not later**, and validate it against the
+   measurement above before anything consumes it: a chase that closes only 0.518 yards a
+   round is the single largest threat to the whole design, and it is cheapest to get right
+   while nothing depends on it.
 2. **Initiative for the PASS RUSH only.** The narrowest slice that fixes the sack, which is
    the concrete open defect. Rushers and blockers take turns; a sack is a rusher arriving.
    A/B against the current sack rate.
