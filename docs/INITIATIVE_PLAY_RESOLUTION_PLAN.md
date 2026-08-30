@@ -719,3 +719,115 @@ receiver entering his area — are per-round as normal.
    and a screen does not. The mechanism lives in `separationAtCatch`, not in the coverage.
 
 4. **Everything else**, only once 2 and 3 measure at least as well as the control.
+
+---
+
+# BUILD LOG — steps 1 to 4a (2026-08-27 to 08-30)
+
+Five modules built, **consumed by nothing**. `floosball_game.py` is untouched. Everything
+below is reversible by deleting five files.
+
+| module | what it owns | tests |
+|---|---|---|
+| `field.py` | positions, pursuit by angle, the carrier after the catch, blocking | 19 |
+| `rush.py` | the pass rush as turns, the drop, protection reps | 12 |
+| `coverage.py` | the jam, man separation, ball flight, the catch contest | 17 |
+| `initiative.py` | the composed play: order, turns, the QB's read and reactions | 23 |
+| `archetypes.py` | QB style from attribute contrast | 8 |
+
+## What one composed play now does
+
+snap → drop (derived from backpedal speed) → rushers take turns against protection →
+receivers develop routes against man coverage → the quarterback reads on HIS turn →
+throws clean, or is forced, or escapes, or is sacked → the ball is airborne for **at least
+one tick** → the defender's held reaction is *break on the ball* → catch, breakup or
+interception → the receiver becomes a carrier → the whole defence pursues by angle while
+teammates block → tackled, or he scores.
+
+## Measured, 16,000 dropbacks, on a seed not used for tuning
+
+| | model | real | sim today |
+|---|---|---|---|
+| sack % of dropbacks | 6.04 | ~7 | 4.36 |
+| pressure % | 32.27 | ~35 | **no concept** |
+| pressure → sack | 18.73 | ~20 | n/a |
+| completion % | 64.50 | ~65 | 73.5 |
+| INT % of attempts | 2.25 | ~2.3 | 0.45 |
+| YAC mean | 3.62 | ~4.7 | table lookup |
+| yards/completion | 12.79 | ~11.2 | — |
+
+Five at once. The model this replaces cannot do that — it has no notion of pressure, so the
+*relationship* between pressure and sacks cannot be right or wrong there, only absent.
+
+It also discriminates where the current model is flat: sack rate by pass rush
+(3.25 / 6.78 / 9.97) **and by quarterback pocket presence** (8.78 / 6.91 / 3.41), the
+second of which the sim has no concept of at all.
+
+## ⚠️ THE LESSON THAT REPEATED FOUR TIMES
+
+> **Arriving is not the outcome.**
+
+- a rusher arriving was not a sack — it is a *pressure*, and he gets a reaction
+- a defender arriving at the catch point was not an interception — the receiver contests
+- a pursuer arriving was not a tackle — without the contest, YAC is fully deterministic
+- a blocker arriving was not a block — he holds, and the defender works off it
+
+Every one produced a plausible model that measured 5-10x wrong, and every one was invisible
+in the module's own suite. **Expect it again** wherever a body reaches a place.
+
+## ⚠️ COMPOSITION IS WHERE THE BUGS LIVE
+
+Each module passed its own suite before AND after composition. Every defect above lived in
+the seams. Specifically:
+
+- `rush.py` was calibrated with **one** rusher standing in for the whole rush; four
+  independent arrivals compounded to 49.5% "sacks"
+- the drop was hand-set at 0.5 rounds/yard — 2x too slow — while the spatial model already
+  knew backpedal speed
+- the rusher's path was `depth + arc`, a **sum**, which brought the depth inversion back
+  wearing a third cause; the arc is lateral, so they are perpendicular legs
+- the pursuit was fed **one defender per receiver**, so a two-receiver concept was chased
+  by two men while five stood on the field
+
+## ⚠️ THE FIVE NUMBERS ARE INTERLOCKED — expect to re-derive the SET
+
+Each of the last four fixes moved a number a previous one had settled:
+
+- the forced throw took sacks **6.94% → 3.69%** with nothing in the pass rush changed
+- calibrating separation to reality took completions to **58%** and doubled sacks, because
+  the throw bar's *meaning* changed underneath it
+
+⚠️ **Tune the term the new layer competes with, not the nearest dial.** When the forced
+throw ate the sacks, shortening the rusher's arc buys them back and runs pressure to 57% —
+pricing the whole rush off one number again, the exact failure this model removes. The
+escape chance was the right lever because it is what the forced throw actually competes with.
+
+## ⚠️ WIRING NEEDS AN OPENNESS REMAP, NOT A SUBSTITUTION
+
+`coverage.opennessFrom` was calibrated against the engine's 0-100 scale and now targets
+**real separation at the catch (~2.7 yards)**. The two no longer speak the same units.
+Anything comparing them — **a throw bar above all** — must be re-expressed. This already
+bit once inside the model: the bar stayed at 52 through the recalibration and completions
+fell to 58% while sacks doubled.
+
+## What wiring actually deletes
+
+`calculateSackProbability` + `SACK_BASE_RATE`/`SACK_PROB_CAP`/`SACK_CURVE_STEEPNESS`,
+the `wouldBeSacked` override, `pocket.DEGRADE_*`, `CHECKPOINTS_BY_DEPTH`,
+`FG_BLOCK_CHANCE`/`PUNT_BLOCK_CHANCE`, `YAC_TIER_CAPS`, `routes.SEPARATION_BY_TIER`,
+`PRESNAP_CONCEPT_DISGUISE`, and the three-term interception model. Roughly a dozen
+hand-tuned constants standing in for contests that are now simulated.
+
+## Open, in priority order
+
+1. **The engine wiring itself** — behind a flag, following `POCKET_CHECKPOINTS_ENABLED`,
+   A/B against the control arm. The first irreversible step.
+2. **YAC is light** — mean 3.62 against ~4.7, and 20+ YAC 0.63% against ~2.5%. Five
+   converging defenders and no eleven-man field to spring through.
+3. **Runs, kicks and blocks** are designed here but unbuilt. The block is the sack again,
+   which is now a solved shape.
+4. **Legibility** — ~40 decisions a play and no work done on what a viewer sees. The
+   pre-snap commentary rule (report what the QB SEES, let the play text reveal the truth)
+   is specced and unbuilt.
+5. **Defensive disguise** — build LAST, against an audible system already measured against
+   honest looks, or the two miscalibrations mask each other.
