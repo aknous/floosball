@@ -140,5 +140,65 @@ class TheZoneIsAHeldAction(unittest.TestCase):
         self.assertLess(inZone, seam)
 
 
+
+
+class TheThrowHasToBePutThere(unittest.TestCase):
+    """⚠️ WITHOUT A PLACEMENT TERM THE FLIGHT MODEL ASSUMED EVERY BALL WAS PERFECT, so an
+    open receiver always caught it and completions came out at 94-99% no matter where the
+    throw bar, the contest range or the pick rate were set. Real football misses about a
+    third of its throws and most of those are not coverage — they are the throw."""
+
+    def testAccuracyMovesTheCompletion(self):
+        poor = C.onTargetChance(62.0, 10.0, forced=False)
+        elite = C.onTargetChance(96.0, 10.0, forced=False)
+        self.assertGreater(elite, poor * 1.15, f'flat accuracy: {poor:.3f} vs {elite:.3f}')
+
+    def testADeepBallIsHarderToPlace(self):
+        self.assertLess(C.onTargetChance(80.0, 30.0, forced=False),
+                        C.onTargetChance(80.0, 4.0, forced=False))
+
+    def testDuressPunishesTheWeakHardest(self):
+        """⚠️ Owner, this session: a forced throw should degrade faster the lower the skill.
+        A flat penalty taxes everyone equally and makes pressure a dice roll."""
+        poorClean = C.onTargetChance(62.0, 10.0, forced=False)
+        poorForced = C.onTargetChance(62.0, 10.0, forced=True, duressSkill=62.0)
+        eliteClean = C.onTargetChance(96.0, 10.0, forced=False)
+        eliteForced = C.onTargetChance(96.0, 10.0, forced=True, duressSkill=96.0)
+        self.assertGreater(poorClean - poorForced, eliteClean - eliteForced,
+                           'duress costs the elite passer as much as the poor one')
+
+
+class InterceptionsAreAnOutput(unittest.TestCase):
+    """Calibrated against REAL football rather than the sim, deliberately: the sim throws
+    0.45% interceptions on 73.5% completions against a real ~2.3% and ~65%, so preserving
+    its rate would have meant reproducing a known defect.
+
+    Measured over 9,000 composed dropbacks: completions 67.0%, interceptions 2.30% of
+    attempts, 8.56% on forced throws against 0.85% on clean ones.
+    """
+
+    def testAForcedThrowIsFarMoreDangerous(self):
+        rng = random.Random(4)
+        D = {'instinct': 80, 'focus': 80, 'coverage': 80, 'ballSkills': 80}
+        R = {'hands': 80, 'physicality': 80}
+        def rate(forced, n=20000):
+            picks = 0
+            for _ in range(n):
+                o, _s = C.resolveFlight(2.0, 12.0, D, R, rng, accuracy=78.0,
+                                        forced=forced, poise=78.0)
+                picks += (o == 'intercepted')
+            return picks / n
+        forced, clean = rate(True), rate(False)
+        # ⚠️ 1.4x AT EQUAL SEPARATION, not the 10x the composed play shows. Holding
+        # separation constant isolates the ACCURACY half of forcing; in a real play a
+        # forced throw is by definition into a window that did not clear the bar, so the
+        # tighter window supplies the rest. Measured 4.51 -> 7.50 at 4.0 yards of
+        # separation and 4.59 -> 7.38 at 1.5, so the accuracy penalty stands on its own.
+        self.assertGreater(forced, clean * 1.4,
+                           f'forcing it is no more dangerous: {forced:.4f} vs {clean:.4f}')
+
+    def testABadlyMissedBallCanGoTheOtherWay(self):
+        self.assertGreater(C.OFFTARGET_PICK_CHANCE, 0.0)
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

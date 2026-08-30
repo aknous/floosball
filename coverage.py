@@ -207,11 +207,11 @@ BREAK_READ_SWING = 0.011
 BREAK_CLOSE_YARDS = 1.5          # ground a good break buys, per tick of flight
 DRIFT_CLOSE_YARDS = 0.45         # ground he makes up anyway, just running with it
 PICK_SEPARATION = -0.6           # in front of the receiver: he can take it
-CONTEST_SEPARATION = 0.8
+CONTEST_SEPARATION = 3.2       # close enough to play the ball
 CONTEST_SKILL_SWING = 0.012
 # ⚠️ Most balls a defender wins are BROKEN UP, not caught. Making every win a turnover put
 # the deep interception rate above 30%.
-PICK_GIVEN_WON = 0.28         # close enough to play the ball
+PICK_GIVEN_WON = 0.50
 
 
 def breakChance(defenderInstinct: float, defenderFocus: float, disguisePenalty: float = 0.0) -> float:
@@ -221,8 +221,44 @@ def breakChance(defenderInstinct: float, defenderFocus: float, disguisePenalty: 
         BREAK_READ_AT_PIVOT + (read - BREAK_READ_PIVOT) * BREAK_READ_SWING - disguisePenalty))
 
 
+# ⚠️ THE BALL HAS TO BE PUT THERE. Without a placement term the flight model assumed every
+# throw was perfect, so an open receiver ALWAYS caught it and completions came out at
+# 94-99% however the bar, contest range and pick rate were set. Real football misses roughly
+# a third of its throws and most of those are not coverage at all — they are the throw.
+# Accuracy also degrades under duress, and it degrades FASTEST for the least skilled, which
+# is what makes a forced throw a real risk rather than a dice roll.
+THROW_PIVOT = 80.0
+THROW_AT_PIVOT = 0.66          # on-target rate for a neutral quarterback, clean
+THROW_SWING = 0.009
+THROW_FORCED_PENALTY = 0.26    # letting it go with a rusher on him
+THROW_DEPTH_PENALTY = 0.006    # per air yard: a deep ball is harder to place
+# ⚠️ A ball off target is not automatically incomplete — a good receiver goes and gets it,
+# which is the bailout the receiver stat already tracks.
+BAILOUT_PIVOT = 80.0
+BAILOUT_AT_PIVOT = 0.30
+BAILOUT_SWING = 0.010
+# ⚠️ CALIBRATED TO REAL FOOTBALL, NOT TO THE SIM. Every other number in this build landed
+# on the sim's own rate so the change would read as a mechanism swap, and this one
+# deliberately does not: the sim throws 0.45% interceptions on 73.5% completions against a
+# real ~2.3% and ~65%, so preserving it would have meant reproducing a known defect. The
+# owner asked for this one to be fixed.
+OFFTARGET_PICK_CHANCE = 0.45   # a badly missed ball can land in the wrong hands
+
+
+def onTargetChance(accuracy, airYards, forced, duressSkill=None):
+    """⚠️ THE DURESS PENALTY SCALES WITH SKILL. A composed, accurate passer loses far less
+    off a forced throw than a poor one, so pressure punishes the weak rather than taxing
+    everybody equally."""
+    p = THROW_AT_PIVOT + (accuracy - THROW_PIVOT) * THROW_SWING
+    p -= airYards * THROW_DEPTH_PENALTY
+    if forced:
+        skill = accuracy if duressSkill is None else duressSkill
+        p -= THROW_FORCED_PENALTY * (2.0 - max(0.4, min(1.6, skill / THROW_PIVOT)))
+    return max(0.05, min(0.97, p))
+
+
 def resolveFlight(separationAtRelease, airYards, defender, receiver, rng,
-                  disguisePenalty=0.0):
+                  disguisePenalty=0.0, accuracy=80.0, forced=False, poise=None):
     """Carry the ball to the catch point, one tick at a time.
 
     Returns (outcome, separationAtCatch), outcome in 'complete'|'incomplete'|'intercepted'.
@@ -241,11 +277,21 @@ def resolveFlight(separationAtRelease, airYards, defender, receiver, rng,
     took every ball he reached, which is the same "arrival equals outcome" mistake the pass
     rush made one layer earlier.
     """
+    # Was it put where it had to go?
+    onTarget = rng.random() < onTargetChance(accuracy, airYards, forced, poise)
     ticks = flightTicks(airYards)
     broke = rng.random() < breakChance(defender.get('instinct', 78),
                                        defender.get('focus', 78), disguisePenalty)
     close = (BREAK_CLOSE_YARDS if broke else DRIFT_CLOSE_YARDS) * math.sqrt(ticks)
     sep = float(separationAtRelease) - close
+    if not onTarget:
+        # Off target. The receiver can still rescue it, or it can go the other way.
+        bail = BAILOUT_AT_PIVOT + (receiver.get('hands', 78) - BAILOUT_PIVOT) * BAILOUT_SWING
+        if rng.random() < max(0.05, min(0.85, bail)):
+            return 'complete', sep
+        if broke and sep <= CONTEST_SEPARATION and rng.random() < OFFTARGET_PICK_CHANCE:
+            return 'intercepted', sep
+        return 'incomplete', sep
     if sep > CONTEST_SEPARATION:
         return 'complete', sep                      # nobody there; it is a catch
     # He is in position. Who comes down with it?
@@ -261,3 +307,13 @@ def resolveFlight(separationAtRelease, airYards, defender, receiver, rng,
     if broke and sep <= PICK_SEPARATION and rng.random() < PICK_GIVEN_WON:
         return 'intercepted', sep
     return 'incomplete', sep
+
+
+def separationFrom(openness: float) -> float:
+    """Inverse of `opennessFrom` — the yards implied by an openness number.
+
+    ⚠️ The two must stay inverses or the throw is resolved against a different amount of
+    space than the read was made on, and the quarterback's decision stops matching the
+    outcome it produced.
+    """
+    return max(0.0, (float(openness) - OPENNESS_AT_ZERO) / OPENNESS_PER_YARD)

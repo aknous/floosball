@@ -72,6 +72,10 @@ class PlayState:
         self.openness = None
         self.sackedBy = None
         self.pressured = False
+        self.forced = False
+        self.yac = None
+        self.airYards = None
+        self.tackleTicks = None
         self.pressures = 0
         self.reactionSpent = False
 
@@ -171,10 +175,33 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                     o = _resolveCoverage(st, r, readCheckpoint)
                     if o > bestOpen:
                         best, bestOpen = r, o
-                if bestOpen >= concept.get('throwBar', 52.0):
-                    st.outcome, st.target, st.openness = 'throw', best, bestOpen
-                    return _out(st)
-                if readCheckpoint >= concept.get('patience', 3):
+                # ⚠️ HE DOES NOT ALWAYS GET TO WAIT FOR AN OPEN MAN, and while he did,
+                # EVERY throw was to one by construction — completions came out at 96-99%
+                # and interceptions at 0.00% no matter where the bar, the contest range or
+                # the pick rate were set, because a covered receiver was simply never
+                # thrown to. Lowering the bar cannot fix that: he takes the BEST of two or
+                # three reads, and the maximum of three draws is open almost every time.
+                # The forced throw is the missing decision, and it is where interceptions
+                # come from — a quarterback with a rusher on him lets it go into a window
+                # that is not there.
+                # ⚠️ THE FORCED THROW SIPHONS OFF SACKS, and that is a real interaction
+                # rather than a bug: giving the quarterback a way to get rid of it took
+                # sacks 6.94% -> 3.69% at an unchanged arc, because plays that used to end
+                # with him on the ground now end with a bad throw. Pressure (33.9%) and
+                # completions (67.5%) both stayed right, so the arc was NOT re-shortened to
+                # buy the sack rate back -- doing that runs pressure to 57% and prices the
+                # whole rush off one number again. What it really needs is a rusher who has
+                # ARRIVED to deny the throw, which the escape roll already models one layer
+                # down; wiring the two together is the open item.
+                forced = (st.pressured or readCheckpoint >= concept.get('patience', 3)) \
+                    and best is not None
+                if bestOpen >= concept.get('throwBar', 52.0) or forced:
+                    # ⚠️ THE THROW IS NOT THE END OF THE PLAY. Ball flight is its own ticks,
+                    # the defence reacts during them, and a catch hands off into pursuit.
+                    st.target, st.openness = best, bestOpen
+                    st.forced = bestOpen < concept.get('throwBar', 52.0)
+                    return _resolveThrow(st, best, bestOpen, rng)
+                if readCheckpoint >= concept.get('patience', 3) + 1:
                     st.outcome, st.openness = 'throwaway', bestOpen
                     return _out(st)
     st.outcome = 'throwaway'
@@ -230,7 +257,50 @@ def _survivesPressure(state, rusher, rng) -> bool:
     return True
 
 
+def _resolveThrow(state, receiver, openness, rng):
+    """Ball in the air, then whatever happens after it comes down."""
+    d = state.defenders.get(receiver['slot'], {})
+    air = _routes.tierYards(_routes.routeSpec(receiver['route'])['tier'])
+    sep = _cov.separationFrom(openness)
+    qb = state.qb
+    outcome, sepAtCatch = _cov.resolveFlight(
+        sep, air, d, receiver, rng,
+        accuracy=qb.get('accuracy', 80.0), forced=state.forced,
+        poise=qb.get('poise', 80.0))
+    state.airYards = air
+    if outcome != 'complete':
+        state.outcome = 'interception' if outcome == 'intercepted' else 'incomplete'
+        return _out(state)
+    # Caught. He is a ball carrier now and the ticks keep running.
+    state.outcome = 'complete'
+    state.yac, state.tackleTicks, _who = _field.resolveCarrier(
+        (air, 0.0), receiver.get('speed', 84.0),
+        _pursuitFrom(state, receiver, air, rng), rng,
+        goalLine=100.0 - air, startYards=air,
+        blockers=_blockersFrom(state, receiver, air, rng))
+    return _out(state)
+
+
+def _pursuitFrom(state, target, air, rng):
+    """Where everyone is when the ball comes down."""
+    out = []
+    for slot, d in state.defenders.items():
+        if slot == target['slot']:
+            out.append(((air - 2.2, 0.0), d.get('speed', 84.0)))
+        else:
+            out.append(((air + rng.gauss(9.0, 7.0), rng.gauss(0.0, 9.0)), d.get('speed', 84.0)))
+    return out
+
+
+def _blockersFrom(state, target, air, rng):
+    """The other receivers, who are downfield and now blocking."""
+    return [((air + rng.gauss(2.0, 4.0), rng.gauss(0.0, 8.0)),
+             r.get('physicality', 78.0), r.get('speed', 84.0))
+            for r in state.receivers if r['slot'] != target['slot']]
+
+
 def _out(st):
     return {'outcome': st.outcome, 'round': st.round, 'sackedBy': st.sackedBy,
             'target': (st.target or {}).get('slot'), 'openness': st.openness,
-            'pressured': st.pressured, 'pressures': st.pressures}
+            'pressured': st.pressured, 'pressures': st.pressures,
+            'yac': st.yac, 'airYards': st.airYards, 'forced': st.forced}
