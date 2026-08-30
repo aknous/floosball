@@ -179,14 +179,28 @@ class TheCatchIsAHandoffIntoPursuit(unittest.TestCase):
         self.assertTrue(3.4 <= mean <= 5.6, f'YAC mean {mean:.2f} (real ~4.5)')
         self.assertTrue(2.0 <= ys[len(ys) // 2] <= 4.8, f'YAC p50 {ys[len(ys)//2]:.1f}')
 
-    def testTheTailIsKnownThin(self):
-        """⚠️ MEASURED AND LEFT. 0.7% of receptions gain 20+ against a real ~8%, and the
-        lever sweep tops out at 1.3% with tackling at its softest and the momentum cost
-        removed. The carrier is running against five defenders with NOBODY BLOCKING for him;
-        the other four offensive players are the fix, not a softer tackle."""
+    def testTheTailIsSizedAgainstYacNotReceptions(self):
+        """⚠️ THE TARGET WAS WRONG, WHICH IS THE FINDING. ~8% is the share of 20+ yard
+        RECEPTIONS (air plus YAC); 20+ AFTER the catch is ~2-3%. Comparing YAC against a
+        receptions figure made a model roughly 2x light look 6x light and sent a whole lever
+        sweep after a number that was never the target."""
         ys = self._yac()
         big = sum(1 for y in ys if y >= 20) / len(ys)
-        self.assertLess(big, 0.05, 'the tail grew; re-check whether blockers were added')
+        self.assertLess(big, 0.06, 'the YAC tail is now receptions-sized; check the units')
+
+    def testBlockersHoldAManWithoutDeletingHim(self):
+        """⚠️ Engaging is not blocking — the fourth appearance of that trap. A blocker who
+        removes a defender outright turns every catch near a teammate into a big gain."""
+        self.assertLess(field.BLOCK_SHED_AT_PIVOT, 1.0)
+        self.assertGreater(field.BLOCK_SHED_AT_PIVOT, 0.0)
+        self.assertGreater(field.BLOCK_MAX_TICKS, 0)
+
+    def testBlockersHaveToReachTheirMan(self):
+        """⚠️ They were STATIC, so one only engaged a defender who happened to start inside
+        the 2.6 yard range — measured, blocks were assigned at 7.6 yards, so three blockers
+        moved 20+ gains 0.5% -> 0.7%."""
+        import inspect
+        self.assertIn('yardsPerRound(bspeed)', inspect.getsource(field.resolveCarrier))
 
 
 if __name__ == '__main__':

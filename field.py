@@ -178,15 +178,32 @@ BREAK_YARDS_BOUGHT = 2.5     # ground he gains shaking one off
 # lets the pursuit rally.
 BREAK_SPEED_COST = 0.95
 
-# ⚠️ KNOWN GAP, MEASURED AND LEFT: THE YAC TAIL IS TOO THIN AND NO CONSTANT HERE WILL FIX IT.
-# The body is right — mean 4.52 against a real ~4.5, p50 3.6 against ~3, 12.7% stuffed at or
-# near the catch — but only 0.7% of receptions gain 20+ where real football has ~8%, and the
-# whole lever sweep tops out at 1.3% with tackling at its softest and the momentum cost
-# removed entirely. The cause is not tuning: the carrier is running against five defenders
-# and NOBODY IS BLOCKING FOR HIM. There are five offensive players too, and after the catch
-# the other four are blocking — that is where a house call comes from. Adding downfield
-# blockers is the fix; softening the tackle contest only inflates the middle of the
-# distribution, which is already correct.
+# ⚠️ THE THIN TAIL WAS PART FIXTURE AND PART A WRONG TARGET, and the wrong target is
+# the one worth recording. ~8% is the share of 20+ yard RECEPTIONS (air yards plus YAC);
+# 20+ yards AFTER the catch is ~2-3%. Measuring YAC against a receptions figure made a
+# model roughly 2x light look 6x light and sent a whole lever sweep after a number that was
+# never the target. Check which side of the catch a statistic is counted from.
+#
+# The fixture was the rest: placing help at fixed offsets from the catch point puts a
+# defender within four yards on EVERY snap, a swarm no receiver escapes. Letting help
+# distance vary -- as it really does, since on a deep ball the nearest man can be twenty
+# yards away -- doubled 20+ YAC on its own (0.3% -> 1.2%) with the model untouched.
+
+# -- downfield blocking ------------------------------------------------------
+# ⚠️ ENGAGING IS NOT BLOCKING -- the fourth appearance of this trap (a rusher arriving
+# was not a sack, a defender arriving was not an interception, a pursuer arriving was not a
+# tackle). A blocker who DELETES a defender turns every catch near a teammate into a big
+# gain. He holds him for as long as he can, and the defender works off it.
+#
+# ⚠️ THEY ARE WORTH LESS THAN THEY LOOK, AND THAT IS THE MODEL BEING HONEST: a play
+# lasts 1.33 ticks on average and a blocker needs a tick or more just to reach his man, so
+# on a routine catch the covering defender makes the tackle before blocking can matter.
+# Blocking pays off only on the plays where the carrier beats the first man -- which is
+# exactly when it pays off in real football.
+BLOCK_ENGAGE_RANGE = 2.6
+BLOCK_SHED_AT_PIVOT = 0.42
+BLOCK_SHED_SWING = 0.010
+BLOCK_MAX_TICKS = 3
 
 
 def _tackled(defenderRating, carrier, defenders, i, rng) -> bool:
@@ -199,8 +216,36 @@ def _tackled(defenderRating, carrier, defenders, i, rng) -> bool:
     return rng.random() < max(0.25, min(0.97, chance))
 
 
+def _blockAssignments(blockers, defenders, carrierPos, carrierVelocity, carrierSpeed, engaged):
+    """Each free blocker takes the defender most likely to make the tackle.
+
+    ⚠️ THE THREAT IS WHO CAN CUT HIM OFF, NOT WHO IS NEAREST. Ranking by raw distance to
+    the carrier picks the man TRAILING him -- the carrier's problem to outrun, not a
+    blocker's -- and sends the blocker running backwards to wall off somebody already beaten.
+    `interceptTime` already answers the real question, so it decides here too.
+    """
+    taken = set(engaged.values())
+    out = {}
+    for bi, (bpos, _brating, _bspeed) in enumerate(blockers):
+        if bi in engaged:
+            continue
+        best, bestT = None, None
+        for di, (dpos, dspeed) in enumerate(defenders):
+            if di in taken:
+                continue
+            t = interceptTime(dpos, dspeed, carrierPos, carrierVelocity, carrierSpeed)
+            if t is None:
+                continue                      # cannot catch him; not worth blocking
+            if bestT is None or t < bestT:
+                best, bestT = di, t
+        if best is not None:
+            out[bi] = best
+            taken.add(best)
+    return out
+
+
 def resolveCarrier(carrier, carrierSpeed, defenders, rng, maxTicks=40,
-                   goalLine=100.0, startYards=0.0):
+                   goalLine=100.0, startYards=0.0, blockers=None):
     """Run the ball carrier until he is tackled, scores, or runs out of field.
 
     `defenders` are (position, speed) pairs. Returns (yardsAfter, ticks, tackler).
@@ -217,12 +262,41 @@ def resolveCarrier(carrier, carrierSpeed, defenders, rng, maxTicks=40,
     """
     pos = list(carrier)
     speed = float(carrierSpeed)
+    blockers = list(blockers or [])
+    engaged, held = {}, {}
     for tick in range(1, maxTicks + 1):
         step = yardsPerRound(speed)
         velocity = (step, 0.0)
+        # -- blockers take their turn: reach a man, or keep holding the one they have --
+        for bi, di in _blockAssignments(blockers, defenders, tuple(pos), velocity,
+                                        speed, engaged).items():
+            bpos, brating, bspeed = blockers[bi]
+            dpos = defenders[di][0]
+            gap = distance(bpos, dpos)
+            if gap <= BLOCK_ENGAGE_RANGE:
+                engaged[bi] = di
+                held[di] = 0
+                continue
+            # He has to GET there. Static blockers only ever engaged a man who happened to
+            # start inside the range -- blocks were assigned at 7.6 yards against a 2.6 yard
+            # range, so three of them moved 20+ gains 0.5% -> 0.7%.
+            move = min(gap, yardsPerRound(bspeed))
+            f = (gap - move) / gap if gap else 0.0
+            blockers[bi] = ((dpos[0] + (bpos[0] - dpos[0]) * f,
+                             dpos[1] + (bpos[1] - dpos[1]) * f), brating, bspeed)
+        for bi in list(engaged):
+            di = engaged[bi]
+            held[di] = held.get(di, 0) + 1
+            shed = BLOCK_SHED_AT_PIVOT + (80.0 - blockers[bi][1]) * BLOCK_SHED_SWING
+            if held[di] > BLOCK_MAX_TICKS or rng.random() < max(0.05, min(0.95, shed)):
+                del engaged[bi]
+                held.pop(di, None)
+        blocked = set(engaged.values())
         # Who gets there first, and how far into this tick?
         soonest, who = None, None
         for i, (dpos, dspeed) in enumerate(defenders):
+            if i in blocked:
+                continue
             d = distance(dpos, tuple(pos))
             q = pursuitAngleQuality(dpos, dspeed, tuple(pos), velocity, speed)
             reach = yardsPerRound(dspeed) * (1.0 - PURSUIT_ANGLE_PENALTY * (1.0 - q))
@@ -237,6 +311,8 @@ def resolveCarrier(carrier, carrierSpeed, defenders, rng, maxTicks=40,
         if soonest is None:
             pos[0] += step
             for i, (dpos, dspeed) in enumerate(defenders):
+                if i in blocked:
+                    continue
                 d = distance(dpos, tuple(pos)) or 1.0
                 q = pursuitAngleQuality(dpos, dspeed, tuple(pos), velocity, speed)
                 reach = yardsPerRound(dspeed) * (1.0 - PURSUIT_ANGLE_PENALTY * (1.0 - q))
