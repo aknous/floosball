@@ -146,6 +146,8 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
         for entry in order:
             if entry['kind'] == 'rusher':
                 got = _rush.resolveRound([entry['ref']], rng)
+                if _rush.disrupting(st.rushers):
+                    st.pressured = True          # hurried, whether or not anyone got home
                 if got is None:
                     continue
                 # ⚠️ ARRIVING IS A PRESSURE, NOT A SACK — the composition's headline finding.
@@ -155,7 +157,6 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                 # independent arrivals compounded to 49.5% "sacks" against a real ~7%. The
                 # missing step is the quarterback: he feels it and does something about it,
                 # which is precisely the HELD REACTION the turn economy already gives him.
-                st.pressured = True
                 st.pressures += 1
                 if _survivesPressure(st, got, rng):
                     continue                     # stepped up; the rusher is worked past

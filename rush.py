@@ -32,7 +32,11 @@ import field as _field
 #
 # Fixed detour, added rather than multiplied: the depth then costs the rusher one extra
 # round of running while buying him three extra rounds of time, which is the right sign.
-RUSH_ARC_YARDS = 11.0
+# ⚠️ 11.0 UNTIL THE MODULES WERE COMPOSED. That value was fitted with ONE rusher standing
+# in for the whole rush and with an arrival counted as a sack; against four rushers and a
+# real disruption band it is far too short. Re-derived over 6,000 composed dropbacks, this
+# is the length at which sacks, pressure AND pressure->sack all land at once.
+RUSH_ARC_YARDS = 14.0
 
 # How far behind the line the quarterback sets up, on top of his drop. He does not stop the
 # instant he stops backpedalling.
@@ -60,6 +64,13 @@ REP_MIN, REP_MAX = 0.02, 0.90
 # 7.97% at depth 0 against a blitz-arrival rate of 8.1%), and because the rep was the only
 # place the rush RATING entered, an elite rush sacked LESS than a poor one (3.58% vs 3.92%).
 # He wins the rep and comes off the block in the same motion, at a fraction of full stride.
+# ⚠️ THE THIRD BAND, AND THE REASON CONVERSION WOULD NOT TUNE DOWN. "Pressure" and "a rusher
+# in the quarterback's lap" were the SAME event, so every pressure demanded an escape and
+# conversion floored at 1 - escape^arrivals (~34% against a real ~20%) whatever the escape
+# chance was. Most real pressure never reaches him: it hurries the throw and is gone. A
+# rusher inside this many yards is DISRUPTING; only distance <= 0 is an arrival he must
+# actually beat.
+DISRUPTION_YARDS = 3.0
 SHED_MOVE_FRACTION = 0.55
 
 # ⚠️ A BEATEN BLOCKER IS NOT DONE. He recovers, shoves the rusher past the arc, gets a hand
@@ -201,3 +212,9 @@ def simulate(rushers: List[Rusher], dropbackDepth: float, throwOnRound: int, rng
 #
 # ⚠️ NOTHING CONSUMES THIS YET. Deliberately isolated so the claim can be judged before the
 # engine is rewritten around it.
+
+
+def disrupting(rushers) -> bool:
+    """Is anyone in the quarterback's lap? A hurry, not yet a sack to be escaped."""
+    return any((not r.engaged) and r.distance is not None
+               and r.distance <= DISRUPTION_YARDS for r in rushers)

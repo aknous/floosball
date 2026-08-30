@@ -127,17 +127,21 @@ class TheDropIsDerivedNotHandSet(unittest.TestCase):
 
 
 class ItProducesFootball(unittest.TestCase):
-    """Measured over 10,000 composed dropbacks against a realistic protection scheme:
+    """Measured over 12,000 composed dropbacks on a seed NOT used for tuning:
 
-        sacks         12.2%   (real ~7%,  sim today 4.36%)
-        pressure      35.5%   (real ~35%, sim today has NO concept of it)
-        press->sack   34.4%   (real ~20%)
+        sacks          6.94%   (real ~7%,  sim today 4.36%)
+        pressure      33.50%   (real ~35%, sim today has NO concept of it)
+        press->sack    20.7%   (real ~20%)
 
-    ⚠️ PRESSURE LANDS AND CONVERSION IS STILL ~1.7x HIGH, which is the honest state: a
-    pressured play averages ~1.7 arrivals and the quarterback must survive EVERY one, so
-    conversion is 1 - escape^arrivals and cannot be tuned below that floor by the escape
-    chance alone. Closing it needs a third band between "close" and "arrived" so that most
-    pressure never reaches him — NOT another constant.
+    ⚠️ ALL THREE AT ONCE, which the model it would replace cannot do — `calculateSackProbability`
+    is a single curve with no notion of pressure, so the RELATIONSHIP between pressure and
+    sacks cannot be right or wrong there, only absent.
+
+    ⚠️ IT TOOK A THIRD BAND TO GET THERE, not tuning. While "pressure" and "a rusher in his
+    lap" were the same event, every pressure demanded an escape and conversion was pinned at
+    1 - escape^arrivals (~34%) whatever the escape chance was — 0.80 to 0.96 moved it 50.6%
+    to 30.0% and no further. Most real pressure never reaches the quarterback: it hurries the
+    throw and is gone.
     """
 
     def testPassRushQualityDiscriminates(self):
@@ -152,6 +156,18 @@ class ItProducesFootball(unittest.TestCase):
 
     def testAnUnblockedBlitzerIsMoreDangerous(self):
         self.assertGreater(_rate(seed=13, blitz=True), _rate(seed=13, blitz=False))
+
+    def testMostPressureNeverReachesHim(self):
+        """⚠️ The third band. If disruption and arrival collapse back into one event,
+        conversion returns to its ~34% floor and no constant can pull it down."""
+        rng = random.Random(31)
+        pressed = arrivals = 0
+        for _ in range(4000):
+            r = _play(rng)
+            pressed += r['pressured']
+            arrivals += r['pressures']
+        self.assertGreater(pressed, arrivals * 1.3,
+                           'disruption and arrival have collapsed into one event')
 
     def testProtectionMatters(self):
         self.assertGreater(_rate(seed=17, prot=66.0), _rate(seed=17, prot=94.0))
