@@ -429,6 +429,55 @@ Two rules carry over unchanged and should not be re-derived:
 - **The save's chance scales with how badly the rep was lost.** A stiff arm rescues a rep
   lost narrowly and not one lost comprehensively.
 
+## Kicks are turns too — and the block is the sack all over again
+
+**Owner, 2026-08-30: "for punt and FG plays, definitely needs turns for things like blocks.
+I'd think the actual kick would be turn 2."** ⚠️ **THE DRAFT HAD THIS BACKWARDS**, reasoning
+from "a kicker faces no contest" to "the kicker sits outside the system". He faces no
+contest on the KICK; the play around him is nothing but contest.
+
+    turn 1   the snap. Rushers move and act; protectors block.
+    turn 2   the kick. A rusher who got through by now BLOCKS it.
+
+⚠️ **AND THIS IS THE SAME DEFECT AS THE SACK, IN A THIRD PLACE.** Blocked kicks already
+exist — and they are FLAT CONSTANTS: `FG_BLOCK_CHANCE = 0.25%` and `PUNT_BLOCK_CHANCE = 0.1%`
+of attempts, with no reference to who is rushing, who is protecting, or how fast the
+operation is. A dice roll standing in for a contest that is not simulated.
+
+Under initiative it stops being a rate and becomes an outcome, exactly as the sack does.
+
+⚠️ **AND IT EXPLAINS WHY BLOCKS ARE RARE WITHOUT MAKING THEM RARE.** The current model has to
+SET rarity with a small number. The turn model produces it: **protection only has to hold
+for one round.** Blocks are rare because the window is short, not because a die is loaded —
+and a slow operation, a beaten protector or an extra rusher all move it for reasons a viewer
+can see.
+
+⚠️ **The FG-versus-punt difference also stops being hand-set.** Those two constants differ by
+2.5x today and nothing in the code says why; under the model it comes out of the operation —
+a field goal has a hold and a punt does not, so the two have different windows. That is a
+fact about the play rather than a pair of tuned numbers.
+
+It also gives special teams a real personnel decision — how many rush against how many stay
+in to protect — which is the same trade the pass rush makes and which the sim currently
+cannot express at all.
+
+⚠️ **The kicker takes exactly ONE action: the kick, on turn 2.** Consistent with the
+established finding that a kicker's skills are ABILITIES rather than saves ("there isn't
+really a contest for their plays, they just do them or they don't") — his action is the
+kick, and its quality is his attributes.
+
+### ⚠️ A pattern worth naming: three flat stand-ins for one missing contest
+
+| today | what it stands in for |
+|---|---|
+| `calculateSackProbability`, a logistic over an attribute differential | a rusher beating a blocker |
+| `FG_BLOCK_CHANCE` / `PUNT_BLOCK_CHANCE`, flat percentages | the same rusher, on a kick |
+| `YAC_TIER_CAPS`, a bounded draw | a pursuer failing to make the tackle |
+
+Three different-looking constants, one missing thing: **nobody is contesting anything over
+time.** That is the case for the whole design in one table, and it is why the model keeps
+absorbing hand-tuned numbers rather than adding to them.
+
 ## The trigger vocabulary
 
 The expressiveness of the whole system, and the thing most likely to sprawl. ⚠️ **A TRIGGER
@@ -518,9 +567,8 @@ receiver entering his area — are per-round as normal.
 ### Still genuinely open
 - **How does the run's first round work?** A pass has a snap-to-drop structure; a handoff is
   instant, so the carrier may simply start live. The three gates suggest it already does.
-- **Does the kicker ever take a turn?** He has no defensive counterpart and never faces a
-  contest — the position may sit outside this system entirely, which is fine but should be
-  decided rather than discovered.
+- ⚠️ ~~Does the kicker ever take a turn?~~ **SETTLED (owner): kicks are IN, and the kick
+  itself is turn 2.** See below — the draft had this backwards.
 - ⚠️ **Do the two sides ALTERNATE, or does each resolve as a block?** The phase order drafted
   above (rush, protection, routes, coverage, ball) resolves each GROUP in turn. True
   initiative interleaves individuals — a quick corner acting before a slow guard — which is
