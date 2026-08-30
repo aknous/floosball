@@ -128,3 +128,62 @@ class RoutesHaveAPathNotJustADepth(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
+
+
+class TheCatchIsAHandoffIntoPursuit(unittest.TestCase):
+    """⚠️ TICKS RUN UNTIL THE WHISTLE (owner, twice). Ending the play at the catch is what
+    leaves `YAC_TIER_CAPS` standing — yards after the catch become a table lookup precisely
+    because nobody is modelled chasing him."""
+
+    @staticmethod
+    def _defence(d, rng):
+        sep = max(0.2, rng.gauss(2.6, 1.4))
+        return [((d - sep, rng.gauss(0, 1.2)), rng.gauss(85, 4)),
+                ((d + rng.gauss(4, 3), rng.gauss(-8, 4)), rng.gauss(84, 4)),
+                ((d + rng.gauss(9, 4), rng.gauss(6, 5)), rng.gauss(83, 4)),
+                ((d + rng.gauss(14, 5), rng.gauss(-2, 6)), rng.gauss(86, 4)),
+                ((d + rng.gauss(3, 4), rng.gauss(16, 6)), rng.gauss(82, 4))]
+
+    def _yac(self, n=6000, seed=77):
+        rng = random.Random(seed)
+        ys = []
+        for _ in range(n):
+            d = (3, 8, 17, 27)[int(rng.random() * 4)]
+            y, _t, _k = field.resolveCarrier((float(d), 0.0), rng.gauss(88, 5),
+                                             self._defence(d, rng), rng,
+                                             goalLine=100.0 - d, startYards=float(d))
+            ys.append(y)
+        return sorted(ys)
+
+    def testTheTackleIsAContestNotAProximityCheck(self):
+        """⚠️ The third time this mistake appeared: a rusher arriving was not a sack, a
+        defender arriving at the catch point was not an interception, a pursuer arriving is
+        not a tackle. Without the contest `resolveCarrier` is DETERMINISTIC."""
+        a = self._yac(n=800, seed=1)
+        b = self._yac(n=800, seed=2)
+        self.assertNotEqual(a, b, 'resolveCarrier is deterministic; the contest is missing')
+
+    def testItResolvesInsideTheTickNotAtTheEndOfIt(self):
+        """⚠️ Throwing away `interceptTime`'s fraction tackled only after a full tick had
+        run, so every non-housecall returned exactly 6.3 yards — p25 through p90 identical
+        — and the minimum possible YAC was a whole tick's sprint."""
+        ys = self._yac()
+        self.assertLess(ys[len(ys) // 4], ys[3 * len(ys) // 4],
+                        'YAC has no spread; the tackle is landing at tick boundaries')
+        self.assertGreater(sum(1 for y in ys if y < 0.5) / len(ys), 0.03,
+                           'nobody is ever tackled at the catch point')
+
+    def testTheBodyOfTheDistributionIsFootball(self):
+        ys = self._yac()
+        mean = sum(ys) / len(ys)
+        self.assertTrue(3.4 <= mean <= 5.6, f'YAC mean {mean:.2f} (real ~4.5)')
+        self.assertTrue(2.0 <= ys[len(ys) // 2] <= 4.8, f'YAC p50 {ys[len(ys)//2]:.1f}')
+
+    def testTheTailIsKnownThin(self):
+        """⚠️ MEASURED AND LEFT. 0.7% of receptions gain 20+ against a real ~8%, and the
+        lever sweep tops out at 1.3% with tackling at its softest and the momentum cost
+        removed. The carrier is running against five defenders with NOBODY BLOCKING for him;
+        the other four offensive players are the fix, not a softer tackle."""
+        ys = self._yac()
+        big = sum(1 for y in ys if y >= 20) / len(ys)
+        self.assertLess(big, 0.05, 'the tail grew; re-check whether blockers were added')

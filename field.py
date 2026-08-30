@@ -153,3 +153,106 @@ def receiverPosition(route, checkpoint, startLateral=0.0, speed=80.0, jammed=0):
     depth = stem + ypr * after * BREAK_DEPTH_MULT.get(brk, 1.0)
     lateral = startLateral + sign * lat * min(1.0, after)
     return (depth, max(-FIELD_HALF_WIDTH, min(FIELD_HALF_WIDTH, lateral)))
+
+
+# ── after the catch: the play is not over ────────────────────────────────────
+# ⚠️ TICKS RUN UNTIL THE WHISTLE (owner, twice). A catch is a HANDOFF INTO PURSUIT, not an
+# outcome — the receiver becomes a carrier and every defender on the field starts running at
+# him. Ending the play at the catch is what leaves `YAC_TIER_CAPS` standing: yards after the
+# catch become a table lookup precisely because nobody is modelled chasing him.
+TACKLE_RADIUS = 1.2          # close enough to bring him down
+PURSUIT_ANGLE_PENALTY = 0.55  # a chaser taking a bad angle loses this share of his closing
+# ⚠️ ARRIVING IS NOT TACKLING — the third time this exact mistake has shown up in this
+# model. A rusher arriving was not a sack; a defender arriving at the catch point was not an
+# interception; a pursuer arriving is not a tackle. Without the contest `resolveCarrier` is
+# fully DETERMINISTIC — same positions, same yards, every single time — so YAC has no
+# variance at all and there is no such thing as a broken tackle or a housecall.
+TACKLE_PIVOT = 80.0
+TACKLE_AT_PIVOT = 0.84
+TACKLE_SWING = 0.011
+BREAK_YARDS_BOUGHT = 2.5     # ground he gains shaking one off
+# ⚠️ BEING HIT COSTS MOMENTUM, and without it the play is BIMODAL: break one tackle and
+# nothing behind you can ever catch you again, so a broken tackle WAS a touchdown and 17.6%
+# of receptions went the distance against a real ~2-3%. There was no middle outcome at all
+# — p50 6.3 yards and p90 = max = 97. A carrier who has been hit is slower, which is what
+# lets the pursuit rally.
+BREAK_SPEED_COST = 0.95
+
+# ⚠️ KNOWN GAP, MEASURED AND LEFT: THE YAC TAIL IS TOO THIN AND NO CONSTANT HERE WILL FIX IT.
+# The body is right — mean 4.52 against a real ~4.5, p50 3.6 against ~3, 12.7% stuffed at or
+# near the catch — but only 0.7% of receptions gain 20+ where real football has ~8%, and the
+# whole lever sweep tops out at 1.3% with tackling at its softest and the momentum cost
+# removed entirely. The cause is not tuning: the carrier is running against five defenders
+# and NOBODY IS BLOCKING FOR HIM. There are five offensive players too, and after the catch
+# the other four are blocking — that is where a house call comes from. Adding downfield
+# blockers is the fix; softening the tackle contest only inflates the middle of the
+# distribution, which is already correct.
+
+
+def _tackled(defenderRating, carrier, defenders, i, rng) -> bool:
+    """Does he bring him down, or does the carrier shake him off?"""
+    elusive = getattr(carrier, 'elusiveness', None)
+    if elusive is None:
+        elusive = 80.0
+    chance = TACKLE_AT_PIVOT + (defenderRating - TACKLE_PIVOT) * TACKLE_SWING \
+        - (elusive - TACKLE_PIVOT) * TACKLE_SWING
+    return rng.random() < max(0.25, min(0.97, chance))
+
+
+def resolveCarrier(carrier, carrierSpeed, defenders, rng, maxTicks=40,
+                   goalLine=100.0, startYards=0.0):
+    """Run the ball carrier until he is tackled, scores, or runs out of field.
+
+    `defenders` are (position, speed) pairs. Returns (yardsAfter, ticks, tackler).
+
+    ⚠️ PURSUIT IS AN ANGLE PROBLEM, NOT A FOOTRACE — the whole point of `interceptTime`. A
+    slower defender with a good angle catches a faster carrier, which is why a safety over
+    the top is worth anything. Modelled as a chase, he would not be.
+
+    ⚠️ THE TACKLE RESOLVES INSIDE THE TICK, NOT AT THE END OF IT. `interceptTime` returns a
+    CONTINUOUS time and the first version threw the fraction away, tackling only after the
+    carrier had run a whole tick — so every play that was not a housecall returned exactly
+    6.3 yards, p25 through p90 identical, and the minimum possible YAC was a full tick's
+    run. A defender standing at the catch point has to be able to make it at zero.
+    """
+    pos = list(carrier)
+    speed = float(carrierSpeed)
+    for tick in range(1, maxTicks + 1):
+        step = yardsPerRound(speed)
+        velocity = (step, 0.0)
+        # Who gets there first, and how far into this tick?
+        soonest, who = None, None
+        for i, (dpos, dspeed) in enumerate(defenders):
+            d = distance(dpos, tuple(pos))
+            q = pursuitAngleQuality(dpos, dspeed, tuple(pos), velocity, speed)
+            reach = yardsPerRound(dspeed) * (1.0 - PURSUIT_ANGLE_PENALTY * (1.0 - q))
+            if d <= TACKLE_RADIUS:
+                t = 0.0
+            elif reach <= 0:
+                continue
+            else:
+                t = (d - TACKLE_RADIUS) / reach          # ticks until he is on him
+            if t <= 1.0 and (soonest is None or t < soonest):
+                soonest, who = t, i
+        if soonest is None:
+            pos[0] += step
+            for i, (dpos, dspeed) in enumerate(defenders):
+                d = distance(dpos, tuple(pos)) or 1.0
+                q = pursuitAngleQuality(dpos, dspeed, tuple(pos), velocity, speed)
+                reach = yardsPerRound(dspeed) * (1.0 - PURSUIT_ANGLE_PENALTY * (1.0 - q))
+                f = max(0.0, d - reach) / d
+                defenders[i] = ((pos[0] + (dpos[0] - pos[0]) * f,
+                                 pos[1] + (dpos[1] - pos[1]) * f), dspeed)
+            if pos[0] - startYards >= goalLine:
+                return goalLine, tick, None
+            continue
+        # He is met partway through the tick — he only gains that much ground.
+        pos[0] += step * soonest
+        if pos[0] - startYards >= goalLine:
+            return goalLine, tick, None
+        dpos, dspeed = defenders[who]
+        if _tackled(dspeed, carrier, defenders, who, rng):
+            return max(0.0, pos[0] - startYards), tick, who
+        defenders[who] = ((pos[0] - BREAK_YARDS_BOUGHT, dpos[1]), dspeed)
+        speed *= BREAK_SPEED_COST
+    return max(0.0, pos[0] - startYards), maxTicks, None

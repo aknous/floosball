@@ -1,3 +1,4 @@
+import math
 """Coverage as turns: the jam, the mirror, and the zone defender's held action.
 
 ⚠️ WHAT THIS REPLACES. `calculateReceiverOpenness` takes a receiver and a coverage rating
@@ -171,3 +172,92 @@ def separationAtCatch(separationAtThrow: float, airYards: float,
 # and it lives in `separationAtCatch` rather than anywhere in the coverage itself.
 #
 # ⚠️ NOTHING CONSUMES THIS YET, like `field.py` and `rush.py` before it.
+
+
+# ── the ball in the air ──────────────────────────────────────────────────────
+# ⚠️ EVERY THROW COSTS AT LEAST ONE TICK, AND THAT IS A RULING RATHER THAN THE PHYSICS
+# (owner, 2026-08-30). By the arithmetic a slant hangs 0.16s = 0.24 of a tick and a quick
+# out 0.58, so both would floor to ZERO reaction windows and no defender could ever break on
+# a short throw — which is exactly how an interception ends up as a flat roll bolted on
+# beside the model instead of something the model produces. The tick is what gives the
+# defence its turn, so the floor is load-bearing: the reaction is the point.
+FLIGHT_TICK_FLOOR = 1
+
+
+def flightTicks(airYards: float) -> int:
+    """Whole ticks the ball is airborne — the defence's window to react to the throw.
+
+    ⚠️ Rounded UP, not to nearest. A ball still in the air when a tick ends is still in the
+    air, and rounding 1.19 down to one tick silently hands a deep post the same reaction
+    window as a hitch.
+    """
+    return max(FLIGHT_TICK_FLOOR,
+               int(math.ceil(max(0.0, float(airYards)) / (BALL_YARDS_PER_SECOND * _field.ROUND_SECONDS))))
+
+
+# ⚠️ THE DEFENDER'S HELD REACTION IS "BREAK ON THE BALL", and it is the mirror of the
+# quarterback's reaction to pressure. Both sides now hold one action against a trigger, which
+# is what makes the turn economy a system rather than an offensive feature. It also gives
+# interceptions somewhere to COME FROM: today they are a flat roll standing beside the
+# model, and the plan's whole complaint about `deception` and the block constants is that a
+# flat number stands in wherever nobody contests anything over time.
+BREAK_READ_PIVOT = 80.0
+BREAK_READ_AT_PIVOT = 0.34
+BREAK_READ_SWING = 0.011
+BREAK_CLOSE_YARDS = 1.5          # ground a good break buys, per tick of flight
+DRIFT_CLOSE_YARDS = 0.45         # ground he makes up anyway, just running with it
+PICK_SEPARATION = -0.6           # in front of the receiver: he can take it
+CONTEST_SEPARATION = 0.8
+CONTEST_SKILL_SWING = 0.012
+# ⚠️ Most balls a defender wins are BROKEN UP, not caught. Making every win a turnover put
+# the deep interception rate above 30%.
+PICK_GIVEN_WON = 0.28         # close enough to play the ball
+
+
+def breakChance(defenderInstinct: float, defenderFocus: float, disguisePenalty: float = 0.0) -> float:
+    """Whether he reads the throw and breaks, rather than drifting with his man."""
+    read = defenderInstinct * 0.6 + defenderFocus * 0.4
+    return max(0.03, min(0.90,
+        BREAK_READ_AT_PIVOT + (read - BREAK_READ_PIVOT) * BREAK_READ_SWING - disguisePenalty))
+
+
+def resolveFlight(separationAtRelease, airYards, defender, receiver, rng,
+                  disguisePenalty=0.0):
+    """Carry the ball to the catch point, one tick at a time.
+
+    Returns (outcome, separationAtCatch), outcome in 'complete'|'incomplete'|'intercepted'.
+
+    ⚠️ THE INTERCEPTION IS AN OUTPUT. It needs a read, a break, enough flight time to use
+    them, AND beating the receiver to the ball — today it is a flat roll standing beside the
+    model. A quick slant gets one tick and is nearly unpickable; a bomb gets four, which is
+    why long throws are risky without anyone having to say so.
+
+    ⚠️ CLOSING GOES AS THE SQUARE ROOT OF FLIGHT TIME, NOT LINEARLY. Per-tick closing made a
+    four-tick bomb collapse 6 yards of separation and picked at 33.9%; the receiver is also
+    running, also tracking it, and also adjusting to the ball, so extra hang time has
+    sharply diminishing returns for the defender.
+
+    ⚠️ AND ARRIVING IS NOT INTERCEPTING — the receiver contests. Without him the defender
+    took every ball he reached, which is the same "arrival equals outcome" mistake the pass
+    rush made one layer earlier.
+    """
+    ticks = flightTicks(airYards)
+    broke = rng.random() < breakChance(defender.get('instinct', 78),
+                                       defender.get('focus', 78), disguisePenalty)
+    close = (BREAK_CLOSE_YARDS if broke else DRIFT_CLOSE_YARDS) * math.sqrt(ticks)
+    sep = float(separationAtRelease) - close
+    if sep > CONTEST_SEPARATION:
+        return 'complete', sep                      # nobody there; it is a catch
+    # He is in position. Who comes down with it?
+    dSkill = defender.get('ballSkills', defender.get('coverage', 78))
+    rSkill = receiver.get('hands', 78) * 0.6 + receiver.get('physicality', 78) * 0.4
+    # Being IN FRONT is what turns a contest into a chance at the ball.
+    inFront = max(0.0, (CONTEST_SEPARATION - sep) / (CONTEST_SEPARATION - PICK_SEPARATION))
+    edge = 0.5 + (dSkill - rSkill) * CONTEST_SKILL_SWING
+    defenderWins = rng.random() < max(0.02, min(0.95, edge)) * inFront
+    if not defenderWins:
+        return 'complete', sep
+    # He won it. In front and breaking on it, he can take it; otherwise he knocks it down.
+    if broke and sep <= PICK_SEPARATION and rng.random() < PICK_GIVEN_WON:
+        return 'intercepted', sep
+    return 'incomplete', sep
