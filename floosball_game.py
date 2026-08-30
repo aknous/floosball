@@ -18634,6 +18634,25 @@ class Play():
                 openness, routeQuality = self.calculateReceiverOpenness(
                     receiver, rcvDefRating, route=(_routeName or targets[key]),
                     coverage=coverageType)
+                # ⚠️ ONLY THE OPENNESS. `routeQuality` stays the engine's — it feeds the
+                # route-running credit and the insight payload, and it is not what this
+                # model has anything to say about. Seeded per receiver per snap from its
+                # own stream, for the reason `pocket.py` records: a layer drawing from the
+                # global `random` is a different simulation, not an observation of one.
+                try:
+                    from constants import INITIATIVE_COVERAGE_ENABLED as _INIT_COV
+                    if _INIT_COV and _routeName:
+                        import coverage as _covMod
+                        _ra = receiver.gameAttributes
+                        openness = _covMod.opennessForEngine(
+                            _routeName,
+                            {'quickness': getattr(_ra, 'agility', 78),
+                             'physicality': getattr(_ra, 'power', 78)},
+                            rcvDefRating, coverageType,
+                            _random.Random((id(self.game) & 0xFFFF) * 3301
+                                           + self.game.totalPlays * 61 + hash(key) % 997))
+                except Exception:
+                    pass
                 # ⚠️ WHEN THE QUARTERBACK GETS TO HIM. The concept's read order says which
                 # receiver he is on at which beat; a man later in the progression is not
                 # rejected early, he is simply not the read yet.

@@ -352,6 +352,9 @@ def separationFrom(openness: float) -> float:
 # ⚠️ ANYTHING COMPARING THE TWO MUST GO THROUGH HERE, a throw bar above all. That
 # miscalibration already happened once inside this model: the bar stayed at 52 through a
 # separation recalibration and completions fell to 58% while sacks doubled.
+# ⚠️ The read this base describes — see `opennessForEngine`.
+BASE_CHECKPOINT = 2
+
 ENGINE_OPENNESS_OFFSET = 14.0
 
 
@@ -419,3 +422,45 @@ def interceptionChance(separationYards, airYards, defender, receiver,
     pOn = (onTarget * inRange * edge * min(1.0, inFront) * broke
            * (1.0 if sepIfBroke <= PICK_SEPARATION else 0.0) * PICK_GIVEN_WON)
     return 100.0 * max(0.0, min(0.35, pOff + pOn))
+
+
+def opennessForEngine(route, receiverAttrs, defenderRating, coverageType, rng,
+                      readOrder=None):
+    """Openness on the ENGINE's 0-100 scale, from this model's geometry.
+
+    ⚠️ IT RETURNS THE ENGINE SCALE, NOT THIS MODEL'S. Everything downstream — the throw bar,
+    the defer comparison, the catch probability, the interception model — is calibrated
+    against `calculateReceiverOpenness`'s construct, so handing back a raw model number
+    would silently re-price all four. `toEngineOpenness` is the one place that conversion
+    lives.
+
+    ⚠️ AT A NEUTRAL CHECKPOINT, NOT AT THE ROUTE'S BREAK, and this is the trap. Sampling at
+    `breaksAt` looks obviously right — a route is open when it breaks — but this function
+    returns the BASE that `routes.resolveDevelopment` then shapes per checkpoint downstream,
+    so handing it the peak counts the break TWICE. Measured, it put the median at 62 against
+    the engine's 53 and every receiver read more open than he was: completions rose to
+    73.2% (from 70.9%, against a real ~65%) and interceptions FELL to 0.79%.
+    At checkpoint 2 the model reproduces the engine's mean exactly (53.4) and its p10 (27).
+
+    ⚠️ ITS OWN RNG, PASSED IN. `pocket.py` records six games diverging completely because an
+    "observe-only" layer drew from the global stream; the caller seeds this per snap so the
+    flag stays an A/B arm rather than a second simulation.
+    """
+    import routes as _routes
+    _routes.routeSpec(route)                     # validates the route exists
+    cp = BASE_CHECKPOINT
+    technique = PRESS if rng.random() < 0.5 else OFF
+    lost, penalty = resolveJam(defenderRating,
+                               receiverAttrs.get('physicality', 78),
+                               technique, rng)
+    sep = manSeparation(route, cp,
+                        receiverAttrs.get('quickness', 78),
+                        defenderRating,
+                        technique=technique,
+                        jamRoundsLost=lost,
+                        cushionPenalty=penalty,
+                        readsTheBreak=rng.random() < 0.35)
+    # ⚠️ AT THE THROW, so no ball-flight closing here — that belongs to whoever carries the
+    # number forward to the catch, which is `separationFromEngineOpenness(…, airYards)`.
+    # Applying it twice is the bug this file already records once.
+    return toEngineOpenness(opennessFrom(sep * SEPARATION_SCALE))
