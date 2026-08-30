@@ -266,10 +266,19 @@ CHECKPOINT_SECONDS = 0.45
 # where the composed play reads instinct, poise and agility — so the two are the same idea
 # measured through different instruments, and pinning them together would be false
 # precision.
+THREAT_ROUNDS = 1.0
+
 ESCAPE_AT_PIVOT = 0.64
 ESCAPE_PIVOT = 80.0
 ESCAPE_SWING = 0.011
 ESCAPE_YARDS_BOUGHT = 5.0
+
+
+def _threatening(men) -> bool:
+    """Is anyone free and within a beat of the quarterback?"""
+    return any((not m.engaged) and m.distance is not None
+               and m.distance <= _field.yardsPerRound(m.speed) * THREAT_ROUNDS
+               for m in men)
 
 
 def _escapesArrival(qbMobility, rusher, rng):
@@ -327,7 +336,15 @@ def pocketSequenceFromTurns(dropbackDepth, defensePassRush, qbMobility, blocking
             got.engaged = False
             if worst is _pocket.Pocket.CLEAN:
                 worst = _pocket.Pocket.PRESSURED
-        elif disrupting(men) and worst is _pocket.Pocket.CLEAN:
+        elif worst is _pocket.Pocket.CLEAN and _threatening(men):
+            # ⚠️ A RUSHER OFF HIS BLOCK IS PRESSURE, and the distance test was too strict
+            # for this sampling. `disrupting()` needs him shed AND inside three yards at a
+            # ROUND BOUNDARY, but a free rusher covers ~6 yards a round, so he crosses that
+            # band between observations and the state is sampled past: PRESSURED landed on
+            # 10.7% of dropbacks against the curve's 26.1%, which feeds the throw-bar relief
+            # and the defer bias and had quarterbacks reading a cleaner pocket than they
+            # were in. This is `rush.simulate`'s own definition, which measured 39.3%
+            # against a real ~35%.
             worst = _pocket.Pocket.PRESSURED
         while cp < n and at[cp] <= rnd:
             out.append(worst)

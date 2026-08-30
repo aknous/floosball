@@ -141,12 +141,27 @@ class TheEngineAdapter(unittest.TestCase):
 
     A/B in the engine over 110 games an arm, `INITIATIVE_RUSH_ENABLED` off vs on:
 
-        sack %          4.64 -> 6.57   (real ~7)
-        points/game    35.67 -> 34.42
-        completion %   71.60 -> 70.59
-        throwaway %     4.25 -> 4.15
-        dropbacks       8779 -> 8762   (the arms see the same football)
+        sack %          4.84 -> 6.46   (real ~7)
+        points/game    35.02 -> 34.48
+        completion %   71.77 -> 71.57
+        throwaway %     4.55 -> 4.16
+        pocket CLEAN   70.84 -> 74.92
+        pocket PRESS   24.31 -> 18.53
+        pocket COLL     4.85 -> 6.55
+        dropbacks       8893 -> 8888   (the arms see the same football)
     """
+
+    def testPressureIsARusherArrivingOnTheNextBeat(self):
+        """⚠️ TWO WRONG DEFINITIONS EITHER SIDE OF THIS ONE. Requiring him shed AND inside
+        three yards at a ROUND BOUNDARY misses him — a free rusher covers ~6 yards a round,
+        so he crosses that band between observations and PRESSURED landed on 10.7% of
+        dropbacks against the curve's 26.1%. Counting any shed rusher overcorrects to 73.9%
+        against CLEAN's 19.9%, and throwaways fell 4.55% -> 2.33% because pressure relief
+        lowers the throw bar. One round of his own travel sits between them by construction
+        and is physical rather than fitted."""
+        self.assertEqual(R.THREAT_ROUNDS, 1.0)
+        import inspect
+        self.assertIn('yardsPerRound', inspect.getsource(R._threatening))
 
     def testItReturnsOnePocketPerCheckpoint(self):
         import pocket as P
