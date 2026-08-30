@@ -410,5 +410,43 @@ class TheQuarterbackWorksAProgression(unittest.TestCase):
                                 routes.opennessOf(base[0], peak))
 
 
+class ThePlayCallerAsksForTheRightDEPTHS(unittest.TestCase):
+    """⚠️ THE BINDING CONSTRAINT ON THE DEEP GAME WAS THE CALLER, NOT THE QUARTERBACK.
+
+    Measured, the caller produced short 42% / medium 42% / long 14% / deep 3% of pass
+    calls, so only 16.7% of dropbacks had three or more checkpoints — on the other 83% a
+    deep route was not on the field at all and no amount of patience could produce a deep
+    throw. Medium was absorbing the long and deep game.
+    """
+
+    def _rows(self):
+        import floosball_game as FG
+        import inspect, re
+        src = inspect.getsource(FG.Game._getBasePlayWeights)
+        return [{k: float(v) for k, v in re.findall(r"'(\w+)': ([\d.]+)", row)}
+                for row in re.findall(r"return \{([^}]*)\}", src) if 'short' in row]
+
+    def testMediumNoLongerSwallowsTheDeepGame(self):
+        """First down dominates the blend, and its old 22/18/8/2 is 44/36/16/4 — against a
+        real-world ~40/30/22/9 by air yards. The sim's bands line up with those (medium
+        averages 8.25 air yards, long 17.0, deep 27.0), so it is like for like."""
+        rows = self._rows()
+        self.assertTrue(rows, 'could not parse the weight table')
+        first = rows[0]
+        passTotal = sum(first[k] for k in ('short', 'medium', 'long', 'deep'))
+        self.assertGreater(first['long'] / passTotal, 0.18, f'1st down: {first}')
+        self.assertGreater(first['deep'] / passTotal, 0.05, f'1st down: {first}')
+
+    def testEVERYROWSTILLASKSFORTHESAMEAMOUNTOFPASS(self):
+        """⚠️ THE GUARD THAT MATTERS. The run weights and the pass/run split are separately
+        calibrated to ~60/40 across a drive; reshaping the DEPTH mix must not touch it. The
+        pass totals below are the ones the split was tuned against — a row whose total
+        changes has silently moved the balance the whole offense sits on."""
+        expected = [50.0, 42.0, 55.0, 78.0, 40.0, 75.0, 88.0, 94.0]
+        got = [sum(r[k] for k in ('short', 'medium', 'long', 'deep')) for r in self._rows()]
+        self.assertEqual(got, expected,
+                         'a row\'s pass total moved — the pass/run split has shifted')
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

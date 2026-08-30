@@ -4027,35 +4027,50 @@ class Game:
         weights were too pass-heavy, compounding with situational pushes
         to extinguish the run game.
         """
+        # ⚠️ EVERY ROW'S PASS TOTAL IS UNCHANGED FROM THE PREVIOUS TABLE, deliberately. The
+        # run weights and the pass/run split are separately calibrated to ~60/40 across a
+        # drive — the comment above is the record of that work — so this reshapes the DEPTH
+        # mix inside the passing game and cannot move the balance it sits on. Check the
+        # totals before editing a row.
+        #
+        # ⚠️ MEDIUM WAS ABSORBING THE LONG AND DEEP GAME. Measured, the caller produced
+        # short 42% / medium 42% / long 14% / deep 3% of pass calls against a real-world
+        # ~40 / 30 / 22 / 9 by air yards — and the sim's bands line up with those (medium
+        # averages 8.25 air yards, long 17.0, deep 27.0), so the comparison is like for
+        # like. First down dominates the blend, and its old 22/18/8/2 is 44/36/16/4.
+        #
+        # ⚠️ This is the BINDING CONSTRAINT ON THE DEEP GAME, not the quarterback. Only 16.7%
+        # of dropbacks had three or more checkpoints, so on the other 83% a deep route was
+        # not on the field at all and no amount of patience could produce a deep throw.
         ytg = self.yardsToFirstDown
         if self.down == 1:
             # 1st down: balanced 50/50 base. Most plays happen here, so
             # this is the biggest lever on overall pass/run ratio.
             from constants import FIRST_DOWN_RUN_WEIGHT as _FDR
-            return {'run': _FDR, 'short': 22.0, 'medium': 18.0, 'long': 8.0, 'deep': 2.0}
+            return {'run': _FDR, 'short': 21.0, 'medium': 13.0, 'long': 12.0, 'deep': 4.0}
         elif self.down == 2:
             if ytg <= 4:
                 # 2nd & short — run preferred (was already).
-                return {'run': 58.0, 'short': 28.0, 'medium': 10.0, 'long': 4.0, 'deep': 0.0}
+                return {'run': 58.0, 'short': 26.0, 'medium': 9.0, 'long': 6.0, 'deep': 1.0}
             elif ytg <= 9:
                 # 2nd & medium — closer to balanced, was 35/65 too pass-heavy.
-                return {'run': 45.0, 'short': 20.0, 'medium': 25.0, 'long': 9.0, 'deep': 1.0}
+                return {'run': 45.0, 'short': 19.0, 'medium': 17.0, 'long': 15.0, 'deep': 4.0}
             else:
                 # 2nd & long — obvious passing situation.
-                return {'run': 22.0, 'short': 20.0, 'medium': 28.0, 'long': 26.0, 'deep': 4.0}
+                return {'run': 22.0, 'short': 18.0, 'medium': 22.0, 'long': 30.0, 'deep': 8.0}
         else:
             if ytg <= 3:
                 # 3rd & short — run is the percentage call.
-                return {'run': 60.0, 'short': 32.0, 'medium': 4.0, 'long': 4.0, 'deep': 0.0}
+                return {'run': 60.0, 'short': 30.0, 'medium': 5.0, 'long': 5.0, 'deep': 0.0}
             elif ytg <= 5:
                 # 3rd & medium-short — was 20% run, bump to 25%.
-                return {'run': 25.0, 'short': 45.0, 'medium': 21.0, 'long': 9.0, 'deep': 0.0}
+                return {'run': 25.0, 'short': 42.0, 'medium': 18.0, 'long': 13.0, 'deep': 2.0}
             elif ytg <= 12:
                 # 3rd & medium-long — still mostly pass but a draw is realistic.
-                return {'run': 12.0, 'short': 15.0, 'medium': 48.0, 'long': 23.0, 'deep': 2.0}
+                return {'run': 12.0, 'short': 14.0, 'medium': 33.0, 'long': 34.0, 'deep': 7.0}
             else:
                 # 3rd & extra long — almost always pass.
-                return {'run': 6.0, 'short': 10.0, 'medium': 15.0, 'long': 61.0, 'deep': 8.0}
+                return {'run': 6.0, 'short': 10.0, 'medium': 14.0, 'long': 58.0, 'deep': 12.0}
 
     def _computePlayWeights(self, scoreDiff: int, coach) -> dict:
         """Compute play call probability weights for downs 1–3."""

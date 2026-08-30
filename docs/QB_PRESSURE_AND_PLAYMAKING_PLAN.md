@@ -1225,11 +1225,49 @@ Any change to how many receivers he reads at once must re-derive it.
 | explosive plays | 1.47 | **1.60** |
 | long/deep share | 9.9 / 0.9 | **10.6 / 1.0** |
 
-⚠️ **THE PLAY CALLER IS NOW THE BINDING CONSTRAINT ON THE DEEP GAME, NOT THE QUARTERBACK.**
-Measured, tiers are called short 42% / medium 42% / long 14% / **deep 3%**, so only 16.7%
-of dropbacks have three or more checkpoints and on the rest deep routes are not on the field
-at all. That is pre-existing play-call weighting, untouched by this work, and it is the
-lever if a deeper league is ever wanted.
+### The play caller — MEDIUM was swallowing the long and deep game
+
+⚠️ **THE BINDING CONSTRAINT WAS THE CALLER, NOT THE QUARTERBACK.** Tiers were called short
+42% / medium 42% / long 14% / **deep 3%**, so only **16.7%** of dropbacks had three or more
+checkpoints — on the other 83% a deep route was not on the field at all, and no amount of
+patience could produce a deep throw.
+
+First down dominates the blend and its `22/18/8/2` is **44/36/16/4**, against a real-world
+~40/30/22/9 by air yards. ⚠️ The comparison is like for like: the sim's bands line up with
+those (medium averages 8.25 air yards, long 17.0, deep 27.0).
+
+| | before | after | NFL |
+|---|---|---|---|
+| short | 42% | 42% | ~40% |
+| medium | 42% | **31%** | ~30% |
+| long | 14% | **22%** | ~22% |
+| deep | 3% | **5%** | ~9% |
+
+Dropbacks with three or more checkpoints: **16.7% → 27.3%**.
+
+⚠️ **EVERY ROW'S PASS TOTAL IS UNCHANGED, AND THAT IS THE GUARD THAT MATTERS.** The run
+weights and the pass/run split are separately calibrated to ~60/40 across a drive, with
+their own history in that function's docstring. This reshapes the DEPTH mix INSIDE the
+passing game and must never touch the balance it sits on — a row whose pass total moves has
+silently retuned the whole offense. `test_route_development.py` pins the eight totals.
+
+**Both arms improved, and the layer now leads the engine:**
+
+| | engine | layer |
+|---|---|---|
+| throwaways | 0.03% | **4.02%** (target 3-5%) |
+| interceptions | 0.32% | 0.35% |
+| sacks | 4.49% | 3.95% |
+| completion | 67.47% | 67.04% |
+| points/team-game | 17.32 | **17.71** |
+| passing yards | 235.9 | 236.2 |
+| explosive plays | 2.18 | 2.15 |
+| long/deep share | 15.3 / 2.3 | 16.5 / 1.8 |
+
+⚠️ **DEEP CALLS ARE STILL LIGHT AT 5% AGAINST ~9%.** The base table asks for 8% on first
+down, so something in the modifier layers is suppressing it further — that is the next
+thread if a deeper league is wanted, and it is a caller question rather than a quarterback
+one.
 
 ⚠️ **THE PASSING CALIBRATION WAS OPEN AND HAS NOW HAD ITS PASS.** Real concepts distribute
 openness far better than a random route did — a quarterback nearly always has something on
