@@ -59,6 +59,63 @@ checkpoint, mirror your man.
 
 ---
 
+## Rounds do not end at the throw — they end when the PLAY ends
+
+⚠️ **THERE IS NO CAP ON ROUNDS** (owner, 2026-08-30: "there can't be a cap on rounds, it has
+to keep going once a receiver catches the ball"; "rounds end when the play is over"). The
+first draft inherited the passing model's bound — one to four checkpoints, set by the drop —
+and that bound only ever described the time before the throw. A caught ball is not the end
+of a play; it is the moment the receiver becomes a ball carrier and everyone on the field
+gets a new problem.
+
+**Rounds continue while the ball is live and stop when the play does** — tackled, out of
+bounds, scored, or turned over.
+
+### ⚠️ This UNIFIES three models that are currently separate and differently shaped
+
+| today | what it is |
+|---|---|
+| pass checkpoints (1-4, from the drop) | the only real turn structure, and it stops at the throw |
+| the carrier tail (`_runnerMove`, `_stretchForFirst`) | bolted on AFTER the catch, ad hoc, no opponent turns |
+| the run gates (`_resolveRunGates`, exactly 3) | proto-initiative already — line, second level, open field |
+
+All three become **one loop**. The run gates are the strongest evidence the idea is right:
+they are already a checkpoint model with carrier momentum carried between stages, built
+independently, and arriving at the same shape. Generalising them means removing the three
+and letting the carrier survive as many rounds as he survives.
+
+### ⚠️ AND IT IS THE HONEST FIX FOR THE YAC GAP
+
+Measured this session: **YAC is 2.64 a catch against a real-world ~5.6**, and it is the
+entire yards-per-catch deficit — air yards per completion are already slightly ABOVE the
+NFL. `constants.py` records that raising YAC globally overshoots (262-282 passing yards,
+43-47 points) and concludes the fix needs pass VOLUME to fall.
+
+There is a third explanation neither of those considered: **YAC is a CAPPED DRAW.**
+`YAC_TIER_CAPS` sets per-tier ceilings on the pass, break-fail and housecall bands, so
+yards after the catch are sampled from a bounded distribution rather than earned. Nobody
+pursues; there is no defender to beat, only a ceiling not to exceed.
+
+Under unbounded rounds there is nothing to cap. A receiver who catches it in space keeps
+going until someone catches him, and the yards are whatever the rounds produced. ⚠️ Long
+runs have the same defect for the same reason — a 60-yard run is currently ONE draw at gate
+3 rather than a sequence of beaten pursuers — so both the YAC share and the explosive tail
+would come from the same change.
+
+### The safety valve
+
+⚠️ Unbounded means a runaway loop is possible, so it needs a **guard, not a design cap** —
+the distinction matters, because a cap that binds in normal play is the thing the owner
+ruled out. The sim has the precedent: the free-agency draft's 100-round valve exists to stop
+a spin, not to limit the draft. A round limit far above any real play, logged when hit,
+is the shape.
+
+### Rounds should drive the clock
+
+Play duration is computed separately today. If a play IS its rounds, the duration falls out
+of how many it took — which is both simpler and truer, and it makes a long carrier run cost
+the clock what it should.
+
 ## The design
 
 ### Turn order
@@ -162,10 +219,12 @@ can be built and measured in isolation.
 
 ## Open questions, before any of this is built
 
-1. **Does initiative apply to run plays too?** The run gates are already a three-stage
-   contest and would fold in naturally — but that doubles the surface being rewritten.
-2. **How many checkpoints for a run?** The pass model derives them from the drop; a run has
-   no equivalent, and the three gates may already be the answer.
+1. ~~Does initiative apply to run plays too?~~ **SETTLED (owner): yes.** And the run gates
+   are the best evidence for the whole idea — a three-stage contest with carrier momentum
+   carried between stages, built independently and arriving at the same shape.
+2. ~~How many checkpoints for a run?~~ **SETTLED: unbounded, like everything else.** The
+   three gates are replaced by "as many rounds as the carrier survives", which is also what
+   removes the capped-draw defect behind both the YAC gap and the explosive-run tail.
 3. **What triggers exist?** The trigger vocabulary is the whole expressiveness of the held
    action, and too rich a set is unmeasurable while too thin a set makes zone trivial.
 4. ~~Does the quarterback still walk his progression?~~ **SETTLED (owner): it survives and
