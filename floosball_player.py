@@ -444,6 +444,31 @@ class Player:
         except Exception:
             return 0.0
 
+    def archetype(self) -> str:
+        """What this player does when the play breaks down. DERIVED, and cached.
+
+        ⚠️ DERIVED RATHER THAN ASSIGNED, unlike `personality` and `quirk`. Those are flavour
+        and should NOT follow from ability; an archetype describes how a player PLAYS, so a
+        scout reading the attributes ought to see it coming, and it should shift as he ages
+        and his attributes shift. Deriving also means no column, no migration and no
+        generation change.
+
+        ⚠️ CACHED, NOT RECOMPUTED PER SNAP. `_scoutError` set this precedent — a belief
+        re-rolled on every call produces incoherent behaviour — and an archetype that
+        flickers between snaps of the same drive is that failure exactly. The cache lives on
+        the in-memory Player, so it refreshes when he reloads, which is once a season.
+        """
+        cached = getattr(self, '_archetype', None)
+        if cached:
+            return cached
+        try:
+            import archetypes as _arch
+            cached = _arch.archetypeOf(self.attributes)
+        except Exception:
+            cached = None
+        self._archetype = cached
+        return cached
+
     def assignSkills(self, force: bool = False):
         """Give this player the skills his build and quality earn him.
 

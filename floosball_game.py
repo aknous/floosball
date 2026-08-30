@@ -18677,11 +18677,17 @@ class Play():
                         and _random.random() < _PFC):
                     self._pocketSequence = self._pocketSequence + [self._pocketSequence[-1]]
                     self.insights['pass']['pumpFake'] = True
+                # ⚠️ FROM `attributes`, NOT `gameAttributes`. The archetype is who he IS,
+                # not how he is playing today — league compression and in-game state move
+                # `gameAttributes` every snap, and an archetype derived from those would
+                # change between plays of the same drive.
                 _profile = _qd.QbProfile(
                     vision=getattr(self.passer.attributes, 'vision', 78),
                     discipline=getattr(self.passer.gameAttributes, 'discipline', 78),
                     composure=self._confidenceState(self.passer),
-                    skills=_skills, mobility=_mob)
+                    skills=_skills, mobility=_mob,
+                    archetype=(self.passer.archetype()
+                               if hasattr(self.passer, 'archetype') else None))
                 # ── The route resolves over time, beat by beat ──
                 # ⚠️ RESOLVED ONCE, HERE, BEFORE ANYTHING READS IT. Openness used to be a
                 # single roll at the snap that the checkpoints merely revealed; each one is

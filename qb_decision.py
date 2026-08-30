@@ -250,7 +250,7 @@ class QbProfile:
     """
 
     def __init__(self, vision=78.0, discipline=78.0, composure=0.0, skills=None,
-                 mobility=78.0):
+                 mobility=78.0, archetype=None):
         self.vision = float(vision)
         self.discipline = float(discipline)
         # -1..+1, the confidence/determination state from the engine. ⚠️ This is the
@@ -259,13 +259,28 @@ class QbProfile:
         self.composure = max(-1.0, min(1.0, float(composure)))
         self.skills: Set[str] = set(skills or ())
         self.mobility = float(mobility)
+        # ⚠️ WHAT he reaches for, where `skills` is WHAT HE CAN and `composure` is WHETHER
+        # HE DOES. Three separate questions, and collapsing any two loses the grid — an
+        # archetype must never hand him an option he has not learned, or it becomes a
+        # second ownership system competing with the first.
+        self.archetype = archetype
 
     def has(self, skill: str) -> bool:
         return skill in self.skills
 
-    def reaches(self, rng) -> bool:
-        """Does he actually go for it? Composure decides."""
+    def reaches(self, rng, option=None) -> bool:
+        """Does he actually go for it? Composure decides, the archetype tilts.
+
+        ⚠️ THE TILT IS DELIBERATELY MILD. A Scrambler who ALWAYS runs is not an archetype,
+        he is a scripted player — this nudges a decision that was going to be made several
+        ways anyway. And it multiplies an EXISTING chance, so a quarterback who does not own
+        the skill still cannot reach for it: `skills` is what he CAN do, `composure` is
+        whether he DOES, and the archetype only says WHICH he reaches for first.
+        """
         chance = 0.55 + 0.4 * self.composure
+        if option is not None and self.archetype:
+            import archetypes as _arch
+            chance *= _arch.duressBias(self.archetype, option)
         return rng.random() < max(0.05, min(0.98, chance))
 
 
@@ -358,6 +373,10 @@ def willBail(qb: QbProfile, rng, pocket=None, yardsToEndzone=None) -> bool:
               + BAIL_DISCIPLINE_SLOPE * (qb.discipline - BAIL_DISCIPLINE_PIVOT)
               + BAIL_POCKET_BIAS.get(pocket, 0.0)
               - redZoneBailSuppression(yardsToEndzone))
+    # A Technician throws it away; a Scrambler is looking for a way out instead.
+    if qb.archetype:
+        import archetypes as _arch
+        chance *= _arch.duressBias(qb.archetype, 'throwaway')
     return rng.random() < max(0.02, min(0.97, chance))
 
 
@@ -485,9 +504,9 @@ def walk(sequence: List[Pocket], targets: List[dict], qb: QbProfile,
             # before the read — and a QB without it has already run out of menu, which is
             # the option-count model doing its work rather than a special case.
             if state is Pocket.COLLAPSING:
-                if qb.has(ESCAPE) and qb.reaches(r):
+                if qb.has(ESCAPE) and qb.reaches(r, 'escape'):
                     return _out(Decision.ESCAPE, i, None, sequence)
-                if qb.has(TUCK) and qb.reaches(r):
+                if qb.has(TUCK) and qb.reaches(r, 'scramble'):
                     return _out(Decision.SCRAMBLE, i, None, sequence)
                 # Out of skills. The dump-off is the last rescue and it is rarely there —
                 # unconditional availability absorbed every collapse and kept sacks at zero.
@@ -561,9 +580,9 @@ def _final(state: Pocket, qb: QbProfile, best, hasCheckdown, mustThrow, rng,
         # keep LOOKING; tucking it is what he does when that produces nothing — which is
         # precisely the ladder `broken_play.resolve` walks, and it cannot be reached from
         # a decision that never fires.
-        if qb.has(ESCAPE) and qb.reaches(rng):
+        if qb.has(ESCAPE) and qb.reaches(rng, 'escape'):
             return Decision.ESCAPE
-        if qb.has(TUCK) and qb.reaches(rng):
+        if qb.has(TUCK) and qb.reaches(rng, 'scramble'):
             return Decision.SCRAMBLE
         if hasCheckdown and rng.random() < CHECKDOWN_UNDER_COLLAPSE:
             return Decision.CHECKDOWN
@@ -584,7 +603,7 @@ def _final(state: Pocket, qb: QbProfile, best, hasCheckdown, mustThrow, rng,
         # decision that could not fire.
         if qb.has(ESCAPE) and qb.reaches(rng):
             return Decision.ESCAPE
-        if qb.has(TUCK) and qb.reaches(rng):
+        if qb.has(TUCK) and qb.reaches(rng, 'scramble'):
             return Decision.SCRAMBLE
         if willBail(qb, rng, state, yardsToEndzone):
             return Decision.THROWAWAY

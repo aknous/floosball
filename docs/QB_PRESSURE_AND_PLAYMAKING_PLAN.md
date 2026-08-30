@@ -1453,7 +1453,59 @@ happens: completion 67.0% -> 65.9%, 15 passing yards a game. Sized at 0.3.
 kicker rated 72+ owned it and the "which" half of the model was dead for the position;
 `long_range` is what makes a kicker's two skills a choice.
 
-**Not built: Parts III, IV, VI, VII.**
+**Part III — ARCHETYPES LIVE; defensive flair NOT built.**
+
+`archetypes.py`: four types derived from the CONTRAST between the mental and physical
+clusters, plus pressure handling. ⚠️ The plan asked for one number to be re-checked at
+league scale before committing — the pocket/rattled quadrant reading 6 rating points high
+on n=6 — and it does NOT reproduce: at 192 players it is 75.8 against a 72.0-76.3 spread.
+Small-sample noise, as suspected. The axes hold (style vs rating -0.20, composure -0.06,
+the two against each other +0.09) and the live league splits 26/24/26/24 with a 5.6-point
+rating spread.
+
+Derived and cached per player, never assigned and never per-snap. The bias is a TILT on the
+existing duress menu, never a new branch: `skills` is what he CAN do, `composure` is whether
+he DOES, and the archetype only says WHICH he reaches for first.
+
+⚠️ **THE `Scenario` HARNESS CANNOT SHOW ARCHETYPES AT ALL** — its QB style axis runs -26.9
+to -12.9, so 0% land on the pocket side against the real league's 50%. It generates a
+different attribute BALANCE, not merely a different spread. Third instance of this trap
+after arm strength and attribute spread; validate archetype work against the real database.
+
+### ⚠️ FOUND WHILE WIRING IT: the walk does not own the sack
+
+`passPlay` overwrites the walk's verdict with `max(self._pocketSequence) is COLLAPSING`.
+The comment above that line describes a **partial flip** — the stepping stone from before
+the full walk existed — and it was never removed once the walk was built. Measured: the
+walk says SACK on **0.05%** of dropbacks while `_resolveSack` runs on **4.85%**.
+
+So the entire duress model — escape, tuck, the dump-off, the throwaway, the forced throw,
+and the sack as what REMAINS when a quarterback owns none of them — is **dead code for the
+sack outcome**, and so is every archetype bias on it. The archetype still reaches the
+throwaway and the scramble, which are honoured; only the sack is overridden.
+
+⚠️ **AND `max()` READS THE WHOLE PLAY**, including checkpoints after he threw — a
+quarterback who threw on the first beat is sacked because the pocket would have collapsed
+on the third.
+
+**Making the walk the sole authority was TRIED in this session and reverted.** It needs the
+whole menu re-derived and does not fit in a tuning pass:
+- The clean-throw branch absorbs collapses first, because `throwBar(COLLAPSING)` is 34-5=29
+  and almost any receiver clears 29. Reordering so a collapse forces the menu is correct and
+  necessary but not sufficient.
+- With five ordinary out-rates compounding, only ~20% of collapses end in a sack whatever
+  the penalty applied, giving ~2.5% against the ~4% the league runs at.
+- Raising the collapse rate to carry 4% fails the pocket model's OWN shape tests (pressure
+  51-69% against a plausible ~35%), and those tests are right.
+- Slicing the sequence to the decision checkpoint is correct and drops sacks to 1.25%,
+  which is worse than the bug — most decisions happen at checkpoint 1, where the pocket is
+  rarely collapsed yet.
+
+**The honest conclusion: the sim's ~4% sack rate is not produced by holding the ball, and
+making it so is a re-derivation of the duress menu, the collapse curve and the throw bar
+together.** That is the next piece of Part III, ahead of defensive flair.
+
+**Not built: defensive flair (Part III), Parts IV, VI, VII.**
 
 ⚠️ **FORMATION IS UNSPECCED AND SHOULD NOT BE BOLTED ON.** `QbDropback` (0/2/4/6) is a
 per-PLAY property from the playbook, not a formation the offense operates from. Shotgun
