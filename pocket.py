@@ -84,7 +84,10 @@ DEGRADE_PIVOT = -17.0      # measured median rush differential
 # per-checkpoint rate and the number of checkpoints is not fixed — anything changing the
 # drop distribution has to re-derive it.
 #   0.13 -> 2.70%    0.16 -> 3.62%    0.19 -> 4.19%   (engine arm: 4.01-4.31%)
-DEGRADE_BASE = 0.19        # per-checkpoint degrade chance at a typical matchup
+#
+# ⚠️ And once more for the progression, which holds the ball longer:
+#   0.16 -> 3.24%    0.19 -> 4.50%   (engine arm: 3.96-4.21%)
+DEGRADE_BASE = 0.17        # per-checkpoint degrade chance at a typical matchup
 # ⚠️ The differential spans ~100 points, so a steep slope saturates the clamps and pass
 # rush quality stops mattering — the exact failure the sack curve had when its cap was
 # dropped. 0.008 gives roughly ±0.3 across the real range without pinning.

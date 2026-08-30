@@ -737,6 +737,50 @@ _BREAK_TO_DROPBACK = {1: QbDropback.short, 2: QbDropback.medium,
                       3: QbDropback.long, 4: QbDropback.extraLong}
 
 
+# ⚠️ A PASS PLAY IS TIMED, AND THE QUARTERBACK WORKS A PROGRESSION (owner, 2026-08-29:
+# "routes need to be timed out with the QB, and routes need to define which checkpoint the
+# QB expects them to be open"). The first build had him SCANNING every receiver at every
+# checkpoint and throwing to whoever happened to be most open, which is not how a pass play
+# works and is why the deep game could not be tuned: on a Four Verticals the go route was
+# competing with the checkdown at the first beat, when it is not his read yet.
+#
+# The progression is the concept's READ ORDER, and each route's `breaksAt` is when the
+# quarterback expects that read to be there. The last name is the OUTLET — where he goes
+# when the play does not come open, not an option he weighs against the primary.
+#
+# ⚠️ THE PRIMARY IS NOT ALWAYS THE DEEPEST ROUTE. A Dagger is a DIG concept — the go route
+# is there to clear the safety out of the middle, and the dig behind it is the throw. Read
+# order is a fact about the concept and cannot be derived from depth or from break time.
+PASS_PROGRESSIONS = {
+    'Mesh':        ('te', 'wr1', 'wr2'),      # the sit route first, crossers behind it
+    'SlantFlat':   ('wr1', 'te', 'wr2'),
+    'Spacing':     ('te', 'wr1', 'wr2'),
+    'Stick':       ('te', 'wr2', 'wr1'),
+    'DoubleSlant': ('wr1', 'te', 'wr2'),
+    'Screen':      ('wr1', 'wr2', None),
+    'Whip':        ('wr1', 'wr2', None),
+    'Snag':        ('te', 'wr1', 'wr2'),
+    'Bubble':      ('wr1', 'wr2', None),
+    'Hitches':     ('wr1', 'wr2', 'te'),
+    'Crossers':    ('wr2', 'wr1', 'te'),
+    'Drive':       ('wr1', 'wr2', 'te'),      # the dig, then the shallow underneath
+    'CurlFlat':    ('wr1', 'wr2', 'te'),
+    'Levels':      ('wr1', 'wr2', 'te'),
+    'Shallow':     ('wr1', 'wr2', 'te'),
+    'Sail':        ('wr1', 'wr2', None),      # corner first, out underneath
+    'Smash':       ('wr1', 'wr2', None),
+    'Comebacks':   ('wr1', 'wr2', None),
+    'SquareOut':   ('wr1', 'wr2', 'te'),
+    'Dagger':      ('wr2', 'wr1', None),      # ⚠️ the DIG is the read; the go clears it out
+    'Flood':       ('wr1', 'wr2', 'te'),
+    'YCross':      ('te', 'wr1', 'wr2'),      # the seam, then the post
+    'PostWheel':   ('wr2', 'wr1', None),
+    'FourVerts':   ('te', 'wr1', 'wr2'),      # the seam is the first window
+    'DoublePost':  ('wr1', 'wr2', None),
+    'CornerPost':  ('wr1', 'wr2', None),
+}
+
+
 def _buildPassPlayBook():
     import routes as _rt
     book = {}
@@ -775,8 +819,10 @@ def _buildPassPlayBook():
                      default=1)
         required = _BREAK_TO_DROPBACK.get(latest, QbDropback.extraLong)
         authored = _TIER_TO_DROPBACK[slots.get('drop', 'medium')]
+        prog = tuple(x for x in PASS_PROGRESSIONS.get(name, ('wr1', 'wr2', 'te'))
+                     if x and routes_.get(x))
         book[name] = {'dropback': max(authored, required, key=lambda d: d.value),
-                      'targets': targets, 'routes': routes_}
+                      'targets': targets, 'routes': routes_, 'progression': prog}
     return book
 
 
@@ -18550,8 +18596,14 @@ class Play():
                 openness, routeQuality = self.calculateReceiverOpenness(
                     receiver, rcvDefRating, route=(_routeName or targets[key]),
                     coverage=coverageType)
+                # ⚠️ WHEN THE QUARTERBACK GETS TO HIM. The concept's read order says which
+                # receiver he is on at which beat; a man later in the progression is not
+                # rejected early, he is simply not the read yet.
+                _prog = passPlayBook[playKey].get('progression') or ()
+                _readOrder = (_prog.index(key) + 1) if key in _prog else None
                 receiverStatusDict = {
                     'receiver': receiver,
+                    'readOrder': _readOrder,
                     'openness': openness,
                     'routeQuality': routeQuality,
                     'route': targets[key],

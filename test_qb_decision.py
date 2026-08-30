@@ -140,9 +140,17 @@ class TheEngineBaselineIsNotATarget(unittest.TestCase):
     """
 
     def testTheBarIsSetToTheBENCHMARKNotToTheEngine(self):
-        # 3-5% of dropbacks is the documented NFL target; the bar that produces it is ~51.
-        self.assertGreaterEqual(qd.THROW_BAR, 48.0)
-        self.assertLessEqual(qd.THROW_BAR, 56.0)
+        """3-5% of dropbacks is the documented NFL target.
+
+        ⚠️ THE BAR THAT PRODUCES IT IS NOT A FIXED NUMBER — it depends on how many receivers
+        the quarterback is looking at, which is a property of the READ MODEL and not of the
+        bar. This assertion was pinned at 48-56 when he scanned every receiver at every
+        beat; once he works a progression only one or two men are live at a checkpoint,
+        "nobody open" happens far more often, and the same 51 produced 10.5% throwaways.
+        The correct bar fell to 34.
+        """
+        self.assertGreaterEqual(qd.THROW_BAR, 25.0)
+        self.assertLessEqual(qd.THROW_BAR, 60.0)
 
     def testTheEnginesOwnAcceptanceLoopStillLooksTheWayThisAssumes(self):
         """⚠️ If the acceptance thresholds are ever fixed, the reasoning above stops holding

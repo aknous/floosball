@@ -1184,13 +1184,52 @@ fixed — **anything that changes the drop distribution has to re-derive it.**
 Landed: throwaways 3.45%, sacks 4.19% against the engine arm's 4.01%, long+deep share
 6.6-7.5% against ~6.3% before the fix.
 
-⚠️ **STILL SHORT OF THE ENGINE**: the long+deep share of throws runs ~6.6-7.5%
-against the engine's ~10.5%, with explosive plays and scoring down in proportion. Some of
-that is correct — the engine has NO timing model, so it throws deep whenever the play calls
-for it, while the layer models a quarterback taking what is actually there. But not all of
-it, and the deep game is the one number this work has not recovered. ⚠️ Lowering
-`DEFER_VALUE_MARGIN` below 1.0 does move it and must NOT be used: a margin under 1.0 means
-waiting for something WORSE than what is open now.
+### The deep game, solved — the quarterback works a PROGRESSION
+
+⚠️ **A PASS PLAY IS TIMED** (owner, 2026-08-29). The build had the quarterback SCANNING
+every receiver at every checkpoint and throwing to whoever happened to be most open. That
+is not how a pass play works, and it is exactly why the deep game could not be tuned from
+the defer path — on a Four Verticals the go route was competing with the CHECKDOWN at the
+first beat, when it is not his read yet. Making him decline the checkdown was fixing the
+wrong end.
+
+The concept declares a READ ORDER and each route's `breaksAt` is when the quarterback
+expects that read to be there. Reads open in order and he keeps the ones he has passed.
+⚠️ **THE PRIMARY IS NOT THE DEEPEST ROUTE** — a Dagger is a DIG concept, the go is there to
+clear the safety out; read order is a fact about the concept and cannot be derived from
+depth or from break time.
+
+Measured on shot plays: decisions at the first checkpoint **40% -> 29%**, short throws
+**19% -> 10%**, long **43% -> 49%**.
+
+⚠️ **AND THE SKILL MOVE INVESTS IN THE BREAK** (owner): if the quarterback expects him open
+at checkpoint 2, checkpoint 1 is when the receiver works to get there. The first build fired
+on a LOST beat and repaired that beat — a receiver stutter-stepping after he was already
+covered, on a beat nobody is throwing to. The move now fires before the break and boosts
+the break.
+
+⚠️ **THE THROW BAR IS A FUNCTION OF THE READ MODEL, NOT A FREE PARAMETER.** With a
+progression only one or two men are live at a beat instead of three, so "nobody open"
+happens far more often and the same bar of 51 produced **10.5%** throwaways. It fell to 34.
+Any change to how many receivers he reads at once must re-derive it.
+
+**Where it landed — the layer now matches or beats the engine on every measure:**
+
+| | engine | layer |
+|---|---|---|
+| throwaways | 0.01% | **3.73%** (target 3-5%) |
+| interceptions | 0.33% | 0.22% |
+| sacks | 4.58% | 3.64% |
+| completion | 68.03% | 66.92% |
+| points/team-game | 15.14 | **15.70** |
+| explosive plays | 1.47 | **1.60** |
+| long/deep share | 9.9 / 0.9 | **10.6 / 1.0** |
+
+⚠️ **THE PLAY CALLER IS NOW THE BINDING CONSTRAINT ON THE DEEP GAME, NOT THE QUARTERBACK.**
+Measured, tiers are called short 42% / medium 42% / long 14% / **deep 3%**, so only 16.7%
+of dropbacks have three or more checkpoints and on the rest deep routes are not on the field
+at all. That is pre-existing play-call weighting, untouched by this work, and it is the
+lever if a deeper league is ever wanted.
 
 ⚠️ **THE PASSING CALIBRATION WAS OPEN AND HAS NOW HAD ITS PASS.** Real concepts distribute
 openness far better than a random route did — a quarterback nearly always has something on

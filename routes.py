@@ -105,6 +105,17 @@ ROUTE_BEAT_SD = 9.0            # how much a single beat can go for or against hi
 # step alone fired 7.84 times a game — one play in six, which is the wallpaper Part II
 # exists to avoid.
 ROUTE_BEAT_LOSS = 11.0         # falling this far under the mean is a beat he LOST
+# ⚠️ A SKILL MOVE IS AN INVESTMENT IN THE BREAK, NOT A REPAIR OF THE BEAT IT HAPPENS ON
+# (owner, 2026-08-29: "if a QB is expecting the receiver to be open on checkpoint 2, then
+# checkpoint 1 is the time for the receiver to make a skill move like a stutter step that
+# will help them get more open in checkpoint 2"). Exactly right, and the first build had it
+# backwards: it fired on a lost beat and restored THAT beat, which is a receiver
+# stutter-stepping after he has already been covered.
+#
+# He works to get open during the stem and it pays off where the quarterback is throwing —
+# so the move fires on a beat BEFORE the break and improves the BREAK. That also makes it
+# matter: repairing a pre-break beat helps nothing, because nobody is throwing there.
+ROUTE_SAVE_BREAK_BOOST = 14.0  # openness added at the break when the move works
 TRAJECTORY_KEY = '_traj'
 
 
@@ -122,19 +133,26 @@ def resolveDevelopment(targets, lastCheckpoint: int, rng, saveFn=None) -> None:
     for t in targets:
         base = t.get('openness', 0) or 0
         rt = routeOf(t)
+        last = max(1, int(lastCheckpoint))
+        peak = min(peakFor(rt), last)
         traj = []
         spent = False
-        for cp in range(1, max(1, int(lastCheckpoint)) + 1):
+        boost = 0.0
+        for cp in range(1, last + 1):
             mean = opennessAt(base, rt, cp)
             drawn = mean + rng.gauss(0.0, ROUTE_BEAT_SD)
-            # ⚠️ ONE ATTEMPT PER ROUTE, NOT ONE PER BEAT. A receiver does not stutter-step
-            # at every checkpoint of the same route; giving him an attempt at each turned a
-            # rare act into one fired several times a play, and the marker with it.
-            if saveFn is not None and not spent and drawn < mean - ROUTE_BEAT_LOSS:
+            # ⚠️ THE MOVE HAPPENS IN THE STEM AND PAYS AT THE BREAK. One attempt per route,
+            # not one per beat — a receiver does not stutter-step at every checkpoint, and
+            # giving him an attempt at each turned a rare act into one fired several times a
+            # play, with the marker along with it.
+            if (saveFn is not None and not spent and cp < peak
+                    and drawn < mean - ROUTE_BEAT_LOSS):
                 spent = True
                 if saveFn(t, cp, mean - drawn):
-                    drawn = mean
+                    boost = ROUTE_SAVE_BREAK_BOOST
             traj.append(max(0.0, min(100.0, drawn)))
+        if boost:
+            traj[peak - 1] = max(0.0, min(100.0, traj[peak - 1] + boost))
         t[TRAJECTORY_KEY] = traj
 
 

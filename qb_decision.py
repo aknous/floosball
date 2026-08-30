@@ -83,11 +83,29 @@ ANTICIPATION = 'anticipation'
 # far CLOSER to real football than the engine has ever been.
 #
 #   bar 48 -> 3.01%    bar 51 -> 3.74%    bar 54 -> 4.72%
-THROW_BAR = 51.0
+#
+# ⚠️ RE-DERIVED AGAIN FOR THE PROGRESSION. Once the quarterback works his READS instead of
+# scanning every receiver at every beat, only one or two men are live at a checkpoint
+# rather than three — so "nobody open" happens far more often at the same bar, and
+# throwaways jumped to 10.5%. The bar is a function of how many receivers he is actually
+# looking at.
+#   bar 34 -> 4.26%    bar 38 -> 5.15%    bar 42 -> 6.65%
+THROW_BAR = 34.0
 # ⚠️ Above this a receiver is taken NOW, whatever else is developing. Declining a wide-open
 # man to wait is not patience, and without this guard better vision would start producing
 # worse decisions than worse vision.
 TAKE_IT_ANYWAY = 70.0
+# ⚠️ A WIDE-OPEN MAN IS TAKEN — UNLESS SOMETHING MUCH BIGGER IS ABOUT TO COME OPEN. The flat
+# bar could not see what was developing, so it ended 20% of shot plays at the first
+# checkpoint: a quarterback on a Four Verticals took the open checkdown while the go route
+# was two beats from breaking, every time it happened to be open early.
+#
+# ⚠️ THIS IS NOT "DECLINE OPEN RECEIVERS". The guard exists because passing up a genuinely
+# open man to wait is a mistake nobody makes, and that stays true — the bar only rises when
+# the coming option is worth MULTIPLES of what is available now, which on a shot play is
+# exactly the situation the play was called for. At equal value it does not move at all.
+TAKE_IT_ANYWAY_PATIENCE_RATIO = 2.5    # coming value must be this many times the current
+TAKE_IT_ANYWAY_MAX = 88.0              # ...and even then he takes a truly uncovered man
 # ⚠️ PRESSURE LOWERS THE BAR, it does not raise it. A quarterback with a defender arriving
 # throws into a window he would have passed up on a clean first read — that is what being
 # under pressure DOES. Raising it would model a QB who gets pickier as the pocket breaks.
@@ -106,6 +124,18 @@ DEFER_VISION_SLOPE = 0.02
 # ⚠️ A MARGIN, so a rounding-level improvement is not worth a collapsing pocket. Waiting
 # has a real cost and the upside has to clear it.
 DEFER_VALUE_MARGIN = 1.15
+# ⚠️ HOW MUCH BETTER, NOT MERELY WHETHER. The defer roll was flat — a quarterback passed up
+# a checkdown for a marginally better dig exactly as readily as for a wide-open go route
+# two beats away, because `somethingBetterIsComing` is a yes/no and the chance never saw
+# the size of the prize. Measured on shot plays, he decided at the first checkpoint 40% of
+# the time and threw deep on 5%, and raising the take-it-anyway bar did almost nothing
+# because it only routed him into this roll, which then failed anyway.
+#
+# ⚠️ CAPPED, because a huge prize should make him patient and not clairvoyant — there is
+# still a pocket collapsing around him, and at some point holding the ball is how you get
+# hit rather than how you complete a deep ball.
+DEFER_VALUE_SLOPE = 0.16     # per multiple of the current read's value
+DEFER_VALUE_BONUS_MAX = 0.32
 # ⚠️ THE POCKET IS WHY YOU WAIT OR DO NOT, AND THE ROLL USED TO BE BLIND TO IT. With clean
 # protection there is no reason at all to bail out of a progression — the whole point of a
 # deep drop is that the line buys the route time — and under pressure there is every
@@ -266,6 +296,19 @@ def somethingBetterIsComing(targets: List[dict], checkpoint: int,
                for later in range(checkpoint + 1, lastCheckpoint + 1))
 
 
+def deferValueBonus(targets, checkpoint, lastCheckpoint) -> float:
+    """How much more willing he is to wait, given how much bigger the coming play is."""
+    def value(cp):
+        return max((_routes.expectedValueOf(t, cp) for t in targets), default=0.0)
+    now = value(checkpoint)
+    if now <= 0:
+        return 0.0
+    coming = max((value(cp) for cp in range(checkpoint + 1, lastCheckpoint + 1)), default=0.0)
+    if coming <= now:
+        return 0.0
+    return min(DEFER_VALUE_BONUS_MAX, DEFER_VALUE_SLOPE * (coming / now - 1.0))
+
+
 def willDefer(qb: QbProfile, targets, checkpoint, lastCheckpoint, rng, pocket=None) -> bool:
     """⚠️ THE READ THAT SEPARATES A PATIENT QB FROM AN IMPATIENT ONE.
 
@@ -279,7 +322,8 @@ def willDefer(qb: QbProfile, targets, checkpoint, lastCheckpoint, rng, pocket=No
     chance = (DEFER_BASE
               + DEFER_VISION_SLOPE * (qb.vision - DEFER_VISION_PIVOT)
               + DEFER_DISCIPLINE_K * ((qb.discipline - BAIL_DISCIPLINE_PIVOT) / 24.0)
-              + DEFER_POCKET_BIAS.get(pocket, 0.0))
+              + DEFER_POCKET_BIAS.get(pocket, 0.0)
+              + deferValueBonus(targets, checkpoint, lastCheckpoint))
     return rng.random() < max(0.02, min(0.97, chance))
 
 
@@ -328,6 +372,32 @@ def forcesItUnderDuress(qb: QbProfile, rng) -> bool:
     return rng.random() < max(0.02, min(0.97, chance))
 
 
+def readableAt(targets: List[dict], checkpoint: int) -> List[dict]:
+    """The receivers the quarterback is actually ON at this beat.
+
+    ⚠️ A PASS PLAY IS TIMED AND HE WORKS A PROGRESSION. The first build scanned every
+    receiver at every checkpoint and threw to whoever happened to be most open, which is not
+    how a pass play works — on a Four Verticals the go route was competing with the
+    checkdown at the first beat, when it is not his read yet. That is why the deep game
+    could not be tuned from the defer path: the outlet was never supposed to be his first
+    read, so making him decline it was fixing the wrong end.
+
+    A read is live once the play has reached it: reads open in order, and he keeps the ones
+    he has already passed (a receiver who came open late is still there). `readOrder` is set
+    by the concept; without one, everybody is live, which is the old behaviour and what the
+    tests and the broken play rely on.
+    """
+    ordered = [t for t in targets if t.get('readOrder') is not None]
+    if not ordered:
+        return targets
+    live = [t for t in ordered if t['readOrder'] <= checkpoint]
+    # Always at least the primary, so the first beat is never blank.
+    if not live:
+        live = [min(ordered, key=lambda t: t['readOrder'])]
+    # Anything with no read order at all is an outlet and stays available.
+    return live + [t for t in targets if t.get('readOrder') is None]
+
+
 def walk(sequence: List[Pocket], targets: List[dict], qb: QbProfile,
          hasCheckdown: bool = True, mustThrow: bool = False, rng=None,
          yardsToEndzone=None) -> Dict:
@@ -362,8 +432,9 @@ def walk(sequence: List[Pocket], targets: List[dict], qb: QbProfile,
                         or _routes.expectedValueOf(_ahead, i + 1)
                         > _routes.expectedValueOf(_here, i)):
                     _readAt = i + 1
-        throwable = _routes.bestThrowableAt(targets, _readAt, throwBar(sequence[i - 1]))
-        best = throwable if throwable is not None else _routes.bestAt(targets, i)
+        _live = readableAt(targets, i)
+        throwable = _routes.bestThrowableAt(_live, _readAt, throwBar(sequence[i - 1]))
+        best = throwable if throwable is not None else _routes.bestAt(_live, i)
         _openAt = _readAt if throwable is not None else i
         # ⚠️ FORCING IT MEANS THROWING TO THE MAN YOU WANTED, INTO THE COVERAGE HE IS IN —
         # so the forced target is the most VALUABLE read, never the most open one. Handing
@@ -390,7 +461,17 @@ def walk(sequence: List[Pocket], targets: List[dict], qb: QbProfile,
         # else is not patience, it is a mistake no quarterback makes, and without this
         # guard high vision would start producing worse decisions than low vision.
         if best is not None and openness >= throwBar(state):
-            if (openness >= TAKE_IT_ANYWAY
+            # See TAKE_IT_ANYWAY_PATIENCE_RATIO: the bar for "just take it" rises when
+            # something far more valuable is developing, and only then.
+            takeBar = TAKE_IT_ANYWAY
+            if not isFinal:
+                nowValue = _routes.expectedValueOf(best, _openAt) if best else 0.0
+                comingValue = max((_routes.expectedValueOf(t, cp)
+                                   for t in targets for cp in range(i + 1, n + 1)),
+                                  default=0.0)
+                if nowValue > 0 and comingValue > nowValue * TAKE_IT_ANYWAY_PATIENCE_RATIO:
+                    takeBar = TAKE_IT_ANYWAY_MAX
+            if (openness >= takeBar
                     or isFinal
                     or state is Pocket.COLLAPSING
                     or not willDefer(qb, targets, i, n, r, state)):

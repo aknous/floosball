@@ -349,5 +349,66 @@ class EveryConceptGivesItsRoutesTimeToBreak(unittest.TestCase):
         self.assertGreater(quick / total, 0.30, f'{quick}/{total} quick-game concepts')
 
 
+class TheQuarterbackWorksAProgression(unittest.TestCase):
+    """⚠️ A PASS PLAY IS TIMED (owner, 2026-08-29: "routes need to be timed out with the QB,
+    and routes need to define which checkpoint the QB expects them to be open").
+
+    The first build had him SCANNING every receiver at every checkpoint and throwing to
+    whoever happened to be most open. That is not how a pass play works, and it is why the
+    deep game could not be tuned from the defer path: on a Four Verticals the go route was
+    competing with the checkdown at the FIRST beat, when it is not his read yet — so making
+    him decline the checkdown was fixing the wrong end of the problem.
+    """
+
+    def testAReadIsNotLiveUntilThePlayReachesIt(self):
+        t = [{'openness': 60, 'route': 'slant', 'readOrder': 3},
+             {'openness': 40, 'route': 'go', 'readOrder': 1}]
+        import qb_decision as qd
+        live = qd.readableAt(t, 1)
+        self.assertEqual([x['route'] for x in live], ['go'])
+
+    def testHeKEEPSReadsHeHasAlreadyPassed(self):
+        """A receiver who came open late is still there — the progression opens reads, it
+        does not close them."""
+        import qb_decision as qd
+        t = [{'openness': 60, 'route': 'slant', 'readOrder': 1},
+             {'openness': 40, 'route': 'go', 'readOrder': 2}]
+        self.assertEqual(len(qd.readableAt(t, 3)), 2)
+
+    def testTheFirstBeatIsNeverBlank(self):
+        import qb_decision as qd
+        t = [{'openness': 50, 'route': 'go', 'readOrder': 4}]
+        self.assertEqual(len(qd.readableAt(t, 1)), 1)
+
+    def testNoReadOrderMeansEVERYBODYIsLive(self):
+        """⚠️ Load-bearing: the broken play, this suite and any target built before the
+        concept book existed all carry no read order and must keep the old behaviour."""
+        import qb_decision as qd
+        t = [{'openness': 50, 'route': 'go'}, {'openness': 60, 'route': 'slant'}]
+        self.assertEqual(len(qd.readableAt(t, 1)), 2)
+
+    def testASkillMoveInvestsInTheBREAKNotTheBeatItHappensOn(self):
+        """⚠️ Owner: "if a QB is expecting the receiver to be open on checkpoint 2, then
+        checkpoint 1 is the time for the receiver to make a skill move". The first build
+        fired on a lost beat and repaired THAT beat — a receiver stutter-stepping after he
+        was already covered, on a beat nobody is throwing to."""
+        fired = []
+        t = [{'openness': 30, 'route': 'comeback'}]      # breaks at 4
+        routes.resolveDevelopment(t, 4, random.Random(2),
+                                  saveFn=lambda tgt, cp, d: fired.append(cp) or True)
+        if fired:
+            self.assertLess(fired[0], routes.peakFor('comeback'),
+                            'the move fired at or after the break')
+
+    def testTheBoostLandsAtThePeak(self):
+        base = [{'openness': 30, 'route': 'comeback'}]
+        routes.resolveDevelopment(base, 4, random.Random(2), saveFn=lambda *a: False)
+        saved = [{'openness': 30, 'route': 'comeback'}]
+        routes.resolveDevelopment(saved, 4, random.Random(2), saveFn=lambda *a: True)
+        peak = routes.peakFor('comeback')
+        self.assertGreaterEqual(routes.opennessOf(saved[0], peak),
+                                routes.opennessOf(base[0], peak))
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
