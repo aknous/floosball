@@ -17,6 +17,8 @@ Run: ./run_tests.sh field
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.WARNING)
+import random
+import field
 import unittest
 import field as F
 import routes as R
@@ -126,8 +128,6 @@ class RoutesHaveAPathNotJustADepth(unittest.TestCase):
         self.assertEqual(F.receiverPosition('go', 1, startLateral=9.0, jammed=1), (0.0, 9.0))
 
 
-if __name__ == '__main__':
-    unittest.main(verbosity=2)
 
 
 class TheCatchIsAHandoffIntoPursuit(unittest.TestCase):
@@ -187,3 +187,7 @@ class TheCatchIsAHandoffIntoPursuit(unittest.TestCase):
         ys = self._yac()
         big = sum(1 for y in ys if y >= 20) / len(ys)
         self.assertLess(big, 0.05, 'the tail grew; re-check whether blockers were added')
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)
