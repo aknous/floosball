@@ -1,0 +1,208 @@
+"""The initiative model behind the play-resolution seam. GROUP 1 ONLY, and OFF by default.
+
+`docs/PLAY_RESOLVER_CONTRACT.md` step 3. The contract is ~35 fields across four groups
+plus 25 stat keys, and this populates the first group — the ones without which a play
+cannot be scored at all. Groups 2 to 4 are NOT done and are listed at the bottom.
+
+⚠️ REGISTERED BUT NEVER SELECTED. `play_resolver.use('initiative')` is an explicit act.
+Nothing here runs until somebody asks for it, and the seam raises on an unknown name so a
+typo cannot quietly leave the control arm running.
+
+⚠️ THE FAILURE MODE IS A WRONG NUMBER, NOT A CRASH. Every field below is read by scoring,
+the drive, the stat tables or the client. A resolver that returns "8 yards" and forgets
+`isPassCompletion` does not raise — the completion percentage in league history is simply
+wrong from then on. That is why this ships one group at a time, verified against the
+legacy resolver field by field, rather than all at once.
+"""
+
+import random as _random
+
+import initiative as _init
+import play_resolver as _seam
+
+
+# What the initiative model calls an outcome, and what the engine calls it.
+_OUTCOME = {
+    'complete': 'complete',
+    'incomplete': 'incomplete',
+    'interception': 'interception',
+    'sack': 'sack',
+    'throwaway': 'incomplete',      # a ball thrown away IS an incompletion to the engine
+}
+
+
+class InitiativeResolver(_seam.PlayResolver):
+
+    name = 'initiative'
+
+    def passPlay(self, play, playKey):
+        import floosball_game as _fg
+        book = _fg.passPlayBook[playKey]
+        play.play = book
+        play.playType = _fg.PlayType.Pass
+        play.passer = play.offense.rosterDict['qb']
+        if play.passer is None:
+            # ⚠️ Mirrors the legacy resolver's own guard exactly, including the result it
+            # leaves behind. A team with no quarterback is a data fault, not a play.
+            play.yardage = 0
+            play.isPassCompletion = False
+            play.playResult = _fg.PlayResult.SecondDown
+            return
+
+        result = _init.resolve(
+            self._offense(play),
+            self._defense(play),
+            self._concept(play, book),
+            self._dropbackDepth(book),
+            rng=_random)
+        self._applyGroupOne(play, result, _fg)
+        return result
+
+    def runPlay(self, play):
+        # ⚠️ RUNS ARE NOT BUILT. The contract is explicit that a run is its own model and
+        # not a port of the passing one, so this hands the play back to the resolver that
+        # can actually finish it rather than half-resolving it. Deliberately a delegation
+        # and not a NotImplementedError: a league cannot stop for a missing feature, and a
+        # partial resolver that mutates half the contract is worse than one that declines.
+        return play._legacyRunPlay()
+
+    # ── inputs ───────────────────────────────────────────────────────────────
+    def _offense(self, play):
+        qb = play.passer
+        a = qb.attributes
+        return {'qb': {'instinct': getattr(a, 'instinct', 78),
+                       'focus': getattr(a, 'focus', 78),
+                       'poise': (getattr(a, 'focus', 78) * 0.5
+                                 + getattr(a, 'discipline', 78) * 0.5),
+                       'agility': getattr(a, 'agility', 78),
+                       'accuracy': getattr(a, 'accuracy', 78)}}
+
+    def _defense(self, play):
+        """The rush and the coverage, from the defence actually on the field.
+
+        ⚠️ FLOOSBALL DERIVES DEFENSIVE POSITIONS FROM OFFENSIVE ONES — QB->S, RB->LB,
+        WR->CB, TE->DE — so the men covering are the same six players, read through their
+        defensive attributes. Inventing a separate defensive roster here would be a
+        different league from the one the standings describe.
+        """
+        import coverage as _cov
+        d = play.defense.rosterDict
+        te, rb = d.get('te'), d.get('rb')
+
+        def _rush(p):
+            a = getattr(p, 'attributes', None)
+            return {'name': getattr(p, 'name', 'rusher'),
+                    'rating': getattr(a, 'passRush', 80.0) if a else 80.0,
+                    'speed': getattr(a, 'speed', 80.0) if a else 80.0,
+                    'blocker': self._protection(play)}
+
+        # The front: the tight end and the back are the end and the linebacker.
+        rushers = [_rush(p) for p in (te, te, rb, rb) if p is not None]
+        if not rushers:
+            rushers = [{'name': 'r', 'rating': 80.0, 'speed': 80.0,
+                        'blocker': self._protection(play)}]
+
+        coverage = {}
+        for slot, coverer in (('wr1', d.get('wr1')), ('wr2', d.get('wr2')),
+                              ('te', d.get('qb')), ('rb', d.get('rb'))):
+            if coverer is None:
+                continue
+            a = coverer.attributes
+            coverage[slot] = {
+                'coverage': getattr(a, 'coverage', 78.0),
+                'physicality': getattr(a, 'power', 78.0),
+                'instinct': getattr(a, 'instinct', 78.0),
+                'focus': getattr(a, 'focus', 78.0),
+                'speed': getattr(a, 'speed', 78.0),
+                'ballSkills': getattr(a, 'hands', 78.0),
+                'technique': _cov.PRESS, 'readChance': 0.35, 'closing': 1.0}
+        return {'rushers': rushers, 'coverage': coverage}
+
+    def _protection(self, play):
+        """⚠️ THE ENGINE'S PROTECTION IS ONLY THE TE AND RB WHO STAYED IN, and that is a
+        real difference from the initiative model, which has a five-man line. Passing the
+        engine's `blockingModifier` straight through would describe a line that is not
+        there. The line rating is league-average, and whichever of the back and the end
+        stayed in blocks ON TOP of it, which is what the field already models."""
+        return 80.0
+
+    def _concept(self, play, book):
+        """The routes the play call actually asks for."""
+        recs = {}
+        for slot, route in (book.get('routes') or {}).items():
+            if not route:
+                continue                     # this man is blocking, not running
+            p = play.offense.rosterDict.get(slot)
+            if p is None:
+                continue
+            a = p.attributes
+            recs[slot] = {'route': route,
+                          'quickness': getattr(a, 'agility', 78.0),
+                          'physicality': getattr(a, 'power', 78.0),
+                          'instinct': getattr(a, 'instinct', 78.0),
+                          'focus': getattr(a, 'focus', 78.0),
+                          'hands': getattr(a, 'hands', 78.0),
+                          'speed': getattr(a, 'speed', 78.0)}
+        return {'receivers': recs,
+                'patience': len(book.get('progression') or ()) or 3}
+
+    def _dropbackDepth(self, book):
+        """⚠️ `QbDropback` IS AN ENUM OF STEPS, NOT YARDS. Its value is 0/2/4/6 and the
+        initiative model wants a depth in yards, so a raw `.value` would put a deep
+        dropback at six yards and a quick one on the line of scrimmage."""
+        steps = getattr(book.get('dropback'), 'value', 2)
+        return {0: 3.0, 2: 5.0, 4: 7.0, 6: 9.0}.get(steps, 5.0)
+
+    # ── Group 1: the play cannot be scored without these ─────────────────────
+    def _applyGroupOne(self, play, result, _fg):
+        """`yardage`, `playType`, `playResult`, `isPassCompletion`, `isInterception`,
+        `passIsDropped`, `isFumble`, `isFumbleLost`.
+
+        ⚠️ `isFgGood` / `isFgBlocked` / `sneakConverted` belong to kicks and the sneak,
+        which this resolver does not handle, and are left untouched rather than set False —
+        writing a field you do not own is how a resolver silently overrides one that does.
+        """
+        outcome = _OUTCOME.get(result['outcome'], 'incomplete')
+        play.isPassCompletion = (outcome == 'complete')
+        play.isInterception = (outcome == 'interception')
+        # ⚠️ A DROP IS NOT AN INCOMPLETION IN THE STAT TABLES — `targets == receptions +
+        # drops` is an exact identity the receiver-target fix established, so guessing here
+        # would break it. The initiative model does not yet distinguish a drop from a miss,
+        # so this stays False until it does rather than being approximated.
+        play.passIsDropped = False
+        play.isFumble = False
+        play.isFumbleLost = False
+
+        if outcome == 'complete':
+            play.yardage = int(round((result.get('airYards') or 0.0)
+                                     + (result.get('yac') or 0.0)))
+        elif outcome == 'sack':
+            # The engine books a sack as negative yardage from the spot.
+            play.yardage = -int(round(abs(result.get('sackYards') or 6)))
+        else:
+            play.yardage = 0
+
+        play.playResult = self._downResult(play, _fg)
+
+    def _downResult(self, play, _fg):
+        """⚠️ `playResult` IS DOWN STATE, NOT AN OUTCOME. The enum is FirstDown /
+        SecondDown / Touchdown, and the legacy resolver computes it from the yardage it
+        just produced — so it has to be derived here too, not copied from the initiative
+        model, which has no idea what down it is."""
+        if play.yardage >= play.game.yardsToEndzone:
+            return _fg.PlayResult.Touchdown
+        if play.yardage >= play.game.yardsToFirstDown:
+            return _fg.PlayResult.FirstDown
+        return _fg.downPlayResult(play.game.down + 1)
+
+
+_seam.register(InitiativeResolver())
+
+# ── NOT DONE, in the contract's own order ────────────────────────────────────
+# Group 2 (attribution): receiver, runner, kicker, tackledBy, interceptedBy,
+#   forcedFumbleBy, passBlockers, selectedTarget, clutchPlayerName. Feeds WPA, which feeds
+#   MVP and All-Pro — a resolver that names no tackler empties the defensive half of the
+#   value metric silently.
+# Group 3: the 25 stat keys written during resolution.
+# Group 4: narrative and display.
+# Runs, and kicks. Each is its own model, not a port of this one.
