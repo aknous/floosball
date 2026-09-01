@@ -58,6 +58,7 @@ class InitiativeResolver(_seam.PlayResolver):
         self._applyGroupOne(play, result, _fg)
         self._applyGroupTwo(play, result)
         self._applyGroupThree(play, result)
+        self._applyGroupFour(play, result, book, _fg)
         return result
 
     def runPlay(self, play):
@@ -274,6 +275,39 @@ class InitiativeResolver(_seam.PlayResolver):
     #   gapQualitySum belong to the RUN model, which this resolver declines.
     #   The ten punt keys belong to the kicking model, which does not exist.
 
+    # ── Group 4: what a viewer sees ──────────────────────────────────────────
+    # ⚠️ THIS GROUP IS WHY A RESOLVER RETURNING ONLY NUMBERS PRODUCES A GAME NOBODY CAN
+    # WATCH. It feeds `formatPlayText` — 620 lines — and the live feed, and three of its
+    # fields cross into `api/main.py` and reach the client.
+    def _applyGroupFour(self, play, result, book, _fg):
+        # ⚠️ COPIED FROM THE LEGACY RESOLVER'S OWN DERIVATION, not re-invented. Both of
+        # these are read off the PLAY CALL rather than the outcome, so there is an exact
+        # answer and no reason to approximate one.
+        play._isHailMaryPlay = any(t == _fg.PassType.hailMary
+                                   for t in book['targets'].values())
+        if play._isHailMaryPlay:
+            play.intendedPassTier = 'hailMary'
+        else:
+            play.intendedPassTier = {0: 'short', 2: 'medium', 4: 'long', 6: 'deep'}.get(
+                getattr(book['dropback'], 'value', 2), 'medium')
+
+        target = result.get('target')
+        play.passType = book['targets'].get(target) if target else None
+
+    # ⚠️ NOT WRITTEN, WITH REASONS.
+    #   `isCraftPlay` / `craftSkill` / `craftPlayerName` / `craftPerformers` come from the
+    #   SKILLS layer, which the engine runs inside `passPlay` off its pocket decision. The
+    #   handoff doc records that skills were built as REACTIONS and so layer onto the turn
+    #   economy unchanged — but "compatible" is not "wired", and inventing a craft flag
+    #   would put a highlight in the feed that nothing actually did.
+    #   `runnerMove`, `_stretchNote`, `runConcept` belong to the RUN model.
+    #   `playAction` / `paWorked` are not modelled at all.
+    #   `awakenedFire` belongs to the anomaly layer, which decides it elsewhere.
+    #   `targetSideline` LOOKS derivable — the field knows the catch coordinates — but the
+    #   engine's meaning is whether the throw was AIMED at the boundary as clock
+    #   management, which is a decision the initiative model does not make. Deriving it
+    #   from where the ball landed would answer a different question in the same field.
+
     def _downResult(self, play, _fg):
         """⚠️ `playResult` IS DOWN STATE, NOT AN OUTCOME. The enum is FirstDown /
         SecondDown / Touchdown, and the legacy resolver computes it from the yardage it
@@ -293,5 +327,5 @@ _seam.register(InitiativeResolver())
 #   interceptedBy, passBlockers. Still open: `forcedFumbleBy` (no fumbles modelled),
 #   `runner` and `kicker` (plays this resolver declines), `clutchPlayerName`.
 # Group 3: the 25 stat keys written during resolution.
-# Group 4: narrative and display.
+# Group 4: passType, intendedPassTier, _isHailMaryPlay done; craft/run/anomaly fields open.
 # Runs, and kicks. Each is its own model, not a port of this one.

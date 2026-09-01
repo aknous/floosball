@@ -297,5 +297,52 @@ class StatKeysAreRealKeys(unittest.TestCase):
                          play_resolver.unknownStatKeys([('receiving', 'airYardsSum')]))
 
 
+class GroupFourIsWhatAViewerSees(unittest.TestCase):
+    """⚠️ THIS GROUP IS WHY A RESOLVER RETURNING ONLY NUMBERS PRODUCES A GAME NOBODY CAN
+    WATCH. It feeds `formatPlayText` (620 lines) and the live feed, and three of its fields
+    cross into `api/main.py` and reach the client."""
+
+    def _body(self):
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                'initiative_resolver.py')).read()
+        return src[src.index('def _applyGroupFour'):src.index('# ⚠️ NOT WRITTEN, WITH REASONS')]
+
+    def testTheTierIsReadOffThePlayCallNotTheOutcome(self):
+        """Both derivable fields come from the CALL, so there is an exact answer and no
+        reason to approximate one — the derivation is copied from the legacy resolver
+        rather than re-invented."""
+        body = self._body()
+        self.assertIn('intendedPassTier', body)
+        self.assertIn("book['dropback']", body)
+
+    def testHailMaryIsFlaggedAtTheTop(self):
+        """The legacy resolver flags it at function entry so the post-play log can detect
+        it even when a sack short-circuits target selection. Same reason here."""
+        self.assertIn('_isHailMaryPlay', self._body())
+
+    def testCraftFieldsAreNotInvented(self):
+        """⚠️ Craft comes from the SKILLS layer, which the engine runs off its pocket
+        decision. The handoff doc records skills were built as REACTIONS and layer onto the
+        turn economy unchanged — but compatible is not wired, and inventing a craft flag
+        would put a highlight in the feed that nothing actually did."""
+        body = self._body()
+        for f in ('isCraftPlay', 'craftSkill', 'craftPlayerName', 'craftPerformers'):
+            self.assertNotIn(f'play.{f} =', body, f'{f} would be a fabricated highlight')
+
+    def testTargetSidelineIsRefusedForMeaningNotDifficulty(self):
+        """⚠️ It LOOKS derivable — the field knows the catch coordinates — but the engine's
+        meaning is whether the throw was AIMED at the boundary as clock management, which
+        is a decision the initiative model does not make. Deriving it from where the ball
+        landed answers a different question in the same field, which is the subtlest way to
+        corrupt a contract."""
+        body = self._body()
+        self.assertNotIn('targetSideline', body)
+
+    def testRunAndAnomalyFieldsBelongElsewhere(self):
+        body = self._body()
+        for f in ('runnerMove', 'runConcept', 'awakenedFire', 'playAction'):
+            self.assertNotIn(f'play.{f} =', body)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

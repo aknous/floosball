@@ -36,6 +36,10 @@ CONTRACT = {
     # Group 2 — who gets the credit and the blame. Feeds WPA, MVP, All-Pro.
     'attribution': ('receiver', 'tackledBy', 'interceptedBy', 'passBlockers',
                     'selectedTarget'),
+    # Group 4 — what a viewer sees. Only the fields a passing resolver can answer
+    # exactly are listed; the craft, run and anomaly fields belong to layers that decide
+    # them elsewhere, and auditing for them would report a permanent false gap.
+    'narrative': ('passType', 'intendedPassTier'),
 }
 
 # ⚠️ GROUP 3 IS NOT IN `CONTRACT` AND THAT IS DELIBERATE. Those 25 are STAT KEYS written
