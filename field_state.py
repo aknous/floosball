@@ -293,8 +293,14 @@ class ProtectPocket(Objective):
         if drop is not None:
             qx = min(qx, field.los - float(drop))
         spot = (min(qx + self.depth, field.los - 0.3), qy)
+        # ⚠️ HE WAITS FOR THEM TO COME TO HIM. Leaning toward any free rusher meant
+        # stepping up to meet a blitzer who had not yet crossed the line — reported from
+        # the viewer as the back engaging a linebacker who was still behind his own front.
+        # A back in protection sets in the pocket and takes on whoever ARRIVES; going out
+        # to find them is how the pocket gets a hole in it.
         free = [r for r in field.side(DEFENSE)
-                if isinstance(r.objective, RushPasser) and r.engagedWith is None]
+                if isinstance(r.objective, RushPasser) and r.engagedWith is None
+                and r.x <= field.los + PENETRATION_DEPTH]
         if not free:
             return spot
         near = min(free, key=lambda r: _field.distance(at(r.slot), (qx, qy)))
@@ -595,6 +601,13 @@ POCKET_GIVE_PER_TICK = 0.55      # yards a decisively-beaten blocker yields per 
 # How close an engaged pair may be squeezed to the passer. Past this the rusher would be
 # behind the protection while still being blocked, which no longer describes anything.
 POCKET_FLOOR = 2.6
+# How near the line a rusher must be before a back treats him as a threat worth stepping
+# toward. ⚠️ Sized against a blitzer's actual closing speed, not by eye: at 1.0 he had to
+# be PAST the line, and a linebacker covers six yards in a tick, so he went from behind
+# his own front to standing on the passer between two ticks and the back never once got
+# to him. 5.0 meets him on the second tick, and the back still never comes closer than
+# 1.8 yards behind the line — setting, rather than going out to find him.
+PENETRATION_DEPTH = 5.0
 # ⚠️ CALIBRATED AGAINST TIME-TO-PRESSURE, NOT PICKED. With BLOCK_DECAY_PER_TICK an even
 # matchup sheds after SHED_ADVANTAGE / decay ticks and reaches the passer one tick later,
 # so this number IS the even-strength pressure clock: 40 put it at 3.75s and produced

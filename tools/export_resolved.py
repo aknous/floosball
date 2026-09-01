@@ -91,12 +91,22 @@ PLAYS = [
                                  'wr2': {'route': 'comeback', 'speed': 83, 'hands': 82},
                                  'te': {'route': 'curl', 'speed': 80, 'hands': 78}},
                    'throwBar': 38.0, 'patience': 4}),
+    # ⚠️ THE BACK IS NOT ALWAYS A BLOCKER. Releasing him gives up a layer of protection
+    # and buys a checkdown, and the trade is the point: the linebacker who would have
+    # blitzed has to cover him instead, so the rush is a man lighter and the passer has
+    # somewhere to go when nothing downfield opens.
+    ('Checkdown', {'receivers': {'wr1': {'route': 'go', 'speed': 88, 'hands': 82},
+                                 'wr2': {'route': 'curl', 'speed': 84, 'hands': 81},
+                                 'te': {'route': 'dig', 'speed': 80, 'hands': 79},
+                                 'rb': {'route': 'flat', 'speed': 85, 'hands': 80}},
+                   'throwBar': 34.0, 'patience': 3}),
 ]
 
 if __name__ == '__main__':
     # Seeds chosen so each play resolves to something worth watching rather than four
     # sacks in a row. The viewer is for seeing the model work, not for sampling it.
-    seeds = {'Verticals': 50, 'Slant / dig': 0, 'Quick game': 1, 'Deep shot': 50}
+    seeds = {'Verticals': 50, 'Slant / dig': 0, 'Quick game': 1, 'Deep shot': 50,
+             'Checkdown': 4}
     out = []
     for name, concept in PLAYS:
         out.append(capture(name, concept, defense(), {'qb': QB}, seed=seeds.get(name, 3)))
