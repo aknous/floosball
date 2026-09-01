@@ -22,6 +22,75 @@ know about.
 from typing import Optional
 
 
+# ── the contract, declared ───────────────────────────────────────────────────
+# ⚠️ IT WAS NEVER WRITTEN DOWN IN CODE, only in `docs/PLAY_RESOLVER_CONTRACT.md`, and that
+# is the whole reason a missing field is silent: `Play.__init__` sets 86 defaults, so a
+# resolver that never touches `isPassCompletion` leaves it False — which does not read as
+# "nobody answered", it reads as an incompletion, forever, in league history.
+#
+# Declaring it lets the seam CHECK, and turns "quietly wrong" into "loudly incomplete".
+CONTRACT = {
+    # Group 1 — the play cannot be scored without these.
+    'outcome': ('yardage', 'playType', 'playResult', 'isPassCompletion',
+                'isInterception', 'passIsDropped', 'isFumble', 'isFumbleLost'),
+    # Group 2 — who gets the credit and the blame. Feeds WPA, MVP, All-Pro.
+    'attribution': ('receiver', 'tackledBy', 'interceptedBy', 'passBlockers',
+                    'selectedTarget'),
+}
+
+# Fields that belong to plays a given resolver legitimately declines — a kick's result is
+# not a passing resolver's to write, and calling it "missing" would train people to ignore
+# the audit, which is worse than not having one.
+NOT_MINE = {
+    'pass': ('isFgGood', 'isFgBlocked', 'sneakConverted', 'runner', 'kicker',
+             'forcedFumbleBy'),
+}
+
+# ⚠️ OFF IN PRODUCTION. The audit snapshots and compares ~13 attributes per play, which is
+# cheap but not free, and a league does not need to check a resolver that has been running
+# for a season. Tests and A/B runs turn it on.
+AUDIT = False
+_report = []
+
+
+def auditReport():
+    """What each audited play left unwritten, newest last."""
+    return list(_report)
+
+
+def clearAudit():
+    _report.clear()
+
+
+def _snapshot(play):
+    out = {}
+    for group in CONTRACT.values():
+        for f in group:
+            out[f] = getattr(play, f, _MISSING)
+    return out
+
+
+class _Missing:
+    def __repr__(self):
+        return '<never declared>'
+
+
+_MISSING = _Missing()
+
+
+def _record(play, before, resolverName, kind):
+    unwritten = []
+    for group, fields in CONTRACT.items():
+        for f in fields:
+            if getattr(play, f, _MISSING) is before.get(f):
+                unwritten.append(f'{group}.{f}')
+    skip = set(NOT_MINE.get(kind, ()))
+    unwritten = [u for u in unwritten if u.split('.', 1)[1] not in skip]
+    if unwritten:
+        _report.append({'resolver': resolverName, 'kind': kind,
+                        'unwritten': unwritten})
+
+
 class PlayResolver:
     """What any resolver must be able to do.
 
@@ -76,6 +145,23 @@ def use(name: str) -> None:
 
 def active() -> PlayResolver:
     return _RESOLVERS[_active]
+
+
+def dispatch(play, kind, *args):
+    """Run the active resolver, auditing the contract when asked.
+
+    ⚠️ THE FAST PATH IS UNCHANGED AND CONSUMES NO RANDOMNESS. With `AUDIT` off this is one
+    attribute lookup and a call, which is what makes the seam provably free — see
+    `test_resolver_seam`. The audit is a development instrument, not part of the model.
+    """
+    resolver = _RESOLVERS[_active]
+    fn = getattr(resolver, kind)
+    if not AUDIT:
+        return fn(play, *args)
+    before = _snapshot(play)
+    result = fn(play, *args)
+    _record(play, before, resolver.name, kind.replace('Play', ''))
+    return result
 
 
 def activeName() -> str:

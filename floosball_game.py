@@ -16357,10 +16357,10 @@ class Play():
     # merely claimed: with the legacy resolver selected the RNG stream is byte-identical,
     # so any divergence in a paired run is a real difference and not the seam.
     def passPlay(self, playKey):
-        return _play_resolver.active().passPlay(self, playKey)
+        return _play_resolver.dispatch(self, 'passPlay', playKey)
 
     def runPlay(self):
-        return _play_resolver.active().runPlay(self)
+        return _play_resolver.dispatch(self, 'runPlay')
 
     def _legacyRunPlay(self):
         """
