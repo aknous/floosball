@@ -247,5 +247,55 @@ class GroupThreeIsLeagueHistory(unittest.TestCase):
                       'the sack path must return before booking a throw')
 
 
+class StatKeysAreRealKeys(unittest.TestCase):
+    """⚠️ AN UNKNOWN STAT KEY IS SILENTLY DROPPED, TWICE OVER. `StatTracker.add_stat` tests
+    `subcategory in self.game_stats_dict[category]` and does nothing when it is not there,
+    and `Player.addAdvanced` wraps the call in a bare except because "a metric must never
+    break play resolution". Both are defensible alone; together they mean a resolver can
+    write `throwz` for an entire season and nothing — not a log line, not a test — will
+    ever say so."""
+
+    def _writes(self):
+        import re
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                'initiative_resolver.py')).read()
+        return [(c.lower(), k) for c, k in
+                re.findall(r"addAdvanced\(_SC\.(\w+),\s*'(\w+)'", src)]
+
+    def testTheResolverWritesOnlyKeysTheTrackerKnows(self):
+        writes = self._writes()
+        self.assertTrue(writes, 'no stat writes found — did the parse break?')
+        dropped = play_resolver.unknownStatKeys(writes)
+        self.assertEqual([], dropped,
+                         f'these would be silently dropped forever: {dropped}')
+
+    def testTheCheckWouldCatchATypo(self):
+        """⚠️ Proving the guard is not vacuous. A validator that passes everything is
+        indistinguishable from no validator, and this whole class exists because the
+        failure is invisible."""
+        self.assertEqual([('passing', 'throwz')],
+                         play_resolver.unknownStatKeys([('passing', 'throwz')]))
+
+    def testTheLegacyResolverPassesTheSameCheck(self):
+        """⚠️ The check is aimed at a NEW resolver, but pointing it at the one that has
+        been running for fifteen seasons is what proves the check itself is right. It
+        writes 26 distinct category/key pairs and drops none of them; a validator that
+        failed the working model would be measuring its own bug."""
+        import re
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                'floosball_game.py')).read()
+        writes = sorted(set((c.lower(), k) for c, k in
+                            re.findall(r"addAdvanced\(_SC[A-Z0-9]*\.(\w+),\s*'(\w+)'", src)))
+        self.assertGreater(len(writes), 20, 'the parse found too few writes to trust')
+        self.assertEqual([], play_resolver.unknownStatKeys(writes))
+
+    def testTheCategoryMattersNotJustTheKey(self):
+        """`airYardsSum` is a PASSING key. Written under receiving it is just as dropped,
+        and just as silent."""
+        self.assertEqual([], play_resolver.unknownStatKeys([('passing', 'airYardsSum')]))
+        self.assertEqual([('receiving', 'airYardsSum')],
+                         play_resolver.unknownStatKeys([('receiving', 'airYardsSum')]))
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

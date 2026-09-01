@@ -75,6 +75,32 @@ def clearAudit():
     _report.clear()
 
 
+def knownStatKeys():
+    """Every (category, key) the stat tracker will actually accept.
+
+    ⚠️ AN UNKNOWN KEY IS SILENTLY DROPPED, TWICE OVER. `StatTracker.add_stat` tests
+    `subcategory in self.game_stats_dict[category]` and simply does nothing when it is
+    not there, and `Player.addAdvanced` wraps the whole call in a bare except because "a
+    metric must never break play resolution". Both are defensible on their own and
+    together they mean a resolver can write `throwz` for a whole season and nothing —
+    not a log line, not a test — will ever say so.
+    """
+    from stats_optimization import get_optimized_stats
+    legacy = get_optimized_stats().to_legacy_dict()
+    out = set()
+    for category, block in legacy.items():
+        if isinstance(block, dict):
+            for key in block:
+                out.add((category, key))
+    return out
+
+
+def unknownStatKeys(pairs):
+    """Which of these (category, key) pairs the tracker would silently drop."""
+    known = knownStatKeys()
+    return [p for p in pairs if p not in known]
+
+
 def _snapshot(play):
     out = {}
     for group in CONTRACT.values():
