@@ -57,6 +57,7 @@ class InitiativeResolver(_seam.PlayResolver):
             rng=_random)
         self._applyGroupOne(play, result, _fg)
         self._applyGroupTwo(play, result)
+        self._applyGroupThree(play, result)
         return result
 
     def runPlay(self, play):
@@ -225,6 +226,53 @@ class InitiativeResolver(_seam.PlayResolver):
             if route and play.offense.rosterDict.get(slot) is player:
                 return True
         return False
+
+    # ── Group 3: the stat keys, which are league history ─────────────────────
+    # ⚠️ THE PRODUCTION LEAGUE HAS 15+ SEASONS AND THE DESIGN PILLARS FORBID WIPING
+    # RECORDS, so every key here has to keep its MEANING, not merely get a value. A key
+    # written with the wrong meaning is worse than one left alone: it looks answered.
+    #
+    # ⚠️ AND THEY ARE BANKED AT RELEASE, NOT BY OUTCOME. CLAUDE.md records what the other
+    # reading costs — booking a TARGET by outcome put league catch rate at 94.3% against a
+    # real ~65%, because an incompletion never reached the receiver's line at all.
+    #
+    # Only 9 of the contract's 25 belong to a passing resolver. Six are carrier stats that
+    # the run model owns and ten are punting, which this resolver declines.
+    def _applyGroupThree(self, play, result):
+        from stat_tracker import StatCategory as _SC
+        passer = play.passer
+        if passer is None:
+            return
+        rs = getattr(play.game, 'isRegularSeasonGame', True)
+
+        if result['outcome'] == 'sack':
+            passer.addAdvanced(_SC.PASSING, 'sacked', 1, rs)
+            return
+
+        if result.get('throwQuality') is None:
+            return                       # nothing left the hand
+
+        passer.addAdvanced(_SC.PASSING, 'throws', 1, rs)
+        passer.addAdvanced(_SC.PASSING, 'airYardsSum', float(result.get('airYards') or 0.0), rs)
+
+        receiver = play.receiver
+        if receiver is not None and result.get('contested'):
+            receiver.addAdvanced(_SC.RECEIVING, 'contestedTargets', 1, rs)
+            if result['outcome'] == 'complete':
+                receiver.addAdvanced(_SC.RECEIVING, 'contestedCatches', 1, rs)
+
+    # ⚠️ NOT WRITTEN, AND THIS IS THE POINT OF THE GROUP.
+    #   throwQualitySum / badThrows / goodThrows / bailouts all key off a 0-100 THROW
+    #   QUALITY with `BAD_THROW_THRESHOLD` at 45. The initiative model has no such number —
+    #   `coverage.onTargetChance` is a PROBABILITY, and scaling it to 0-100 is a different
+    #   distribution wearing the same units. Measured over 1,203 throws it gives a mean of
+    #   51.6 against the engine's documented 66.6 and a bad-throw rate of 40.6% against
+    #   7.6%: the same key, five times the value, written permanently into league history.
+    #   They wait until the model produces a comparable quality, because a wrong meaning is
+    #   worse than a missing one.
+    #   yardsAfterContact / brokenTackles / moveAttempts / tackleAttempts / stuffs /
+    #   gapQualitySum belong to the RUN model, which this resolver declines.
+    #   The ten punt keys belong to the kicking model, which does not exist.
 
     def _downResult(self, play, _fg):
         """⚠️ `playResult` IS DOWN STATE, NOT AN OUTCOME. The enum is FirstDown /

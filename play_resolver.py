@@ -38,6 +38,19 @@ CONTRACT = {
                     'selectedTarget'),
 }
 
+# ⚠️ GROUP 3 IS NOT IN `CONTRACT` AND THAT IS DELIBERATE. Those 25 are STAT KEYS written
+# onto Player objects through `addAdvanced`, not fields on the `Play` — the audit above
+# compares Play attributes and would report every one of them as missing forever. They
+# need their own check, against the player's stat dict, which is the natural next step now
+# that the Play side is covered.
+GROUP_THREE_STAT_KEYS = (
+    'throws', 'throwQualitySum', 'badThrows', 'goodThrows', 'airYardsSum', 'sacked',
+    'yardsAfterContact', 'brokenTackles', 'moveAttempts', 'tackleAttempts', 'stuffs',
+    'gapQualitySum', 'contestedTargets', 'contestedCatches', 'bailouts', 'punts',
+    'puntYards', 'puntsInside20', 'puntsInside10', 'puntTouchbacks', 'puntReturns',
+    'puntReturnYards', 'puntReturnTds', 'fairCatches', 'muffs',
+)
+
 # Fields that belong to plays a given resolver legitimately declines — a kick's result is
 # not a passing resolver's to write, and calling it "missing" would train people to ignore
 # the audit, which is worse than not having one.

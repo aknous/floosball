@@ -91,6 +91,9 @@ DISRUPT_YARDS = 2.4
 # got pressured and forced instead. Move the two together or the read and the throw stop
 # describing the same football.
 DEFAULT_THROW_BAR = 34.0
+# Openness below which a window counts as contested, matching the engine's own
+# `CONTESTED_OPENNESS_THRESHOLD` so the two stat tables mean the same thing.
+CONTESTED_OPENNESS = 40.0
 
 
 def rollInitiative(players: List[dict], rng) -> List[dict]:
@@ -127,6 +130,8 @@ class PlayState:
         self.tackleTicks = None
         self.flight = None
         self.ballFlight = None
+        self.throwQuality = None         # 0-100 at RELEASE, not by outcome
+        self.contested = None            # was the window contested at release
         self.tackledBy = None            # slot of the primary tackler
         self.interceptedBy = None        # slot of the defender who picked it off
         self.pursuitSlots = []
@@ -474,6 +479,16 @@ def _resolveThrow(state, receiver, openness, rng):
         poise=qb.get('poise', 80.0))
     state.airYards = air
 
+    # ⚠️ BANKED AT RELEASE, NOT BY OUTCOME. CLAUDE.md records that booking a TARGET by
+    # outcome put league catch rate at 94.3% against a real ~65%, because an incompletion
+    # never reached the receiver's line at all. Every counter here has the same shape: a
+    # throw that is dropped was still a throw, and a window is contested whether or not the
+    # ball is caught.
+    state.throwQuality = 100.0 * _cov.onTargetChance(
+        qb.get('accuracy', 80.0), air, state.forced,
+        duressSkill=qb.get('poise', 80.0) if state.pressured else None)
+    state.contested = (openness < CONTESTED_OPENNESS)
+
     # ⚠️ THE FIELD KEEPS RUNNING WHILE THE BALL IS UP. `coverage.flightTicks` has always
     # said how long a throw hangs — it is the defence's window to react, and its own
     # docstring says so — but nothing advanced the field through it, so the throw resolved
@@ -718,4 +733,5 @@ def _out(st, observer=None):
             'pressured': st.pressured, 'pressures': st.pressures,
             'yac': st.yac, 'airYards': st.airYards, 'forced': st.forced,
             'sepAtCatch': st.sepAtCatch, 'tackleTicks': st.tackleTicks,
-            'tackledBy': st.tackledBy, 'interceptedBy': st.interceptedBy}
+            'tackledBy': st.tackledBy, 'interceptedBy': st.interceptedBy,
+            'throwQuality': st.throwQuality, 'contested': st.contested}

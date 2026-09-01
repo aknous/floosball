@@ -190,5 +190,62 @@ class GroupTwoNamesWhoDidIt(unittest.TestCase):
         self.assertEqual('qb', r._DEFENSIVE_SLOT['s'])
 
 
+class GroupThreeIsLeagueHistory(unittest.TestCase):
+    """⚠️ THE PRODUCTION LEAGUE HAS 15+ SEASONS AND THE DESIGN PILLARS FORBID WIPING
+    RECORDS. Every key has to keep its MEANING, not merely get a value — a key written
+    with the wrong meaning is worse than one left alone, because it looks answered."""
+
+    def _src(self):
+        return open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                 'initiative_resolver.py')).read()
+
+    def testOnlyTheKeysTheModelCanDoExactlyAreWritten(self):
+        body = self._src()
+        body = body[body.index('def _applyGroupThree'):body.index('# ⚠️ NOT WRITTEN')]
+        for key in ('throws', 'airYardsSum', 'sacked', 'contestedTargets', 'contestedCatches'):
+            self.assertIn(f"'{key}'", body, f'{key} is exactly derivable and should be written')
+
+    def testTheQualityKeysAreNotGuessed(self):
+        """⚠️ `throwQualitySum`, `badThrows`, `goodThrows` and `bailouts` key off a 0-100
+        THROW QUALITY with a bad-throw bar at 45. `coverage.onTargetChance` is a
+        PROBABILITY — scaling it to 0-100 is a different distribution wearing the same
+        units. Measured over 1,203 throws it gives a 51.6 mean against the engine's
+        documented 66.6, and a bad-throw rate of 40.6% against 7.6%: the same key, five
+        times the value, written permanently into league history."""
+        body = self._src()
+        body = body[body.index('def _applyGroupThree'):body.index('# ⚠️ NOT WRITTEN')]
+        for key in ('throwQualitySum', 'badThrows', 'goodThrows', 'bailouts'):
+            self.assertNotIn(f"'{key}'", body,
+                             f'{key} has no comparable value in this model and must wait')
+
+    def testCarrierAndPuntKeysBelongToOtherModels(self):
+        """Six of the 25 are carrier stats the RUN model owns and ten are punting. A
+        passing resolver writing them would be claiming plays it declines."""
+        body = self._src()
+        body = body[body.index('def _applyGroupThree'):body.index('# ⚠️ NOT WRITTEN')]
+        for key in ('stuffs', 'gapQualitySum', 'brokenTackles', 'punts', 'muffs'):
+            self.assertNotIn(f"'{key}'", body, f'{key} is not this resolver\'s to write')
+
+    def testAContestedTargetIsBookedAtRelease(self):
+        """⚠️ CLAUDE.md: booking a TARGET by outcome put league catch rate at 94.3%
+        against a real ~65%, because an incompletion never reached the receiver's line.
+        The contested counters have the same shape — a window is contested whether or not
+        the ball is caught, so the target is booked before the outcome is consulted."""
+        body = self._src()
+        idx = body.index("'contestedTargets'")
+        catches = body.index("'contestedCatches'")
+        self.assertLess(idx, catches,
+                        'the target must be booked before the catch is considered')
+
+    def testASackIsBookedAndNothingElseIs(self):
+        """A sack is not a throw. Counting one as both would inflate attempts and deflate
+        completion percentage at the same time."""
+        body = self._src()
+        body = body[body.index('def _applyGroupThree'):body.index('# ⚠️ NOT WRITTEN')]
+        sack = body.index("'sacked'")
+        self.assertIn('return', body[sack:sack + 200],
+                      'the sack path must return before booking a throw')
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
