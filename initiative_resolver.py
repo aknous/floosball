@@ -210,6 +210,23 @@ class InitiativeResolver(_seam.PlayResolver):
         play.receiver = play.offense.rosterDict.get(target) if target else None
         play.selectedTarget = play.receiver
 
+        # ⚠️ A THROWAWAY HAS NO TARGET, AND THE PLAY TEXT ASSUMES ONE. `formatPlayText`
+        # reaches straight for `self.play.receiver.name` on an incompletion, because the
+        # legacy resolver ALWAYS threw at somebody — it has no concept of a ball thrown
+        # away. The initiative model does, so the first live A/B crashed 580 times on one
+        # AttributeError. Found in minutes by running it; not by any unit test, because
+        # every one of them stopped at the resolver's own boundary.
+        #
+        # ⚠️ NAMED FOR THE TEXT, NOT BOOKED AS A TARGET. He is who the quarterback was
+        # looking at, which is what the feed needs to say; crediting him with a target
+        # would break `targets == receptions + drops`, so `selectedTarget` stays None.
+        if play.receiver is None:
+            for slot in (play.play.get('progression') or ()):
+                p = play.offense.rosterDict.get(slot)
+                if p is not None:
+                    play.receiver = p
+                    break
+
         play.tackledBy = self._defender(play, result.get('tackledBy'))
         play.interceptedBy = self._defender(play, result.get('interceptedBy'))
 

@@ -172,6 +172,20 @@ _RESOLVERS = {'legacy': LegacyResolver()}
 _active = 'legacy'
 
 
+def useFromEnv():
+    """Select a resolver from `FLOOS_RESOLVER`, for A/B runs.
+
+    ⚠️ RAISES on an unknown name rather than falling back. An A/B whose test arm quietly
+    ran the control measures nothing and looks like a null result, which is the most
+    expensive kind of wrong answer available here.
+    """
+    import os
+    name = os.environ.get('FLOOS_RESOLVER')
+    if name:
+        use(name)
+    return _active
+
+
 def register(resolver: PlayResolver) -> None:
     _RESOLVERS[resolver.name] = resolver
 

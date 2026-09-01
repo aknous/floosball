@@ -47,6 +47,20 @@ Examples:
 import os
 import sys
 import asyncio
+
+# ⚠️ A/B SUPPORT. `FLOOS_RESOLVER=initiative` picks the new play resolver at boot; with the
+# variable unset the league runs the resolver it has always run. Importing the module is
+# what REGISTERS it, so the import and the selection belong together — and an unknown name
+# raises rather than falling back, because an A/B whose test arm quietly ran the control
+# measures nothing and looks like a null result.
+def _selectPlayResolver():
+    import play_resolver as _pr
+    import os as _os
+    if _os.environ.get('FLOOS_RESOLVER'):
+        import initiative_resolver  # noqa: F401  (registration happens on import)
+    name = _pr.useFromEnv()
+    print(f'Play resolver: {name}')
+    return name
 import uvicorn
 from dotenv import load_dotenv
 from logger_config import get_logger
@@ -467,6 +481,7 @@ async def run_server():
 
 
 if __name__ == "__main__":
+    _selectPlayResolver()
     try:
         asyncio.run(run_server())
     except KeyboardInterrupt:
