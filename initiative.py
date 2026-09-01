@@ -167,15 +167,23 @@ def _resolveCoverage(state, receiver, checkpoint):
 
 
 def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
-            rng=None, maxRounds: int = 40) -> Dict:
+            rng=None, maxRounds: int = 40, observer=None) -> Dict:
     """Run one dropback until the play ends.
 
     ⚠️ ROUNDS ARE UNBOUNDED AND END WHEN THE PLAY DOES (owner) — `maxRounds` is a runaway
     GUARD far above any real play, not a design cap. The free-agency draft's 100-round valve
     is the precedent: it exists to stop a spin, not to limit the draft.
+
+    `observer(state, label)` is called once per round and once at the end, for anything that
+    wants to watch rather than take part — the play viewer, a trace. It must never change
+    the play: it is handed the live state because copying one every round is wasteful, and
+    the contract is read-only.
     """
     rng = rng or _random
     st = PlayState(offense, defense, concept, dropbackDepth, rng)
+    st._observer = observer
+    if observer is not None:
+        observer(st, 'snap')
     order = rollInitiative(
         [{'kind': 'rusher', 'ref': r, 'instinct': r.rating, 'focus': r.rating}
          for r in st.rushers] +
@@ -195,6 +203,8 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
         # let whoever acts first also move first.
         st.field.advance(targets={r['slot']: t for r in st.receivers
                                   for t in [_routeTarget(st.field, r, rnd)] if t})
+        if observer is not None:
+            observer(st, f'round {rnd}')
         readCheckpoint = max(1, rnd - dropRounds)
 
         for entry in order:
@@ -471,7 +481,10 @@ def _blockersFrom(state, target, air, rng):
             for r in state.receivers if r['slot'] != target['slot']]
 
 
-def _out(st):
+def _out(st, observer=None):
+    obs = observer or getattr(st, '_observer', None)
+    if obs is not None:
+        obs(st, 'end')
     return {'outcome': st.outcome, 'round': st.round, 'sackedBy': st.sackedBy,
             'target': (st.target or {}).get('slot'), 'openness': st.openness,
             'pressured': st.pressured, 'pressures': st.pressures,
