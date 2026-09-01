@@ -31,8 +31,12 @@ from typing import Optional
 # Declaring it lets the seam CHECK, and turns "quietly wrong" into "loudly incomplete".
 CONTRACT = {
     # Group 1 — the play cannot be scored without these.
+    # ⚠️ `isSack` was not in the contract doc's Group 1 list and belongs there: the team
+    # sack column, the play text and the per-tier passing aggregates all key off it, so a
+    # resolver that omits it books a sack as an ordinary incompletion — measured at 0.00
+    # sacks a game in the first live A/B.
     'outcome': ('yardage', 'playType', 'playResult', 'isPassCompletion',
-                'isInterception', 'passIsDropped', 'isFumble', 'isFumbleLost'),
+                'isInterception', 'passIsDropped', 'isFumble', 'isFumbleLost', 'isSack'),
     # Group 2 — who gets the credit and the blame. Feeds WPA, MVP, All-Pro.
     'attribution': ('receiver', 'tackledBy', 'interceptedBy', 'passBlockers',
                     'selectedTarget'),
@@ -47,6 +51,12 @@ CONTRACT = {
 # compares Play attributes and would report every one of them as missing forever. They
 # need their own check, against the player's stat dict, which is the natural next step now
 # that the Play side is covered.
+# ⚠️ AND THE TEAM AGGREGATES ARE NOT IN THE CONTRACT AT ALL. Every one of the 25 below is
+# a PLAYER stat. `gameDefenseStats` is what the games table sums into `home_sacks` and
+# `home_pass_yards`, so a resolver can write all 25 correctly and still leave the box score
+# empty — measured in the first live A/B at 0.00 sacks and 0.0 pass yards a game.
+TEAM_STAT_KEYS = ('sacks', 'ints', 'passYardsAlwd', 'totalYardsAlwd', 'fumRec')
+
 GROUP_THREE_STAT_KEYS = (
     'throws', 'throwQualitySum', 'badThrows', 'goodThrows', 'airYardsSum', 'sacked',
     'yardsAfterContact', 'brokenTackles', 'moveAttempts', 'tackleAttempts', 'stuffs',

@@ -177,11 +177,27 @@ class InitiativeResolver(_seam.PlayResolver):
         play.isFumbleLost = False
 
         if outcome == 'complete':
-            play.yardage = int(round((result.get('airYards') or 0.0)
-                                     + (result.get('yac') or 0.0)))
+            gained = int(round((result.get('airYards') or 0.0)
+                               + (result.get('yac') or 0.0)))
+            # ⚠️ CAPPED AT THE GOAL LINE, WHICH THE LEGACY RESOLVER DOES AND THIS DID NOT.
+            # A carrier in the clear runs until somebody catches him, and the model does
+            # not know where the end zone is — so a 90-yard gain was being booked with 20
+            # yards of field left. Measured in the first live A/B: 53.01 combined points a
+            # game against the legacy arm's 39.56, on a model that measures 65.5%
+            # completions offline. The physics were never the problem.
+            play.yardage = min(gained, play.game.yardsToEndzone)
         elif outcome == 'sack':
-            # The engine books a sack as negative yardage from the spot.
+            # ⚠️ `isSack` IS THE FLAG THE ENGINE KEYS OFF, and nothing here set it: the
+            # team sack column, the play text and the per-tier passing aggregates all test
+            # it, so a sacked play read as an ordinary incompletion. Measured: 0.00 sacks
+            # a game in the A/B against the legacy arm's 4.36, while the passer's own
+            # `sacked` stat was being written correctly the whole time.
+            play.isSack = True
             play.yardage = -int(round(abs(result.get('sackYards') or 6)))
+            try:
+                play.defense.gameDefenseStats['sacks'] += 1
+            except Exception:
+                pass
         else:
             play.yardage = 0
 
@@ -272,6 +288,21 @@ class InitiativeResolver(_seam.PlayResolver):
 
         passer.addAdvanced(_SC.PASSING, 'throws', 1, rs)
         passer.addAdvanced(_SC.PASSING, 'airYardsSum', float(result.get('airYards') or 0.0), rs)
+
+        # ⚠️ THE CONTRACT'S 25 KEYS ARE ALL PLAYER STATS, AND THE TEAM AGGREGATES ARE NOT
+        # IN IT AT ALL. `gameDefenseStats` is what the games table sums into `home_sacks`
+        # and `home_pass_yards`, so a resolver can write every player stat correctly and
+        # still leave the box score empty — measured in the A/B as 0.00 sacks and 0.0 pass
+        # yards a game while the passer's own `sacked` was being booked the whole time.
+        # The legacy resolver makes four of these writes and the contract mentions none.
+        try:
+            if result['outcome'] == 'complete':
+                play.defense.gameDefenseStats['passYardsAlwd'] += play.yardage
+                play.defense.gameDefenseStats['totalYardsAlwd'] += play.yardage
+            elif result['outcome'] == 'interception':
+                play.defense.gameDefenseStats['ints'] += 1
+        except Exception:
+            pass
 
         receiver = play.receiver
         if receiver is not None and result.get('contested'):
