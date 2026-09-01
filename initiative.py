@@ -43,7 +43,7 @@ ESCAPE_PIVOT = 80.0
 # 6.94% -> 3.69%. The temptation is to shorten the rusher's arc to buy them back; that runs
 # pressure to 57% and prices the whole rush off one number again. The escape is the right
 # dial because it is the term the forced throw actually competes with.
-ESCAPE_AT_PIVOT = 0.64
+ESCAPE_AT_PIVOT = 0.77
 ESCAPE_SWING = 0.011
 ESCAPE_RUSHER_SWING = 0.006
 ESCAPE_FLOOR = 0.04
