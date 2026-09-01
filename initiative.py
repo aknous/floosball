@@ -226,7 +226,24 @@ def _resolveCoverage(state, receiver, checkpoint):
     """Where this receiver is and how open, from geometry alone."""
     d = state.defenders.get(receiver['slot'])
     if d is None:
-        return 90.0                                       # uncovered
+        # ⚠️ THE FIELD KNOWS WHO IS COVERING HIM, AND IT OUTRANKS A MISSING ENTRY. A
+        # receiver absent from `defense['coverage']` used to read as wide open at 90 —
+        # which is right when nobody is on him and catastrophic when somebody is. Measured
+        # on a checkdown: the field had the linebacker in man on the back while the
+        # coverage model called him uncovered, so he caught it 7.5 yards clear and that one
+        # route averaged 29.8 yards after the catch against 2.0 for the identical route run
+        # by a tight end. Two models disagreeing about the same assignment, for the third
+        # time in this build.
+        covering = _COVER_BY_RECEIVER.get(receiver['slot'])
+        actor = state.field.get(covering) if covering else None
+        if actor is None or actor.assignment != receiver['slot']:
+            return 90.0                                   # genuinely uncovered
+        # ⚠️ A FLOOR, NOT A SUBSTITUTE. Callers should pass real coverage attributes; this
+        # only stops a missing entry reading as nobody there. Deliberately league-average,
+        # so a caller who forgets gets an ordinary defender rather than a good or bad one.
+        d = {'coverage': 78.0, 'physicality': 78.0, 'speed': actor.speed,
+             'instinct': 78.0, 'technique': _cov.PRESS, 'readChance': 0.35, 'closing': 1.0}
+        state.defenders[receiver['slot']] = d
     # ⚠️ THE JAM IS RESOLVED ONCE, ON THE FIRST ROUND, and it is the receiver's release —
     # not something re-rolled every beat.
     if not receiver['jamResolved']:
@@ -478,6 +495,19 @@ def _resolveThrow(state, receiver, openness, rng):
     # Caught. He is a ball carrier now and the ticks keep running.
     state.outcome = 'complete'
     state.sepAtCatch = sepAtCatch
+
+    # ⚠️ THE CATCH HAPPENS WHERE HE ENDED UP, NOT AT THE ROUTE'S NOMINAL DEPTH. `air` is
+    # what the quarterback threw — the route's depth at release — and once the field
+    # advances through the ball's flight the receiver is somewhere else entirely. Measured
+    # on a checkdown: `air` said 3.35 while the back was standing on 8.9, so the carrier
+    # was dropped five yards behind himself and his covering defender was placed at
+    # `air - separation` = -4.2, THIRTEEN yards behind the catch. Nothing was between the
+    # ball and the safeties, and that one route averaged 29.8 yards after the catch
+    # against the 2.0 the same route gains from a tight end.
+    _caught = state.field.get(receiver['slot'])
+    if _caught is not None:
+        air = _caught.x - state.field.los
+        state.airYards = air
     # ⚠️ THE CATCH HAPPENS WHERE HE IS, NOT ON THE MIDDLE OF THE FIELD. Catching at
     # (air, 0.0) while the help comes from real alignment mixes two coordinate frames: a
     # receiver split 18 yards wide was dropped into the middle of the formation, on top of
