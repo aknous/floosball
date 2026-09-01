@@ -127,6 +127,9 @@ class PlayState:
         self.tackleTicks = None
         self.flight = None
         self.ballFlight = None
+        self.tackledBy = None            # slot of the primary tackler
+        self.interceptedBy = None        # slot of the defender who picked it off
+        self.pursuitSlots = []
         self.pressures = 0
         self.reactionSpent = False
 
@@ -500,7 +503,14 @@ def _resolveThrow(state, receiver, openness, rng):
     state.ballFlight = None
 
     if outcome != 'complete':
-        state.outcome = 'interception' if outcome == 'intercepted' else 'incomplete'
+        if outcome == 'intercepted':
+            state.outcome = 'interception'
+            # ⚠️ The man covering him is the man who picks it off. The coverage model
+            # decides THAT it was intercepted and never says by whom, and an interception
+            # with no defender named is a turnover nobody is credited with.
+            state.interceptedBy = _COVER_BY_RECEIVER.get(receiver['slot'])
+        else:
+            state.outcome = 'incomplete'
         return _out(state)
     # Caught. He is a ball carrier now and the ticks keep running.
     state.outcome = 'complete'
@@ -530,6 +540,9 @@ def _resolveThrow(state, receiver, openness, rng):
         _pursuitFrom(state, receiver, air, sepAtCatch, rng), rng,
         goalLine=100.0 - air, startYards=air,
         blockers=_blockersFrom(state, receiver, air, rng))
+    slots = getattr(state, 'pursuitSlots', [])
+    if _who is not None and 0 <= _who < len(slots):
+        state.tackledBy = slots[_who]
     return _out(state)
 
 
@@ -644,6 +657,11 @@ def _pursuitFrom(state, target, air, sepAtCatch, rng):
     # resolved after the jam, the break and the throw. Reading his position off the field
     # here would silently discard that whole chain and re-open the bug this function's
     # docstring records — a wide-open catch and a contested one chasing identically.
+    # ⚠️ THE PURSUIT LIST HAS TO CARRY NAMES, or the tackler cannot be attributed. It was
+    # positions and speeds only, so `resolveCarrier` returned an INDEX into a list nobody
+    # kept — the defensive half of WPA, which feeds MVP and All-Pro, had nobody to credit.
+    # `state.pursuitSlots` is the parallel list, in the same order.
+    state.pursuitSlots = []
     coveringSlot = _COVER_BY_RECEIVER.get(target['slot'])
     # ⚠️ `air` IS LOS-RELATIVE AND THE FIELD IS ABSOLUTE. They coincided only while the
     # field ran at zero; at a real yard line, mixing them puts the pursuit twenty-five
@@ -654,6 +672,7 @@ def _pursuitFrom(state, target, air, sepAtCatch, rng):
     a = field.get(target['slot']) if field is not None else None
     coverY = a.y if a is not None else 0.0
     out.append(((air - max(0.3, sepAtCatch), coverY), covering.get('speed', 84.0)))
+    state.pursuitSlots.append(coveringSlot)
 
     # Everyone else comes from where they actually are. `field_state` aligns the same five
     # defenders this function used to fabricate, and its coordinates are LOS-relative with
@@ -663,6 +682,7 @@ def _pursuitFrom(state, target, air, sepAtCatch, rng):
             if a.slot == coveringSlot:
                 continue
             out.append(((a.x - los, a.y), a.speed))
+            state.pursuitSlots.append(a.slot)
         return out
 
     # No field (a bare PlayState in a unit test): fall back to the old scatter rather than
@@ -671,6 +691,7 @@ def _pursuitFrom(state, target, air, sepAtCatch, rng):
     for _ in range(max(0, DEFENDERS_ON_FIELD - 1)):
         out.append(((air + rng.gauss(spread * 1.4, spread * 0.8),
                      rng.gauss(0.0, 11.0)), 84.0))
+        state.pursuitSlots.append(None)
     return out
 
 
@@ -696,4 +717,5 @@ def _out(st, observer=None):
             'target': (st.target or {}).get('slot'), 'openness': st.openness,
             'pressured': st.pressured, 'pressures': st.pressures,
             'yac': st.yac, 'airYards': st.airYards, 'forced': st.forced,
-            'sepAtCatch': st.sepAtCatch, 'tackleTicks': st.tackleTicks}
+            'sepAtCatch': st.sepAtCatch, 'tackleTicks': st.tackleTicks,
+            'tackledBy': st.tackledBy, 'interceptedBy': st.interceptedBy}

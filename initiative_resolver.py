@@ -56,6 +56,7 @@ class InitiativeResolver(_seam.PlayResolver):
             self._dropbackDepth(book),
             rng=_random)
         self._applyGroupOne(play, result, _fg)
+        self._applyGroupTwo(play, result)
         return result
 
     def runPlay(self, play):
@@ -184,6 +185,47 @@ class InitiativeResolver(_seam.PlayResolver):
 
         play.playResult = self._downResult(play, _fg)
 
+    # ── Group 2: who gets the credit, and the blame ──────────────────────────
+    # ⚠️ THIS FEEDS WPA, WHICH FEEDS MVP AND ALL-PRO. A resolver that returns yards and
+    # names nobody empties the DEFENSIVE half of the value metric in silence — and
+    # CLAUDE.md records that defensive WPA is attributed to the individual playmaker
+    # rather than split across the unit, precisely so the ballot does not cluster. A
+    # missing tackler is not a missing detail, it is a missing ballot.
+    #
+    # ⚠️ THE ENGINE WANTS PLAYER OBJECTS AND THE MODEL RETURNS SLOTS. Everything here is a
+    # lookup, and a slot with nobody in it stays None rather than becoming a placeholder.
+    _DEFENSIVE_SLOT = {'cb1': 'wr1', 'cb2': 'wr2', 'de': 'te', 'lb': 'rb', 's': 'qb'}
+
+    def _defender(self, play, slot):
+        """The player who lines up at this DEFENSIVE slot — which is an OFFENSIVE player on
+        the other team, because floosball derives the positions."""
+        if not slot:
+            return None
+        return play.defense.rosterDict.get(self._DEFENSIVE_SLOT.get(slot, slot))
+
+    def _applyGroupTwo(self, play, result):
+        target = result.get('target')
+        play.receiver = play.offense.rosterDict.get(target) if target else None
+        play.selectedTarget = play.receiver
+
+        play.tackledBy = self._defender(play, result.get('tackledBy'))
+        play.interceptedBy = self._defender(play, result.get('interceptedBy'))
+
+        # ⚠️ NOT MODELLED, AND LEFT ALONE RATHER THAN ZEROED. There are no fumbles in the
+        # initiative model yet, so `forcedFumbleBy` has no honest value — and `runner` and
+        # `kicker` belong to plays this resolver declines. Setting them None would look
+        # like an answer.
+        play.passBlockers = [p for p in (play.offense.rosterDict.get('te'),
+                                         play.offense.rosterDict.get('rb'))
+                             if p is not None and not self._isRunningARoute(play, p)]
+
+    def _isRunningARoute(self, play, player):
+        routes = (play.play or {}).get('routes') or {}
+        for slot, route in routes.items():
+            if route and play.offense.rosterDict.get(slot) is player:
+                return True
+        return False
+
     def _downResult(self, play, _fg):
         """⚠️ `playResult` IS DOWN STATE, NOT AN OUTCOME. The enum is FirstDown /
         SecondDown / Touchdown, and the legacy resolver computes it from the yardage it
@@ -199,10 +241,9 @@ class InitiativeResolver(_seam.PlayResolver):
 _seam.register(InitiativeResolver())
 
 # ── NOT DONE, in the contract's own order ────────────────────────────────────
-# Group 2 (attribution): receiver, runner, kicker, tackledBy, interceptedBy,
-#   forcedFumbleBy, passBlockers, selectedTarget, clutchPlayerName. Feeds WPA, which feeds
-#   MVP and All-Pro — a resolver that names no tackler empties the defensive half of the
-#   value metric silently.
+# Group 2: DONE for what the model knows — receiver, selectedTarget, tackledBy,
+#   interceptedBy, passBlockers. Still open: `forcedFumbleBy` (no fumbles modelled),
+#   `runner` and `kicker` (plays this resolver declines), `clutchPlayerName`.
 # Group 3: the 25 stat keys written during resolution.
 # Group 4: narrative and display.
 # Runs, and kicks. Each is its own model, not a port of this one.

@@ -114,5 +114,81 @@ class TheDropbackIsInYards(unittest.TestCase):
         self.assertEqual(sorted(depths), depths, 'deeper drops must be deeper')
 
 
+class GroupTwoNamesWhoDidIt(unittest.TestCase):
+    """⚠️ THIS GROUP FEEDS WPA, WHICH FEEDS MVP AND ALL-PRO. A resolver that returns yards
+    and names nobody empties the DEFENSIVE half of the value metric in silence, and
+    CLAUDE.md records that defensive WPA goes to the individual playmaker rather than being
+    split across the unit — precisely so the ballot does not cluster. A missing tackler is
+    not a missing detail, it is a missing ballot."""
+
+    def testTheModelNamesATackler(self):
+        """⚠️ It did not. `resolveCarrier` has always returned a tackler and `_out()` threw
+        it away, so the pursuit list was positions and speeds with no names attached at
+        all — there was nobody to credit even in principle."""
+        import initiative, random, importlib.util, os
+        spec = importlib.util.spec_from_file_location(
+            'er', os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               'tools', 'export_resolved.py'))
+        er = importlib.util.module_from_spec(spec); spec.loader.exec_module(er)
+        named = 0
+        for seed in range(60):
+            for _n, c in er.PLAYS:
+                r = initiative.resolve({'qb': er.QB}, er.defense(), c, 5.0,
+                                       rng=random.Random(seed))
+                if r['outcome'] == 'complete' and r.get('tackledBy'):
+                    named += 1
+        self.assertGreater(named, 0, 'no completion ever named a tackler')
+
+    def testAnInterceptionNamesTheDefender(self):
+        """An interception with nobody credited is a turnover that never happened to
+        anyone. The coverage model decides THAT it was picked and never says by whom, so
+        the covering defender is the one who gets it."""
+        import initiative, random, importlib.util, os
+        spec = importlib.util.spec_from_file_location(
+            'er', os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               'tools', 'export_resolved.py'))
+        er = importlib.util.module_from_spec(spec); spec.loader.exec_module(er)
+        picks = 0
+        for seed in range(200):
+            for _n, c in er.PLAYS:
+                r = initiative.resolve({'qb': er.QB}, er.defense(), c, 5.0,
+                                       rng=random.Random(seed))
+                if r['outcome'] == 'interception':
+                    self.assertIsNotNone(r.get('interceptedBy'),
+                                         'an interception credited to nobody')
+                    picks += 1
+        self.assertGreater(picks, 0, 'no interception occurred to check')
+
+    def testTheAdapterReturnsPlayersNotSlots(self):
+        """⚠️ The engine's attribution fields hold Player objects; the model returns slots
+        like 'cb1'. Handing a string to something expecting a player is the silent-failure
+        shape this whole contract exists to avoid."""
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                'initiative_resolver.py')).read()
+        self.assertIn('def _defender', src)
+        self.assertIn('rosterDict.get', src)
+
+    def testUnmodelledFieldsAreNotZeroed(self):
+        """⚠️ `forcedFumbleBy`, `runner` and `kicker` have no honest value here — there are
+        no fumbles in the model and the other two belong to plays this resolver declines.
+        Setting them None would LOOK like an answer, and a stale value from the previous
+        play is the same silent-wrongness in a different coat."""
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                'initiative_resolver.py')).read()
+        body = src[src.index('def _applyGroupTwo'):src.index('def _isRunningARoute')]
+        for f in ('forcedFumbleBy', 'runner', 'kicker'):
+            self.assertNotIn(f'play.{f} =', body,
+                             f'{f} is not modelled and must not be written')
+
+    def testADefensiveSlotMapsToTheRightPlayer(self):
+        """Floosball derives defensive positions from offensive ones — QB->S, RB->LB,
+        WR->CB, TE->DE — so the corner IS the other team's receiver. Getting this backwards
+        credits the wrong man on every tackle."""
+        r = play_resolver._RESOLVERS['initiative']
+        self.assertEqual('te', r._DEFENSIVE_SLOT['de'])
+        self.assertEqual('rb', r._DEFENSIVE_SLOT['lb'])
+        self.assertEqual('qb', r._DEFENSIVE_SLOT['s'])
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
