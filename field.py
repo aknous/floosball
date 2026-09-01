@@ -103,9 +103,36 @@ def pursuitAngleQuality(chaser, chaserSpeed, carrier, carrierVelocity, carrierSp
     a missed angle is the legible mistake a long run should be made of.
     """
     t = interceptTime(chaser, chaserSpeed, carrier, carrierVelocity, carrierSpeed)
-    if t is None:
-        return 0.0
-    return max(0.0, min(1.0, 1.0 / (1.0 + t / 4.0)))
+    if t is not None:
+        return max(0.0, min(1.0, 1.0 / (1.0 + t / 4.0)))
+
+    # ⚠️ "CANNOT INTERCEPT" IS NOT "TAKING A BAD ANGLE", and conflating them is what let a
+    # carrier in the clear run the length of the field. No intercept solution means the
+    # geometry does not let him CUT THE MAN OFF; it does not mean he misplays it. He runs
+    # the best line there is — straight at him — and whether he gets there is then a
+    # footrace, which is the correct question.
+    #
+    # Measured before this: a chaser who could not intercept scored quality 0.0 and kept
+    # only 45% of his speed, so the gap grew ~3.7 yards a tick and NOBODY ever caught a
+    # carrier with nobody in front of him. A defender who was FASTER than the carrier
+    # scored 0.0 too, which is the tell that this was a defect and not a tuning value:
+    # 8.1% of all completions ran untouched to the end zone and carried 81% of the
+    # league's yards after the catch.
+    #
+    # ⚠️ Deliberately not 1.0. He is behind and the carrier is going away from him, so he
+    # is a step slower to the spot than a man with a true angle — he just is not crippled.
+    cx, cy = carrier
+    hx, hy = chaser
+    vx, vy = carrierVelocity
+    toCarrier = (cx - hx, cy - hy)
+    n = math.hypot(*toCarrier)
+    vn = math.hypot(vx, vy)
+    if n < 1e-6 or vn < 1e-6:
+        return CHASE_QUALITY
+    # How much of his run is spent going the way the carrier already is: a pursuer coming
+    # from the side still has some angle on him, one directly astern has none.
+    align = (toCarrier[0] * vx + toCarrier[1] * vy) / (n * vn)
+    return CHASE_QUALITY * (1.0 - CHASE_ASTERN_LOSS * max(0.0, align))
 
 
 # ── Where a receiver is ─────────────────────────────────────────────────────
@@ -162,6 +189,11 @@ def receiverPosition(route, checkpoint, startLateral=0.0, speed=80.0, jammed=0):
 # catch become a table lookup precisely because nobody is modelled chasing him.
 TACKLE_RADIUS = 1.2          # close enough to bring him down
 PURSUIT_ANGLE_PENALTY = 0.55  # a chaser taking a bad angle loses this share of his closing
+# What a pursuer who cannot cut the carrier off still gets. He is running the best line
+# available, so he keeps most of his closing speed and the outcome becomes a footrace.
+CHASE_QUALITY = 0.88
+# ... less a little when he is directly astern, where there is no angle to take at all.
+CHASE_ASTERN_LOSS = 0.25
 # ⚠️ ARRIVING IS NOT TACKLING — the third time this exact mistake has shown up in this
 # model. A rusher arriving was not a sack; a defender arriving at the catch point was not an
 # interception; a pursuer arriving is not a tackle. Without the contest `resolveCarrier` is
