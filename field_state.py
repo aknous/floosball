@@ -211,30 +211,52 @@ class PassBlock(Objective):
     """
     protect: str = 'qb'
     committed: Optional[str] = None
+    laneY: Optional[float] = None
 
     def target(self, a, field, at):
         qb = field.get(self.protect)
         if qb is None:
             return None
+        if self.laneY is None:
+            self.laneY = a.y          # his own lane, remembered from the snap
         qbPos = at(self.protect)
 
         # Hold the man unless he is gone or somebody else has him.
         d = field.get(self.committed) if self.committed else None
         if d is None or (d.engagedWith not in (None, a.slot)):
+            # ⚠️ A LINEMAN DOES NOT CHASE A LINEBACKER. Committing to any free rusher sent
+            # the uncovered tackle after a blitzer six yards away — measured, from y=4.5
+            # to y=0.4 and back once the back took him. The second level is the back's
+            # work; the line stays on the men it lines up against.
             free = [r for r in field.side(DEFENSE)
                     if isinstance(r.objective, RushPasser)
+                    and r.onTheLine
                     and r.engagedWith in (None, a.slot)]
             if not free:
-                # Nobody to block: sit down in front of the passer and wait.
+                # ⚠️ NOBODY TO BLOCK MEANS HOLD YOUR LANE, NOT WALK TO THE PASSER. Falling
+                # back on his LATERAL position sends an uncovered lineman to the middle of
+                # the formation — measured, the tackle went from y=4.5 to y=0.0 in three
+                # ticks, which is the edge of the pocket simply leaving. He sets where he
+                # is and waits for work; a lineman with no man is help, not a spectator
+                # and not a migrant.
                 self.committed = None
-                return (min(a.x, field.los - 0.5), qbPos[1])
+                if self.laneY is None:
+                    self.laneY = a.y
+                return (min(a.x, field.los - 0.5), self.laneY)
             d = min(free, key=lambda r: _field.distance(at(r.slot), qbPos))
             self.committed = d.slot
 
         tx, ty = at(d.slot)
-        # Stand between him and the passer, nearer him — that is what a body in a lane is.
-        bx = tx - (tx - qbPos[0]) * 0.30
-        by = ty - (ty - qbPos[1]) * 0.30
+        # ⚠️ A FIXED STEP TOWARD THE PASSER, NOT A FRACTION OF THE WAY THERE. Taking 30%
+        # of the distance on BOTH axes drags a blocker inside in proportion to how wide
+        # his man is: measured, the tackle sat 2.0 yards inside the edge rusher he was
+        # supposed to be blocking, which hands that rusher the whole outside. A lineman
+        # mirrors his man and gives ground a body at a time, so the offset has to be a
+        # DISTANCE — the same one whether his man is head-up or out at the numbers.
+        dx, dy = qbPos[0] - tx, qbPos[1] - ty
+        n = max(1e-6, (dx * dx + dy * dy) ** 0.5)
+        step = BODY_RADIUS * 1.3
+        bx, by = tx + dx / n * step, ty + dy / n * step
         return (min(bx, field.los + 0.5), by)
 
 
@@ -254,12 +276,22 @@ class ProtectPocket(Objective):
     protect: str = 'qb'
     depth: float = 1.6
     lean: float = 0.45
+    maxDrift: float = 3.2
 
     def target(self, a, field, at):
         qb = field.get(self.protect)
         if qb is None:
             return None
         qx, qy = at(self.protect)
+        # ⚠️ HE SETS UP WHERE THE PASSER IS GOING, NOT WHERE HE IS. Targets are read off a
+        # frozen snapshot, so on the first tick the quarterback has not dropped yet — the
+        # back aimed at the pre-snap spot, walked UP to the line while the passer went
+        # back, and the two swapped places. He then spent the play three to four yards in
+        # front of the man he is protecting, which is how a lineman who beats his block
+        # walks in behind him. A back knows the drop depth: it is the play call.
+        drop = getattr(qb.objective, 'depth', None)
+        if drop is not None:
+            qx = min(qx, field.los - float(drop))
         spot = (min(qx + self.depth, field.los - 0.3), qy)
         free = [r for r in field.side(DEFENSE)
                 if isinstance(r.objective, RushPasser) and r.engagedWith is None]
@@ -267,9 +299,25 @@ class ProtectPocket(Objective):
             return spot
         near = min(free, key=lambda r: _field.distance(at(r.slot), (qx, qy)))
         tx, ty = at(near.slot)
-        # Lean toward him, capped — meeting a rusher is not the same as running at him.
-        return (spot[0] + (tx - spot[0]) * self.lean * 0.5,
+        # ⚠️ HE LEANS, HE DOES NOT LEAVE. Leaning in DEPTH as hard as laterally put him
+        # 3.7 yards in front of the passer when his spot is 1.6 — reported as the back
+        # wandering off and letting a lineman who beat his man walk in behind him. Stepping
+        # UP to meet a rusher is a foot or two; the yards he gives up doing it are the ones
+        # the next rusher uses.
+        # ⚠️ He steps UP to meet a rusher, and `maxDrift` below is what stops that becoming
+        # a wander. Damping the depth lean instead left him too deep to reach a blitzer at
+        # all — the back stopped picking one up entirely, which a suite caught.
+        want = (spot[0] + (tx - spot[0]) * self.lean,
                 spot[1] + (ty - spot[1]) * self.lean)
+        # ⚠️ AND HE STAYS IN THE POCKET. A cap on how far the lean can carry him from the
+        # passer is what makes "protect the pocket" mean a place rather than a preference:
+        # without it a threat wide of the formation drags him out of the picture entirely.
+        dx, dy = want[0] - qx, want[1] - qy
+        gap = (dx * dx + dy * dy) ** 0.5
+        if gap > self.maxDrift:
+            k = self.maxDrift / gap
+            want = (qx + dx * k, qy + dy * k)
+        return (min(want[0], field.los - 0.3), want[1])
 
 
 @dataclass
@@ -544,6 +592,9 @@ ENGAGE_RADIUS = 1.2
 # ground toward the passer at a rate set by who is winning, which is what a collapsing
 # pocket IS, and a rusher far enough ahead sheds the block and comes free.
 POCKET_GIVE_PER_TICK = 0.55      # yards a decisively-beaten blocker yields per tick
+# How close an engaged pair may be squeezed to the passer. Past this the rusher would be
+# behind the protection while still being blocked, which no longer describes anything.
+POCKET_FLOOR = 2.6
 # ⚠️ CALIBRATED AGAINST TIME-TO-PRESSURE, NOT PICKED. With BLOCK_DECAY_PER_TICK an even
 # matchup sheds after SHED_ADVANTAGE / decay ticks and reaches the passer one tick later,
 # so this number IS the even-strength pressure clock: 40 put it at 3.75s and produced
@@ -892,6 +943,14 @@ class FieldState:
                     a.engagedTicks += 1
                     other.engagedTicks = a.engagedTicks
                     drift = self._pocketDrift(a, other)
+                    # ⚠️ A COLLAPSING POCKET STOPS AT THE PASSER, NOT THROUGH HIM. Left
+                    # uncapped the pair drifts right onto the quarterback, so by the time
+                    # a rusher sheds he is already DEEPER than the back — and
+                    # `_canStillBlock` then locks the back out of a man he is standing
+                    # next to. Reported as the back letting a lineman who broke free walk
+                    # in. The pocket squeezes; it does not pass through the man inside it.
+                    if qb is not None and _field.distance(other.pos, qb.pos) <= POCKET_FLOOR:
+                        drift = 0.0
                     if drift > 0 and qb is not None:
                         dx, dy = qb.x - other.x, qb.y - other.y
                         n = max(1e-6, (dx * dx + dy * dy) ** 0.5)
