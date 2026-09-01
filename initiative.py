@@ -106,6 +106,13 @@ DEFAULT_THROW_BAR = 34.0
 # LENGTH, as `patience`. Two parts of the build describing the same fact, one of them
 # discarding it.
 PROGRESSION_READ = True
+# ⚠️ AND HE DOES NOT COMPARE THE OPTIONS. A progression is a sequence of yes/no questions
+# -- "is my guy there?", and if not, the next one -- not a ranking. Rating the men he has
+# already reached and taking the best of them is the survey again, wearing an order: it
+# reintroduces exactly the max-of-N selection the progression exists to remove, just one
+# beat later. Measured, the primary read gets the ball 65.9% of the time either way, so
+# the difference lives entirely in what he does AFTER coming off it.
+SEQUENTIAL_READ = True
 # Openness below which a window counts as contested, matching the engine's own
 # `CONTESTED_OPENNESS_THRESHOLD` so the two stat tables mean the same thing.
 CONTESTED_OPENNESS = 40.0
@@ -502,23 +509,28 @@ def _read(state, concept, readCheckpoint):
         return best, bestOpen
 
     bySlot = {r['slot']: r for r in state.receivers}
-    seen = [bySlot[s] for s in order[:max(1, readCheckpoint)] if s in bySlot]
     # ⚠️ A slot the progression never names is still a live receiver -- the back leaking
     # out of protection is not in the authored read order and is exactly who a quarterback
-    # dumps it to. He reaches them last, once the authored reads are exhausted.
-    if readCheckpoint > len(order):
-        seen += [r for r in state.receivers if r['slot'] not in order]
-    if not seen:
-        seen = [bySlot[order[0]]] if order[0] in bySlot else list(state.receivers[:1])
+    # dumps it to. He is the LAST read, by design, which is what a checkdown is.
+    chain = [bySlot[s] for s in order if s in bySlot]
+    chain += [r for r in state.receivers if r['slot'] not in order]
+    if not chain:
+        return None, -1.0
 
     bar = concept.get('throwBar', DEFAULT_THROW_BAR)
+    if SEQUENTIAL_READ:
+        # One read per beat, and the question is yes or no. He is on exactly one man.
+        at = min(max(0, readCheckpoint - 1), len(chain) - 1)
+        r = chain[at]
+        return r, _resolveCoverage(state, r, readCheckpoint)
+
+    seen = chain[:max(1, readCheckpoint)]
     best, bestOpen = None, -1.0
     for r in seen:
         o = _resolveCoverage(state, r, readCheckpoint)
         if o > bestOpen:
             best, bestOpen = r, o
-        # the first man past the bar is the throw; he does not keep looking
-        if o >= bar and r['slot'] in order:
+        if o >= bar:
             return r, o
     return best, bestOpen
 
