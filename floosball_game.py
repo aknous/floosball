@@ -6,6 +6,7 @@ from random import randint
 from random_batch import batched_randint, batched_random, batched_choice
 import copy
 from stats_optimization import get_optimized_stats
+import play_resolver as _play_resolver
 import asyncio
 import math
 import statistics
@@ -16345,7 +16346,23 @@ class Play():
             return max(0, self.yardsToEndzone - 1)
         return yardage
 
+    # ── the resolution seam ──────────────────────────────────────────────────
+    # ⚠️ CALL SITES DO NOT MOVE. There are 74 of them across the play caller, so the seam
+    # goes INSIDE `Play` rather than at the callers — `passPlay` and `runPlay` keep their
+    # names and signatures and become one-line dispatches. See
+    # `docs/PLAY_RESOLVER_CONTRACT.md` step 2, and `play_resolver.py` for why this ships
+    # no behaviour change at all.
+    #
+    # ⚠️ NEITHER DISPATCH CONSUMES RANDOMNESS, which is what makes that provable instead of
+    # merely claimed: with the legacy resolver selected the RNG stream is byte-identical,
+    # so any divergence in a paired run is a real difference and not the seam.
+    def passPlay(self, playKey):
+        return _play_resolver.active().passPlay(self, playKey)
+
     def runPlay(self):
+        return _play_resolver.active().runPlay(self)
+
+    def _legacyRunPlay(self):
         """
         Improved running play using multi-stage system similar to passing:
         1. Calculate quality of multiple gaps
@@ -18284,7 +18301,7 @@ class Play():
                         self.forcedFumbleBy.stat_tracker.add_forced_fumble(self.game.isRegularSeasonGame)
                 self.playResult = PlayResult.Fumble
 
-    def passPlay(self, playKey):
+    def _legacyPassPlay(self, playKey):
         self.play = passPlayBook[playKey]
         self.playType = PlayType.Pass
         self.passer: FloosPlayer.PlayerQB = self.offense.rosterDict['qb']

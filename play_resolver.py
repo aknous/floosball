@@ -1,0 +1,82 @@
+"""The seam between play CALLING and play RESOLUTION.
+
+    resolution: given the state, the call, and the personnel, what happened?
+
+⚠️ THIS SHIPS NO BEHAVIOUR CHANGE, AND THAT IS THE POINT. `docs/PLAY_RESOLVER_CONTRACT.md`
+step 2: put an interface in front of the existing resolver, with the existing resolver
+behind it, and prove the seam while the old model is still the one running. Everything
+after it — initiative passing, then runs, then kicks — becomes an A/B against a control
+arm rather than a rewrite with nothing to compare against.
+
+⚠️ THE DISPATCH CONSUMES NO RANDOMNESS. That is what makes "no behaviour change" provable
+rather than asserted: with `legacy` selected, the RNG stream is byte-identical, so any
+divergence in a paired run is a real difference and not the seam.
+
+⚠️ A RESOLVER MUTATES THE `Play`, IT DOES NOT RETURN A RESULT. Sixty fields on that object
+are read by scoring, stats, attribution, play-by-play and the broadcast, and the failure
+mode when one is missing is a wrong number in league history rather than a crash. See the
+contract for the field-by-field list; do not invent a return value that only some consumers
+know about.
+"""
+
+from typing import Optional
+
+
+class PlayResolver:
+    """What any resolver must be able to do.
+
+    Each method takes the live `Play` and mutates it. Returning anything is optional and
+    ignored — the contract is the object's fields.
+    """
+
+    name = 'abstract'
+
+    def passPlay(self, play, playKey):
+        raise NotImplementedError
+
+    def runPlay(self, play):
+        raise NotImplementedError
+
+
+class LegacyResolver(PlayResolver):
+    """The resolver that has always been running, reached through the seam.
+
+    It delegates straight back into `Play`'s own methods, which are unchanged and merely
+    renamed. Keeping the code where it is — rather than moving two thousand lines into
+    this file — is deliberate: a move that large cannot be reviewed for behaviour change,
+    and the whole value of this step is that there is nothing to review.
+    """
+
+    name = 'legacy'
+
+    def passPlay(self, play, playKey):
+        return play._legacyPassPlay(playKey)
+
+    def runPlay(self, play):
+        return play._legacyRunPlay()
+
+
+_RESOLVERS = {'legacy': LegacyResolver()}
+_active = 'legacy'
+
+
+def register(resolver: PlayResolver) -> None:
+    _RESOLVERS[resolver.name] = resolver
+
+
+def use(name: str) -> None:
+    """Select a resolver by name. Unknown names raise rather than silently falling back —
+    a typo that quietly runs the old model would make an A/B measure nothing."""
+    if name not in _RESOLVERS:
+        raise ValueError(f"no such play resolver: {name!r} "
+                         f"(have {sorted(_RESOLVERS)})")
+    global _active
+    _active = name
+
+
+def active() -> PlayResolver:
+    return _RESOLVERS[_active]
+
+
+def activeName() -> str:
+    return _active
