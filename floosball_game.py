@@ -137,6 +137,18 @@ def _runConceptEdge(conceptName, scheme, defGameplan):
             + e['runFocus'] * (runFocus - 0.5) + e['aggr'] * (aggr - 0.5))
 
 
+def _nameOr(player, fallback: str) -> str:
+    """A player's name, or something sayable when there is no player.
+
+    ⚠️ THE PLAY TEXT IS A NARRATOR, NOT A VALIDATOR. Reaching for `.name` on a field that
+    a resolver legitimately left empty turns a missing detail into a lost game — and the
+    engine swallows the error at the season loop, so the game simply disappears from the
+    schedule rather than failing loudly.
+    """
+    name = getattr(player, 'name', None)
+    return name if name else fallback
+
+
 class PlayType(enum.Enum):
     Run = 'Run'
     Pass = 'Pass'
@@ -8295,12 +8307,22 @@ class Game:
                     text = choice(coverageBreakupList).format(self.play.passer.name, self.play.receiver.name)
                 else:
                     # Generic tier incomplete — good throw, open-ish, just didn't connect.
+                    # ⚠️ A MISSING NAME MUST NOT KILL THE GAME. This reached straight for
+                    # `self.play.receiver.name`, which is safe only because the legacy
+                    # resolver ALWAYS threw at somebody — it has no concept of a ball
+                    # thrown away. Any resolver that does, or any roster with an empty
+                    # skill slot, takes the whole game down: measured at 580 crashes in
+                    # one season the first time a second resolver ran, and 19 still
+                    # getting through a targeted fix on the resolver side. The play text
+                    # is a NARRATOR; it does not get to end the play.
+                    _rcv = _nameOr(self.play.receiver, 'his target')
+                    _psr = _nameOr(self.play.passer, 'The quarterback')
                     if self.play.passType is PassType.short:
-                        text = choice(shortIncompleteList).format(self.play.passer.name, self.play.receiver.name)
+                        text = choice(shortIncompleteList).format(_psr, _rcv)
                     elif self.play.passType is PassType.long or self.play.passType is PassType.hailMary:
-                        text = choice(deepIncompleteList).format(self.play.passer.name, self.play.receiver.name)
+                        text = choice(deepIncompleteList).format(_psr, _rcv)
                     else:
-                        text = choice(midIncompleteList).format(self.play.passer.name, self.play.receiver.name)
+                        text = choice(midIncompleteList).format(_psr, _rcv)
         elif self.play.playType == PlayType.FieldGoal:
             kickerName = self.play.kicker.name
             if getattr(self.play, 'isFgBlocked', False):

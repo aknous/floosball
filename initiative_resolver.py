@@ -95,7 +95,7 @@ class InitiativeResolver(_seam.PlayResolver):
         def _rush(p):
             a = getattr(p, 'attributes', None)
             return {'name': getattr(p, 'name', 'rusher'),
-                    'rating': getattr(a, 'passRush', 80.0) if a else 80.0,
+                    'rating': self._passRush(a),
                     'speed': getattr(a, 'speed', 80.0) if a else 80.0,
                     'blocker': self._protection(play)}
 
@@ -111,8 +111,9 @@ class InitiativeResolver(_seam.PlayResolver):
             if coverer is None:
                 continue
             a = coverer.attributes
+            kind = {'wr1': 'cb', 'wr2': 'cb', 'te': 's', 'rb': 'lb'}.get(slot, 'cb')
             coverage[slot] = {
-                'coverage': getattr(a, 'coverage', 78.0),
+                'coverage': self._coverage(a, kind),
                 'physicality': getattr(a, 'power', 78.0),
                 'instinct': getattr(a, 'instinct', 78.0),
                 'focus': getattr(a, 'focus', 78.0),
@@ -120,6 +121,37 @@ class InitiativeResolver(_seam.PlayResolver):
                 'ballSkills': getattr(a, 'hands', 78.0),
                 'technique': _cov.PRESS, 'readChance': 0.35, 'closing': 1.0}
         return {'rushers': rushers, 'coverage': coverage}
+
+    @staticmethod
+    def _passRush(attrs) -> float:
+        """A defender's pass rush, derived the same way `realroster_check.py` derives it.
+
+        ⚠️ THERE IS NO `passRush` ATTRIBUTE, and reading one silently handed every rusher
+        the same league-average default. `getattr(a, 'passRush', 80.0)` never found a
+        value, so a great front and a poor one were identical — the sack rate in the live
+        A/B came out around 2% against the 7.04% the same model measures offline, and the
+        matchup response built into the pocket could not reach the engine at all.
+        ⚠️ The formula is COPIED from the rate authority rather than invented, so the two
+        harnesses cannot disagree about what a pass rush is.
+        """
+        if attrs is None:
+            return 80.0
+        g = lambda n: float(getattr(attrs, n, 80.0) or 80.0)
+        return 0.4 * g('power') + 0.3 * g('speed') + 0.2 * g('agility') + 0.1 * g('instinct')
+
+    @staticmethod
+    def _coverage(attrs, kind: str) -> float:
+        """Coverage, from the engine's OWN defensive rating calculators — the same ones
+        the rest of the sim uses to say how good a corner is. There is no `coverage`
+        attribute either, so this had the identical silent-default fault."""
+        if attrs is None:
+            return 78.0
+        fn = {'cb': '_calculateCBRating', 's': '_calculateSafetyRating',
+              'de': '_calculateDERating', 'lb': '_calculateLBRating'}.get(kind)
+        try:
+            return float(getattr(attrs, fn)())
+        except Exception:
+            return 78.0
 
     def _protection(self, play):
         """⚠️ THE ENGINE'S PROTECTION IS ONLY THE TE AND RB WHO STAYED IN, and that is a
@@ -285,6 +317,39 @@ class InitiativeResolver(_seam.PlayResolver):
 
         if result.get('throwQuality') is None:
             return                       # nothing left the hand
+
+        # ⚠️ THE BOX SCORE IS NOT IN THE CONTRACT AT ALL. Its 25 keys are ADVANCED
+        # metrics; attempts, completions, yards and touchdowns are basic stats written
+        # through their own `Player` methods, and team pass yards are summed straight out
+        # of `gameStatsDict['passing']['yards']`. Measured in the A/B: 0.0 pass yards a
+        # game for a resolver that was booking every advanced key correctly. Same class of
+        # hole as the team aggregates — the contract describes what is INTERESTING, not
+        # what the box score needs.
+        # ⚠️ A TARGET IS BOOKED AT RELEASE, not by outcome (CLAUDE.md): `targets ==
+        # receptions + drops` is an exact identity, and booking by outcome put league catch
+        # rate at 94.3% against a real ~65%.
+        passer.addPassAttempt(rs)
+        if play.receiver is not None and result.get('target'):
+            play.receiver.addRcvPassTarget(rs)
+
+        if result['outcome'] == 'complete':
+            passer.addCompletion(rs)
+            scored = play.yardage >= play.game.yardsToEndzone
+            if scored:
+                passer.addPassTd(play.yardage, rs)
+            else:
+                passer.addPassYards(play.yardage, rs)
+            if play.receiver is not None:
+                if scored:
+                    play.receiver.addReceiveTd(play.yardage, rs)
+                else:
+                    play.receiver.addReceiveYards(play.yardage, rs)
+                play.receiver.addReception(rs)
+                play.receiver.addYAC(int(round(result.get('yac') or 0.0)), rs)
+        elif result['outcome'] == 'interception':
+            passer.addInterception(rs)
+        else:
+            passer.addMissedPass(rs)
 
         passer.addAdvanced(_SC.PASSING, 'throws', 1, rs)
         passer.addAdvanced(_SC.PASSING, 'airYardsSum', float(result.get('airYards') or 0.0), rs)
