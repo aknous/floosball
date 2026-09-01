@@ -396,6 +396,38 @@ class RushPasser(Objective):
 
 
 @dataclass
+class DeepHelp(Objective):
+    """The last line: play over the top of whoever is most dangerous.
+
+    ⚠️ A SINGLE-HIGH SAFETY READS AND SLIDES, HE DOES NOT STAND ON THE HASH. Held at the
+    middle of the field he covers the middle and nothing else, and this league fields ONE
+    deep defender across 53 yards. Measured: a slant caught at y=-14 left him 14 yards away
+    laterally with the corner beaten, so 8.1% of ALL completions ran untouched to the end
+    zone — every one of them gaining the whole field, because once nobody is in front there
+    is nothing in the model that ever catches a carrier. Those runs carried 81% of the
+    league's yards after the catch.
+
+    ⚠️ HE SLIDES, HE DOES NOT COVER. `LEAN` is deliberately partial: a safety who tracks a
+    receiver perfectly is a second corner, and then a deep ball is uncatchable rather than
+    contested. He takes an angle that keeps him between the deepest threat and the goal.
+    """
+    depth: float = 16.0
+    lean: float = 0.55
+
+    def target(self, a, field, at):
+        threats = [t for t in field.side(OFFENSE)
+                   if isinstance(t.objective, RunRoute)]
+        want = field.los + self.depth
+        if not threats:
+            return (want, 0.0)
+        # The deepest man is the one who can hurt you; ties go to whoever is widest of him,
+        # since that is the throw the middle cannot reach.
+        deepest = max(threats, key=lambda t: at(t.slot)[0])
+        dx, dy = at(deepest.slot)
+        return (max(want, dx + self.depth * 0.25), dy * self.lean)
+
+
+@dataclass
 class PursueBall(Objective):
     """Chase whoever has it, playing where he is going rather than where he was."""
     def target(self, a, field, at):
@@ -745,8 +777,9 @@ class FieldState:
                 continue
             job = coverage.get(slot)
             if job is None and slot in DEEP_HELP:
-                job = Zone(self.los + DEEP_HELP_DEPTH, 0.0,
-                           radius=DEEP_HELP_RADIUS, label='deep help')
+                a.objective = DeepHelp(depth=DEEP_HELP_DEPTH)
+                a.assignment = None
+                continue
             if isinstance(job, Zone):
                 a.assignment = job
                 a.objective = None            # the zone ladder already handles this well

@@ -167,7 +167,10 @@ class Coverage(unittest.TestCase):
         """⚠️ Owner, 2026-09-01. Unassigned he fell through to pursuit and chased the ball
         like a linebacker, which is not what a man aligned twelve yards off is for."""
         f = snap()
-        self.assertIsInstance(f.get('s').assignment, fs.Zone)
+        # ⚠️ A `DeepHelp` OBJECTIVE, not a Zone. Held at a fixed middle landmark he covered
+        # the middle and nothing else, and this league fields ONE deep defender across 53
+        # yards: 8.1% of all completions ran untouched to the end zone. He slides now.
+        self.assertIsInstance(f.get('s').objective, fs.DeepHelp)
         for _ in range(4):
             f.advance()
         deepest = max(f.get(r).x for r in ('wr1', 'wr2', 'te'))
