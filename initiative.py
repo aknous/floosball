@@ -58,6 +58,29 @@ HELP_SPREAD_BASE = 5.0
 HELP_SPREAD_PER_AIR_YARD = 0.42
 DEFENDERS_ON_FIELD = 5
 
+# ⚠️ A PLAY RUNS AT A REAL YARD LINE, NOT AT ZERO. `clampToField` holds everyone inside
+# the field and OWN_GOAL is 0, so a play aligned at the goal line has its whole backfield
+# clamped away — the quarterback's drop, the pocket and the rush all flatten onto x=0.
+# It also put the drawn play twenty-five yards left of the line of scrimmage, because the
+# exporter was subtracting a line the field was not using.
+PLAY_LOS = 25.0
+
+# ⚠️ ONE RUSH MODEL, AND IT IS THE FIELD'S. Two ran at once: `rush.py` decided whether a
+# rusher got home from an arc length and a protection CONSTANT, while `field_state` moved
+# real bodies through real blocks. They disagreed about everything except that pressure
+# had happened — the drawn rush was never the rush that produced the sack, and neither
+# knew about the other's protection. `rush.py` also has no idea a line exists: its
+# PROTECTION_BASE of 80 stands in for blockers that are now on the field, so running both
+# charges the offense for protection twice and the sack rate went where you would expect
+# (70.5% of dropbacks at league-average ratings, against a real 7%).
+# The field owns arrival now, because it is the model that knows where anybody is.
+FIELD_RUSH = True
+# How close an unblocked rusher must get to count as having arrived.
+ARRIVAL_YARDS = 1.5
+# And how close before the passer feels him. Wider, because pressure is about proximity
+# and arrival is about contact.
+DISRUPT_YARDS = 2.4
+
 # ⚠️ THE BAR IS IN CORRECTED UNITS. It was 52, which under the old separation model meant
 # 4.4 yards of space -- so the quarterback only ever threw to a man who was wide open, and
 # every catch was uncontested by construction. Once separation was calibrated to the real
@@ -124,21 +147,74 @@ class PlayState:
         # which meant every downstream number was partly a property of the fixture. This
         # aligns the same five defenders `field_state` already knows about, so the chase
         # reads geometry instead of a distribution.
-        self.field = _fs.FieldState(lineOfScrimmage=0.0).align(
+        self.field = _fs.FieldState(lineOfScrimmage=PLAY_LOS, rng=rng).align(
             offenseSpeeds={r['slot']: r.get('speed', 84.0) for r in self.receivers},
             defenseSpeeds={slot: d.get('speed', 84.0)
                            for slot, d in self.defenders.items()},
             attrs={r['slot']: r for r in self.receivers})
+        # ⚠️ THE RUSH'S OWN RATINGS HAVE TO REACH THE FIELD, or the front the caller
+        # described is not the front that plays. The field aligned its line at a default
+        # 80 whatever `defense['rushers']` said, so a great pass rush and a poor one
+        # produced the identical pocket — measured, sacks fell to 0.0% of dropbacks
+        # because a generic front never beat a generic line before the ball came out.
+        rushRatings = [d.get('rating', 80.0) for d in defense.get('rushers', [])]
+        # ⚠️ A FIFTH RUSHER HAS TO COME FROM SOMEWHERE. Mapping extra rushers onto the
+        # front's spare slots only overwrote a rating — the defender was still in coverage,
+        # so a blitz changed nothing on the field and measured no more dangerous than a
+        # four-man rush (9.2% sacks against 9.6%). Anyone past the four down linemen is
+        # pulled OUT of coverage, which is what a blitz costs and why it is a gamble.
+        frontSlots = list(_fs.DEFENSE_LINE)
+        self.blitzers = []
+        for extra in ('lb', 'de'):
+            if len(frontSlots) >= len(rushRatings):
+                break
+            frontSlots.append(extra)
+            self.blitzers.append(extra)
+        rushSpecs = defense.get('rushers', [])
+        for i, slot in enumerate(frontSlots):
+            a = self.field.get(slot)
+            if a is None or i >= len(rushRatings):
+                continue
+            a.power = a.speed = float(rushRatings[i])
+            # `blocker: None` is the caller saying the protection has not accounted for
+            # him. The field honours it, the same way it reads protection from `blocker`.
+            spec = rushSpecs[i] if i < len(rushSpecs) else {}
+            a.unblocked = ('blocker' in spec and spec.get('blocker') is None)
+
+        # ⚠️ AND PROTECTION HAS TO REACH IT TOO, FROM WHERE CALLERS ALREADY PUT IT.
+        # `rush.py` carried it per-rusher as `blocker=`, which is the shape every existing
+        # caller and test uses; the field reads a line rating instead. Ignoring that field
+        # made protection stop mattering entirely — three suites caught it, all asserting
+        # that a better line produces fewer sacks and finding it produced exactly the same
+        # number. `offense['protection']` is the direct way to say it; the per-rusher
+        # `blocker` values are averaged when it is absent, so nothing had to be rewritten.
+        prot = offense.get('protection')
+        if prot is None:
+            given = [d['blocker'] for d in defense.get('rushers', [])
+                     if d.get('blocker') is not None]
+            prot = sum(given) / len(given) if given else None
+        if prot is not None:
+            for slot in _fs.OFFENSE_LINE:
+                a = self.field.get(slot)
+                if a is not None:
+                    a.power = a.agility = float(prot)
+
         # ⚠️ WITHOUT AN ASSIGNMENT A DEFENDER STANDS STILL. `_defaultTarget` returns None
         # for an unassigned actor, so aligning the field and never assigning anyone leaves
         # all five frozen at their snap spots — which is what a first wiring of this did:
         # a catch 18 yards downfield was chased by men standing 6 yards deep, and an open
         # receiver gained LESS than a covered one because the help was accidentally in
         # front of him. Aligning a field is not the same as running a play on it.
-        for recvSlot, defSlot in _COVER_BY_RECEIVER.items():
-            d = self.field.get(defSlot)
-            if d is not None and self.field.get(recvSlot) is not None:
-                d.assignment = recvSlot
+        # Everyone gets a job: receivers run their routes, the rest of the offense blocks,
+        # the front rushes, the named defenders cover their man and the safety plays deep.
+        self.field.assignObjectives(
+            routes={r['slot']: r.get('route', '') for r in self.receivers},
+            coverage={_COVER_BY_RECEIVER[r['slot']]: r['slot']
+                      for r in self.receivers
+                      if r['slot'] in _COVER_BY_RECEIVER
+                      and _COVER_BY_RECEIVER[r['slot']] not in self.blitzers
+                      and self.field.get(_COVER_BY_RECEIVER[r['slot']]) is not None},
+            dropDepth=dropbackDepth)
 
 
 def _resolveCoverage(state, receiver, checkpoint):
@@ -207,8 +283,25 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
             observer(st, f'round {rnd}')
         readCheckpoint = max(1, rnd - dropRounds)
 
+        # ⚠️ THE RUSH IS RESOLVED ONCE PER ROUND, FOR THE WHOLE FRONT, because the field
+        # already moved everyone simultaneously. Walking it per-rusher inside the
+        # initiative order was `rush.py`'s shape — each man rolled his own arrival — and
+        # that is what compounded four independent arrivals into a sack rate several times
+        # reality.
+        if FIELD_RUSH:
+            _arrived, _disrupting = _fieldRush(st)
+            if _disrupting:
+                st.pressured = True
+            if _arrived is not None:
+                st.pressures += 1
+                if not _survivesPressure(st, _rush.Rusher(_arrived, 80.0, 80.0), rng):
+                    st.outcome, st.sackedBy = 'sack', _arrived
+                    return _out(st)
+
         for entry in order:
             if entry['kind'] == 'rusher':
+                if FIELD_RUSH:
+                    continue                     # the field already answered this
                 got = _rush.resolveRound([entry['ref']], rng)
                 if _rush.disrupting(st.rushers):
                     st.pressured = True          # hurried, whether or not anyone got home
@@ -266,6 +359,33 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                     return _out(st)
     st.outcome = 'throwaway'
     return _out(st)
+
+
+def _fieldRush(state):
+    """Who has beaten protection this round, and whether the passer is under duress.
+
+    Returns (arrivedSlot | None, disrupting). Reads the field: a rusher is only a threat
+    while he is UNENGAGED, which is the whole point of having a line — `rush.py` could not
+    express "he is being blocked right now" at all, only a probability that he might be.
+
+    ⚠️ ARRIVING IS STILL NOT A SACK. The quarterback's held reaction runs on top of this
+    exactly as before; this replaces where the arrival COMES FROM, not what it means.
+    """
+    f = getattr(state, 'field', None)
+    qb = f.get('qb') if f is not None else None
+    if qb is None:
+        return None, False
+    arrived, disrupting = None, False
+    best = None
+    for d in f.side(_fs.DEFENSE):
+        if not isinstance(d.objective, _fs.RushPasser) or d.engagedWith is not None:
+            continue
+        gap = _field.distance(d.pos, qb.pos)
+        if gap <= DISRUPT_YARDS:
+            disrupting = True
+        if gap <= ARRIVAL_YARDS and (best is None or gap < best):
+            arrived, best = d.slot, gap
+    return arrived, disrupting
 
 
 def _survivesPressure(state, rusher, rng) -> bool:
@@ -339,7 +459,8 @@ def _resolveThrow(state, receiver, openness, rng):
     # receiver split 18 yards wide was dropped into the middle of the formation, on top of
     # the safety and the linebacker, so an OPEN catch ran into more traffic than a covered
     # one and gained less. The lateral is his own.
-    catchY = state.field.get(receiver['slot']).y if state.field.get(receiver['slot']) else 0.0
+    _r = state.field.get(receiver['slot'])
+    catchY = _r.y if _r is not None else 0.0
     state.yac, state.tackleTicks, _who = _field.resolveCarrier(
         (air, catchY), _inStrideSpeed(receiver, sepAtCatch),
         _pursuitFrom(state, receiver, air, sepAtCatch, rng), rng,
@@ -450,6 +571,11 @@ def _pursuitFrom(state, target, air, sepAtCatch, rng):
     # here would silently discard that whole chain and re-open the bug this function's
     # docstring records — a wide-open catch and a contested one chasing identically.
     coveringSlot = _COVER_BY_RECEIVER.get(target['slot'])
+    # ⚠️ `air` IS LOS-RELATIVE AND THE FIELD IS ABSOLUTE. They coincided only while the
+    # field ran at zero; at a real yard line, mixing them puts the pursuit twenty-five
+    # yards from the catch. Everything below is converted into the LOS-relative frame the
+    # carrier model already uses.
+    los = field.los if field is not None else 0.0
     covering = state.defenders.get(target['slot'], {})
     a = field.get(target['slot']) if field is not None else None
     coverY = a.y if a is not None else 0.0
@@ -462,7 +588,7 @@ def _pursuitFrom(state, target, air, sepAtCatch, rng):
         for a in field.side(_fs.DEFENSE):
             if a.slot == coveringSlot:
                 continue
-            out.append(((a.x, a.y), a.speed))
+            out.append(((a.x - los, a.y), a.speed))
         return out
 
     # No field (a bare PlayState in a unit test): fall back to the old scatter rather than
@@ -476,9 +602,16 @@ def _pursuitFrom(state, target, air, sepAtCatch, rng):
 
 def _blockersFrom(state, target, air, rng):
     """The other receivers, who are downfield and now blocking."""
-    return [((air + rng.gauss(2.0, 4.0), rng.gauss(0.0, 8.0)),
-             r.get('physicality', 78.0), r.get('speed', 84.0))
-            for r in state.receivers if r['slot'] != target['slot']]
+    los = state.field.los if getattr(state, 'field', None) is not None else 0.0
+    out = []
+    for r in state.receivers:
+        if r['slot'] == target['slot']:
+            continue
+        a = state.field.get(r['slot']) if getattr(state, 'field', None) else None
+        pos = ((a.x - los, a.y) if a is not None
+               else (air + rng.gauss(2.0, 4.0), rng.gauss(0.0, 8.0)))
+        out.append((pos, r.get('physicality', 78.0), r.get('speed', 84.0)))
+    return out
 
 
 def _out(st, observer=None):

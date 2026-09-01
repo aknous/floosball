@@ -25,12 +25,13 @@ import field_state as fs
 import rush as _rush
 
 
-def capture(name, concept, defense, offense, depth=5.0, los=25.0, seed=3):
+def capture(name, concept, defense, offense, depth=5.0, seed=3):
     import random
     frames = []
 
     def watch(st, label):
         f = st.field
+        los = f.los     # read it from the field, never assume it
         ball = None
         if st.target is not None and st.outcome:
             r = f.get(st.target['slot'])
@@ -63,14 +64,10 @@ QB = {'name': 'QB', 'accuracy': 84, 'instinct': 82, 'focus': 80,
 
 def defense():
     return {
-        # ⚠️ 68, NOT A LEAGUE-AVERAGE 80, AND THAT IS A VIEWER SETTING RATHER THAN A FIX.
-        # `initiative.resolve()` standalone is not calibrated — it was only ever measured
-        # through the engine adapter, which passes an `effectivePassRush` carrying
-        # modifiers this offline path knows nothing about. Measured here over 200 plays a
-        # rating: 68 gives 9.5% sacks and 61.5% completions, near real football's 7% and
-        # 65%, while 82 gives 70.5% sacks and 19.5% completions. Every play would be a
-        # sack and the viewer would show nothing but the rush.
-        'rushers': [{'name': n, 'rating': 68, 'speed': 68} for n in ('DL1', 'DL2', 'DL3', 'DL4')],
+        # A front a little above the 80 line, so the viewer shows a rush that sometimes
+        # wins. Since the field took over the rush this no longer has to be detuned to be
+        # watchable: at 80 against 80 the model sacks 2.0% and completes 66.3%.
+        'rushers': [{'name': n, 'rating': 84, 'speed': 84} for n in ('DL1', 'DL2', 'DL3', 'DL4')],
         'coverage': {'wr1': {'name': 'CB1', 'coverage': 80, 'speed': 84, 'instinct': 78},
                      'wr2': {'name': 'CB2', 'coverage': 78, 'speed': 83, 'instinct': 77},
                      'te': {'name': 'DE', 'coverage': 72, 'speed': 78, 'instinct': 76}},

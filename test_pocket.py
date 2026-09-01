@@ -110,12 +110,19 @@ class ThePocket(unittest.TestCase):
         self.assertEqual(sorted(times), times,
                          f"time to the passer must rise as the line improves: {times}")
 
-    def testAnEvenFrontTakesAboutThreeSeconds(self):
-        """The even-strength clock. Real football's rush gets home in 2.5-3.0s."""
+    def testAnEvenFrontHoldsButNotForever(self):
+        """The even-strength clock with NO luck in it — this fixture passes no rng, so
+        every block gets the same zero roll.
+
+        ⚠️ 5.25s is the clean-pocket case, not the average one. Slowing BLOCK_DECAY_PER_TICK
+        from 11 to 7 pushed it out from 3.00s, and that was the trade that made protection
+        mean anything: at 11 every block broke inside three ticks and the passer was
+        pressured on 98-100% of dropbacks whatever his line was. With the per-engagement
+        roll live a real play breaks earlier about two thirds of the time."""
         t = timeToPasser(snap())
         self.assertIsNotNone(t)
-        self.assertGreaterEqual(t, 2.0)
-        self.assertLessEqual(t, 3.75)
+        self.assertGreaterEqual(t, 3.0)
+        self.assertLessEqual(t, 6.0)
 
     def testNoBlockHoldsForever(self):
         """⚠️ With a real line there are more blockers than rushers, so at even strength

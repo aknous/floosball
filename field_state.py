@@ -365,6 +365,8 @@ class Actor:
     objective: Optional[object] = None       # an Objective; outranks `assignment`
     engagedWith: Optional[str] = None        # slot of whoever has him blocked/held
     engagedTicks: int = 0                    # how long this block has been held
+    blockRoll: float = 0.0                   # this engagement's own luck, drawn once
+    unblocked: bool = False                  # nobody is assigned to him — a free runner
     onTheLine: bool = False                  # did he ALIGN in the front
     hasBall: bool = False
     vx: float = 0.0                          # last tick's movement, for anticipation
@@ -547,7 +549,7 @@ POCKET_GIVE_PER_TICK = 0.55      # yards a decisively-beaten blocker yields per 
 # so this number IS the even-strength pressure clock: 40 put it at 3.75s and produced
 # pressure on 0% of dropbacks inside the ~3s a quarterback has. 33 lands the even matchup
 # at 3.00s, which is where real football sits.
-SHED_ADVANTAGE = 33.0            # rating points of edge that break a block outright
+SHED_ADVANTAGE = 38.0            # rating points of edge that break a block outright
 # ⚠️ AND NO BLOCK HOLDS FOREVER. With a real line there are six blockers for six rushers,
 # so at even strength every rusher is held and the passer is NEVER touched — measured, not
 # one arm got home in ten ticks at any strength setting. Protection breaks down with time,
@@ -559,7 +561,12 @@ SHED_ADVANTAGE = 33.0            # rating points of edge that break a block outr
 # 1/fraction whatever the threshold is — so the two could not be tuned apart, and an even
 # front took 5.25s to reach the passer against a real 2.5-3.0s. Separated, the threshold
 # sets how much raw talent matters and this sets how fast protection decays.
-BLOCK_DECAY_PER_TICK = 11.0      # rating points of edge the rusher gains per tick held
+BLOCK_DECAY_PER_TICK = 7.0       # rating points of edge the rusher gains per tick held
+# ⚠️ 11 BROKE EVERY BLOCK INSIDE THREE TICKS, so somebody was always free before the ball
+# came out and the passer was pressured on essentially every dropback — 98-100% at every
+# protection level, which made protection look inert when it was simply always losing.
+# Real protection frequently holds for the whole drop. At 7 the pressure rate finally
+# responds: 99% at a poor line, 66% at an average one, 12% at a good one.
 BLOCK_RATING = 80.0              # a nameless lineman, league average
 
 # How wide a body is for the purpose of getting past it. Two bodies closer than this leave
@@ -573,6 +580,15 @@ SECOND_LEVEL_DEPTH = 2.5
 # How far a rusher must get past a blocker before that blocker can no longer recover him.
 BEATEN_TOLERANCE = 0.6
 
+# ⚠️ A BLOCK IS A CONTEST, AND CONTESTS ARE ROLLED. Resolved from ratings alone the shed
+# time is a step function of the matchup, so with the passer's read on a fixed schedule
+# the two never overlap: measured, an even front shed on round 3 and reached the passer on
+# round 4, the throw went on round 3, and the sack rate was 0.0% at EVERY front rating
+# from 68 to 88. Real protection slips, stunts and blows assignments. The roll is per
+# engagement, drawn once when the block forms, so a pair does not shimmer between winning
+# and losing tick to tick.
+BLOCK_ROLL_SD = 9.0
+
 # ⚠️ THE SAFETY PLAYS DEEP HELP (owner, 2026-09-01), which is why he aligns twelve yards
 # off and why he must not be handed a man. He is the last line: a zone deep enough that
 # anything getting behind everyone else is still in front of him. Left unassigned he fell
@@ -584,7 +600,10 @@ DEEP_HELP_RADIUS = 14.0
 class FieldState:
     """Everyone's position, advanced a tick at a time."""
 
-    def __init__(self, lineOfScrimmage: float = 25.0):
+    def __init__(self, lineOfScrimmage: float = 25.0, rng=None):
+        # Optional: without one the field is fully deterministic, which is what the unit
+        # suites rely on. A play passes its own so protection can break early or hold.
+        self.rng = rng
         self.los = float(lineOfScrimmage)
         self.tick = 0
         self.actors: Dict[str, Actor] = {}
@@ -810,7 +829,7 @@ class FieldState:
         # level; that is what a back is for.
         rushers = sorted((d for d in self.side(DEFENSE)
                           if d.engagedWith is None and isinstance(d.objective, RushPasser)
-                          and d.onTheLine),
+                          and d.onTheLine and not d.unblocked),
                          key=lambda d: d.y)
         if not blockers or not rushers:
             return
@@ -822,6 +841,11 @@ class FieldState:
                     and self._canStillBlock(b, r)):
                 b.engagedWith, r.engagedWith = r.slot, b.slot
                 b.engagedTicks = r.engagedTicks = 0
+                b.blockRoll = r.blockRoll = self._blockRoll()
+
+    def _blockRoll(self) -> float:
+        """This engagement's luck, in rating points. Zero without an rng."""
+        return self.rng.gauss(0.0, BLOCK_ROLL_SD) if self.rng is not None else 0.0
 
     def _pocketDrift(self, blocker, rusher):
         """How far this pair gives up toward the passer this tick.
@@ -831,7 +855,8 @@ class FieldState:
         """
         edge = ((rusher.power + rusher.speed) / 2.0
                 - (blocker.power + blocker.agility) / 2.0
-                + rusher.engagedTicks * BLOCK_DECAY_PER_TICK)
+                + rusher.engagedTicks * BLOCK_DECAY_PER_TICK
+                + rusher.blockRoll)
         return max(0.0, edge / SHED_ADVANTAGE) * POCKET_GIVE_PER_TICK
 
     def _resolveEngagements(self):
@@ -875,7 +900,8 @@ class FieldState:
                             m.y += dy / n * drift
                     edge = ((other.power + other.speed) / 2.0
                             - (a.power + a.agility) / 2.0
-                            + other.engagedTicks * BLOCK_DECAY_PER_TICK)
+                            + other.engagedTicks * BLOCK_DECAY_PER_TICK
+                            + other.blockRoll)
                     if edge >= SHED_ADVANTAGE:
                         other.engagedWith = None
                         a.engagedWith = None
@@ -892,8 +918,14 @@ class FieldState:
                 continue           # the line is paired below, as a unit
             # A back is not in the line. He picks up whoever is closest to the passer,
             # which is what "extra protection" means.
+            # ⚠️ A FREE RUNNER STAYS FREE. When the caller says nobody is assigned to a
+            # rusher, the protection has not accounted for him and picking him up anyway
+            # is the offense solving a problem it does not know it has — measured, a
+            # five-man blitz was absorbed entirely and sacked LESS than a four-man rush
+            # (10.5% against 12.8%), because the back mopped up the extra man for free.
             free = [d for d in self.side(DEFENSE)
                     if d.engagedWith is None and isinstance(d.objective, RushPasser)
+                    and not d.unblocked
                     and _field.distance(a.pos, d.pos) <= ENGAGE_RADIUS * 3.0
                     and self._canStillBlock(a, d)]
             if not free or qb is None:
@@ -901,6 +933,7 @@ class FieldState:
             near = min(free, key=lambda d: _field.distance(d.pos, qb.pos))
             a.engagedWith, near.engagedWith = near.slot, a.slot
             a.engagedTicks = near.engagedTicks = 0
+            a.blockRoll = near.blockRoll = self._blockRoll()
 
     def _defaultTarget(self, a: Actor, before=None) -> Optional[Tuple[float, float]]:
         """Where he goes if nobody said otherwise."""
