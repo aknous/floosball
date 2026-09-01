@@ -32,11 +32,16 @@ def capture(name, concept, defense, offense, depth=5.0, seed=3):
     def watch(st, label):
         f = st.field
         los = f.los     # read it from the field, never assume it
+        # ⚠️ The ball is drawn along its FLIGHT, not parked at the catch point. While it
+        # is up, `ballFlight` is how far along it is; the viewer interpolates from the
+        # passer to the receiver, so a deep ball visibly hangs.
         ball = None
-        if st.target is not None and st.outcome:
+        if st.target is not None:
             r = f.get(st.target['slot'])
             if r is not None:
-                ball = {'to': st.target['slot'], 'x': round(r.x - los, 2), 'y': round(r.y, 2)}
+                ball = {'to': st.target['slot'],
+                        'x': round(r.x - los, 2), 'y': round(r.y, 2),
+                        'progress': st.ballFlight if st.ballFlight is not None else 1.0}
         frames.append({
             'label': label,
             'ball': ball,

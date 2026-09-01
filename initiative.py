@@ -53,7 +53,10 @@ ESCAPE_YARDS_BOUGHT = 5.0
 
 # ── the catch, and what kind of runner it leaves ─────────────────────────────
 IN_STRIDE_SEPARATION = 4.0   # yards of space at which he is running free
-IN_STRIDE_FLOOR = 0.55       # ...and what a fully contested catch leaves him
+IN_STRIDE_FLOOR = 0.55
+# What a receiver keeps when the route asked him to stop and wait. Below the floor above,
+# because that floor is for a man who is moving and merely covered.
+SETTLED_STRIDE = 0.42       # ...and what a fully contested catch leaves him
 HELP_SPREAD_BASE = 5.0
 HELP_SPREAD_PER_AIR_YARD = 0.42
 DEFENDERS_ON_FIELD = 5
@@ -122,6 +125,8 @@ class PlayState:
         self.sepAtCatch = None
         self.airYards = None
         self.tackleTicks = None
+        self.flight = None
+        self.ballFlight = None
         self.pressures = 0
         self.reactionSpent = False
 
@@ -448,6 +453,25 @@ def _resolveThrow(state, receiver, openness, rng):
         accuracy=qb.get('accuracy', 80.0), forced=state.forced,
         poise=qb.get('poise', 80.0))
     state.airYards = air
+
+    # ⚠️ THE FIELD KEEPS RUNNING WHILE THE BALL IS UP. `coverage.flightTicks` has always
+    # said how long a throw hangs — it is the defence's window to react, and its own
+    # docstring says so — but nothing advanced the field through it, so the throw resolved
+    # in a single instant. Reported from the viewer as the receivers stopping dead and the
+    # quarterback then throwing: they were not stopping, the play simply had no ticks left
+    # in which anybody could move. A deep ball now hangs while routes carry on underneath
+    # it and defenders close, which is the whole reason flight time was modelled.
+    state.flight = _cov.flightTicks(air)
+    for i in range(state.flight):
+        state.round += 1
+        state.field.advance(targets={r['slot']: t for r in state.receivers
+                                     for t in [_routeTarget(state.field, r, state.round)] if t})
+        obs = getattr(state, '_observer', None)
+        if obs is not None:
+            state.ballFlight = (i + 1) / float(state.flight)
+            obs(state, f'ball in the air {i + 1}/{state.flight}')
+    state.ballFlight = None
+
     if outcome != 'complete':
         state.outcome = 'interception' if outcome == 'intercepted' else 'incomplete'
         return _out(state)
@@ -479,6 +503,16 @@ def _inStrideSpeed(receiver, sepAtCatch):
     """
     full = receiver.get('speed', 84.0)
     stride = max(0.0, min(1.0, sepAtCatch / IN_STRIDE_SEPARATION))
+    # ⚠️ SOME ROUTES ARE MEANT TO STOP (owner, 2026-09-01). A hitch, a curl and a comeback
+    # settle and wait for the ball — that is the route, not a fault — and a receiver
+    # catching one is standing still by design. Judging stride on separation alone said a
+    # wide-open curl was caught at full speed, which is exactly the catch that has no
+    # yards after it. `_POST_BREAK_CARRY` already knows which routes stop; this is the
+    # same fact reaching the carrier.
+    spec = _routes.ROUTE_TREE.get(receiver.get('route') or '')
+    settled = bool(spec) and spec.get('break') == 'back'
+    if settled:
+        return full * SETTLED_STRIDE
     return full * (IN_STRIDE_FLOOR + (1.0 - IN_STRIDE_FLOOR) * stride)
 
 
