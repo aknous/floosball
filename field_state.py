@@ -190,9 +190,16 @@ class RunRoute(Objective):
                    'back': 0.0, 'straight': 0.0}.get(spec.get('break'), 0.0)
         breakY = self.stemY + lateral * self.breakYards
         beyond = max(0, rnd - breaksAt)
+        # ⚠️ `TIER_YARDS` ALREADY MEANS "WHERE THE BALL IS CAUGHT", so depth gained after
+        # the break is on top of a number that already included it. At the old rates a
+        # medium route breaking in was caught 13.7 yards downfield against its 8.25 tier,
+        # and completions averaged 12.5 air yards against a real ~6.5 — the route mix
+        # itself implied 8.3, so the whole gap was routes running past their own depth.
+        # A dig works ACROSS the field; it does not keep climbing. `straight` keeps most of
+        # it, because a go route genuinely does keep running.
         carry = depth + beyond * _field.yardsPerRound(a.speed) * {
-            'straight': 1.0, 'in': 0.45, 'out': 0.30, 'across': 0.30, 'back': 0.0
-        }.get(spec.get('break'), 0.35)
+            'straight': 0.55, 'in': 0.16, 'out': 0.11, 'across': 0.11, 'back': 0.0
+        }.get(spec.get('break'), 0.15)
         return (field.los + carry, breakY)
 
 

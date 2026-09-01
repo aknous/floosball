@@ -481,8 +481,18 @@ def _resolveThrow(state, receiver, openness, rng):
     state.flight = _cov.flightTicks(air)
     for i in range(state.flight):
         state.round += 1
-        state.field.advance(targets={r['slot']: t for r in state.receivers
-                                     for t in [_routeTarget(state.field, r, state.round)] if t})
+        # ⚠️ THE TARGETED RECEIVER TRACKS THE BALL; HE DOES NOT RUN A FRESH ROUTE UNDER IT.
+        # The quarterback throws to where the man is GOING — the lead is what flight time
+        # is for — so letting him carry on at route speed during the flight and then
+        # crediting where he ends up counts the lead TWICE. Measured: the route mix implies
+        # 8.3 air yards a completion and the model reported 13.1 against a real ~6.5, the
+        # whole gap being five yards of running under a ball already thrown ahead of him.
+        # Everyone else keeps working, which is what makes the defence's reaction window
+        # mean anything.
+        flightTargets = {r['slot']: t for r in state.receivers
+                         if r['slot'] != receiver['slot']
+                         for t in [_routeTarget(state.field, r, state.round)] if t}
+        state.field.advance(targets=flightTargets)
         obs = getattr(state, '_observer', None)
         if obs is not None:
             state.ballFlight = (i + 1) / float(state.flight)
