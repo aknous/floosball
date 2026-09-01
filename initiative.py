@@ -91,6 +91,21 @@ DISRUPT_YARDS = 2.4
 # got pressured and forced instead. Move the two together or the read and the throw stop
 # describing the same football.
 DEFAULT_THROW_BAR = 34.0
+# ⚠️ THE QUARTERBACK WORKS A PROGRESSION, HE DOES NOT SURVEY THE FIELD. Reading every
+# receiver and throwing to the most open one is the maximum of N draws, and the maximum of
+# three is open almost always -- which is why the model threw long or deep on 29.8% of
+# attempts against the production engine's 10.5%, on a playbook whose route slots are
+# 39.7% long-or-deep. A downfield route is the one most likely to come open, so scanning
+# selects for depth. Measured, that alone carried the air on completions to 10.6 yards
+# against a real ~6.5, and it is why `PASS_DEPTH_MEANS` -- calibrated against production's
+# own tier mix -- does not transfer: the constants are a fit to a distribution this model
+# does not reproduce.
+#
+# ⚠️ AND THE ENGINE ALREADY AUTHORS THE READ ORDER. `PASS_PROGRESSIONS` names it per
+# concept and reaches this model as `concept['order']`; the model was consuming only its
+# LENGTH, as `patience`. Two parts of the build describing the same fact, one of them
+# discarding it.
+PROGRESSION_READ = True
 # Openness below which a window counts as contested, matching the engine's own
 # `CONTESTED_OPENNESS_THRESHOLD` so the two stat tables mean the same thing.
 CONTESTED_OPENNESS = 40.0
@@ -353,11 +368,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                 # ⚠️ HIS TURN IS HIS READ. The progression is not replaced by initiative, it
                 # is what the quarterback DOES on his turn — which is why it folds in rather
                 # than competing.
-                best, bestOpen = None, -1.0
-                for r in st.receivers:
-                    o = _resolveCoverage(st, r, readCheckpoint)
-                    if o > bestOpen:
-                        best, bestOpen = r, o
+                best, bestOpen = _read(st, concept, readCheckpoint)
                 # ⚠️ HE DOES NOT ALWAYS GET TO WAIT FOR AN OPEN MAN, and while he did,
                 # EVERY throw was to one by construction — completions came out at 96-99%
                 # and interceptions at 0.00% no matter where the bar, the contest range or
@@ -465,6 +476,51 @@ def _survivesPressure(state, rusher, rng) -> bool:
         r.distance = max(r.distance, ESCAPE_YARDS_BOUGHT)
     rusher.engaged = False
     return True
+
+
+def _read(state, concept, readCheckpoint):
+    """Who the quarterback is looking at on this beat, and how open he is.
+
+    ⚠️ HE TAKES THE FIRST ACCEPTABLE MAN, NOT THE BEST ONE. A progression is read in
+    order and one read costs one beat, so the man he throws to is a function of how long
+    he has had, not of who happens to be most open on the field. Scanning instead selects
+    for whichever route came open, and downfield routes are the ones that do.
+
+    ⚠️ HE STILL SEES THE MEN HE HAS ALREADY PASSED. A read is not forgotten -- a
+    quarterback who works to his third read and gets nothing comes back to the checkdown
+    rather than eating a sack. So the candidates are every read UP TO where he has got,
+    and the ones ahead of him are the ones he has not seen yet. Restricting him to the
+    single current read makes a late throw a coin flip on one man.
+    """
+    order = [s for s in (concept.get('order') or ()) if s]
+    if not PROGRESSION_READ or not order:
+        best, bestOpen = None, -1.0
+        for r in state.receivers:
+            o = _resolveCoverage(state, r, readCheckpoint)
+            if o > bestOpen:
+                best, bestOpen = r, o
+        return best, bestOpen
+
+    bySlot = {r['slot']: r for r in state.receivers}
+    seen = [bySlot[s] for s in order[:max(1, readCheckpoint)] if s in bySlot]
+    # ⚠️ A slot the progression never names is still a live receiver -- the back leaking
+    # out of protection is not in the authored read order and is exactly who a quarterback
+    # dumps it to. He reaches them last, once the authored reads are exhausted.
+    if readCheckpoint > len(order):
+        seen += [r for r in state.receivers if r['slot'] not in order]
+    if not seen:
+        seen = [bySlot[order[0]]] if order[0] in bySlot else list(state.receivers[:1])
+
+    bar = concept.get('throwBar', DEFAULT_THROW_BAR)
+    best, bestOpen = None, -1.0
+    for r in seen:
+        o = _resolveCoverage(state, r, readCheckpoint)
+        if o > bestOpen:
+            best, bestOpen = r, o
+        # the first man past the bar is the throw; he does not keep looking
+        if o >= bar and r['slot'] in order:
+            return r, o
+    return best, bestOpen
 
 
 def _resolveThrow(state, receiver, openness, rng):

@@ -178,7 +178,14 @@ class InitiativeResolver(_seam.PlayResolver):
                           'focus': getattr(a, 'focus', 78.0),
                           'hands': getattr(a, 'hands', 78.0),
                           'speed': getattr(a, 'speed', 78.0)}
+        # ⚠️ THE AUTHORED READ ORDER, not just its length. `PASS_PROGRESSIONS` names who
+        # the quarterback looks at and in what order; passing only `patience` threw that
+        # away and left the model surveying the whole field, which selects for depth.
+        # Filtered to men actually running a route, since a slot that stayed in to block
+        # is not a read.
+        order = tuple(s for s in (book.get('progression') or ()) if s in recs)
         return {'receivers': recs,
+                'order': order,
                 'patience': len(book.get('progression') or ()) or 3}
 
     def _dropbackDepth(self, book):

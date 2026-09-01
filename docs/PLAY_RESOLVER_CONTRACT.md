@@ -68,6 +68,32 @@ meaning. `CLAUDE.md` records two traps here: a metric must be added to the datac
 emitted in `to_legacy_dict()` or it silently never appears, and **a target is booked at
 RELEASE, not by outcome** — a rule a fresh resolver will get wrong by default.
 
+## Group 3b — what the contract MISSED, found by running it
+
+⚠️ **The 25 keys above are all ADVANCED metrics.** Three whole categories the engine needs
+were absent from this document, and each was found by running the A/B rather than by any
+test — a resolver can satisfy every field listed above and still produce an empty box
+score.
+
+**The basic box score.** `addPassAttempt`, `addCompletion`, `addPassYards`, `addPassTd`,
+`addInterception`, `addMissedPass`, `addRcvPassTarget`, `addReception`, `addReceiveYards`,
+`addReceiveTd`, `addYAC` — their own `Player` methods, not `addAdvanced`. Measured: a
+resolver booking every advanced key correctly produced **0.0 pass yards a game**, because
+team pass yards sum out of `gameStatsDict['passing']['yards']`.
+
+**The team aggregates.** `gameDefenseStats['sacks' | 'ints' | 'passYardsAlwd' |
+'totalYardsAlwd' | 'fumRec']`. These are what the games table sums into `home_sacks` and
+`home_pass_yards`. Listed as `play_resolver.TEAM_STAT_KEYS`.
+
+**`isSack`.** Not in Group 1 above and it belongs there: the team sack column, the play
+text and the per-tier passing aggregates all key off it, so a resolver that omits it books
+a sack as an ordinary incompletion — measured at **0.00 sacks a game**.
+
+⚠️ **And a stat key is dropped SILENTLY, twice over.** `StatTracker.add_stat` tests
+`subcategory in self.game_stats_dict[category]` and does nothing otherwise, and
+`Player.addAdvanced` wraps the call in a bare except. Use `play_resolver.unknownStatKeys()`
+— a typo'd key is invisible for a season otherwise.
+
 ## Group 4 — narrative and display
 
 `craftPlayerName`, `craftSkill`, `craftPerformers`, `isCraftPlay`, `runnerMove`,
