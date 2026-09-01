@@ -103,11 +103,16 @@ PLAYS = [
 ]
 
 if __name__ == '__main__':
-    # Seeds chosen so each play resolves to something worth watching rather than four
-    # sacks in a row. The viewer is for seeing the model work, not for sampling it.
-    seeds = {'Verticals': 50, 'Slant / dig': 0, 'Quick game': 1, 'Deep shot': 50,
-             'Checkdown': 4}
+    # ⚠️ SEVERAL TAKES OF EACH CONCEPT, NOT ONE. A single pinned seed makes the viewer a
+    # recording: the same call always resolves the same way, so you cannot see whether a
+    # concept has sensible variance, which is most of what there is to judge. Each play is
+    # run TAKES times from consecutive seeds and the viewer cycles them.
+    TAKES = 6
     out = []
     for name, concept in PLAYS:
-        out.append(capture(name, concept, defense(), {'qb': QB}, seed=seeds.get(name, 3)))
-    print(json.dumps(out, indent=1))
+        for take in range(TAKES):
+            p = capture(name, concept, defense(), {'qb': QB}, seed=100 + take * 7)
+            p['take'] = take + 1
+            p['takes'] = TAKES
+            out.append(p)
+    print(json.dumps(out, separators=(',', ':')))
