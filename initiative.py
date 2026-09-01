@@ -21,6 +21,7 @@ import random as _random
 import field as _field
 import routes as _routes
 import coverage as _cov
+import field_state as _fs
 import rush as _rush
 
 
@@ -118,6 +119,27 @@ class PlayState:
         self.qb = offense['qb']
         self.defenders = defense.get('coverage', {})      # slot -> defender dict
 
+        # ⚠️ THE FIELD IS THE FIXTURE'S REPLACEMENT, NOT A SECOND SOURCE OF TRUTH. Pursuit
+        # and blocking used to invent positions from `rng.gauss` because no field existed,
+        # which meant every downstream number was partly a property of the fixture. This
+        # aligns the same five defenders `field_state` already knows about, so the chase
+        # reads geometry instead of a distribution.
+        self.field = _fs.FieldState(lineOfScrimmage=0.0).align(
+            offenseSpeeds={r['slot']: r.get('speed', 84.0) for r in self.receivers},
+            defenseSpeeds={slot: d.get('speed', 84.0)
+                           for slot, d in self.defenders.items()},
+            attrs={r['slot']: r for r in self.receivers})
+        # ⚠️ WITHOUT AN ASSIGNMENT A DEFENDER STANDS STILL. `_defaultTarget` returns None
+        # for an unassigned actor, so aligning the field and never assigning anyone leaves
+        # all five frozen at their snap spots — which is what a first wiring of this did:
+        # a catch 18 yards downfield was chased by men standing 6 yards deep, and an open
+        # receiver gained LESS than a covered one because the help was accidentally in
+        # front of him. Aligning a field is not the same as running a play on it.
+        for recvSlot, defSlot in _COVER_BY_RECEIVER.items():
+            d = self.field.get(defSlot)
+            if d is not None and self.field.get(recvSlot) is not None:
+                d.assignment = recvSlot
+
 
 def _resolveCoverage(state, receiver, checkpoint):
     """Where this receiver is and how open, from geometry alone."""
@@ -167,6 +189,12 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
         st.round = rnd
         st.reactionSpent = False        # one reaction per ROUND
         # ── movement resolves for everyone, simultaneously, before any action ──
+        # ⚠️ The field advances HERE, with movement, not on anyone's turn. That is the turn
+        # economy's own rule and `FieldState.advance` states it: movement is free and
+        # simultaneous, only actions interleave. Ticking it inside the action loop would
+        # let whoever acts first also move first.
+        st.field.advance(targets={r['slot']: t for r in st.receivers
+                                  for t in [_routeTarget(st.field, r, rnd)] if t})
         readCheckpoint = max(1, rnd - dropRounds)
 
         for entry in order:
@@ -296,8 +324,14 @@ def _resolveThrow(state, receiver, openness, rng):
     # Caught. He is a ball carrier now and the ticks keep running.
     state.outcome = 'complete'
     state.sepAtCatch = sepAtCatch
+    # ⚠️ THE CATCH HAPPENS WHERE HE IS, NOT ON THE MIDDLE OF THE FIELD. Catching at
+    # (air, 0.0) while the help comes from real alignment mixes two coordinate frames: a
+    # receiver split 18 yards wide was dropped into the middle of the formation, on top of
+    # the safety and the linebacker, so an OPEN catch ran into more traffic than a covered
+    # one and gained less. The lateral is his own.
+    catchY = state.field.get(receiver['slot']).y if state.field.get(receiver['slot']) else 0.0
     state.yac, state.tackleTicks, _who = _field.resolveCarrier(
-        (air, 0.0), _inStrideSpeed(receiver, sepAtCatch),
+        (air, catchY), _inStrideSpeed(receiver, sepAtCatch),
         _pursuitFrom(state, receiver, air, sepAtCatch, rng), rng,
         goalLine=100.0 - air, startYards=air,
         blockers=_blockersFrom(state, receiver, air, rng))
@@ -317,6 +351,73 @@ def _inStrideSpeed(receiver, sepAtCatch):
     return full * (IN_STRIDE_FLOOR + (1.0 - IN_STRIDE_FLOOR) * stride)
 
 
+# Which defender is covering which receiver, so pursuit can skip the man the separation
+# already places. `field_state` keys defenders by their own slot; `initiative` keys coverage
+# by the RECEIVER's slot, and joining them by position rather than by name would break the
+# moment an alignment moved.
+# ⚠️ THE TIGHT END'S MAN IS THE END, NOT THE SAFETY (owner, 2026-09-01). This is
+# floosball's own position derivation — a player's defensive position comes from his
+# offensive one, QB->S, RB->LB, WR->CB, TE->DE — so the DE covering the TE is not a
+# scheme choice, it is who that player IS on the other side of the ball. The safety plays
+# deep help, which is why he lines up twelve yards off.
+_COVER_BY_RECEIVER = {'wr1': 'cb1', 'wr2': 'cb2', 'te': 'de', 'rb': 'lb'}
+
+# Which way a break carries a receiver laterally, as a share of a stride. 'straight' and
+# 'back' are zero here because they are DEPTH decisions, which the x term already carries.
+_BREAK_LATERAL = {'out': 1.0, 'in': -1.0, 'across': -1.4, 'back': 0.0, 'straight': 0.0}
+# How far the cut carries him sideways, once. A break is a change of direction, not a
+# sustained drift, so this is a distance and not a per-tick rate.
+_BREAK_YARDS = 4.0
+# How much of his speed still goes DOWNFIELD after the cut. A go route is unaffected by its
+# break and keeps running; a comeback is coming back and gains no depth at all.
+_POST_BREAK_CARRY = {'straight': 1.0, 'in': 0.45, 'out': 0.30, 'across': 0.30, 'back': 0.0}
+
+
+def _routeTarget(field, receiver, rnd):
+    """Where this receiver is trying to be, in the field's frame.
+
+    ⚠️ A RECEIVER WITH NO TARGET STANDS STILL, AND A STATIC RECEIVER FREEZES THE WHOLE
+    FIELD. `FieldState._defaultTarget` returns None for an actor with no assignment and no
+    ball, so aligning a field and ticking it moves nobody: measured, all five defenders sat
+    on their snap coordinates through six rounds. That is worse than the `rng.gauss` scatter
+    it replaced, because the help ends up ACCIDENTALLY IN FRONT of a deep catch — which is
+    how an open receiver started gaining less than a covered one.
+
+    ⚠️ Depth comes from the route's own tier, not from the tick count: `TIER_YARDS` is what
+    the rest of the model already means by how far a route goes, and deriving it from speed
+    here would let two models disagree about the same route.
+    """
+    spec = _routes.ROUTE_TREE.get(receiver.get('route') or '', None)
+    a = field.get(receiver['slot'])
+    if a is None:
+        return None
+    if spec is None:
+        return (field.los + _routes.DEFAULT_TIER_YARDS, a.y)
+    depth = _routes.tierYards(spec['tier'])
+    breaksAt = max(1, int(spec.get('breaksAt', 2)))
+    # Before the break he is selling depth, straight up the field on his alignment.
+    if rnd < breaksAt:
+        return (field.los + depth * (rnd / breaksAt), receiver.get('_stemY', a.y))
+
+    # ⚠️ THE BREAK IS ONE CUT, TAKEN FROM A FIXED POINT. Offsetting from the receiver's
+    # LIVE position re-cuts him every tick: the target is then always "one stride sideways
+    # from wherever you are", he never arrives, and he slides forever. Measured on a slant
+    # (breaksAt 1, stride 6.1 yards) he ran y=16 to y=-16 — clean across the formation, on
+    # a route that gains about three yards inside.
+    stemY = receiver.setdefault('_stemY', a.y)
+    lateral = _BREAK_LATERAL.get(spec.get('break'), 0.0)
+    breakY = stemY + lateral * _BREAK_YARDS
+
+    # ⚠️ AND HE KEEPS RUNNING AFTER IT. Pinning x at the route's depth parks him there,
+    # so a `go` stalls at 27 yards while the corner covering him runs past — the one
+    # matchup where the receiver is supposed to be pulling away. Past the break he carries
+    # on downfield at whatever the route's shape allows.
+    beyond = max(0, rnd - breaksAt)
+    carry = depth + beyond * _field.yardsPerRound(a.speed) * _POST_BREAK_CARRY.get(
+        spec.get('break'), 0.35)
+    return (field.los + carry, breakY)
+
+
 def _pursuitFrom(state, target, air, sepAtCatch, rng):
     """Where everyone is when the ball comes down.
 
@@ -331,20 +432,33 @@ def _pursuitFrom(state, target, air, sepAtCatch, rng):
     exactly backwards: the deeper the catch, the fewer defenders are still in front of it.
     """
     out = []
+    field = getattr(state, 'field', None)
+
+    # ⚠️ THE COVERING DEFENDER IS PLACED BY THE SEPARATION, NOT BY THE FIELD. The field
+    # tracks where a route WOULD have carried him; `sepAtCatch` is what coverage actually
+    # resolved after the jam, the break and the throw. Reading his position off the field
+    # here would silently discard that whole chain and re-open the bug this function's
+    # docstring records — a wide-open catch and a contested one chasing identically.
+    coveringSlot = _COVER_BY_RECEIVER.get(target['slot'])
+    covering = state.defenders.get(target['slot'], {})
+    a = field.get(target['slot']) if field is not None else None
+    coverY = a.y if a is not None else 0.0
+    out.append(((air - max(0.3, sepAtCatch), coverY), covering.get('speed', 84.0)))
+
+    # Everyone else comes from where they actually are. `field_state` aligns the same five
+    # defenders this function used to fabricate, and its coordinates are LOS-relative with
+    # x downfield, which is the frame `air` is already in.
+    if field is not None:
+        for a in field.side(_fs.DEFENSE):
+            if a.slot == coveringSlot:
+                continue
+            out.append(((a.x, a.y), a.speed))
+        return out
+
+    # No field (a bare PlayState in a unit test): fall back to the old scatter rather than
+    # fielding one defender, which would make a receiver in space uncatchable.
     spread = HELP_SPREAD_BASE + air * HELP_SPREAD_PER_AIR_YARD
-    for slot, d in state.defenders.items():
-        speed = d.get('speed', 84.0)
-        if slot == target['slot']:
-            out.append(((air - max(0.3, sepAtCatch), 0.0), speed))
-        else:
-            out.append(((air + rng.gauss(spread, spread * 0.7),
-                         rng.gauss(0.0, 9.0)), speed))
-    # ⚠️ THE DEFENCE IS A UNIT, NOT ONE MAN PER RECEIVER. `state.defenders` is keyed by
-    # receiver SLOT, so a two-receiver concept was pursued by exactly TWO defenders while
-    # five stood on the field — and a receiver who is clear of two men is never caught,
-    # which is the whole of why the open band ran to a 25-yard mean. Whoever is not covering
-    # somebody is help, and help is what turns a catch in space into a modest gain.
-    for _ in range(max(0, DEFENDERS_ON_FIELD - len(state.defenders))):
+    for _ in range(max(0, DEFENDERS_ON_FIELD - 1)):
         out.append(((air + rng.gauss(spread * 1.4, spread * 0.8),
                      rng.gauss(0.0, 11.0)), 84.0))
     return out

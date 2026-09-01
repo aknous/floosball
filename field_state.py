@@ -27,6 +27,7 @@ from dataclasses import dataclass, field as _dcField
 from typing import Dict, List, Optional, Tuple
 
 import field as _field
+import routes as _routes
 
 FIELD_HALF_WIDTH = _field.FIELD_HALF_WIDTH
 
@@ -119,6 +120,239 @@ OFFENSE_SLOTS = ('qb', 'rb', 'wr1', 'wr2', 'te')
 DEFENSE_SLOTS = ('de', 'lb', 'cb1', 'cb2', 's')
 
 
+# ── OBJECTIVES ────────────────────────────────────────────────────────────────────
+# ⚠️ A PLAYER NEEDS TO KNOW WHAT HE IS TRYING TO DO. `_defaultTarget` used to be a fixed
+# ladder — zone, then man, then "anyone carrying the ball runs for the goal line" — and
+# everything it did not name STOOD STILL. Two faults fell straight out of that and were
+# invisible until the play was drawn: the QUARTERBACK sprinted 20 yards downfield every
+# snap, because `align()` hands him the ball and the carrier rule is the only one that
+# matched him; and the BACK and the PASS RUSH never moved at all, because nothing in the
+# ladder described either.
+#
+# An objective is what a player is doing on THIS snap. It owns one question — where am I
+# trying to be right now — and the field asks it every tick.
+
+class Objective:
+    """What a player is trying to do on this snap.
+
+    `target` returns a point to move toward, or None to hold position. Holding is a real
+    answer, not a failure: a quarterback who has reached the top of his drop is set, and a
+    blocker who is already in the right place should not drift.
+    """
+    def target(self, a, field, at):
+        return None
+
+
+@dataclass
+class Dropback(Objective):
+    """Retreat to the top of the drop, then hold. The quarterback's default."""
+    depth: float = 5.0
+
+    def target(self, a, field, at):
+        want = field.los - self.depth
+        # ⚠️ Only ever retreat. Returning the spot unconditionally makes him drift FORWARD
+        # to it once pressure has pushed him off it, which is a quarterback stepping into
+        # his own sack.
+        return (want, a.y) if a.x > want + 0.15 else None
+
+
+@dataclass
+class RunRoute(Objective):
+    """Run a route from the tree, breaking once and carrying on.
+
+    ⚠️ THE BREAK IS ONE CUT FROM A FIXED POINT. Offsetting from the receiver's live
+    position re-cuts him every tick — the target becomes "one stride sideways from
+    wherever you are", he never arrives, and he slides forever. Measured on a slant
+    (breaksAt 1, stride 6.1 yards) that ran him from y=16 to y=-16, clean across the
+    formation, on a route that gains about three yards inside.
+
+    ⚠️ AND THE CUT IS TOWARD THE MIDDLE, NOT TOWARD A FIXED SIDE. 'in' and 'across' mean
+    inside, which is a different direction depending on which hash he lines up on: a dig
+    from the left broke further left, away from the field.
+    """
+    route: str = ''
+    stemY: Optional[float] = None
+    breakYards: float = 4.0
+
+    def target(self, a, field, at):
+        spec = _routes.ROUTE_TREE.get(self.route or '')
+        if self.stemY is None:
+            self.stemY = a.y
+        if spec is None:
+            return (field.los + _routes.DEFAULT_TIER_YARDS, self.stemY)
+        depth = _routes.tierYards(spec['tier'])
+        breaksAt = max(1, int(spec.get('breaksAt', 2)))
+        rnd = field.tick + 1
+        if rnd < breaksAt:
+            return (field.los + depth * (rnd / breaksAt), self.stemY)
+        inside = -1.0 if self.stemY > 0 else 1.0
+        lateral = {'out': -inside, 'in': inside, 'across': inside * 1.4,
+                   'back': 0.0, 'straight': 0.0}.get(spec.get('break'), 0.0)
+        breakY = self.stemY + lateral * self.breakYards
+        beyond = max(0, rnd - breaksAt)
+        carry = depth + beyond * _field.yardsPerRound(a.speed) * {
+            'straight': 1.0, 'in': 0.45, 'out': 0.30, 'across': 0.30, 'back': 0.0
+        }.get(spec.get('break'), 0.35)
+        return (field.los + carry, breakY)
+
+
+@dataclass
+class PassBlock(Objective):
+    """Pick a rusher and stay between him and the passer.
+
+    ⚠️ HE COMMITS TO A MAN. Re-choosing the nearest threat every tick makes a blocker
+    oscillate — measured, a back ran to x=+4.3 and back to -3.6 over four ticks, chasing
+    whichever rusher happened to be closest to the passer that instant, and picked nobody
+    up at all. A blocker takes a man and stays with him.
+
+    ⚠️ AND HE NEVER CROSSES THE LINE. The same wander carried him four yards downfield,
+    which is not a thing pass protection does; his job is in front of the passer, not past
+    the ball.
+    """
+    protect: str = 'qb'
+    committed: Optional[str] = None
+
+    def target(self, a, field, at):
+        qb = field.get(self.protect)
+        if qb is None:
+            return None
+        qbPos = at(self.protect)
+
+        # Hold the man unless he is gone or somebody else has him.
+        d = field.get(self.committed) if self.committed else None
+        if d is None or (d.engagedWith not in (None, a.slot)):
+            free = [r for r in field.side(DEFENSE)
+                    if isinstance(r.objective, RushPasser)
+                    and r.engagedWith in (None, a.slot)]
+            if not free:
+                # Nobody to block: sit down in front of the passer and wait.
+                self.committed = None
+                return (min(a.x, field.los - 0.5), qbPos[1])
+            d = min(free, key=lambda r: _field.distance(at(r.slot), qbPos))
+            self.committed = d.slot
+
+        tx, ty = at(d.slot)
+        # Stand between him and the passer, nearer him — that is what a body in a lane is.
+        bx = tx - (tx - qbPos[0]) * 0.30
+        by = ty - (ty - qbPos[1]) * 0.30
+        return (min(bx, field.los + 0.5), by)
+
+
+@dataclass
+class ProtectPocket(Objective):
+    """Stay in front of the passer and block whoever arrives.
+
+    ⚠️ A BACK DOES NOT CHASE A MAN (owner, 2026-09-01). The line blocks the rusher in its
+    lane, which is an assignment; a back in protection is scanning — he holds a spot in
+    front of the quarterback and takes on whatever comes free. Given a man to commit to he
+    left the pocket to go and find him, which is both wrong and self-defeating, since the
+    hole he vacates is the one the next rusher uses.
+
+    He leans toward the nearest threat rather than running at it, so he meets a blitz a
+    beat early without abandoning the spot he is there to hold.
+    """
+    protect: str = 'qb'
+    depth: float = 1.6
+    lean: float = 0.45
+
+    def target(self, a, field, at):
+        qb = field.get(self.protect)
+        if qb is None:
+            return None
+        qx, qy = at(self.protect)
+        spot = (min(qx + self.depth, field.los - 0.3), qy)
+        free = [r for r in field.side(DEFENSE)
+                if isinstance(r.objective, RushPasser) and r.engagedWith is None]
+        if not free:
+            return spot
+        near = min(free, key=lambda r: _field.distance(at(r.slot), (qx, qy)))
+        tx, ty = at(near.slot)
+        # Lean toward him, capped — meeting a rusher is not the same as running at him.
+        return (spot[0] + (tx - spot[0]) * self.lean * 0.5,
+                spot[1] + (ty - spot[1]) * self.lean)
+
+
+@dataclass
+class RushPasser(Objective):
+    """Get to the passer, around whatever is in the way.
+
+    ⚠️ THE PATH IS OBSTRUCTED BY THE LINE, AND THAT IS WHERE THE ARC COMES FROM. A rusher
+    who beelines at the passer covers about 6.5 yards on a five-step drop and arrives in
+    1.5 seconds, every play — `rush.py` prices the same rush at 14.1 yards precisely
+    because a real one cannot go straight. Steering around the bodies makes that detour a
+    consequence of where the line ends up rather than a constant nobody can see.
+
+    ⚠️ AND IT MAKES THE PUSH MATTER (owner, 2026-09-01). The line of scrimmage is not a
+    line, it is wherever the engaged pairs have been shoved to. A defensive front winning
+    its blocks drags those bodies backward, which opens lanes BEHIND them for the end and
+    the linebacker; a front being driven off the ball leaves them downfield and the second
+    level has to run much further around. Nobody scripts either case.
+    """
+    at_: str = 'qb'
+
+    def target(self, a, field, at):
+        qb = field.get(self.at_)
+        if qb is None:
+            return None
+        qx, qy = at(self.at_)
+        ax, ay = a.pos
+
+        # Bodies that can obstruct: anyone blocking, and anyone already tied up in a block.
+        blockers = [b for b in field.actors.values()
+                    if b.slot != a.slot and b.side == OFFENSE
+                    and (isinstance(b.objective, (PassBlock, ProtectPocket))
+                         or b.engagedWith is not None)]
+        if not blockers:
+            return (qx, qy)
+
+        dx, dy = qx - ax, qy - ay
+        dist = max(1e-6, (dx * dx + dy * dy) ** 0.5)
+        ux, uy = dx / dist, dy / dist
+
+        # Who sits on the line I want to run, between me and him.
+        inTheWay = []
+        for b in blockers:
+            bx, by = at(b.slot)
+            along = (bx - ax) * ux + (by - ay) * uy
+            if along <= 0 or along > dist:
+                continue
+            lateral = abs(-(bx - ax) * uy + (by - ay) * ux)
+            if lateral < BODY_RADIUS * 2:
+                inTheWay.append((along, bx, by))
+        if not inTheWay:
+            return (qx, qy)
+
+        # ⚠️ BEND THE APPROACH, DO NOT AIM BESIDE THE BODY. Steering at a point offset
+        # from the blocker sends him sideways and sometimes backwards — measured, the end
+        # ran from x=+2.2 to x=-1.8 while the passer sat at -5.0, going wider and further
+        # away every tick because each new tick re-offset from a body he had already
+        # passed. Offsetting the PASSER keeps every step a step toward the passer, and the
+        # bend straightens out on its own as he clears traffic.
+        inTheWay.sort()
+        _along, bx, by = inTheWay[0]
+        lateralOf = lambda pt: -(pt[0] - ax) * uy + (pt[1] - ay) * ux
+        here = lateralOf((bx, by))
+        room = {}
+        for sign in (-1.0, 1.0):
+            want = here + sign * BODY_RADIUS * 2.4
+            room[sign] = min(abs(lateralOf(at(b.slot)) - want) for b in blockers)
+        side = max(room, key=room.get)
+        bend = (here + side * BODY_RADIUS * 2.4)
+        return (qx - uy * bend * 0.9, qy + ux * bend * 0.9)
+
+
+@dataclass
+class PursueBall(Objective):
+    """Chase whoever has it, playing where he is going rather than where he was."""
+    def target(self, a, field, at):
+        who = field.ballCarrier
+        if not who or who not in field.actors:
+            return None
+        mark = field.actors[who]
+        mx, my = at(who)
+        return (mx + mark.vx * ANTICIPATION_FRACTION, my + mark.vy * ANTICIPATION_FRACTION)
+
+
 @dataclass
 class Actor:
     """One player, and where he is right now."""
@@ -128,7 +362,10 @@ class Actor:
     y: float
     speed: float = 80.0
     assignment: Optional[object] = None      # a slot name, a Zone, or None
+    objective: Optional[object] = None       # an Objective; outranks `assignment`
     engagedWith: Optional[str] = None        # slot of whoever has him blocked/held
+    engagedTicks: int = 0                    # how long this block has been held
+    onTheLine: bool = False                  # did he ALIGN in the front
     hasBall: bool = False
     vx: float = 0.0                          # last tick's movement, for anticipation
     vy: float = 0.0
@@ -253,14 +490,34 @@ OFFENSE_ALIGNMENT = {
     'wr1': (0.0, -18.0),
     'wr2': (0.0, 16.0),
     'te':  (0.0, -6.0),
+    # ⚠️ THE LINE IS NAMELESS ON PURPOSE (owner, 2026-09-01). Floosball rosters are six
+    # named players and the whole metagame is fantasy, which linemen do not produce. So
+    # they are scenery with physics: no name, no stats, no card, never a fantasy point.
+    # What they ARE is the barrier between the rush and the passer, which the sim has
+    # never had — protection came only from whichever of the TE and RB stayed in to block,
+    # so a play sending both out had `blockingModifier = 0` and nothing between them.
+    'ol1': (0.0, -4.5),
+    'ol2': (0.0, -2.2),
+    'ol3': (0.0, 0.0),
+    'ol4': (0.0, 2.2),
+    'ol5': (0.0, 4.5),
 }
 DEFENSE_ALIGNMENT = {
-    'de':  (1.5, -5.0),
-    'lb':  (4.5, 2.0),
+    'de':  (1.5, -6.5),        # edge, outside the tackle
+    'lb':  (4.5, 2.0),         # off the ball
     'cb1': (6.0, -18.0),
     'cb2': (6.0, 16.0),
     's':   (12.0, 0.0),
+    'dl1': (1.0, -3.5),
+    'dl2': (1.0, -1.2),
+    'dl3': (1.0, 1.2),
+    'dl4': (1.0, 3.5),
 }
+
+# Nameless by design — used to keep them out of anything that reports on players.
+OFFENSE_LINE = ('ol1', 'ol2', 'ol3', 'ol4', 'ol5')
+DEFENSE_LINE = ('dl1', 'dl2', 'dl3', 'dl4')
+ANONYMOUS = frozenset(OFFENSE_LINE + DEFENSE_LINE)
 
 # ⚠️ TECHNIQUE IS WHERE HE STANDS, and it was the missing half of the alignment. Every
 # corner started six yards off, so an EVEN matchup held 4.5 yards of separation for the
@@ -268,6 +525,60 @@ DEFENSE_ALIGNMENT = {
 # nobody had chosen. `coverage.py` already distinguishes press from off and prices the jam
 # accordingly; this is the same decision expressed on the field.
 CORNER_DEPTH_BY_TECHNIQUE = {'press': 1.0, 'off': 6.0}
+
+# Who comes after the passer when no coverage names them. Front-seven slots only: an
+# unassigned CORNER is a coverage bust, not a blitzer, and defaults to pursuit.
+RUSHERS = ('de', 'lb') + DEFENSE_LINE
+# Who drops into deep help when the scheme does not say otherwise.
+DEEP_HELP = ('s',)
+
+# How close a blocker has to get before he has hold of a rusher. Players are still POINTS
+# — two can stand on the same coordinate — so contact needs a radius to mean anything.
+ENGAGE_RADIUS = 1.2
+
+# ⚠️ A BLOCK IS A CONTEST, NOT A WALL. Freezing an engaged pair was fine when one back
+# blocked one rusher, and becomes nonsense with a real line: five blockers on four rushers
+# means every rusher is held forever and the passer is never touched. A held pair gives
+# ground toward the passer at a rate set by who is winning, which is what a collapsing
+# pocket IS, and a rusher far enough ahead sheds the block and comes free.
+POCKET_GIVE_PER_TICK = 0.55      # yards a decisively-beaten blocker yields per tick
+# ⚠️ CALIBRATED AGAINST TIME-TO-PRESSURE, NOT PICKED. With BLOCK_DECAY_PER_TICK an even
+# matchup sheds after SHED_ADVANTAGE / decay ticks and reaches the passer one tick later,
+# so this number IS the even-strength pressure clock: 40 put it at 3.75s and produced
+# pressure on 0% of dropbacks inside the ~3s a quarterback has. 33 lands the even matchup
+# at 3.00s, which is where real football sits.
+SHED_ADVANTAGE = 33.0            # rating points of edge that break a block outright
+# ⚠️ AND NO BLOCK HOLDS FOREVER. With a real line there are six blockers for six rushers,
+# so at even strength every rusher is held and the passer is NEVER touched — measured, not
+# one arm got home in ten ticks at any strength setting. Protection breaks down with time,
+# which is the whole reason a quarterback has a clock in his head; each tick a block is
+# held adds to what it gives up.
+#
+# ⚠️ AN ABSOLUTE GAIN, NOT A FRACTION OF THE THRESHOLD. Expressed as a share of
+# SHED_ADVANTAGE the threshold CANCELS for an even matchup — time to shed comes out as
+# 1/fraction whatever the threshold is — so the two could not be tuned apart, and an even
+# front took 5.25s to reach the passer against a real 2.5-3.0s. Separated, the threshold
+# sets how much raw talent matters and this sets how fast protection decays.
+BLOCK_DECAY_PER_TICK = 11.0      # rating points of edge the rusher gains per tick held
+BLOCK_RATING = 80.0              # a nameless lineman, league average
+
+# How wide a body is for the purpose of getting past it. Two bodies closer than this leave
+# no lane between them.
+BODY_RADIUS = 1.1
+
+# Past this far off the ball a rusher is second level, and the line does not account for
+# him — the back does.
+SECOND_LEVEL_DEPTH = 2.5
+
+# How far a rusher must get past a blocker before that blocker can no longer recover him.
+BEATEN_TOLERANCE = 0.6
+
+# ⚠️ THE SAFETY PLAYS DEEP HELP (owner, 2026-09-01), which is why he aligns twelve yards
+# off and why he must not be handed a man. He is the last line: a zone deep enough that
+# anything getting behind everyone else is still in front of him. Left unassigned he fell
+# through to pursuit and chased the ball like a linebacker.
+DEEP_HELP_DEPTH = 16.0
+DEEP_HELP_RADIUS = 14.0
 
 
 class FieldState:
@@ -305,8 +616,64 @@ class FieldState:
                                       speed=defenseSpeeds.get(slot, 80.0),
                                       agility=a.get('agility', 80.0),
                                       power=a.get('power', 80.0))
+            # ⚠️ WHO IS IN THE FRONT IS AN ALIGNMENT FACT, decided once at the snap. Read
+            # from live position instead, a blitzing linebacker becomes "on the line" the
+            # moment he crosses into the band — and the line's lane pairing then absorbs
+            # him and drops a down lineman off the board, which is the same fault that
+            # left the edge unblocked, arriving by a different route. Measured, the back
+            # then blocked a shed tackle while the blitzer ran clean past the passer.
+            self.actors[slot].onTheLine = abs(dx) <= SECOND_LEVEL_DEPTH
         self.ballCarrier = 'qb'
         self.actors['qb'].hasBall = True
+        return self
+
+    def assignObjectives(self, routes=None, coverage=None, dropDepth=5.0):
+        """Give everybody on the field a job, the way a play call would.
+
+        `routes` maps a receiver slot to a route name; anyone on offense without one
+        blocks. `coverage` maps a DEFENDER slot to what he is doing — a receiver slot for
+        man, a Zone for zone; any defender without an entry rushes if he is on the line
+        and pursues otherwise.
+
+        ⚠️ EVERY PLAYER GETS ONE. The old ladder left anyone it did not name standing
+        still, which is how the back and the entire pass rush came to be spectators — and
+        a rush that never arrives is a quarterback with unlimited time, which quietly
+        makes every downstream passing number wrong.
+        """
+        routes = routes or {}
+        coverage = coverage or {}
+
+        qb = self.actors.get('qb')
+        if qb is not None:
+            qb.objective = Dropback(depth=dropDepth)
+
+        for slot, a in self.actors.items():
+            if a.side != OFFENSE or slot == 'qb':
+                continue
+            if slot in routes:
+                a.objective = RunRoute(route=routes[slot], stemY=a.y)
+            elif slot in OFFENSE_LINE:
+                a.objective = PassBlock()
+            else:
+                a.objective = ProtectPocket()
+
+        for slot, a in self.actors.items():
+            if a.side != DEFENSE:
+                continue
+            job = coverage.get(slot)
+            if job is None and slot in DEEP_HELP:
+                job = Zone(self.los + DEEP_HELP_DEPTH, 0.0,
+                           radius=DEEP_HELP_RADIUS, label='deep help')
+            if isinstance(job, Zone):
+                a.assignment = job
+                a.objective = None            # the zone ladder already handles this well
+            elif isinstance(job, str):
+                a.assignment = job
+                a.objective = None            # ditto for man
+            elif slot in RUSHERS:
+                a.objective = RushPasser()
+            else:
+                a.objective = PursueBall()
         return self
 
     # ── queries ──
@@ -353,6 +720,7 @@ class FieldState:
         """
         targets = targets or {}
         fractions = fractions or {}
+        self._resolveEngagements()
         # ⚠️ EVERY TARGET IS READ OFF A FROZEN SNAPSHOT, then everyone moves. Mutating in
         # place inside the loop means an actor late in the dict chases where his man ENDED
         # UP this tick rather than where he was — he reads the future. Measured directly on
@@ -398,9 +766,151 @@ class FieldState:
         self.tick += 1
         return self
 
+    def _canStillBlock(self, blocker, rusher):
+        """True while the blocker is still between this rusher and the passer.
+
+        ⚠️ A BEATEN BLOCKER DOES NOT GET HIM BACK. Without this a rusher who sheds is
+        re-engaged on the very next tick by the same man — measured, a front with a
+        ten-point edge shed all four blocks at tick 3, stood 1.8 to 3.2 yards from the
+        passer, and was fully re-blocked at tick 4. The visible effect was an INVERTED
+        matchup: the stronger front reached the passer in 4.50s and the weaker one in
+        3.75s, because every time the good front won it was made to start over.
+
+        ⚠️ MEASURED IN DEPTH, NOT STRAIGHT-LINE DISTANCE. Distance to the passer says a
+        tackle aligned four yards wide is "further from the quarterback" than an interior
+        rusher, so at the snap it reads as already beaten and the edge goes unblocked from
+        the first tick — measured, the whole rush came free at 1.50s on every matchup.
+        Getting past a man is about how deep he is, which is the x axis.
+        """
+        qb = self.actors.get('qb')
+        if qb is None:
+            return True
+        # The rush travels toward the passer, who is behind the line, so a smaller x is
+        # deeper into the backfield.
+        return rusher.x >= blocker.x - BEATEN_TOLERANCE
+
+    def _pairTheLine(self):
+        """Match free linemen to free rushers across the whole front at once.
+
+        ⚠️ THE LINE IS ASSIGNED AS A UNIT, NOT ONE MAN AT A TIME. Letting each lineman
+        grab his own nearest rusher is greedy and gets the front backwards: the inside
+        four all claimed the four down linemen first, so the EDGE was unblocked on every
+        snap and the backside tackle blocked nobody — measured, the end came home in 1.50s
+        at every strength setting, the same broken number the model produced before a line
+        existed at all. Sorting both sides by lane and pairing in order gives the tackle
+        the edge rusher, which is what a protection call actually does.
+        """
+        blockers = sorted((a for a in self.actors.values()
+                           if a.slot in OFFENSE_LINE and a.engagedWith is None),
+                          key=lambda a: a.y)
+        # ⚠️ ONLY THE MEN ON THE LINE. A blitzing linebacker starts several yards deep, so
+        # including him in the lane sort slots him between two down linemen and displaces
+        # one of them off the board entirely — measured, the backside tackle blocked
+        # nobody while a tackle and the blitzer both came free. A back picks up the second
+        # level; that is what a back is for.
+        rushers = sorted((d for d in self.side(DEFENSE)
+                          if d.engagedWith is None and isinstance(d.objective, RushPasser)
+                          and d.onTheLine),
+                         key=lambda d: d.y)
+        if not blockers or not rushers:
+            return
+        # More blockers than rushers means somebody is free to help; more rushers than
+        # blockers means somebody comes unblocked. Both are real, and pairing in order
+        # leaves the surplus where it belongs — on the edges.
+        for b, r in zip(blockers, rushers):
+            if (_field.distance(b.pos, r.pos) <= ENGAGE_RADIUS * 4.0
+                    and self._canStillBlock(b, r)):
+                b.engagedWith, r.engagedWith = r.slot, b.slot
+                b.engagedTicks = r.engagedTicks = 0
+
+    def _pocketDrift(self, blocker, rusher):
+        """How far this pair gives up toward the passer this tick.
+
+        Positive means the rusher is winning and the pocket is collapsing. An even matchup
+        gives nothing, which is what a held block looks like.
+        """
+        edge = ((rusher.power + rusher.speed) / 2.0
+                - (blocker.power + blocker.agility) / 2.0
+                + rusher.engagedTicks * BLOCK_DECAY_PER_TICK)
+        return max(0.0, edge / SHED_ADVANTAGE) * POCKET_GIVE_PER_TICK
+
+    def _resolveEngagements(self):
+        """Blockers pick up rushers they have reached, and let go of ones they have lost.
+
+        ⚠️ WITHOUT THIS EVERY RUSHER ENDS THE PLAY STANDING ON THE QUARTERBACK. Players
+        are points, so a rush objective that says "go to the passer" is satisfied exactly,
+        and the back, the end and the linebacker all converge on one coordinate and sit
+        there. Drawn, that reads as four men occupying the same body.
+
+        ⚠️ IT IS A HOLD, NOT AN OUTCOME. `advance` freezes an engaged pair where they meet,
+        which is a stalemate at the point of contact — it does NOT decide whether the rush
+        gets home. That is `rush.py`'s question and it already answers it. Deciding it here
+        would put two models on one job, and the arriving-is-not-the-outcome trap has cost
+        this build five separate bugs already.
+        """
+        qb = self.actors.get('qb')
+        self._pairTheLine()
+        for a in self.actors.values():
+            if not isinstance(a.objective, (PassBlock, ProtectPocket)):
+                continue
+            if a.engagedWith is not None:
+                other = self.actors.get(a.engagedWith)
+                if other is None or _field.distance(a.pos, other.pos) > ENGAGE_RADIUS * 2.5:
+                    if other is not None and other.engagedWith == a.slot:
+                        other.engagedWith = None
+                    a.engagedWith = None
+                else:
+                    # ⚠️ THE PAIR GIVES GROUND, IT DOES NOT STAND STILL. Both move toward
+                    # the passer together at the loser's rate — that is a pocket
+                    # collapsing rather than a wall holding. A rusher who is winning
+                    # outright works free and finishes on his own.
+                    a.engagedTicks += 1
+                    other.engagedTicks = a.engagedTicks
+                    drift = self._pocketDrift(a, other)
+                    if drift > 0 and qb is not None:
+                        dx, dy = qb.x - other.x, qb.y - other.y
+                        n = max(1e-6, (dx * dx + dy * dy) ** 0.5)
+                        for m in (a, other):
+                            m.x += dx / n * drift
+                            m.y += dy / n * drift
+                    edge = ((other.power + other.speed) / 2.0
+                            - (a.power + a.agility) / 2.0
+                            + other.engagedTicks * BLOCK_DECAY_PER_TICK)
+                    if edge >= SHED_ADVANTAGE:
+                        other.engagedWith = None
+                        a.engagedWith = None
+                        other.engagedTicks = a.engagedTicks = 0
+                    continue
+            # ⚠️ A LINE BLOCKS BY LANE — you take the man over you. Taking the rusher
+            # nearest the PASSER instead left the EDGE unblocked on every single snap,
+            # because the end lines up furthest from the quarterback and every lineman
+            # therefore preferred somebody else: measured, he came home in 1.50s at every
+            # strength setting, which is the same broken number the model had before the
+            # line existed. Taking the nearest body has the mirror fault, five linemen
+            # converging on one end. Lateral proximity is what a lane is.
+            if a.slot in OFFENSE_LINE:
+                continue           # the line is paired below, as a unit
+            # A back is not in the line. He picks up whoever is closest to the passer,
+            # which is what "extra protection" means.
+            free = [d for d in self.side(DEFENSE)
+                    if d.engagedWith is None and isinstance(d.objective, RushPasser)
+                    and _field.distance(a.pos, d.pos) <= ENGAGE_RADIUS * 3.0
+                    and self._canStillBlock(a, d)]
+            if not free or qb is None:
+                continue
+            near = min(free, key=lambda d: _field.distance(d.pos, qb.pos))
+            a.engagedWith, near.engagedWith = near.slot, a.slot
+            a.engagedTicks = near.engagedTicks = 0
+
     def _defaultTarget(self, a: Actor, before=None) -> Optional[Tuple[float, float]]:
         """Where he goes if nobody said otherwise."""
         at = (lambda s: before[s]) if before else (lambda s: self.actors[s].pos)
+        # ⚠️ THE OBJECTIVE OUTRANKS EVERYTHING BELOW, INCLUDING THE CARRIER RULE. That
+        # rule reads "anyone holding the ball runs at the goal line", which is right for a
+        # ball carrier and catastrophic for a quarterback in a dropback — `align()` hands
+        # him the ball, so he matched it on every snap and sprinted 20 yards downfield.
+        if a.objective is not None:
+            return a.objective.target(a, self, at)
         if isinstance(a.assignment, Zone):
             # ⚠️ THE ZONE BECOMES A MAN once somebody is in it. Until then he plays the spot.
             threats = [t for t in self.side(OFFENSE) if a.assignment.contains(at(t.slot))]

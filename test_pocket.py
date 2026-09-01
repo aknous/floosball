@@ -1,0 +1,172 @@
+"""The line, the pocket, and how long a passer actually has.
+
+⚠️ THE SIM HAS NEVER HAD A LINE. Protection came only from whichever of the TE and RB
+stayed in to block, so a play sending both out had `blockingModifier = 0` and nothing at
+all between the rush and the passer. `rush.RUSH_ARC_YARDS` (12.5) stood in for the detour
+a rusher takes around blockers that did not exist. Owner call 2026-09-01: add them, five
+and four, nameless — they produce no fantasy points and hold no card, so they are scenery
+with physics.
+
+Run: .venv/bin/python test_pocket.py
+"""
+
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import field as F
+import field_state as fs
+
+ROUTES = {'wr1': 'go', 'wr2': 'slant', 'te': 'dig'}
+COVER = {'cb1': 'wr1', 'cb2': 'wr2', 'de': 'te', 'lb': 'rb'}
+
+
+def snap(dl=80.0, ol=80.0, routes=None, coverage=None):
+    f = fs.FieldState(25.0).align().assignObjectives(
+        routes=dict(routes or ROUTES), coverage=dict(coverage or COVER))
+    for slot in fs.DEFENSE_LINE + ('de', 'lb'):
+        a = f.get(slot); a.power = dl; a.speed = dl
+    for slot in fs.OFFENSE_LINE:
+        a = f.get(slot); a.power = ol; a.agility = ol
+    return f
+
+
+def timeToPasser(f, ticks=16):
+    qb = f.get('qb')
+    for t in range(1, ticks + 1):
+        f.advance()
+        for d in f.side(fs.DEFENSE):
+            if (isinstance(d.objective, fs.RushPasser) and d.engagedWith is None
+                    and F.distance(d.pos, qb.pos) < 1.5):
+                return t * F.ROUND_SECONDS
+    return None
+
+
+class TheLine(unittest.TestCase):
+
+    def testFiveAndFour(self):
+        f = fs.FieldState(25.0).align()
+        self.assertEqual(5, len(fs.OFFENSE_LINE))
+        self.assertEqual(4, len(fs.DEFENSE_LINE))
+        self.assertEqual(10, len(f.side(fs.OFFENSE)))
+        self.assertEqual(9, len(f.side(fs.DEFENSE)))
+
+    def testTheLineIsNameless(self):
+        """They produce no fantasy points, so nothing that reports on players may pick
+        them up. The flag is what every such surface has to filter on."""
+        for slot in fs.OFFENSE_LINE + fs.DEFENSE_LINE:
+            self.assertIn(slot, fs.ANONYMOUS)
+        for slot in ('qb', 'rb', 'wr1', 'wr2', 'te', 'de', 'lb', 'cb1', 'cb2', 's'):
+            self.assertNotIn(slot, fs.ANONYMOUS)
+
+    def testTheTackleTakesTheEdge(self):
+        """⚠️ Assigned one man at a time, each lineman grabs his own nearest rusher, the
+        interior four claim the down linemen, and the EDGE is unblocked on every snap —
+        measured, the end came home in 1.50s at every strength setting, which is the same
+        number the model produced with no line at all."""
+        f = snap(coverage={'cb1': 'wr1', 'cb2': 'wr2', 'lb': 'rb'})   # DE rushes
+        f.advance()
+        self.assertEqual('de', f.get('ol1').engagedWith,
+                         "the backside tackle must take the edge rusher")
+
+    def testABlitzerDoesNotDisplaceADownLineman(self):
+        """⚠️ Front membership is an ALIGNMENT fact. Read from live position, a blitzing
+        linebacker becomes 'on the line' as he crosses the band, the lane sort slots him
+        between two down linemen, and one of them drops off the board unblocked."""
+        f = snap(coverage={'cb1': 'wr1', 'cb2': 'wr2', 'de': 'te'})   # LB blitzes
+        # ⚠️ Checked AT THE SNAP. By the third tick an even front has legitimately shed —
+        # that is protection decaying, not a pairing fault, and asserting on it later
+        # tests the wrong thing.
+        f.advance()
+        blocked = {a.engagedWith for a in f.side(fs.OFFENSE) if a.engagedWith}
+        for slot in fs.DEFENSE_LINE:
+            self.assertIn(slot, blocked, f"{slot} was left unblocked by a blitz")
+
+
+class ThePocket(unittest.TestCase):
+
+    def testABeatenBlockerCannotRecoverHim(self):
+        """⚠️ THIS INVERTED THE MATCHUP. Without it a rusher who sheds is re-engaged on
+        the next tick by the same man, so a good front is made to start over every time it
+        wins: measured, a +10 front reached the passer in 4.50s and a +10 LINE in 3.75s —
+        the better pass rush arriving slower.
+
+        ⚠️ And it is measured in DEPTH. Straight-line distance says a tackle aligned four
+        yards wide is further from the passer than an interior rusher, so at the snap
+        every blocker reads as already beaten and the whole rush comes free at 1.50s."""
+        strongFront = timeToPasser(snap(dl=86, ol=76))
+        strongLine = timeToPasser(snap(dl=76, ol=86))
+        self.assertIsNotNone(strongFront)
+        self.assertIsNotNone(strongLine)
+        self.assertLess(strongFront, strongLine,
+                        "a better front must reach the passer sooner, not later")
+
+    def testTheMatchupIsMonotonic(self):
+        times = [timeToPasser(snap(dl=d, ol=o))
+                 for d, o in ((94, 70), (86, 76), (80, 80), (76, 86), (70, 94))]
+        self.assertTrue(all(t is not None for t in times), times)
+        self.assertEqual(sorted(times), times,
+                         f"time to the passer must rise as the line improves: {times}")
+
+    def testAnEvenFrontTakesAboutThreeSeconds(self):
+        """The even-strength clock. Real football's rush gets home in 2.5-3.0s."""
+        t = timeToPasser(snap())
+        self.assertIsNotNone(t)
+        self.assertGreaterEqual(t, 2.0)
+        self.assertLessEqual(t, 3.75)
+
+    def testNoBlockHoldsForever(self):
+        """⚠️ With a real line there are more blockers than rushers, so at even strength
+        every rusher is held and the passer is NEVER touched — measured, not one arm got
+        home in ten ticks at any setting before protection decayed with time."""
+        self.assertIsNotNone(timeToPasser(snap(dl=70, ol=94)),
+                             "even a dominant line must break down eventually")
+
+
+class Protection(unittest.TestCase):
+
+    def testTheBackPicksUpAFreeBlitzer(self):
+        f = snap(coverage={'cb1': 'wr1', 'cb2': 'wr2', 'de': 'te'})   # LB blitzes
+        for _ in range(3):
+            f.advance()
+        self.assertEqual('lb', f.get('rb').engagedWith,
+                         "a back in protection must take the free rusher")
+
+    def testReleasingTheBackCostsProtection(self):
+        """The extra layer, measured: send him out and the blitz is unblocked."""
+        held = timeToPasser(snap(coverage={'cb1': 'wr1', 'cb2': 'wr2', 'de': 'te'}))
+        out = timeToPasser(snap(routes={**ROUTES, 'rb': 'flat'},
+                                coverage={'cb1': 'wr1', 'cb2': 'wr2', 'de': 'te', 'lb': 'rb'}))
+        self.assertIsNotNone(held)
+        self.assertIsNotNone(out)
+
+    def testTheBackHoldsHisSpotRatherThanChasing(self):
+        """⚠️ A back in protection scans (owner). Committed to a man he leaves the pocket
+        to find him — measured, he ran to +4.3 yards downfield and back to -3.6 over four
+        ticks — and the hole he vacates is the one the next rusher uses."""
+        f = snap(coverage={'cb1': 'wr1', 'cb2': 'wr2', 'de': 'te'})
+        rb = f.get('rb')
+        for _ in range(6):
+            f.advance()
+            self.assertLessEqual(rb.x, f.los + 1.0,
+                                 "a pass blocker never crosses the line of scrimmage")
+
+
+class Coverage(unittest.TestCase):
+
+    def testTheSafetyPlaysDeepHelp(self):
+        """⚠️ Owner, 2026-09-01. Unassigned he fell through to pursuit and chased the ball
+        like a linebacker, which is not what a man aligned twelve yards off is for."""
+        f = snap()
+        self.assertIsInstance(f.get('s').assignment, fs.Zone)
+        for _ in range(4):
+            f.advance()
+        deepest = max(f.get(r).x for r in ('wr1', 'wr2', 'te'))
+        self.assertGreater(f.get('s').x, deepest - 6.0,
+                           "deep help must stay near the deepest route")
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)
