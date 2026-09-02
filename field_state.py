@@ -480,6 +480,16 @@ class Actor:
     engagedWith: Optional[str] = None        # slot of whoever has him blocked/held
     engagedTicks: int = 0                    # how long this block has been held
     blockRoll: float = 0.0                   # this engagement's own luck, drawn once
+    # ⚠️ AN ACTOR CARRIED SPEED, AGILITY AND POWER AND NOTHING ELSE, which is why a run's
+    # break-tackle contest was flair-blind and its defenders had no way to bring a man
+    # down but their forty time. `creativity` and `xFactor` decide whether a carrier TRIES
+    # a move and `tackling`/`discipline` decide whether it is resisted; without them on the
+    # field the move model reaches the passing game and silently no-ops on every carry.
+    creativity: float = 80.0
+    xFactor: float = 80.0
+    tackling: float = 80.0
+    discipline: float = 80.0
+    instinct: float = 80.0
     unblocked: bool = False                  # nobody is assigned to him — a free runner
     onTheLine: bool = False                  # did he ALIGN in the front
     hasBall: bool = False
@@ -967,7 +977,12 @@ class FieldState:
             self.actors[slot] = Actor(slot, OFFENSE, self.los + dx, dy,
                                       speed=offenseSpeeds.get(slot, 80.0),
                                       agility=a.get('agility', 80.0),
-                                      power=a.get('power', 80.0))
+                                      power=a.get('power', 80.0),
+                                      creativity=a.get('creativity', 80.0),
+                                      xFactor=a.get('xFactor', 80.0),
+                                      tackling=a.get('tackling', a.get('power', 80.0)),
+                                      discipline=a.get('discipline', 80.0),
+                                      instinct=a.get('instinct', 80.0))
         for slot, (dx, dy) in DEFENSE_ALIGNMENT.items():
             if slot in techniques:
                 dx = CORNER_DEPTH_BY_TECHNIQUE.get(techniques[slot], dx)
@@ -975,7 +990,12 @@ class FieldState:
             self.actors[slot] = Actor(slot, DEFENSE, self.los + dx, dy,
                                       speed=defenseSpeeds.get(slot, 80.0),
                                       agility=a.get('agility', 80.0),
-                                      power=a.get('power', 80.0))
+                                      power=a.get('power', 80.0),
+                                      creativity=a.get('creativity', 80.0),
+                                      xFactor=a.get('xFactor', 80.0),
+                                      tackling=a.get('tackling', a.get('power', 80.0)),
+                                      discipline=a.get('discipline', 80.0),
+                                      instinct=a.get('instinct', 80.0))
             # ⚠️ WHO IS IN THE FRONT IS AN ALIGNMENT FACT, decided once at the snap. Read
             # from live position instead, a blitzing linebacker becomes "on the line" the
             # moment he crosses into the band — and the line's lane pairing then absorbs

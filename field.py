@@ -286,6 +286,98 @@ def tackleQuality(defenderPos, carrierPos, carrierVelocity, arrivalFraction) -> 
     return TACKLE_QUALITY_FLOOR + (TACKLE_QUALITY_CEILING - TACKLE_QUALITY_FLOOR) * raw
 
 
+# ── the carrier beats a man ──────────────────────────────────────────────────
+# ⚠️ A BROKEN TACKLE HAD NO CHARACTER, AND TWO ATTRIBUTES HAD NO JOB. The carrier's half of
+# the contest was one anonymous roll off `elusiveness`, so the engine could say a man broke
+# a tackle and never how -- against the whole point of the build, which is a legible
+# sequence of events. `creativity` and `xFactor` feed nothing else in resolution:
+# `CLAUDE.md` records that the legacy move system exists PRECISELY because those two were
+# inert, and without it here they are inert again.
+#
+# ⚠️ THE SHAPE IS COPIED FROM LEGACY RATHER THAN INVENTED, because it is right and it is
+# calibrated: WILLINGNESS from flair (creativity + xFactor) decides whether he TRIES,
+# the move's own ATTRIBUTE decides whether it WORKS, and the defender resists with SKILL
+# blended with DISCIPLINE. Flair deliberately never touches whether the move works -- that
+# would make it a generic yardage buff instead of a personality.
+CARRIER_MOVES = {
+    'stiff arm': {'attrs': {'power': 1.0},                 'gain': (1.0, 3.0), 'risk': 0.6},
+    'spin':      {'attrs': {'agility': 1.0},               'gain': (1.0, 4.0), 'risk': 0.9},
+    'hurdle':    {'attrs': {'agility': 0.6, 'speed': 0.4}, 'gain': (2.0, 5.0), 'risk': 1.5},
+}
+MOVE_BASE_CHANCE = 0.05
+MOVE_FLAIR_K = 0.18
+MOVE_BASE_SUCCESS = 0.42
+MOVE_SWING = 0.0115           # per point of (carrier attribute - defender resistance)
+MOVE_SUCCESS_MIN = 0.12
+MOVE_SUCCESS_MAX = 0.88
+MOVE_DEF_TACKLING_W = 0.6
+MOVE_DEF_DISCIPLINE_W = 0.4
+MOVE_DISCIPLINE_RISK_K = 0.06
+MOVE_MAX_CONTACT_YARDS = 12.0  # past this he is in open field with nobody to beat
+
+
+def carrierFlair(attrs) -> float:
+    """0..1 -- how likely this carrier is to TRY something. 0.5 at the house-neutral 80."""
+    if not attrs:
+        return 0.5
+    c = float(attrs.get('creativity', 80.0))
+    x = float(attrs.get('xFactor', 80.0))
+    return max(0.0, min(1.0, ((c + x) / 2.0 - 60.0) / 40.0))
+
+
+def electMove(carrierAttrs, defenderAttrs, yardsSoFar, rng):
+    """Which move he tries and whether it lands. Returns (name, gainYards) or (None, 0.0).
+
+    ⚠️ GATED TO THE POINT OF CONTACT. Past `MOVE_MAX_CONTACT_YARDS` he is in open field and
+    there is nobody to stiff-arm; a move there is a yardage bonus wearing a name.
+
+    ⚠️ HE PICKS THE MOVE HE IS BUILT FOR, not a random one -- a powerful back stiff-arms, a
+    shifty one spins, a leaper hurdles. That is what makes the move say something about the
+    player rather than about the dice.
+    """
+    if not carrierAttrs or yardsSoFar > MOVE_MAX_CONTACT_YARDS:
+        return (None, 0.0)
+    chance = MOVE_BASE_CHANCE + MOVE_FLAIR_K * carrierFlair(carrierAttrs)
+    if rng.random() >= max(0.0, chance):
+        return (None, 0.0)
+
+    best, bestVal = None, -1e9
+    for name, spec in CARRIER_MOVES.items():
+        val = sum(float(carrierAttrs.get(a, 80.0)) * w for a, w in spec['attrs'].items())
+        if val > bestVal:
+            best, bestVal = name, val
+    spec = CARRIER_MOVES[best]
+
+    d = defenderAttrs or {}
+    tackling = float(d.get('tackling', d.get('speed', 80.0)))
+    discipline = float(d.get('discipline', 80.0))
+    resist = tackling * MOVE_DEF_TACKLING_W + discipline * MOVE_DEF_DISCIPLINE_W
+    # ⚠️ A DISCIPLINED DEFENDER IS WHAT NULLIFIES FLAIR, and he resists in proportion to how
+    # audacious the move is: a hurdle against a squared-up veteran is a bad idea, against a
+    # lunger it is not.
+    extra = ((discipline - 80.0) / 20.0) * MOVE_DISCIPLINE_RISK_K * spec['risk']
+    hit = max(MOVE_SUCCESS_MIN, min(MOVE_SUCCESS_MAX,
+                                    MOVE_BASE_SUCCESS + (bestVal - resist) * MOVE_SWING - extra))
+    if rng.random() >= hit:
+        return (None, 0.0)
+    lo, hi = spec['gain']
+    return (best, lo + rng.random() * (hi - lo))
+
+
+def _defenderParts(entry):
+    """Accept `(pos, speed)` or `(pos, speed, attrs)`.
+
+    ⚠️ THE PURSUIT LIST CARRIED POSITIONS AND SPEEDS ONLY, so a defender's ability to bring
+    a man down WAS HIS FORTY TIME -- `tackling`, `discipline`, `instinct` and `vision` could
+    not reach the contest at all. The two-tuple form is kept because the suites and several
+    callers are written against it, and a defender with no attributes simply falls back to
+    what he always was.
+    """
+    if len(entry) >= 3:
+        return entry[0], entry[1], (entry[2] or {})
+    return entry[0], entry[1], {}
+
+
 def _tackled(defenderRating, elusive, rng, quality: float = 1.0) -> bool:
     """Does he bring him down, or does the carrier shake him off?
 
@@ -319,7 +411,8 @@ def _blockAssignments(blockers, defenders, carrierPos, carrierVelocity, carrierS
         if bi in engaged:
             continue
         best, bestT = None, None
-        for di, (dpos, dspeed) in enumerate(defenders):
+        for di, _entry in enumerate(defenders):
+            dpos, dspeed, _ = _defenderParts(_entry)
             if di in taken:
                 continue
             t = interceptTime(dpos, dspeed, carrierPos, carrierVelocity, carrierSpeed)
@@ -335,7 +428,7 @@ def _blockAssignments(blockers, defenders, carrierPos, carrierVelocity, carrierS
 
 def resolveCarrier(carrier, carrierSpeed, defenders, rng, maxTicks=40,
                    goalLine=100.0, startYards=0.0, blockers=None,
-                   elusiveness=80.0):
+                   elusiveness=80.0, carrierAttrs=None, moves=None):
     """Run the ball carrier until he is tackled, scores, or runs out of field.
 
     `defenders` are (position, speed) pairs. Returns (yardsAfter, ticks, tackler).
@@ -391,9 +484,10 @@ def resolveCarrier(carrier, carrierSpeed, defenders, rng, maxTicks=40,
         blocked = set(engaged.values())
         # Who gets there first, and how far into this tick?
         soonest, who = None, None
-        for i, (dpos, dspeed) in enumerate(defenders):
+        for i, entry in enumerate(defenders):
             if i in blocked:
                 continue
+            dpos, dspeed, _dm = _defenderParts(entry)
             d = distance(dpos, tuple(pos))
             if d <= TACKLE_RADIUS:
                 t = 0.0
@@ -440,15 +534,16 @@ def resolveCarrier(carrier, carrierSpeed, defenders, rng, maxTicks=40,
                 soonest, who = t, i
         if soonest is None:
             pos[0] += step
-            for i, (dpos, dspeed) in enumerate(defenders):
+            for i, entry in enumerate(defenders):
                 if i in blocked:
                     continue
+                dpos, dspeed, _dm = _defenderParts(entry)
                 d = distance(dpos, tuple(pos)) or 1.0
                 q = pursuitAngleQuality(dpos, dspeed, tuple(pos), velocity, speed)
                 reach = yardsPerRound(dspeed) * (1.0 - PURSUIT_ANGLE_PENALTY * (1.0 - q))
                 f = max(0.0, d - reach) / d
                 defenders[i] = ((pos[0] + (dpos[0] - pos[0]) * f,
-                                 pos[1] + (dpos[1] - pos[1]) * f), dspeed)
+                                 pos[1] + (dpos[1] - pos[1]) * f), dspeed, _dm)
             if pos[0] - startYards >= goalLine:
                 return goalLine, tick, None
             continue
@@ -456,10 +551,22 @@ def resolveCarrier(carrier, carrierSpeed, defenders, rng, maxTicks=40,
         pos[0] += step * soonest
         if pos[0] - startYards >= goalLine:
             return goalLine, tick, None
-        dpos, dspeed = defenders[who]
+        dpos, dspeed, dmeta = _defenderParts(defenders[who])
         shot = tackleQuality(dpos, tuple(pos), velocity, soonest)
-        if _tackled(dspeed, elusiveness, rng, quality=shot):
-            return max(0.0, pos[0] - startYards), tick, who
-        defenders[who] = ((pos[0] - BREAK_YARDS_BOUGHT, dpos[1]), dspeed)
+        # ⚠️ THE MOVE IS TRIED BEFORE THE TACKLE IS ROLLED, not after it fails. A move that
+        # only ever rescues an already-lost rep is a consolation prize; the point of a
+        # stiff arm is that the tackle never happens.
+        move, moveGain = electMove(carrierAttrs, dmeta, pos[0] - startYards, rng)
+        if move is None:
+            rating = float(dmeta.get('tackling', dspeed))
+            if _tackled(rating, elusiveness, rng, quality=shot):
+                return max(0.0, pos[0] - startYards), tick, who
+        else:
+            pos[0] += moveGain
+            if moves is not None:
+                moves.append(move)
+            if pos[0] - startYards >= goalLine:
+                return goalLine, tick, None
+        defenders[who] = ((pos[0] - BREAK_YARDS_BOUGHT, dpos[1]), dspeed, dmeta)
         speed *= BREAK_SPEED_COST
     return max(0.0, pos[0] - startYards), maxTicks, None

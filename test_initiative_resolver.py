@@ -339,9 +339,21 @@ class GroupFourIsWhatAViewerSees(unittest.TestCase):
         self.assertNotIn('targetSideline', body)
 
     def testRunAndAnomalyFieldsBelongElsewhere(self):
+        """⚠️ `runnerMove` IS NOT A RUN-ONLY FIELD AND THIS TEST BELIEVED IT WAS. Legacy
+        applies `_runnerMove` in the carrier tail SHARED by runs and receptions -- CLAUDE.md
+        says so in as many words, and `floosball_game.py` sets `self.runnerMove` on the pass
+        path too. A receiver stiff-arming the corner after a catch is the same event as a
+        back doing it, which is exactly why one carrier model serves both.
+
+        The assertion was written when the pass resolver had no carrier moves at all, so it
+        passed for a reason that stopped being true the moment they were built. The other
+        three are genuinely elsewhere: a run concept, an awakened fire and play-action are
+        decisions this resolver does not make."""
         body = self._body()
-        for f in ('runnerMove', 'runConcept', 'awakenedFire', 'playAction'):
+        for f in ('runConcept', 'awakenedFire', 'playAction'):
             self.assertNotIn(f'play.{f} =', body)
+        self.assertIn('play.runnerMove =', body,
+                      'a broken tackle that cannot say how is the anonymous roll again')
 
 
 if __name__ == '__main__':

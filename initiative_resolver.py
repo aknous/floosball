@@ -172,7 +172,8 @@ class InitiativeResolver(_seam.PlayResolver):
                 'technique': technique, 'readChance': 0.35, 'closing': 1.0}
         cov = self._scheme(play)
         cov = getattr(cov.get('coverageType'), 'value', 'man') if cov else 'man'
-        return {'rushers': rushers, 'coverage': coverage, 'coverageType': cov}
+        return {'rushers': rushers, 'coverage': coverage, 'coverageType': cov,
+                'attrs': self._fieldAttrs(play, play.defense)}
 
     @staticmethod
     def _passRush(attrs) -> float:
@@ -281,6 +282,21 @@ class InitiativeResolver(_seam.PlayResolver):
                                      100 - g.yardsToEndzone, sd,
                                      g.currentQuarter, g.gameClockSeconds)
 
+    @staticmethod
+    def _fieldAttrs(play, team):
+        """Per-slot attributes for the field, so a contact knows who is in it."""
+        out = {}
+        for slot, p in (getattr(team, 'rosterDict', None) or {}).items():
+            a = _live(p)
+            if a is None:
+                continue
+            g = lambda n, d=80.0: float(getattr(a, n, d) or d)
+            out[slot] = {'agility': g('agility'), 'power': g('power'),
+                         'creativity': g('creativity'), 'xFactor': g('xFactor'),
+                         'tackling': g('tackling', g('power')),
+                         'discipline': g('discipline'), 'instinct': g('instinct')}
+        return out
+
     def _protection(self, play):
         """⚠️ THE ENGINE'S PROTECTION IS ONLY THE TE AND RB WHO STAYED IN, and that is a
         real difference from the initiative model, which has a five-man line. Passing the
@@ -305,7 +321,10 @@ class InitiativeResolver(_seam.PlayResolver):
                           'instinct': getattr(a, 'instinct', 78.0),
                           'focus': getattr(a, 'focus', 78.0),
                           'hands': getattr(a, 'hands', 78.0),
-                          'speed': getattr(a, 'speed', 78.0)}
+                          'speed': getattr(a, 'speed', 78.0),
+                          # the two attributes that have no other job in resolution
+                          'creativity': getattr(a, 'creativity', 78.0),
+                          'xFactor': getattr(a, 'xFactor', 78.0)}
         # ⚠️ THE AUTHORED READ ORDER, not just its length. `PASS_PROGRESSIONS` names who
         # the quarterback looks at and in what order; passing only `patience` threw that
         # away and left the model surveying the whole field, which selects for depth.
@@ -528,6 +547,13 @@ class InitiativeResolver(_seam.PlayResolver):
     # WATCH. It feeds `formatPlayText` — 620 lines — and the live feed, and three of its
     # fields cross into `api/main.py` and reach the client.
     def _applyGroupFour(self, play, result, book, _fg):
+        # ⚠️ A MOVE THE READER NEVER SEES IS NOT A FEATURE. The engine's whole claim is a
+        # legible sequence of events, and a broken tackle that cannot say HOW is exactly
+        # the anonymous roll this replaced. `runnerMove` is a Group 4 field the legacy play
+        # text already knows how to render.
+        _moves = result.get('carrierMoves') or []
+        if _moves:
+            play.runnerMove = _moves[0]
         # ⚠️ COPIED FROM THE LEGACY RESOLVER'S OWN DERIVATION, not re-invented. Both of
         # these are read off the PLAY CALL rather than the outcome, so there is an exact
         # answer and no reason to approximate one.

@@ -169,6 +169,7 @@ class PlayState:
         # what `Zone.contains` answers.
         self.coverageCall = str(defense.get('coverageType', 'man') or 'man').lower()
         self.zoneCall = self.coverageCall in ('zone', 'match')
+        self.carrierMoves = []
         self.pressured = False
         # ⚠️ PRESSURE IS A STATE OF THIS INSTANT, THE STAT IS A PROPERTY OF THE PLAY.
         # `pressured` latches -- a dropback where a rusher got home once is a pressured
@@ -448,6 +449,32 @@ def _resolveCoverage(state, receiver, checkpoint):
 
 
 
+def _carrierAttrs(actor):
+    """What a ball carrier brings to a contact, as a plain dict.
+
+    ⚠️ `creativity` AND `xFactor` HAVE NO OTHER JOB IN RESOLUTION. CLAUDE.md records that
+    the legacy move system exists precisely because those two attributes were inert, so a
+    carrier model without moves makes them inert again -- and the engine loses the ability
+    to say HOW a man broke a tackle, which is the deliverable.
+    """
+    if actor is None:
+        return None
+    g = lambda n, d=80.0: float(getattr(actor, n, d) or d)
+    return {'power': g('power'), 'agility': g('agility'), 'speed': g('speed'),
+            'creativity': g('creativity'), 'xFactor': g('xFactor'),
+            'discipline': g('discipline')}
+
+
+def _defenderMeta(actor):
+    """What a defender brings to it. `tackling` is what brings a man down; speed got him
+    there, and passing speed as the tackling rating was the standing fault."""
+    if actor is None:
+        return {}
+    g = lambda n, d=80.0: float(getattr(actor, n, d) or d)
+    return {'tackling': g('tackling', g('power')), 'discipline': g('discipline'),
+            'speed': g('speed'), 'instinct': g('instinct')}
+
+
 def _closestApproach(a0, a1, b0, b1):
     """Nearest the two get to each other WHILE they move, not where they end up.
 
@@ -531,6 +558,7 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     #
     # ⚠️ AND THE PHASE ENDS AT THE FRONT, NOT AT A TICK COUNT. He is through when he is past
     # the deepest man still on the line; the open field is whatever is beyond that.
+    movesMade = []
     stuffedBy = None
     for _ in range(_fs.RUN_LINE_TICKS):
         before = {s2: a.pos for s2, a in field.actors.items() if a.side == _fs.DEFENSE}
@@ -557,7 +585,10 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     for slot, a in field.actors.items():
         if a.side != _fs.DEFENSE or a.engagedWith is not None:
             continue
-        pursuit.append(((a.x - field.los, a.y), a.speed))
+        # ⚠️ NAMES AND ATTRIBUTES, NOT JUST A SPEED. A two-tuple pursuit list made a
+        # defender's ability to bring a man down his FORTY TIME, and gave the carrier
+        # nothing to beat -- no tackling, no discipline, so no move could be resisted.
+        pursuit.append(((a.x - field.los, a.y), a.speed, _defenderMeta(a)))
         slots.append(slot)
     blockers = []
     for slot, a in field.actors.items():
@@ -574,10 +605,12 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     carried, ticks, who = _field.resolveCarrier(
         (atLine, rb.y), _field.yardsPerRound(rb.speed) / _field.ROUND_SECONDS,
         pursuit, rng, goalLine=(_fs.GOAL_LINE - los) - atLine, startYards=atLine,
-        blockers=blockers,
-        elusiveness=getattr(rb, 'agility', 80.0) * 0.6 + getattr(rb, 'power', 80.0) * 0.4)
+        blockers=blockers, moves=movesMade,
+        elusiveness=getattr(rb, 'agility', 80.0) * 0.6 + getattr(rb, 'power', 80.0) * 0.4,
+        carrierAttrs=_carrierAttrs(rb))
     yards = atLine + carried
     return {'outcome': 'run', 'yards': float(yards), 'gap': gap, 'afterContact': carried,
+            'moves': movesMade,
             'atLine': atLine, 'ticks': ticks,
             'tackledBy': slots[who] if (who is not None and 0 <= who < len(slots)) else None}
 
@@ -915,9 +948,15 @@ def _resolveThrow(state, receiver, openness, rng):
         _pursuitFrom(state, receiver, air, sepAtCatch, rng), rng,
         # ⚠️ FROM THE CATCH TO THE END ZONE, in the LOS-relative frame the carrier uses.
         goalLine=(_fs.GOAL_LINE - state.los) - air, startYards=air,
-        blockers=_blockersFrom(state, receiver, air, rng),
+        blockers=_blockersFrom(state, receiver, air, rng), moves=state.carrierMoves,
         elusiveness=(receiver.get('quickness', 80.0) * 0.6
-                     + receiver.get('physicality', 80.0) * 0.4))
+                     + receiver.get('physicality', 80.0) * 0.4),
+        carrierAttrs={'power': receiver.get('physicality', 80.0),
+                      'agility': receiver.get('quickness', 80.0),
+                      'speed': receiver.get('speed', 80.0),
+                      'creativity': receiver.get('creativity', 80.0),
+                      'xFactor': receiver.get('xFactor', 80.0),
+                      'discipline': receiver.get('focus', 80.0)})
     slots = getattr(state, 'pursuitSlots', [])
     if _who is not None and 0 <= _who < len(slots):
         state.tackledBy = slots[_who]
@@ -1083,7 +1122,11 @@ def _pursuitFrom(state, target, air, sepAtCatch, rng):
     covering = state.defenders.get(target['slot'], {})
     a = field.get(target['slot']) if field is not None else None
     coverY = a.y if a is not None else 0.0
-    out.append(((air - max(0.3, sepAtCatch), coverY), covering.get('speed', 84.0)))
+    out.append(((air - max(0.3, sepAtCatch), coverY), covering.get('speed', 84.0),
+                {'tackling': covering.get('physicality', 80.0),
+                 'discipline': covering.get('focus', 80.0),
+                 'speed': covering.get('speed', 84.0),
+                 'instinct': covering.get('instinct', 80.0)}))
     state.pursuitSlots.append(coveringSlot)
 
     # Everyone else comes from where they actually are. `field_state` aligns the same five
@@ -1138,6 +1181,7 @@ def _record(st, out):
         'openness': out.get('openness'), 'air': out.get('airYards'),
         'yac': out.get('yac'), 'pressured': bool(out.get('pressured')),
         'route': (st.target or {}).get('route'),
+        'moves': list(st.carrierMoves),
     })
     if len(_TELEMETRY_ROWS) >= 2000:
         import json
@@ -1157,6 +1201,7 @@ def _out(st, observer=None):
            'yac': st.yac, 'airYards': st.airYards, 'forced': st.forced,
            'sepAtCatch': st.sepAtCatch, 'tackleTicks': st.tackleTicks,
            'tackledBy': st.tackledBy, 'interceptedBy': st.interceptedBy,
-           'throwQuality': st.throwQuality, 'contested': st.contested}
+           'throwQuality': st.throwQuality, 'contested': st.contested,
+           'carrierMoves': list(st.carrierMoves)}
     _record(st, out)
     return out
