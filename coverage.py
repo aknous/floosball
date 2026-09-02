@@ -237,7 +237,22 @@ def breakChance(defenderInstinct: float, defenderFocus: float, disguisePenalty: 
 # Accuracy also degrades under duress, and it degrades FASTEST for the least skilled, which
 # is what makes a forced throw a real risk rather than a dice roll.
 THROW_PIVOT = 80.0
-THROW_AT_PIVOT = 0.66          # on-target rate for a neutral quarterback, clean
+# ⚠️ THIS IS THE LEAGUE'S COMPLETION CEILING, and 0.66 put it 15 points under football.
+# Measured by separation rather than by average: a WIDE OPEN receiver -- 50+ openness, no
+# defender in the frame -- completed 74% short and 75% medium, where real football catches
+# an uncontested underneath throw at 85-90%. The read model cannot reach that number and
+# neither can the throw bar (swept 26 to 38, completions moved 61.4% to 59.2%), because the
+# ceiling is set here: a neutral passer was on target 66% of the time and a receiver cannot
+# catch what is not thrown to him.
+#
+# ⚠️ AND THE FORCED THROW WAS THE WRONG SUSPECT. Forced throws are 24% of attempts and
+# complete at 39.4%, which looks like the gap until the arithmetic is done: real football's
+# 65% with 35% pressure at ~46% requires the CLEAN throw to be ~75%, so fixing the forced
+# half cannot get there and the clean half is where the shortfall lives.
+#
+# 0.78 is real football's own number (league-average on-target runs 77-78%), not a value
+# fitted to make the league land -- which is why it is trustworthy at the tails too.
+THROW_AT_PIVOT = 0.78          # on-target rate for a neutral quarterback, clean
 THROW_SWING = 0.009
 THROW_FORCED_PENALTY = 0.26    # letting it go with a rusher on him
 THROW_DEPTH_PENALTY = 0.006    # per air yard: a deep ball is harder to place

@@ -145,6 +145,16 @@ class PlayState:
         self.openness = None
         self.sackedBy = None
         self.pressured = False
+        # ⚠️ PRESSURE IS A STATE OF THIS INSTANT, THE STAT IS A PROPERTY OF THE PLAY.
+        # `pressured` latches -- a dropback where a rusher got home once is a pressured
+        # dropback forever, which is the correct STAT definition and the wrong input to a
+        # DECISION. Left as one field it meant a single disrupting beat forced every
+        # subsequent throw for the rest of the play, so the quarterback could never work
+        # back to a clean read after stepping up. Measured, 15.9% of all throws were forced
+        # by pressure at a mean openness of 18.2, completing 39.4% against real football's
+        # ~46% under pressure -- and the same latch is why sacks read low, because a play
+        # that would have ended on the ground ends in a bad throw instead.
+        self.pressuredNow = False
         self.forced = False
         self.yac = None
         self.sepAtCatch = None
@@ -342,6 +352,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
         # reality.
         if FIELD_RUSH:
             _arrived, _disrupting = _fieldRush(st)
+            st.pressuredNow = bool(_disrupting)
             if _disrupting:
                 st.pressured = True
             if _arrived is not None:
@@ -355,7 +366,8 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                 if FIELD_RUSH:
                     continue                     # the field already answered this
                 got = _rush.resolveRound([entry['ref']], rng)
-                if _rush.disrupting(st.rushers):
+                st.pressuredNow = _rush.disrupting(st.rushers)
+                if st.pressuredNow:
                     st.pressured = True          # hurried, whether or not anyone got home
                 if got is None:
                     continue
@@ -394,7 +406,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                 # whole rush off one number again. What it really needs is a rusher who has
                 # ARRIVED to deny the throw, which the escape roll already models one layer
                 # down; wiring the two together is the open item.
-                forced = (st.pressured or readCheckpoint >= concept.get('patience', 3)) \
+                forced = (st.pressuredNow or readCheckpoint >= concept.get('patience', 3)) \
                     and best is not None
                 if bestOpen >= concept.get('throwBar', DEFAULT_THROW_BAR) or forced:
                     # ⚠️ THE THROW IS NOT THE END OF THE PLAY. Ball flight is its own ticks,

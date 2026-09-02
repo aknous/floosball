@@ -31,6 +31,28 @@ _OUTCOME = {
 }
 
 
+
+def _live(player):
+    """The attributes the player is actually PLAYING at, not the ones on his card.
+
+    ⚠️ `.attributes` IS THE PROFILE AND `gameAttributes` IS THE GAME. The engine deep-copies
+    the profile at kickoff and applies league compression, funding morale, fatigue, team
+    disposition, the form offset and the mental soft cap to the copy -- so reading the
+    profile silently opts a resolver out of every pre-game system in the sim. CLAUDE.md
+    records the identical fault on the defensive side, where it meant
+    `LEAGUE_COMPRESSION_FACTOR` never touched half the game.
+
+    ⚠️ IT IS NOT A WASH, IT IS DIRECTIONAL. Compression pulls toward
+    `LEAGUE_COMPRESSION_MEAN` (84) and quarterback accuracy sits below it: measured over the
+    live pool, profile accuracy means 76.7 against a compressed 80.7, so the resolver was
+    handing the model a worse passer than the engine plays at -- on-target 0.702 against
+    0.738 -- and narrowing nothing, since the profile band 60-94 is nearly three times the
+    compressed 73.2-88.5. It is why the harness predicted 66.3% completions and the engine
+    produced 59.2%.
+    """
+    return getattr(player, 'gameAttributes', None) or getattr(player, 'attributes', None)
+
+
 class InitiativeResolver(_seam.PlayResolver):
 
     name = 'initiative'
@@ -72,7 +94,7 @@ class InitiativeResolver(_seam.PlayResolver):
     # ── inputs ───────────────────────────────────────────────────────────────
     def _offense(self, play):
         qb = play.passer
-        a = qb.attributes
+        a = _live(qb)
         return {'qb': {'instinct': getattr(a, 'instinct', 78),
                        'focus': getattr(a, 'focus', 78),
                        'poise': (getattr(a, 'focus', 78) * 0.5
@@ -93,7 +115,7 @@ class InitiativeResolver(_seam.PlayResolver):
         te, rb = d.get('te'), d.get('rb')
 
         def _rush(p):
-            a = getattr(p, 'attributes', None)
+            a = _live(p)
             return {'name': getattr(p, 'name', 'rusher'),
                     'rating': self._passRush(a),
                     'speed': getattr(a, 'speed', 80.0) if a else 80.0,
@@ -110,7 +132,7 @@ class InitiativeResolver(_seam.PlayResolver):
                               ('te', d.get('qb')), ('rb', d.get('rb'))):
             if coverer is None:
                 continue
-            a = coverer.attributes
+            a = _live(coverer)
             kind = {'wr1': 'cb', 'wr2': 'cb', 'te': 's', 'rb': 'lb'}.get(slot, 'cb')
             coverage[slot] = {
                 'coverage': self._coverage(a, kind),
@@ -170,7 +192,7 @@ class InitiativeResolver(_seam.PlayResolver):
             p = play.offense.rosterDict.get(slot)
             if p is None:
                 continue
-            a = p.attributes
+            a = _live(p)
             recs[slot] = {'route': route,
                           'quickness': getattr(a, 'agility', 78.0),
                           'physicality': getattr(a, 'power', 78.0),
