@@ -600,6 +600,183 @@ ANTICIPATION_FRACTION = 0.45
 # what it is on a real field.
 REACTION_SECONDS = 0.22
 
+
+# ── the run ─────────────────────────────────────────────────────────────────
+# ⚠️ A RUN BLOCK IS NOT A PASS BLOCK WITH A DIFFERENT TARGET. Pass protection is a SHIELD:
+# stay between your man and the passer, never cross the line, and winning means nothing
+# happened. Run blocking is DISPLACEMENT: you drive your man off a spot, and the yards come
+# from where he is no longer standing. Modelling a run with `PassBlock` would make a great
+# line and a poor one produce the same hole, because holding your ground is a pass-blocking
+# win and a run-blocking failure.
+#
+# ⚠️ AND THE GAPS ARE WHERE THE LINEMEN ARE NOT. The offense aligns at y = -4.5, -2.2, 0,
+# 2.2, 4.5 and the four down linemen at -3.5, -1.2, 1.2, 3.5 -- so the front is aligned IN
+# the interior gaps by construction, and the free ground is outside the tackles. That is a
+# real four-man front and the run model does not have to invent one; it only has to read it.
+GAPS = {
+    'D-left':  -7.5,
+    'C-left':  -3.35,
+    'B-left':  -1.10,
+    'B-right':  1.10,
+    'C-right':  3.35,
+    'D-right':  7.5,
+}
+GAP_ORDER = ('D-left', 'C-left', 'B-left', 'B-right', 'C-right', 'D-right')
+GAP_WIDTH = 1.6                  # how close a defender has to be to be IN the gap
+DRIVE_YARDS_PER_TICK = 1.1       # ground a winning run blocker takes per tick
+GAP_READ_TICKS = 2               # ticks the back spends reading before he commits
+RUN_AIM_DEPTH = 12.0             # he runs THROUGH the hole, not to it
+RUN_LINE_TICKS = 5               # ticks of line phase before the open field takes over
+RUN_THROUGH_YARDS = 2.5          # past the line of scrimmage counts as through it
+
+
+@dataclass
+class FillGap(Objective):
+    """Attack the gap in front of you and hold it.
+
+    ⚠️ THE FRONT DOES NOT CHASE THE BALL. Giving every defender `PursueBall` on a run sends
+    all nine at the carrier's current spot -- measured, the entire defense converged inside
+    a yard of each other at y=+7.4 while the offensive line followed them there, which is a
+    stampede, not a front. A down lineman's job is the gap he lines up in; the ball comes to
+    him. Only the second level and the perimeter flow.
+    """
+    def target(self, a, field, at):
+        return (field.los + 1.5, a.y)
+
+
+@dataclass
+class RunBlock(Objective):
+    """Drive your man off the play-side gap.
+
+    ⚠️ HE AIMS PAST THE DEFENDER, NOT AT HIM. A target ON the man is a stalemate by
+    construction -- `moveToward` stops on arrival -- so the block never moves anybody and a
+    dominant line reads identically to a beaten one. The aiming point is through him, away
+    from the gap the back is running to, which is what a drive block IS.
+    """
+    gapY: float = 0.0
+    committed: Optional[str] = None
+    laneY: Optional[float] = None
+
+    def target(self, a, field, at):
+        if self.laneY is None:
+            self.laneY = a.y
+        # ⚠️ HE DOES NOT PICK HIS OWN MAN. `_pairTheLine` assigns the whole front at once
+        # for the same reason it does in protection: greedy per-lineman choice put two
+        # blockers on one defender and left the edge free. He drives whoever he is engaged
+        # with, and if nobody has him he sets in his lane.
+        d = field.get(a.engagedWith) if a.engagedWith else None
+        if d is None:
+            return (field.los + 0.8, self.laneY)
+        dx, dy = at(d.slot)
+        # Through him, and away from the hole.
+        away = 1.0 if dy >= self.gapY else -1.0
+        return (dx + DRIVE_YARDS_PER_TICK, dy + away * GAP_WIDTH)
+
+
+@dataclass
+class LeadBlock(Objective):
+    """Block the second level: whoever is coming to fill, not who is on the line.
+
+    ⚠️ SOMEBODY HAS TO ACCOUNT FOR THE LINEBACKER OR THE RUN GAME IS FIVE ON SIX. The
+    offensive line pairs against the five men on the line, which leaves the second level
+    unblocked by construction -- measured, the entire front engaged cleanly and an unblocked
+    backer standing 2.9 yards from the handoff stuffed 82.9% of carries on his own. The
+    tight end and the receivers are the men who are free to take him, which is what they do
+    on a real running play.
+
+    ⚠️ HE TAKES THE NEAREST THREAT TO THE HOLE, NOT THE NEAREST MAN TO HIMSELF. A receiver
+    split eighteen yards wide is nearest to a corner who is not going to make the tackle;
+    what matters is who is arriving where the ball is going.
+    """
+    gapY: float = 0.0
+    committed: Optional[str] = None
+
+    def target(self, a, field, at):
+        d = field.get(self.committed) if self.committed else None
+        if d is None or d.engagedWith not in (None, a.slot):
+            free = [r for r in field.side(DEFENSE)
+                    if not r.onTheLine and r.engagedWith in (None, a.slot)]
+            if not free:
+                return (field.los + 3.0, a.y)
+            hole = (field.los + 2.0, self.gapY)
+            d = min(free, key=lambda r: _field.distance(r.pos, hole))
+            self.committed = d.slot
+        dx, dy = at(d.slot)
+        away = 1.0 if dy >= self.gapY else -1.0
+        return (dx + 0.5, dy + away * GAP_WIDTH)
+
+
+@dataclass
+class CarryTheBall(Objective):
+    """Aim at the called gap, and cut if it is not there.
+
+    ⚠️ THE READ IS THE RUN. A back who runs at his called hole whatever happens is a
+    yardage draw with extra steps; what makes a carry a carry is that the hole he was given
+    can close and a better one can open beside it. He commits after `GAP_READ_TICKS` --
+    before that he is still pressing the line and can still cut.
+    """
+    gap: str = 'B-right'
+    committed: bool = False
+
+    def target(self, a, field, at):
+        # ⚠️ HE READS ONCE AND COMMITS. Re-reading every tick is not a read, it is a drift:
+        # each tick moved him one gap, so over two read ticks a called B-right run came out
+        # at C-LEFT, three gaps away and on the other side of the center. A back presses,
+        # picks, and goes.
+        #
+        # ⚠️ AND HE READS AFTER THE BLOCKS FORM, NOT AT THE SNAP. At tick zero nobody is
+        # engaged, so every defender counts as filling and every interior gap reads stuffed
+        # -- measured at the snap, B-right scored 3.00 and C-right 2.50 while the edge
+        # scored 0.00, so EVERY called run cut outside. The hole is a fact about who is
+        # blocked, which is not knowable until somebody blocks him.
+        if not self.committed and field.tick >= GAP_READ_TICKS:
+            self.gap = bestGap(field, self.gap)
+            self.committed = True
+        # ⚠️ AIM THROUGH THE HOLE, NOT AT IT. A target ON the gap is a point he arrives at
+        # and stops on -- `moveToward` zeroes his velocity there -- so the back pulled up in
+        # the hole every carry and the line phase ended with him standing still. He runs
+        # THROUGH it; where he ends up is the carrier model's business, not the aiming
+        # point's.
+        return (field.los + RUN_AIM_DEPTH, GAPS.get(self.gap, 0.0))
+
+
+def gapCongestion(field, gapName) -> float:
+    """How many unblocked defenders are standing in this gap."""
+    y = GAPS.get(gapName, 0.0)
+    n = 0.0
+    for r in field.side(DEFENSE):
+        if r.engagedWith is not None:
+            continue                              # a blocked man is not in the hole
+        if r.x > field.los + 6.0:
+            continue                              # he is playing the pass, not the gap
+        # ⚠️ THE WIDE RING WAS WIDER THAN THE GAPS ARE APART. Interior gaps sit 2.25 yards
+        # apart and the ring reached 3.2, so every gap counted its neighbours' defenders and
+        # the interior could never read clean however well it was blocked.
+        d = abs(r.y - y)
+        if d <= GAP_WIDTH:
+            n += 1.0
+        elif d <= GAP_WIDTH * 1.35:
+            n += 0.5                              # close enough to fill it
+    return n
+
+
+def bestGap(field, called):
+    """The called gap unless a neighbour is cleaner.
+
+    ⚠️ HE DOES NOT TAKE THE BEST HOLE ON THE FIELD. A back cuts to what is NEXT TO him; a
+    called run to the right does not become a run to the left because the backside is empty,
+    and letting it would make the play call meaningless.
+    """
+    i = GAP_ORDER.index(called) if called in GAP_ORDER else 3
+    best, bestN = called, gapCongestion(field, called)
+    for j in (i - 1, i + 1):
+        if 0 <= j < len(GAP_ORDER):
+            n = gapCongestion(field, GAP_ORDER[j])
+            if n < bestN - 0.25:                  # a real difference, not a tie
+                best, bestN = GAP_ORDER[j], n
+    return best
+
+
 OFFENSE_ALIGNMENT = {
     'qb':  (-1.5, 0.0),
     'rb':  (-4.5, 2.0),
@@ -768,6 +945,35 @@ class FieldState:
             self.actors[slot].onTheLine = abs(dx) <= SECOND_LEVEL_DEPTH
         self.ballCarrier = 'qb'
         self.actors['qb'].hasBall = True
+        return self
+
+    def assignRunObjectives(self, gap='B-right', carrier='rb'):
+        """Everybody's job on a running play.
+
+        ⚠️ THE FRONT DOES NOT RUSH A PASSER ON A RUN. `RushPasser` aims at the quarterback,
+        so reusing the pass assignment sends four linemen past the hole at a man who no
+        longer has the ball -- the defense would be running a stunt on every carry. They
+        play the gap in front of them, which is what `PursueBall` already does once the
+        handoff happens.
+        """
+        gapY = GAPS.get(gap, 0.0)
+        for slot, a in self.actors.items():
+            if a.side == OFFENSE:
+                if slot == carrier:
+                    a.objective = CarryTheBall(gap=gap)
+                elif slot == 'qb':
+                    a.objective = Dropback(depth=1.0)
+                elif slot in OFFENSE_LINE:
+                    a.objective = RunBlock(gapY=gapY, laneY=a.y)
+                else:
+                    a.objective = LeadBlock(gapY=gapY)
+            else:
+                a.assignment = None
+                # ⚠️ THE FRONT HOLDS, THE REST FLOW. A corner eighteen yards wide and a
+                # safety twelve deep are not gap players; they pursue. A down lineman is,
+                # and sending him after the ball is what turned the defense into a mob.
+                a.objective = FillGap() if a.onTheLine else PursueBall()
+        self.ballCarrier = carrier
         return self
 
     def assignObjectives(self, routes=None, coverage=None, dropDepth=5.0):
@@ -947,13 +1153,33 @@ class FieldState:
         blockers = sorted((a for a in self.actors.values()
                            if a.slot in OFFENSE_LINE and a.engagedWith is None),
                           key=lambda a: a.y)
+        # ⚠️ A LEAD BLOCKER ENGAGES TOO, and outside the lane pairing. `_pairTheLine` sorts
+        # the FRONT by lane, which is right for five-on-five and wrong for a tight end
+        # climbing to a linebacker -- he is not in the lane order and his man is not on the
+        # line. He picks his own and engages on contact, the way a back picks up a blitzer.
+        for b in self.actors.values():
+            if not isinstance(b.objective, LeadBlock) or b.engagedWith is not None:
+                continue
+            d = self.actors.get(b.objective.committed or '')
+            if d is None or d.engagedWith is not None:
+                continue
+            if _field.distance(b.pos, d.pos) <= ENGAGE_RADIUS * 2.0:
+                b.engagedWith, d.engagedWith = d.slot, b.slot
+                b.engagedTicks = d.engagedTicks = 0
+                b.blockRoll = d.blockRoll = self._blockRoll()
         # ⚠️ ONLY THE MEN ON THE LINE. A blitzing linebacker starts several yards deep, so
         # including him in the lane sort slots him between two down linemen and displaces
         # one of them off the board entirely — measured, the backside tackle blocked
         # nobody while a tackle and the blitzer both came free. A back picks up the second
         # level; that is what a back is for.
+        # ⚠️ BEING ON THE LINE IS THE CRITERION, NOT WHAT HE IS TRYING TO DO. Testing for
+        # `RushPasser` meant the pairing simply did not run on a RUNNING play -- the front
+        # holds gaps there rather than rushing a passer -- so no block ever engaged, every
+        # defender was free, and a carry averaged 1.36 yards with no stuffs and no long
+        # runs. A block is a block.
         rushers = sorted((d for d in self.side(DEFENSE)
-                          if d.engagedWith is None and isinstance(d.objective, RushPasser)
+                          if d.engagedWith is None
+                          and isinstance(d.objective, (RushPasser, FillGap))
                           and d.onTheLine and not d.unblocked),
                          key=lambda d: d.y)
         if not blockers or not rushers:
