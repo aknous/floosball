@@ -209,6 +209,7 @@ BREAK_YARDS_BOUGHT = 2.5     # ground he gains shaking one off
 # — p50 6.3 yards and p90 = max = 97. A carrier who has been hit is slower, which is what
 # lets the pursuit rally.
 BREAK_SPEED_COST = 0.95
+CARRIER_PATH_EFFICIENCY = 0.55  # net downfield rate against top stride
 
 # ⚠️ THE THIN TAIL WAS PART FIXTURE AND PART A WRONG TARGET, and the wrong target is
 # the one worth recording. ~8% is the share of 20+ yard RECEPTIONS (air yards plus YAC);
@@ -238,13 +239,22 @@ BLOCK_SHED_SWING = 0.010
 BLOCK_MAX_TICKS = 3
 
 
-def _tackled(defenderRating, carrier, defenders, i, rng) -> bool:
-    """Does he bring him down, or does the carrier shake him off?"""
-    elusive = getattr(carrier, 'elusiveness', None)
-    if elusive is None:
-        elusive = 80.0
+def _tackled(defenderRating, elusive, rng) -> bool:
+    """Does he bring him down, or does the carrier shake him off?
+
+    ⚠️ `carrier` WAS A POSITION TUPLE AND THIS ASKED IT FOR AN ATTRIBUTE. The old signature
+    took the carrier as its second argument and read `getattr(carrier, 'elusiveness')` off
+    it -- but every caller passes a COORDINATE PAIR, so the lookup never once found a value
+    and every ball carrier in the league broke tackles at exactly the league-average 80. A
+    shifty back and a plodder were identical. The same silent-default fault as `passRush`
+    and `coverage`, and the third time it has been found in this build.
+
+    ⚠️ AND `defenderRating` IS HANDED HIS SPEED, which is what got him there rather than
+    what brings a man down. It stays speed only because the pursuit list carries positions
+    and speeds; a real tackling rating is a plumbing change at both call sites.
+    """
     chance = TACKLE_AT_PIVOT + (defenderRating - TACKLE_PIVOT) * TACKLE_SWING \
-        - (elusive - TACKLE_PIVOT) * TACKLE_SWING
+        - (float(elusive) - TACKLE_PIVOT) * TACKLE_SWING
     return rng.random() < max(0.25, min(0.97, chance))
 
 
@@ -277,7 +287,8 @@ def _blockAssignments(blockers, defenders, carrierPos, carrierVelocity, carrierS
 
 
 def resolveCarrier(carrier, carrierSpeed, defenders, rng, maxTicks=40,
-                   goalLine=100.0, startYards=0.0, blockers=None):
+                   goalLine=100.0, startYards=0.0, blockers=None,
+                   elusiveness=80.0):
     """Run the ball carrier until he is tackled, scores, or runs out of field.
 
     `defenders` are (position, speed) pairs. Returns (yardsAfter, ticks, tackler).
@@ -297,7 +308,14 @@ def resolveCarrier(carrier, carrierSpeed, defenders, rng, maxTicks=40,
     blockers = list(blockers or [])
     engaged, held = {}, {}
     for tick in range(1, maxTicks + 1):
-        step = yardsPerRound(speed)
+        # ⚠️ A BALL CARRIER DOES NOT RUN DEAD STRAIGHT AT TOP SPEED, and modelling him that
+        # way is what makes "no intercept solution" so common. His velocity here is a
+        # fiction -- always downfield, always full stride -- so the geometry says an
+        # equal-speed defender can never cut him off, when on a real field the carrier is
+        # cutting, being herded to a sideline and losing ground to every change of
+        # direction. Measured, refusing arrival on no-solution ran YAC to 11.88 against a
+        # real 4.7. His NET downfield rate is what the pursuit is actually racing.
+        step = yardsPerRound(speed) * CARRIER_PATH_EFFICIENCY
         velocity = (step, 0.0)
         # -- blockers take their turn: reach a man, or keep holding the one they have --
         for bi, di in _blockAssignments(blockers, defenders, tuple(pos), velocity,
@@ -330,14 +348,47 @@ def resolveCarrier(carrier, carrierSpeed, defenders, rng, maxTicks=40,
             if i in blocked:
                 continue
             d = distance(dpos, tuple(pos))
-            q = pursuitAngleQuality(dpos, dspeed, tuple(pos), velocity, speed)
-            reach = yardsPerRound(dspeed) * (1.0 - PURSUIT_ANGLE_PENALTY * (1.0 - q))
             if d <= TACKLE_RADIUS:
                 t = 0.0
-            elif reach <= 0:
-                continue
             else:
-                t = (d - TACKLE_RADIUS) / reach          # ticks until he is on him
+                # ⚠️ `interceptTime` ALREADY ANSWERS THIS AND THE ANSWER WAS BEING THROWN
+                # AWAY. It solves |C + Vt - P| = st for the earliest t a chaser can reach a
+                # point the carrier will also reach -- the correct arrival, accounting for
+                # the fact that the carrier is RUNNING AWAY. That result was collapsed into
+                # a 0..1 "quality" and arrival was then recomputed as distance over closing
+                # rate, which is the formula for catching a man who is standing still.
+                #
+                # ⚠️ MEASURED, THAT IS WHY THERE IS NO TAIL. A defender 1.5 yards ASTERN of
+                # a carrier running away at 8.2 yards a second has no intercept solution at
+                # all, and the distance formula had him arriving in 0.06 of a tick: 85% of
+                # carries ended on the FIRST tackle attempt for a mean gain of 0.31 yards,
+                # 0.0% went past ten, and the fastest man in the league could not outrun
+                # somebody directly behind him.
+                #
+                # ⚠️ NO SOLUTION MEANS HE DOES NOT ARRIVE -- this tick. He still closes
+                # through the position update below, so a carrier who slows, cuts, or is
+                # slowed by a break is caught on a later tick. That is a footrace resolving
+                # over time rather than a tackle granted by proximity.
+                it = interceptTime(dpos, dspeed, tuple(pos), velocity, speed)
+                if it is None:
+                    # ⚠️ NO INTERCEPT MEANS A FOOTRACE, AND A FOOTRACE IS RUN ON THE
+                    # DIFFERENCE IN SPEED. This is the term the old formula never had: it
+                    # divided the gap by the CHASER's whole speed, as though the man in
+                    # front were standing still. Refusing him outright is the opposite
+                    # error and measured just as badly -- YAC ran to 11.88 in the isolated
+                    # harness against a real 4.7, because the carrier's velocity is modelled
+                    # as dead straight and full speed forever, so "cannot intercept" comes
+                    # up far more often than it does on a field. He closes at what he
+                    # actually gains, and if he gains nothing he does not get there.
+                    gain = yardsPerRound(dspeed) - yardsPerRound(speed)
+                    if gain <= 1e-6:
+                        continue
+                    t = (d - TACKLE_RADIUS) / gain
+                else:
+                    q = pursuitAngleQuality(dpos, dspeed, tuple(pos), velocity, speed)
+                    # A poor angle costs him time on top of the geometry: this is the read,
+                    # not the physics.
+                    t = it / max(0.05, 1.0 - PURSUIT_ANGLE_PENALTY * (1.0 - q))
             if t <= 1.0 and (soonest is None or t < soonest):
                 soonest, who = t, i
         if soonest is None:
@@ -359,7 +410,7 @@ def resolveCarrier(carrier, carrierSpeed, defenders, rng, maxTicks=40,
         if pos[0] - startYards >= goalLine:
             return goalLine, tick, None
         dpos, dspeed = defenders[who]
-        if _tackled(dspeed, carrier, defenders, who, rng):
+        if _tackled(dspeed, elusiveness, rng):
             return max(0.0, pos[0] - startYards), tick, who
         defenders[who] = ((pos[0] - BREAK_YARDS_BOUGHT, dpos[1]), dspeed)
         speed *= BREAK_SPEED_COST

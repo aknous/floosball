@@ -574,7 +574,8 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     carried, ticks, who = _field.resolveCarrier(
         (atLine, rb.y), _field.yardsPerRound(rb.speed) / _field.ROUND_SECONDS,
         pursuit, rng, goalLine=(_fs.GOAL_LINE - los) - atLine, startYards=atLine,
-        blockers=blockers)
+        blockers=blockers,
+        elusiveness=getattr(rb, 'agility', 80.0) * 0.6 + getattr(rb, 'power', 80.0) * 0.4)
     yards = atLine + carried
     return {'outcome': 'run', 'yards': float(yards), 'gap': gap, 'afterContact': carried,
             'atLine': atLine, 'ticks': ticks,
@@ -914,7 +915,9 @@ def _resolveThrow(state, receiver, openness, rng):
         _pursuitFrom(state, receiver, air, sepAtCatch, rng), rng,
         # ⚠️ FROM THE CATCH TO THE END ZONE, in the LOS-relative frame the carrier uses.
         goalLine=(_fs.GOAL_LINE - state.los) - air, startYards=air,
-        blockers=_blockersFrom(state, receiver, air, rng))
+        blockers=_blockersFrom(state, receiver, air, rng),
+        elusiveness=(receiver.get('quickness', 80.0) * 0.6
+                     + receiver.get('physicality', 80.0) * 0.4))
     slots = getattr(state, 'pursuitSlots', [])
     if _who is not None and 0 <= _who < len(slots):
         state.tackledBy = slots[_who]
