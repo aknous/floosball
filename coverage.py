@@ -31,8 +31,7 @@ ZONE = 'zone'        # an area, not a man — the held action.
 PRESS_CUSHION = 1.0
 OFF_CUSHION = 6.0
 OFF_CUSHION_CLOSE_PER_ROUND = 0.35
-ZONE_INSIDE_SCALE = 0.80       # separation for a receiver standing inside an area
-ZONE_SOFT_SPOT_CAP = 7.5       # the most a hole between two areas is ever worth  # how fast an off corner eats his own head start
+ZONE_BREAK_REACH = 2.6         # ground a zone defender covers breaking on the ball  # how fast an off corner eats his own head start
 
 # ⚠️ THE JAM'S CURRENCY IS TIME, NOT SPEED. A won jam does not slow the receiver — it costs
 # him a ROUND, so his break arrives late and the quarterback's progression reaches that read
@@ -136,12 +135,18 @@ def zoneSeparation(receiverPos, zoneCenter, zoneRadius=6.0):
     on a landmark under a yard from cover and one at the edge of the area under three, so
     zone completed about 30% against man coverage's 70% and dragged the league to 53.6%.
     Real zone concedes the underneath catch and rallies; it does not erase the throw.
+
+    ⚠️ IT IS A REAL DISTANCE, NOT A COMPRESSED ONE. Scaling by 0.80 inside the area and
+    capping the soft spot at 7.5 yards were both arbitrary squeezes of a measurement the
+    field already makes exactly, and they put zone separation at 1.35 yards against man
+    coverage's 3.3 -- so zone completed 46% against man's 69.5% and picked at 5.33%. Real
+    zone concedes MORE space underneath than man, not less: the defender is standing on a
+    spot, not attached to a receiver. What he gets back is the break on the ball, which is
+    what `ZONE_BREAK_REACH` is -- ground he covers once it is thrown, and the only reason a
+    receiver near a landmark is covered at all.
     """
     d = _field.distance(receiverPos, zoneCenter)
-    if d <= zoneRadius:
-        return max(0.0, d * ZONE_INSIDE_SCALE)            # he is right there
-    return min(ZONE_SOFT_SPOT_CAP,
-               (d - zoneRadius) * 0.9)                    # the soft spot between zones
+    return max(0.0, d - ZONE_BREAK_REACH)
 
 
 # ── The ball is in the air for rounds too ───────────────────────────────────

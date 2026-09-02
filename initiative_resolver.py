@@ -76,7 +76,11 @@ class InitiativeResolver(_seam.PlayResolver):
             self._defense(play),
             self._concept(play, book),
             self._dropbackDepth(book),
-            rng=_random)
+            rng=_random,
+            # ⚠️ WHERE ON THE FIELD THIS IS. Without it every snap resolves from the same
+            # imaginary yard line and the red zone stops being small.
+            yardsToEndzone=float(getattr(getattr(play, 'game', None),
+                                         'yardsToEndzone', None) or 75.0))
         self._applyGroupOne(play, result, _fg)
         self._applyGroupTwo(play, result)
         self._applyGroupThree(play, result)

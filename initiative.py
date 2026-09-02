@@ -66,6 +66,19 @@ DEFENDERS_ON_FIELD = 5
 # clamped away — the quarterback's drop, the pocket and the rush all flatten onto x=0.
 # It also put the drawn play twenty-five yards left of the line of scrimmage, because the
 # exporter was subtracting a line the field was not using.
+# ⚠️ WHERE THE PLAY IS HAPPENING, and for a long time it was a CONSTANT. Every snap in the
+# league was resolved as if from the offense's own 25 with seventy-five yards of field in
+# front of it -- so a fade from the opponent's 8 ran routes into an end zone that was not
+# there, coverage never compressed with the field, and the safety had room he does not have.
+# Group 1 then truncated the gain at the REAL goal line, which turns every long red-zone
+# completion into a touchdown: measured, 2.64 passing touchdowns a team-game against a real
+# ~1.6, on 213 passing yards -- 81 yards per touchdown where real football needs 150. It is
+# the whole of the scoring excess. Third-down conversion (40.2% against a real 39%), first
+# downs and total yards were all already right; only the conversion of yards into points was
+# not, at 16.0 yards per point against 19.2.
+#
+# Kept as the default so existing callers and every suite keep the frame they were written
+# against; callers who know where they are should say so.
 PLAY_LOS = 25.0
 
 # ⚠️ ONE RUSH MODEL, AND IT IS THE FIELD'S. Two ran at once: `rush.py` decided whether a
@@ -106,6 +119,8 @@ DEFAULT_THROW_BAR = 34.0
 # LENGTH, as `patience`. Two parts of the build describing the same fact, one of them
 # discarding it.
 PROGRESSION_READ = True
+SQUEEZE_FROM_YARDS = 20.0      # where the field starts to compress coverage
+SQUEEZE_AT_GOAL = 0.62         # separation left at the goal line, against midfield
 # ⚠️ AND HE DOES NOT COMPARE THE OPTIONS. A progression is a sequence of yes/no questions
 # -- "is my guy there?", and if not, the next one -- not a ranking. Rating the men he has
 # already reached and taking the best of them is the survey again, wearing an order: it
@@ -134,7 +149,8 @@ def rollInitiative(players: List[dict], rng) -> List[dict]:
 class PlayState:
     """Everything one snap needs to know, mutable across rounds."""
 
-    def __init__(self, offense, defense, concept, dropbackDepth, rng):
+    def __init__(self, offense, defense, concept, dropbackDepth, rng,
+                 yardsToEndzone=None):
         self.rng = rng
         self.concept = concept
         self.depth = dropbackDepth
@@ -197,7 +213,9 @@ class PlayState:
         # which meant every downstream number was partly a property of the fixture. This
         # aligns the same five defenders `field_state` already knows about, so the chase
         # reads geometry instead of a distribution.
-        self.field = _fs.FieldState(lineOfScrimmage=PLAY_LOS, rng=rng).align(
+        self.los = (_fs.GOAL_LINE - float(yardsToEndzone)) \
+            if yardsToEndzone is not None else PLAY_LOS
+        self.field = _fs.FieldState(lineOfScrimmage=self.los, rng=rng).align(
             offenseSpeeds={r['slot']: r.get('speed', 84.0) for r in self.receivers},
             defenseSpeeds={slot: d.get('speed', 84.0)
                            for slot, d in self.defenders.items()},
@@ -284,6 +302,33 @@ class PlayState:
         return jobs
 
 
+def _fieldSqueeze(state):
+    """How much the shrinking field tightens coverage.
+
+    ⚠️ THE RED ZONE IS NOT MIDFIELD WITH A CLOSER GOAL LINE. A defense inside the twenty
+    does not have to respect a route it has no room to run, so it squeezes -- which is the
+    whole reason red-zone completion rates fall while everything else improves. The model
+    had no such term: `manSeparation` is a ladder that never hears where the ball is, so
+    coverage at the opponent's eight was identical to coverage at your own thirty, and every
+    long red-zone completion truncated at the goal line into a touchdown.
+
+    ⚠️ MEASURED, THAT IS THE ENTIRE SCORING EXCESS AND THE ONLY BOX-SCORE LINE OUT OF PLACE.
+    Against the legacy resolver on the same league the initiative model is closer to real
+    football on attempts, completions, plays, first downs, third-down attempts,
+    interceptions and turnovers -- and passing touchdowns read 2.56 a team-game against
+    legacy's 0.82 and a real 1.60. Yards per point 16.1 against 19.2.
+
+    ⚠️ AND IT IS NOT A REPAIR FOR THE GOAL-LINE TRUNCATION, which is correct: a gain that
+    reaches the end zone IS a touchdown. What was wrong is how often a receiver was that
+    open that close in.
+    """
+    space = _fs.GOAL_LINE - state.los
+    if space >= SQUEEZE_FROM_YARDS:
+        return 1.0
+    t = max(0.0, space) / SQUEEZE_FROM_YARDS
+    return SQUEEZE_AT_GOAL + (1.0 - SQUEEZE_AT_GOAL) * t
+
+
 def _zoneClaims(state):
     """Pair every zone defender with at most ONE receiver, for this beat.
 
@@ -349,7 +394,7 @@ def _zoneOpenness(state, receiver):
     d = state.defenders.get(receiver['slot'], {})
     air = _routes.tierYards(_routes.routeSpec(receiver['route'])['tier'])
     sep = _cov.separationAtCatch(sep, air, defenderClosing=d.get('closing', 1.0))
-    return _cov.opennessFrom(sep)
+    return _cov.opennessFrom(sep * _fieldSqueeze(state))
 
 
 def _resolveCoverage(state, receiver, checkpoint):
@@ -395,11 +440,12 @@ def _resolveCoverage(state, receiver, checkpoint):
         readsTheBreak=state.rng.random() < d.get('readChance', 0.35))
     air = _routes.tierYards(_routes.routeSpec(receiver['route'])['tier'])
     sep = _cov.separationAtCatch(sep, air, defenderClosing=d.get('closing', 1.0))
-    return _cov.opennessFrom(sep)
+    return _cov.opennessFrom(sep * _fieldSqueeze(state))
 
 
 def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
-            rng=None, maxRounds: int = 40, observer=None) -> Dict:
+            rng=None, maxRounds: int = 40, observer=None,
+            yardsToEndzone: Optional[float] = None) -> Dict:
     """Run one dropback until the play ends.
 
     ⚠️ ROUNDS ARE UNBOUNDED AND END WHEN THE PLAY DOES (owner) — `maxRounds` is a runaway
@@ -412,7 +458,8 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
     the contract is read-only.
     """
     rng = rng or _random
-    st = PlayState(offense, defense, concept, dropbackDepth, rng)
+    st = PlayState(offense, defense, concept, dropbackDepth, rng,
+                   yardsToEndzone=yardsToEndzone)
     st._observer = observer
     if observer is not None:
         observer(st, 'snap')
@@ -727,7 +774,8 @@ def _resolveThrow(state, receiver, openness, rng):
     state.yac, state.tackleTicks, _who = _field.resolveCarrier(
         (air, catchY), _inStrideSpeed(receiver, sepAtCatch),
         _pursuitFrom(state, receiver, air, sepAtCatch, rng), rng,
-        goalLine=100.0 - air, startYards=air,
+        # ⚠️ FROM THE CATCH TO THE END ZONE, in the LOS-relative frame the carrier uses.
+        goalLine=(_fs.GOAL_LINE - state.los) - air, startYards=air,
         blockers=_blockersFrom(state, receiver, air, rng))
     slots = getattr(state, 'pursuitSlots', [])
     if _who is not None and 0 <= _who < len(slots):
@@ -792,6 +840,12 @@ ZONE_SPOTS = {
     'cb2': (11.0, 19.0),     # curl-flat, wide of the split
     'de': (7.0, -10.0),      # hook / curl, inside the end
     'lb': (9.0, 7.0),        # hook, opposite
+    # ⚠️ THE SAFETY HAS TO BE IN THE POOL OR DEEP IS FREE. He carries a `DeepHelp`
+    # objective, not a Zone, so he was absent from the claim pairing entirely -- and once
+    # zone separation became a real uncapped distance, a receiver running past the
+    # underneath areas had nobody within twenty yards and read as wide open. Deep middle IS
+    # a zone; it is the one the whole coverage is built around.
+    's': (17.0, 0.0),
 }
 ZONE_RADIUS = 6.0
 
@@ -926,14 +980,42 @@ def _blockersFrom(state, target, air, rng):
     return out
 
 
+import os as _os
+_TELEMETRY = _os.environ.get('FLOOS_PLAY_TELEMETRY')
+_TELEMETRY_ROWS = []
+
+
+def _record(st, out):
+    """⚠️ OFF UNLESS ASKED FOR. Group 5 of the contract is telemetry and this is its first
+    consumer: a play's own account of itself, written where the play ends rather than
+    reconstructed from the box score, which cannot say what coverage was called or how open
+    the man was."""
+    if not _TELEMETRY:
+        return
+    _TELEMETRY_ROWS.append({
+        'outcome': out.get('outcome'), 'coverage': st.coverageCall,
+        'openness': out.get('openness'), 'air': out.get('airYards'),
+        'yac': out.get('yac'), 'pressured': bool(out.get('pressured')),
+        'route': (st.target or {}).get('route'),
+    })
+    if len(_TELEMETRY_ROWS) >= 2000:
+        import json
+        with open(_TELEMETRY, 'a') as fh:
+            for r in _TELEMETRY_ROWS:
+                fh.write(json.dumps(r) + '\n')
+        _TELEMETRY_ROWS.clear()
+
+
 def _out(st, observer=None):
     obs = observer or getattr(st, '_observer', None)
     if obs is not None:
         obs(st, 'end')
-    return {'outcome': st.outcome, 'round': st.round, 'sackedBy': st.sackedBy,
-            'target': (st.target or {}).get('slot'), 'openness': st.openness,
-            'pressured': st.pressured, 'pressures': st.pressures,
-            'yac': st.yac, 'airYards': st.airYards, 'forced': st.forced,
-            'sepAtCatch': st.sepAtCatch, 'tackleTicks': st.tackleTicks,
-            'tackledBy': st.tackledBy, 'interceptedBy': st.interceptedBy,
-            'throwQuality': st.throwQuality, 'contested': st.contested}
+    out = {'outcome': st.outcome, 'round': st.round, 'sackedBy': st.sackedBy,
+           'target': (st.target or {}).get('slot'), 'openness': st.openness,
+           'pressured': st.pressured, 'pressures': st.pressures,
+           'yac': st.yac, 'airYards': st.airYards, 'forced': st.forced,
+           'sepAtCatch': st.sepAtCatch, 'tackleTicks': st.tackleTicks,
+           'tackledBy': st.tackledBy, 'interceptedBy': st.interceptedBy,
+           'throwQuality': st.throwQuality, 'contested': st.contested}
+    _record(st, out)
+    return out
