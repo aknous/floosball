@@ -1,167 +1,117 @@
 # Initiative engine — handoff
 
-Written at a deliberate stop, 2026-08-30. **Not shipping for next season** (owner) — synthetic
-cards are the next-season priority and need testing first. This is where to pick it up.
+Rewritten at a stop, 2026-09-02. Branch **`feature/pocket-checkpoints`**, ~100 commits
+ahead of `development`. Nothing on `development` or `main`. Working tree clean, all suites
+pass.
 
-Branch **`feature/pocket-checkpoints`**, 63 commits ahead of `next-season`. Nothing on
-`development`. Working tree clean, all suites pass.
+⚠️ **NOTHING LIVE IS AFFECTED.** The resolver is chosen by `FLOOS_RESOLVER` (default
+`legacy`), and `InitiativeResolver.runPlay` delegates to `_legacyRunPlay` regardless. Runs,
+kicks and the sneak are still entirely the old engine.
 
 ---
 
-## 1. The state in one table
+## 1. Where it stands
 
-| module | lines | tests | consumed by |
+Measured in-engine, 505 fresh-league games, `FLOOS_RESOLVER=initiative`:
+
+| | initiative | legacy | real football |
 |---|---|---|---|
-| `field.py` | 334 | 19 | `rush`, `field_state`, `initiative` |
-| `field_state.py` | 458 | 21 | **nothing** |
-| `rush.py` | 356 | 19 | `initiative`, **and the engine** |
-| `coverage.py` | 466 | 21 | `initiative`, **and the engine** |
-| `initiative.py` | 365 | 23 | nothing (offline composed play) |
-| `archetypes.py` | 108 | 8 | the engine (live) |
-| `skills.py` | 303 | — | the engine (live) |
+| pass yards / team | 260.5 | 193.6 | 240 |
+| rush yards / team | 110.1 | 124.7 | 115 |
+| first downs | 19.9 | 16.8 | 20 |
+| completion % | ~64 | ~61 | 65 |
+| interceptions | 1.03 | 0.24 | 0.95 |
+| sacks | 2.65 | 2.24 | 2.40 |
+| aDOT | 8.2 | 6.0 | 7.8 |
+| YAC / catch | 3.77 | 2.94 | 4.70 |
+| YAC over 10 yd | 6.8% | — | 13% |
+| **passing TD** | **~2.6** | **0.82** | **1.60** |
+| points / game | 45.9 | 33.3 | 36.0 |
 
-⚠️ **THE ENGINE IS UNCHANGED WITH THE FLAGS OFF.** Three touch points in
-`floosball_game.py` (lines ~18526, ~18643, ~19231), each a `try/except` around a constant
-read. All three default **False**, and none consumes randomness while off — so `git diff`
-against the old behaviour is provably empty, not approximately.
+The initiative model is closer to real football on nearly every line. Two are not settled:
 
-```
-INITIATIVE_RUSH_ENABLED          = False   # works, improves sacks
-INITIATIVE_INTERCEPTIONS_ENABLED = False   # works, improves INTs
-INITIATIVE_COVERAGE_ENABLED      = False   # A REGRESSION, leave off
-```
+⚠️ **PASSING TOUCHDOWNS, ~2.6 against a real 1.6.** Legacy is wrong the other way at 0.82.
+This is red-zone conversion: `_fieldSqueeze` compresses coverage inside the twenty and took
+it 2.56 → 2.23, but the offense then ran it in instead (rush TD 0.73 → 0.86), so total
+touchdowns barely moved. Unsolved.
 
-## 2. The shipping decision, if it is ever wanted
+⚠️ **SCORING, 45.9 — AND THE TARGET IS AN OWNER CALL, NOT A DEFECT.** `CLAUDE.md`'s ~36 is
+this project's chosen number; the NFL runs about 43.6. Legacy's 33.3 is below both. Which
+one is the target decides how much re-centring is wanted, and that decision is upstream of
+any further tuning.
 
-Measured over 80 games a config against one seed:
+---
 
-| config | sack | throwaway | comp | INT | pts |
-|---|---|---|---|---|---|
-| real football | 7.0 | 4.0 | 65.0 | 2.30 | 36.0 |
-| control | 5.07 | 4.58 | 71.13 | 0.41 | 35.80 |
-| rush | 6.60 | 4.09 | 71.55 | 0.48 | 35.61 |
-| **rush + INT** | 6.78 | 4.68 | 72.01 | **1.25** | 35.75 |
-| + coverage | 6.03 | **2.77** | 70.55 | 0.94 | 39.42 |
+## 2. The recurring fault, which is the most useful thing in this document
 
-`rush + INT` is a genuine gain on two numbers with nothing else moving. ⚠️ It is also a
-**hybrid** — initiative results translated into the old engine's shapes — so in the
-new-engine plan it is a branch that does not lead anywhere. Ship it once and freeze it, or
-leave it off; do not keep investing in it.
+**Something already decided it, and the new model decided it again by not asking.** Seven
+instances, each found by measurement and none by a unit test:
 
-## 3. Pick up HERE
+| what | symptom |
+|---|---|
+| `PASS_PROGRESSIONS` ignored, only its length used | threw long+deep on 29.8% vs prod's 10.5% |
+| `getDefensiveScheme`'s blitz never rushed | sacks 2.28% against a real 7% |
+| `zoneSeparation` + `field_state.Zone` had no callers | every snap in the league was man coverage |
+| `_pairTheLine` tested for `RushPasser` | no run block ever engaged; 1.36 yards a carry |
+| `_resolveEngagements` tested for `PassBlock` | run blocks never shed; carry numbers byte-identical across every setting |
+| `interceptTime`'s answer discarded for a distance formula | 85% of carries ended on the first tackle for 0.31 yards |
+| pursuit list was `(pos, speed)` | a defender's tackling ability was his forty time |
 
-**`initiative.py` still invents positions from `rng.gauss` in four places** (lines ~340,
-~348, ~355) — where defenders are at the catch, where help is, where blockers are. That was
-a placeholder for a field that did not exist. `field_state.py` now exists and is consumed by
-nothing.
+And the sibling fault, **a silent default standing in for an attribute that does not exist**:
+`passRush` (every rusher a flat 80), `coverage` (same), `elusiveness` read off a coordinate
+tuple (every carrier in the league at 80).
 
-⚠️ **Until that is fixed every number the composed play produces is partly a property of the
-fixture, not the model.** It has already bitten once: the YAC shortfall recorded as a model
-gap may simply be invented pursuit geometry.
+⚠️ **THE RESOLVER READ `.attributes`, NOT `gameAttributes`** — the profile rather than the
+deep copy the engine applies league compression, fatigue, morale, disposition and form to.
+Every other passing site in `floosball_game.py` reads `gameAttributes`. It is directional:
+profile QB accuracy means 76.7 against a compressed 80.7.
 
-So step one is **coherence, not features**: re-found `initiative.py` on `field_state`, no new
-behaviour, then re-measure everything.
+**When the harness and the engine disagree, the engine is right.** They disagreed on sacks
+(7.17% vs 2.28%), completions (66.3% vs 59.2%) and YAC (4.3 vs 6.9 at the same setting)
+— every time it was an adapter fault, never the model.
 
-### And it puts a question to nine constants
+---
 
-Each exists BECAUSE there was no field. Each must now answer: does the geometry produce this?
+## 3. Next steps, in order
 
-| constant | stands in for | field can produce it? |
-|---|---|---|
-| `coverage.BREAK_SEPARATION` 1.9 | a break creating space | **yes** — turning cost |
-| `coverage.BREAK_READ_RECOVERY` 0.75 | the defender reacting late | **yes** — `REACTION_SECONDS` |
-| `coverage.MIRROR_SWING` 0.055 | quickness beating coverage | **yes** — speed + turn cost |
-| `routes.SEPARATION_BY_TIER` | deep routes being harder to cover | **yes** — time and distance |
-| `rush.RUSH_ARC_YARDS` 12.5 | a rusher's detour | **partly** — needs obstruction |
-| `coverage.JAM_*` (4) | contact in the first five yards | **partly** — needs collision |
-| `coverage.SEPARATION_SCALE` 0.65 | a pure calibration fudge | should disappear |
+1. **Re-centre the level** once the 36-vs-44 question is settled.
+   `field.CARRIER_PATH_EFFICIENCY` is the lever and ⚠️ **it is over-sensitive, which is a
+   signal rather than a setting**: 0.55 → 0.70 moves YAC 2.97 → 6.89 and scoring 40.4 →
+   58.8. One knob should not carry eighteen points. It compensates for the carrier's
+   velocity being modelled as dead straight at full stride forever; the real fix is a
+   carrier who is modelled as cutting.
+2. **Passing touchdowns / red-zone conversion.** See above.
+3. **The run model** (`initiative.resolveRun`, `field_state.assignRunObjectives`). Built and
+   measured but NOT wired in: ypc 4.34 against legacy's 4.48, stuffs 4.1% against 21%, 20+
+   runs 0.1% against 7%. The stuff rate can only be raised once there is a long tail to pay
+   for it, so it is downstream of item 1.
+4. **Kicks** — not started. Its own model.
+5. **Group 5 telemetry** — `FLOOS_PLAY_TELEMETRY=/path.jsonl` dumps one row per dropback
+   (outcome, coverage call, openness, air, YAC, moves). Off unless set. It is how items 1-3
+   were diagnosed; use it before reading code.
 
-If the geometry reproduces them they go. If it does not, that names the physics still
-missing, which is worth more than the constant.
+---
 
-### Then, in order
+## 4. Things not to re-derive
 
-2. **Collision and obstruction.** Players are still POINTS — two can occupy the same
-   coordinate (measured: 0.000 yards apart). This is the last physics gap and it is what
-   `RUSH_ARC_YARDS` and the jam constants stand in for. Blocking becomes a body in a lane
-   rather than an `engagedWith` flag somebody has to set.
-3. **Zone coverage in a resolved play.** It works in `field_state` and has never run inside
-   a play. It also cannot be retrofitted to the old engine at all, so it is the cleanest
-   demonstration of why a new one exists.
-4. **Runs, then kicks.** Neither exists. Each is its own model, not a port of passing.
-5. **Legibility.** ~40 decisions a play and no work on what a viewer sees. The reveal rule
-   is specced in the plan and unbuilt.
+- ⚠️ `PASS_DEPTH_MEANS` **is a fit to production's own tier mix**, not a property of
+  football. It does not transfer to a model that changes the mix.
+- ⚠️ `SHED_ADVANTAGE` is calibrated for a pass rush with four or five ticks. A run block is
+  decided in two, hence `RUN_SHED_ADVANTAGE`.
+- ⚠️ A tick is 0.75s and a carrier covers ~6 yards in it, so **no contact test at a tick
+  boundary catches anybody**. Both the run (`_closestApproach`) and `resolveCarrier` resolve
+  inside the tick. Anything new that tests proximity at a boundary will silently never fire.
+- ⚠️ The tackle-quality band **must be centred on 1.0**. A band whose midpoint is below it is
+  a league-wide defensive nerf wearing a model — measured, 0.55-1.30 cost 6 points a game.
+- ⚠️ `runnerMove` is **not** a run-only field. Legacy applies it in the carrier tail shared
+  by runs and receptions.
+- ⚠️ `THROW_AT_PIVOT` 0.78 is **real football's own league-average on-target rate**, not a
+  value fitted to make the table land.
 
-## 4. Traps that WILL bite again
+---
 
-⚠️ **ARRIVING IS NOT THE OUTCOME.** Five times so far: a rusher arriving was not a sack, a
-defender arriving at the catch point was not an interception, a pursuer arriving was not a
-tackle, a blocker arriving was not a block, a rusher arriving did not collapse the pocket.
-Every one produced a plausible model measuring 5-10x wrong, and every one was invisible in
-its own module's suite. Expect it wherever a body reaches a place.
+## 5. Contract
 
-⚠️ **COMPOSITION IS WHERE THE BUGS LIVE.** Every module passed its own tests before AND
-after each of those faults. Validate models TOGETHER before wiring anything.
-
-⚠️ **THE NUMBERS ARE INTERLOCKED — re-derive the SET.** The forced throw took sacks 6.94% ->
-3.69% with nothing in the pass rush changed. Calibrating separation dropped completions to
-58% and doubled sacks because the throw bar's MEANING moved underneath it. Tune the term the
-new layer competes with, not the nearest dial: when the forced throw ate the sacks,
-shortening the rusher's arc bought them back and ran pressure to 57%.
-
-⚠️ **SYNTHETIC ATTRIBUTES LIE.** Everything was first tuned against independent gaussians
-spanning 55-99. Real compressed attributes are mean 80.6, sd 4.25, range 66-91 — three times
-narrower — and they CORRELATE (mean |r| 0.258, speed x agility +0.774). Re-deriving on real
-rosters moved the rusher arc 14.0 -> 12.5 and the escape 0.72 -> 0.64.
-**`realroster_check.py` is the rate authority.** The synthetic suite asserts SHAPE only.
-
-⚠️ **AND THE ENGINE LIES ABOUT THE HARNESS.** An offline proxy fed real attributes read
-18.6% collapsed pockets where the engine read 9.0% for the identical setting — the engine
-passes an `effectivePassRush` carrying modifiers the proxy knew nothing about. Anything
-calibrating an engine-facing constant has to run the sim.
-
-⚠️ **TWO COLUMNS ARE NOT ON THE ATTRIBUTE SCALE.** `pressure_handling` (mean -0.3, range
--10..+10) and `defensive_talent` (mean -2.8, -15..+10) are SIGNED MODIFIERS. `accuracy` and
-`arm_strength` are QB-only and read 0 for everyone else; `leg_strength` is kicker-only.
-Defensive attributes are DERIVED (`floosball_player.py:1167+`), not stored.
-
-⚠️ **CHECK WHICH SIDE OF THE CATCH A STATISTIC IS COUNTED FROM.** "~8% of plays gain 20+" is
-RECEPTIONS including air yards; 20+ AFTER the catch is ~2-3%. Comparing YAC against a
-receptions figure made a model roughly 2x light look 6x light and sent a whole lever sweep
-after a number that was never the target.
-
-⚠️ **APPENDING A TEST CLASS BELOW `unittest.main()` MEANS IT NEVER RUNS.** Done three times
-in one session, caught each time only by an impossible runtime (`Ran 13 tests in 0.000s`). A
-test that silently does not run reads as coverage.
-
-## 5. Known gaps, measured and left
-
-- **Man coverage rests too tight.** An even matchup settles at 0.20 yards where real covered
-  separation is 1-3. The depth rule and the late read interact; removing the `max()` from the
-  corrective move was tried and is WORSE. ⚠️ The MATCHUPS are right (a faster receiver pulls
-  away 0.33 -> 3.48, a faster corner stays attached) — it is the resting value that is wrong.
-- **YAC light**: mean 3.30 against ~4.7, 20+ YAC 0.63% against ~2.5%. May be fixture, see §3.
-- **Completions 71% against a real 65%**, and the rest of the INT gap. Both sit behind
-  `calculateCatchProbability`, which owns what happens to the ball. ⚠️ Openness and catch are
-  ONE system: wiring openness alone changes which receiver is selected and almost nothing
-  about the outcome, which is why the coverage wire regressed.
-
-## 6. Reference documents
-
-- `docs/INITIATIVE_PLAY_RESOLUTION_PLAN.md` — the design, plus a build log of steps 1-4a
-- `docs/PLAY_RESOLVER_CONTRACT.md` — the 60 fields a new resolver must satisfy, grouped by
-  what breaks. Read before replacing anything in `floosball_game.py`.
-- `docs/QB_PRESSURE_AND_PLAYMAKING_PLAN.md` — the earlier plan; Parts I, II, III and V are
-  LIVE in the engine and layer onto the initiative model unchanged (skills were already
-  built as REACTIONS, which is the turn economy's held action).
-- `realroster_check.py` — the rate authority. Run it before trusting any number.
-
-## 7. What NOT to do
-
-- Do not tune an engine-facing constant in an offline harness (§4).
-- Do not wire `INITIATIVE_COVERAGE_ENABLED` on; it is a measured regression.
-- Do not add a fourth adapter into the old engine. Two hit their ceiling for the same
-  reason — an adapter has to squeeze a turn-based result into a shape that assumes turns do
-  not exist.
-- Do not replace `floosball_game.py`. Play RESOLUTION is ~2,400 of its 19,782 lines;
-  play-calling, clock, win probability, scoring and drives are ~6,000 lines that work.
+`docs/PLAY_RESOLVER_CONTRACT.md`. Groups 1-4 are built; Group 3b records what the contract
+itself missed — the basic box score, the team aggregates and `isSack` were all absent from
+it, and a resolver can satisfy every documented field and still produce an empty box score.
