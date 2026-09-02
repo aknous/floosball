@@ -127,6 +127,18 @@ class InitiativeResolver(_seam.PlayResolver):
             rushers = [{'name': 'r', 'rating': 80.0, 'speed': 80.0,
                         'blocker': self._protection(play)}]
 
+        # ⚠️ THE DEFENSE ALREADY DECIDED WHETHER TO BLITZ AND THE RESOLVER WAS NOT ASKING.
+        # `getDefensiveScheme` returns a `blitzPackage` every play, off the defensive
+        # gameplan's `blitzFrequency` and the situation, and the legacy pass play reads it.
+        # Ignoring it did not merely cost a little pressure -- it removed nearly every sack
+        # in the model. Bisected against the rate authority, dropping the extra rusher takes
+        # sacks 7.66% -> 1.13% and pressure 36.8% -> 16.6%, because A BLOCKED FOUR-MAN RUSH
+        # ESSENTIALLY NEVER GETS HOME: the free rusher is where the sacks come from, and the
+        # resolver was fielding a defense that never sent one. Every other input difference
+        # measured under a point.
+        blitzers = self._blitzers(play, rushers)
+        rushers = rushers + blitzers
+
         coverage = {}
         for slot, coverer in (('wr1', d.get('wr1')), ('wr2', d.get('wr2')),
                               ('te', d.get('qb')), ('rb', d.get('rb'))):
@@ -174,6 +186,63 @@ class InitiativeResolver(_seam.PlayResolver):
             return float(getattr(attrs, fn)())
         except Exception:
             return 78.0
+
+
+    def _blitzers(self, play, front):
+        """The extra rusher the defensive call sent, unblocked.
+
+        ⚠️ HE COMES IN WITH NO BLOCKER, WHICH IS THE POINT. `blocker: None` is what makes
+        him a free runner; giving him the line's protection makes him a fifth body the
+        pocket absorbs and reproduces the no-sack league exactly.
+
+        ⚠️ AND IT STAMPS `blitzedBy` THE WAY THE ENGINE DOES. The legacy path calls
+        `_captureBlitzer` so the play text can name who came, and a resolver that rushes an
+        anonymous extra man silently drops a narrative field the engine promises.
+        """
+        scheme = self._scheme(play)
+        pkg = scheme.get('blitzPackage') if scheme else None
+        if pkg is None:
+            return []
+        g = play.game
+        isHome = (g.offensiveTeam == g.homeTeam)
+        play._captureBlitzer(scheme, g.awayDefGameplan if isHome else g.homeDefGameplan)
+        d = play.defense.rosterDict
+        # An all-out blitz sends more than one man; the named packages send exactly one.
+        picks = [d.get('rb'), d.get('qb')] if getattr(pkg, 'name', '') == 'ALL_OUT' \
+            else [d.get('rb')]
+        out = []
+        for i, p in enumerate(picks):
+            a = _live(p)
+            out.append({'name': getattr(p, 'name', 'blitzer') if p is not None
+                        else 'the blitz',
+                        'rating': self._passRush(a),
+                        'speed': getattr(a, 'speed', 80.0) if a is not None else 80.0,
+                        'blocker': None})
+        return out
+
+    def _scheme(self, play):
+        """What the defense called, read exactly as `_legacyPassPlay` reads it.
+
+        ⚠️ THE SITUATION LIVES ON THE GAME, NOT ON THE PLAY, and the field names differ on
+        purpose: a `Play` carries `quarter`, `yardsTo1st` and `timeRemaining` while the
+        `Game` it belongs to carries `currentQuarter`, `yardsToFirstDown` and
+        `gameClockSeconds`. Reading the Play's own names got an AttributeError that a bare
+        `except` swallowed, so the blitz simply never fired and the sack rate did not move
+        -- a silent no-op that looks exactly like a fix that did not help.
+        """
+        import floosball_game as _g
+        g = getattr(play, 'game', None)
+        if g is None or not getattr(_g, 'GAMEPLAN_AVAILABLE', False) \
+                or _g.getDefensiveScheme is None:
+            return None
+        isHome = (g.offensiveTeam == g.homeTeam)
+        gp = g.awayDefGameplan if isHome else g.homeDefGameplan
+        if gp is None:
+            return None
+        sd = (g.homeScore - g.awayScore) if isHome else (g.awayScore - g.homeScore)
+        return _g.getDefensiveScheme(gp, g.down, g.yardsToFirstDown,
+                                     100 - g.yardsToEndzone, sd,
+                                     g.currentQuarter, g.gameClockSeconds)
 
     def _protection(self, play):
         """⚠️ THE ENGINE'S PROTECTION IS ONLY THE TE AND RB WHO STAYED IN, and that is a
