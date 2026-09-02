@@ -448,7 +448,26 @@ def _resolveCoverage(state, receiver, checkpoint):
 
 
 
-def _runContact(field, rb, rng):
+def _closestApproach(a0, a1, b0, b1):
+    """Nearest the two get to each other WHILE they move, not where they end up.
+
+    ⚠️ A TICK IS 0.75 SECONDS AND A BACK COVERS SIX YARDS IN IT, so testing the distance at
+    the tick BOUNDARY asks whether two men happened to stop next to each other -- which is
+    almost never true and is a knife edge when it is. Measured, the closest any free
+    defender came at a boundary was 1.37 yards against a 1.2-yard tackle radius, so contact
+    fired on ZERO of 500 carries while the back was running straight through the middle of
+    the front every single time. `resolveCarrier` records the identical lesson one layer
+    down: "THE TACKLE RESOLVES INSIDE THE TICK, NOT AT THE END OF IT."
+    """
+    px, py = a0[0] - b0[0], a0[1] - b0[1]
+    vx = (a1[0] - a0[0]) - (b1[0] - b0[0])
+    vy = (a1[1] - a0[1]) - (b1[1] - b0[1])
+    vv = vx * vx + vy * vy
+    t = 0.0 if vv <= 1e-12 else max(0.0, min(1.0, -(px * vx + py * vy) / vv))
+    return ((px + vx * t) ** 2 + (py + vy * t) ** 2) ** 0.5
+
+
+def _runContact(field, rb, rng, before=None, rbBefore=None):
     """Whether an unblocked defender gets to the back before he clears the front.
 
     ⚠️ HE DOES NOT HAVE TO BE TACKLED BY IT. Contact at the line is a contest, not a
@@ -460,7 +479,9 @@ def _runContact(field, rb, rng):
     for slot, a in field.actors.items():
         if a.side != _fs.DEFENSE or a.engagedWith is not None:
             continue
-        if _field.distance(a.pos, rb.pos) > _field.TACKLE_RADIUS:
+        was = (before or {}).get(slot, a.pos)
+        near = _closestApproach(rbBefore or rb.pos, rb.pos, was, a.pos)
+        if near > _field.TACKLE_RADIUS:
             continue
         # Power and balance against his ability to shed and wrap.
         edge = (getattr(rb, 'power', 80.0) + getattr(rb, 'agility', 80.0)) * 0.5 \
@@ -512,10 +533,12 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     # the deepest man still on the line; the open field is whatever is beyond that.
     stuffedBy = None
     for _ in range(_fs.RUN_LINE_TICKS):
+        before = {s2: a.pos for s2, a in field.actors.items() if a.side == _fs.DEFENSE}
+        rbBefore = rb.pos
         field.advance()
         if observer is not None:
             observer(field, 'tick')
-        met = _runContact(field, rb, rng)
+        met = _runContact(field, rb, rng, before=before, rbBefore=rbBefore)
         if met is not None:
             stuffedBy = met
             break

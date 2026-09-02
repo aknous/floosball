@@ -626,8 +626,11 @@ GAP_WIDTH = 1.6                  # how close a defender has to be to be IN the g
 DRIVE_YARDS_PER_TICK = 1.1       # ground a winning run blocker takes per tick
 GAP_READ_TICKS = 2               # ticks the back spends reading before he commits
 RUN_AIM_DEPTH = 12.0             # he runs THROUGH the hole, not to it
-RUN_LINE_TICKS = 5               # ticks of line phase before the open field takes over
-RUN_THROUGH_YARDS = 2.5          # past the line of scrimmage counts as through it
+MESH_DEPTH = 2.2                 # how far behind the line the handoff happens
+MESH_SPEED_KEPT = 0.35           # a back takes the ball gathered, not at a sprint
+BLOCK_PAIR_SHARE = 0.7           # how much of the push the blocker gives up too
+RUN_LINE_TICKS = 6               # ticks of line phase before the open field takes over
+RUN_THROUGH_YARDS = 3.0          # past the line of scrimmage counts as through it
 
 
 @dataclass
@@ -641,7 +644,17 @@ class FillGap(Objective):
     him. Only the second level and the perimeter flow.
     """
     def target(self, a, field, at):
-        return (field.los + 1.5, a.y)
+        # ⚠️ A DEFENDER WHO IS BLOCKED HOLDS HIS GAP; ONE WHO IS FREE IS IN THE BACKFIELD.
+        # Holding the same spot either way means beating a block buys nothing and no carry
+        # can ever lose yardage -- measured, stuffs sat at exactly 0.0% because the front
+        # never crossed the line of scrimmage whatever happened to it, so the worst possible
+        # carry was still a one-yard gain. Penetration IS the stuff.
+        if a.engagedWith is not None:
+            return (field.los + 1.5, a.y)
+        carrier = field.get(field.ballCarrier) if field.ballCarrier else None
+        if carrier is None:
+            return (field.los - PENETRATION_DEPTH, a.y)
+        return (carrier.x, carrier.y)
 
 
 @dataclass
@@ -717,8 +730,34 @@ class CarryTheBall(Objective):
     """
     gap: str = 'B-right'
     committed: bool = False
+    meshTicks: int = 1
+    tookIt: bool = False
 
     def target(self, a, field, at):
+        # ⚠️ THE HANDOFF COSTS A BEAT, AND WITHOUT IT THE BACK TELEPORTS THROUGH THE FRONT.
+        # Measured from the snap: tick 1 carried him to x=-1.28 and tick 2 to x=+4.70 --
+        # from BEHIND the line to PAST it in one step, across a front sitting at x=+1.0. A
+        # tick is 0.75s and he covers six yards in it, so at no tick boundary was any
+        # defender inside the 1.2-yard tackle radius, `_runContact` never fired once in 500
+        # carries, and the line phase was a clock rather than a contest.
+        #
+        # ⚠️ IT IS NOT A DELAY BOLTED ON TO FIX THE GEOMETRY -- it is what a handoff is. He
+        # steps to the mesh point, which is BEHIND the line and toward the quarterback, and
+        # only has the ball at the end of it. `moveToward` leaves him near-stationary there,
+        # so the run at the hole is an ACCELERATION from the mesh: about three yards in the
+        # next tick, which puts him AT the front instead of past it, where the men blocking
+        # for him are the ones deciding whether he gets through.
+        if field.tick < self.meshTicks:
+            return (field.los - MESH_DEPTH, a.y + (GAPS.get(self.gap, 0.0) - a.y) * 0.25)
+        if not self.tookIt:
+            # ⚠️ HE TAKES THE BALL UNDER CONTROL, NOT AT A SPRINT. Arriving at the mesh with
+            # full momentum meant the next tick was still six yards and he cleared the front
+            # anyway -- the beat was spent and bought nothing. A back at the mesh point is
+            # gathering; the burst comes AFTER the ball is in his hands, which is what makes
+            # the run at the hole an acceleration and puts him at the line rather than
+            # through it.
+            a.currentSpeed *= MESH_SPEED_KEPT
+            self.tookIt = True
         # ⚠️ HE READS ONCE AND COMMITS. Re-reading every tick is not a read, it is a drift:
         # each tick moved him one gap, so over two read ticks a called B-right run came out
         # at C-LEFT, three gaps away and on the other side of the center. A back presses,
@@ -729,7 +768,7 @@ class CarryTheBall(Objective):
         # -- measured at the snap, B-right scored 3.00 and C-right 2.50 while the edge
         # scored 0.00, so EVERY called run cut outside. The hole is a fact about who is
         # blocked, which is not knowable until somebody blocks him.
-        if not self.committed and field.tick >= GAP_READ_TICKS:
+        if not self.committed and field.tick >= self.meshTicks + GAP_READ_TICKS - 1:
             self.gap = bestGap(field, self.gap)
             self.committed = True
         # ⚠️ AIM THROUGH THE HOLE, NOT AT IT. A target ON the gap is a point he arrives at
@@ -851,6 +890,7 @@ PENETRATION_DEPTH = 5.0
 # pressure on 0% of dropbacks inside the ~3s a quarterback has. 33 lands the even matchup
 # at 3.00s, which is where real football sits.
 SHED_ADVANTAGE = 38.0            # rating points of edge that break a block outright
+RUN_SHED_ADVANTAGE = 22.0        # a run block is decided far sooner than a pass block
 # ⚠️ AND NO BLOCK HOLDS FOREVER. With a real line there are six blockers for six rushers,
 # so at even strength every rusher is held and the passer is NEVER touched — measured, not
 # one arm got home in ten ticks at any strength setting. Protection breaks down with time,
@@ -1071,6 +1111,7 @@ class FieldState:
         targets = targets or {}
         fractions = fractions or {}
         self._resolveEngagements()
+        self._driveTheBlocks()
         # ⚠️ EVERY TARGET IS READ OFF A FROZEN SNAPSHOT, then everyone moves. Mutating in
         # place inside the loop means an actor late in the dict chases where his man ENDED
         # UP this tick rather than where he was — he reads the future. Measured directly on
@@ -1210,6 +1251,39 @@ class FieldState:
                 + rusher.blockRoll)
         return max(0.0, edge / SHED_ADVANTAGE) * POCKET_GIVE_PER_TICK
 
+    def _driveTheBlocks(self):
+        """An engaged pair on a running play MOVES. The winner takes the loser with him.
+
+        ⚠️ AN ENGAGEMENT IS NOT A FREEZE ON A RUN, AND FREEZING IT MEANS NOBODY CAN LOSE.
+        `advance` holds an engaged pair where they met, which is exactly right for pass
+        protection -- the pocket gives through its own mechanism and a held block is a
+        stalemate by design. On a run it is fatal: measured over 300 carries, ZERO front
+        defenders ever came free and penetration was +1.00 yards on every single snap, so a
+        dominant line and a beaten one produced the identical hole and no carry could lose
+        yardage. Stuffs sat at exactly 0.0%.
+
+        ⚠️ IT IS THE SAME EDGE THE POCKET ALREADY COMPUTES, read in both directions. Pass
+        protection only cares when the RUSHER is winning, because a blocker who wins has
+        merely done his job; run blocking cares about both, because the yards are the
+        ground he took. So the sign is kept rather than clamped at zero.
+        """
+        for slot, b in self.actors.items():
+            if b.side != OFFENSE or b.engagedWith is None:
+                continue
+            if not isinstance(b.objective, (RunBlock, LeadBlock)):
+                continue
+            d = self.actors.get(b.engagedWith)
+            if d is None:
+                continue
+            edge = ((d.power + d.speed) / 2.0 - (b.power + b.agility) / 2.0
+                    + d.engagedTicks * BLOCK_DECAY_PER_TICK + d.blockRoll)
+            # Positive edge: the defender is winning and coming backwards into the
+            # backfield. Negative: he is being driven off the ball.
+            push = max(-DRIVE_YARDS_PER_TICK, min(DRIVE_YARDS_PER_TICK,
+                                                  edge / SHED_ADVANTAGE)) * DRIVE_YARDS_PER_TICK
+            d.x -= push
+            b.x -= push * BLOCK_PAIR_SHARE
+
     def _resolveEngagements(self):
         """Blockers pick up rushers they have reached, and let go of ones they have lost.
 
@@ -1227,8 +1301,18 @@ class FieldState:
         qb = self.actors.get('qb')
         self._pairTheLine()
         for a in self.actors.values():
-            if not isinstance(a.objective, (PassBlock, ProtectPocket)):
+            # ⚠️ A RUN BLOCK IS AN ENGAGEMENT TOO, and leaving it out of this loop meant a
+            # run block was never re-evaluated at ALL: never shed, never released, never
+            # aged. Measured over 300 carries, ZERO front defenders came free at any point
+            # and the carry numbers were byte-identical across every drive and separation
+            # setting, because the only thing that could have changed them -- somebody
+            # getting off a block -- was unreachable code. This is the same fault as
+            # `_pairTheLine` testing for `RushPasser`: the pass game's vocabulary standing
+            # in for the concept.
+            if not isinstance(a.objective, (PassBlock, ProtectPocket,
+                                            RunBlock, LeadBlock)):
                 continue
+            _isRun = isinstance(a.objective, (RunBlock, LeadBlock))
             if a.engagedWith is not None:
                 other = self.actors.get(a.engagedWith)
                 if other is None or _field.distance(a.pos, other.pos) > ENGAGE_RADIUS * 2.5:
@@ -1251,6 +1335,13 @@ class FieldState:
                     # in. The pocket squeezes; it does not pass through the man inside it.
                     if qb is not None and _field.distance(other.pos, qb.pos) <= POCKET_FLOOR:
                         drift = 0.0
+                    # ⚠️ THE POCKET DRIFT IS A PASSING IDEA AND MUST NOT REACH A RUN. It
+                    # walks the engaged pair toward the QUARTERBACK, which on a carry drags
+                    # the whole front backwards toward a man who handed the ball off two
+                    # ticks ago. `_driveTheBlocks` is the run's equivalent and it pushes
+                    # along the line of scrimmage, where the yards are.
+                    if _isRun:
+                        drift = 0.0
                     if drift > 0 and qb is not None:
                         dx, dy = qb.x - other.x, qb.y - other.y
                         n = max(1e-6, (dx * dx + dy * dy) ** 0.5)
@@ -1261,7 +1352,14 @@ class FieldState:
                             - (a.power + a.agility) / 2.0
                             + other.engagedTicks * BLOCK_DECAY_PER_TICK
                             + other.blockRoll)
-                    if edge >= SHED_ADVANTAGE:
+                    # ⚠️ A RUN BLOCK IS WON OR LOST AT THE SNAP; PASS PROTECTION IS A HOLD.
+                    # `SHED_ADVANTAGE` is calibrated for a rush that has four or five ticks
+                    # to work, so against a carry that is over in two it is unreachable: at
+                    # neutral attributes a tick-1 shed needed a 3.4-sigma block roll, so
+                    # penetration never arrived before the back did and stuffs sat at 0.0%
+                    # against legacy's 21%. The front gets its own bar because it is being
+                    # asked a different question.
+                    if edge >= (RUN_SHED_ADVANTAGE if _isRun else SHED_ADVANTAGE):
                         other.engagedWith = None
                         a.engagedWith = None
                         other.engagedTicks = a.engagedTicks = 0
