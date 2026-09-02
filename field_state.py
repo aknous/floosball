@@ -173,6 +173,7 @@ class RunRoute(Objective):
     route: str = ''
     stemY: Optional[float] = None
     breakYards: float = 4.0
+    brokeOn: Optional[int] = None
 
     def target(self, a, field, at):
         spec = _routes.ROUTE_TREE.get(self.route or '')
@@ -183,13 +184,33 @@ class RunRoute(Objective):
         depth = _routes.tierYards(spec['tier'])
         breaksAt = max(1, int(spec.get('breaksAt', 2)))
         rnd = field.tick + 1
-        if rnd < breaksAt:
-            return (field.los + depth * (rnd / breaksAt), self.stemY)
+        # ⚠️ HE RUNS THE STEM AT HIS OWN SPEED, NOT AT THE ROUTE'S. The target used to be
+        # `depth * (rnd / breaksAt)` -- a point paced so he arrives exactly on the authored
+        # break round -- which throttles him to a speed the route chose and never mentions
+        # the player. Measured, a receiver covers 5.62 to 6.56 yards a round; a short route
+        # allowed 3.35 (56% of his own pace) and a medium one 4.12, so he visibly crawled
+        # the first five yards and then took off once the break released him. Reported from
+        # the play viewer, with no defender near him.
+        #
+        # ⚠️ AND IT MADE SPEED IRRELEVANT ON THE ROUTE. Every receiver in the league reached
+        # his break on exactly the same round, because the pace was `depth / breaksAt` for
+        # everybody. The `seam` is the tell in the other direction: it demanded 9.00 yards a
+        # round, which nobody can run, so that receiver was permanently chasing a point he
+        # could never reach.
+        #
+        # ⚠️ SO THE BREAK IS A PLACE HE ARRIVES AT, NOT A ROUND THAT ARRIVES AT HIM.
+        # `breaksAt` is retained for the coverage ladder, which still counts checkpoints --
+        # and it is a fair approximation of the same geometry (depth divided by a typical
+        # pace lands within a round of every authored value), so the two do not diverge.
+        if self.brokeOn is None:
+            if a.x - field.los < depth - 0.25:
+                return (field.los + depth, self.stemY)
+            self.brokeOn = rnd
         inside = -1.0 if self.stemY > 0 else 1.0
         lateral = {'out': -inside, 'in': inside, 'across': inside * 1.4,
                    'back': 0.0, 'straight': 0.0}.get(spec.get('break'), 0.0)
         breakY = self.stemY + lateral * self.breakYards
-        beyond = max(0, rnd - breaksAt)
+        beyond = max(0, rnd - self.brokeOn)
         # ⚠️ `TIER_YARDS` ALREADY MEANS "WHERE THE BALL IS CAUGHT", so depth gained after
         # the break is on top of a number that already included it. At the old rates a
         # medium route breaking in was caught 13.7 yards downfield against its 8.25 tier,
