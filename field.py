@@ -202,6 +202,17 @@ CHASE_ASTERN_LOSS = 0.25
 TACKLE_PIVOT = 80.0
 TACKLE_AT_PIVOT = 0.84
 TACKLE_SWING = 0.011
+# ⚠️ CENTRED, NOT A PENALTY. The weights are chosen so an ORDINARY attempt still lands near
+# the old flat rate; what changes is that a good shot and a desperate one stop being the
+# same event. Sliding the whole band down would just make the defense worse.
+# ⚠️ THE BAND HAS TO BE CENTRED ON 1.0 OR IT IS A LEAGUE-WIDE NERF WEARING A MODEL. A first
+# pass ran 0.55 to 1.30, whose midpoint is 0.925 -- and the top is clipped at the 0.97
+# success cap besides -- so an ORDINARY attempt quietly got worse and the whole defense went
+# with it: scoring 40.4 -> 46.4 and passing yards 231 -> 259 on a change that was only
+# supposed to redistribute. Spread is the point; the mean is not.
+TACKLE_QUALITY_FLOOR = 0.68     # a dive from behind with nothing left
+TACKLE_QUALITY_CEILING = 1.45   # squared up, set, in his path
+TACKLE_LEVERAGE_WEIGHT = 0.6    # where he is matters more than how much tick he had
 BREAK_YARDS_BOUGHT = 2.5     # ground he gains shaking one off
 # ⚠️ BEING HIT COSTS MOMENTUM, and without it the play is BIMODAL: break one tackle and
 # nothing behind you can ever catch you again, so a broken tackle WAS a touchdown and 17.6%
@@ -239,7 +250,43 @@ BLOCK_SHED_SWING = 0.010
 BLOCK_MAX_TICKS = 3
 
 
-def _tackled(defenderRating, elusive, rng) -> bool:
+def tackleQuality(defenderPos, carrierPos, carrierVelocity, arrivalFraction) -> float:
+    """How good a shot at him this defender actually has. 1.0 is squared up and set.
+
+    ⚠️ ARRIVING IS NOT TACKLING (owner). Every attempt in the model was worth the same 84%
+    however it was earned -- a safety stepping up square into the hole and a corner diving
+    at a shoestring from directly astern rolled the identical die. The pass rush already
+    has this lesson written down one layer up ("ARRIVING IS A PRESSURE, NOT A SACK"); the
+    carrier never got it.
+
+    ⚠️ AND THIS IS WHERE THE TAIL COMES FROM. A flat rate makes a long run the product of a
+    16% coin flip landing three times, which is 0.4% and no distribution at all. Real
+    breakaways are a STRING OF POOR ATTEMPTS -- a man taking a bad angle, then a man
+    arriving with nothing left, then a corner reaching from behind -- and each of those is
+    a fact the field already knows. So the tail stops being luck and becomes a legible
+    sequence of misplays, which is the whole point of the engine.
+
+    Two terms, both already available at the point of contact:
+
+    LEVERAGE -- where he is relative to where the carrier is GOING. In front of him is a
+    tackle; beside him is a shot at one; directly behind him is a dive at his heels.
+
+    CONTROL -- how much of the tick he had left when he got there. Meeting the carrier
+    early means he is set and can wrap; arriving as the tick expires means he is lunging.
+    """
+    cx, cy = carrierPos
+    dx, dy = defenderPos[0] - cx, defenderPos[1] - cy
+    vx, vy = carrierVelocity
+    n = math.hypot(dx, dy)
+    vn = math.hypot(vx, vy)
+    align = 0.0 if (n < 1e-6 or vn < 1e-6) else (dx * vx + dy * vy) / (n * vn)
+    leverage = 0.5 + 0.5 * max(-1.0, min(1.0, align))
+    control = 1.0 - max(0.0, min(1.0, arrivalFraction))
+    raw = TACKLE_LEVERAGE_WEIGHT * leverage + (1.0 - TACKLE_LEVERAGE_WEIGHT) * control
+    return TACKLE_QUALITY_FLOOR + (TACKLE_QUALITY_CEILING - TACKLE_QUALITY_FLOOR) * raw
+
+
+def _tackled(defenderRating, elusive, rng, quality: float = 1.0) -> bool:
     """Does he bring him down, or does the carrier shake him off?
 
     ⚠️ `carrier` WAS A POSITION TUPLE AND THIS ASKED IT FOR AN ATTRIBUTE. The old signature
@@ -253,9 +300,9 @@ def _tackled(defenderRating, elusive, rng) -> bool:
     what brings a man down. It stays speed only because the pursuit list carries positions
     and speeds; a real tackling rating is a plumbing change at both call sites.
     """
-    chance = TACKLE_AT_PIVOT + (defenderRating - TACKLE_PIVOT) * TACKLE_SWING \
-        - (float(elusive) - TACKLE_PIVOT) * TACKLE_SWING
-    return rng.random() < max(0.25, min(0.97, chance))
+    chance = (TACKLE_AT_PIVOT + (defenderRating - TACKLE_PIVOT) * TACKLE_SWING
+              - (float(elusive) - TACKLE_PIVOT) * TACKLE_SWING) * float(quality)
+    return rng.random() < max(0.06, min(0.97, chance))
 
 
 def _blockAssignments(blockers, defenders, carrierPos, carrierVelocity, carrierSpeed, engaged):
@@ -410,7 +457,8 @@ def resolveCarrier(carrier, carrierSpeed, defenders, rng, maxTicks=40,
         if pos[0] - startYards >= goalLine:
             return goalLine, tick, None
         dpos, dspeed = defenders[who]
-        if _tackled(dspeed, elusiveness, rng):
+        shot = tackleQuality(dpos, tuple(pos), velocity, soonest)
+        if _tackled(dspeed, elusiveness, rng, quality=shot):
             return max(0.0, pos[0] - startYards), tick, who
         defenders[who] = ((pos[0] - BREAK_YARDS_BOUGHT, dpos[1]), dspeed)
         speed *= BREAK_SPEED_COST
