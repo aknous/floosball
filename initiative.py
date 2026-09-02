@@ -144,6 +144,11 @@ class PlayState:
         self.target = None
         self.openness = None
         self.sackedBy = None
+        # 'man' | 'zone' | 'match'. Match starts as zone and converts, so it is resolved
+        # as zone until the receiver enters an area and then as man -- which is exactly
+        # what `Zone.contains` answers.
+        self.coverageCall = str(defense.get('coverageType', 'man') or 'man').lower()
+        self.zoneCall = self.coverageCall in ('zone', 'match')
         self.pressured = False
         # ⚠️ PRESSURE IS A STATE OF THIS INSTANT, THE STAT IS A PROPERTY OF THE PLAY.
         # `pressured` latches -- a dropback where a rusher got home once is a pressured
@@ -254,12 +259,97 @@ class PlayState:
         # the front rushes, the named defenders cover their man and the safety plays deep.
         self.field.assignObjectives(
             routes={r['slot']: r.get('route', '') for r in self.receivers},
-            coverage={_COVER_BY_RECEIVER[r['slot']]: r['slot']
+            coverage=self._coverageJobs() if self.zoneCall else
+                     {_COVER_BY_RECEIVER[r['slot']]: r['slot']
                       for r in self.receivers
                       if r['slot'] in _COVER_BY_RECEIVER
                       and _COVER_BY_RECEIVER[r['slot']] not in self.blitzers
                       and self.field.get(_COVER_BY_RECEIVER[r['slot']]) is not None},
             dropDepth=dropbackDepth)
+
+
+    def _coverageJobs(self):
+        """Zone landmarks for whoever is not rushing.
+
+        ⚠️ HE PLAYS THE SPOT, NOT THE MAN, so the map is keyed by DEFENDER and its values
+        are places. `assignObjectives` has accepted this shape since it was written and
+        nothing had ever handed it one.
+        """
+        jobs = {}
+        for slot, (x, y) in ZONE_SPOTS.items():
+            if slot in self.blitzers or self.field.get(slot) is None:
+                continue
+            jobs[slot] = _fs.Zone(x=self.field.los + x, y=y,
+                                  radius=ZONE_RADIUS, label=slot)
+        return jobs
+
+
+def _zoneClaims(state):
+    """Pair every zone defender with at most ONE receiver, for this beat.
+
+    ⚠️ A DEFENDER COVERS ONE MAN AT A TIME, and asking each receiver for his nearest zone
+    independently does not say that -- it lets a single well-placed defender cover all four
+    receivers at once, which is four defenders doing sixteen defenders' work. Measured, zone
+    completed about 33% and the league fell to 54.5% on 3.5 interceptions a game, and moving
+    the zone landmarks around did not shift it a point because placement was never the
+    problem. This is the same global-pairing lesson the offensive line already paid for:
+    greedy per-actor choice leaves somebody unblocked, or in this case covers somebody
+    twice.
+
+    ⚠️ THE RECEIVER NOBODY CLAIMED IS OPEN, and that is what a zone hole IS. Four underneath
+    defenders cannot account for four receivers and the whole field; the man in the soft
+    spot is the one the coverage gave up on.
+    """
+    tick = state.field.tick
+    if getattr(state, '_zoneTick', None) == tick:
+        return state._zoneClaimCache
+    pairs = []
+    for slot, a in state.field.actors.items():
+        job = getattr(a, 'assignment', None)
+        if not isinstance(job, _fs.Zone):
+            continue
+        for r in state.receivers:
+            pos = state.field.get(r['slot'])
+            if pos is None:
+                continue
+            pairs.append((_cov.zoneSeparation((pos.x, pos.y), job.landmark, job.radius),
+                          slot, r['slot']))
+    pairs.sort(key=lambda t: t[0])
+    claims, takenD, takenR = {}, set(), set()
+    for sep, d, rslot in pairs:
+        if d in takenD or rslot in takenR:
+            continue
+        claims[rslot] = (sep, d)
+        takenD.add(d)
+        takenR.add(rslot)
+    state._zoneTick = tick
+    state._zoneClaimCache = claims
+    return claims
+
+
+def _zoneOpenness(state, receiver):
+    """How open a receiver is against an area, measured on the field.
+
+    ⚠️ THE RECEIVER'S QUICKNESS BUYS HIM NOTHING HERE. Man separation is a contest he can
+    win; a zone is a place, so what decides it is WHERE HE IS -- which is why this cannot be
+    expressed as a technique on the man ladder, and why standing in for zone with `OFF`
+    coverage ran completions to 71%.
+    """
+    if state.field.get(receiver['slot']) is None:
+        return None
+    claim = _zoneClaims(state).get(receiver['slot'])
+    if claim is None:
+        return 90.0                                       # nobody in the league has him
+    sep, _who = claim
+    # ⚠️ MATCH CONVERTS. Once he is INSIDE the area the defender plays him as a man, which
+    # is the one thing separating match from spot-drop zone -- so a receiver who settles in
+    # a zone stops being open just because he ran there.
+    if state.coverageCall == 'match' and sep <= 0.0:
+        return None                                       # fall through to the man ladder
+    d = state.defenders.get(receiver['slot'], {})
+    air = _routes.tierYards(_routes.routeSpec(receiver['route'])['tier'])
+    sep = _cov.separationAtCatch(sep, air, defenderClosing=d.get('closing', 1.0))
+    return _cov.opennessFrom(sep)
 
 
 def _resolveCoverage(state, receiver, checkpoint):
@@ -284,6 +374,10 @@ def _resolveCoverage(state, receiver, checkpoint):
         d = {'coverage': 78.0, 'physicality': 78.0, 'speed': actor.speed,
              'instinct': 78.0, 'technique': _cov.PRESS, 'readChance': 0.35, 'closing': 1.0}
         state.defenders[receiver['slot']] = d
+    if state.zoneCall:
+        o = _zoneOpenness(state, receiver)
+        if o is not None:
+            return o
     # ⚠️ THE JAM IS RESOLVED ONCE, ON THE FIRST ROUND, and it is the receiver's release —
     # not something re-rolled every beat.
     if not receiver['jamResolved']:
@@ -673,6 +767,34 @@ def _inStrideSpeed(receiver, sepAtCatch):
 # offensive one, QB->S, RB->LB, WR->CB, TE->DE — so the DE covering the TE is not a
 # scheme choice, it is who that player IS on the other side of the ball. The safety plays
 # deep help, which is why he lines up twelve yards off.
+
+# ⚠️ ZONE COVERAGE EXISTED AS A CLASS WITH NO CALLERS. `coverage.zoneSeparation` and
+# `field_state.Zone` were both written, `assignObjectives` already accepted a `Zone` job,
+# and nothing ever passed one -- so EVERY snap in the model was man coverage, including
+# the 41% the engine's own `getDefensiveScheme` calls as zone. Standing in for it with
+# `OFF` technique is not close: off is a man alignment that gives a flat six yards at every
+# checkpoint, so a zone call read as an unconditional gift and completions ran to 71%.
+#
+# ⚠️ A ZONE IS A PLACE THAT BECOMES A PERSON, which is why the separation is GEOMETRIC and
+# not a ladder: deep in his area the defender is on top of the throw, in the seam between
+# two areas nobody is, and the receiver's own quickness buys him nothing because there is
+# nobody to beat. That is the behavioural difference man coverage cannot express.
+#
+# ⚠️ THE SPOTS ARE PLACED AGAINST THE ACTUAL ALIGNMENT, and a first pass that was not left
+# the offense nowhere to throw: four areas of eight-yard radius clustered inside the numbers
+# covered the whole underneath field, zone completed about 33% and the league fell to 54.7%
+# on 3.34 interceptions a game. A zone that has no holes is not a zone, it is a wall. The
+# receivers line up at y = -18 / +16 / -6 with the back at +2, so the corners sit OUTSIDE
+# their men to funnel in and the two hooks sit between the inside receivers -- which is
+# where the soft spots come from.
+ZONE_SPOTS = {
+    'cb1': (11.0, -21.0),    # curl-flat, wide of the split
+    'cb2': (11.0, 19.0),     # curl-flat, wide of the split
+    'de': (7.0, -10.0),      # hook / curl, inside the end
+    'lb': (9.0, 7.0),        # hook, opposite
+}
+ZONE_RADIUS = 6.0
+
 _COVER_BY_RECEIVER = {'wr1': 'cb1', 'wr2': 'cb2', 'te': 'de', 'rb': 'lb'}
 
 # Which way a break carries a receiver laterally, as a share of a stride. 'straight' and

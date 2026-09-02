@@ -30,6 +30,9 @@ ZONE = 'zone'        # an area, not a man — the held action.
 # Where a defender starts, in yards of cushion.
 PRESS_CUSHION = 1.0
 OFF_CUSHION = 6.0
+OFF_CUSHION_CLOSE_PER_ROUND = 0.35
+ZONE_INSIDE_SCALE = 0.80       # separation for a receiver standing inside an area
+ZONE_SOFT_SPOT_CAP = 7.5       # the most a hole between two areas is ever worth  # how fast an off corner eats his own head start
 
 # ⚠️ THE JAM'S CURRENCY IS TIME, NOT SPEED. A won jam does not slow the receiver — it costs
 # him a ROUND, so his break arrives late and the quarterback's progression reaches that read
@@ -91,11 +94,22 @@ def manSeparation(route, checkpoint, receiverQuickness, defenderCoverage,
     the snap that later checkpoints merely reveal. A quicker receiver pulls away a little
     every round, a better defender claws it back, and the BREAK is where most of it is won.
     """
+    # ⚠️ AN OFF CORNER IS CLOSING THE CUSHION, NOT DONATING IT. The alignment is a head
+    # start measured at the SNAP, and it was being added to separation at every checkpoint
+    # as a flat term that never decayed -- so a corner who lined up six yards off was still
+    # six yards off when the ball arrived, on a three-yard slant. Measured in-engine once
+    # the press rate became realistic (26%, from a hardcoded 100%), completions ran to 71.0%
+    # against a real 65.0%: the old calibration was resting on half the league jamming.
+    # He closes toward press alignment as the route develops, and can never do better than
+    # a man who jammed at the line.
     cushion = (PRESS_CUSHION if technique == PRESS else OFF_CUSHION) + cushionPenalty
     live = max(0, checkpoint - jamRoundsLost)
     if live <= 0:
         return max(0.0, cushion - 0.5)                    # still fighting hands at the line
 
+    if technique != PRESS:
+        cushion = max(PRESS_CUSHION + cushionPenalty,
+                      cushion - OFF_CUSHION_CLOSE_PER_ROUND * live)
     sep = cushion + MIRROR_SWING * (receiverQuickness - defenderCoverage) * live
     peak = _routes.routeSpec(route)['breaksAt']
     if live >= peak:
@@ -115,11 +129,19 @@ def zoneSeparation(receiverPos, zoneCenter, zoneRadius=6.0):
     ⚠️ THE HELD ACTION, ENTIRELY. He does not cover a man — he waits, and reacts when
     somebody enters. Deep in his zone he is on top of the throw; in the seam between zones
     nobody is.
+
+    ⚠️ THE SCALE WAS NEVER MEASURED, because until zone coverage was wired this function
+    had NO CALLERS -- it was authored alongside `field_state.Zone` and left speculative. Live
+    on the 41% of snaps the engine calls as zone, the original 0.35 put a receiver standing
+    on a landmark under a yard from cover and one at the edge of the area under three, so
+    zone completed about 30% against man coverage's 70% and dragged the league to 53.6%.
+    Real zone concedes the underneath catch and rallies; it does not erase the throw.
     """
     d = _field.distance(receiverPos, zoneCenter)
     if d <= zoneRadius:
-        return max(0.0, d * 0.35)                         # he is right there
-    return min(6.0, (d - zoneRadius) * 0.9)               # the soft spot between zones
+        return max(0.0, d * ZONE_INSIDE_SCALE)            # he is right there
+    return min(ZONE_SOFT_SPOT_CAP,
+               (d - zoneRadius) * 0.9)                    # the soft spot between zones
 
 
 # ── The ball is in the air for rounds too ───────────────────────────────────

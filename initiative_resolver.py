@@ -139,6 +139,18 @@ class InitiativeResolver(_seam.PlayResolver):
         blitzers = self._blitzers(play, rushers)
         rushers = rushers + blitzers
 
+        # ⚠️ PRESS/OFF AND MAN/ZONE ARE ORTHOGONAL, AND FLATTENING THEM COST THE CATCH ITS
+        # SPACE. `coverage.py` speaks alignment -- press concedes nothing at the release
+        # (1.0 yard of cushion) and off keeps everything in front (6.0) -- while the engine
+        # speaks assignment, MAN / ZONE / MATCH. The resolver hardcoded `PRESS`, so every
+        # corner in the league jammed on every snap, which is not a coverage any defense
+        # plays: a zone corner BAILS, which is exactly what `OFF` describes.
+        #
+        # ⚠️ AND PRESS IS A CHOICE WITHIN MAN, NOT A SYNONYM FOR IT. Mapping MAN straight to
+        # press would put the league near 50% press against a real ~15-20% of snaps, so the
+        # roll goes through the defense's own `aggressiveness` -- a gambling secondary jams,
+        # a conservative one plays off, and neither is a constant.
+        technique = self._technique(play)
         coverage = {}
         for slot, coverer in (('wr1', d.get('wr1')), ('wr2', d.get('wr2')),
                               ('te', d.get('qb')), ('rb', d.get('rb'))):
@@ -153,8 +165,10 @@ class InitiativeResolver(_seam.PlayResolver):
                 'focus': getattr(a, 'focus', 78.0),
                 'speed': getattr(a, 'speed', 78.0),
                 'ballSkills': getattr(a, 'hands', 78.0),
-                'technique': _cov.PRESS, 'readChance': 0.35, 'closing': 1.0}
-        return {'rushers': rushers, 'coverage': coverage}
+                'technique': technique, 'readChance': 0.35, 'closing': 1.0}
+        cov = self._scheme(play)
+        cov = getattr(cov.get('coverageType'), 'value', 'man') if cov else 'man'
+        return {'rushers': rushers, 'coverage': coverage, 'coverageType': cov}
 
     @staticmethod
     def _passRush(attrs) -> float:
@@ -187,6 +201,25 @@ class InitiativeResolver(_seam.PlayResolver):
         except Exception:
             return 78.0
 
+
+
+    def _technique(self, play):
+        """Press or off, from what the defense actually called."""
+        import coverage as _cov
+        import gameplan as _gp
+        scheme = self._scheme(play)
+        cov = scheme.get('coverageType') if scheme else None
+        if cov is _gp.CoverageType.ZONE:
+            return _cov.OFF                     # a zone corner bails, by definition
+        g = getattr(play, 'game', None)
+        gp = None
+        if g is not None:
+            isHome = (g.offensiveTeam == g.homeTeam)
+            gp = g.awayDefGameplan if isHome else g.homeDefGameplan
+        aggr = float(getattr(gp, 'aggressiveness', 0.5) or 0.5)
+        # MATCH starts as zone and only converts, so it presses at half the rate man does.
+        rate = aggr * (0.5 if cov is _gp.CoverageType.MATCH else 1.0)
+        return _cov.PRESS if _random.random() < rate else _cov.OFF
 
     def _blitzers(self, play, front):
         """The extra rusher the defensive call sent, unblocked.
