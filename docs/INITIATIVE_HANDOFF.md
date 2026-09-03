@@ -110,9 +110,43 @@ profile QB accuracy means 76.7 against a compressed 80.7.
    carrier who is modelled as cutting.
 2. **Passing touchdowns / red-zone conversion.** See above.
 3. **The run model** (`initiative.resolveRun`, `field_state.assignRunObjectives`). Built and
-   measured but NOT wired in: ypc 4.34 against legacy's 4.48, stuffs 4.1% against 21%, 20+
-   runs 0.1% against 7%. The stuff rate can only be raised once there is a long tail to pay
-   for it, so it is downstream of item 1.
+   measured but NOT wired in. ypc **4.37** against legacy's 4.48 and a real 4.26 -- the MEAN
+   is right. What is wrong is the SHAPE, and the diagnosis below is solid even though three
+   attempts at fixing it all made things worse.
+
+   ⚠️ **THE DISTRIBUTION IS TWO SPIKES WITH NOTHING BETWEEN.** Measured over 3,000 carries:
+   68% are stopped in the line phase and **88% of those land between 1 and 3 yards**
+   (p50 1.9); the other 32% get through and start the open field at **7.15 yards** for a
+   p50 of 9.3. Essentially nothing in the league gains 4, 5 or 6 yards, which is most of
+   football. Stuffs are 4.5% against a real ~18%; 20+ runs are 0.1% against a real ~2.5%.
+
+   ⚠️ **AND THE OPEN FIELD IS NOT THE PROBLEM.** When a carry reaches `resolveCarrier` it is
+   in a BETTER spot than a catch is -- 6.2 free pursuers against 9.0, nearest at 4.1 yards
+   against 2.6 -- and gains about 2.6 yards, comparable to a catch's 3.77 over a shorter
+   field. The line phase is what swallows the run.
+
+   ⚠️ **THE CAUSE IS SAMPLING, NOT TUNING.** A tick is 0.75s and the back covers four to six
+   yards in it, so his position is only ever sampled at the mesh (-2.2), the line (~+2) and
+   clear (~+7). Every stopped run is stopped on the mesh-to-line tick -- by the next tick the
+   front is behind him -- so a carry is either caught crossing the line or clean away, and
+   the handoff at 7 skips the 4-6 band entirely.
+
+   ⚠️ **THREE FIXES TRIED, ALL WORSE. Do not repeat them:**
+   - *Interpolating contact to CLOSEST APPROACH.* Closest approach is the deepest point of
+     the pass and can fall while the carrier is still behind the line: 48% of carries landed
+     at exactly 0 and ypc fell 4.37 -> **1.24**.
+   - *Interpolating the through-the-line crossing.* Pins every clean run to exactly the
+     threshold, replacing one spike with another.
+   - *Solving FIRST CONTACT properly (smallest t where the gap reaches tackle radius).* The
+     mathematics is right, but its "already inside reach at the top of the tick" case fires
+     constantly at the mesh and stops him at his PREVIOUS position: stuffs went to **57%**
+     and p50 to **-0.5**. Handing off earlier (0.5 to 5.0 yards) did not rescue it.
+
+   The lever that has not been tried is **resolution**: the line is where a carry is decided
+   and it may simply need finer time steps than the open field. `FieldState.advance` already
+   takes a per-slot `fractions` argument, so half-ticks are reachable -- but `field.tick`
+   drives the mesh, the gap read and the route breaks, so the tick COUNT cannot change
+   without re-basing those. That is the next thing to think about, not another interpolation.
 4. **Kicks** — not started. Its own model.
 5. **Group 5 telemetry** — `FLOOS_PLAY_TELEMETRY=/path.jsonl` dumps one row per dropback
    (outcome, coverage call, openness, air, YAC, moves). Off unless set. It is how items 1-3
