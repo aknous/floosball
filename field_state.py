@@ -547,6 +547,13 @@ class Actor:
     # (`floosball_game.py:16512`, `linePower`), which is exactly the moment the run model
     # here was losing.
     blocking: float = 80.0
+    # ⚠️ `vision` IS WHAT A BACK READS A HOLE WITH, and `daylightLane`'s own docstring said so
+    # while its code read `instinct`. Not a flat default like `blocking` was -- vision is
+    # `(discipline + instinct + focus) / 3`, so instinct was a third of the right answer and
+    # correlated with the rest -- but production runs the gap read off `vision` explicitly
+    # ("RB selects gap based on vision and discipline", `floosball_game.py` STAGE 2), and a
+    # docstring naming one attribute over code reading another is the shape that hides these.
+    vision: float = 80.0
     currentSpeed: float = 0.0                # yards per second, ramps toward top
 
     @property
@@ -1001,7 +1008,7 @@ def daylightLane(field, carrier, calledGap: str = '') -> float:
     Clearance has to BUY the deviation.
     """
     home = GAPS.get(calledGap, carrier.y)
-    sight = max(0.0, min(1.0, (float(getattr(carrier, 'instinct', 80.0)) - 60.0) / 40.0))
+    sight = max(0.0, min(1.0, (float(getattr(carrier, 'vision', 80.0)) - 60.0) / 40.0))
     best, bestScore = home, -1e9
     for off in DAYLIGHT_LANES:
         laneY = carrier.y + off
@@ -1400,7 +1407,8 @@ class FieldState:
                                       tackling=a.get('tackling', a.get('power', 80.0)),
                                       discipline=a.get('discipline', 80.0),
                                       instinct=a.get('instinct', 80.0),
-                                      blocking=a.get('blocking', 80.0))
+                                      blocking=a.get('blocking', 80.0),
+                                      vision=a.get('vision', a.get('instinct', 80.0)))
         for slot, (dx, dy) in DEFENSE_ALIGNMENT.items():
             if slot in techniques:
                 dx = CORNER_DEPTH_BY_TECHNIQUE.get(techniques[slot], dx)
@@ -1414,7 +1422,8 @@ class FieldState:
                                       tackling=a.get('tackling', a.get('power', 80.0)),
                                       discipline=a.get('discipline', 80.0),
                                       instinct=a.get('instinct', 80.0),
-                                      blocking=a.get('blocking', 80.0))
+                                      blocking=a.get('blocking', 80.0),
+                                      vision=a.get('vision', a.get('instinct', 80.0)))
             # ⚠️ WHO IS IN THE FRONT IS AN ALIGNMENT FACT, decided once at the snap. Read
             # from live position instead, a blitzing linebacker becomes "on the line" the
             # moment he crosses into the band — and the line's lane pairing then absorbs

@@ -13,6 +13,13 @@ nor the real tail and ranked candidates differently".
 longest run of 13; real rosters give ypc 4.26 -- football's own number -- and a longest of
 29. A model that looks like it has no long tail may simply have no players.
 
+⚠️ ONE SEED IS NOT A MEASUREMENT. Across ten seeds of 3,000 carries each, ypc has a standard
+deviation of 0.21 (range 3.91 to 4.58), stuffs 0.90 points and the 4-6 yard band 0.31. So a
+ypc difference under about 0.4 between two single-seed runs is NOISE, and several reported
+during this build were exactly that. Average several seeds before believing a mean has moved;
+`CLAUDE.md` records the same trap costing a confident +2.09 pts/game on a change that may have
+done nothing to scoring.
+
 ⚠️ AND IT SHOWS WHAT DOES NOT VARY. The back's depth at each turn has a standard deviation
 of 0.04, 0.37 and 0.78 yards over 3,000 real carries, so a carry is still largely decided by
 WHICH TURN he is contacted on: turn 2 is about a yard, turn 3 about six. That is where the
@@ -40,7 +47,8 @@ def carry(rng):
                           # of the line contest on every carry; the harness was handing over
                           # agility and power and letting `blocking` default to 80, so every
                           # tight end in the league blocked identically.
-                          'blocking': g(p,'blocking')}
+                          'blocking': g(p,'blocking'),
+                          'vision': g(p,'vision')}
         offSpeeds[slot] = g(p,'speed')
     # the line: nameless, league average, with real spread on the blocking attribute
     for slot in FS.OFFENSE_LINE:
