@@ -187,6 +187,46 @@ profile QB accuracy means 76.7 against a compressed 80.7.
 
 ---
 
+## 3b. The architectural question, which is now the biggest one
+
+⚠️ **THERE ARE TWO MOVEMENT MODELS AND A PLAY IS HANDED FROM ONE TO THE OTHER MID-SNAP.**
+`field_state` resolves the play until the carrier clears the line, then `field.resolveCarrier`
+finishes it. Nothing requires this. It is historical: `resolveCarrier` was written first, for
+yards after the catch, and the run model reused it rather than teaching the field to finish a
+play.
+
+⚠️ **THE SECOND WORLD IS STRICTLY POORER, AND EVERY BUG FOUND IN IT CAME FROM THAT.** In
+`resolveCarrier` a defender is a `(pos, speed)` tuple, a blocker is `(pos, rating, speed)`,
+and the carrier is a coordinate pair plus two scalars. In `field_state` an actor carries
+slot, side, position, velocity, speed, currentSpeed, agility, power, tackling, discipline,
+instinct, creativity, xFactor, an objective, an assignment and its engagement. So:
+
+| bug | cause |
+|---|---|
+| a defender's tackling ability was his forty time | the pursuit list had no tackling |
+| every carrier in the league broke tackles at exactly 80 | `elusiveness` read off a coordinate tuple |
+| the carrier's velocity is a fiction (dead downfield, full stride) | there is no real actor to ask |
+| `passRush` / `coverage` silent defaults | same family, same cause |
+
+None of those are expressible in `field_state`, because there an actor IS a player.
+
+⚠️ **AND THE SEAM IS VISIBLE IN THE PLAY.** The viewer shows a turn at the boundary that
+gains nothing -- the back is handed over at the same position he already occupied. Worse,
+that boundary is one of the two sample points the run's bimodal distribution is made of: a
+carry is decided by whether contact happens before or after it.
+
+**What unification needs.** `field_state` already has `PursueBall`, which chases the carrier
+and anticipates his velocity. What has to move in from `field.py` is the CONTEST: `tackleQuality`
+(leverage and control), `_tackled`, `electMove` and the break, plus a terminating condition.
+Those are functions over positions and attributes, not state, so they port directly -- and on
+the other side they get real players instead of tuples for free.
+
+⚠️ **IT DISSOLVES SEVERAL OPEN ITEMS RATHER THAN ADDING ONE.** The dead turn, the seam as a
+sample point, the impoverished pursuit, and the fact that a run's tail and a catch's YAC are
+currently improved separately even though they are the same event.
+
+---
+
 ## 4. Things not to re-derive
 
 - ⚠️ `PASS_DEPTH_MEANS` **is a fit to production's own tier mix**, not a property of
