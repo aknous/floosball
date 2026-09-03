@@ -418,6 +418,93 @@ trap producing a confident +2.09 pts/game for a change that may have done nothin
 both effectively ON TARGET. The 4-6 yard band at 5.6 ± 0.3% against ~17% is the one gap far
 outside the noise, and the only thing left worth chasing.**
 
+## 3i. ⚠️ THE MOVEMENT MODEL COVERS DOUBLE THE CORRECT DISTANCE WHILE ACCELERATING
+
+**This is the biggest open item in the engine and it is NOT fixed. Read this before tuning
+anything.** Found 2026-09-03 from the owner's question — *"maybe it's how quickly the runner is
+able to move through the line"* — which is exactly what it is.
+
+`Actor.moveToward` computes:
+
+```python
+self.currentSpeed = min(self.topSpeed, self.currentSpeed + accel * seconds)
+step = self.currentSpeed * seconds                 # the WHOLE tick at the END speed
+```
+
+Distance under constant acceleration is `v0*t + 0.5*a*t²`. This is `(v0 + a*t)*t`, i.e.
+`v0*t + a*t²` — **the acceleration term counted twice**. At league-average burst
+(a = 5.75 yd/s², t = 0.75s) a player starting from rest covers **3.23 yards where physics
+gives 1.62. Exactly double.** The SPEED trajectory is correct; only distance is wrong, so
+time-to-top-speed (1.39s) is right and nothing looks obviously broken.
+
+⚠️ **IT LANDS HARDEST ON THE RUN**, because `MESH_SPEED_KEPT` (0.35) deliberately puts the back
+near a standstill at the handoff — so the tick that decides the carry is the one most
+over-counted. Measured, his depth is sampled at **-2.21, +1.87, +8.56, +16.31** against a
+defense standing at **1.5 (line), 4.5 (linebacker), 6.0 (corner), 12.0 (safety)**. He clears the
+linebacker AND the corner in one step and the safety in the next. **Two of the three levels of
+the defense are never a tick he has to survive**, which is the entire cause of the shape below.
+
+⚠️ **AND THAT SHAPE IS THE RUN GAME'S REAL DEFECT.** Over 15,000 carries:
+
+| gain | share |
+|---|---|
+| loss | 16.3% |
+| 0 | 13.6% |
+| **1** | **34.0%** |
+| **2** | **21.0%** |
+| 3 | 2.8% |
+| 4 | 4.0% |
+| 5-7 | 3.6% |
+| 8-14 | 0.8% |
+| **15-19** | **0.0%** |
+| **20+** | **3.8%** |
+
+A gap at 15-19 with a clump above it is not a tail, it is a **separate event**: **504 of those
+575 long carries land at exactly 75 yards**, the length of the drawn field, for a mean gain of
+72.1. So a carry is *1-2 yards or a touchdown*.
+
+⚠️ **AND IT MEANS THE ypc IS RIGHT FOR THE WRONG REASON, WHICH FOOLED THIS SESSION.** **66% of
+all rushing yards come from 3.8% of carries; excluding them the league averages 1.49 yards a
+carry.** The reported 4.17 ± 0.21 against a real 4.26 is the average of a 1.5-yard grind and a
+3.4% house-call rate. ⚠️ Do not read the mean as calibration — the same lesson the sack curve
+already cost this project ("TUNE AGAINST THE SPREAD, NEVER THE MEAN").
+
+⚠️ **THE ESCAPE IS TOTAL.** On carries reaching 20+, the nearest UNBLOCKED defender sits at 3.83
+yards at turn 3 and the gap **grows every single turn thereafter** — 4.45, 4.76, 4.91, 5.11,
+5.26, 5.41, 5.61, 5.85 — with all nine defenders free and none closing. Of carries that take
+contact and still gain more than two yards, **10% go 20+ and 9% score**: breaking one tackle is
+escaping, because the front sits in one plane and a beaten defender is shoved 2.5 yards behind.
+
+### Why it is not fixed here
+
+⚠️ **FIXING IT INVALIDATES EVERY CONSTANT IN THE ENGINE, RUN AND PASS.** It was built, measured
+and REVERTED. With the trapezoid (`step = 0.5*(v0+v1)*seconds`, exact for constant
+acceleration):
+
+- the back is finally sampled at all three levels (-3.02, -0.46, +5.10, +12.39) and the middle
+  of the distribution starts to fill — 2/3/4/5-yard gains went 21/2.8/4.0/1.6% to 4.5/5.1/6.6/2.6%;
+- but **losses went to 64%**, because `CONTEST_RADIUS` 2.6 was raised to compensate for a
+  defense that could not catch a carrier moving at double speed;
+- and **the passing model regressed**: sacks 7.05% → 4.28% (target 7.0), pressure 31.3% → 44.4%,
+  pressure-to-sack 21.9% → 9.7% (target 20). YAC and completion% actually improved slightly.
+
+⚠️ **THERE IS NO CHEAP COMPENSATION.** Doubling the acceleration constants restores the distance
+and halves time-to-top-speed to 0.70s, which is not a human. The re-tune is real work:
+`CONTEST_RADIUS`, `SHED_ADVANTAGE`, `RUN_SHED_ADVANTAGE`, `BLOCK_DECAY_PER_TICK`,
+`MESH_SPEED_KEPT` and the passing calibration all move together. **Do it as one deliberate
+piece, against the spread and not the mean.**
+
+⚠️ **AND CONGESTION IS THE SECOND HALF OF IT** (owner: *"there should be a limit to how fast and
+therefore how far a runner can move based on how congested the line is"*). `trafficFraction`
+reuses `laneClearance`, which **skips blocked defenders** — right for deciding WHERE the hole is
+("a blocked man is not in the hole"), wrong for deciding HOW FAST, since a blocked defender and
+the lineman holding him are two bodies in a pile you still run around. It also ignores the
+carrier's own blockers. ⚠️ **A first attempt (`bodyClearance`, all bodies, 6-yard reach)
+reproduced a failure `trafficFraction`'s own docstring predicts** — counting the whole front
+slows him from the snap and *"ypc went to -0.12 with 70% stuffs"*; measured 68.4% losses. The
+insight is right and the range must be SHORT: bodies he is running into, not the front he is
+reading.
+
 ## 3c. How to measure it, because the instruments lie in specific ways
 
 - **`realroster_check.py`** (passing) and **`realrun_check.py`** (running) are the rate
