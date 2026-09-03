@@ -475,35 +475,66 @@ yards at turn 3 and the gap **grows every single turn thereafter** — 4.45, 4.7
 contact and still gain more than two yards, **10% go 20+ and 9% score**: breaking one tackle is
 escaping, because the front sits in one plane and a beaten defender is shoved 2.5 yards behind.
 
-### Why it is not fixed here
+### Attempted 2026-09-03, REVERTED — and here is the specification it produced
 
-⚠️ **FIXING IT INVALIDATES EVERY CONSTANT IN THE ENGINE, RUN AND PASS.** It was built, measured
-and REVERTED. With the trapezoid (`step = 0.5*(v0+v1)*seconds`, exact for constant
-acceleration):
+⚠️ **THE RE-TUNE WAS RUN AND IT IS BIGGER THAN THE RUN GAME.** Everything below is measured;
+the next attempt should start from it rather than rediscovering it. **The unit suites are the
+specification** — nine failures across three files named four separate subsystems, and each is
+a distinct piece of work.
 
-- the back is finally sampled at all three levels (-3.02, -0.46, +5.10, +12.39) and the middle
-  of the distribution starts to fill — 2/3/4/5-yard gains went 21/2.8/4.0/1.6% to 4.5/5.1/6.6/2.6%;
-- but **losses went to 64%**, because `CONTEST_RADIUS` 2.6 was raised to compensate for a
-  defense that could not catch a carrier moving at double speed;
-- and **the passing model regressed**: sacks 7.05% → 4.28% (target 7.0), pressure 31.3% → 44.4%,
-  pressure-to-sack 21.9% → 9.7% (target 20). YAC and completion% actually improved slightly.
+**1. The pass rush — SOLVED, and the fix is derivable rather than fitted.**
+`ARRIVAL_YARDS` **1.5 → 1.9**. ⚠️ Re-derived against the engine's OWN body: `BODY_RADIUS` is
+1.1, so two players are in contact when their centres are within ~2.2 yards — **1.5 was tighter
+than the model's own notion of a body**, and it only ever worked because everyone overshot into
+it. ⚠️ `POCKET_FLOOR` is NOT the lever (it saturates below 2.2, no effect) and neither is
+`SHED_ADVANTAGE` (18 buys sacks by making everything a pressure: 63.9%). With 1.9 the rates
+land: **sack 7.17% / pressure 34.6% / pressure-to-sack 20.7% / YAC 4.75**, all on target and
+YAC better than the 4.85 before.
 
-⚠️ **THERE IS NO CHEAP COMPENSATION.** Doubling the acceleration constants restores the distance
-and halves time-to-top-speed to 0.70s, which is not a human. The re-tune is real work:
-`CONTEST_RADIUS`, `SHED_ADVANTAGE`, `RUN_SHED_ADVANTAGE`, `BLOCK_DECAY_PER_TICK`,
-`MESH_SPEED_KEPT` and the passing calibration all move together. **Do it as one deliberate
-piece, against the spread and not the mean.**
+**2. The pocket clock — SOLVED SEPARATELY.** `BLOCK_DECAY_PER_TICK` **7.0 → 13.0** restores
+`test_pocket`'s even-front clock to **5.25s** (spec 3.0-6.0); at 7.0 it runs to **9.0s** because
+a shedding rusher covers half the ground he used to. ⚠️ **IT DOES NOT RESTORE SACKS ON ITS OWN**
+— at decay 13 with the old radius, sacks are still 3.58% and pressure-to-sack 6.8%. The clock
+and the arrival radius are independent and both are needed.
 
-⚠️ **AND CONGESTION IS THE SECOND HALF OF IT** (owner: *"there should be a limit to how fast and
-therefore how far a runner can move based on how congested the line is"*). `trafficFraction`
-reuses `laneClearance`, which **skips blocked defenders** — right for deciding WHERE the hole is
-("a blocked man is not in the hole"), wrong for deciding HOW FAST, since a blocked defender and
-the lineman holding him are two bodies in a pile you still run around. It also ignores the
-carrier's own blockers. ⚠️ **A first attempt (`bodyClearance`, all bodies, 6-yard reach)
-reproduced a failure `trafficFraction`'s own docstring predicts** — counting the whole front
-slows him from the snap and *"ypc went to -0.12 with 70% stuffs"*; measured 68.4% losses. The
-insight is right and the range must be SHORT: bodies he is running into, not the front he is
-reading.
+**3. ⚠️ PRESSURE % IS UNRESOLVED AND MAY BE A PLAY-LENGTH ARTIFACT.** Holding the design's
+`DISRUPT_YARDS` at 2.4 leaves pressure at **45-50% against a real 35%**. Setting it equal to
+`ARRIVAL_YARDS` fixes the rate but **breaks `testMostPressureNeverReachesHim`**, which asserts
+disruption and arrival are distinct events — that test is the design intent and must not be
+overridden. `pressure` counts PLAYS where anyone came within the radius at any round, so slower
+movement may simply mean more rounds per play. **Measure rounds-per-play before touching the
+radius.**
+
+**4. Man coverage and zone discipline — NOT STARTED.** `test_field_state` fails on three
+separate assertions: a faster receiver stops buying separation (1.91 vs 1.99), off coverage
+gives up 4.38 yards against a 3.0 bar, and the safety abandons his zone with nobody in it. All
+three are movement-distance consequences and none was touched.
+
+**5. The run — needs a structural change, not a constant.** With honest kinematics the back is
+finally sampled at all three levels of the defense (-3.02, -0.46, +5.10, +12.39) and the
+distribution genuinely improves — the 1-2 yard spike halves (48% → 31%) and the 3-9 band nearly
+triples (11% → 30%). ⚠️ But **losses plateau at 25-27% against a real 11% at EVERY combination
+of `CONTEST_RADIUS` (1.1-3.4) and `MESH_SPEED_KEPT` (0.35-1.0)** — that floor is the front
+penetrating, and neither lever reaches it. ⚠️ `MESH_SPEED_KEPT` **0.35 → 0.85** is nonetheless
+required and is derivable: the multiplier is not "how gathered is he" but "how gathered given
+how fast he can get going again", and re-acceleration now covers half the ground, so the old
+number is twice the penalty it was tuned to be. At 0.35 the back cannot reach the line at all
+(losses 63.5%).
+
+**6. ⚠️ AND THE DEEP SAFETY IS THE PIECE THAT ONLY WORKS ONCE KINEMATICS ARE HONEST.** A
+`LastLine` objective (pursue, but never surrender depth until the ball comes to your cushion)
+measured **byte-identical to no change under the old movement** — everyone overshot regardless.
+With correct kinematics it is what **creates the 10-19 yard band, which had been empty at every
+setting ever tried**: 0.3% → **8.1%** at a 10-yard cushion, against a real ~9%. Two deep
+safeties take house calls 8.89% → **4.76%** and the non-explosive average to **3.58** against a
+real ~3.9. ⚠️ House calls still do not reach 0.15%, because one deep defender cannot cover a
+53-yard field — **which is the density question in 3d, now with a mechanism rather than a
+hunch.**
+
+⚠️ **DO IT IN THIS ORDER**: pass rush radius → pocket clock → rounds-per-play (to settle
+pressure%) → coverage and zone → run constants → `LastLine` → the density decision. Landing the
+run first was tried and is wasted work: its constants move again once the pocket and coverage
+are re-derived.
 
 ## 3j. The secondary collapses the line — there is no second layer
 
