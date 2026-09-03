@@ -675,7 +675,26 @@ REACTION_SECONDS = 0.22
 # ⚠️ AND THE HANDOFF WAS VISIBLE IN THE PLAY. The viewer showed a turn at the boundary that
 # gained nothing -- the carrier passed across at the position he already occupied -- and that
 # boundary was one of the two sample points the run's bimodal distribution was made of.
-CONTEST_RADIUS = 1.2             # close enough to bring him down
+# ⚠️ REACH STANDS IN FOR THE TWO MEN WHO ARE NOT ON THE FIELD (owner, 2026-09-03: "loosen
+# what is required for a tackle, make it almost like flag football"). Floosball fields nine
+# defenders on a field sized for eleven -- one linebacker and one safety where football has
+# three and two -- so a defender here has to account for more ground than a real one does.
+# Widening what counts as a tackle is the same compensation as adding bodies, applied to
+# space instead of personnel, and it costs nothing in the metagame: an added defender would
+# be nameless scenery whose tackles credit nobody, and measured, two of them took the
+# uncredited share of run tackles from 16.2% to 28.7%.
+#
+# ⚠️ IT IS THE TAILS CONTROL AND ONLY THE TAILS CONTROL. Measured across 1.2 to 4.2, it moves
+# stuffs 12.3% -> 86.5% and twenty-plus runs 8.8% -> 0.1%, and at 2.4-2.8 both land on
+# football's own numbers -- while the MEDIAN sat at 0.3 yards at every single setting. Reach
+# decides how carries end, not how the middle of the distribution is shaped; that was the
+# lead block, and the two are independent.
+#
+# ⚠️ NARROWING THE FIELD IS THE SAME IDEA AND DOES NOT WORK. Pulling the perimeter in to 55%
+# of its width moved ypc 7.01 -> 5.89 and made the 4-6 band WORSE (4.2% -> 1.6%), because the
+# corners were never in the run: they make 1-4% of tackles at full width and the carry is
+# decided in the box, where narrowing changes no geometry at all.
+CONTEST_RADIUS = 2.6             # close enough to bring him down
 TACKLE_AT_EVEN = 0.84            # a squared-up, ordinary tackler
 TACKLE_SWING = 0.011             # per point of tackling minus elusiveness
 TACKLE_QUALITY_FLOOR = 0.68      # a dive from behind with nothing left
@@ -845,6 +864,25 @@ MESH_SPEED_KEPT = 0.35           # a back takes the ball gathered, not at a spri
 BLOCK_PAIR_SHARE = 0.7           # how much of the push the blocker gives up too
 RUN_LINE_TICKS = 6               # ticks of line phase before the open field takes over
 RUN_THROUGH_YARDS = 3.0          # past the line of scrimmage counts as through it
+
+# ⚠️ THE OFFENSE HAD ONE ALIGNMENT FOR EVERY PLAY IN FOOTBALL (owner, 2026-09-03: "maybe we
+# can have a formation that uses the TE as a lead blocker on up the middle runs"). A tight
+# end attached at y=-6.0 is nine yards from a linebacker aligned at (+4.5, +2.0), and a carry
+# is decided 1.5 seconds after the snap -- so on an inside run he could not arrive, whatever
+# he was assigned to do. He is now offset into the backfield ahead of the ball and leads
+# through the hole, which is what a lead blocker IS and is the reason the position exists.
+#
+# ⚠️ INSIDE RUNS ONLY. On an outside run the same man is a kick-out blocker on the edge and
+# his attached alignment is already the right one; moving him into the backfield there takes
+# him away from the block the play actually needs.
+#
+# ⚠️ IT DOES NOT TELEGRAPH, AND ON A REAL FIELD IT WOULD. A defense reads formation and this
+# one cannot, so the offense gets the alignment without paying the tell. That is a known
+# simplification, not an oversight -- if the defense ever reads formation, this is the first
+# thing it should read.
+LEAD_BACK_DEPTH = 2.2            # how far behind the line he sets, ahead of the carrier
+LEAD_BACK_GAP_SHARE = 0.5        # how far toward the hole he offsets before the snap
+INSIDE_GAPS = ('B-left', 'B-right', 'C-left', 'C-right')
 
 
 @dataclass
@@ -1373,6 +1411,12 @@ class FieldState:
         handoff happens.
         """
         gapY = GAPS.get(gap, 0.0)
+        # The formation is part of the play call: on an inside run the tight end sets in the
+        # backfield and leads through the hole rather than climbing across the formation.
+        te = self.get('te')
+        if te is not None and gap in INSIDE_GAPS:
+            te.x = self.los - LEAD_BACK_DEPTH
+            te.y = gapY * LEAD_BACK_GAP_SHARE
         for slot, a in self.actors.items():
             if a.side == OFFENSE:
                 if slot == carrier:
@@ -1530,6 +1574,7 @@ class FieldState:
                          else max(a.x, mark.x + MAN_CUSHION_YARDS))
                 a.moveToward((lateX, mark.y), rest)
                 a.x, a.y = clampToField(a.pos)
+        self._engageLeadBlocks()
         self.tick += 1
         return self
 
@@ -1570,20 +1615,6 @@ class FieldState:
         blockers = sorted((a for a in self.actors.values()
                            if a.slot in OFFENSE_LINE and a.engagedWith is None),
                           key=lambda a: a.y)
-        # ⚠️ A LEAD BLOCKER ENGAGES TOO, and outside the lane pairing. `_pairTheLine` sorts
-        # the FRONT by lane, which is right for five-on-five and wrong for a tight end
-        # climbing to a linebacker -- he is not in the lane order and his man is not on the
-        # line. He picks his own and engages on contact, the way a back picks up a blitzer.
-        for b in self.actors.values():
-            if not isinstance(b.objective, LeadBlock) or b.engagedWith is not None:
-                continue
-            d = self.actors.get(b.objective.committed or '')
-            if d is None or d.engagedWith is not None:
-                continue
-            if _field.distance(b.pos, d.pos) <= ENGAGE_RADIUS * 2.0:
-                b.engagedWith, d.engagedWith = d.slot, b.slot
-                b.engagedTicks = d.engagedTicks = 0
-                b.blockRoll = d.blockRoll = self._blockRoll()
         # ⚠️ ONLY THE MEN ON THE LINE. A blitzing linebacker starts several yards deep, so
         # including him in the lane sort slots him between two down linemen and displaces
         # one of them off the board entirely — measured, the backside tackle blocked
@@ -1610,6 +1641,41 @@ class FieldState:
                 b.engagedWith, r.engagedWith = r.slot, b.slot
                 b.engagedTicks = r.engagedTicks = 0
                 b.blockRoll = r.blockRoll = self._blockRoll()
+
+    def _engageLeadBlocks(self):
+        """A climbing blocker takes hold of his man, tested AFTER everyone has moved.
+
+        ⚠️ IT RAN BEFORE MOVEMENT AND ASKED THE WRONG QUESTION AT THE WRONG MOMENT. A tick is
+        0.75s and a blocker climbing to the second level covers four yards in it, so testing
+        whether the two happened to END a tick within reach of each other is the knife edge
+        this file warns about everywhere else -- and it was the last place still doing it.
+        Measured over 600 carries, the tight end was inside the radius at the BOUNDARY on
+        53.4% of ticks and passed inside it DURING the tick on 79.2%; at the tick the play is
+        decided his mean boundary distance was 2.48 yards against a 2.40 radius, so he was
+        missing by a tenth of a yard, systematically, on every carry in the league.
+
+        ⚠️ AND IT IS WHY THE LINEBACKER WAS FREE ON 427 OF 427 TACKLES HE MADE. With no
+        second-level block ever forming, 53% of all carries ended on one collision whose p10
+        and p90 were two tenths of a yard apart -- a spike that tight is a geometry, not a
+        distribution, and it is the whole of the missing middle of the run game.
+
+        ⚠️ AFTER MOVEMENT, NOT BEFORE. `vx`/`vy` are the step just taken, so run here the
+        segment is this tick's; run from `_resolveEngagements` it is the previous tick's,
+        which is the same stale answer one turn late. Measured, that ordering alone left the
+        backer free on 430 of 430.
+        """
+        for b in list(self.actors.values()):
+            if not isinstance(b.objective, LeadBlock) or b.engagedWith is not None:
+                continue
+            d = self.actors.get(b.objective.committed or '')
+            if d is None or d.engagedWith is not None:
+                continue
+            near, _when = closestApproach((b.x - b.vx, b.y - b.vy), b.pos,
+                                          (d.x - d.vx, d.y - d.vy), d.pos)
+            if near <= ENGAGE_RADIUS * 2.0:
+                b.engagedWith, d.engagedWith = d.slot, b.slot
+                b.engagedTicks = d.engagedTicks = 0
+                b.blockRoll = d.blockRoll = self._blockRoll()
 
     def _blockRoll(self) -> float:
         """This engagement's luck, in rating points. Zero without an rng."""

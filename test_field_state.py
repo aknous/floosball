@@ -349,5 +349,73 @@ class TheSecondLevelIsAccountedFor(unittest.TestCase):
                                 f'the backer is chasing into the backfield: {t}')
 
 
+class TheLeadBlockActuallyHappens(unittest.TestCase):
+    """⚠️ THE LINEBACKER WAS FREE ON 427 OF 427 TACKLES HE MADE, which is what put 53% of all
+    carries on one collision whose p10 and p90 were two tenths of a yard apart. Two causes,
+    both pinned here: he was tested at the wrong MOMENT, and the man assigned to him was
+    aligned somewhere he could not get back from."""
+
+    def _field(self, gap='B-right'):
+        f = FS.FieldState(30.0).align()
+        f.assignRunObjectives(gap=gap, carrier='rb')
+        return f
+
+    def testTheTightEndLeadsOnAnInsideRun(self):
+        """⚠️ Attached at y=-6.0 he is nine yards from a linebacker at (+4.5, +2.0) and the
+        carry is decided 1.5s after the snap, so he could not arrive whatever he was assigned
+        to do. Measured, moving him into the backfield took the share of the backer's tackles
+        made while BLOCKED from 0.3% to 32%."""
+        f = self._field('B-right')
+        te = f.get('te')
+        self.assertLess(abs(te.x - (f.los - FS.LEAD_BACK_DEPTH)), 1e-6,
+                        'the tight end is not in the backfield on an inside run')
+        self.assertLess(abs(te.y), abs(FS.GAPS['B-right']) + 0.01,
+                        'he is not offset toward the hole')
+
+    def testHeStaysAttachedOnAnOutsideRun(self):
+        """⚠️ On an outside run the same man is the kick-out blocker on the edge, and his
+        attached alignment is already the right one. Moving him into the backfield there
+        takes him away from the block the play needs."""
+        f = self._field('D-left')
+        self.assertGreaterEqual(f.get('te').x, f.los - 0.01,
+                                'the tight end left the edge on an outside run')
+
+    def testEngagementIsTestedInsideTheTickNotAtItsEdge(self):
+        """⚠️ A tick is 0.75s and a climbing blocker covers four yards in it. Measured over
+        600 carries he was inside the radius at the BOUNDARY on 53.4% of ticks and passed
+        inside it DURING the tick on 79.2% -- and at the decisive tick his mean boundary
+        distance was 2.48 yards against a 2.40 radius. Missing by a tenth of a yard,
+        systematically, on every carry in the league."""
+        f = self._field()
+        b, d = f.get('te'), f.get('lb')
+        b.objective = FS.LeadBlock(gapY=0.0)
+        b.objective.committed = 'lb'
+        b.engagedWith = d.engagedWith = None
+        # He starts and ends the tick well outside reach, but runs straight through his man.
+        d.x, d.y, d.vx, d.vy = f.los, 0.0, 0.0, 0.0
+        b.x, b.y = f.los, 9.0
+        b.vx, b.vy = 0.0, 18.0                      # passed clean through him this tick
+        f._engageLeadBlocks()
+        self.assertEqual(b.engagedWith, 'lb',
+                         'he ran through his man and the boundary test missed it')
+
+    def testTheBackerIsBlockedOnARealCarry(self):
+        """⚠️ The end-to-end version of the two above: over a real line phase, SOME lead
+        block has to form. Zero is the signature of both faults and is what the run game
+        measured for the whole of its life."""
+        import random
+        rng = random.Random(4)
+        blocked = 0
+        for _ in range(40):
+            f = FS.FieldState(30.0, rng=rng).align()
+            f.assignRunObjectives(gap='B-right', carrier='rb')
+            for _t in range(4):
+                f.advance()
+                if f.get('lb').engagedWith is not None:
+                    blocked += 1
+                    break
+        self.assertGreater(blocked, 0, 'no lead block ever forms on the linebacker')
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
