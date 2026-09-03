@@ -457,7 +457,23 @@ class DeepHelp(Objective):
 
 @dataclass
 class PursueBall(Objective):
-    """Chase whoever has it, playing where he is going rather than where he was."""
+    """Chase whoever has it, playing where he is going rather than where he was.
+
+    ⚠️ THIS IS WHAT BLOCKS THE UNIFICATION, and it is worth being precise about. Running at
+    the carrier's anticipated position is not pursuit: a defender behind a man at full stride
+    never closes, however long he chases. `field.resolveCarrier` solves it with
+    `interceptTime` -- the earliest moment a chaser can reach a point the carrier will ALSO
+    reach -- plus an angle-quality term, and that is the one thing the second model does
+    better than this one.
+
+    ⚠️ MEASURED, running the whole carry on this pursuit gives a league that either stuffs
+    the back or houses him: with the contest ported onto the field and the carrier aimed at
+    the goal line, stuffs came out 23-67% and TWENTY-PLUS-YARD RUNS 7-57%, with p90 at the
+    full 75 yards of drawn field. Nothing caught anybody in space.
+
+    So the remaining step is to target an INTERCEPT POINT here rather than the man, at which
+    point `contestCarrier` can own the whole play and `resolveCarrier` retires.
+    """
     def target(self, a, field, at):
         who = field.ballCarrier
         if not who or who not in field.actors:
@@ -609,6 +625,164 @@ ANTICIPATION_FRACTION = 0.45
 # rest of it on the truth. The receiver's advantage is exactly his reaction time, which is
 # what it is on a real field.
 REACTION_SECONDS = 0.22
+
+
+# ── the contest, where a carry actually ends ─────────────────────────────────
+# ⚠️ STAGED, NOT YET WIRED. `contestCarrier` and its helpers are the field-side half of
+# collapsing the two movement models into one (see the handoff, section 3b). They are
+# correct and unused: `initiative.resolveRun` still hands off to `field.resolveCarrier`
+# after the line, because the unification needs one more piece that is NOT here --
+# see `PursueBall`.
+
+# ⚠️ THIS LIVED IN A SECOND, POORER WORLD. `field.resolveCarrier` finished every play after
+# the carrier cleared the line, and in that world a defender is a `(pos, speed)` tuple, a
+# blocker is `(pos, rating, speed)`, and the carrier is a coordinate pair plus two scalars.
+# Every bug found in it came from that impoverishment: a defender's tackling ability was his
+# FORTY TIME because the pursuit list had no tackling; every carrier in the league broke
+# tackles at exactly 80 because `elusiveness` was read off a coordinate tuple. None of those
+# are expressible here, because here an actor IS a player.
+#
+# ⚠️ AND THE HANDOFF WAS VISIBLE IN THE PLAY. The viewer showed a turn at the boundary that
+# gained nothing -- the carrier passed across at the position he already occupied -- and that
+# boundary was one of the two sample points the run's bimodal distribution was made of.
+CONTEST_RADIUS = 1.2             # close enough to bring him down
+TACKLE_AT_EVEN = 0.84            # a squared-up, ordinary tackler
+TACKLE_SWING = 0.011             # per point of tackling minus elusiveness
+TACKLE_QUALITY_FLOOR = 0.68      # a dive from behind with nothing left
+TACKLE_QUALITY_CEILING = 1.45    # squared up, set, in his path
+TACKLE_LEVERAGE_WEIGHT = 0.6     # where he is matters more than how much tick he had
+BLOCKED_TACKLE_RELIEF = 0.94     # how far a fully handled man stops being a tackler
+BLOCKED_AT_EVEN = 0.85           # how handled a man is when the block is merely holding
+BREAK_YARDS_BOUGHT = 2.5         # ground the carrier gains shaking one off
+BREAK_SPEED_COST = 0.95
+
+
+def closestApproach(a0, a1, b0, b1):
+    """Nearest two moving points get to each other DURING the tick, and when.
+
+    ⚠️ A TICK IS 0.75s AND A CARRIER COVERS FOUR TO SIX YARDS IN IT, so testing the distance
+    at the tick BOUNDARY asks whether two men happened to stop next to each other. That is
+    almost never true, and it is a knife edge when it is.
+    """
+    px, py = a0[0] - b0[0], a0[1] - b0[1]
+    vx = (a1[0] - a0[0]) - (b1[0] - b0[0])
+    vy = (a1[1] - a0[1]) - (b1[1] - b0[1])
+    vv = vx * vx + vy * vy
+    t = 0.0 if vv <= 1e-12 else max(0.0, min(1.0, -(px * vx + py * vy) / vv))
+    return (((px + vx * t) ** 2 + (py + vy * t) ** 2) ** 0.5, t)
+
+
+def tackleQuality(defender, carrier, when: float) -> float:
+    """How good a shot at him this defender actually has. 1.0 is squared up and set.
+
+    ⚠️ ARRIVING IS NOT TACKLING. A safety stepping up square into the hole and a corner
+    diving at a shoestring from directly astern are not the same event, and a flat rate makes
+    a long run the product of one coin flip landing three times -- which is not a
+    distribution. Leverage is where he is relative to where the carrier is GOING; control is
+    how much of the tick he had left when he got there.
+    """
+    dx, dy = defender.x - carrier.x, defender.y - carrier.y
+    vx, vy = carrier.vx, carrier.vy
+    n = (dx * dx + dy * dy) ** 0.5
+    vn = (vx * vx + vy * vy) ** 0.5
+    align = 0.0 if (n < 1e-6 or vn < 1e-6) else (dx * vx + dy * vy) / (n * vn)
+    leverage = 0.5 + 0.5 * max(-1.0, min(1.0, align))
+    control = 1.0 - max(0.0, min(1.0, when))
+    raw = TACKLE_LEVERAGE_WEIGHT * leverage + (1.0 - TACKLE_LEVERAGE_WEIGHT) * control
+    return TACKLE_QUALITY_FLOOR + (TACKLE_QUALITY_CEILING - TACKLE_QUALITY_FLOOR) * raw
+
+
+def contestCarrier(field, rng, before, carrierSlot=None):
+    """Every defender who can reach the ball this tick gets his shot at it.
+
+    Returns `(tacklerSlot | None, moveName | None, when)`.
+
+    ⚠️ ONE MODEL FROM THE SNAP TO THE WHISTLE. There is no phase boundary and no handoff:
+    the same actors, objectives and engagements that decide whether a hole opens also decide
+    who runs the carrier down twenty yards later.
+    """
+    who = carrierSlot or field.ballCarrier
+    rb = field.get(who) if who else None
+    if rb is None:
+        return (None, None, 0.0)
+    rbWas = before.get(who, rb.pos)
+    for slot, a in field.actors.items():
+        if a.side != DEFENSE:
+            continue
+        near, when = closestApproach(rbWas, rb.pos, before.get(slot, a.pos), a.pos)
+        if near > CONTEST_RADIUS:
+            continue
+        # He tries something before the tackle is rolled -- a move that only rescues an
+        # already-lost rep is a consolation prize.
+        move, gain = electMove(rb, a, rng)
+        if move is not None:
+            rb.x += gain
+            return (None, move, when)
+        elusive = 0.6 * rb.agility + 0.4 * rb.power
+        chance = (TACKLE_AT_EVEN + (a.tackling - elusive) * TACKLE_SWING) \
+            * tackleQuality(a, rb, when)
+        if a.engagedWith is not None:
+            held = field.actors.get(a.engagedWith)
+            if held is not None:
+                edge = ((a.power + a.speed) / 2.0 - (held.power + held.agility) / 2.0
+                        + a.engagedTicks * BLOCK_DECAY_PER_TICK + a.blockRoll)
+                # ⚠️ BEING BLOCKED AT ALL IS MOST OF THE EFFECT, and centring this on 0.5
+                # said a man with a blocker on him is half a tackler -- so the four down
+                # linemen the carrier runs past each got a real shot at him and the league
+                # stuffed 63% of carries. A block that is merely HOLDING should very nearly
+                # remove him; the edge then modulates from there.
+                handled = max(0.0, min(1.0, BLOCKED_AT_EVEN - edge / (2.0 * SHED_ADVANTAGE)))
+                chance *= (1.0 - handled * BLOCKED_TACKLE_RELIEF)
+        if rng.random() < max(0.06, min(0.97, chance)):
+            rb.x = rbWas[0] + (rb.x - rbWas[0]) * when
+            rb.y = rbWas[1] + (rb.y - rbWas[1]) * when
+            return (slot, None, when)
+        # He broke it: the man is shed and behind the play, and it cost him a stride.
+        a.x -= BREAK_YARDS_BOUGHT
+        a.engagedTicks = 0
+        rb.currentSpeed *= BREAK_SPEED_COST
+    return (None, None, 0.0)
+
+
+CARRIER_MOVES = {
+    'stiff arm': {'attrs': ('power',),            'gain': (1.0, 3.0), 'risk': 0.6},
+    'spin':      {'attrs': ('agility',),          'gain': (1.0, 4.0), 'risk': 0.9},
+    'hurdle':    {'attrs': ('agility', 'speed'),  'gain': (2.0, 5.0), 'risk': 1.5},
+}
+MOVE_BASE_CHANCE = 0.05
+MOVE_FLAIR_K = 0.18
+MOVE_BASE_SUCCESS = 0.42
+MOVE_SWING = 0.0115
+MOVE_DEF_TACKLING_W = 0.6
+MOVE_DEF_DISCIPLINE_W = 0.4
+MOVE_DISCIPLINE_RISK_K = 0.06
+
+
+def electMove(carrier, defender, rng):
+    """Which move he tries and whether it lands, or `(None, 0.0)`.
+
+    ⚠️ WILLINGNESS, ABILITY AND RISK ARE THREE DIFFERENT THINGS. Flair (creativity plus
+    xFactor) decides whether he TRIES; the move's own attribute decides whether it WORKS;
+    a disciplined defender resists in proportion to how audacious it was. Flair deliberately
+    never touches whether it works -- that would make it a yardage buff, not a personality.
+    """
+    flair = max(0.0, min(1.0, ((carrier.creativity + carrier.xFactor) / 2.0 - 60.0) / 40.0))
+    if rng.random() >= MOVE_BASE_CHANCE + MOVE_FLAIR_K * flair:
+        return (None, 0.0)
+    best, bestVal = None, -1e9
+    for name, spec in CARRIER_MOVES.items():
+        val = sum(float(getattr(carrier, at, 80.0)) for at in spec['attrs']) / len(spec['attrs'])
+        if val > bestVal:
+            best, bestVal = name, val
+    spec = CARRIER_MOVES[best]
+    resist = defender.tackling * MOVE_DEF_TACKLING_W + defender.discipline * MOVE_DEF_DISCIPLINE_W
+    extra = ((defender.discipline - 80.0) / 20.0) * MOVE_DISCIPLINE_RISK_K * spec['risk']
+    hit = max(0.12, min(0.88, MOVE_BASE_SUCCESS + (bestVal - resist) * MOVE_SWING - extra))
+    if rng.random() >= hit:
+        return (None, 0.0)
+    lo, hi = spec['gain']
+    return (best, lo + rng.random() * (hi - lo))
+
 
 
 # ── the run ─────────────────────────────────────────────────────────────────
@@ -798,14 +972,32 @@ class LeadBlock(Objective):
     def target(self, a, field, at):
         d = field.get(self.committed) if self.committed else None
         if d is None or d.engagedWith not in (None, a.slot):
+            # ⚠️ AND THEY DO NOT ALL TAKE THE SAME MAN. Every lead blocker picking the
+            # threat nearest the hole put the tight end AND both receivers on the
+            # linebacker on all 400 sampled snaps, which is three men doing one job while
+            # the safety and both corners ran free. A blocker already claimed by somebody
+            # else is not available.
+            taken = {b.objective.committed for b in field.side(OFFENSE)
+                     if isinstance(b.objective, LeadBlock) and b is not a
+                     and b.objective.committed}
             free = [r for r in field.side(DEFENSE)
-                    if not r.onTheLine and r.engagedWith in (None, a.slot)]
+                    if not r.onTheLine and r.engagedWith in (None, a.slot)
+                    and r.slot not in taken]
             if not free:
                 return (field.los + 3.0, a.y)
             hole = (field.los + 2.0, self.gapY)
             d = min(free, key=lambda r: _field.distance(r.pos, hole))
             self.committed = d.slot
+        # ⚠️ HE LEADS HIS MAN. Targeting the frozen snapshot chases where the defender WAS,
+        # and a second-level defender is himself moving to the ball -- so the blocker closes
+        # and never arrives. Measured, the tight end went 9.18 yards to 3.60 and stalled
+        # there against a 2.4-yard engage radius, so the LINEBACKER WAS FREE ON EVERY TURN OF
+        # EVERY CARRY and made 60% of all tackles at a mean depth of 0.75 yards. `PursueBall`
+        # already anticipates for exactly this reason; a blocker needs it more, because he
+        # has to get THERE rather than merely near.
         dx, dy = at(d.slot)
+        dx += d.vx * ANTICIPATION_FRACTION
+        dy += d.vy * ANTICIPATION_FRACTION
         away = 1.0 if dy >= self.gapY else -1.0
         return (dx + 0.5, dy + away * GAP_WIDTH)
 
