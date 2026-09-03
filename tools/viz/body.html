@@ -1,0 +1,44 @@
+<div class="wrap">
+<header>
+  <p class="eyebrow">Initiative engine &middot; run resolution</p>
+  <h1>Carry Frames</h1>
+  <p class="sub">Twenty-four carries over real rosters, drawn one turn at a time. Downfield is
+  up. The amber band is the lane the back is reading; a hairline between two men is a block
+  that is currently holding. Turns continue past the line into the open field, so a carry is
+  drawn all the way to the tackle.</p>
+</header>
+
+<p class="eyebrow">Pick a carry &mdash; ordered by yards gained</p>
+<div class="strip" id="picker" role="group" aria-label="carries"></div>
+<p class="note" id="spread"></p>
+
+<div class="cols">
+  <div class="panel">
+    <figure><svg id="field" viewBox="0 0 460 620" role="img" aria-label="top-down field"></svg></figure>
+    <div class="legend">
+      <span><i style="background:var(--amber)"></i>ball carrier</span>
+      <span><i style="background:var(--bone)"></i>offense</span>
+      <span><i style="background:var(--clay)"></i>defense</span>
+      <span><i style="background:#4a3a2a;border:1px solid var(--clay)"></i>blocked</span>
+      <span>&mdash; block holding</span>
+      <span style="opacity:.75">turns past the line = open field</span>
+    </div>
+    <div class="result" id="result"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Turns</h2>
+    <ul class="turns" id="turns"></ul>
+  </div>
+</div>
+
+<div class="finding">
+  <b>What the picker shows before you click anything.</b> Twelve of these twenty-four carries
+  gain between 0.8 and 1.5 yards. The next one gains 5.1. Nothing lands in between, and that
+  void is the model's remaining defect rather than a quirk of the sample: a carry is still
+  decided by <em>which turn</em> the back is contacted on. Turn 2 puts him about a yard past
+  the line, turn 3 about six, and the front aligns as a flat wall at <code>x = +1.0</code> so
+  everyone crosses it at the same moment. Measured over 3,000 real carries his depth by turn
+  has a standard deviation of 0.04, 0.37 and 0.78 yards.
+</div>
+</div>

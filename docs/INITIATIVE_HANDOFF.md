@@ -270,6 +270,20 @@ currently improved separately even though they are the same event.
 
 ---
 
+## 4b. The viewer
+
+Two published pages, both regenerable -- see `docs/artifacts/README.md` for the URLs and the
+update rule.
+
+**Carry Frames** draws a carry turn by turn from the snap to the whistle: the lane the back
+is reading, the stride traffic leaves him, which blocks are holding, and where contact lands.
+`tools/viz/build.py` rebuilds it from the live engine.
+
+⚠️ IT HAS ALREADY EARNED ITS KEEP TWICE. It showed a twelve-yard run whose frames stopped at
+turn 3 with nobody having tackled anybody -- which is how the unobserved open field was
+found -- and its play picker, ordered by yards, shows the bimodal distribution before you
+click anything: twelve of twenty-four carries gain 0.8 to 1.5 yards and the next gains 5.1.
+
 ## 5. Contract
 
 `docs/PLAY_RESOLVER_CONTRACT.md`. Groups 1-4 are built; Group 3b records what the contract

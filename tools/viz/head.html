@@ -1,0 +1,67 @@
+<title>Carry Frames</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* A night field under floodlights — a deliberate single visual world, so every colour is
+   painted explicitly rather than inherited from the viewer's theme. */
+:root{
+  --ground:#0b1613; --turf:#11201c; --turf2:#152722; --line:#1e3831; --hash:#254740;
+  --bone:#ece5d5; --clay:#c9584a; --amber:#f2a93b; --amber-dim:#6b4a1c;
+  --ink:#e7ede9; --ink2:#9db2aa; --ink3:#65807a; --edge:#1c302a;
+  --good:#5fb08a; --warn:#d9a441;
+  --mono:'IBM Plex Mono',ui-monospace,Menlo,monospace;
+  --sans:'IBM Plex Sans',system-ui,-apple-system,sans-serif;
+  --cond:'Barlow Condensed','IBM Plex Sans',system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);font-family:var(--sans);
+     font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1180px;margin:0 auto;padding:28px 20px 64px}
+header{border-bottom:1px solid var(--edge);padding-bottom:18px;margin-bottom:22px}
+h1{font-family:var(--cond);font-weight:600;font-size:34px;letter-spacing:.02em;
+   margin:0 0 6px;text-wrap:balance}
+.sub{color:var(--ink2);max-width:62ch;margin:0}
+.eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;
+         color:var(--ink3);margin:0 0 8px}
+h2{font-family:var(--cond);font-weight:600;font-size:19px;letter-spacing:.02em;margin:0 0 10px}
+.strip{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
+.chip{font-family:var(--mono);font-size:12px;padding:7px 9px;border-radius:4px;cursor:pointer;
+      border:1px solid var(--edge);background:var(--turf);color:var(--ink2);
+      font-variant-numeric:tabular-nums;transition:border-color .12s,color .12s}
+.chip:hover{border-color:var(--ink3);color:var(--ink)}
+.chip[aria-pressed="true"]{border-color:var(--amber);color:var(--amber);background:#1a1a12}
+.chip b{color:var(--ink);font-weight:500}
+.chip[aria-pressed="true"] b{color:var(--amber)}
+.note{color:var(--ink3);font-size:12.5px;margin:0 0 20px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:24px;align-items:start}
+@media(max-width:860px){.cols{grid-template-columns:1fr}}
+.panel{border:1px solid var(--edge);border-radius:6px;background:var(--turf);overflow:hidden}
+.panel h2{padding:12px 14px 0}
+figure{margin:0;background:var(--turf)}
+svg{display:block;width:100%;height:auto}
+.turns{list-style:none;margin:0;padding:6px}
+.turn{display:grid;grid-template-columns:44px 1fr;gap:10px;padding:9px 8px;border-radius:4px;
+      cursor:pointer;align-items:start}
+.turn:hover{background:var(--turf2)}
+.turn[aria-current="true"]{background:#1a2a24;box-shadow:inset 2px 0 0 var(--amber)}
+.tn{font-family:var(--cond);font-size:15px;color:var(--ink3);letter-spacing:.04em}
+.turn[aria-current="true"] .tn{color:var(--amber)}
+.metrics{display:flex;flex-direction:column;gap:5px}
+.m{display:grid;grid-template-columns:58px 1fr 46px;gap:8px;align-items:center;
+   font-family:var(--mono);font-size:11px;color:var(--ink3)}
+.m span:last-child{text-align:right;color:var(--ink2);font-variant-numeric:tabular-nums}
+.bar{height:5px;border-radius:3px;background:#0e1b17;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:3px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;padding:12px 14px;border-top:1px solid var(--edge);
+        font-family:var(--mono);font-size:11px;color:var(--ink3)}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;
+          vertical-align:-1px}
+.result{padding:12px 14px;border-top:1px solid var(--edge);font-family:var(--mono);font-size:12px;
+        color:var(--ink2);display:flex;flex-wrap:wrap;gap:16px}
+.result b{color:var(--ink);font-weight:500}
+.big{font-family:var(--cond);font-size:26px;color:var(--amber);line-height:1}
+.finding{border:1px solid var(--edge);border-left:3px solid var(--warn);border-radius:5px;
+         padding:14px 16px;margin:24px 0 0;background:var(--turf);color:var(--ink2);max-width:74ch}
+.finding b{color:var(--ink);font-weight:600}
+code{font-family:var(--mono);font-size:.92em;color:var(--ink)}
+</style>

@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Rebuild the Carry Frames viewer from live engine data.
+
+    .venv/bin/python tools/viz/build.py [outfile]
+
+⚠️ THE SOURCE USED TO LIVE IN A SESSION SCRATCHPAD, which is exactly as durable as the
+session. The PUBLISHED page persists on its own, but without this the page could never be
+rebuilt or updated -- and an artifact you cannot regenerate is a screenshot.
+
+⚠️ IT REGENERATES FROM THE ENGINE rather than carrying baked data, so the page always shows
+what the model does NOW. That is the point of it: the viewer is an instrument, and an
+instrument showing last week's readings is worse than none.
+
+Published at: https://claude.ai/code/artifact/5ec8c117-4f72-4c5c-957d-1ad532132f87
+To update that page rather than create a second one, republish THIS file's output at the
+same path, or pass the URL explicitly.
+"""
+import json
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+
+
+def runs():
+    """Resolved runs, straight out of `tools/export_resolved.py`."""
+    raw = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'export_resolved.py')],
+                         cwd=ROOT, capture_output=True, text=True).stdout
+    plays = json.loads(raw)
+    out = []
+    for p in (x for x in plays if x.get('kind') == 'run'):
+        r = p['result']
+        out.append({
+            'name': p['name'], 'take': p['take'], 'gap': r.get('gap'),
+            'yards': round(r['yards'], 1),
+            'atLine': round(r.get('atLine') or 0, 2),
+            'after': round(r.get('afterContact') or 0, 2),
+            'by': r.get('tackledBy'), 'moves': r.get('moves') or [],
+            'frames': [{'t': f['label'], 'lane': f['lane'], 'stride': f['stride'],
+                        'a': {s: [a['x'], a['y'], a['side'][0], 1 if a['anon'] else 0,
+                                  a['engagedWith'] or '', a['job'] or '']
+                              for s, a in f['actors'].items()}}
+                       for f in p['frames']],
+        })
+    return out
+
+
+def build(out):
+    read = lambda n: open(os.path.join(HERE, n)).read()
+    page = (read('head.html') + read('body.html')
+            + read('app.js.html').replace('__RUNS__', json.dumps(runs(), separators=(',', ':'))))
+    with open(out, 'w') as fh:
+        fh.write(page)
+    return len(page)
+
+
+if __name__ == '__main__':
+    dest = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'carry_frames.html')
+    n = build(dest)
+    print(f'wrote {dest}  ({n/1024:.0f} KB)')
