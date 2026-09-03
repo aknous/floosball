@@ -63,6 +63,51 @@ def capture(name, concept, defense, offense, depth=5.0, seed=3):
     return {'name': name, 'los': 0.0, 'result': out, 'frames': frames}
 
 
+
+# ── runs ────────────────────────────────────────────────────────────────────
+# ⚠️ THE RUN OBSERVER IS HANDED THE FIELD, NOT THE STATE. `resolveRun` calls
+# `observer(field, 'tick')` where the pass calls `observer(state, label)`, because a carry
+# has no throw to describe -- everything worth seeing is already on the field. Frames come
+# out in the same shape either way so one viewer renders both.
+def captureRun(name, offense, defense, gap, seed=3):
+    import random
+    frames = []
+
+    def watch(f, label):
+        rb = f.get('rb')
+        frames.append({
+            'label': f"turn {f.tick}",
+            'ball': None,
+            'outcome': None,
+            # What the CARRIER can see and do this turn, which is the whole question a run
+            # asks: how clear is the lane he is in, and how much of his stride does the
+            # traffic leave him.
+            'lane': round(fs.laneClearance(f, rb, rb.y), 2) if rb else None,
+            'stride': round(fs.trafficFraction(f, rb), 3) if rb else None,
+            'actors': {s: {'x': round(a.x - f.los, 2), 'y': round(a.y, 2),
+                           'side': 'off' if s in fs.OFFENSE_ALIGNMENT else 'def',
+                           'job': type(a.objective).__name__ if a.objective else None,
+                           'assignment': None,
+                           'engagedWith': a.engagedWith,
+                           'anon': s in fs.ANONYMOUS,
+                           'hasBall': s == 'rb'}
+                       for s, a in f.actors.items()},
+        })
+
+    out = I.resolveRun(offense, defense, gap=gap, rng=random.Random(seed), observer=watch)
+    return {'name': name, 'los': 0.0, 'result': out, 'frames': frames, 'kind': 'run'}
+
+
+def runRosters(seed=11):
+    """Real players, because empty rosters make every carry identical.
+
+    ⚠️ `resolveRun({}, {})` puts the default 80 on every man, so the back's depth at each
+    turn has a standard deviation of 0.02 yards and three different carries draw the SAME
+    picture. A viewer fed that shows a recording, not a model.
+    """
+    import random, realrun_check  # noqa: F401  (imports the real-roster pools)
+    return None
+
 QB = {'name': 'QB', 'accuracy': 84, 'instinct': 82, 'focus': 80,
       'discipline': 78, 'agility': 78, 'speed': 80, 'power': 78, 'armStrength': 84}
 
@@ -117,6 +162,22 @@ if __name__ == '__main__':
     for name, concept in PLAYS:
         for take in range(TAKES):
             p = capture(name, concept, defense(), {'qb': QB}, seed=100 + take * 7)
+            p['take'] = take + 1
+            p['takes'] = TAKES
+            p['kind'] = 'pass'
+            out.append(p)
+    # Runs, over REAL rosters — see `runOffense`/`runDefense`.
+    # ⚠️  PRINTS ITS OWN REPORT AT IMPORT TIME, and this tool writes JSON
+    # to stdout -- so importing it normally corrupts the file with a table of sack rates.
+    import contextlib, io as _io
+    with contextlib.redirect_stdout(_io.StringIO()):
+        import realrun_check as _rr
+    import random as _random
+    for gap in ('C-left', 'B-right', 'C-right', 'D-right'):
+        for take in range(TAKES):
+            rng = _random.Random(500 + take * 13)
+            off, dfn = _rr.carry(rng)
+            p = captureRun(f'Run {gap}', off, dfn, gap, seed=500 + take * 13)
             p['take'] = take + 1
             p['takes'] = TAKES
             out.append(p)

@@ -599,6 +599,7 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
         if rb.x - field.los >= _fs.RUN_THROUGH_YARDS:
             break
 
+    lineTicks = field.tick
     atLine = rb.x - field.los
     if stuffedBy is not None:
         return {'outcome': 'run', 'yards': float(atLine), 'gap': gap,
@@ -628,10 +629,30 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     # the return as the whole carry threw away everything gained getting THROUGH the line
     # and reported 1.20 yards a carry on runs that were already 4.26 yards deep when the
     # open field started.
+    # ⚠️ THE FRAMES HAVE TO CARRY ON PAST THE LINE. A viewer that stops when the line phase
+    # ends shows a carry vanishing mid-play, and the open field is most of what a long run
+    # IS -- so the observer is handed the same shape it gets during the line phase, with the
+    # pursuit mapped back onto the slots it came from.
+    def _openField(tick, pos, dfs, blks, blocked):
+        if observer is None:
+            return
+        # ⚠️ CONTINUE THE COUNT, do not offset by the tick LIMIT -- the line phase usually
+        # ends well before it, so the turns jumped 3 to 7 and the play read as though four
+        # of them were missing.
+        field.tick = lineTicks + tick
+        rb.x, rb.y = field.los + pos[0], pos[1]
+        for i, (dp, _sp) in enumerate(dfs):
+            slot = slots[i] if i < len(slots) else None
+            a = field.get(slot) if slot else None
+            if a is not None:
+                a.x, a.y = field.los + dp[0], dp[1]
+                a.engagedWith = 'blocked' if i in blocked else None
+        observer(field, 'open field')
+
     carried, ticks, who = _field.resolveCarrier(
         (atLine, rb.y), _field.yardsPerRound(rb.speed) / _field.ROUND_SECONDS,
         pursuit, rng, goalLine=(_fs.GOAL_LINE - los) - atLine, startYards=atLine,
-        blockers=blockers, moves=movesMade,
+        blockers=blockers, moves=movesMade, observer=_openField,
         elusiveness=getattr(rb, 'agility', 80.0) * 0.6 + getattr(rb, 'power', 80.0) * 0.4,
         carrierAttrs=_carrierAttrs(rb))
     yards = atLine + carried

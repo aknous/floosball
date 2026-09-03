@@ -57,21 +57,22 @@ def carry(rng):
     return ({'attrs': offAttrs, 'speeds': offSpeeds},
             {'attrs': defAttrs, 'speeds': defSpeeds})
 
-rng = random.Random(int(sys.argv[1]) if len(sys.argv)>1 else 7)
-ys=[]; depth=collections.defaultdict(list)
-for i in range(3000):
-    off, dfn = carry(rng)
-    def obs(field, phase, _d=depth):
-        _d[field.tick].append(field.get('rb').x - field.los)
-    r = I.resolveRun(off, dfn, gap=FS.GAP_ORDER[i % 6], rng=rng, observer=obs)
-    ys.append(r['yards'])
-ys.sort(); n=len(ys)
-print(f"  REAL ROSTERS, {n} carries")
-print(f"    ypc {st.mean(ys):5.2f}   stuffs {100*sum(1 for y in ys if y<=0)/n:4.1f}%"
-      f"   20+ {100*sum(1 for y in ys if y>=20)/n:4.1f}%   4-6yd {100*sum(1 for y in ys if 4<=y<=6)/n:4.1f}%")
-print(f"    p10 {ys[n//10]:4.1f}  p25 {ys[n//4]:4.1f}  p50 {ys[n//2]:4.1f}  p75 {ys[3*n//4]:4.1f}  p90 {ys[int(.9*n)]:4.1f}  max {ys[-1]:3.0f}")
-print(f"    real: ypc 4.26, stuffs ~18%, 20+ ~2.5%, 4-6yd ~17%, p50 3.0, p90 10.0")
-print(f"\n    the back's depth by turn (sd was 0.02-0.26 with empty rosters):")
-for t in sorted(depth)[:5]:
-    v=depth[t]
-    print(f"      turn {t}: mean {st.mean(v):+6.2f}   sd {st.pstdev(v):5.2f}   n={len(v)}")
+if __name__ == "__main__":
+    rng = random.Random(int(sys.argv[1]) if len(sys.argv)>1 else 7)
+    ys=[]; depth=collections.defaultdict(list)
+    for i in range(3000):
+        off, dfn = carry(rng)
+        def obs(field, phase, _d=depth):
+            _d[field.tick].append(field.get('rb').x - field.los)
+        r = I.resolveRun(off, dfn, gap=FS.GAP_ORDER[i % 6], rng=rng, observer=obs)
+        ys.append(r['yards'])
+    ys.sort(); n=len(ys)
+    print(f"  REAL ROSTERS, {n} carries")
+    print(f"    ypc {st.mean(ys):5.2f}   stuffs {100*sum(1 for y in ys if y<=0)/n:4.1f}%"
+          f"   20+ {100*sum(1 for y in ys if y>=20)/n:4.1f}%   4-6yd {100*sum(1 for y in ys if 4<=y<=6)/n:4.1f}%")
+    print(f"    p10 {ys[n//10]:4.1f}  p25 {ys[n//4]:4.1f}  p50 {ys[n//2]:4.1f}  p75 {ys[3*n//4]:4.1f}  p90 {ys[int(.9*n)]:4.1f}  max {ys[-1]:3.0f}")
+    print(f"    real: ypc 4.26, stuffs ~18%, 20+ ~2.5%, 4-6yd ~17%, p50 3.0, p90 10.0")
+    print(f"\n    the back's depth by turn (sd was 0.02-0.26 with empty rosters):")
+    for t in sorted(depth)[:5]:
+        v=depth[t]
+        print(f"      turn {t}: mean {st.mean(v):+6.2f}   sd {st.pstdev(v):5.2f}   n={len(v)}")

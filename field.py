@@ -428,7 +428,7 @@ def _blockAssignments(blockers, defenders, carrierPos, carrierVelocity, carrierS
 
 def resolveCarrier(carrier, carrierSpeed, defenders, rng, maxTicks=40,
                    goalLine=100.0, startYards=0.0, blockers=None,
-                   elusiveness=80.0, carrierAttrs=None, moves=None):
+                   elusiveness=80.0, carrierAttrs=None, moves=None, observer=None):
     """Run the ball carrier until he is tackled, scores, or runs out of field.
 
     `defenders` are (position, speed) pairs. Returns (yardsAfter, ticks, tackler).
@@ -448,6 +448,16 @@ def resolveCarrier(carrier, carrierSpeed, defenders, rng, maxTicks=40,
     blockers = list(blockers or [])
     engaged, held = {}, {}
     for tick in range(1, maxTicks + 1):
+        # ⚠️ THE OPEN FIELD WAS INVISIBLE, and it is where a run's yards and a catch's
+        # YAC actually come from. The line phase is observed and this was not, so a
+        # carry that cleared the front simply STOPPED being drawn -- reported from the
+        # viewer as a twelve-yard run whose frames end at turn 3 with nobody having
+        # tackled anybody. The tackle was real; it happened where nothing was watching.
+        if observer is not None:
+            observer(tick, tuple(pos),
+                     [(_d[0], _d[1]) for _d in defenders],
+                     [(_b[0], _b[2]) for _b in blockers],
+                     set(engaged.values()))
         # ⚠️ A BALL CARRIER DOES NOT RUN DEAD STRAIGHT AT TOP SPEED, and modelling him that
         # way is what makes "no intercept solution" so common. His velocity here is a
         # fiction -- always downfield, always full stride -- so the geometry says an
