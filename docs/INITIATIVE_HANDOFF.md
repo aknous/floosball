@@ -1,6 +1,6 @@
 # Initiative engine — handoff
 
-Rewritten at a stop, 2026-09-02. Branch **`feature/pocket-checkpoints`**, ~100 commits
+Rewritten at a stop, 2026-09-02. Updated 2026-09-03 (sections 3b, 3d). Branch **`feature/pocket-checkpoints`**, ~100 commits
 ahead of `development`. Nothing on `development` or `main`. Working tree clean, all suites
 pass.
 
@@ -109,8 +109,10 @@ profile QB accuracy means 76.7 against a compressed 80.7.
    velocity being modelled as dead straight at full stride forever; the real fix is a
    carrier who is modelled as cutting.
 2. **Passing touchdowns / red-zone conversion.** See above.
-3. **The run model** (`initiative.resolveRun`, `field_state.assignRunObjectives`). Built and
-   measured but NOT wired in. ypc **4.37** against legacy's 4.48 and a real 4.26 -- the MEAN
+3. **The run model** (`initiative.resolveRun`, `field_state.assignRunObjectives`). NOW ONE
+   MODEL end to end — see 3b for where that landed and 3d for the density question it
+   raised. Everything below is the diagnosis as it stood under the two-model split; the
+   sampling and binary-input findings still hold, the numbers do not. ypc **4.37** against legacy's 4.48 and a real 4.26 -- the MEAN
    is right. What is wrong is the SHAPE, and the diagnosis below is solid even though three
    attempts at fixing it all made things worse.
 
@@ -187,45 +189,99 @@ profile QB accuracy means 76.7 against a compressed 80.7.
 
 ---
 
-## 3b. The architectural question, which is now the biggest one
+## 3b. The two movement models are one, for runs — SOLVED, and what it uncovered
 
-⚠️ **THERE ARE TWO MOVEMENT MODELS AND A PLAY IS HANDED FROM ONE TO THE OTHER MID-SNAP.**
-`field_state` resolves the play until the carrier clears the line, then `field.resolveCarrier`
-finishes it. Nothing requires this. It is historical: `resolveCarrier` was written first, for
-yards after the catch, and the run model reused it rather than teaching the field to finish a
-play.
+⚠️ **DONE.** `field_state.PursueBall` now takes an INTERCEPT ANGLE (`field.interceptPoint`)
+instead of running at the carrier's anticipated position, which was the one piece blocking
+the unification and the one thing the second model did better. `initiative.resolveRun` is a
+single loop from the snap to the whistle calling `field_state.contestCarrier` every tick.
+`_runContact`, `_closestApproach` and the whole `RUN_BREAK_*` band are deleted.
 
-⚠️ **THE SECOND WORLD IS STRICTLY POORER, AND EVERY BUG FOUND IN IT CAME FROM THAT.** In
-`resolveCarrier` a defender is a `(pos, speed)` tuple, a blocker is `(pos, rating, speed)`,
-and the carrier is a coordinate pair plus two scalars. In `field_state` an actor carries
-slot, side, position, velocity, speed, currentSpeed, agility, power, tackling, discipline,
-instinct, creativity, xFactor, an objective, an assignment and its engagement. So:
+⚠️ **`field.resolveCarrier` DOES NOT RETIRE YET.** A completion's yards after the catch still
+run through it (`initiative.py:~948`). Porting that too would move a passing model that
+measures well onto a run model that does not — do the run numbers first.
 
-| bug | cause |
-|---|---|
-| a defender's tackling ability was his forty time | the pursuit list had no tackling |
-| every carrier in the league broke tackles at exactly 80 | `elusiveness` read off a coordinate tuple |
-| the carrier's velocity is a fiction (dead downfield, full stride) | there is no real actor to ask |
-| `passRush` / `coverage` silent defaults | same family, same cause |
+⚠️ **THE HANDOFF WAS LOAD-BEARING: IT WAS HIDING TWO FAULTS, ONE EITHER SIDE OF IT.** The
+line phase's lenient break chance hid the first; `CARRIER_PATH_EFFICIENCY` hid the second.
+Both surfaced the instant one loop owned the carry, and neither is a tuning value:
 
-None of those are expressible in `field_state`, because there an actor IS a player.
+- **The linebacker was unblocked on 400 of 400 carries and made 60% of every tackle in the
+  league.** `LeadBlock` picked the threat nearest the hole — the right question — but each
+  blocker picked in dict order, so the receiver split EIGHTEEN YARDS WIDE claimed the backer
+  on every snap while the tight end, nine yards nearer, climbed to a corner. `assignLeadBlocks`
+  decides it for the unit now. It is the identical fault, and the identical fix, that
+  `_pairTheLine` already carries for the front.
+- **An honest intercept is too good against a back who is still gathering.** The earliest
+  point a linebacker can meet him at the mesh IS the mesh, so he arrived there at full speed:
+  contact landed head-on two feet BEHIND the line on 60% of carries, with p25, p50 and p75
+  inside a tenth of a yard of each other. A spike that tight is a collision, not a
+  distribution. A second-level defender now flows to the ball without crossing the line
+  before it does. Stuffs **60.9% → 12.8%**.
 
-⚠️ **AND THE SEAM IS VISIBLE IN THE PLAY.** The viewer shows a turn at the boundary that
-gains nothing -- the back is handed over at the same position he already occupied. Worse,
-that boundary is one of the two sample points the run's bimodal distribution is made of: a
-carry is decided by whether contact happens before or after it.
+**Where the run stands** (`realrun_check.py`, 3,000 real-roster carries):
 
-**What unification needs.** `field_state` already has `PursueBall`, which chases the carrier
-and anticipates his velocity. What has to move in from `field.py` is the CONTEST: `tackleQuality`
-(leverage and control), `_tackled`, `electMove` and the break, plus a terminating condition.
-Those are functions over positions and attributes, not state, so they port directly -- and on
-the other side they get real players instead of tuples for free.
+| | before (two models) | now (one model) | real |
+|---|---|---|---|
+| ypc | 4.26 | 7.34 | 4.26 |
+| stuffs | 4.0% | **12.8%** | ~18% |
+| 20+ | 0.1% | 9.1% | ~2.5% |
+| 4-6 yard gains | 12.6% | 4.3% | ~17% |
 
-⚠️ **IT DISSOLVES SEVERAL OPEN ITEMS RATHER THAN ADDING ONE.** The dead turn, the seam as a
-sample point, the impoverished pursuit, and the fact that a run's tail and a catch's YAC are
-currently improved separately even though they are the same event.
+⚠️ **THE MEAN GOT WORSE AND THAT IS NOT A REGRESSION, IT IS THE COMPENSATION LEAVING.** The
+old 4.26 was held up by `CARRIER_PATH_EFFICIENCY` 0.55 — the carrier ran at 55% of his stride
+downfield, in a model where he never cut. Stuffs are the number that moved toward football,
+and they moved because the linebacker is now accounted for where he stands instead of being
+priced into a break chance.
 
----
+⚠️ **NEITHER REMAINING GAP IS REACHABLE BY A KNOB, AND BOTH SWEEPS ARE WORTH NOT REPEATING:**
+- `TACKLE_AT_EVEN` 0.84 → 0.20: stuffs fall 61% → 16% and twenty-plus runs rise 9% → **64%**,
+  with **p50 at 75 yards** — the whole league scores. The 4-6 band never exceeds 3.2% at any
+  setting.
+- A carrier stride discount (the `CARRIER_PATH_EFFICIENCY` idea ported here) is a threshold,
+  not a gradient: 1.0 → 0.82 takes ypc **7.06 → 0.92** and stuffs **11.6% → 69.5%**. It was
+  built, measured and removed rather than shipped at a value that cannot be set. Same
+  over-sensitivity the old constant has, same cause.
+
+**Because there is still only ONE EVENT in the model.** ~59% of carries are decided by a
+single head-on collision with the one linebacker, now at +0.3 instead of −0.2. Everything
+tunable only moves which side of that collision the league falls on, which is why both
+sweeps invert the distribution without ever filling its middle.
+
+## 3d. Density — the defense is two men short of the offense
+
+⚠️ **RAISED BY THE OWNER AND IT MEASURES REAL** (2026-09-03). The field is **10 on 9**:
+offense fields qb/rb/wr1/wr2/te plus five nameless linemen, defense fields de/lb/cb1/cb2/s
+plus four. Real football is eleven a side, and the shortfall is entirely in the SECOND LEVEL
+— one linebacker and one safety where football has three and two.
+
+Measured on the unified model, adding nameless second-level defenders (`realrun_check.py`,
+1,500 carries):
+
+| | ypc | stuffs | 20+ | 4-6 | p90 |
+|---|---|---|---|---|---|
+| 9 (today) | 7.06 | 11.6% | 8.8% | 4.3% | 5.8 |
+| 10 (+LB) | 5.65 | 11.3% | 7.1% | 2.5% | 4.3 |
+| 11 (+LB +S) | **3.71** | 11.1% | **4.3%** | 3.0% | 3.5 |
+| 12 (+LB) | 3.61 | 14.1% | 4.4% | 1.9% | 3.1 |
+
+⚠️ **IT FIXES THE TAIL AND ONLY THE TAIL.** Eleven a side takes ypc 7.06 → 3.71 and twenty-plus
+runs 8.8% → 4.3% while leaving stuffs untouched — which is exactly what more men in space
+should do and is strong evidence the long-run problem is pursuit supply rather than pursuit
+quality. It does **not** fill the 4-6 band (4.3% → 3.0%) and does not move p50, because that
+is the single-collision problem above and no number of bodies changes it.
+
+⚠️ **MEASURE IT ON A FIXED BUILD.** Run against the old backfield-chasing pursuit the same
+experiment showed almost nothing (20+ 8.8% → 6.7%) and made stuffs worse. A structural A/B
+sitting on top of a 61% stuff rate reads as noise.
+
+⚠️ **NOT DONE, AND IT IS AN OWNER CALL, for two reasons.** It touches the nameless-player
+ruling — a second linebacker is scenery with physics exactly as the line is, which is
+precedent-consistent, but it is a roster decision rather than an engine one. And **its effect
+on the PASSING model is UNVERIFIED**: extra unassigned defenders fall through to `PursueBall`
+on a dropback, which is two free men flowing to the ball. `realroster_check.py` returned
+byte-identical output with the alignment mutated, so it is either not reading
+`DEFENSE_ALIGNMENT` or not reading it at import time — **find out before trusting any passing
+number on this question.**
 
 ## 3c. How to measure it, because the instruments lie in specific ways
 
