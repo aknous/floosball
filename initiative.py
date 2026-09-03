@@ -1182,6 +1182,9 @@ def _record(st, out):
         'yac': out.get('yac'), 'pressured': bool(out.get('pressured')),
         'route': (st.target or {}).get('route'),
         'moves': list(st.carrierMoves),
+        # Where on the field it happened -- without it the red zone cannot be told from
+        # midfield, and the red zone is where the scoring question lives.
+        'toEndzone': round(_fs.GOAL_LINE - st.los, 1),
     })
     if len(_TELEMETRY_ROWS) >= 2000:
         import json

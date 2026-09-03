@@ -488,16 +488,32 @@ class InitiativeResolver(_seam.PlayResolver):
 
         if result['outcome'] == 'complete':
             passer.addCompletion(rs)
-            scored = play.yardage >= play.game.yardsToEndzone
-            if scored:
-                passer.addPassTd(play.yardage, rs)
-            else:
-                passer.addPassYards(play.yardage, rs)
+            # ⚠️ THE TOUCHDOWN IS NOT THIS RESOLVER'S TO BOOK, AND CREDITING IT HERE COST
+            # THREE THINGS AT ONCE. Reaching the end zone is not scoring: under Contested
+            # Scoring the score is PROVISIONAL until the scorer wins a contest, and the
+            # engine books the touchdown afterwards -- at `floosball_game.py:14312` on the
+            # contested path and `:10370` on the plain one -- so booking it here was a
+            # DOUBLE COUNT on every banked score and a phantom on every stuffed one.
+            # Measured over 463 games, the box score claimed 3.76 offensive touchdowns a
+            # team against a scoreline that can only account for about 2.8: it implied 28.3
+            # points a team where 22.7 were actually scored. The legacy arm's gap runs the
+            # other way (-2.7, from defensive scores and safeties the offensive counters
+            # never see), which is what makes the sign of the error the tell.
+            #
+            # ⚠️ AND THE YARDS WERE BEING DROPPED WITH IT. `add_pass_td` credits the
+            # touchdown and fantasy points and NO YARDAGE -- legacy's own comment at the
+            # scoring block says "the yards were already credited during the play" -- so an
+            # `if scored: td else: yards` split silently threw away the yardage of every
+            # scoring play.
+            #
+            # ⚠️ AND IT PAID THE FANTASY POINTS TWICE. `add_pass_td` calls
+            # `add_fantasy_points(4)`, so a double-booked touchdown double-paid the
+            # metagame that the whole app is built on.
+            #
+            # Yards always; the score belongs to whoever decides it actually counted.
+            passer.addPassYards(play.yardage, rs)
             if play.receiver is not None:
-                if scored:
-                    play.receiver.addReceiveTd(play.yardage, rs)
-                else:
-                    play.receiver.addReceiveYards(play.yardage, rs)
+                play.receiver.addReceiveYards(play.yardage, rs)
                 play.receiver.addReception(rs)
                 play.receiver.addYAC(int(round(result.get('yac') or 0.0)), rs)
         elif result['outcome'] == 'interception':

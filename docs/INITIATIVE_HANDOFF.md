@@ -25,15 +25,20 @@ Measured in-engine, 505 fresh-league games, `FLOOS_RESOLVER=initiative`:
 | aDOT | 8.2 | 6.0 | 7.8 |
 | YAC / catch | 3.77 | 2.94 | 4.70 |
 | YAC over 10 yd | 6.8% | — | 13% |
-| **passing TD** | **~2.6** | **0.82** | **1.60** |
+| **passing TD** | **1.39** | **1.06** | **1.60** |
 | points / game | 45.9 | 33.3 | 36.0 |
 
 The initiative model is closer to real football on nearly every line. Two are not settled:
 
-⚠️ **PASSING TOUCHDOWNS, ~2.6 against a real 1.6.** Legacy is wrong the other way at 0.82.
-This is red-zone conversion: `_fieldSqueeze` compresses coverage inside the twenty and took
-it 2.56 → 2.23, but the offense then ran it in instead (rush TD 0.73 → 0.86), so total
-touchdowns barely moved. Unsolved.
+⚠️ ~~**PASSING TOUCHDOWNS, ~2.6 against a real 1.6.**~~ **SOLVED, AND IT WAS NEVER A RED-ZONE
+PROBLEM.** The resolver was booking the touchdown itself in Group 3, and reaching the end
+zone is not scoring: under Contested Scoring the score is PROVISIONAL until the scorer wins
+a contest, and the engine books it afterwards. So every banked score was DOUBLE COUNTED and
+every stuffed one was a phantom. Now 1.39 a team against a real 1.60 and legacy's 1.06.
+⚠️ The red-zone hunt that preceded this found nothing because there was nothing to find:
+red-zone completion already runs BELOW the league average (59.3% inside the 10 against ~64%
+overall) and long touchdowns are 13.8% of the total against a real 25-30%. The shape was
+right the whole time; the counter was lying.
 
 ⚠️ **SCORING, 45.9 — AND THE TARGET IS AN OWNER CALL, NOT A DEFECT.** `CLAUDE.md`'s ~36 is
 this project's chosen number; the NFL runs about 43.6. Legacy's 33.3 is below both. Which
