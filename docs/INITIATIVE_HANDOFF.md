@@ -588,6 +588,72 @@ does not exist in this model at all. That, not the house calls, is the sharpest 
 kinematics re-tune in 3i — landing it piecemeal against constants fitted for the old movement
 is the mistake this session already made once.
 
+## 3k. Sub-stepping — the dial is BUILT, and here is what turning it up needs
+
+⚠️ **THE MODEL SAMPLES ITSELF THREE TIMES COARSER THAN ITS OWN REACTION TIME.** A tick is 0.75s;
+`REACTION_SECONDS` says a defender reads in 0.22. A player at full stride covers 6.0 yards in a
+tick against defensive levels at 1.5 / 4.5 / 6.0 / 12.0 — he crosses two of them between
+samples. `field_state.MOVEMENT_SUBSTEPS` splits the round: at **3** the step is 0.25s and he
+moves 2.0 yards. Derived from the file's own constants, not fitted.
+
+⚠️ **IT IS THE SAME DESTINATION AS THE KINEMATICS FIX, WITH A DIAL ON IT.** `moveToward` runs a
+slice at its END speed, so the error is `a*t²*(n+1)/2n` — **2.00x at n=1, 1.33x at n=3, 1.25x at
+n=4**, converging on correct. Fixing the formula outright is one 2x step that re-bases every
+distance constant simultaneously (see 3i). **Prefer the dial.**
+
+**Default is 1 and byte-identical.** Verified on both models against the committed baseline.
+
+### The settings that land the PASS at three slices — measured, just not enabled
+
+| constant | now | at n=3 |
+|---|---|---|
+| `MOVEMENT_SUBSTEPS` | 1 | **3** |
+| `initiative.ARRIVAL_YARDS` | 1.5 | **1.3** |
+| `initiative.DISRUPT_YARDS` | 2.4 | **1.6** |
+| `BLOCK_DECAY_PER_TICK` | 7.0 | **13.0** |
+| `CONTEST_RADIUS` | 2.6 | 2.4 |
+| `MESH_SPEED_KEPT` | 0.35 | 0.55 |
+
+Gives **sack 6.88% / pressure 34.4% / pressure-to-sack 20.0%** (targets 7.0 / 35.0 / 20.0) with
+the pocket clock at **4.5s** (spec 3.0-6.0), and run ypc 4.15 with the 3-9 yard band **doubled,
+10.7% → 21.9%**. ⚠️ `ARRIVAL_YARDS` goes DOWN, which is the tell that this route is right:
+sampled at the reaction time a rusher is genuinely tracked into contact, so the radius can be
+tighter and still convert — where the discontinuous fix needed it LARGER (1.9) to paper over the
+coarseness, and could only hit the rates by collapsing arrival onto disruption.
+
+### ⚠️ WHAT STILL FAILS AT THREE SLICES — six tests, two subsystems
+
+- **Man coverage (4).** `testAgilityDecidesIt` (2.26 vs a 3.58 bar), `testAndHeRecovers`,
+  `testHePlaysAnExpectedVerticalRelease` (off coverage gives up 3.84 against a 3.0 bar). The
+  early/late reaction split in `advance` is applied per slice; at 0.25s slices a defender
+  re-reads three times a round and the whole `REACTION_SECONDS` model needs re-deriving against
+  that. **This is the next piece of work.**
+- **Pocket matchup ordering (2).** `testTheMatchupIsMonotonic` returns
+  `[3.0, 4.5, 6.0, 6.75, 9.0]` where a sorted list is required — the second-strongest front is
+  slower than the third. Likely the shed cooldown interacting with re-pairing; small, but it is
+  an ordering guarantee and must be real.
+
+### ⚠️ Structural fixes that came out of it and are LIVE at any setting
+
+- **Pairing is geometry, shedding is a rate** — they were one method. A finer clock let a rusher
+  slip his blocker and stay free until the next round: pressure 70.5% at two slices, and **not
+  monotonic in the slice count**, which is how you tell a structural fault from a tuning one.
+- **A man you just lost is not a man you re-grab this instant.** With pairing per slice a beaten
+  blocker got two more chances inside the round, and **the four-man rush stopped reaching the
+  passer at all** — 16 rounds, no arrival at any distance — while the sack rate still read 7%
+  because it had quietly become blitzes only.
+- **Reaching the carrier is an EVENT, not a continuous hazard.** One attempt per encounter.
+  ⚠️ Scaling the probability instead is WRONG and was measured: the survival form
+  `(1-q)^n = (1-p)` is right for a man in range all round and wrong for one passing through
+  once — house calls went 3.2% → 14.7%.
+- **`RUN_BLOCK_DECAY_PER_TICK`** — the run keeps its own, for the reason `RUN_SHED_ADVANTAGE`
+  already exists. Sharing one rate destroyed the carry (ypc −0.04, 55.6% losses) and re-deriving
+  `RUN_SHED_ADVANTAGE` against it **saturated** — still 2.22 at 52.
+
+⚠️ **AND `test_pocket.timeToPasser` MEASURES AT THE TICK BOUNDARY** (`distance(...) < 1.5` after
+`advance`), which is the coarse-sampling fault living in the instrument. It happened to agree at
+n=1. Anything read from it at a finer setting needs closest-approach first.
+
 ## 3c. How to measure it, because the instruments lie in specific ways
 
 - **`realroster_check.py`** (passing) and **`realrun_check.py`** (running) are the rate
