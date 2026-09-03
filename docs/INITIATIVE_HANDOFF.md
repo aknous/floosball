@@ -332,7 +332,28 @@ and has moved downfield; it has not dissolved. That is the next thing.
 - **`TACKLE_AT_EVEN`**: 0.84 → 0.20 takes stuffs 61% → 16% while twenty-plus runs reach **64%**
   with **p50 at 75 yards**. The 4-6 band never exceeds 3.2% at any setting.
 
-## 3f. `blocking` was a silent default at every layer
+## 3f. Mining production — what a coin-flip model can and cannot tell you
+
+⚠️ **IT IS AUTHORITATIVE ABOUT WHAT AND WHO, NEVER ABOUT HOW MUCH** (owner, 2026-09-03: it
+"doesn't actually put players on a field and move them, it's just weighted coin flips"). Use
+it for design intent — which player has which job, which attribute means what — and never for
+a magnitude. Production's "26% of the line contest" is a coefficient fitted inside a gate
+cascade with no field in it; in a model where the tight end actually stands somewhere and
+blocks somebody, his contribution must FALL OUT of geometry and timing. Dialling it in to
+match would import the old model's answer into the model built to replace it.
+
+⚠️ **AND SOME OF ITS ANSWERS MUST BE REFUSED.** `playMakingAbility` is spent in gates 2 and 3
+and is deliberately NOT ported: "makes plays" is a fudge standing in for a field, and here
+breaking a tackle in space is supposed to emerge from a real carrier beating a real defender.
+A coin-flip model NEEDS that attribute; a spatial one borrowing it re-creates what it exists
+to remove.
+
+**The sweep.** Production's run resolution consumes `agility`, `power`, `vision`,
+`playMakingAbility`, `discipline`, `speed` and `blocking`. The field had all but two — one
+ported, one refused. ⚠️ **The pass side has not been swept and should be**, since every one of
+these was found by hand and this is the first time anyone looked systematically.
+
+## 3g. `blocking` was a silent default at every layer
 
 ⚠️ **RAISED BY THE OWNER** (2026-09-03: *"in the current engine that is in prod, run strength
 takes tight end blocking into account, so the tight end is always supposed to be the lead
@@ -368,6 +389,34 @@ a block is made of has to check that line.**
 with better blocking (13.6% → 17.3%), which reads backwards and is not: blocking the linebacker
 moves tackles onto the penetrating line and the deep pursuit, widening the distribution both
 ways.
+
+⚠️ **`vision` WAS THE THIRD ONE, AND IT WAS NAMED IN A DOCSTRING OVER CODE THAT IGNORED IT.**
+`daylightLane` opens *"VISION IS WHAT HE EXPRESSES HERE"* and read `instinct`. Milder than
+`blocking` — vision is `(discipline + instinct + focus) / 3`, so instinct was a third of the
+right answer and correlated with the rest — but a docstring naming one attribute over code
+reading another is exactly the shape that hides this family. ⚠️ It responds NON-MONOTONICALLY
+once forced (sight 0 → 4.53, 0.5 → 4.09, 1.0 → 5.16), which is `daylightLane`'s blend rather
+than the attribute, and is unexamined.
+
+## 3h. ⚠️ ONE SEED IS NOT A MEASUREMENT
+
+Across **ten seeds of 3,000 carries** each, `realrun_check.py` has:
+
+| | mean | sd | range |
+|---|---|---|---|
+| ypc | 4.17 | **0.21** | 3.91 – 4.58 |
+| stuffs | 16.3% | 0.90 | 14.7 – 18.5 |
+| 4-6 yard | 5.6% | 0.31 | — |
+
+⚠️ **SO A ypc DIFFERENCE UNDER ABOUT 0.4 BETWEEN TWO SINGLE-SEED RUNS IS NOISE**, and several
+quoted during this build were exactly that — 4.33, 4.54 and 4.06 were reported as movement and
+are one spread of the same number. `CONTEST_RADIUS` was deliberately not re-seated on the back
+of them. Average several seeds before believing a mean has moved; `CLAUDE.md` records the same
+trap producing a confident +2.09 pts/game for a change that may have done nothing.
+
+⚠️ **HONEST STATE: ypc 4.17 ± 0.21 against a real 4.26 and stuffs 16.3 ± 0.9% against ~18% are
+both effectively ON TARGET. The 4-6 yard band at 5.6 ± 0.3% against ~17% is the one gap far
+outside the noise, and the only thing left worth chasing.**
 
 ## 3c. How to measure it, because the instruments lie in specific ways
 
