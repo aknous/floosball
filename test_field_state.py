@@ -372,13 +372,45 @@ class TheLeadBlockActuallyHappens(unittest.TestCase):
         self.assertLess(abs(te.y), abs(FS.GAPS['B-right']) + 0.01,
                         'he is not offset toward the hole')
 
-    def testHeStaysAttachedOnAnOutsideRun(self):
-        """⚠️ On an outside run the same man is the kick-out blocker on the edge, and his
-        attached alignment is already the right one. Moving him into the backfield there
-        takes him away from the block the play needs."""
-        f = self._field('D-left')
-        self.assertGreaterEqual(f.get('te').x, f.los - 0.01,
-                                'the tight end left the edge on an outside run')
+    def testHeLeadsOnEveryRunNotJustInsideOnes(self):
+        """⚠️ PRODUCTION ALREADY DECIDED THIS. `Play.runPlay` takes
+        `blocker = self.offense.rosterDict['te']` UNCONDITIONALLY on every carry and feeds
+        his blocking into `linePower` at 0.7 of 2.7, so the tight end is the runner's lead
+        blocker in the live game whatever direction the play goes. A first pass here
+        restricted it to inside gaps, which is a real football distinction and NOT the one
+        the sim has been making -- inventing a second answer is how two engines diverge."""
+        for gap in FS.GAP_ORDER:
+            f = self._field(gap)
+            self.assertLess(f.get('te').x, f.los,
+                            f'the tight end is not leading the run on {gap}')
+
+    def testTheTightEndsBlockingActuallyDecidesSomething(self):
+        """⚠️ THE SILENT-DEFAULT FAMILY, and it already cost this engine `passRush`,
+        `coverage` and `elusiveness`. Four sites contested a block with `(power + agility)/2`
+        and there was no `blocking` attribute on the field at all, so a great blocking tight
+        end and a poor one were the same man -- while production weights that attribute at
+        26% of the line contest on every carry.
+
+        ⚠️ FORCE THE VARIABLE, DO NOT CORRELATE IT. Terciles of real tight ends came back
+        NON-MONOTONIC (4.12 / 5.04 / 3.99) because attributes proxy for one another -- the
+        same trap `CLAUDE.md` records for coach `clockManagement` and wins. Forced, 40 against
+        100 is 3.31 against 4.63 yards a carry."""
+        import random
+
+        def arm(val):
+            rng = random.Random(3)
+            out = []
+            for i in range(120):
+                f = FS.FieldState(30.0, rng=rng).align(attrs={'te': {'blocking': val}})
+                f.assignRunObjectives(gap='B-right', carrier='rb')
+                for _t in range(4):
+                    f.advance()
+                out.append(f.get('rb').x - f.los)
+            return sum(out) / len(out)
+
+        weak, strong = arm(40.0), arm(100.0)
+        self.assertGreater(strong, weak,
+                           f'blocking decides nothing: 40 gave {weak:.2f}, 100 gave {strong:.2f}')
 
     def testEngagementIsTestedInsideTheTickNotAtItsEdge(self):
         """⚠️ A tick is 0.75s and a climbing blocker covers four yards in it. Measured over

@@ -271,7 +271,14 @@ class PlayState:
             for slot in _fs.OFFENSE_LINE:
                 a = self.field.get(slot)
                 if a is not None:
-                    a.power = a.agility = float(prot)
+                    # ⚠️ `blocking` IS THE ONE THE CONTEST READS, and writing only power and
+                    # agility is how protection stopped mattering the FIRST time (see the
+                    # note above). When the block contest moved onto a real `blocking`
+                    # attribute this line silently stopped reaching it and two suites caught
+                    # it again -- the same failure, the same shape, one attribute later.
+                    # All three are written because callers mean "this is how good the line
+                    # is", and power still does pocket work of its own.
+                    a.blocking = a.power = a.agility = float(prot)
 
         # ⚠️ WITHOUT AN ASSIGNMENT A DEFENDER STANDS STILL. `_defaultTarget` returns None
         # for an unassigned actor, so aligning the field and never assigning anyone leaves

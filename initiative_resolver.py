@@ -294,7 +294,14 @@ class InitiativeResolver(_seam.PlayResolver):
             out[slot] = {'agility': g('agility'), 'power': g('power'),
                          'creativity': g('creativity'), 'xFactor': g('xFactor'),
                          'tackling': g('tackling', g('power')),
-                         'discipline': g('discipline'), 'instinct': g('instinct')}
+                         'discipline': g('discipline'), 'instinct': g('instinct'),
+                         # ⚠️ THE TIGHT END IS THE RUNNER'S LEAD BLOCKER IN THE LIVE ENGINE
+                         # (`Play.runPlay` takes him unconditionally and weights his blocking
+                         # at 26% of the line contest), and without this his rating stopped
+                         # at the resolver boundary -- every tight end in the league would
+                         # have blocked at the default 80. Same silent-default family as
+                         # `passRush` and `coverage`, one layer up from where it was fixed.
+                         'blocking': g('blocking')}
         return out
 
     def _protection(self, play):

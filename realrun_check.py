@@ -34,12 +34,18 @@ def carry(rng):
     for slot, p in (('rb', rb), ('te', te), ('wr1', wr1), ('wr2', wr2), ('qb', qb)):
         offAttrs[slot] = {'agility': g(p,'agility'), 'power': g(p,'power'),
                           'creativity': g(p,'creativity'), 'xFactor': g(p,'x_factor'),
-                          'instinct': g(p,'instinct'), 'discipline': g(p,'discipline')}
+                          'instinct': g(p,'instinct'), 'discipline': g(p,'discipline'),
+                          # ⚠️ THE TIGHT END IS THE RUNNER'S LEAD BLOCKER AND HIS BLOCKING
+                          # NEVER REACHED THE FIELD. Production weights this attribute at 26%
+                          # of the line contest on every carry; the harness was handing over
+                          # agility and power and letting `blocking` default to 80, so every
+                          # tight end in the league blocked identically.
+                          'blocking': g(p,'blocking')}
         offSpeeds[slot] = g(p,'speed')
     # the line: nameless, league average, with real spread on the blocking attribute
     for slot in FS.OFFENSE_LINE:
         b = rng.choice(P['RB'])
-        offAttrs[slot] = {'agility': g(b,'blocking'), 'power': g(b,'blocking')}
+        offAttrs[slot] = {'blocking': g(b,'blocking')}
         offSpeeds[slot] = 80.0
     defAttrs, defSpeeds = {}, {}
     for slot, pool in (('de','TE'), ('lb','RB'), ('cb1','WR'), ('cb2','WR'), ('s','QB')):

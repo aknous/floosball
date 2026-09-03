@@ -539,6 +539,14 @@ class Actor:
     vy: float = 0.0
     agility: float = 80.0
     power: float = 80.0
+    # ⚠️ `blocking` IS AN ATTRIBUTE AND IT DID NOT EXIST HERE, which is the silent-default
+    # fault that already cost this engine `passRush`, `coverage` and `elusiveness`. Four
+    # separate sites contested a block with `(power + agility) / 2`, so a great blocking
+    # tight end and a poor one were the same man. Production weights this attribute at
+    # **0.7 of 2.7 -- 26% of the line-of-scrimmage contest** on EVERY run
+    # (`floosball_game.py:16512`, `linePower`), which is exactly the moment the run model
+    # here was losing.
+    blocking: float = 80.0
     currentSpeed: float = 0.0                # yards per second, ramps toward top
 
     @property
@@ -706,6 +714,16 @@ BREAK_YARDS_BOUGHT = 2.5         # ground the carrier gains shaking one off
 BREAK_SPEED_COST = 0.95
 
 
+def blockRating(a) -> float:
+    """What this man is worth as a blocker.
+
+    ⚠️ ONE DEFINITION. Four sites carried `(power + agility) / 2` inline -- the pocket give,
+    the drive, the shed and the carrier contest -- which is the shape that let four copies of
+    `fgMakeProbability` drift apart before it. They are all asking the same question.
+    """
+    return float(getattr(a, 'blocking', 80.0) or 80.0)
+
+
 def closestApproach(a0, a1, b0, b1):
     """Nearest two moving points get to each other DURING the tick, and when.
 
@@ -773,7 +791,7 @@ def contestCarrier(field, rng, before, carrierSlot=None):
         if a.engagedWith is not None:
             held = field.actors.get(a.engagedWith)
             if held is not None:
-                edge = ((a.power + a.speed) / 2.0 - (held.power + held.agility) / 2.0
+                edge = ((a.power + a.speed) / 2.0 - blockRating(held)
                         + a.engagedTicks * BLOCK_DECAY_PER_TICK + a.blockRoll)
                 # ⚠️ BEING BLOCKED AT ALL IS MOST OF THE EFFECT, and centring this on 0.5
                 # said a man with a blocker on him is half a tackler -- so the four down
@@ -872,9 +890,14 @@ RUN_THROUGH_YARDS = 3.0          # past the line of scrimmage counts as through 
 # he was assigned to do. He is now offset into the backfield ahead of the ball and leads
 # through the hole, which is what a lead blocker IS and is the reason the position exists.
 #
-# ⚠️ INSIDE RUNS ONLY. On an outside run the same man is a kick-out blocker on the edge and
-# his attached alignment is already the right one; moving him into the backfield there takes
-# him away from the block the play actually needs.
+# ⚠️ EVERY RUN, NOT JUST INSIDE ONES -- because production already decided this and the new
+# model decided it again by not asking, which is this engine's standing fault. `Play.runPlay`
+# takes `blocker = self.offense.rosterDict['te']` UNCONDITIONALLY on every carry and feeds his
+# blocking into `linePower` at 0.7 of 2.7, so the tight end is the runner's lead blocker in
+# the live game whatever direction the play goes. A first pass here restricted it to inside
+# gaps on the reasoning that he is a kick-out man on the edge; that is a real football
+# distinction, but it is not the one the sim has been making, and inventing a second answer is
+# how the two engines diverge.
 #
 # ⚠️ IT DOES NOT TELEGRAPH, AND ON A REAL FIELD IT WOULD. A defense reads formation and this
 # one cannot, so the offense gets the alignment without paying the tell. That is a known
@@ -882,7 +905,7 @@ RUN_THROUGH_YARDS = 3.0          # past the line of scrimmage counts as through 
 # thing it should read.
 LEAD_BACK_DEPTH = 2.2            # how far behind the line he sets, ahead of the carrier
 LEAD_BACK_GAP_SHARE = 0.5        # how far toward the hole he offsets before the snap
-INSIDE_GAPS = ('B-left', 'B-right', 'C-left', 'C-right')
+
 
 
 @dataclass
@@ -1376,7 +1399,8 @@ class FieldState:
                                       xFactor=a.get('xFactor', 80.0),
                                       tackling=a.get('tackling', a.get('power', 80.0)),
                                       discipline=a.get('discipline', 80.0),
-                                      instinct=a.get('instinct', 80.0))
+                                      instinct=a.get('instinct', 80.0),
+                                      blocking=a.get('blocking', 80.0))
         for slot, (dx, dy) in DEFENSE_ALIGNMENT.items():
             if slot in techniques:
                 dx = CORNER_DEPTH_BY_TECHNIQUE.get(techniques[slot], dx)
@@ -1389,7 +1413,8 @@ class FieldState:
                                       xFactor=a.get('xFactor', 80.0),
                                       tackling=a.get('tackling', a.get('power', 80.0)),
                                       discipline=a.get('discipline', 80.0),
-                                      instinct=a.get('instinct', 80.0))
+                                      instinct=a.get('instinct', 80.0),
+                                      blocking=a.get('blocking', 80.0))
             # ⚠️ WHO IS IN THE FRONT IS AN ALIGNMENT FACT, decided once at the snap. Read
             # from live position instead, a blitzing linebacker becomes "on the line" the
             # moment he crosses into the band — and the line's lane pairing then absorbs
@@ -1414,7 +1439,7 @@ class FieldState:
         # The formation is part of the play call: on an inside run the tight end sets in the
         # backfield and leads through the hole rather than climbing across the formation.
         te = self.get('te')
-        if te is not None and gap in INSIDE_GAPS:
+        if te is not None:
             te.x = self.los - LEAD_BACK_DEPTH
             te.y = gapY * LEAD_BACK_GAP_SHARE
         for slot, a in self.actors.items():
@@ -1688,7 +1713,7 @@ class FieldState:
         gives nothing, which is what a held block looks like.
         """
         edge = ((rusher.power + rusher.speed) / 2.0
-                - (blocker.power + blocker.agility) / 2.0
+                - blockRating(blocker)
                 + rusher.engagedTicks * BLOCK_DECAY_PER_TICK
                 + rusher.blockRoll)
         return max(0.0, edge / SHED_ADVANTAGE) * POCKET_GIVE_PER_TICK
@@ -1745,7 +1770,7 @@ class FieldState:
             d = self.actors.get(b.engagedWith)
             if d is None:
                 continue
-            edge = ((d.power + d.speed) / 2.0 - (b.power + b.agility) / 2.0
+            edge = ((d.power + d.speed) / 2.0 - blockRating(b)
                     + d.engagedTicks * BLOCK_DECAY_PER_TICK + d.blockRoll)
             # ⚠️ A BLOCK IS A CONTEST WITH A DIRECTION, NOT A PUSH ALONG ONE AXIS. Moving
             # the pair on X alone means a won block can only shove a man BACKWARDS, never
@@ -1844,7 +1869,7 @@ class FieldState:
                             m.x += dx / n * drift
                             m.y += dy / n * drift
                     edge = ((other.power + other.speed) / 2.0
-                            - (a.power + a.agility) / 2.0
+                            - blockRating(a)
                             + other.engagedTicks * BLOCK_DECAY_PER_TICK
                             + other.blockRoll)
                     # ⚠️ A RUN BLOCK IS WON OR LOST AT THE SNAP; PASS PROTECTION IS A HOLD.
