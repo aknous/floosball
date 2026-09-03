@@ -696,6 +696,87 @@ class RunBlock(Objective):
         return (dx + DRIVE_YARDS_PER_TICK, dy + away * GAP_WIDTH)
 
 
+
+DAYLIGHT_LANES = (-3.2, -1.6, 0.0, 1.6, 3.2)   # cuts he can consider, relative to himself
+DAYLIGHT_CORRIDOR = 1.4                        # how wide a lane is when asking who is in it
+DAYLIGHT_REACH = 12.0                          # how far ahead he bothers looking
+DAYLIGHT_DEVIATION_COST = 0.55                 # yards of clearance a yard of cut has to buy
+TRAFFIC_SLOWEST = 0.60                         # share of his stride left with a man in his face
+TRAFFIC_REACH = 5.0                            # how close a body has to be to cost him speed
+
+
+def laneClearance(field, carrier, laneY: float) -> float:
+    """How far ahead this lane is clear of anybody who could make the tackle.
+
+    ⚠️ A BLOCKED MAN IS NOT IN THE HOLE. That is the entire value of a block, and counting
+    him would make the clearest lane the one nobody bothered to block.
+    """
+    best = DAYLIGHT_REACH
+    for d in field.side(DEFENSE):
+        if d.engagedWith is not None:
+            continue
+        ahead = d.x - carrier.x
+        if ahead < -0.5 or ahead > DAYLIGHT_REACH:
+            continue
+        if abs(d.y - laneY) <= DAYLIGHT_CORRIDOR:
+            best = min(best, max(0.0, ahead))
+    return best
+
+
+def daylightLane(field, carrier, calledGap: str = '') -> float:
+    """The lane he cuts to, and how well he sees it.
+
+    ⚠️ VISION IS WHAT HE EXPRESSES HERE. A back with instinct sees the lane that is actually
+    clearest; one without takes the one he was given and hopes. That is the attribute doing
+    work in the geometry rather than in a dice roll -- and it is why two backs behind the
+    same line get different days.
+
+    ⚠️ AND THE CUT HAS A PRICE. Without one he slides to whichever lane is momentarily
+    widest and never runs north, which is not a running back, it is a man avoiding contact.
+    Clearance has to BUY the deviation.
+    """
+    home = GAPS.get(calledGap, carrier.y)
+    sight = max(0.0, min(1.0, (float(getattr(carrier, 'instinct', 80.0)) - 60.0) / 40.0))
+    best, bestScore = home, -1e9
+    for off in DAYLIGHT_LANES:
+        laneY = carrier.y + off
+        if abs(laneY) > FIELD_HALF_WIDTH - 2.0:
+            continue
+        clear = laneClearance(field, carrier, laneY)
+        score = clear - DAYLIGHT_DEVIATION_COST * abs(off)
+        if score > bestScore:
+            best, bestScore = laneY, score
+    # A poor reader keeps drifting back toward the lane the play called; a good one trusts
+    # what he sees. Nobody is fully one or the other.
+    return best * (0.45 + 0.55 * sight) + home * (0.55 - 0.55 * sight)
+
+
+def trafficFraction(field, carrier) -> float:
+    """How much of his stride the carrier actually gets, given what is in front of him.
+
+    ⚠️ NOTHING WAS SLOWING HIM DOWN, AND THAT IS WHAT QUANTISED THE RUN GAME. Measured over
+    200 carries, his depth at each tick had a standard deviation of 0.02 to 0.26 yards --
+    every back on every carry was at -2.2, then +1.8, then +7.6. With his forward progress
+    that deterministic the only thing a carry can vary is WHICH TICK he is caught on, so the
+    league could only produce those few depths: 88% of stopped runs between 1 and 3 yards,
+    the rest starting the open field at 7.6, and nothing whatsoever gaining 4, 5 or 6.
+    Neither blocking nor the lane read could break that, because neither touches his X.
+
+    ⚠️ AND IT IS THE SAME MEASUREMENT THE READ ALREADY MAKES. Squeezing through a crowded
+    lane is slower than running in space -- so `laneClearance` answers both "where should I
+    go" and "how fast can I get there", which is one physical fact serving two questions
+    rather than two knobs pretending to be physics.
+    """
+    # ⚠️ TRAFFIC IS WHAT IS CLOSE, NOT WHAT IS ON THE FIELD. Scoring it over the full
+    # sight-line reach slows him from the SNAP -- the whole front is within twelve yards of
+    # a back standing at the mesh -- and a carrier who never reaches full stride is caught
+    # behind the line: measured, ypc went to -0.12 with 70% stuffs. He is slowed by bodies
+    # he is running INTO, which is a much shorter distance than the one he reads.
+    clear = laneClearance(field, carrier, carrier.y)
+    t = max(0.0, min(1.0, clear / TRAFFIC_REACH))
+    return TRAFFIC_SLOWEST + (1.0 - TRAFFIC_SLOWEST) * t
+
+
 @dataclass
 class LeadBlock(Objective):
     """Block the second level: whoever is coming to fill, not who is on the line.
@@ -786,7 +867,18 @@ class CarryTheBall(Objective):
         # the hole every carry and the line phase ended with him standing still. He runs
         # THROUGH it; where he ends up is the carrier model's business, not the aiming
         # point's.
-        return (field.los + RUN_AIM_DEPTH, GAPS.get(self.gap, 0.0))
+        # ⚠️ HE RUNS TO DAYLIGHT, NOT TO A COORDINATE. Reading the gap ONCE and then aiming
+        # at `GAPS[gap]` for the rest of the play makes the back the only thing on the field
+        # that is not an actor: the hole can open or close in front of him and he does not
+        # see it. Measured, that is why blocking could not matter -- driving the front
+        # sideways from 0.27 to 1.18 yards a tick left the carry distribution BYTE-IDENTICAL
+        # (p25/p50/p75 stuck at 1.7/2.1/8.5 at every setting), because nothing he did
+        # depended on where anyone was.
+        #
+        # A back presses the line and cuts to the clearest lane available NOW. That is a
+        # goal pursued through the physical situation, and it is what makes the five men in
+        # front of him worth anything.
+        return (field.los + RUN_AIM_DEPTH, daylightLane(field, a, self.gap))
 
 
 def gapCongestion(field, gapName) -> float:
@@ -1271,6 +1363,34 @@ class FieldState:
                 + rusher.blockRoll)
         return max(0.0, edge / SHED_ADVANTAGE) * POCKET_GIVE_PER_TICK
 
+    def _unit(self, fromPos, toPos):
+        dx, dy = toPos[0] - fromPos[0], toPos[1] - fromPos[1]
+        n = (dx * dx + dy * dy) ** 0.5
+        return (dx / n, dy / n) if n > 1e-6 else None
+
+    def _towardBall(self, defender):
+        """Where a defender who has won his rep is going: at the ball."""
+        c = self.actors.get(self.ballCarrier) if self.ballCarrier else None
+        if c is None or c is defender:
+            return None
+        return self._unit(defender.pos, c.pos)
+
+    def _aimingPoint(self, blocker):
+        """Where a blocker who is winning is taking his man.
+
+        ⚠️ THIS IS `RunBlock.target` FINALLY BEING CONSULTED. It aims THROUGH the defender
+        and away from the gap, which is what a drive block is; it was computed on every
+        snap and never used, because an engaged actor is skipped by `advance`.
+        """
+        obj = getattr(blocker, 'objective', None)
+        if obj is None:
+            return None
+        try:
+            t = obj.target(blocker, self, lambda s: self.actors[s].pos)
+        except Exception:
+            return None
+        return self._unit(blocker.pos, t) if t else None
+
     def _driveTheBlocks(self):
         """An engaged pair on a running play MOVES. The winner takes the loser with him.
 
@@ -1297,12 +1417,37 @@ class FieldState:
                 continue
             edge = ((d.power + d.speed) / 2.0 - (b.power + b.agility) / 2.0
                     + d.engagedTicks * BLOCK_DECAY_PER_TICK + d.blockRoll)
-            # Positive edge: the defender is winning and coming backwards into the
-            # backfield. Negative: he is being driven off the ball.
+            # ⚠️ A BLOCK IS A CONTEST WITH A DIRECTION, NOT A PUSH ALONG ONE AXIS. Moving
+            # the pair on X alone means a won block can only shove a man BACKWARDS, never
+            # off the play-side -- so the hole a run is aimed at can never widen or close,
+            # and its geometry is settled at alignment. Measured across 2,962 ticks where a
+            # defender was blocked from one end to the other, his lateral movement was
+            # 0.000 yards, largest case included. That is why a carry has only two outcomes
+            # (caught crossing the line at ~2 yards, or clean away at ~7) and nothing in the
+            # league gains 4, 5 or 6: a binary input cannot give a graded result, and no
+            # amount of finer timing on the OUTPUT can fix an input with two states.
+            #
+            # ⚠️ AND IT IS WHY `RunBlock.target` WAS DEAD CODE. `advance` skips engaged
+            # actors, so once a block forms the blocker never receives a target again --
+            # the whole aiming point that drives a man AWAY from the gap was computed and
+            # thrown away on every snap.
+            #
+            # The winner decides where the pair goes. A defender who is beating his man is
+            # going to the BALL; a blocker who is winning is taking him where the aiming
+            # point says, which is through him and off the hole. Both move together,
+            # because they are in contact -- the loser just gives more ground.
             push = max(-DRIVE_YARDS_PER_TICK, min(DRIVE_YARDS_PER_TICK,
                                                   edge / SHED_ADVANTAGE)) * DRIVE_YARDS_PER_TICK
-            d.x -= push
-            b.x -= push * BLOCK_PAIR_SHARE
+            if push >= 0.0:
+                v = self._towardBall(d) or (-1.0, 0.0)
+                mag = push
+            else:
+                v = self._aimingPoint(b) or (1.0, 0.0)
+                mag = -push
+            d.x += v[0] * mag
+            d.y += v[1] * mag
+            b.x += v[0] * mag * BLOCK_PAIR_SHARE
+            b.y += v[1] * mag * BLOCK_PAIR_SHARE
 
     def _resolveEngagements(self):
         """Blockers pick up rushers they have reached, and let go of ones they have lost.

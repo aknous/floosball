@@ -131,22 +131,55 @@ profile QB accuracy means 76.7 against a compressed 80.7.
    front is behind him -- so a carry is either caught crossing the line or clean away, and
    the handoff at 7 skips the 4-6 band entirely.
 
-   ⚠️ **THREE FIXES TRIED, ALL WORSE. Do not repeat them:**
-   - *Interpolating contact to CLOSEST APPROACH.* Closest approach is the deepest point of
-     the pass and can fall while the carrier is still behind the line: 48% of carries landed
-     at exactly 0 and ypc fell 4.37 -> **1.24**.
-   - *Interpolating the through-the-line crossing.* Pins every clean run to exactly the
-     threshold, replacing one spike with another.
-   - *Solving FIRST CONTACT properly (smallest t where the gap reaches tackle radius).* The
-     mathematics is right, but its "already inside reach at the top of the tick" case fires
-     constantly at the mesh and stops him at his PREVIOUS position: stuffs went to **57%**
-     and p50 to **-0.5**. Handing off earlier (0.5 to 5.0 yards) did not rescue it.
+   ⚠️ **FOUR THINGS WERE BINARY THAT SHOULD HAVE BEEN GRADED**, all found by asking the
+   owner's question -- every player is an actor on the field with a goal and attributes to
+   express in pursuing it -- and a frozen pair is a dice roll wearing a position:
+   - **A blocked defender could not tackle at all.** `_runContact` skipped engaged men, so a
+     lineman either erased a tackler or did nothing. He now tackles at reduced effect,
+     scaled by how well he is being handled -- which is where block QUALITY finally reaches
+     the run, having previously decided only who was free.
+   - **A block could only push along X.** `_driveTheBlocks` moved the pair downfield or
+     backfield, never sideways, so a hole could not widen or close. Measured across 2,962
+     blocked-throughout ticks, lateral movement was **0.000 yards**. The winner now decides
+     the direction: a defender beating his man goes to the BALL, a blocker winning takes him
+     where the aiming point says.
+   - **`RunBlock.target` was dead code.** `advance` skips engaged actors, so the aiming point
+     that drives a man off the hole was computed every snap and never used.
+   - **The back ran to a fixed coordinate.** He read the gap once and aimed at `GAPS[gap]`
+     forever, so the hole could open in front of him and he would not see it. He now runs to
+     daylight continuously, weighted by `instinct` -- which is the owner's point that some
+     backs take the assignment and others improvise.
+   - **Nothing slowed him down.** His depth at each tick had a standard deviation of 0.02 to
+     0.26 yards: every back on every carry was at -2.2, then +1.8, then +7.6. With forward
+     progress that deterministic the only thing a carry could vary was WHICH TICK he was
+     caught on. Traffic in his lane now costs him stride, using the same `laneClearance` the
+     read uses.
 
-   The lever that has not been tried is **resolution**: the line is where a carry is decided
-   and it may simply need finer time steps than the open field. `FieldState.advance` already
-   takes a per-slot `fractions` argument, so half-ticks are reachable -- but `field.tick`
-   drives the mesh, the gap read and the route breaks, so the tick COUNT cannot change
-   without re-basing those. That is the next thing to think about, not another interpolation.
+   ⚠️ **AND THEY HAD TO BE RE-CENTRED TOGETHER.** Each is individually more correct and the
+   aggregate was WORSE -- ypc fell 4.37 -> 2.66 -- because a carry now meets far more contact
+   than the break chance was tuned against. `RUN_BREAK_AT_EVEN` 0.42 -> 0.68 restores it.
+
+   | | before | now | real |
+   |---|---|---|---|
+   | ypc | 4.37 | **4.18** | 4.26 |
+   | gains of 4-6 yards | **0.0%** | **13.1%** | ~17% |
+   | stuffs | 4.5% | 3.2% | ~18% |
+   | 20+ runs | 0.1% | 0.0% | ~2.5% |
+
+   ⚠️ **STILL WRONG: STUFFS AND THE LONG TAIL.** 3.2% against ~18%, and no 20+ runs at all.
+   There is also a residual spike at +1 (47%). Both are the same missing thing as before --
+   penetration into the backfield before the back arrives, and a clean release into space --
+   and neither is a sampling artifact any more.
+
+   ⚠️ **THREE EARLIER FIXES FOR THE SAMPLING WERE ALL WORSE. Do not repeat them:**
+   - *Interpolating contact to CLOSEST APPROACH.* It is the deepest point of the pass and can
+     fall while the carrier is behind the line: 48% of carries at exactly 0, ypc **1.24**.
+   - *Interpolating the through-the-line crossing.* Pins every clean run to the threshold.
+   - *Solving FIRST CONTACT properly.* The mathematics is right, but its "already inside
+     reach" case fires constantly at the mesh and stops him at his PREVIOUS position:
+     stuffs **57%**, p50 **-0.5**.
+   The sampling was never the cause; the binary inputs above were.
+
 4. **Kicks** — not started. Its own model.
 5. **Group 5 telemetry** — `FLOOS_PLAY_TELEMETRY=/path.jsonl` dumps one row per dropback
    (outcome, coverage call, openness, air, YAC, moves). Off unless set. It is how items 1-3

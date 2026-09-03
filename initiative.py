@@ -121,10 +121,16 @@ DEFAULT_THROW_BAR = 34.0
 PROGRESSION_READ = True
 SQUEEZE_FROM_YARDS = 20.0      # where the field starts to compress coverage
 SQUEEZE_AT_GOAL = 0.62         # separation left at the goal line, against midfield
-RUN_BREAK_AT_EVEN = 0.42       # a back's odds of running through an even hit at the line
+# ⚠️ RE-CENTRED FOR THE NEW CONTACT RATE, and it has to be. Once blocked defenders can
+# tackle at all and traffic slows the carrier, a carry meets far more contact than it used
+# to, so the same per-contact break chance produces a much lower mean: ypc fell 4.37 -> 2.66
+# on changes that were each individually more correct. Moving 0.42 -> 0.68 restores it to
+# 4.24 against a real 4.26 AND keeps what the structural work bought.
+RUN_BREAK_AT_EVEN = 0.68       # a back's odds of running through an even hit at the line
 RUN_BREAK_SWING = 0.011        # per rating point of edge
 RUN_BREAK_FLOOR = 0.10
 RUN_BREAK_CEILING = 0.80
+BLOCKED_TACKLE_RELIEF = 0.88   # how far a well-handled man stops being a tackler
 # ⚠️ AND HE DOES NOT COMPARE THE OPTIONS. A progression is a sequence of yes/no questions
 # -- "is my guy there?", and if not, the next one -- not a ranking. Rating the men he has
 # already reached and taking the best of them is the survey again, wearing an order: it
@@ -504,7 +510,7 @@ def _runContact(field, rb, rng, before=None, rbBefore=None):
     them -- the same "arrival equals outcome" mistake the pass rush made a layer earlier.
     """
     for slot, a in field.actors.items():
-        if a.side != _fs.DEFENSE or a.engagedWith is not None:
+        if a.side != _fs.DEFENSE:
             continue
         was = (before or {}).get(slot, a.pos)
         near = _closestApproach(rbBefore or rb.pos, rb.pos, was, a.pos)
@@ -515,6 +521,23 @@ def _runContact(field, rb, rng, before=None, rbBefore=None):
             - (getattr(a, 'power', 80.0) + getattr(a, 'speed', 80.0)) * 0.5
         through = max(RUN_BREAK_FLOOR, min(RUN_BREAK_CEILING,
                                            RUN_BREAK_AT_EVEN + edge * RUN_BREAK_SWING))
+        # ⚠️ A BLOCKED DEFENDER IS DIMINISHED, NOT ABSENT (owner). Skipping engaged men
+        # entirely makes blocking a SWITCH: a lineman either erases a tackler or does
+        # nothing. What he really does is make him worse at it -- a man with a blocker on
+        # him can still get a hand on a back going past, and that arm tackle is a large
+        # part of why real carries stop at two and three yards.
+        #
+        # ⚠️ AND IT IS WHERE BLOCK QUALITY FINALLY REACHES THE RUN. Until now a block
+        # decided only WHO WAS FREE, which is binary and is why driving the front sideways
+        # from 0.27 to 1.18 yards a tick left the carry distribution byte-identical. How
+        # well a man is being handled now scales what he can do about the ball.
+        held = field.actors.get(a.engagedWith) if a.engagedWith else None
+        if held is not None:
+            blockEdge = ((a.power + a.speed) / 2.0 - (held.power + held.agility) / 2.0
+                         + a.engagedTicks * _fs.BLOCK_DECAY_PER_TICK + a.blockRoll)
+            # 0 when he is winning his block outright, 1 when he is being driven.
+            handled = max(0.0, min(1.0, 0.5 - blockEdge / (2.0 * _fs.SHED_ADVANTAGE)))
+            through = through + (1.0 - through) * handled * BLOCKED_TACKLE_RELIEF
         if rng.random() < through:
             a.engagedTicks = 0
             a.x -= _field.BREAK_YARDS_BOUGHT      # he is shed, and behind the play
@@ -563,7 +586,10 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     for _ in range(_fs.RUN_LINE_TICKS):
         before = {s2: a.pos for s2, a in field.actors.items() if a.side == _fs.DEFENSE}
         rbBefore = rb.pos
-        field.advance()
+        # ⚠️ HE RUNS AT WHAT THE LANE ALLOWS. `advance` already takes a per-slot movement
+        # share; without using it the carrier covers his full stride through a crowd, which
+        # is what made every carry land on the same handful of depths.
+        field.advance(fractions={'rb': _fs.trafficFraction(field, rb)})
         if observer is not None:
             observer(field, 'tick')
         met = _runContact(field, rb, rng, before=before, rbBefore=rbBefore)
@@ -583,7 +609,7 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     # nothing, which is the whole point of blocking.
     pursuit, slots = [], []
     for slot, a in field.actors.items():
-        if a.side != _fs.DEFENSE or a.engagedWith is not None:
+        if a.side != _fs.DEFENSE:
             continue
         # ⚠️ NAMES AND ATTRIBUTES, NOT JUST A SPEED. A two-tuple pursuit list made a
         # defender's ability to bring a man down his FORTY TIME, and gave the carrier
