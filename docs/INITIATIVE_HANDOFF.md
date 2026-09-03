@@ -245,41 +245,93 @@ single head-on collision with the one linebacker, now at +0.3 instead of −0.2.
 tunable only moves which side of that collision the league falls on, which is why both
 sweeps invert the distribution without ever filling its middle.
 
-## 3d. Density — the defense is two men short of the offense
+## 3d. The defense is two men short — and reach, not bodies, is the answer
 
 ⚠️ **RAISED BY THE OWNER AND IT MEASURES REAL** (2026-09-03). The field is **10 on 9**:
 offense fields qb/rb/wr1/wr2/te plus five nameless linemen, defense fields de/lb/cb1/cb2/s
-plus four. Real football is eleven a side, and the shortfall is entirely in the SECOND LEVEL
-— one linebacker and one safety where football has three and two.
+plus four. Real football is eleven a side and the shortfall is entirely **second level** —
+one linebacker and one safety where football has three and two.
 
-Measured on the unified model, adding nameless second-level defenders (`realrun_check.py`,
-1,500 carries):
+⚠️ **NAMED DEFENDERS ARE CAPPED AT FIVE, BY CONSTRUCTION.** `initiative_resolver._DEFENSIVE_SLOT`
+is `{cb1←wr1, cb2←wr2, de←te, lb←rb, s←qb}` — the defense IS the other team's offensive
+roster, and `_defender()` returns **None** for any slot with no counterpart. The kicker has no
+defensive role. So a new defensive body is scenery unless the ROSTER grows, which is the
+owner's own observation: they would need a home on offense.
 
-| | ypc | stuffs | 20+ | 4-6 | p90 |
+⚠️ **AND THE MAPPING CANNOT STAFF A DEFENSE ANYWAY.** Offenses are receiver-heavy and defenses
+are box-heavy, so one-to-one derivation over-produces exactly the group that is already full:
+
+| group | real needs | roster supplies |
+|---|---|---|
+| CB | 2 | **2 — full** |
+| S | 2 | 1 |
+| LB | 3 | 1 |
+| DL / edge | 4 | 1 |
+
+Corners are the ONLY group the roster fully staffs, which is why the front is already
+nameless — the ruling is not just "linemen do not score fantasy points", it is that nothing
+else can supply them. A third receiver would add a nickel corner: more of the one group at
+strength. **If the roster ever does grow for this, a second BACK buys about six times what a
+third receiver does** — measured, a second linebacker takes 10.3% of all run tackles and a
+second safety 1.7%.
+
+⚠️ **SO REACH REPLACED BODIES** (owner: *"loosen what is required for a tackle, make it almost
+like flag football"*). `CONTEST_RADIUS` 1.2 → **2.6**: nine men covering an eleven-man field
+account for more ground. It costs nothing in the metagame, where two extra nameless defenders
+took uncredited run tackles from **16.2% to 28.7%** — production that reaches no box score,
+no `seasonDefWpa`, no ballot.
+
+| | ypc | stuffs | 20+ | 4-6 | p50 |
 |---|---|---|---|---|---|
-| 9 (today) | 7.06 | 11.6% | 8.8% | 4.3% | 5.8 |
-| 10 (+LB) | 5.65 | 11.3% | 7.1% | 2.5% | 4.3 |
-| 11 (+LB +S) | **3.71** | 11.1% | **4.3%** | 3.0% | 3.5 |
-| 12 (+LB) | 3.61 | 14.1% | 4.4% | 1.9% | 3.1 |
+| 9 men, reach 1.2 | 7.06 | 11.6% | 8.8% | 4.3% | 0.4 |
+| 11 men, reach 1.2 | 3.71 | 11.1% | 4.3% | 3.0% | 0.3 |
+| 9 men, reach 2.4 | 2.37 | 16.9% | **2.5%** | 5.0% | 0.3 |
 
-⚠️ **IT FIXES THE TAIL AND ONLY THE TAIL.** Eleven a side takes ypc 7.06 → 3.71 and twenty-plus
-runs 8.8% → 4.3% while leaving stuffs untouched — which is exactly what more men in space
-should do and is strong evidence the long-run problem is pursuit supply rather than pursuit
-quality. It does **not** fill the 4-6 band (4.3% → 3.0%) and does not move p50, because that
-is the single-collision problem above and no number of bodies changes it.
+⚠️ **REACH IS THE TAILS CONTROL AND ONLY THE TAILS CONTROL.** Across 1.2 → 4.2 it moves stuffs
+12.3% → 86.5% and twenty-plus runs 8.8% → 0.1%, landing both on football's numbers at 2.4-2.8
+— **while the median sat at 0.3 yards at every single setting.** Bodies and reach do the same
+job; neither touches the middle.
 
-⚠️ **MEASURE IT ON A FIXED BUILD.** Run against the old backfield-chasing pursuit the same
-experiment showed almost nothing (20+ 8.8% → 6.7%) and made stuffs worse. A structural A/B
-sitting on top of a 61% stuff rate reads as noise.
+## 3e. The missing middle was one collision, and it is smaller but not gone
 
-⚠️ **NOT DONE, AND IT IS AN OWNER CALL, for two reasons.** It touches the nameless-player
-ruling — a second linebacker is scenery with physics exactly as the line is, which is
-precedent-consistent, but it is a roster decision rather than an engine one. And **its effect
-on the PASSING model is UNVERIFIED**: extra unassigned defenders fall through to `PursueBall`
-on a dropback, which is two free men flowing to the ball. `realroster_check.py` returned
-byte-identical output with the alignment mutated, so it is either not reading
-`DEFENSE_ALIGNMENT` or not reading it at import time — **find out before trusting any passing
-number on this question.**
+⚠️ **THE LINEBACKER WAS FREE ON 427 OF 427 TACKLES HE MADE.** 53% of every carry in the league
+ended on one collision whose **p10 and p90 were two tenths of a yard apart**. A spike that
+tight is a geometry, not a distribution. Two causes, and it needed both fixed:
+
+- **Tested at the wrong moment.** Lead-block engagement ran at the tick BOUNDARY from inside
+  `_pairTheLine`, before anyone had moved — the last site in the file still asking that
+  question. Measured over 600 carries: inside the radius at the boundary on **53.4%** of ticks,
+  passing inside it during the tick on **79.2%**, and at the decisive tick a mean boundary
+  distance of **2.48 yards against a 2.40 radius**. Missing by a tenth of a yard, systematically.
+  ⚠️ Moving the test is NOT enough — run before movement it reads the previous tick's segment,
+  the same stale answer one turn late, and left him free on 430 of 430. `_engageLeadBlocks` is
+  its own pass, after movement.
+- **His blocker was aligned somewhere he could not get back from.** Attached at y=-6.0 the
+  tight end is nine yards from a backer at (+4.5, +2.0) and a carry is decided 1.5s after the
+  snap. ⚠️ **THE OFFENSE HAD ONE ALIGNMENT FOR EVERY PLAY IN FOOTBALL** (owner: *"a formation
+  that uses the TE as a lead blocker on up the middle runs"*); on an inside run he now sets in
+  the backfield and leads through the hole. Outside runs keep the attached alignment, where the
+  same man is the kick-out block.
+
+Backer blocked on **46%** of the tackles he makes, against 0 of 427. **ypc 7.34 → 4.33, stuffs
+12.8% → 16.7%, 20+ 9.1% → 4.2%, and the median off 0.3 for the first time, to 1.7.**
+
+⚠️ **STILL SHORT: 4-6 yard gains 4.4% against ~17%, p75 2.2 against 6.0.** The spike is smaller
+and has moved downfield; it has not dissolved. That is the next thing.
+
+⚠️ **THREE NEGATIVES, DO NOT RETRY THEM:**
+- **Narrowing the field.** Pulling the perimeter to 55% of its width moved ypc 7.01 → 5.89 and
+  made the 4-6 band WORSE (4.2% → 1.6%). Corners make 1-4% of tackles; the carry is decided in
+  the box, where narrowing changes no geometry.
+- **Making the pursuit angle a read** gated on `instinct` — which `field.pursuitAngleQuality`'s
+  own docstring proposes. Moved nothing at any floor (1.0 → 0.3) or per-play spread (sd 0 →
+  0.45). The angle was never what produced the spike.
+- **A carrier stride discount** (porting `CARRIER_PATH_EFFICIENCY` here): 1.0 → 0.82 takes ypc
+  **7.06 → 0.92**. A threshold, not a gradient.
+
+⚠️ **AND `TACKLE_AT_EVEN` CANNOT REACH IT EITHER**: 0.84 → 0.20 takes stuffs 61% → 16% while
+twenty-plus runs go to **64%** with **p50 at 75 yards**. The 4-6 band never exceeds 3.2% at any
+setting.
 
 ## 3c. How to measure it, because the instruments lie in specific ways
 
