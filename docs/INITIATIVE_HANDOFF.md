@@ -40,6 +40,29 @@ red-zone completion already runs BELOW the league average (59.3% inside the 10 a
 overall) and long touchdowns are 13.8% of the total against a real 25-30%. The shape was
 right the whole time; the counter was lying.
 
+⚠️ **PASSING YARDS, 270 AGAINST A REAL 240 — DOCUMENTED AND CLOSED, NOT A PASSING PROBLEM.**
+Split into rate and volume it is not a gap at all:
+
+| per team-game | initiative | legacy | NFL |
+|---|---|---|---|
+| pass attempts | 35.6 | 40.1 | 35.0 |
+| carries | 27.0 | 27.1 | 27.0 |
+| yards per attempt | 7.59 | 5.53 | 6.86 |
+| yards per carry | 4.36 | 4.55 | 4.26 |
+| **yards per play** | **5.30** | 4.53 | **5.48** |
+| **plays** | **73.2** | 76.2 | **63.0** |
+
+The play MIX is exact (35.6 attempts, 27.0 carries against 35 and 27) and yards per play is
+5.30 against a real 5.48 — the model is slightly CONSERVATIVE per snap. All 43 extra yards
+come from running 73.2 plays where football runs 63. At the right play count this arm would
+sit at 334 total yards against a real 345.
+
+⚠️ **AND PLAYS-PER-GAME IS PRE-EXISTING AND NOT THIS ENGINE'S TO FIX.** `CLAUDE.md` records
+production at 68.5 against a real 63 and says closing it "is a clock/drive-length question,
+not a passing-model one". The legacy arm here runs 76.2, so the initiative model is already
+an improvement on it. Chasing yardage inside the passing model would mean breaking a
+per-play rate that is currently right in order to compensate for a clock that is not.
+
 ⚠️ **SCORING, 45.9 — AND THE TARGET IS AN OWNER CALL, NOT A DEFECT.** `CLAUDE.md`'s ~36 is
 this project's chosen number; the NFL runs about 43.6. Legacy's 33.3 is below both. Which
 one is the target decides how much re-centring is wanted, and that decision is upstream of
