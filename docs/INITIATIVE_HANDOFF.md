@@ -296,7 +296,7 @@ job; neither touches the middle.
 
 ⚠️ **THE LINEBACKER WAS FREE ON 427 OF 427 TACKLES HE MADE.** 53% of every carry in the league
 ended on one collision whose **p10 and p90 were two tenths of a yard apart**. A spike that
-tight is a geometry, not a distribution. Two causes, and it needed both fixed:
+tight is a geometry, not a distribution. Three causes, and it needed all three:
 
 - **Tested at the wrong moment.** Lead-block engagement ran at the tick BOUNDARY from inside
   `_pairTheLine`, before anyone had moved — the last site in the file still asking that
@@ -309,29 +309,65 @@ tight is a geometry, not a distribution. Two causes, and it needed both fixed:
 - **His blocker was aligned somewhere he could not get back from.** Attached at y=-6.0 the
   tight end is nine yards from a backer at (+4.5, +2.0) and a carry is decided 1.5s after the
   snap. ⚠️ **THE OFFENSE HAD ONE ALIGNMENT FOR EVERY PLAY IN FOOTBALL** (owner: *"a formation
-  that uses the TE as a lead blocker on up the middle runs"*); on an inside run he now sets in
-  the backfield and leads through the hole. Outside runs keep the attached alignment, where the
-  same man is the kick-out block.
+  that uses the TE as a lead blocker on up the middle runs"*); he now sets in the backfield and
+  leads through the hole.
+- ⚠️ **AND `blocking` DID NOT EXIST ON THE FIELD** — see 3f, which is the more important half.
 
-Backer blocked on **46%** of the tackles he makes, against 0 of 427. **ypc 7.34 → 4.33, stuffs
-12.8% → 16.7%, 20+ 9.1% → 4.2%, and the median off 0.3 for the first time, to 1.7.**
+Backer blocked on **46%** of the tackles he makes, against 0 of 427. **ypc 7.34 → 4.54, stuffs
+12.8% → 16.2%, 20+ 9.1% → 4.3%, p25 0.3 → 0.9 against a real 1.0, and the median off 0.3 for
+the first time, to 1.7.**
 
-⚠️ **STILL SHORT: 4-6 yard gains 4.4% against ~17%, p75 2.2 against 6.0.** The spike is smaller
+⚠️ **STILL SHORT: 4-6 yard gains 6.2% against ~17%, p75 2.2 against 6.0.** The spike is smaller
 and has moved downfield; it has not dissolved. That is the next thing.
 
-⚠️ **THREE NEGATIVES, DO NOT RETRY THEM:**
-- **Narrowing the field.** Pulling the perimeter to 55% of its width moved ypc 7.01 → 5.89 and
-  made the 4-6 band WORSE (4.2% → 1.6%). Corners make 1-4% of tackles; the carry is decided in
+⚠️ **FOUR NEGATIVES, DO NOT RETRY THEM:**
+- **Narrowing the field** so the corners play closer. ypc 7.01 → 5.89 at 55% of full width and
+  the 4-6 band got WORSE (4.2% → 1.6%). Corners make 1-4% of tackles; the carry is decided in
   the box, where narrowing changes no geometry.
-- **Making the pursuit angle a read** gated on `instinct` — which `field.pursuitAngleQuality`'s
+- **Making the pursuit angle a read** gated on `instinct`, which `field.pursuitAngleQuality`'s
   own docstring proposes. Moved nothing at any floor (1.0 → 0.3) or per-play spread (sd 0 →
   0.45). The angle was never what produced the spike.
 - **A carrier stride discount** (porting `CARRIER_PATH_EFFICIENCY` here): 1.0 → 0.82 takes ypc
   **7.06 → 0.92**. A threshold, not a gradient.
+- **`TACKLE_AT_EVEN`**: 0.84 → 0.20 takes stuffs 61% → 16% while twenty-plus runs reach **64%**
+  with **p50 at 75 yards**. The 4-6 band never exceeds 3.2% at any setting.
 
-⚠️ **AND `TACKLE_AT_EVEN` CANNOT REACH IT EITHER**: 0.84 → 0.20 takes stuffs 61% → 16% while
-twenty-plus runs go to **64%** with **p50 at 75 yards**. The 4-6 band never exceeds 3.2% at any
-setting.
+## 3f. `blocking` was a silent default at every layer
+
+⚠️ **RAISED BY THE OWNER** (2026-09-03: *"in the current engine that is in prod, run strength
+takes tight end blocking into account, so the tight end is always supposed to be the lead
+blocker for the runner"*). It is the standing fault in its purest form: **something already
+decided it, and the new model decided it again by not asking.**
+
+`Play.runPlay` takes `blocker = self.offense.rosterDict['te']` **unconditionally on every
+carry** (`floosball_game.py:16512`) and feeds his blocking into `linePower` at 0.7 of 2.7 —
+**26% of the line-of-scrimmage contest**, which is precisely the moment the initiative run
+model was losing. Two consequences:
+
+1. The lead-block formation applies to **every** run. A first pass restricted it to inside gaps
+   because the tight end is a kick-out man on the edge — a real football distinction, and not
+   the one this sim makes.
+2. ⚠️ **THERE WAS NO `blocking` ATTRIBUTE ON THE FIELD AT ALL.** Four separate sites contested a
+   block with `(power + agility) / 2`, so every tight end in the league blocked identically.
+   Same family as `passRush`, `coverage` and `elusiveness`. They now share one `blockRating`.
+
+⚠️ **IT WAS BROKEN AT EVERY LAYER AND FIXING ONE IS NOT ENOUGH** — the field had no attribute,
+`initiative_resolver._fieldAttrs` did not emit one (so a real tight end's rating stopped at the
+resolver boundary), and `realrun_check.py` did not pass one, meaning **every run measurement
+taken before this was made with a league of identical blockers.**
+
+⚠️ **AND MOVING THE CONTEST ONTO IT SILENTLY BROKE PASS PROTECTION.** `PlayState` expresses
+protection as `a.power = a.agility = prot` on the linemen, so the contest stopped seeing it —
+the SAME failure recorded in the comment directly above that line, recurring one attribute
+later, caught by two suites. Protection writes `blocking` too now. **Any future change to what
+a block is made of has to check that line.**
+
+⚠️ **FORCE THE VARIABLE.** Terciles of real tight ends came back NON-MONOTONIC (4.12 / 5.04 /
+3.99 ypc) because attributes proxy for one another — the trap `CLAUDE.md` records for coach
+`clockManagement` and wins. Forced, 40 against 100 is **3.31 against 4.63**. ⚠️ Stuffs also RISE
+with better blocking (13.6% → 17.3%), which reads backwards and is not: blocking the linebacker
+moves tackles onto the penetrating line and the deep pursuit, widening the distribution both
+ways.
 
 ## 3c. How to measure it, because the instruments lie in specific ways
 
