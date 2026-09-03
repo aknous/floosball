@@ -126,11 +126,6 @@ SQUEEZE_AT_GOAL = 0.62         # separation left at the goal line, against midfi
 # to, so the same per-contact break chance produces a much lower mean: ypc fell 4.37 -> 2.66
 # on changes that were each individually more correct. Moving 0.42 -> 0.68 restores it to
 # 4.24 against a real 4.26 AND keeps what the structural work bought.
-RUN_BREAK_AT_EVEN = 0.68       # a back's odds of running through an even hit at the line
-RUN_BREAK_SWING = 0.011        # per rating point of edge
-RUN_BREAK_FLOOR = 0.10
-RUN_BREAK_CEILING = 0.80
-BLOCKED_TACKLE_RELIEF = 0.88   # how far a well-handled man stops being a tackler
 # ⚠️ AND HE DOES NOT COMPARE THE OPTIONS. A progression is a sequence of yes/no questions
 # -- "is my guy there?", and if not, the next one -- not a ranking. Rating the men he has
 # already reached and taking the best of them is the survey again, wearing an order: it
@@ -455,111 +450,42 @@ def _resolveCoverage(state, receiver, checkpoint):
 
 
 
-def _carrierAttrs(actor):
-    """What a ball carrier brings to a contact, as a plain dict.
-
-    ⚠️ `creativity` AND `xFactor` HAVE NO OTHER JOB IN RESOLUTION. CLAUDE.md records that
-    the legacy move system exists precisely because those two attributes were inert, so a
-    carrier model without moves makes them inert again -- and the engine loses the ability
-    to say HOW a man broke a tackle, which is the deliverable.
-    """
-    if actor is None:
-        return None
-    g = lambda n, d=80.0: float(getattr(actor, n, d) or d)
-    return {'power': g('power'), 'agility': g('agility'), 'speed': g('speed'),
-            'creativity': g('creativity'), 'xFactor': g('xFactor'),
-            'discipline': g('discipline')}
-
-
-def _defenderMeta(actor):
-    """What a defender brings to it. `tackling` is what brings a man down; speed got him
-    there, and passing speed as the tackling rating was the standing fault."""
-    if actor is None:
-        return {}
-    g = lambda n, d=80.0: float(getattr(actor, n, d) or d)
-    return {'tackling': g('tackling', g('power')), 'discipline': g('discipline'),
-            'speed': g('speed'), 'instinct': g('instinct')}
-
-
-def _closestApproach(a0, a1, b0, b1):
-    """Nearest the two get to each other WHILE they move, not where they end up.
-
-    ⚠️ A TICK IS 0.75 SECONDS AND A BACK COVERS SIX YARDS IN IT, so testing the distance at
-    the tick BOUNDARY asks whether two men happened to stop next to each other -- which is
-    almost never true and is a knife edge when it is. Measured, the closest any free
-    defender came at a boundary was 1.37 yards against a 1.2-yard tackle radius, so contact
-    fired on ZERO of 500 carries while the back was running straight through the middle of
-    the front every single time. `resolveCarrier` records the identical lesson one layer
-    down: "THE TACKLE RESOLVES INSIDE THE TICK, NOT AT THE END OF IT."
-    """
-    px, py = a0[0] - b0[0], a0[1] - b0[1]
-    vx = (a1[0] - a0[0]) - (b1[0] - b0[0])
-    vy = (a1[1] - a0[1]) - (b1[1] - b0[1])
-    vv = vx * vx + vy * vy
-    t = 0.0 if vv <= 1e-12 else max(0.0, min(1.0, -(px * vx + py * vy) / vv))
-    return ((px + vx * t) ** 2 + (py + vy * t) ** 2) ** 0.5
-
-
-def _runContact(field, rb, rng, before=None, rbBefore=None):
-    """Whether an unblocked defender gets to the back before he clears the front.
-
-    ⚠️ HE DOES NOT HAVE TO BE TACKLED BY IT. Contact at the line is a contest, not a
-    verdict: a back who wins it is through with his legs under him, which is where the
-    long runs come from, and one who loses it is the stuff. Resolving it as an automatic
-    tackle would make a great back and a poor one identical the moment anybody touched
-    them -- the same "arrival equals outcome" mistake the pass rush made a layer earlier.
-    """
-    for slot, a in field.actors.items():
-        if a.side != _fs.DEFENSE:
-            continue
-        was = (before or {}).get(slot, a.pos)
-        near = _closestApproach(rbBefore or rb.pos, rb.pos, was, a.pos)
-        if near > _field.TACKLE_RADIUS:
-            continue
-        # Power and balance against his ability to shed and wrap.
-        edge = (getattr(rb, 'power', 80.0) + getattr(rb, 'agility', 80.0)) * 0.5 \
-            - (getattr(a, 'power', 80.0) + getattr(a, 'speed', 80.0)) * 0.5
-        through = max(RUN_BREAK_FLOOR, min(RUN_BREAK_CEILING,
-                                           RUN_BREAK_AT_EVEN + edge * RUN_BREAK_SWING))
-        # ⚠️ A BLOCKED DEFENDER IS DIMINISHED, NOT ABSENT (owner). Skipping engaged men
-        # entirely makes blocking a SWITCH: a lineman either erases a tackler or does
-        # nothing. What he really does is make him worse at it -- a man with a blocker on
-        # him can still get a hand on a back going past, and that arm tackle is a large
-        # part of why real carries stop at two and three yards.
-        #
-        # ⚠️ AND IT IS WHERE BLOCK QUALITY FINALLY REACHES THE RUN. Until now a block
-        # decided only WHO WAS FREE, which is binary and is why driving the front sideways
-        # from 0.27 to 1.18 yards a tick left the carry distribution byte-identical. How
-        # well a man is being handled now scales what he can do about the ball.
-        held = field.actors.get(a.engagedWith) if a.engagedWith else None
-        if held is not None:
-            blockEdge = ((a.power + a.speed) / 2.0 - (held.power + held.agility) / 2.0
-                         + a.engagedTicks * _fs.BLOCK_DECAY_PER_TICK + a.blockRoll)
-            # 0 when he is winning his block outright, 1 when he is being driven.
-            handled = max(0.0, min(1.0, 0.5 - blockEdge / (2.0 * _fs.SHED_ADVANTAGE)))
-            through = through + (1.0 - through) * handled * BLOCKED_TACKLE_RELIEF
-        if rng.random() < through:
-            a.engagedTicks = 0
-            a.x -= _field.BREAK_YARDS_BOUGHT      # he is shed, and behind the play
-            rb.currentSpeed *= _field.BREAK_SPEED_COST
-            continue
-        return slot
-    return None
+# ⚠️ THE RUN'S OWN CONTACT MODEL LIVED HERE AND IS GONE. `_runContact`, `_closestApproach`,
+# `_carrierAttrs` and `_defenderMeta` were the line phase's half of a play that finished
+# somewhere else, and with `field_state.contestCarrier` owning the carry from the snap there
+# is one contest again instead of two. Keeping them would leave the file with two answers to
+# "did somebody bring him down", of which only the invisible one was load-bearing -- which is
+# the failure `shouldClockRun` and the sideline goal already cost this project once.
+#
+# ⚠️ `RUN_BREAK_AT_EVEN` AND ITS BAND WENT WITH THEM, and they are not simply retired
+# constants: 0.68 was a break chance re-centred to compensate for an unblocked linebacker
+# meeting the back on 60% of carries. It made the LINE lenient enough to hide him. The
+# linebacker is now accounted for where he stands -- see `field_state.assignLeadBlocks` and
+# the line-of-scrimmage rule in `PursueBall` -- so a number papering over him has nothing to
+# paper over. Do not reintroduce it to move the mean; it moves the mean by moving that spike.
 
 
 def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
-               yardsToEndzone: Optional[float] = None, observer=None) -> Dict:
-    """Run one carry: the line phase on the field, then the open field.
+               yardsToEndzone: Optional[float] = None, observer=None,
+               maxTicks: int = 40) -> Dict:
+    """Run one carry, from the snap to the whistle, on one field.
 
-    ⚠️ IT IS THE SAME TWO-PHASE SHAPE AS A PASS, and deliberately so. A completion resolves
-    coverage on the field and then hands the carrier to `resolveCarrier`; a run resolves the
-    LINE on the field and hands the carrier to the same function. One carrier model means a
-    twelve-yard run and a twelve-yard catch-and-run are the same event, which they are.
+    ⚠️ THERE IS NO LONGER A HANDOFF, and removing it is the point. A carry used to resolve
+    the LINE here and then pass the carrier to `field.resolveCarrier` to finish, which put a
+    single play through two movement models: in the second one a defender is a `(pos, speed)`
+    tuple and the carrier is a coordinate pair, so a defender's ability to bring a man down
+    was his FORTY TIME and every carrier in the league broke tackles at exactly 80. Here an
+    actor IS a player, and neither of those is expressible.
 
-    ⚠️ THE LINE PHASE IS NOT A YARDAGE DRAW. What comes out of it is a POSITION and a set of
-    defender positions -- who beat his block, who is standing in the hole, who has already
-    flowed past. The open field then reads those. Legacy's three-gate cascade scripts that
-    sequence; here it falls out of five men blocking five men on a field.
+    ⚠️ AND THE SEAM WAS A SAMPLE POINT, not merely an inelegance. The boundary sat at three
+    yards past the line, which is one of the two depths the run's bimodal distribution was
+    made of: a carry was decided by whether contact landed before or after the handover, and
+    the viewer showed a turn at the boundary in which the back was passed across at the
+    position he already occupied and gained nothing.
+
+    ⚠️ THE LINE IS NOT A YARDAGE DRAW AND NEITHER IS THE OPEN FIELD. Both are the same
+    contest: everyone moves, and every defender who can reach the ball this tick gets a shot
+    at it. What used to be a phase is now just where on the field the tick happened.
     """
     rng = rng or _random.Random()
     los = (_fs.GOAL_LINE - float(yardsToEndzone)) if yardsToEndzone is not None else PLAY_LOS
@@ -572,94 +498,41 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     if rb is None:
         return {'outcome': 'run', 'yards': 0.0, 'gap': gap, 'tackledBy': None}
 
-    # ⚠️ THE LINE PHASE HAS TO BE ABLE TO STOP HIM, or it is a clock and the carry is a
-    # yardage draw with extra steps. Without a contact check the back ran to his aiming
-    # point untouched and `atLine` came out at EXACTLY 4.26 yards on every carry in a
-    # 500-run sample -- no stuffs, no long runs, and the handoff tick alone decided the
-    # yardage (1 tick: -1.4, 2 ticks: 4.3, 3 ticks: 10.0). Blocking cannot matter in a
-    # phase where nobody can be tackled.
-    #
-    # ⚠️ AND THE PHASE ENDS AT THE FRONT, NOT AT A TICK COUNT. He is through when he is past
-    # the deepest man still on the line; the open field is whatever is beyond that.
     movesMade = []
-    stuffedBy = None
-    for _ in range(_fs.RUN_LINE_TICKS):
-        before = {s2: a.pos for s2, a in field.actors.items() if a.side == _fs.DEFENSE}
-        rbBefore = rb.pos
-        # ⚠️ HE RUNS AT WHAT THE LANE ALLOWS. `advance` already takes a per-slot movement
-        # share; without using it the carrier covers his full stride through a crowd, which
-        # is what made every carry land on the same handful of depths.
+    tackledBy = None
+    atLine = None
+    for _ in range(maxTicks):
+        # ⚠️ EVERY ACTOR'S PREVIOUS POSITION, NOT JUST THE DEFENSE'S. `contestCarrier`
+        # resolves contact INSIDE the tick -- a tick is 0.75s and the back covers four to
+        # six yards in it, so testing proximity at a boundary asks whether two men happened
+        # to stop next to each other -- and that needs both ends of the carrier's segment
+        # as well as each defender's.
+        before = {s: a.pos for s, a in field.actors.items()}
+        # ⚠️ HE RUNS AT WHAT THE LANE ALLOWS. `advance` takes a per-slot movement share;
+        # without it the carrier covers his full stride through a crowd, which is what made
+        # every carry land on the same handful of depths.
         field.advance(fractions={'rb': _fs.trafficFraction(field, rb)})
         if observer is not None:
             observer(field, 'tick')
-        met = _runContact(field, rb, rng, before=before, rbBefore=rbBefore)
-        if met is not None:
-            stuffedBy = met
+        # The depth he reached under his own steam, banked the moment he clears the front so
+        # the box score can still separate the line from what came after it.
+        if atLine is None and rb.x - field.los >= _fs.RUN_THROUGH_YARDS:
+            atLine = rb.x - field.los
+        who, move, _when = _fs.contestCarrier(field, rng, before)
+        if move is not None:
+            movesMade.append(move)
+        if who is not None:
+            tackledBy = who
             break
-        if rb.x - field.los >= _fs.RUN_THROUGH_YARDS:
+        if rb.x >= _fs.GOAL_LINE:
             break
 
-    lineTicks = field.tick
-    atLine = rb.x - field.los
-    if stuffedBy is not None:
-        return {'outcome': 'run', 'yards': float(atLine), 'gap': gap,
-                'atLine': atLine, 'afterContact': 0.0, 'ticks': field.tick,
-                'tackledBy': stuffedBy}
-    # ⚠️ A DEFENDER WHO IS STILL BLOCKED IS NOT IN THE PURSUIT. He is on the field and he is
-    # occupied; handing him to the carrier model as a free chaser makes a won block worth
-    # nothing, which is the whole point of blocking.
-    pursuit, slots = [], []
-    for slot, a in field.actors.items():
-        if a.side != _fs.DEFENSE:
-            continue
-        # ⚠️ NAMES AND ATTRIBUTES, NOT JUST A SPEED. A two-tuple pursuit list made a
-        # defender's ability to bring a man down his FORTY TIME, and gave the carrier
-        # nothing to beat -- no tackling, no discipline, so no move could be resisted.
-        pursuit.append(((a.x - field.los, a.y), a.speed, _defenderMeta(a)))
-        slots.append(slot)
-    blockers = []
-    for slot, a in field.actors.items():
-        if a.side != _fs.OFFENSE or slot in ('rb', 'qb') or a.engagedWith is not None:
-            continue
-        blockers.append(((a.x - field.los, a.y), _fs.BLOCK_RATING, a.speed))
-
-    # ⚠️ `resolveCarrier` RETURNS THE YARDS AFTER THE HANDOFF, NOT THE TOTAL. It measures
-    # from `startYards`, which is the same contract the pass path relies on -- there `air`
-    # goes in and YAC comes back, and Group 1 adds them. A run has to add them too: reading
-    # the return as the whole carry threw away everything gained getting THROUGH the line
-    # and reported 1.20 yards a carry on runs that were already 4.26 yards deep when the
-    # open field started.
-    # ⚠️ THE FRAMES HAVE TO CARRY ON PAST THE LINE. A viewer that stops when the line phase
-    # ends shows a carry vanishing mid-play, and the open field is most of what a long run
-    # IS -- so the observer is handed the same shape it gets during the line phase, with the
-    # pursuit mapped back onto the slots it came from.
-    def _openField(tick, pos, dfs, blks, blocked):
-        if observer is None:
-            return
-        # ⚠️ CONTINUE THE COUNT, do not offset by the tick LIMIT -- the line phase usually
-        # ends well before it, so the turns jumped 3 to 7 and the play read as though four
-        # of them were missing.
-        field.tick = lineTicks + tick
-        rb.x, rb.y = field.los + pos[0], pos[1]
-        for i, (dp, _sp) in enumerate(dfs):
-            slot = slots[i] if i < len(slots) else None
-            a = field.get(slot) if slot else None
-            if a is not None:
-                a.x, a.y = field.los + dp[0], dp[1]
-                a.engagedWith = 'blocked' if i in blocked else None
-        observer(field, 'open field')
-
-    carried, ticks, who = _field.resolveCarrier(
-        (atLine, rb.y), _field.yardsPerRound(rb.speed) / _field.ROUND_SECONDS,
-        pursuit, rng, goalLine=(_fs.GOAL_LINE - los) - atLine, startYards=atLine,
-        blockers=blockers, moves=movesMade, observer=_openField,
-        elusiveness=getattr(rb, 'agility', 80.0) * 0.6 + getattr(rb, 'power', 80.0) * 0.4,
-        carrierAttrs=_carrierAttrs(rb))
-    yards = atLine + carried
-    return {'outcome': 'run', 'yards': float(yards), 'gap': gap, 'afterContact': carried,
-            'moves': movesMade,
-            'atLine': atLine, 'ticks': ticks,
-            'tackledBy': slots[who] if (who is not None and 0 <= who < len(slots)) else None}
+    yards = rb.x - field.los
+    if atLine is None:
+        atLine = yards
+    return {'outcome': 'run', 'yards': float(yards), 'gap': gap,
+            'afterContact': float(yards - atLine), 'moves': movesMade,
+            'atLine': float(atLine), 'ticks': field.tick, 'tackledBy': tackledBy}
 
 
 def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,

@@ -457,30 +457,56 @@ class DeepHelp(Objective):
 
 @dataclass
 class PursueBall(Objective):
-    """Chase whoever has it, playing where he is going rather than where he was.
+    """Take an angle on whoever has it — the earliest point you can both reach.
 
-    ⚠️ THIS IS WHAT BLOCKS THE UNIFICATION, and it is worth being precise about. Running at
-    the carrier's anticipated position is not pursuit: a defender behind a man at full stride
-    never closes, however long he chases. `field.resolveCarrier` solves it with
-    `interceptTime` -- the earliest moment a chaser can reach a point the carrier will ALSO
-    reach -- plus an angle-quality term, and that is the one thing the second model does
-    better than this one.
+    ⚠️ RUNNING AT THE MAN IS NOT PURSUIT, and that is what this did. Anticipating his
+    velocity by a fraction of a tick still aims at WHERE HE IS, so a defender behind a
+    carrier at full stride closes at the difference of their speeds and never arrives,
+    however long he chases. Measured on that pursuit with the contest ported onto the field,
+    the league either stuffed the back or housed him: stuffs 23-67%, twenty-plus-yard runs
+    7-57%, p90 at the full length of the drawn field. Nothing caught anybody in space.
 
-    ⚠️ MEASURED, running the whole carry on this pursuit gives a league that either stuffs
-    the back or houses him: with the contest ported onto the field and the carrier aimed at
-    the goal line, stuffs came out 23-67% and TWENTY-PLUS-YARD RUNS 7-57%, with p90 at the
-    full 75 yards of drawn field. Nothing caught anybody in space.
+    ⚠️ `interceptTime` ALREADY ANSWERS IT and lived in the other movement model, which is
+    the one thing that model did better than this one. It solves |C + Vt - P| = st for the
+    earliest moment a chaser can reach a point the carrier will ALSO reach, so a slower
+    defender with position on the ball catches a faster one — which is why a safety over the
+    top is worth anything, and why the pursuit angle is a READ rather than a footrace.
 
-    So the remaining step is to target an INTERCEPT POINT here rather than the man, at which
-    point `contestCarrier` can own the whole play and `resolveCarrier` retires.
+    ⚠️ AND NO SOLUTION IS NOT A BAD ANGLE. When the geometry gives him nothing he is not
+    misplaying it; he simply cannot cut the man off, so he runs the best line there is —
+    straight at him — and whether he gets there is a footrace, which is the correct question.
+    `field.pursuitAngleQuality` records the same distinction one layer down.
     """
+    crossed: bool = False            # has the ball reached the line yet
+
     def target(self, a, field, at):
         who = field.ballCarrier
         if not who or who not in field.actors:
             return None
         mark = field.actors[who]
         mx, my = at(who)
-        return (mx + mark.vx * ANTICIPATION_FRACTION, my + mark.vy * ANTICIPATION_FRACTION)
+        p = _field.interceptPoint((a.x, a.y), a.speed, (mx, my),
+                                  (mark.vx, mark.vy), mark.speed)
+        if p is None:
+            p = (mx + mark.vx * ANTICIPATION_FRACTION,
+                 my + mark.vy * ANTICIPATION_FRACTION)
+        # ⚠️ HE DOES NOT RUN HIMSELF INTO THE BACKFIELD, and that is a coaching rule before
+        # it is a model. A second-level defender flows to the ball and meets it AT the line;
+        # crossing before the ball does is how a linebacker takes himself out of the play,
+        # and shooting a gap on purpose is a blitz, which the front already expresses through
+        # `FillGap`.
+        #
+        # ⚠️ MEASURED, WITHOUT IT THE INTERCEPT IS TOO GOOD. The earliest point a linebacker
+        # can meet a back who is still gathering at the mesh is the MESH, so he arrived there
+        # at full speed on the tick after the snap: contact landed head-on two feet BEHIND
+        # the line on 60% of every carry in the league, at p25, p50 and p75 all within a tenth
+        # of a yard of each other. A spike that tight is a collision that happens the same way
+        # every time, which is a geometry, not a distribution.
+        if not self.crossed:
+            if a.x >= field.los and mark.x < field.los:
+                return (max(field.los, p[0]), p[1])
+            self.crossed = mark.x >= field.los
+        return p
 
 
 @dataclass
@@ -628,11 +654,15 @@ REACTION_SECONDS = 0.22
 
 
 # ── the contest, where a carry actually ends ─────────────────────────────────
-# ⚠️ STAGED, NOT YET WIRED. `contestCarrier` and its helpers are the field-side half of
-# collapsing the two movement models into one (see the handoff, section 3b). They are
-# correct and unused: `initiative.resolveRun` still hands off to `field.resolveCarrier`
-# after the line, because the unification needs one more piece that is NOT here --
-# see `PursueBall`.
+# ⚠️ THIS OWNS THE WHOLE CARRY. `initiative.resolveRun` runs one loop from the snap to the
+# whistle and calls `contestCarrier` on every tick of it, so there is no longer a line phase
+# with its own contact model and an open field with another one. The missing piece that
+# blocked this was pursuit -- see `PursueBall`, which now takes an angle instead of chasing
+# the man.
+#
+# ⚠️ THE CATCH IS STILL HANDED OFF. `field.resolveCarrier` remains, because a completion's
+# yards after the catch still run through it, and porting that too would move a passing
+# model that currently measures well onto a run model that does not. The run half first.
 
 # ⚠️ THIS LIVED IN A SECOND, POORER WORLD. `field.resolveCarrier` finished every play after
 # the carrier cleared the line, and in that world a defender is a `(pos, speed)` tuple, a
@@ -951,6 +981,55 @@ def trafficFraction(field, carrier) -> float:
     return TRAFFIC_SLOWEST + (1.0 - TRAFFIC_SLOWEST) * t
 
 
+def assignLeadBlocks(field):
+    """Who climbs to whom, decided for the whole unit at once.
+
+    ⚠️ ONE MAN AT A TIME IS A DICE ROLL WEARING A POSITION, and this is the same greedy
+    fault `_pairTheLine` already fixed for the front. Each lead blocker took the threat
+    nearest the HOLE, which is the right football question, but he took it in whatever order
+    the actors happened to be stored in -- so the first blocker asked claimed the most
+    dangerous man whether or not he could ever reach him.
+
+    ⚠️ MEASURED, THAT PUT THE RECEIVER SPLIT EIGHTEEN YARDS WIDE ON THE LINEBACKER ON EVERY
+    SNAP while the tight end, who is nine yards nearer, climbed to a corner. The linebacker
+    was then unblocked on 400 of 400 carries and made 60% of every tackle in the league at
+    a mean depth of two feet -- the exact symptom `LeadBlock` was written to remove, arriving
+    by a different route.
+
+    ⚠️ THE THREAT ORDER IS THE FOOTBALL FACT AND THE BLOCKER ORDER IS NOT. So the sort is on
+    the DEFENDERS -- nearest the hole is most urgent -- and each in turn takes the blocker
+    who can actually get to him. A blocker with a live assignment keeps it: re-picking every
+    tick is not a decision, it is a drift, and the same lesson is written into the back's
+    own read one class down.
+    """
+    blockers = [a for a in field.side(OFFENSE) if isinstance(a.objective, LeadBlock)]
+    if not blockers:
+        return
+    taken, needy = set(), []
+    for b in blockers:
+        d = field.get(b.objective.committed) if b.objective.committed else None
+        if d is not None and d.engagedWith in (None, b.slot):
+            taken.add(d.slot)
+        else:
+            b.objective.committed = None
+            needy.append(b)
+    if not needy:
+        return
+    hole = (field.los + 2.0, needy[0].objective.gapY)
+    mine = {b.slot for b in needy}
+    threats = sorted((r for r in field.side(DEFENSE)
+                      if not r.onTheLine and r.slot not in taken
+                      and (r.engagedWith is None or r.engagedWith in mine)),
+                     key=lambda r: _field.distance(r.pos, hole))
+    free = list(needy)
+    for r in threats:
+        if not free:
+            break
+        b = min(free, key=lambda x: _field.distance(x.pos, r.pos))
+        free.remove(b)
+        b.objective.committed = r.slot
+
+
 @dataclass
 class LeadBlock(Objective):
     """Block the second level: whoever is coming to fill, not who is on the line.
@@ -962,9 +1041,8 @@ class LeadBlock(Objective):
     tight end and the receivers are the men who are free to take him, which is what they do
     on a real running play.
 
-    ⚠️ HE TAKES THE NEAREST THREAT TO THE HOLE, NOT THE NEAREST MAN TO HIMSELF. A receiver
-    split eighteen yards wide is nearest to a corner who is not going to make the tackle;
-    what matters is who is arriving where the ball is going.
+    ⚠️ WHO TAKES WHOM IS DECIDED FOR THE UNIT, NOT BY WHOEVER ASKS FIRST -- see
+    `assignLeadBlocks`, which is where that went wrong and what it cost.
     """
     gapY: float = 0.0
     committed: Optional[str] = None
@@ -972,22 +1050,10 @@ class LeadBlock(Objective):
     def target(self, a, field, at):
         d = field.get(self.committed) if self.committed else None
         if d is None or d.engagedWith not in (None, a.slot):
-            # ⚠️ AND THEY DO NOT ALL TAKE THE SAME MAN. Every lead blocker picking the
-            # threat nearest the hole put the tight end AND both receivers on the
-            # linebacker on all 400 sampled snaps, which is three men doing one job while
-            # the safety and both corners ran free. A blocker already claimed by somebody
-            # else is not available.
-            taken = {b.objective.committed for b in field.side(OFFENSE)
-                     if isinstance(b.objective, LeadBlock) and b is not a
-                     and b.objective.committed}
-            free = [r for r in field.side(DEFENSE)
-                    if not r.onTheLine and r.engagedWith in (None, a.slot)
-                    and r.slot not in taken]
-            if not free:
+            assignLeadBlocks(field)
+            d = field.get(self.committed) if self.committed else None
+            if d is None:
                 return (field.los + 3.0, a.y)
-            hole = (field.los + 2.0, self.gapY)
-            d = min(free, key=lambda r: _field.distance(r.pos, hole))
-            self.committed = d.slot
         # ⚠️ HE LEADS HIS MAN. Targeting the frozen snapshot chases where the defender WAS,
         # and a second-level defender is himself moving to the ball -- so the blocker closes
         # and never arrives. Measured, the tight end went 9.18 yards to 3.60 and stalled
@@ -1070,7 +1136,13 @@ class CarryTheBall(Objective):
         # A back presses the line and cuts to the clearest lane available NOW. That is a
         # goal pursued through the physical situation, and it is what makes the five men in
         # front of him worth anything.
-        return (field.los + RUN_AIM_DEPTH, daylightLane(field, a, self.gap))
+        # ⚠️ AND THE AIMING POINT HAS TO TRAVEL WITH HIM. A fixed point at `los + 12` is
+        # behind a carrier who has run fifteen yards, so `moveToward` would turn him around
+        # the moment he cleared the front -- harmless only while a second model took the
+        # play off his hands there. With one model from the snap to the whistle he keeps
+        # running at daylight ahead of HIMSELF, and the hole he is reading is simply the
+        # next one.
+        return (max(field.los, a.x) + RUN_AIM_DEPTH, daylightLane(field, a, self.gap))
 
 
 def gapCongestion(field, gapName) -> float:

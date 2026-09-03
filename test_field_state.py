@@ -280,5 +280,74 @@ class ARouteBreakCreatesSeparation(unittest.TestCase):
         self.assertLess(s[4], 3.0, 'the defender is stranded downfield')
 
 
+class TheSecondLevelIsAccountedFor(unittest.TestCase):
+    """⚠️ EVERY ONE OF THESE WAS MASKED BY THE HANDOFF TO A SECOND MOVEMENT MODEL, and they
+    surfaced the moment one loop owned the carry. The line phase ran a lenient break chance
+    that hid an unblocked linebacker; the open field ran a carrier discount that hid a
+    pursuit which could not close. Neither compensation exists now, so both faults have to be
+    pinned where they actually live."""
+
+    def _run(self, gap='B-right', los=30.0):
+        f = FS.FieldState(los).align()
+        f.assignRunObjectives(gap=gap, carrier='rb')
+        return f
+
+    def testTheNearestBlockerTakesTheThreatNearestTheHole(self):
+        """⚠️ Assigned one man at a time in whatever order the actors were stored in, the
+        receiver split EIGHTEEN YARDS WIDE claimed the linebacker on every snap while the
+        tight end, nine yards nearer, climbed to a corner. Measured, the linebacker was then
+        unblocked on 400 of 400 carries and made 60% of every tackle in the league."""
+        f = self._run()
+        FS.assignLeadBlocks(f)
+        picks = {s: a.objective.committed for s, a in f.actors.items()
+                 if isinstance(a.objective, FS.LeadBlock)}
+        self.assertEqual(picks.get('te'), 'lb',
+                         f'the man who can reach the backer is not on him: {picks}')
+        self.assertNotIn('lb', [v for k, v in picks.items() if k != 'te'],
+                         'two blockers are climbing to the same linebacker')
+
+    def testNobodyIsAssignedTwice(self):
+        """⚠️ Every lead blocker picking the threat nearest the hole put the tight end AND
+        both receivers on the linebacker, which is three men doing one job while the safety
+        and both corners ran free."""
+        f = self._run()
+        FS.assignLeadBlocks(f)
+        taken = [a.objective.committed for a in f.actors.values()
+                 if isinstance(a.objective, FS.LeadBlock) and a.objective.committed]
+        self.assertEqual(len(taken), len(set(taken)), f'a threat is double-teamed: {taken}')
+
+    def testPursuitTakesAnAngleRatherThanChasingTheMan(self):
+        """⚠️ Running at where he IS closes at the difference of speeds, so a defender behind
+        a carrier at full stride never arrives however long he chases. `interceptTime` is the
+        one thing the retired movement model did better than the field."""
+        f = self._run()
+        rb = f.get('rb')
+        rb.x, rb.y = f.los + 12.0, 0.0
+        rb.vx, rb.vy = 6.0, 0.0                     # away downfield, full stride
+        cb = f.get('cb1')
+        cb.x, cb.y = f.los + 12.0, -14.0            # abeam of him, out to the side
+        f.ballCarrier = 'rb'
+        at = {s: a.pos for s, a in f.actors.items()}
+        t = FS.PursueBall().target(cb, f, lambda s: at[s])
+        self.assertGreater(t[0], rb.x + 1.0,
+                           f'he is running at the man, not at a point ahead of him: {t}')
+
+    def testHeDoesNotRunHimselfIntoTheBackfield(self):
+        """⚠️ The earliest point a linebacker can meet a back still gathering at the mesh IS
+        the mesh, so an honest intercept sent him there at full speed: contact landed head-on
+        two feet BEHIND the line on 60% of carries, with p25, p50 and p75 inside a tenth of a
+        yard of each other. A spike that tight is a collision, not a distribution."""
+        f = self._run()
+        rb = f.get('rb')
+        rb.x, rb.y = f.los - FS.MESH_DEPTH, 2.0     # taking the handoff, still behind it
+        rb.vx, rb.vy = 0.2, 0.0
+        lb = f.get('lb')
+        f.ballCarrier = 'rb'
+        at = {s: a.pos for s, a in f.actors.items()}
+        t = FS.PursueBall().target(lb, f, lambda s: at[s])
+        self.assertGreaterEqual(t[0], f.los,
+                                f'the backer is chasing into the backfield: {t}')
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
