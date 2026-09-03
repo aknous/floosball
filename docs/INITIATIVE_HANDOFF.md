@@ -505,6 +505,58 @@ slows him from the snap and *"ypc went to -0.12 with 70% stuffs"*; measured 68.4
 insight is right and the range must be SHORT: bodies he is running into, not the front he is
 reading.
 
+## 3j. The secondary collapses the line — there is no second layer
+
+⚠️ **ASKED BY THE OWNER** (2026-09-03: *"are they collapsing the line or are they providing a
+second layer of cover?"*). Measured: **they collapse it, totally.** Depth past the line of
+scrimmage, and how often each is still IN FRONT of the ball:
+
+| | tick 1 | tick 2 | tick 3 | tick 4 |
+|---|---|---|---|---|
+| lb (aligns +4.5) | +1.3 (100%) | +0.8 (0%) | +0.8 (0%) | +3.6 (0%) |
+| s (aligns +12.0) | +8.8 (100%) | **+3.4 (99%)** | +4.6 (**0%**) | +9.4 (0%) |
+| cb1 (aligns +6.0) | +5.1 (100%) | +4.5 (99%) | +7.5 (23%) | +12.2 (0%) |
+| cb2 (aligns +6.0) | +4.7 (100%) | +3.7 (98%) | +7.0 (28%) | +12.3 (0%) |
+
+The safety comes down **8.6 yards in 1.5 seconds**, and by tick 3 **every defender in the
+secondary is behind the ball carrier.** There is nothing between a clean back and the end zone,
+which is why 504 of 575 long runs land at exactly 75 yards.
+
+⚠️ **IT IS THE STAMPEDE `FillGap` ALREADY FIXED, LEFT IN PLACE FOR THE SECONDARY.** That
+docstring records *"giving every defender `PursueBall` on a run sends all nine at the carrier's
+current spot... which is a stampede, not a front"* and solved it for the down linemen. The line
+directly under it says *"a corner eighteen yards wide and a safety twelve deep are not gap
+players; they pursue"* — true, but **`pursue` is implemented as `converge on the ball now`**,
+which for a deep defender is the same mistake one layer back.
+
+⚠️ **A SECOND LAYER FILLS THE MIDDLE AND THAT IS THE BIGGEST MOVE MEASURED ON IT.** Two safeties
+split wide with real deep-half responsibility (an 8-yard cushion off the ball):
+
+| | 3-9 yd | 10-19 yd | ypc excl. 20+ | house calls |
+|---|---|---|---|---|
+| today (1 safety, crashes) | 11.1% | 0.5% | 1.50 | 3.35% |
+| 2 safeties, both crash | 19.8% | 0.3% | 1.46 | 3.40% |
+| 2 safeties, deep half | **30.4%** | 0.4% | **2.23** | 4.07% |
+
+⚠️ **BUT IT DOES NOT TOUCH THE HOUSE CALLS, AND THE REASON IS ARITHMETIC.** `yardsPerRound` is a
+correct curve (7.0 yd/s at rating 60, 9.0 at 100) but **the league clusters at 79-82**: RB 8.09
+yd/s, safety 8.04, corner 7.97. A stern chase therefore closes at about **0.1 yd/s — a 1.2%
+differential** — so a defender four yards behind needs forty seconds. **Angles are the only
+currency in this model**, a collapsed defense has none, and a back who beats the last man is
+gone by arithmetic rather than by anything the pursuit does wrong.
+
+⚠️ **POSITIONING ALONE IS INERT — three variants came back BYTE-IDENTICAL** to today ("safety
+never trails", "safety holds depth", "whole secondary never trails"), because `PursueBall`'s
+intercept point is already ahead of the carrier, so a floor at the ball never binds. Only a real
+CUSHION changes anything, and only in the middle of the distribution.
+
+⚠️ **10-19 YARDS STAYS EMPTY AT EVERY SETTING** (0.3-0.5%). "Caught in space after a long gain"
+does not exist in this model at all. That, not the house calls, is the sharpest remaining hole.
+
+⚠️ **NOT COMMITTED.** The deep-half change is a real candidate but it interacts with the
+kinematics re-tune in 3i — landing it piecemeal against constants fitted for the old movement
+is the mistake this session already made once.
+
 ## 3c. How to measure it, because the instruments lie in specific ways
 
 - **`realroster_check.py`** (passing) and **`realrun_check.py`** (running) are the rate
