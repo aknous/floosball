@@ -227,6 +227,31 @@ currently improved separately even though they are the same event.
 
 ---
 
+## 3c. How to measure it, because the instruments lie in specific ways
+
+- **`realroster_check.py`** (passing) and **`realrun_check.py`** (running) are the rate
+  authorities. Run those, not a synthetic harness.
+- ⚠️ **`resolveRun({}, {})` GIVES EVERY PLAYER THE DEFAULT 80.** Every run number reported
+  before `realrun_check.py` existed was measured that way, and it moves the answer: empty
+  rosters give ypc 4.18 with a longest run of 13, real rosters give **4.26** -- football's own
+  number -- and a longest of 29. A model that looks like it has no long tail may simply have
+  no players in it. Same trap `CLAUDE.md` records for the sack curve.
+- ⚠️ **THE OFFLINE HARNESS AND THE ENGINE DISAGREE, AND THE ENGINE IS RIGHT.** They differed
+  on sacks (7.17% vs 2.28%), completions (66.3% vs 59.2%) and YAC (4.3 vs 6.9 at one setting).
+  Every time it was an adapter fault, never the model. Calibrate against a real run and treat
+  the unit suites as a floor.
+- **`FLOOS_PLAY_TELEMETRY=/path.jsonl`** dumps one row per dropback -- outcome, coverage call,
+  openness, air, YAC, carrier moves, field position. Off unless set. It is how the passing
+  diagnoses were made; read it before reading code.
+- **`tools/export_resolved.py`** dumps resolved plays as JSON for the viewer, passes AND runs.
+  ⚠️ The run observer is handed the FIELD (`observer(field, 'tick')`) where the pass observer
+  is handed the STATE, because a carry has no throw to describe.
+- ⚠️ **A BOX-SCORE GAP WITH THE WRONG SIGN IS A REAL SIGNAL.** Offensive counters cannot see
+  defensive scores or safeties, so a healthy arm UNDER-books its own points; legacy sits at
+  -2.7. The initiative arm sat at +5.5, which is how the double-booked touchdowns were found.
+
+---
+
 ## 4. Things not to re-derive
 
 - ⚠️ `PASS_DEPTH_MEANS` **is a fit to production's own tier mix**, not a property of
