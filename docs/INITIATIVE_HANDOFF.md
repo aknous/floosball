@@ -112,9 +112,7 @@ profile QB accuracy means 76.7 against a compressed 80.7.
 3. **The run model** (`initiative.resolveRun`, `field_state.assignRunObjectives`). NOW ONE
    MODEL end to end — see 3b for where that landed and 3d for the density question it
    raised. Everything below is the diagnosis as it stood under the two-model split; the
-   sampling and binary-input findings still hold, the numbers do not. ypc **4.37** against legacy's 4.48 and a real 4.26 -- the MEAN
-   is right. What is wrong is the SHAPE, and the diagnosis below is solid even though three
-   attempts at fixing it all made things worse.
+   sampling and binary-input findings still hold, the numbers do not.
 
    ⚠️ **THE DISTRIBUTION IS TWO SPIKES WITH NOTHING BETWEEN.** Measured over 3,000 carries:
    68% are stopped in the line phase and **88% of those land between 1 and 3 yards**
