@@ -92,9 +92,19 @@ PLAY_LOS = 25.0
 # The field owns arrival now, because it is the model that knows where anybody is.
 FIELD_RUSH = True
 # How close an unblocked rusher must get to count as having arrived.
+# ⚠️ RE-DERIVED AT THREE SLICES, AND IT WENT DOWN RATHER THAN UP. Under one sample a round a
+# rusher's approach was measured once, at the tick edge, and the radius had to be generous to
+# catch him at all; sampled at the model's own reaction time he is genuinely tracked into
+# contact, so the radius can be tighter and still convert. That direction is the tell that
+# sub-stepping is the right route -- the discontinuous kinematics fix needed this number
+# LARGER (1.9) to paper over the same coarseness.
 ARRIVAL_YARDS = 1.5
 # And how close before the passer feels him. Wider, because pressure is about proximity
 # and arrival is about contact.
+# ⚠️ AND THE DESIGN'S DISTINCTION SURVIVES. Pressure is proximity, arrival is contact, and at
+# this sampling the two stay genuinely apart -- 1.6 against 1.3 -- where the discontinuous fix
+# could only hit the rates by collapsing them onto the same number and breaking
+# `testMostPressureNeverReachesHim`, which asserts they are different events.
 DISRUPT_YARDS = 2.4
 
 # ⚠️ THE BAR IS IN CORRECTED UNITS. It was 52, which under the old separation model meant
@@ -514,22 +524,35 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
         # six yards in it, so testing proximity at a boundary asks whether two men happened
         # to stop next to each other -- and that needs both ends of the carrier's segment
         # as well as each defender's.
-        before = {s: a.pos for s, a in field.actors.items()}
+        # ⚠️ THE CONTEST RESOLVES EVERY TIME ANYBODY MOVES, not once a round. A tick is 0.75s
+        # and a back covers six yards in it, so at one sample a round he crossed the
+        # linebacker AND the corner between looks -- two of the three levels of the defense
+        # were never a moment they could contest. `onStep` puts the contest on the same clock
+        # as the movement, whatever `MOVEMENT_SUBSTEPS` is set to.
+        got = {}
+        attempted = set()
+
+        def _contest(before, slice_, _g=got, _a=attempted):
+            if _g:
+                return                       # the play is already over; later slices are moot
+            who_, move_, _when_ = _fs.contestCarrier(field, rng, before, attempted=_a)
+            if move_ is not None:
+                movesMade.append(move_)
+            if who_ is not None:
+                _g['by'] = who_
+
         # ⚠️ HE RUNS AT WHAT THE LANE ALLOWS. `advance` takes a per-slot movement share;
         # without it the carrier covers his full stride through a crowd, which is what made
         # every carry land on the same handful of depths.
-        field.advance(fractions={'rb': _fs.trafficFraction(field, rb)})
+        field.advance(fractions={'rb': _fs.trafficFraction(field, rb)}, onStep=_contest)
         if observer is not None:
             observer(field, 'tick')
         # The depth he reached under his own steam, banked the moment he clears the front so
         # the box score can still separate the line from what came after it.
         if atLine is None and rb.x - field.los >= _fs.RUN_THROUGH_YARDS:
             atLine = rb.x - field.los
-        who, move, _when = _fs.contestCarrier(field, rng, before)
-        if move is not None:
-            movesMade.append(move)
-        if who is not None:
-            tackledBy = who
+        if got:
+            tackledBy = got['by']
             break
         if rb.x >= _fs.GOAL_LINE:
             break

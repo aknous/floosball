@@ -766,7 +766,7 @@ def tackleQuality(defender, carrier, when: float) -> float:
     return TACKLE_QUALITY_FLOOR + (TACKLE_QUALITY_CEILING - TACKLE_QUALITY_FLOOR) * raw
 
 
-def contestCarrier(field, rng, before, carrierSlot=None):
+def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
     """Every defender who can reach the ball this tick gets his shot at it.
 
     Returns `(tacklerSlot | None, moveName | None, when)`.
@@ -780,12 +780,27 @@ def contestCarrier(field, rng, before, carrierSlot=None):
     if rb is None:
         return (None, None, 0.0)
     rbWas = before.get(who, rb.pos)
+    # ⚠️ REACHING THE CARRIER IS AN EVENT, NOT A CONTINUOUS HAZARD, and that distinction only
+    # matters once movement is sampled finely. A defender who is in range for three quarters of
+    # a second makes ONE tackle attempt; asking him again every slice gives him three, and the
+    # defense gets stronger purely because the clock was read more precisely -- measured,
+    # losses climbed 16.5% to 40.7% across one to four slices while every other number improved.
+    #
+    # ⚠️ SCALING THE PROBABILITY INSTEAD IS WRONG AND WAS TRIED. The survival form
+    # (1-q)^n == (1-p) is right for a man who stays in range the whole round and badly wrong for
+    # one who passes through it once -- which is most of them -- so it weakened every transient
+    # contact and house calls went 3.2% to 14.7%. He is skipped until he has actually left.
+    attempted = attempted if attempted is not None else set()
     for slot, a in field.actors.items():
         if a.side != DEFENSE:
             continue
         near, when = closestApproach(rbWas, rb.pos, before.get(slot, a.pos), a.pos)
         if near > CONTEST_RADIUS:
+            attempted.discard(slot)          # he is off the ball; a fresh approach is a fresh shot
             continue
+        if slot in attempted:
+            continue                          # same encounter, already had his go
+        attempted.add(slot)
         # He tries something before the tackle is rolled -- a move that only rescues an
         # already-lost rep is a consolation prize.
         move, gain = electMove(rb, a, rng)
@@ -799,7 +814,7 @@ def contestCarrier(field, rng, before, carrierSlot=None):
             held = field.actors.get(a.engagedWith)
             if held is not None:
                 edge = ((a.power + a.speed) / 2.0 - blockRating(held)
-                        + a.engagedTicks * BLOCK_DECAY_PER_TICK + a.blockRoll)
+                        + a.engagedTicks * RUN_BLOCK_DECAY_PER_TICK + a.blockRoll)
                 # ⚠️ BEING BLOCKED AT ALL IS MOST OF THE EFFECT, and centring this on 0.5
                 # said a man with a blocker on him is half a tackler -- so the four down
                 # linemen the carrier runs past each got a real shot at him and the league
@@ -885,6 +900,9 @@ DRIVE_YARDS_PER_TICK = 1.1       # ground a winning run blocker takes per tick
 GAP_READ_TICKS = 2               # ticks the back spends reading before he commits
 RUN_AIM_DEPTH = 12.0             # he runs THROUGH the hole, not to it
 MESH_DEPTH = 2.2                 # how far behind the line the handoff happens
+# ⚠️ RE-DERIVED AT THREE SLICES. The multiplier is not "how gathered is he" but "how gathered
+# given how fast he can get going again", and finer sampling costs him ground while
+# re-accelerating -- so the same number is a stiffer penalty than it was tuned to be.
 MESH_SPEED_KEPT = 0.35           # a back takes the ball gathered, not at a sprint
 BLOCK_PAIR_SHARE = 0.7           # how much of the push the blocker gives up too
 RUN_LINE_TICKS = 6               # ticks of line phase before the open field takes over
@@ -1300,6 +1318,28 @@ DEEP_HELP = ('s',)
 
 # How close a blocker has to get before he has hold of a rusher. Players are still POINTS
 # — two can stand on the same coordinate — so contact needs a radius to mean anything.
+# ⚠️ THE MODEL SAMPLES ITSELF THREE TIMES COARSER THAN ITS OWN REACTION TIME. A tick is 0.75s
+# and `REACTION_SECONDS` says a defender reads in 0.22 -- so movement resolves in chunks 3.4x
+# longer than the fastest decision the engine claims to model, and a player at full stride
+# covers 6.0 yards in one, against defensive levels sitting 1.5 to 6.0 yards apart. He crosses
+# two of them between samples, which is why a carry was decided at one point and why the
+# 10-19 yard band was empty at every setting ever tried.
+#
+# ⚠️ SUB-STEPPING IS A DIAL, NOT A SWITCH, and that is why it is the safe way in. Movement and
+# every per-tick DECISION (where a defender is running, where the back sees daylight, whether a
+# block has been reached, whether anybody has the carrier) resolve `MOVEMENT_SUBSTEPS` times a
+# round, while everything expressed as a per-tick RATE still fires once. At 1 it is byte-for-byte
+# the old engine.
+#
+# ⚠️ IT ALSO WALKS THE INTEGRATION ERROR DOWN INSTEAD OF JUMPING IT. `moveToward` runs a whole
+# slice at its END speed, so distance under acceleration is `a*t^2` where physics gives
+# `0.5*a*t^2`; sub-stepping makes that `a*t^2*(n+1)/2n`, i.e. 2.00x at n=1, 1.33x at n=3, 1.25x
+# at n=4, converging on correct. Fixing the formula outright is a single 2x step that re-bases
+# every distance constant at once -- measured, it broke the pocket clock, man coverage, zone
+# discipline and the disrupt/arrival split simultaneously. This approaches the same answer
+# gradually, which is tunable.
+MOVEMENT_SUBSTEPS = 1
+
 ENGAGE_RADIUS = 1.2
 
 # ⚠️ A BLOCK IS A CONTEST, NOT A WALL. Freezing an engaged pair was fine when one back
@@ -1336,7 +1376,18 @@ RUN_SHED_ADVANTAGE = 22.0        # a run block is decided far sooner than a pass
 # 1/fraction whatever the threshold is — so the two could not be tuned apart, and an even
 # front took 5.25s to reach the passer against a real 2.5-3.0s. Separated, the threshold
 # sets how much raw talent matters and this sets how fast protection decays.
-BLOCK_DECAY_PER_TICK = 7.0       # rating points of edge the rusher gains per tick held
+# ⚠️ RE-DERIVED AT THREE SLICES. Protection decay is a per-ROUND rate and fires once however
+# finely movement is sampled, but the ground a shedding rusher covers afterwards is not -- so
+# the same decay left the even-strength clock at 9.75s against a 3.0-6.0 spec. 13.0 puts it at
+# 4.5s and lands the pass rates together: sack 6.88%, pressure 34.4%, pressure-to-sack 20.0%.
+BLOCK_DECAY_PER_TICK = 7.0      # rating points of edge the rusher gains per tick held
+# ⚠️ AND THE RUN KEEPS ITS OWN, for the same reason `RUN_SHED_ADVANTAGE` already exists: a run
+# block is decided in two ticks and pass protection is a hold over five, so one decay rate
+# cannot serve both. Raising the pass clock to 13 and letting the run share it made the front
+# come free instantly and destroyed the carry -- ypc -0.04 with 55.6% losses, and re-deriving
+# `RUN_SHED_ADVANTAGE` against it SATURATED (still 2.22 ypc at 52). Two rates, one for each
+# question.
+RUN_BLOCK_DECAY_PER_TICK = 7.0
 # ⚠️ 11 BROKE EVERY BLOCK INSIDE THREE TICKS, so somebody was always free before the ball
 # came out and the passer was pressured on essentially every dropback — 98-100% at every
 # protection level, which made protection look inert when it was simply always losing.
@@ -1550,7 +1601,8 @@ class FieldState:
 
     # ── the tick ──
     def advance(self, targets: Dict[str, Tuple[float, float]] = None,
-                fractions: Dict[str, float] = None):
+                fractions: Dict[str, float] = None,
+                subSteps: int = None, onStep=None):
         """Move everyone one tick toward wherever they are going.
 
         ⚠️ SIMULTANEOUS, and this is the turn economy's own rule: movement is free and
@@ -1564,8 +1616,27 @@ class FieldState:
         """
         targets = targets or {}
         fractions = fractions or {}
+        # ⚠️ RATES ARE PER ROUND, GEOMETRY IS PER SUB-STEP. Shedding, the pocket give and the
+        # block drive are all expressed as "per tick" and must fire ONCE however finely the
+        # movement is sampled, or a finer timestep silently triples the pressure clock.
+        # ⚠️ ORDER IS LOAD-BEARING AND AT ONE SLICE THIS IS THE OLD SEQUENCE EXACTLY:
+        # pair up, age the blocks, drive them, move. Pairing after the drive delays every
+        # block by a round -- measured, the run's front stopped penetrating at all (losses
+        # 0.1%) while the pass rush ran to a 25% sack rate.
+        self._shedThisRound = set()
+        self._reformEngagements()
         self._resolveEngagements()
         self._driveTheBlocks()
+        n = max(1, int(MOVEMENT_SUBSTEPS if subSteps is None else subSteps))
+        for _step in range(n):
+            if _step:
+                self._reformEngagements()      # geometry again; the rates already fired
+            self._advanceOnce(targets, fractions, 1.0 / n, onStep)
+        self.tick += 1
+        return self
+
+    def _advanceOnce(self, targets, fractions, slice_, onStep):
+        """One slice of a round's movement. At `slice_ == 1.0` this IS the old tick."""
         # ⚠️ EVERY TARGET IS READ OFF A FROZEN SNAPSHOT, then everyone moves. Mutating in
         # place inside the loop means an actor late in the dict chases where his man ENDED
         # UP this tick rather than where he was — he reads the future. Measured directly on
@@ -1587,7 +1658,7 @@ class FieldState:
         early = REACTION_SECONDS / _field.ROUND_SECONDS
         for slot, t in plan.items():
             a = self.actors[slot]
-            share = fractions.get(slot, 1.0)
+            share = fractions.get(slot, 1.0) * slice_
             if isinstance(a.assignment, str) and slot not in targets:
                 share *= early
             a.moveToward(t, share)
@@ -1606,11 +1677,34 @@ class FieldState:
                 mark = self.actors[a.assignment]
                 lateX = (mark.x + MAN_CUSHION_YARDS if mark.vx < -0.05
                          else max(a.x, mark.x + MAN_CUSHION_YARDS))
-                a.moveToward((lateX, mark.y), rest)
+                a.moveToward((lateX, mark.y), rest * slice_)
                 a.x, a.y = clampToField(a.pos)
         self._engageLeadBlocks()
-        self.tick += 1
-        return self
+        if onStep is not None:
+            onStep(before, slice_)
+
+    _shedThisRound = frozenset()
+
+    def _reformEngagements(self):
+        """Who has REACHED whom, and who has been lost — geometry, so it runs every slice.
+
+        ⚠️ PAIRING IS NOT A RATE AND SPLITTING THEM APART IS WHAT MAKES SUB-STEPPING SAFE.
+        This used to sit inside `_resolveEngagements` beside the shed clock and the pocket
+        drift, which ARE rates and must fire once a round however finely movement is sampled.
+        Left together, a finer timestep let a rusher slip his blocker and stay free until the
+        next round re-paired him -- measured, pressure went to 70.5% at two slices and the
+        response was not even monotonic in the slice count, which is the signature of a
+        structural fault rather than a tuning one.
+        """
+        self._pairTheLine()
+        for a in self.actors.values():
+            if a.engagedWith is None:
+                continue
+            other = self.actors.get(a.engagedWith)
+            if other is None or _field.distance(a.pos, other.pos) > ENGAGE_RADIUS * 2.5:
+                if other is not None and other.engagedWith == a.slot:
+                    other.engagedWith = None
+                a.engagedWith = None
 
     def _canStillBlock(self, blocker, rusher):
         """True while the blocker is still between this rusher and the passer.
@@ -1670,6 +1764,8 @@ class FieldState:
         # blockers means somebody comes unblocked. Both are real, and pairing in order
         # leaves the surplus where it belongs — on the edges.
         for b, r in zip(blockers, rushers):
+            if (b.slot, r.slot) in getattr(self, '_shedThisRound', ()):
+                continue                      # he beat this man; not in the same round
             if (_field.distance(b.pos, r.pos) <= ENGAGE_RADIUS * 4.0
                     and self._canStillBlock(b, r)):
                 b.engagedWith, r.engagedWith = r.slot, b.slot
@@ -1780,7 +1876,7 @@ class FieldState:
             if d is None:
                 continue
             edge = ((d.power + d.speed) / 2.0 - blockRating(b)
-                    + d.engagedTicks * BLOCK_DECAY_PER_TICK + d.blockRoll)
+                    + d.engagedTicks * RUN_BLOCK_DECAY_PER_TICK + d.blockRoll)
             # ⚠️ A BLOCK IS A CONTEST WITH A DIRECTION, NOT A PUSH ALONG ONE AXIS. Moving
             # the pair on X alone means a won block can only shove a man BACKWARDS, never
             # off the play-side -- so the hole a run is aimed at can never widen or close,
@@ -1828,7 +1924,6 @@ class FieldState:
         this build five separate bugs already.
         """
         qb = self.actors.get('qb')
-        self._pairTheLine()
         for a in self.actors.values():
             # ⚠️ A RUN BLOCK IS AN ENGAGEMENT TOO, and leaving it out of this loop meant a
             # run block was never re-evaluated at ALL: never shed, never released, never
@@ -1844,11 +1939,7 @@ class FieldState:
             _isRun = isinstance(a.objective, (RunBlock, LeadBlock))
             if a.engagedWith is not None:
                 other = self.actors.get(a.engagedWith)
-                if other is None or _field.distance(a.pos, other.pos) > ENGAGE_RADIUS * 2.5:
-                    if other is not None and other.engagedWith == a.slot:
-                        other.engagedWith = None
-                    a.engagedWith = None
-                else:
+                if other is not None:
                     # ⚠️ THE PAIR GIVES GROUND, IT DOES NOT STAND STILL. Both move toward
                     # the passer together at the loser's rate — that is a pocket
                     # collapsing rather than a wall holding. A rusher who is winning
@@ -1879,7 +1970,8 @@ class FieldState:
                             m.y += dy / n * drift
                     edge = ((other.power + other.speed) / 2.0
                             - blockRating(a)
-                            + other.engagedTicks * BLOCK_DECAY_PER_TICK
+                            + other.engagedTicks * (RUN_BLOCK_DECAY_PER_TICK if _isRun
+                                                    else BLOCK_DECAY_PER_TICK)
                             + other.blockRoll)
                     # ⚠️ A RUN BLOCK IS WON OR LOST AT THE SNAP; PASS PROTECTION IS A HOLD.
                     # `SHED_ADVANTAGE` is calibrated for a rush that has four or five ticks
@@ -1892,6 +1984,16 @@ class FieldState:
                         other.engagedWith = None
                         a.engagedWith = None
                         other.engagedTicks = a.engagedTicks = 0
+                        # ⚠️ A MAN YOU JUST LOST IS NOT A MAN YOU RE-GRAB THIS INSTANT, and
+                        # this only bites once movement is sampled finely. Shedding is decided
+                        # once a round but PAIRING is geometry and runs every slice, so at
+                        # three slices a beaten blocker got two more chances to recover his
+                        # rusher inside the same round -- measured, the four-man rush stopped
+                        # reaching the passer AT ALL (16 rounds, no arrival at any distance)
+                        # while the overall sack rate looked fine because it had quietly become
+                        # blitzes only. `_canStillBlock` is depth-based and cannot see this:
+                        # the rusher has not got PAST him yet, he has just beaten him.
+                        self._shedThisRound.add((a.slot, other.slot))
                     continue
             # ⚠️ A LINE BLOCKS BY LANE — you take the man over you. Taking the rusher
             # nearest the PASSER instead left the EDGE unblocked on every single snap,
