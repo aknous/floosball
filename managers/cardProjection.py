@@ -21,6 +21,7 @@ Two flavors of projection payload:
 from __future__ import annotations
 
 import logging
+import re as _re
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from managers.cardEffectCalculator import CardCalcContext, calculateWeekCardBonuses
@@ -108,6 +109,8 @@ def _hasOther(hand, self_eq, predicate: Callable[[Any], bool]) -> bool:
 
 # Dependency checks — evaluated against the full equipped hand so the
 # amplifier knows whether its companions are actually present.
+_CAPTAIN_TAG = _re.compile(r'\+(\d+(?:\.\d+)?)% \(Captain\)')
+
 _AMPLIFIER_DEPENDS = {
     "bonus_round":   lambda hand, self_eq: len(hand) - (1 if self_eq in hand else 0) >= 1,
     "copycat":       lambda hand, self_eq: len(hand) - (1 if self_eq in hand else 0) >= 1,
@@ -117,6 +120,8 @@ _AMPLIFIER_DEPENDS = {
     "catalyst":      lambda hand, self_eq: _hasOther(hand, self_eq, _isChanceEffect),
     "advantage":     lambda hand, self_eq: _hasOther(hand, self_eq, _isChanceEffect),
     "conductor":     lambda hand, self_eq: _hasOther(hand, self_eq, lambda e: _outputTypeOf(e) == "fp"),
+    # Captain lifts ANY output type (FP, Floobits, FPx), so any other card qualifies.
+    "captain":       lambda hand, self_eq: len(hand) - (1 if self_eq in hand else 0) >= 1,
     # Diamond stat amplifiers — always "active" if any other card is equipped
     # (the multiplier propagates through ctx mutation regardless of which
     # other cards happen to read TDs/yards/FGs).
@@ -147,6 +152,27 @@ def _lemonsBoostFP(primary: dict, breakdowns) -> float:
     postFP = float(target.totalFP)
     # postFP = originalFP × multValue → bonus = postFP × (multValue-1)/multValue
     return round(postFP * (multValue - 1) / multValue, 1)
+
+
+def _captainBoostFP(breakdowns) -> float:
+    """FP Captain actually added this week. The calculator tags every card it lifted with
+    "+N% (Captain)", so the bonus is recoverable from the post-boost FP and that percent:
+    post = pre x (1 + N/100)  ->  bonus = post x N / (100 + N). Read off primaryFP, which
+    is what the boost multiplies; totalFP also carries unboosted conditional/secondary FP."""
+    if not breakdowns:
+        return 0.0
+    total = 0.0
+    for b in breakdowns:
+        if getattr(b, 'effectName', '') == 'captain':
+            continue
+        m = _CAPTAIN_TAG.search(getattr(b, 'equation', '') or '')
+        if not m:
+            continue
+        pct = float(m.group(1))
+        if pct <= 0:
+            continue
+        total += float(b.primaryFP) * pct / (100.0 + pct)
+    return round(total, 1)
 
 
 def _amplifierDescription(effectName: str, primary: dict, active: bool, breakdowns=None) -> str:
@@ -189,6 +215,16 @@ def _amplifierDescription(effectName: str, primary: dict, active: bool, breakdow
     if effectName == "conductor":
         boost = primary.get("boostPct", 20)
         return f"+{boost}% to flat-FP cards" if active else "Needs flat-FP card"
+    if effectName == "captain":
+        # Settled week: report the FP it actually added, found via the "(Captain)" tag
+        # the calculator writes onto every card it lifted. Projection: state the rate.
+        if not active:
+            return "Needs another card"
+        boost = _captainBoostFP(breakdowns)
+        if boost > 0:
+            return f"+{boost} FP on cards over their bar"
+        shown = primary.get("perOvershootShown", round((primary.get("perOvershootPct", 0) or 0) * 100, 1))
+        return f"+{shown}%/FP over bar to other cards"
     if effectName == "doubler":
         return "TDs count 2x for other cards" if active else "Needs another card"
     if effectName == "surveyor":

@@ -193,6 +193,37 @@ print(f"    allowance floobits base={fBase.floobitsEarned}  captain={fCapt.floob
 expect("Captain boosts a Floobits card's payout", fCapt.floobitsEarned > fBase.floobitsEarned > 0)
 
 
+# B6: VISIBILITY — an amplifier with no output of its own is only legible through the
+# numbers it moved. The boosted card must be tagged, Captain's own row must name what it
+# added, and the lineup projection must describe it instead of showing a blank 0-FP card.
+from managers.cardProjection import _amplifierStatus
+cv = baseCtx()
+cv.rosterPlayerIds = {1, 2}
+cv.rosterPlayerPositions = {1: 1, 2: 3}
+cv.rosterPlayerTeamIds = {1: 10, 2: 10}
+cv.rosterPlayerRatings = {1: 92, 2: 88}
+cv.weekPlayerStats = {1: {"fantasyPoints": 40.0},
+                      2: {"fantasyPoints": 45.0,
+                          "receiving_stats": {"rcvYards": 60, "receptions": 4}}}
+cv.teamResults = {10: True}
+vHand = [mkEq("captain", "diamond", 1, 1, 92, 10, 1),
+         mkEq("freebie", "prismatic", 3, 2, 88, 10, 2)]
+vRes = calculateWeekCardBonuses(vHand, cv)
+vBy = byEffect(vRes)
+print(f"    captain eq={vBy['captain'].equation!r}  freebie eq={vBy['freebie'].equation!r}")
+expect("the boosted card is tagged (Captain) on the breakdown",
+       "(Captain)" in (vBy["freebie"].equation or ""))
+expect("Captain's own row names the FP it added",
+       "FP" in (vBy["captain"].equation or "") and "across" in (vBy["captain"].equation or ""))
+amp = _amplifierStatus(vHand[0], vHand, vRes.cardBreakdowns)
+print(f"    captain amplifier status={amp}")
+expect("Captain reads as an amplifier in the projection", amp is not None and amp["active"])
+expect("its description reports the FP it added", "FP" in (amp or {}).get("description", ""))
+soloAmp = _amplifierStatus(vHand[0], [vHand[0]], None)
+expect("Captain alone in the hand reads inactive",
+       soloAmp is not None and not soloAmp["active"])
+
+
 # ── Scenario C: reworked chance card through the full calculator ────────────────
 print("\nC. Chance card (scrappy) end-to-end — additive odds surfaced on the breakdown")
 c = baseCtx()

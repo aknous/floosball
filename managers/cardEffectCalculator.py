@@ -1540,6 +1540,9 @@ def _applyCaptainBoost(breakdowns: List[CardBreakdown], equippedCards, ctx) -> N
         return
     stats = getattr(ctx, "weekPlayerStats", None) or {}
     boosted = 0
+    fpAdded = 0.0
+    floobitsAdded = 0
+    multAdded = 0.0
     for b in breakdowns:
         if b.effectName == "captain":
             continue
@@ -1551,19 +1554,44 @@ def _applyCaptainBoost(breakdowns: List[CardBreakdown], equippedCards, ctx) -> N
         factor = min(overshoot * perPct, 1.0)  # cap at +100% (2x)
         if factor <= 0:
             continue
+        # ⚠️ TAG THE CARD IT LIFTED. Captain's own row carries no output, so without a
+        # mark on the amplified card the boost is invisible on the breakdown — the FP
+        # figure just silently disagrees with the card's own detail text. Mirrors the
+        # "(Conductor)" tag; an empty equation gets the tag as its whole line.
+        tag = f"+{int(round(factor * 100))}% (Captain)"
         if b.outputType == "fp" and b.primaryFP > 0:
             bonus = round(b.primaryFP * factor, 1)
             b.primaryFP = round(b.primaryFP + bonus, 1)
             b.totalFP = round(b.totalFP + bonus, 1)
+            fpAdded += bonus
+            b.equation = f"{b.equation} {tag}".strip()
             boosted += 1
         elif b.outputType == "floobits" and b.floobitsEarned > 0:
-            b.floobitsEarned = int(round(b.floobitsEarned * (1.0 + factor)))
+            before = b.floobitsEarned
+            b.floobitsEarned = int(round(before * (1.0 + factor)))
+            floobitsAdded += b.floobitsEarned - before
+            b.equation = f"{b.equation} {tag}".strip()
             boosted += 1
         elif b.outputType == "mult" and b.primaryMult > 1.0:
-            delta = b.primaryMult - 1.0
+            before = b.primaryMult
+            delta = before - 1.0
             b.primaryMult = round(1.0 + delta * (1.0 + factor), 3)
+            multAdded += b.primaryMult - before
+            b.equation = f"{b.equation} {tag}".strip()
             boosted += 1
-    captainBd.equation = (f"amplified {boosted} card{'s' if boosted != 1 else ''} on overshoot"
-                          if boosted else "no card cleared its bar to amplify")
+    if boosted:
+        # Say what it actually added, not just that it did something — an amplifier with
+        # no output of its own is only legible through the numbers it moved.
+        parts = []
+        if fpAdded:
+            parts.append(f"+{round(fpAdded, 1)} FP")
+        if floobitsAdded:
+            parts.append(f"+{floobitsAdded}F")
+        if multAdded:
+            parts.append(f"+{round(multAdded, 2)} FPx")
+        gain = " / ".join(parts) if parts else "amplified"
+        captainBd.equation = f"{gain} across {boosted} card{'s' if boosted != 1 else ''}"
+    else:
+        captainBd.equation = "no card cleared its bar to amplify"
 
 
