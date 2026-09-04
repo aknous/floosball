@@ -958,6 +958,33 @@ ROUTE_BACK_YARDS = 4.0           # how far a comeback works back toward the pass
 ROUTE_BACK_DEPTH_SHARE = 0.35    # ...scaled by the route's own depth, so a hitch returns less
 ROUTE_BACK_RATE = 0.55           # how quickly he covers that ground once he has turned
 ROUTE_BACK_LATERAL = 0.40        # and he works back toward the boundary, not straight down it
+# ⚠️ RAW DISTANCE IS THE WRONG METRIC FOR COVERAGE, AND IT DISTORTED EVERY REACTION
+# MEASUREMENT IN THIS BUILD. A corner sitting at exactly `MAN_CUSHION_YARDS` is covering
+# CORRECTLY; one beaten by the same distance reads identically to `hypot`. Measured on a
+# comeback, that made a quick corner look WORSE than a slow one (1.50 against 1.15) purely
+# because 1.50 IS the cushion, and three separate passes at the reaction model were judged
+# against it.
+#
+# ⚠️ A THROWING-LANE WEIGHTING WAS TRIED FIRST AND IS WRONG FOR DEEP ROUTES. Scoring a
+# defender by whether he sits between his man and the passer says a corner playing OVER THE TOP
+# of a go route is beaten, when that is exactly what covering a go route looks like: measured,
+# it reported 4.21 yards of openness on a route nobody was open on. Where a defender should
+# stand depends on where the ball is going, and without modelling the throw there is no honest
+# way to say.
+#
+# ⚠️ SO OPENNESS IS SPACE HE WAS NOT ENTITLED TO. A defender is allowed his cushion; anything
+# beyond it is separation the receiver created. That needs no throw, no lane and no side, it is
+# zero when coverage is correct at any depth, and it grows only when a man actually gets away.
+def openness(field, receiver: str, defender: str, cushion: float = None) -> Optional[float]:
+    """Yards of space beyond the cushion a defender is entitled to. Zero means covered."""
+    r = field.get(receiver)
+    d = field.get(defender)
+    if r is None or d is None:
+        return None
+    gap = ((d.x - r.x) ** 2 + (d.y - r.y) ** 2) ** 0.5
+    return max(0.0, gap - (MAN_CUSHION_YARDS if cushion is None else cushion))
+
+
 COVER_FLIP_MARGIN = 0.95         # how close to outrunning his backpedal before he turns
 MAN_LEVERAGE_YARDS = 1.0         # how far to one side he shades when he has leverage
 MAN_DECLARED_SPEED = 1.5         # yd/s below which a receiver has not told him anything yet
