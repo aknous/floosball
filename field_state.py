@@ -509,6 +509,88 @@ class PursueBall(Objective):
         return p
 
 
+# ⚠️ CONTAIN IS THE SECOND DEFENSIVE VERB, AND IT IS THE ONE THE MEASUREMENTS ASKED FOR.
+# Handoff 3j recorded the secondary collapsing the line completely -- by the third turn every
+# defensive back is BEHIND the ball, and 504 of 575 long runs finish at exactly 75 yards. That
+# is not a pursuit bug, it is a MISSING JOB: `PursueBall` converges on the ball, so when the
+# corners converge the outside lanes go clean, `daylightLane` reads them as daylight, the back
+# bounces into the space the defense just vacated, and there is nobody left in front of him.
+#
+# ⚠️ IT WORKS THROUGH THE CARRIER'S READ BEFORE IT WORKS THROUGH A TACKLE. A contain defender
+# who holds width is a body in the outside lane, so `laneClearance` prices that cut honestly
+# and the back cuts BACK -- which is what forcing the ball inside means. A verb that only ever
+# mattered when it made a tackle would be a tackle bonus wearing a name.
+CONTAIN_LEVERAGE = 2.6      # yards outside the ball he keeps his shoulder
+CONTAIN_CUSHION = 1.2       # yards upfield of the ball he stays, so he is never outrun
+
+# ⚠️ OFF, AND NOT BECAUSE OF FIXTURES THIS TIME -- THE MODEL HAS NO OUTSIDE RUN TO CONTAIN.
+# Measured over 1,800 real carries: the ball carrier's widest point in the whole play is p50
+# 1.8 yards, p90 3.7, p99 6.7, and a maximum of 7.2 -- he was NEVER once wider than eight
+# yards. The corners align at -18.0 and +16.0, so a contain defender is ten yards outside the
+# widest place the ball has ever been and his leverage can never bind.
+#
+# ⚠️ AND TURNED ON IT MEASURABLY HURTS, WHICH IS THE SAME FACT FROM THE OTHER SIDE. With no
+# edge to set, `CONTAIN_LEVERAGE` is simply a WORSE PURSUIT ANGLE than the intercept point --
+# he aims 2.6 yards to the side of a man he was already going to cut off. Over three seeds it
+# took twenty-plus-yard runs from 4.1% to 4.9% and ypc from 4.38 to 4.86, by removing the only
+# two defenders with any width from the chase.
+#
+# ⚠️ THE REAL FINDING IS UNDER IT: THE RUN GAME HAS ONE DIMENSION. `DAYLIGHT_LANES` reaches
+# +/-3.2 yards and the widest called gap is +/-7.5, so every carry in this league is a
+# north-south collision at the called hole and the entire perimeter is scenery. That is also
+# why 96% of carries are decided AT the line (only 23 of 548 short runs ever reach los+3) and
+# why there is no 4-6 yard band: through the front or not, with nothing in between.
+#
+# ⚠️ SO THE UNLOCK IS A SECOND RUN CONCEPT, NOT A TUNE. A sweep or a toss is a different PLAY,
+# not an emergent bounce, and production already carries the concepts (`RUN_CONCEPTS`). Widening
+# `DAYLIGHT_LANES` to make contain pay would be fitting the carrier to justify the defender.
+CONTAIN_ENABLED = False
+
+
+@dataclass
+class Contain(Objective):
+    """Set the edge: keep the ball inside you, and squeeze it back to the pursuit.
+
+    ⚠️ THE WIDE DEFENDERS WERE RUNNING THE SAME OBJECTIVE AS THE FRONT SEVEN. A corner
+    eighteen yards outside the ball and a linebacker four yards behind it were both told
+    "pursue", which for the corner means abandon the sideline and converge -- so the defense
+    answered every carry by emptying the one part of the field the back could still get to.
+
+    ⚠️ HE SQUEEZES, HE DOES NOT CHASE. His point is the ball plus leverage: `CONTAIN_LEVERAGE`
+    yards to his own side of it and `CONTAIN_CUSHION` yards upfield. That closes as the carrier
+    advances, so the edge tightens through the play rather than sitting at a fixed width, and
+    he cannot be beaten to the sideline by anyone he can see.
+
+    ⚠️ AND ONCE HE IS BEATEN HE IS BEATEN. If the ball gets genuinely outside his shoulder the
+    edge is gone and there is nothing left to contain, so he turns and runs the best angle he
+    has -- which is `PursueBall`, and which is why that is the fallback rather than a second
+    implementation of it. The flag is sticky on purpose: recovering the edge after losing it is
+    a thing this model should not let a defender do for free.
+    """
+    leverage: float = CONTAIN_LEVERAGE
+    cushion: float = CONTAIN_CUSHION
+    beaten: bool = False
+
+    def target(self, a, field, at):
+        who = field.ballCarrier
+        if not who or who not in field.actors:
+            return None
+        mark = field.actors[who]
+        mx, my = at(who)
+        sgn = 1.0 if a.y >= 0.0 else -1.0
+        if self.beaten or (my - a.y) * sgn > 0.0:
+            self.beaten = True
+            p = _field.interceptPoint((a.x, a.y), a.speed, (mx, my),
+                                      (mark.vx, mark.vy), mark.speed)
+            if p is None:
+                p = (mx + mark.vx * ANTICIPATION_FRACTION,
+                     my + mark.vy * ANTICIPATION_FRACTION)
+            return p
+        y = my + sgn * self.leverage
+        y = max(-FIELD_HALF_WIDTH + 1.0, min(FIELD_HALF_WIDTH - 1.0, y))
+        return (mx + self.cushion, y)
+
+
 @dataclass
 class Actor:
     """One player, and where he is right now."""
@@ -1592,8 +1674,27 @@ class FieldState:
                 # safety twelve deep are not gap players; they pursue. A down lineman is,
                 # and sending him after the ball is what turned the defense into a mob.
                 a.objective = FillGap() if a.onTheLine else PursueBall()
+        if CONTAIN_ENABLED:
+            for slot in self.edgeSetters():
+                self.actors[slot].objective = Contain()
         self.ballCarrier = carrier
         return self
+
+    def edgeSetters(self):
+        """The widest off-ball defender to each side of the ball -- the force players.
+
+        ⚠️ IT IS A POSITION, NOT A SLOT LIST. Naming the corners would make contain a fact
+        about this roster rather than about the alignment, and the front is deliberately left
+        out: a down lineman already has a gap, and taking one of them off it to set an edge is
+        how a four-man front becomes a three-man front.
+        """
+        out = []
+        for sgn in (-1.0, 1.0):
+            wide = [a for a in self.side(DEFENSE)
+                    if not a.onTheLine and a.y * sgn > 0.0]
+            if wide:
+                out.append(max(wide, key=lambda a: abs(a.y)).slot)
+        return out
 
     def assignObjectives(self, routes=None, coverage=None, dropDepth=5.0):
         """Give everybody on the field a job, the way a play call would.

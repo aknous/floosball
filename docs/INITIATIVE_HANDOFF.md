@@ -785,10 +785,64 @@ a suite gets weakened.**
 ⚠️ **NO LUCK WITHOUT AN RNG** — the contract `_blockRoll` keeps and several fixtures rely on. A
 first build rolled module `random` and made every man-coverage test non-reproducible.
 
+### Contain — BUILT, measured, OFF, and the measurement is the finding
+
+⚠️ **THE MODEL HAS NO OUTSIDE RUN TO CONTAIN.** Measured over 1,800 real carries, the ball
+carrier's widest point in the entire play:
+
+| p50 | p90 | p99 | max | ever wider than 8 yd |
+|---|---|---|---|---|
+| 1.8 | 3.7 | 6.7 | **7.2** | **0.0%** |
+
+The corners align at **−18.0 and +16.0**. A force player is therefore ten yards outside the
+widest place the ball has ever been, and his leverage can never bind. `DAYLIGHT_LANES` reaches
+±3.2 and the widest called gap is ±7.5, so every carry in this league is a north-south
+collision at the called hole.
+
+⚠️ **AND SWITCHED ON IT MEASURABLY HURT, WHICH IS THE SAME FACT FROM THE OTHER SIDE.** With no
+edge to set, `CONTAIN_LEVERAGE` is just a WORSE PURSUIT ANGLE than the intercept point — he
+aims 2.6 yards to the side of a man he was already going to cut off. Over three seeds:
+
+| | ypc | stuffs | 20+ | 4-6 yd |
+|---|---|---|---|---|
+| off | 4.38 | 16.9% | **4.1%** | 5.5% |
+| on | 4.86 | 16.7% | **4.9%** | 5.0% |
+
+It took the only two defenders with any width out of the chase. ⚠️ **`Contain` itself is
+correct and pinned** (`SettingTheEdgeIsAJobNobodyHas`, 4 assertions incl. the alignment fact
+that keeps it dormant) — it is a job nobody can do yet, not dead code. `CONTAIN_ENABLED=False`.
+
+### ⚠️ THE RUN GAME HAS ONE DIMENSION, AND THAT IS THE REAL BLOCKER
+
+The contain measurement surfaced the thing under 3j. Probing 600 carries by outcome, at the
+moment the back first reaches `los+3`:
+
+| | carries reaching los+3 | \|y\| there | nearest defender |
+|---|---|---|---|
+| 20+ yd | 26 | 1.69 | **3.09** |
+| 4-12 yd | 25 | 1.97 | 1.49 |
+| under 4 yd | **23 of 548** | 1.83 | 0.82 |
+
+⚠️ **96% OF CARRIES ARE DECIDED AT THE LINE** — only 23 of 548 short runs ever reach three
+yards. And the long runs are not bounces: |y| is ~1.7 for every outcome band alike. The back
+goes north, gets through or does not, and if he does he owns three yards on the field at a
+1.2% speed differential (3j), so nothing ever catches him.
+
+⚠️ **THAT IS WHY THERE IS NO 4-6 YARD BAND AND WHY HALF THE DEFENSE IS SCENERY.** Through the
+front or not, with nothing in between; and a corner, a safety and a force player are all
+irrelevant to a collision that happens between the tackles every single snap.
+
+⚠️ **THE UNLOCK IS A SECOND RUN CONCEPT, NOT A TUNE.** A sweep or a toss is a different PLAY,
+not an emergent bounce — production already carries `RUN_CONCEPTS` (sweep, counter, draw,
+sneak) and this model has exactly one run: dive at a gap. Widening `DAYLIGHT_LANES` to make
+contain pay would be fitting the CARRIER to justify a DEFENDER, which is the direction this
+build has already been burned going.
+
 ### Verbs still missing, in rough order of what they would buy
 
-**Contain / force** on a run (the secondary collapses to the ball — see 3j), **break on the
-throw** (interceptions are a lookup), **the corner blitz**, **zone handoff**.
+**Break on the throw** (interceptions are a `_COVER_BY_RECEIVER` lookup, not an action), **the
+corner blitz**, **zone handoff**. ⚠️ **Contain is done and waiting on the offense** — do not
+re-derive it.
 
 ## 3c. How to measure it, because the instruments lie in specific ways
 

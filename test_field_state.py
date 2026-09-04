@@ -380,6 +380,72 @@ class TheSecondLevelIsAccountedFor(unittest.TestCase):
                                 f'the backer is chasing into the backfield: {t}')
 
 
+class SettingTheEdgeIsAJobNobodyHas(unittest.TestCase):
+    """⚠️ `Contain` is BUILT AND OFF, and the reason is measured rather than stylistic: over
+    1,800 real carries the ball never once travelled wider than 7.2 yards from the middle
+    (p50 1.8), while the corners align at -18.0 and +16.0. There is no outside run in this
+    model, so a force player has no edge to set -- and switched on he measurably HURT, because
+    leverage on a ball that never bounces is just a worse pursuit angle than the intercept.
+
+    These pin what the verb DOES, so it is a dormant job rather than dead code, and they pin
+    the alignment fact that keeps it dormant."""
+
+    def _run(self, gap='B-right', los=30.0):
+        f = FS.FieldState(los).align()
+        f.assignRunObjectives(gap=gap, carrier='rb')
+        return f
+
+    def testHeKeepsTheBallInsideHim(self):
+        f = self._run()
+        rb = f.get('rb')
+        rb.x, rb.y = f.los + 2.0, 4.0
+        rb.vx, rb.vy = 4.0, 2.0                     # breaking for the right sideline
+        cb = f.get('cb2')                            # the force man on that side
+        f.ballCarrier = 'rb'
+        at = {s: a.pos for s, a in f.actors.items()}
+        t = FS.Contain().target(cb, f, lambda s: at[s])
+        self.assertGreater(t[1], rb.y,
+                           f'he gave up his outside shoulder: {t}')
+        self.assertGreaterEqual(t[0], rb.x,
+                                f'he let the ball get upfield of him: {t}')
+
+    def testOnceTheBallIsOutsideHimHeTurnsAndRuns(self):
+        """Recovering the edge after losing it is not something this model should hand out."""
+        f = self._run()
+        rb = f.get('rb')
+        rb.x, rb.y = f.los + 2.0, 20.0              # already outside the corner
+        rb.vx, rb.vy = 5.0, 1.0
+        cb = f.get('cb2')
+        f.ballCarrier = 'rb'
+        at = {s: a.pos for s, a in f.actors.items()}
+        job = FS.Contain()
+        job.target(cb, f, lambda s: at[s])
+        self.assertTrue(job.beaten, 'he still thinks he has the edge')
+        rb.y = 0.0                                   # and the cutback does not give it back
+        at['rb'] = rb.pos
+        t = job.target(cb, f, lambda s: at[s])
+        self.assertLess(t[1], 10.0, f'he recovered leverage he had lost: {t}')
+
+    def testTheForcePlayersAreTheWidestOffBallDefenders(self):
+        """⚠️ Naming the corners would make contain a fact about this roster. Taking a down
+        lineman off his gap to set an edge turns a four-man front into a three-man front."""
+        f = self._run()
+        edges = set(f.edgeSetters())
+        self.assertEqual(edges, {'cb1', 'cb2'}, f'wrong force players: {edges}')
+        for slot in edges:
+            self.assertFalse(f.get(slot).onTheLine, f'{slot} was pulled off the front')
+
+    def testTheBallNeverGetsOutThereWhichIsWhyItIsOff(self):
+        """The alignment fact that makes the verb dormant, pinned so a formation change that
+        finally gives the run a perimeter shows up here as a failure worth reading."""
+        widest = max(abs(FS.GAPS[g]) for g in FS.GAP_ORDER)
+        for slot in ('cb1', 'cb2'):
+            corner = abs(FS.DEFENSE_ALIGNMENT[slot][1])
+            self.assertGreater(corner - widest, 5.0,
+                               f'{slot} is now near the run -- contain may be live')
+        self.assertFalse(FS.CONTAIN_ENABLED)
+
+
 class TheLeadBlockActuallyHappens(unittest.TestCase):
     """⚠️ THE LINEBACKER WAS FREE ON 427 OF 427 TACKLES HE MADE, which is what put 53% of all
     carries on one collision whose p10 and p90 were two tenths of a yard apart. Two causes,
