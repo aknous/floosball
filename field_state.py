@@ -2517,7 +2517,7 @@ class FieldState:
             # not a matchup was deciding it.
             if mark.vx < -0.05:
                 return (wantX, my + mark.vys * ANTICIPATION_FRACTION)
-            return (max(a.x, wantX), my + mark.vy * ANTICIPATION_FRACTION)
+            return (max(a.x, wantX), my + mark.vys * ANTICIPATION_FRACTION)
         if a.hasBall and a.side == OFFENSE:
             return (GOAL_LINE, a.y)          # a carrier runs for the line
         return None
