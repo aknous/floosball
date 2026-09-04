@@ -475,7 +475,21 @@ yards at turn 3 and the gap **grows every single turn thereafter** — 4.45, 4.7
 contact and still gain more than two yards, **10% go 20+ and 9% score**: breaking one tackle is
 escaping, because the front sits in one plane and a beaten defender is shoved 2.5 yards behind.
 
-### Attempted 2026-09-03, REVERTED — and here is the specification it produced
+### ⚠️ ATTEMPT 2 LIVES ON `feature/honest-kinematics` (`44cc916`) — START THERE
+
+Do not re-derive it from this section. That branch fixes the integration (verified at 1.000x
+against a reference integrator), lands the pass rates, recovers the run's 4-6 yard band from
+5.5% to 16.9%, and records two further findings that supersede items 3 and 5 below: **pressure%
+is NOT a play-length artifact** (rounds per play 6.19 → 6.12) and **the third pressure band is
+unreachable at any radius**, because 40% of plays have an unblocked rusher get within one yard
+of the passer and 100% have one within three. Its own handoff section carries the numbers.
+
+⚠️ **IT IS UNFINISHED AND MUST NOT BE MERGED FOR THE KINEMATICS FIX ALONE.** Coverage and zone
+are untouched, `LastLine` collapses the middle it was built to protect, and seven assertions are
+red. Landing it half-done leaves the engine worse off than the honest bug, which at least has
+every other constant fitted to it.
+
+### Attempt 1, 2026-09-03, REVERTED — and here is the specification it produced
 
 ⚠️ **THE RE-TUNE WAS RUN AND IT IS BIGGER THAN THE RUN GAME.** Everything below is measured;
 the next attempt should start from it rather than rediscovering it. **The unit suites are the
