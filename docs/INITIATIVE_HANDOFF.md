@@ -547,6 +547,35 @@ stops cluttering the box gives the carrier full stride through it; at cushion 10
 i.e. everyone who beats him scores. The interaction is real and unsolved: the deep man is both
 the last tackler AND part of the traffic the carrier reads.
 
+### ⚠️ THE FIRST AUTOMATED FIT CAME BACK OVERFITTED, AND THAT IS THE ANSWER
+
+`tools/fit.py run` over seven run constants, trained on seeds (7, 23) and scored on (3, 11, 41)
+which it never saw:
+
+```
+train error 0.0799   holdout error 0.1552   (OVERFITTED -- do not ship)
+```
+
+Holdout **worse than the 0.1066 it started from**. The search found a way to trade bands against
+each other on its training seeds and none of it generalised. ⚠️ **The holdout is what makes this
+a result rather than a disaster** — a hand-sweep would have reported the 0.0799 and shipped it.
+
+⚠️ **AND THE STRUCTURAL HALF DOES NOT DEPEND ON THE NOISE.** Across every setting the optimiser
+tried, **15-25 yards stayed at 0.0% against a real 3%**, and 7-15 moved 4.2% → 5.1% against a
+real 18%. Those two bands are unreachable from these constants at any value, which is the same
+conclusion the timestep sweep reached from the other direction: **the missing mechanism cannot be
+tuned into existence.** The fitted values are also two-thirds pointless — four of seven moved
+less than 12%, and the two that moved a lot (`DAYLIGHT_DEVIATION_COST` 0.55 → 1.07,
+`DRIVE_YARDS_PER_TICK` 1.10 → 1.70) bought a worse holdout.
+
+⚠️ **CAVEAT, HONESTLY**: 150 carries × 2 train seeds is 300 samples per evaluation, which is a
+noisy objective, and differential evolution will exploit noise given the chance. Some of the
+overfit is under-sampling. Raise `--carries` before drawing conclusions about any *individual*
+parameter; the band-level conclusion above stands regardless, since those bands never moved.
+
+**So do not run another fit until the open field has a mechanism.** The fitter is right and the
+model is not ready for it — which is precisely what it was built to tell us.
+
 ### ⚠️ THE MODEL IS NOT SAMPLING-INVARIANT, AND EXACTLY ONE PART OF IT IS THE REASON
 
 **Do not pick a timestep by looking at the run distribution.** Swept over `MOVEMENT_SUBSTEPS`
