@@ -547,6 +547,47 @@ stops cluttering the box gives the carrier full stride through it; at cushion 10
 i.e. everyone who beats him scores. The interaction is real and unsolved: the deep man is both
 the last tackler AND part of the traffic the carrier reads.
 
+### ⚠️ THE REAL SPEED PROFILE THROUGH THE LINE — THE BACK IS AT 70%, NOT 88%
+
+43 rush plays from `ngs_highlights`, ball carrier matched from the play description, snap to
+whistle, truncated at `tackle` / `touchdown` / `out_of_bounds`:
+
+| where he is | speed | **% of his own top** |
+|---|---|---|
+| in the backfield | 4.61 | 49% |
+| **at the mesh** | 6.04 | **63%** |
+| **crossing the line** | 6.84 | **70%** |
+| 1-3 past | 6.51 | 68% |
+| 3-5 past | 7.61 | 79% |
+| 5-10 past | 8.03 | 83% |
+| 10-20 | 8.31 | 85% |
+| 20+ | 8.88 | 89% |
+
+**This engine puts him at 88% by turn 2 (at the line) and 97% by turn 3.** A real back does not
+reach 89% until he is **twenty yards downfield**. ⚠️ **THE ENGINE RUNS THE LINE PHASE AT OPEN-
+FIELD SPEED**, which is why the front resolves in a single instant and why the line contest
+cannot be made to matter by tuning anything around it.
+
+⚠️ **AND THE BIAS RUNS THE SAFE WAY.** These are highlight plays — median gain **50 yards**,
+first contact at a median of **+24.4 yards** — so this sample is backs who got through CLEAN and
+accelerated freely. A typical carry would show LOWER speed at the line, not higher, so 70% is a
+ceiling on the real answer and the engine's 88% is understated as an error.
+
+⚠️ **PEAK CARRY SPEED IS 9.72 MEAN / 9.99 MEDIAN yd/s** — above `SPEED_CEIL_YPS` (9.0), which is
+the engine's hard ceiling for the fastest player who could ever exist. The ball carrier is the
+case where that ceiling binds hardest.
+
+**Lateral travel, the "run has one dimension" question:** median **8.5 yards** while still within
+5 yards of the line (p90 21.9), against this engine's **maximum ever reached, 7.2 yards over
+1,800 carries** (p50 1.8, p90 3.7). ⚠️ Heavily biased — a 50-yard run cuts across the field — so
+do NOT take the magnitude. Take the direction: **the median highlight run exceeds the engine's
+absolute maximum**, and `DAYLIGHT_LANES` reaching ±3.2 cannot express any of it.
+
+⚠️ **DISTRIBUTIONS FROM THIS SET ARE UNUSABLE AND THE GAIN COLUMN PROVES IT** — median 50 yards
+against a real ~4. Use it for KINEMATICS (how fast, how quickly, what shape a trajectory has),
+never for RATES (how often anything happens). Every rate in `RUN_TARGET` must keep coming from
+published football averages.
+
 ### ⚠️ CHECKED AGAINST REAL NFL TRACKING DATA — TWO CONSTANTS ARE WRONG
 
 Source: **`asonty/ngs_highlights`** (Next Gen Stats highlight plays, 2017-19, TSV, all 22 players
