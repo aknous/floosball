@@ -733,7 +733,16 @@ class Actor:
     # docstring naming one attribute over code reading another is the shape that hides these.
     vision: float = 80.0
     currentSpeed: float = 0.0                # yards per second, ramps toward top
-    turnDebt: float = 0.0                    # seconds still owed to a plant in progress
+    turnDebt: float = 0.0
+    # ⚠️ HOW STALE HIS PICTURE OF THE FIELD IS, IN SECONDS. One rule replacing two: reaction
+    # used to exist only for a defender in MAN coverage, as a split between an anticipated move
+    # and a corrective "late read" bolted on after everyone had moved -- so a zone defender, a
+    # pass rusher, a blocker and the BALL CARRIER all re-read the field perfectly every slice
+    # while a corner alone was penalised for having human reflexes.
+    sinceDecision: float = 99.0
+    heldTarget: Optional[Tuple[float, float]] = None
+    vxs: float = 0.0                         # velocity in yards per SECOND (see `moveToward`)
+    vys: float = 0.0                    # seconds still owed to a plant in progress
     reaction: float = 0.22                   # how old his picture of the field is
     technique: str = ''                      # 'press' or 'off', for a corner
     jamShare: float = 1.0                    # stride left after contact at the line
@@ -795,6 +804,17 @@ class Actor:
         self.x += dx / d * move
         self.y += dy / d * move
         self.vx, self.vy = self.x - ox, self.y - oy
+        # ⚠️ `vx`/`vy` ARE A DISPLACEMENT PER STEP, NOT A VELOCITY, and half the file depends on
+        # that -- `(a.x - a.vx, a.y - a.vy)` is how every swept-path check recovers where a man
+        # WAS. So the per-second velocity is a separate pair rather than a change of units.
+        #
+        # ⚠️ AND ANYTHING THAT PREDICTS FORWARD MUST USE THIS ONE. Anticipating by a per-STEP
+        # displacement makes the prediction shrink with the sampling rate: at six slices a
+        # defender anticipated a sixth as far as he did at one, silently, with no constant
+        # changed -- which is the same sampling-invariance trap the tackle roll and the turn
+        # cost each cost this build a measurement pass.
+        elapsed = _field.ROUND_SECONDS * max(1e-9, fraction)
+        self.vxs, self.vys = (self.x - ox) / elapsed, (self.y - oy) / elapsed
         return move
 
 
@@ -869,8 +889,8 @@ REACTION_SECONDS = 0.22          # the league-average read, kept as the neutral 
 # decided where a defender AIMED and nothing about how fast he responded, so "he was late" --
 # the most legible mistake a big play can be made of -- could not happen to one man and not
 # another. A sharp defender reads a field 0.16s old and a poor one 0.32s.
-REACTION_FAST = 0.16             # at instinct 100
-REACTION_SLOW = 0.32             # at instinct 60
+REACTION_FAST = 0.20             # at instinct 100
+REACTION_SLOW = 0.45             # at instinct 60
 
 
 def reactionOf(instinct: float) -> float:
@@ -2028,62 +2048,37 @@ class FieldState:
         # coordinates, which is not coverage, it is teleportation.
         before = {s: (a.x, a.y) for s, a in self.actors.items()}
         plan = {}
+        step = _field.ROUND_SECONDS * max(1e-6, slice_)
         for slot, a in self.actors.items():
             if a.engagedWith is not None:
                 continue
-            t = targets.get(slot) or self._defaultTarget(a, before)
+            a.sinceDecision += step
+            if a.heldTarget is None or a.sinceDecision >= a.reaction:
+                a.heldTarget = self._defaultTarget(a, before)
+                a.sinceDecision = 0.0
+            t = targets.get(slot) or a.heldTarget
             if t is not None:
                 plan[slot] = t
-        # ⚠️ THE TICK IS ONE BUDGET. A man defender spends REACTION_SECONDS on what he last
-        # saw and the rest on the truth — but it is the SAME tick, not a second one. Giving
-        # him a full move and then a corrective move on top handed him roughly 1.7 ticks of
-        # travel, and a receiver with an 18-point speed advantage stopped being able to pull
-        # away at all: separation pinned at 1.50 whatever the matchup.
-        # ⚠️ THE REACTION LAG IS A TIME, NOT A FRACTION OF WHATEVER THE TIMESTEP HAPPENS TO BE.
-        # Written as a share of a ROUND and then applied to every slice, a defender's lag
-        # shrinks with the sampling rate: at three slices he was acting on information 0.07s
-        # old instead of 0.22s, so the receiver's advantage -- which IS his reaction time, and
-        # is the whole reason a break creates separation -- quietly evaporated. Measured, the
-        # break gained 2.26 yards against a 3.58 bar and agility stopped deciding it.
+        # ⚠️ EVERY PLAYER RE-DECIDES ON HIS OWN CLOCK, AND BETWEEN DECISIONS HE RUNS AT A
+        # STALE POINT. That is what reaction time IS -- not a discount on his speed, but how
+        # old his picture was when he committed to it. A quick player re-reads most slices; a
+        # slow one is still running at where his man WAS two slices ago, and the receiver's
+        # advantage on a break is exactly that gap.
         #
-        # ⚠️ AT ONE SLICE THIS IS ARITHMETICALLY IDENTICAL (0.22/0.75), which is what makes it
-        # a correction rather than a re-tune: the old expression was the right answer for the
-        # only timestep that existed when it was written.
-        sliceSeconds = _field.ROUND_SECONDS * max(1e-6, slice_)
-        # ⚠️ THE SPLIT IS THE REACTION MODEL AND ITS SIZE IS PER-PLAYER. `early` is the share
-        # of the step a man spends committed to what he DECIDED; the rest he spends on what
-        # actually happened. Those are the decide and react halves, and where the line falls
-        # between them IS his reaction time.
+        # ⚠️ THIS REPLACES A BOLT-ON THAT ONLY EVER APPLIED TO MAN COVERAGE. The old model gave
+        # a man defender a partial move toward what he decided and then a second corrective
+        # move toward the truth, which is two moves in one tick -- and left everybody else in
+        # the league reacting instantly. Two clocks ran in one engine and neither was chosen.
         #
-        # ⚠️ A SECOND LATENCY CHANNEL ON TOP OF IT DOUBLE-CHARGES, and that was the first
-        # build of this: `before` is captured BEFORE anyone moves, so the decide phase already
-        # reads the current field and all the lag lives here. Handing each man a delayed
-        # snapshot as well made every defender later than he had ever been -- pursuit fell
-        # apart and house calls went 3.2% to 6.0% on a change meant to sharpen it.
+        # ⚠️ THE DECISION IS HELD AS A POINT, WHICH IS WHY STALENESS COSTS ANYTHING. Re-running
+        # the objective on a delayed snapshot instead would double-charge the lag: `before` is
+        # already captured before anyone moves, so the decide phase reads the current field and
+        # all of the latency has to live in how OFTEN he reads it, not in what he reads.
         sliceSeconds = _field.ROUND_SECONDS * max(1e-6, slice_)
         for slot, t in plan.items():
             a = self.actors[slot]
-            share = fractions.get(slot, 1.0) * slice_ * a.jamShare
-            if isinstance(a.assignment, str) and slot not in targets:
-                share *= min(1.0, a.reaction / sliceSeconds)
-            a.moveToward(t, share)
+            a.moveToward(t, fractions.get(slot, 1.0) * slice_ * a.jamShare)
             a.x, a.y = clampToField(a.pos)
-        # ⚠️ THE LATE READ. Anyone covering a man now sees where that man actually went and
-        # spends the rest of his tick on it. Without this the defender is a full tick behind
-        # every change of direction, which is a quarter-second of real football stretched to
-        # three quarters.
-        if True:
-            for slot, a in self.actors.items():
-                if a.engagedWith is not None or slot in targets:
-                    continue
-                if not isinstance(a.assignment, str) or a.assignment not in self.actors:
-                    continue
-                mark = self.actors[a.assignment]
-                lateX = (mark.x + MAN_CUSHION_YARDS if mark.vx < -0.05
-                         else max(a.x, mark.x + MAN_CUSHION_YARDS))
-                rest = max(0.0, 1.0 - min(1.0, a.reaction / sliceSeconds))
-                a.moveToward((lateX, mark.y), rest * slice_)
-                a.x, a.y = clampToField(a.pos)
         self._engageLeadBlocks()
         if onStep is not None:
             onStep(before, slice_)
@@ -2506,8 +2501,14 @@ class FieldState:
             # adjusts once the route declares. Without this, press coverage trailed 4.50
             # yards from the snap while off coverage sat glued at 0.04 — the two techniques
             # exactly inverted.
-            vx = mark.vx if abs(mark.vx) > 1e-6 else _field.yardsPerRound(mark.speed)
-            wantX = mx + vx * ANTICIPATION_FRACTION + MAN_CUSHION_YARDS
+            # ⚠️ A RECEIVER WHO HAS STOPPED WAS ANTICIPATED AS RUNNING AT FULL SPEED. The
+            # fallback substituted `yardsPerRound(mark.speed)` whenever his measured velocity
+            # was ~0 -- which is true at the snap, and equally true the instant he sits down on
+            # a comeback. Measured on a comeback, the corner's aiming point sat 4.4 yards PAST
+            # a stationary receiver and he sailed straight by; the old "late read" happened to
+            # drag him back, so the bug lived behind it and surfaced the moment reaction became
+            # a decision clock. Anticipate what he is ACTUALLY doing.
+            wantX = mx + mark.vxs * ANTICIPATION_FRACTION + MAN_CUSHION_YARDS
             # ⚠️ HOLD DEPTH ONLY WHILE HIS MAN IS RUNNING AWAY. "Never surrender depth" is
             # correct against a vertical release and exactly wrong against a comeback: the
             # receiver reverses and the defender, forbidden from following, stands there.
@@ -2515,7 +2516,7 @@ class FieldState:
             # identical numbers across a 96-v-70 mismatch, which is the tell that a rule and
             # not a matchup was deciding it.
             if mark.vx < -0.05:
-                return (wantX, my + mark.vy * ANTICIPATION_FRACTION)
+                return (wantX, my + mark.vys * ANTICIPATION_FRACTION)
             return (max(a.x, wantX), my + mark.vy * ANTICIPATION_FRACTION)
         if a.hasBall and a.side == OFFENSE:
             return (GOAL_LINE, a.y)          # a carrier runs for the line

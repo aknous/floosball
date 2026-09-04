@@ -547,6 +547,52 @@ stops cluttering the box gives the carrier full stride through it; at cushion 10
 i.e. everyone who beats him scores. The interaction is real and unsolved: the deep man is both
 the last tackler AND part of the traffic the carrier reads.
 
+### STEP 1 OF DROPPING THE TURN MODEL: reaction is a decision clock, not a bolt-on
+
+⚠️ **TWO CLOCKS WERE RUNNING IN ONE ENGINE AND NEITHER WAS CHOSEN.** Reaction existed ONLY for a
+defender in man coverage, as a split between an anticipated move and a corrective "late read"
+bolted on after everyone had moved — while a zone defender, a pass rusher, a blocker and the
+BALL CARRIER all re-read the field perfectly every slice. Sub-stepping had quietly made
+objective decisions continuous for everybody except the one role that was penalised for having
+reflexes.
+
+**Now**: `Actor.sinceDecision` / `Actor.heldTarget`. Every player re-decides when
+`sinceDecision >= reaction` and runs at a **stale point** in between. That is what reaction time
+is — not a discount on speed, but how old your picture was when you committed to it.
+`REACTION_FAST` **0.16 → 0.20**, `REACTION_SLOW` **0.32 → 0.45** (a choice reaction, not a simple
+one), giving 0.25s of staleness at instinct 100 against 0.50s at 60.
+
+⚠️ **IT IMMEDIATELY EXPOSED TWO REAL BUGS THE LATE READ HAD BEEN HIDING.**
+
+1. ⚠️ **A RECEIVER WHO HAD STOPPED WAS ANTICIPATED AS RUNNING AT FULL SPEED.** The man-coverage
+   target fell back to `yardsPerRound(mark.speed)` whenever measured velocity was ~0 — true at
+   the snap, and equally true the instant he sits down on a comeback. Measured: the corner's
+   aiming point sat **4.4 yards past a stationary receiver** and he sailed straight by. The late
+   read happened to drag him back, so it never surfaced.
+2. ⚠️ **`vx`/`vy` ARE A DISPLACEMENT PER STEP, NOT A VELOCITY, AND ANTICIPATION USED THEM.** So
+   the prediction shrank with the sampling rate — at six slices a defender anticipated a SIXTH
+   as far as at one, silently, with no constant changed. `Actor.vxs`/`vys` are the per-second
+   pair; anything predicting forward must use them, and everything recovering a previous
+   position (`a.x - a.vx`) must not.
+
+⚠️ **AND IT COSTS ANOTHER REBALANCE — the same bill as the kinematics fix, for the same reason.**
+Everything downstream was tuned against instant reactions. Measured immediately after, at
+`MOVEMENT_SUBSTEPS` 3 with nothing else changed: **sack 7.48% → 1.94%, pressure 36.3% → 11.0%**,
+run ypc 4.2 → 7.23 with 25+ at 8.0%. The pass rush is the most sensitive because a rusher
+converging on a moving passer is exactly the case a stale target hurts.
+
+⚠️ **COVERAGE NO LONGER RESPONDS TO REACTION AT ALL, AND THAT IS THE REAL OPEN ITEM.** On a
+comeback, separation now measures **4.17 yards at instinct 100, 80 and 60 alike**. The old
+model's separation came from the late-read SPLIT, not from staleness, so removing it removed the
+mechanism. ⚠️ Do not re-add the split — the fix is that a break has to change the defender's
+TARGET enough that being late on it costs him, and right now `MAN_CUSHION_YARDS` keeps the aim
+point ahead of the receiver whatever he does, so the overrun is the cushion rather than the lag.
+That is spec item 4 (coverage and zone), which was already flagged untouched.
+
+**State: `test_field_state` 8 failures, `test_field` 2, `test_initiative` 2.** Substeps left at
+**3**, not 6 — the widened reaction still spans 1 slice against 2 there, and moving both at once
+lost attribution, which this file has already recorded as a mistake once.
+
 ### AVOIDANCE — the carrier steers now, and the band that resisted everything moved
 
 ⚠️ **HE PICKED A CORRIDOR AND RAN INTO WHATEVER WAS IN IT.** `daylightLane` chose one of five
