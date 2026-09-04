@@ -621,17 +621,46 @@ sampled at the reaction time a rusher is genuinely tracked into contact, so the 
 tighter and still convert — where the discontinuous fix needed it LARGER (1.9) to paper over the
 coarseness, and could only hit the rates by collapsing arrival onto disruption.
 
-### ⚠️ WHAT STILL FAILS AT THREE SLICES — six tests, two subsystems
+### ⚠️ WHAT STILL FAILS AT THREE SLICES — and coverage is a REDESIGN, not a re-tune
 
-- **Man coverage (4).** `testAgilityDecidesIt` (2.26 vs a 3.58 bar), `testAndHeRecovers`,
-  `testHePlaysAnExpectedVerticalRelease` (off coverage gives up 3.84 against a 3.0 bar). The
-  early/late reaction split in `advance` is applied per slice; at 0.25s slices a defender
-  re-reads three times a round and the whole `REACTION_SECONDS` model needs re-deriving against
-  that. **This is the next piece of work.**
-- **Pocket matchup ordering (2).** `testTheMatchupIsMonotonic` returns
-  `[3.0, 4.5, 6.0, 6.75, 9.0]` where a sorted list is required — the second-strongest front is
-  slower than the third. Likely the shed cooldown interacting with re-pairing; small, but it is
-  an ordering guarantee and must be real.
+Two sampling-invariance faults were found and fixed (both identical at one slice, both live):
+**the reaction lag was a fraction of a round re-applied per slice**, so a defender's lag shrank
+with the sampling rate — 0.07s instead of 0.22s at three slices, which erased the receiver's
+advantage on a break; and **a turn's cost was truncated by the timestep**, so a plant costing
+more than one slice was only charged one slice, and since a SLOWER man's plant costs MORE (0.36s
+at agility 70 against a 0.25s slice) fine sampling forgave exactly the player it should punish.
+It is a carried debt now. ⚠️ Scaling the turn cost by the slice is the other wrong answer and was
+measured: a comeback turns ONCE, so a third of the price charged once makes the plant free.
+
+⚠️ **COVERAGE STILL FAILS, AND NO CONSTANT FIXES IT.** Swept across every defensible value of the
+early/late reaction split at three slices:
+
+| `early` | failing |
+|---|---|
+| 0.05 — near-continuous read (lag 0.04s) | **2** |
+| `REACTION_SECONDS / ROUND_SECONDS` (0.29) | 3 |
+| half the slice (0.55) | 4 |
+| `REACTION_SECONDS / sliceSeconds` (0.88) | 4 |
+| 1.0 — fully lagged | 4 |
+
+**Nothing is green, and the best is a setting that says a defender has no reaction time at all.**
+The split is an approximation of a DELAY that only holds while the timestep is much larger than
+the reaction time; at 0.25s slices the two are the same size and it stops meaning anything.
+
+⚠️ **THE REAL MODEL IS A DELAYED OBSERVATION** — the defender targets where his man was
+`REACTION_SECONDS` ago, read from a short position history. Sampling-invariant by construction,
+and it replaces the early/late split entirely. **It is a redesign of coverage's core and needs
+re-calibrating at one slice too**, which is why it was not attempted inside a re-tune.
+
+⚠️ **AND ONE SURVIVOR IS NOT A REGRESSION AT ALL.** `testHePlaysAnExpectedVerticalRelease` bars
+off-coverage separation at 3.0 after one tick; a corner closing from a standstill covers 2.16
+yards honestly where the doubled integration gave him 3.23. **That bar is calibrated to the bug**
+and has to be re-derived whichever way the redesign goes. Expect more of these: any assertion
+written as an absolute distance-per-tick encodes the old integration.
+
+**Pocket matchup ordering (2)** also still fails — `testTheMatchupIsMonotonic` returns
+`[3.0, 4.5, 6.0, 6.75, 9.0]` where sorted order is required, the second-strongest front slower
+than the third. Small, but it is an ordering guarantee.
 
 ### ⚠️ Structural fixes that came out of it and are LIVE at any setting
 
