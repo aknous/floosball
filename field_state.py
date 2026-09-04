@@ -555,6 +555,7 @@ class Actor:
     # docstring naming one attribute over code reading another is the shape that hides these.
     vision: float = 80.0
     currentSpeed: float = 0.0                # yards per second, ramps toward top
+    turnDebt: float = 0.0                    # seconds still owed to a plant in progress
 
     @property
     def pos(self) -> Tuple[float, float]:
@@ -584,11 +585,28 @@ class Actor:
             prev = _m.atan2(self.vy, self.vx)
             want = _m.atan2(dy, dx)
             turn = abs((want - prev + _m.pi) % (2 * _m.pi) - _m.pi)
+            # The speed cost is charged on the PLANT, which is one slice: after it his
+            # velocity already points the new way, so later slices see a small angle and pay
+            # almost nothing. That makes it sampling-invariant without any scaling.
             self.currentSpeed *= speedKeptThroughTurn(self.agility, turn)
             # ⚠️ The plant costs him part of the tick, so there is less of it left to run
             # AND less of it left to re-accelerate in. This is what makes the speed penalty
             # survive long enough to be measured.
-            seconds = max(0.0, seconds - secondsLostToTurn(self.agility, turn))
+            self.turnDebt += secondsLostToTurn(self.agility, turn)
+        # ⚠️ A TURN COSTS REAL TIME AND MUST NOT BE TRUNCATED BY THE TIMESTEP. Subtracting it
+        # from the step and clamping at zero means a plant costing more than one slice is only
+        # ever charged one slice -- and since a SLOWER man's plant costs MORE (0.36s at agility
+        # 70 against a 0.25s slice), fine sampling forgave exactly the player it should punish.
+        # Measured, that collapsed the agility difference on a comeback to nothing: a quick
+        # receiver gained 2.58 where a slow one gained 2.71.
+        #
+        # ⚠️ SCALING THE COST BY THE SLICE IS THE OTHER WRONG ANSWER and was tried: a comeback
+        # turns ONCE, so a third of the price is charged once and the plant becomes free.
+        # Carried as a debt it is sampling-invariant -- at one slice it is arithmetically the
+        # old expression, because the whole cost always fits inside a 0.75s round.
+        pay = min(seconds, self.turnDebt)
+        seconds -= pay
+        self.turnDebt -= pay
         accel = accelerationOf(self.agility, self.power)
         self.currentSpeed = min(self.topSpeed, self.currentSpeed + accel * seconds)
         step = self.currentSpeed * seconds
@@ -1655,7 +1673,18 @@ class FieldState:
         # him a full move and then a corrective move on top handed him roughly 1.7 ticks of
         # travel, and a receiver with an 18-point speed advantage stopped being able to pull
         # away at all: separation pinned at 1.50 whatever the matchup.
-        early = REACTION_SECONDS / _field.ROUND_SECONDS
+        # ⚠️ THE REACTION LAG IS A TIME, NOT A FRACTION OF WHATEVER THE TIMESTEP HAPPENS TO BE.
+        # Written as a share of a ROUND and then applied to every slice, a defender's lag
+        # shrinks with the sampling rate: at three slices he was acting on information 0.07s
+        # old instead of 0.22s, so the receiver's advantage -- which IS his reaction time, and
+        # is the whole reason a break creates separation -- quietly evaporated. Measured, the
+        # break gained 2.26 yards against a 3.58 bar and agility stopped deciding it.
+        #
+        # ⚠️ AT ONE SLICE THIS IS ARITHMETICALLY IDENTICAL (0.22/0.75), which is what makes it
+        # a correction rather than a re-tune: the old expression was the right answer for the
+        # only timestep that existed when it was written.
+        sliceSeconds = _field.ROUND_SECONDS * max(1e-6, slice_)
+        early = min(1.0, REACTION_SECONDS / sliceSeconds)
         for slot, t in plan.items():
             a = self.actors[slot]
             share = fractions.get(slot, 1.0) * slice_
