@@ -509,7 +509,7 @@ class PursueBall(Objective):
         return p
 
 
-LAST_LINE_CUSHION = 10.0    # yards of ball he keeps in front of him before he attacks
+LAST_LINE_CUSHION = 99.0    # yards of ball he keeps in front of him before he attacks
 
 
 @dataclass
@@ -1568,7 +1568,7 @@ DEEP_HELP = ('s',)
 # every distance constant at once -- measured, it broke the pocket clock, man coverage, zone
 # discipline and the disrupt/arrival split simultaneously. This approaches the same answer
 # gradually, which is tunable.
-MOVEMENT_SUBSTEPS = 1
+MOVEMENT_SUBSTEPS = 3
 
 ENGAGE_RADIUS = 1.2
 

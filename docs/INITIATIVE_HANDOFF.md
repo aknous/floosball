@@ -547,7 +547,46 @@ stops cluttering the box gives the carrier full stride through it; at cushion 10
 i.e. everyone who beats him scores. The interaction is real and unsolved: the deep man is both
 the last tackler AND part of the traffic the carrier reads.
 
-### ⚠️ AND THE NEXT LEVER IS SUB-STEPPING, MEASURED — NOT ANOTHER CONSTANT
+### ⚠️ THE MODEL IS NOT SAMPLING-INVARIANT, AND EXACTLY ONE PART OF IT IS THE REASON
+
+**Do not pick a timestep by looking at the run distribution.** Swept over `MOVEMENT_SUBSTEPS`
+with everything else held (1,500 carries an arm, real rosters, `LastLine` off):
+
+| substeps | slice | ypc | loss | 0-1 | 1-3 | 3-7 | 7-15 | 20+ |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 0.750s | 8.60 | 28.8 | 31.8 | 2.6 | 24.1 | 2.5 | **10.2** |
+| 2 | 0.375s | 5.51 | 14.0 | 38.0 | 19.3 | 21.2 | 2.2 | 5.3 |
+| 3 | 0.250s | 3.99 | 17.6 | 35.8 | 20.7 | 19.1 | 3.5 | 3.3 |
+| 4 | 0.188s | 3.85 | 19.4 | 36.1 | 18.0 | 18.6 | 4.9 | 3.0 |
+| 6 | 0.125s | 3.42 | 19.9 | 36.6 | 17.2 | 18.3 | 5.7 | 2.3 |
+| 8 | 0.094s | 2.78 | 23.0 | 35.2 | 15.5 | 19.7 | 5.1 | **1.5** |
+| *real* | | *4.26* | *11* | *9* | *25* | *30* | *18* | *4.0* |
+
+⚠️ **IT CONVERGES WHERE IT HAS A MECHANISM AND DRIFTS WHERE IT DOES NOT.** Take the twenty-plus
+runs out and the rest of the distribution is **stable at 1.5 to 1.8 ypc across every timestep** —
+the line play is genuinely sampling-invariant, which is the payoff of the rates-per-round /
+geometry-per-slice discipline. The ENTIRE drift is the escape rate: 20+ falls monotonically
+10.2% → 1.5% and shows no sign of settling.
+
+⚠️ **AND IT IS NOT THE CONTEST.** Both obvious suspects were measured and cleared. Tackle
+attempts per carry FALL with finer slices (2.97 → 2.44 → 2.28), and on the long runs
+specifically they do not trend at all (5.54 / 6.41 / 5.21, n=63/22/14). The carrier's mean speed
+moves only 7.63 → 7.36 yd/s and `turnDebt` is fully paid off inside every slice, so the
+sampling-invariant turn cost is holding.
+
+⚠️ **THE CAUSE IS THAT THE OPEN FIELD HAS NO MECHANISM AT ALL.** With nothing that can catch a
+clear carrier (3j: the league's speeds cluster at 79-82, so a stern chase closes at 0.14 yd/s),
+whether he escapes is decided entirely by how far he teleports between looks. Coarse sampling
+lets him vanish; fine sampling does not; neither is football. **So the timestep is currently
+tuning a subsystem that does not exist**, and 3 substeps looks best only because the curve
+happens to cross the real number there on its way down.
+
+⚠️ **ORDER: BUILD THE OPEN FIELD FIRST, THEN RE-DERIVE THE TIMESTEP.** Drag, a real second
+layer, and pursuit that can actually close. Picking a slice count now is fitting noise, and the
+value will move again the moment any of that lands. Left at 3 because it beats 1 on every axis
+and this branch is unfinished — **it is not a settled number.**
+
+### The sub-stepping measurement that started this
 
 The corrected run is still QUANTISED, and the holes sit exactly between tick depths. `MOVEMENT_SUBSTEPS`
 already exists; turning it up is worth more than everything else left:
