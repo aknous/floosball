@@ -547,6 +547,60 @@ stops cluttering the box gives the carrier full stride through it; at cushion 10
 i.e. everyone who beats him scores. The interaction is real and unsolved: the deep man is both
 the last tackler AND part of the traffic the carrier reads.
 
+### ⚠️ CHECKED AGAINST REAL NFL TRACKING DATA — TWO CONSTANTS ARE WRONG
+
+Source: **`asonty/ngs_highlights`** (Next Gen Stats highlight plays, 2017-19, TSV, all 22 players
+at **10Hz** with x, y, speed, orientation and direction). Public on GitHub, no Kaggle account.
+1.37 GB total; a 30-play random sample is 79 MB and plenty. ⚠️ **IT IS HIGHLIGHT DATA**, so big
+plays are over-represented and every peak below is biased HIGH — which makes both findings
+CONSERVATIVE, since the engine is already above them.
+
+**1. THE SPEED SPREAD IS ABOUT SEVEN TIMES TOO NARROW.** Fastest a player was seen going, per
+player-play, skill positions and front seven:
+
+| | p10 | p50 | p90 | max |
+|---|---|---|---|---|
+| real | 4.46 | 6.72 | **9.13** | **10.75** |
+| this engine | 7.75 | 8.10 | 8.40 | **9.00** (hard ceiling) |
+
+⚠️ **THE ENGINE'S FASTEST POSSIBLE PLAYER IS SLOWER THAN THE REAL 90TH PERCENTILE**, and its
+SLOWEST possible player (`SPEED_FLOOR_YPS` 7.0 at attribute 60) is faster than the real median.
+The whole league lives in a 0.65 yd/s band where reality spans 4.67 between p10 and p90. **This
+is the measured cause of "nothing ever catches anybody"** (3j: a stern chase closes at 0.14
+yd/s) — it is not the pursuit logic, it is that every player runs at the same speed.
+
+**2. ACCELERATION IS ROUGHLY THE REAL p90, APPLIED CONSTANTLY.** Biggest speed gain any player
+achieves in a one-second window, over a whole play:
+
+| group | p50 | p90 | max |
+|---|---|---|---|
+| RB | 4.19 | 5.47 | 6.93 |
+| WR | 5.05 | 5.80 | 6.42 |
+| DB | 3.80 | 4.87 | 6.12 |
+| OL | 2.40 | 3.11 | 4.26 |
+
+`accelerationOf(82, 82)` is **5.93 yd/s², available at every moment of every play** — above a
+real back's p90 *best burst of the day*, sustained. And the engine's FLOOR,
+`accelerationOf(60,60) = 4.00`, is a real back's **median peak**. ⚠️ This is the measured cause
+of the back being at **88% of top speed the moment he hits the hole**, which is the thing that
+makes the line resolve in one instant.
+
+⚠️ **BOTH ERRORS PUSH THE SAME WAY: everybody is fast, and everybody is equally fast.** Which is
+exactly the league the measurements keep describing — no second level, no stern chase, and a
+carry decided entirely by whether the front touched him.
+
+⚠️ **DO NOT SIMPLY WIDEN THE RANGE.** `LEAGUE_COMPRESSION_MEAN` and the parity remap deliberately
+narrow the ATTRIBUTE distribution (73-90, not 60-100), so the mapping and the population have to
+move together — widening `SPEED_CEIL_YPS` alone just makes the whole league faster. The honest
+target is that the league's REALIZED yd/s spread matches the table above, not that the endpoints
+of `yardsPerRound` do.
+
+⚠️ **Measurement notes so this is reproducible**: peak-per-play UNDERSTATES capability for anyone
+who did not sprint, so read the p90/max rows and not p50; one sample carried a 23.88 yd/s
+tracking glitch, so filter absurd values; and measuring acceleration as "any window where speed
+rose" is meaningless (it is mostly jogging) — the one-second-gain statistic above is the clean
+one.
+
 ### ⚠️ THE FIRST AUTOMATED FIT CAME BACK OVERFITTED, AND THAT IS THE ANSWER
 
 `tools/fit.py run` over seven run constants, trained on seeds (7, 23) and scored on (3, 11, 41)
