@@ -683,6 +683,51 @@ than the third. Small, but it is an ordering guarantee.
 `advance`), which is the coarse-sampling fault living in the instrument. It happened to agree at
 n=1. Anything read from it at a finer setting needs closest-approach first.
 
+## 3l. The decide-do-react design, and the one thing that killed the first build of it
+
+⚠️ **THE OWNER'S MODEL IS RIGHT AND IS ALREADY MOSTLY WHAT EXISTS** (2026-09-03): every player
+an actor with an objective and attributes; plays sliced into ticks; each tick everyone moves
+and/or acts; **actions and reactions resolved SEPARATELY — decide, do, then react.** The per-tick
+order is already `plan targets from a frozen snapshot → everyone moves simultaneously → contact,
+engagements and initiative-ordered actions`. Movement is free and simultaneous by design.
+
+⚠️ **AND IT DISSOLVES THE REACTION PROBLEM IN THEORY.** In a decide-do-react loop the reaction
+lag is EMERGENT: a player decides at the top of a tick from the world as it was, so his lag IS
+how far back he reads. You do not model it on top — you set the tick at reaction scale and read a
+delayed snapshot. That makes it sampling-invariant by construction, which the early/late split
+never was.
+
+**Built on that basis, and REVERTED:**
+
+- **Per-player reaction as a real observation delay.** `Actor.reaction` from `reactionOf(instinct)`
+  — 0.16s at instinct 100, 0.32s at 60, neutral 0.24s against the old flat 0.22. A short position
+  history on the field; each actor decides from the snapshot at his own latency. ⚠️ This is what
+  makes `instinct` do work it has never done: it decided where a defender AIMED and nothing about
+  how fast he responded, so "he was late" could not happen to one man and not another.
+- **Initiative on the contest.** `contestCarrier` looped `field.actors.items()`, so with three
+  defenders able to reach the carrier, **dict insertion order picked who got the attempt** — an
+  arbitrary ordering sitting exactly where the turn economy should work. Ordered by ARRIVAL now
+  (`closestApproach` already returns it), instinct breaking ties.
+- **`ANTICIPATION_FRACTION` multiplies a per-slice velocity**, so anticipation shrank 3x with the
+  sampling rate — a defender stopped playing the destination and started chasing the spot. It is a
+  TIME, like the lag it pairs with.
+- The early/late split deleted, tick at reaction scale (n=3).
+
+⚠️ **AND HERE IS WHY IT FAILED — THE SINGLE MOST USEFUL THING IN THIS SECTION.** With the split
+gone, man coverage broke at **EVERY tick length, n=1 through n=4** (4-5 failures), all one
+symptom: the defender is stranded on a break. **The late read was not a sub-tick hack. It IS the
+react phase.** Look at what it did: it moved the defender toward `(lateX, mark.y)` — his man's
+**TRUE current lateral position, with no anticipation** — after everyone had moved. The decide
+phase anticipates; the late read corrected against what actually happened. Deleting it left the
+defender permanently over-anticipating laterally, which is exactly the break failure.
+
+⚠️ **SO THE NEXT BUILD KEEPS BOTH, AND NAMES THEM PROPERLY**: decide from your own delayed
+snapshot (the lag), move, then REACT against the true field (the correction). That is the owner's
+three phases exactly, and the existing `early`/`rest` numbers are the split between executing and
+reacting rather than a lag device. ⚠️ Do NOT try to re-derive man coverage by sweeping constants
+first — `ANTICIPATION_SECONDS` (0.34 → 0.05) and lateral `ANTICIPATION_FRACTION` (0.45 → 0.0)
+were both swept and neither reaches it, because the missing piece is a PHASE, not a number.
+
 ## 3c. How to measure it, because the instruments lie in specific ways
 
 - **`realroster_check.py`** (passing) and **`realrun_check.py`** (running) are the rate
