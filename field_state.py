@@ -870,6 +870,65 @@ MAN_CUSHION_YARDS = 1.5
 # matchup; the recovery is where quickness shows.
 ANTICIPATION_FRACTION = 0.45
 
+
+MAN_LEVERAGE_YARDS = 1.0         # how far to one side he shades when he has leverage
+MAN_DECLARED_SPEED = 1.5         # yd/s below which a receiver has not told him anything yet
+
+
+@dataclass
+class CoverMan(Objective):
+    """Cover a man: mirror his route, play the ball when it comes, tackle him if he catches it.
+
+    ⚠️ MAN COVERAGE WAS NOT AN OBJECTIVE AT ALL. It was `a.assignment = 'wr1'` with
+    `a.objective = None`, resolved by a fallback branch in `_defaultTarget` -- no class, no
+    state, nothing remembered between ticks, because its "where" was trivially derivable so
+    nobody ever wrote it one. Every other role on the field is an actor with intent; the corner
+    was a lookup.
+
+    ⚠️ AND THE OLD AIMING POINT COULD NOT BE BEATEN BY A ROUTE. It was `receiver +
+    MAN_CUSHION_YARDS` measured TOWARD THE END ZONE, so it slid along with him and never
+    changed direction. Reaction time therefore bought nothing: a stale copy of a target that
+    barely moves is nearly the same target, and measured on a comeback, separation came out at
+    **4.17 yards at instinct 100, 80 and 60 alike**.
+
+    ⚠️ THE FIX IS THAT THE CUSHION RIDES HIS LINE OF TRAVEL, NOT THE FIELD. He plays a point
+    `cushion` yards along WHERE HIS MAN IS GOING, offset by his leverage. A receiver running
+    away puts that point downfield, exactly as before. A receiver who breaks back FLIPS it --
+    so the defender has to physically reverse, `moveToward` charges him the turn, and a stale
+    read means he is still running the old way when the break happens. That is what being late
+    costs, and it is why the separation on a break is now a consequence rather than a constant.
+
+    ⚠️ `heading` IS HIS MEMORY AND IT IS THE POINT OF HAVING STATE. A receiver who has stopped
+    tells him nothing, so he keeps playing the last direction he read rather than snapping to a
+    default -- which is also what stops a stationary receiver being anticipated as running at
+    full speed, the bug the old lookup hid behind its late read.
+    """
+    mark: str = ''
+    leverage: float = 0.0            # -1 shading inside, +1 outside, 0 square
+    cushion: float = MAN_CUSHION_YARDS
+    phase: str = 'cover'
+    heading: Tuple[float, float] = (1.0, 0.0)
+
+    def intent(self, a, field) -> str:
+        return self.phase
+
+    def target(self, a, field, at):
+        r = field.actors.get(self.mark)
+        if r is None:
+            return None
+        mx, my = at(self.mark)
+        vx, vy = getattr(r, 'vxs', 0.0), getattr(r, 'vys', 0.0)
+        n = (vx * vx + vy * vy) ** 0.5
+        if n >= MAN_DECLARED_SPEED:
+            self.heading = (vx / n, vy / n)
+        ux, uy = self.heading
+        px, py = -uy, ux                        # perpendicular, for leverage
+        lev = self.leverage * MAN_LEVERAGE_YARDS
+        return (mx + ux * self.cushion + px * lev,
+                my + uy * self.cushion + py * lev)
+
+
+
 # ⚠️ A TICK IS TOO COARSE TO RESOLVE A BREAK, and that — not the turn cost — is what made a
 # comeback gain nine yards. The defender reads his man's motion at the top of the tick and
 # acts on it for the whole 0.75s, so a receiver who plants and reverses gets three quarters
@@ -1967,7 +2026,11 @@ class FieldState:
                 a.objective = None            # the zone ladder already handles this well
             elif isinstance(job, str):
                 a.assignment = job
-                a.objective = None            # ditto for man
+                # ⚠️ THE ASSIGNMENT STRING STAYS. `coverage.py`'s separation model and the
+                # interception lookup both read it, and this is a behaviour change rather than
+                # a plumbing one -- `_defaultTarget` checks `objective` first, so the objective
+                # decides where he goes and the string keeps answering "who is he on".
+                a.objective = CoverMan(mark=job)
             elif slot in RUSHERS:
                 a.objective = RushPasser()
             else:

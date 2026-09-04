@@ -547,6 +547,41 @@ stops cluttering the box gives the carrier full stride through it; at cushion 10
 i.e. everyone who beats him scores. The interaction is real and unsolved: the deep man is both
 the last tackler AND part of the traffic the carrier reads.
 
+### `CoverMan` IS BUILT — AND IT FOUND WHY COVERAGE COULD NEVER BE BEATEN
+
+Man coverage is now a real objective (`CoverMan`) with state, per `docs/ACTOR_MODEL.md`,
+replacing the `a.assignment` string plus fallback branch. **The mechanism**: the cushion rides
+his MAN'S LINE OF TRAVEL rather than pointing at the end zone, so a receiver running away puts
+the defender's aiming point downfield exactly as before — and a receiver who **breaks back flips
+it**, forcing a physical reverse that `moveToward` charges a turn for. `heading` is his memory:
+a receiver who has stopped tells him nothing, so he keeps playing the last direction he read.
+
+⚠️ **AND IT STILL MEASURES DEAD, BECAUSE NO ROUTE IN THIS ENGINE EVER REVERSES.** `RunRoute`
+maps a `'back'` break to **lateral 0.0 and post-break carry 0.0** — so `comeback`, `curl`,
+`hitch` and `screen`, four routes whose entire identity is coming back to the ball, are all
+implemented as *run to the break point and stop*. Traced over six ticks on a comeback, the
+receiver goes 1.1 → 4.3 → 9.8 → 16.3 → 17.0 → 17.0 and the corner's `heading` never leaves
+`(1.0, 0.0)`.
+
+⚠️ **SO THE COVERAGE PROBLEM WAS NEVER IN THE COVERAGE.** A defender cannot be beaten by a break
+that does not happen, and no reaction model, cushion or leverage rule can produce separation
+against a receiver who merely decelerates. Three separate attempts at the reaction mechanism
+have now measured flat against this, and this is why.
+
+⚠️ **THE OLD MODEL HID IT BEHIND A CONSTANT.** `coverage.py` carries a hand-tuned
+`BREAK_SEPARATION` — the file's own comment says it "stands in for" the turn cost — so the
+separation a break should have created was supplied as a number rather than earned on the
+field, and nothing downstream ever noticed the route was not moving.
+
+**Next, in order**: give `'back'` a real reversal in `RunRoute` (a comeback runs THROUGH the
+break point and returns toward the passer), re-measure `CoverMan` against it, then retire
+`BREAK_SEPARATION` once the geometry produces it.
+
+⚠️ **Measurement note**: raw distance is the WRONG metric for coverage — a corner 1.5 yards
+DEEPER than his man is textbook, and reads identically to one 1.5 yards beaten. Measure signed
+depth (`cb.x - wr.x`) or openness at the catch point, never `hypot`. A first pass reported
+reaction as INVERTED on this mistake alone.
+
 ### STEP 1 OF DROPPING THE TURN MODEL: reaction is a decision clock, not a bolt-on
 
 ⚠️ **TWO CLOCKS WERE RUNNING IN ONE ENGINE AND NEITHER WAS CHOSEN.** Reaction existed ONLY for a
