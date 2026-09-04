@@ -475,7 +475,88 @@ yards at turn 3 and the gap **grows every single turn thereafter** — 4.45, 4.7
 contact and still gain more than two yards, **10% go 20+ and 9% score**: breaking one tackle is
 escaping, because the front sits in one plane and a beaten defender is shoved 2.5 yards behind.
 
-### Attempted 2026-09-03, REVERTED — and here is the specification it produced
+### ⚠️ ATTEMPT 2 IS ON `feature/honest-kinematics`, UNFINISHED — read this before a third
+
+**The integration itself is FIXED and PROVEN.** `field_state.advance(v0, accel, top, seconds)`
+returns `v0*t + 0.5*a*t**2` with the speed cap taken as part of the integral (reaching top
+partway through a step means accelerating for `(top-v0)/accel` of it and cruising for the
+rest — clamping and multiplying trades one error for its mirror). Verified against a 1ms
+reference integration: **1.000x at every step**, where the old line was 2.00x / 1.23x / 1.00x.
+That helper is the piece to keep whatever happens to the rest.
+
+**Two engine bugs were found downstream of it, both real and both fixed on the branch:**
+
+⚠️ **`_fieldRush` DECIDED CONTACT AT THE TICK BOUNDARY.** It asked whether a rusher and a
+passer happened to come to rest next to each other, and a rusher covers six yards in a 0.75s
+round — so a man who went straight through the passer mid-round was scored as never having
+arrived. Measured, that made the radius a knife edge: **sacks 5.19% at 1.7 yards, 6.74% at 1.8,
+9.21% at 1.9** — a near-doubling across a fifth of a yard, which is sampling noise wearing a
+constant's name. Now uses `closestApproach`, the same swept-path test the lead block already
+uses.
+
+⚠️ **AND `test_pocket.timeToPasser` PROBED THE SAME WAY, WHICH INVERTED THE MATCHUP THAT FILE
+EXISTS TO PROTECT.** An even front measured **6.75s against 6.00s for a front with a BETTER
+line in front of it** — not a constant to tune, a probe asking a different question from the
+engine. Fixing the probe removed the inversion outright, and it now reads the live
+`ARRIVAL_YARDS` so fixture and constant cannot drift.
+
+**Landed pass rates** at `ARRIVAL_YARDS` 1.65 / `DISRUPT_YARDS` 1.85 / `BLOCK_DECAY_PER_TICK`
+11.0: **sack 7.48% (7.0), pressure 36.33% (35), pressure→sack 20.58% (20), YAC 4.62 (4.7)**,
+with time-to-first-pressure at a median **3.00s** against a real 2.5-3.0.
+
+⚠️ **SPEC ITEM 3 IS ANSWERED AND THE ANSWER IS NO.** Pressure% is NOT a play-length artifact:
+rounds per play measured **6.19 under the old kinematics and 6.12 under the correct ones**, so
+the play is the same length and the rusher simply covers less of it. Do not re-measure this.
+
+⚠️ **BUT THE THIRD BAND IS UNREACHABLE, AND NOT BECAUSE OF THE RADII.** Measured directly —
+the share of plays where an UNBLOCKED rusher gets within R of the passer:
+
+| R | 1.0 | 1.3 | 1.65 | 2.0 | 2.2 | 2.6 | 3.0 |
+|---|---|---|---|---|---|---|---|
+| plays | **40.2%** | 43.7% | 47.6% | 52.1% | 54.0% | 68.7% | **100.0%** |
+
+**Forty percent of plays have a free rusher get within one yard, and every play has one within
+three.** No pair of radii can carve "never near / near but not home / home" out of that, which
+is why `testMostPressureNeverReachesHim` fails at every setting that also lands the rates. The
+fix is upstream in PROTECTION, not in a constant. ⚠️ Two sampling rules were tried as a way out
+(snapshot for proximity, swept path for contact, on the reasoning that pressure is a STATE and
+arrival an EVENT) — it reads well and it fails: a rusher is almost never STANDING beside the
+passer, so the snapshot caught nobody the sweep did not and the bands collapsed from the other
+side, **13.4% felt against 12.9% reached, a ratio of 1.04**. ⚠️ Arriving must imply disrupting
+whatever the sampling; without that the model reported more plays with a rusher getting home
+than plays where the passer felt anybody.
+
+**The run improves exactly as predicted, and then needs the deep man.** `MESH_SPEED_KEPT`
+0.35 → 0.85 (derivable: the multiplier is "how gathered given how fast he can get going again",
+and re-acceleration now covers half the ground, so the old number is twice the penalty it was
+tuned to be):
+
+| mesh | ypc | stuffs | 20+ | **4-6 yd** |
+|---|---|---|---|---|
+| 0.35 | 4.74 | 64.9% | 6.1% | 8.2% |
+| 0.60 | 6.52 | 40.2% | 7.7% | 14.0% |
+| **0.85** | 8.36 | 28.0% | 9.6% | **16.9%** |
+| 1.00 | 9.07 | 26.2% | 10.4% | 19.9% |
+
+⚠️ **THE 4-6 YARD BAND IS FIXED — 5.5% to 16.9% against a real 17%.** That band has been empty
+at every setting ever tried, and the cause was always the movement rather than the run model.
+
+⚠️ **`LastLine` IS BUILT AND IS NOT RIGHT YET.** Cushion 14 takes 20+ from 9.6% to 7.3%, but it
+**collapses the middle it was supposed to protect** (4-6 yd back to 1.1%) because a safety who
+stops cluttering the box gives the carrier full stride through it; at cushion 10 p90 is **75.0**,
+i.e. everyone who beats him scores. The interaction is real and unsolved: the deep man is both
+the last tackler AND part of the traffic the carrier reads.
+
+**Where it stands: `test_field_state` 5 failures, `test_initiative` 2.** Coverage and zone
+(spec item 4) are **untouched** — three assertions about separation, off-coverage depth and a
+safety leaving an empty zone, plus the two reaction-time and lead-block ones. That is the next
+work, and it is genuinely a separate subsystem.
+
+⚠️ **DO NOT MERGE THIS BRANCH TO GET THE KINEMATICS FIX.** The helper is correct and the rest
+is a re-tune in progress; landing it half-done puts the engine in a worse place than the honest
+bug, which at least has every other constant fitted to it.
+
+### Attempt 1, 2026-09-03, REVERTED — and here is the specification it produced
 
 ⚠️ **THE RE-TUNE WAS RUN AND IT IS BIGGER THAN THE RUN GAME.** Everything below is measured;
 the next attempt should start from it rather than rediscovering it. **The unit suites are the

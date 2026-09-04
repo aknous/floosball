@@ -98,14 +98,14 @@ FIELD_RUSH = True
 # contact, so the radius can be tighter and still convert. That direction is the tell that
 # sub-stepping is the right route -- the discontinuous kinematics fix needed this number
 # LARGER (1.9) to paper over the same coarseness.
-ARRIVAL_YARDS = 1.5
+ARRIVAL_YARDS = 1.65
 # And how close before the passer feels him. Wider, because pressure is about proximity
 # and arrival is about contact.
 # ⚠️ AND THE DESIGN'S DISTINCTION SURVIVES. Pressure is proximity, arrival is contact, and at
 # this sampling the two stay genuinely apart -- 1.6 against 1.3 -- where the discontinuous fix
 # could only hit the rates by collapsing them onto the same number and breaking
 # `testMostPressureNeverReachesHim`, which asserts they are different events.
-DISRUPT_YARDS = 2.4
+DISRUPT_YARDS = 1.85
 
 # ⚠️ THE BAR IS IN CORRECTED UNITS. It was 52, which under the old separation model meant
 # 4.4 yards of space -- so the quarterback only ever threw to a man who was wide open, and
@@ -708,10 +708,28 @@ def _fieldRush(state):
         return None, False
     arrived, disrupting = None, False
     best = None
+    qbWas = (qb.x - qb.vx, qb.y - qb.vy)
     for d in f.side(_fs.DEFENSE):
         if not isinstance(d.objective, _fs.RushPasser) or d.engagedWith is not None:
             continue
-        gap = _field.distance(d.pos, qb.pos)
+        # ⚠️ HE PASSES THE PASSER, HE DOES NOT STOP BESIDE HIM. This read the gap at the tick
+        # BOUNDARY, which asks whether a rusher and a quarterback happened to come to rest
+        # next to each other -- and a rusher covers six yards in a 0.75s round, so a man who
+        # went straight through the passer mid-round was scored as never having got there.
+        # Measured, that made the radius a knife edge: sacks ran 5.19% at 1.7 yards, 6.74% at
+        # 1.8 and 9.21% at 1.9, a near-doubling across a fifth of a yard, which is sampling
+        # noise wearing a constant's name. `closestApproach` is the fix the lead block already
+        # uses, and it lets the radius come from the model's own body size instead of being
+        # inflated until the boundary happens to catch people.
+        # ⚠️ ONE SAMPLING RULE, TWO RADII -- and the radii carry the distinction, which is
+        # what makes the third band real. Sampling them differently was tried (a snapshot for
+        # proximity, the swept path for contact) on the reasoning that feeling a rusher is a
+        # STATE and getting home is an EVENT. It reads well and it does not survive
+        # measurement: a rusher is almost never STANDING next to the passer, he is passing
+        # through, so the snapshot caught essentially nobody the sweep did not and disruption
+        # collapsed onto arrival from the other side -- 13.4% of plays felt pressure against
+        # 12.9% where somebody got home, a ratio of 1.04 where the design wants 1.3.
+        gap, _ = _fs.closestApproach((d.x - d.vx, d.y - d.vy), d.pos, qbWas, qb.pos)
         if gap <= DISRUPT_YARDS:
             disrupting = True
         if gap <= ARRIVAL_YARDS and (best is None or gap < best):

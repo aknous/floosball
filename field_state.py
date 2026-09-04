@@ -509,6 +509,46 @@ class PursueBall(Objective):
         return p
 
 
+LAST_LINE_CUSHION = 10.0    # yards of ball he keeps in front of him before he attacks
+
+
+@dataclass
+class LastLine(Objective):
+    """The deep man: hold your cushion, and only attack once the ball comes into it.
+
+    ⚠️ THIS MEASURED BYTE-IDENTICAL TO NO CHANGE UNDER THE OLD MOVEMENT and is worth having
+    only now. With the acceleration term double-counted every defender overshot his aiming
+    point anyway, so a floor on his depth never bound and three separate variants of "the
+    safety does not trail the ball" produced the same league to the yard. Honest kinematics
+    are what make a cushion a real thing a player can hold.
+
+    ⚠️ IT IS THE MIRROR OF `FillGap`, ONE LAYER BACK. That objective exists because giving
+    every defender `PursueBall` on a run sends all nine at the ball and calls it a defense;
+    the same mistake at the back of the field is a safety who is level with the carrier by
+    the third turn, which is what left 504 of 575 long runs finishing at exactly 75 yards.
+    """
+    cushion: float = LAST_LINE_CUSHION
+
+    def target(self, a, field, at):
+        who = field.ballCarrier
+        if not who or who not in field.actors:
+            return None
+        mark = field.actors[who]
+        mx, my = at(who)
+        # ⚠️ HE ATTACKS WHEN THE BALL IS HIS PROBLEM, NOT BEFORE. Holding depth for the whole
+        # play is not a defender, it is a spectator -- and holding it RELATIVE to a carrier
+        # who keeps coming means he retreats forever and never makes a tackle.
+        if (a.x - mx) <= self.cushion:
+            p = _field.interceptPoint((a.x, a.y), a.speed, (mx, my),
+                                      (mark.vx, mark.vy), mark.speed)
+            if p is None:
+                p = (mx + mark.vx * ANTICIPATION_FRACTION,
+                     my + mark.vy * ANTICIPATION_FRACTION)
+            return p
+        # Until then he mirrors the ball laterally and gives up no ground.
+        return (a.x, my)
+
+
 # ⚠️ CONTAIN IS THE SECOND DEFENSIVE VERB, AND IT IS THE ONE THE MEASUREMENTS ASKED FOR.
 # Handoff 3j recorded the secondary collapsing the line completely -- by the third turn every
 # defensive back is BEHIND the ball, and 504 of 575 long runs finish at exactly 75 yards. That
@@ -589,6 +629,46 @@ class Contain(Objective):
         y = my + sgn * self.leverage
         y = max(-FIELD_HALF_WIDTH + 1.0, min(FIELD_HALF_WIDTH - 1.0, y))
         return (mx + self.cushion, y)
+
+
+def advance(v0: float, accel: float, top: float, seconds: float):
+    """Distance covered and the speed reached, over `seconds` of acceleration up to `top`.
+
+    ⚠️ THE MODEL COVERED DOUBLE THE CORRECT DISTANCE WHILE ACCELERATING, FROM ONE LINE.
+    `moveToward` computed the end-of-step speed and then applied it across the WHOLE step:
+
+        currentSpeed = min(top, currentSpeed + accel * seconds)
+        step = currentSpeed * seconds
+
+    Distance under constant acceleration is `v0*t + 0.5*a*t**2`; that is `(v0 + a*t)*t`, i.e.
+    `v0*t + a*t**2` -- the acceleration term counted TWICE. Measured against a 1ms reference
+    integration at league-average burst, a player starting from rest covered **3.33 yards
+    where physics gives 1.67, exactly double**, and 1.23x on the second step. ⚠️ ONLY THE
+    DISTANCE WAS WRONG. The SPEED trajectory was always right, so time-to-top-speed measured
+    at a correct 1.37s and nothing looked broken -- which is how this survived every tuning
+    pass in the engine's history.
+
+    ⚠️ THE ERROR IS A PERMANENT HEAD START, NOT A WOBBLE. By the second turn the runner was
+    2.8 yards further downfield than he could be, and since both are at top speed from there
+    the gap never closes. Against a defense standing at 1.5 / 4.5 / 6.0 / 12.0 he cleared the
+    linebacker AND the corner in one step: two of the three levels were never a tick he had
+    to survive, which is the whole cause of the run game's 1-yard-or-a-touchdown shape.
+
+    ⚠️ THE CAP IS PART OF THE INTEGRAL, NOT A CLAMP ON TOP OF IT. Reaching top speed partway
+    through a step means accelerating for `(top - v0) / accel` of it and cruising for the
+    rest; clamping the speed and multiplying would under-count that step instead, trading one
+    error for its mirror.
+    """
+    seconds = max(0.0, seconds)
+    if seconds <= 0.0:
+        return 0.0, v0
+    if accel <= 0.0 or v0 >= top:
+        v = min(top, max(v0, 0.0))
+        return v * seconds, v
+    tc = (top - v0) / accel
+    if tc >= seconds:
+        return v0 * seconds + 0.5 * accel * seconds * seconds, v0 + accel * seconds
+    return v0 * tc + 0.5 * accel * tc * tc + top * (seconds - tc), top
 
 
 @dataclass
@@ -693,8 +773,7 @@ class Actor:
         seconds -= pay
         self.turnDebt -= pay
         accel = accelerationOf(self.agility, self.power)
-        self.currentSpeed = min(self.topSpeed, self.currentSpeed + accel * seconds)
-        step = self.currentSpeed * seconds
+        step, self.currentSpeed = advance(self.currentSpeed, accel, self.topSpeed, seconds)
         move = min(step, d)
         ox, oy = self.x, self.y
         self.x += dx / d * move
@@ -1019,7 +1098,7 @@ MESH_DEPTH = 2.2                 # how far behind the line the handoff happens
 # ⚠️ RE-DERIVED AT THREE SLICES. The multiplier is not "how gathered is he" but "how gathered
 # given how fast he can get going again", and finer sampling costs him ground while
 # re-accelerating -- so the same number is a stiffer penalty than it was tuned to be.
-MESH_SPEED_KEPT = 0.35           # a back takes the ball gathered, not at a sprint
+MESH_SPEED_KEPT = 0.85           # a back takes the ball gathered, not at a sprint
 BLOCK_PAIR_SHARE = 0.7           # how much of the push the blocker gives up too
 RUN_LINE_TICKS = 6               # ticks of line phase before the open field takes over
 RUN_THROUGH_YARDS = 3.0          # past the line of scrimmage counts as through it
@@ -1531,7 +1610,7 @@ RUN_SHED_ADVANTAGE = 22.0        # a run block is decided far sooner than a pass
 # finely movement is sampled, but the ground a shedding rusher covers afterwards is not -- so
 # the same decay left the even-strength clock at 9.75s against a 3.0-6.0 spec. 13.0 puts it at
 # 4.5s and lands the pass rates together: sack 6.88%, pressure 34.4%, pressure-to-sack 20.0%.
-BLOCK_DECAY_PER_TICK = 7.0      # rating points of edge the rusher gains per tick held
+BLOCK_DECAY_PER_TICK = 11.0      # rating points of edge the rusher gains per tick held
 # ⚠️ AND THE RUN KEEPS ITS OWN, for the same reason `RUN_SHED_ADVANTAGE` already exists: a run
 # block is decided in two ticks and pass protection is a hold over five, so one decay rate
 # cannot serve both. Raising the pass clock to 13 and letting the run share it made the front
@@ -1673,7 +1752,10 @@ class FieldState:
                 # ⚠️ THE FRONT HOLDS, THE REST FLOW. A corner eighteen yards wide and a
                 # safety twelve deep are not gap players; they pursue. A down lineman is,
                 # and sending him after the ball is what turned the defense into a mob.
-                a.objective = FillGap() if a.onTheLine else PursueBall()
+                if slot in DEEP_HELP:
+                    a.objective = LastLine()
+                else:
+                    a.objective = FillGap() if a.onTheLine else PursueBall()
         if CONTAIN_ENABLED:
             for slot in self.edgeSetters():
                 self.actors[slot].objective = Contain()

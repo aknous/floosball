@@ -17,6 +17,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import field as F
+import initiative as I
 import field_state as fs
 
 ROUTES = {'wr1': 'go', 'wr2': 'slant', 'te': 'dig'}
@@ -34,12 +35,21 @@ def snap(dl=80.0, ol=80.0, routes=None, coverage=None):
 
 
 def timeToPasser(f, ticks=16):
+    """⚠️ THE PROBE HAS TO ASK THE SAME QUESTION THE ENGINE DOES. This tested the gap at the
+    tick BOUNDARY while `initiative._fieldRush` sweeps the path, so a rusher who went straight
+    through the passer mid-round was invisible here and registered a round late -- which
+    INVERTED the matchup this file exists to protect: at an even front the pocket measured
+    6.75s against 6.00s for a front with a BETTER line in front of it. It reads the live
+    `ARRIVAL_YARDS` too, so the fixture cannot drift from the constant it is measuring."""
     qb = f.get('qb')
     for t in range(1, ticks + 1):
         f.advance()
+        qbWas = (qb.x - qb.vx, qb.y - qb.vy)
         for d in f.side(fs.DEFENSE):
-            if (isinstance(d.objective, fs.RushPasser) and d.engagedWith is None
-                    and F.distance(d.pos, qb.pos) < 1.5):
+            if not isinstance(d.objective, fs.RushPasser) or d.engagedWith is not None:
+                continue
+            gap, _ = fs.closestApproach((d.x - d.vx, d.y - d.vy), d.pos, qbWas, qb.pos)
+            if gap < I.ARRIVAL_YARDS:
                 return t * F.ROUND_SECONDS
     return None
 
