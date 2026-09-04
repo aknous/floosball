@@ -547,6 +547,32 @@ stops cluttering the box gives the carrier full stride through it; at cushion 10
 i.e. everyone who beats him scores. The interaction is real and unsolved: the deep man is both
 the last tackler AND part of the traffic the carrier reads.
 
+### ⚠️ AND THE NEXT LEVER IS SUB-STEPPING, MEASURED — NOT ANOTHER CONSTANT
+
+The corrected run is still QUANTISED, and the holes sit exactly between tick depths. `MOVEMENT_SUBSTEPS`
+already exists; turning it up is worth more than everything else left:
+
+| | ypc | loss | 0-1 | 1-3 | 3-7 | 7-15 | 20+ |
+|---|---|---|---|---|---|---|---|
+| substeps 1 | 8.33 | 28.6 | 31.6 | **2.8** | 24.4 | **2.9** | **9.8** |
+| **substeps 3** | **3.99** | 17.5 | 35.9 | **20.6** | 19.1 | 3.6 | **3.2** |
+| substeps 6 | 3.26 | 20.1 | 36.4 | 17.8 | 18.1 | 5.5 | 2.2 |
+| *real* | *4.26* | *11* | *9* | *25* | *30* | *18* | *4* |
+
+⚠️ **THE HOUSE CALLS LARGELY SOLVE THEMSELVES — 9.8% to 3.2%** — and the 1-3 yard band, empty at
+every setting in this engine's history, fills to 20.6% against a real 25. That is not a tuning
+win, it is the sampling: a carry was decided by WHICH TURN the back was contacted on, so the
+outcome distribution could only ever hold the few depths a turn boundary lands on.
+
+⚠️ **`LastLine` IS PROBABLY NOT NEEDED AT 3 SLICES** and should be re-evaluated before more work
+goes into its cushion — the measurement above has it disabled (cushion 99) and 20+ still lands
+at 3.2% against a real 4.0.
+
+**Two residual shapes after sub-stepping**, both worth naming so the next session does not chase
+the tail again: **0-1 yards is 35.9% against a real 9%** (the front is a flat wall at `x = +1.0`
+and the whole line contest resolves in one instant), and **7-15 yards is 3.6% against 18%** —
+still nothing meets a carrier who is through the front but not yet gone.
+
 **Where it stands: `test_field_state` 5 failures, `test_initiative` 2.** Coverage and zone
 (spec item 4) are **untouched** — three assertions about separation, off-coverage depth and a
 safety leaving an empty zone, plus the two reaction-time and lead-block ones. That is the next
