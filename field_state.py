@@ -556,6 +556,7 @@ class Actor:
     vision: float = 80.0
     currentSpeed: float = 0.0                # yards per second, ramps toward top
     turnDebt: float = 0.0                    # seconds still owed to a plant in progress
+    reaction: float = 0.22                   # how old his picture of the field is
 
     @property
     def pos(self) -> Tuple[float, float]:
@@ -683,7 +684,20 @@ ANTICIPATION_FRACTION = 0.45
 # So the tick is split: he commits REACTION_SECONDS to what he last saw, then spends the
 # rest of it on the truth. The receiver's advantage is exactly his reaction time, which is
 # what it is on a real field.
-REACTION_SECONDS = 0.22
+REACTION_SECONDS = 0.22          # the league-average read, kept as the neutral point
+
+# ⚠️ REACTION IS AN ATTRIBUTE AND IT USED TO BE A CONSTANT EVERY PLAYER SHARED. `instinct`
+# decided where a defender AIMED and nothing about how fast he responded, so "he was late" --
+# the most legible mistake a big play can be made of -- could not happen to one man and not
+# another. A sharp defender reads a field 0.16s old and a poor one 0.32s.
+REACTION_FAST = 0.16             # at instinct 100
+REACTION_SLOW = 0.32             # at instinct 60
+
+
+def reactionOf(instinct: float) -> float:
+    """How stale this player's picture of the field is, in seconds."""
+    t = max(0.0, min(1.0, (float(instinct) - 60.0) / 40.0))
+    return REACTION_SLOW + (REACTION_FAST - REACTION_SLOW) * t
 
 
 # ── the contest, where a carry actually ends ─────────────────────────────────
@@ -1477,7 +1491,8 @@ class FieldState:
                                       discipline=a.get('discipline', 80.0),
                                       instinct=a.get('instinct', 80.0),
                                       blocking=a.get('blocking', 80.0),
-                                      vision=a.get('vision', a.get('instinct', 80.0)))
+                                      vision=a.get('vision', a.get('instinct', 80.0)),
+                                      reaction=reactionOf(a.get('instinct', 80.0)))
         for slot, (dx, dy) in DEFENSE_ALIGNMENT.items():
             if slot in techniques:
                 dx = CORNER_DEPTH_BY_TECHNIQUE.get(techniques[slot], dx)
@@ -1492,7 +1507,8 @@ class FieldState:
                                       discipline=a.get('discipline', 80.0),
                                       instinct=a.get('instinct', 80.0),
                                       blocking=a.get('blocking', 80.0),
-                                      vision=a.get('vision', a.get('instinct', 80.0)))
+                                      vision=a.get('vision', a.get('instinct', 80.0)),
+                                      reaction=reactionOf(a.get('instinct', 80.0)))
             # ⚠️ WHO IS IN THE FRONT IS AN ALIGNMENT FACT, decided once at the snap. Read
             # from live position instead, a blitzing linebacker becomes "on the line" the
             # moment he crosses into the band — and the line's lane pairing then absorbs
@@ -1654,7 +1670,7 @@ class FieldState:
         return self
 
     def _advanceOnce(self, targets, fractions, slice_, onStep):
-        """One slice of a round's movement. At `slice_ == 1.0` this IS the old tick."""
+        """One slice: DECIDE from what each man can see, DO, then REACT to what happened."""
         # ⚠️ EVERY TARGET IS READ OFF A FROZEN SNAPSHOT, then everyone moves. Mutating in
         # place inside the loop means an actor late in the dict chases where his man ENDED
         # UP this tick rather than where he was — he reads the future. Measured directly on
@@ -1684,20 +1700,29 @@ class FieldState:
         # a correction rather than a re-tune: the old expression was the right answer for the
         # only timestep that existed when it was written.
         sliceSeconds = _field.ROUND_SECONDS * max(1e-6, slice_)
-        early = min(1.0, REACTION_SECONDS / sliceSeconds)
+        # ⚠️ THE SPLIT IS THE REACTION MODEL AND ITS SIZE IS PER-PLAYER. `early` is the share
+        # of the step a man spends committed to what he DECIDED; the rest he spends on what
+        # actually happened. Those are the decide and react halves, and where the line falls
+        # between them IS his reaction time.
+        #
+        # ⚠️ A SECOND LATENCY CHANNEL ON TOP OF IT DOUBLE-CHARGES, and that was the first
+        # build of this: `before` is captured BEFORE anyone moves, so the decide phase already
+        # reads the current field and all the lag lives here. Handing each man a delayed
+        # snapshot as well made every defender later than he had ever been -- pursuit fell
+        # apart and house calls went 3.2% to 6.0% on a change meant to sharpen it.
+        sliceSeconds = _field.ROUND_SECONDS * max(1e-6, slice_)
         for slot, t in plan.items():
             a = self.actors[slot]
             share = fractions.get(slot, 1.0) * slice_
             if isinstance(a.assignment, str) and slot not in targets:
-                share *= early
+                share *= min(1.0, a.reaction / sliceSeconds)
             a.moveToward(t, share)
             a.x, a.y = clampToField(a.pos)
         # ⚠️ THE LATE READ. Anyone covering a man now sees where that man actually went and
         # spends the rest of his tick on it. Without this the defender is a full tick behind
         # every change of direction, which is a quarter-second of real football stretched to
         # three quarters.
-        rest = max(0.0, 1.0 - early)
-        if rest > 0:
+        if True:
             for slot, a in self.actors.items():
                 if a.engagedWith is not None or slot in targets:
                     continue
@@ -1706,6 +1731,7 @@ class FieldState:
                 mark = self.actors[a.assignment]
                 lateX = (mark.x + MAN_CUSHION_YARDS if mark.vx < -0.05
                          else max(a.x, mark.x + MAN_CUSHION_YARDS))
+                rest = max(0.0, 1.0 - min(1.0, a.reaction / sliceSeconds))
                 a.moveToward((lateX, mark.y), rest * slice_)
                 a.x, a.y = clampToField(a.pos)
         self._engageLeadBlocks()

@@ -110,13 +110,44 @@ class ZoneIsAPlaceThatBecomesAPerson(unittest.TestCase):
         self.assertIsNotNone(start)
 
     def testHePlaysTheManOnceHeIsIn(self):
+        """⚠️ THE BAR USED TO ENCODE ZERO REACTION TIME. It asked the safety to be past his
+        landmark on the FOURTH tick, which was true only while every defender responded
+        instantly. With reaction an attribute an average safety is 0.04 yards short there and
+        clearly past on the fifth -- he is not failing to react, he is reacting with a
+        reaction time. The fixture gives him one."""
         f = FS.FieldState(30.0).align()
         z = FS.Zone(x=45.0, y=0.0, radius=10.0)
         f.get('s').assignment = z
-        for _ in range(4):
+        for _ in range(5):
             f.advance(targets={'wr1': (52.0, -2.0)})
         self.assertTrue(z.contains(f.get('wr1').pos), 'fixture never entered the zone')
         self.assertGreater(f.get('s').x, z.x, 'the safety did not react to the threat')
+
+    def testHowFastHeReactsIsAnAttribute(self):
+        """⚠️ `instinct` decided where a defender AIMED and nothing about how fast he
+        responded, so "he was late" -- the most legible mistake a big play is made of --
+        could not happen to one man and not another. It now sets how much of each step he
+        spends committed to what he decided before he can act on what actually happened:
+        0.16s at instinct 100, 0.32s at 60. Measured on a comeback, the break gains +0.75
+        against a sharp corner and +1.67 against a poor one.
+
+        ⚠️ IT REACHES MAN COVERAGE ONLY. The react half of the step is written for a defender
+        with a MAN assignment; a zone defender and anyone on an objective still respond
+        instantly, which is the next thing to extend."""
+        def breakGain(instinct):
+            f = FS.FieldState(30.0).align(attrs={'cb1': {'instinct': instinct}})
+            f.get('cb1').assignment = 'wr1'
+            seps = []
+            for _ in range(3):
+                f.advance(targets={'wr1': (70.0, -18.0)})
+                seps.append(F.distance(f.get('wr1').pos, f.get('cb1').pos))
+            w = f.get('wr1')
+            f.advance(targets={'wr1': (w.x - 6.0, w.y - 3.0)})
+            seps.append(F.distance(f.get('wr1').pos, f.get('cb1').pos))
+            return seps[3] - seps[2]
+        sharp, poor = breakGain(100.0), breakGain(60.0)
+        self.assertGreater(poor, sharp * 1.4,
+                           f'reaction time is not an attribute: {sharp:.2f} vs {poor:.2f}')
 
     def testHeTakesTheDeepestThreat(self):
         f = FS.FieldState(30.0).align()
