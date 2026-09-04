@@ -547,6 +547,59 @@ stops cluttering the box gives the carrier full stride through it; at cushion 10
 i.e. everyone who beats him scores. The interaction is real and unsolved: the deep man is both
 the last tackler AND part of the traffic the carrier reads.
 
+### AVOIDANCE — the carrier steers now, and the band that resisted everything moved
+
+⚠️ **HE PICKED A CORRIDOR AND RAN INTO WHATEVER WAS IN IT.** `daylightLane` chose one of five
+offsets within ±3.2 yards and aimed twelve yards through it — a LANE, not a MAN.
+`steerCarrier` replaces it with context steering: sixteen candidate headings, an **interest**
+map (yards downfield, plus the called hole, plus the heading he already has) and a **danger**
+map, mask the shut ways and take the most downfield of what survives.
+
+⚠️ **DANGER IS AN INTERCEPT QUESTION, NOT A DISTANCE ONE** — "can he be at my destination when
+I arrive" prices his speed and his angle for free, the same insight that fixed `PursueBall`.
+Taken as a **max** across defenders, never a sum: summing makes a crowded field uniformly
+dangerous and the mask stops discriminating.
+
+**Three wrong shapes, all measured, all worth not repeating:**
+
+1. ⚠️ **AN ABSOLUTE CUTOFF MADE HIM RUN BACKWARDS — 78% losses.** Football is played entirely
+   inside somebody's reach, so at the mesh every direction exceeded any fixed danger bar, the
+   mask refused all sixteen at once and the fallback took the *least* dangerous, which is away
+   from the defence. The mask has to be **relative** — a back reads which way is *worse*, not
+   whether a way is *safe*.
+2. ⚠️ **THE WHOLE CIRCLE LETS "AVOID EVERYBODY" BE SATISFIED BY FLEEING.** A carrier does not
+   flee. `STEER_MIN_FORWARD` restricts him to a forward arc: **the arc is the objective and the
+   steering inside it is the not-in-a-straight-line part.** Avoidance chooses *between* ways
+   forward; it never chooses not to go.
+3. ⚠️ **A MASK ALONE IS BINARY AND THAT IS NOT AVOIDANCE.** Loose enough to let him play,
+   nothing is refused, straight ahead always has the most interest, and he runs into people
+   exactly as before — measured, lateral travel moved 1.8 → 2.3 yards. `STEER_DANGER_WEIGHT` is
+   what makes him prefer the cleaner of two *open* ways, which is the real behaviour: a crease
+   two steps left costs 8% of a yard of straight-line progress, because cos(22.5°) = 0.92.
+
+⚠️ **AND IT IS A REAL DIAL, WHICH IS THE PROOF IT WORKS**: at weight 1.6 he evades so well that
+ypc runs to **16.41**. The behaviour is present and tunable, not decorative.
+
+**Fitted (11 parameters, `generalises`: train 0.0886 / holdout 0.1305) and applied:**
+
+| band | before steering | after | real |
+|---|---|---|---|
+| loss | 39.5% | 27.0% | 11% |
+| 0-1 | 5.3% | **9.2%** | **9%** |
+| 1-3 | 33.3% | 37.6% | 25% |
+| 3-7 | 16.2% | 15.9% | 30% |
+| **7-15** | **0.7%** | **4.2%** | **18%** |
+| 25+ | 4.8% | 5.8% | 4% |
+
+⚠️ **7-15 YARDS MOVED FOR THE FIRST TIME — 0.7% to 4.2%, a six-fold change on the band that
+was flat at every setting of every constant ever tried here.** Still a quarter of where it
+should be, but it is no longer a hole that nothing touches. Lateral travel went p50 1.8 → 2.6,
+p90 3.7 → 4.4 (real is 8.5 / 21.9, highlight-biased high).
+
+⚠️ **THE FITTER WANTED LESS MOMENTUM (0.30 → 0.049) AND A SHORTER HORIZON (1.6s → 0.97s)** —
+i.e. a back who re-reads constantly and commits late. Worth a look when drag lands, since drag
+should supply some of the smoothing momentum is standing in for.
+
 ### ⚠️ SPEED AND ACCELERATION ARE NOW ANCHORED TO REAL TRACKING — AND IT BROKE EVERYTHING
 
 `SPEED_FLOOR_YPS` **7.0 → 6.0**, `SPEED_CEIL_YPS` **9.0 → 10.8**, `BURST_FLOOR_YPSS`

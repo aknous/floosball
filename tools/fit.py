@@ -77,6 +77,11 @@ RUN_PARAMS = [
     (FS, 'DAYLIGHT_DEVIATION_COST', 0.15, 1.40),
     (FS, 'DAYLIGHT_CORRIDOR',       0.80, 2.60),
     (FS, 'DRIVE_YARDS_PER_TICK',    0.40, 2.20),
+    # the steering model -- how hard he trades straight-line progress for a cleaner way
+    (FS, 'STEER_DANGER_CUTOFF',     0.40, 0.99),
+    (FS, 'STEER_DANGER_WEIGHT',     0.10, 1.10),
+    (FS, 'STEER_LOOKAHEAD',         0.60, 3.00),
+    (FS, 'STEER_MOMENTUM',          0.00, 0.90),
 ]
 
 

@@ -920,7 +920,7 @@ def reactionOf(instinct: float) -> float:
 # of its width moved ypc 7.01 -> 5.89 and made the 4-6 band WORSE (4.2% -> 1.6%), because the
 # corners were never in the run: they make 1-4% of tackles at full width and the carry is
 # decided in the box, where narrowing changes no geometry at all.
-CONTEST_RADIUS = 1.776             # close enough to bring him down
+CONTEST_RADIUS = 1.847             # close enough to bring him down
 TACKLE_AT_EVEN = 0.84            # a squared-up, ordinary tackler
 TACKLE_SWING = 0.011             # per point of tackling minus elusiveness
 TACKLE_QUALITY_FLOOR = 0.68      # a dive from behind with nothing left
@@ -1107,14 +1107,14 @@ GAPS = {
 }
 GAP_ORDER = ('D-left', 'C-left', 'B-left', 'B-right', 'C-right', 'D-right')
 GAP_WIDTH = 1.6                  # how close a defender has to be to be IN the gap
-DRIVE_YARDS_PER_TICK = 1.486       # ground a winning run blocker takes per tick
+DRIVE_YARDS_PER_TICK = 1.104       # ground a winning run blocker takes per tick
 GAP_READ_TICKS = 2               # ticks the back spends reading before he commits
 RUN_AIM_DEPTH = 12.0             # he runs THROUGH the hole, not to it
 MESH_DEPTH = 2.2                 # how far behind the line the handoff happens
 # ⚠️ RE-DERIVED AT THREE SLICES. The multiplier is not "how gathered is he" but "how gathered
 # given how fast he can get going again", and finer sampling costs him ground while
 # re-accelerating -- so the same number is a stiffer penalty than it was tuned to be.
-MESH_SPEED_KEPT = 0.958           # a back takes the ball gathered, not at a sprint
+MESH_SPEED_KEPT = 0.853           # a back takes the ball gathered, not at a sprint
 BLOCK_PAIR_SHARE = 0.7           # how much of the push the blocker gives up too
 RUN_LINE_TICKS = 6               # ticks of line phase before the open field takes over
 RUN_THROUGH_YARDS = 3.0          # past the line of scrimmage counts as through it
@@ -1199,11 +1199,11 @@ class RunBlock(Objective):
 
 
 DAYLIGHT_LANES = (-3.2, -1.6, 0.0, 1.6, 3.2)   # cuts he can consider, relative to himself
-DAYLIGHT_CORRIDOR = 2.47                        # how wide a lane is when asking who is in it
+DAYLIGHT_CORRIDOR = 1.684                        # how wide a lane is when asking who is in it
 DAYLIGHT_REACH = 12.0                          # how far ahead he bothers looking
-DAYLIGHT_DEVIATION_COST = 1.239                 # yards of clearance a yard of cut has to buy
-TRAFFIC_SLOWEST = 0.555                         # share of his stride left with a man in his face
-TRAFFIC_REACH = 7.985                            # how close a body has to be to cost him speed
+DAYLIGHT_DEVIATION_COST = 0.866                 # yards of clearance a yard of cut has to buy
+TRAFFIC_SLOWEST = 0.635                         # share of his stride left with a man in his face
+TRAFFIC_REACH = 7.463                            # how close a body has to be to cost him speed
 
 
 def laneClearance(field, carrier, laneY: float) -> float:
@@ -1250,6 +1250,115 @@ def daylightLane(field, carrier, calledGap: str = '') -> float:
     # A poor reader keeps drifting back toward the lane the play called; a good one trusts
     # what he sees. Nobody is fully one or the other.
     return best * (0.45 + 0.55 * sight) + home * (0.55 - 0.55 * sight)
+
+
+# ── steering: he is trying to gain yards, not to run in a straight line ──────
+# ⚠️ THE CARRIER PICKED A CORRIDOR AND RAN INTO WHATEVER WAS IN IT. `daylightLane` chose one of
+# five discrete offsets within +/-3.2 yards and aimed twelve yards downfield through it -- which
+# is choosing a LANE, not avoiding a MAN. Measured against real tracking, a ball carrier travels
+# a median 8.5 yards laterally before he is even five yards past the line; this engine's MAXIMUM
+# over 1,800 carries was 7.2, with a p50 of 1.8. He was not avoiding anybody.
+#
+# ⚠️ THIS IS CONTEXT STEERING (Fray, Game AI Pro 2), AND THE ARBITRATION IS THE POINT. Summing
+# "avoid left" and "avoid right" averages to "run straight into him" -- the documented failure
+# mode of every force-summing steering model, and the one this design was walking into. So
+# danger MASKS directions rather than pulling on them, and among what survives he takes the most
+# downfield. When two pressures disagree he picks a THIRD direction neither objected to, which
+# is what a cutback is.
+#
+# ⚠️ DANGER IS AN INTERCEPT QUESTION, NOT A DISTANCE ONE. "Can he be at my destination when I
+# get there" accounts for his speed and his angle for free, which is the same insight that fixed
+# `PursueBall`; a plain distance falloff would rate a slow defender in front of you as safe as a
+# fast one to the side.
+STEER_BINS = 16                  # candidate directions
+STEER_LOOKAHEAD = 0.969            # seconds of intent he steers on
+STEER_DANGER_MARGIN = 2.6        # yards of a defender's spare closing that makes a way shut
+STEER_DANGER_CUTOFF = 0.971       # above this, a direction is refused outright
+STEER_MOMENTUM = 0.049            # how much he favours the way he is already going
+STEER_MIN_FORWARD = -0.15        # he will run sideways to find a crease, never backwards
+STEER_DANGER_WEIGHT = 0.443        # how much he trades straight-line progress for a cleaner way
+STEER_GAP_PULL = 0.55            # how much the called hole pulls, before he has cleared the line
+
+
+def steerCarrier(field, carrier, calledGapY=None):
+    """The direction he actually runs: most downfield of the ways that are not shut.
+
+    Returns a unit heading. ⚠️ `vision` scales HOW FAR AHEAD he reads, not how well he runs --
+    a poor reader is not slower, he is later, and he commits into traffic a better one saw.
+    """
+    import math as _m
+    sight = max(0.0, min(1.0, (float(getattr(carrier, 'vision', 80.0)) - 60.0) / 40.0))
+    horizon = STEER_LOOKAHEAD * (0.55 + 0.45 * sight)
+    mine = max(0.5, carrier.currentSpeed) * horizon
+
+    threats = []
+    for d in field.side(DEFENSE):
+        if d.engagedWith is not None:
+            continue
+        threats.append((d.x, d.y, _field.yardsPerRound(d.speed) / _field.ROUND_SECONDS * horizon))
+
+    cx, cy = carrier.x, carrier.y
+    hx, hy = (carrier.vx, carrier.vy)
+    n = (hx * hx + hy * hy) ** 0.5
+    hx, hy = (hx / n, hy / n) if n > 1e-6 else (1.0, 0.0)
+
+    bins = []
+    for i in range(STEER_BINS):
+        th = 2.0 * _m.pi * i / STEER_BINS
+        ux, uy = _m.cos(th), _m.sin(th)
+        # ⚠️ HE IS TRYING TO GAIN YARDS. Offering him the whole circle makes "avoid everybody"
+        # satisfiable by running AWAY, and it is: the first build refused every forward
+        # direction at the mesh and took the safest, which is backwards, for 78% losses. A
+        # carrier does not flee. The arc is the objective and the steering inside it is the
+        # not-in-a-straight-line part -- avoidance chooses BETWEEN ways forward, it never
+        # chooses not to go.
+        if ux < STEER_MIN_FORWARD:
+            continue
+        ex, ey = cx + ux * mine, cy + uy * mine
+        if abs(ey) > FIELD_HALF_WIDTH - 1.0:
+            continue
+        # ⚠️ MAX, NOT SUM. Adding every defender's danger makes a crowded field uniformly
+        # dangerous and the mask stops discriminating; the worst man in a direction is what
+        # shuts it.
+        danger = 0.0
+        for tx, ty, reach in threats:
+            slack = reach - ((ex - tx) ** 2 + (ey - ty) ** 2) ** 0.5
+            danger = max(danger, 1.0 / (1.0 + _m.exp(-slack / STEER_DANGER_MARGIN)))
+        # Interest: yards gained downfield, plus the called hole while he is still behind it,
+        # plus a bias to keep the heading he has -- which is what stops him vibrating between
+        # two equally good cuts, the documented oscillation failure.
+        interest = ux + STEER_MOMENTUM * (ux * hx + uy * hy)
+        if calledGapY is not None and carrier.x < field.los:
+            want = 1.0 if calledGapY > cy else -1.0
+            interest += STEER_GAP_PULL * uy * want * min(1.0, abs(calledGapY - cy) / 3.0)
+        bins.append((ux, uy, danger, interest))
+
+    # ⚠️ THE MASK HAS TO BE RELATIVE, AND AN ABSOLUTE ONE IS WHY THE FIRST BUILD RAN BACKWARDS.
+    # At the mesh every defender is within reach of every destination, so an absolute cutoff
+    # refused all sixteen directions at once, the fallback took the least dangerous -- which is
+    # AWAY from the defence -- and the league ran 78% losses. Football is played entirely inside
+    # somebody's reach; what a back reads is which way is WORSE, not whether a way is safe.
+    if not bins:
+        return (1.0, 0.0)
+    lo = min(b[2] for b in bins)
+    hi = max(b[2] for b in bins)
+    span = max(1e-6, hi - lo)
+    best, bestScore = None, -1e9
+    safest, leastDanger = None, 1e9
+    for ux, uy, danger, interest in bins:
+        rel = (danger - lo) / span
+        if danger < leastDanger:
+            safest, leastDanger = (ux, uy), danger
+        # ⚠️ THE MASK ALONE IS BINARY, AND THAT IS NOT AVOIDANCE. With a cutoff loose enough
+        # to let him play (0.90), nothing is refused, straight ahead always has the most
+        # interest, and he runs into people exactly as before -- measured, lateral travel moved
+        # 1.8 to 2.3 yards against a real 8.5. The mask refuses what is SHUT; the weight is what
+        # makes him prefer the cleaner of two ways that are both open, which is the actual
+        # behaviour: a crease two steps to the left is worth 8% of a yard of straight-line
+        # progress, because cos(22.5 degrees) is 0.92.
+        if rel < STEER_DANGER_CUTOFF and interest - STEER_DANGER_WEIGHT * rel > bestScore:
+            best, bestScore = (ux, uy), interest - STEER_DANGER_WEIGHT * rel
+    return best or safest or (1.0, 0.0)
 
 
 def trafficFraction(field, carrier) -> float:
@@ -1439,7 +1548,8 @@ class CarryTheBall(Objective):
         # play off his hands there. With one model from the snap to the whistle he keeps
         # running at daylight ahead of HIMSELF, and the hole he is reading is simply the
         # next one.
-        return (max(field.los, a.x) + RUN_AIM_DEPTH, daylightLane(field, a, self.gap))
+        ux, uy = steerCarrier(field, a, GAPS.get(self.gap))
+        return (a.x + ux * RUN_AIM_DEPTH, a.y + uy * RUN_AIM_DEPTH)
 
 
 def gapCongestion(field, gapName) -> float:
