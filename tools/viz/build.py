@@ -25,15 +25,21 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 
 
 def runs():
-    """Resolved runs, straight out of `tools/export_resolved.py`."""
+    """Resolved runs plus the distribution they were drawn from.
+
+    ⚠️ THE HISTOGRAM AND THE CARRIES COME FROM ONE SCAN. Measuring the shape separately from
+    picking the examples is two measurements that can disagree, and the whole point of the
+    page is that the examples ARE the shape.
+    """
     raw = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'export_resolved.py')],
                          cwd=ROOT, capture_output=True, text=True).stdout
-    plays = json.loads(raw)
+    doc = json.loads(raw)
+    plays, hist = doc['plays'], doc['hist']
     out = []
     for p in (x for x in plays if x.get('kind') == 'run'):
         r = p['result']
         out.append({
-            'name': p['name'], 'take': p['take'], 'gap': r.get('gap'),
+            'name': p['name'], 'band': p.get('band'), 'gap': r.get('gap'),
             'yards': round(r['yards'], 1),
             'atLine': round(r.get('atLine') or 0, 2),
             'after': round(r.get('afterContact') or 0, 2),
@@ -44,7 +50,7 @@ def runs():
                               for s, a in f['actors'].items()}}
                        for f in p['frames']],
         })
-    return out
+    return {'runs': out, 'hist': hist}
 
 
 def build(out):

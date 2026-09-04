@@ -152,6 +152,57 @@ PLAYS = [
                    'throwBar': 34.0, 'patience': 3}),
 ]
 
+# ⚠️ SAMPLE BY OUTCOME, NOT BY SEED. Six takes off consecutive seeds is a fair sample of the
+# league and therefore a USELESS viewer: 85% of carries in this model gain under three yards,
+# so twenty-four random takes draw the same picture twenty-one times and the two interesting
+# ones are whichever happened to land. The question a viewer has to answer is "what does a
+# four-yard run look like, and how is it different from a seventy-five" -- which means one
+# carry FROM EACH BAND, chosen because of what it did.
+#
+# ⚠️ THE SCAN IS THE HISTOGRAM TOO, so the shape on the page and the carries under it are the
+# same measurement rather than two that can drift.
+RUN_BANDS = [
+    (-99.0,  0.0, 'stuffed'),
+    (  0.0,  2.0, 'under 2'),
+    (  2.0,  4.0, '2 to 4'),
+    (  4.0,  7.0, '4 to 7'),
+    (  7.0, 12.0, '7 to 12'),
+    ( 12.0, 25.0, '12 to 25'),
+    ( 25.0, 999.0, 'housed'),
+]
+
+
+def _oneRoster(rr, seed):
+    """⚠️ TWO RNGs, ONE SEED. `carry()` consumes the generator it is handed, so a play run
+    with a single rng cannot be replayed to capture frames -- the roster draw has already
+    moved the stream on. Splitting them makes any carry reproducible from its seed alone."""
+    import random
+    return rr.carry(random.Random(seed))
+
+
+def sampleRunsByBand(rr, perBand=3, tries=2600):
+    import random
+    picked = {b[2]: [] for b in RUN_BANDS}
+    counts = {b[2]: 0 for b in RUN_BANDS}
+    total = 0
+    for k in range(tries):
+        seed = 1000 + k * 7
+        gap = fs.GAP_ORDER[k % 6]
+        off, dfn = _oneRoster(rr, seed)
+        y = I.resolveRun(off, dfn, gap=gap, rng=random.Random(seed + 1))['yards']
+        total += 1
+        for lo, hi, name in RUN_BANDS:
+            if lo <= y < hi:
+                counts[name] += 1
+                if len(picked[name]) < perBand:
+                    picked[name].append((name, seed, gap))
+                break
+    hist = [{'band': n, 'pct': round(100.0 * counts[n] / max(1, total), 1),
+             'n': counts[n]} for _, _, n in RUN_BANDS]
+    order = [p for _, _, n in RUN_BANDS for p in picked[n]]
+    return {'total': total, 'bands': hist}, order
+
+
 if __name__ == '__main__':
     # ⚠️ SEVERAL TAKES OF EACH CONCEPT, NOT ONE. A single pinned seed makes the viewer a
     # recording: the same call always resolves the same way, so you cannot see whether a
@@ -166,19 +217,16 @@ if __name__ == '__main__':
             p['takes'] = TAKES
             p['kind'] = 'pass'
             out.append(p)
-    # Runs, over REAL rosters — see `runOffense`/`runDefense`.
+    # Runs, over REAL rosters — see `sampleRunsByBand`.
     # ⚠️  PRINTS ITS OWN REPORT AT IMPORT TIME, and this tool writes JSON
     # to stdout -- so importing it normally corrupts the file with a table of sack rates.
     import contextlib, io as _io
     with contextlib.redirect_stdout(_io.StringIO()):
         import realrun_check as _rr
-    import random as _random
-    for gap in ('C-left', 'B-right', 'C-right', 'D-right'):
-        for take in range(TAKES):
-            rng = _random.Random(500 + take * 13)
-            off, dfn = _rr.carry(rng)
-            p = captureRun(f'Run {gap}', off, dfn, gap, seed=500 + take * 13)
-            p['take'] = take + 1
-            p['takes'] = TAKES
-            out.append(p)
-    print(json.dumps(out, separators=(',', ':')))
+    hist, picks = sampleRunsByBand(_rr)
+    for band, seed, gap in picks:
+        off, dfn = _oneRoster(_rr, seed)
+        p = captureRun(f'{band}', off, dfn, gap, seed=seed + 1)
+        p['band'] = band
+        out.append(p)
+    print(json.dumps({'plays': out, 'hist': hist}, separators=(',', ':')))

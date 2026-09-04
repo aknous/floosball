@@ -64,4 +64,28 @@ svg{display:block;width:100%;height:auto}
          padding:14px 16px;margin:24px 0 0;background:var(--turf);color:var(--ink2);max-width:74ch}
 .finding b{color:var(--ink);font-weight:600}
 code{font-family:var(--mono);font-size:.92em;color:var(--ink)}
+
+/* ── transport, histogram, grouped picker ─────────────────────────────────── */
+.side{padding-bottom:12px}
+.transport{display:flex;align-items:center;gap:10px;padding:10px 14px;
+           border-top:1px solid var(--edge);background:var(--turf2)}
+.btn{font-family:var(--mono);font-size:12px;letter-spacing:.04em;padding:6px 14px;border-radius:4px;
+     border:1px solid var(--amber);background:#1a1a12;color:var(--amber);cursor:pointer;min-width:66px}
+.btn:hover{background:#232016}
+.scrub{flex:1;accent-color:var(--amber);background:transparent}
+.tlabel{font-family:var(--mono);font-size:11px;color:var(--ink3);
+        font-variant-numeric:tabular-nums;white-space:nowrap}
+.hist{display:flex;flex-direction:column;gap:3px;padding:0 14px}
+.hbar{display:grid;grid-template-columns:62px 1fr 42px;align-items:center;gap:8px;
+      background:none;border:0;padding:3px 4px;border-radius:3px;cursor:pointer;text-align:left;
+      font-family:var(--mono);font-size:11px;color:var(--ink2)}
+.hbar:hover:not(:disabled){background:var(--turf2);color:var(--ink)}
+.hbar:disabled{cursor:default;opacity:.5}
+.htrack{height:9px;background:var(--turf2);border-radius:2px;overflow:hidden;display:block}
+.htrack i{display:block;height:100%;background:var(--amber);opacity:.8}
+.hn{color:var(--ink3)}
+.hp{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink)}
+.glabel{font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;
+        color:var(--ink3);align-self:center;padding:0 6px 0 10px}
+.glabel:first-child{padding-left:0}
 </style>

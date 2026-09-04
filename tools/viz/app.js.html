@@ -1,30 +1,41 @@
 <script>
-const RUNS = __RUNS__;
-RUNS.sort((a,b)=>a.yards-b.yards);
+const DATA = __RUNS__;
+const RUNS = DATA.runs, HIST = DATA.hist;
+const BAND_ORDER = ['stuffed','under 2','2 to 4','4 to 7','7 to 12','12 to 25','housed'];
+RUNS.sort((a,b)=>BAND_ORDER.indexOf(a.band)-BAND_ORDER.indexOf(b.band) || a.yards-b.yards);
 
 const NS='http://www.w3.org/2000/svg';
 const W=460,H=620, PADX=30, PADY=24;
-// The drawn window: 22 yards wide either side, 4 behind the line to 20 past it.
-const YMIN=-22,YMAX=22, XMIN=-5,XMAX=20;
-const sx = y => PADX + (y - YMIN)/(YMAX-YMIN) * (W-2*PADX);          // lateral -> screen x
-const sy = x => (H-PADY) - (x - XMIN)/(XMAX-XMIN) * (H-2*PADY);      // downfield -> screen y
-
-let cur=0, turn=0;
 const el = id => document.getElementById(id);
 const mk = (n,at={}) => { const e=document.createElementNS(NS,n);
   for(const k in at) e.setAttribute(k,at[k]); return e; };
 
+let cur=0, turn=0, timer=null;
+
+// ⚠️ THE WINDOW IS FITTED TO THE CARRY. A fixed twenty-yard frame drew every stuff perfectly
+// and every long run as bodies leaving the top of the picture — so the one outcome worth
+// watching was the one you could not see. Depth scales; WIDTH DOES NOT, because the lateral
+// scale is the whole point of the run-has-one-dimension finding and a frame that rescales it
+// per carry hides exactly that.
+function windowFor(run){
+  let far=6;
+  for(const f of run.frames) for(const k in f.a) far=Math.max(far,f.a[k][0]);
+  return {XMIN:-5, XMAX:Math.ceil(far/5)*5+2, YMIN:-22, YMAX:22};
+}
+let V=windowFor(RUNS[0]);
+const sx = y => PADX + (y - V.YMIN)/(V.YMAX-V.YMIN) * (W-2*PADX);
+const sy = x => (H-PADY) - (x - V.XMIN)/(V.XMAX-V.XMIN) * (H-2*PADY);
+
 function drawPitch(svg){
   svg.appendChild(mk('rect',{x:0,y:0,width:W,height:H,fill:'var(--turf)'}));
-  for(let x=XMIN;x<=XMAX;x++){
-    if(x%5!==0) continue;
+  const step = V.XMAX>40 ? 10 : 5;
+  for(let x=Math.ceil(V.XMIN/step)*step;x<=V.XMAX;x+=step){
     const Y=sy(x);
     svg.appendChild(mk('line',{x1:PADX,y1:Y,x2:W-PADX,y2:Y,
       stroke: x===0?'var(--hash)':'var(--line)', 'stroke-width': x===0?1.6:1}));
     const t=mk('text',{x:6,y:Y+4,fill:'var(--ink3)','font-size':10,'font-family':'var(--mono)'});
     t.textContent = x===0?'LOS':String(x); svg.appendChild(t);
   }
-  // hash marks, so lateral drift is readable
   for(let y=-20;y<=20;y+=5){
     svg.appendChild(mk('line',{x1:sx(y),y1:PADY,x2:sx(y),y2:H-PADY,
       stroke:'var(--line)','stroke-width':.5,opacity:.55}));
@@ -36,10 +47,9 @@ function draw(){
   const svg=el('field'); svg.textContent='';
   drawPitch(svg);
 
-  // the lane the back is reading, as a band ahead of him
   const rb=fr.a.rb;
   if(rb){
-    const half=1.4, reach=Math.min(fr.lane??0, XMAX-rb[0]);
+    const half=1.4, reach=Math.min(fr.lane??0, V.XMAX-rb[0]);
     if(reach>0){
       svg.appendChild(mk('rect',{x:sx(rb[1]-half), y:sy(rb[0]+reach),
         width:Math.abs(sx(rb[1]+half)-sx(rb[1]-half)),
@@ -48,7 +58,6 @@ function draw(){
     }
   }
 
-  // block links first, so bodies sit on top
   for(const [s,a] of Object.entries(fr.a)){
     const partner = a[4] && fr.a[a[4]];
     if(!partner || a[2]!=='o') continue;
@@ -56,7 +65,6 @@ function draw(){
       stroke:'var(--ink3)','stroke-width':1,opacity:.75}));
   }
 
-  // the back's trail up to this turn
   const trail=[];
   for(let i=0;i<=Math.min(turn,run.frames.length-1);i++){
     const r=run.frames[i].a.rb; if(r) trail.push([sx(r[1]),sy(r[0])]);
@@ -89,6 +97,9 @@ function draw(){
   }
   renderTurns(run);
   renderResult(run);
+  el('scrub').max = run.frames.length-1;
+  el('scrub').value = turn;
+  el('turnlabel').textContent = `turn ${turn+1} of ${run.frames.length}`;
 }
 
 function renderTurns(run){
@@ -96,7 +107,7 @@ function renderTurns(run){
   run.frames.forEach((f,i)=>{
     const li=document.createElement('li');
     li.className='turn'; li.setAttribute('aria-current', i===turn?'true':'false');
-    li.onclick=()=>{turn=i;draw();};
+    li.onclick=()=>{stop();turn=i;draw();};
     const clear=Math.min(1,(f.lane??0)/12), stride=f.stride??1;
     li.innerHTML=`<div class="tn">${(f.t||'').replace('turn ','T')}</div>
       <div class="metrics">
@@ -106,11 +117,13 @@ function renderTurns(run){
         <div class="m"><span>stride</span><span class="bar"><i style="width:${stride*100}%;
           background:var(--amber)"></i></span><span>${Math.round(stride*100)}%</span></div>
         <div class="m"><span>depth</span><span class="bar"><i style="width:${
-          Math.max(0,Math.min(1,((f.a.rb?.[0]??0)+5)/25))*100}%;background:var(--ink3)"></i></span>
+          Math.max(0,Math.min(1,((f.a.rb?.[0]??0)+5)/(V.XMAX+5)))*100}%;background:var(--ink3)"></i></span>
           <span>${(f.a.rb?.[0]??0).toFixed(1)}</span></div>
       </div>`;
     ul.appendChild(li);
   });
+  const on=ul.querySelector('[aria-current="true"]');
+  if(on) on.scrollIntoView({block:'nearest'});
 }
 
 function renderResult(run){
@@ -123,30 +136,67 @@ function renderResult(run){
      ${run.moves.length?`<span>move <b>${run.moves.join(', ')}</b></span>`:''}`;
 }
 
+// ── the distribution these carries were drawn from ──────────────────────────
+function renderHist(){
+  const box=el('hist'); box.textContent='';
+  const top=Math.max(...HIST.bands.map(b=>b.pct));
+  HIST.bands.forEach(b=>{
+    const has=RUNS.some(r=>r.band===b.band);
+    const d=document.createElement('button');
+    d.className='hbar'; d.type='button'; d.disabled=!has;
+    d.title = has ? `watch a carry from this band` : 'no example captured';
+    d.innerHTML=`<span class="hn">${b.band}</span>
+      <span class="htrack"><i style="width:${Math.max(1.2,100*b.pct/top)}%"></i></span>
+      <span class="hp">${b.pct.toFixed(1)}%</span>`;
+    d.onclick=()=>{const i=RUNS.findIndex(r=>r.band===b.band);
+                   if(i>=0){stop();cur=i;turn=0;V=windowFor(RUNS[cur]);renderPicker();draw();}};
+    box.appendChild(d);
+  });
+  el('histnote').textContent =
+    `${HIST.total.toLocaleString()} carries over real rosters. Click a band to watch one.`;
+}
+
 function renderPicker(){
   const p=el('picker'); p.textContent='';
+  let last=null;
   RUNS.forEach((r,i)=>{
+    if(r.band!==last){
+      const h=document.createElement('span'); h.className='glabel'; h.textContent=r.band;
+      p.appendChild(h); last=r.band;
+    }
     const b=document.createElement('button');
     b.className='chip'; b.type='button';
     b.setAttribute('aria-pressed', i===cur?'true':'false');
-    b.innerHTML=`<b>${r.yards.toFixed(1)}</b> <span style="opacity:.6">${r.gap.replace('-','')}</span>`;
-    b.onclick=()=>{cur=i;turn=0;renderPicker();draw();};
+    b.innerHTML=`<b>${r.yards.toFixed(1)}</b> <span style="opacity:.6">${(r.gap||'').replace('-','')}</span>`;
+    b.onclick=()=>{stop();cur=i;turn=0;V=windowFor(RUNS[cur]);renderPicker();draw();};
     p.appendChild(b);
   });
-  const ys=RUNS.map(r=>r.yards);
-  const lo=ys.filter(y=>y<=2).length;
-  el('spread').textContent =
-    `${lo} of ${ys.length} carries gain 1.5 yards or less; the next gains ${
-      ys.find(y=>y>2).toFixed(1)}. Click any of them.`;
 }
+
+// ── playback ────────────────────────────────────────────────────────────────
+function stop(){ if(timer){clearInterval(timer);timer=null;} el('play').textContent='Play'; }
+function play(){
+  if(timer) return stop();
+  el('play').textContent='Pause';
+  if(turn>=RUNS[cur].frames.length-1) turn=0;
+  timer=setInterval(()=>{
+    if(turn>=RUNS[cur].frames.length-1){ stop(); return; }
+    turn++; draw();
+  }, 520);
+  draw();
+}
+
+el('play').onclick=play;
+el('scrub').oninput=e=>{stop();turn=+e.target.value;draw();};
 
 addEventListener('keydown',e=>{
   const n=RUNS[cur].frames.length;
-  if(e.key==='ArrowRight'){turn=Math.min(turn+1,n-1);draw();}
-  if(e.key==='ArrowLeft'){turn=Math.max(turn-1,0);draw();}
-  if(e.key==='ArrowDown'){cur=Math.min(cur+1,RUNS.length-1);turn=0;renderPicker();draw();}
-  if(e.key==='ArrowUp'){cur=Math.max(cur-1,0);turn=0;renderPicker();draw();}
+  if(e.key===' '){e.preventDefault();play();}
+  if(e.key==='ArrowRight'){stop();turn=Math.min(turn+1,n-1);draw();}
+  if(e.key==='ArrowLeft'){stop();turn=Math.max(turn-1,0);draw();}
+  if(e.key==='ArrowDown'){stop();cur=Math.min(cur+1,RUNS.length-1);turn=0;V=windowFor(RUNS[cur]);renderPicker();draw();}
+  if(e.key==='ArrowUp'){stop();cur=Math.max(cur-1,0);turn=0;V=windowFor(RUNS[cur]);renderPicker();draw();}
 });
 
-renderPicker(); draw();
+renderHist(); renderPicker(); draw();
 </script>
