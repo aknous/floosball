@@ -235,7 +235,15 @@ class PlayState:
             offenseSpeeds={r['slot']: r.get('speed', 84.0) for r in self.receivers},
             defenseSpeeds={slot: d.get('speed', 84.0)
                            for slot, d in self.defenders.items()},
-            attrs={r['slot']: r for r in self.receivers})
+            attrs={r['slot']: r for r in self.receivers},
+            # ⚠️ THE FIELD NEVER KNEW PRESS FROM OFF. `CORNER_DEPTH_BY_TECHNIQUE` and the
+            # `techniques` parameter were built and never passed from the live path, so the
+            # technique reached `coverage.py`'s separation model and nothing else -- a corner
+            # aligned identically whatever the defense called. Same fault as `passRush` and
+            # `coverage` before it: a decision the scheme makes, with nobody listening.
+            techniques={slot: d.get('technique') for slot, d in self.defenders.items()
+                        if d.get('technique')},
+            defAttrs={slot: d for slot, d in self.defenders.items()})
         # ⚠️ THE RUSH'S OWN RATINGS HAVE TO REACH THE FIELD, or the front the caller
         # described is not the front that plays. The field aligned its line at a default
         # 80 whatever `defense['rushers']` said, so a great pass rush and a poor one

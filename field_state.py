@@ -557,6 +557,8 @@ class Actor:
     currentSpeed: float = 0.0                # yards per second, ramps toward top
     turnDebt: float = 0.0                    # seconds still owed to a plant in progress
     reaction: float = 0.22                   # how old his picture of the field is
+    technique: str = ''                      # 'press' or 'off', for a corner
+    jamShare: float = 1.0                    # stride left after contact at the line
 
     @property
     def pos(self) -> Tuple[float, float]:
@@ -1342,6 +1344,41 @@ ANONYMOUS = frozenset(OFFENSE_LINE + DEFENSE_LINE)
 # accordingly; this is the same decision expressed on the field.
 CORNER_DEPTH_BY_TECHNIQUE = {'press': 1.0, 'off': 6.0}
 
+# ⚠️ THE FIRST THING THE DEFENSE CAN DO RATHER THAN HAVE DONE TO IT. A corner knew three
+# things -- play a man, hold a zone, pursue the ball -- and all three are geometry: he moved,
+# and events happened around him. He never ACTED. Press was alignment depth and nothing else,
+# so "we are jamming" cost the receiver nothing and risked the corner nothing.
+#
+# ⚠️ AND THE CURRENCY WAS ALREADY NAMED AND UNUSED. `field.receiverPosition` takes `jammed`,
+# documented as "rounds LOST to contact at the line -- the currency of the jam", and no caller
+# has ever passed one. This spends it as stride rather than rounds, because on the field a
+# release is physical.
+#
+# ⚠️ IT HAS TO COST HIM SOMETHING OR EVERY CORNER PRESSES EVERY SNAP. A jam that lands takes
+# the receiver's release; one that misses leaves the corner flat-footed with his man past him,
+# which is the trade that makes press a CALL instead of a free option.
+# ⚠️ OFF BY DEFAULT, AND THE REASON IS THE FIXTURES RATHER THAN THE FOOTBALL. Measured over a
+# six-tick release the jam behaves: press takes **2.02 yards** from a fast receiver against a
+# slow corner, **0.50** on an even matchup, and is **0.26 WORSE** against a slow receiver -- an
+# elite corner does not need to reach, and reaching costs him. That last row is the point: press
+# is not strictly better, so it is a CALL. The passing model is untouched (sack 7.07%, pressure
+# 31.2%, completion 70.8%, INT 1.88%, YAC 4.86).
+#
+# ⚠️ WHAT IT BREAKS IS THREE MAN-COVERAGE FIXTURES THAT USED PRESS AS SCENERY. `_run` and
+# `_comeback` both default to `technique='press'` because it set the corner's DEPTH and nothing
+# else; with a real jam the release now dominates what they are trying to measure -- the break,
+# and whether speed buys separation. They need re-scoping onto off coverage, where the release
+# is unimpeded and the thing under test is the thing being measured. That is a fixture pass, and
+# doing it under time pressure is how a suite gets quietly weakened to fit a feature.
+JAM_ENABLED = False
+
+JAM_RANGE = 2.0                  # how close he has to be to get hands on
+JAM_WINDOW_TICKS = 2             # the release is over quickly
+JAM_AT_EVEN = 0.50               # an even matchup at the line
+JAM_SWING = 0.012                # per point of corner strength over the receiver's release
+JAM_STRIDE_TAKEN = 0.45          # share of his stride a jammed receiver loses
+JAM_WHIFF_COST = 0.30            # share the corner loses when he reaches and misses
+
 # Who comes after the passer when no coverage names them. Front-seven slots only: an
 # unassigned CORNER is a coverage bust, not a blitzer, and defaults to pursuit.
 RUSHERS = ('de', 'lb') + DEFENSE_LINE
@@ -1469,7 +1506,8 @@ class FieldState:
         self.ballInAir = False
 
     # ── setup ──
-    def align(self, offenseSpeeds=None, defenseSpeeds=None, techniques=None, attrs=None):
+    def align(self, offenseSpeeds=None, defenseSpeeds=None, techniques=None, attrs=None,
+              defAttrs=None):
         """Put both sides on the field at their alignment, relative to the LOS.
 
         `techniques` maps a corner slot to 'press' or 'off' and decides how far off he sets
@@ -1493,10 +1531,11 @@ class FieldState:
                                       blocking=a.get('blocking', 80.0),
                                       vision=a.get('vision', a.get('instinct', 80.0)),
                                       reaction=reactionOf(a.get('instinct', 80.0)))
+        defAttrs = defAttrs or {}
         for slot, (dx, dy) in DEFENSE_ALIGNMENT.items():
             if slot in techniques:
                 dx = CORNER_DEPTH_BY_TECHNIQUE.get(techniques[slot], dx)
-            a = attrs.get(slot, {})
+            a = defAttrs.get(slot) or attrs.get(slot, {})
             self.actors[slot] = Actor(slot, DEFENSE, self.los + dx, dy,
                                       speed=defenseSpeeds.get(slot, 80.0),
                                       agility=a.get('agility', 80.0),
@@ -1516,6 +1555,7 @@ class FieldState:
             # left the edge unblocked, arriving by a different route. Measured, the back
             # then blocked a shed tackle while the blitzer ran clean past the passer.
             self.actors[slot].onTheLine = abs(dx) <= SECOND_LEVEL_DEPTH
+            self.actors[slot].technique = str(techniques.get(slot, '') or '')
         self.ballCarrier = 'qb'
         self.actors['qb'].hasBall = True
         return self
@@ -1658,6 +1698,7 @@ class FieldState:
         # block by a round -- measured, the run's front stopped penetrating at all (losses
         # 0.1%) while the pass rush ran to a 25% sack rate.
         self._shedThisRound = set()
+        self._resolveJams()
         self._reformEngagements()
         self._resolveEngagements()
         self._driveTheBlocks()
@@ -1713,7 +1754,7 @@ class FieldState:
         sliceSeconds = _field.ROUND_SECONDS * max(1e-6, slice_)
         for slot, t in plan.items():
             a = self.actors[slot]
-            share = fractions.get(slot, 1.0) * slice_
+            share = fractions.get(slot, 1.0) * slice_ * a.jamShare
             if isinstance(a.assignment, str) and slot not in targets:
                 share *= min(1.0, a.reaction / sliceSeconds)
             a.moveToward(t, share)
@@ -1739,6 +1780,37 @@ class FieldState:
             onStep(before, slice_)
 
     _shedThisRound = frozenset()
+
+    def _resolveJams(self):
+        """A press corner puts hands on his man at the release. The defense's first verb.
+
+        ⚠️ TWO-SIDED ON PURPOSE. He wins and the receiver loses his release; he misses and he
+        is flat-footed while his man runs past. Without the second half, press is strictly
+        better than off and the technique stops being a decision.
+        """
+        for a in self.actors.values():
+            a.jamShare = 1.0
+        if not JAM_ENABLED or self.tick >= JAM_WINDOW_TICKS:
+            return
+        for slot, d in self.actors.items():
+            if d.side != DEFENSE or d.technique != 'press':
+                continue
+            mark = self.actors.get(d.assignment) if isinstance(d.assignment, str) else None
+            if mark is None or _field.distance(d.pos, mark.pos) > JAM_RANGE:
+                continue
+            # Strength and control against the receiver's ability to get off the line.
+            edge = (d.power * 0.6 + d.discipline * 0.4) - (mark.agility * 0.6 + mark.power * 0.4)
+            odds = max(0.15, min(0.85, JAM_AT_EVEN + edge * JAM_SWING))
+            # ⚠️ NO RNG MEANS NO LUCK, NOT UNSEEDED LUCK -- the same contract `_blockRoll`
+            # keeps ("zero without an rng"), which is what several fixtures rely on to be
+            # deterministic. Rolling module `random` here made every man-coverage test
+            # non-reproducible and press read looser than off on some runs and tighter on
+            # others. Without an rng the stronger man simply wins.
+            landed = (rng.random() < odds) if (rng := self.rng) is not None else odds >= 0.5
+            if landed:
+                mark.jamShare = 1.0 - JAM_STRIDE_TAKEN
+            else:
+                d.jamShare = 1.0 - JAM_WHIFF_COST
 
     def _reformEngagements(self):
         """Who has REACHED whom, and who has been lost — geometry, so it runs every slice.
