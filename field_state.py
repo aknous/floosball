@@ -223,8 +223,9 @@ class RunRoute(Objective):
                 return (field.los + depth, self.stemY)
             self.brokeOn = rnd
         inside = -1.0 if self.stemY > 0 else 1.0
+        brk = spec.get('break')
         lateral = {'out': -inside, 'in': inside, 'across': inside * 1.4,
-                   'back': 0.0, 'straight': 0.0}.get(spec.get('break'), 0.0)
+                   'back': -inside * ROUTE_BACK_LATERAL, 'straight': 0.0}.get(brk, 0.0)
         breakY = self.stemY + lateral * self.breakYards
         beyond = max(0, rnd - self.brokeOn)
         # ⚠️ `TIER_YARDS` ALREADY MEANS "WHERE THE BALL IS CAUGHT", so depth gained after
@@ -234,9 +235,29 @@ class RunRoute(Objective):
         # itself implied 8.3, so the whole gap was routes running past their own depth.
         # A dig works ACROSS the field; it does not keep climbing. `straight` keeps most of
         # it, because a go route genuinely does keep running.
-        carry = depth + beyond * _field.yardsPerRound(a.speed) * {
-            'straight': 0.55, 'in': 0.16, 'out': 0.11, 'across': 0.11, 'back': 0.0
-        }.get(spec.get('break'), 0.15)
+        # ⚠️ A `back` ROUTE HAS TO ACTUALLY COME BACK, AND FOR A LONG TIME IT DID NOT. The
+        # table gave it lateral 0.0 and post-break carry 0.0, so `comeback`, `curl`, `hitch`
+        # and `screen` -- four routes whose entire identity is returning to the ball -- all
+        # resolved as "run to the break point and stand there". Traced on a comeback, the
+        # receiver went 1.1, 4.3, 9.8, 16.3, 17.0, 17.0 and simply stopped.
+        #
+        # ⚠️ THAT IS WHY NO COVERAGE MODEL COULD EVER BE BEATEN. A defender cannot be beaten by
+        # a break that does not happen, so three separate builds of the reaction mechanism all
+        # measured flat against it -- and `coverage.py`'s hand-tuned `BREAK_SEPARATION`, whose
+        # own comment says it "stands in for" the turn cost, supplied as a constant the
+        # separation the geometry was supposed to earn. Nothing downstream ever noticed.
+        #
+        # ⚠️ HE WORKS BACK A BOUNDED DISTANCE AND THEN WAITS. Letting the return grow with
+        # `beyond` the way the forward routes do would walk him into his own backfield; a
+        # comeback returns about four yards to the ball and sits down in front of the corner.
+        # Scaled by depth so a hitch does not retreat as far as a deep comeback does.
+        if brk == 'back':
+            room = min(ROUTE_BACK_YARDS, depth * ROUTE_BACK_DEPTH_SHARE)
+            carry = depth - min(room, beyond * _field.yardsPerRound(a.speed) * ROUTE_BACK_RATE)
+        else:
+            carry = depth + beyond * _field.yardsPerRound(a.speed) * {
+                'straight': 0.55, 'in': 0.16, 'out': 0.11, 'across': 0.11
+            }.get(brk, 0.15)
         return (field.los + carry, breakY)
 
 
@@ -871,6 +892,10 @@ MAN_CUSHION_YARDS = 1.5
 ANTICIPATION_FRACTION = 0.45
 
 
+ROUTE_BACK_YARDS = 4.0           # how far a comeback works back toward the passer
+ROUTE_BACK_DEPTH_SHARE = 0.35    # ...scaled by the route's own depth, so a hitch returns less
+ROUTE_BACK_RATE = 0.55           # how quickly he covers that ground once he has turned
+ROUTE_BACK_LATERAL = 0.40        # and he works back toward the boundary, not straight down it
 MAN_LEVERAGE_YARDS = 1.0         # how far to one side he shades when he has leverage
 MAN_DECLARED_SPEED = 1.5         # yd/s below which a receiver has not told him anything yet
 
