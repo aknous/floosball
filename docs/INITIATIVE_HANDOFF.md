@@ -547,6 +547,51 @@ stops cluttering the box gives the carrier full stride through it; at cushion 10
 i.e. everyone who beats him scores. The interaction is real and unsolved: the deep man is both
 the last tackler AND part of the traffic the carrier reads.
 
+### FACING — a player has hips now, and agility finally decides a break
+
+⚠️ **AN ACTOR CARRIED A VELOCITY AND NO ORIENTATION, SO RUNNING BACKWARDS DID NOT EXIST.** A
+corner in off coverage glided in reverse at full sprint, a defender who guessed wrong paid an
+instantaneous multiplier and was whole again the next step, and **agility could not decide a
+route break because there was no hip flip to be slow at** — measured, corner agility 95 / 80 /
+65 all gave up an identical 3.87 yards.
+
+**Built**: `Actor.fx/fy`, `facingFactor` (100% forward, **60% lateral, 45% backward**),
+`turnRateOf` (a 180° flip takes **0.40s at agility 95 against 0.67s at 65**). Facing caps his
+TOP SPEED rather than scaling the step, so acceleration still composes.
+
+⚠️ **IT REPLACES THE INSTANTANEOUS TURN PENALTY RATHER THAN STACKING ON IT.**
+`speedKeptThroughTurn` and `secondsLostToTurn` modelled the same physics as a one-off charge;
+keeping both charges the same reversal twice. The cost is not a moment — it is every step spent
+pointed the wrong way, and it ends when the hips catch up.
+
+⚠️ **AND ON ITS OWN IT SELF-RESOLVED IN ONE TICK, WHICH IS THE HALF THAT MATTERS.** Slaved to
+the direction of travel, a defender told to run backwards simply turns round and sprints; the
+reversal cost bound for exactly one tick and vanished. Verified at the unit level: the cap does
+bind (a reversal tops out at 3.9 = 0.45 × 8.6) and agility does decide recovery (7.1 vs 6.4 on
+the next tick) — but nothing held him square.
+
+**So `Objective.facing()` was added.** An objective can request a facing; otherwise hips follow
+the feet. `CoverMan` keeps his eyes on his man and **decides when to turn and run** — he holds
+his hips while he can afford to, and flips once the receiver is close to outrunning a backpedal.
+⚠️ **THAT FLIP IS THE DECISION A DOUBLE MOVE PUNISHES**, and it is the first genuinely two-sided
+choice the defence has ever had.
+
+**Result — agility decides a break for the first time:**
+
+| corner agility | separation given up, one tick after the break |
+|---|---|
+| 95 | **1.09 yd** |
+| 80 | 1.15 |
+| 65 | **1.21** |
+
+⚠️ **BUT COVERAGE STILL CANNOT BE MEASURED HONESTLY, AND THAT IS NOW THE BLOCKER.** Raw
+separation conflates two opposite things: a corner sitting at exactly `MAN_CUSHION_YARDS` is
+covering *correctly*, and reads identically to one beaten by the same distance. Every reaction
+measurement in this file has been distorted by it — the instinct row above still comes out
+inverted (1.50 / 1.15 / 1.15) purely because 1.50 IS the cushion. **Build a real coverage metric
+before another reaction pass**: signed depth relative to the ball's approach, or openness at the
+catch point, never `hypot`.
+
 ### `CoverMan` IS BUILT — AND IT FOUND WHY COVERAGE COULD NEVER BE BEATEN
 
 Man coverage is now a real objective (`CoverMan`) with state, per `docs/ACTOR_MODEL.md`,

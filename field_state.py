@@ -90,6 +90,37 @@ def accelerationOf(agility: float, power: float) -> float:
 #
 # ⚠️ THE DEFENDER PAYS IT TOO, and that is where the separation comes from. He is reacting
 # rather than initiating, so he turns a beat later — the receiver knows where he is going.
+# ⚠️ A PLAYER HAS HIPS, AND WITHOUT THEM REVERSING IS FREE. Until this an Actor carried a
+# velocity and no orientation, so "running backwards" did not exist as a concept: a corner in
+# off coverage glided in reverse at full sprint speed, a defender who guessed wrong paid only an
+# instantaneous multiplier and was whole again the next step, and AGILITY could not decide a
+# route break because there was no hip flip to be slow at. Measured on a comeback, corner
+# agility 95 / 80 / 65 all gave up an identical 3.87 yards.
+#
+# ⚠️ IT REPLACES THE INSTANTANEOUS TURN PENALTY RATHER THAN STACKING ON IT. `speedKeptThroughTurn`
+# and `secondsLostToTurn` were modelling the same physics with a one-off charge; keeping both
+# charges the same reversal twice. Facing is the honest version -- the cost is not a moment, it
+# is every step you spend pointed the wrong way, and it ends when your hips catch up.
+FACING_BACKWARD = 0.45           # share of top speed running at his own goal line
+FACING_LATERAL = 0.60            # ...and shuffling square
+FACING_EXP = 1.9                 # shapes the curve between them (derived, see facingFactor)
+FACING_TURN_DEG = 360.0          # degrees a second he can rotate his hips, at agility 80
+FACING_TURN_SWING = 6.0          # ...per point of agility either side of it
+
+
+def facingFactor(cosAngle: float) -> float:
+    """How much of his top speed he gets, pointed this far off where he wants to go."""
+    t = max(0.0, min(1.0, (cosAngle + 1.0) * 0.5))
+    return FACING_BACKWARD + (1.0 - FACING_BACKWARD) * (t ** FACING_EXP)
+
+
+def turnRateOf(agility: float) -> float:
+    """Radians per second his hips come round."""
+    import math as _m
+    deg = FACING_TURN_DEG + (float(agility) - 80.0) * FACING_TURN_SWING
+    return max(60.0, deg) * _m.pi / 180.0
+
+
 TURN_SPEED_KEPT_AT_PIVOT = 0.55   # share of speed kept through a 90-degree cut, at agility 80
 TURN_AGILITY_SWING = 0.010
 TURN_PIVOT = 80.0
@@ -155,6 +186,17 @@ class Objective:
     answer, not a failure: a quarterback who has reached the top of his drop is set, and a
     blocker who is already in the right place should not drift.
     """
+    def facing(self, a, field, at):
+        """Which way he wants his hips pointed, or None to just face where he is going.
+
+        ⚠️ THIS IS WHAT BACKPEDALLING IS, AND WITHOUT IT FACING SELF-RESOLVES IN ONE TICK.
+        Slaved to the direction of travel, a defender told to run backwards simply turns round
+        and sprints -- measured, the reversal cost bound for exactly one tick and was gone.
+        A corner in coverage does not do that: he keeps his eyes on his man and gives up speed
+        for it, and the moment he has to TURN AND RUN is a real decision he can be beaten on.
+        """
+        return None
+
     def target(self, a, field, at):
         return None
 
@@ -762,6 +804,9 @@ class Actor:
     # while a corner alone was penalised for having human reflexes.
     sinceDecision: float = 99.0
     heldTarget: Optional[Tuple[float, float]] = None
+    faceWant: Optional[Tuple[float, float]] = None   # a facing his objective asked for
+    fx: float = 1.0                          # the way his hips are pointed, a unit vector
+    fy: float = 0.0
     vxs: float = 0.0                         # velocity in yards per SECOND (see `moveToward`)
     vys: float = 0.0                    # seconds still owed to a plant in progress
     reaction: float = 0.22                   # how old his picture of the field is
@@ -792,7 +837,13 @@ class Actor:
             return 0.0
         # What the turn costs: the angle between where he was going and where he now must.
         seconds = _field.ROUND_SECONDS * max(0.0, fraction)
-        if self.currentSpeed > 0.1 and (abs(self.vx) > 1e-6 or abs(self.vy) > 1e-6):
+        ux, uy = dx / d, dy / d
+        # ⚠️ FACING SCALES THE CEILING, NOT THE STEP. Capping his TOP SPEED while his hips are
+        # wrong means acceleration still behaves -- he is not teleported slower, he simply
+        # cannot get going until he is turned -- and it composes with `advance` instead of
+        # fighting it.
+        cap = self.topSpeed * facingFactor(self.fx * ux + self.fy * uy)
+        if False:
             prev = _m.atan2(self.vy, self.vx)
             want = _m.atan2(dy, dx)
             turn = abs((want - prev + _m.pi) % (2 * _m.pi) - _m.pi)
@@ -819,7 +870,18 @@ class Actor:
         seconds -= pay
         self.turnDebt -= pay
         accel = accelerationOf(self.agility, self.power)
-        step, self.currentSpeed = advance(self.currentSpeed, accel, self.topSpeed, seconds)
+        if self.currentSpeed > cap:
+            self.currentSpeed = cap          # he cannot hold sprint speed sideways or backwards
+        step, self.currentSpeed = advance(self.currentSpeed, accel, cap, seconds)
+        # His hips come round toward where he WANTS them, at a rate his agility sets -- which
+        # is where he is going unless his objective asked for something else.
+        fa = _m.atan2(self.fy, self.fx)
+        wx, wy = (self.faceWant or (ux, uy))
+        wa = _m.atan2(wy, wx)
+        diff = (wa - fa + _m.pi) % (2 * _m.pi) - _m.pi
+        allowed = turnRateOf(self.agility) * seconds
+        fa += max(-allowed, min(allowed, diff))
+        self.fx, self.fy = _m.cos(fa), _m.sin(fa)
         move = min(step, d)
         ox, oy = self.x, self.y
         self.x += dx / d * move
@@ -896,6 +958,7 @@ ROUTE_BACK_YARDS = 4.0           # how far a comeback works back toward the pass
 ROUTE_BACK_DEPTH_SHARE = 0.35    # ...scaled by the route's own depth, so a hitch returns less
 ROUTE_BACK_RATE = 0.55           # how quickly he covers that ground once he has turned
 ROUTE_BACK_LATERAL = 0.40        # and he works back toward the boundary, not straight down it
+COVER_FLIP_MARGIN = 0.95         # how close to outrunning his backpedal before he turns
 MAN_LEVERAGE_YARDS = 1.0         # how far to one side he shades when he has leverage
 MAN_DECLARED_SPEED = 1.5         # yd/s below which a receiver has not told him anything yet
 
@@ -933,9 +996,32 @@ class CoverMan(Objective):
     cushion: float = MAN_CUSHION_YARDS
     phase: str = 'cover'
     heading: Tuple[float, float] = (1.0, 0.0)
+    turned: bool = False             # has he given up his eyes and turned to run
 
     def intent(self, a, field) -> str:
-        return self.phase
+        return 'run' if self.turned else self.phase
+
+    def facing(self, a, field, at):
+        """Eyes on his man -- until his man is running away faster than he can backpedal.
+
+        ⚠️ THE FLIP IS THE DECISION, AND IT IS THE ONE A DOUBLE MOVE PUNISHES. Backpedalling
+        keeps him square to the route so a break costs him nothing but a step; turning and
+        running lets him keep up vertically and means a break-back leaves him facing the wrong
+        way entirely. He holds his hips as long as he can afford to.
+        """
+        r = field.actors.get(self.mark)
+        if r is None:
+            return None
+        if self.turned:
+            return None                       # he has committed; hips follow his feet
+        mx, my = at(self.mark)
+        dx, dy = mx - a.x, my - a.y
+        n = (dx * dx + dy * dy) ** 0.5
+        # He can only stay square while his man is not outrunning a backpedal.
+        if getattr(r, 'vxs', 0.0) > a.topSpeed * FACING_BACKWARD * COVER_FLIP_MARGIN:
+            self.turned = True
+            return None
+        return (dx / n, dy / n) if n > 1e-6 else None
 
     def target(self, a, field, at):
         r = field.actors.get(self.mark)
@@ -1947,6 +2033,11 @@ class FieldState:
             # then blocked a shed tackle while the blitzer ran clean past the passer.
             self.actors[slot].onTheLine = abs(dx) <= SECOND_LEVEL_DEPTH
             self.actors[slot].technique = str(techniques.get(slot, '') or '')
+        # ⚠️ EVERYBODY STARTS POINTED AT SOMEBODY. The offence faces the end zone it is
+        # attacking; the defence faces the ball. Without this every actor defaults to facing
+        # downfield, which hands the whole defence a free 180 at the snap.
+        for a in self.actors.values():
+            a.fx, a.fy = (1.0, 0.0) if a.side == OFFENSE else (-1.0, 0.0)
         self.ballCarrier = 'qb'
         self.actors['qb'].hasBall = True
         return self
@@ -2163,8 +2254,11 @@ class FieldState:
         # already captured before anyone moves, so the decide phase reads the current field and
         # all of the latency has to live in how OFTEN he reads it, not in what he reads.
         sliceSeconds = _field.ROUND_SECONDS * max(1e-6, slice_)
+        atBefore = lambda sl: before.get(sl, self.actors[sl].pos)
         for slot, t in plan.items():
             a = self.actors[slot]
+            a.faceWant = (a.objective.facing(a, self, atBefore)
+                          if a.objective is not None else None)
             a.moveToward(t, fractions.get(slot, 1.0) * slice_ * a.jamShare)
             a.x, a.y = clampToField(a.pos)
         self._engageLeadBlocks()
