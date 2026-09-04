@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Fit engine constants against a target distribution, instead of sweeping them by hand.
+
+    .venv/bin/python tools/fit.py run                 # fit the run constants
+    .venv/bin/python tools/fit.py run --evals 400     # longer search
+    .venv/bin/python tools/fit.py run --score-only    # just score where things stand
+
+⚠️ THIS EXISTS BECAUSE HAND-SWEEPING FINDS LOCAL ANSWERS AND CALLS THEM SETTLED. A whole
+session went into `ARRIVAL_YARDS` at 1.5/1.7/1.9/2.2, then `DISRUPT_YARDS` at 2.4/2.1/1.9/1.8,
+then the block decay at 7/9/11/13 -- one axis at a time. Those three interact, so a
+one-at-a-time sweep structurally cannot see the interaction: every pass landed a value that
+fixed one number and broke another, and each fix looked like progress.
+
+⚠️ THE SEED IS FIXED DURING THE SEARCH AND HELD OUT FOR THE VERDICT. A noisy objective makes an
+optimiser chase sampling noise -- `realrun_check` records ypc varying 3.91 to 4.58 across ten
+seeds of the same build, which is larger than most of the effects being fitted. So the search
+runs on `TRAIN_SEEDS` and the result is re-scored on `HOLDOUT_SEEDS` it has never seen. A fit
+that only looks good on its training seeds is overfitted to the dice, and this reports both so
+that is visible rather than assumed.
+
+⚠️ CONSTANTS ARE SET AS MODULE ATTRIBUTES, NOT BY EDITING SOURCE. The engine reads these as
+module globals at call time, so assignment is enough and no re-import is needed. ⚠️ THE
+EXCEPTION IS A CONSTANT USED AS A DATACLASS FIELD DEFAULT (`LAST_LINE_CUSHION` is one) -- those
+are captured when the class is defined and CANNOT be fitted this way. They come out silently
+unchanged, which looks exactly like a parameter that does not matter. `_checkSettable` refuses
+those rather than letting them read as inert.
+"""
+import argparse
+import contextlib
+import io
+import math
+import random
+import statistics as st
+import sys
+import os
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+with contextlib.redirect_stdout(io.StringIO()):
+    import realrun_check as _rr                      # noqa: E402  (prints a table on import)
+import initiative as I                               # noqa: E402
+import field_state as FS                             # noqa: E402
+
+TRAIN_SEEDS = (7, 23)
+HOLDOUT_SEEDS = (3, 11, 41)
+
+
+# ── what "right" looks like ─────────────────────────────────────────────────
+# Real football, as shares of all carries. The bands are deliberately coarse: fitting a fine
+# histogram rewards matching noise, and nobody can tell a 4.2-yard run from a 4.6-yard one.
+RUN_TARGET = [
+    (-99.0,  0.0, 'loss',  0.11),
+    (  0.0,  1.0, '0-1',   0.09),
+    (  1.0,  3.0, '1-3',   0.25),
+    (  3.0,  7.0, '3-7',   0.30),
+    (  7.0, 15.0, '7-15',  0.18),
+    ( 15.0, 25.0, '15-25', 0.03),
+    ( 25.0, 999., '25+',   0.04),
+]
+RUN_TARGET_YPC = 4.26
+
+# ⚠️ THE MEAN IS A WEAK CONSTRAINT AND MUST NOT DOMINATE. `CLAUDE.md` records the sack curve
+# costing this project exactly that lesson ("TUNE AGAINST THE SPREAD, NEVER THE MEAN"), and the
+# run reproduced it: ypc read a healthy 4.26 while 66% of the yards came from 3.8% of carries.
+# The shape carries the weight; ypc is a tiebreak between shapes that fit equally well.
+YPC_WEIGHT = 0.35
+
+
+# ── the parameters ──────────────────────────────────────────────────────────
+# (module, name, low, high). Bounds are "what could be defensible", not "near where it is" --
+# a bound drawn tightly around today's value can only confirm today's value.
+RUN_PARAMS = [
+    (FS, 'MESH_SPEED_KEPT',         0.30, 1.00),
+    (FS, 'CONTEST_RADIUS',          1.20, 4.00),
+    (FS, 'TRAFFIC_SLOWEST',         0.25, 0.95),
+    (FS, 'TRAFFIC_REACH',           2.00, 9.00),
+    (FS, 'DAYLIGHT_DEVIATION_COST', 0.15, 1.40),
+    (FS, 'DAYLIGHT_CORRIDOR',       0.80, 2.60),
+    (FS, 'DRIVE_YARDS_PER_TICK',    0.40, 2.20),
+]
+
+
+def _checkSettable(params):
+    """Refuse a parameter the engine will not actually read back.
+
+    ⚠️ A CONSTANT CAPTURED AS A DATACLASS DEFAULT IS FITTED SILENTLY AND IGNORED. Assigning to
+    the module global changes nothing, every trial scores identically on that axis, and the
+    optimiser reports it as unimportant -- which is indistinguishable from a parameter that
+    genuinely does not matter, and far more dangerous, because it looks like an answer.
+    """
+    import inspect
+    bad = []
+    for mod, name, _lo, _hi in params:
+        if not hasattr(mod, name):
+            bad.append(f'{mod.__name__}.{name} does not exist')
+            continue
+        src = inspect.getsource(mod)
+        # a field default reads `something: type = NAME` inside a dataclass
+        if f'= {name}\n' in src and f'{name} = ' in src:
+            for line in src.splitlines():
+                s = line.strip()
+                if s.endswith(f'= {name}') and ':' in s.split('=')[0]:
+                    bad.append(f'{mod.__name__}.{name} is a dataclass field default '
+                               f'({s!r}) -- captured at class definition, cannot be fitted')
+    if bad:
+        raise SystemExit('  refusing to fit:\n    ' + '\n    '.join(bad))
+
+
+# ── measuring ───────────────────────────────────────────────────────────────
+def carries(seed, n):
+    rng = random.Random(seed)
+    out = []
+    for i in range(n):
+        off, dfn = _rr.carry(rng)
+        out.append(I.resolveRun(off, dfn, gap=FS.GAP_ORDER[i % 6], rng=rng)['yards'])
+    return out
+
+
+def shapeError(ys):
+    """How far this distribution is from football, plus a weak pull on the mean."""
+    n = max(1, len(ys))
+    err = 0.0
+    for lo, hi, _name, want in RUN_TARGET:
+        got = sum(1 for y in ys if lo <= y < hi) / n
+        err += (got - want) ** 2
+    ypc = st.mean(ys) if ys else 0.0
+    err += YPC_WEIGHT * ((ypc - RUN_TARGET_YPC) / RUN_TARGET_YPC) ** 2
+    return err
+
+
+def score(seeds, n):
+    return st.mean(shapeError(carries(s, n)) for s in seeds)
+
+
+def report(seeds, n, label):
+    ys = [y for s in seeds for y in carries(s, n)]
+    tot = len(ys)
+    print(f'  {label}: ypc {st.mean(ys):5.2f} (real {RUN_TARGET_YPC})   error {shapeError(ys):.4f}')
+    print(f'    {"band":>6}  {"model":>6}  {"real":>5}')
+    for lo, hi, name, want in RUN_TARGET:
+        got = 100.0 * sum(1 for y in ys if lo <= y < hi) / tot
+        print(f'    {name:>6}  {got:5.1f}%  {100*want:4.0f}%  {"#" * int(got / 2 + 0.5)}')
+
+
+# ── fitting ─────────────────────────────────────────────────────────────────
+def apply(params, values):
+    for (mod, name, _lo, _hi), v in zip(params, values):
+        setattr(mod, name, float(v))
+
+
+def snapshot(params):
+    return [getattr(mod, name) for mod, name, _lo, _hi in params]
+
+
+def fit(params, evals, n):
+    from scipy.optimize import differential_evolution
+    _checkSettable(params)
+    start = snapshot(params)
+    calls = [0]
+
+    def objective(v):
+        apply(params, v)
+        calls[0] += 1
+        s = score(TRAIN_SEEDS, n)
+        if calls[0] % 25 == 0:
+            print(f'    {calls[0]:4d} evals   best-so-far probe {s:.4f}', flush=True)
+        return s
+
+    bounds = [(lo, hi) for _mod, _name, lo, hi in params]
+    res = differential_evolution(objective, bounds, maxiter=max(1, evals // (len(params) * 5)),
+                                 popsize=5, tol=0.01, seed=1, polish=False,
+                                 init='sobol', mutation=(0.4, 1.0), recombination=0.8)
+    apply(params, res.x)
+    return start, list(res.x), res.fun
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('what', choices=['run'])
+    ap.add_argument('--evals', type=int, default=250)
+    ap.add_argument('--carries', type=int, default=400, dest='n')
+    ap.add_argument('--score-only', action='store_true')
+    a = ap.parse_args()
+
+    params = RUN_PARAMS
+    print(f'  {len(params)} parameters, {a.n} carries per seed, '
+          f'train {TRAIN_SEEDS} / holdout {HOLDOUT_SEEDS}\n')
+    report(HOLDOUT_SEEDS, a.n, 'BEFORE (holdout)')
+    if a.score_only:
+        return
+
+    print(f'\n  fitting ({a.evals} evaluations)...', flush=True)
+    start, best, trainErr = fit(params, a.evals, a.n)
+    holdErr = score(HOLDOUT_SEEDS, a.n)
+
+    print(f'\n  train error {trainErr:.4f}   holdout error {holdErr:.4f}'
+          f'   ({"generalises" if holdErr < trainErr * 1.5 else "OVERFITTED — do not ship"})\n')
+    print(f'  {"parameter":>26}  {"was":>7}  {"fitted":>7}')
+    for (mod, name, lo, hi), s, b in zip(params, start, best):
+        edge = '  <- AT BOUND' if abs(b - lo) < 1e-6 or abs(b - hi) < 1e-6 else ''
+        print(f'  {name:>26}  {s:7.3f}  {b:7.3f}{edge}')
+    print()
+    report(HOLDOUT_SEEDS, a.n, 'AFTER  (holdout)')
+    print('\n  ⚠️ nothing was written to disk. Copy the values across deliberately.')
+
+
+if __name__ == '__main__':
+    main()
