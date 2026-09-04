@@ -683,50 +683,48 @@ than the third. Small, but it is an ordering guarantee.
 `advance`), which is the coarse-sampling fault living in the instrument. It happened to agree at
 n=1. Anything read from it at a finer setting needs closest-approach first.
 
-## 3l. The decide-do-react design, and the one thing that killed the first build of it
+## 3l. Decide-do-react — LANDED, and what it cost to find the right shape
 
-⚠️ **THE OWNER'S MODEL IS RIGHT AND IS ALREADY MOSTLY WHAT EXISTS** (2026-09-03): every player
-an actor with an objective and attributes; plays sliced into ticks; each tick everyone moves
-and/or acts; **actions and reactions resolved SEPARATELY — decide, do, then react.** The per-tick
-order is already `plan targets from a frozen snapshot → everyone moves simultaneously → contact,
-engagements and initiative-ordered actions`. Movement is free and simultaneous by design.
+⚠️ **THE OWNER'S MODEL IS WHAT THE ENGINE ALREADY DOES** (2026-09-03): every player an actor with
+an objective and attributes; plays sliced into ticks; each tick everyone moves and/or acts;
+**actions and reactions resolved SEPARATELY — decide, do, then react.** The per-tick order is
+`plan targets from a snapshot → everyone moves simultaneously → contact, engagements and
+initiative-ordered actions`. Movement is free and simultaneous by design.
 
-⚠️ **AND IT DISSOLVES THE REACTION PROBLEM IN THEORY.** In a decide-do-react loop the reaction
-lag is EMERGENT: a player decides at the top of a tick from the world as it was, so his lag IS
-how far back he reads. You do not model it on top — you set the tick at reaction scale and read a
-delayed snapshot. That makes it sampling-invariant by construction, which the early/late split
-never was.
+⚠️ **AND THE EARLY/LATE SPLIT IS THE DECIDE AND REACT HALVES OF A STEP** — not a hack, which is
+what two builds assumed and both were wrong. `early` is the share a man spends committed to what
+he planned; the rest he spends on what actually happened. **Where that line falls IS his reaction
+time**, which is why making it per-player is the entire change.
 
-**Built on that basis, and REVERTED:**
-
-- **Per-player reaction as a real observation delay.** `Actor.reaction` from `reactionOf(instinct)`
-  — 0.16s at instinct 100, 0.32s at 60, neutral 0.24s against the old flat 0.22. A short position
-  history on the field; each actor decides from the snapshot at his own latency. ⚠️ This is what
-  makes `instinct` do work it has never done: it decided where a defender AIMED and nothing about
-  how fast he responded, so "he was late" could not happen to one man and not another.
+**LANDED:**
+- **`reactionOf(instinct)`** — 0.16s at 100, 0.32s at 60, 0.24s at the neutral 80 against the old
+  flat 0.22. Measured on a comeback: the break gains **+0.75 against a sharp corner, +1.19
+  average, +1.67 against a poor one**. `instinct` decided where a defender AIMED and nothing
+  about how fast he responded; "he was late" could not happen to one man and not another.
 - **Initiative on the contest.** `contestCarrier` looped `field.actors.items()`, so with three
-  defenders able to reach the carrier, **dict insertion order picked who got the attempt** — an
-  arbitrary ordering sitting exactly where the turn economy should work. Ordered by ARRIVAL now
-  (`closestApproach` already returns it), instinct breaking ties.
-- **`ANTICIPATION_FRACTION` multiplies a per-slice velocity**, so anticipation shrank 3x with the
-  sampling rate — a defender stopped playing the destination and started chasing the spot. It is a
-  TIME, like the lag it pairs with.
-- The early/late split deleted, tick at reaction scale (n=3).
+  defenders able to reach the carrier **dict insertion order picked who got the attempt**.
+  Ordered by ARRIVAL now (`closestApproach` already returns it), instinct breaking ties.
 
-⚠️ **AND HERE IS WHY IT FAILED — THE SINGLE MOST USEFUL THING IN THIS SECTION.** With the split
-gone, man coverage broke at **EVERY tick length, n=1 through n=4** (4-5 failures), all one
-symptom: the defender is stranded on a break. **The late read was not a sub-tick hack. It IS the
-react phase.** Look at what it did: it moved the defender toward `(lateX, mark.y)` — his man's
-**TRUE current lateral position, with no anticipation** — after everyone had moved. The decide
-phase anticipates; the late read corrected against what actually happened. Deleting it left the
-defender permanently over-anticipating laterally, which is exactly the break failure.
+⚠️ **TWO WRONG SHAPES, BOTH BUILT AND BOTH REVERTED — do not repeat either:**
+- **Deleting the split**, on the theory that lag is emergent from a decide-do-react loop. It broke
+  man coverage at **EVERY tick length, n=1 through n=4**, one symptom: the defender stranded on a
+  break. The late read moves him toward his man's **TRUE current lateral position with no
+  anticipation**, after everyone has moved. The decide phase anticipates *because* the react phase
+  corrects; remove the correction and the over-anticipation is all that is left.
+- **A delayed snapshot per player, on top of the split.** `before` is captured BEFORE anyone
+  moves, so the decide phase already reads the current field and all the lag lives in the split.
+  A second channel double-charges: every defender became later than he had ever been, **pursuit
+  fell apart and house calls went 3.2% to 6.0%** — with every suite still green, which is the
+  part worth remembering.
 
-⚠️ **SO THE NEXT BUILD KEEPS BOTH, AND NAMES THEM PROPERLY**: decide from your own delayed
-snapshot (the lag), move, then REACT against the true field (the correction). That is the owner's
-three phases exactly, and the existing `early`/`rest` numbers are the split between executing and
-reacting rather than a lag device. ⚠️ Do NOT try to re-derive man coverage by sweeping constants
-first — `ANTICIPATION_SECONDS` (0.34 → 0.05) and lateral `ANTICIPATION_FRACTION` (0.45 → 0.0)
-were both swept and neither reaches it, because the missing piece is a PHASE, not a number.
+⚠️ **KNOWN SCOPE: MAN COVERAGE ONLY.** The react half is written for a defender with a MAN
+assignment, so a zone defender and anyone on an objective (pursuit, the rush) still respond
+instantly. That is why a zone fixture cannot tell a sharp safety from a poor one, and it is the
+next extension — each needs its own react step before reaction can reach it.
+
+⚠️ **AND SWEEPING CONSTANTS DOES NOT REACH ANY OF THIS.** `ANTICIPATION_SECONDS` (0.34 → 0.05) and
+lateral `ANTICIPATION_FRACTION` (0.45 → 0.0) were both swept to zero against the broken build and
+neither helps, because what was missing was a PHASE.
 
 ## 3c. How to measure it, because the instruments lie in specific ways
 
