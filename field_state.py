@@ -975,6 +975,73 @@ ROUTE_BACK_LATERAL = 0.40        # and he works back toward the boundary, not st
 # ⚠️ SO OPENNESS IS SPACE HE WAS NOT ENTITLED TO. A defender is allowed his cushion; anything
 # beyond it is separation the receiver created. That needs no throw, no lane and no side, it is
 # zero when coverage is correct at any depth, and it grows only when a man actually gets away.
+# ── drag: a body in the way costs you ground ────────────────────────────────
+# ⚠️ EVERY PLAYER MOVED AS THOUGH THE OTHER TWENTY-ONE WERE NOT THERE. Only the ball carrier
+# was ever slowed by traffic (`trafficFraction`, passed as `fractions={'rb': ...}`); the five
+# linemen and four rushers who are supposed to BE the obstacle passed straight through each
+# other. That is why the line resolved in a single instant and why the run distribution piled
+# up at 0-1 yards with nothing in between -- there was no line, only a row of dots.
+#
+# ⚠️ DIRECTIONAL, AND THAT IS NOT A DETAIL. Drag applies only to bodies AHEAD of where he is
+# going, never behind or beside. A symmetric push is the documented deadlock: two men near each
+# other both freeze, and a beaten defender can never disengage. See `docs/STEERING_NOTES.md`.
+#
+# ⚠️ A PRODUCT, NOT A SUM. Costs compose multiplicatively so a crowd is worse than one man
+# while the result stays bounded in (0, 1] -- summing lets a pile drive the fraction negative
+# and a player run backwards out of a scrum.
+#
+# ⚠️ AND SOMEBODY WHOSE JOB IS TO IMPEDE YOU COSTS MORE. A blocker is not scenery that happens
+# to be in the way; being in the way IS his objective, and `DRAG_ACTIVE` is the difference
+# between a body and a block.
+DRAG_ENABLED = True
+DRAG_REACH = 2.6                 # yards ahead of him a body still costs anything
+DRAG_WIDTH = 1.5                 # ...and how far off his line it has to be to stop mattering
+DRAG_MAX = 0.45                  # most one body directly in his path can take
+DRAG_ACTIVE = 1.7                # multiplier for someone actively trying to impede him
+DRAG_FLOOR = 0.15                # he is never fully pinned by traffic alone
+
+
+def _impeding(a, other) -> bool:
+    """Is this man's JOB to be in that man's way, right now."""
+    o = other.objective
+    if o is None:
+        return False
+    if other.side == a.side:
+        return False
+    return isinstance(o, (RunBlock, PassBlock, LeadBlock, ProtectPocket))
+
+
+def dragOn(field, a, heading) -> float:
+    """Share of his stride he keeps, given the bodies in front of him. 1.0 is clear."""
+    if not DRAG_ENABLED:
+        return 1.0
+    ux, uy = heading
+    n = (ux * ux + uy * uy) ** 0.5
+    if n < 1e-9:
+        return 1.0
+    ux, uy = ux / n, uy / n
+    keep = 1.0
+    for other in field.actors.values():
+        if other is a:
+            continue
+        dx, dy = other.x - a.x, other.y - a.y
+        along = dx * ux + dy * uy
+        if along <= 0.0 or along > DRAG_REACH:
+            continue                               # behind him, or too far to matter yet
+        off = abs(-dx * uy + dy * ux)
+        if off > DRAG_WIDTH:
+            continue                               # not on his line
+        near = (1.0 - along / DRAG_REACH) * (1.0 - off / DRAG_WIDTH)
+        cost = DRAG_MAX * near
+        # ⚠️ MASS IS POWER. A back squeezes past a corner far more easily than past a tackle,
+        # and without this a hole is worth the same whoever is standing in it.
+        cost *= 0.6 + 0.4 * (float(other.power) / 80.0)
+        if _impeding(a, other):
+            cost *= DRAG_ACTIVE
+        keep *= max(0.0, 1.0 - min(0.95, cost))
+    return max(DRAG_FLOOR, keep)
+
+
 def openness(field, receiver: str, defender: str, cushion: float = None) -> Optional[float]:
     """Yards of space beyond the cushion a defender is entitled to. Zero means covered."""
     r = field.get(receiver)
@@ -2286,7 +2353,13 @@ class FieldState:
             a = self.actors[slot]
             a.faceWant = (a.objective.facing(a, self, atBefore)
                           if a.objective is not None else None)
-            a.moveToward(t, fractions.get(slot, 1.0) * slice_ * a.jamShare)
+            # ⚠️ DRAG IS A PROPERTY OF MOVING, NOT A FAVOUR GRANTED TO ONE SLOT. `fractions`
+            # stays as an explicit override so a caller can still pin a single player, but
+            # nobody has to opt in to being obstructed by the other twenty-one.
+            share = fractions.get(slot)
+            if share is None:
+                share = dragOn(self, a, (t[0] - a.x, t[1] - a.y))
+            a.moveToward(t, share * slice_ * a.jamShare)
             a.x, a.y = clampToField(a.pos)
         self._engageLeadBlocks()
         if onStep is not None:

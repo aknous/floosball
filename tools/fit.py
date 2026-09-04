@@ -82,6 +82,11 @@ RUN_PARAMS = [
     (FS, 'STEER_DANGER_WEIGHT',     0.10, 1.10),
     (FS, 'STEER_LOOKAHEAD',         0.60, 3.00),
     (FS, 'STEER_MOMENTUM',          0.00, 0.90),
+    # drag -- how much a body in the way costs, and how far its influence reaches
+    (FS, 'DRAG_REACH',              1.20, 5.00),
+    (FS, 'DRAG_WIDTH',              0.80, 2.60),
+    (FS, 'DRAG_MAX',                0.10, 0.75),
+    (FS, 'DRAG_ACTIVE',             1.00, 2.60),
 ]
 
 

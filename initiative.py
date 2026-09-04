@@ -552,7 +552,12 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
         # ⚠️ HE RUNS AT WHAT THE LANE ALLOWS. `advance` takes a per-slot movement share;
         # without it the carrier covers his full stride through a crowd, which is what made
         # every carry land on the same handful of depths.
-        field.advance(fractions={'rb': _fs.trafficFraction(field, rb)}, onStep=_contest)
+        # ⚠️ THE CARRIER USES THE SAME DRAG AS EVERYONE ELSE NOW. Passing his own
+        # `trafficFraction` here OVERRODE it -- so the one player the old lane model covered was
+        # the one player excluded from the general one, and the two were measuring different
+        # things about the same crowd. `fractions` remains an override for a caller that really
+        # does want to pin a single player; nothing in the live path does.
+        field.advance(onStep=_contest)
         if observer is not None:
             observer(field, 'tick')
         # The depth he reached under his own steam, banked the moment he clears the front so
