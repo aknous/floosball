@@ -547,6 +547,46 @@ stops cluttering the box gives the carrier full stride through it; at cushion 10
 i.e. everyone who beats him scores. The interaction is real and unsolved: the deep man is both
 the last tackler AND part of the traffic the carrier reads.
 
+### ⚠️ SPEED AND ACCELERATION ARE NOW ANCHORED TO REAL TRACKING — AND IT BROKE EVERYTHING
+
+`SPEED_FLOOR_YPS` **7.0 → 6.0**, `SPEED_CEIL_YPS` **9.0 → 10.8**, `BURST_FLOOR_YPSS`
+**4.0 → 2.65**, `BURST_CEIL_YPSS` **7.5 → 4.95**. Resulting curves:
+
+| attribute | top speed | acceleration | rest → top |
+|---|---|---|---|
+| 73 | 7.56 | 3.40 | 2.23s |
+| 82 | 8.64 | 3.92 | 2.21s |
+| 90 | 9.60 | 4.38 | 2.19s |
+| 100 | 10.80 | 4.95 | 2.18s |
+
+League realized spread **7.56-9.60** where it was 7.75-8.40 — 2.04 yards wide against 0.65.
+10.8 is the fastest speed in the tracking sample, so attribute 100 is now a real ceiling.
+
+⚠️ **EVERY TUNED CONSTANT IN THE ENGINE WAS FITTED TO THE WRONG PHYSICS, AND THIS PROVES IT.**
+Immediately after the change, with nothing else touched: the run went to **ypc 2.00 with 64.2%
+losses**, and the pass rush collapsed to **sack 1.35% / pressure 8.74%** from 7.48 / 36.33,
+because a rusher who accelerates at a real rate cannot reach the passer under a clock tuned for
+a rusher who accelerated at the human 99th percentile. This is not a regression to fix
+one-by-one; it is the bill for every constant that was absorbing the error.
+
+⚠️ **THE FITTER RECOVERED IT, WHICH IS THE POINT OF HAVING BUILT IT.** `tools/fit.py run`
+took holdout error **0.4456 → 0.1380** and ypc 2.00 → 4.48, and reported **generalises** (train
+0.1104 / holdout 0.1530) rather than the overfit verdict it gave on the previous model. So the
+break was constants, not physics — which is exactly the question the tool exists to answer, and
+it answered it in ten minutes.
+
+⚠️ **BUT READ WHAT IT DID TO `MESH_SPEED_KEPT`: 0.85 → 0.958.** That is the fitter DELETING the
+handoff gather — a real football behaviour, and one this file has a whole paragraph justifying —
+to compensate for honest acceleration. It is a signal, not an answer: the mesh model and the
+acceleration model are now fighting, because a back who takes the ball gathered and
+re-accelerates at a real rate cannot reach the line in time under the current geometry. **Do not
+treat 0.958 as settled.**
+
+⚠️ **THE STRUCTURAL HOLES DID NOT MOVE**, which is the same verdict from a third direction:
+losses **39.5% against a real 11%**, and **7-15 yards at 0.7% against a real 18%**. No constant
+reaches them. Applied as provisional so the branch is measurable rather than broken; they will
+all move again when avoidance lands.
+
 ### ⚠️ THE REAL SPEED PROFILE THROUGH THE LINE — THE BACK IS AT 70%, NOT 88%
 
 43 rush plays from `ngs_highlights`, ball carrier matched from the play description, snap to

@@ -48,8 +48,24 @@ FIELD_HALF_WIDTH = _field.FIELD_HALF_WIDTH
 # ⚠️ Fast players are ALSO quicker off the mark here (corr −0.44), and that is the league's
 # attribute correlation showing through (speed x agility is +0.774), not a modelling error:
 # real generation makes good athletes good at everything.
-BURST_FLOOR_YPSS = 4.0       # yards/sec^2 at attribute 60
-BURST_CEIL_YPSS = 7.5        # ...and at 100
+# ⚠️ RE-ANCHORED AGAINST REAL TRACKING DATA (2026-09-04). These were 4.0 and 7.5, putting a
+# league-typical player at 5.93 yd/s^2 -- APPLIED CONSTANTLY, at every moment of every play.
+# Measured over `ngs_highlights`, the biggest speed gain a real player achieves in any
+# one-second window of a whole play is: RB p50 4.19 / p90 5.47 / max 6.93, WR p50 5.05 / p90
+# 5.80. So the engine's typical player was accelerating harder than a real back's BEST BURST OF
+# THE DAY, permanently, and the engine's FLOOR (4.0) was a real back's MEDIAN PEAK.
+#
+# ⚠️ A CONSTANT RATE MUST SIT BELOW A MEASURED PEAK, and that is the whole correction. The
+# numbers below put a typical player at 3.90 yd/s^2, which reaches his top speed from rest in
+# about 2.2s -- real football, against the 1.37s the old values gave.
+#
+# ⚠️ THIS IS THE MEASURED CAUSE OF THE BACK BEING AT 88% OF TOP SPEED THE MOMENT HE HITS THE
+# HOLE. Real tracking has him at 63% at the mesh and 70% crossing the line, and he does not
+# reach 89% until twenty yards downfield -- so the engine was running the LINE PHASE at
+# OPEN-FIELD speed, which is why the front resolved in a single instant and why nothing tuned
+# around the line contest could make it matter.
+BURST_FLOOR_YPSS = 2.65      # yards/sec^2 at attribute 60
+BURST_CEIL_YPSS = 4.95       # ...and at 100
 BURST_AGILITY_WEIGHT = 0.55
 BURST_POWER_WEIGHT = 0.45
 
@@ -904,7 +920,7 @@ def reactionOf(instinct: float) -> float:
 # of its width moved ypc 7.01 -> 5.89 and made the 4-6 band WORSE (4.2% -> 1.6%), because the
 # corners were never in the run: they make 1-4% of tackles at full width and the carry is
 # decided in the box, where narrowing changes no geometry at all.
-CONTEST_RADIUS = 2.6             # close enough to bring him down
+CONTEST_RADIUS = 1.776             # close enough to bring him down
 TACKLE_AT_EVEN = 0.84            # a squared-up, ordinary tackler
 TACKLE_SWING = 0.011             # per point of tackling minus elusiveness
 TACKLE_QUALITY_FLOOR = 0.68      # a dive from behind with nothing left
@@ -1091,14 +1107,14 @@ GAPS = {
 }
 GAP_ORDER = ('D-left', 'C-left', 'B-left', 'B-right', 'C-right', 'D-right')
 GAP_WIDTH = 1.6                  # how close a defender has to be to be IN the gap
-DRIVE_YARDS_PER_TICK = 1.1       # ground a winning run blocker takes per tick
+DRIVE_YARDS_PER_TICK = 1.486       # ground a winning run blocker takes per tick
 GAP_READ_TICKS = 2               # ticks the back spends reading before he commits
 RUN_AIM_DEPTH = 12.0             # he runs THROUGH the hole, not to it
 MESH_DEPTH = 2.2                 # how far behind the line the handoff happens
 # ⚠️ RE-DERIVED AT THREE SLICES. The multiplier is not "how gathered is he" but "how gathered
 # given how fast he can get going again", and finer sampling costs him ground while
 # re-accelerating -- so the same number is a stiffer penalty than it was tuned to be.
-MESH_SPEED_KEPT = 0.85           # a back takes the ball gathered, not at a sprint
+MESH_SPEED_KEPT = 0.958           # a back takes the ball gathered, not at a sprint
 BLOCK_PAIR_SHARE = 0.7           # how much of the push the blocker gives up too
 RUN_LINE_TICKS = 6               # ticks of line phase before the open field takes over
 RUN_THROUGH_YARDS = 3.0          # past the line of scrimmage counts as through it
@@ -1183,11 +1199,11 @@ class RunBlock(Objective):
 
 
 DAYLIGHT_LANES = (-3.2, -1.6, 0.0, 1.6, 3.2)   # cuts he can consider, relative to himself
-DAYLIGHT_CORRIDOR = 1.4                        # how wide a lane is when asking who is in it
+DAYLIGHT_CORRIDOR = 2.47                        # how wide a lane is when asking who is in it
 DAYLIGHT_REACH = 12.0                          # how far ahead he bothers looking
-DAYLIGHT_DEVIATION_COST = 0.55                 # yards of clearance a yard of cut has to buy
-TRAFFIC_SLOWEST = 0.60                         # share of his stride left with a man in his face
-TRAFFIC_REACH = 5.0                            # how close a body has to be to cost him speed
+DAYLIGHT_DEVIATION_COST = 1.239                 # yards of clearance a yard of cut has to buy
+TRAFFIC_SLOWEST = 0.555                         # share of his stride left with a man in his face
+TRAFFIC_REACH = 7.985                            # how close a body has to be to cost him speed
 
 
 def laneClearance(field, carrier, laneY: float) -> float:

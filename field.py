@@ -43,8 +43,25 @@ def distance(a: Tuple[float, float], b: Tuple[float, float]) -> float:
 # slow one ~7. Tested against the hand-authored route tree, this reproduces 14 of 19 authored
 # break checkpoints, with no miss worse than a single round.
 ROUND_SECONDS = 0.75
-SPEED_FLOOR_YPS = 7.0       # yards per second at attribute 60
-SPEED_CEIL_YPS = 9.0        # ...and at 100
+# ⚠️ RE-ANCHORED AGAINST REAL TRACKING DATA (2026-09-04). These were 7.0 and 9.0, written for
+# an attribute scale of 60-100 -- and the league does not use that scale. After the parity remap
+# every player sits between 73 and 90, so the REALIZED spread was 7.75 to 8.40 yd/s: a 0.65-yard
+# band for the entire league. Measured against `ngs_highlights` tracking, real players span
+# p10 4.46 / p50 6.72 / p90 9.13 / max 10.75, and a ball carrier at full sprint peaks at a
+# median of 9.99 -- so the engine's FASTEST POSSIBLE player was slower than the real 90th
+# percentile and its SLOWEST was faster than the real median.
+#
+# ⚠️ THAT IS THE MEASURED CAUSE OF "NOTHING EVER CATCHES ANYBODY". A p90 chaser closed on a p50
+# carrier at 0.14 yd/s, so a defender four yards behind needed forty seconds. It was never the
+# pursuit logic -- which was rewritten twice chasing this -- it was that every player ran at the
+# same speed.
+#
+# ⚠️ THE ENDPOINTS ARE NOT THE TARGET; THE REALIZED SPREAD IS. Widening the ceiling alone just
+# makes the whole league faster. 10.8 is the fastest human speed in the tracking sample, so
+# attribute 100 is now a real ceiling rather than an extrapolation, and the league's actual
+# 73-90 lands at 7.56 to 9.60 -- a 2.04-yard spread where it used to be 0.65.
+SPEED_FLOOR_YPS = 6.0       # yards per second at attribute 60
+SPEED_CEIL_YPS = 10.8       # ...and at 100, which is the fastest speed real tracking records
 
 
 def yardsPerRound(speed: float) -> float:
