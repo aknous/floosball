@@ -726,6 +726,70 @@ next extension — each needs its own react step before reaction can reach it.
 lateral `ANTICIPATION_FRACTION` (0.45 → 0.0) were both swept to zero against the broken build and
 neither helps, because what was missing was a PHASE.
 
+## 3m. The defense has no verbs — and the first one
+
+⚠️ **ASKED BY THE OWNER** (2026-09-03: *"what does a corner know how to do?"*). The answer is
+three things, and all three are geometry:
+
+| | |
+|---|---|
+| **man** (`assignment = 'wr1'`) | cushion downfield, anticipate, never surrender depth, correct in the react half |
+| **zone** (`assignment = Zone`) | hold the landmark until somebody enters, then play the deepest threat |
+| **`PursueBall`** | take an intercept angle on the carrier |
+
+He moves, and events happen around him. ⚠️ **He never ACTS**: the initiative order is `qb`,
+`receiver`, `rusher` — **no defensive back appears in it at all**. ⚠️ And he cannot play the
+ball: interceptions come from `_COVER_BY_RECEIVER`, a lookup crediting whoever was assigned,
+not from anything he does. No jam, no break on the throw, no blitz (`RUSHERS` is front-seven
+only), no contain or force on a run, no zone handoff.
+
+**The whole vocabulary is 11 objectives** — offense: `Dropback`, `RunRoute`, `CarryTheBall`,
+`PassBlock`, `ProtectPocket`, `RunBlock`, `LeadBlock`; defense: `RushPasser`, `FillGap`,
+`DeepHelp`, `PursueBall` — plus a slot string (man) and a `Zone`.
+
+⚠️ **THE GAP BETWEEN WHAT A DEFENDER IS AND WHAT HE CAN DO IS THE WIDEST ON THE FIELD.** He
+carries slot, side, velocity, speed, agility, power, tackling, discipline, instinct, creativity,
+xFactor, blocking, vision and reaction — and expresses three verbs, none of them an action.
+
+### The jam — BUILT, measured, behind `JAM_ENABLED` (default False)
+
+⚠️ **THE FIELD HAD NEVER KNOWN PRESS FROM OFF.** `align(techniques=)` and
+`CORNER_DEPTH_BY_TECHNIQUE` were built and never passed from the live path — the technique
+reached `coverage.py`'s separation model and nothing else. Same family as `passRush`, `coverage`,
+`blocking` and `vision`. ⚠️ The field was also reading DEFENSIVE attributes off the offense's map;
+`align(defAttrs=)` fixes that.
+
+⚠️ **AND THE CURRENCY WAS ALREADY NAMED AND UNUSED**: `field.receiverPosition` takes `jammed`,
+documented as "rounds LOST to contact at the line — the currency of the jam", with no caller
+ever passing one. Spent as STRIDE here, because on the field a release is physical.
+
+**Measured over a six-tick release:**
+
+| matchup | press | off | press takes |
+|---|---|---|---|
+| fast WR vs slow CB | 2.50 | 4.52 | **+2.02** |
+| even | 0.90 | 1.40 | +0.50 |
+| slow WR vs fast CB | 1.50 | 1.24 | **−0.26** |
+
+⚠️ **THAT LAST ROW IS THE POINT.** Press is not strictly better — an elite corner does not need
+to reach, and reaching costs him — so it is a CALL rather than a free option. Passing model
+untouched: sack 7.07%, pressure 31.2%, completion 70.8%, INT 1.88%, YAC 4.86.
+
+⚠️ **OFF BECAUSE OF FIXTURES, NOT FOOTBALL.** `_run` and `_comeback` both default to
+`technique='press'` because it used to set DEPTH and nothing else, so with a real jam the
+release dominates what they measure — the break, and whether speed buys separation. They want
+re-scoping onto off coverage, where the release is unimpeded and the thing under test is the
+thing measured. **That is a deliberate fixture pass; doing it to make a feature go green is how
+a suite gets weakened.**
+
+⚠️ **NO LUCK WITHOUT AN RNG** — the contract `_blockRoll` keeps and several fixtures rely on. A
+first build rolled module `random` and made every man-coverage test non-reproducible.
+
+### Verbs still missing, in rough order of what they would buy
+
+**Contain / force** on a run (the secondary collapses to the ball — see 3j), **break on the
+throw** (interceptions are a lookup), **the corner blitz**, **zone handoff**.
+
 ## 3c. How to measure it, because the instruments lie in specific ways
 
 - **`realroster_check.py`** (passing) and **`realrun_check.py`** (running) are the rate
