@@ -673,6 +673,41 @@ That is spec item 4 (coverage and zone), which was already flagged untouched.
 **3**, not 6 — the widened reaction still spans 1 slice against 2 there, and moving both at once
 lost attribution, which this file has already recorded as a mistake once.
 
+## ⚠️ A SHED DEFENDER RUNS FREE, AND `DRAG_REACH` IS SHORTER THAN A BODY (2026-09-05)
+
+⚠️ **ASKED BY THE OWNER**: *"once a defender becomes disengaged from a blocker, do they have
+free run at the runner and aren't impeded or slowed at all?"* Measured, essentially yes:
+
+| | |
+|---|---|
+| stride a FREE defender keeps | **0.969** |
+| free-defender samples with any drag at all | **20.2%** |
+| the blocker he just beat, along his path to the ball | median **−0.02 yd** (51% BEHIND him) |
+| sheds / re-engagements | 1,210 / 920 |
+
+⚠️ **AND THE REASON IS A CONSTANT THAT HAS BECOME INCOHERENT.** `DRAG_REACH` is **1.725 yards**
+while `BODY_RADIUS` is 1.1, so **two players are in contact at 2.2 yards and drag has stopped
+mattering half a yard before they touch.** The fitter pulled it there because bodies in general
+were costing too much (`DRAG_MAX` went 0.45 → 0.171 in the same fit), and it took the "a beaten
+lineman is still in the lane" effect out with them. ⚠️ A body must impede you at least until you
+are past it; a reach shorter than contact cannot be right at any tuning.
+
+⚠️ **THE OTHER HALF IS DIRECTIONAL AND IS WORKING AS DESIGNED**: half the time the blocker he
+just beat is BEHIND him, and drag deliberately only counts bodies ahead (a symmetric push is the
+documented deadlock). So even a correct reach only recovers the half of the cases where the
+beaten man is still in front.
+
+⚠️ **WHAT NEITHER CAN EXPRESS IS THE REAL GAP: A BEATEN BLOCK IS TOTAL.** `engagedWith = None`
+and the lineman is simply gone -- no grabbing, no riding, no hand on him, no half-beaten state.
+Real football's beaten lineman still costs the rusher time. ⚠️ Note this is NOT the same as the
+block being permanently lost: **920 of 1,210 sheds re-engage**, so the rep resumes. It is the
+free WINDOW between them that is unopposed, and that window is where the whole 3.6x blocking
+sensitivity below is generated.
+
+**Two candidate fixes, in order of honesty**: give `DRAG_REACH` a floor at `2 * BODY_RADIUS` so a
+body impedes until you are past it; and add a *shedding* state between engaged and free, so
+beating a man costs him ground rather than deleting him.
+
 ## ⚠️ IT IS THE BLOCKING, AND THE SENSITIVITY IS THE DEFECT (2026-09-05)
 
 ⚠️ **ASKED BY THE OWNER**: *"does it have something to do with blockers not clearing a hole for
