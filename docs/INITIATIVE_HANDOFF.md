@@ -673,6 +673,73 @@ That is spec item 4 (coverage and zone), which was already flagged untouched.
 **3**, not 6 — the widened reaction still spans 1 slice against 2 there, and moving both at once
 lost attribution, which this file has already recorded as a mistake once.
 
+## THE HOLLOW MIDDLE, DEFINED (2026-09-05)
+
+The one defect that survived corrected kinematics, real speed and acceleration, facing, the
+reaction clock, avoidance, drag and two generalising fits. Measured over 2,000 real carries.
+
+**Half the league dies at the line, and the rest is gone.**
+
+| band | model | real |
+|---|---|---|
+| loss | 28.8% | 11% |
+| 0-1 | 21.8% | 9% |
+| 1-3 | 28.6% | 25% |
+| **3-7** | **13.8%** | **30%** |
+| **7-15** | **1.9%** | **18%** |
+| 25+ | 5.1% | 4% |
+
+### It is a QUANTISATION, and here is the arithmetic
+
+| the carry ends on | share | median gain |
+|---|---|---|
+| turn 2 | 16.6% | −1.53 |
+| **turn 3** | **65.0%** | **+0.98** |
+| turn 4 | 13.2% | +5.18 |
+
+And the carrier's depth at each turn: **−3.53, −1.86, +0.93, +5.62, +14.71.**
+
+⚠️ **HE IS NEVER AT +2 OR +3 WHEN ANYBODY CAN REACH HIM.** The gap between turn 3 and turn 4 is
+**4.7 yards**, so a carry ends at about +1 or at about +5.6, and the band between them is not
+rare — it is unreachable. That is the hollow middle, and it is the same tick-quantisation
+signature the very first measurement of this engine found, relocated rather than removed.
+
+### The cause is that the defence occupies ONE PLANE
+
+At the moment the carrier is between +0.5 and +2.0 yards — the instant the carry is decided:
+
+| | median depth |
+|---|---|
+| de | +1.27 |
+| **lb** | **+1.48** |
+| s | +2.70 |
+| cb2 | +2.90 |
+| cb1 | +3.35 |
+
+⚠️ **EVERY DEFENDER IS INSIDE 3.4 YARDS OF THE LINE.** The linebacker is level with the ball. The
+safety, who ALIGNS AT +12, has come down to +2.70. There is no layer at +5, +8 or +12, so a
+carry has exactly two outcomes: contested in that plane, or clean through all nine of them at
+once with nothing behind. Nearest unblocked defender at that moment: **1.87 yards**, against a
+`CONTEST_RADIUS` of 2.29 — everybody is in range simultaneously, and then nobody is.
+
+⚠️ **AND THE TACKLE CREDITS PROVE IT.** The four anonymous down linemen make **59.6%** of all
+tackles in the league; the linebacker makes **5.7%**. Real football is the other way round.
+
+### Why the previous attempts missed
+
+⚠️ **`LastLine` AND THE TWO-SAFETY EXPERIMENTS BOTH TARGETED THE SAFETY**, and the safety is not
+the worst offender — the LINEBACKER at +1.48 is. A second level is missing at 4-6 yards, which
+is under the safety's cushion and over the front's. Positioning the deepest man cannot fill it.
+
+⚠️ **`PursueBall`'S LINE-OF-SCRIMMAGE RULE IS WHAT PUTS HIM THERE**, and it was correct when it
+was written: it stops a linebacker running himself into the backfield, and its docstring records
+the measurement that justified it. But "do not cross the line before the ball" resolves to "wait
+AT the line", so the rule that stops him over-committing also flattens him into the front.
+
+**The fix is a second-level objective that holds DEPTH rather than a boundary** — fill at 4-6
+yards, read, then close — which is what a linebacker does and what no objective in this engine
+currently expresses.
+
 ### AVOIDANCE — the carrier steers now, and the band that resisted everything moved
 
 ⚠️ **HE PICKED A CORRIDOR AND RAN INTO WHATEVER WAS IN IT.** `daylightLane` chose one of five
