@@ -850,6 +850,7 @@ class Actor:
     # while a corner alone was penalised for having human reflexes.
     sinceDecision: float = 99.0
     heldTarget: Optional[Tuple[float, float]] = None
+    shedding: float = 0.0                    # seconds still spent getting off a block
     faceWant: Optional[Tuple[float, float]] = None   # a facing his objective asked for
     fx: float = 1.0                          # the way his hips are pointed, a unit vector
     fy: float = 0.0
@@ -1021,6 +1022,10 @@ ROUTE_BACK_LATERAL = 0.40        # and he works back toward the boundary, not st
 # ⚠️ SO OPENNESS IS SPACE HE WAS NOT ENTITLED TO. A defender is allowed his cushion; anything
 # beyond it is separation the receiver created. That needs no throw, no lane and no side, it is
 # zero when coverage is correct at any depth, and it grows only when a man actually gets away.
+SHED_RECOVERY_SECONDS = 0.35     # how long getting off a block keeps costing him
+SHED_STRIDE = 0.55               # share of his stride while he is still coming off it
+
+
 # ── drag: a body in the way costs you ground ────────────────────────────────
 # ⚠️ EVERY PLAYER MOVED AS THOUGH THE OTHER TWENTY-ONE WERE NOT THERE. Only the ball carrier
 # was ever slowed by traffic (`trafficFraction`, passed as `fractions={'rb': ...}`); the five
@@ -1066,18 +1071,26 @@ def dragOn(field, a, heading) -> float:
     if n < 1e-9:
         return 1.0
     ux, uy = ux / n, uy / n
+    # ⚠️ A BODY IMPEDES YOU UNTIL YOU ARE PAST IT, AND THIS IS A CORRECTNESS FLOOR RATHER THAN
+    # A TUNING CHOICE. `DRAG_REACH` was fitted to 1.725 while `BODY_RADIUS` is 1.1 -- so two
+    # players are in CONTACT at 2.2 yards and drag had stopped mattering half a yard before
+    # they touched. Measured, a defender who had just beaten his block kept 96.9% of his stride
+    # and 79.8% of free-defender samples had no drag on them at all. The fitter is allowed to
+    # decide how MUCH a body costs; it is not allowed to decide that a body you are standing
+    # inside of is not there.
+    reach = max(DRAG_REACH, 2.0 * BODY_RADIUS)
     keep = 1.0
     for other in field.actors.values():
         if other is a:
             continue
         dx, dy = other.x - a.x, other.y - a.y
         along = dx * ux + dy * uy
-        if along <= 0.0 or along > DRAG_REACH:
+        if along <= 0.0 or along > reach:
             continue                               # behind him, or too far to matter yet
         off = abs(-dx * uy + dy * ux)
         if off > DRAG_WIDTH:
             continue                               # not on his line
-        near = (1.0 - along / DRAG_REACH) * (1.0 - off / DRAG_WIDTH)
+        near = (1.0 - along / reach) * (1.0 - off / DRAG_WIDTH)
         cost = DRAG_MAX * near
         # ⚠️ MASS IS POWER. A back squeezes past a corner far more easily than past a tackle,
         # and without this a hole is worth the same whoever is standing in it.
@@ -2426,6 +2439,9 @@ class FieldState:
             share = fractions.get(slot)
             if share is None:
                 share = dragOn(self, a, (t[0] - a.x, t[1] - a.y))
+            if a.shedding > 0.0:
+                share *= SHED_STRIDE
+                a.shedding = max(0.0, a.shedding - step)
             a.moveToward(t, share * slice_ * a.jamShare)
             a.x, a.y = clampToField(a.pos)
         self._engageLeadBlocks()
@@ -2764,6 +2780,20 @@ class FieldState:
                         other.engagedWith = None
                         a.engagedWith = None
                         other.engagedTicks = a.engagedTicks = 0
+                        # ⚠️ BEATING A MAN IS NOT DELETING HIM. Until now a shed set
+                        # `engagedWith = None` and the blocker was simply GONE -- no grabbing,
+                        # no riding, no hand on him, no half-beaten state -- so a defender who
+                        # won his rep had a completely free run at the ball. Measured, only
+                        # 20.2% of free-defender samples had any drag on them at all, and half
+                        # the time the man he had just beaten was BEHIND him, where directional
+                        # drag correctly gives nothing.
+                        #
+                        # ⚠️ IT IS A COST IN TIME, NOT A LEASH. He is free to go wherever he
+                        # likes; he just does not arrive at full speed, because getting off a
+                        # block costs a beat. That keeps the shed a real win while stopping it
+                        # being a teleport, and it is what the 3.6x blocking sensitivity is
+                        # made of -- the free WINDOW, not the eventual outcome.
+                        other.shedding = SHED_RECOVERY_SECONDS
                         # ⚠️ A MAN YOU JUST LOST IS NOT A MAN YOU RE-GRAB THIS INSTANT, and
                         # this only bites once movement is sampled finely. Shedding is decided
                         # once a round but PAIRING is geometry and runs every slice, so at
