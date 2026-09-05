@@ -1129,8 +1129,15 @@ class CoverMan(Objective):
         ux, uy = self.heading
         px, py = -uy, ux                        # perpendicular, for leverage
         lev = self.leverage * MAN_LEVERAGE_YARDS
-        return (mx + ux * self.cushion + px * lev,
-                my + uy * self.cushion + py * lev)
+        tx = mx + ux * self.cushion + px * lev
+        ty = my + uy * self.cushion + py * lev
+        # ⚠️ A `max(a.x, tx)` DEPTH FLOOR WAS TRIED HERE AND IS WRONG. The legacy lookup
+        # carried one and `CoverMan` deliberately does not: at the snap an off corner is
+        # already SIX YARDS DOWNFIELD of his receiver, so a floor at his own x pins him where
+        # he stands and he never closes at all -- measured, off-coverage separation went 3.86
+        # back to 4.93 with it in. Depth is kept by the cushion riding the man's line of
+        # travel, not by refusing to move.
+        return (tx, ty)
 
 
 

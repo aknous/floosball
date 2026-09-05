@@ -49,7 +49,15 @@ def timeToPasser(f, ticks=16):
             if not isinstance(d.objective, fs.RushPasser) or d.engagedWith is not None:
                 continue
             gap, _ = fs.closestApproach((d.x - d.vx, d.y - d.vy), d.pos, qbWas, qb.pos)
-            if gap < I.ARRIVAL_YARDS:
+            # ⚠️ PRESSURE, NOT CONTACT. Contact is rare -- sacks are ~6%% of dropbacks -- so
+            # "how long until a rusher physically reaches him with nobody throwing" has no
+            # real-world counterpart and is dominated by whatever ARRIVAL_YARDS was last
+            # fitted to. At 1.25 yards it stopped resolving the matchup at all: the STRONGEST
+            # front measured None while an even one measured 10.5s, because the last yard is
+            # noise. On the disrupt radius the same five matchups come out 4.5 / 4.5 / 6.0 /
+            # 6.0 / 7.5 -- monotonic, and anchored, since the real-roster harness measures a
+            # league median time-to-pressure of 3.00s against a real 2.5-3.0.
+            if gap < I.DISRUPT_YARDS:
                 return t * F.ROUND_SECONDS
     return None
 

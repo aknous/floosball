@@ -15,7 +15,12 @@ def _run(ticks=6, wrSpeed=80.0, cbSpeed=80.0, technique='press',
     f = FS.FieldState(los).align(offenseSpeeds={'wr1': wrSpeed},
                                  defenseSpeeds={'cb1': cbSpeed},
                                  techniques={'cb1': technique})
-    f.get('cb1').assignment = 'wr1'
+    # ⚠️ SETTING `assignment` ALONE TESTS THE LEGACY PATH. Man coverage is an objective now
+    # (`CoverMan`), and `assignObjectives` builds one; a fixture that only sets the string
+    # exercises the fallback branch in `_defaultTarget`, which nothing live still takes.
+    cb = f.get('cb1')
+    cb.assignment = 'wr1'
+    cb.objective = FS.CoverMan(mark='wr1')
     out = []
     for _ in range(ticks):
         f.advance(targets={'wr1': target})
@@ -241,11 +246,18 @@ class BurstIsNotSpeed(unittest.TestCase):
         self.assertGreater(sum(fast), sum(burst), 'the deep threat never gets there')
 
     def testTimeToTopSpeedIsFootball(self):
+        """⚠️ THE BAR IS NOW MEASURED RATHER THAN ASSUMED, AND IT EXCLUDES THE OLD VALUE. It
+        read 1.0-2.2s, which admitted the engine's own 1.37s -- and 1.37 is not football.
+        Against `ngs_highlights` tracking, the biggest speed gain a real player achieves in any
+        one-second window of a whole play is 4.19 yd/s at the median for a back and 5.47 at
+        p90, so a constant rate has to sit below that and top speed arrives in roughly two to
+        two and a half seconds. The old floor of 1.0s would need an acceleration no human
+        produces even as a peak."""
         for speed in (72.0, 80.0, 90.0):
             f = FS.FieldState(30.0).align(offenseSpeeds={'wr1': speed})
             a = f.get('wr1')
             t = a.topSpeed / FS.accelerationOf(a.agility, a.power)
-            self.assertTrue(1.0 <= t <= 2.2, f'{t:.2f}s to top speed at speed {speed}')
+            self.assertTrue(1.8 <= t <= 2.8, f'{t:.2f}s to top speed at speed {speed}')
 
 
 class ARouteBreakCreatesSeparation(unittest.TestCase):

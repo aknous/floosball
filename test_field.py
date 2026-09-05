@@ -30,13 +30,24 @@ class MovementIsFree(unittest.TestCase):
     def testFasterPlayersCoverMoreGround(self):
         self.assertGreater(F.yardsPerRound(FAST), F.yardsPerRound(SLOW))
 
-    def testTheANCHORIsTheOneThatReproducedTheRouteTree(self):
-        """⚠️ Not invented: a seven-step drop is ~3s and yields four checkpoints, so a round
-        is ~0.75s, and ~9 yd/s for a quick receiver. Tested against the hand-authored tree
-        this reproduces 14 of 19 break checkpoints with no miss worse than one round — two
-        independent methods agreeing, which is why the anchor is trusted."""
-        self.assertAlmostEqual(F.yardsPerRound(100), 9.0 * 0.75, places=2)
-        self.assertAlmostEqual(F.yardsPerRound(60), 7.0 * 0.75, places=2)
+    def testTheSPREADIsTheOneRealTrackingMeasured(self):
+        """⚠️ THIS USED TO PIN THE ENDPOINTS (9.0 at attribute 100, 7.0 at 60) AND THE ENDPOINTS
+        ARE NOT THE THING THAT MATTERS. The league does not use the 60-100 scale -- after the
+        parity remap every player sits between 73 and 90 -- so those endpoints produced a
+        REALIZED spread of 7.75 to 8.40 yd/s, a 0.65-yard band for the entire league, and
+        nothing ever caught anybody.
+
+        ⚠️ SO IT ASSERTS THE REALIZED SPREAD AGAINST REAL TRACKING INSTEAD. Measured over
+        `ngs_highlights`, skill positions and the front seven peak at p10 4.46 / p50 6.72 /
+        p90 9.13 with a maximum of 10.75 yd/s. The old constants fail this: their fastest
+        possible player was slower than the real 90th percentile."""
+        top = F.SPEED_CEIL_YPS
+        self.assertLessEqual(top, 11.0, 'faster than any speed real tracking records')
+        self.assertGreaterEqual(top, 10.0, 'the fastest player alive must clear the real p90')
+        lo = F.yardsPerRound(73) / F.ROUND_SECONDS
+        hi = F.yardsPerRound(90) / F.ROUND_SECONDS
+        self.assertGreater(hi - lo, 1.5,
+                           f'the league is one speed: {lo:.2f} to {hi:.2f} yd/s')
 
 
 class PursuitIsInterceptionNotAFootrace(unittest.TestCase):
@@ -68,15 +79,30 @@ class PursuitIsInterceptionNotAFootrace(unittest.TestCase):
         self.assertTrue(any(t is not None for t in caught),
                         'nobody can intercept from a normal alignment')
 
+    # A carry is over in about six seconds. Anything that takes longer than a play does not
+    # happen in a game, whatever the arithmetic says.
+    PLAY_SECONDS = 6.0
+
     def testASMALLLEADIsCatchableAndABIGONEIsNot(self):
-        """The run-down. A faster defender two yards back gets him; eight yards back does
-        not, which is the difference between a long gain and a score."""
+        """The run-down. A faster defender two yards back gets him; eight yards back does not
+        get him BEFORE THE PLAY IS OVER, which is the difference between a long gain and a
+        score.
+
+        ⚠️ THE BAR USED TO BE 20 SECONDS AND THAT WAS A PROXY FOR "NEVER". It held only
+        because the speed curve was too narrow to close anything: an 88 chased an 80 at 0.4
+        yd/s, so eight yards took twenty seconds by arithmetic rather than by football. Real
+        tracking puts a genuine speed difference near 1 yd/s, and a faster man really does run
+        people down over forty yards -- so the honest question is whether he does it inside a
+        play, not whether he could given a minute."""
         v = self._straight(MID)
         near = F.interceptTime((1.0, 0.0), FAST, (3.0, 0.0), v, MID)
         far = F.interceptTime((-5.0, 0.0), FAST, (3.0, 0.0), v, MID)
         self.assertIsNotNone(near)
-        self.assertLess(near, 8.0)
-        self.assertTrue(far is None or far > 20.0, f'an eight-yard lead was run down in {far}')
+        self.assertLess(near, self.PLAY_SECONDS, 'a two-yard lead has to be catchable')
+        self.assertTrue(far is None or far > self.PLAY_SECONDS,
+                        f'an eight-yard lead was run down inside a play: {far}')
+        self.assertTrue(far is None or far > near * 2.5,
+                        'a big lead is not qualitatively different from a small one')
 
     def testALostPursuerStillRunsTheBestLineHeHas(self):
         """⚠️ THIS USED TO ASSERT ZERO, AND ZERO WAS THE BUG. "No intercept solution" means
