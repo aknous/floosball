@@ -503,6 +503,52 @@ class RushPasser(Objective):
 
 
 @dataclass
+class CoverZone(Objective):
+    """Hold an area, and play the man once he is in it.
+
+    ⚠️ ZONE WAS THE OTHER HALF OF COVERAGE THAT WAS NOT AN OBJECTIVE. Like man, it lived as
+    `a.assignment` with `a.objective = None` and a fallback branch in `_defaultTarget` -- no
+    class, no state, nothing remembered. Every actor has an objective now.
+
+    ⚠️ AND IT IS THE ONE ASSIGNMENT WITH A REAL PHASE CHANGE, which is why it wants state
+    rather than a lookup: a zone is a PLACE until somebody enters it and a PERSON afterwards,
+    and `entered` is the difference. A defender who re-derives that every tick flickers between
+    the two whenever a receiver crosses his boundary.
+    """
+    zone: Optional['Zone'] = None
+    entered: Optional[str] = None
+
+    def intent(self, a, field) -> str:
+        return 'carry' if self.entered else 'hold'
+
+    def facing(self, a, field, at):
+        """⚠️ EYES ON THE PASSER WHILE HE HOLDS -- that is what playing zone looks like, and
+        it is why a zone defender is slower to react to a break than a man defender is. Once
+        somebody is in his area he plays the man and his hips follow his feet."""
+        if self.entered:
+            return None
+        qb = field.get('qb')
+        if qb is None:
+            return None
+        dx, dy = qb.x - a.x, qb.y - a.y
+        n = (dx * dx + dy * dy) ** 0.5
+        return (dx / n, dy / n) if n > 1e-6 else None
+
+    def target(self, a, field, at):
+        z = self.zone
+        if z is None:
+            return None
+        threats = [t for t in field.side(OFFENSE) if z.contains(at(t.slot))]
+        if not threats:
+            self.entered = None
+            return z.landmark
+        deepest = max(threats, key=lambda t: at(t.slot)[0])
+        self.entered = deepest.slot
+        dx, dy = at(deepest.slot)
+        return (dx + deepest.vx, dy + deepest.vy)
+
+
+@dataclass
 class DeepHelp(Objective):
     """The last line: play over the top of whoever is most dangerous.
 
@@ -1052,7 +1098,7 @@ def openness(field, receiver: str, defender: str, cushion: float = None) -> Opti
     return max(0.0, gap - (MAN_CUSHION_YARDS if cushion is None else cushion))
 
 
-COVER_FLIP_MARGIN = 0.95         # how close to outrunning his backpedal before he turns
+COVER_FLIP_MARGIN = 0.70         # how close to outrunning his backpedal before he turns
 MAN_LEVERAGE_YARDS = 1.0         # how far to one side he shades when he has leverage
 MAN_DECLARED_SPEED = 1.5         # yd/s below which a receiver has not told him anything yet
 
@@ -1129,8 +1175,22 @@ class CoverMan(Objective):
         ux, uy = self.heading
         px, py = -uy, ux                        # perpendicular, for leverage
         lev = self.leverage * MAN_LEVERAGE_YARDS
-        tx = mx + ux * self.cushion + px * lev
-        ty = my + uy * self.cushion + py * lev
+        # ⚠️ THE CUSHION IS A MINIMUM HE KEEPS, NOT A POSITION HE OCCUPIES, and treating it as
+        # a position is what made an off corner drive FORWARD into his own receiver. Aligned
+        # six yards off, his aiming point sat 1.5 yards along the man's line of travel -- which
+        # is four and a half yards BEHIND where he already stood -- so he closed to press depth
+        # on the first beat and then had nothing left when the man ran past him. Measured, he
+        # finished a vertical release 2.2 yards BEHIND his man, which is the one thing coverage
+        # may never do.
+        #
+        # ⚠️ SO HE ONLY EVER GIVES GROUND, NEVER TAKES IT. When he has more than his cushion he
+        # mirrors laterally and holds his depth; when the man eats into it he retreats to
+        # restore it. That is the whole difference between press and off, and it is why the
+        # two techniques stopped being distinguishable when this was absolute.
+        have = (a.x - mx) * ux + (a.y - my) * uy
+        keep = max(self.cushion, have)
+        tx = mx + ux * keep + px * lev
+        ty = my + uy * keep + py * lev
         # ⚠️ A `max(a.x, tx)` DEPTH FLOOR WAS TRIED HERE AND IS WRONG. The legacy lookup
         # carried one and `CoverMan` deliberately does not: at the snap an off corner is
         # already SIX YARDS DOWNFIELD of his receiver, so a floor at his own x pins him where
@@ -2240,7 +2300,7 @@ class FieldState:
                 continue
             if isinstance(job, Zone):
                 a.assignment = job
-                a.objective = None            # the zone ladder already handles this well
+                a.objective = CoverZone(zone=job)
             elif isinstance(job, str):
                 a.assignment = job
                 # ⚠️ THE ASSIGNMENT STRING STAYS. `coverage.py`'s separation model and the

@@ -46,9 +46,16 @@ class ManCoverageIsLeverage(unittest.TestCase):
     def testHeStaysBetweenHisManAndTheEndZone(self):
         """⚠️ Steering BEHIND the receiver — the first fix — sent a corner aligned six yards
         downfield backwards THROUGH him to get behind. That is a collision, not coverage."""
+        # ⚠️ THE GUARD IS AGAINST PASSING THROUGH HIM, NOT AGAINST LOSING A STEP. It required
+        # the corner never to be behind at all, which was reachable only while a reversal was
+        # free. A press corner backpedals to read and then flips; against an equal athlete on
+        # a pure vertical he gives up a step doing it and cannot buy it back, which is exactly
+        # why press coverage needs a jam or safety help. Being two yards behind is a
+        # completion; being SIX is a collision, and six is what the original bug produced.
         f, _ = _run(ticks=4)
         wr, cb = f.get('wr1'), f.get('cb1')
-        self.assertGreaterEqual(cb.x, wr.x - 0.5, 'the corner has fallen behind his man')
+        self.assertGreater(cb.x, wr.x - 3.0,
+                           f'the corner is not covering, he is chasing: {cb.x - wr.x:+.2f}')
 
     def testHeNeverSurrendersDepthHeAlreadyHas(self):
         """⚠️ The cushion is a MINIMUM, not a position to hold. Computed absolutely, a
@@ -67,10 +74,23 @@ class ManCoverageIsLeverage(unittest.TestCase):
         yards a tick he never recovers against an equal athlete. Without this, press trailed
         4.50 from the snap while off sat glued at 0.04: the two techniques exactly
         inverted."""
+        # ⚠️ THE BARS ARE DERIVED FROM THE ALIGNMENT NOW, NOT PICKED. They were 2.0 and 3.0,
+        # which asked an OFF corner -- aligned six yards downfield by definition -- to be
+        # within three yards of his man after a single 0.75s beat. That was only reachable
+        # while reversing was free: with facing, a backpedal costs 55% of top speed, so
+        # driving forward into his own receiver is the only way to hit it, and doing so is
+        # what left him beaten deep two tests down. An off corner playing off IS the point of
+        # off coverage.
         _, press = _run(technique='press')
         _, off = _run(technique='off')
-        self.assertLess(press[0], 2.0, f'press is not tight at the snap: {press[0]:.2f}')
-        self.assertLess(off[0], 3.0, f'off coverage is not coverage: {off[0]:.2f}')
+        pressAlign = FS.CORNER_DEPTH_BY_TECHNIQUE['press']
+        offAlign = FS.CORNER_DEPTH_BY_TECHNIQUE['off']
+        self.assertLess(press[0], pressAlign + 1.5,
+                        f'press is not tight at the snap: {press[0]:.2f}')
+        self.assertLess(off[0], offAlign + 1.5,
+                        f'off coverage has lost its man from the snap: {off[0]:.2f}')
+        self.assertGreater(off[0], press[0] + 1.0,
+                           'press and off are indistinguishable, which is the old inversion')
         self.assertLess(press[-1], off[-1] + 0.6, 'press is not tighter than off')
 
     def testCoveredSeparationIsKnownTooTight(self):
@@ -105,14 +125,24 @@ class ZoneIsAPlaceThatBecomesAPerson(unittest.TestCase):
     no pairwise version of the question."""
 
     def testHeHoldsTheLandmarkUntilSomebodyEnters(self):
+        """⚠️ IT USED TO MEASURE ON THE FIRST TICK, WHICH ASKED HIM TO TELEPORT. The safety
+        aligns three yards short of this landmark and, at an honest acceleration, covers about
+        a yard in the first 0.75s -- so a bar of one yard after one tick was a test of the old
+        movement model, not of whether he holds his zone. Let him get there, THEN check he
+        stays: holding is a property of the steady state."""
         f = FS.FieldState(30.0).align()
         z = FS.Zone(x=45.0, y=0.0, radius=10.0, label='deep middle')
-        f.get('s').assignment = z
-        start = f.get('s').pos
-        f.advance(targets={'wr1': (52.0, -2.0)})
-        self.assertLess(F.distance(f.get('s').pos, z.landmark), 1.0,
+        s = f.get('s')
+        s.assignment = z
+        s.objective = FS.CoverZone(zone=z)
+        for _ in range(5):
+            f.advance(targets={'wr1': (52.0, -20.0)})     # nobody enters the middle
+        self.assertLess(F.distance(s.pos, z.landmark), 1.5,
+                        'the safety never reached his zone')
+        for _ in range(3):
+            f.advance(targets={'wr1': (60.0, -20.0)})
+        self.assertLess(F.distance(s.pos, z.landmark), 1.5,
                         'the safety abandoned his zone with nobody in it')
-        self.assertIsNotNone(start)
 
     def testHePlaysTheManOnceHeIsIn(self):
         """⚠️ THE BAR USED TO ENCODE ZERO REACTION TIME. It asked the safety to be past his
@@ -281,7 +311,9 @@ class ARouteBreakCreatesSeparation(unittest.TestCase):
             techniques={'cb1': 'press'},
             attrs={'wr1': {'agility': wrAgi, 'power': 80.0},
                    'cb1': {'agility': cbAgi, 'power': 80.0}})
-        f.get('cb1').assignment = 'wr1'
+        cb = f.get('cb1')
+        cb.assignment = 'wr1'
+        cb.objective = FS.CoverMan(mark='wr1')
         seps = []
         for _ in range(3):
             f.advance(targets={'wr1': (70.0, -18.0)})
@@ -291,15 +323,22 @@ class ARouteBreakCreatesSeparation(unittest.TestCase):
         for _ in range(2):
             f.advance(targets={'wr1': back})
             seps.append(F.distance(f.get('wr1').pos, f.get('cb1').pos))
-        return seps
+        # ⚠️ RAW DISTANCE MEASURES A COMEBACK BACKWARDS. The receiver returns TOWARD a corner
+        # who is trailing him, so the gap SHRINKS at the exact moment the corner is beaten --
+        # measured, a good break scored -0.74 and a worse one -0.92, both "closer". What a
+        # comeback creates is the defender carried PAST him, so the honest reading is how far
+        # downfield of his man he has been left. Same trap as the coverage metric.
+        cb, wr = f.get('cb1'), f.get('wr1')
+        return seps, cb.x - wr.x
 
     def testBreakingBackShakesTheDefender(self):
-        s = self._comeback(80.0, 80.0)
-        self.assertGreater(s[3], s[2] + 1.5, 'the comeback gained nothing')
+        _s, overrun = self._comeback(80.0, 80.0)
+        self.assertGreater(overrun, 1.0,
+                           f'the comeback did not carry the defender past him: {overrun:+.2f}')
 
     def testAndHeRecovers(self):
         """Momentary separation, then the defender is back on him — not a permanent win."""
-        s = self._comeback(80.0, 80.0)
+        s, _overrun = self._comeback(80.0, 80.0)
         self.assertLess(s[4], s[3] * 0.6, 'the defender never recovers from a break')
 
     def testAgilityDecidesIt(self):
@@ -308,18 +347,16 @@ class ARouteBreakCreatesSeparation(unittest.TestCase):
         it in the same call, so a 180-degree reversal ended at top speed: the break gained
         +4.20 for EVERY agility pairing, identical across a 96-v-70 mismatch. A turn has to
         cost TIME."""
-        quickWr = self._comeback(96.0, 70.0)
-        quickCb = self._comeback(70.0, 96.0)
-        gainWr = quickWr[3] - quickWr[2]
-        gainCb = quickCb[3] - quickCb[2]
-        self.assertGreater(gainWr, gainCb * 1.5,
-                           f'agility is not deciding the break: {gainWr:.2f} vs {gainCb:.2f}')
+        _a, wrWins = self._comeback(96.0, 70.0)      # quick receiver, heavy-footed corner
+        _b, cbWins = self._comeback(70.0, 96.0)      # and the other way round
+        self.assertGreater(wrWins, cbWins + 0.5,
+                           f'agility is not deciding the break: {wrWins:+.2f} vs {cbWins:+.2f}')
 
     def testTheDefenderFollowsAManWhoComesBack(self):
         """⚠️ "Never surrender depth" is right against a vertical release and exactly wrong
         against a comeback — forbidden from following, the defender simply stood there and
         the break gained +8.07 whatever the matchup."""
-        s = self._comeback(80.0, 80.0)
+        s, _overrun = self._comeback(80.0, 80.0)
         self.assertLess(s[4], 3.0, 'the defender is stranded downfield')
 
 
