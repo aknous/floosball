@@ -70,6 +70,71 @@ RUN_TARGET_YPC = 4.26
 YPC_WEIGHT = 0.35
 
 
+# ── legibility: can a fan tell two players apart? ───────────────────────────
+# ⚠️ THE SHAPE OBJECTIVE HAS NO TERM FOR THIS, AND IT COST US ONE ALREADY. Fitting purely for
+# distribution match chose `STEER_DANGER_WEIGHT` 0.748, at which the carrier's VISION is
+# NON-MONOTONIC -- a sharp back reads worse than an average one -- because nothing in the score
+# cared. Matching NFL rates and being able to see the difference between two players are
+# different objectives, and the owner has said that where they conflict, legibility wins.
+#
+# ⚠️ MONOTONICITY IS THE HALF THAT MATTERS MOST. A 1.4x spread that runs backwards in the
+# middle is worse than a 1.1x spread that runs the right way: a fan can live with a subtle
+# difference, but not with the better player being worse. It is scored separately and hard.
+#
+# ⚠️ PROBE INSIDE THE LEAGUE'S OWN RANGE. Forcing blocking to 40 -- outside the 76-89 the pool
+# actually contains -- reported a 3.6x sensitivity that says nothing about any real matchup, the
+# same trap `CLAUDE.md` records costing the sack curve a whole tuning pass.
+RUN_LEGIBILITY = [
+    # attribute,  low,  mid,  high,  the spread a fan should be able to see
+    ('speed',     75.0, 82.0, 88.0, 1.40),
+    ('agility',   75.0, 82.0, 89.0, 1.40),
+    ('vision',    73.0, 81.0, 90.0, 1.35),
+    ('power',     74.0, 82.0, 90.0, 1.30),
+]
+LEGIBILITY_WEIGHT = 0.9
+MONOTONIC_PENALTY = 0.5
+
+
+def _forced(attr, val, seed, n):
+    """ypc with one attribute of the ball carrier pinned, everything else real."""
+    rng = random.Random(seed)
+    out = []
+    for i in range(n):
+        off, dfn = _rr.carry(rng)
+        if attr == 'speed':
+            off['speeds']['rb'] = val
+        else:
+            off['attrs']['rb'][attr] = val
+        out.append(I.resolveRun(off, dfn, gap=FS.GAP_ORDER[i % 6], rng=rng)['yards'])
+    return st.mean(out) if out else 0.0
+
+
+def legibilityError(seeds, n):
+    """How far each attribute is from being visible, plus a hard penalty for running backwards."""
+    err = 0.0
+    for attr, lo, mid, hi, want in RUN_LEGIBILITY:
+        a = st.mean(_forced(attr, lo, s, n) for s in seeds)
+        m = st.mean(_forced(attr, mid, s, n) for s in seeds)
+        b = st.mean(_forced(attr, hi, s, n) for s in seeds)
+        if a <= 0.05:
+            err += 4.0
+            continue
+        err += ((b / a - want) / want) ** 2
+        if not (a < m < b):
+            err += MONOTONIC_PENALTY          # the better player has to be better
+    return err / max(1, len(RUN_LEGIBILITY))
+
+
+def legibilityReport(seeds, n):
+    print(f'    {"attribute":>10}  {"low":>6}  {"mid":>6}  {"high":>6}  {"spread":>7}  {"want":>5}')
+    for attr, lo, mid, hi, want in RUN_LEGIBILITY:
+        a = st.mean(_forced(attr, lo, s, n) for s in seeds)
+        m = st.mean(_forced(attr, mid, s, n) for s in seeds)
+        b = st.mean(_forced(attr, hi, s, n) for s in seeds)
+        flag = '' if a < m < b else '   <- NOT monotonic'
+        print(f'    {attr:>10}  {a:6.2f}  {m:6.2f}  {b:6.2f}  {b/max(a,.01):6.2f}x  {want:5.2f}{flag}')
+
+
 # ── the parameters ──────────────────────────────────────────────────────────
 # (module, name, low, high). Bounds are "what could be defensible", not "near where it is" --
 # a bound drawn tightly around today's value can only confirm today's value.
@@ -208,8 +273,16 @@ def shapeError(ys):
     return err
 
 
+LEGIBILITY_ON = True            # --shape-only turns it off
+
+
 def score(seeds, n):
-    return st.mean(shapeError(carries(s, n)) for s in seeds)
+    err = st.mean(shapeError(carries(s, n)) for s in seeds)
+    if LEGIBILITY_ON:
+        # ⚠️ The probes run at a REDUCED sample, because they cost four extra arms per
+        # evaluation and the spread is a much coarser quantity than the histogram is.
+        err += LEGIBILITY_WEIGHT * legibilityError(seeds[:1], max(60, n // 4))
+    return err
 
 
 def report(seeds, n, label):
@@ -260,8 +333,11 @@ def main():
     ap.add_argument('--evals', type=int, default=250)
     ap.add_argument('--carries', type=int, default=400, dest='n')
     ap.add_argument('--score-only', action='store_true')
+    ap.add_argument('--shape-only', action='store_true', help='ignore legibility')
     a = ap.parse_args()
 
+    global LEGIBILITY_ON
+    LEGIBILITY_ON = not a.shape_only
     isPass = a.what == 'pass'
     params = PASS_PARAMS if isPass else RUN_PARAMS
     rep = passReport if isPass else report
@@ -269,6 +345,9 @@ def main():
     print(f'  {len(params)} parameters, {a.n} plays per seed, '
           f'train {TRAIN_SEEDS} / holdout {HOLDOUT_SEEDS}\n')
     rep(HOLDOUT_SEEDS, a.n, 'BEFORE (holdout)')
+    if not isPass:
+        print('\n  can a fan tell two backs apart?')
+        legibilityReport(HOLDOUT_SEEDS[:1], max(120, a.n // 3))
     if a.score_only:
         return
 
