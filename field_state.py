@@ -1022,6 +1022,52 @@ ROUTE_BACK_LATERAL = 0.40        # and he works back toward the boundary, not st
 # ⚠️ SO OPENNESS IS SPACE HE WAS NOT ENTITLED TO. A defender is allowed his cushion; anything
 # beyond it is separation the receiver created. That needs no throw, no lane and no side, it is
 # zero when coverage is correct at any depth, and it grows only when a man actually gets away.
+# ── the passer reads his own pocket ─────────────────────────────────────────
+# ⚠️ A QUARTERBACK WAS TOLD WHETHER HE WAS UNDER PRESSURE. `_fieldRush` computed a boolean
+# centrally and `st.pressuredNow` handed it to him, so the man whose whole job is feeling the
+# rush was the one actor who never looked at it -- and every passer in the league felt pressure
+# at exactly the same instant, however calm or oblivious he was.
+#
+# ⚠️ WHAT HAPPENS IS PHYSICS; WHAT HE DOES ABOUT IT IS PERCEPTION. `_fieldRush` still decides
+# whether a rusher actually got home, because that is the world and not an opinion. This decides
+# whether he FEELS it, which is his, and the two can legitimately disagree -- a passer who does
+# not see it coming is exactly what a blindside sack is.
+#
+# ⚠️ HE FEELS TIME, NOT DISTANCE. A rusher eight yards away closing fast is more frightening
+# than one at four who has been stood up, and a model that reads distance cannot tell them
+# apart. Closing rate is the whole difference between a pocket that is collapsing and one that
+# is merely occupied.
+POCKET_PANIC_SECONDS = 0.9       # inside this, he feels he has to do something
+POCKET_BLIND_SECONDS = 0.8       # seconds he can misjudge that by, at vision 60
+
+
+def pocketRead(field, qb, rng=None):
+    """How long the passer THINKS he has, in seconds. None means he feels clean."""
+    import math as _m
+    best = None
+    for d in field.side(DEFENSE):
+        if d.engagedWith is not None or not isinstance(d.objective, RushPasser):
+            continue
+        dx, dy = qb.x - d.x, qb.y - d.y
+        gap = _m.hypot(dx, dy)
+        if gap < 1e-6:
+            return 0.0
+        closing = (d.vxs * dx + d.vys * dy) / gap        # yards per second toward him
+        if closing <= 0.2:
+            continue                                     # not actually coming
+        t = gap / closing
+        if best is None or t < best:
+            best = t
+    if best is None:
+        return None
+    v = float(getattr(qb, 'vision', 80.0))
+    sight = max(0.0, min(1.0, (v - 60.0) / 40.0))
+    spread = POCKET_BLIND_SECONDS * (1.0 - sight)
+    if rng is not None and spread > 1e-6:
+        best = max(0.0, best + rng.gauss(0.0, spread))
+    return best
+
+
 # ── a blocker looks for work, and reads what his teammates are doing ─────────
 # ⚠️ AN UNENGAGED BLOCKER STOOD IN HIS LANE. `RunBlock.target` returned `(los + 0.8, laneY)`
 # when he had nobody -- he did not look, so a rusher who came free was free for the rest of the

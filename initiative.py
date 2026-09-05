@@ -201,7 +201,7 @@ class PlayState:
         # by pressure at a mean openness of 18.2, completing 39.4% against real football's
         # ~46% under pressure -- and the same latch is why sacks read low, because a play
         # that would have ended on the ground ends in a bad throw instead.
-        self.pressuredNow = False
+        self.pressuredNow = False      # what he FEELS, not what is true
         self.forced = False
         self.yac = None
         self.sepAtCatch = None
@@ -639,7 +639,12 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
         # reality.
         if FIELD_RUSH:
             _arrived, _disrupting = _fieldRush(st)
-            st.pressuredNow = bool(_disrupting)
+            # ⚠️ HE FEELS IT FOR HIMSELF RATHER THAN BEING TOLD. `_disrupting` is the world --
+            # somebody IS within the radius -- and it still decides what happens. Whether the
+            # passer has noticed is his own read, scaled by his vision, and the two are allowed
+            # to disagree: a passer who does not see it coming is what a blindside sack is.
+            _felt = _fs.pocketRead(st.field, st.field.get('qb'), rng)
+            st.pressuredNow = _felt is not None and _felt <= _fs.POCKET_PANIC_SECONDS
             if _disrupting:
                 st.pressured = True
             if _arrived is not None:
