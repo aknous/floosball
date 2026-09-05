@@ -689,7 +689,50 @@ reaction clock, avoidance, drag and two generalising fits. Measured over 2,000 r
 | **7-15** | **1.9%** | **18%** |
 | 25+ | 5.1% | 4% |
 
-### It is a QUANTISATION, and here is the arithmetic
+### ⚠️ CORRECTION: IT IS NOT A QUANTISATION. THAT DIAGNOSIS WAS MEASURED AT THE WRONG RATE.
+
+The first pass sampled depth from the `observer` hook, which fires once a ROUND (0.75s), and
+read the resulting −3.53 / −1.86 / +0.93 / +5.62 as a sampling gap the carrier jumped across.
+⚠️ **The contest does not run per round, it runs per SLICE** (`advance(onStep=...)`, 0.25s), so
+that trace was every THIRD sample of the thing being measured. Re-measured at the rate the
+contest actually fires, the depth trace is smooth: −4.39, −4.06, −3.53, −2.79, −2.43, −1.92,
+−1.20, −0.60, +0.47, +1.85 — steps of 0.3 to 1.4 yards, no gap to jump.
+
+⚠️ **AND THE APPARENT JUMP AT THE END WAS SURVIVORSHIP.** The medians past slice 9 are taken
+over a collapsing population (n 135 → 49), so they track the carries that were ALREADY furthest
+along. Comparing cross-sectional medians across different survivors is the same error this file
+records elsewhere; measure steps WITHIN a carry.
+
+**The honest measurement is the depth at which the carry ended**, and it has no hole in it:
+
+| depth | share |
+|---|---|
+| −3 | 4.2% |
+| −2 | 12.2% |
+| **−1** | **34.1%** |
+| 0 | 17.9% |
+| +1 | 12.4% |
+| +2 | 7.1% |
+| +3 | 3.5% |
+| +4 | 2.8% |
+| +5 and beyond | 1.1% |
+
+⚠️ **A SMOOTH DECAY WITH ITS MODE AT MINUS ONE YARD.** There is no bimodality and no missing
+band — tackles happen at every depth. The defect is that the whole distribution sits **too far
+back**: 68% of carries are over by the line of scrimmage. "Hollow middle" describes the YARDS
+histogram truthfully and describes its cause wrongly, and the cause is simply that the front
+gets to him too early and too often.
+
+⚠️ **THE SPATIAL FINDING BELOW STANDS** — it was measured independently and is what puts the
+front on him: every defender inside 3.4 yards of the line at the moment of decision, and 59.6%
+of tackles made by four down linemen.
+
+⚠️ **OPEN, AND FOUND WHILE CORRECTING THIS**: per-slice depth steps reach **p99 +3.20 and a
+maximum of +6.28 yards**, against a kinematic ceiling of 2.4 (0.25s at a 9.6 yd/s top speed).
+Something displaces the carrier outside `moveToward` — the runner-move bonus is the first
+suspect — and whatever it is, it is not bounded by the timestep.
+
+### The original (wrong) framing, kept because the numbers are still useful
 
 | the carry ends on | share | median gain |
 |---|---|---|
