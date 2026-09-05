@@ -1640,7 +1640,7 @@ STEER_DANGER_MARGIN = 2.6        # yards of a defender's spare closing that make
 STEER_DANGER_CUTOFF = 0.744       # above this, a direction is refused outright
 STEER_MOMENTUM = 0.06            # how much he favours the way he is already going
 STEER_MIN_FORWARD = -0.15        # he will run sideways to find a crease, never backwards
-STEER_DANGER_WEIGHT = 0.748        # how much he trades straight-line progress for a cleaner way
+STEER_DANGER_WEIGHT = 0.443        # how much he trades straight-line progress for a cleaner way
 STEER_GAP_PULL = 0.55            # how much the called hole pulls, before he has cleared the line
 
 
@@ -1691,6 +1691,16 @@ def steerCarrier(field, carrier, calledGapY=None):
         # Interest: yards gained downfield, plus the called hole while he is still behind it,
         # plus a bias to keep the heading he has -- which is what stops him vibrating between
         # two equally good cuts, the documented oscillation failure.
+        # ⚠️ VISION IS THE QUALITY OF THE READ, NOT JUST ITS RANGE, and scaling only the
+        # lookahead made it the weakest attribute in the game: forced across the league's own
+        # 73-90 range it moved ypc 6.38 to 7.15, a 1.12x spread where speed and agility both
+        # move 1.4x. A back who cannot read is not short-sighted, he is INDIFFERENT -- every
+        # lane looks about the same to him, so he takes the one he was given.
+        #
+        # ⚠️ FLATTENING TOWARD 0.5 RATHER THAN ADDING NOISE. It needs no rng (which
+        # `steerCarrier` does not have and should not need), it is deterministic and therefore
+        # replayable, and it says the right thing: poor vision does not make a back see a
+        # phantom defender, it makes him unable to tell a crease from a wall.
         interest = ux + STEER_MOMENTUM * (ux * hx + uy * hy)
         if calledGapY is not None and carrier.x < field.los:
             want = 1.0 if calledGapY > cy else -1.0
@@ -1710,7 +1720,19 @@ def steerCarrier(field, carrier, calledGapY=None):
     best, bestScore = None, -1e9
     safest, leastDanger = None, 1e9
     for ux, uy, danger, interest in bins:
+        # ⚠️ VISION IS THE QUALITY OF THE READ, AND IT HAS TO BE APPLIED AFTER THE NORMALISE.
+        # Flattening the raw danger first is a NO-OP -- the relative mask re-expands whatever
+        # range it is given, so compressing toward 0.5 and then rescaling to [0,1] returns
+        # exactly what it started with. Measured, the carrier's vision spread stayed at 1.12x
+        # with the flatten in the wrong place, which is indistinguishable from the attribute
+        # not mattering.
+        #
+        # ⚠️ AND FLATTENING IS THE RIGHT SHAPE, NOT NOISE. A back who cannot read is not
+        # short-sighted, he is INDIFFERENT: every lane looks about the same, so nothing is
+        # refused and he takes the most downfield one, which is straight ahead. It needs no
+        # rng, so it stays deterministic and replayable.
         rel = (danger - lo) / span
+        rel = 0.5 + (rel - 0.5) * sight
         if danger < leastDanger:
             safest, leastDanger = (ux, uy), danger
         # ⚠️ THE MASK ALONE IS BINARY, AND THAT IS NOT AVOIDANCE. With a cutoff loose enough

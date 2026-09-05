@@ -797,6 +797,26 @@ def _survivesPressure(state, rusher, rng) -> bool:
     return True
 
 
+# ⚠️ A QUARTERBACK HAD NO VISION AT ALL: `_read` returned the genuinely most open man, every
+# time, so every throw in the league was made by a passer with a perfect picture of the field.
+# Openness decided the throw and nothing about the passer decided which openness he saw --
+# which is why an interception could only ever come from a FORCED throw, never from a bad read.
+#
+# ⚠️ HE CHOOSES ON WHAT HE SEES AND THE BALL IS THROWN INTO WHAT IS THERE. The error is applied
+# to the PERCEIVED openness for the purpose of picking; the value returned is the REAL one, so
+# the throw resolves against the actual coverage. That asymmetry is the whole mechanic -- a poor
+# reader does not throw less accurately, he throws accurately to the wrong man.
+READ_BLINDNESS = 45.0             # points of openness he can misjudge a receiver by, at vision 60
+
+
+def _seenOpenness(state, actual):
+    """What this passer THINKS a receiver's openness is."""
+    v = float(state.qb.get('vision', state.qb.get('instinct', 78)))
+    sight = max(0.0, min(1.0, (v - 60.0) / 40.0))
+    spread = READ_BLINDNESS * (1.0 - sight)
+    return actual + (state.rng.gauss(0.0, spread) if spread > 1e-6 else 0.0)
+
+
 def _read(state, concept, readCheckpoint):
     """Who the quarterback is looking at on this beat, and how open he is.
 
@@ -813,11 +833,12 @@ def _read(state, concept, readCheckpoint):
     """
     order = [s for s in (concept.get('order') or ()) if s]
     if not PROGRESSION_READ or not order:
-        best, bestOpen = None, -1.0
+        best, bestOpen, bestSeen = None, -1.0, -1e9
         for r in state.receivers:
             o = _resolveCoverage(state, r, readCheckpoint)
-            if o > bestOpen:
-                best, bestOpen = r, o
+            seen = _seenOpenness(state, o)
+            if seen > bestSeen:
+                best, bestOpen, bestSeen = r, o, seen
         return best, bestOpen
 
     bySlot = {r['slot']: r for r in state.receivers}
@@ -837,12 +858,17 @@ def _read(state, concept, readCheckpoint):
         return r, _resolveCoverage(state, r, readCheckpoint)
 
     seen = chain[:max(1, readCheckpoint)]
-    best, bestOpen = None, -1.0
+    best, bestOpen, bestSeen = None, -1.0, -1e9
     for r in seen:
         o = _resolveCoverage(state, r, readCheckpoint)
-        if o > bestOpen:
-            best, bestOpen = r, o
-        if o >= bar:
+        # ⚠️ THE BAR IS READ AGAINST WHAT HE SEES, NOT AGAINST THE TRUTH. A quarterback lets
+        # it go because the man LOOKS open; whether he was is the defence's business. Testing
+        # the real openness here would leave the error decorative -- he would still only ever
+        # throw to men who genuinely were open, which is the whole defect.
+        look = _seenOpenness(state, o)
+        if look > bestSeen:
+            best, bestOpen, bestSeen = r, o, look
+        if look >= bar:
             return r, o
     return best, bestOpen
 
