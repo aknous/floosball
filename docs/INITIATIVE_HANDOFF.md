@@ -673,6 +673,48 @@ That is spec item 4 (coverage and zone), which was already flagged untouched.
 **3**, not 6 — the widened reaction still spans 1 slice against 2 there, and moving both at once
 lost attribution, which this file has already recorded as a mistake once.
 
+## ⚠️ IT IS THE BLOCKING, AND THE SENSITIVITY IS THE DEFECT (2026-09-05)
+
+⚠️ **ASKED BY THE OWNER**: *"does it have something to do with blockers not clearing a hole for
+the runner?"* Yes, and more than that -- blocking does not merely open a hole, it **dominates
+the entire run game**. Forced across the league's OWN blocking range (the pool spans 76-89,
+p50 81), with nothing else changed:
+
+| blocking | ypc | loss % | 3-7 yd | 7+ yd | defenders engaged at the line |
+|---|---|---|---|---|---|
+| 76 (p10) | **2.30** | 42.5% | 9.8% | 3.2% | 3.77 of 9 |
+| 81 (p50) | 4.99 | 28.8% | 13.6% | 6.0% | 4.32 |
+| 89 (p90) | **8.23** | 12.9% | 22.5% | 10.5% | 5.39 |
+
+⚠️ **A THIRTEEN-POINT RATING SPREAD SWINGS ypc BY 3.6x.** Real football's best line against its
+worst is roughly 4.8 against 3.7 -- about 30%, not 260%. The whole run distribution is a
+function of one attribute.
+
+### Where the sensitivity comes from, and where it does NOT
+
+⚠️ **PAIRING IS NOT THE CAUSE, WHICH RULES OUT THE OBVIOUS ANSWER.** `_pairTheLine` is pure
+geometry -- within `ENGAGE_RADIUS * 4` and `_canStillBlock` -- with **no rating gate at all**, so
+a poor lineman gets in front of his man exactly as reliably as a good one. Whether a block FORMS
+is not the problem.
+
+⚠️ **IT IS THE SHED CLOCK, COMPOUNDING.** Measured, a block holds **2.01 ticks at blocking 76,
+2.46 at 81 and 3.17 at 89** -- and the outcome of a rep is binary (the defender is neutralised,
+or he is free to make the tackle), so a 1.6x difference in duration compounds into a 3.6x
+difference in yards. `BLOCK_DECAY_PER_TICK` hands the rusher **11.4 rating points of edge per
+tick**, so a rep is decided in two or three beats and small rating gaps resolve hard.
+
+⚠️ **AND DRAG IS NOT THE CAUSE EITHER, WHICH WAS THE FIRST GUESS.** At the line the carrier keeps
+**94.6%** of his stride, and what little he loses comes from **his own linemen** (0.952) rather
+than from the defence (0.994). He is not being slowed into contact; he is being reached.
+
+⚠️ **MEASURE THIS INSIDE THE LEAGUE'S OWN RANGE.** A first sweep used blocking 40, where nothing
+engages at all (1.02 of 9) and 91% of carries lose yards -- a number from outside the population,
+which is the trap `CLAUDE.md` already records costing the sack curve a whole tuning pass.
+
+**So the run game's real defect is not a missing band in the histogram; it is that one attribute
+resolves too hard.** The lever is the shed model -- decay rate, and whether a beaten rep should
+be as total as it currently is.
+
 ## THE HOLLOW MIDDLE, DEFINED (2026-09-05)
 
 The one defect that survived corrected kinematics, real speed and acceleration, facing, the
