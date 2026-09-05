@@ -1022,6 +1022,72 @@ ROUTE_BACK_LATERAL = 0.40        # and he works back toward the boundary, not st
 # ⚠️ SO OPENNESS IS SPACE HE WAS NOT ENTITLED TO. A defender is allowed his cushion; anything
 # beyond it is separation the receiver created. That needs no throw, no lane and no side, it is
 # zero when coverage is correct at any depth, and it grows only when a man actually gets away.
+# ── a blocker looks for work, and reads what his teammates are doing ─────────
+# ⚠️ AN UNENGAGED BLOCKER STOOD IN HIS LANE. `RunBlock.target` returned `(los + 0.8, laneY)`
+# when he had nobody -- he did not look, so a rusher who came free was free for the rest of the
+# play unless he happened to run into somebody. That is the single largest piece of "nothing is
+# handed to the actor" still outstanding: every other objective at least reads the man it was
+# given, and this one read nothing at all.
+#
+# ⚠️ A TEAMMATE'S CLAIM IS READ FROM HIS MOTION, NEVER DECLARED. A shared "I have got him" flag
+# would be a central assignment wearing a decentralised coat, and it needs an order within the
+# tick, which movement does not have. Reading intent off velocity is what players actually do,
+# it needs no coordination channel, and it degrades honestly: at the snap nobody is moving yet,
+# so nobody can infer anything -- which is exactly why a real protection CALL exists and why
+# `_pairTheLine` keeping the pre-snap pairing is legitimate rather than a cheat.
+#
+# ⚠️ AND "MUCH CLOSER" COUNTS EVEN AT A STANDSTILL, or two blockers beside a stationary rusher
+# both take him: neither is moving, so neither can read the other, and the tie is broken by
+# nothing. Distance is the tiebreak the geometry already provides.
+BLOCK_SEARCH_YARDS = 7.0         # how far a free blocker looks for somebody to hit
+BLOCK_CLAIM_COS = 0.30           # how squarely a teammate must be heading at a man to own him
+BLOCK_CLAIM_CLOSER = 0.60        # ...or simply be this much nearer, moving or not
+
+
+def unclaimedThreat(field, blocker):
+    """The man this blocker picks up, decided by looking rather than by being told."""
+    import math as _m
+    best, bestD = None, None
+    mates = [m for m in field.side(blocker.side)
+             if m is not blocker and m.engagedWith is None
+             and isinstance(m.objective, (RunBlock, PassBlock, LeadBlock, ProtectPocket))]
+    for d in field.side(DEFENSE):
+        if d.engagedWith is not None:
+            continue
+        if not isinstance(d.objective, (RushPasser, FillGap, PursueBall, Contain)):
+            continue
+        dist = _field.distance(blocker.pos, d.pos)
+        if dist > BLOCK_SEARCH_YARDS:
+            continue
+        taken = False
+        for m in mates:
+            md = _field.distance(m.pos, d.pos)
+            if md >= dist:
+                continue
+            if md < dist * BLOCK_CLAIM_CLOSER:
+                taken = True
+                break
+            dx, dy = d.x - m.x, d.y - m.y
+            n = _m.hypot(dx, dy)
+            sp = _m.hypot(m.vxs, m.vys)
+            if n > 1e-6 and sp > 0.5 and (m.vxs * dx + m.vys * dy) / (n * sp) > BLOCK_CLAIM_COS:
+                taken = True
+                break
+        if taken:
+            continue
+        # ⚠️ HE BLOCKS THE MAN THREATENING THE BALL, NOT THE NEAREST MAN. Ranking by distance
+        # to HIMSELF sends him at whoever happens to be beside him -- including defenders
+        # running away from the play -- and he leaves the lane to do it. Measured, that cost
+        # ypc 4.87 to 3.52 while blocking nobody who mattered. A lineman who has lost his man
+        # looks for the one who is about to make the tackle.
+        who = field.ballCarrier
+        mark = field.actors.get(who) if who else None
+        threat = _field.distance(d.pos, mark.pos) if mark is not None else dist
+        if bestD is None or threat < bestD:
+            best, bestD = d, threat
+    return best
+
+
 SHED_RECOVERY_SECONDS = 0.35     # how long getting off a block keeps costing him
 SHED_STRIDE = 0.55               # share of his stride while he is still coming off it
 
@@ -1554,6 +1620,16 @@ class RunBlock(Objective):
         # with, and if nobody has him he sets in his lane.
         d = field.get(a.engagedWith) if a.engagedWith else None
         if d is None:
+            # ⚠️ HE LOOKS FOR WORK RATHER THAN STANDING IN HIS LANE.
+            free = unclaimedThreat(field, a)
+            if free is not None:
+                # ⚠️ THROUGH HIM AND AWAY FROM THE HOLE, exactly as an engaged block aims. A
+                # target ON the man is a stalemate by construction -- `moveToward` stops on
+                # arrival -- and returning his coordinates directly reintroduced the bug this
+                # class's own docstring warns about: measured, blockers left their lane to
+                # stand next to somebody and ypc fell 4.87 to 3.23.
+                away = 1.0 if free.y >= self.gapY else -1.0
+                return (free.x + DRIVE_YARDS_PER_TICK, free.y + away * GAP_WIDTH)
             return (field.los + 0.8, self.laneY)
         dx, dy = at(d.slot)
         # Through him, and away from the hole.
