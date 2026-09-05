@@ -148,21 +148,31 @@ SEQUENTIAL_READ = True
 CONTESTED_OPENNESS = 40.0
 
 
-def rollInitiative(players: List[dict], rng) -> List[dict]:
-    """One order for both sides, rolled per play and held for it.
+# ⚠️ HOW LONG SPINNING OUT OF A RUSHER TAKES, in rounds. About four tenths of a second, which
+# is the real cost of an escape and the reason he is not also throwing during it.
+ESCAPE_ROUNDS = 0.55
 
-    ⚠️ `instinct` and `focus` decide where you sit, which is the real job Part IV has been
-    looking for them to have. Rolled rather than ranked so a sharp reader USUALLY goes early
-    and sometimes does not.
-    """
-    def score(p):
-        read = (p.get('instinct', 78) + p.get('focus', 78)) / 2.0
-        return read + rng.gauss(0.0, INITIATIVE_SPREAD)
-    return sorted(players, key=score, reverse=True)
+
+# ⚠️ `rollInitiative` IS DELETED. It rolled `instinct` and `focus` into an order for rushers,
+# receivers and the quarterback -- and by the time the field owned movement and the rush
+# resolved as a unit, two of those three kinds had no branch left to run. It was ordering one
+# actor against nobody. Actions carry durations now (`ESCAPE_ROUNDS`, `PlayState.busy`), so
+# overlapping actions are arbitrated by the clock they already share.
+#
+# ⚠️ `INITIATIVE_SPREAD` IS KEPT AND IS NOW UNUSED. It is the only record of what the rolled
+# order's variance was, and a future "who reacts first" question should start from it rather
+# than reinventing a number.
 
 
 class PlayState:
     """Everything one snap needs to know, mutable across rounds."""
+
+    def busy(self, rnd) -> bool:
+        """Is an action still running. ⚠️ This replaced `reactionSpent`, and the difference is
+        that a duration is a fact about the clock rather than a bookkeeping rule -- it does not
+        need resetting each round, it composes with any timestep, and it says WHY he cannot
+        throw instead of merely that he may not."""
+        return rnd < self.busyUntil
 
     def __init__(self, offense, defense, concept, dropbackDepth, rng,
                  yardsToEndzone=None):
@@ -205,7 +215,7 @@ class PlayState:
         self.interceptedBy = None        # slot of the defender who picked it off
         self.pursuitSlots = []
         self.pressures = 0
-        self.reactionSpent = False
+        self.busyUntil = 0.0            # round at which his current action completes
 
         self.receivers = []
         for slot, spec in concept.get('receivers', {}).items():
@@ -598,18 +608,19 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
     st._observer = observer
     if observer is not None:
         observer(st, 'snap')
-    order = rollInitiative(
-        [{'kind': 'rusher', 'ref': r, 'instinct': r.rating, 'focus': r.rating}
-         for r in st.rushers] +
-        [{'kind': 'receiver', 'ref': x, 'instinct': x.get('instinct', 78),
-          'focus': x.get('focus', 78)} for x in st.receivers] +
-        [{'kind': 'qb', 'ref': st.qb, 'instinct': st.qb.get('instinct', 78),
-          'focus': st.qb.get('focus', 78)}], rng)
-
+    # ⚠️ INITIATIVE IS GONE, AND IT WAS ALREADY DOING NOTHING. The order held three kinds of
+    # entry: `rusher`, which `continue`d because the field resolves the whole front at once;
+    # `receiver`, which had no branch at all; and `qb`. So a table that existed to arbitrate
+    # who acts first was ordering exactly ONE actor against nobody.
+    #
+    # ⚠️ AND A CLOCK ANSWERS IT BETTER ANYWAY. Initiative exists in tabletop games because
+    # there is no clock; there is one here. Two actions that overlap in time both happen and
+    # the earlier one resolves earlier -- position and a timestamp answer every question an
+    # ordering table was invented for, and answer it more honestly.
     dropRounds = _rush.dropRounds(dropbackDepth)
     for rnd in range(1, maxRounds + 1):
         st.round = rnd
-        st.reactionSpent = False        # one reaction per ROUND
+
         # ── movement resolves for everyone, simultaneously, before any action ──
         # ⚠️ The field advances HERE, with movement, not on anyone's turn. That is the turn
         # economy's own rule and `FieldState.advance` states it: movement is free and
@@ -637,62 +648,55 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                     st.outcome, st.sackedBy = 'sack', _arrived
                     return _out(st)
 
-        for entry in order:
-            if entry['kind'] == 'rusher':
-                if FIELD_RUSH:
-                    continue                     # the field already answered this
-                got = _rush.resolveRound([entry['ref']], rng)
-                st.pressuredNow = _rush.disrupting(st.rushers)
-                if st.pressuredNow:
-                    st.pressured = True          # hurried, whether or not anyone got home
-                if got is None:
-                    continue
-                # ⚠️ ARRIVING IS A PRESSURE, NOT A SACK — the composition's headline finding.
-                # `rush.py` measured in isolation returned the rusher who got home and the
-                # caller had nothing to do but book a sack, which is only defensible when
-                # ONE rusher stands in for the whole rush. A real play sends four, and four
-                # independent arrivals compounded to 49.5% "sacks" against a real ~7%. The
-                # missing step is the quarterback: he feels it and does something about it,
-                # which is precisely the HELD REACTION the turn economy already gives him.
+        if not FIELD_RUSH:
+            got = _rush.resolveRound(st.rushers, rng)
+            st.pressuredNow = _rush.disrupting(st.rushers)
+            if st.pressuredNow:
+                st.pressured = True
+            if got is not None:
                 st.pressures += 1
-                if _survivesPressure(st, got, rng):
-                    continue                     # stepped up; the rusher is worked past
-                st.outcome, st.sackedBy = 'sack', got.name
-                return _out(st)
-            elif entry['kind'] == 'qb' and rnd > dropRounds:
-                # ⚠️ HIS TURN IS HIS READ. The progression is not replaced by initiative, it
-                # is what the quarterback DOES on his turn — which is why it folds in rather
-                # than competing.
-                best, bestOpen = _read(st, concept, readCheckpoint)
-                # ⚠️ HE DOES NOT ALWAYS GET TO WAIT FOR AN OPEN MAN, and while he did,
-                # EVERY throw was to one by construction — completions came out at 96-99%
-                # and interceptions at 0.00% no matter where the bar, the contest range or
-                # the pick rate were set, because a covered receiver was simply never
-                # thrown to. Lowering the bar cannot fix that: he takes the BEST of two or
-                # three reads, and the maximum of three draws is open almost every time.
-                # The forced throw is the missing decision, and it is where interceptions
-                # come from — a quarterback with a rusher on him lets it go into a window
-                # that is not there.
-                # ⚠️ THE FORCED THROW SIPHONS OFF SACKS, and that is a real interaction
-                # rather than a bug: giving the quarterback a way to get rid of it took
-                # sacks 6.94% -> 3.69% at an unchanged arc, because plays that used to end
-                # with him on the ground now end with a bad throw. Pressure (33.9%) and
-                # completions (67.5%) both stayed right, so the arc was NOT re-shortened to
-                # buy the sack rate back -- doing that runs pressure to 57% and prices the
-                # whole rush off one number again. What it really needs is a rusher who has
-                # ARRIVED to deny the throw, which the escape roll already models one layer
-                # down; wiring the two together is the open item.
-                forced = (st.pressuredNow or readCheckpoint >= concept.get('patience', 3)) \
-                    and best is not None
-                if bestOpen >= concept.get('throwBar', DEFAULT_THROW_BAR) or forced:
-                    # ⚠️ THE THROW IS NOT THE END OF THE PLAY. Ball flight is its own ticks,
-                    # the defence reacts during them, and a catch hands off into pursuit.
-                    st.target, st.openness = best, bestOpen
-                    st.forced = bestOpen < concept.get('throwBar', DEFAULT_THROW_BAR)
-                    return _resolveThrow(st, best, bestOpen, rng)
-                if readCheckpoint >= concept.get('patience', 3) + 1:
-                    st.outcome, st.openness = 'throwaway', bestOpen
+                if not _survivesPressure(st, got, rng):
+                    st.outcome, st.sackedBy = 'sack', got.name
                     return _out(st)
+        # ⚠️ AN ACTION TAKES TIME, AND THAT IS THE ECONOMY. A quarterback who has just spun
+        # out of a rusher is not also throwing -- not because a flag says his reaction is
+        # spent, but because escaping took him four tenths of a second and they have not
+        # elapsed. `reactionSpent` was that rule as bookkeeping; `busy()` is the same rule as a
+        # fact about the clock, and it is what the initiative order was standing in for.
+        if rnd > dropRounds and not st.busy(rnd):
+            # ⚠️ HIS TURN IS HIS READ. The progression is not replaced by initiative, it
+            # is what the quarterback DOES on his turn — which is why it folds in rather
+            # than competing.
+            best, bestOpen = _read(st, concept, readCheckpoint)
+            # ⚠️ HE DOES NOT ALWAYS GET TO WAIT FOR AN OPEN MAN, and while he did,
+            # EVERY throw was to one by construction — completions came out at 96-99%
+            # and interceptions at 0.00% no matter where the bar, the contest range or
+            # the pick rate were set, because a covered receiver was simply never
+            # thrown to. Lowering the bar cannot fix that: he takes the BEST of two or
+            # three reads, and the maximum of three draws is open almost every time.
+            # The forced throw is the missing decision, and it is where interceptions
+            # come from — a quarterback with a rusher on him lets it go into a window
+            # that is not there.
+            # ⚠️ THE FORCED THROW SIPHONS OFF SACKS, and that is a real interaction
+            # rather than a bug: giving the quarterback a way to get rid of it took
+            # sacks 6.94% -> 3.69% at an unchanged arc, because plays that used to end
+            # with him on the ground now end with a bad throw. Pressure (33.9%) and
+            # completions (67.5%) both stayed right, so the arc was NOT re-shortened to
+            # buy the sack rate back -- doing that runs pressure to 57% and prices the
+            # whole rush off one number again. What it really needs is a rusher who has
+            # ARRIVED to deny the throw, which the escape roll already models one layer
+            # down; wiring the two together is the open item.
+            forced = (st.pressuredNow or readCheckpoint >= concept.get('patience', 3)) \
+                and best is not None
+            if bestOpen >= concept.get('throwBar', DEFAULT_THROW_BAR) or forced:
+                # ⚠️ THE THROW IS NOT THE END OF THE PLAY. Ball flight is its own ticks,
+                # the defence reacts during them, and a catch hands off into pursuit.
+                st.target, st.openness = best, bestOpen
+                st.forced = bestOpen < concept.get('throwBar', DEFAULT_THROW_BAR)
+                return _resolveThrow(st, best, bestOpen, rng)
+            if readCheckpoint >= concept.get('patience', 3) + 1:
+                st.outcome, st.openness = 'throwaway', bestOpen
+                return _out(st)
     st.outcome = 'throwaway'
     return _out(st)
 
@@ -763,8 +767,10 @@ def _survivesPressure(state, rusher, rng) -> bool:
     # quarterback already climbing the pocket can still spin out of a second man, just
     # worse. Measured, the hard failure put a floor under pressure->sack that no escape
     # chance could reach.
-    penalised = state.reactionSpent
-    state.reactionSpent = True
+    # ⚠️ ALREADY COMMITTED IS A PENALTY, NOT A BRICK WALL -- a quarterback mid-escape can
+    # still spin out of a second man, just worse.
+    penalised = state.busy(state.round)
+    state.busyUntil = state.round + ESCAPE_ROUNDS
     qb = state.qb
     # Pocket presence: feel it (instinct), stay calm (poise), get out of the way (agility).
     presence = (qb.get('instinct', 78) * 0.40 + qb.get('poise', 78) * 0.35

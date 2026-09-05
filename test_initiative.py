@@ -81,11 +81,43 @@ class ArrivingIsNotASacking(unittest.TestCase):
 
 class TheReactionIsPerRound(unittest.TestCase):
     """⚠️ Spending it for the whole PLAY put pressure->sack at 71% against a real ~20% —
-    with four rushers the first arrival used it and every later one was a free sack."""
+    with four rushers the first arrival used it and every later one was a free sack.
 
-    def testASecondArrivalLaterInTheDownIsNotAutomatic(self):
-        self.assertIn('st.reactionSpent = False', open('initiative.py').read(),
-                      'the reaction must reset each round')
+    ⚠️ THE MECHANISM CHANGED AND THE PROPERTY DID NOT. `reactionSpent` was a flag reset at the
+    top of every round; an escape now occupies `ESCAPE_ROUNDS` of the clock and `PlayState.busy`
+    reads it. The thing being protected is the same — a man who spun out of one rusher is not
+    free game for the next one two beats later — so these assert the property rather than
+    grepping for the old line, which is what let the previous version pass on a mechanism that
+    no longer existed."""
+
+    def testAnEscapeOccupiesRealTimeAndThenEnds(self):
+        st = self._state()
+        st.round = 3
+        self.assertFalse(st.busy(3), 'he starts the round free')
+        st.busyUntil = st.round + initiative.ESCAPE_ROUNDS
+        self.assertTrue(st.busy(3), 'the escape has to occupy him now')
+        self.assertFalse(st.busy(4), 'and it has to release him later in the down')
+
+    def testTheEscapeIsShorterThanARound(self):
+        """⚠️ Longer than a round and a second arrival in the SAME beat is a free sack, which
+        is the 71% failure from the other direction."""
+        self.assertGreater(initiative.ESCAPE_ROUNDS, 0.0)
+        self.assertLess(initiative.ESCAPE_ROUNDS, 1.0)
+
+    def testInitiativeIsGone(self):
+        """⚠️ It ordered rushers who `continue`d, receivers with no branch, and the passer —
+        one actor against nobody. A clock arbitrates overlapping actions now."""
+        src = open('initiative.py').read()
+        self.assertNotIn('def rollInitiative', src)
+        self.assertNotIn('for entry in order:', src)
+
+    def _state(self):
+        return initiative.PlayState(
+            {'qb': {'instinct': 80, 'focus': 80, 'poise': 80, 'agility': 80, 'accuracy': 80}},
+            {'rushers': [{'name': 'r', 'rating': 80, 'speed': 80, 'blocker': 80}],
+             'coverage': {'wr1': {'coverage': 80, 'speed': 80}}},
+            {'receivers': {'wr1': {'route': 'go', 'speed': 80, 'hands': 80}}},
+            5.0, __import__('random').Random(1))
 
     def testASpentReactionIsAPenaltyNotABrickWall(self):
         """⚠️ Hard failure was 13.0% of all arrivals, every one an automatic sack, and it put
