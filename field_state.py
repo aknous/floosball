@@ -994,10 +994,10 @@ ROUTE_BACK_LATERAL = 0.40        # and he works back toward the boundary, not st
 # to be in the way; being in the way IS his objective, and `DRAG_ACTIVE` is the difference
 # between a body and a block.
 DRAG_ENABLED = True
-DRAG_REACH = 2.6                 # yards ahead of him a body still costs anything
-DRAG_WIDTH = 1.5                 # ...and how far off his line it has to be to stop mattering
-DRAG_MAX = 0.45                  # most one body directly in his path can take
-DRAG_ACTIVE = 1.7                # multiplier for someone actively trying to impede him
+DRAG_REACH = 1.725                 # yards ahead of him a body still costs anything
+DRAG_WIDTH = 1.465                 # ...and how far off his line it has to be to stop mattering
+DRAG_MAX = 0.171                  # most one body directly in his path can take
+DRAG_ACTIVE = 2.18                # multiplier for someone actively trying to impede him
 DRAG_FLOOR = 0.15                # he is never fully pinned by traffic alone
 
 
@@ -1204,7 +1204,7 @@ def reactionOf(instinct: float) -> float:
 # of its width moved ypc 7.01 -> 5.89 and made the 4-6 band WORSE (4.2% -> 1.6%), because the
 # corners were never in the run: they make 1-4% of tackles at full width and the carry is
 # decided in the box, where narrowing changes no geometry at all.
-CONTEST_RADIUS = 1.847             # close enough to bring him down
+CONTEST_RADIUS = 2.289             # close enough to bring him down
 TACKLE_AT_EVEN = 0.84            # a squared-up, ordinary tackler
 TACKLE_SWING = 0.011             # per point of tackling minus elusiveness
 TACKLE_QUALITY_FLOOR = 0.68      # a dive from behind with nothing left
@@ -1391,14 +1391,14 @@ GAPS = {
 }
 GAP_ORDER = ('D-left', 'C-left', 'B-left', 'B-right', 'C-right', 'D-right')
 GAP_WIDTH = 1.6                  # how close a defender has to be to be IN the gap
-DRIVE_YARDS_PER_TICK = 1.104       # ground a winning run blocker takes per tick
+DRIVE_YARDS_PER_TICK = 0.463       # ground a winning run blocker takes per tick
 GAP_READ_TICKS = 2               # ticks the back spends reading before he commits
 RUN_AIM_DEPTH = 12.0             # he runs THROUGH the hole, not to it
 MESH_DEPTH = 2.2                 # how far behind the line the handoff happens
 # ⚠️ RE-DERIVED AT THREE SLICES. The multiplier is not "how gathered is he" but "how gathered
 # given how fast he can get going again", and finer sampling costs him ground while
 # re-accelerating -- so the same number is a stiffer penalty than it was tuned to be.
-MESH_SPEED_KEPT = 0.853           # a back takes the ball gathered, not at a sprint
+MESH_SPEED_KEPT = 0.539           # a back takes the ball gathered, not at a sprint
 BLOCK_PAIR_SHARE = 0.7           # how much of the push the blocker gives up too
 RUN_LINE_TICKS = 6               # ticks of line phase before the open field takes over
 RUN_THROUGH_YARDS = 3.0          # past the line of scrimmage counts as through it
@@ -1483,11 +1483,11 @@ class RunBlock(Objective):
 
 
 DAYLIGHT_LANES = (-3.2, -1.6, 0.0, 1.6, 3.2)   # cuts he can consider, relative to himself
-DAYLIGHT_CORRIDOR = 1.684                        # how wide a lane is when asking who is in it
+DAYLIGHT_CORRIDOR = 2.392                        # how wide a lane is when asking who is in it
 DAYLIGHT_REACH = 12.0                          # how far ahead he bothers looking
-DAYLIGHT_DEVIATION_COST = 0.866                 # yards of clearance a yard of cut has to buy
-TRAFFIC_SLOWEST = 0.635                         # share of his stride left with a man in his face
-TRAFFIC_REACH = 7.463                            # how close a body has to be to cost him speed
+DAYLIGHT_DEVIATION_COST = 1.034                 # yards of clearance a yard of cut has to buy
+TRAFFIC_SLOWEST = 0.456                         # share of his stride left with a man in his face
+TRAFFIC_REACH = 3.177                            # how close a body has to be to cost him speed
 
 
 def laneClearance(field, carrier, laneY: float) -> float:
@@ -1555,12 +1555,12 @@ def daylightLane(field, carrier, calledGap: str = '') -> float:
 # `PursueBall`; a plain distance falloff would rate a slow defender in front of you as safe as a
 # fast one to the side.
 STEER_BINS = 16                  # candidate directions
-STEER_LOOKAHEAD = 0.969            # seconds of intent he steers on
+STEER_LOOKAHEAD = 1.425            # seconds of intent he steers on
 STEER_DANGER_MARGIN = 2.6        # yards of a defender's spare closing that makes a way shut
-STEER_DANGER_CUTOFF = 0.971       # above this, a direction is refused outright
-STEER_MOMENTUM = 0.049            # how much he favours the way he is already going
+STEER_DANGER_CUTOFF = 0.744       # above this, a direction is refused outright
+STEER_MOMENTUM = 0.06            # how much he favours the way he is already going
 STEER_MIN_FORWARD = -0.15        # he will run sideways to find a crease, never backwards
-STEER_DANGER_WEIGHT = 0.443        # how much he trades straight-line progress for a cleaner way
+STEER_DANGER_WEIGHT = 0.748        # how much he trades straight-line progress for a cleaner way
 STEER_GAP_PULL = 0.55            # how much the called hole pulls, before he has cleared the line
 
 
