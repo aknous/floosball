@@ -1637,3 +1637,77 @@ opposite of what the comment beside it claimed. Both sides are per-yard now.
 not a player and cannot ride the fixed `slots` array — it exists only while a pass is up — and
 it is the one thing on the field with a third dimension. An animation drawing 22 dots and no
 ball is not showing the play.
+
+---
+
+## 7. Momentum has a direction (2026-09-06)
+
+⚠️ **FOR MOST OF THIS BUILD IT DID NOT.** `currentSpeed` was a scalar and every step went
+straight at the target (`self.x += dx / d * move`), so a player could **reverse at a stroke**:
+the facing model charged him speed for having his hips wrong, and then he glided backwards at
+45% of top gear without ever passing through zero.
+
+⚠️ **THE SYMPTOM WAS THAT THE HARDEST THROW IN FOOTBALL WAS THE EASIEST TO CATCH.** Measured on
+a receiver at full stride with a one-second flight: a ball **six yards behind him arrived 0.12
+yards away**, while one on the path he was already running arrived **2.25** away. The worse the
+throw, the easier the catch — `accuracy` was being rewarded for missing backwards.
+
+Velocity is a vector now. Steering changes it by at most a tick's worth of acceleration, and
+the displacement follows the VELOCITY rather than the target. Braking is asymmetric
+(`MOMENTUM_DECEL_MULT` 1.60) because athletes stop harder than they launch; without the split a
+reversal costs double and every cut in the sim goes soft.
+
+⚠️ **THE RULE IS RELATIVE TO HIS OWN AXES, NOT THE FIELD'S** (owner): *"it really all depends on
+receiver momentum vectors ... balls thrown horizontally off target the receiver can track to
+more easily."* Measured, receiver at full stride, 1.0s flight, as catch difficulty:
+
+| ball lands | difficulty |
+|---|---|
+| 6 yd **behind** him | 2.19 — cannot play it |
+| 3 yd behind | 1.22 — cannot play it |
+| at his feet | 0.20 |
+| on the money | 0.00 |
+| 3 yd **long** | 0.78 |
+| 6 yd long | 1.75 |
+| 7 yd **wide**, on time | 1.30 |
+
+Behind costs more than long by the same distance — that is the braking. Wide is cheapest,
+because he can redirect while still moving where a ball long is one he is already at top speed
+toward and cannot gain on. And the attributes carry it: speed runs an overthrow down (1.88 →
+0.71 across the league range), reach saves the high ball, agility the come-back.
+
+### ⚠️ THE TRAILING DEFENDER FALLS OUT OF IT, WITH NO RULE FOR IT
+
+Owner's prediction: *"a ball thrown behind a receiver on a crossing route might end up in the
+hands of the trailing defender."* Measured on exactly that fixture (corner trailing 2.5 yards,
+0.9s flight) — once the ball lands behind the receiver's own position the corner is closer at
+**every** distance, and the gap widens (at 3.9 yards behind: receiver 5.33, corner 2.90).
+
+Nothing was written for it. Both men share `playTheBall`, `catchStretch` and the same physics,
+so the corner is simply the man the ball was thrown toward. **That is the argument for one verb
+across all four ball-playing roles**, and it is why per-role behaviour would have had to
+hard-code this case.
+
+### ⚠️ SCALING `currentSpeed` ALONE IS NOW A SILENT NO-OP
+
+The vector is the state, so `moveToward` recomputes the magnitude from it before a bare
+`a.currentSpeed *= 0.8` is ever used. **Three live sites did exactly that** — the ball-carrier's
+move burst, the cost of breaking a tackle, and the mesh-point exchange — and every one would
+have stopped working without a word. `Actor.scaleSpeed` / `.setSpeed` are the way in, and
+`test_momentum` sweeps the file for anyone bypassing them.
+
+### The blast radius, measured
+
+The run got **better** and the pass calibration broke, which is expected: the arrival constants
+had been fitted against frictionless movement.
+
+| | momentum off | momentum on | real |
+|---|---|---|---|
+| run ypc | 3.39 | **3.97** | 4.26 |
+| 25+ runs | 2.8% | **4.2%** | 4.0% |
+| completion % | 65.9 | 60.6 | 65 |
+| INT % | 2.29 | 4.56 | 2.3 |
+| pass error | 0.086 | 0.572 | — |
+
+⚠️ **This is the "do not fit before the mechanism settles" rule collecting again**, for the
+fourth time. The arrival dials are refitted against the new physics.

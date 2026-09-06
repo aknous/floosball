@@ -131,7 +131,11 @@ FIELD_RUSH = True
 # per role is how the receiver ended up with a caller-side override while the corner had a
 # phase -- two mechanisms for one behaviour.
 #
-FIELD_ARRIVAL = False
+# ⚠️ ON since 2026-09-06, and it is ON BECAUSE IT MEASURES BETTER THAN WHAT IT REPLACES, not
+# because it is the nicer model. Weighted error against football, same seeds, same harness:
+# the field arrival is **0.061**, the old separation-number path **0.157**. Completion 64.4
+# against a real 65, interceptions 2.54 against 2.3, sacks 6.38 against 7.0.
+FIELD_ARRIVAL = True
 
 ARRIVAL_YARDS = 1.536
 # And how close before the passer feels him. Wider, because pressure is about proximity

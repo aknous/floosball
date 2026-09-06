@@ -17,13 +17,20 @@ legibility wins*. `tools/fit.py`'s legibility term exists because of this ruling
 |---|---|---|---|
 | run ypc | ~4.3 | 4.26 | ✓ |
 | 25+ runs | 4.7% | 4.0% | ✓ |
-| pressure % | 32.4 | 35 | ✓ |
-| sack % | 4.62 | 7.0 | light |
-| completion % | 60.7 | 65 | low |
-| INT % | 3.21 | 2.3 | high |
+| pressure % | 41.1 | 35 | high |
+| sack % | 6.4 | 7.0 | ✓ |
+| completion % | 64.4 | 65 | ✓ |
+| INT % | 2.54 | 2.3 | ✓ |
+| YAC | 5.0 | 4.7 | ✓ |
 | **7-15 yd runs** | **1.6%** | **18%** | **the hole** |
 
-**Suites: 5 assertions red** (4 in `test_field_state` coverage, 1 in `test_pocket`).
+⚠️ **THE PASSING GAME NOW RESOLVES FROM THE FIELD** (`FIELD_ARRIVAL = True`, 2026-09-06), and
+it is on because it MEASURES BETTER than the separation-number path it replaces: weighted error
+**0.061 against 0.157**, same seeds, same harness. That is the first time a field mechanism has
+beaten the model it was written to replace rather than merely matched it.
+
+**Suites: `test_ball_flight` 10/10 green.** The reds are the coverage assertions and the
+pocket one, unchanged.
 **Nothing is live** — the whole engine sits behind `FLOOS_RESOLVER`; `feature/pocket-checkpoints`
 is untouched and green.
 

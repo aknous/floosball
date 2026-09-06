@@ -77,6 +77,23 @@ def burstRating(agility: float, power: float) -> float:
     return BURST_AGILITY_WEIGHT * float(agility) + BURST_POWER_WEIGHT * float(power)
 
 
+# ⚠️ MOMENTUM HAS A DIRECTION, AND FOR MOST OF THIS BUILD IT DID NOT. `currentSpeed` was a
+# scalar and every step went straight at the target (`self.x += dx / d * move`), so a player
+# could REVERSE AT A STROKE: the facing model charged him speed for having his hips wrong, and
+# then he glided backwards at 45% of top gear without ever passing through zero.
+#
+# ⚠️ IT MADE A BALL BEHIND A RECEIVER THE EASIEST BALL IN FOOTBALL. Measured on a receiver at
+# full stride with a one-second flight: a throw SIX YARDS BEHIND him arrived 0.12 yards away,
+# while one on the path he was already running arrived 2.25 away -- so the harder the throw was
+# to make, the easier it was to catch, and `accuracy` was rewarded for missing backwards.
+#
+# ⚠️ AND STOPPING IS NOT ACCELERATING IN REVERSE. Real athletes brake harder than they launch
+# (~6 yd/s^2 against ~4), which is why the rate is asymmetric rather than one number. Without
+# the split a reversal costs twice what it should and every cut in the sim goes soft.
+MOMENTUM_ENABLED = True
+MOMENTUM_DECEL_MULT = 1.60       # braking, as a multiple of his acceleration
+
+
 def accelerationOf(agility: float, power: float) -> float:
     """Yards per second squared."""
     b = burstRating(agility, power)
@@ -253,6 +270,11 @@ class RunRoute(Objective):
     breakYards: float = 4.0
     brokeOn: Optional[int] = None
     tracking: bool = False
+
+    def arrive(self, a, field) -> bool:
+        """He catches it in stride; he does not stop on it."""
+        b = field.ball
+        return not (b is not None and b.to == a.slot)
 
     def intent(self, a, field) -> str:
         b = field.ball
@@ -550,7 +572,7 @@ class RushPasser(Objective):
         return (qx - uy * bend * 0.9, qy + ux * bend * 0.9)
 
 
-TRACK_ERROR = 1.15               # yards of misread per second of flight still to come
+TRACK_ERROR = 0.87               # yards of misread per second of flight still to come
 TRACK_FLOOR = 0.10               # ...and what is left at the catch point
 
 
@@ -1015,7 +1037,30 @@ class Actor:
         """Yards per second at full stride."""
         return _field.yardsPerRound(self.speed) / _field.ROUND_SECONDS
 
-    def moveToward(self, target: Tuple[float, float], fraction: float = 1.0) -> float:
+    def scaleSpeed(self, factor: float) -> None:
+        """Multiply how fast he is going, keeping his direction of travel.
+
+        ⚠️ SCALING `currentSpeed` ALONE IS A SILENT NO-OP UNDER MOMENTUM. The velocity VECTOR
+        is the state now, and `moveToward` recomputes the magnitude from it on the next step --
+        so a bare `a.currentSpeed *= 0.8` is overwritten before it is ever used. Three live
+        sites did exactly that (the ball-carrier's move burst, the cost of breaking a tackle,
+        and the mesh-point exchange), and every one would have stopped working without a word.
+        """
+        self.currentSpeed *= factor
+        self.vxs *= factor
+        self.vys *= factor
+
+    def setSpeed(self, value: float) -> None:
+        """Put him at this speed along the way he is already going."""
+        now = _m.hypot(self.vxs, self.vys)
+        if now > 1e-9:
+            self.vxs, self.vys = self.vxs / now * value, self.vys / now * value
+        elif self.currentSpeed > 1e-9:
+            self.vxs, self.vys = self.fx * value, self.fy * value
+        self.currentSpeed = value
+
+    def moveToward(self, target: Tuple[float, float], fraction: float = 1.0,
+                   arrive: bool = True) -> float:
         """Step toward a point, accelerating and paying for any change of direction.
 
         ⚠️ HE DOES NOT START AT TOP SPEED and he does not turn for free. Both were true
@@ -1065,7 +1110,43 @@ class Actor:
         accel = accelerationOf(self.agility, self.power)
         if self.currentSpeed > cap:
             self.currentSpeed = cap          # he cannot hold sprint speed sideways or backwards
-        step, self.currentSpeed = advance(self.currentSpeed, accel, cap, seconds)
+        if MOMENTUM_ENABLED and seconds > 0.0:
+            # ⚠️ THE DISPLACEMENT FOLLOWS HIS VELOCITY, NOT THE TARGET. That one line is the
+            # whole difference: steering changes the velocity VECTOR by at most a tick's worth
+            # of acceleration, so turning through a large angle costs him ground and reversing
+            # costs him the time to stop first.
+            #
+            # ⚠️ THE ARRIVE CLAMP IS EXPRESSED AS A SPEED, not as a shortened step. `min(step,
+            # d)` reproduced exactly, but as a limit the steering can see -- clamping the
+            # displacement afterwards would let him carry velocity he never had room to use and
+            # jitter around a landmark he is standing on.
+            # ⚠️ `arrive` IS THE DIFFERENCE BETWEEN STANDING ON A LANDMARK AND RUNNING THROUGH
+            # A POINT, and it has now been rediscovered THREE times -- `CarryTheBall`'s
+            # docstring, the held-target work, and here. Braking into the target is right for a
+            # blocker taking a spot and WRONG for a receiver catching in stride: the clamp drove
+            # his speed to zero exactly as he reached the ball, so every catch was made standing
+            # still. Measured, that is most of why yards after the catch read 2.93 against a
+            # real 4.70.
+            if arrive:
+                cap = min(cap, d / seconds)
+            dvx, dvy = ux * cap - self.vxs, uy * cap - self.vys
+            n = _m.hypot(dvx, dvy)
+            if n > 1e-9:
+                fighting = (dvx * self.vxs + dvy * self.vys) < 0.0
+                room = (accel * MOMENTUM_DECEL_MULT if fighting else accel) * seconds
+                if n > room:
+                    dvx, dvy = dvx / n * room, dvy / n * room
+                self.vxs += dvx
+                self.vys += dvy
+            sp = _m.hypot(self.vxs, self.vys)
+            if sp > cap and sp > 1e-9:
+                self.vxs, self.vys = self.vxs / sp * cap, self.vys / sp * cap
+                sp = cap
+            self.currentSpeed = sp
+            step = sp * seconds
+            ux, uy = (self.vxs / sp, self.vys / sp) if sp > 1e-9 else (ux, uy)
+        else:
+            step, self.currentSpeed = advance(self.currentSpeed, accel, cap, seconds)
         # His hips come round toward where he WANTS them, at a rate his agility sets -- which
         # is where he is going unless his objective asked for something else.
         fa = _m.atan2(self.fy, self.fx)
@@ -1075,10 +1156,10 @@ class Actor:
         allowed = turnRateOf(self.agility) * seconds
         fa += max(-allowed, min(allowed, diff))
         self.fx, self.fy = _m.cos(fa), _m.sin(fa)
-        move = min(step, d)
+        move = step if (MOMENTUM_ENABLED and not arrive) else min(step, d)
         ox, oy = self.x, self.y
-        self.x += dx / d * move
-        self.y += dy / d * move
+        self.x += ux * move
+        self.y += uy * move
         self.vx, self.vy = self.x - ox, self.y - oy
         # ⚠️ `vx`/`vy` ARE A DISPLACEMENT PER STEP, NOT A VELOCITY, and half the file depends on
         # that -- `(a.x - a.vx, a.y - a.vy)` is how every swept-path check recovers where a man
@@ -1089,8 +1170,9 @@ class Actor:
         # defender anticipated a sixth as far as he did at one, silently, with no constant
         # changed -- which is the same sampling-invariance trap the tackle roll and the turn
         # cost each cost this build a measurement pass.
-        elapsed = _field.ROUND_SECONDS * max(1e-9, fraction)
-        self.vxs, self.vys = (self.x - ox) / elapsed, (self.y - oy) / elapsed
+        if not MOMENTUM_ENABLED:
+            elapsed = _field.ROUND_SECONDS * max(1e-9, fraction)
+            self.vxs, self.vys = (self.x - ox) / elapsed, (self.y - oy) / elapsed
         return move
 
 
@@ -1185,7 +1267,14 @@ ROUTE_BACK_LATERAL = 0.40        # and he works back toward the boundary, not st
 BALL_SPEED_FLOOR = 16.0          # yards per second at armStrength 60
 BALL_SPEED_CEIL = 24.0           # ...and at 100
 BALL_ARC_PENALTY = 0.010         # extra seconds per yard, for the loft a deep ball needs
-CATCH_RADIUS = 1.8               # how close you must be to play the ball at all
+# ⚠️ HOW FAR A MAN CAN GET HIS HANDS IS `reach`, NOT A LEAGUE CONSTANT (owner, 2026-09-06:
+# "these outcomes should all be emergent from the physics we're implementing, not something we
+# have to hard code"). A single `CATCH_RADIUS` said every player in the league has the same
+# catching envelope, which is the same claim the height model had just finished disproving --
+# and it left `reach` doing one job where the attribute plainly does two: how HIGH he can play
+# a ball, and how far he can extend for one.
+CATCH_RADIUS_FLOOR = 1.70        # yards of lateral extension at reach 60
+CATCH_RADIUS_CEIL = 2.45         # ...and at reach 100
 THROW_Z_CHEST = 1.2              # where a ball on the numbers arrives, in yards
 THROW_Z_MISS = 1.35              # how far off in height a miss goes, before the draw
 
@@ -1208,10 +1297,23 @@ def flightSeconds(airYards: float, armStrength: float = 80.0) -> float:
 REACH_LOW = 0.55                 # knee height; below this he is digging it out
 REACH_HIGH_FLOOR = 2.15          # highest catchable point at reach 60 (~6'5" of extension)
 REACH_HIGH_CEIL = 2.95           # ...and at reach 100
-STRETCH_LOW = 0.60               # drop added per yard below the knee
-STRETCH_HIGH = 1.30              # ...and per yard over his ceiling -- steeper, because he can
+# ⚠️ AND IT WAS THE FIT THAT PUT THIS THE WRONG WAY ROUND THE SECOND TIME. `STRETCH_HIGH` was
+# a fitted parameter and `STRETCH_LOW` was not, so the optimiser -- which only wants
+# completions up and knows nothing about bodies -- pulled the high side to 0.456 and left the
+# low side sitting at a guess of 0.60, re-inverting the asymmetry it had just been corrected
+# for. `test_ball_flight` caught it. An unfitted constant sharing a comparison with a fitted
+# one is a claim the fitter is free to break.
+STRETCH_LOW = 0.30               # drop added per yard below the knee
+STRETCH_HIGH = 0.456              # ...and per yard over his ceiling -- steeper, because he can
                                  # bend and dive and he cannot jump another foot
-STRETCH_WIDE = 0.30              # ...and per yard of ground he had to make up laterally
+STRETCH_WIDE = 0.16             # ...and per yard past the easy part of his envelope
+CATCH_EASY_SHARE = 0.30          # the share of his envelope that costs him nothing
+
+
+def catchRadius(a) -> float:
+    """How far from the ball he can still play it -- his arms, plus a dive."""
+    r = max(60.0, min(100.0, float(getattr(a, 'reach', 80.0))))
+    return CATCH_RADIUS_FLOOR + (r - 60.0) * (CATCH_RADIUS_CEIL - CATCH_RADIUS_FLOOR) / 40.0
 
 
 def reachCeiling(a) -> float:
@@ -1227,7 +1329,7 @@ def catchStretch(a, z: float, gap: float) -> float:
     overthrow a genuinely two-sided event -- a ball nobody can reach is incomplete rather than
     intercepted, and a tall corner really does take one away from a short receiver.
     """
-    out = max(0.0, gap - 0.6) * STRETCH_WIDE
+    out = max(0.0, gap - catchRadius(a) * CATCH_EASY_SHARE) * STRETCH_WIDE
     top = reachCeiling(a)
     if z > top:
         out += (z - top) * STRETCH_HIGH
@@ -1236,10 +1338,31 @@ def catchStretch(a, z: float, gap: float) -> float:
     return out
 
 
-PICK_AT_EVEN = 0.34              # a defender first to the ball, at even skill
+PICK_AT_EVEN = 0.550              # a defender first to the ball, at even skill
 PICK_SWING = 0.006
+PICK_FACING_EXP = 1.40           # how hard being turned away costs him the catch
 DROP_AT_EVEN = 0.06              # a clean catch he still puts on the floor
-CONTEST_DROP = 0.34              # ...and one with a body on him
+CONTEST_DROP = 0.220              # ...and one with a body on him
+
+
+def squareToBall(a, at) -> float:
+    """How square he is to the ball, 0 (back turned) to 1 (looking right at it).
+
+    ⚠️ WHETHER A DEFENDER PICKS IT OR BATS IT IS A FACT ABOUT HIS HIPS, NOT A CONSTANT (owner,
+    2026-09-06: "these outcomes should all be emergent from the physics we're implementing").
+    `PICK_AT_EVEN` alone said a corner sprinting downfield with his back to the throw
+    intercepts as often as a safety sitting on it facing the quarterback -- which is most of
+    the difference between the two plays, and it is already in the model as `fx`/`fy`.
+
+    ⚠️ AND IT IS WHY A DEFLECTION EXISTS AT ALL. A man who cannot see the ball can still get a
+    hand to it; catching it needs him turned. That is the break-up / interception split falling
+    out of the same geometry that decided he was there.
+    """
+    dx, dy = at[0] - a.x, at[1] - a.y
+    n = _m.hypot(dx, dy)
+    if n < 1e-6:
+        return 1.0
+    return max(0.0, min(1.0, (a.fx * dx + a.fy * dy) / n * 0.5 + 0.5))
 
 
 def resolveArrival(field, rng):
@@ -1275,15 +1398,18 @@ def resolveArrival(field, rng):
     # and neither can touch, which is exactly the play a fan sees as sailing over everyone.
     stretchR = catchStretch(r, z, dR)
     stretchD = catchStretch(best, z, dD) if best is not None else 99.0
-    canR = dR <= CATCH_RADIUS and stretchR < 1.0
-    canD = best is not None and dD <= CATCH_RADIUS and stretchD < 1.0
+    canR = dR <= catchRadius(r) and stretchR < 1.0
+    canD = best is not None and dD <= catchRadius(best) and stretchD < 1.0
     if not canR and not canD:
         return ('incomplete', None, dR, dD)     # nobody could play it; the ball hits the grass
     if canD and (not canR or (dD + stretchD) < (dR + stretchR)):
         edge = (best.ballSkills - r.hands) * PICK_SWING
         # ⚠️ HOW MUCH he beat him to it matters, not merely that he did.
         edge += (dR - dD) * 0.06 - stretchD * 0.30
-        if rng.random() < max(0.05, min(0.85, PICK_AT_EVEN + edge)):
+        # ...and whether he is looking at it. A man running with his back to the throw gets a
+        # hand to it; he does not come down with it.
+        chance = (PICK_AT_EVEN + edge) * squareToBall(best, b.at) ** PICK_FACING_EXP
+        if rng.random() < max(0.02, min(0.85, chance)):
             return ('intercepted', best.slot, dR, dD)
         return ('incomplete', best.slot, dR, dD)   # broken up
     if not canR:
@@ -1854,7 +1980,7 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         # already-lost rep is a consolation prize.
         move, burst = electMove(rb, a, rng)
         if move is not None:
-            rb.currentSpeed = min(rb.topSpeed, rb.currentSpeed * burst)
+            rb.setSpeed(min(rb.topSpeed, rb.currentSpeed * burst))
             return (None, move, when)
         elusive = 0.6 * rb.agility + 0.4 * rb.power
         chance = (TACKLE_AT_EVEN + (a.tackling - elusive) * TACKLE_SWING) \
@@ -1878,7 +2004,7 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         # He broke it: the man is shed and behind the play, and it cost him a stride.
         a.x -= BREAK_YARDS_BOUGHT
         a.engagedTicks = 0
-        rb.currentSpeed *= BREAK_SPEED_COST
+        rb.scaleSpeed(BREAK_SPEED_COST)
     return (None, None, 0.0)
 
 
@@ -2416,7 +2542,7 @@ class CarryTheBall(Objective):
             # gathering; the burst comes AFTER the ball is in his hands, which is what makes
             # the run at the hole an acceleration and puts him at the line rather than
             # through it.
-            a.currentSpeed *= MESH_SPEED_KEPT
+            a.scaleSpeed(MESH_SPEED_KEPT)
             self.tookIt = True
         # ⚠️ HE READS ONCE AND COMMITS. Re-reading every tick is not a read, it is a drift:
         # each tick moved him one gap, so over two read ticks a called B-right run came out
@@ -3051,7 +3177,13 @@ class FieldState:
             if a.shedding > 0.0:
                 share *= SHED_STRIDE
                 a.shedding = max(0.0, a.shedding - step)
-            a.moveToward(t, share * slice_ * a.jamShare)
+            wantArrive = True
+            if a.objective is not None and hasattr(a.objective, 'arrive'):
+                try:
+                    wantArrive = a.objective.arrive(a, self)
+                except Exception:
+                    wantArrive = True
+            a.moveToward(t, share * slice_ * a.jamShare, arrive=wantArrive)
             a.x, a.y = clampToField(a.pos)
         self._engageLeadBlocks()
         if onStep is not None:

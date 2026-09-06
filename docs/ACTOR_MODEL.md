@@ -151,3 +151,22 @@ granted to one slot.
 ⚠️ **DO NOT DO 5 BEFORE 4.** This build has already paid twice for tuning constants around a
 mechanism that was about to change: the kinematics fix invalidated every tuned constant in the
 engine, and the reaction clock invalidated them again a day later.
+
+
+## `arrive` — stand on it, or run through it
+
+⚠️ **REDISCOVERED THREE TIMES NOW** (`CarryTheBall`'s docstring, the held-target work, and the
+ball phase), which is why it is written down here rather than in one objective's comment.
+
+An objective wants one of two things from a target, and the movement model cannot guess which:
+
+- **arrive** — stop ON the landmark. A blocker taking a spot, a zone defender at his drop.
+- **run through** — the point is on the way to somewhere. A receiver catching in stride.
+
+⚠️ **BRAKING INTO THE TARGET IS THE DEFAULT AND IT WAS WRONG FOR THE CATCH.** Under momentum
+the arrive clamp is expressed as a speed limit (`cap = min(cap, d / seconds)`), so it drove a
+receiver's speed to zero exactly as he reached the ball — **every catch was made standing
+still**, and yards after the catch measured 2.93 against a real 4.70.
+
+`Objective.arrive(a, field) -> bool`, default True. `RunRoute` returns False while the ball is
+his.
