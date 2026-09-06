@@ -1070,6 +1070,44 @@ ROUTE_BACK_LATERAL = 0.40        # and he works back toward the boundary, not st
 # ⚠️ SO OPENNESS IS SPACE HE WAS NOT ENTITLED TO. A defender is allowed his cushion; anything
 # beyond it is separation the receiver created. That needs no throw, no lane and no side, it is
 # zero when coverage is correct at any depth, and it grows only when a man actually gets away.
+# ── actions take time, and the ball is a thing on the field ─────────────────
+# ⚠️ ACTIONS RESOLVED INSTANTLY, WHICH IS WHAT THE TURN ORDER USED TO PAPER OVER. A tackle, a
+# catch, a jam and a throw all happened in zero time; the only thing that took any was the
+# quarterback's escape, hand-rolled as a round counter on `PlayState`. Duration is what retires
+# an initiative table honestly -- two overlapping actions both happen and the earlier one
+# resolves earlier, and a man mid-action cannot start another.
+@dataclass
+class Action:
+    """Something a player is doing that takes time."""
+    name: str
+    who: str
+    seconds: float                          # remaining
+    on: Optional[str] = None                # who it is being done to
+
+    def spend(self, dt: float) -> bool:
+        """Advance it. True when it completes on this step."""
+        self.seconds -= dt
+        return self.seconds <= 0.0
+
+
+# ⚠️ `ballInAir` WAS A FLAG WITH NO WRITER AND NO READER -- declared on the field and referenced
+# nowhere in the codebase. A ball in the air only ever existed on `PlayState`, so no actor could
+# see a throw: a corner could not break on it, and an interception was a lookup crediting
+# whoever happened to be assigned rather than anything a defender did.
+@dataclass
+class BallInAir:
+    """A pass in flight, as something on the field that players can react to."""
+    frm: str
+    to: str
+    at: Tuple[float, float]                 # where it will come down
+    seconds: float                          # until it arrives
+    contested: List[str] = None
+
+    def __post_init__(self):
+        if self.contested is None:
+            self.contested = []
+
+
 # ── the passer reads his own pocket ─────────────────────────────────────────
 # ⚠️ A QUARTERBACK WAS TOLD WHETHER HE WAS UNDER PRESSURE. `_fieldRush` computed a boolean
 # centrally and `st.pressuredNow` handed it to him, so the man whose whole job is feeling the
@@ -1271,6 +1309,7 @@ def openness(field, receiver: str, defender: str, cushion: float = None) -> Opti
     return max(0.0, gap - (MAN_CUSHION_YARDS if cushion is None else cushion))
 
 
+COVER_BREAK_SIGHT = 0.55         # a turned corner needs this much sight to find the ball
 COVER_FLIP_MARGIN = 0.70         # how close to outrunning his backpedal before he turns
 MAN_LEVERAGE_YARDS = 1.0         # how far to one side he shades when he has leverage
 MAN_DECLARED_SPEED = 1.5         # yd/s below which a receiver has not told him anything yet
@@ -1312,7 +1351,28 @@ class CoverMan(Objective):
     turned: bool = False             # has he given up his eyes and turned to run
 
     def intent(self, a, field) -> str:
+        if self._playingBall(a, field) is not None:
+            return 'break'
+        if field.ballCarrier == self.mark:
+            return 'tackle'
         return 'run' if self.turned else self.phase
+
+    def _playingBall(self, a, field):
+        """Where the ball will land, if he has seen it. None if he is still covering.
+
+        ⚠️ ONE DEFINITION, BECAUSE `intent` AND `target` MUST NOT DISAGREE. The first build
+        tested the ball in both places with different conditions -- `intent` said "break" while
+        `target` was still covering -- so the feed narrated a play the movement was not making.
+        That is exactly the drift `intent` exists to avoid, reintroduced in the method that
+        introduced it.
+        """
+        b = field.ball
+        if b is None or b.to != self.mark:
+            return None
+        if not self.turned:
+            return b.at                       # square to the throw, he sees it
+        sight = max(0.0, min(1.0, (float(getattr(a, 'vision', 80.0)) - 60.0) / 40.0))
+        return b.at if sight >= COVER_BREAK_SIGHT else None
 
     def facing(self, a, field, at):
         """Eyes on his man -- until his man is running away faster than he can backpedal.
@@ -1340,6 +1400,21 @@ class CoverMan(Objective):
         r = field.actors.get(self.mark)
         if r is None:
             return None
+        # ⚠️ HE BREAKS ON THE BALL, WHICH IS THE VERB HE HAS NEVER HAD. Until the field carried
+        # a ball in flight there was nothing for a defender to react to: an interception was a
+        # `_COVER_BY_RECEIVER` lookup crediting whoever happened to be ASSIGNED, not something
+        # anybody did. He now runs at where it will come down.
+        #
+        # ⚠️ AND ONLY IF HE SEES IT. `vision` decides whether a corner who has TURNED AND RUN
+        # finds the ball at all -- a man sprinting with his back to the quarterback is exactly
+        # the one who does not, and making the break automatic would hand every defender a free
+        # play on it. A corner still square to the throw always sees it.
+        where = self._playingBall(a, field)
+        if where is not None:
+            self.phase = 'ball'
+            return where
+        if self.phase == 'ball':
+            self.phase = 'cover'
         mx, my = at(self.mark)
         vx, vy = getattr(r, 'vxs', 0.0), getattr(r, 'vys', 0.0)
         n = (vx * vx + vy * vy) ** 0.5
@@ -2399,7 +2474,12 @@ class FieldState:
         self.tick = 0
         self.actors: Dict[str, Actor] = {}
         self.ballCarrier: Optional[str] = None
-        self.ballInAir = False
+        # ⚠️ SECONDS, NOT TICKS. Durations are a property of the world; expressing them in
+        # ticks makes every one of them change meaning when the timestep does, which is the
+        # sampling-invariance trap this file has paid for four times.
+        self.clock = 0.0
+        self.actions: List[Action] = []
+        self.ball: Optional[BallInAir] = None
 
     # ── setup ──
     def align(self, offenseSpeeds=None, defenseSpeeds=None, techniques=None, attrs=None,
@@ -2634,8 +2714,44 @@ class FieldState:
             if _step:
                 self._reformEngagements()      # geometry again; the rates already fired
             self._advanceOnce(targets, fractions, 1.0 / n, onStep)
+            self._advanceClock(_field.ROUND_SECONDS / n)
         self.tick += 1
         return self
+
+    def _advanceClock(self, dt: float) -> List[Action]:
+        """Spend `dt` on the clock, the ball and every action in flight.
+
+        ⚠️ PER SLICE, NOT PER ROUND. A duration is a real quantity and a round is a bookkeeping
+        unit; charging them per round makes every action's length change when the timestep does.
+        Returns the actions that completed, so a caller can resolve them.
+        """
+        self.clock += dt
+        done = []
+        for act in list(self.actions):
+            if act.spend(dt):
+                self.actions.remove(act)
+                done.append(act)
+        if self.ball is not None:
+            self.ball.seconds -= dt
+        return done
+
+    def busy(self, slot: str) -> bool:
+        """Is this man mid-action. ⚠️ This is the action economy -- not a flag reset each round,
+        but a fact about whether the thing he started has finished."""
+        return any(a.who == slot for a in self.actions)
+
+    def begin(self, name: str, who: str, seconds: float, on: str = None) -> Optional[Action]:
+        """Start an action, unless he is already doing something."""
+        if self.busy(who):
+            return None
+        act = Action(name=name, who=who, seconds=seconds, on=on)
+        self.actions.append(act)
+        return act
+
+    def throw(self, frm: str, to: str, at: Tuple[float, float], seconds: float) -> None:
+        """Put the ball in the air, where everyone can see it."""
+        self.ball = BallInAir(frm=frm, to=to, at=at, seconds=seconds)
+        self.ballCarrier = None
 
     def _advanceOnce(self, targets, fractions, slice_, onStep):
         """One slice: DECIDE from what each man can see, DO, then REACT to what happened."""

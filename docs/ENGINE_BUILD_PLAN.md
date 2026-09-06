@@ -29,38 +29,55 @@ is untouched and green.
 
 ---
 
-## Part 1 — the product path
+## Part 1 — the product path ✅ DONE (2026-09-05/06)
 
-⚠️ **THIS IS THE PART THAT MAKES ANY OF THE REST WORTH HAVING, AND IT IS THE LEAST BUILT.**
+`intent()` on 15 of 15 objectives; the recorder wired into `resolveRun` with events; the viewer
+plays back a decoded trajectory rather than re-running the sim. **0.72 KB a carry, ~47 MB a
+season.**
 
-### 1.1 `intent()` on every objective
-**2 of 16 objectives implement it.** It returns what a player is trying to do *right now* as a
-name — `trail`, `jam`, `fill`, `climb`, `press`, `escape`. It is what the play feed narrates from
-and what an animation picks a pose from.
+⚠️ **AND WATCHING IT FOUND FOUR BUGS THAT NO MEASUREMENT HAD.** This is the argument for doing
+the product path early rather than last:
 
-⚠️ Without it a trajectory is **dots with no story**, which is the documented failure mode of a
-continuous simulation: correct statistics, unreadable play. Every objective that has a phase
-already tracks it internally (`CarryTheBall.committed`, `CoverMan.turned`, `Contain.beaten`) —
-this is exposing what is already there, not inventing state.
+| seen | actually was |
+|---|---|
+| "the back teleports 5 yards in one tick" | `electMove` added its gain straight to `rb.x` — a hurdle was 2-5 yards applied outside the timestep, and double-counted the reward for beating a tackler |
+| "no defender closes on him" | true only on housed runs, where nobody *can* — the open house-call defect |
+| "they look far apart" | the field was drawn **anisotropically**: a yard downfield was 3.70x a yard sideways |
+| "the linemen are too close" | they were not — `BODY_RADIUS` was 1.1, a player **6.6 feet wide**, so bodies touched at the 2.2-yard splits |
 
-### 1.2 Wire the trajectory recorder
-`trajectory.py` is built, tested and **has no caller.** 0.32 KB a play gzipped, ~48 KB a game,
-~21 MB a season; round-trip exact. `Recorder.bind(field)` rides the per-slice `onStep` hook.
-
-Needs: a call site in `resolveRun`/`resolve`, `mark()` calls at real events (handoff, throw,
-catch, tackle, whistle), and a persistence decision (one blob per game, not rows).
-
-⚠️ **Replay must never re-run the simulation.** Tune one constant and every game ever played
-re-renders differently. This project already has that scar in the darts `format_state` bug.
-
-### 1.3 The viewer consumes trajectories
-`tools/viz/build.py` currently re-exports from the engine. It should read a recorded trajectory,
-so what a fan sees is a record rather than a recomputation — and so the viewer keeps working when
-the engine changes.
+⚠️ **THE LAST TWO ONLY BECAME VISIBLE BECAUSE THE DRAWING BECAME HONEST**, and the body size was
+load-bearing rather than cosmetic: correcting it took run shape error 0.2318 → 0.1626, sacks
+4.62 → 6.22 and pressure 32.4 → 41.1. **An error nothing displays is an error nothing catches.**
 
 ---
 
-## Part 2 — finish the actor model
+## Part 2 — finish the actor model  (2.1, 2.2 and half of 2.3 DONE 2026-09-06)
+
+**Built**: `Action` (a name, a who, and SECONDS remaining) with `FieldState.clock`, `.begin()`,
+`.busy()` and `_advanceClock` ticking per SLICE; `BallInAir` and `FieldState.throw()`;
+`CoverMan` breaking on the throw, gated on vision.
+
+⚠️ **`ballInAir` HAD BEEN A FLAG WITH NO WRITER AND NO READER** — declared on the field,
+referenced nowhere in the codebase. A ball in the air existed only on `PlayState`, so no actor
+could see a throw and an interception was a lookup crediting whoever was ASSIGNED.
+
+⚠️ **DURATIONS ARE IN SECONDS, NOT TICKS**, and the clock ticks per slice. Expressing a duration
+in ticks makes every one of them change meaning when the timestep does — the sampling-invariance
+trap this build has paid for four times.
+
+⚠️ **`intent` AND `target` MUST READ ONE DEFINITION.** The first build of the break tested the
+ball in both places with different conditions, so the feed narrated "break" while the movement
+was still covering — the exact drift `intent` exists to prevent, reintroduced inside the feature
+that introduced it. `CoverMan._playingBall` is now the single answer.
+
+Measured: a sharp corner (vision 92) finds a ball thrown back inside him and closes **5.00
+yards**; a poor one (70) keeps running and loses **6.19**.
+
+**Still to do in Part 2:** the throw OUTCOME still resolves in `coverage.resolveFlight` rather
+than from where the defender actually got to, so the break is movement without consequence yet;
+and `desire` / `observe` remain unimplemented.
+
+## Part 2 (remaining detail)
 
 Contract in `docs/ACTOR_MODEL.md`. Implemented: `target` (16), `facing` (3), `intent` (2).
 **Not implemented at all: `desire` (0), `attempt` (0), `observe` (0).**
