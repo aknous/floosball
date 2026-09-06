@@ -299,8 +299,40 @@ carries dead at the line. At 2.8: ypc 1.80 → **4.31**, stuffs 43.2% → **24.1
 INVALIDATES EVERY NULL RESULT MEASURED BEFORE IT** — pursuit leverage, body radius and the
 second-level depth were all tested against a run that was already over. Re-measure them.
 
-⚠️ **THE HOLLOW MIDDLE SURVIVES IT** and is now the one genuinely open structural item: even
-with blocks that NEVER break the 7-15 band is 5.2% against 18%.
+⚠️ **AND THE HOLLOW MIDDLE WAS `LAST_LINE_CUSHION = 99.0`, AN OFF SWITCH WEARING A NUMBER.**
+The attack test is `(a.x - carrier.x) <= cushion`, always true at 99, so the league's ONE deep
+defender charged the ball every tick and never held depth. Measured: of 125 carries gaining 8+,
+**88 were never touched by anybody and every one went exactly 75.0 yards**; the yards ran 8.0,
+8.1, 8.2, 8.3 ... then nothing until 75. **There was no such thing as a 14-yard run.** It was
+never a supply problem — it was a hard boundary at ~10 yards where tackling stopped existing.
+
+⚠️ **IT HAD NEVER BEEN SWEPT, BECAUSE IT COULD NOT BE.** `cushion: float = LAST_LINE_CUSHION` is
+a dataclass field default, captured at class definition — the exact trap `fit._checkSettable`
+refuses. It is `Optional[float] = None` reading the module global now, so the constant is live.
+⚠️ A cushion of **20 measures identically to 99**, so a sweep that does not go below ~15 reads
+it as inert.
+
+At cushion 14 / `RUN_BLOCK_DECAY_PER_TICK` 3.8 (fitted TOGETHER, since the charging safety was
+acting as an extra tackler at the line):
+
+| | before | after | real |
+|---|---|---|---|
+| shape error | 0.1343 | **0.0847** | — |
+| 7-15 band | 3.4% | **13.8%** | 18% |
+| middle (3-15) | 17.1% | **29.3%** | 48% |
+| top 4% share of positive yards | 61% | **52%** | — |
+| **15-25 band** | 0.0% | **0.0%** | **3%** |
+| ypc | 4.34 | 5.24 | 4.26 |
+| loss | 24.6% | 29.9% | 11% |
+
+⚠️ **THE CLIFF MOVED, IT DID NOT CLOSE, AND A NEW ARTIFACT APPEARED.** 16-22 yards is still
+EMPTY, and there is now a spike at 6-8 (3.7% at 4-6, **12.9%** at 6-8) which is the safety's
+arrival depth — a collision that happens the same way every time, the same class of artifact
+this file already warns about. One deep man creates a band AT HIS DEPTH and nothing past it.
+
+⚠️ **WHAT IS ACTUALLY MISSING IS BEING RUN DOWN FROM BEHIND.** Real 15-25 yard runs are a back
+who beat the last man and was caught by pursuit; this engine has no mechanism for it, which is
+why every escape is still a touchdown. That — not another depth layer — is the open item.
 
 ---
 

@@ -901,7 +901,20 @@ class PursueBall(Objective):
         return pursuitLeverage(field, a, mark, p) if PURSUIT_LEVERAGE_ENABLED else p
 
 
-LAST_LINE_CUSHION = 99.0    # yards of ball he keeps in front of him before he attacks
+# ⚠️ 99.0 WAS AN OFF SWITCH WEARING A NUMBER, AND IT COST THE RUN ITS ENTIRE MIDDLE. The attack
+# test is `(a.x - carrier.x) <= cushion`, so at 99 it is ALWAYS true: the one deep defender in
+# this league charged the ball every tick and never held depth behind the play. With no last
+# line, anybody who cleared the front was gone -- measured, of 125 carries gaining 8+ yards
+# **88 were never touched by any defender and every one of them went exactly 75.0**, the length
+# of the field. The yards ran 8.0, 8.1, 8.2, 8.3 ... then nothing at all until 75.
+#
+# ⚠️ SO THE "HOLLOW MIDDLE" WAS NEVER A SUPPLY PROBLEM. It was a hard boundary at ~10 yards
+# where tackling stopped existing. At a real cushion the band fills from carries that used to
+# die at the line: 7-15 goes **3.4% -> 13.2%** and shape error 0.1343 -> 0.0847.
+#
+# ⚠️ AND A CUSHION OF 20 MEASURES IDENTICALLY TO 99 -- both mean "always attack" -- so a sweep
+# that does not go below ~15 reads this constant as inert.
+LAST_LINE_CUSHION = 14.0    # yards of ball he keeps in front of him before he attacks
 
 
 @dataclass
@@ -927,12 +940,19 @@ class LastLine(Objective):
     the same mistake at the back of the field is a safety who is level with the carrier by
     the third turn, which is what left 504 of 575 long runs finishing at exactly 75 yards.
     """
-    cushion: float = LAST_LINE_CUSHION
+    # ⚠️ NOT `= LAST_LINE_CUSHION`. A dataclass default is captured at CLASS DEFINITION, so
+    # assigning the module global changes nothing -- which is the exact trap
+    # `fit._checkSettable` refuses to fit, and it is why this constant had never been swept in
+    # the life of the project. `None` means "ask the module", so the global is live.
+    cushion: Optional[float] = None
+
+    def reach(self) -> float:
+        return LAST_LINE_CUSHION if self.cushion is None else self.cushion
 
     def intent(self, a, field) -> str:
         who = field.ballCarrier
         m = field.actors.get(who) if who else None
-        return 'close' if m is not None and (a.x - m.x) <= self.cushion else 'deep'
+        return 'close' if m is not None and (a.x - m.x) <= self.reach() else 'deep'
 
     def target(self, a, field, at):
         who = field.ballCarrier
@@ -943,7 +963,7 @@ class LastLine(Objective):
         # ⚠️ HE ATTACKS WHEN THE BALL IS HIS PROBLEM, NOT BEFORE. Holding depth for the whole
         # play is not a defender, it is a spectator -- and holding it RELATIVE to a carrier
         # who keeps coming means he retreats forever and never makes a tackle.
-        if (a.x - mx) <= self.cushion:
+        if (a.x - mx) <= self.reach():
             p = _field.interceptPoint((a.x, a.y), a.speed, (mx, my),
                                       (mark.vxs, mark.vys), mark.speed)
             if p is None:
@@ -2994,7 +3014,7 @@ BLOCK_DECAY_PER_TICK = 10.805      # rating points of edge the rusher gains per 
 # 7-15 yard band reaches **5.2% against a real 18%** — so the low ypc and the hollow middle
 # are SEPARATE problems, not one fact seen twice as this file previously claimed. Blocking
 # holds the mean; something else is missing from the shape.
-RUN_BLOCK_DECAY_PER_TICK = 2.8
+RUN_BLOCK_DECAY_PER_TICK = 3.8
 # ⚠️ 11 BROKE EVERY BLOCK INSIDE THREE TICKS, so somebody was always free before the ball
 # came out and the passer was pressured on essentially every dropback — 98-100% at every
 # protection level, which made protection look inert when it was simply always losing.
