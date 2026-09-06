@@ -34,12 +34,16 @@ h2{font-family:var(--cond);font-weight:600;font-size:19px;letter-spacing:.02em;m
 .chip[aria-pressed="true"] b{color:var(--amber)}
 .note{color:var(--ink3);font-size:12.5px;margin:0 0 20px}
 .cols{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:24px;align-items:start}
+.cols > .panel:first-child{position:sticky;top:12px}
 @media(max-width:860px){.cols{grid-template-columns:1fr}}
 .panel{border:1px solid var(--edge);border-radius:6px;background:var(--turf);overflow:hidden}
 .panel h2{padding:12px 14px 0}
-figure{margin:0;background:var(--turf)}
+figure{margin:0;background:var(--turf);position:sticky;top:0;z-index:2}
 svg{display:block;width:100%;height:auto}
-.turns{list-style:none;margin:0;padding:6px}
+/* ⚠️ THE FIELD STAYS PUT. At three slices a round a long carry is 40+ frames, so a page-length
+   turn list plus a growing event log pushed the drawing off the top of the screen as it played
+   -- the one thing a viewer may not do. The figure is sticky and both lists scroll themselves. */
+.turns{list-style:none;margin:0;padding:6px;max-height:240px;overflow-y:auto}
 .turn{display:grid;grid-template-columns:44px 1fr;gap:10px;padding:9px 8px;border-radius:4px;
       cursor:pointer;align-items:start}
 .turn:hover{background:var(--turf2)}

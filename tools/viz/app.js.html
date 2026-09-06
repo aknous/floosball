@@ -125,7 +125,7 @@ function renderEvents(run){
     }
   }
   if(!n) box.innerHTML='<div class="ev" style="opacity:.5">no events yet</div>';
-  box.scrollTop=box.scrollHeight;
+  box.scrollTop=box.scrollHeight;        // its own box only -- it has overflow-y of its own
 }
 
 function renderTurns(run){
@@ -148,8 +148,16 @@ function renderTurns(run){
       </div>`;
     ul.appendChild(li);
   });
+  // ⚠️ SCROLL THE CONTAINER, NEVER THE PAGE. `scrollIntoView` walks UP to whatever ancestor
+  // can scroll, so with the turn list at page length it scrolled the WINDOW -- every tick
+  // pushed the field up out of sight, which made a long play impossible to watch. The list is
+  // its own scroll box now and this positions inside it by arithmetic.
   const on=ul.querySelector('[aria-current="true"]');
-  if(on) on.scrollIntoView({block:'nearest'});
+  if(on && ul.clientHeight){
+    const top=on.offsetTop-ul.offsetTop, h=on.offsetHeight;
+    if(top < ul.scrollTop) ul.scrollTop=top;
+    else if(top+h > ul.scrollTop+ul.clientHeight) ul.scrollTop=top+h-ul.clientHeight;
+  }
 }
 
 function renderResult(run){

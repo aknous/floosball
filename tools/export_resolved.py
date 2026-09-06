@@ -84,7 +84,11 @@ def captureRunRecorded(name, offense, defense, gap, seed=3):
     """
     import random
     from trajectory import Recorder, decode
-    rec = Recorder(hz=fs.MOVEMENT_SUBSTEPS / F.ROUND_SECONDS)
+    rec = Recorder(hz=fs.MOVEMENT_SUBSTEPS / F.ROUND_SECONDS, probes={
+        'lane': lambda f: round(fs.laneClearance(f, f.get('rb'), f.get('rb').y), 2)
+                          if f.get('rb') else None,
+        'stride': lambda f: round(fs.trafficFraction(f, f.get('rb')), 3) if f.get('rb') else None,
+    })
     out = I.resolveRun(offense, defense, gap=gap, rng=random.Random(seed), recorder=rec)
     payload = rec.payload()
     positions = decode(payload)
@@ -96,7 +100,11 @@ def captureRunRecorded(name, offense, defense, gap, seed=3):
     for i, row in enumerate(positions):
         frames.append({
             'label': f'{i / max(1e-9, payload["hz"]):.2f}s',
-            'ball': None, 'outcome': None, 'lane': None, 'stride': None,
+            'ball': None, 'outcome': None,
+            'lane': (payload['series'].get('lane') or [None])[i]
+                    if i < len(payload['series'].get('lane') or []) else None,
+            'stride': (payload['series'].get('stride') or [None])[i]
+                      if i < len(payload['series'].get('stride') or []) else None,
             'events': byFrame.get(i, []),
             'actors': {s: {'x': round(x - los, 2), 'y': round(y, 2),
                            'side': 'off' if s in fs.OFFENSE_ALIGNMENT else 'def',

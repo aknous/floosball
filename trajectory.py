@@ -47,7 +47,14 @@ class Recorder:
     recorder that could drift from what the engine did.
     """
 
-    def __init__(self, hz: float = None):
+    def __init__(self, hz: float = None, probes: Dict = None):
+        # ⚠️ PROBES KEEP THIS FILE GENERIC. A trajectory is positions and events; "how clear is
+        # the lane" and "how much of his stride is he getting" are FOOTBALL, and hard-coding
+        # them here would make a general recorder know about gaps. The caller passes functions
+        # and they are sampled at every frame, so a viewer keeps its diagnostics without the
+        # recorder growing a sport.
+        self.probes = dict(probes or {})
+        self.series: Dict[str, List] = {k: [] for k in self.probes}
         self._field = None
         self._intent = {}
         self.slots: Optional[List[str]] = None
@@ -92,6 +99,11 @@ class Recorder:
                 row.append(int(round(a.x * SCALE)))
                 row.append(int(round(a.y * SCALE)))
         self.frames.append(row)
+        for name, fn in self.probes.items():
+            try:
+                self.series[name].append(fn(field))
+            except Exception:
+                self.series[name].append(None)
 
     def intents(self, field) -> None:
         """Record what each actor is TRYING to do, whenever it changes.
@@ -132,6 +144,7 @@ class Recorder:
                 out.append([c - p for p, c in zip(prev, cur)])
             frames = out
         return {'v': FORMAT_VERSION, 'los': self.los, 'hz': self.hz,
+                'series': self.series,
                 'slots': self.slots or [], 'delta': bool(deltas and len(self.frames) > 1),
                 'frames': frames, 'events': self.events}
 
