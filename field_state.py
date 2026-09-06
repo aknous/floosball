@@ -186,6 +186,21 @@ class Objective:
     answer, not a failure: a quarterback who has reached the top of his drop is set, and a
     blocker who is already in the right place should not drift.
     """
+    def intent(self, a, field) -> str:
+        """What he is trying to do RIGHT NOW, as a short name.
+
+        ⚠️ THIS IS THE PRODUCT, NOT DECORATION. It is what the play feed narrates from and what
+        an animation picks a pose from, and without it a recorded trajectory is dots with no
+        story -- the documented failure mode of a continuous simulation, which produces correct
+        statistics and an unreadable play.
+
+        ⚠️ IT REPORTS STATE THAT ALREADY EXISTS. Every objective with a phase already tracks it
+        (`CarryTheBall.committed`, `CoverMan.turned`, `Contain.beaten`, `RunRoute.brokeOn`), so
+        this exposes what is there rather than inventing a second source of truth that can
+        disagree with the one deciding the movement.
+        """
+        return type(self).__name__
+
     def facing(self, a, field, at):
         """Which way he wants his hips pointed, or None to just face where he is going.
 
@@ -205,6 +220,9 @@ class Objective:
 class Dropback(Objective):
     """Retreat to the top of the drop, then hold. The quarterback's default."""
     depth: float = 5.0
+
+    def intent(self, a, field) -> str:
+        return 'set' if a.x <= field.los - self.depth + 0.5 else 'drop'
 
     def target(self, a, field, at):
         want = field.los - self.depth
@@ -232,6 +250,11 @@ class RunRoute(Objective):
     stemY: Optional[float] = None
     breakYards: float = 4.0
     brokeOn: Optional[int] = None
+
+    def intent(self, a, field) -> str:
+        if self.brokeOn is None:
+            return 'stem'
+        return 'break' if field.tick - self.brokeOn <= 1 else 'route'
 
     def target(self, a, field, at):
         spec = _routes.ROUTE_TREE.get(self.route or '')
@@ -320,6 +343,9 @@ class PassBlock(Objective):
     committed: Optional[str] = None
     laneY: Optional[float] = None
 
+    def intent(self, a, field) -> str:
+        return 'anchor' if a.engagedWith else 'set'
+
     def target(self, a, field, at):
         qb = field.get(self.protect)
         if qb is None:
@@ -384,6 +410,9 @@ class ProtectPocket(Objective):
     depth: float = 1.6
     lean: float = 0.45
     maxDrift: float = 3.2
+
+    def intent(self, a, field) -> str:
+        return 'anchor' if a.engagedWith else 'protect'
 
     def target(self, a, field, at):
         qb = field.get(self.protect)
@@ -450,6 +479,11 @@ class RushPasser(Objective):
     level has to run much further around. Nobody scripts either case.
     """
     at_: str = 'qb'
+
+    def intent(self, a, field) -> str:
+        if a.engagedWith:
+            return 'engaged'
+        return 'shed' if a.shedding > 0.0 else 'rush'
 
     def target(self, a, field, at):
         qb = field.get(self.at_)
@@ -567,6 +601,9 @@ class DeepHelp(Objective):
     depth: float = 16.0
     lean: float = 0.55
 
+    def intent(self, a, field) -> str:
+        return 'deep'
+
     def target(self, a, field, at):
         threats = [t for t in field.side(OFFENSE)
                    if isinstance(t.objective, RunRoute)]
@@ -603,6 +640,9 @@ class PursueBall(Objective):
     `field.pursuitAngleQuality` records the same distinction one layer down.
     """
     crossed: bool = False            # has the ball reached the line yet
+
+    def intent(self, a, field) -> str:
+        return 'pursue' if self.crossed else 'flow'
 
     def target(self, a, field, at):
         who = field.ballCarrier
@@ -653,6 +693,11 @@ class LastLine(Objective):
     the third turn, which is what left 504 of 575 long runs finishing at exactly 75 yards.
     """
     cushion: float = LAST_LINE_CUSHION
+
+    def intent(self, a, field) -> str:
+        who = field.ballCarrier
+        m = field.actors.get(who) if who else None
+        return 'close' if m is not None and (a.x - m.x) <= self.cushion else 'deep'
 
     def target(self, a, field, at):
         who = field.ballCarrier
@@ -735,6 +780,9 @@ class Contain(Objective):
     leverage: float = CONTAIN_LEVERAGE
     cushion: float = CONTAIN_CUSHION
     beaten: bool = False
+
+    def intent(self, a, field) -> str:
+        return 'pursue' if self.beaten else 'contain'
 
     def target(self, a, field, at):
         who = field.ballCarrier
@@ -1630,6 +1678,11 @@ class FillGap(Objective):
     stampede, not a front. A down lineman's job is the gap he lines up in; the ball comes to
     him. Only the second level and the perimeter flow.
     """
+    def intent(self, a, field) -> str:
+        if a.engagedWith:
+            return 'engaged'
+        return 'shed' if a.shedding > 0.0 else 'fill'
+
     def target(self, a, field, at):
         # ⚠️ A DEFENDER WHO IS BLOCKED HOLDS HIS GAP; ONE WHO IS FREE IS IN THE BACKFIELD.
         # Holding the same spot either way means beating a block buys nothing and no carry
@@ -1656,6 +1709,11 @@ class RunBlock(Objective):
     gapY: float = 0.0
     committed: Optional[str] = None
     laneY: Optional[float] = None
+
+    def intent(self, a, field) -> str:
+        if a.engagedWith:
+            return 'drive'
+        return 'climb' if unclaimedThreat(field, a) is not None else 'fire'
 
     def target(self, a, field, at):
         if self.laneY is None:
@@ -1961,6 +2019,9 @@ class LeadBlock(Objective):
     gapY: float = 0.0
     committed: Optional[str] = None
 
+    def intent(self, a, field) -> str:
+        return 'seal' if a.engagedWith else 'lead'
+
     def target(self, a, field, at):
         d = field.get(self.committed) if self.committed else None
         if d is None or d.engagedWith not in (None, a.slot):
@@ -1995,6 +2056,13 @@ class CarryTheBall(Objective):
     committed: bool = False
     meshTicks: int = 1
     tookIt: bool = False
+
+    def intent(self, a, field) -> str:
+        if field.tick < self.meshTicks:
+            return 'mesh'
+        if not self.committed:
+            return 'press'
+        return 'free' if a.x - field.los >= RUN_THROUGH_YARDS else 'cut'
 
     def target(self, a, field, at):
         # ⚠️ THE HANDOFF COSTS A BEAT, AND WITHOUT IT THE BACK TELEPORTS THROUGH THE FRONT.
