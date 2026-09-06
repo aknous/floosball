@@ -2244,7 +2244,7 @@ RUN_SHED_ADVANTAGE = 22.0        # a run block is decided far sooner than a pass
 # finely movement is sampled, but the ground a shedding rusher covers afterwards is not -- so
 # the same decay left the even-strength clock at 9.75s against a 3.0-6.0 spec. 13.0 puts it at
 # 4.5s and lands the pass rates together: sack 6.88%, pressure 34.4%, pressure-to-sack 20.0%.
-BLOCK_DECAY_PER_TICK = 11.379      # rating points of edge the rusher gains per tick held
+BLOCK_DECAY_PER_TICK = 10.805      # rating points of edge the rusher gains per tick held
 # ⚠️ AND THE RUN KEEPS ITS OWN, for the same reason `RUN_SHED_ADVANTAGE` already exists: a run
 # block is decided in two ticks and pass protection is a hold over five, so one decay rate
 # cannot serve both. Raising the pass clock to 13 and letting the run share it made the front

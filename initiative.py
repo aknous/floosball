@@ -43,12 +43,12 @@ ESCAPE_PIVOT = 80.0
 # 6.94% -> 3.69%. The temptation is to shorten the rusher's arc to buy them back; that runs
 # pressure to 57% and prices the whole rush off one number again. The escape is the right
 # dial because it is the term the forced throw actually competes with.
-ESCAPE_AT_PIVOT = 0.464
-ESCAPE_SWING = 0.003
-ESCAPE_RUSHER_SWING = 0.012
+ESCAPE_AT_PIVOT = 0.719
+ESCAPE_SWING = 0.019
+ESCAPE_RUSHER_SWING = 0.005
 ESCAPE_FLOOR = 0.04
 ESCAPE_CEILING = 0.96
-ESCAPE_SECOND_EFFORT = 0.652
+ESCAPE_SECOND_EFFORT = 0.276
 ESCAPE_YARDS_BOUGHT = 5.0
 
 # ── the catch, and what kind of runner it leaves ─────────────────────────────
@@ -98,14 +98,14 @@ FIELD_RUSH = True
 # contact, so the radius can be tighter and still convert. That direction is the tell that
 # sub-stepping is the right route -- the discontinuous kinematics fix needed this number
 # LARGER (1.9) to paper over the same coarseness.
-ARRIVAL_YARDS = 1.252
+ARRIVAL_YARDS = 1.536
 # And how close before the passer feels him. Wider, because pressure is about proximity
 # and arrival is about contact.
 # ⚠️ AND THE DESIGN'S DISTINCTION SURVIVES. Pressure is proximity, arrival is contact, and at
 # this sampling the two stay genuinely apart -- 1.6 against 1.3 -- where the discontinuous fix
 # could only hit the rates by collapsing them onto the same number and breaking
 # `testMostPressureNeverReachesHim`, which asserts they are different events.
-DISRUPT_YARDS = 2.57
+DISRUPT_YARDS = 2.899
 
 # ⚠️ THE BAR IS IN CORRECTED UNITS. It was 52, which under the old separation model meant
 # 4.4 yards of space -- so the quarterback only ever threw to a man who was wide open, and
@@ -113,7 +113,7 @@ DISRUPT_YARDS = 2.57
 # ~2.7 yard average the same NUMBER meant something far stricter, and he held the ball,
 # got pressured and forced instead. Move the two together or the read and the throw stop
 # describing the same football.
-DEFAULT_THROW_BAR = 41.222
+DEFAULT_THROW_BAR = 46.572
 # ⚠️ THE QUARTERBACK WORKS A PROGRESSION, HE DOES NOT SURVEY THE FIELD. Reading every
 # receiver and throwing to the most open one is the maximum of N draws, and the maximum of
 # three is open almost always -- which is why the model threw long or deep on 29.8% of
@@ -150,7 +150,7 @@ CONTESTED_OPENNESS = 40.0
 
 # ⚠️ HOW LONG SPINNING OUT OF A RUSHER TAKES, in rounds. About four tenths of a second, which
 # is the real cost of an escape and the reason he is not also throwing during it.
-ESCAPE_ROUNDS = 0.575
+ESCAPE_ROUNDS = 0.315
 
 
 # ⚠️ `rollInitiative` IS DELETED. It rolled `instinct` and `focus` into an order for rushers,
