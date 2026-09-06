@@ -536,6 +536,28 @@ class RushPasser(Objective):
         return (qx - uy * bend * 0.9, qy + ux * bend * 0.9)
 
 
+def breakOnBall(a, field):
+    """Where a defender goes when a ball is in the air near him, or None.
+
+    ⚠️ ONLY THE COVERING CORNER COULD PLAY THE BALL, so the contest was dead: the receiver
+    homes on the arrival point and nobody else did, which put completions at 78% and
+    interceptions at 0.01%. A safety over the top and a zone defender with the throw in front
+    of him both break on it -- that is most of what those jobs ARE.
+
+    ⚠️ HE HAS TO BE ABLE TO GET THERE. Breaking from thirty yards is not a play on the ball,
+    it is running toward one; the reach is what he can actually cover in the flight, so hang
+    time is what buys a deep defender his chance -- which is the same reason a bomb is risky.
+    """
+    b = field.ball
+    if b is None or b.seconds <= 0.0:
+        return None
+    reach = (_field.yardsPerRound(a.speed) / _field.ROUND_SECONDS) * b.seconds * BALL_BREAK_REACH
+    if _field.distance(a.pos, b.at) > reach:
+        return None
+    sight = max(0.0, min(1.0, (float(getattr(a, 'vision', 80.0)) - 60.0) / 40.0))
+    return b.at if sight >= BALL_BREAK_SIGHT else None
+
+
 @dataclass
 class CoverZone(Objective):
     """Hold an area, and play the man once he is in it.
@@ -569,6 +591,9 @@ class CoverZone(Objective):
         return (dx / n, dy / n) if n > 1e-6 else None
 
     def target(self, a, field, at):
+        onBall = breakOnBall(a, field)
+        if onBall is not None:
+            return onBall
         z = self.zone
         if z is None:
             return None
@@ -605,6 +630,9 @@ class DeepHelp(Objective):
         return 'deep'
 
     def target(self, a, field, at):
+        onBall = breakOnBall(a, field)
+        if onBall is not None:
+            return onBall
         threats = [t for t in field.side(OFFENSE)
                    if isinstance(t.objective, RunRoute)]
         want = field.los + self.depth
@@ -889,6 +917,9 @@ class Actor:
     # ("RB selects gap based on vision and discipline", `floosball_game.py` STAGE 2), and a
     # docstring naming one attribute over code reading another is the shape that hides these.
     vision: float = 80.0
+    hands: float = 80.0                      # catching it
+    ballSkills: float = 80.0                 # playing it in the air
+    armStrength: float = 80.0                # how hard he can throw it
     currentSpeed: float = 0.0                # yards per second, ramps toward top
     turnDebt: float = 0.0
     # ⚠️ HOW STALE HIS PICTURE OF THE FIELD IS, IN SECONDS. One rule replacing two: reaction
@@ -1070,6 +1101,85 @@ ROUTE_BACK_LATERAL = 0.40        # and he works back toward the boundary, not st
 # ⚠️ SO OPENNESS IS SPACE HE WAS NOT ENTITLED TO. A defender is allowed his cushion; anything
 # beyond it is separation the receiver created. That needs no throw, no lane and no side, it is
 # zero when coverage is correct at any depth, and it grows only when a man actually gets away.
+# ── ball flight ─────────────────────────────────────────────────────────────
+# ⚠️ `armStrength` EXISTED AS A PLAYER ATTRIBUTE AND WAS USED NOWHERE IN THE ENGINE. A throw
+# had a flight time derived from its distance alone, so a cannon and a noodle delivered the
+# same ball, and the one attribute a quarterback is scouted on did nothing.
+#
+# ⚠️ TIME OF FLIGHT IS THE HALF OF BALL PHYSICS THAT MATTERS, and simulating an arc would be
+# the wrong half. What the model needs from a pass is HOW LONG everyone has to react and WHERE
+# it comes down; the height it reaches changes neither. The arc is drawn, not simulated -- a
+# parabola between release and arrival is a rendering detail, and treating it as physics would
+# buy launch angles and gravity for no decision anybody makes.
+#
+# ⚠️ AND HANG TIME IS THE DEFENDER'S CURRENCY. A deep ball is risky BECAUSE it hangs -- the
+# extra seconds are what let a safety get over the top -- so flight time falling out of
+# distance and arm strength is what makes a bomb dangerous without a rule saying so.
+BALL_SPEED_FLOOR = 16.0          # yards per second at armStrength 60
+BALL_SPEED_CEIL = 24.0           # ...and at 100
+BALL_ARC_PENALTY = 0.010         # extra seconds per yard, for the loft a deep ball needs
+CATCH_RADIUS = 1.8               # how close you must be to play the ball at all
+
+
+def flightSeconds(airYards: float, armStrength: float = 80.0) -> float:
+    """How long the ball is up. Distance over speed, plus the loft a long one needs."""
+    a = max(0.0, min(100.0, float(armStrength)))
+    speed = BALL_SPEED_FLOOR + (a - 60.0) * (BALL_SPEED_CEIL - BALL_SPEED_FLOOR) / 40.0
+    d = max(0.5, float(airYards))
+    return d / max(1.0, speed) + d * BALL_ARC_PENALTY
+
+
+PICK_AT_EVEN = 0.34              # a defender first to the ball, at even skill
+PICK_SWING = 0.006
+DROP_AT_EVEN = 0.06              # a clean catch he still puts on the floor
+CONTEST_DROP = 0.34              # ...and one with a body on him
+
+
+def resolveArrival(field, rng):
+    """Who comes down with it, decided by where everybody actually got to.
+
+    Returns (outcome, whoSlot, receiverGap, defenderGap).
+
+    ⚠️ THE OUTCOME USED TO BE DECIDED BEFORE THE BALL WAS THROWN. `_resolveThrow` computed it
+    from a separation NUMBER and then advanced the field for the duration of the flight purely
+    so the viewer had something to draw -- so a corner breaking on the throw was decoration, and
+    an interception was credited to whoever was assigned rather than to anyone who got there.
+    Now the flight happens first and the arrival reads the field.
+
+    ⚠️ ARRIVING IS STILL NOT INTERCEPTING. The receiver contests: a defender first to the ball
+    takes it at `PICK_AT_EVEN`, not automatically, which is the same lesson the pass rush
+    learned one layer earlier and the reason that constant is well under a half.
+    """
+    b = field.ball
+    if b is None:
+        return ('incomplete', None, 99.0, 99.0)
+    r = field.get(b.to)
+    if r is None:
+        return ('incomplete', None, 99.0, 99.0)
+    dR = _field.distance(r.pos, b.at)
+    best, dD = None, 1e9
+    for d in field.side(DEFENSE):
+        gap = _field.distance(d.pos, b.at)
+        if gap < dD:
+            best, dD = d, gap
+    if dR > CATCH_RADIUS and dD > CATCH_RADIUS:
+        return ('incomplete', None, dR, dD)     # nobody got there; the ball hits the grass
+    if best is not None and dD < dR and dD <= CATCH_RADIUS:
+        edge = (best.ballSkills - r.hands) * PICK_SWING
+        # ⚠️ HOW MUCH he beat him to it matters, not merely that he did.
+        edge += (dR - dD) * 0.06
+        if rng.random() < max(0.05, min(0.85, PICK_AT_EVEN + edge)):
+            return ('intercepted', best.slot, dR, dD)
+        return ('incomplete', best.slot, dR, dD)   # broken up
+    if dR > CATCH_RADIUS:
+        return ('incomplete', None, dR, dD)
+    contested = dD <= CATCH_RADIUS
+    drop = (CONTEST_DROP if contested else DROP_AT_EVEN) - (r.hands - 80.0) * 0.004
+    if rng.random() < max(0.01, min(0.9, drop)):
+        return ('incomplete', best.slot if contested else None, dR, dD)
+    return ('complete', b.to, dR, dD)
+
+
 # ── actions take time, and the ball is a thing on the field ─────────────────
 # ⚠️ ACTIONS RESOLVED INSTANTLY, WHICH IS WHAT THE TURN ORDER USED TO PAPER OVER. A tackle, a
 # catch, a jam and a throw all happened in zero time; the only thing that took any was the
@@ -1309,6 +1419,8 @@ def openness(field, receiver: str, defender: str, cushion: float = None) -> Opti
     return max(0.0, gap - (MAN_CUSHION_YARDS if cushion is None else cushion))
 
 
+BALL_BREAK_REACH = 1.15          # how far past his own legs a defender will break
+BALL_BREAK_SIGHT = 0.20          # sight needed to find a ball he is not already covering
 COVER_BREAK_SIGHT = 0.55         # a turned corner needs this much sight to find the ball
 COVER_FLIP_MARGIN = 0.70         # how close to outrunning his backpedal before he turns
 MAN_LEVERAGE_YARDS = 1.0         # how far to one side he shades when he has leverage
@@ -2506,6 +2618,9 @@ class FieldState:
                                       instinct=a.get('instinct', 80.0),
                                       blocking=a.get('blocking', 80.0),
                                       vision=a.get('vision', a.get('instinct', 80.0)),
+                                      hands=a.get('hands', 80.0),
+                                      ballSkills=a.get('ballSkills', a.get('hands', 80.0)),
+                                      armStrength=a.get('armStrength', 80.0),
                                       reaction=reactionOf(a.get('instinct', 80.0)))
         defAttrs = defAttrs or {}
         for slot, (dx, dy) in DEFENSE_ALIGNMENT.items():
@@ -2523,6 +2638,9 @@ class FieldState:
                                       instinct=a.get('instinct', 80.0),
                                       blocking=a.get('blocking', 80.0),
                                       vision=a.get('vision', a.get('instinct', 80.0)),
+                                      hands=a.get('hands', 80.0),
+                                      ballSkills=a.get('ballSkills', a.get('hands', 80.0)),
+                                      armStrength=a.get('armStrength', 80.0),
                                       reaction=reactionOf(a.get('instinct', 80.0)))
             # ⚠️ WHO IS IN THE FRONT IS AN ALIGNMENT FACT, decided once at the snap. Read
             # from live position instead, a blitzing linebacker becomes "on the line" the

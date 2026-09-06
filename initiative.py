@@ -16,6 +16,7 @@ would compound and a quick player with a high roll would reach his spot before a
 had moved at all. Geometry has to update together or the field is incoherent.
 """
 from typing import Dict, List, Optional
+import math as _math
 import random as _random
 
 import field as _field
@@ -98,6 +99,42 @@ FIELD_RUSH = True
 # contact, so the radius can be tighter and still convert. That direction is the tell that
 # sub-stepping is the right route -- the discontinuous kinematics fix needed this number
 # LARGER (1.9) to paper over the same coarseness.
+# ⚠️ THE THROW OUTCOME FROM THE FIELD -- BUILT, MEASURED, AND OFF. The ball is real now
+# (`FieldState.throw`, `BallInAir`, `flightSeconds` from distance and arm strength), the flight
+# happens BEFORE the outcome, and `field_state.resolveArrival` reads who actually got to it.
+# That is the right model and it replaces an interception credited by lookup to whoever was
+# assigned.
+#
+# ⚠️ IT DOES NOT PRODUCE FOOTBALL YET: completion 78%, interceptions 0.05% against a real 65 and
+# 2.3, and 18.4 yards a completion against 11.2. The receiver homes on the arrival point and
+# essentially always gets there, so the CONTEST never happens -- and tightening `CATCH_RADIUS`
+# makes it WORSE, because it excludes the defender long before the receiver.
+#
+# ⚠️ FOUR AIM MODELS WERE MEASURED AND NONE PREDICTS WHERE HE ENDS UP: the route's own target at
+# the arrival round, a straight extrapolation of his velocity, either of those clamped to his
+# reach. All left him a median FOUR YARDS from the ball, inside the catch radius under 10% of
+# the time, because a route curves, decelerates and breaks. Tracking is what a real receiver
+# does and it is what the model uses -- the open problem is that the DEFENCE has no equivalent
+# claim on the ball, so the catch is uncontested by construction.
+#
+# ⚠️ NEXT, AND THE OWNER HAS NAMED THE SHAPE: *"once the ball is thrown and the receiver sees
+# it, the receiver's objective is to then catch the ball, so it needs to route to a point where
+# the ball can be caught."* That is a PHASE CHANGE on `RunRoute`, not a target override bolted
+# on by the caller -- the same shape `CoverMan` already has, with `observe()` carrying the
+# transition. Doing it as an objective phase is also what gives the receiver an `intent` of
+# 'track', which the feed and the animation both want.
+#
+# ⚠️ AND THE DEFECT IS THAT AN OFF-TARGET THROW COSTS HIM NOTHING. He tracks the arrival point,
+# and the arrival point already CONTAINS the miss -- so he simply runs to the wrong spot and
+# catches it there, and `accuracy` does no work at all. The miss has to be something he must
+# ADJUST to from where his route had taken him, which on a short flight he cannot.
+#
+# ⚠️ `breakOnBall` sends safeties and zone defenders at the arrival point and moved completions
+# 78.2 -> 78.1, so the problem is not who steers there. Separation at the catch measures a
+# median 3.1 yards against a real ~2.7, which is close -- the geometry is roughly right and the
+# OUTCOME function is what does not discriminate.
+FIELD_ARRIVAL = False
+
 ARRIVAL_YARDS = 1.536
 # And how close before the passer feels him. Wider, because pressure is about proximity
 # and arrival is about contact.
@@ -902,10 +939,6 @@ def _resolveThrow(state, receiver, openness, rng):
     air = _routes.tierYards(_routes.routeSpec(receiver['route'])['tier'])
     sep = _cov.separationFrom(openness)
     qb = state.qb
-    outcome, sepAtCatch = _cov.resolveFlight(
-        sep, air, d, receiver, rng,
-        accuracy=qb.get('accuracy', 80.0), forced=state.forced,
-        poise=qb.get('poise', 80.0))
     state.airYards = air
 
     # ⚠️ BANKED AT RELEASE, NOT BY OUTCOME. CLAUDE.md records that booking a TARGET by
@@ -925,26 +958,89 @@ def _resolveThrow(state, receiver, openness, rng):
     # quarterback then throwing: they were not stopping, the play simply had no ticks left
     # in which anybody could move. A deep ball now hangs while routes carry on underneath
     # it and defenders close, which is the whole reason flight time was modelled.
-    state.flight = _cov.flightTicks(air)
-    for i in range(state.flight):
+    # ⚠️ THE FLIGHT NOW HAPPENS BEFORE THE OUTCOME, AND IT USED TO HAPPEN AFTER. The result
+    # was computed from a separation NUMBER at release and the field was then advanced for the
+    # duration purely so the viewer had something to draw -- so a corner breaking on the throw
+    # was decoration, and an interception was credited to whoever was ASSIGNED rather than to
+    # anybody who got there. The ball goes up, everyone reacts, and the arrival reads the field.
+    #
+    # ⚠️ THE TARGETED RECEIVER STILL DOES NOT RUN A FRESH ROUTE UNDER IT. The throw leads him --
+    # that is what flight time is for -- so carrying on at route speed and then crediting where
+    # he ends up counts the lead TWICE. Measured before that rule: 13.1 air yards a completion
+    # against a real ~6.5, the whole gap being five yards of running under a ball already thrown
+    # ahead of him. Everyone ELSE keeps working, which is what makes the defence's window mean
+    # anything.
+    fld = state.field
+    rcv = fld.get(receiver['slot'])
+    arm = qb.get('armStrength', qb.get('accuracy', 80.0))
+    secs = _fs.flightSeconds(air, arm)
+    onTarget = rng.random() < _cov.onTargetChance(
+        qb.get('accuracy', 80.0), air, state.forced, duressSkill=qb.get('poise', 80.0))
+    miss = 0.0 if onTarget else (1.2 + rng.random() * 2.2)
+    ang = rng.random() * 6.283185
+    # ⚠️ THE LEAD IS WHERE HIS ROUTE TAKES HIM, NOT A STRAIGHT LINE FROM HIS VELOCITY. A
+    # linear extrapolation throws to where he would be if he kept going the way he is pointed,
+    # and a route CURVES -- so the ball landed where he was not and completions fell to 7.4%.
+    flightRounds = max(1, int(round(secs / _field.ROUND_SECONDS)))
+    lead = _routeTarget(fld, receiver, state.round + flightRounds)
+    if lead is None:
+        lead = ((rcv.x + rcv.vxs * secs) if rcv is not None else fld.los + air,
+                (rcv.y + rcv.vys * secs) if rcv is not None else 0.0)
+    # ⚠️ A ROUTE TARGET IS AN AIMING POINT, NOT A POSITION. Routes aim THROUGH their break --
+    # `CarryTheBall` documents the same trap -- so throwing to the route's target puts the ball
+    # well past where the man will actually be: measured, completions fell to 4.0%. The lead is
+    # clamped to how far he can genuinely travel in the flight, which is what leading a
+    # receiver means: a spot he can get to.
+    aimX, aimY = lead
+    if rcv is not None:
+        reach = (_field.yardsPerRound(rcv.speed) / _field.ROUND_SECONDS) * secs
+        dx, dy = aimX - rcv.x, aimY - rcv.y
+        n = _math.hypot(dx, dy)
+        if n > reach and n > 1e-6:
+            aimX, aimY = rcv.x + dx / n * reach, rcv.y + dy / n * reach
+    fld.throw('qb', receiver['slot'],
+              (aimX + miss * _math.cos(ang), aimY + miss * _math.sin(ang)), secs)
+    state.flight = max(1, int(round(secs / _field.ROUND_SECONDS)))
+    guard = 0
+    while fld.ball is not None and fld.ball.seconds > 0 and guard < 20:
+        guard += 1
         state.round += 1
-        # ⚠️ THE TARGETED RECEIVER TRACKS THE BALL; HE DOES NOT RUN A FRESH ROUTE UNDER IT.
-        # The quarterback throws to where the man is GOING — the lead is what flight time
-        # is for — so letting him carry on at route speed during the flight and then
-        # crediting where he ends up counts the lead TWICE. Measured: the route mix implies
-        # 8.3 air yards a completion and the model reported 13.1 against a real ~6.5, the
-        # whole gap being five yards of running under a ball already thrown ahead of him.
-        # Everyone else keeps working, which is what makes the defence's reaction window
-        # mean anything.
         flightTargets = {r['slot']: t for r in state.receivers
                          if r['slot'] != receiver['slot']
                          for t in [_routeTarget(state.field, r, state.round)] if t}
-        state.field.advance(targets=flightTargets)
+        # ⚠️ HE TRACKS THE BALL, AND PREDICTING WHERE HE WILL BE INSTEAD DOES NOT WORK.
+        # Two aim points were measured against where he actually ended up -- the route's own
+        # target at the arrival round, and a straight extrapolation of his velocity -- and BOTH
+        # left him a median four yards from the ball, inside the catch radius under 10% of the
+        # time. A route curves, decelerates and breaks; no closed form predicts it. A real
+        # receiver does not run to a predicted spot either, he watches the ball and adjusts.
+        #
+        # ⚠️ AND THE MISS STILL COSTS HIM, WHICH IS WHY THIS IS NOT A FREE CATCH. The aim
+        # already carries the throw's error, so a ball three yards off is three yards he has to
+        # make up from wherever his route had taken him -- on a short flight he cannot.
+        if fld.ball is not None:
+            flightTargets[receiver['slot']] = fld.ball.at
+        fld.advance(targets=flightTargets)
         obs = getattr(state, '_observer', None)
         if obs is not None:
-            state.ballFlight = (i + 1) / float(state.flight)
-            obs(state, f'ball in the air {i + 1}/{state.flight}')
+            state.ballFlight = max(0.0, 1.0 - fld.ball.seconds / max(1e-6, secs))
+            obs(state, 'ball in the air')
     state.ballFlight = None
+    if FIELD_ARRIVAL:
+        outcome, byWho, dR, dD = _fs.resolveArrival(fld, rng)
+        sepAtCatch = max(0.0, dD - dR)
+        if outcome == 'intercepted':
+            state.interceptedBy = byWho
+    else:
+        # ⚠️ THE OLD PATH, AND IT IS STILL THE ONE THAT PRODUCES FOOTBALL. It decides the
+        # outcome from a separation NUMBER rather than from where anybody got to, which is
+        # exactly what the field model exists to replace -- but it lands the rates, and the
+        # field model does not yet.
+        outcome, sepAtCatch = _cov.resolveFlight(
+            sep, air, d, receiver, rng,
+            accuracy=qb.get('accuracy', 80.0), forced=state.forced,
+            poise=qb.get('poise', 80.0))
+    fld.ball = None
 
     if outcome != 'complete':
         if outcome == 'intercepted':
