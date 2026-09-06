@@ -19,7 +19,14 @@ Format:
     {'v': 1, 'los': float, 'hz': float,
      'slots': ['qb', 'rb', ...],                    # column order, once
      'frames': [[x, y, x, y, ...], ...],            # tenths of a yard, ints, per slot
+     'ball': [[x, y, z] or null, ...],              # tenths of a yard, per frame
      'events': [{'t': frameIndex, 'kind': str, 'who': slot, ...}, ...]}
+
+⚠️ THE BALL IS A THIRD COLUMN AND A THIRD DIMENSION, and it is not a player. It exists only
+while a pass is in the air, so it cannot ride the fixed `slots` array without writing a
+sentinel on every running play; and it is the one thing on the field with a HEIGHT, because a
+throw over a receiver's head is a real outcome that two ground coordinates cannot express.
+An animation drawing 22 dots and no ball is not showing the play.
 
 ⚠️ TENTHS OF A YARD, AS INTEGERS. The field is 1200 x 530 in tenths, which fits `int16` with
 room to spare, and nobody can see a hundredth of a yard. At 10Hz a five-second play is ~50
@@ -59,6 +66,7 @@ class Recorder:
         self._intent = {}
         self.slots: Optional[List[str]] = None
         self.frames: List[List[int]] = []
+        self.ball: List[Optional[List[int]]] = []
         self.events: List[Dict] = []
         self.los: Optional[float] = None
         self.hz = hz
@@ -99,6 +107,12 @@ class Recorder:
                 row.append(int(round(a.x * SCALE)))
                 row.append(int(round(a.y * SCALE)))
         self.frames.append(row)
+        b = getattr(field, 'ball', None)
+        if b is None:
+            self.ball.append(None)
+        else:
+            self.ball.append([int(round(b.at[0] * SCALE)), int(round(b.at[1] * SCALE)),
+                              int(round(float(getattr(b, 'z', 1.2)) * SCALE))])
         for name, fn in self.probes.items():
             try:
                 self.series[name].append(fn(field))
@@ -144,7 +158,7 @@ class Recorder:
                 out.append([c - p for p, c in zip(prev, cur)])
             frames = out
         return {'v': FORMAT_VERSION, 'los': self.los, 'hz': self.hz,
-                'series': self.series,
+                'series': self.series, 'ball': self.ball,
                 'slots': self.slots or [], 'delta': bool(deltas and len(self.frames) > 1),
                 'frames': frames, 'events': self.events}
 
@@ -158,8 +172,13 @@ def decode(payload: Dict) -> List[Dict[str, tuple]]:
         for d in rows[1:]:
             abs_.append([p + c for p, c in zip(abs_[-1], d)])
         rows = abs_
+    balls = payload.get('ball') or []
     out = []
-    for row in rows:
-        out.append({s: (row[2 * i] / SCALE, row[2 * i + 1] / SCALE)
-                    for i, s in enumerate(slots)})
+    for n, row in enumerate(rows):
+        frame = {s: (row[2 * i] / SCALE, row[2 * i + 1] / SCALE)
+                 for i, s in enumerate(slots)}
+        b = balls[n] if n < len(balls) else None
+        if b is not None:
+            frame['ball'] = (b[0] / SCALE, b[1] / SCALE, b[2] / SCALE)
+        out.append(frame)
     return out

@@ -99,40 +99,38 @@ FIELD_RUSH = True
 # contact, so the radius can be tighter and still convert. That direction is the tell that
 # sub-stepping is the right route -- the discontinuous kinematics fix needed this number
 # LARGER (1.9) to paper over the same coarseness.
-# ⚠️ THE THROW OUTCOME FROM THE FIELD -- BUILT, MEASURED, AND OFF. The ball is real now
-# (`FieldState.throw`, `BallInAir`, `flightSeconds` from distance and arm strength), the flight
-# happens BEFORE the outcome, and `field_state.resolveArrival` reads who actually got to it.
-# That is the right model and it replaces an interception credited by lookup to whoever was
-# assigned.
+# ⚠️ THE THROW OUTCOME FROM THE FIELD. The ball is real (`FieldState.throw`, `BallInAir`,
+# `flightSeconds` from distance and arm strength), the flight happens BEFORE the outcome, and
+# `field_state.resolveArrival` reads who actually got to it -- replacing an interception
+# credited by lookup to whoever was assigned.
 #
-# ⚠️ IT DOES NOT PRODUCE FOOTBALL YET: completion 78%, interceptions 0.05% against a real 65 and
-# 2.3, and 18.4 yards a completion against 11.2. The receiver homes on the arrival point and
-# essentially always gets there, so the CONTEST never happens -- and tightening `CATCH_RADIUS`
-# makes it WORSE, because it excludes the defender long before the receiver.
+# ⚠️ IT TOOK THREE FIXES, AND THE FIRST TWO ARE THE SAME BUG WEARING DIFFERENT CLOTHES: an
+# off-target throw cost the offence nothing. Completions sat at 78% against a real 65 and
+# interceptions at 0.05% against 2.3.
 #
-# ⚠️ FOUR AIM MODELS WERE MEASURED AND NONE PREDICTS WHERE HE ENDS UP: the route's own target at
-# the arrival round, a straight extrapolation of his velocity, either of those clamped to his
-# reach. All left him a median FOUR YARDS from the ball, inside the catch radius under 10% of
-# the time, because a route curves, decelerates and breaks. Tracking is what a real receiver
-# does and it is what the model uses -- the open problem is that the DEFENCE has no equivalent
-# claim on the ball, so the catch is uncontested by construction.
+#   1. THE RECEIVER WAS HANDED THE ARRIVAL POINT BY THE CALLER. `flightTargets[receiver] =
+#      ball.at`, pushed in from this loop -- the owner's "nothing is handed" rule broken in the
+#      one place it most changes an outcome, and it gave the feed no `intent` to narrate. It is
+#      a PHASE on `RunRoute` now, the shape `CoverMan` already had.
 #
-# ⚠️ NEXT, AND THE OWNER HAS NAMED THE SHAPE: *"once the ball is thrown and the receiver sees
-# it, the receiver's objective is to then catch the ball, so it needs to route to a point where
-# the ball can be caught."* That is a PHASE CHANGE on `RunRoute`, not a target override bolted
-# on by the caller -- the same shape `CoverMan` already has, with `observe()` carrying the
-# transition. Doing it as an objective phase is also what gives the receiver an `intent` of
-# 'track', which the feed and the animation both want.
+#   2. AND THE PHASE WAS CLAIRVOYANT, so fixing (1) alone changed nothing. Given the true
+#      landing spot the instant the ball left the hand, he ran straight to it and arrived
+#      **0.00 yards from it at the median** -- a throw three yards off caught as cleanly as one
+#      on the numbers. `perceivedArrival` makes the read improve as the ball falls, so a bomb
+#      starts as a guess and a slant is read at once. Median distance at arrival: 0.31 yards.
 #
-# ⚠️ AND THE DEFECT IS THAT AN OFF-TARGET THROW COSTS HIM NOTHING. He tracks the arrival point,
-# and the arrival point already CONTAINS the miss -- so he simply runs to the wrong spot and
-# catches it there, and `accuracy` does no work at all. The miss has to be something he must
-# ADJUST to from where his route had taken him, which on a short flight he cannot.
+#   3. ⚠️ AND THE MISS STILL HAS TO SURVIVE THE FLIGHT, WHICH IN THE PLANE IT CANNOT. A ball
+#      thrown wide is one a receiver can RUN TO -- that is what tracking is, and it is correct
+#      football -- so horizontal accuracy is absorbed by design. Height is the miss he cannot
+#      chase, because he cannot grow (owner, 2026-09-06). `BallInAir.z` against `reachCeiling`
+#      is what makes `accuracy` bite, and it puts the fifth core-5 attribute to work: `reach`
+#      is generated on every player in the league and neither engine has ever read it.
 #
-# ⚠️ `breakOnBall` sends safeties and zone defenders at the arrival point and moved completions
-# 78.2 -> 78.1, so the problem is not who steers there. Separation at the catch measures a
-# median 3.1 yards against a real ~2.7, which is close -- the geometry is roughly right and the
-# OUTCOME function is what does not discriminate.
+# ⚠️ ALL FOUR BALL-PLAYING ROLES SHARE ONE VERB (`field_state.playTheBall`). The receiver, the
+# corner, the safety and the zone defender do the same thing when a ball is up, and building it
+# per role is how the receiver ended up with a caller-side override while the corner had a
+# phase -- two mechanisms for one behaviour.
+#
 FIELD_ARRIVAL = False
 
 ARRIVAL_YARDS = 1.536
@@ -978,6 +976,20 @@ def _resolveThrow(state, receiver, openness, rng):
         qb.get('accuracy', 80.0), air, state.forced, duressSkill=qb.get('poise', 80.0))
     miss = 0.0 if onTarget else (1.2 + rng.random() * 2.2)
     ang = rng.random() * 6.283185
+    # ⚠️ AN ERRANT THROW MISSES IN THREE DIMENSIONS, AND ONLY THE VERTICAL ONE STICKS. A ball
+    # thrown wide is a ball the receiver can run to -- that is what tracking is, and it is
+    # correct football -- so putting the whole error in the plane meant `accuracy` cost the
+    # offence nothing at all. He cannot run UP. Height is where a miss survives the flight.
+    #
+    # ⚠️ AND IT IS BIASED HIGH, WHICH IS WHERE THE BALL ACTUALLY GOES. A quarterback misses
+    # deep by sailing it; the dirt throw is the short one. So the bias rides air yards, which
+    # also makes `reach` matter most exactly where a fan expects to see a leaping catch.
+    ballZ = _fs.THROW_Z_CHEST
+    if not onTarget:
+        high = 0.35 + min(0.45, air * 0.012)
+        swing = _fs.THROW_Z_MISS * (0.5 + rng.random())
+        ballZ += swing if rng.random() < high else -swing * 0.8
+        ballZ = max(0.0, ballZ)
     # ⚠️ THE LEAD IS WHERE HIS ROUTE TAKES HIM, NOT A STRAIGHT LINE FROM HIS VELOCITY. A
     # linear extrapolation throws to where he would be if he kept going the way he is pointed,
     # and a route CURVES -- so the ball landed where he was not and completions fell to 7.4%.
@@ -999,7 +1011,7 @@ def _resolveThrow(state, receiver, openness, rng):
         if n > reach and n > 1e-6:
             aimX, aimY = rcv.x + dx / n * reach, rcv.y + dy / n * reach
     fld.throw('qb', receiver['slot'],
-              (aimX + miss * _math.cos(ang), aimY + miss * _math.sin(ang)), secs)
+              (aimX + miss * _math.cos(ang), aimY + miss * _math.sin(ang)), secs, z=ballZ)
     state.flight = max(1, int(round(secs / _field.ROUND_SECONDS)))
     guard = 0
     while fld.ball is not None and fld.ball.seconds > 0 and guard < 20:
@@ -1015,11 +1027,10 @@ def _resolveThrow(state, receiver, openness, rng):
         # time. A route curves, decelerates and breaks; no closed form predicts it. A real
         # receiver does not run to a predicted spot either, he watches the ball and adjusts.
         #
-        # ⚠️ AND THE MISS STILL COSTS HIM, WHICH IS WHY THIS IS NOT A FREE CATCH. The aim
-        # already carries the throw's error, so a ball three yards off is three yards he has to
-        # make up from wherever his route had taken him -- on a short flight he cannot.
-        if fld.ball is not None:
-            flightTargets[receiver['slot']] = fld.ball.at
+        # ⚠️ AND IT IS HIS OBJECTIVE THAT DOES IT, NOT THIS LOOP. `RunRoute` carries a `track`
+        # phase, the same shape `CoverMan` already had -- a target pushed in from the caller
+        # would be the corner's and the receiver's identical behaviour built twice, and it
+        # would give the feed no `intent` to narrate.
         fld.advance(targets=flightTargets)
         obs = getattr(state, '_observer', None)
         if obs is not None:

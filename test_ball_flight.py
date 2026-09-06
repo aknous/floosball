@@ -1,0 +1,117 @@
+"""The ball has a height, and `reach` is what answers it.
+
+⚠️ THESE PIN THE THREE FIXES THAT MADE `accuracy` MATTER, and each one is a bug that the
+previous fix quietly recreated. A test that only asserts "completions are near 65%" cannot tell
+them apart: the receiver being handed the arrival point, the read being clairvoyant, and the
+whole miss living in a plane he can simply run to all produce the SAME symptom.
+"""
+import math
+import unittest
+
+import field_state as FS
+
+
+def _actor(slot='wr1', reach=80.0, hands=80.0, ballSkills=80.0, vision=80.0, x=10.0, y=0.0):
+    return FS.Actor(slot=slot, side=FS.OFFENSE, x=x, y=y, reach=reach, hands=hands,
+                    ballSkills=ballSkills, vision=vision)
+
+
+class ReachAnswersHeight(unittest.TestCase):
+    def testTheAttributeIsReadAtAll(self):
+        """⚠️ `reach` IS A CORE-5 ATTRIBUTE THAT NEITHER ENGINE EVER READ -- generated on every
+        player beside speed/power/agility/hands and consumed nowhere."""
+        self.assertGreater(FS.reachCeiling(_actor(reach=100.0)),
+                           FS.reachCeiling(_actor(reach=60.0)))
+
+    def testABallOverHisHeadIsUncatchable(self):
+        tall, short = _actor(reach=100.0), _actor(reach=60.0)
+        over = FS.reachCeiling(short) + 0.5
+        self.assertGreater(FS.catchStretch(short, over, 0.0), 0.0,
+                           'a ball above his ceiling costs him nothing')
+        self.assertLess(FS.catchStretch(tall, over, 0.0), FS.catchStretch(short, over, 0.0),
+                        'reach does not take an overthrow away from a taller man')
+
+    def testTheBandIsNotSymmetric(self):
+        """A ball at the ankles is caught far more often than one the SAME DISTANCE over the
+        helmet -- he can bend and dive, and he cannot jump another foot.
+
+        ⚠️ THE FIRST BUILD HAD THIS BACKWARDS and this is what caught it: the low side was a
+        FLAT cost spread over a 0.15-yard window, which works out at 3.67 a yard against the
+        high side's 1.30. A fixed penalty on a narrow band always comes out steeper than the
+        gradient it is meant to be gentler than."""
+        a = _actor()
+        off = 0.30
+        low = FS.catchStretch(a, FS.REACH_LOW - off, 0.0)
+        high = FS.catchStretch(a, FS.reachCeiling(a) + off, 0.0)
+        self.assertGreater(low, 0.0)
+        self.assertLess(low, high, 'a ball at the shoetops is harder than one over the helmet')
+
+    def testOnTheNumbersCostsNothing(self):
+        self.assertEqual(FS.catchStretch(_actor(), FS.THROW_Z_CHEST, 0.0), 0.0)
+
+
+class TheReadIsNotClairvoyant(unittest.TestCase):
+    """⚠️ HANDED THE TRUE LANDING SPOT AT RELEASE, HE ARRIVED 0.00 YARDS FROM IT AT THE MEDIAN,
+    so a throw three yards off was caught as cleanly as one on the numbers -- and the fix for
+    the caller-side override had quietly recreated exactly that."""
+
+    def _ball(self, seconds):
+        return FS.BallInAir(frm='qb', to='wr1', at=(20.0, 4.0), seconds=seconds)
+
+    def testTheErrorShrinksAsTheBallFalls(self):
+        a = _actor()
+        early = FS._field.distance(FS.perceivedArrival(a, self._ball(1.6), 0.5), (20.0, 4.0))
+        late = FS._field.distance(FS.perceivedArrival(a, self._ball(0.2), 0.5), (20.0, 4.0))
+        self.assertGreater(early, late, 'a bomb is read as precisely as a slant')
+
+    def testVisionSharpensTheRead(self):
+        a = _actor()
+        b = self._ball(1.2)
+        sharp = FS._field.distance(FS.perceivedArrival(a, b, 1.0), b.at)
+        poor = FS._field.distance(FS.perceivedArrival(a, b, 0.0), b.at)
+        self.assertLess(sharp, poor, 'vision does no work on the receiving end')
+
+    def testItIsStableAcrossProcesses(self):
+        """⚠️ `hash()` IS SALTED PER PROCESS, so the first version resolved the same play
+        differently on every run -- a replay must not re-simulate and a fit cannot measure a
+        moving target."""
+        b = self._ball(1.0)
+        seen = {FS.perceivedArrival(_actor(), b, 0.5) for _ in range(5)}
+        self.assertEqual(len(seen), 1)
+        # and it is a misread, not a jitter he chases: same answer every tick of the same ball
+        self.assertNotEqual(FS.perceivedArrival(_actor(slot='wr1'), b, 0.5),
+                            FS.perceivedArrival(_actor(slot='wr2'), b, 0.5))
+
+
+class EveryRoleSharesOneVerb(unittest.TestCase):
+    """⚠️ BUILDING IT PER ROLE IS HOW THE RECEIVER ENDED UP WITH A CALLER-SIDE OVERRIDE WHILE
+    THE CORNER HAD A PHASE -- two mechanisms for one behaviour."""
+
+    def testAllFourBallPlayingRolesUseIt(self):
+        import inspect
+        want = {'RunRoute', 'CoverMan', 'CoverZone', 'DeepHelp'}
+        have = {n for n, c in vars(FS).items()
+                if inspect.isclass(c) and issubclass(c, FS.Objective) and c is not FS.Objective
+                and 'playTheBall' in inspect.getsource(c)}
+        self.assertEqual(want, have & want, f'not sharing the verb: {want - have}')
+
+    def testTheTargetManPlaysItWhereverItIs(self):
+        f = FS.FieldState(lineOfScrimmage=0.0)
+        f.actors['wr1'] = _actor(x=5.0, y=0.0)
+        f.ball = FS.BallInAir(frm='qb', to='wr1', at=(40.0, 20.0), seconds=1.0)
+        self.assertIsNotNone(FS.playTheBall(f.actors['wr1'], f, mine=True))
+
+    def testEveryoneElseHasToBeAbleToGetThere(self):
+        """Breaking from thirty yards is not a play on the ball, it is running toward one --
+        which is what makes hang time a defender's currency."""
+        f = FS.FieldState(lineOfScrimmage=0.0)
+        d = _actor(slot='cb1', x=5.0, y=0.0, vision=100.0)
+        f.actors['cb1'] = d
+        f.ball = FS.BallInAir(frm='qb', to='wr1', at=(20.0, 6.0), seconds=0.35)
+        self.assertIsNone(FS.playTheBall(d, f), 'he broke on a ball he cannot reach')
+        f.ball.seconds = 3.0
+        self.assertIsNotNone(FS.playTheBall(d, f), 'hang time buys a deep defender nothing')
+
+
+if __name__ == '__main__':
+    unittest.main()

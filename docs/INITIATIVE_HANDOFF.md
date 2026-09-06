@@ -1586,3 +1586,54 @@ click anything: twelve of twenty-four carries gain 0.8 to 1.5 yards and the next
 `docs/PLAY_RESOLVER_CONTRACT.md`. Groups 1-4 are built; Group 3b records what the contract
 itself missed — the basic box score, the team aggregates and `isSack` were all absent from
 it, and a resolver can satisfy every documented field and still produce an empty box score.
+
+---
+
+## 6. The ball, and the three fixes that made `accuracy` matter (2026-09-06)
+
+The throw outcome now resolves **from the field** — `resolveArrival` reads who actually got to
+the ball. Getting there took three fixes, and **the first two are the same bug wearing
+different clothes**: an off-target throw cost the offence nothing. Completions 78%,
+interceptions 0.05%, against a real 65 and 2.3.
+
+1. **The receiver was HANDED the arrival point.** `flightTargets[receiver] = ball.at`, pushed
+   in by the caller — the owner's "nothing is handed" rule broken in the one place it most
+   changes an outcome, and it left the feed with no `intent` to narrate. Now a phase on
+   `RunRoute`, the shape `CoverMan` already had.
+2. **And the phase was clairvoyant**, so fixing (1) alone changed nothing. Given the true
+   landing spot at release he ran straight to it and arrived **0.00 yards from the ball at the
+   median**. `perceivedArrival` makes the read improve as the ball falls — a bomb starts as a
+   guess, a slant is read at once. Median at arrival: **0.31 yards**.
+3. ⚠️ **The miss survives only in HEIGHT** (owner: *"the QB could overthrow the ball, and
+   that's where a receiver's reach attribute can help"*). A ball thrown wide is one he can RUN
+   TO — that is what tracking IS, and it is correct football — so horizontal accuracy is
+   absorbed **by design**, and any fix that tries to make it stick is fighting the model. He
+   cannot grow. `BallInAir.z` against `reachCeiling` is where accuracy bites.
+
+⚠️ **AND IT PUT `reach` TO WORK, A CORE-5 ATTRIBUTE NEITHER ENGINE HAS EVER READ.** Generated
+on every player in the league beside speed / power / agility / hands (`floosball_player.py`
+:1085) and consumed by nothing, in either the production engine or this one. The fifth of five,
+silently inert. An overthrow is exactly the event it answers.
+
+⚠️ **ONE VERB FOR ALL FOUR BALL-PLAYING ROLES** (`field_state.playTheBall`; the receiver, the
+corner, the safety and the zone defender). Owner: *"the corner and safety need to do the same
+thing."* Building it per role is how the receiver ended up with a caller-side override while
+the corner had a phase on its objective — two mechanisms for one behaviour, which is the
+`intent`-versus-`target` drift again one layer up. `breakOnBall` is deleted.
+
+### Two traps this laid, both caught by the regression rather than by measurement
+
+⚠️ **`hash()` IS SALTED PER PROCESS.** The misread keyed off `hash((slot, frm, to, x))`, so the
+same play resolved differently on every run. Reproducibility is load-bearing here for the
+reason `trajectory.py` records — a replay must not re-simulate — and a fit cannot optimise
+against a moving target. `zlib.crc32` is stable across processes and versions.
+
+⚠️ **A FIXED PENALTY ON A NARROW BAND IS A STEEP GRADIENT.** The low-ball cost was a flat 0.55
+spread over a 0.15-yard window = **3.67 a yard**, against the overthrow's 1.30 — so a ball at
+the shoetops was *harder* than one over the helmet, which is the asymmetry backwards and the
+opposite of what the comment beside it claimed. Both sides are per-yard now.
+
+⚠️ **The recorder carries the ball, with its height** (`trajectory.payload()['ball']`). It is
+not a player and cannot ride the fixed `slots` array — it exists only while a pass is up — and
+it is the one thing on the field with a third dimension. An animation drawing 22 dots and no
+ball is not showing the play.

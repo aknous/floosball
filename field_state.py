@@ -26,6 +26,9 @@ before it is comparable to anyone else. Two coordinate systems in one play is th
 from dataclasses import dataclass, field as _dcField
 from typing import Dict, List, Optional, Tuple
 
+import math as _m
+from zlib import crc32 as _crc32
+
 import field as _field
 import routes as _routes
 
@@ -116,7 +119,6 @@ def facingFactor(cosAngle: float) -> float:
 
 def turnRateOf(agility: float) -> float:
     """Radians per second his hips come round."""
-    import math as _m
     deg = FACING_TURN_DEG + (float(agility) - 80.0) * FACING_TURN_SWING
     return max(60.0, deg) * _m.pi / 180.0
 
@@ -250,13 +252,25 @@ class RunRoute(Objective):
     stemY: Optional[float] = None
     breakYards: float = 4.0
     brokeOn: Optional[int] = None
+    tracking: bool = False
 
     def intent(self, a, field) -> str:
+        b = field.ball
+        if b is not None and b.to == a.slot:
+            return 'track'
         if self.brokeOn is None:
             return 'stem'
         return 'break' if field.tick - self.brokeOn <= 1 else 'route'
 
     def target(self, a, field, at):
+        # ⚠️ ONCE IT IS THROWN TO HIM, CATCHING IT IS THE JOB. His objective changes -- it is
+        # not a target the caller pushes in from outside, which is how this was first built and
+        # is why the receiver and the corner ended up with two mechanisms for one behaviour.
+        b = field.ball
+        if b is not None and b.to == a.slot:
+            self.tracking = True
+            return playTheBall(a, field, mine=True)
+        self.tracking = False
         spec = _routes.ROUTE_TREE.get(self.route or '')
         if self.stemY is None:
             self.stemY = a.y
@@ -536,26 +550,70 @@ class RushPasser(Objective):
         return (qx - uy * bend * 0.9, qy + ux * bend * 0.9)
 
 
-def breakOnBall(a, field):
-    """Where a defender goes when a ball is in the air near him, or None.
+TRACK_ERROR = 1.15               # yards of misread per second of flight still to come
+TRACK_FLOOR = 0.10               # ...and what is left at the catch point
+
+
+def perceivedArrival(a, b, sight: float) -> Tuple[float, float]:
+    """Where this player THINKS the ball is coming down.
+
+    ⚠️ TRACKING WAS CLAIRVOYANT AND IT MADE `accuracy` INERT A SECOND TIME. Handed the true
+    landing spot the instant the ball left the hand, a receiver ran straight to it and arrived
+    exactly on it -- measured, his distance from the ball at arrival was **0.00 yards at the
+    median**, so a throw three yards off the mark was caught as cleanly as one on the numbers
+    and the fix for the first version of this bug had quietly recreated it.
+
+    ⚠️ A BALL IS READ IN FLIGHT, AND THE READ IMPROVES AS IT COMES DOWN. The error is
+    proportional to the time still to come, so a bomb starts as a guess and resolves late while
+    a slant is read immediately -- which is also what makes deep balls genuinely harder and
+    gives `vision` a job on the receiving end, where it previously had none.
+    """
+    err = TRACK_FLOOR + max(0.0, b.seconds) * TRACK_ERROR * (1.0 - 0.75 * sight)
+    if err <= TRACK_FLOOR:
+        return b.at
+    # ⚠️ DETERMINISTIC PER PLAYER PER BALL, NOT A FRESH DRAW EACH TICK. A re-rolled error is a
+    # jitter he chases in circles; a real misread is a WRONG PICTURE that he corrects as the
+    # ball falls, which is one direction converging on the truth.
+    #
+    # ⚠️ AND NOT `hash()`, WHICH IS SALTED PER PROCESS. Python randomises string hashing unless
+    # `PYTHONHASHSEED` is set, so the first version of this made the same play resolve
+    # differently on every run -- reproducibility is load-bearing here for exactly the reason
+    # `trajectory.py` records: a replay must not re-simulate, and a fit cannot measure a moving
+    # target. `zlib.crc32` is stable across processes and versions.
+    h = (_crc32(f'{a.slot}|{b.frm}|{b.to}|{b.at[0]:.2f}'.encode()) % 1000) / 1000.0
+    ang = h * 6.283185307
+    return (b.at[0] + err * _m.cos(ang), b.at[1] + err * _m.sin(ang))
+
+
+def playTheBall(a, field, mine=False):
+    """Where this player goes when a ball is up, or None. The one definition everybody uses.
+
+    ⚠️ THE RECEIVER, THE CORNER, THE SAFETY AND THE ZONE DEFENDER ALL DO THE SAME THING (owner,
+    2026-09-06). Once the ball is in the air and a man sees it, his objective becomes playing
+    it -- he routes to a point where it can be caught or knocked down. Building that separately
+    for each role is how the receiver ended up with a target override bolted on by the caller
+    while the corner had a phase on his objective, two mechanisms for one behaviour.
 
     ⚠️ ONLY THE COVERING CORNER COULD PLAY THE BALL, so the contest was dead: the receiver
-    homes on the arrival point and nobody else did, which put completions at 78% and
+    homed on the arrival point and nobody else did, which put completions at 78% and
     interceptions at 0.01%. A safety over the top and a zone defender with the throw in front
     of him both break on it -- that is most of what those jobs ARE.
 
-    ⚠️ HE HAS TO BE ABLE TO GET THERE. Breaking from thirty yards is not a play on the ball,
-    it is running toward one; the reach is what he can actually cover in the flight, so hang
-    time is what buys a deep defender his chance -- which is the same reason a bomb is risky.
+    `mine` is for the man the ball is thrown to: he plays it wherever it is, because it is his.
+    Everyone else has to be able to GET there, which is what makes hang time a defender's
+    currency and a bomb genuinely risky.
     """
     b = field.ball
     if b is None or b.seconds <= 0.0:
         return None
-    reach = (_field.yardsPerRound(a.speed) / _field.ROUND_SECONDS) * b.seconds * BALL_BREAK_REACH
-    if _field.distance(a.pos, b.at) > reach:
-        return None
     sight = max(0.0, min(1.0, (float(getattr(a, 'vision', 80.0)) - 60.0) / 40.0))
-    return b.at if sight >= BALL_BREAK_SIGHT else None
+    at = perceivedArrival(a, b, sight)
+    if mine:
+        return at
+    reach = (_field.yardsPerRound(a.speed) / _field.ROUND_SECONDS) * b.seconds * BALL_BREAK_REACH
+    if _field.distance(a.pos, at) > reach:
+        return None
+    return at if sight >= BALL_BREAK_SIGHT else None
 
 
 @dataclass
@@ -575,6 +633,8 @@ class CoverZone(Objective):
     entered: Optional[str] = None
 
     def intent(self, a, field) -> str:
+        if playTheBall(a, field) is not None:
+            return 'break'
         return 'carry' if self.entered else 'hold'
 
     def facing(self, a, field, at):
@@ -591,7 +651,7 @@ class CoverZone(Objective):
         return (dx / n, dy / n) if n > 1e-6 else None
 
     def target(self, a, field, at):
-        onBall = breakOnBall(a, field)
+        onBall = playTheBall(a, field)
         if onBall is not None:
             return onBall
         z = self.zone
@@ -627,10 +687,12 @@ class DeepHelp(Objective):
     lean: float = 0.55
 
     def intent(self, a, field) -> str:
+        if playTheBall(a, field) is not None:
+            return 'break'
         return 'deep'
 
     def target(self, a, field, at):
-        onBall = breakOnBall(a, field)
+        onBall = playTheBall(a, field)
         if onBall is not None:
             return onBall
         threats = [t for t in field.side(OFFENSE)
@@ -918,6 +980,11 @@ class Actor:
     # docstring naming one attribute over code reading another is the shape that hides these.
     vision: float = 80.0
     hands: float = 80.0                      # catching it
+    # ⚠️ `reach` IS A CORE-5 ATTRIBUTE THAT NEITHER ENGINE HAS EVER READ. Every player is
+    # generated with one (`floosball_player.py:1085`, alongside speed/power/agility/hands) and
+    # nothing anywhere consumes it -- the fifth of five, silently inert. It is what answers a
+    # ball thrown over a receiver's head, which is the one miss he cannot run to.
+    reach: float = 80.0
     ballSkills: float = 80.0                 # playing it in the air
     armStrength: float = 80.0                # how hard he can throw it
     currentSpeed: float = 0.0                # yards per second, ramps toward top
@@ -1119,6 +1186,8 @@ BALL_SPEED_FLOOR = 16.0          # yards per second at armStrength 60
 BALL_SPEED_CEIL = 24.0           # ...and at 100
 BALL_ARC_PENALTY = 0.010         # extra seconds per yard, for the loft a deep ball needs
 CATCH_RADIUS = 1.8               # how close you must be to play the ball at all
+THROW_Z_CHEST = 1.2              # where a ball on the numbers arrives, in yards
+THROW_Z_MISS = 1.35              # how far off in height a miss goes, before the draw
 
 
 def flightSeconds(airYards: float, armStrength: float = 80.0) -> float:
@@ -1127,6 +1196,44 @@ def flightSeconds(airYards: float, armStrength: float = 80.0) -> float:
     speed = BALL_SPEED_FLOOR + (a - 60.0) * (BALL_SPEED_CEIL - BALL_SPEED_FLOOR) / 40.0
     d = max(0.5, float(airYards))
     return d / max(1.0, speed) + d * BALL_ARC_PENALTY
+
+
+# ⚠️ THE BAND IS NOT SYMMETRIC. A ball at the ankles is caught far more often than one the same
+# distance over the helmet -- a receiver can bend, dive and scoop, and he cannot jump another
+# foot. So the low side is forgiving and the high side is a wall, and `reach` moves the wall.
+# ⚠️ BOTH SIDES ARE PER YARD, and the first version made the low side a FLAT cost spread over a
+# 0.15-yard window -- so it worked out at 3.67 a yard against the high side's 1.30, i.e. a ball
+# at the shoetops was HARDER than one over the helmet. That is the asymmetry backwards, and it
+# is the shape a fixed penalty on a narrow band always produces.
+REACH_LOW = 0.55                 # knee height; below this he is digging it out
+REACH_HIGH_FLOOR = 2.15          # highest catchable point at reach 60 (~6'5" of extension)
+REACH_HIGH_CEIL = 2.95           # ...and at reach 100
+STRETCH_LOW = 0.60               # drop added per yard below the knee
+STRETCH_HIGH = 1.30              # ...and per yard over his ceiling -- steeper, because he can
+                                 # bend and dive and he cannot jump another foot
+STRETCH_WIDE = 0.30              # ...and per yard of ground he had to make up laterally
+
+
+def reachCeiling(a) -> float:
+    """The highest ball this player can come down with, in yards."""
+    r = max(60.0, min(100.0, float(getattr(a, 'reach', 80.0))))
+    return REACH_HIGH_FLOOR + (r - 60.0) * (REACH_HIGH_CEIL - REACH_HIGH_FLOOR) / 40.0
+
+
+def catchStretch(a, z: float, gap: float) -> float:
+    """How much harder this ball is than one on the numbers. 0.0 is right at him.
+
+    ⚠️ IT IS THE SAME FUNCTION FOR THE RECEIVER AND THE DEFENDER, which is what makes an
+    overthrow a genuinely two-sided event -- a ball nobody can reach is incomplete rather than
+    intercepted, and a tall corner really does take one away from a short receiver.
+    """
+    out = max(0.0, gap - 0.6) * STRETCH_WIDE
+    top = reachCeiling(a)
+    if z > top:
+        out += (z - top) * STRETCH_HIGH
+    elif z < REACH_LOW:
+        out += (REACH_LOW - z) * STRETCH_LOW
+    return out
 
 
 PICK_AT_EVEN = 0.34              # a defender first to the ball, at even skill
@@ -1162,20 +1269,29 @@ def resolveArrival(field, rng):
         gap = _field.distance(d.pos, b.at)
         if gap < dD:
             best, dD = d, gap
-    if dR > CATCH_RADIUS and dD > CATCH_RADIUS:
-        return ('incomplete', None, dR, dD)     # nobody got there; the ball hits the grass
-    if best is not None and dD < dR and dD <= CATCH_RADIUS:
+    z = float(getattr(b, 'z', 1.2))
+    # ⚠️ REACHING IS PART OF GETTING THERE. Being inside the catch radius is not the same as
+    # being able to play the ball -- an overthrow lands in a cylinder both men are standing in
+    # and neither can touch, which is exactly the play a fan sees as sailing over everyone.
+    stretchR = catchStretch(r, z, dR)
+    stretchD = catchStretch(best, z, dD) if best is not None else 99.0
+    canR = dR <= CATCH_RADIUS and stretchR < 1.0
+    canD = best is not None and dD <= CATCH_RADIUS and stretchD < 1.0
+    if not canR and not canD:
+        return ('incomplete', None, dR, dD)     # nobody could play it; the ball hits the grass
+    if canD and (not canR or (dD + stretchD) < (dR + stretchR)):
         edge = (best.ballSkills - r.hands) * PICK_SWING
         # ⚠️ HOW MUCH he beat him to it matters, not merely that he did.
-        edge += (dR - dD) * 0.06
+        edge += (dR - dD) * 0.06 - stretchD * 0.30
         if rng.random() < max(0.05, min(0.85, PICK_AT_EVEN + edge)):
             return ('intercepted', best.slot, dR, dD)
         return ('incomplete', best.slot, dR, dD)   # broken up
-    if dR > CATCH_RADIUS:
+    if not canR:
         return ('incomplete', None, dR, dD)
-    contested = dD <= CATCH_RADIUS
+    contested = canD
     drop = (CONTEST_DROP if contested else DROP_AT_EVEN) - (r.hands - 80.0) * 0.004
-    if rng.random() < max(0.01, min(0.9, drop)):
+    drop += stretchR
+    if rng.random() < max(0.01, min(0.95, drop)):
         return ('incomplete', best.slot if contested else None, dR, dD)
     return ('complete', b.to, dR, dD)
 
@@ -1211,6 +1327,18 @@ class BallInAir:
     to: str
     at: Tuple[float, float]                 # where it will come down
     seconds: float                          # until it arrives
+    # ⚠️ A BALL HAS A HEIGHT, AND WITHOUT ONE `accuracy` DID NOTHING AT ALL (owner, 2026-09-06:
+    # "the QB could overthrow the ball, and that's where a receiver's reach attribute can
+    # help"). The arrival point already contained the miss, so a receiver tracking it simply
+    # ran to the wrong spot and caught it there -- a badly thrown ball cost the offence not one
+    # yard.
+    #
+    # ⚠️ THE FIX IS NOT A DIFFICULTY SCALAR, IT IS THE THIRD DIMENSION. A lateral miss is one a
+    # receiver CAN chase, given flight time -- that is what tracking is, and it is correct. A
+    # miss in HEIGHT is the one he cannot, because he cannot grow. So the horizontal error
+    # stays in `at` where he can work for it, the vertical error lives here, and `reach` is
+    # what decides how much of it he covers.
+    z: float = 1.2                          # yards off the ground at arrival; chest is ~1.2
     contested: List[str] = None
 
     def __post_init__(self):
@@ -1479,12 +1607,11 @@ class CoverMan(Objective):
         introduced it.
         """
         b = field.ball
-        if b is None or b.to != self.mark:
+        if b is None:
             return None
-        if not self.turned:
-            return b.at                       # square to the throw, he sees it
-        sight = max(0.0, min(1.0, (float(getattr(a, 'vision', 80.0)) - 60.0) / 40.0))
-        return b.at if sight >= COVER_BREAK_SIGHT else None
+        if b.to == self.mark and not self.turned:
+            return b.at                       # his man, and he is square to the throw
+        return playTheBall(a, field)          # otherwise he has to be able to get there
 
     def facing(self, a, field, at):
         """Eyes on his man -- until his man is running away faster than he can backpedal.
@@ -2620,6 +2747,7 @@ class FieldState:
                                       vision=a.get('vision', a.get('instinct', 80.0)),
                                       hands=a.get('hands', 80.0),
                                       ballSkills=a.get('ballSkills', a.get('hands', 80.0)),
+                                      reach=a.get('reach', 80.0),
                                       armStrength=a.get('armStrength', 80.0),
                                       reaction=reactionOf(a.get('instinct', 80.0)))
         defAttrs = defAttrs or {}
@@ -2640,6 +2768,7 @@ class FieldState:
                                       vision=a.get('vision', a.get('instinct', 80.0)),
                                       hands=a.get('hands', 80.0),
                                       ballSkills=a.get('ballSkills', a.get('hands', 80.0)),
+                                      reach=a.get('reach', 80.0),
                                       armStrength=a.get('armStrength', 80.0),
                                       reaction=reactionOf(a.get('instinct', 80.0)))
             # ⚠️ WHO IS IN THE FRONT IS AN ALIGNMENT FACT, decided once at the snap. Read
@@ -2866,9 +2995,10 @@ class FieldState:
         self.actions.append(act)
         return act
 
-    def throw(self, frm: str, to: str, at: Tuple[float, float], seconds: float) -> None:
+    def throw(self, frm: str, to: str, at: Tuple[float, float], seconds: float,
+              z: float = 1.2) -> None:
         """Put the ball in the air, where everyone can see it."""
-        self.ball = BallInAir(frm=frm, to=to, at=at, seconds=seconds)
+        self.ball = BallInAir(frm=frm, to=to, at=at, seconds=seconds, z=z)
         self.ballCarrier = None
 
     def _advanceOnce(self, targets, fractions, slice_, onStep):

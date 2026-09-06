@@ -73,9 +73,37 @@ that introduced it. `CoverMan._playingBall` is now the single answer.
 Measured: a sharp corner (vision 92) finds a ball thrown back inside him and closes **5.00
 yards**; a poor one (70) keeps running and loses **6.19**.
 
-**Still to do in Part 2:** the throw OUTCOME still resolves in `coverage.resolveFlight` rather
-than from where the defender actually got to, so the break is movement without consequence yet;
-and `desire` / `observe` remain unimplemented.
+### 2.3b The throw outcome, from the field ✅ (2026-09-06)
+
+`resolveArrival` decides the catch from **where everybody actually got to**, and every ball
+outcome — completion, break-up, interception — is now earned by a player reaching a point.
+
+⚠️ **THREE FIXES, AND THE FIRST TWO WERE THE SAME BUG.** An off-target throw cost the offence
+nothing: completions 78%, interceptions 0.05%, against a real 65 and 2.3.
+
+1. **The receiver was HANDED the arrival point** by the caller (`flightTargets[receiver] =
+   ball.at`) — the "nothing is handed" rule broken in the place it most changes an outcome. It
+   is a phase on `RunRoute` now.
+2. **And the phase was clairvoyant**, so fixing (1) alone changed nothing: handed the true
+   spot at release he arrived **0.00 yards from the ball at the median**. `perceivedArrival`
+   makes the read improve as the ball falls. Median now **0.31**.
+3. ⚠️ **The miss survives only in HEIGHT** (owner, 2026-09-06). A ball thrown wide is one he
+   can RUN TO — that is what tracking is — so horizontal accuracy is absorbed by design. He
+   cannot grow. `BallInAir.z` against `reachCeiling` is what makes `accuracy` bite.
+
+⚠️ **AND IT PUT `reach` TO WORK — a core-5 attribute NEITHER ENGINE HAS EVER READ.** Generated
+on every player in the league beside speed/power/agility/hands, consumed nowhere. The fifth of
+five, silently inert.
+
+⚠️ **ONE VERB FOR ALL FOUR BALL-PLAYING ROLES** (`playTheBall`). Receiver, corner, safety and
+zone defender do the same thing when a ball is up; building it per role is how the receiver
+ended up with a caller-side override while the corner had a phase.
+
+⚠️ **`hash()` IS SALTED PER PROCESS** and the first misread used it, so the same play resolved
+differently every run. Reproducibility is load-bearing here for the reason `trajectory.py`
+records — a replay must not re-simulate — and a fit cannot measure a moving target.
+
+**Still to do in Part 2:** `desire` / `observe` remain unimplemented.
 
 ## Part 2 (remaining detail)
 
