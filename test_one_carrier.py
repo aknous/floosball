@@ -116,3 +116,67 @@ class ACatchIsRunFromWhereItWasCaught(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TheBallBeingOutChangesEverybodysJob(unittest.TestCase):
+    """⚠️ NOBODY CONVERGED UNTIL THE CATCH (owner, 2026-09-06: *"the safety should be
+    converging on the ball, and then the other corner, and even the linebacker should be giving
+    chase as soon as the ball is out"*, and *"if the ball is out of the QB's hands then players
+    need to try to converge on it"*).
+
+    Two separate faults, and fixing either alone did almost nothing:
+
+    1. `playTheBall` answers CAN I GET THERE TO PLAY IT and returns None for everyone who
+       cannot, so eight defenders kept running their coverage through the whole flight.
+       Measured over 45,084 defender-ticks with a ball up, dl1-4 AND the linebacker were
+       `RushPasser` on **every one of them** -- five men sprinting at a quarterback who had
+       already thrown it.
+    2. And once they DID chase, they were held. Blockers protect a throw; with the ball gone
+       there is nothing behind them, yet dl1-4 were engaged **76% of the flight** and the
+       linebacker 63%, moving 1.4-2.5 yards a tick against 8.8 for the free men.
+    """
+
+    def _inFlight(self):
+        f = FS.FieldState(lineOfScrimmage=25.0)
+        f.align()
+        for a in f.side(FS.DEFENSE):
+            a.objective = FS.RushPasser()
+        f.throw('qb', 'wr1', (45.0, 8.0), 1.2)
+        return f
+
+    def testARusherChasesTheBallNotThePasser(self):
+        f = self._inFlight()
+        d = f.get('dl1')
+        t = d.objective.target(d, f, lambda s: f.actors[s].pos)
+        self.assertIsNotNone(t)
+        self.assertGreater(t[0], f.get('qb').x, 'he is still rushing a man who threw it')
+        self.assertEqual(d.objective.intent(d, f), 'chase')
+
+    def testTheThrowReleasesEveryBlockAlreadyHeld(self):
+        """⚠️ REFUSING TO FORM NEW ONES IS ONLY HALF OF IT -- a block struck at the snap would
+        otherwise hold through the entire flight, which is the case that was actually pinning
+        the front."""
+        f = FS.FieldState(lineOfScrimmage=25.0)
+        f.align()
+        f.get('ol1').engagedWith, f.get('dl1').engagedWith = 'dl1', 'ol1'
+        f.throw('qb', 'wr1', (45.0, 8.0), 1.2)
+        self.assertIsNone(f.get('dl1').engagedWith)
+        self.assertIsNone(f.get('ol1').engagedWith)
+
+    def testNoNewBlockFormsWhileItIsInTheAir(self):
+        """⚠️ THREE SEPARATE ENGAGEMENT SITES had to be gated -- the line pairing, the
+        second-level lead block, and the back picking a rusher up. Gating two of them left the
+        linebacker pinned on 34% of flight ticks by the third."""
+        f = self._inFlight()
+        for _ in range(4):
+            f.advance()
+        held = [a.slot for a in f.side(FS.DEFENSE) if a.engagedWith is not None]
+        self.assertEqual(held, [], f'still blocked with the ball in the air: {held}')
+
+    def testAManWhoCannotPlayTheBallStillRunsAtIt(self):
+        """The difference between `playTheBall` and `chaseBall`: one asks whether he can get
+        there in time, the other says go anyway, because he is the one making the tackle."""
+        f = self._inFlight()
+        far = f.get('dl4')
+        self.assertIsNone(FS.playTheBall(far, f), 'fixture is wrong: he can reach it')
+        self.assertIsNotNone(FS.chaseBall(far, f), 'he stood still while the ball was up')

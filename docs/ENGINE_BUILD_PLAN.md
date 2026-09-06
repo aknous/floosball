@@ -15,8 +15,8 @@ legibility wins*. `tools/fit.py`'s legibility term exists because of this ruling
 
 | | model | real | |
 |---|---|---|---|
-| run ypc | 3.79 | 4.26 | light |
-| 25+ runs | 4.0% | 4.0% | ✓ |
+| run ypc | **2.02** (n=12k) | 4.26 | **light** |
+| 25+ runs | 1.6% | 4.0% | light |
 | pressure % | 40.0 | 35 | high |
 | sack % | 6.4 | 7.0 | ✓ |
 | completion % | 67.8 | 65 | ✓ |
@@ -255,6 +255,21 @@ yards, read, then close.
 ---
 
 ## Standing rules, so they are not re-derived
+
+⚠️ **YPC NEEDS n >= 4,000 CARRIES, AND EVERY SMALLER READING IN THIS FILE'S HISTORY IS NOISE**
+(2026-09-06). Measured over 12,000 carries the mean converges to **2.02** (2.00 at 4k, 2.03 at
+8k, 2.02 at 12k) — but the running mean reads **1.51 at n=250, 2.27 at 500 and 2.55 at 1,000**.
+A 250-vs-400 carry comparison spans that whole range, which is how a "regression from 3.79 to
+1.66" was reported for two builds whose carries are **byte-identical**.
+
+⚠️ **THE REASON IS THE TAIL: the top 1% of carries hold 37% of all yards.** Median 1.1, 25+
+1.6%, and the longest runs are all **exactly 75.0** — that is not a cap, it is the end zone
+from the harness's fixed line of scrimmage at the 25. So the mean is a statistic about
+touchdowns, and the median plus the 25+ rate are what move honestly at small n.
+
+⚠️ **AND THE HARNESS IMPORT COSTS MINUTES NOW.** `realroster_check` runs **18,000 dropbacks at
+module import**; a completion used to resolve with a scalar model and now runs a full field YAC
+loop. An individual carry is **1 ms** — anything that looks like a hang is the import.
 
 ⚠️ **MEASURE INSIDE THE LEAGUE'S OWN RANGE.** Blocking forced to 40 reports a 3.6x sensitivity
 that describes no real matchup; the pool spans 76-89.

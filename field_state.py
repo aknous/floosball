@@ -519,11 +519,25 @@ class RushPasser(Objective):
     at_: str = 'qb'
 
     def intent(self, a, field) -> str:
+        # ⚠️ ONE DEFINITION WITH `target`. This file has already paid for `intent` and
+        # `target` testing the ball differently -- the feed narrated one thing while the
+        # movement did another -- and `test_one_carrier` caught it recurring right here.
+        if field.ball is not None:
+            return 'chase'
         if a.engagedWith:
             return 'engaged'
         return 'shed' if a.shedding > 0.0 else 'rush'
 
     def target(self, a, field, at):
+        # ⚠️ ONCE IT IS OUT OF HIS HANDS THERE IS NOTHING LEFT TO RUSH (owner, 2026-09-06:
+        # *"if the ball is out of the QB's hands then players need to try to converge on
+        # it"*). Measured over 45,084 defender-ticks with a ball in the air, dl1-4 AND the
+        # linebacker were `RushPasser` on **every one of them** -- five men sprinting at a
+        # quarterback who had already thrown it, for the whole flight. That is most of the
+        # reason a receiver who beat his corner had nobody left: the pursuit had not started.
+        chase = chaseBall(a, field)
+        if chase is not None:
+            return chase
         qb = field.get(self.at_)
         if qb is None:
             return None
@@ -609,6 +623,31 @@ def perceivedArrival(a, b, sight: float) -> Tuple[float, float]:
     return (b.at[0] + err * _m.cos(ang), b.at[1] + err * _m.sin(ang))
 
 
+def chaseBall(a, field):
+    """The ball is out and it is not his to play -- so run at where it is coming down.
+
+    ⚠️ NOBODY CONVERGED UNTIL THE CATCH (owner, 2026-09-06: *"the safety should be converging
+    on the ball, and then the other corner, and even the linebacker should be giving chase as
+    soon as the ball is out"*). `playTheBall` answers a different question -- CAN I GET THERE
+    TO PLAY IT -- and returns None for everyone who cannot, so eight defenders kept running
+    their coverage while the ball was in the air and only started for the catch point once it
+    had been caught. A flight is one to two and a half seconds and a defender covers nine to
+    twenty-two yards in that, so standing still through it is most of the reason a receiver who
+    beat his man had nobody left.
+
+    ⚠️ THE BALL CAN ONLY GO TO ONE MAN, which is what makes leaving your own coverage correct
+    the moment it is thrown. Before that it is not.
+
+    ⚠️ AND IT IS THE SAME PERCEIVED POINT EVERYBODY ELSE USES, so a defender who reads it badly
+    converges badly -- `vision` decides how good the angle is, not whether he takes one.
+    """
+    b = field.ball
+    if b is None or b.seconds <= 0.0:
+        return None
+    sight = max(0.0, min(1.0, (float(getattr(a, 'vision', 80.0)) - 60.0) / 40.0))
+    return perceivedArrival(a, b, sight)
+
+
 def playTheBall(a, field, mine=False):
     """Where this player goes when a ball is up, or None. The one definition everybody uses.
 
@@ -678,6 +717,9 @@ class CoverZone(Objective):
         onBall = playTheBall(a, field)
         if onBall is not None:
             return onBall
+        chase = chaseBall(a, field)
+        if chase is not None:
+            return chase
         z = self.zone
         if z is None:
             return None
@@ -719,6 +761,9 @@ class DeepHelp(Objective):
         onBall = playTheBall(a, field)
         if onBall is not None:
             return onBall
+        chase = chaseBall(a, field)
+        if chase is not None:
+            return chase
         threats = [t for t in field.side(OFFENSE)
                    if isinstance(t.objective, RunRoute)]
         want = field.los + self.depth
@@ -1820,7 +1865,8 @@ class CoverMan(Objective):
             return None
         if b.to == self.mark and not self.turned:
             return b.at                       # his man, and he is square to the throw
-        return playTheBall(a, field)          # otherwise he has to be able to get there
+        onBall = playTheBall(a, field)        # otherwise he has to be able to get there
+        return onBall if onBall is not None else chaseBall(a, field)
 
     def facing(self, a, field, at):
         """Eyes on his man -- until his man is running away faster than he can backpedal.
@@ -3252,6 +3298,13 @@ class FieldState:
               z: float = 1.2) -> None:
         """Put the ball in the air, where everyone can see it."""
         self.ball = BallInAir(frm=frm, to=to, at=at, seconds=seconds, z=z)
+        # ⚠️ AND THE BLOCKS ALREADY HOLDING LET GO. Refusing to form NEW ones is only half of
+        # it -- a block struck at the snap would otherwise hold through the entire flight,
+        # which is the case that was actually pinning the front.
+        for a in self.actors.values():
+            if a.engagedWith is not None:
+                a.engagedWith = None
+                a.engagedTicks = 0
         self.ballCarrier = None
 
     def _advanceOnce(self, targets, fractions, slice_, onStep):
@@ -3423,6 +3476,13 @@ class FieldState:
         # holds gaps there rather than rushing a passer -- so no block ever engaged, every
         # defender was free, and a carry averaged 1.36 yards with no stuffs and no long
         # runs. A block is a block.
+        # ⚠️ A BLOCK PROTECTS SOMETHING, AND ONCE THE BALL IS AWAY THERE IS NOTHING BEHIND
+        # IT. Measured with a ball in the air, dl1-4 were engaged **76% of the flight** and
+        # the linebacker 63%, moving 1.4-2.5 yards a tick against 8.8 for the free men -- so
+        # the rushers WERE trying to converge and were simply being held for the whole throw
+        # by linemen protecting a quarterback who no longer had it.
+        if self.ball is not None:
+            return
         rushers = sorted((d for d in self.side(DEFENSE)
                           if d.engagedWith is None
                           and isinstance(d.objective, (RushPasser, FillGap))
@@ -3464,6 +3524,11 @@ class FieldState:
         which is the same stale answer one turn late. Measured, that ordering alone left the
         backer free on 430 of 430.
         """
+        # ⚠️ THE SAME RULE AT THE SECOND LEVEL. A back picking up the blitz is protecting the
+        # throw; once it is gone he has nothing to protect, and leaving this ungated pinned
+        # the linebacker for the whole flight after the front had already been freed.
+        if self.ball is not None:
+            return
         for b in list(self.actors.values()):
             if not isinstance(b.objective, LeadBlock) or b.engagedWith is not None:
                 continue
@@ -3695,6 +3760,11 @@ class FieldState:
             # is the offense solving a problem it does not know it has — measured, a
             # five-man blitz was absorbed entirely and sacked LESS than a four-man rush
             # (10.5% against 12.8%), because the back mopped up the extra man for free.
+            # ⚠️ THE THIRD ENGAGEMENT SITE, and the one that kept the linebacker pinned
+            # after the other two were gated. Freeing the front is not enough while a back
+            # can still pick a rusher up on the very next tick.
+            if self.ball is not None:
+                continue
             free = [d for d in self.side(DEFENSE)
                     if d.engagedWith is None and isinstance(d.objective, RushPasser)
                     and not d.unblocked
