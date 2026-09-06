@@ -260,6 +260,23 @@ yards, read, then close.
 
 ## Standing rules, so they are not re-derived
 
+⚠️ **A PLAYER'S SIZE DOES NOT DECIDE WHEN HE HITS ANYONE** (measured 2026-09-06). Swept over
+5,000 carries an arm, `BODY_RADIUS` at **1.10 / 0.80 / 0.50 / 0.35** gives ypc **1.94 / 1.94 /
+1.94 / 1.94**, median 1.1 throughout, 7-15 band flat. It reaches exactly two consumers: the
+floor in `dragOn` (`max(DRAG_REACH, 2 * BODY_RADIUS)`, so at any radius <= 0.86 the constant
+`DRAG_REACH` governs and body size drops out) and the pocket's bend distances, which are
+passing geometry.
+
+⚠️ **EVERY CONTACT RADIUS IS AN INDEPENDENT CONSTANT** — `ENGAGE_RADIUS` 1.2 for a block,
+`ARRIVAL_YARDS` 1.536 for a sack, and the tackle contest's own reach. None derives from how big
+the man is, so a huge lineman and a small back occupy the same space in every collision the
+engine resolves.
+
+⚠️ **SO THE 1.1 -> 0.5 FIX HELPED BY GETTING THE CONSTANT OUT OF THE WAY**, not by making
+players smaller: it dropped drag's reach from 2.2 to 1.725. That benefit is fully banked by
+~0.86 and there is nothing left below it. If body size is meant to matter, the contact radii
+have to read it.
+
 ⚠️ **YPC NEEDS n >= 4,000 CARRIES, AND EVERY SMALLER READING IN THIS FILE'S HISTORY IS NOISE**
 (2026-09-06). Measured over 12,000 carries the mean converges to **2.02** (2.00 at 4k, 2.03 at
 8k, 2.02 at 12k) — but the running mean reads **1.51 at n=250, 2.27 at 500 and 2.55 at 1,000**.
