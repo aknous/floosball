@@ -22,9 +22,26 @@ function windowFor(run){
   for(const f of run.frames) for(const k in f.a) far=Math.max(far,f.a[k][0]);
   return {XMIN:-5, XMAX:Math.ceil(far/5)*5+2, YMIN:-22, YMAX:22};
 }
-let V=windowFor(RUNS[0]);
-const sx = y => PADX + (y - V.YMIN)/(V.YMAX-V.YMIN) * (W-2*PADX);
-const sy = x => (H-PADY) - (x - V.XMIN)/(V.XMAX-V.XMIN) * (H-2*PADY);
+// ⚠️ ONE SCALE FOR BOTH AXES, AND WITHOUT IT THE PICTURE LIES ABOUT DISTANCE. Each axis used
+// to be stretched to fill its own dimension, so on a short carry a yard downfield was drawn
+// 3.70x bigger than a yard sideways -- two players with their BODIES TOUCHING looked far apart
+// or right on top of each other depending purely on which direction the gap happened to be in.
+// Reported as tacklers "looking far apart" on a play where the traced gap was 1.5 yards.
+//
+// ⚠️ IT IS A CORRECTNESS PROPERTY OF A VIEWER, NOT A POLISH ONE. The whole reason to draw a
+// play rather than read its numbers is to judge space by eye, and an anisotropic field makes
+// that judgement wrong in a way no amount of watching corrects for.
+const BODY_YD = 1.1;                       // field_state.BODY_RADIUS
+let V=windowFor(RUNS[0]), SCALE=1, OX=0, OY=0;
+function fitScale(){
+  const wYd=V.YMAX-V.YMIN, hYd=V.XMAX-V.XMIN;
+  SCALE=Math.min((W-2*PADX)/wYd, (H-2*PADY)/hYd);
+  OX=PADX + ((W-2*PADX) - wYd*SCALE)/2;
+  OY=(H-PADY) - ((H-2*PADY) - hYd*SCALE)/2;
+}
+fitScale();
+const sx = y => OX + (y - V.YMIN)*SCALE;
+const sy = x => OY - (x - V.XMIN)*SCALE;
 
 function drawPitch(svg){
   svg.appendChild(mk('rect',{x:0,y:0,width:W,height:H,fill:'var(--turf)'}));
@@ -79,7 +96,10 @@ function draw(){
     const [x,y,side,anon,eng] = a;
     const isBall = s==='rb';
     const blocked = side==='d' && eng;
-    const r = anon ? 5.5 : (isBall?7:6.5);
+    // ⚠️ A BODY IS 1.1 YARDS OF RADIUS, so it is drawn at that -- a fixed pixel size made a
+    // player look enormous on a short carry and like a speck on a long one, which is the same
+    // lie about space in a different coat. Floored so nobody vanishes at full-field zoom.
+    const r = Math.max(3.0, BODY_YD*SCALE*(anon?0.85:(isBall?1.05:1.0)));
     const fill = isBall ? 'var(--amber)'
                : side==='o' ? (anon?'#8f8a7d':'var(--bone)')
                : (blocked ? '#4a3a2a' : 'var(--clay)');
@@ -183,7 +203,7 @@ function renderHist(){
       <span class="htrack"><i style="width:${Math.max(1.2,100*b.pct/top)}%"></i></span>
       <span class="hp">${b.pct.toFixed(1)}%</span>`;
     d.onclick=()=>{const i=RUNS.findIndex(r=>r.band===b.band);
-                   if(i>=0){stop();cur=i;turn=0;V=windowFor(RUNS[cur]);renderPicker();draw();}};
+                   if(i>=0){stop();cur=i;turn=0;V=windowFor(RUNS[cur]);fitScale();renderPicker();draw();}};
     box.appendChild(d);
   });
   el('histnote').textContent =
@@ -202,7 +222,7 @@ function renderPicker(){
     b.className='chip'; b.type='button';
     b.setAttribute('aria-pressed', i===cur?'true':'false');
     b.innerHTML=`<b>${r.yards.toFixed(1)}</b> <span style="opacity:.6">${(r.gap||'').replace('-','')}</span>`;
-    b.onclick=()=>{stop();cur=i;turn=0;V=windowFor(RUNS[cur]);renderPicker();draw();};
+    b.onclick=()=>{stop();cur=i;turn=0;V=windowFor(RUNS[cur]);fitScale();renderPicker();draw();};
     p.appendChild(b);
   });
 }
@@ -228,8 +248,8 @@ addEventListener('keydown',e=>{
   if(e.key===' '){e.preventDefault();play();}
   if(e.key==='ArrowRight'){stop();turn=Math.min(turn+1,n-1);draw();}
   if(e.key==='ArrowLeft'){stop();turn=Math.max(turn-1,0);draw();}
-  if(e.key==='ArrowDown'){stop();cur=Math.min(cur+1,RUNS.length-1);turn=0;V=windowFor(RUNS[cur]);renderPicker();draw();}
-  if(e.key==='ArrowUp'){stop();cur=Math.max(cur-1,0);turn=0;V=windowFor(RUNS[cur]);renderPicker();draw();}
+  if(e.key==='ArrowDown'){stop();cur=Math.min(cur+1,RUNS.length-1);turn=0;V=windowFor(RUNS[cur]);fitScale();renderPicker();draw();}
+  if(e.key==='ArrowUp'){stop();cur=Math.max(cur-1,0);turn=0;V=windowFor(RUNS[cur]);fitScale();renderPicker();draw();}
 });
 
 renderHist(); renderPicker(); draw();

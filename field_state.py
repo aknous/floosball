@@ -1538,9 +1538,9 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         attempted.add(slot)
         # He tries something before the tackle is rolled -- a move that only rescues an
         # already-lost rep is a consolation prize.
-        move, gain = electMove(rb, a, rng)
+        move, burst = electMove(rb, a, rng)
         if move is not None:
-            rb.x += gain
+            rb.currentSpeed = min(rb.topSpeed, rb.currentSpeed * burst)
             return (None, move, when)
         elusive = 0.6 * rb.agility + 0.4 * rb.power
         chance = (TACKLE_AT_EVEN + (a.tackling - elusive) * TACKLE_SWING) \
@@ -1568,10 +1568,25 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
     return (None, None, 0.0)
 
 
+# ⚠️ A MOVE BUYS MOMENTUM, NOT YARDS, AND GRANTING YARDS TELEPORTED HIM. `gain` used to be a
+# distance added straight to `rb.x` -- a hurdle was two to five yards applied in an instant, on
+# top of whatever he had already travelled that slice -- so a carrier could cover five yards in
+# a 0.25s step against a kinematic ceiling of 2.4. Reported from the viewer as the back
+# jumping downfield mid-play, and it is the source of the p99 +3.20 / max +6.28 per-slice steps
+# recorded in the handoff as unexplained.
+#
+# ⚠️ AND IT WAS DOUBLE-COUNTING THE REWARD. The prize for beating a tackler is NOT BEING
+# TACKLED; the yards come from continuing to run, which the movement model already produces.
+# Paying yards on top charged the defence twice for one lost rep.
+#
+# ⚠️ SO IT IS A BURST THROUGH CONTACT. He keeps his feet and powers on rather than being slowed
+# to a stop -- a multiplier on his current speed, capped at what he can actually run, which the
+# timestep then turns into distance like everything else. A move can no longer produce a
+# displacement the clock does not allow.
 CARRIER_MOVES = {
-    'stiff arm': {'attrs': ('power',),            'gain': (1.0, 3.0), 'risk': 0.6},
-    'spin':      {'attrs': ('agility',),          'gain': (1.0, 4.0), 'risk': 0.9},
-    'hurdle':    {'attrs': ('agility', 'speed'),  'gain': (2.0, 5.0), 'risk': 1.5},
+    'stiff arm': {'attrs': ('power',),            'burst': (1.10, 1.25), 'risk': 0.6},
+    'spin':      {'attrs': ('agility',),          'burst': (1.10, 1.35), 'risk': 0.9},
+    'hurdle':    {'attrs': ('agility', 'speed'),  'burst': (1.20, 1.50), 'risk': 1.5},
 }
 MOVE_BASE_CHANCE = 0.05
 MOVE_FLAIR_K = 0.18
@@ -1604,7 +1619,7 @@ def electMove(carrier, defender, rng):
     hit = max(0.12, min(0.88, MOVE_BASE_SUCCESS + (bestVal - resist) * MOVE_SWING - extra))
     if rng.random() >= hit:
         return (None, 0.0)
-    lo, hi = spec['gain']
+    lo, hi = spec['burst']
     return (best, lo + rng.random() * (hi - lo))
 
 
