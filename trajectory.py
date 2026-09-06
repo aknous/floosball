@@ -49,6 +49,7 @@ class Recorder:
 
     def __init__(self, hz: float = None):
         self._field = None
+        self._intent = {}
         self.slots: Optional[List[str]] = None
         self.frames: List[List[int]] = []
         self.events: List[Dict] = []
@@ -91,6 +92,25 @@ class Recorder:
                 row.append(int(round(a.x * SCALE)))
                 row.append(int(round(a.y * SCALE)))
         self.frames.append(row)
+
+    def intents(self, field) -> None:
+        """Record what each actor is TRYING to do, whenever it changes.
+
+        ⚠️ ON CHANGE, NOT EVERY FRAME. A pose per player per frame is the trajectory again in
+        a second, larger encoding; what a reader and an animation both want is the MOMENT a
+        man switches from pressing to cutting. Storing transitions makes the file a story
+        rather than a second copy of the positions.
+        """
+        for slot, a in field.actors.items():
+            if a.objective is None:
+                continue
+            try:
+                now = a.objective.intent(a, field)
+            except Exception:
+                continue
+            if self._intent.get(slot) != now:
+                self._intent[slot] = now
+                self.mark('intent', slot, to=now)
 
     def mark(self, kind: str, who: str = None, **extra) -> None:
         """Record something that HAPPENED, at the current frame."""

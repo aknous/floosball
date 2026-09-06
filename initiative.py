@@ -502,7 +502,7 @@ def _resolveCoverage(state, receiver, checkpoint):
 
 def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
                yardsToEndzone: Optional[float] = None, observer=None,
-               maxTicks: int = 40) -> Dict:
+               maxTicks: int = 40, recorder=None) -> Dict:
     """Run one carry, from the snap to the whistle, on one field.
 
     ⚠️ THERE IS NO LONGER A HANDOFF, and removing it is the point. A carry used to resolve
@@ -536,6 +536,14 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     movesMade = []
     tackledBy = None
     atLine = None
+    # ⚠️ THE RECORDER RIDES `onStep`, NOT `observer`. The observer fires once a ROUND (0.75s),
+    # far too coarse to animate, and it is the sampling rate that produced a wrong run
+    # diagnosis; `onStep` fires per SLICE, the rate the physics actually runs at. Record what
+    # was computed, at the rate it was computed.
+    if recorder is not None:
+        recorder.bind(field)
+        recorder.capture(field)
+        recorder.mark('snap', 'rb')
     for _ in range(maxTicks):
         # ⚠️ EVERY ACTOR'S PREVIOUS POSITION, NOT JUST THE DEFENSE'S. `contestCarrier`
         # resolves contact INSIDE the tick -- a tick is 0.75s and the back covers four to
@@ -550,14 +558,21 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
         got = {}
         attempted = set()
 
-        def _contest(before, slice_, _g=got, _a=attempted):
+        def _contest(before, slice_, _g=got, _a=attempted, _r=recorder):
+            if _r is not None:
+                _r.capture(field)
+                _r.intents(field)
             if _g:
                 return                       # the play is already over; later slices are moot
             who_, move_, _when_ = _fs.contestCarrier(field, rng, before, attempted=_a)
             if move_ is not None:
                 movesMade.append(move_)
+                if _r is not None:
+                    _r.mark('move', 'rb', move=move_)
             if who_ is not None:
                 _g['by'] = who_
+                if _r is not None:
+                    _r.mark('tackle', who_, on='rb')
 
         # ⚠️ HE RUNS AT WHAT THE LANE ALLOWS. `advance` takes a per-slot movement share;
         # without it the carrier covers his full stride through a crowd, which is what made
@@ -583,6 +598,9 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     yards = rb.x - field.los
     if atLine is None:
         atLine = yards
+    if recorder is not None:
+        recorder.capture(field)
+        recorder.mark('whistle', 'rb', yards=round(float(yards), 1))
     return {'outcome': 'run', 'yards': float(yards), 'gap': gap,
             'afterContact': float(yards - atLine), 'moves': movesMade,
             'atLine': float(atLine), 'ticks': field.tick, 'tackledBy': tackledBy}
