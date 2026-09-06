@@ -245,7 +245,11 @@ two. Use ≥500 before believing a monotonicity flag.
 Four in coverage (the comeback carries the defender past by 0.10 yards where football wants 1-3 —
 mechanism present, an order of magnitude too weak) and one in the pocket.
 
-### 5.3 The 7-15 yard band
+### 5.3 The 7-15 yard band — AND IT IS THE SAME FACT AS THE LOW YPC
+
+⚠️ **MEDIAN CARRY 1.1 YARDS.** The missing 7-15 band and "ypc 2.02 against 4.26" are not two
+problems: most carries die at or behind the line, and the yards that exist come from the 1% that
+escape. Fixing the middle IS fixing the mean.
 **1.6% against a real 18%**, and the last structural hole. Diagnosed: the defence occupies one
 plane — every defender inside 3.4 yards of the line at the moment of decision, and the linebacker
 level with the ball at +1.48. `PursueBall`'s line-of-scrimmage rule is what flattens him into the

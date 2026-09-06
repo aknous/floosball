@@ -1698,16 +1698,28 @@ have stopped working without a word. `Actor.scaleSpeed` / `.setSpeed` are the wa
 
 ### The blast radius, measured
 
-The run got **better** and the pass calibration broke, which is expected: the arrival constants
-had been fitted against frictionless movement.
+⚠️ **THE FIRST VERSION OF THIS TABLE WAS WRONG ON THE RUN, AND IT WAS MEASURED AT n=320.** It
+reported momentum making the run BETTER (ypc 3.39 -> 3.97). Re-measured at **5,000 carries an
+arm**, the mean goes the other way:
 
 | | momentum off | momentum on | real |
 |---|---|---|---|
-| run ypc | 3.39 | **3.97** | 4.26 |
-| 25+ runs | 2.8% | **4.2%** | 4.0% |
+| run ypc | 2.33 | **1.94** | 4.26 |
+| median carry | 1.4 | **1.1** | — |
+| 25+ runs | 1.20% | **1.52%** | 4.0% |
 | completion % | 65.9 | 60.6 | 65 |
 | INT % | 2.29 | 4.56 | 2.3 |
-| pass error | 0.086 | 0.572 | — |
+
+⚠️ **THE SHAPE CLAIM SURVIVED; THE MEAN CLAIM DID NOT.** Momentum makes the typical carry
+SHORTER (median 1.4 -> 1.1) and breakaways MORE common (25+ up a quarter) — a runner who has to
+brake before he cuts loses the ordinary yard, and one who keeps his speed through a hole keeps
+going. That is the right shape and it is worth having. But it costs ~0.4 of the mean rather
+than adding 0.6, and no reading at n=320 could have told the difference: the running mean at
+that sample spans 1.5 to 2.6.
+
+⚠️ **AND MOMENTUM IS NOT WHY THE RUN IS LIGHT.** Both arms sit near 2.0 against a 4.26 target,
+so a 0.4 effect is not a 2.2 gap. The run has been light for longer than this change, and small
+samples flattered it.
 
 ⚠️ **This is the "do not fit before the mechanism settles" rule collecting again**, for the
 fourth time. The arrival dials are refitted against the new physics.
