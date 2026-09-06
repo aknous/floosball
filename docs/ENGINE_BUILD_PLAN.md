@@ -175,9 +175,27 @@ of scrimmage, where dividing the field downfield cannot matter. The missing 7-15
 LINE-OF-SCRIMMAGE problem, not a pursuit problem, and every measurement pointing at the second
 level was pointing past the actual failure.
 
-⚠️ **IT MAY STILL BE RIGHT FOR THE PASS**, which is where the all-or-nothing shape was measured
-(median YAC 1.9 against a mean of 12.8) and where the carrier IS in open space by construction.
-Measure it there before judging the feature — the run was simply the wrong test for it.
+⚠️ **RE-MEASURED ON A WORKING RUN GAME (decay 2.8) IT IS NOT NULL — IT IS BACKWARDS.**
+
+| | ypc | stuffs | 7-15 | 25+ | shape err |
+|---|---|---|---|---|---|
+| leverage OFF | 3.79 | 25.2% | 3.6% | 2.92% | 0.1414 |
+| leverage ON | 4.29 | 24.6% | **3.6%** | 3.52% | 0.1324 |
+
+It makes the **defence worse by ~0.5 ypc**, which is the honest consequence of pulling redundant
+men off the direct intercept: when the carrier does not cut, they are out of the play. And it
+does **nothing for the hollow middle** — 3.6% either way — which was the entire reason it was
+built. ⚠️ **The purpose failed on a fair test, not only on the unfair one.**
+
+⚠️ **IT IS KEPT ANYWAY, AND FOR A REASON THAT IS NOT THE FIT.** Committing men to lanes and
+being beaten when the back cuts back IS football; nine defenders solving one intercept is not.
+Shape error improves (0.1414 → 0.1324) and 25+ moves toward its target, but treating that as the
+justification would be fitting on a coincidence — the defensible claim is that the behaviour is
+right and it costs what a real leverage error costs.
+
+⚠️ **`RUN_BLOCK_DECAY_PER_TICK` 2.8 WAS SWEPT WITH LEVERAGE ON, so the two are entangled.** With
+leverage off the same decay yields 3.79 rather than 4.29. Anything that turns leverage off must
+re-sweep the decay, and Part 5 should fit them together rather than in sequence.
 
 ### 3.3 Coordination is perceived, never declared
 ⚠️ **SETTLED, do not re-litigate.** A shared "I have him" flag is a central assignment wearing a
