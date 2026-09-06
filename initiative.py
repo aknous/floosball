@@ -577,6 +577,34 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     if rb is None:
         return {'outcome': 'run', 'yards': 0.0, 'gap': gap, 'tackledBy': None}
 
+    out = carryUntilDown(field, 'rb', rng, maxTicks=maxTicks,
+                         recorder=recorder, observer=observer, gap=gap)
+    out['outcome'] = 'run'
+    return out
+
+
+def carryUntilDown(field, carrier, rng, maxTicks=40, recorder=None, observer=None,
+                   gap=None, startX=None, startEvent='snap'):
+    """Run the ball until somebody brings him down. THE only carrier loop.
+
+    ⚠️ THERE WERE TWO, AND THE SECOND ONE DECIDED EVERY YARD AFTER A CATCH (owner, 2026-09-06:
+    *"I don't understand why there's a 'run' model. the receiver should use the same 'run the
+    ball' action that the runner does"*). A carry and a catch produce the same situation -- one
+    man holding the ball with eleven trying to bring him down -- and a completion left this
+    field entirely for `field.resolveCarrier`, a positions-and-speeds model with no objectives,
+    no engagements and no named defenders. Measured, that seam held yards after the catch at
+    2.2 against a real 4.7, and no tuning on either side of it could move the number.
+
+    ⚠️ AND IT TOOK A SYNTHETIC FIELD TO FEED IT. `_inStrideSpeed`, `_pursuitFrom` and
+    `_blockersFrom` existed only to rebuild, out of scalars, a field that was sitting right
+    there. Deleting the second model deletes them too.
+    """
+    los = field.los if startX is None else startX
+    rb = field.get(carrier)
+    if rb is None:
+        return {'outcome': 'carry', 'yards': 0.0, 'gap': gap, 'afterContact': 0.0,
+                'moves': [], 'atLine': 0.0, 'ticks': field.tick, 'tackledBy': None}
+
     movesMade = []
     tackledBy = None
     atLine = None
@@ -587,7 +615,7 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     if recorder is not None:
         recorder.bind(field)
         recorder.capture(field)
-        recorder.mark('snap', 'rb')
+        recorder.mark(startEvent, carrier)
     for _ in range(maxTicks):
         # ⚠️ EVERY ACTOR'S PREVIOUS POSITION, NOT JUST THE DEFENSE'S. `contestCarrier`
         # resolves contact INSIDE the tick -- a tick is 0.75s and the back covers four to
@@ -608,15 +636,15 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
                 _r.intents(field)
             if _g:
                 return                       # the play is already over; later slices are moot
-            who_, move_, _when_ = _fs.contestCarrier(field, rng, before, attempted=_a)
+            who_, move_, _when_ = _fs.contestCarrier(field, rng, before, carrierSlot=carrier, attempted=_a)
             if move_ is not None:
                 movesMade.append(move_)
                 if _r is not None:
-                    _r.mark('move', 'rb', move=move_)
+                    _r.mark('move', carrier, move=move_)
             if who_ is not None:
                 _g['by'] = who_
                 if _r is not None:
-                    _r.mark('tackle', who_, on='rb')
+                    _r.mark('tackle', who_, on=carrier)
 
         # ⚠️ HE RUNS AT WHAT THE LANE ALLOWS. `advance` takes a per-slot movement share;
         # without it the carrier covers his full stride through a crowd, which is what made
@@ -631,21 +659,21 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
             observer(field, 'tick')
         # The depth he reached under his own steam, banked the moment he clears the front so
         # the box score can still separate the line from what came after it.
-        if atLine is None and rb.x - field.los >= _fs.RUN_THROUGH_YARDS:
-            atLine = rb.x - field.los
+        if atLine is None and rb.x - los >= _fs.RUN_THROUGH_YARDS:
+            atLine = rb.x - los
         if got:
             tackledBy = got['by']
             break
         if rb.x >= _fs.GOAL_LINE:
             break
 
-    yards = rb.x - field.los
+    yards = rb.x - los
     if atLine is None:
         atLine = yards
     if recorder is not None:
         recorder.capture(field)
-        recorder.mark('whistle', 'rb', yards=round(float(yards), 1))
-    return {'outcome': 'run', 'yards': float(yards), 'gap': gap,
+        recorder.mark('whistle', carrier, yards=round(float(yards), 1))
+    return {'outcome': 'carry', 'yards': float(yards), 'gap': gap,
             'afterContact': float(yards - atLine), 'moves': movesMade,
             'atLine': float(atLine), 'ticks': field.tick, 'tackledBy': tackledBy}
 
@@ -1135,23 +1163,22 @@ def _resolveThrow(state, receiver, openness, rng):
     # one and gained less. The lateral is his own.
     _r = state.field.get(receiver['slot'])
     catchY = _r.y if _r is not None else 0.0
-    state.yac, state.tackleTicks, _who = _field.resolveCarrier(
-        (air, catchY), _inStrideSpeed(receiver, sepAtCatch),
-        _pursuitFrom(state, receiver, air, sepAtCatch, rng), rng,
-        # ⚠️ FROM THE CATCH TO THE END ZONE, in the LOS-relative frame the carrier uses.
-        goalLine=(_fs.GOAL_LINE - state.los) - air, startYards=air,
-        blockers=_blockersFrom(state, receiver, air, rng), moves=state.carrierMoves,
-        elusiveness=(receiver.get('quickness', 80.0) * 0.6
-                     + receiver.get('physicality', 80.0) * 0.4),
-        carrierAttrs={'power': receiver.get('physicality', 80.0),
-                      'agility': receiver.get('quickness', 80.0),
-                      'speed': receiver.get('speed', 80.0),
-                      'creativity': receiver.get('creativity', 80.0),
-                      'xFactor': receiver.get('xFactor', 80.0),
-                      'discipline': receiver.get('focus', 80.0)})
-    slots = getattr(state, 'pursuitSlots', [])
-    if _who is not None and 0 <= _who < len(slots):
-        state.tackledBy = slots[_who]
+    # ⚠️ HE IS A CARRIER NOW, ON THE SAME FIELD, IN THE SAME LOOP. This used to hand off to
+    # `field.resolveCarrier` -- a second movement model with no objectives, no engagements and
+    # no named defenders -- so a catch and a carry produced the same situation and the engine
+    # answered it two different ways. The synthetic field that fed it (`_inStrideSpeed`,
+    # `_pursuitFrom`, `_blockersFrom`) existed only to rebuild out of scalars a field that was
+    # sitting right here.
+    fld.assignCarryObjectives(receiver['slot'])
+    caught = fld.get(receiver['slot'])
+    carried = carryUntilDown(fld, receiver['slot'], rng, maxTicks=30,
+                             startX=caught.x if caught is not None else fld.los,
+                             startEvent='catch',
+                             observer=getattr(state, '_observer', None))
+    state.yac = float(carried['yards'])
+    state.tackleTicks = int(carried.get('ticks', 0))
+    state.tackledBy = carried.get('tackledBy')
+    state.carrierMoves = carried.get('moves', [])
     return _out(state)
 
 

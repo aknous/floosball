@@ -765,10 +765,10 @@ class PursueBall(Objective):
         mark = field.actors[who]
         mx, my = at(who)
         p = _field.interceptPoint((a.x, a.y), a.speed, (mx, my),
-                                  (mark.vx, mark.vy), mark.speed)
+                                  (mark.vxs, mark.vys), mark.speed)
         if p is None:
-            p = (mx + mark.vx * ANTICIPATION_FRACTION,
-                 my + mark.vy * ANTICIPATION_FRACTION)
+            p = (mx + mark.vxs * ANTICIPATION_FRACTION,
+                 my + mark.vys * ANTICIPATION_FRACTION)
         # ⚠️ HE DOES NOT RUN HIMSELF INTO THE BACKFIELD, and that is a coaching rule before
         # it is a model. A second-level defender flows to the ball and meets it AT the line;
         # crossing before the ball does is how a linebacker takes himself out of the play,
@@ -801,6 +801,14 @@ class LastLine(Objective):
     safety does not trail the ball" produced the same league to the yard. Honest kinematics
     are what make a cushion a real thing a player can hold.
 
+    ⚠️ AND IT PREDICTED WITH THE WRONG PAIR, WHICH IS WHY THE DEEP HELP NEVER ARRIVED.
+    `interceptPoint` wants yards per SECOND and was handed `mark.vx`/`.vy` -- a per-SLICE
+    displacement, about a quarter of it -- so every pursuer aimed a quarter of the way to
+    where the carrier would be. `moveToward` says so in bold ("ANYTHING THAT PREDICTS FORWARD
+    MUST USE THIS ONE"), and four sites did it anyway, this one among them. Measured before
+    the fix: over 11,884 completions the safety made **184 tackles, 1.8%**, and no linebacker
+    made one at all.
+
     ⚠️ IT IS THE MIRROR OF `FillGap`, ONE LAYER BACK. That objective exists because giving
     every defender `PursueBall` on a run sends all nine at the ball and calls it a defense;
     the same mistake at the back of the field is a safety who is level with the carrier by
@@ -824,10 +832,10 @@ class LastLine(Objective):
         # who keeps coming means he retreats forever and never makes a tackle.
         if (a.x - mx) <= self.cushion:
             p = _field.interceptPoint((a.x, a.y), a.speed, (mx, my),
-                                      (mark.vx, mark.vy), mark.speed)
+                                      (mark.vxs, mark.vys), mark.speed)
             if p is None:
-                p = (mx + mark.vx * ANTICIPATION_FRACTION,
-                     my + mark.vy * ANTICIPATION_FRACTION)
+                p = (mx + mark.vxs * ANTICIPATION_FRACTION,
+                     my + mark.vys * ANTICIPATION_FRACTION)
             return p
         # Until then he mirrors the ball laterally and gives up no ground.
         return (a.x, my)
@@ -908,10 +916,10 @@ class Contain(Objective):
         if self.beaten or (my - a.y) * sgn > 0.0:
             self.beaten = True
             p = _field.interceptPoint((a.x, a.y), a.speed, (mx, my),
-                                      (mark.vx, mark.vy), mark.speed)
+                                      (mark.vxs, mark.vys), mark.speed)
             if p is None:
-                p = (mx + mark.vx * ANTICIPATION_FRACTION,
-                     my + mark.vy * ANTICIPATION_FRACTION)
+                p = (mx + mark.vxs * ANTICIPATION_FRACTION,
+                     my + mark.vys * ANTICIPATION_FRACTION)
             return p
         y = my + sgn * self.leverage
         y = max(-FIELD_HALF_WIDTH + 1.0, min(FIELD_HALF_WIDTH - 1.0, y))
@@ -2658,6 +2666,13 @@ class CarryTheBall(Objective):
         return (a.x + ux * RUN_AIM_DEPTH, a.y + uy * RUN_AIM_DEPTH)
 
 
+def nearestGap(a) -> str:
+    """The lane a carrier is already running in -- for a man who was never given one."""
+    if a is None:
+        return GAP_ORDER[len(GAP_ORDER) // 2]
+    return min(GAP_ORDER, key=lambda g: abs(GAPS.get(g, 0.0) - a.y))
+
+
 def gapCongestion(field, gapName) -> float:
     """How many unblocked defenders are standing in this gap."""
     y = GAPS.get(gapName, 0.0)
@@ -2987,6 +3002,43 @@ class FieldState:
             a.fx, a.fy = (1.0, 0.0) if a.side == OFFENSE else (-1.0, 0.0)
         self.ballCarrier = 'qb'
         self.actors['qb'].hasBall = True
+        return self
+
+    def assignCarryObjectives(self, carrier, gap=None):
+        """Whoever has the ball runs with it, and everybody else reacts to that.
+
+        ⚠️ THERE IS NO "RUN MODEL" AND NO "PASS MODEL" (owner, 2026-09-06): *"the receiver
+        should use the same 'run the ball' action that the runner does. the rule should be if
+        they have the ball then run with it."* A carry and a catch produced the same situation
+        -- one man holding the ball with eleven trying to bring him down -- and the engine had
+        two answers for it, so yards after the catch were decided by a model the run game had
+        already replaced. The seam was not a gap to close, it was a second model to delete.
+
+        ⚠️ THE QUARTERBACK IS THE ONE EXCEPTION, and only until he throws it. His objective is
+        to pass; if he still has the ball at the end of that he is a carrier like anyone else,
+        which is what a scramble already is.
+
+        ⚠️ THIS RE-AIMS, IT DOES NOT RE-ALIGN. `assignRunObjectives` moves the tight end into
+        the backfield because it is called before the snap. Called at the catch, everybody is
+        already where the play has carried them and moving them would teleport the field.
+        """
+        called = gap if gap is not None else nearestGap(self.get(carrier))
+        for slot, a in self.actors.items():
+            if a.side == OFFENSE:
+                if slot == carrier:
+                    # ⚠️ HE ENTERS PAST THE RUN-ONLY PHASES. `CarryTheBall` opens with a mesh
+                    # beat and a gap read, which are what a HANDOFF is; a receiver who has just
+                    # caught it has neither a mesh point nor a called hole. Same objective,
+                    # entered at the daylight phase -- which is the shared behaviour and the
+                    # whole reason this is one action rather than two.
+                    a.objective = CarryTheBall(gap=called, meshTicks=0,
+                                               committed=True, tookIt=True)
+                else:
+                    a.objective = LeadBlock(gapY=a.y)
+            else:
+                a.assignment = None
+                a.objective = LastLine() if slot in DEEP_HELP else PursueBall()
+        self.ballCarrier = carrier
         return self
 
     def assignRunObjectives(self, gap='B-right', carrier='rb'):

@@ -167,20 +167,57 @@ pre-snap CALL is legitimate.
 
 ## Part 4 — retire what was replaced
 
-### 4.1 `field.resolveCarrier` still runs the pass — AND IT IS WHERE THE YAC DEFICIT LIVES
+### 4.1 `field.resolveCarrier` — DELETED FROM THE PASS PATH ✅ (2026-09-06)
 
-⚠️ **YAC READS 2.9 AGAINST A REAL 4.7, AND IT IS NOT THE ARRIVAL MODEL.** Chased to the wrong
-place twice — first blamed on receivers "standing still" at the catch (turning the arrive clamp
-off moved YAC 2.93 → 2.51 and took completions 62.4 → 42.3), then on the catch geometry. The
-cause is this handoff: a completion leaves the field model entirely and finishes in the older
-movement model, which momentum does not touch.
+⚠️ **THERE IS NO "RUN MODEL" AND NO "PASS MODEL"** (owner: *"the receiver should use the same
+'run the ball' action that the runner does. the rule should be if they have the ball then run
+with it (excluding QBs whose objective is to throw the ball first)"*). A carry and a catch
+produce the same situation — one man holding the ball with eleven trying to bring him down —
+and the engine had two answers. **The seam was not a gap to close, it was a second model to
+delete.**
 
-⚠️ **THE TELL WAS THAT MOMENTUM MOVED IT AT ALL** — 5.11 → 2.87 — despite the YAC model being a
-separate world. It is not simulating momentum; it is being HANDED a receiver whose speed at the
-catch is now honest and low, and running him from there. So the number is a symptom of the
-seam, and no amount of tuning on either side of it will close the gap. Unify first.
-A run is one unified model from snap to whistle; **a completion still hands off to the older,
-poorer movement model** for YAC (`initiative.py:964`). The unification is half done.
+`initiative.carryUntilDown` is now the only carrier loop, and `FieldState.assignCarryObjectives`
+is the rule: whoever has it carries it, everybody else reacts. The receiver enters
+`CarryTheBall` past its run-only phases (mesh beat, gap read — those are what a HANDOFF is),
+which is the shared daylight behaviour that makes it one action rather than two.
+
+⚠️ **AND IT TOOK A SYNTHETIC FIELD TO FEED THE OLD ONE.** `_inStrideSpeed`, `_pursuitFrom` and
+`_blockersFrom` existed only to rebuild, out of scalars, a field that was sitting right there.
+
+### 4.1b What the unification exposed: pursuit predicted with the wrong pair
+
+⚠️ **`interceptPoint` WANTS YARDS PER SECOND AND WAS HANDED A PER-SLICE DISPLACEMENT** — about
+a quarter of it — so every pursuer aimed a quarter of the way to where the carrier would be.
+`moveToward` says so in bold ("ANYTHING THAT PREDICTS FORWARD MUST USE THIS ONE") and **four
+sites did it anyway**, `LastLine` among them. Fixed: YAC 15.1 → 12.8, safety tackles on a
+completion 184 → 287, completions with no tackler at all 16% → 13%.
+
+### 4.1c ⚠️ YAC IS 12.8 AGAINST AN NFL 4.7, AND THE TARGET MAY SIMPLY NOT TRANSFER
+
+**OWNER CALL, not a bug to chase.** Measured at the moment of the catch, over 500 dropbacks:
+
+| defender | depth p50 | in front of the carrier |
+|---|---|---|
+| cb1 / cb2 | 11.8 / 11.1 | 55% / 51% |
+| s | 18.1 | 75% |
+| de (covers the TE) | 0.4 | 33% |
+| **lb** | **−1.0** | **0%** |
+| dl1-4 | ≈ −1.0 | 0% |
+
+⚠️ **THE LINEBACKER AT THE LINE IS NOT A DEFECT** (owner: *"the 4 linemen are pass rushing.
+the linebacker might be as well"*). The positional mapping is **RB→LB**, so he is covering the
+running back — who is in the backfield. He is exactly where his man is. An earlier reading of
+this table called it a missing second level; it is not.
+
+⚠️ **IT IS THE 6-A-SIDE STRUCTURE.** Every defender is man-matched to an offensive player and
+`DEEP_HELP` is **one man**, so a receiver who beats his corner in the open field has genuinely
+almost nobody left — which is what the owner predicted before the measurement (*"there are only
+3-4 players that can stop them if the person defending them isn't in position"*). NFL's 4.7
+describes an eleven-man defence. **Whether Floosball wants that number is a design question.**
+
+⚠️ **The SHAPE is the thing to watch, not the mean**: median YAC 1.9 against a mean of 12.8 and
+a max of 69. Either the corner gets him at once or nobody does. If that reads wrong on screen,
+it is the pursuit angles of the three men who ARE free, not the count of men who are not.
 
 ### 4.2 Three features built and switched off
 - **`JAM_ENABLED = False`** — and it is **measurably load-bearing**: press coverage goes −2.70 to
