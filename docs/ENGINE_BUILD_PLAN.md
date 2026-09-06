@@ -365,6 +365,64 @@ untackled count read so high.
 
 ---
 
+## The run game, settled 2026-09-06 — TWO BUGS, AND "MORE DEFENDERS" IS THE WRONG LEVER
+
+Both found by the owner watching the sim rather than by any measurement here.
+
+### 1. ⚠️ A BLOCKED DEFENDER MAKES 55% OF ALL TACKLES
+
+The code's own comment says a block that is merely holding "should very nearly remove him".
+Measured, a held lineman converts **17% at an even block, drifting to 27%** as `engagedTicks`
+grows — so four of them get a roll every tick and the play dies at **−0.6 yards**. Split by
+whether the man was engaged:
+
+| | attempts/carry | success |
+|---|---|---|
+| FREE defender | 0.61 | 72% |
+| BLOCKED defender | **2.20** | **24%** |
+
+⚠️ **AND IT INVALIDATED A METRIC.** "1.76 broken tackles a carry, 10x too high" was counting
+blocked linemen as tacklers. Filtered to free men it is **0.17 against a real 0.15-0.20** — the
+tackle contest was never broken. Same error `CLAUDE.md` already records for `brokenTackles`
+("winning the contact at the line is getting through the front, not breaking a tackle").
+
+### 2. ⚠️ THE DRIVE CONSTANT WAS BEING SQUARED, SO THE LINE NEVER MOVED
+
+`push = clamp(edge / SHED_ADVANTAGE, ±DRIVE) * DRIVE` — the ratio was clamped to the RATE and
+then multiplied by the rate again, capping a winning blocker at **0.214 yd/tick instead of
+0.463** and a typical one at 0.05. Measured over four ticks of blocking the front moved **0.06
+to 0.09 yards — under four inches.** ⚠️ That is why driving it "from 0.27 to 1.18 yards a tick"
+once measured BYTE-IDENTICAL: the number never reached the field.
+
+⚠️ **AND AN EVEN BLOCK HAD TO GO FORWARD** (owner: *"a real tug of war. on a perfect play the
+defenders are pushed back beyond the line and there's a hole"*). `edge` is the DEFENDER's
+advantage, so a dead heat moved nobody — a stalemate, when the offence is the side coming off
+the ball. With `RUN_DRIVE_BIAS` the loss rate lands at **11.7% against a real 11%** and both
+middle bands fill.
+
+### 3. ⚠️ MORE DEFENDERS IS THE WRONG LEVER — TESTED THREE TIMES, INCLUDING UNDER BOTH FIXES
+
+| defence | ypc | loss | 3-7 | 7-15 |
+|---|---|---|---|---|
+| 9 | 9.82 | **11.8%** | 22.7% | 28.0% |
+| 10 (+edge) | 5.14 | **41.4%** | 16.2% | 18.5% |
+| 11 | 0.67 | **70.6%** | 4.8% | 1.9% |
+| real | 4.26 | 11.0% | 30% | 18% |
+
+Every added defender takes yards off by **stopping runs behind the line**, never by trimming
+the top. ⚠️ **THE MECHANISM IS `zip(blockers, rushers)`:** there are FIVE offensive linemen, so
+a sixth front defender is unblocked **by construction**, and an unblocked man at the line makes
+tackles for loss. **The constraint is BLOCKER count, not defender count.**
+
+⚠️ The mirrored edge DOES fix the left/right asymmetry it was aimed at (C-right 9.69 → 2.17),
+which is a real bug — one defensive end aligns to the tight end, so the right side is open from
++3.5 to +16. It cannot be added without a blocker to match it.
+
+⚠️ **STILL OPEN: the 15-25 band is 0.0% in EVERY arm of every experiment above.** No blocking
+fix, no drive, no defender count has ever produced a single 15-25 yard run.
+
+---
+
 ## Part 5 — calibration, LAST
 
 ⚠️ **DO NOT FIT BEFORE PARTS 1-4 LAND.** This build has paid three times for tuning constants

@@ -2369,6 +2369,7 @@ GAPS = {
 GAP_ORDER = ('D-left', 'C-left', 'B-left', 'B-right', 'C-right', 'D-right')
 GAP_WIDTH = 1.6                  # how close a defender has to be to be IN the gap
 DRIVE_YARDS_PER_TICK = 0.463       # ground a winning run blocker takes per tick
+RUN_DRIVE_BIAS = 0.35              # the offence is the side coming off the ball on a run
 GAP_READ_TICKS = 2               # ticks the back spends reading before he commits
 RUN_AIM_DEPTH = 12.0             # he runs THROUGH the hole, not to it
 MESH_DEPTH = 2.2                 # how far behind the line the handoff happens
@@ -2863,6 +2864,12 @@ class CarryTheBall(Objective):
         # next one.
         ux, uy = steerCarrier(field, a, GAPS.get(self.gap))
         return (a.x + ux * RUN_AIM_DEPTH, a.y + uy * RUN_AIM_DEPTH)
+
+
+def _isRunPlay(field) -> bool:
+    """Is somebody carrying the ball — i.e. is this a drive-block rather than a pass set."""
+    who = getattr(field, 'ballCarrier', None)
+    return bool(who) and who != 'qb'
 
 
 def nearestGap(a) -> str:
@@ -3800,8 +3807,23 @@ class FieldState:
             # going to the BALL; a blocker who is winning is taking him where the aiming
             # point says, which is through him and off the hole. Both move together,
             # because they are in contact -- the loser just gives more ground.
-            push = max(-DRIVE_YARDS_PER_TICK, min(DRIVE_YARDS_PER_TICK,
-                                                  edge / SHED_ADVANTAGE)) * DRIVE_YARDS_PER_TICK
+            # ⚠️ THE CONSTANT WAS BEING SQUARED. `edge / SHED_ADVANTAGE` is a RATIO -- clamp it
+            # to +/-1 and scale by the drive rate. Clamping it to the RATE and then multiplying
+            # by the rate again capped a winning blocker at **0.214 yards a tick instead of
+            # 0.463**, and a typical one at 0.05. Measured over four ticks of blocking, the
+            # front moved **0.06 to 0.09 yards** -- under four inches. There was no tug of war;
+            # the line was a statue, which is why driving it "from 0.27 to 1.18 yards a tick"
+            # once measured BYTE-IDENTICAL: the number never reached the field.
+            #
+            # ⚠️ AND AN EVEN BLOCK HAS TO GO FORWARD (owner, 2026-09-06: *"offensive linemen
+            # should be actively trying to push the defenders back ... a real tug of war. on a
+            # perfect play, the defenders are pushed back beyond the line and there's a hole"*).
+            # `edge` is the DEFENDER's advantage, so at a dead heat it is 0 and nothing moved at
+            # all -- a stalemate, when the offence is the side firing off the ball with a
+            # running start. `RUN_DRIVE_BIAS` is that head start, and it is what makes a hole
+            # something the line CREATES rather than something the alignment happens to leave.
+            ratio = edge / SHED_ADVANTAGE - (RUN_DRIVE_BIAS if _isRunPlay(self) else 0.0)
+            push = max(-1.0, min(1.0, ratio)) * DRIVE_YARDS_PER_TICK
             if push >= 0.0:
                 v = self._towardBall(d) or (-1.0, 0.0)
                 mag = push
