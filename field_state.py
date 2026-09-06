@@ -2978,7 +2978,23 @@ BLOCK_DECAY_PER_TICK = 10.805      # rating points of edge the rusher gains per 
 # come free instantly and destroyed the carry -- ypc -0.04 with 55.6% losses, and re-deriving
 # `RUN_SHED_ADVANTAGE` against it SATURATED (still 2.22 ypc at 52). Two rates, one for each
 # question.
-RUN_BLOCK_DECAY_PER_TICK = 7.0
+# ⚠️ THE RUN'S BLOCKS BROKE 2.5x TOO FAST, AND IT SUPPRESSED EVERY OTHER RUN MEASUREMENT
+# (swept 2026-09-06, 3,000 carries an arm). At 7.0 the front came off its blocks inside a
+# 3-tick play, made **71% of all tackles**, and left **43% of carries dead at or behind the
+# line** against a real ~18%: ypc 1.80. The sweep is monotonic and steep -- 21.0 gives ypc
+# **-0.34**, 2.8 gives **4.31**, 0.0 gives 5.36 -- so this one number was holding the run
+# game shut.
+#
+# ⚠️ AND IT IS WHY THREE OTHER INVESTIGATIONS CAME BACK NULL. Pursuit leverage, body radius
+# and the second-level depth were all measured against a run that was already over: nothing
+# downfield can matter when the play dies at the snap. Re-measure anything that read as
+# inert before this.
+#
+# ⚠️ IT DOES NOT FIX THE MISSING MIDDLE, and that is the useful half. Even at decay 0.0 the
+# 7-15 yard band reaches **5.2% against a real 18%** — so the low ypc and the hollow middle
+# are SEPARATE problems, not one fact seen twice as this file previously claimed. Blocking
+# holds the mean; something else is missing from the shape.
+RUN_BLOCK_DECAY_PER_TICK = 2.8
 # ⚠️ 11 BROKE EVERY BLOCK INSIDE THREE TICKS, so somebody was always free before the ball
 # came out and the passer was pressured on essentially every dropback — 98-100% at every
 # protection level, which made protection look inert when it was simply always losing.

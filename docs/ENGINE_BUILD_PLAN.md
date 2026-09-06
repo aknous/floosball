@@ -272,10 +272,17 @@ Answering "is the plan complete before we start running things down": **no, thre
 | Part 4.2 jam / contain / LastLine | 3 flags still undecided |
 | Part 5 calibration | not started, and must stay last |
 
-⚠️ **3.2 IS THE ONE THAT BLOCKS TUNING.** The run's missing middle and the pass's all-or-nothing
-YAC are the same defect seen twice: everybody converges on the ball and nobody divides the field
-between them. Fitting constants around that would be the fourth time this build has tuned around
-a mechanism about to change.
+⚠️ **3.2 IS BUILT AND MEASURED NULL ON THE RUN** — see 3.2 below. The theory that the missing
+middle was a convergence problem is disproved: leverage moved ypc 1.94 → 1.91.
+
+⚠️ **THE RUN'S REAL DEFECT WAS ONE MISCALIBRATED CONSTANT.** `RUN_BLOCK_DECAY_PER_TICK` at 7.0
+had the front off its blocks inside a 3-tick play, making 71% of all tackles, with 43% of
+carries dead at the line. At 2.8: ypc 1.80 → **4.31**, stuffs 43.2% → **24.1%**. ⚠️ **AND IT
+INVALIDATES EVERY NULL RESULT MEASURED BEFORE IT** — pursuit leverage, body radius and the
+second-level depth were all tested against a run that was already over. Re-measure them.
+
+⚠️ **THE HOLLOW MIDDLE SURVIVES IT** and is now the one genuinely open structural item: even
+with blocks that NEVER break the 7-15 band is 5.2% against 18%.
 
 ---
 
@@ -297,9 +304,12 @@ mechanism present, an order of magnitude too weak) and one in the pocket.
 
 ### 5.3 The 7-15 yard band — AND IT IS THE SAME FACT AS THE LOW YPC
 
-⚠️ **MEDIAN CARRY 1.1 YARDS.** The missing 7-15 band and "ypc 2.02 against 4.26" are not two
-problems: most carries die at or behind the line, and the yards that exist come from the 1% that
-escape. Fixing the middle IS fixing the mean, and there is no separate ypc dial to reach for.
+⚠️ **THAT CLAIM WAS WRONG AND THE SWEEP DISPROVED IT.** This section said the missing 7-15
+band and the low ypc were one fact. They are **separable**: `RUN_BLOCK_DECAY_PER_TICK` 7.0 → 2.8
+takes ypc **1.80 → 4.31** and stuffs **43.2% → 24.1%** while the 7-15 band moves only **1.5% →
+3.4%**, and even at decay **0.0** — blocks that never break at all — the band reaches just
+**5.2% against a real 18%**. Blocking holds the MEAN. The hollow middle is a different missing
+behaviour and no amount of blocking reaches it.
 
 **1.6% against a real 18%.** Diagnosed: the defence occupies one plane — every defender inside
 3.4 yards of the line at the moment of decision. **Needs a second-level objective that holds
