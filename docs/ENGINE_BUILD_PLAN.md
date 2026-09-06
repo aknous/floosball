@@ -163,10 +163,21 @@ most visible on screen.
 `PursueBall`, `LastLine`, `Contain` read `field.ballCarrier` and nothing else — no teammates, no
 angles being taken by others, so nine defenders can converge identically. `FillGap` sees one man.
 
-⚠️ **AND THIS IS NOW THE LIVE CONSTRAINT ON YAC**, not a tidy-up: with everyone converging on
-the throw (Part 4.1b), what they do NOT do is divide the field between them. Measured, either
-the corner gets him at once (median 1.9) or nobody does (mean 12.8). Nine men taking the same
-angle is what a missing middle looks like.
+⚠️ **BUILT (`pursuitLeverage`, 2026-09-06) AND IT DOES NOTHING TO THE RUN.** Measured at 5,000
+carries an arm: ypc **1.94 → 1.91**, the 7-15 band **1.5% → 1.4%**, stuffs 43.4% → 42.8%, all
+inside noise. The mechanism works and its regression passes — the redundant man crosses to the
+free side and the third plays the cutback — so this is not a broken build, it is a **wrong
+diagnosis**.
+
+⚠️ **BECAUSE THE RUN NEVER REACHES THE SPACE WHERE PURSUIT HAPPENS.** The stuff rate is
+**43.4% against a real ~18%**: nearly half of all carries are already dead at or behind the line
+of scrimmage, where dividing the field downfield cannot matter. The missing 7-15 band is a
+LINE-OF-SCRIMMAGE problem, not a pursuit problem, and every measurement pointing at the second
+level was pointing past the actual failure.
+
+⚠️ **IT MAY STILL BE RIGHT FOR THE PASS**, which is where the all-or-nothing shape was measured
+(median YAC 1.9 against a mean of 12.8) and where the carrier IS in open space by construction.
+Measure it there before judging the feature — the run was simply the wrong test for it.
 
 ### 3.3 Coordination is perceived, never declared
 ⚠️ **SETTLED, do not re-litigate.** A shared "I have him" flag is a central assignment wearing a

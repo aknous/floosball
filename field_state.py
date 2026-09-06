@@ -776,6 +776,74 @@ class DeepHelp(Objective):
         return (max(want, dx + self.depth * 0.25), dy * self.lean)
 
 
+# ⚠️ NINE MEN CONVERGING IS NOT A DEFENCE (owner's Part 3.2). Every pursuer solved the same
+# intercept against the same carrier, so they all took the SAME angle -- and the run's missing
+# 7-15 yard band and the pass's all-or-nothing YAC are that one defect seen from two sides:
+# either the nearest man arrives and it is over (median carry 1.1, median YAC 1.9) or nobody
+# does and the carrier has the field (mean YAC 12.8, the top 1% of carries holding 37% of all
+# yards). What was missing is not speed or angles, it is DIVIDING THE FIELD.
+#
+# ⚠️ LEVERAGE IS THE FOOTBALL WORD FOR IT: somebody takes the inside, somebody the outside, and
+# somebody plays the cutback. A defender who is not the best man to the ball is worth more
+# standing where the ball might GO than adding himself to a pile that already has it covered.
+#
+# ⚠️ AND IT IS PERCEIVED, NOT DECLARED -- the rule this file already settled for blockers
+# (`unclaimedThreat`). Nobody is told which lane is his; he looks at who else is closing, works
+# out who owns a side from their own geometry, and takes what is left. It degrades honestly: at
+# the snap nobody is moving and everybody reads the same thing, which is exactly when a defence
+# really is undifferentiated.
+PURSUIT_LEVERAGE_ENABLED = True
+PURSUIT_LEVERAGE_YARDS = 2.6     # how far off the ball's line a leverage angle sits
+PURSUIT_TRAIL_YARDS = 2.2        # ...and how far behind it the cutback man plays
+PURSUIT_OWNER_MARGIN = 0.85      # you own a side if your angle beats the next man by this much
+
+
+def _pursuers(field, a):
+    """Everyone else on his side actually chasing the ball."""
+    return [d for d in field.side(a.side)
+            if d is not a and d.engagedWith is None
+            and isinstance(d.objective, (PursueBall, LastLine, Contain))]
+
+
+def pursuitLeverage(field, a, mark, p):
+    """Where he goes so he is not the ninth man on the same angle. Returns a target.
+
+    ⚠️ THE BEST MAN TO THE BALL IS NOT MOVED. He takes the direct intercept, because leverage
+    is what the REDUNDANT defenders are for -- shifting everybody would leave the ball
+    uncovered, which is the same mistake one step to the side.
+    """
+    mx, my = mark.pos
+    hx, hy = mark.vxs, mark.vys
+    n = _m.hypot(hx, hy)
+    if n < 0.5:
+        return p                                  # he is not going anywhere yet
+    hx, hy = hx / n, hy / n
+    lx, ly = -hy, hx                              # left of his line of travel
+
+    def side(d):
+        return (d.x - mx) * lx + (d.y - my) * ly
+
+    def when(d):
+        t = _field.interceptTime((d.x, d.y), d.speed, (mx, my), (hx * n, hy * n), mark.speed)
+        return t if t is not None else _field.distance(d.pos, (mx, my)) / max(1.0, d.speed * 0.1)
+
+    mine, mineWhen = side(a), when(a)
+    others = _pursuers(field, a)
+    # ⚠️ HE OWNS HIS SIDE ONLY IF HE IS GENUINELY FIRST TO IT. A near-tie is two men doubling
+    # the same lane, which is the pile this exists to break up.
+    rivals = [d for d in others
+              if (side(d) >= 0) == (mine >= 0) and when(d) < mineWhen - (1.0 - PURSUIT_OWNER_MARGIN)]
+    if not rivals:
+        return p                                  # the lane is his; take the direct line
+    far = [d for d in others if (side(d) >= 0) != (mine >= 0)]
+    if not far:
+        # nobody has the other side -- cross the ball and take it
+        off = -PURSUIT_LEVERAGE_YARDS if mine >= 0 else PURSUIT_LEVERAGE_YARDS
+        return (p[0] + lx * off, p[1] + ly * off)
+    # both sides are spoken for: play the cutback, behind the ball rather than beside it
+    return (mx - hx * PURSUIT_TRAIL_YARDS, my - hy * PURSUIT_TRAIL_YARDS)
+
+
 @dataclass
 class PursueBall(Objective):
     """Take an angle on whoever has it — the earliest point you can both reach.
@@ -830,7 +898,7 @@ class PursueBall(Objective):
             if a.x >= field.los and mark.x < field.los:
                 return (max(field.los, p[0]), p[1])
             self.crossed = mark.x >= field.los
-        return p
+        return pursuitLeverage(field, a, mark, p) if PURSUIT_LEVERAGE_ENABLED else p
 
 
 LAST_LINE_CUSHION = 99.0    # yards of ball he keeps in front of him before he attacks
