@@ -1,0 +1,177 @@
+# The initiative engine: what is left to build
+
+A plan, not a log. `docs/INITIATIVE_HANDOFF.md` records what happened and why; this records what
+has not happened yet, in the order it should. Written 2026-09-05 after a session that landed the
+physics and left the product half-built.
+
+⚠️ **THE GOAL IS NOT MATCHING NFL RATES** (owner, 2026-09-05). It is **animation** — a fan
+watching what actually happened — and **legibility** — being able to see that this back is fast
+and that one is not. Football at the base level has to feel right, but *where the two conflict,
+legibility wins*. `tools/fit.py`'s legibility term exists because of this ruling.
+
+---
+
+## 0. Where it stands
+
+| | model | real | |
+|---|---|---|---|
+| run ypc | ~4.3 | 4.26 | ✓ |
+| 25+ runs | 4.7% | 4.0% | ✓ |
+| pressure % | 32.4 | 35 | ✓ |
+| sack % | 4.62 | 7.0 | light |
+| completion % | 60.7 | 65 | low |
+| INT % | 3.21 | 2.3 | high |
+| **7-15 yd runs** | **1.6%** | **18%** | **the hole** |
+
+**Suites: 5 assertions red** (4 in `test_field_state` coverage, 1 in `test_pocket`).
+**Nothing is live** — the whole engine sits behind `FLOOS_RESOLVER`; `feature/pocket-checkpoints`
+is untouched and green.
+
+---
+
+## Part 1 — the product path
+
+⚠️ **THIS IS THE PART THAT MAKES ANY OF THE REST WORTH HAVING, AND IT IS THE LEAST BUILT.**
+
+### 1.1 `intent()` on every objective
+**2 of 16 objectives implement it.** It returns what a player is trying to do *right now* as a
+name — `trail`, `jam`, `fill`, `climb`, `press`, `escape`. It is what the play feed narrates from
+and what an animation picks a pose from.
+
+⚠️ Without it a trajectory is **dots with no story**, which is the documented failure mode of a
+continuous simulation: correct statistics, unreadable play. Every objective that has a phase
+already tracks it internally (`CarryTheBall.committed`, `CoverMan.turned`, `Contain.beaten`) —
+this is exposing what is already there, not inventing state.
+
+### 1.2 Wire the trajectory recorder
+`trajectory.py` is built, tested and **has no caller.** 0.32 KB a play gzipped, ~48 KB a game,
+~21 MB a season; round-trip exact. `Recorder.bind(field)` rides the per-slice `onStep` hook.
+
+Needs: a call site in `resolveRun`/`resolve`, `mark()` calls at real events (handoff, throw,
+catch, tackle, whistle), and a persistence decision (one blob per game, not rows).
+
+⚠️ **Replay must never re-run the simulation.** Tune one constant and every game ever played
+re-renders differently. This project already has that scar in the darts `format_state` bug.
+
+### 1.3 The viewer consumes trajectories
+`tools/viz/build.py` currently re-exports from the engine. It should read a recorded trajectory,
+so what a fan sees is a record rather than a recomputation — and so the viewer keeps working when
+the engine changes.
+
+---
+
+## Part 2 — finish the actor model
+
+Contract in `docs/ACTOR_MODEL.md`. Implemented: `target` (16), `facing` (3), `intent` (2).
+**Not implemented at all: `desire` (0), `attempt` (0), `observe` (0).**
+
+### 2.1 An `Action` class with a duration
+**There is no `Action` class.** Actions-as-durations exists as exactly one hand-rolled case: the
+QB's escape via `PlayState.busyUntil`. A tackle, a catch, a jam and a throw all resolve
+instantly.
+
+⚠️ Duration is what retires the turn order properly. Two overlapping actions both happen and the
+earlier one resolves earlier; an actor mid-action cannot start another. `ESCAPE_ROUNDS` is the
+working precedent.
+
+### 2.2 Ball-in-flight on the field
+`field.ballCarrier` exists; **a ball in the air does not** — it lives only on `PlayState`. This
+blocks 2.3 and it blocks any defender doing anything about a throw.
+
+### 2.3 `CoverMan`'s ball phases
+Owner's own spec for a corner: *cover the receiver, break up passes, optionally intercept, tackle
+after the catch.* Only the first is built. Interceptions are still a `_COVER_BY_RECEIVER` lookup
+— **credited to whoever was assigned, not earned by anything a defender does.**
+
+### 2.4 `desire` and `observe`
+`desire` carries the `arrive` flag (stop ON a landmark vs run THROUGH a lane) — ⚠️ **rediscovered
+twice already**, once in `CarryTheBall`'s docstring and once in the held-target work. `observe`
+is the state-transition hook (the ball is away, he has been beaten).
+
+---
+
+## Part 3 — finish "nothing is handed"
+
+⚠️ **OWNER'S RULE**: *each actor acts independently on its own perception; nothing is handed.*
+Done: blockers look for work and read teammates from motion (0.04 doubling per look); the QB
+reads his own pocket. Still blind:
+
+### 3.1 `RunRoute` perceives nothing
+A receiver runs a **scripted path**. He cannot work back to a scrambling quarterback, cannot see
+his own leverage, cannot sit down in a hole in zone. This is the biggest remaining perception
+gap and the one most visible on screen.
+
+### 3.2 Pursuit sees only the ball
+`PursueBall`, `LastLine`, `Contain` read `field.ballCarrier` and nothing else — no teammates, no
+angles being taken by others, so nine defenders can converge identically. `FillGap` sees one man.
+
+### 3.3 Coordination is perceived, never declared
+⚠️ **SETTLED, do not re-litigate.** A shared "I have him" flag is a central assignment wearing a
+decentralised coat and needs an ordering within the tick that movement does not have. Read intent
+off **velocity**. It degrades honestly: at the snap nobody is moving, which is exactly why a
+pre-snap CALL is legitimate.
+
+---
+
+## Part 4 — retire what was replaced
+
+### 4.1 `field.resolveCarrier` still runs the pass
+A run is one unified model from snap to whistle; **a completion still hands off to the older,
+poorer movement model** for YAC (`initiative.py:964`). The unification is half done.
+
+### 4.2 Three features built and switched off
+- **`JAM_ENABLED = False`** — and it is **measurably load-bearing**: press coverage goes −2.70 to
+  −2.27 yards of deficit with it on. Off only because enabling it moved the break fixtures at the
+  same time. Needs a deliberate fixture pass, then on.
+- **`CONTAIN_ENABLED = False`** — correct, and dormant until the run has a perimeter (the ball
+  has never travelled wider than 7.2 yards; the corners align at 18).
+- **`LastLine`** — probably deletable. 25+ runs sit at 4.7% against a real 4.0% without it.
+
+---
+
+## Part 5 — calibration, LAST
+
+⚠️ **DO NOT FIT BEFORE PARTS 1-4 LAND.** This build has paid three times for tuning constants
+around a mechanism that was about to change: the kinematics fix invalidated every constant, the
+reaction clock invalidated them again, and drag plus the shed state invalidated the pass a day
+later. One fit, at the end.
+
+### 5.1 The consolidation fit
+Run and pass, legibility term live, larger samples. ⚠️ The legibility probe at 120 carries an arm
+is **too noisy to read** — it reported all four attributes non-monotonic where 800 carries shows
+two. Use ≥500 before believing a monotonicity flag.
+
+### 5.2 The five red assertions
+Four in coverage (the comeback carries the defender past by 0.10 yards where football wants 1-3 —
+mechanism present, an order of magnitude too weak) and one in the pocket.
+
+### 5.3 The 7-15 yard band
+**1.6% against a real 18%**, and the last structural hole. Diagnosed: the defence occupies one
+plane — every defender inside 3.4 yards of the line at the moment of decision, and the linebacker
+level with the ball at +1.48. `PursueBall`'s line-of-scrimmage rule is what flattens him into the
+front. **Needs a second-level objective that holds DEPTH rather than a boundary** — fill at 4-6
+yards, read, then close.
+
+---
+
+## Standing rules, so they are not re-derived
+
+⚠️ **MEASURE INSIDE THE LEAGUE'S OWN RANGE.** Blocking forced to 40 reports a 3.6x sensitivity
+that describes no real matchup; the pool spans 76-89.
+
+⚠️ **RAW DISTANCE IS THE WRONG METRIC FOR COVERAGE** — a corner at his cushion reads identically
+to one beaten by the same distance. Three separate measurements were distorted by this. Use
+`field_state.openness` (space beyond the cushion), or overrun for a comeback.
+
+⚠️ **CROSS-SECTIONAL MEDIANS OVER A COLLAPSING POPULATION ARE SURVIVORSHIP.** It produced a fake
+4.7-yard "quantisation gap" in the run. Measure within a carry.
+
+⚠️ **SAMPLE AT THE RATE THE THING FIRES.** The contest runs per SLICE; the `observer` hook fires
+per ROUND. Reading depth from the observer sampled every third event and produced a wrong
+diagnosis.
+
+⚠️ **THE FITTER'S VERDICT IS "DID THE HOLDOUT IMPROVE", NOT A TRAIN/HOLDOUT RATIO.** A ratio
+rejects a good fit whenever both errors are small.
+
+⚠️ **A CONSTANT USED AS A DATACLASS FIELD DEFAULT CANNOT BE FITTED** — captured at class
+definition, so every trial scores identically and it reads as "does not matter".

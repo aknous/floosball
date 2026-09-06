@@ -1,5 +1,9 @@
 # Initiative engine — handoff
 
+> ⚠️ **WHAT IS LEFT TO BUILD LIVES IN `docs/ENGINE_BUILD_PLAN.md`.** This file records what
+> happened and why; that one records what has not happened yet, in the order it should, with the
+> measurements that justify each item and the traps already paid for. Start there.
+
 Rewritten at a stop, 2026-09-02. Updated 2026-09-03 (sections 3b, 3d). Branch **`feature/pocket-checkpoints`**, ~100 commits
 ahead of `development`. Nothing on `development` or `main`. Working tree clean, all suites
 pass.
