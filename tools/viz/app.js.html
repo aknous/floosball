@@ -31,7 +31,7 @@ function windowFor(run){
 // ⚠️ IT IS A CORRECTNESS PROPERTY OF A VIEWER, NOT A POLISH ONE. The whole reason to draw a
 // play rather than read its numbers is to judge space by eye, and an anisotropic field makes
 // that judgement wrong in a way no amount of watching corrects for.
-const BODY_YD = 1.1;                       // field_state.BODY_RADIUS
+const BODY_YD = DATA.bodyYd ?? 0.5;        // injected from field_state.BODY_RADIUS
 let V=windowFor(RUNS[0]), SCALE=1, OX=0, OY=0;
 function fitScale(){
   const wYd=V.YMAX-V.YMIN, hYd=V.XMAX-V.XMIN;

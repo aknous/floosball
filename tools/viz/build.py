@@ -20,8 +20,13 @@ import os
 import subprocess
 import sys
 
+sys.path.insert(0, ROOT) if False else None
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
+
+
+sys.path.insert(0, ROOT)
 
 
 def runs():
@@ -51,7 +56,11 @@ def runs():
                               for s, a in f['actors'].items()}}
                        for f in p['frames']],
         })
-    return {'runs': out, 'hist': hist}
+    # ⚠️ THE BODY SIZE COMES FROM THE ENGINE, NOT A COPY IN THE PAGE. The viewer draws players
+    # at their real radius now, so a hardcoded duplicate is a constant that can go stale
+    # silently -- and it did, the moment `BODY_RADIUS` was corrected from 1.1 to 0.5.
+    import field_state as _fs
+    return {'runs': out, 'hist': hist, 'bodyYd': _fs.BODY_RADIUS}
 
 
 def build(out):

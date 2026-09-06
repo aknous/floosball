@@ -2344,7 +2344,25 @@ BLOCK_RATING = 80.0              # a nameless lineman, league average
 
 # How wide a body is for the purpose of getting past it. Two bodies closer than this leave
 # no lane between them.
-BODY_RADIUS = 1.1
+# ⚠️ IT WAS 1.1, WHICH IS A PLAYER SIX AND A HALF FEET WIDE. The offensive line aligns on
+# 2.2-yard splits, so at that radius every lineman's body exactly TOUCHED his neighbour's and
+# the front drew as one fused mass -- reported from the viewer as the linemen looking too close
+# together, which they were not: the men were the wrong size, not the spacing.
+#
+# ⚠️ IT ONLY BECAME VISIBLE ONCE THE DRAWING WAS HONEST. Bodies used to be drawn at a fixed
+# pixel size that had nothing to do with the constant, so a wrong body size could not be seen;
+# it surfaced the moment the viewer started rendering them at their stated radius. An error
+# nothing displays is an error nothing catches.
+#
+# ⚠️ AND IT IS LOAD-BEARING, so this is not only cosmetic. `dragOn` floors its reach at
+# `2 * BODY_RADIUS` on the principle that a body impedes you until you are past it, and the
+# pocket's bend distances are multiples of it. At 1.1 the floor was 2.2 and governed; at a real
+# body it is 1.0 and `DRAG_REACH` governs instead, which is the right way round -- drag should
+# reach a little PAST contact rather than being defined by it.
+#
+# Shoulders with pads are about 2.5 feet; 0.5 yards of radius is a three-foot-wide man, which
+# is generous for arms and remains half what this used to claim.
+BODY_RADIUS = 0.5
 
 # Past this far off the ball a rusher is second level, and the line does not account for
 # him — the back does.
