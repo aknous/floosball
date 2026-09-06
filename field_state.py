@@ -271,6 +271,13 @@ class RunRoute(Objective):
     brokeOn: Optional[int] = None
     tracking: bool = False
 
+    def pace(self, a, field):
+        """How long he has to get there -- the ball's own flight, while it is his."""
+        b = field.ball
+        if b is not None and b.to == a.slot and b.seconds > 0.0:
+            return b.seconds
+        return None
+
     def intent(self, a, field) -> str:
         b = field.ball
         if b is not None and b.to == a.slot:
@@ -1055,7 +1062,7 @@ class Actor:
         self.currentSpeed = value
 
     def moveToward(self, target: Tuple[float, float], fraction: float = 1.0,
-                   arrive: bool = True) -> float:
+                   arrive: bool = True, pace: float = None) -> float:
         """Step toward a point, accelerating and paying for any change of direction.
 
         ⚠️ HE DOES NOT START AT TOP SPEED and he does not turn for free. Both were true
@@ -1115,16 +1122,26 @@ class Actor:
             # d)` reproduced exactly, but as a limit the steering can see -- clamping the
             # displacement afterwards would let him carry velocity he never had room to use and
             # jitter around a landmark he is standing on.
-            # ⚠️ `arrive` IS THE DIFFERENCE BETWEEN STANDING ON A LANDMARK AND RUNNING THROUGH
-            # A POINT, rediscovered three times (`CarryTheBall`'s docstring, the held-target
-            # work, the ball phase). The plumbing is here; NOTHING TURNS IT OFF, and the reason
-            # is measured rather than assumed -- see `docs/ACTOR_MODEL.md`. Letting a receiver
-            # run through the catch point took completions 62.4 -> 42.3 and interceptions
-            # 2.07 -> 6.46, because without the clamp he reaches the spot EARLY and keeps
-            # going, so he is further from the ball at arrival than if he had waited. Catching
-            # in stride is a TIMING problem, not a braking one.
+            # ⚠️ `arrive` IS THE DIFFERENCE BETWEEN STANDING ON A LANDMARK AND RUNNING
+            # THROUGH A POINT, rediscovered three times (`CarryTheBall`'s docstring, the
+            # held-target work, the ball phase).
+            #
+            # ⚠️ AND TURNING IT OFF IS NOT THE ANSWER -- MEASURED. Letting a receiver run
+            # through the catch point took completions 62.4 -> 42.3 and interceptions
+            # 2.07 -> 6.46, because without a clamp he reaches the spot EARLY and keeps going,
+            # so he is FURTHER from the ball at arrival than if he had waited.
+            #
+            # ⚠️ THE CLAMP'S FAULT WAS ITS DEADLINE, NOT ITS EXISTENCE. `d / seconds` paces him
+            # to arrive within THIS TICK, which for a man already on the spot means a required
+            # speed of nearly zero -- so he braked to a stop and caught the ball standing
+            # still. `pace` is how long he actually has (the ball's remaining flight), so he
+            # throttles to the speed that puts him there ON TIME and arrives still moving.
+            # Owner, 2026-09-06: *"receivers need to preserve momentum as best they can, run
+            # through the catch and then head upfield."* That is a TIMING problem, and the ball
+            # is what makes it expressible -- it is the only target on the field that says when
+            # it will be there.
             if arrive:
-                cap = min(cap, d / seconds)
+                cap = min(cap, d / max(seconds, pace if pace else 0.0))
             dvx, dvy = ux * cap - self.vxs, uy * cap - self.vys
             n = _m.hypot(dvx, dvy)
             if n > 1e-9:
@@ -1263,6 +1280,21 @@ ROUTE_BACK_LATERAL = 0.40        # and he works back toward the boundary, not st
 BALL_SPEED_FLOOR = 16.0          # yards per second at armStrength 60
 BALL_SPEED_CEIL = 24.0           # ...and at 100
 BALL_ARC_PENALTY = 0.010         # extra seconds per yard, for the loft a deep ball needs
+# ⚠️ THE ARC IS NOT A SEPARATE DECISION, IT IS WHAT IS LEFT OVER. A quarterback who needs the
+# ball to take longer throws it higher; there is no second dial.
+#
+# ⚠️ AND HOW LONG IT CAN HANG IS BALLISTICS, NOT A CONSTANT. The first version invented a
+# "lofted ball speed" of 11 yd/s, which let a 45-yard throw hang **3.9 seconds** -- and hang
+# time is the defence's currency, so that alone took interceptions from 2.36 to 3.65 with the
+# anticipation model switched entirely off. A ball thrown to cover distance `d` maximises its
+# hang at a 45-degree launch, where T = sqrt(2) * sqrt(d / g); at 45 yards that is 2.9s, which
+# is what a real deep ball hangs. Past that he is not lofting it, he is punting it.
+GRAVITY_YPSS = 10.72             # 9.8 m/s^2 in yards
+
+
+def maxHangSeconds(d: float) -> float:
+    """The longest a throw covering `d` yards can stay up -- a 45-degree launch."""
+    return _m.sqrt(2.0) * _m.sqrt(max(0.5, d) / GRAVITY_YPSS)
 # ⚠️ HOW FAR A MAN CAN GET HIS HANDS IS `reach`, NOT A LEAGUE CONSTANT (owner, 2026-09-06:
 # "these outcomes should all be emergent from the physics we're implementing, not something we
 # have to hard code"). A single `CATCH_RADIUS` said every player in the league has the same
@@ -1273,6 +1305,53 @@ CATCH_RADIUS_FLOOR = 1.70        # yards of lateral extension at reach 60
 CATCH_RADIUS_CEIL = 2.45         # ...and at reach 100
 THROW_Z_CHEST = 1.2              # where a ball on the numbers arrives, in yards
 THROW_Z_MISS = 1.35              # how far off in height a miss goes, before the draw
+
+
+def timeToCover(a, d: float) -> float:
+    """How long this player needs to cover `d` yards from where he is, at the speed he is
+    already going. The exact inverse of `advance`, so the two cannot drift."""
+    d = max(0.0, d)
+    if d <= 1e-9:
+        return 0.0
+    v0 = max(0.0, float(getattr(a, 'currentSpeed', 0.0)))
+    top = max(0.1, a.topSpeed)
+    acc = accelerationOf(a.agility, a.power)
+    if v0 >= top or acc <= 0.0:
+        return d / top
+    tc = (top - v0) / acc                      # time to reach top speed
+    dc = v0 * tc + 0.5 * acc * tc * tc         # ...and the ground it takes
+    if d <= dc:
+        return (-v0 + _m.sqrt(max(0.0, v0 * v0 + 2.0 * acc * d))) / acc
+    return tc + (d - dc) / top
+
+
+def chooseFlight(passer, frm, aim, receiver) -> float:
+    """How hard the quarterback throws it, in seconds of flight.
+
+    ⚠️ HE HAD NO CHOICE AT ALL, and that is a decision the position is mostly made of (owner,
+    2026-09-06: *"the QB also needs to make a decision on how hard to throw the ball and
+    trajectory. the goal is to hit the receiver in stride, not make them stop or slow up to
+    catch it."*). `flightSeconds` derived the time from distance and arm strength alone, so
+    every throw was a fastball and `armStrength` set a rate rather than an option.
+
+    ⚠️ THE TARGET IS THE RECEIVER'S CLOCK, NOT THE BALL'S. He aims to have it arrive as the man
+    does -- so the ball speed follows from how long the RECEIVER needs, and the arc is whatever
+    is left over. Throwing it as hard as possible is only right when the receiver is already
+    late; any softer and he has to slow up, which is exactly the ball the pacing model now
+    makes him pay for.
+
+    ⚠️ AND A WEAK ARM IS A REAL CONSTRAINT RATHER THAN A PENALTY. If the fastest ball he owns
+    still arrives after the receiver, the throw is simply late and the defence gets the extra
+    time -- which is what a deep out costs a quarterback who cannot make it, without a rule
+    saying so.
+    """
+    dist = _field.distance(frm, aim)
+    fastest = flightSeconds(dist, getattr(passer, 'armStrength', 80.0))
+    slowest = maxHangSeconds(dist)
+    if receiver is None:
+        return fastest
+    need = timeToCover(receiver, _field.distance(receiver.pos, aim))
+    return max(fastest, min(slowest, need))
 
 
 def flightSeconds(airYards: float, armStrength: float = 80.0) -> float:
@@ -3173,13 +3252,19 @@ class FieldState:
             if a.shedding > 0.0:
                 share *= SHED_STRIDE
                 a.shedding = max(0.0, a.shedding - step)
-            wantArrive = True
-            if a.objective is not None and hasattr(a.objective, 'arrive'):
-                try:
-                    wantArrive = a.objective.arrive(a, self)
-                except Exception:
-                    wantArrive = True
-            a.moveToward(t, share * slice_ * a.jamShare, arrive=wantArrive)
+            wantArrive, wantPace = True, None
+            if a.objective is not None:
+                if hasattr(a.objective, 'arrive'):
+                    try:
+                        wantArrive = a.objective.arrive(a, self)
+                    except Exception:
+                        wantArrive = True
+                if hasattr(a.objective, 'pace'):
+                    try:
+                        wantPace = a.objective.pace(a, self)
+                    except Exception:
+                        wantPace = None
+            a.moveToward(t, share * slice_ * a.jamShare, arrive=wantArrive, pace=wantPace)
             a.x, a.y = clampToField(a.pos)
         self._engageLeadBlocks()
         if onStep is not None:

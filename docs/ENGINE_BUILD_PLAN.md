@@ -15,13 +15,13 @@ legibility wins*. `tools/fit.py`'s legibility term exists because of this ruling
 
 | | model | real | |
 |---|---|---|---|
-| run ypc | ~4.3 | 4.26 | ✓ |
-| 25+ runs | 4.7% | 4.0% | ✓ |
-| pressure % | 41.1 | 35 | high |
+| run ypc | 3.79 | 4.26 | light |
+| 25+ runs | 4.0% | 4.0% | ✓ |
+| pressure % | 40.0 | 35 | high |
 | sack % | 6.4 | 7.0 | ✓ |
-| completion % | 64.4 | 65 | ✓ |
-| INT % | 2.54 | 2.3 | ✓ |
-| YAC | 5.0 | 4.7 | ✓ |
+| completion % | 67.8 | 65 | ✓ |
+| INT % | 2.23 | 2.3 | ✓ |
+| **YAC** | **2.2** | **4.7** | **the seam (4.1)** |
 | **7-15 yd runs** | **1.6%** | **18%** | **the hole** |
 
 ⚠️ **THE PASSING GAME NOW RESOLVES FROM THE FIELD** (`FIELD_ARRIVAL = True`, 2026-09-06), and

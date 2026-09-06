@@ -1711,3 +1711,57 @@ had been fitted against frictionless movement.
 
 ⚠️ **This is the "do not fit before the mechanism settles" rule collecting again**, for the
 fourth time. The arrival dials are refitted against the new physics.
+
+
+---
+
+## 8. The quarterback gets a decision (2026-09-06)
+
+⚠️ **HE HAD NONE, AND IT IS MOST OF WHAT THE POSITION IS** (owner: *"the QB also needs to make
+a decision on how hard to throw the ball and trajectory. the goal is to hit the receiver in
+stride, not make them stop or slow up to catch it"*, and *"that's where arm strength and
+accuracy mean something. how hard to throw it, and where to throw it at -- anticipation of the
+receiver's route"*). `flightSeconds` derived the time from distance and arm strength alone, so
+every throw was a fastball.
+
+The two attributes now split cleanly:
+
+- **`armStrength` — how hard.** `chooseFlight` picks the ball speed that puts it there as the
+  RECEIVER arrives (`timeToCover`, the exact inverse of `advance`, so the passer's estimate is
+  the physics the receiver then runs). Short throws come out on a line, deep ones are lofted.
+  ⚠️ **The arc is not a second dial**, it is whatever is left over. And a weak arm is a
+  CONSTRAINT rather than a penalty: measured on a deep out (30 yards of air, 14 of route), an
+  arm of 98 hits him in stride and a 62 is **0.55s late** — with no rule saying so.
+- **`accuracy` — where.** It was a coin that scattered the ball 1.2-3.4 yards in a RANDOM
+  direction. That is not how a quarterback misses: he throws to where the man IS rather than
+  where he will be. ⚠️ **THAT MAKES THE MISS SYSTEMATIC, WHICH IS WHAT CONNECTS IT TO THE REST
+  OF THE MODEL** — under-anticipation puts the ball BEHIND the receiver, the one miss momentum
+  says he cannot run down and the one the trailing defender is standing in. A poor passer now
+  throws the interception the coverage model was already built to take.
+
+### ⚠️ THE LEAD AND THE FLIGHT ARE ONE QUESTION, AND SOLVING THEM SEPARATELY WAS THE BUG
+
+The aim point is *"where he will be in `secs`"* and the flight is *"how long to reach that
+point"*, so choosing the flight from a lead computed at a PROVISIONAL flight left the
+quarterback **leading his man for ~1.2s and throwing a ball that hangs 2.9s**. One refinement
+pass closes it: re-lead him for the flight actually chosen, then re-choose.
+
+⚠️ **THAT WAS THE WHOLE INTERCEPTION INFLATION, AND IT LOOKED LIKE A TUNING PROBLEM.** A sweep
+of the anticipation floor came back non-monotonic and every arm sat at 3.2-4.4% against a real
+2.3, which reads as "the anticipation model is too strong". It was not: with anticipation
+switched entirely OFF the rate was still 3.65. **Fixing the inconsistency took it to 2.23** with
+anticipation fully on. ⚠️ The tell was the flat arm — a parameter sweep whose worst and best
+arms differ by less than its noise is measuring something else.
+
+### ⚠️ AND AN INVENTED CONSTANT COST MORE THAN THE FEATURE GAINED
+
+`BALL_SPEED_LOFTED = 11.0` was made up, and it let a 45-yard throw hang **3.9 seconds**. Hang
+time is the defence's currency, so that alone took interceptions **2.36 → 3.65 with the
+anticipation model switched entirely OFF** — i.e. the sweep of the anticipation floor was
+measuring the wrong thing, and its flattest arm was the tell.
+
+Hang is ballistics: a throw covering `d` maximises it at a 45-degree launch,
+`T = sqrt(2) * sqrt(d / g)` — **2.90s at 45 yards**, which is what a real deep ball hangs.
+⚠️ Past a point the fastest ball an arm owns is already slower than a 45-degree lob (at 60
+yards, 3.60s against 3.35s), so there is no lofting decision left to make and it comes out a
+line drive. That falls out of `max(fastest, min(slowest, need))` rather than needing a rule.

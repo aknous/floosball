@@ -115,3 +115,74 @@ class EveryRoleSharesOneVerb(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TheQuarterbackDecidesHowHardToThrowIt(unittest.TestCase):
+    """⚠️ HE HAD NO CHOICE AT ALL, and that is a decision the position is mostly made of
+    (owner, 2026-09-06: *"the QB also needs to make a decision on how hard to throw the ball
+    and trajectory. the goal is to hit the receiver in stride, not make them stop or slow up to
+    catch it."*). `flightSeconds` derived the time from distance and arm strength alone, so
+    every throw was a fastball and `armStrength` set a rate rather than an option.
+    """
+
+    def _receiver(self, x, y, vx, vy, speed=85.0):
+        import field as _f
+        a = FS.Actor(slot='wr1', side=FS.OFFENSE, x=x, y=y, speed=speed, agility=80.0)
+        top = _f.yardsPerRound(speed) / _f.ROUND_SECONDS
+        a.currentSpeed = top
+        a.vxs, a.vys = vx * top, vy * top
+        return a
+
+    def _qb(self, arm=80.0):
+        return FS.Actor(slot='qb', side=FS.OFFENSE, x=0.0, y=0.0, armStrength=arm)
+
+    def testAShortThrowGoesOnALine(self):
+        r = self._receiver(10.0, 0.0, 1.0, 0.0)
+        fastest = FS.flightSeconds(14.0, 80.0)
+        self.assertAlmostEqual(FS.chooseFlight(self._qb(), (0.0, 0.0), (14.0, 0.0), r),
+                               fastest, delta=0.02)
+
+    def testADeepBallIsLoftedSoHeCanRunUnderIt(self):
+        """⚠️ THE ARC IS NOT A SECOND DIAL, it is what is left over when the receiver needs
+        longer than the fastest ball takes."""
+        r = self._receiver(10.0, 0.0, 1.0, 0.0)
+        fastest = FS.flightSeconds(45.0, 80.0)
+        self.assertGreater(FS.chooseFlight(self._qb(), (0.0, 0.0), (45.0, 0.0), r),
+                           fastest + 0.1)
+
+    def testAWeakArmIsLateOnTheDeepOut(self):
+        """The throw where the ball travels far and the route does not -- which is what a weak
+        arm actually costs a quarterback, with no rule saying so."""
+        r = self._receiver(20.0, 8.0, 0.0, 1.0)
+        need = FS.timeToCover(r, 14.0)
+        weak = FS.chooseFlight(self._qb(62.0), (0.0, 0.0), (20.0, 22.0), r)
+        strong = FS.chooseFlight(self._qb(98.0), (0.0, 0.0), (20.0, 22.0), r)
+        self.assertGreater(weak, strong, 'arm strength buys nothing on the throw it should')
+        self.assertGreater(weak, need, 'the weak arm was not late')
+
+    def testTimeToCoverInvertsAdvance(self):
+        """⚠️ THE TWO MUST NOT DRIFT -- the quarterback's estimate of when the receiver gets
+        there has to be the same physics the receiver then runs."""
+        r = self._receiver(0.0, 0.0, 1.0, 0.0)
+        for d in (3.0, 9.0, 25.0):
+            t = FS.timeToCover(r, d)
+            covered, _v = FS.advance(r.currentSpeed,
+                                     FS.accelerationOf(r.agility, r.power), r.topSpeed, t)
+            self.assertAlmostEqual(covered, d, delta=0.05)
+
+    def testHangTimeIsBallistic(self):
+        """⚠️ THE FIRST VERSION INVENTED A "LOFTED BALL SPEED" and it cost real accuracy: at
+        11 yd/s a 45-yard throw hung **3.9 seconds**, and hang time is the defence's currency,
+        so that alone took interceptions 2.36 -> 3.65 with the anticipation model switched
+        entirely OFF. A ball maximises its hang at a 45-degree launch."""
+        self.assertAlmostEqual(FS.maxHangSeconds(45.0), 2.90, delta=0.06)
+        self.assertLess(FS.maxHangSeconds(20.0), FS.maxHangSeconds(45.0))
+
+    def testAtTheLimitOfTheArmItIsALineDriveNotALob(self):
+        """Past a point the fastest ball he owns is already slower than a 45-degree lob, so
+        there is no lofting decision left to make."""
+        r = self._receiver(10.0, 0.0, 1.0, 0.0)
+        far = 60.0
+        self.assertGreater(FS.flightSeconds(far, 80.0), FS.maxHangSeconds(far))
+        self.assertAlmostEqual(FS.chooseFlight(self._qb(), (0.0, 0.0), (far, 0.0), r),
+                               FS.flightSeconds(far, 80.0), delta=0.02)

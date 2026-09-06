@@ -152,6 +152,11 @@ DISRUPT_YARDS = 2.899
 # ~2.7 yard average the same NUMBER meant something far stricter, and he held the ball,
 # got pressured and forced instead. Move the two together or the read and the throw stop
 # describing the same football.
+# ⚠️ HOW MUCH OF THE LEAD A QUARTERBACK WITH NO ANTICIPATION AT ALL STILL GETS. Not zero --
+# throwing at a sprinting receiver's back is not a throw anybody makes -- but low enough that
+# a poor passer's ball is habitually behind the man.
+ANTICIPATION_FLOOR = 0.82
+
 DEFAULT_THROW_BAR = 46.572
 # ⚠️ THE QUARTERBACK WORKS A PROGRESSION, HE DOES NOT SURVEY THE FIELD. Reading every
 # receiver and throwing to the most open one is the maximum of N draws, and the maximum of
@@ -975,7 +980,7 @@ def _resolveThrow(state, receiver, openness, rng):
     fld = state.field
     rcv = fld.get(receiver['slot'])
     arm = qb.get('armStrength', qb.get('accuracy', 80.0))
-    secs = _fs.flightSeconds(air, arm)
+    secs = _fs.flightSeconds(air, arm)      # provisional: the aim point needs a flight time
     onTarget = rng.random() < _cov.onTargetChance(
         qb.get('accuracy', 80.0), air, state.forced, duressSkill=qb.get('poise', 80.0))
     miss = 0.0 if onTarget else (1.2 + rng.random() * 2.2)
@@ -1014,6 +1019,46 @@ def _resolveThrow(state, receiver, openness, rng):
         n = _math.hypot(dx, dy)
         if n > reach and n > 1e-6:
             aimX, aimY = rcv.x + dx / n * reach, rcv.y + dy / n * reach
+        # ⚠️ `accuracy` IS ANTICIPATION, NOT A SCATTER CIRCLE (owner, 2026-09-06: *"arm
+        # strength and accuracy mean something. how hard to throw it, and where to throw it
+        # at -- anticipation of the receiver's route"*). It used to be a coin that either left
+        # the ball on the spot or displaced it a uniform 1.2-3.4 yards in a RANDOM direction,
+        # which is not how a quarterback misses: he misses by throwing to where the man IS
+        # rather than where he will be.
+        #
+        # ⚠️ AND THAT MAKES THE MISS SYSTEMATIC, WHICH IS WHAT CONNECTS IT TO EVERYTHING ELSE.
+        # Under-anticipation puts the ball BEHIND the receiver -- the one miss momentum says he
+        # cannot run down, and the one the trailing defender is standing in. A poor passer now
+        # throws the interception the coverage model was already built to take, instead of
+        # scattering harmlessly in a circle.
+        anticip = max(0.0, min(1.0, (qb.get('accuracy', 80.0) - 60.0) / 40.0))
+        aimX = rcv.x + (aimX - rcv.x) * (ANTICIPATION_FLOOR + (1.0 - ANTICIPATION_FLOOR) * anticip)
+        aimY = rcv.y + (aimY - rcv.y) * (ANTICIPATION_FLOOR + (1.0 - ANTICIPATION_FLOOR) * anticip)
+        # ⚠️ AND HOW HARD HE THROWS IT FOLLOWS FROM THE AIM, so it is decided here rather than
+        # at the top: the ball speed that puts it there as the RECEIVER arrives.
+        #
+        # ⚠️ THE LEAD AND THE FLIGHT ARE THE SAME QUESTION AND MUST BE SOLVED TOGETHER. The
+        # aim point is "where he will be in `secs`" and the flight is "how long to reach that
+        # point" -- so choosing the flight from a lead computed at a PROVISIONAL flight leaves
+        # the quarterback leading his man for one duration and throwing a ball that takes
+        # another. Measured, deep balls were led for ~1.2s and thrown to hang 2.9s. One
+        # refinement pass closes it: re-lead him for the flight actually chosen.
+        passer = fld.get('qb')
+        frm = (passer.x, passer.y) if passer is not None else (fld.los, 0.0)
+        for _ in range(2):
+            secs = _fs.chooseFlight(passer, frm, (aimX, aimY), rcv)
+            reFlight = max(1, int(round(secs / _field.ROUND_SECONDS)))
+            reLead = _routeTarget(fld, receiver, state.round + reFlight)
+            if reLead is None:
+                break
+            rx, ry = reLead
+            span = (_field.yardsPerRound(rcv.speed) / _field.ROUND_SECONDS) * secs
+            dx2, dy2 = rx - rcv.x, ry - rcv.y
+            n2 = _math.hypot(dx2, dy2)
+            if n2 > span and n2 > 1e-6:
+                rx, ry = rcv.x + dx2 / n2 * span, rcv.y + dy2 / n2 * span
+            pull = ANTICIPATION_FLOOR + (1.0 - ANTICIPATION_FLOOR) * anticip
+            aimX, aimY = rcv.x + (rx - rcv.x) * pull, rcv.y + (ry - rcv.y) * pull
     fld.throw('qb', receiver['slot'],
               (aimX + miss * _math.cos(ang), aimY + miss * _math.sin(ang)), secs, z=ballZ)
     state.flight = max(1, int(round(secs / _field.ROUND_SECONDS)))

@@ -187,3 +187,50 @@ class OutcomesComeFromGeometry(unittest.TestCase):
         dR = FS._field.distance(wr.pos, f.ball.at)
         dD = FS._field.distance(cb.pos, f.ball.at)
         self.assertLess(dD, dR, 'the trailing corner is not closer to a ball thrown behind')
+
+
+class HeCatchesItInStride(unittest.TestCase):
+    """⚠️ OWNER, 2026-09-06: *"receivers need to preserve momentum as best they can, run
+    through the catch and then head upfield for YAC."*
+
+    ⚠️ THE FIRST ATTEMPT AT THIS TURNED THE ARRIVE CLAMP OFF AND MEASURED BADLY -- completions
+    62.4 -> 42.3, interceptions 2.07 -> 6.46 -- because without a clamp he reaches the spot
+    EARLY and keeps going, ending FURTHER from the ball than if he had waited.
+
+    ⚠️ THE CLAMP'S FAULT WAS ITS DEADLINE, NOT ITS EXISTENCE. `d / seconds` paced him to arrive
+    within THIS TICK, so a man already on the spot needed a speed of nearly zero and braked to
+    a stop. The ball is the only target on the field that says WHEN it will be there, and that
+    is what makes the timing expressible.
+    """
+
+    def _catch(self, landing, flight=1.0, sp=85.0):
+        f = FS.FieldState(lineOfScrimmage=0.0)
+        a, top = _runner(speed=sp)
+        f.actors['wr1'] = a
+        f.ball = FS.BallInAir(frm='qb', to='wr1', at=(landing, 0.0), seconds=flight)
+        dt = flight / 12.0
+        for _ in range(12):
+            t = FS.playTheBall(a, f, mine=True)
+            if t:
+                a.moveToward(t, dt / _f.ROUND_SECONDS, arrive=True,
+                             pace=max(f.ball.seconds, 1e-6))
+            f.ball.seconds -= dt
+        return FS._field.distance(a.pos, f.ball.at), a.currentSpeed, top
+
+    def testABallOnTheMoneyIsCaughtAtFullSpeed(self):
+        top = _f.yardsPerRound(85.0) / _f.ROUND_SECONDS
+        gap, speed, top = self._catch(top)
+        self.assertLess(gap, 0.5, 'he did not get there')
+        self.assertGreater(speed / top, 0.9, 'he braked into a catch he was running onto')
+
+    def testHeThrottlesForAShortOneRatherThanOverrunIt(self):
+        _gap, fast, top = self._catch(_f.yardsPerRound(85.0) / _f.ROUND_SECONDS)
+        gap, slow, _top = self._catch(4.0)
+        self.assertLess(slow, fast, 'he ran through a ball thrown short of him')
+        self.assertLess(gap, 0.5, 'throttling cost him the ball')
+
+    def testTheObjectiveIsWhatKnowsTheDeadline(self):
+        """It is a `pace` on the objective, not a special case in the mover -- the movement
+        model cannot know that this particular target arrives at a particular time."""
+        r = FS.RunRoute.__dict__.get('pace')
+        self.assertIsNotNone(r, 'RunRoute no longer declares its deadline')
