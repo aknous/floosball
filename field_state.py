@@ -798,6 +798,58 @@ PURSUIT_TRAIL_YARDS = 2.2        # ...and how far behind it the cutback man play
 PURSUIT_OWNER_MARGIN = 0.85      # you own a side if your angle beats the next man by this much
 
 
+def interceptWhen(a, mark, horizon=6.0):
+    """Seconds until `a` can be at a point `mark` will also be at — or None.
+
+    ⚠️ THE SOLVER AND THE LEGS WERE TWO DIFFERENT MOVEMENT MODELS (owner, 2026-09-06: *"are we
+    not using the same calculation for the runner and the defender using their speed to move
+    through the field?"*). `field.interceptTime` solves |C + Vt - P| = s·t with **s flat at top
+    speed from the first instant**, while `moveToward` accelerates: a defender at speed 85
+    covers **1.42, 3.56, 5.70** yards in his first three rounds where the solver assumed 6.75
+    every one of them. He planned 20.25 yards and delivered 10.68, so he was **ten yards short
+    of his own plan** at exactly the moment the intercept was supposed to happen.
+
+    ⚠️ THAT IS WHY PURSUIT NEEDED ~40 YARDS TO RUN A BACK DOWN. It was not too slow; it was
+    aiming at points its own body could not reach, and only once everybody was at terminal
+    velocity did plan and execution agree.
+
+    ⚠️ AND IT DISSOLVES THE UNIT TRAP RATHER THAN PATCHING IT. Everything here is SECONDS and
+    yards-per-second: `currentSpeed`, `vxs`, `advance`. The old call needed the carrier in
+    yards per ROUND while `vx` was per slice and `vxs` per second, and this file has now shipped
+    all three spellings — each one plausible at the call site, none of them checkable.
+
+    Bisection rather than a closed form: reachable distance under `advance` is monotonic in `t`,
+    so the earliest crossing is well defined, and it costs ~20 evaluations of arithmetic.
+    """
+    accel = accelerationOf(a.agility, a.power)
+    top = max(0.1, a.topSpeed)
+    v0 = max(0.0, min(top, a.currentSpeed))
+    vx, vy = mark.vxs, mark.vys
+
+    def gap(t):
+        return advance(v0, accel, top, t)[0] - _field.distance(
+            a.pos, (mark.x + vx * t, mark.y + vy * t))
+
+    if gap(horizon) < 0.0:
+        return None                      # ⚠️ he cannot get there at any angle in this window
+    lo, hi = 0.0, horizon
+    for _ in range(22):
+        mid = 0.5 * (lo + hi)
+        if gap(mid) < 0.0:
+            lo = mid
+        else:
+            hi = mid
+    return hi
+
+
+def interceptSpot(a, mark, horizon=6.0):
+    """Where to run — the earliest point he can actually get to. None when there is none."""
+    t = interceptWhen(a, mark, horizon)
+    if t is None:
+        return None
+    return (mark.x + mark.vxs * t, mark.y + mark.vys * t)
+
+
 def _pursuers(field, a):
     """Everyone else on his side actually chasing the ball."""
     return [d for d in field.side(a.side)
@@ -855,6 +907,22 @@ class PursueBall(Objective):
     the league either stuffed the back or housed him: stuffs 23-67%, twenty-plus-yard runs
     7-57%, p90 at the full length of the drawn field. Nothing caught anybody in space.
 
+    ⚠️ AND IT IS IN YARDS PER **ROUND**, WHICH IS A THIRD TIME UNIT (fixed 2026-09-06).
+    `interceptTime` converts the chaser with `yardsPerRound`, so the carrier's velocity must be
+    per round too -- and this file has now handed it all three:
+
+      * `mark.vx`  -- per SLICE, a THIRD of a round. The carrier read as far too slow, so the
+        intercept was too easy. That was the original bug.
+      * `mark.vxs` -- per SECOND, 1.33x a round. Fixing the first overshot into the second, so
+        the carrier read 33% too FAST, the quadratic found no solution far more often, and
+        every pursuer dropped into a footrace he could not win. **That is why a defender needed
+        ~40 yards to run a back down when football does it in 15-25.**
+      * `vxs * ROUND_SECONDS` -- correct.
+
+    ⚠️ THE UNITS ARE INVISIBLE AT THE CALL SITE and all three read plausibly. `moveToward`'s
+    own comment warns that `vx`/`vy` are a displacement rather than a velocity; it does not say
+    which velocity, and there are two.
+
     ⚠️ `interceptTime` ALREADY ANSWERS IT and lived in the other movement model, which is
     the one thing that model did better than this one. It solves |C + Vt - P| = st for the
     earliest moment a chaser can reach a point the carrier will ALSO reach, so a slower
@@ -877,11 +945,10 @@ class PursueBall(Objective):
             return None
         mark = field.actors[who]
         mx, my = at(who)
-        p = _field.interceptPoint((a.x, a.y), a.speed, (mx, my),
-                                  (mark.vxs, mark.vys), mark.speed)
+        p = interceptSpot(a, mark)
         if p is None:
-            p = (mx + mark.vxs * ANTICIPATION_FRACTION,
-                 my + mark.vys * ANTICIPATION_FRACTION)
+            p = (mx + mark.vxs * _field.ROUND_SECONDS * ANTICIPATION_FRACTION,
+                 my + mark.vys * _field.ROUND_SECONDS * ANTICIPATION_FRACTION)
         # ⚠️ HE DOES NOT RUN HIMSELF INTO THE BACKFIELD, and that is a coaching rule before
         # it is a model. A second-level defender flows to the ball and meets it AT the line;
         # crossing before the ball does is how a linebacker takes himself out of the play,
@@ -964,11 +1031,10 @@ class LastLine(Objective):
         # play is not a defender, it is a spectator -- and holding it RELATIVE to a carrier
         # who keeps coming means he retreats forever and never makes a tackle.
         if (a.x - mx) <= self.reach():
-            p = _field.interceptPoint((a.x, a.y), a.speed, (mx, my),
-                                      (mark.vxs, mark.vys), mark.speed)
+            p = interceptSpot(a, mark)
             if p is None:
-                p = (mx + mark.vxs * ANTICIPATION_FRACTION,
-                     my + mark.vys * ANTICIPATION_FRACTION)
+                p = (mx + mark.vxs * _field.ROUND_SECONDS * ANTICIPATION_FRACTION,
+                     my + mark.vys * _field.ROUND_SECONDS * ANTICIPATION_FRACTION)
             return p
         # Until then he mirrors the ball laterally and gives up no ground.
         return (a.x, my)
@@ -1048,11 +1114,10 @@ class Contain(Objective):
         sgn = 1.0 if a.y >= 0.0 else -1.0
         if self.beaten or (my - a.y) * sgn > 0.0:
             self.beaten = True
-            p = _field.interceptPoint((a.x, a.y), a.speed, (mx, my),
-                                      (mark.vxs, mark.vys), mark.speed)
+            p = interceptSpot(a, mark)
             if p is None:
-                p = (mx + mark.vxs * ANTICIPATION_FRACTION,
-                     my + mark.vys * ANTICIPATION_FRACTION)
+                p = (mx + mark.vxs * _field.ROUND_SECONDS * ANTICIPATION_FRACTION,
+                     my + mark.vys * _field.ROUND_SECONDS * ANTICIPATION_FRACTION)
             return p
         y = my + sgn * self.leverage
         y = max(-FIELD_HALF_WIDTH + 1.0, min(FIELD_HALF_WIDTH - 1.0, y))

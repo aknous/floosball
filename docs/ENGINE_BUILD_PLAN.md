@@ -337,7 +337,23 @@ data agrees.** Over 3,000 carries the 12+ yardages are 12.1, 12.3 … 14.8, then
 fix and carried forward into a paragraph about the current build without re-running it — the
 same error as quoting the wrong block-decay sweep.
 
-⚠️ **THE REAL DEFECT IS THAT PURSUIT NEEDS ~40 YARDS TO CLOSE.** Catches land at 12-15 (the
+⚠️ **FOUND IT: THE PLAN AND THE LEGS WERE TWO MOVEMENT MODELS** (owner: *"are we not using the
+same calculation for the runner and the defender using their speed to move through the
+field?"*). A defender MOVES through `moveToward`, which accelerates him; he PLANNED through
+`field.interceptTime`, which assumed **flat top speed from the first instant**. At speed 85 he
+covers **1.42, 3.56, 5.70** yards in his first three rounds against the solver's assumed 6.75
+each — he planned 20.25 and delivered 10.68, **ten yards short of his own plan** exactly when
+the intercept was due. `interceptWhen` / `interceptSpot` now bisect against `advance`, the same
+kinematics he runs, and a defender starting from a walk correctly cannot make a catch he could
+make at full stride. Measured: ypc 6.26 → 5.49, 25+ **5.3% → 4.1%** (real 4.0), top-4% share of
+positive yards 60% → 53%.
+
+⚠️ **AND IT DISSOLVES THE UNIT TRAP INSTEAD OF PATCHING IT.** The solver takes ACTORS and reads
+`vxs`/`currentSpeed` itself, so there is no round-versus-second conversion left. This file had
+shipped the carrier's velocity in all three spellings — per slice, per second, per round — each
+plausible at the call site and none checkable.
+
+⚠️ **THE OLD SYMPTOM WAS THAT PURSUIT NEEDED ~40 YARDS TO CLOSE.** Catches land at 12-15 (the
 safety, 13 of 19) and then not again until 42+. Real football runs a back down at **15-25**, so
 the chase is too SLOW to close, not absent. That is a speed-and-angle calibration in pursuit,
 not a missing behaviour, and it is why the 15-25 band reads 0.0% while 25+ is roughly on target.

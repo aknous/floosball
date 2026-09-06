@@ -108,3 +108,63 @@ class ItIsPerceivedNotDeclared(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ThePlanAndTheLegsAreOneModel(unittest.TestCase):
+    """⚠️ THEY WERE TWO (owner, 2026-09-06: *"are we not using the same calculation for the
+    runner and the defender using their speed to move through the field?"*).
+
+    A defender MOVES through `moveToward`, which accelerates him from his current speed. He
+    PLANNED through `field.interceptTime`, which assumed flat top speed from the first instant.
+    At speed 85 he covers 1.42, 3.56, 5.70 yards in his first three rounds where the solver
+    assumed 6.75 in every one — so he planned 20.25 yards, delivered 10.68, and was **ten yards
+    short of his own plan** at exactly the moment the intercept was supposed to happen.
+
+    ⚠️ THAT is why pursuit needed ~40 yards to run a back down. Not too slow: aiming at points
+    its own body could not reach.
+    """
+
+    def _pair(self, dx, dy, dsp=90.0, rsp=85.0, atSpeed=1.0):
+        d = FS.Actor(slot='cb1', side=FS.DEFENSE, x=dx, y=dy, speed=dsp, agility=80.0)
+        d.currentSpeed = atSpeed * d.topSpeed
+        rb = FS.Actor(slot='rb', side=FS.OFFENSE, x=10.0, y=0.0, speed=rsp)
+        rb.vxs, rb.vys = rb.topSpeed, 0.0
+        return d, rb
+
+    def testAStandingDefenderCannotMakeACatchHeCouldMakeAtSpeed(self):
+        """The whole point: acceleration is real, so a man who has not started running has a
+        genuinely worse angle than the same man at full stride."""
+        d, rb = self._pair(5.0, 4.0, dsp=98.0, rsp=80.0, atSpeed=1.0)
+        self.assertIsNotNone(FS.interceptWhen(d, rb))
+        slow, rb2 = self._pair(5.0, 4.0, dsp=98.0, rsp=80.0, atSpeed=0.2)
+        self.assertIsNone(FS.interceptWhen(slow, rb2), 'acceleration is not being paid for')
+
+    def testTheAnswerAgreesWithWhatHeCanActuallyRun(self):
+        """⚠️ THE ASSERTION THAT MATTERS: solve for the intercept, then run the SAME kinematics
+        for that long and check he is really there. Any future solver that drifts from
+        `advance` fails this."""
+        d, rb = self._pair(14.0, 7.0)
+        t = FS.interceptWhen(d, rb)
+        self.assertIsNotNone(t)
+        covered, _v = FS.advance(d.currentSpeed,
+                                 FS.accelerationOf(d.agility, d.power), d.topSpeed, t)
+        spot = FS.interceptSpot(d, rb)
+        need = FS._field.distance(d.pos, spot)
+        self.assertAlmostEqual(covered, need, delta=0.25,
+                               msg='the plan asks for ground the legs do not cover')
+
+    def testNoSolutionIsHonestRatherThanOptimistic(self):
+        """A corner 10 yards wide and barely faster genuinely cannot cut him off — the old flat
+        model said he could."""
+        d, rb = self._pair(10.0, 10.0, dsp=86.0, rsp=85.0)
+        self.assertIsNone(FS.interceptWhen(d, rb))
+
+    def testItIsAllSecondsWithNoRoundConversion(self):
+        """⚠️ THIS FILE HAS SHIPPED THE CARRIER'S VELOCITY IN ALL THREE UNITS — per slice
+        (`vx`), per second (`vxs`) and per round — each plausible at the call site and none
+        checkable. The solver takes actors and reads `vxs`/`currentSpeed` itself, so there is
+        no conversion left to get wrong."""
+        import inspect
+        src = inspect.getsource(FS.interceptWhen) + inspect.getsource(FS.interceptSpot)
+        self.assertNotIn('ROUND_SECONDS', src)
+        self.assertNotIn('yardsPerRound', src)
