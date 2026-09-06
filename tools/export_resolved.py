@@ -21,6 +21,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import initiative as I
+import field as F
 import field_state as fs
 import rush as _rush
 
@@ -69,6 +70,44 @@ def capture(name, concept, defense, offense, depth=5.0, seed=3):
 # `observer(field, 'tick')` where the pass calls `observer(state, label)`, because a carry
 # has no throw to describe -- everything worth seeing is already on the field. Frames come
 # out in the same shape either way so one viewer renders both.
+def captureRunRecorded(name, offense, defense, gap, seed=3):
+    """A carry as a RECORDED TRAJECTORY, which is what the site will actually play back.
+
+    ⚠️ THE VIEWER MUST READ A RECORD, NOT RE-RUN THE SIMULATION. `captureRun` below watches a
+    live play through the observer and re-derives frames from it, which is fine for a
+    development viewer and wrong for a product: tune one constant and every game ever played
+    re-renders differently. This project already has that scar in the darts `format_state` bug.
+
+    ⚠️ AND IT SAMPLES AT THE RATE THE PHYSICS RUNS. The observer fires once a round (0.75s);
+    the recorder rides `onStep` and fires per slice, so a drawn carry has three times the
+    frames and no gaps for a body to cross between.
+    """
+    import random
+    from trajectory import Recorder, decode
+    rec = Recorder(hz=fs.MOVEMENT_SUBSTEPS / F.ROUND_SECONDS)
+    out = I.resolveRun(offense, defense, gap=gap, rng=random.Random(seed), recorder=rec)
+    payload = rec.payload()
+    positions = decode(payload)
+    los = payload['los'] or 0.0
+    byFrame = {}
+    for e in payload['events']:
+        byFrame.setdefault(e['t'], []).append(e)
+    frames = []
+    for i, row in enumerate(positions):
+        frames.append({
+            'label': f'{i / max(1e-9, payload["hz"]):.2f}s',
+            'ball': None, 'outcome': None, 'lane': None, 'stride': None,
+            'events': byFrame.get(i, []),
+            'actors': {s: {'x': round(x - los, 2), 'y': round(y, 2),
+                           'side': 'off' if s in fs.OFFENSE_ALIGNMENT else 'def',
+                           'job': None, 'assignment': None, 'engagedWith': None,
+                           'anon': s in fs.ANONYMOUS, 'hasBall': s == 'rb'}
+                       for s, (x, y) in row.items()},
+        })
+    return {'name': name, 'los': 0.0, 'result': out, 'frames': frames,
+            'kind': 'run', 'recorded': True}
+
+
 def captureRun(name, offense, defense, gap, seed=3):
     import random
     frames = []
@@ -226,7 +265,10 @@ if __name__ == '__main__':
     hist, picks = sampleRunsByBand(_rr)
     for band, seed, gap in picks:
         off, dfn = _oneRoster(_rr, seed)
-        p = captureRun(f'{band}', off, dfn, gap, seed=seed + 1)
+        # ⚠️ THE RECORDED PATH, NOT THE LIVE ONE. What the site plays back has to be a
+        # RECORD -- re-running the sim for replay means every game re-renders differently the
+        # moment a constant moves.
+        p = captureRunRecorded(f'{band}', off, dfn, gap, seed=seed + 1)
         p['band'] = band
         out.append(p)
     print(json.dumps({'plays': out, 'hist': hist}, separators=(',', ':')))

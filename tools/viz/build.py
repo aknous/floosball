@@ -45,6 +45,7 @@ def runs():
             'after': round(r.get('afterContact') or 0, 2),
             'by': r.get('tackledBy'), 'moves': r.get('moves') or [],
             'frames': [{'t': f['label'], 'lane': f['lane'], 'stride': f['stride'],
+                        'ev': f.get('events') or [],
                         'a': {s: [a['x'], a['y'], a['side'][0], 1 if a['anon'] else 0,
                                   a['engagedWith'] or '', a['job'] or '']
                               for s, a in f['actors'].items()}}

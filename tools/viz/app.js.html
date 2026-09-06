@@ -95,11 +95,37 @@ function draw(){
     }
     svg.appendChild(g);
   }
+  renderEvents(run);
   renderTurns(run);
   renderResult(run);
   el('scrub').max = run.frames.length-1;
   el('scrub').value = turn;
   el('turnlabel').textContent = `turn ${turn+1} of ${run.frames.length}`;
+}
+
+// ⚠️ THE EVENTS ARE THE STORY, AND WITHOUT THEM A TRAJECTORY IS DOTS. Positions say where
+// everyone was; only the event log says that the tight end sealed his man on the fifth frame
+// and the back cut on the seventh. Everything up to the current frame is shown, so the panel
+// reads as a play unfolding rather than as a caption for one instant.
+function renderEvents(run){
+  const box=el('events'); if(!box) return;
+  box.textContent='';
+  const upto=Math.min(turn,run.frames.length-1);
+  let n=0;
+  for(let i=0;i<=upto;i++){
+    for(const e of (run.frames[i].ev||[])){
+      if(e.kind==='intent' && i<=1) continue;      // the snap formation, not a change
+      const d=document.createElement('div');
+      d.className='ev'+(i===upto?' now':'');
+      const extra=Object.entries(e).filter(([k])=>!['t','kind','who'].includes(k))
+                        .map(([k,v])=>k+'='+v).join(' ');
+      d.innerHTML=`<span class="et">${i}</span><span class="ek">${e.kind}</span>`+
+                  `<span class="ew">${e.who||''}</span><span class="ex">${extra}</span>`;
+      box.appendChild(d); n++;
+    }
+  }
+  if(!n) box.innerHTML='<div class="ev" style="opacity:.5">no events yet</div>';
+  box.scrollTop=box.scrollHeight;
 }
 
 function renderTurns(run){
