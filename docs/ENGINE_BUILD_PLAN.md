@@ -330,9 +330,22 @@ EMPTY, and there is now a spike at 6-8 (3.7% at 4-6, **12.9%** at 6-8) which is 
 arrival depth — a collision that happens the same way every time, the same class of artifact
 this file already warns about. One deep man creates a band AT HIS DEPTH and nothing past it.
 
-⚠️ **WHAT IS ACTUALLY MISSING IS BEING RUN DOWN FROM BEHIND.** Real 15-25 yard runs are a back
-who beat the last man and was caught by pursuit; this engine has no mechanism for it, which is
-why every escape is still a touchdown. That — not another depth layer — is the open item.
+⚠️ **"NO MECHANISM FOR BEING RUN DOWN FROM BEHIND" WAS WRONG — owner saw it happen and the
+data agrees.** Over 3,000 carries the 12+ yardages are 12.1, 12.3 … 14.8, then **42.5, 45.6,
+72.1**, 75.0. Those three are backs caught in the open field by pursuit, so `contestCarrier` and
+`PursueBall`'s footrace branch both work. ⚠️ The claim came from a probe run BEFORE the cushion
+fix and carried forward into a paragraph about the current build without re-running it — the
+same error as quoting the wrong block-decay sweep.
+
+⚠️ **THE REAL DEFECT IS THAT PURSUIT NEEDS ~40 YARDS TO CLOSE.** Catches land at 12-15 (the
+safety, 13 of 19) and then not again until 42+. Real football runs a back down at **15-25**, so
+the chase is too SLOW to close, not absent. That is a speed-and-angle calibration in pursuit,
+not a missing behaviour, and it is why the 15-25 band reads 0.0% while 25+ is roughly on target.
+
+⚠️ **AND `tackledBy` IS SET ON SOME 75.0 CARRIES** ("longest TACKLED carry: 75.0"), so a
+touchdown can be credited a tackler — presumably caught in the same slice it crosses. Any probe
+splitting on `tackledBy is None` is measuring that bookkeeping too, which is part of why the
+untackled count read so high.
 
 ---
 
