@@ -163,10 +163,20 @@ An objective wants one of two things from a target, and the movement model canno
 - **arrive** — stop ON the landmark. A blocker taking a spot, a zone defender at his drop.
 - **run through** — the point is on the way to somewhere. A receiver catching in stride.
 
-⚠️ **BRAKING INTO THE TARGET IS THE DEFAULT AND IT WAS WRONG FOR THE CATCH.** Under momentum
-the arrive clamp is expressed as a speed limit (`cap = min(cap, d / seconds)`), so it drove a
-receiver's speed to zero exactly as he reached the ball — **every catch was made standing
-still**, and yards after the catch measured 2.93 against a real 4.70.
+`Objective.arrive(a, field) -> bool`, default True. The plumbing exists; **nothing turns it
+off yet**.
 
-`Objective.arrive(a, field) -> bool`, default True. `RunRoute` returns False while the ball is
-his.
+⚠️ **AND THE OBVIOUS FIRST USE OF IT WAS WRONG — MEASURED, NOT ASSUMED.** Braking into the
+target looked plainly incorrect for a receiver catching in stride: under momentum the clamp is
+a speed limit (`cap = min(cap, d / seconds)`), so it drives his speed to zero exactly as he
+reaches the ball. Turning it off for the ball phase took **completions 62.4 → 42.3 and
+interceptions 2.07 → 6.46**, and did not even move yards after the catch (2.93 → 2.51, the
+thing it was supposed to fix).
+
+⚠️ **THE REASON IS THAT WITHOUT THE CLAMP HE ARRIVES EARLY AND KEEPS GOING**, so he is further
+from the ball when it lands than if he had simply waited on the spot. **Catching in stride is a
+TIMING problem, not a braking one** — he has to pace himself to be there as the ball is, which
+a pure steering behaviour cannot express. Do not reach for `arrive` to solve it.
+
+⚠️ **The YAC deficit has some other cause.** It survived this change untouched, so the
+standing-still diagnosis was simply wrong.

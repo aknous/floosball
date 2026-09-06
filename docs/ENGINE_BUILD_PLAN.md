@@ -167,7 +167,18 @@ pre-snap CALL is legitimate.
 
 ## Part 4 — retire what was replaced
 
-### 4.1 `field.resolveCarrier` still runs the pass
+### 4.1 `field.resolveCarrier` still runs the pass — AND IT IS WHERE THE YAC DEFICIT LIVES
+
+⚠️ **YAC READS 2.9 AGAINST A REAL 4.7, AND IT IS NOT THE ARRIVAL MODEL.** Chased to the wrong
+place twice — first blamed on receivers "standing still" at the catch (turning the arrive clamp
+off moved YAC 2.93 → 2.51 and took completions 62.4 → 42.3), then on the catch geometry. The
+cause is this handoff: a completion leaves the field model entirely and finishes in the older
+movement model, which momentum does not touch.
+
+⚠️ **THE TELL WAS THAT MOMENTUM MOVED IT AT ALL** — 5.11 → 2.87 — despite the YAC model being a
+separate world. It is not simulating momentum; it is being HANDED a receiver whose speed at the
+catch is now honest and low, and running him from there. So the number is a symptom of the
+seam, and no amount of tuning on either side of it will close the gap. Unify first.
 A run is one unified model from snap to whistle; **a completion still hands off to the older,
 poorer movement model** for YAC (`initiative.py:964`). The unification is half done.
 

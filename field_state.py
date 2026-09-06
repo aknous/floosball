@@ -271,11 +271,6 @@ class RunRoute(Objective):
     brokeOn: Optional[int] = None
     tracking: bool = False
 
-    def arrive(self, a, field) -> bool:
-        """He catches it in stride; he does not stop on it."""
-        b = field.ball
-        return not (b is not None and b.to == a.slot)
-
     def intent(self, a, field) -> str:
         b = field.ball
         if b is not None and b.to == a.slot:
@@ -1121,12 +1116,13 @@ class Actor:
             # displacement afterwards would let him carry velocity he never had room to use and
             # jitter around a landmark he is standing on.
             # ⚠️ `arrive` IS THE DIFFERENCE BETWEEN STANDING ON A LANDMARK AND RUNNING THROUGH
-            # A POINT, and it has now been rediscovered THREE times -- `CarryTheBall`'s
-            # docstring, the held-target work, and here. Braking into the target is right for a
-            # blocker taking a spot and WRONG for a receiver catching in stride: the clamp drove
-            # his speed to zero exactly as he reached the ball, so every catch was made standing
-            # still. Measured, that is most of why yards after the catch read 2.93 against a
-            # real 4.70.
+            # A POINT, rediscovered three times (`CarryTheBall`'s docstring, the held-target
+            # work, the ball phase). The plumbing is here; NOTHING TURNS IT OFF, and the reason
+            # is measured rather than assumed -- see `docs/ACTOR_MODEL.md`. Letting a receiver
+            # run through the catch point took completions 62.4 -> 42.3 and interceptions
+            # 2.07 -> 6.46, because without the clamp he reaches the spot EARLY and keeps
+            # going, so he is further from the ball at arrival than if he had waited. Catching
+            # in stride is a TIMING problem, not a braking one.
             if arrive:
                 cap = min(cap, d / seconds)
             dvx, dvy = ux * cap - self.vxs, uy * cap - self.vys
