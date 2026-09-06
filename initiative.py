@@ -664,6 +664,17 @@ def carryUntilDown(field, carrier, rng, maxTicks=40, recorder=None, observer=Non
         if got:
             tackledBy = got['by']
             break
+        # ⚠️ THERE WAS NO SIDELINE. `field_state.inBounds` was DEFINED AND CALLED BY NOBODY,
+        # so a run could only ever end two ways -- tackled, or a touchdown -- and that is the
+        # whole reason the 15-25 yard band measured 0.0% in every experiment (owner, 2026-09-06:
+        # *"in real football, most runs in the 15-25 band seem to be where the runner bounces
+        # out to the sideline and gets pushed out of bounds"*). A carrier who beat the front
+        # had no third way for the play to stop, so every escape ran to the end zone.
+        if not _fs.inBounds(rb.pos):
+            rb.x, rb.y = _fs.clampToField(rb.pos)
+            if recorder is not None:
+                recorder.mark('outOfBounds', carrier)
+            break
         if rb.x >= _fs.GOAL_LINE:
             break
 

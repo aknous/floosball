@@ -418,8 +418,30 @@ tackles for loss. **The constraint is BLOCKER count, not defender count.**
 which is a real bug — one defensive end aligns to the tight end, so the right side is open from
 +3.5 to +16. It cannot be added without a blocker to match it.
 
-⚠️ **STILL OPEN: the 15-25 band is 0.0% in EVERY arm of every experiment above.** No blocking
-fix, no drive, no defender count has ever produced a single 15-25 yard run.
+### 4. ⚠️ THE 15-25 BAND IS EMPTY BECAUSE A LONG RUN HAS ONLY TWO WAYS TO END
+
+Owner, 2026-09-06: *"in real football, most runs in the 15-25 band seem to be where the runner
+bounces out to the sideline and gets pushed out of bounds."* **There was no sideline.**
+`field_state.inBounds` was DEFINED AND CALLED BY NOBODY — its own docstring complains that a
+receiver could run at y=40 — so a carrier who beat the front could only be tackled or score.
+No third terminator, which is exactly the binary distribution measured all session.
+
+`carryUntilDown` checks it now. ⚠️ **AND IT FIRES 0 TIMES IN 600 RUNS, because the carrier
+never gets there:** measured, the ball's lateral position is p50 **2.2**, p90 4.6, max 9.3
+yards from centre against a sideline at **26.6**. The fix is correct and currently inert; it
+becomes live the moment a bounce exists.
+
+⚠️ **AND THE OBVIOUS KNOB FOR THAT IS DEAD CODE.** `DAYLIGHT_LANES` (±3.2) is read only by
+`daylightLane`, which **has no callers** — `CarryTheBall` steers through `steerCarrier` now.
+Widening it measured BYTE-IDENTICAL across ±3.2 / ±6.4 / ±12.0, which is the flat-sweep signal
+this file has now hit three times (`BODY_RADIUS`, the pass-vs-run block decay, this).
+
+⚠️ **SO THE BOUNCE IS A BEHAVIOUR, NOT A CONSTANT**, and the file already said so: *"a sweep or
+a toss is a different PLAY, not an emergent bounce."* `steerCarrier` CAN go wide (16 bins over
+the forward arc, already sideline-aware) — it does not, because once he clears the front the
+straight-ahead lane is clean and running straight is correct. A real bounce is a decision taken
+AT the line when the inside is stuffed. That is the run concept work, and it is now the single
+open structural item.
 
 ---
 
