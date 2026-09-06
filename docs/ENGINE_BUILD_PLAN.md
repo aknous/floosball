@@ -112,33 +112,38 @@ records — a replay must not re-simulate — and a fit cannot measure a moving 
 
 **Still to do in Part 2:** `desire` / `observe` remain unimplemented.
 
-## Part 2 (remaining detail)
+## Part 2 (remaining detail) — 2.1, 2.2, 2.3 DONE
 
-Contract in `docs/ACTOR_MODEL.md`. Implemented: `target` (16), `facing` (3), `intent` (2).
-**Not implemented at all: `desire` (0), `attempt` (0), `observe` (0).**
+Contract in `docs/ACTOR_MODEL.md`. Measured against the code 2026-09-06:
 
-### 2.1 An `Action` class with a duration
-**There is no `Action` class.** Actions-as-durations exists as exactly one hand-rolled case: the
-QB's escape via `PlayState.busyUntil`. A tackle, a catch, a jam and a throw all resolve
-instantly.
+| hook | built | note |
+|---|---|---|
+| `target` | **15/15** | |
+| `intent` | **15/15** | |
+| `facing` | 2/15 | `CoverMan`, `CoverZone` — the only two whose hips differ from their feet |
+| `pace` | 1/15 | `RunRoute`, and only the ball has a deadline to pace to |
+| `desire` | **0/15** | |
+| `attempt` | **0/15** | |
+| `observe` | **0/15** | |
 
-⚠️ Duration is what retires the turn order properly. Two overlapping actions both happen and the
-earlier one resolves earlier; an actor mid-action cannot start another. `ESCAPE_ROUNDS` is the
-working precedent.
+### 2.1 `Action` with a duration ✅ / 2.2 ball in flight ✅ / 2.3 the ball phases ✅
+`Action`, `FieldState.clock/actions/begin/busy`, `BallInAir`, `FieldState.throw`, and
+`playTheBall` shared by all four ball-playing roles. Interceptions are earned by whoever got
+there, not credited by lookup.
 
-### 2.2 Ball-in-flight on the field
-`field.ballCarrier` exists; **a ball in the air does not** — it lives only on `PlayState`. This
-blocks 2.3 and it blocks any defender doing anything about a throw.
+### 2.4 `desire` and `observe` — STILL THE REAL GAP
 
-### 2.3 `CoverMan`'s ball phases
-Owner's own spec for a corner: *cover the receiver, break up passes, optionally intercept, tackle
-after the catch.* Only the first is built. Interceptions are still a `_COVER_BY_RECEIVER` lookup
-— **credited to whoever was assigned, not earned by anything a defender does.**
+⚠️ **`arrive` GOT ITS PLUMBING AND ITS FIRST USE WAS WRONG — see `ACTOR_MODEL.md`.** The
+parameter exists on `moveToward` and **nothing turns it off**, because turning it off for the
+catch measured badly (completions 62.4 → 42.3). What replaced it is `pace`: the objective says
+how long it has, not whether to brake. `desire` as a general hook is still unbuilt.
 
-### 2.4 `desire` and `observe`
-`desire` carries the `arrive` flag (stop ON a landmark vs run THROUGH a lane) — ⚠️ **rediscovered
-twice already**, once in `CarryTheBall`'s docstring and once in the held-target work. `observe`
-is the state-transition hook (the ball is away, he has been beaten).
+⚠️ **`observe` IS 0/15 AND IT IS THE ONE THAT KEEPS GETTING FAKED.** Every state transition so
+far — the corner turning, the receiver tracking, the rusher chasing — is re-derived inside
+`target` on every call, because there is no hook that fires ON the change. That works and it is
+why nothing has forced the issue; the cost is that `intent` and `target` must each re-test the
+same condition, which is a drift this file has now paid for **three** times (the corner's break,
+the rusher's chase, and the feed narrating one thing while movement did another).
 
 ---
 
@@ -148,14 +153,20 @@ is the state-transition hook (the ball is away, he has been beaten).
 Done: blockers look for work and read teammates from motion (0.04 doubling per look); the QB
 reads his own pocket. Still blind:
 
-### 3.1 `RunRoute` perceives nothing
-A receiver runs a **scripted path**. He cannot work back to a scrambling quarterback, cannot see
-his own leverage, cannot sit down in a hole in zone. This is the biggest remaining perception
-gap and the one most visible on screen.
+### 3.1 `RunRoute` perceives nothing — EXCEPT THE BALL (partial)
+He now reads a throw and plays it (`playTheBall` + `pace`). Everything else is still a
+**scripted path**: he cannot work back to a scrambling quarterback, cannot see his own leverage,
+and cannot sit down in a hole in zone. Still the biggest remaining perception gap and the one
+most visible on screen.
 
 ### 3.2 Pursuit sees only the ball
 `PursueBall`, `LastLine`, `Contain` read `field.ballCarrier` and nothing else — no teammates, no
 angles being taken by others, so nine defenders can converge identically. `FillGap` sees one man.
+
+⚠️ **AND THIS IS NOW THE LIVE CONSTRAINT ON YAC**, not a tidy-up: with everyone converging on
+the throw (Part 4.1b), what they do NOT do is divide the field between them. Measured, either
+the corner gets him at once (median 1.9) or nobody does (mean 12.8). Nine men taking the same
+angle is what a missing middle looks like.
 
 ### 3.3 Coordination is perceived, never declared
 ⚠️ **SETTLED, do not re-litigate.** A shared "I have him" flag is a central assignment wearing a
@@ -205,9 +216,15 @@ completion 184 → 287, completions with no tackler at all 16% → 13%.
 | dl1-4 | ≈ −1.0 | 0% |
 
 ⚠️ **THE LINEBACKER AT THE LINE IS NOT A DEFECT** (owner: *"the 4 linemen are pass rushing.
-the linebacker might be as well"*). The positional mapping is **RB→LB**, so he is covering the
-running back — who is in the backfield. He is exactly where his man is. An earlier reading of
-this table called it a missing second level; it is not.
+the linebacker might be as well"*) — **and he is rushing, not covering.** Measured over 45,084
+defender-ticks with a ball up, `lb` is `RushPasser` on **100%** of them and covers nobody. ⚠️ An
+earlier note here claimed he was covering the running back per the RB→LB mapping; that was
+inferred from the mapping rather than checked, and it was wrong. Twice-corrected: it is also not
+a missing second level.
+
+⚠️ **THIS TABLE IS PRE-CONVERGE and the depths have moved** — since Part 4.1b the front releases
+downfield (dl p50 −1.0 → 1.2-3.1, de → 7.5) and the safety converges (18.1 → 14.4). Re-measure
+before quoting it.
 
 ⚠️ **IT IS THE 6-A-SIDE STRUCTURE.** Every defender is man-matched to an offensive player and
 `DEEP_HELP` is **one man**, so a receiver who beats his corner in the open field has genuinely
@@ -226,6 +243,28 @@ it is the pursuit angles of the three men who ARE free, not the count of men who
 - **`CONTAIN_ENABLED = False`** — correct, and dormant until the run has a perimeter (the ball
   has never travelled wider than 7.2 yards; the corners align at 18).
 - **`LastLine`** — probably deletable. 25+ runs sit at 4.7% against a real 4.0% without it.
+
+---
+
+## Where it stands, 2026-09-06 — WHAT IS LEFT TO BUILD
+
+Answering "is the plan complete before we start running things down": **no, three things.**
+
+| | state |
+|---|---|
+| Part 1 product path | ✅ done |
+| Part 2.1-2.3 actions / ball / ball phases | ✅ done |
+| **Part 2.4 `desire` + `observe`** | **0/15 — unbuilt** |
+| **Part 3.1 `RunRoute` perception** | **partial — reads the ball, nothing else** |
+| **Part 3.2 pursuit divides no field** | **unbuilt, and now the live YAC constraint** |
+| Part 4.1 one carrier model | ✅ done |
+| Part 4.2 jam / contain / LastLine | 3 flags still undecided |
+| Part 5 calibration | not started, and must stay last |
+
+⚠️ **3.2 IS THE ONE THAT BLOCKS TUNING.** The run's missing middle and the pass's all-or-nothing
+YAC are the same defect seen twice: everybody converges on the ball and nobody divides the field
+between them. Fitting constants around that would be the fourth time this build has tuned around
+a mechanism about to change.
 
 ---
 
@@ -249,12 +288,12 @@ mechanism present, an order of magnitude too weak) and one in the pocket.
 
 ⚠️ **MEDIAN CARRY 1.1 YARDS.** The missing 7-15 band and "ypc 2.02 against 4.26" are not two
 problems: most carries die at or behind the line, and the yards that exist come from the 1% that
-escape. Fixing the middle IS fixing the mean.
-**1.6% against a real 18%**, and the last structural hole. Diagnosed: the defence occupies one
-plane — every defender inside 3.4 yards of the line at the moment of decision, and the linebacker
-level with the ball at +1.48. `PursueBall`'s line-of-scrimmage rule is what flattens him into the
-front. **Needs a second-level objective that holds DEPTH rather than a boundary** — fill at 4-6
-yards, read, then close.
+escape. Fixing the middle IS fixing the mean, and there is no separate ypc dial to reach for.
+
+**1.6% against a real 18%.** Diagnosed: the defence occupies one plane — every defender inside
+3.4 yards of the line at the moment of decision. **Needs a second-level objective that holds
+DEPTH rather than a boundary** — fill at 4-6 yards, read, then close. That is the same missing
+behaviour as Part 3.2, from the run's side.
 
 ---
 
