@@ -545,6 +545,7 @@ def _resolveCoverage(state, receiver, checkpoint):
 
 
 def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
+               concept: str = 'inside',
                yardsToEndzone: Optional[float] = None, observer=None,
                maxTicks: int = 40, recorder=None) -> Dict:
     """Run one carry, from the snap to the whistle, on one field.
@@ -571,7 +572,7 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     field = _fs.FieldState(lineOfScrimmage=los, rng=rng).align(
         offenseSpeeds=offense.get('speeds'), defenseSpeeds=defense.get('speeds'),
         attrs=offense.get('attrs'))
-    field.assignRunObjectives(gap=gap, carrier='rb')
+    field.assignRunObjectives(gap=gap, carrier='rb', concept=concept)
 
     rb = field.get('rb')
     if rb is None:
@@ -580,6 +581,7 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     out = carryUntilDown(field, 'rb', rng, maxTicks=maxTicks,
                          recorder=recorder, observer=observer, gap=gap)
     out['outcome'] = 'run'
+    out['concept'] = concept
     return out
 
 

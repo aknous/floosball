@@ -436,12 +436,61 @@ becomes live the moment a bounce exists.
 Widening it measured BYTE-IDENTICAL across ±3.2 / ±6.4 / ±12.0, which is the flat-sweep signal
 this file has now hit three times (`BODY_RADIUS`, the pass-vs-run block decay, this).
 
+### 5. THE SWEEP IS BUILT, AND IT LOSES 80% OF THE TIME
+
+`CarryTheBall(concept='sweep')` — he stretches toward the sideline, reads whether the edge is
+there, and turns up when he has won the corner or run out of field. Lead blockers pull to the
+perimeter and `Contain` switches on, so the edge is a real contest for the first time. Past the
+corner he rejoins the ORDINARY carrier model — no second implementation.
+
+⚠️ **AND IT IS NOT FOOTBALL YET: 77-82% of sweeps lose yardage** in every arm of every sweep,
+against a real ~11%. It is off by default (`concept='inside'`) and opt-in.
+
+⚠️ **THE CAUSE IS THAT THE BACK IS TOO SLOW TO THE EDGE, WHICH IS A WHOLE-RUN-GAME DEFECT**
+(owner: *"is part of the issue the runner taking too long to get to the line?"*). Measured from
+the snap he crosses the line at **2.25s doing 70% of top speed**, and is at **42% a second and
+a half in**, where a real back hits the hole at roughly full speed. On a sweep it is **five
+ticks (3.75s)** to cross while the corner arrives in three.
+
+⚠️ **AND THE TWO SPEED PENALTIES ARE WEIGHTED BACKWARDS FROM THEIR OWN INTENT** (owner: *"the
+thought was that if a runner hits a congested line their speed would go down, but if the gap is
+open they'd be able to run through"*). Measured:
+
+| penalty | when | cost |
+|---|---|---|
+| congestion (`dragOn`) | only in traffic | **6.3%** of stride |
+| mesh gather (`MESH_SPEED_KEPT`) | **every handoff, always** | **46%** of speed |
+
+The CONDITIONAL penalty is the one carrying the football meaning — it is what makes blocking
+matter and a good hole different from a bad one — and it is nearly inert, while a flat tax that
+is identical on a perfectly blocked play and a stuffed one does the work. ⚠️ It is also why the
+drive fix felt muted: the reward for good blocking was being paid into a variable nothing read.
+
+⚠️ **BUT REWEIGHTING THEM DIRECTLY DOES NOT WORK.** Raising drag 2.5x moves ypc 9.87 → 11.13;
+softening the mesh to 0.90 takes it to 12.60. Both make the offence stronger, because by then
+the defence had been gutted (see the warning below). The reweighting has to happen INSIDE a
+joint fit, not before one.
+
 ⚠️ **SO THE BOUNCE IS A BEHAVIOUR, NOT A CONSTANT**, and the file already said so: *"a sweep or
 a toss is a different PLAY, not an emergent bounce."* `steerCarrier` CAN go wide (16 bins over
 the forward arc, already sideline-aware) — it does not, because once he clears the front the
 straight-ahead lane is clean and running straight is correct. A real bounce is a decision taken
 AT the line when the inside is stuffed. That is the run concept work, and it is now the single
 open structural item.
+
+---
+
+## ⚠️ WARNING: THE RUN IS OUT OF BALANCE AND IT IS CUMULATIVE (2026-09-06)
+
+With the file's own committed values the run reads **ypc 6.55 against 4.26**, losses 22.1%
+against 11%. Every change behind that was defensible in isolation — the drive constant was
+genuinely squared, `LAST_LINE_CUSHION` was genuinely an off switch, the intercept solver
+genuinely ignored acceleration — and **they are all offence-positive**, so they stack.
+
+⚠️ **DO NOT KEEP CORRECTING FORWARD.** Three constants (`BLOCKED_AT_EVEN`,
+`RUN_BLOCK_DECAY_PER_TICK`, `RUN_DRIVE_BIAS`) plus the two speed penalties now interact, and
+every one of them was last set against a different build. The next run change should be Part 5,
+fitting them together, not another single lever.
 
 ---
 

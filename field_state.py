@@ -2781,6 +2781,36 @@ class LeadBlock(Objective):
         return (dx + 0.5, dy + away * GAP_WIDTH)
 
 
+# ⚠️ A SWEEP IS A DIFFERENT PLAY, NOT AN EMERGENT BOUNCE (owner, 2026-09-06, and this file
+# said so before he did: "a sweep or a toss is a different PLAY... widening `DAYLIGHT_LANES` to
+# make contain pay would be fitting the carrier to justify the defender").
+#
+# ⚠️ AND IT IS WHAT THE PERIMETER IS FOR. Every carry in this league was a north-south collision
+# at the called hole -- the ball never travelled wider than 9.3 yards from centre against a
+# sideline at 26.6, so `Contain` had nothing to contain and `inBounds` never fired. The run
+# game had ONE DIMENSION; this is the second.
+#
+# ⚠️ THE READ IS "IS THE EDGE THERE", NOT A TIMER. He stretches the play until either he has
+# won the corner -- nobody left outside him -- or somebody has clearly beaten him to it, and
+# then he turns up. A sweep that always turns at the same depth is a scripted path, which is
+# the thing this engine keeps replacing.
+SWEEP_AIM_WIDTH = 15.0           # how wide he stretches it before turning up
+SWEEP_AIM_DEPTH = -1.0           # ...and how deep, relative to the line: he loses ground first
+SWEEP_GIVE_UP_YARDS = 2.5        # beaten this far to the outside and he cuts it back up
+
+
+def edgeIsWon(field, a, sgn) -> float:
+    """How much of the corner he has: >0 he is outside everyone, <0 somebody is outside him."""
+    worst = 99.0
+    for d in field.side(DEFENSE):
+        if d.engagedWith is not None:
+            continue                          # a blocked man cannot set an edge
+        if d.x < a.x - SWEEP_GIVE_UP_YARDS:
+            continue                          # behind the play; he is chasing, not containing
+        worst = min(worst, (a.y - d.y) * sgn)
+    return worst
+
+
 @dataclass
 class CarryTheBall(Objective):
     """Aim at the called gap, and cut if it is not there.
@@ -2794,10 +2824,14 @@ class CarryTheBall(Objective):
     committed: bool = False
     meshTicks: int = 1
     tookIt: bool = False
+    concept: str = 'inside'          # 'inside' or 'sweep'
+    turnedUp: bool = False           # the sweep has stopped stretching
 
     def intent(self, a, field) -> str:
         if field.tick < self.meshTicks:
             return 'mesh'
+        if self.concept == 'sweep' and not self.turnedUp:
+            return 'stretch'
         if not self.committed:
             return 'press'
         return 'free' if a.x - field.los >= RUN_THROUGH_YARDS else 'cut'
@@ -2837,6 +2871,22 @@ class CarryTheBall(Objective):
         # -- measured at the snap, B-right scored 3.00 and C-right 2.50 while the edge
         # scored 0.00, so EVERY called run cut outside. The hole is a fact about who is
         # blocked, which is not knowable until somebody blocks him.
+        # ⚠️ THE SWEEP STRETCHES FIRST AND READS THE EDGE, then rejoins the ordinary carrier
+        # steering -- so everything past the corner (daylight, moves, the tail) is the SAME
+        # model a downhill run uses. A second carrier implementation is what this engine spent
+        # the day deleting.
+        if self.concept == 'sweep' and not self.turnedUp:
+            sgn = 1.0 if GAPS.get(self.gap, 0.0) >= 0.0 else -1.0
+            edge = edgeIsWon(field, a, sgn)
+            # ⚠️ HE GIVES UP ON HIS OWN WIDTH, NOT ON THE DEFENDER'S. The first build turned him
+            # up whenever anybody was outside him -- but a corner ALIGNED fourteen yards wide is
+            # not beating him to the corner, that is just where corners stand, so the sweep
+            # turned up on the second tick having stretched five yards. He runs until he has the
+            # edge, or until there is no more room to run to.
+            if edge > 0.0 or abs(a.y) >= SWEEP_AIM_WIDTH - 1.0:
+                self.turnedUp = True          # won the corner, or ran out of field
+            else:
+                return (field.los + SWEEP_AIM_DEPTH, sgn * SWEEP_AIM_WIDTH)
         if not self.committed and field.tick >= self.meshTicks + GAP_READ_TICKS - 1:
             self.gap = bestGap(field, self.gap)
             self.committed = True
@@ -3263,7 +3313,7 @@ class FieldState:
         self.ballCarrier = carrier
         return self
 
-    def assignRunObjectives(self, gap='B-right', carrier='rb'):
+    def assignRunObjectives(self, gap='B-right', carrier='rb', concept='inside'):
         """Everybody's job on a running play.
 
         ⚠️ THE FRONT DOES NOT RUSH A PASSER ON A RUN. `RushPasser` aims at the quarterback,
@@ -3282,13 +3332,17 @@ class FieldState:
         for slot, a in self.actors.items():
             if a.side == OFFENSE:
                 if slot == carrier:
-                    a.objective = CarryTheBall(gap=gap)
+                    a.objective = CarryTheBall(gap=gap, concept=concept)
                 elif slot == 'qb':
                     a.objective = Dropback(depth=1.0)
                 elif slot in OFFENSE_LINE:
                     a.objective = RunBlock(gapY=gapY, laneY=a.y)
                 else:
-                    a.objective = LeadBlock(gapY=gapY)
+                    # ⚠️ ON A SWEEP THE LEAD BLOCKERS PULL TO THE PERIMETER. Blocking the called
+                    # gap while the ball runs fifteen yards wide is the offence solving a
+                    # problem it no longer has.
+                    a.objective = LeadBlock(gapY=(_m.copysign(SWEEP_AIM_WIDTH * 0.6, gapY or 1.0)
+                                                  if concept == 'sweep' else gapY))
             else:
                 a.assignment = None
                 # ⚠️ THE FRONT HOLDS, THE REST FLOW. A corner eighteen yards wide and a
@@ -3298,7 +3352,7 @@ class FieldState:
                     a.objective = LastLine()
                 else:
                     a.objective = FillGap() if a.onTheLine else PursueBall()
-        if CONTAIN_ENABLED:
+        if CONTAIN_ENABLED or concept == 'sweep':
             for slot in self.edgeSetters():
                 self.actors[slot].objective = Contain()
         self.ballCarrier = carrier
