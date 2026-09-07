@@ -417,7 +417,7 @@ class PassBlock(Objective):
             d = min(free, key=lambda r: _field.distance(at(r.slot), qbPos))
             self.committed = d.slot
 
-        tx, ty = at(d.slot)
+        tx, ty = blockSpot(a, d, at)
         # ⚠️ A FIXED STEP TOWARD THE PASSER, NOT A FRACTION OF THE WAY THERE. Taking 30%
         # of the distance on BOTH axes drags a blocker inside in proportion to how wide
         # his man is: measured, the tackle sat 2.0 yards inside the edge rusher he was
@@ -848,6 +848,30 @@ def interceptSpot(a, mark, horizon=6.0):
     if t is None:
         return None
     return (mark.x + mark.vxs * t, mark.y + mark.vys * t)
+
+
+def blockSpot(a, d, at):
+    """Where a blocker aims: where his man WILL be, not where he was.
+
+    ⚠️ A BLOCKER AIMING AT A FROZEN SNAPSHOT IS BEATEN BY CONSTRUCTION. Targets are read off
+    the start-of-tick positions, so a blocker who runs at his man's coordinates arrives where
+    the man WAS while the man is already a stride past him -- and a blocker who is behind his
+    man is not impeding anybody, so `dragOn` stops charging and the block silently releases.
+    Measured with the freeze lifted, sacks ran **16.7%** against a real 7.0 and run blocks held
+    a third of their ticks; the drag was right, the blocker simply could not stay in front.
+
+    ⚠️ IT IS THE SAME STALE-TARGET FAULT THE PURSUIT SOLVER ALREADY FIXED, so it gets the same
+    solver rather than a second one: `interceptWhen` bisects against `advance`, the kinematics
+    the legs actually run. A block IS a pursuit problem -- the difference is only where you
+    stand once you arrive.
+
+    Falls back to the frozen spot when there is no reachable intercept, which is a blocker who
+    has been beaten cleanly and should be aiming at him anyway.
+    """
+    if not BLOCK_AS_IMPEDIMENT:
+        return at(d.slot)                       # shipped path: unchanged, see the flag
+    spot = interceptSpot(a, d)
+    return spot if spot is not None else at(d.slot)
 
 
 def _pursuers(field, a):
@@ -1918,8 +1942,35 @@ DRAG_FLOOR = 0.15                # he is never fully pinned by traffic alone
 # `RunBlock` got the interpose treatment and `PassBlock`/`ProtectPocket` did not, so a rusher
 # walks past a blocker still aiming at a spot. Finish those, then refit -- and refit BOTH
 # phases, since every run constant here was tuned against the frozen model.
+# ⚠️ A BLOCK IS A PUSH AND AN IMPEDIMENT, NOT A PIN (owner, 2026-09-07: *"blockers can't hold a
+# defender... they can just push out of the way and block their path"*, and *"the blocked player
+# should be trying to move to their objective"*). The model behind this flag is that one: the
+# engaged pair both keep moving, the blocked man works toward the ball carrier, the blocker
+# interposes, and `dragOn` does the work -- a man with hands on you costs you ~85% of your
+# stride, and a man you have BEATEN costs you ~3%.
+#
+# ⚠️ IT IS OFF BECAUSE IT DOES NOT YET BEAT THE FREEZE ON DATA IT HAS NOT SEEN, AND THAT IS THE
+# ONLY reason. Fitted jointly over run bands and pass rates it reached band error 11.4 with
+# sacks 6.00 (real 7.0), pressure 36.0 (35) and completion 64.9 (65) -- better than the freeze on
+# every one of those. On HOLDOUT seeds it read **17.7 against the freeze's 8.7**: the fit was
+# overfitted to two training seeds, not a real gain. Two joint fits are recorded in the session;
+# the constants they produced are NOT in this file, because they are wrong for the frozen model
+# and applying them with the flag off measured 31.8.
+#
+# ⚠️ AND THE FREEZE IS LOAD-BEARING FOR PASS PROTECTION, WHICH IS THE FINDING WORTH KEEPING.
+# Lifting it with nothing in its place put sacks at 36.75%; wiring the engaged drag brought that
+# to 16.7%, aiming blockers at where their man WILL be to 12.9%, and refitting the pass-block
+# knobs (`BLOCK_DECAY_PER_TICK`, `SHED_*`) to 6.00. So protection has been working PARTLY because
+# a blocked rusher could not move, and any future attempt has to refit those knobs too -- they
+# were every one of them tuned against a frozen man.
+#
+# ⚠️ THE FLAG GATES TARGETING AS WELL AS MOTION, deliberately: `blockSpot` and the ball-following
+# hole in `assignLeadBlocks` change where blockers aim under BOTH models, and the shipped
+# constants were fitted for the old aim -- ungated they regressed the frozen model from 8.7 to
+# 17.7. With them gated the frozen path is byte-identical to what it was.
 BLOCK_AS_IMPEDIMENT = False
 BLOCK_ENGAGED_DRAG = 3.4         # how much harder a man is to move THROUGH than to run past
+BLOCK_ENGAGED_FLOOR = 0.065       # a man with hands on you CAN stop your progress -- that is the job
 
 
 def _impeding(a, other) -> bool:
@@ -1950,6 +2001,7 @@ def dragOn(field, a, heading) -> float:
     # inside of is not there.
     reach = max(DRAG_REACH, 2.0 * BODY_RADIUS)
     keep = 1.0
+    engaged = False
     for other in field.actors.values():
         if other is a:
             continue
@@ -1967,8 +2019,25 @@ def dragOn(field, a, heading) -> float:
         cost *= 0.6 + 0.4 * (float(other.power) / 80.0)
         if _impeding(a, other):
             cost *= DRAG_ACTIVE
-        keep *= max(0.0, 1.0 - min(0.95, cost))
-    return max(DRAG_FLOOR, keep)
+            # ⚠️ THE MAN WHO HAS HOLD OF HIM COSTS MOST. Being in someone's way is one thing;
+            # being ENGAGED is the block itself. Without this, lifting the freeze replaced a
+            # block with nothing -- measured, a rusher with a blocker squarely in his path kept
+            # **73%** of his stride, so he simply walked to the passer and sacks hit 34%.
+            if BLOCK_AS_IMPEDIMENT and a.engagedWith == other.slot:
+                cost *= BLOCK_ENGAGED_DRAG
+                engaged = True
+        keep *= max(0.0, 1.0 - min(0.985, cost))
+    # ⚠️ `DRAG_FLOOR` IS ABOUT TRAFFIC, AND AN ENGAGED BLOCKER IS NOT TRAFFIC. "Never fully
+    # pinned" is right for running through a crowd and wrong for a man who has his hands on
+    # you: a pass blocker can legitimately stop a rusher's forward progress for two seconds
+    # without holding him, which is the whole job. At the traffic floor an engaged rusher kept
+    # 15% of his stride -- 1.35 yd/s, four yards over a dropback, which is enough to walk to
+    # the passer from where he lines up. Measured, that put sacks at 36.75%.
+    #
+    # ⚠️ IT IS DIRECTIONAL, so this costs him only the way he is trying to GO. He is free to
+    # work laterally, try a move, or come off the block -- which is what stops this being the
+    # freeze again under another name.
+    return max(BLOCK_ENGAGED_FLOOR if engaged else DRAG_FLOOR, keep)
 
 
 def openness(field, receiver: str, defender: str, cushion: float = None) -> Optional[float]:
@@ -2519,7 +2588,7 @@ class RunBlock(Objective):
                 away = 1.0 if free.y >= self.gapY else -1.0
                 return (free.x + DRIVE_YARDS_PER_TICK, free.y + away * GAP_WIDTH)
             return (field.los + 0.8, self.laneY)
-        dx, dy = at(d.slot)
+        dx, dy = blockSpot(a, d, at)
         # ⚠️ HE BLOCKS THE PATH TO THE BALL, NOT A GAP (owner, 2026-09-07: *"they can just push
         # out of the way and block their path"*). "Through him and away from the hole" is a
         # DRIVE aim, and it was right only while a blocked defender was frozen: once he works
@@ -2753,6 +2822,9 @@ def trafficFraction(field, carrier) -> float:
     return TRAFFIC_SLOWEST + (1.0 - TRAFFIC_SLOWEST) * t
 
 
+LEAD_BLOCK_LOOKAHEAD = 1.0       # seconds ahead of the carrier a lead blocker works
+
+
 def assignLeadBlocks(field):
     """Who climbs to whom, decided for the whole unit at once.
 
@@ -2787,7 +2859,18 @@ def assignLeadBlocks(field):
             needy.append(b)
     if not needy:
         return
-    hole = (field.los + 2.0, needy[0].objective.gapY)
+    # ⚠️ THE HOLE MOVES WITH THE BALL, AND ON A SWEEP IT MOVES FIFTEEN YARDS. Sorting threats
+    # by distance to a FIXED point sends the lead blocker to the perimeter on the snap, where
+    # he blocks the man nearest a spot the ball has not reached and will not reach for two
+    # seconds -- he arrives alone, engages nobody useful, and the carrier runs up behind him
+    # unescorted. A lead blocker leads the BALL: the most urgent threat is the one nearest
+    # where the carrier is headed, which is a fact about the carrier, not about the call.
+    carrier = field.get(field.ballCarrier) if field.ballCarrier else None
+    if carrier is not None and BLOCK_AS_IMPEDIMENT:
+        hole = (carrier.x + carrier.vxs * LEAD_BLOCK_LOOKAHEAD,
+                carrier.y + carrier.vys * LEAD_BLOCK_LOOKAHEAD)
+    else:
+        hole = (field.los + 2.0, needy[0].objective.gapY)
     mine = {b.slot for b in needy}
     threats = sorted((r for r in field.side(DEFENSE)
                       if not r.onTheLine and r.slot not in taken
@@ -3402,7 +3485,14 @@ class FieldState:
         te = self.get('te')
         if te is not None:
             te.x = self.los - LEAD_BACK_DEPTH
-            te.y = gapY * LEAD_BACK_GAP_SHARE
+            # ⚠️ AND ON A SWEEP HE SETS TO THE PLAY SIDE. Aligning on the CALLED gap while
+            # leading to the perimeter left him at y=+0.6 with his work at +9.0 -- eight yards
+            # from his job at the snap, on the wrong side of the ball, so the first thing he
+            # did was leave. Reported as the tight end abandoning the runner immediately; he
+            # was not abandoning anybody, he was lining up in the wrong place.
+            aimY = (_m.copysign(SWEEP_AIM_WIDTH * 0.6, gapY or 1.0)
+                    if concept == 'sweep' else gapY)
+            te.y = aimY * LEAD_BACK_GAP_SHARE
         for slot, a in self.actors.items():
             if a.side == OFFENSE:
                 if slot == carrier:
