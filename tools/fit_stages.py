@@ -36,12 +36,14 @@ STAGES = [
      ], lambda ys: _cond(ys, 1.0, [('1-3', 1.0, 3.0, 0.3125), ('3-7', 3.0, 7.0, 0.375)])),
 
     ('the second level', [
-        (FS, 'LAST_LINE_CUSHION',        8.0, 22.0),
+        (FS, 'SECOND_LEVEL_CUSHION',     3.0, 12.0),
+        (FS, 'SECOND_LEVEL_HOLD',        4.0, 12.0),
         (FS, 'TACKLE_AT_EVEN',           0.70, 0.95),
      ], lambda ys: _cond(ys, 7.0, [('7-15', 7.0, 15.0, 0.72)])),
 
-    ('the open field', [
-        (FS, 'PURSUIT_LEVERAGE_YARDS',   1.0, 5.0),
+    ('the last man', [
+        (FS, 'LAST_LINE_CUSHION',        8.0, 24.0),
+        (FS, 'LAST_LINE_HOLD',           14.0, 28.0),
      ], lambda ys: _cond(ys, 15.0, [('15-25', 15.0, 25.0, 0.43)])),
 ]
 

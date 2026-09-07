@@ -618,6 +618,19 @@ to one beaten by the same distance. Three separate measurements were distorted b
 per ROUND. Reading depth from the observer sampled every third event and produced a wrong
 diagnosis.
 
+⚠️ **YPC IS NOT A VALID FIT TARGET IN THIS HARNESS, AND `shapeError` STILL WEIGHTS IT**
+(2026-09-06). Every carry starts at the 25, so **any breakaway travels exactly 75 yards to the
+end zone**: measured, 25+ runs average **73.3** with distinct values 25, 26, 39, 46, 75, against
+a real-football average of 35-40. They contribute **2.35 of 6.15 ypc** where a realistic tail
+would contribute ~1.2.
+
+⚠️ **IT INVERTED A COMPARISON.** The blind one-layer fit scored **0.0228** against the staged
+two-layer fit's **0.1374** — while the staged distribution is closer on FIVE OF SEVEN BANDS and
+totals **14.6 points of absolute band error against the blind fit's 22.9**. The score preferred
+an empty 15-25 band because the mean looked right, which is the exact failure the file's own
+comment warns about one section up. **Judge a run fit on the bands; use ypc as a tiebreak only,
+and expect it to read high while the harness has a fixed line of scrimmage.**
+
 ⚠️ **THE FITTER'S VERDICT IS "DID THE HOLDOUT IMPROVE", NOT A TRAIN/HOLDOUT RATIO.** A ratio
 rejects a good fit whenever both errors are small.
 
