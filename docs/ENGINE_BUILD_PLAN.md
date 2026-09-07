@@ -510,7 +510,51 @@ two. Use ≥500 before believing a monotonicity flag.
 Four in coverage (the comeback carries the defender past by 0.10 yards where football wants 1-3 —
 mechanism present, an order of magnitude too weak) and one in the pocket.
 
-### 5.3 The 7-15 yard band — AND IT IS THE SAME FACT AS THE LOW YPC
+### 5.3 SOLVED IN DIAGNOSIS: THE DEFENCE HAS ONE DEPTH LAYER AND NEEDS TWO (2026-09-06)
+
+⚠️ **AT 15 YARDS HE HAS BEATEN EVERYONE, 100% OF THE TIME.** Measured over 2,500 carries at the
+staged-fit settings: of the carries reaching 15 yards, **zero defenders are in front of him on
+every single one**, and **99% have no intercept solution for anybody on the field**. The nearest
+man is 7.3 yards away and behind. ⚠️ So 15-25 was never a pursuit-tuning problem — there is
+nobody to tune. Rebuilding the intercept solver was a real fix and could never have touched it.
+
+⚠️ **THE ESCAPE RATE IS ALREADY CORRECT; THE OUTCOME IS NOT.** 15-25 plus 25+ came to **7.4%
+against a real 7.0%**, so the right number of backs break free and every one of them scores.
+
+⚠️ **AND ONE DEEP MAN IS A SLIDER BETWEEN THE TWO BANDS, NOT A FIX.** Moving the safety back
+populates 15-25 and empties 7-15 in the same motion, because whichever band he stands in is the
+band that exists:
+
+| safety depth | 7-15 | 15-25 | 25+ |
+|---|---|---|---|
+| los+12 | **19.7%** | 0.1% | 8.6% |
+| los+18 | 11.0% | 8.8% | 7.1% |
+| los+24 | 9.6% | 11.1% | 6.3% |
+| los+30 | 9.4% | 1.7% | 16.6% |
+
+⚠️ **THE FIX IS THE ONE THIS SECTION ALREADY PRESCRIBED** — *"a second-level objective that
+holds DEPTH rather than a boundary"*. `PursueBall`'s line-of-scrimmage rule is a BOUNDARY: it
+correctly stops a linebacker running into the backfield, and it leaves him meeting the ball AT
+the line, so he is a front defender wearing a linebacker's name and **nobody occupies 4-8
+yards**. The safety was the only player in the model with a depth discipline, which is why he
+read as a slider.
+
+Giving the linebacker the same discipline the safety already has (`LastLine` at a shallow
+cushion) and pushing the safety back to be a genuine last man:
+
+| | S+12, LB flows | **S+20, LB drops to 8** | real |
+|---|---|---|---|
+| 3-7 | 24.9% | **28.4%** | 30% |
+| 7-15 | 19.7% | **20.9%** | 18% |
+| 15-25 | **0.1%** | **4.8%** | 3% |
+| 25+ | 8.6% | 1.9% | 4% |
+
+**Every band in the right neighbourhood at once, for the first time.** ⚠️ The residual is an
+ordinary fit in the OPPOSITE direction from the session's: losses 4.6% against 11% and ypc 6.19
+against 4.26, because `BLOCKED_AT_EVEN` and `RUN_DRIVE_BIAS` were pushed hard to compensate for
+a defence with no second level. With the layer in place that compensation comes back out.
+
+### 5.3b The old framing, kept because the reasoning is instructive
 
 ⚠️ **THAT CLAIM WAS WRONG AND THE SWEEP DISPROVED IT.** This section said the missing 7-15
 band and the low ypc were one fact. They are **separable**: `RUN_BLOCK_DECAY_PER_TICK` 7.0 → 2.8
