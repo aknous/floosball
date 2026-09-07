@@ -45,6 +45,7 @@ def runs():
         r = p['result']
         out.append({
             'name': p['name'], 'band': p.get('band'), 'gap': r.get('gap'),
+            'concept': p.get('concept', 'inside'),
             'yards': round(r['yards'], 1),
             'atLine': round(r.get('atLine') or 0, 2),
             'after': round(r.get('afterContact') or 0, 2),
@@ -60,7 +61,8 @@ def runs():
     # at their real radius now, so a hardcoded duplicate is a constant that can go stale
     # silently -- and it did, the moment `BODY_RADIUS` was corrected from 1.1 to 0.5.
     import field_state as _fs
-    return {'runs': out, 'hist': hist, 'bodyYd': _fs.BODY_RADIUS}
+    return {'runs': out, 'hist': hist, 'sweepHist': doc.get('sweepHist'),
+            'bodyYd': _fs.BODY_RADIUS}
 
 
 def build(out):

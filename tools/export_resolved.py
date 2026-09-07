@@ -70,7 +70,7 @@ def capture(name, concept, defense, offense, depth=5.0, seed=3):
 # `observer(field, 'tick')` where the pass calls `observer(state, label)`, because a carry
 # has no throw to describe -- everything worth seeing is already on the field. Frames come
 # out in the same shape either way so one viewer renders both.
-def captureRunRecorded(name, offense, defense, gap, seed=3):
+def captureRunRecorded(name, offense, defense, gap, seed=3, concept='inside'):
     """A carry as a RECORDED TRAJECTORY, which is what the site will actually play back.
 
     ⚠️ THE VIEWER MUST READ A RECORD, NOT RE-RUN THE SIMULATION. `captureRun` below watches a
@@ -89,7 +89,8 @@ def captureRunRecorded(name, offense, defense, gap, seed=3):
                           if f.get('rb') else None,
         'stride': lambda f: round(fs.trafficFraction(f, f.get('rb')), 3) if f.get('rb') else None,
     })
-    out = I.resolveRun(offense, defense, gap=gap, rng=random.Random(seed), recorder=rec)
+    out = I.resolveRun(offense, defense, gap=gap, rng=random.Random(seed),
+                       concept=concept, recorder=rec)
     payload = rec.payload()
     positions = decode(payload)
     los = payload['los'] or 0.0
@@ -227,16 +228,21 @@ def _oneRoster(rr, seed):
     return rr.carry(random.Random(seed))
 
 
-def sampleRunsByBand(rr, perBand=3, tries=2600):
+def sampleRunsByBand(rr, perBand=3, tries=2600, concept='inside'):
+    """⚠️ SWEEPS ARE SAMPLED SEPARATELY, not mixed into the inside bands. A sweep is a
+    different PLAY, and averaging it into the same histogram hides both -- the question the
+    page has to answer is what a sweep looks like AS a sweep."""
     import random
     picked = {b[2]: [] for b in RUN_BANDS}
     counts = {b[2]: 0 for b in RUN_BANDS}
     total = 0
+    wide = ('D-right', 'D-left')
     for k in range(tries):
         seed = 1000 + k * 7
-        gap = fs.GAP_ORDER[k % 6]
+        gap = wide[k % 2] if concept == 'sweep' else fs.GAP_ORDER[k % 6]
         off, dfn = _oneRoster(rr, seed)
-        y = I.resolveRun(off, dfn, gap=gap, rng=random.Random(seed + 1))['yards']
+        y = I.resolveRun(off, dfn, gap=gap, rng=random.Random(seed + 1),
+                         concept=concept)['yards']
         total += 1
         for lo, hi, name in RUN_BANDS:
             if lo <= y < hi:
@@ -246,7 +252,7 @@ def sampleRunsByBand(rr, perBand=3, tries=2600):
                 break
     hist = [{'band': n, 'pct': round(100.0 * counts[n] / max(1, total), 1),
              'n': counts[n]} for _, _, n in RUN_BANDS]
-    order = [p for _, _, n in RUN_BANDS for p in picked[n]]
+    order = [(n, sd, g, concept) for _, _, n in RUN_BANDS for (n, sd, g) in picked[n]]
     return {'total': total, 'bands': hist}, order
 
 
@@ -271,12 +277,16 @@ if __name__ == '__main__':
     with contextlib.redirect_stdout(_io.StringIO()):
         import realrun_check as _rr
     hist, picks = sampleRunsByBand(_rr)
-    for band, seed, gap in picks:
+    sweepHist, sweepPicks = sampleRunsByBand(_rr, perBand=2, tries=1400, concept='sweep')
+    for band, seed, gap, concept in picks + sweepPicks:
         off, dfn = _oneRoster(_rr, seed)
         # ⚠️ THE RECORDED PATH, NOT THE LIVE ONE. What the site plays back has to be a
         # RECORD -- re-running the sim for replay means every game re-renders differently the
         # moment a constant moves.
-        p = captureRunRecorded(f'{band}', off, dfn, gap, seed=seed + 1)
+        label = band if concept == 'inside' else f'sweep · {band}'
+        p = captureRunRecorded(label, off, dfn, gap, seed=seed + 1, concept=concept)
         p['band'] = band
+        p['concept'] = concept
         out.append(p)
-    print(json.dumps({'plays': out, 'hist': hist}, separators=(',', ':')))
+    print(json.dumps({'plays': out, 'hist': hist, 'sweepHist': sweepHist},
+                     separators=(',', ':')))

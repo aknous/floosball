@@ -2,7 +2,11 @@
 const DATA = __RUNS__;
 const RUNS = DATA.runs, HIST = DATA.hist;
 const BAND_ORDER = ['stuffed','under 2','2 to 4','4 to 7','7 to 12','12 to 25','housed'];
-RUNS.sort((a,b)=>BAND_ORDER.indexOf(a.band)-BAND_ORDER.indexOf(b.band) || a.yards-b.yards);
+// ⚠️ SWEEPS GROUP SEPARATELY. They share the band names with inside runs, so sorting on band
+// alone interleaves two different PLAYS under one heading -- and the question the page exists
+// to answer is what a sweep looks like AS a sweep.
+RUNS.sort((a,b)=>(a.concept==='sweep')-(b.concept==='sweep')
+  || BAND_ORDER.indexOf(a.band)-BAND_ORDER.indexOf(b.band) || a.yards-b.yards);
 
 const NS='http://www.w3.org/2000/svg';
 const W=460,H=620, PADX=30, PADY=24;
@@ -214,9 +218,10 @@ function renderPicker(){
   const p=el('picker'); p.textContent='';
   let last=null;
   RUNS.forEach((r,i)=>{
-    if(r.band!==last){
-      const h=document.createElement('span'); h.className='glabel'; h.textContent=r.band;
-      p.appendChild(h); last=r.band;
+    const key=(r.concept==='sweep'?'sweep · ':'')+r.band;
+    if(key!==last){
+      const h=document.createElement('span'); h.className='glabel'; h.textContent=key;
+      p.appendChild(h); last=key;
     }
     const b=document.createElement('button');
     b.className='chip'; b.type='button';

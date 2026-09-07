@@ -273,6 +273,37 @@ describes an eleven-man defence. **Whether Floosball wants that number is a desi
 a max of 69. Either the corner gets him at once or nobody does. If that reads wrong on screen,
 it is the pursuit angles of the three men who ARE free, not the count of men who are not.
 
+### 4.2b ⚠️ A BLOCK IS A PUSH, NOT A PIN — BUILT, HALF-FINISHED, FLAGGED OFF (2026-09-07)
+
+Owner, watching the viewer: *"blockers can't hold a defender — literally a penalty in real
+football — they can just push out of the way and block their path"*, and *"the blocked player
+should be trying to move to their objective, which is usually the ball carrier"*.
+
+⚠️ **THE ENGINE FROZE ENGAGED PLAYERS SOLID.** `_advanceOnce` opened with `if a.engagedWith is
+not None: continue`, so a blocked man did not move at all — measured, the defensive end sat at
+his alignment for an entire play while the ball ran past him, and a receiver "blocking" a
+safety downfield was pinning him while the carrier jogged by. Both were reported from the
+viewer, in those words, before any measurement.
+
+⚠️ **AND `FillGap` PINNED HIM A SECOND TIME**, returning `(los + 1.5, a.y)` — his OWN lateral
+position — so even with the freeze lifted he aimed at where he already stood.
+
+Built behind `BLOCK_AS_IMPEDIMENT`: engaged men move; a blocked defender targets the CARRIER;
+the blocker interposes between his man and the ball instead of aiming at a gap; `dragOn` +
+`_impeding` + `DRAG_ACTIVE` + a new `BLOCK_ENGAGED_DRAG` are what actually stop him. Escape by
+agility/power already existed (`edge >= RUN_SHED_ADVANTAGE`) — he simply never reached it.
+
+⚠️ **OFF, BECAUSE IT IS HALF-BUILT AND THE FREEZE WAS LOAD-BEARING FOR THE PASS.** `RunBlock`
+got the interpose treatment; `PassBlock`/`ProtectPocket` did not, so a rusher walks past a
+blocker still aiming at a spot: **sacks 36.75%, pressure 84.8%**, run band error 79.5. Run
+block-hold went 56% (freeze) → 33% (no interpose) → 40-48% (interpose), which is the right
+shape — blocks can now be genuinely lost.
+
+⚠️ **THE FINDING TO KEEP EITHER WAY: pass protection worked BECAUSE blocked rushers were
+frozen.** Every sack number this project has calibrated rests on a mechanism that is not
+football. Finishing this means interpose for the pass blockers and then a joint refit of both
+phases, since every run constant was tuned against the freeze.
+
 ### 4.2 Three features built and switched off
 - **`JAM_ENABLED = False`** — and it is **measurably load-bearing**: press coverage goes −2.70 to
   −2.27 yards of deficit with it on. Off only because enabling it moved the break fixtures at the
@@ -625,6 +656,19 @@ to one beaten by the same distance. Three separate measurements were distorted b
 ⚠️ **SAMPLE AT THE RATE THE THING FIRES.** The contest runs per SLICE; the `observer` hook fires
 per ROUND. Reading depth from the observer sampled every third event and produced a wrong
 diagnosis.
+
+⚠️ **A SHARED CONSTANT CANNOT BE FITTED AGAINST ONE PHASE** (2026-09-07). A run-band fit moved
+`DRAG_MAX` **0.171 → 0.635** and took the pass rush with it: **sacks 6.18% → 0.21%**, pressure
+40.5% → 26.9%. Drag is read by every moving player, so a rusher fighting through traffic kept a
+fraction of his stride and never reached the passer — and nothing in the run objective could
+see it. The 7.7-point band error reported that day was **bought with the passing game and is
+retracted**; bounded to a pass-safe range the honest figure is **10.1**, with sacks at 5.81%.
+
+⚠️ **AND THE DISCIPLINE EXISTED ALREADY.** Momentum's blast radius was measured across BOTH
+phases that same morning, for exactly this reason, and the lesson was written into this file —
+then a fitter was built that optimises movement constants and scores only the run. Knowing a
+rule and encoding it in the tooling are different things. **Any fit touching drag, speed,
+facing or contact must report both phases.**
 
 ⚠️ **YPC IS NOT A VALID FIT TARGET IN THIS HARNESS, AND `shapeError` STILL WEIGHTS IT**
 (2026-09-06). Every carry starts at the 25, so **any breakaway travels exactly 75 yards to the

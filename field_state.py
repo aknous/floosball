@@ -981,8 +981,12 @@ class PursueBall(Objective):
 #
 # ⚠️ AND A CUSHION OF 20 MEASURES IDENTICALLY TO 99 -- both mean "always attack" -- so a sweep
 # that does not go below ~15 reads this constant as inert.
-LAST_LINE_CUSHION = 15.58    # yards of ball he keeps in front of him before he attacks
-LAST_LINE_HOLD = 15.00       # ...and the depth the last man holds while he reads
+# ⚠️ THERE IS A CLIFF JUST ABOVE THIS. At 19 the whole distribution collapses (band error 3.9
+# -> 48.7): the test is `(a.x - carrier.x) <= cushion`, so a cushion wide enough to always be
+# true is the `= 99.0` off-switch returning under a plausible-looking number. Anything past ~17
+# stops being a cushion and becomes "always attack".
+LAST_LINE_CUSHION = 14.04    # yards of ball he keeps in front of him before he attacks
+LAST_LINE_HOLD = 15.80       # ...and the depth the last man holds while he reads
 
 
 @dataclass
@@ -1898,9 +1902,24 @@ SHED_STRIDE = 0.55               # share of his stride while he is still coming 
 DRAG_ENABLED = True
 DRAG_REACH = 1.725                 # yards ahead of him a body still costs anything
 DRAG_WIDTH = 1.465                 # ...and how far off his line it has to be to stop mattering
-DRAG_MAX = 0.635                  # most one body directly in his path can take
+# ⚠️ DRAG IS SHARED BY EVERY PLAYER, SO IT CANNOT BE FITTED ON THE RUN ALONE. A run-band fit
+# moved this to 0.635 and took the PASS RUSH with it: sacks **6.18% -> 0.21%** and pressure
+# 40.5% -> 26.9%, because a rusher fighting through traffic keeps a fraction of his stride and
+# never reaches the passer. Nothing in the run objective could see that. Any constant read by
+# both phases has to be scored against both.
+DRAG_MAX = 0.212                  # most one body directly in his path can take
 DRAG_ACTIVE = 2.18                # multiplier for someone actively trying to impede him
 DRAG_FLOOR = 0.15                # he is never fully pinned by traffic alone
+# ⚠️ A BLOCK IMPEDES, IT DOES NOT PIN. Off restores the old freeze, where an engaged player did
+# not move at all -- kept only as an A/B arm, because the freeze is not a model of anything.
+# ⚠️ OFF: THE MODEL IS RIGHT AND THE IMPLEMENTATION IS HALF-BUILT. Turning the freeze off
+# breaks PASS PROTECTION, which the freeze was silently holding together: measured with it on,
+# sacks **36.75%** and pressure **84.8%** against a real 7.0 and 35, plus run band error 79.5.
+# `RunBlock` got the interpose treatment and `PassBlock`/`ProtectPocket` did not, so a rusher
+# walks past a blocker still aiming at a spot. Finish those, then refit -- and refit BOTH
+# phases, since every run constant here was tuned against the frozen model.
+BLOCK_AS_IMPEDIMENT = False
+BLOCK_ENGAGED_DRAG = 3.4         # how much harder a man is to move THROUGH than to run past
 
 
 def _impeding(a, other) -> bool:
@@ -2175,13 +2194,13 @@ def reactionOf(instinct: float) -> float:
 # corners were never in the run: they make 1-4% of tackles at full width and the carry is
 # decided in the box, where narrowing changes no geometry at all.
 CONTEST_RADIUS = 2.289             # close enough to bring him down
-TACKLE_AT_EVEN = 0.867            # a squared-up, ordinary tackler
+TACKLE_AT_EVEN = 0.855            # a squared-up, ordinary tackler
 TACKLE_SWING = 0.011             # per point of tackling minus elusiveness
 TACKLE_QUALITY_FLOOR = 0.68      # a dive from behind with nothing left
 TACKLE_QUALITY_CEILING = 1.45    # squared up, set, in his path
 TACKLE_LEVERAGE_WEIGHT = 0.6     # where he is matters more than how much tick he had
 BLOCKED_TACKLE_RELIEF = 0.94     # how far a fully handled man stops being a tackler
-BLOCKED_AT_EVEN = 0.923           # how handled a man is when the block is merely holding
+BLOCKED_AT_EVEN = 0.864           # how handled a man is when the block is merely holding
 BREAK_YARDS_BOUGHT = 2.5         # ground the carrier gains shaking one off
 BREAK_SPEED_COST = 0.95
 
@@ -2377,14 +2396,14 @@ GAPS = {
 GAP_ORDER = ('D-left', 'C-left', 'B-left', 'B-right', 'C-right', 'D-right')
 GAP_WIDTH = 1.6                  # how close a defender has to be to be IN the gap
 DRIVE_YARDS_PER_TICK = 0.463       # ground a winning run blocker takes per tick
-RUN_DRIVE_BIAS = 0.163              # the offence is the side coming off the ball on a run
+RUN_DRIVE_BIAS = 0.172              # the offence is the side coming off the ball on a run
 GAP_READ_TICKS = 2               # ticks the back spends reading before he commits
 RUN_AIM_DEPTH = 12.0             # he runs THROUGH the hole, not to it
 MESH_DEPTH = 2.2                 # how far behind the line the handoff happens
 # ⚠️ RE-DERIVED AT THREE SLICES. The multiplier is not "how gathered is he" but "how gathered
 # given how fast he can get going again", and finer sampling costs him ground while
 # re-accelerating -- so the same number is a stiffer penalty than it was tuned to be.
-MESH_SPEED_KEPT = 0.678           # a back takes the ball gathered, not at a sprint
+MESH_SPEED_KEPT = 0.433           # a back takes the ball gathered, not at a sprint
 BLOCK_PAIR_SHARE = 0.7           # how much of the push the blocker gives up too
 RUN_LINE_TICKS = 6               # ticks of line phase before the open field takes over
 RUN_THROUGH_YARDS = 3.0          # past the line of scrimmage counts as through it
@@ -2435,8 +2454,27 @@ class FillGap(Objective):
         # can ever lose yardage -- measured, stuffs sat at exactly 0.0% because the front
         # never crossed the line of scrimmage whatever happened to it, so the worst possible
         # carry was still a one-yard gain. Penetration IS the stuff.
-        if a.engagedWith is not None:
+        if a.engagedWith is not None and not BLOCK_AS_IMPEDIMENT:
             return (field.los + 1.5, a.y)
+        if a.engagedWith is not None:
+            # ⚠️ HE IS BLOCKED, NOT PARKED. This used to hold his OWN lateral position
+            # (`a.y`), so a blocked lineman aimed at where he already stood and never tried to
+            # go anywhere -- reported from the viewer as the defensive end doing nothing on any
+            # run play, and measured, he sat at his alignment for five straight ticks while the
+            # ball ran past him. Holding a gap means holding it against the BALL, so he works
+            # toward the play and the blocker's body is what stops him getting there.
+            #
+            # ⚠️ THE IMPEDIMENT HAS TO DO THE WORK NOW, not the objective. `dragOn` charges him
+            # for the man on him (`DRAG_ACTIVE` x `BLOCK_ENGAGED_DRAG`), so he leans toward the
+            # ball and barely moves while the block holds -- which is what a block looks like.
+            # ⚠️ HE AIMS AT HIS OBJECTIVE, WHICH IS THE BALL (owner, 2026-09-07). A first
+            # pass clamped how far he could lean toward it, which is an artificial limit on
+            # what he WANTS -- the block is supposed to be the only thing stopping him, and
+            # capping his intent hides whether the impediment is doing any work.
+            carrier = field.get(field.ballCarrier) if field.ballCarrier else None
+            if carrier is None:
+                return (field.los + 1.5, a.y)
+            return (carrier.x, carrier.y)
         carrier = field.get(field.ballCarrier) if field.ballCarrier else None
         if carrier is None:
             return (field.los - PENETRATION_DEPTH, a.y)
@@ -2482,9 +2520,25 @@ class RunBlock(Objective):
                 return (free.x + DRIVE_YARDS_PER_TICK, free.y + away * GAP_WIDTH)
             return (field.los + 0.8, self.laneY)
         dx, dy = at(d.slot)
-        # Through him, and away from the hole.
-        away = 1.0 if dy >= self.gapY else -1.0
-        return (dx + DRIVE_YARDS_PER_TICK, dy + away * GAP_WIDTH)
+        # ⚠️ HE BLOCKS THE PATH TO THE BALL, NOT A GAP (owner, 2026-09-07: *"they can just push
+        # out of the way and block their path"*). "Through him and away from the hole" is a
+        # DRIVE aim, and it was right only while a blocked defender was frozen: once he works
+        # toward the carrier the blocker aiming at a gap falls behind him, and the pair comes
+        # apart. Measured, run blocks held 56% of ticks under the freeze and 33% once the
+        # defender could move -- the block was releasing because nobody was following him.
+        #
+        # ⚠️ INTERPOSE, THEN PUSH. He puts himself between his man and the ball and drives
+        # from there, which is both what a block IS and what keeps him in the way as his man
+        # tries to get around it.
+        carrier = field.get(field.ballCarrier) if field.ballCarrier else None
+        if carrier is None or not BLOCK_AS_IMPEDIMENT:
+            away = 1.0 if dy >= self.gapY else -1.0
+            return (dx + DRIVE_YARDS_PER_TICK, dy + away * GAP_WIDTH)
+        vx, vy = carrier.x - dx, carrier.y - dy
+        n = _m.hypot(vx, vy)
+        if n < 1e-6:
+            return (dx + DRIVE_YARDS_PER_TICK, dy)
+        return (dx + vx / n * DRIVE_YARDS_PER_TICK, dy + vy / n * DRIVE_YARDS_PER_TICK)
 
 
 
@@ -3144,7 +3198,7 @@ BLOCK_DECAY_PER_TICK = 10.805      # rating points of edge the rusher gains per 
 # 7-15 yard band reaches **5.2% against a real 18%** — so the low ypc and the hollow middle
 # are SEPARATE problems, not one fact seen twice as this file previously claimed. Blocking
 # holds the mean; something else is missing from the shape.
-RUN_BLOCK_DECAY_PER_TICK = 2.539
+RUN_BLOCK_DECAY_PER_TICK = 1.237
 # ⚠️ 11 BROKE EVERY BLOCK INSIDE THREE TICKS, so somebody was always free before the ball
 # came out and the passer was pressured on essentially every dropback — 98-100% at every
 # protection level, which made protection look inert when it was simply always losing.
@@ -3183,8 +3237,8 @@ BODY_RADIUS = 0.5
 # existed. Measured, of carries reaching 15 yards, **zero defenders were in front of the ball on
 # 100% of them.**
 SECOND_LEVEL = ('lb',)           # who fills at depth, reads, then closes
-SECOND_LEVEL_CUSHION = 4.88       # how much ball he keeps in front before he attacks
-SECOND_LEVEL_HOLD = 6.29          # ...and the depth he holds while he reads
+SECOND_LEVEL_CUSHION = 5.14       # how much ball he keeps in front before he attacks
+SECOND_LEVEL_HOLD = 5.47          # ...and the depth he holds while he reads
 
 # Past this far off the ball a rusher is second level, and the line does not account for
 # him — the back does.
@@ -3571,7 +3625,19 @@ class FieldState:
         plan = {}
         step = _field.ROUND_SECONDS * max(1e-6, slice_)
         for slot, a in self.actors.items():
-            if a.engagedWith is not None:
+            # ⚠️ A BLOCK IS A PUSH AND AN IMPEDIMENT, NOT A PIN (owner, 2026-09-07: *"blockers
+            # can't hold a defender -- literally a penalty in real football -- they can just
+            # push out of the way and block their path"*). This used to `continue`, so an
+            # engaged man did not move AT ALL: measured, the defensive end sat at his
+            # alignment for an entire play while the ball ran past him, and a receiver who
+            # "blocked" a safety downfield was pinning him in place while the carrier jogged
+            # by. Both were reported from the viewer as exactly that.
+            #
+            # ⚠️ AND THE PHYSICS FOR IT WAS ALREADY HERE. `dragOn` charges a body in your path,
+            # `_impeding` knows whose JOB that is, `DRAG_ACTIVE` makes a blocker cost more than
+            # a bystander, and `DRAG_FLOOR` says nobody is ever fully stopped by traffic. The
+            # freeze was an older mechanism short-circuiting all of it.
+            if a.engagedWith is not None and not BLOCK_AS_IMPEDIMENT:
                 continue
             a.sinceDecision += step
             if a.heldTarget is None or a.sinceDecision >= a.reaction:

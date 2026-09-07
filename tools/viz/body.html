@@ -40,20 +40,28 @@
 <div class="strip" id="picker" role="group" aria-label="carries"></div>
 
 <div class="finding">
-  <b>Read the histogram first, then watch one from each end.</b> Eighty-seven percent of
-  carries finish under four yards, and almost all of those are stopped within a yard or two of
-  the line. Four and a half percent go the distance &mdash; and of those, 95% travel seventy
-  yards or more. Between ten and twenty-five yards there is essentially nothing: <b>0.2%</b>.
+  <b>Read the histogram first, then watch one from each end.</b> The distribution is close to
+  real football now &mdash; losses 12%, one-to-three 22%, three-to-seven 30%, seven-to-fifteen
+  18%, twenty-five-plus 4%. Total band error against the real game is <b>7.7 points</b>, down
+  from 22.9 a day ago.
   <br><br>
-  That void is the model's remaining defect, and the frames show why. A carry is decided at
-  the line: the back either does not get through, or he gets through with about three yards on
-  the nearest defender &mdash; and since the league's speeds cluster between 79 and 82, a
-  chase closes at roughly a tenth of a yard per second. Nobody is ever caught from behind.
-  There is no <em>tackled after a gain</em> in this engine, which is what the middle of a real
-  distribution is made of.
+  <b>It took three bugs and one missing behaviour, not tuning.</b> A blocked defender was
+  making 55% of all tackles, so the play was decided by men who had already been beaten. The
+  block-drive constant was being squared, so the line moved <em>four inches</em> a play and no
+  hole was ever created. And the last man&rsquo;s cushion was set to 99 &mdash; an off switch
+  wearing a number &mdash; so he charged the ball every snap and anybody who cleared the front
+  scored. Runs went 8.0, 8.1, 8.2, then nothing until 75.
   <br><br>
-  Watch the lateral scale while you do it. The back never travels more than about seven yards
-  wide on any carry in the league, so the corners &mdash; aligned eighteen yards out &mdash;
-  are scenery on every single snap. The run game has one dimension.
+  <b>The missing behaviour was a second depth layer.</b> Measured at fifteen yards downfield,
+  <em>zero</em> defenders were in front of the carrier on 100% of carries. The safety was the
+  only player in the model holding a depth, so whichever band he stood in was the band that
+  existed. Giving the linebacker the same discipline populated seven-to-fifteen and
+  fifteen-to-twenty-five at once.
+  <br><br>
+  <b>Sweeps are here, and they do not work yet.</b> Pick one from the sweep group: the back
+  stretches toward the sideline, reads whether the edge is there, and turns up when he has won
+  the corner or run out of field. He loses yardage about 80% of the time, because he reaches
+  the line at 70% of top speed while the corner arrives two ticks sooner. That is the next
+  thing to fix, and it is why fifteen-to-twenty-five still reads light.
 </div>
 </div>

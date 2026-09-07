@@ -633,12 +633,23 @@ def carryUntilDown(field, carrier, rng, maxTicks=40, recorder=None, observer=Non
         attempted = set()
 
         def _contest(before, slice_, _g=got, _a=attempted, _r=recorder):
+            if _g:
+                if _r is not None:
+                    _r.capture(field)
+                    _r.intents(field)
+                return                       # the play is already over; later slices are moot
+            who_, move_, _when_ = _fs.contestCarrier(field, rng, before, carrierSlot=carrier, attempted=_a)
+            # ⚠️ CAPTURE AFTER THE CONTEST, NOT BEFORE IT. `contestCarrier` rolls the carrier
+            # BACK to the fraction of the slice where contact happened, and does it after the
+            # frame would already have been recorded -- so the frame marked "tackle" drew him
+            # at his full end-of-slice position with the tackler wherever he finished, and the
+            # NEXT frame snapped him backwards while the tackler carried on. Reported from the
+            # viewer as the tackler being on him, then the tackle landing a few ticks later
+            # with nobody near. It also drops a broken tackle's `BREAK_YARDS_BOUGHT` and the
+            # runner's move, which are real changes to the field the frame was missing.
             if _r is not None:
                 _r.capture(field)
                 _r.intents(field)
-            if _g:
-                return                       # the play is already over; later slices are moot
-            who_, move_, _when_ = _fs.contestCarrier(field, rng, before, carrierSlot=carrier, attempted=_a)
             if move_ is not None:
                 movesMade.append(move_)
                 if _r is not None:
@@ -1184,10 +1195,16 @@ def _resolveThrow(state, receiver, openness, rng):
     # sitting right here.
     fld.assignCarryObjectives(receiver['slot'])
     caught = fld.get(receiver['slot'])
+    # ⚠️ THE TWO OBSERVERS TAKE DIFFERENT THINGS, AND UNIFYING THE CARRIER CROSSED THEM.
+    # `resolve` calls `observer(playState, label)`; `carryUntilDown` calls `observer(field,
+    # label)`. Handing the play's observer straight through fed a FieldState to a callback
+    # expecting a PlayState -- `tools/export_resolved.py` is the only caller that exercises it,
+    # so it broke the viewer and nothing else, silently.
+    _obs = getattr(state, '_observer', None)
     carried = carryUntilDown(fld, receiver['slot'], rng, maxTicks=30,
                              startX=caught.x if caught is not None else fld.los,
                              startEvent='catch',
-                             observer=getattr(state, '_observer', None))
+                             observer=(lambda _f, label: _obs(state, label)) if _obs else None)
     state.yac = float(carried['yards'])
     state.tackleTicks = int(carried.get('ticks', 0))
     state.tackledBy = carried.get('tackledBy')
