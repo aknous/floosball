@@ -60,6 +60,23 @@ def _cond(ys, floor, bands):
     return err
 
 
+def bandError(ys):
+    """Absolute band error in percentage points — NO ypc term.
+
+    ⚠️ `fit.shapeError` WEIGHTS YPC AND YPC IS NOT VALID IN THIS HARNESS. Every carry starts at
+    the 25, so a breakaway runs exactly 75 yards to the end zone: 25+ runs average 73.3 against
+    a real 35-40. Scored on shape error, a distribution with an EMPTY 15-25 band beat one that
+    filled it, purely because its mean read better -- the exact failure this project's own
+    fitter comment warns about, committed by the scoring function.
+    """
+    n = max(1, len(ys))
+    err = 0.0
+    for lo, hi, want in ((-99, 0, 11.0), (0, 1, 9.0), (1, 3, 25.0), (3, 7, 30.0),
+                         (7, 15, 18.0), (15, 25, 3.0), (25, 999, 4.0)):
+        err += abs(100.0 * sum(1 for y in ys if lo <= y < hi) / n - want)
+    return err
+
+
 def describe(ys):
     n = max(1, len(ys))
     out = []

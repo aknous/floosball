@@ -13,16 +13,24 @@ legibility wins*. `tools/fit.py`'s legibility term exists because of this ruling
 
 ## 0. Where it stands
 
-| | model | real | |
+| band | model | real | |
 |---|---|---|---|
-| run ypc | **2.02** (n=12k) | 4.26 | **light** |
-| 25+ runs | 1.6% | 4.0% | light |
-| pressure % | 40.0 | 35 | high |
-| sack % | 6.4 | 7.0 | ✓ |
-| completion % | 67.8 | 65 | ✓ |
-| INT % | 2.23 | 2.3 | ✓ |
-| **YAC** | **2.2** | **4.7** | **the seam (4.1)** |
-| **7-15 yd runs** | **1.6%** | **18%** | **the hole** |
+| loss | 12.1% | 11% | ✓ |
+| 0-1 | 11.4% | 9% | ✓ |
+| 1-3 | 23.0% | 25% | ✓ |
+| 3-7 | 29.6% | 30% | ✓ |
+| 7-15 | 18.4% | 18% | ✓ |
+| 15-25 | 1.8% | 3% | light |
+| 25+ | 3.7% | 4% | ✓ |
+| **band error** | **7.7 points** | — | on seeds never fitted |
+| ypc | 6.83 | 4.26 | ⚠️ see below |
+| completion % | 63.4 | 65 | ✓ |
+| INT % | 3.7 | 2.3 | high |
+| sack % | 6.2 | 7.0 | ✓ |
+
+⚠️ **YPC READS HIGH AND PART OF THAT IS THE HARNESS.** Every carry starts at the 25, so a
+breakaway runs exactly 75 yards: 25+ runs average **73.3** against a real 35-40, contributing
+~2.3 ypc where a realistic tail gives ~1.2. Judge the run on the BANDS.
 
 ⚠️ **THE PASSING GAME NOW RESOLVES FROM THE FIELD** (`FIELD_ARRIVAL = True`, 2026-09-06), and
 it is on because it MEASURES BETTER than the separation-number path it replaces: weighted error

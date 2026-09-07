@@ -981,8 +981,8 @@ class PursueBall(Objective):
 #
 # ⚠️ AND A CUSHION OF 20 MEASURES IDENTICALLY TO 99 -- both mean "always attack" -- so a sweep
 # that does not go below ~15 reads this constant as inert.
-LAST_LINE_CUSHION = 16.41    # yards of ball he keeps in front of him before he attacks
-LAST_LINE_HOLD = 17.08       # ...and the depth the last man holds while he reads
+LAST_LINE_CUSHION = 15.58    # yards of ball he keeps in front of him before he attacks
+LAST_LINE_HOLD = 15.00       # ...and the depth the last man holds while he reads
 
 
 @dataclass
@@ -1898,7 +1898,7 @@ SHED_STRIDE = 0.55               # share of his stride while he is still coming 
 DRAG_ENABLED = True
 DRAG_REACH = 1.725                 # yards ahead of him a body still costs anything
 DRAG_WIDTH = 1.465                 # ...and how far off his line it has to be to stop mattering
-DRAG_MAX = 0.493                  # most one body directly in his path can take
+DRAG_MAX = 0.635                  # most one body directly in his path can take
 DRAG_ACTIVE = 2.18                # multiplier for someone actively trying to impede him
 DRAG_FLOOR = 0.15                # he is never fully pinned by traffic alone
 
@@ -2175,13 +2175,13 @@ def reactionOf(instinct: float) -> float:
 # corners were never in the run: they make 1-4% of tackles at full width and the carry is
 # decided in the box, where narrowing changes no geometry at all.
 CONTEST_RADIUS = 2.289             # close enough to bring him down
-TACKLE_AT_EVEN = 0.944            # a squared-up, ordinary tackler
+TACKLE_AT_EVEN = 0.867            # a squared-up, ordinary tackler
 TACKLE_SWING = 0.011             # per point of tackling minus elusiveness
 TACKLE_QUALITY_FLOOR = 0.68      # a dive from behind with nothing left
 TACKLE_QUALITY_CEILING = 1.45    # squared up, set, in his path
 TACKLE_LEVERAGE_WEIGHT = 0.6     # where he is matters more than how much tick he had
 BLOCKED_TACKLE_RELIEF = 0.94     # how far a fully handled man stops being a tackler
-BLOCKED_AT_EVEN = 0.883           # how handled a man is when the block is merely holding
+BLOCKED_AT_EVEN = 0.923           # how handled a man is when the block is merely holding
 BREAK_YARDS_BOUGHT = 2.5         # ground the carrier gains shaking one off
 BREAK_SPEED_COST = 0.95
 
@@ -2377,14 +2377,14 @@ GAPS = {
 GAP_ORDER = ('D-left', 'C-left', 'B-left', 'B-right', 'C-right', 'D-right')
 GAP_WIDTH = 1.6                  # how close a defender has to be to be IN the gap
 DRIVE_YARDS_PER_TICK = 0.463       # ground a winning run blocker takes per tick
-RUN_DRIVE_BIAS = 0.345              # the offence is the side coming off the ball on a run
+RUN_DRIVE_BIAS = 0.163              # the offence is the side coming off the ball on a run
 GAP_READ_TICKS = 2               # ticks the back spends reading before he commits
 RUN_AIM_DEPTH = 12.0             # he runs THROUGH the hole, not to it
 MESH_DEPTH = 2.2                 # how far behind the line the handoff happens
 # ⚠️ RE-DERIVED AT THREE SLICES. The multiplier is not "how gathered is he" but "how gathered
 # given how fast he can get going again", and finer sampling costs him ground while
 # re-accelerating -- so the same number is a stiffer penalty than it was tuned to be.
-MESH_SPEED_KEPT = 0.468           # a back takes the ball gathered, not at a sprint
+MESH_SPEED_KEPT = 0.678           # a back takes the ball gathered, not at a sprint
 BLOCK_PAIR_SHARE = 0.7           # how much of the push the blocker gives up too
 RUN_LINE_TICKS = 6               # ticks of line phase before the open field takes over
 RUN_THROUGH_YARDS = 3.0          # past the line of scrimmage counts as through it
@@ -3144,7 +3144,7 @@ BLOCK_DECAY_PER_TICK = 10.805      # rating points of edge the rusher gains per 
 # 7-15 yard band reaches **5.2% against a real 18%** — so the low ypc and the hollow middle
 # are SEPARATE problems, not one fact seen twice as this file previously claimed. Blocking
 # holds the mean; something else is missing from the shape.
-RUN_BLOCK_DECAY_PER_TICK = 1.815
+RUN_BLOCK_DECAY_PER_TICK = 2.539
 # ⚠️ 11 BROKE EVERY BLOCK INSIDE THREE TICKS, so somebody was always free before the ball
 # came out and the passer was pressured on essentially every dropback — 98-100% at every
 # protection level, which made protection look inert when it was simply always losing.
@@ -3183,8 +3183,8 @@ BODY_RADIUS = 0.5
 # existed. Measured, of carries reaching 15 yards, **zero defenders were in front of the ball on
 # 100% of them.**
 SECOND_LEVEL = ('lb',)           # who fills at depth, reads, then closes
-SECOND_LEVEL_CUSHION = 7.10       # how much ball he keeps in front before he attacks
-SECOND_LEVEL_HOLD = 9.10          # ...and the depth he holds while he reads
+SECOND_LEVEL_CUSHION = 4.88       # how much ball he keeps in front before he attacks
+SECOND_LEVEL_HOLD = 6.29          # ...and the depth he holds while he reads
 
 # Past this far off the ball a rusher is second level, and the line does not account for
 # him — the back does.
