@@ -2771,6 +2771,45 @@ def laneClearance(field, carrier, laneY: float) -> float:
     return best
 
 
+# ⚠️ A TUNING KNOB THE PENDING REFIT SHOULD OWN, not a settled number. In DEFENDERS, the unit
+# `gapCongestion` counts in. Measured: 0.6 leaves the back running behind an engaged blocker on
+# 58% of ticks (unchanged), 1.5 takes it to 69% and costs yardage shape. Which is right cannot
+# be decided while the run distribution is un-refitted after the post-whistle yardage fix.
+FOLLOW_THE_BLOCK = 0.6           # in DEFENDERS, the unit `gapCongestion` counts in
+FOLLOW_THE_BLOCK_LANE = 2.6      # how close his block has to be to count as being in this lane
+
+
+def leadBlockBonus(field, carrier, laneY: float) -> float:
+    """What it is worth to run where your lead blocker is working.
+
+    ⚠️ HE HAD NO REASON TO FOLLOW ANYBODY (owner, 2026-09-08: *"the tight end needs to hit the
+    same gap that the runner is going to hit, and the runner needs to follow the tight end
+    through it"*). The lead blocker aims at his man and the carrier reads daylight, and nothing
+    connected the two -- measured, they ran more than three yards apart laterally on a tenth of
+    all carries, which is more than a gap. Two men solving the same play separately.
+
+    ⚠️ IT IS A PREFERENCE, NOT A RAIL. `laneClearance` already ignores blocked defenders, so a
+    sealed lane reads as open on its own merits; this only says that ALL ELSE EQUAL you run
+    behind your blocker. Forcing him into the blocker's lane would make the back a passenger and
+    delete the vision attribute, which is the one thing this read exists to express.
+    """
+    best = 0.0
+    for b in field.side(OFFENSE):
+        if b is carrier or not isinstance(b.objective, (LeadBlock, RunBlock)):
+            continue
+        if b.x < carrier.x - 1.0:            # behind the ball: he is not leading anybody
+            continue
+        if abs(b.y - laneY) <= FOLLOW_THE_BLOCK_LANE:
+            # a block he has actually MADE is worth more than one he is running toward
+            best = max(best, FOLLOW_THE_BLOCK if b.engagedWith else FOLLOW_THE_BLOCK * 0.45)
+    return best
+
+
+# ⚠️ DEAD CODE, AND IT LOOKS EXACTLY LIKE THE LIVE READ. `daylightLane` has NO CALLERS -- the
+# carrier's lane comes from `bestGap`/`gapCongestion` -- so `DAYLIGHT_LANES`, `DAYLIGHT_REACH`
+# and `DAYLIGHT_DEVIATION_COST` decide nothing, which is the measured "daylight constants are
+# inert" finding written down. A follow-your-blocker term was added here first and measured
+# byte-identical, because nothing runs it. Delete it or wire it; do not tune it.
 def daylightLane(field, carrier, calledGap: str = '') -> float:
     """The lane he cuts to, and how well he sees it.
 
@@ -3300,11 +3339,14 @@ def bestGap(field, called):
     called run to the right does not become a run to the left because the backside is empty,
     and letting it would make the play call meaningless.
     """
+    carrier = field.get(field.ballCarrier) if field.ballCarrier else None
     i = GAP_ORDER.index(called) if called in GAP_ORDER else 3
-    best, bestN = called, gapCongestion(field, called)
+    score = lambda g: (gapCongestion(field, g)
+                       - (leadBlockBonus(field, carrier, GAPS.get(g, 0.0)) if carrier else 0.0))
+    best, bestN = called, score(called)
     for j in (i - 1, i + 1):
         if 0 <= j < len(GAP_ORDER):
-            n = gapCongestion(field, GAP_ORDER[j])
+            n = score(GAP_ORDER[j])
             if n < bestN - 0.25:                  # a real difference, not a tie
                 best, bestN = GAP_ORDER[j], n
     return best
