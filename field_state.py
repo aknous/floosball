@@ -467,6 +467,19 @@ class ProtectPocket(Objective):
         if drop is not None:
             qx = min(qx, field.los - float(drop))
         spot = (min(qx + self.depth, field.los - 0.3), qy)
+        # ⚠️ ONCE HE HAS A MAN, HE BLOCKS THAT MAN. Holding a SPOT is what protection looks
+        # like while contact pins a pair in place; with the pair free to move it is a back
+        # standing on his landmark while the rusher he is engaged with walks around him,
+        # because nothing in this target ever mentions the man. He interposes like the line
+        # does -- between his man and the passer -- and gives ground from there.
+        if BLOCK_AS_IMPEDIMENT and a.engagedWith:
+            mine = field.get(a.engagedWith)
+            if mine is not None:
+                mx, my = blockSpot(a, mine, at)
+                dx, dy = qx - mx, qy - my
+                n = max(1e-6, (dx * dx + dy * dy) ** 0.5)
+                step = BODY_RADIUS * 1.3
+                return (min(mx + dx / n * step, field.los - 0.3), my + dy / n * step)
         # ⚠️ HE WAITS FOR THEM TO COME TO HIM. Leaning toward any free rusher meant
         # stepping up to meet a blitzer who had not yet crossed the line — reported from
         # the viewer as the back engaging a linebacker who was still behind his own front.
@@ -1964,6 +1977,36 @@ DRAG_FLOOR = 0.15                # he is never fully pinned by traffic alone
 # a blocked rusher could not move, and any future attempt has to refit those knobs too -- they
 # were every one of them tuned against a frozen man.
 #
+# ⚠️ SECOND ATTEMPT, 2026-09-07, WITH THE TWO PASS-SIDE FAULTS FIXED AND A HONEST FIT. Two
+# structural bugs were found on the protection side, both invisible under the freeze:
+# `_pocketDrift` DOUBLE COUNTS (it hand-writes the collapse because `advance` pins the pair, so
+# with them free to move the rusher advances twice -- gating it took unfitted sacks 13.0 -> 9.79),
+# and `ProtectPocket` never mentioned the man it was engaged with, so a back held his landmark
+# while his rusher walked around him. Fitted over 18 knobs and FIVE training seeds:
+#
+#             band err    sack    pressure   completion      (real: 7.0 / 35 / 65)
+#   freeze         8.7    5.28        38.5         62.6      <- shipped
+#   impediment    13.5    6.53        41.5         63.6
+#
+# ⚠️ IT IS BETTER AT THE PASS RUSH AND WORSE AT THE RUN, WHICH IS WHY IT IS STILL OFF. Sacks and
+# completion both moved toward real; the run distribution did not -- 1-3 yard carries came in at
+# 20.7% against 25 and 7-15 at 22.2% against 18, i.e. too many medium runs and too few short
+# ones. That is a tuning gap rather than a structural one, and it is the ONLY thing left.
+#
+# ⚠️ FIVE SEEDS LARGELY CURED THE OVERFIT, so do not go back to two: the train/holdout gap fell
+# from 11.4/17.7 to 10.3/13.5. The fitted constants are deliberately NOT applied -- they are
+# wrong for the frozen model (measured 31.8 with the flag off) -- but they are recorded here so
+# the next attempt starts from them rather than from the frozen values:
+#   BLOCK_ENGAGED_DRAG 8.282  BLOCK_ENGAGED_FLOOR 0.025  DRAG_MAX 0.181  DRAG_ACTIVE 2.623
+#   RUN_DRIVE_BIAS 1.148  BLOCKED_AT_EVEN 0.994  RUN_BLOCK_DECAY_PER_TICK 6.662
+#   RUN_SHED_ADVANTAGE 28.205  MESH_SPEED_KEPT 0.949  SECOND_LEVEL_CUSHION 7.812
+#   SECOND_LEVEL_HOLD 9.083  TACKLE_AT_EVEN 0.891  LAST_LINE_CUSHION 12.149
+#   LAST_LINE_HOLD 23.008  BLOCK_DECAY_PER_TICK 11.799  SHED_ADVANTAGE 36.408
+#   SHED_STRIDE 0.368  SHED_RECOVERY_SECONDS 0.629
+#
+# ⚠️ AND THE FIT IS EXPENSIVE FOR WHAT IT DECIDES -- 18 knobs at `popsize=5` with `init='sobol'`
+# rounds the population UP TO A POWER OF TWO (90 -> 128), so the budget was ~1,150 evaluations
+# and over two hours. Fit fewer knobs, or expect the bill.
 # ⚠️ THE FLAG GATES TARGETING AS WELL AS MOTION, deliberately: `blockSpot` and the ball-following
 # hole in `assignLeadBlocks` change where blockers aim under BOTH models, and the shipped
 # constants were fitted for the old aim -- ungated they regressed the frozen model from 8.7 to
@@ -4120,6 +4163,15 @@ class FieldState:
                     # ticks ago. `_driveTheBlocks` is the run's equivalent and it pushes
                     # along the line of scrimmage, where the yards are.
                     if _isRun:
+                        drift = 0.0
+                    # ⚠️ AND UNDER THE IMPEDIMENT MODEL THE POCKET COLLAPSES BY ITSELF, so
+                    # the scripted give is a DOUBLE COUNT. `_pocketDrift` exists because
+                    # `advance` pins an engaged pair: frozen men cannot walk backwards, so the
+                    # collapse had to be written by hand. Once they move under their own legs
+                    # the rusher is already pushing through `dragOn` at whatever rate he wins
+                    # by -- adding the hand-written give on top moves him twice and is a large
+                    # part of why lifting the freeze read as 36.75% sacks.
+                    if BLOCK_AS_IMPEDIMENT:
                         drift = 0.0
                     if drift > 0 and qb is not None:
                         dx, dy = qb.x - other.x, qb.y - other.y
