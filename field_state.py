@@ -3013,6 +3013,7 @@ def trafficFraction(field, carrier) -> float:
 
 LEAD_BLOCK_LOOKAHEAD = 1.0       # seconds ahead of the carrier a lead blocker works
 LEAD_BLOCK_CORRIDOR = 9.0        # how wide "in the way of the ball" is
+LEAD_BLOCK_OFF_WEIGHT = 1.6      # yards off the path are worth this many yards up it
 
 
 def carrierHeading(field, carrier):
@@ -3112,7 +3113,14 @@ def assignLeadBlocks(field):
             w = inTheWay(field, carrier, r)
             if w is not None:
                 ranked.append((w, r))
-        threats = [r for _w, r in sorted(ranked, key=lambda x: x[0])]
+        # ⚠️ HOW FAR UP THE PATH AND HOW FAR OFF IT, NOT JUST HOW FAR UP. Sorting on the tuple
+        # made `along` dominate and `off` a mere tiebreak, so the nearest man ahead won whatever
+        # side of the ball he stood on -- measured, the tight end took the LINEBACKER on 300 of
+        # 300 carries, and on left-side runs the linebacker aligns right, so his man was on the
+        # opposite side of the ball from the called gap on HALF of them. Reported as the tight
+        # end going a completely different direction through the line from the runner.
+        threats = [r for _w, r in sorted(ranked,
+                   key=lambda x: x[0][0] + x[0][1] * LEAD_BLOCK_OFF_WEIGHT)]
     else:
         hole = (field.los + 2.0, needy[0].objective.gapY)
         threats = sorted(live, key=lambda r: _field.distance(r.pos, hole))
@@ -3585,19 +3593,20 @@ SECOND_LEVEL_HOLD = 5.47          # ...and the depth he holds while he reads
 # is the corners immediately break to the runner"*). `assignRunObjectives` handed every off-ball
 # defender a run job AT THE SNAP, which is perfect information about the one thing a defense
 # most has to guess. He covers until he READS run, and reading takes time.
-# ⚠️ IT IS OFF, AND WHAT IT COSTS IS THE MEASUREMENT WORTH KEEPING. The behaviour is correct
-# and the defense cannot currently absorb it: a read of a single 0.25s slice takes the inside
-# run from band error 13.7 to 39.7 and ypc from 10.8 to 14.3, and a realistic 0.7s read reaches
-# 51.1 and 18.5. A quarter of a second should not double the run game.
+# ⚠️ ON, BECAUSE IT IS WHAT HAPPENS (owner, 2026-09-08, asked three times: *"the objective of
+# the corners should always be cover the receiver until they see that theres a runner to
+# persue"*, and *"in an actual game, corners wont know that the play is a run right away"*).
+# It was off for two sessions on my judgement that the defense could not afford it, which is
+# the wrong test: the corner reading late is CORRECT, and a model that needs him clairvoyant to
+# hold its numbers is telling you where its real fault is.
 #
-# ⚠️ IT IS THE SAME ROOT CAUSE AS THE EMPTY 15-25 BAND. Past the safety there is no second wave,
-# so every defender is load-bearing and a corner arriving a beat late is a housecall rather than
-# a twelve-yard gain -- the housed band goes 9.5% to 12.7% on one slice of delay. Fix open-field
-# pursuit first, then turn this on and refit; a defense with depth behind it can afford a read.
-#
-# ⚠️ AND THE READ RESOLVES ON MOVEMENT SLICES, so delays finer than 0.25s are invisible: 0.30s
-# and 0.45s measured byte-identical. Do not tune it below that and believe the numbers.
-RUN_READ_ENABLED = False
+# ⚠️ AND IT IS EXPENSIVE, SO THE NUMBERS BELOW IT ARE NOT A TARGET UNTIL THE SECOND LEVEL EXISTS.
+# Measured on switching it on: inside band error 26.0 -> 71.8, ypc 8.14 -> 13.89, and sweeps
+# +5.86 -> +24.91 yards. The reason is the hole this engine already knows about -- past the
+# safety there is no second wave, so every defender is load-bearing and a corner arriving a beat
+# late is the whole play. He is the leading sweep tackler (83 of 200) precisely BECAUSE he
+# cheats; take the cheat away and 13 of 200.
+RUN_READ_ENABLED = True
 RUN_READ_FAST = 0.30             # seconds to diagnose, at instinct 100
 RUN_READ_SLOW = 0.70             # ...and at instinct 60
 RUN_READ_PER_YARD = 0.012        # farther from the ball, later you see it through the traffic
