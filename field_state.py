@@ -2013,7 +2013,17 @@ DRAG_FLOOR = 0.15                # he is never fully pinned by traffic alone
 # hole in `assignLeadBlocks` change where blockers aim under BOTH models, and the shipped
 # constants were fitted for the old aim -- ungated they regressed the frozen model from 8.7 to
 # 17.7. With them gated the frozen path is byte-identical to what it was.
-BLOCK_AS_IMPEDIMENT = _os.environ.get('FLOOS_BLOCK_IMPEDIMENT') == '1'
+# ⚠️ THE HONEST MODEL IS THE MODEL NOW (owner, 2026-09-08: *"why are we still using the frozen
+# block model?"*). It was kept as the default while it lost on the run bands, on the reasoning
+# that it was "what ships" -- which was wrong: NOTHING ships from this branch, production runs
+# the legacy engine, and the frozen model is the one the owner rejected outright ("blockers
+# can't hold a defender, literally a penalty in real football"). Carrying both doubled every
+# measurement and forced every correctness fix to be gated.
+#
+# Set FLOOS_BLOCK_IMPEDIMENT=0 to get the frozen model back for a comparison. It is kept only
+# as a control and it is NOT maintained: its constants were fitted before the blocking geometry,
+# the positional blocking scale and the tackle floor were fixed.
+BLOCK_AS_IMPEDIMENT = _os.environ.get('FLOOS_BLOCK_IMPEDIMENT', '1') != '0'
 BLOCK_ENGAGED_DRAG = 3.4         # how much harder a man is to move THROUGH than to run past
 BLOCK_ENGAGED_FLOOR = 0.065       # a man with hands on you CAN stop your progress -- that is the job
 
@@ -2320,6 +2330,44 @@ BREAK_YARDS_BOUGHT = 2.5         # ground the carrier gains shaking one off
 BREAK_SPEED_COST = 0.95
 
 
+# ⚠️ A RECEIVER IS NOT A GUARD, AND THE ATTRIBUTE SAYS HE IS. `blocking` exists on every
+# production player and carries NO positional signal: measured over the real rosters, QB 80.9,
+# RB 80.9, WR 80.1, TE 80.8, every one of them spanning 75-89. A quarterback blocks as well as
+# a tight end, so a wide receiver pins a safety exactly as well as a guard does.
+#
+# ⚠️ IT IS THE EMPTY 15-25 BAND. A safety needs a shed edge of `RUN_SHED_ADVANTAGE` to come off
+# a block and got **0.0** against a receiver, so he never came off: on carries that went fifteen
+# yards or more he had been blocked on **38 of 40 (95%)**, and at the fifteen-yard mark he was
+# the SLOWEST man on the field at 23% of his top speed. The last line of defense was being
+# deleted by a receiver, which is why nothing existed between a fifteen-yard gain and a score.
+#
+# ⚠️ A SCALE, NOT A REPLACEMENT, so the attribute still does its job. A good-blocking receiver
+# stays better than a poor one and the spread survives; what changes is that his POSITION now
+# means something, which is the part the rating never carried. Fix this in player generation
+# and the scale becomes 1.0 everywhere.
+BLOCKING_POSITION_SCALE = {
+    'ol': 1.00,      # the nameless line, and the reference every other rung is read against
+    'te': 0.93,      # blocks for a living, but in space rather than in a phone booth
+    'rb': 0.85,      # asked to do it, not built for it
+    'wr': 0.70,      # a real receiver blocking a real safety loses, and should
+    'qb': 0.62,
+}
+
+
+def blockingScale(slot: str) -> float:
+    # ⚠️ IT RIDES WITH THE HONEST MODEL, like the rest of its tuning. The frozen model's
+    # constants were fitted with every receiver blocking at 80, so making the position matter
+    # takes it from band error 7.4 to 16.9 -- correct physics against numbers chosen for the
+    # other physics. It is not gated because it is doubtful; it is gated because it is untuned
+    # there, and the frozen model is what ships.
+    if not BLOCK_AS_IMPEDIMENT:
+        return 1.0
+    for key, val in BLOCKING_POSITION_SCALE.items():
+        if slot.startswith(key):
+            return val
+    return 1.0
+
+
 def blockRating(a) -> float:
     """What this man is worth as a blocker.
 
@@ -2327,7 +2375,8 @@ def blockRating(a) -> float:
     the drive, the shed and the carrier contest -- which is the shape that let four copies of
     `fgMakeProbability` drift apart before it. They are all asking the same question.
     """
-    return float(getattr(a, 'blocking', 80.0) or 80.0)
+    return (float(getattr(a, 'blocking', 80.0) or 80.0)
+            * blockingScale(getattr(a, 'slot', '') or ''))
 
 
 def closestApproach(a0, a1, b0, b1):

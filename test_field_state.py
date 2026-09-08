@@ -208,14 +208,48 @@ class TheFieldHasEdges(unittest.TestCase):
         self.assertTrue(FS.inBounds(wr.pos), f'{wr.pos} is off the field')
         self.assertLessEqual(abs(wr.y), FS.FIELD_HALF_WIDTH + 1e-6)
 
-    def testEngagementHoldsAPlayerInPlace(self):
-        """⚠️ Letting a blocked man drift toward his target anyway is how blocking silently
-        stops mattering."""
+    def testEngagementImpedesAPlayerRatherThanPinningHim(self):
+        """A block is a push, not a pin (owner, 2026-09-07).
+
+        ⚠️ THIS TEST USED TO ASSERT THE OPPOSITE -- that an engaged man does not move at all --
+        and that WAS the model until the blocking rework. Pinning is what the owner rejected
+        outright ("blockers can't hold a defender, literally a penalty in real football"), and
+        it is also what let a blocked defender make 58.9% of all tackles once he could reach
+        the ball. He moves; he is just very hard to move THROUGH.
+        """
         f = FS.FieldState(30.0).align()
-        f.get('de').engagedWith = 'te'
-        before = f.get('de').pos
-        f.advance(targets={'de': (10.0, 0.0)})
-        self.assertEqual(f.get('de').pos, before)
+        de, te = f.get('de'), f.get('te')
+        te.x, te.y = de.x - 0.8, de.y            # squarely in his path
+        de.engagedWith, te.engagedWith = 'te', 'de'
+        # ⚠️ ONE TICK, because this blocker cannot follow him. Given no objective he stands
+        # where he is put, so from the second tick the defender is simply past him and drag
+        # correctly stops applying -- measured over four ticks the arms read 15.90 and 16.35,
+        # which says nothing about blocking and everything about a stationary blocker.
+        before = de.pos
+        f.advance(targets={'de': (10.0, de.y)})
+        moved = FS._field.distance(de.pos, before)
+        self.assertGreater(moved, 0.0, 'a blocked man is pinned, which is a hold')
+        free = FS.FieldState(30.0).align()
+        fd = free.get('de')
+        start = fd.pos
+        free.advance(targets={'de': (10.0, fd.y)})
+        self.assertLess(moved, 0.85 * FS._field.distance(fd.pos, start),
+                        'being blocked cost him almost nothing')
+
+    def testAndTheStrideCostIsWhereTheBlockLives(self):
+        """The push itself, measured on `dragOn` rather than on a tick of travel."""
+        f = FS.FieldState(30.0).align()
+        de, te = f.get('de'), f.get('te')
+        # ⚠️ HE HAS TO BE BLOCKING. `_impeding` asks what the other man is DOING -- a body with
+        # no objective is traffic, not a block, and charges only the base drag (0.875 kept).
+        de.objective, te.objective = FS.RushPasser(), FS.PassBlock()
+        de.engagedWith, te.engagedWith = 'te', 'de'
+        te.x, te.y = de.x - 0.8, de.y                 # squarely in his path
+        inPath = FS.dragOn(f, de, (-1.0, 0.0))
+        te.y = de.y + 3.0                              # beaten to the side
+        beaten = FS.dragOn(f, de, (-1.0, 0.0))
+        self.assertLess(inPath, 0.35, 'a man with hands on you barely slows you')
+        self.assertGreater(beaten, 0.9, 'beating the block did not free him')
 
 
 class OneOrigin(unittest.TestCase):
@@ -543,15 +577,19 @@ class TheLeadBlockActuallyHappens(unittest.TestCase):
         100 is 3.31 against 4.63 yards a carry."""
         import random
 
+        import initiative as _I
+
         def arm(val):
+            # ⚠️ THROUGH THE TACKLE CONTEST, because that is where blocking now does its work.
+            # A bare `advance` loop has no tackling, so the carrier simply runs to the end zone
+            # and both arms saturate at 69.8 yards. Under the frozen model a block DELETED a
+            # defender and showed up as position at the line; now it decides whether a man who
+            # is still moving can bring the carrier down.
             rng = random.Random(3)
             out = []
             for i in range(120):
-                f = FS.FieldState(30.0, rng=rng).align(attrs={'te': {'blocking': val}})
-                f.assignRunObjectives(gap='B-right', carrier='rb')
-                for _t in range(4):
-                    f.advance()
-                out.append(f.get('rb').x - f.los)
+                out.append(_I.resolveRun({'attrs': {'te': {'blocking': val}}}, {},
+                                         gap='B-right', rng=rng)['yards'])
             return sum(out) / len(out)
 
         weak, strong = arm(40.0), arm(100.0)
