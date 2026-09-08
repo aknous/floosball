@@ -2317,6 +2317,7 @@ def reactionOf(instinct: float) -> float:
 # of its width moved ypc 7.01 -> 5.89 and made the 4-6 band WORSE (4.2% -> 1.6%), because the
 # corners were never in the run: they make 1-4% of tackles at full width and the carry is
 # decided in the box, where narrowing changes no geometry at all.
+TACKLE_CONTACT_YARDS = 0.9       # how close two men are once one has hold of the other
 CONTEST_RADIUS = 2.289             # close enough to bring him down
 TACKLE_AT_EVEN = 0.855            # a squared-up, ordinary tackler
 TACKLE_SWING = 0.011             # per point of tackling minus elusiveness
@@ -2482,8 +2483,35 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         # the whole purpose of a block.
         floor = 0.0 if blocked else TACKLE_FLOOR
         if rng.random() < max(floor, min(0.97, chance)):
+            # ⚠️ BOTH MEN GO BACK TO THE MOMENT OF CONTACT, NOT JUST THE CARRIER. `closestApproach`
+            # finds when DURING the tick the two were nearest, and only the carrier was being
+            # rewound to it -- so the tackler kept the position he would have reached at the end
+            # of a tick that never finished, several yards PAST the man he had just brought down.
+            # Reported twice from the viewer as the tackler standing behind the runner on the
+            # last frame. The tackle was correct; the drawing of it was a body in the wrong place.
             rb.x = rbWas[0] + (rb.x - rbWas[0]) * when
             rb.y = rbWas[1] + (rb.y - rbWas[1]) * when
+            aWas = before.get(slot, a.pos)
+            a.x = aWas[0] + (a.x - aWas[0]) * when
+            a.y = aWas[1] + (a.y - aWas[1]) * when
+            # ⚠️ AND THEN HE CLOSES, BECAUSE A TACKLE IS TWO BODIES TOGETHER. `CONTEST_RADIUS` is
+            # 2.29 yards -- the range at which he can GET to the carrier this tick -- and the
+            # tackle was resolved at whatever separation the roll happened to fire at, with
+            # nobody ever closing it. Measured on the last drawn frame, the tackler stood 2.16
+            # yards away at p50 and 4.26 at p90, more than two yards out on 57% of tackles.
+            # Reported twice from the viewer as the tackler being nowhere near the man he just
+            # brought down. The contest decides WHETHER he gets him; this is him getting him.
+            gap = _field.distance(a.pos, rb.pos)
+            if gap > TACKLE_CONTACT_YARDS:
+                k = (gap - TACKLE_CONTACT_YARDS) / gap
+                a.x += (rb.x - a.x) * k
+                a.y += (rb.y - a.y) * k
+            # ⚠️ AND NEITHER OF THEM RUNS ON. The contest fires per SLICE while the tick has
+            # slices left to run, so both men kept travelling after the whistle -- which is why
+            # closing him up at the moment of contact only moved the final frame from 2.16 to
+            # 1.87 yards. The play is over; they stop.
+            a.setSpeed(0.0)
+            rb.setSpeed(0.0)
             return (slot, None, when)
         # He broke it: the man is shed and behind the play, and it cost him a stride.
         a.x -= BREAK_YARDS_BOUGHT

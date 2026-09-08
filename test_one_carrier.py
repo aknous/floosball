@@ -180,3 +180,67 @@ class TheBallBeingOutChangesEverybodysJob(unittest.TestCase):
         far = f.get('dl4')
         self.assertIsNone(FS.playTheBall(far, f), 'fixture is wrong: he can reach it')
         self.assertIsNotNone(FS.chaseBall(far, f), 'he stood still while the ball was up')
+
+
+class ATackleIsTwoBodiesTogether(unittest.TestCase):
+    """⚠️ THE TACKLER WAS DRAWN NOWHERE NEAR THE MAN HE BROUGHT DOWN (owner, 2026-09-08:
+    *"on the last tick, the actual tackler has gone past the runner"*, reported twice).
+
+    Three faults, compounding. `contestCarrier` rewound only the CARRIER to the moment of
+    contact, leaving the tackler at the end-of-tick position of a tick that never finished.
+    Nobody then closed the remaining gap, so the tackle resolved at whatever separation the
+    roll fired at -- `CONTEST_RADIUS` is 2.29 yards, so that is arm's length. And the contest
+    runs per SLICE while `advance` completes the whole tick, so both men ran on afterwards.
+
+    ⚠️ THE THIRD ONE WAS NOT COSMETIC. A carry gained up to two thirds of a tick of movement
+    AFTER the whistle: measured, **1.24 yards per carry** of post-whistle running, ypc 10.03
+    against 8.79. Every constant in the run game was fitted with those phantom yards in it.
+
+    Measured on the final drawn frame: tackler 2.16 yards away at p50 and 4.26 at p90, more
+    than two yards out on 57% of tackles -> p50 0.80, p90 1.04, and none beyond two.
+    """
+
+    def testTheyFinishTogether(self):
+        import random
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()):
+            import realrun_check as _rr
+        import initiative as I
+        rng = random.Random(9)
+        far = 0
+        seen = 0
+        for i in range(60):
+            off, dfn = _rr.carry(rng)
+            last = {}
+
+            def obs(field, label, last=last):
+                c = field.get(field.ballCarrier)
+                if c is not None:
+                    last.clear()
+                    last['c'] = c
+                    last['f'] = field
+
+            r = I.resolveRun(off, dfn, gap=FS.GAP_ORDER[i % 6], rng=rng, observer=obs)
+            who = r.get('tackledBy')
+            if not who or not last:
+                continue
+            d = last['f'].get(who)
+            if d is None:
+                continue
+            seen += 1
+            if FS._field.distance(d.pos, last['c'].pos) > 2.0:
+                far += 1
+        self.assertGreater(seen, 20, 'no tackles to look at')
+        self.assertEqual(far, 0, f'{far}/{seen} tackles drawn with the tackler 2+ yards away')
+
+    def testThePlayEndsWhenHeIsDown(self):
+        """No yardage after the whistle."""
+        f = FS.FieldState(30.0).align()
+        f.assignRunObjectives(gap='B-right', carrier='rb')
+        rb, de = f.get('rb'), f.get('de')
+        de.x, de.y = rb.x + 0.5, rb.y
+        import random
+        got = FS.contestCarrier(f, random.Random(1), {s: a.pos for s, a in f.actors.items()})
+        if got[0] is not None:
+            self.assertEqual(rb.currentSpeed, 0.0, 'he keeps running after being tackled')
