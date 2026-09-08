@@ -888,11 +888,24 @@ def blockSpot(a, d, at):
     return spot if spot is not None else at(d.slot)
 
 
+def liveObjective(a):
+    """What he is ACTUALLY doing, looking through the run/pass read.
+
+    ⚠️ A WRAPPER HIDES ITS CONTENTS FROM `isinstance`, AND THIS ENGINE ASKS `isinstance` ABOUT
+    OBJECTIVES EVERYWHERE. `ReadRun` holds a coverage job and a run job, so a corner playing
+    contain reads as neither: `_pursuers` dropped him out of pursuit leverage and a suite caught
+    "nobody is setting an edge against a sweep" -- somebody was, the type test could not see it.
+    Anything asking what a player is doing must ask through here.
+    """
+    o = a.objective
+    return getattr(o, 'run', None) or o if isinstance(o, ReadRun) else o
+
+
 def _pursuers(field, a):
     """Everyone else on his side actually chasing the ball."""
     return [d for d in field.side(a.side)
             if d is not a and d.engagedWith is None
-            and isinstance(d.objective, (PursueBall, LastLine, Contain))]
+            and isinstance(liveObjective(d), (PursueBall, LastLine, Contain))]
 
 
 def pursuitLeverage(field, a, mark, p):
@@ -3013,6 +3026,8 @@ def trafficFraction(field, carrier) -> float:
 
 LEAD_BLOCK_LOOKAHEAD = 1.0       # seconds ahead of the carrier a lead blocker works
 LEAD_BLOCK_CORRIDOR = 9.0        # how wide "in the way of the ball" is
+LEAD_AHEAD_YARDS = 2.8           # how far in front of the ball a lead blocker runs
+LEAD_TAKE_RADIUS = 4.5           # how close a man has to be to his path before he takes him
 LEAD_BLOCK_OFF_WEIGHT = 1.6      # yards off the path are worth this many yards up it
 
 
@@ -3154,12 +3169,38 @@ class LeadBlock(Objective):
         return 'seal' if a.engagedWith else 'lead'
 
     def target(self, a, field, at):
-        d = field.get(self.committed) if self.committed else None
-        if d is None or d.engagedWith not in (None, a.slot):
-            assignLeadBlocks(field)
+        # ⚠️ HE RUNS THE RUNNER'S PATH AND CLEARS IT, HE DOES NOT HUNT (owner, 2026-09-08:
+        # *"lead blocking should mean run the same direction the runner is going and clear out
+        # any unblocked defenders on that path, not make a bee line for the only unblocked
+        # player"*). Committing to a man and running at him is what made the tight end cross the
+        # formation on every left-side run: he took the LINEBACKER on 300 of 300 carries, because
+        # the linebacker aligns at y=+2.0 whichever way the play goes and was the only candidate
+        # inside the corridor. A lead blocker is not solving an assignment problem; he is running
+        # in front of the ball, and the man he blocks is whoever turns up there.
+        carrier = field.get(field.ballCarrier) if field.ballCarrier else None
+        if carrier is not None and carrier is not a:
+            hx, hy = carrierHeading(field, carrier)
+            spot = (carrier.x + hx * LEAD_AHEAD_YARDS, carrier.y + hy * LEAD_AHEAD_YARDS)
+            near = None
+            bestD = LEAD_TAKE_RADIUS
+            for r in field.side(DEFENSE):
+                if r.engagedWith not in (None, a.slot) or r is carrier:
+                    continue
+                gap = _field.distance(r.pos, spot)
+                if gap < bestD:
+                    near, bestD = r, gap
+            if near is None:
+                self.committed = None
+                return spot                       # nobody on the path yet: stay in front
+            self.committed = near.slot
+            d = near
+        else:
             d = field.get(self.committed) if self.committed else None
-            if d is None:
-                return (field.los + 3.0, a.y)
+            if d is None or d.engagedWith not in (None, a.slot):
+                assignLeadBlocks(field)
+                d = field.get(self.committed) if self.committed else None
+                if d is None:
+                    return (field.los + 3.0, a.y)
         # ⚠️ HE LEADS HIS MAN. Targeting the frozen snapshot chases where the defender WAS,
         # and a second-level defender is himself moving to the ball -- so the blocker closes
         # and never arrives. Measured, the tight end went 9.18 yards to 3.60 and stalled

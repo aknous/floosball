@@ -33,7 +33,8 @@ class ItIsACalledPlay(unittest.TestCase):
     def testSomebodySetsTheEdge(self):
         """⚠️ `Contain` HAS BEEN BUILT AND DORMANT because nothing attacked the perimeter. A
         sweep with no edge defender is a free lane, not a gamble."""
-        held = [s for s, a in _field().actors.items() if isinstance(a.objective, FS.Contain)]
+        held = [s for s, a in _field().actors.items()
+                if isinstance(FS.liveObjective(a), FS.Contain)]
         self.assertTrue(held, 'nobody is setting an edge against a sweep')
 
 
