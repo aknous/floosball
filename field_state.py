@@ -2317,9 +2317,20 @@ def reactionOf(instinct: float) -> float:
 # of its width moved ypc 7.01 -> 5.89 and made the 4-6 band WORSE (4.2% -> 1.6%), because the
 # corners were never in the run: they make 1-4% of tackles at full width and the carry is
 # decided in the box, where narrowing changes no geometry at all.
+# ⚠️ A TACKLED RUNNER FALLS FORWARD, and deleting the post-whistle drift deleted that too. The
+# drift was a bug -- the play ran on for the rest of the tick -- but it was accidentally
+# modelling forward progress, and removing it took the loss rate from 11.4% to 24%. Contact is
+# not a wall: he is carried down, and the ball ends up ahead of where he was first touched.
+# ⚠️ 0.5, CHOSEN ON A TRAIN SWEEP AND NOT BY THE FITTER. A five-knob fit picked 1.147 and
+# overcorrected badly: losses collapsed to 7.6% against a real 11 and the nought-to-one band
+# ballooned to 19.0% against 9, with holdout band error going 22.2 -> 23.6. Its composite score
+# improved anyway, because the sweep term in that score paid for the run bands it broke -- which
+# is the scoring-function trap this project has now hit twice. At 0.5 the loss rate lands at
+# 11.9% against 11, which is the number this constant exists to fix.
+FORWARD_PROGRESS_YARDS = 0.5     # yards a tackled runner is carried before he is down
 TACKLE_CONTACT_YARDS = 0.9       # how close two men are once one has hold of the other
 CONTEST_RADIUS = 2.289             # close enough to bring him down
-TACKLE_AT_EVEN = 0.855            # a squared-up, ordinary tackler
+TACKLE_AT_EVEN = 0.871            # a squared-up, ordinary tackler
 TACKLE_SWING = 0.011             # per point of tackling minus elusiveness
 TACKLE_QUALITY_FLOOR = 0.68      # a dive from behind with nothing left
 TACKLE_QUALITY_CEILING = 1.45    # squared up, set, in his path
@@ -2510,6 +2521,11 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             # slices left to run, so both men kept travelling after the whistle -- which is why
             # closing him up at the moment of contact only moved the final frame from 2.16 to
             # 1.87 yards. The play is over; they stop.
+            # ⚠️ AND HE FALLS FORWARD. Scaled by how much bigger he is than the man tackling
+            # him, so a power back drives the pile and a receiver goes straight down.
+            push = FORWARD_PROGRESS_YARDS * (0.5 + 0.5 * max(0.0, min(2.0,
+                   (rb.power + 20.0) / max(1.0, a.tackling + 20.0))))
+            rb.x += push
             a.setSpeed(0.0)
             rb.setSpeed(0.0)
             return (slot, None, when)
@@ -2775,7 +2791,7 @@ def laneClearance(field, carrier, laneY: float) -> float:
 # `gapCongestion` counts in. Measured: 0.6 leaves the back running behind an engaged blocker on
 # 58% of ticks (unchanged), 1.5 takes it to 69% and costs yardage shape. Which is right cannot
 # be decided while the run distribution is un-refitted after the post-whistle yardage fix.
-FOLLOW_THE_BLOCK = 0.6           # in DEFENDERS, the unit `gapCongestion` counts in
+FOLLOW_THE_BLOCK = 1.2           # in DEFENDERS, the unit `gapCongestion` counts in
 FOLLOW_THE_BLOCK_LANE = 2.6      # how close his block has to be to count as being in this lane
 
 
@@ -3483,7 +3499,7 @@ PENETRATION_DEPTH = 5.0
 # pressure on 0% of dropbacks inside the ~3s a quarterback has. 33 lands the even matchup
 # at 3.00s, which is where real football sits.
 SHED_ADVANTAGE = 38.0            # rating points of edge that break a block outright
-RUN_SHED_ADVANTAGE = 22.0        # a run block is decided far sooner than a pass block
+RUN_SHED_ADVANTAGE = 28.18        # a run block is decided far sooner than a pass block
 # ⚠️ AND NO BLOCK HOLDS FOREVER. With a real line there are six blockers for six rushers,
 # so at even strength every rusher is held and the passer is NEVER touched — measured, not
 # one arm got home in ten ticks at any strength setting. Protection breaks down with time,
@@ -3522,7 +3538,7 @@ BLOCK_DECAY_PER_TICK = 10.805      # rating points of edge the rusher gains per 
 # 7-15 yard band reaches **5.2% against a real 18%** — so the low ypc and the hollow middle
 # are SEPARATE problems, not one fact seen twice as this file previously claimed. Blocking
 # holds the mean; something else is missing from the shape.
-RUN_BLOCK_DECAY_PER_TICK = 1.237
+RUN_BLOCK_DECAY_PER_TICK = 1.233
 # ⚠️ 11 BROKE EVERY BLOCK INSIDE THREE TICKS, so somebody was always free before the ball
 # came out and the passer was pressured on essentially every dropback — 98-100% at every
 # protection level, which made protection look inert when it was simply always losing.
@@ -3655,16 +3671,16 @@ class ReadRun(Objective):
 if BLOCK_AS_IMPEDIMENT:
     BLOCK_RELEASE_PAST_YARDS = 3.0
     BLOCKED_TACKLE_RELIEF = 0.953
-    BLOCKED_AT_EVEN = 0.981
-    SECOND_LEVEL_CUSHION = 3.878
-    SECOND_LEVEL_HOLD = 5.368
-    LAST_LINE_CUSHION = 14.0          # 14 beat the fitted 9.3 on TRAIN as well as on holdout
-    LAST_LINE_HOLD = 13.408
+    BLOCKED_AT_EVEN = 0.965
+    SECOND_LEVEL_CUSHION = 7.486
+    SECOND_LEVEL_HOLD = 7.429
+    LAST_LINE_CUSHION = 12.628          # 14 beat the fitted 9.3 on TRAIN as well as on holdout
+    LAST_LINE_HOLD = 12.458
     # ⚠️ DRAG IS SHARED BY BOTH PHASES and was fitted against BOTH. Fitting it on the run alone
     # zeroed the sack rate once already in this project (6.18% -> 0.21%).
-    BLOCK_ENGAGED_DRAG = 4.206
-    BLOCK_ENGAGED_FLOOR = 0.168
-    DRAG_MAX = 0.233
+    BLOCK_ENGAGED_DRAG = 7.036
+    BLOCK_ENGAGED_FLOOR = 0.072
+    DRAG_MAX = 0.249
     BLOCK_DECAY_PER_TICK = 8.211
     SHED_ADVANTAGE = 38.494
     SHED_STRIDE = 0.418

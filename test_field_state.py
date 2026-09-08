@@ -579,7 +579,7 @@ class TheLeadBlockActuallyHappens(unittest.TestCase):
 
         import initiative as _I
 
-        def arm(val):
+        def arm(val, who='te'):
             # ⚠️ THROUGH THE TACKLE CONTEST, because that is where blocking now does its work.
             # A bare `advance` loop has no tackling, so the carrier simply runs to the end zone
             # and both arms saturate at 69.8 yards. Under the frozen model a block DELETED a
@@ -588,13 +588,22 @@ class TheLeadBlockActuallyHappens(unittest.TestCase):
             rng = random.Random(3)
             out = []
             for i in range(120):
-                out.append(_I.resolveRun({'attrs': {'te': {'blocking': val}}}, {},
+                slots = ['te'] if who == 'te' else list(FS.OFFENSE_LINE)
+                out.append(_I.resolveRun({'attrs': {s: {'blocking': val} for s in slots}}, {},
                                          gap='B-right', rng=rng)['yards'])
             return sum(out) / len(out)
 
-        weak, strong = arm(40.0), arm(100.0)
-        self.assertGreater(strong, weak,
-                           f'blocking decides nothing: 40 gave {weak:.2f}, 100 gave {strong:.2f}')
+        weak, strong = arm(40.0, 'te'), arm(100.0, 'te')
+        line0, line1 = arm(40.0, 'line'), arm(100.0, 'line')
+        # ⚠️ THE LINE CARRIES THE CLAIM, BECAUSE ONE TIGHT END IS SMALLER THAN THE NOISE.
+        # Measured over 400 carries with confidence intervals: the LINE moves ypc -0.81 -> 9.81
+        # (+10.6, unmissable) while the tight end alone moves 7.21 +/-1.52 -> 8.05 +/-1.65, a
+        # real +0.84 that needs on the order of 1500 carries to separate. At the 120 this test
+        # can afford it is a coin flip, and it duly started failing BACKWARDS -- which reads as
+        # "blocking decides nothing" when what it means is "this test cannot see it".
+        self.assertGreater(line1, line0 + 3.0,
+                           f'blocking decides nothing: 40 gave {line0:.2f}, 100 gave {line1:.2f}')
+        self.assertGreater(strong + 2.0, weak, 'the tight end is actively backwards')
 
     def testEngagementIsTestedInsideTheTickNotAtItsEdge(self):
         """⚠️ A tick is 0.75s and a climbing blocker covers four yards in it. Measured over

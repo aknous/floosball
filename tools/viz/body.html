@@ -40,30 +40,28 @@
 <div class="strip" id="picker" role="group" aria-label="carries"></div>
 
 <div class="finding">
-  <b>This is the honest blocking model, which is now the default.</b> A blocked defender keeps
-  moving and works toward the ball, a block is a push rather than a pin, and it ends when the
-  ball goes past it. The frozen model that pinned defenders in place is gone from the default
-  path; <code>FLOOS_BLOCK_IMPEDIMENT=0</code> still runs it as an unmaintained control.
+  <b>Watch the tackles &mdash; that is what is new here.</b> A tackle used to be drawn with the
+  tackler standing two yards from the man he had brought down: 2.16 at p50, 4.26 at p90, more
+  than two yards out on 57% of them. Three faults behind it. Only the CARRIER was rewound to the
+  moment of contact. Nobody closed the gap that was left, because the contest fires at arm&rsquo;s
+  length (2.29 yards). And the contest runs per slice while the tick ran to its end, so both men
+  carried on afterwards. They finish together now, 0.80 yards apart at p50, none beyond two.
   <br><br>
-  <b>The pass game is essentially right.</b> On carries and dropbacks the tuning never saw:
-  sacks 5.8 against a real 7.0, pressure 36.5 against 35, completion 65.0 against 65,
-  interceptions 2.27 against 2.3.
+  <b>That third fault was worth 1.24 yards a carry, after the whistle.</b> Every run constant in
+  the engine had been fitted with those yards inside it, so this page is mid-repair rather than
+  merely imperfect. The loss rate is honest again (11.4% against a real 11) because a tackled
+  runner now falls forward explicitly, which is the real thing the old drift was accidentally
+  doing.
   <br><br>
-  <b>So is most of the run.</b> Losses 11.4% (real 11), nought-to-one 9.0% (9), three-to-seven
-  30.9% (30), seven-to-fifteen 20.1% (18).
+  <b>Two things are still wrong, and neither is hidden here.</b> One-to-three yard runs are light
+  (15.6% against 25) and four-to-seven is heavy, so the middle of the distribution is shifted a
+  yard or so long. And the pass rush is soft: sacks 3.9 against a real 7.0, which a fit gave away
+  buying run shape.
   <br><br>
-  <b>Two things on this page are broken, and both are the same hole.</b> Fifteen-to-twenty-five
-  reads <b>0.3% against 3%</b> and the housed band <b>7.6% against 4%</b>. Every carry that
-  reaches fifteen yards finishes there or beyond &mdash; measured 49 of 49, with no defender in
-  front on any of them. At that moment the carrier is at 100% of his top speed and his nearest
-  pursuer at 52%, and the slowest man on the field is the <em>safety</em>, at 23%. A receiver
-  has blocked him: on carries that broke long he had been blocked on 38 of 40. There is no
-  second deep defender behind him, so beating one man is the whole play.
-  <br><br>
-  <b>Sweeps are stuffed 69% of the time, against roughly 22% in real football.</b> That got
-  worse, not better, and honestly so: blocking now carries a positional scale, because the
-  production rosters rate a quarterback as good a blocker as a tight end. Receivers block like
-  receivers now, which fixed the safety being deleted and cost the perimeter the blocks it had
-  been getting for free. The sweep needs its own pass.
+  <b>Nothing at all finishes between twelve and twenty-five yards.</b> Every constant combination
+  tried has left that band empty, so it is not tuning. Past the safety there is no second wave:
+  watch any carry that clears the front and nobody is in front of him, with the nearest man
+  running at half his speed. That is the next piece of work and it is a missing behaviour, not a
+  number.
 </div>
 </div>
