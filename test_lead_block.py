@@ -122,3 +122,60 @@ class TheBlockerGetsBetweenHisManAndTheBall(unittest.TestCase):
         self.assertIsNotNone(FS.inTheWay(f, rb, f.get('cb2')))
         self.assertIsNone(FS.inTheWay(f, rb, f.get('cb1')),
                           'the backside corner is not in the way of a play going the other way')
+
+
+class ACornerHasToGuess(unittest.TestCase):
+    """⚠️ THE DEFENSE WAS TOLD THE PLAY CALL (owner, 2026-09-08: *"corners are supposed to cover
+    their receivers because they have to assume its a pass play every play... the corners
+    immediately break to the runner"*).
+
+    `assignRunObjectives` handed every off-ball defender a RUN job at the snap, which is perfect
+    information about the one thing a defense most has to guess. `ReadRun` makes him cover until
+    he reads it. It ships OFF -- see the constant -- because the rest of the defense cannot yet
+    absorb the delay, but the mechanism is built and measured.
+    """
+
+    def _field(self, read):
+        was = FS.RUN_READ_ENABLED
+        FS.RUN_READ_ENABLED = read
+        try:
+            f = FS.FieldState(lineOfScrimmage=25.0)
+            f.align()
+            f.assignRunObjectives(gap='C-right', concept='inside')
+            return f
+        finally:
+            FS.RUN_READ_ENABLED = was
+
+    def testWithTheReadOnHeStartsInCoverage(self):
+        f = self._field(True)
+        cb = f.get('cb2')
+        self.assertIsInstance(cb.objective, FS.ReadRun)
+        live = cb.objective._live(cb, f)
+        self.assertIsInstance(live, FS.CoverMan, 'he plays pass until he reads run')
+
+    def testHeGetsToTheRunJobOnceHeHasRead(self):
+        f = self._field(True)
+        cb = f.get('cb2')
+        cb.objective._live(cb, f)           # he looks once, which starts his read clock
+        self.assertIsNotNone(cb.objective.readAt)
+        f.clock = cb.objective.readAt + 0.01
+        self.assertNotIsInstance(cb.objective._live(cb, f), FS.CoverMan)
+
+    def testAWiderCornerReadsItLater(self):
+        """Alignment is the situation; instinct is the attribute."""
+        f = self._field(True)
+        near, far = f.get('cb2'), f.get('cb1')   # cb1 aligns wider
+        self.assertGreater(abs(far.y), abs(near.y))
+        self.assertGreater(FS.runReadSeconds(far, 0.0), FS.runReadSeconds(near, 0.0))
+
+    def testInstinctBeatsAlignment(self):
+        f = self._field(True)
+        cb = f.get('cb2')
+        cb.instinct = 100.0
+        fast = FS.runReadSeconds(cb, 0.0)
+        cb.instinct = 60.0
+        self.assertGreater(FS.runReadSeconds(cb, 0.0), fast)
+
+    def testOffByDefaultTheCornerHasHisRunJobAtTheSnap(self):
+        f = self._field(False)
+        self.assertNotIsInstance(f.get('cb2').objective, FS.ReadRun)

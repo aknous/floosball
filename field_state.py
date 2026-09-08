@@ -3445,6 +3445,84 @@ SECOND_LEVEL = ('lb',)           # who fills at depth, reads, then closes
 SECOND_LEVEL_CUSHION = 5.14       # how much ball he keeps in front before he attacks
 SECOND_LEVEL_HOLD = 5.47          # ...and the depth he holds while he reads
 
+# ⚠️ A CORNER DOES NOT KNOW IT IS A RUN (owner, 2026-09-08: *"corners are supposed to cover
+# their receivers because they have to assume its a pass play every play... so what's happening
+# is the corners immediately break to the runner"*). `assignRunObjectives` handed every off-ball
+# defender a run job AT THE SNAP, which is perfect information about the one thing a defense
+# most has to guess. He covers until he READS run, and reading takes time.
+# ⚠️ IT IS OFF, AND WHAT IT COSTS IS THE MEASUREMENT WORTH KEEPING. The behaviour is correct
+# and the defense cannot currently absorb it: a read of a single 0.25s slice takes the inside
+# run from band error 13.7 to 39.7 and ypc from 10.8 to 14.3, and a realistic 0.7s read reaches
+# 51.1 and 18.5. A quarter of a second should not double the run game.
+#
+# ⚠️ IT IS THE SAME ROOT CAUSE AS THE EMPTY 15-25 BAND. Past the safety there is no second wave,
+# so every defender is load-bearing and a corner arriving a beat late is a housecall rather than
+# a twelve-yard gain -- the housed band goes 9.5% to 12.7% on one slice of delay. Fix open-field
+# pursuit first, then turn this on and refit; a defense with depth behind it can afford a read.
+#
+# ⚠️ AND THE READ RESOLVES ON MOVEMENT SLICES, so delays finer than 0.25s are invisible: 0.30s
+# and 0.45s measured byte-identical. Do not tune it below that and believe the numbers.
+RUN_READ_ENABLED = False
+RUN_READ_FAST = 0.30             # seconds to diagnose, at instinct 100
+RUN_READ_SLOW = 0.70             # ...and at instinct 60
+RUN_READ_PER_YARD = 0.012        # farther from the ball, later you see it through the traffic
+
+
+def runReadSeconds(a, ballY: float) -> float:
+    """How long this defender takes to know it is a run.
+
+    ⚠️ INSTINCT IS THE ATTRIBUTE AND WIDTH IS THE SITUATION. A corner at the numbers is reading
+    the play through the whole formation, which is why he is late to a run by alignment rather
+    than by ability -- and it is what makes press-wide corners a real cost rather than a free
+    extra defender in the box.
+    """
+    t = max(0.0, min(1.0, (float(a.instinct) - 60.0) / 40.0))
+    return (RUN_READ_SLOW + (RUN_READ_FAST - RUN_READ_SLOW) * t
+            + abs(a.y - ballY) * RUN_READ_PER_YARD)
+
+
+@dataclass
+class ReadRun(Objective):
+    """Play the pass until you see the run, then go.
+
+    ⚠️ IT IS TWO OBJECTIVES, NOT A DELAY. A defender who simply stood still for a beat is not
+    covering anybody -- the receiver he is responsible for would run free, which is the same
+    perfect-information error pointed the other way. He does his COVERAGE job until he reads it,
+    and the cost of being wrong is that he was somewhere else while the ball went the other way.
+    """
+    cover: Optional[Objective] = None
+    run: Optional[Objective] = None
+    readAt: Optional[float] = None
+    ballY: float = 0.0
+
+    def _live(self, a, field):
+        if self.readAt is None:
+            # ⚠️ THE CLOCK STARTS AT THE SNAP, NOT THE HANDOFF. A corner reads run off the
+            # LINE -- blockers coming forward is the tell, and it is there before the back has
+            # the ball. Started at the handoff (~1.5s) his read landed near 2.8s, after most
+            # carries are over: measured, ypc 22.2 and a band error of 80.9, with the corners
+            # simply absent. What he is late by is a beat, not a phase of the play.
+            if True:
+                # ⚠️ SECONDS OFF `field.clock`, NOT TICKS. The file's own rule: a duration in
+                # ticks changes meaning whenever the timestep does, and this one is sampled
+                # three times a round.
+                self.readAt = field.clock + runReadSeconds(a, self.ballY)
+        if self.readAt is not None and field.clock >= self.readAt:
+            return self.run
+        return self.cover
+
+    def intent(self, a, field) -> str:
+        live = self._live(a, field)
+        return live.intent(a, field) if live is not None else 'read'
+
+    def target(self, a, field, at):
+        live = self._live(a, field)
+        return live.target(a, field, at) if live is not None else None
+
+    def facing(self, a, field, at):
+        live = self._live(a, field)
+        return live.facing(a, field, at) if live is not None else None
+
 # ⚠️ THE HONEST BLOCKING MODEL CARRIES ITS OWN TUNING, because most of these constants are
 # SHARED with the frozen model and the frozen model is what ships. Writing the fitted values in
 # directly would silently retune the shipped model to numbers chosen for a different physics --
@@ -3671,6 +3749,20 @@ class FieldState:
         if CONTAIN_ENABLED or concept == 'sweep':
             for slot in self.edgeSetters():
                 self.actors[slot].objective = Contain()
+        # ⚠️ THE CORNERS HAVE TO GUESS, AND THEY WERE BEING TOLD. Every job above is assigned at
+        # the snap off the play CALL, which for a man covering a receiver eighteen yards wide is
+        # perfect information about the only question he actually has. He covers until he reads
+        # it. This is deliberately the corners alone: the safety and the linebacker already hold
+        # a conservative depth (`LastLine`), which IS pass responsibility expressed as position,
+        # and the front is reading its own gap from a yard away.
+        if RUN_READ_ENABLED:
+            for cb, wr in (('cb1', 'wr1'), ('cb2', 'wr2')):
+                d = self.get(cb)
+                if d is None or self.get(wr) is None:
+                    continue
+                d.assignment = wr
+                d.objective = ReadRun(cover=CoverMan(mark=wr), run=d.objective,
+                                      ballY=GAPS.get(gap, 0.0))
         self.ballCarrier = carrier
         return self
 
