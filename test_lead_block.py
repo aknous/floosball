@@ -59,3 +59,66 @@ class TheLeadBlockerAlignsToHisWork(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TheBlockerGetsBetweenHisManAndTheBall(unittest.TestCase):
+    """⚠️ AIMING PAST A MAN IS NOT BLOCKING HIM (owner, 2026-09-08: *"it looks like the
+    receivers blow right by the corners"*, and *"the tight end should lead the runner and block
+    the first unblocked defender that is in the way"*).
+
+    `LeadBlock` aimed a body PAST his man and away from the called gap, which is a DRIVE aim and
+    is right only for a defender coming AT the hole. On a sweep the corner runs downhill inside
+    while the receiver was sent outside and four yards beyond him, so the two crossed without
+    ever meeting: measured over 200 sweeps the force defender was blocked on **0%** of them
+    while making **91%** of the tackles, and the tight end spent every play sealing a linebacker
+    the ball never reached.
+    """
+
+    def setUp(self):
+        self.wasFlag = FS.BLOCK_AS_IMPEDIMENT
+        FS.BLOCK_AS_IMPEDIMENT = True
+
+    def tearDown(self):
+        FS.BLOCK_AS_IMPEDIMENT = self.wasFlag
+
+    def _sweep(self):
+        f = FS.FieldState(lineOfScrimmage=25.0)
+        f.align()
+        f.assignRunObjectives(gap='C-right', concept='sweep')
+        return f
+
+    def testHeAimsBetweenHisManAndTheCarrier(self):
+        f = self._sweep()
+        te = f.get('te')
+        te.objective.committed = 'cb2'
+        d, rb = f.get('cb2'), f.get('rb')
+        aim = te.objective.target(te, f, lambda s: f.actors[s].pos)
+        self.assertIsNotNone(aim)
+        # the aim must lie on the carrier's side of the defender, not beyond him
+        toCarrier = (rb.x - d.x, rb.y - d.y)
+        toAim = (aim[0] - d.x, aim[1] - d.y)
+        self.assertGreater(toCarrier[0] * toAim[0] + toCarrier[1] * toAim[1], 0.0,
+                           'the blocker aimed away from the ball, so his man runs to it')
+
+    def testTheForceDefenderActuallyGetsBlocked(self):
+        """The end-to-end version: run sweeps and check the edge man is accounted for."""
+        import initiative as I
+        import random
+        blocked = 0
+        rng = random.Random(4)
+        for _ in range(25):
+            f = self._sweep()
+            for _ in range(10):
+                f.advance()
+                if f.get('cb2').engagedWith:
+                    blocked += 1
+                    break
+        self.assertGreater(blocked, 12, f'the force defender was blocked on only {blocked}/25')
+
+    def testInTheWayIsAboutThePathNotAPoint(self):
+        f = self._sweep()
+        rb = f.get('rb')
+        # the corner the sweep is running at is on the path; the backside corner is not
+        self.assertIsNotNone(FS.inTheWay(f, rb, f.get('cb2')))
+        self.assertIsNone(FS.inTheWay(f, rb, f.get('cb1')),
+                          'the backside corner is not in the way of a play going the other way')

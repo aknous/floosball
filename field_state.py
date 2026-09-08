@@ -27,6 +27,7 @@ from dataclasses import dataclass, field as _dcField
 from typing import Dict, List, Optional, Tuple
 
 import math as _m
+import os as _os
 from zlib import crc32 as _crc32
 
 import field as _field
@@ -2011,7 +2012,7 @@ DRAG_FLOOR = 0.15                # he is never fully pinned by traffic alone
 # hole in `assignLeadBlocks` change where blockers aim under BOTH models, and the shipped
 # constants were fitted for the old aim -- ungated they regressed the frozen model from 8.7 to
 # 17.7. With them gated the frozen path is byte-identical to what it was.
-BLOCK_AS_IMPEDIMENT = False
+BLOCK_AS_IMPEDIMENT = _os.environ.get('FLOOS_BLOCK_IMPEDIMENT') == '1'
 BLOCK_ENGAGED_DRAG = 3.4         # how much harder a man is to move THROUGH than to run past
 BLOCK_ENGAGED_FLOOR = 0.065       # a man with hands on you CAN stop your progress -- that is the job
 
@@ -2866,6 +2867,39 @@ def trafficFraction(field, carrier) -> float:
 
 
 LEAD_BLOCK_LOOKAHEAD = 1.0       # seconds ahead of the carrier a lead blocker works
+LEAD_BLOCK_CORRIDOR = 9.0        # how wide "in the way of the ball" is
+
+
+def carrierHeading(field, carrier):
+    """Where the ball is actually going, as a unit vector.
+
+    ⚠️ A LEAD BLOCKER LEADS THE RUNNER, so the only thing that defines "in the way" is the
+    runner's own path -- and on a sweep that path is nothing like the called gap. Reading it
+    off the carrier's OBJECTIVE rather than off his velocity is what makes it usable at the
+    snap, when he has barely moved and his velocity says nothing about where he is headed.
+    """
+    obj = carrier.objective
+    aim = (carrier.x + 10.0, carrier.y)
+    if isinstance(obj, CarryTheBall):
+        if obj.concept == 'sweep' and not obj.turnedUp:
+            sgn = 1.0 if GAPS.get(obj.gap, 0.0) >= 0.0 else -1.0
+            aim = (field.los + SWEEP_AIM_DEPTH, sgn * SWEEP_AIM_WIDTH)
+        else:
+            aim = (carrier.x + 10.0, GAPS.get(obj.gap, carrier.y))
+    dx, dy = aim[0] - carrier.x, aim[1] - carrier.y
+    n = _m.hypot(dx, dy)
+    return (dx / n, dy / n) if n > 1e-6 else (1.0, 0.0)
+
+
+def inTheWay(field, carrier, r):
+    """(how far up the path he stands, how far off it) -- or None if he is not on it."""
+    hx, hy = carrierHeading(field, carrier)
+    ax, ay = r.x - carrier.x, r.y - carrier.y
+    along = ax * hx + ay * hy
+    off = abs(-ax * hy + ay * hx)
+    if along < 0.0 or off > LEAD_BLOCK_CORRIDOR:
+        return None
+    return (along, off)
 
 
 def assignLeadBlocks(field):
@@ -2892,10 +2926,22 @@ def assignLeadBlocks(field):
     blockers = [a for a in field.side(OFFENSE) if isinstance(a.objective, LeadBlock)]
     if not blockers:
         return
+    # ⚠️ HE RE-READS WHEN THE MAN HE PICKED IS NO LONGER IN THE WAY (owner, 2026-09-08: *"the
+    # tight end should lead the runner and block the first unblocked defender that is in the
+    # way"*). Committing once and holding is right for avoiding a blocker who oscillates, and
+    # wrong the moment the play develops past the man he chose: on a sweep the assignment was
+    # made at tick 1 with the back still in the backfield, so the linebacker WAS the nearest
+    # threat, and the tight end held that block for the whole play while the corner setting the
+    # edge ran free. Measured, the TE blocked the LB on 292 of 300 sweeps and the corner made
+    # 272 of the 300 tackles. Being passed by the ball ends the assignment; being engaged by
+    # somebody else always did.
+    carrier = field.get(field.ballCarrier) if field.ballCarrier else None
     taken, needy = set(), []
     for b in blockers:
         d = field.get(b.objective.committed) if b.objective.committed else None
-        if d is not None and d.engagedWith in (None, b.slot):
+        stale = (BLOCK_AS_IMPEDIMENT and d is not None and carrier is not None
+                 and d is not carrier and inTheWay(field, carrier, d) is None)
+        if d is not None and d.engagedWith in (None, b.slot) and not stale:
             taken.add(d.slot)
         else:
             b.objective.committed = None
@@ -2908,17 +2954,23 @@ def assignLeadBlocks(field):
     # seconds -- he arrives alone, engages nobody useful, and the carrier runs up behind him
     # unescorted. A lead blocker leads the BALL: the most urgent threat is the one nearest
     # where the carrier is headed, which is a fact about the carrier, not about the call.
-    carrier = field.get(field.ballCarrier) if field.ballCarrier else None
+    mine = {b.slot for b in needy}
+    live = [r for r in field.side(DEFENSE)
+            if not r.onTheLine and r.slot not in taken
+            and (r.engagedWith is None or r.engagedWith in mine)]
+    # ⚠️ FIRST IN THE WAY OF THE BALL, not nearest to a fixed hole. The hole is a point and a
+    # sweep is a path: ranked against a point at the called gap the linebacker beat the corner
+    # by half a yard, and the corner is the man the play actually has to get past.
     if carrier is not None and BLOCK_AS_IMPEDIMENT:
-        hole = (carrier.x + carrier.vxs * LEAD_BLOCK_LOOKAHEAD,
-                carrier.y + carrier.vys * LEAD_BLOCK_LOOKAHEAD)
+        ranked = []
+        for r in live:
+            w = inTheWay(field, carrier, r)
+            if w is not None:
+                ranked.append((w, r))
+        threats = [r for _w, r in sorted(ranked, key=lambda x: x[0])]
     else:
         hole = (field.los + 2.0, needy[0].objective.gapY)
-    mine = {b.slot for b in needy}
-    threats = sorted((r for r in field.side(DEFENSE)
-                      if not r.onTheLine and r.slot not in taken
-                      and (r.engagedWith is None or r.engagedWith in mine)),
-                     key=lambda r: _field.distance(r.pos, hole))
+        threats = sorted(live, key=lambda r: _field.distance(r.pos, hole))
     free = list(needy)
     for r in threats:
         if not free:
@@ -2965,6 +3017,20 @@ class LeadBlock(Objective):
         dx, dy = at(d.slot)
         dx += d.vx * ANTICIPATION_FRACTION
         dy += d.vy * ANTICIPATION_FRACTION
+        # ⚠️ HE GETS BETWEEN HIS MAN AND THE BALL. Aiming a body PAST him and away from the
+        # hole is a DRIVE aim, and it only works on a man who is coming at the hole: on a sweep
+        # the corner runs downhill INSIDE while this sent the receiver outside and four yards
+        # beyond him, so the two crossed without meeting. Reported as the receivers blowing
+        # right by the corners, and measured -- the force defender was blocked on 0% of sweeps
+        # while making 91% of the tackles. A block is standing in his path, which is a point
+        # BETWEEN him and the ball, not a point behind him.
+        carrier = field.get(field.ballCarrier) if field.ballCarrier else None
+        if carrier is not None and carrier is not a and BLOCK_AS_IMPEDIMENT:
+            vx, vy = carrier.x - dx, carrier.y - dy
+            n = _m.hypot(vx, vy)
+            if n > 1e-6:
+                step = BODY_RADIUS * 1.3
+                return (dx + vx / n * step, dy + vy / n * step)
         away = 1.0 if dy >= self.gapY else -1.0
         return (dx + 0.5, dy + away * GAP_WIDTH)
 
