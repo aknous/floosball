@@ -40,26 +40,27 @@
 <div class="strip" id="picker" role="group" aria-label="carries"></div>
 
 <div class="finding">
-  <b>This page now draws the honest blocking model, not the shipped one.</b> A blocked
-  defender keeps moving and works toward the ball; the block is a push and an impediment
-  rather than a pin. Watch a sweep: the receiver gets between the corner and the ball
-  instead of running past him, and the tight end leads the runner rather than sealing a
-  linebacker the play never reaches.
+  <b>This draws the honest blocking model.</b> A blocked defender keeps moving and works toward
+  the ball, a block is a push rather than a pin, and it ENDS when the ball goes past it. Set
+  <code>FLOOS_BLOCK_IMPEDIMENT=1</code> to run the same thing locally.
   <br><br>
-  <b>The tight end was never the problem.</b> Reported twice from this viewer, as the tight
-  end abandoning the runner and as the receivers blowing by the corners. Both were one bug:
-  a lead blocker aimed a body <em>past</em> his man and away from the called gap, which is
-  right for a defender coming at the hole and wrong for a corner running downhill inside.
-  Measured over 200 sweeps, the force defender was blocked on <b>0%</b> of them while making
-  <b>91%</b> of the tackles. He blocks his man&rsquo;s path to the ball now.
+  <b>Three bugs came out of watching this page, and none was where it looked.</b> The tight end
+  seeming to abandon the runner and the receivers blowing by the corners were one fault: a lead
+  blocker aimed a body <em>past</em> his man, so on a sweep he went outside while the corner ran
+  inside and the two crossed without meeting. The force defender was blocked on <b>0%</b> of
+  sweeps while making <b>91%</b> of the tackles. Then, with blocks finally forming, a blocked
+  defender turned out to be making <b>58.9%</b> of all tackles and <b>94.6%</b> of tackles for
+  loss, because the puncher&rsquo;s-chance floor was rescuing men who had been completely
+  handled. And a block was being held up to twelve seconds after the ball had gone by.
   <br><br>
-  <b>The pass rush is the best it has measured.</b> Sacks 6.3 against a real 7.0, pressure
-  35.5 against 35, completion 66.1 against 65.
+  <b>Blocks now form ahead of the ball.</b> Measured along the carrier&rsquo;s own path, the
+  tight end&rsquo;s block forms <b>4.5 yards</b> in front of the ball and the receiver&rsquo;s
+  <b>8.9 yards</b> in front, and neither forms behind it on any carry.
   <br><br>
-  <b>The run distribution below is NOT retuned, so read it as broken.</b> Every run constant
-  was fitted against lead blocks that never formed. Now that they form, a block is worth far
-  more than the numbers assume and the histogram is wrong by a lot: band error 26 against the
-  8.7 the shipped model gets. That is the outstanding work. What is worth watching here is
-  the <em>geometry</em> of a play, not where the carries land.
+  <b>Where it stands.</b> Against real football, on carries the tuning never saw: losses 11.0%
+  (real 11), four-to-seven 29.6% (30), sacks 5.8 (7.0), pressure 34.1 (35), completion 64.5 (65),
+  interceptions 2.1 (2.3). The one broken thing is the <b>tail</b>: fifteen-to-twenty-five reads
+  0.3% against 3% and the housed band 9.9% against 4%. Past the safety there is no second wave,
+  so a carrier is caught by fifteen yards or he is gone. That is the next piece of work.
 </div>
 </div>
