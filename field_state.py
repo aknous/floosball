@@ -1915,6 +1915,7 @@ def unclaimedThreat(field, blocker):
     return best
 
 
+BLOCK_RELEASE_PAST_YARDS = 1.0   # how far the ball must be past a blocked man to free him
 SHED_RECOVERY_SECONDS = 0.35     # how long getting off a block keeps costing him
 SHED_STRIDE = 0.55               # share of his stride while he is still coming off it
 
@@ -2312,6 +2313,7 @@ TACKLE_SWING = 0.011             # per point of tackling minus elusiveness
 TACKLE_QUALITY_FLOOR = 0.68      # a dive from behind with nothing left
 TACKLE_QUALITY_CEILING = 1.45    # squared up, set, in his path
 TACKLE_LEVERAGE_WEIGHT = 0.6     # where he is matters more than how much tick he had
+TACKLE_FLOOR = 0.06              # a FREE defender always has a puncher's chance
 BLOCKED_TACKLE_RELIEF = 0.94     # how far a fully handled man stops being a tackler
 BLOCKED_AT_EVEN = 0.864           # how handled a man is when the block is merely holding
 BREAK_YARDS_BOUGHT = 2.5         # ground the carrier gains shaking one off
@@ -2404,6 +2406,7 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         if move is not None:
             rb.setSpeed(min(rb.topSpeed, rb.currentSpeed * burst))
             return (None, move, when)
+        blocked = False
         elusive = 0.6 * rb.agility + 0.4 * rb.power
         chance = (TACKLE_AT_EVEN + (a.tackling - elusive) * TACKLE_SWING) \
             * tackleQuality(a, rb, when)
@@ -2419,7 +2422,17 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
                 # remove him; the edge then modulates from there.
                 handled = max(0.0, min(1.0, BLOCKED_AT_EVEN - edge / (2.0 * SHED_ADVANTAGE)))
                 chance *= (1.0 - handled * BLOCKED_TACKLE_RELIEF)
-        if rng.random() < max(0.06, min(0.97, chance)):
+                blocked = True
+        # ⚠️ THE PUNCHER'S-CHANCE FLOOR IS FOR A FREE DEFENDER, AND IT WAS RESCUING HELD ONES. It
+        # is applied AFTER the relief multiplier, so however thoroughly a man was blocked he still
+        # rolled 6% every attempt -- and with four linemen held on one carry that is a real
+        # tackler. Under the frozen model it never showed, because a pinned man was almost never
+        # inside `CONTEST_RADIUS` to roll at all; once blocked men MOVE it becomes the dominant
+        # path. Measured, 58.9% of all tackles and **94.6% of tackles FOR LOSS** were made by a
+        # defender with a blocker on him -- the same defect this engine already fixed once, and
+        # the whole purpose of a block.
+        floor = 0.0 if blocked else TACKLE_FLOOR
+        if rng.random() < max(floor, min(0.97, chance)):
             rb.x = rbWas[0] + (rb.x - rbWas[0]) * when
             rb.y = rbWas[1] + (rb.y - rbWas[1]) * when
             return (slot, None, when)
@@ -3432,6 +3445,33 @@ SECOND_LEVEL = ('lb',)           # who fills at depth, reads, then closes
 SECOND_LEVEL_CUSHION = 5.14       # how much ball he keeps in front before he attacks
 SECOND_LEVEL_HOLD = 5.47          # ...and the depth he holds while he reads
 
+# ⚠️ THE HONEST BLOCKING MODEL CARRIES ITS OWN TUNING, because most of these constants are
+# SHARED with the frozen model and the frozen model is what ships. Writing the fitted values in
+# directly would silently retune the shipped model to numbers chosen for a different physics --
+# measured, the honest set scores 31.8 under the freeze against its own 14.0. Fitted over five
+# training seeds with the sweep in the score; the verdict was taken on holdout seeds the fit
+# never saw. Set FLOOS_BLOCK_IMPEDIMENT=1 to run it.
+#
+# ⚠️ `BLOCKED_AT_EVEN` MOVES FURTHEST (0.864 -> 0.981) AND THAT IS THE FINDING. Under the freeze
+# a blocked man was almost never inside tackle range, so how completely a block removes him
+# barely mattered; once blocked men MOVE it decides the run game.
+if BLOCK_AS_IMPEDIMENT:
+    BLOCK_RELEASE_PAST_YARDS = 3.0
+    BLOCKED_TACKLE_RELIEF = 0.953
+    BLOCKED_AT_EVEN = 0.981
+    SECOND_LEVEL_CUSHION = 3.878
+    SECOND_LEVEL_HOLD = 5.368
+    LAST_LINE_CUSHION = 14.0          # 14 beat the fitted 9.3 on TRAIN as well as on holdout
+    LAST_LINE_HOLD = 13.408
+    # ⚠️ DRAG IS SHARED BY BOTH PHASES and was fitted against BOTH. Fitting it on the run alone
+    # zeroed the sack rate once already in this project (6.18% -> 0.21%).
+    BLOCK_ENGAGED_DRAG = 4.206
+    BLOCK_ENGAGED_FLOOR = 0.168
+    DRAG_MAX = 0.233
+    BLOCK_DECAY_PER_TICK = 8.211
+    SHED_ADVANTAGE = 38.494
+    SHED_STRIDE = 0.418
+
 # Past this far off the ball a rusher is second level, and the line does not account for
 # him — the back does.
 SECOND_LEVEL_DEPTH = 2.5
@@ -3938,11 +3978,30 @@ class FieldState:
         structural fault rather than a tuning one.
         """
         self._pairTheLine()
+        carrier = self.actors.get(self.ballCarrier) if self.ballCarrier else None
         for a in self.actors.values():
             if a.engagedWith is None:
                 continue
             other = self.actors.get(a.engagedWith)
-            if other is None or _field.distance(a.pos, other.pos) > ENGAGE_RADIUS * 2.5:
+            gone = other is None or _field.distance(a.pos, other.pos) > ENGAGE_RADIUS * 2.5
+            # ⚠️ A BLOCK ENDS WHEN THE BALL GOES PAST IT, AND NOTHING ENDED IT (owner, 2026-09-07:
+            # *"blockers can't hold a defender -- literally a penalty in real football -- they can
+            # just push out of the way and block their path"*). Release was distance-only, so a
+            # blocker who stayed within three yards rode his man for the whole snap: measured,
+            # **25.3% of blocked-defender ticks had the ball already PAST the defender**, and a
+            # block ran as long as 16 ticks -- twelve seconds of holding somebody behind the play.
+            #
+            # ⚠️ IT IS PART OF THE HOLLOW MIDDLE OF THE RUN GAME. A defender beaten at the line was
+            # deleted for the rest of the down instead of turning to chase, so a carry through the
+            # front met nobody. There is no path left to block once the ball is behind you.
+            if (not gone and carrier is not None and BLOCK_AS_IMPEDIMENT
+                    and a.side == DEFENSE and carrier is not a
+                    and carrier.x > a.x + BLOCK_RELEASE_PAST_YARDS):
+                gone = True
+                # ⚠️ TURNING AND CHASING COSTS A BEAT, or being blocked becomes FREE once the ball
+                # is by, which is the mirror of the bug being fixed.
+                a.shedding = max(a.shedding, SHED_RECOVERY_SECONDS)
+            if gone:
                 if other is not None and other.engagedWith == a.slot:
                     other.engagedWith = None
                 a.engagedWith = None
