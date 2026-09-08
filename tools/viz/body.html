@@ -40,28 +40,26 @@
 <div class="strip" id="picker" role="group" aria-label="carries"></div>
 
 <div class="finding">
-  <b>Read the histogram first, then watch one from each end.</b> The distribution is close to
-  real football now &mdash; losses 12%, one-to-three 22%, three-to-seven 30%, seven-to-fifteen
-  18%, twenty-five-plus 4%. Total band error against the real game is <b>7.7 points</b>, down
-  from 22.9 a day ago.
+  <b>Read the histogram first, then watch one from each end.</b> Inside runs land close to real
+  football: 11% stuffed, 27% in the four-to-seven band, 4% housed. Band error against the real
+  game is <b>8.7 points</b> measured on carries the tuning never saw.
   <br><br>
-  <b>It took three bugs and one missing behaviour, not tuning.</b> A blocked defender was
-  making 55% of all tackles, so the play was decided by men who had already been beaten. The
-  block-drive constant was being squared, so the line moved <em>four inches</em> a play and no
-  hole was ever created. And the last man&rsquo;s cushion was set to 99 &mdash; an off switch
-  wearing a number &mdash; so he charged the ball every snap and anybody who cleared the front
-  scored. Runs went 8.0, 8.1, 8.2, then nothing until 75.
+  <b>The tight end used to quit on every sweep, and he was not quitting.</b> He was aligned on
+  the gap that was called while his blocking assignment was out at the perimeter, so he started
+  eight yards from his own job and the first thing he could do was leave. His alignment now
+  follows the concept. Watch a sweep and he sets to the play side: he blocks somebody on
+  <b>35%</b> of turns, against 10% before.
   <br><br>
-  <b>The missing behaviour was a second depth layer.</b> Measured at fifteen yards downfield,
-  <em>zero</em> defenders were in front of the carrier on 100% of carries. The safety was the
-  only player in the model holding a depth, so whichever band he stood in was the band that
-  existed. Giving the linebacker the same discipline populated seven-to-fifteen and
-  fifteen-to-twenty-five at once.
+  <b>Sweeps still lose, and the tight end was not the reason.</b> They are stuffed <b>84%</b> of
+  the time. The back reaches the edge at about 70% of top speed while the corner arrives two
+  turns sooner, so he is beaten to the corner before any block matters. That is the next thing
+  to fix and it is a speed-and-angle problem, not a blocking one.
   <br><br>
-  <b>Sweeps are here, and they do not work yet.</b> Pick one from the sweep group: the back
-  stretches toward the sideline, reads whether the edge is there, and turns up when he has won
-  the corner or run out of field. He loses yardage about 80% of the time, because he reaches
-  the line at 70% of top speed while the corner arrives two ticks sooner. That is the next
-  thing to fix, and it is why fifteen-to-twenty-five still reads light.
+  <b>A blocked defender is still frozen, and that is load bearing.</b> The honest model, where
+  both men keep moving and the block is a push rather than a pin, is built and sits behind a
+  flag. Fitted over eighteen constants it reaches the pass rush more accurately than what is
+  drawn here (sacks 6.5 against a real 7.0, where the frozen model gives 5.3) but it loses the
+  run: band error 13.5 against 8.7. Until it wins on carries it has not seen, the frozen model
+  is what you are watching.
 </div>
 </div>
