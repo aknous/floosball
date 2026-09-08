@@ -688,3 +688,38 @@ rejects a good fit whenever both errors are small.
 
 ⚠️ **A CONSTANT USED AS A DATACLASS FIELD DEFAULT CANNOT BE FITTED** — captured at class
 definition, so every trial scores identically and it reads as "does not matter".
+
+## Open after the blocking rework (2026-09-08)
+
+The honest blocking model is the default now. Three things are known-open, in the order
+they should be taken.
+
+**1. The 15-25 band is empty (0.2% against a real 3%), and the housed band is 7.8% against
+4%.** Every carry that reaches fifteen yards finishes there or beyond -- measured 49 of 49,
+with zero defenders in front on 100% of them. The carrier runs at 100% of his top speed
+and his nearest pursuer at 52%. The safety is the slowest man on the field at that moment
+(23% of top), because a receiver has blocked him: on carries going 15+ he had been blocked
+on 38 of 40. `blockingScale` has helped (7-15 went 16.9% -> 20.0%) and has not closed it.
+⚠️ There is no second deep defender behind the safety, so beating him is the whole play.
+That is the next piece of work, and it also blocks `RUN_READ_ENABLED` -- see below.
+
+**2. `RUN_READ_ENABLED` is built and OFF.** Corners currently know it is a run at the snap,
+which is perfect information about the thing a defense most has to guess. `ReadRun` fixes
+it and the defense cannot yet absorb it: ONE 0.25s slice of delay takes the inside run from
+band error 13.7 to 39.7. That is a symptom of (1) -- every defender is load-bearing because
+nothing is behind them. Fix pursuit, then turn this on and refit.
+
+**3. Two pass tests regressed when the honest model became the default**, both genuine and
+neither yet chased:
+- `testADeepDropIsStillMoreDangerous` -- a deep drop now measures LESS dangerous than a
+  shallow one (0.0037 against 0.0207). Blockers interpose and drag, so a deeper drop hands
+  the protection more room to work, which inverts the relationship.
+- `testMostPressureNeverReachesHim` -- disruption and arrival have collapsed together
+  (497 against 412 where a gap is wanted). Too much pressure is reaching the passer, even
+  though the sack RATE is right (6.2 against a real 7.0).
+
+⚠️ `FLOOS_BLOCK_IMPEDIMENT=0` still runs the frozen model as a control. It is NOT maintained
+and its constants predate the blocking geometry, the positional blocking scale and the
+tackle floor: it reads better on inside-run bands (8.4 against 13.8) purely because it was
+fitted there, and it is the model that pins defenders in place, which the owner rejected.
+Do not treat its numbers as a target.
