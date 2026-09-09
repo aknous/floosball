@@ -60,6 +60,33 @@ def runs():
     # ⚠️ THE BODY SIZE COMES FROM THE ENGINE, NOT A COPY IN THE PAGE. The viewer draws players
     # at their real radius now, so a hardcoded duplicate is a constant that can go stale
     # silently -- and it did, the moment `BODY_RADIUS` was corrected from 1.1 to 0.5.
+    # ⚠️ PASSES WERE EXPORTED ALL ALONG AND THROWN AWAY HERE. `export_resolved` has emitted
+    # `kind: 'pass'` plays since it was written and this filtered to runs, so half the engine
+    # had no viewer at all. They carry a DIFFERENT frame shape -- `actors` as dicts plus a
+    # `ball`, where a run carries the compact array and a lane -- so they are converted to the
+    # one the page draws rather than the page learning two.
+    for p in (x for x in plays if x.get('kind') == 'pass'):
+        r = p['result']
+        out.append({
+            'name': p['name'], 'band': None, 'gap': None, 'concept': 'pass',
+            'take': p.get('take'), 'takes': p.get('takes'),
+            'yards': round((r.get('airYards') or 0) + (r.get('yac') or 0), 1),
+            'atLine': 0.0, 'after': round(r.get('yac') or 0, 2),
+            'by': r.get('tackledBy') or r.get('sackedBy') or r.get('interceptedBy'),
+            'moves': r.get('carrierMoves') or [],
+            'pass': {'outcome': r.get('outcome'), 'target': r.get('target'),
+                     'air': r.get('airYards'), 'yac': r.get('yac'),
+                     'quality': r.get('throwQuality'), 'openness': r.get('openness'),
+                     'contested': bool(r.get('contested')),
+                     'pressured': bool(r.get('pressured'))},
+            'frames': [{'t': f['label'], 'lane': None, 'stride': None, 'ev': [],
+                        'ball': ([f['ball']['x'], f['ball']['y'], f['ball'].get('z', 1.2)]
+                                 if f.get('ball') else None),
+                        'a': {s: [a['x'], a['y'], a['side'][0], 1 if a['anon'] else 0,
+                                  a['engagedWith'] or '', a['job'] or '']
+                              for s, a in f['actors'].items()}}
+                       for f in p['frames']],
+        })
     import field_state as _fs
     return {'runs': out, 'hist': hist, 'sweepHist': doc.get('sweepHist'),
             'bodyYd': _fs.BODY_RADIUS}

@@ -5,8 +5,12 @@ const BAND_ORDER = ['stuffed','under 2','2 to 4','4 to 7','7 to 12','12 to 25','
 // ⚠️ SWEEPS GROUP SEPARATELY. They share the band names with inside runs, so sorting on band
 // alone interleaves two different PLAYS under one heading -- and the question the page exists
 // to answer is what a sweep looks like AS a sweep.
-RUNS.sort((a,b)=>(a.concept==='sweep')-(b.concept==='sweep')
-  || BAND_ORDER.indexOf(a.band)-BAND_ORDER.indexOf(b.band) || a.yards-b.yards);
+// ⚠️ AND PASSES GROUP AFTER BOTH. They carry no band at all, so they must not be sorted
+// against one -- `indexOf(null)` is -1 and would file every throw above the stuffed runs.
+const GROUP = p => p.concept==='pass' ? 2 : p.concept==='sweep' ? 1 : 0;
+RUNS.sort((a,b)=>GROUP(a)-GROUP(b)
+  || (GROUP(a)===2 ? (a.name<b.name?-1:a.name>b.name?1:0) || (a.take||0)-(b.take||0)
+                   : BAND_ORDER.indexOf(a.band)-BAND_ORDER.indexOf(b.band) || a.yards-b.yards));
 
 const NS='http://www.w3.org/2000/svg';
 const W=460,H=620, PADX=30, PADY=24;
@@ -96,6 +100,17 @@ function draw(){
       'stroke-dasharray':'3 3'}));
   }
 
+  // ⚠️ THE BALL IS A THING ON THE FIELD, and a pass is unreadable without it -- the throw is
+  // the whole play. Drawn with a shadow on the turf so its HEIGHT reads: the marker rises off
+  // its own shadow as the ball climbs, which is what `z` means.
+  if(fr.ball){
+    const [bx,by,bz] = fr.ball, lift = Math.max(0, (bz??1.2)-1.0)*2.2;
+    svg.appendChild(mk('ellipse',{cx:sx(by), cy:sy(bx), rx:2.6, ry:1.4,
+      fill:'#000', opacity:.35}));
+    svg.appendChild(mk('circle',{cx:sx(by), cy:sy(bx)-lift, r:3.1,
+      fill:'var(--bone)', stroke:'#5b3a1e','stroke-width':1}));
+  }
+
   for(const [s,a] of Object.entries(fr.a)){
     const [x,y,side,anon,eng] = a;
     const isBall = s==='rb';
@@ -158,6 +173,12 @@ function renderTurns(run){
     const li=document.createElement('li');
     li.className='turn'; li.setAttribute('aria-current', i===turn?'true':'false');
     li.onclick=()=>{stop();turn=i;draw();};
+    // ⚠️ LANE AND STRIDE ARE RUN IDEAS. A throw has neither, and `??0` drew a full-width
+    // empty bar on every pass frame, which reads as a measurement rather than an absence.
+    if(f.lane==null){
+      li.innerHTML=`<span class="tn">${f.t}</span><div class="metrics"></div>`;
+      ul.appendChild(li); return;
+    }
     const clear=Math.min(1,(f.lane??0)/12), stride=f.stride??1;
     li.innerHTML=`<div class="tn">${(f.t||'').replace('turn ','T')}</div>
       <div class="metrics">
@@ -185,6 +206,20 @@ function renderTurns(run){
 }
 
 function renderResult(run){
+  if(run.pass){
+    const p=run.pass, cap=t=>t?t.charAt(0).toUpperCase()+t.slice(1):'—';
+    el('result').innerHTML =
+      `<span><span class="big">${run.yards.toFixed(1)}</span> yards</span>
+       <span>${cap(p.outcome)}</span>
+       ${p.target?`<span>to <b>${p.target}</b></span>`:''}
+       ${p.air!=null?`<span>air <b>${p.air.toFixed(1)}</b></span>`:''}
+       ${p.yac!=null?`<span>after catch <b>${p.yac.toFixed(1)}</b></span>`:''}
+       ${p.quality!=null?`<span>throw <b>${p.quality.toFixed(0)}</b></span>`:''}
+       ${p.contested?'<span>contested</span>':''}
+       ${p.pressured?'<span>under pressure</span>':''}
+       ${run.by?`<span>by <b>${run.by}</b></span>`:''}`;
+    return;
+  }
   el('result').innerHTML =
     `<span><span class="big">${run.yards.toFixed(1)}</span> yards</span>
      <span>through the line <b>${run.atLine.toFixed(1)}</b></span>
@@ -218,7 +253,9 @@ function renderPicker(){
   const p=el('picker'); p.textContent='';
   let last=null;
   RUNS.forEach((r,i)=>{
-    const key=(r.concept==='sweep'?'sweep · ':'')+r.band;
+    // a pass groups under its CONCEPT; a carry under its band
+    const key = r.concept==='pass' ? r.name
+              : (r.concept==='sweep'?'sweep · ':'')+r.band;
     if(key!==last){
       const h=document.createElement('span'); h.className='glabel'; h.textContent=key;
       p.appendChild(h); last=key;
@@ -226,7 +263,13 @@ function renderPicker(){
     const b=document.createElement('button');
     b.className='chip'; b.type='button';
     b.setAttribute('aria-pressed', i===cur?'true':'false');
-    b.innerHTML=`<b>${r.yards.toFixed(1)}</b> <span style="opacity:.6">${(r.gap||'').replace('-','')}</span>`;
+    // ⚠️ A PASS IS NOT SUMMARISED BY ITS YARDS. An incompletion and a sack both read 0.0, and
+    // the interception that reads 0.0 is the most interesting play on the page.
+    const OUT={complete:'catch', incomplete:'inc', sack:'sack', interception:'INT'};
+    b.innerHTML = r.pass
+      ? `<b>${r.pass.outcome==='complete'?r.yards.toFixed(1):OUT[r.pass.outcome]||'—'}</b>` +
+        `<span style="opacity:.6">${r.pass.outcome==='complete'?(r.pass.target||''):''}</span>`
+      : `<b>${r.yards.toFixed(1)}</b> <span style="opacity:.6">${(r.gap||'').replace('-','')}</span>`;
     b.onclick=()=>{stop();cur=i;turn=0;V=windowFor(RUNS[cur]);fitScale();renderPicker();draw();};
     p.appendChild(b);
   });
