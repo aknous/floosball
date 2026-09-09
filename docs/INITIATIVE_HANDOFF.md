@@ -1827,6 +1827,10 @@ does is BRANCH: `_coverageJobs` runs only when `zoneCall` is true, `zoneCall` is
 `coverageType in ('zone','match')`, the default is `'man'`, and `realroster_check` never sets
 it. **The whole measured harness runs man coverage and builds a real `CoverMan` on every rep.**
 
+⚠️ **MEASURED, not merely re-read.** Instrumenting `assignObjectives` over 40 reps of the
+harness counts the defensive objectives it really builds: **`RushPasser` 263, `CoverMan` 97,
+`DeepHelp` 40, and `CoverZone` ZERO.** `_coverageJobs` is never called on this path.
+
 ⚠️ **The failure mode is worth more than the fact.** I read the helper and never read the line
 that calls it; then a synthetic probe came back all zeros for an unrelated reason (an
 uncatchable throw geometry) and I took that as confirmation rather than as the instrument

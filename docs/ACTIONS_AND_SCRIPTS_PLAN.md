@@ -400,6 +400,10 @@ It BRANCHES. `_coverageJobs` runs only under `zoneCall`, and `zoneCall` is
 coverage, the map is `{cornerSlot: receiverSlot}` strings, and `defenseJob` builds a real
 `CoverMan` on every rep. The corner's want has been measurable the whole time.
 
+⚠️ **MEASURED, not merely re-read.** Instrumenting `assignObjectives` over 40 reps of the
+harness counts the defensive objectives it really builds: **`RushPasser` 263, `CoverMan` 97,
+`DeepHelp` 40, and `CoverZone` ZERO.** `_coverageJobs` is never called on this path.
+
 ⚠️ **HOW IT HAPPENED, because the shape matters more than the fact.** I read `_coverageJobs`,
 saw it return Zones, and never read the line that calls it. Then a synthetic probe returned all
 zeros — for an unrelated reason, an uncatchable throw geometry — and I took that as
