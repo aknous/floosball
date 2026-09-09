@@ -3565,7 +3565,7 @@ def inTheWay(field, carrier, r, call=None):
 
 
 # Who a receiver walls off on a run: the man covering him, which is the coverage map's pairing.
-_STALK_BY_RECEIVER = {'wr1': 'cb1', 'wr2': 'cb2'}
+BASE_STALK = {'wr1': 'cb1', 'wr2': 'cb2'}   # the base set's own crack/stalk rules
 # The other half of the same pairing: who each named defender is responsible for until he reads
 # otherwise. The safety is deliberately absent -- his man is the quarterback, who never releases,
 # which is what makes him the free one.
@@ -3977,6 +3977,56 @@ DEFENSE_ALIGNMENT = {
     'dl5': (1.0, 4.5),
 }
 
+
+@dataclass
+class Formation:
+    """Where a side lines up, as DATA rather than a constant with exceptions carved out of it.
+
+    ⚠️ THE ENGINE HAD ONE FORMATION FOR EVERY PLAY IN FOOTBALL, and the tell was that the run
+    call reached in and moved the tight end at snap time -- a second formation expressed as a
+    patch on the first. `OFFENSE_ALIGNMENT` is now the `PRO_SET`'s own spots rather than the
+    league's only answer, and a call names the set it is running from.
+
+    ⚠️ `towardAim` IS A SHIFT, NOT A SPOT, and that distinction is the reason this is not just
+    a dict. A lead blocker's DEPTH is a property of the formation; how far he slides toward the
+    hole is a property of the PLAY, because it is derived from the gap. Football calls the
+    first an alignment and the second a shift, and collapsing them would either freeze the
+    tight end over the centre or push the whole set sideways.
+    """
+    name: str
+    spots: Dict[str, Tuple[float, float]] = _dcField(default_factory=dict)
+    towardAim: Tuple[str, ...] = ()        # slots that slide toward the play's aiming point
+    aimShare: float = 0.0                  # ...and how far, as a share of it
+
+    def place(self, field, side: str, aimY: float = 0.0) -> None:
+        """Stand this side up. Only slots the formation names are moved."""
+        for slot, (dx, dy) in self.spots.items():
+            a = field.get(slot)
+            if a is None or a.side != side:
+                continue
+            a.x = field.los + dx
+            a.y = dy + (aimY * self.aimShare if slot in self.towardAim else 0.0)
+            # ⚠️ THE FRONT IS AN ALIGNMENT FACT, SO A FORMATION THAT MOVES A MAN RESTAMPS IT --
+            # BUT ONLY ON THE DEFENSIVE SIDE, WHICH IS THE ONLY SIDE THAT HAS EVER CARRIED IT.
+            # `FieldState.align` stamps `onTheLine` inside its DEFENCE loop alone, so every
+            # offensive actor sits at the dataclass default and always has. Stamping them here
+            # looked like fixing an omission and is not: the test is a DEPTH threshold built
+            # for a defensive front, and at -1.5 it puts the QUARTERBACK in it. The offensive
+            # front is `OFFENSE_LINE`, a roster fact that needs no flag. Leaving it unset is a
+            # gap; filling it with a number that means something else is a lie.
+            if side == DEFENSE:
+                a.onTheLine = abs(dx) <= SECOND_LEVEL_DEPTH
+
+
+# ⚠️ TWO SETS, WHICH IS ONE MORE THAN THIS ENGINE HAS EVER HAD. The pro set is the base
+# alignment; the I is the same thing with the tight end off the ball ahead of the carrier,
+# which is what `OffenseCall.align` used to do by hand on every run.
+PRO_SET = Formation('pro', dict(OFFENSE_ALIGNMENT))
+I_FORM = Formation('i', {**OFFENSE_ALIGNMENT, 'te': (-LEAD_BACK_DEPTH, 0.0)},
+                   towardAim=('te',), aimShare=LEAD_BACK_GAP_SHARE)
+BASE_FRONT = Formation('base', dict(DEFENSE_ALIGNMENT))
+
+
 # Nameless by design — used to keep them out of anything that reports on players.
 OFFENSE_LINE = ('ol1', 'ol2', 'ol3', 'ol4', 'ol5')
 DEFENSE_LINE = ('dl1', 'dl2', 'dl3', 'dl4', 'dl5')
@@ -4305,6 +4355,12 @@ DEEP_HELP_RADIUS = 14.0
 # ⚠️ A PLAY IS DATA, NOT CODE. It used to be a gap string, a concept flag and a pile of engine
 # constants -- `_STALK_BY_RECEIVER`, `LEAD_BACK_DEPTH`, `LEAD_BACK_GAP_SHARE` -- so every time
 # the owner said "the receiver should do X" the fix was an edit to the engine.
+#
+# ⚠️ THOSE THREE ARE NOW THE BASE SET'S OWN VALUES rather than the league's only answer:
+# `BASE_STALK` is the default of `OffenseCall.stalk`, and the two lead-blocker numbers are
+# `I_FORM`'s depth and shift. The same move on the defensive side turned `RUSHERS`,
+# `DEEP_HELP`, `SECOND_LEVEL` and `CORNER_DEPTH_BY_TECHNIQUE` into defaults of `DefenseCall`.
+# What is left in the module is the BASE call, which is what a constant should be.
 @dataclass
 class OffenseCall:
     """What the huddle said. The offense recites this; the defense never sees it."""
@@ -4314,18 +4370,28 @@ class OffenseCall:
     carrier: str = 'rb'
     routes: Dict[str, str] = _dcField(default_factory=dict)
     dropDepth: float = 5.0
+    # ⚠️ THE FORMATION IS PART OF THE CALL, and until now it was a constant the call patched.
+    # `None` means the base set, so an existing caller keeps the alignment it had.
+    formation: Optional[Formation] = None
+    # ⚠️ WHO A RECEIVER BLOCKS IS THE PLAY'S BUSINESS, not the engine's. This was
+    # `_STALK_BY_RECEIVER`, a module constant read once inside `offenseJob` -- so "the split
+    # end cracks down instead of stalking" was an edit to the engine rather than a new play.
+    stalk: Dict[str, str] = _dcField(default_factory=lambda: dict(BASE_STALK))
 
     def aimY(self) -> float:
         gapY = GAPS.get(self.gap, 0.0)
         return (_m.copysign(SWEEP_AIM_WIDTH * 0.6, gapY or 1.0)
                 if self.concept == 'sweep' else gapY)
 
+    def set(self) -> Formation:
+        """The formation this call is run from. A run defaults to the I, a pass to the pro set."""
+        if self.formation is not None:
+            return self.formation
+        return I_FORM if self.kind == 'run' else PRO_SET
+
     def align(self, field):
         """Formation is part of the call -- where a man STARTS is the script talking."""
-        te = field.get('te')
-        if te is not None and self.kind == 'run':
-            te.x = field.los - LEAD_BACK_DEPTH
-            te.y = self.aimY() * LEAD_BACK_GAP_SHARE
+        self.set().place(field, OFFENSE, self.aimY())
 
 
 @dataclass
@@ -4355,6 +4421,11 @@ class ReadStance(Objective):
 class DefenseCall:
     """What the defense called. It contains no knowledge of the offense's script."""
     coverage: Dict[str, object] = _dcField(default_factory=dict)
+    # ⚠️ A LABEL, NOT A LEVER -- nothing has ever read this, and the roles it sounds like it
+    # controls are the three tuples below. Naming a front here does NOT change who rushes;
+    # set `rush`/`deep`/`second` for that. Kept because a call should be able to say what it
+    # is, and because a `FRONTS` table keyed on it is the obvious next step once a second real
+    # front exists to put in one.
     front: str = 'base'
     # ⚠️ THE CHEAT, NAMED. A defense does not know whether it is a run until it READS one,
     # and this field is that knowledge handed over. It is not new -- the old coordinator gave
@@ -4364,6 +4435,60 @@ class DefenseCall:
     # to delete when that happens.
     expects: str = 'pass'
     contain: bool = False
+    # ⚠️ THE FRONT IS THE DEFENSE'S FORMATION and `front` was a string nothing read. `None`
+    # keeps the base alignment, so an existing caller is unmoved.
+    formation: Optional[Formation] = None
+    # ⚠️ PRESS OR OFF IS A CALL, AND IT ARRIVED THROUGH A SETUP KEYWORD. `FieldState.align`
+    # takes `techniques=` and stamps the corner's depth from it -- which means the one genuinely
+    # tactical decision the secondary makes was a property of how the test rig was built rather
+    # than of what the defense called. Anything set here wins over that keyword.
+    technique: Dict[str, str] = _dcField(default_factory=dict)
+    # ⚠️ WHO RUSHES, WHO DROPS AND WHO READS IS THE FRONT, and all three were module tuples the
+    # job reader consulted directly -- so `front` above was a string nothing has ever read while
+    # the actual front was hardcoded three lines further down. `None` means the base roles.
+    rush: Optional[Tuple[str, ...]] = None
+    deep: Optional[Tuple[str, ...]] = None
+    second: Optional[Tuple[str, ...]] = None
+
+    def rushers(self) -> Tuple[str, ...]:
+        return RUSHERS if self.rush is None else self.rush
+
+    def deepHelp(self) -> Tuple[str, ...]:
+        return DEEP_HELP if self.deep is None else self.deep
+
+    def secondLevel(self) -> Tuple[str, ...]:
+        return SECOND_LEVEL if self.second is None else self.second
+
+    def set(self) -> Formation:
+        return self.formation if self.formation is not None else BASE_FRONT
+
+    def align(self, field):
+        """Stand the defense up, then walk the corners to their technique.
+
+        ⚠️ RE-APPLY THE TECHNIQUE A MAN IS ALREADY CARRYING, or standing the front up UNDOES
+        it. `FieldState.align(techniques=...)` stamps both the depth and `a.technique` at
+        setup, and the base front puts every corner at off depth -- so placing the formation
+        walked a press corner back to six yards while leaving him labelled 'press'. Caught
+        by construction rather than by a suite: no fixture reaches press through the call yet,
+        which is exactly the sort of gap a formation change slides through.
+        """
+        self.set().place(field, DEFENSE)
+        called = self.technique or {}
+        for a in field.side(DEFENSE):
+            # the call wins over the technique he lined up carrying
+            how = called.get(a.slot) or getattr(a, 'technique', '')
+            depth = CORNER_DEPTH_BY_TECHNIQUE.get(str(how))
+            if depth is not None:
+                a.x = field.los + depth
+                a.technique = str(how)
+                # ⚠️ AND A PRESSING CORNER IS FLAGGED "IN THE FRONT", WHICH IS AN ARTIFACT THIS
+                # REFACTOR DELIBERATELY PRESERVES. `align()` derives `onTheLine` from whatever
+                # depth it stood him at, and press depth (1.0) clears the 2.5-yard front test --
+                # so on a run he takes `FillGap` and fills an interior gap from the numbers, and
+                # `edgeSetters` stops counting him as a force player. Neither is anything a
+                # corner does. Reproducing it keeps this change a data move rather than a
+                # silent edit to the run defence; see the plan for the fix.
+                a.onTheLine = abs(depth) <= SECOND_LEVEL_DEPTH
 
 
 def offenseJob(a, call, field):
@@ -4375,7 +4500,7 @@ def offenseJob(a, call, field):
             return Dropback(depth=1.0)
         if a.slot in OFFENSE_LINE:
             return RunBlock(gapY=GAPS.get(call.gap, 0.0), laneY=a.y)
-        return LeadBlock(gapY=call.aimY(), stalk=_STALK_BY_RECEIVER.get(a.slot))
+        return LeadBlock(gapY=call.aimY(), stalk=(call.stalk or {}).get(a.slot))
     if a.slot == 'qb':
         return Dropback(depth=call.dropDepth)
     if a.slot in call.routes:
@@ -4388,9 +4513,9 @@ def defenseJob(a, call, field):
     from his own call and his own alignment -- and, once `ReadRun` is wrapped around it, from
     what he works out for himself after the snap."""
     if call.expects == 'run':
-        if a.slot in DEEP_HELP:
+        if a.slot in call.deepHelp():
             return LastLine(depth=LAST_LINE_HOLD)
-        if a.slot in SECOND_LEVEL:
+        if a.slot in call.secondLevel():
             return LastLine(cushion=SECOND_LEVEL_CUSHION, depth=SECOND_LEVEL_HOLD)
         return FillGap(laneY=a.y) if a.onTheLine else PursueBall()
     job = call.coverage.get(a.slot)
@@ -4398,9 +4523,9 @@ def defenseJob(a, call, field):
         return CoverZone(zone=job)
     if isinstance(job, str):
         return CoverMan(mark=job)
-    if a.slot in DEEP_HELP:
+    if a.slot in call.deepHelp():
         return DeepHelp(depth=DEEP_HELP_DEPTH)
-    return RushPasser() if a.slot in RUSHERS else PursueBall()
+    return RushPasser() if a.slot in call.rushers() else PursueBall()
 
 
 
@@ -4547,6 +4672,8 @@ class FieldState:
         """
         if offense is not None:
             offense.align(self)
+        if defense is not None:
+            defense.align(self)
         for a in self.actors.values():
             a.playCall = offense if a.side == OFFENSE else defense
             if a.side == OFFENSE and offense is not None:
@@ -4575,7 +4702,7 @@ class FieldState:
                 # running away from the ball, so covering him genuinely delays him. A
                 # linebacker's man is the BACK, so covering him is chasing the carrier -- see
                 # `ReadStance`, and the 5.37 -> 3.34 ypc that proved it.
-                if d.slot in SECOND_LEVEL:
+                if d.slot in defense.secondLevel():
                     cover = ReadStance(depth=d.x - self.los)
                 elif mark is not None and self.get(mark) is not None:
                     cover = CoverMan(mark=mark)

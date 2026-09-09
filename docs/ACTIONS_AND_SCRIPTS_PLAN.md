@@ -268,6 +268,36 @@ only harmful as an objective.
    What does NOT move, and why: `OFFENSE_LINE` / `DEFENSE_LINE` / `ANONYMOUS` are roster
    facts, not play facts, and `GAPS` / `GAP_ORDER` name the field rather than a call.
    ⚠️ **`DefenseCall.expects` is the line to delete**, and it is already commented as such.
+
+   **BUILT 2026-09-09.** `Formation` is a dataclass; `PRO_SET` / `I_FORM` / `BASE_FRONT` are
+   values built from the old constants, so the constants are now the base set's own spots
+   rather than the league's only answer. `OffenseCall` carries `formation` and `stalk`;
+   `DefenseCall` carries `formation`, `technique`, `rush`, `deep` and `second`. `offenseJob`
+   and `defenseJob` read the call instead of the module.
+   ⚠️ **VERIFIED IDENTICAL TO THE PREVIOUS COMMIT** across 220 actor-states -- six gaps, two
+   concepts, three coverage techniques -- dumping every actor's alignment, front flag,
+   technique and objective and diffing against a worktree. A data move must not move the
+   league, and a run-harness A/B could not have shown that: the band error's own noise is
+   larger than most of what this could break.
+   ⚠️ **`towardAim` IS A SHIFT, NOT A SPOT.** The lead blocker's DEPTH belongs to the
+   formation; how far he slides toward the hole belongs to the PLAY, because it is derived
+   from the gap. Collapsing them either freezes the tight end over the centre or pushes the
+   whole set sideways.
+   ⚠️ **Two things the diff found, neither fixed here:**
+   - **Offensive actors have never carried `onTheLine`.** `FieldState.align` stamps it inside
+     its DEFENCE loop alone, so every offensive player sits at the dataclass default. Stamping
+     them in `Formation.place` looked like closing an omission and is not: the test is a DEPTH
+     threshold built for a defensive front, and at -1.5 it puts the QUARTERBACK in it. The
+     offensive front is `OFFENSE_LINE`, a roster fact needing no flag. Inert today -- every
+     live reader is defence-side -- so it is left unset rather than filled with a number that
+     means something else.
+   - **A PRESSING CORNER IS FLAGGED "IN THE FRONT", and it changes the run defence.** Press
+     depth is 1.0, `align()` derives `onTheLine` from whatever depth it stood him at, and 1.0
+     clears the 2.5-yard test -- so on a run he takes `FillGap` and fills an interior gap from
+     the numbers, while `edgeSetters` stops counting him as a force player. Neither is anything
+     a corner does. **Reproduced deliberately** so this change stayed a data move; case 6 of
+     `test_formations.py` pins it, so removing it is a deliberate act with a failing test in
+     front of it. Fix it with the coverage work, not here.
 5. **Collapse the objectives onto the nine verbs.**
 6. **Concepts** -- draw, counter, play-action, RPO, expressed as lies told to the Picture.
 7. **Retire the outcome dials**, one at a time, watching legibility and the viewer.
