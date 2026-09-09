@@ -196,6 +196,18 @@ only harmful as an objective.
 
 1. **`Picture`** -- the perception object, and route the 53 true reads through it. Start with it
    returning the truth, so nothing changes; then make it stale, then wrong, then incomplete.
+   **STARTED 2026-09-09 (`98cd66e`).** `Seen`, `Picture`, `field.pictureFor` and `seenBy` are
+   in and truthful, and `PursueBall` is the first objective deciding from one. Byte-identical
+   -- band error 30.9 and ypc 5.37 either side -- at ~3% cost, every suite green.
+   `test_picture.py` proves it can be WRONG: a falsified picture moves the defender's target
+   while the field is unmoved.
+   ⚠️ **THE FALSIFIABILITY TEST DOUBLES AS THE CONVERSION CHECKLIST.** It failed the first time
+   it was pointed at a linebacker, because `LastLine` still reads the field. Fifteen objectives
+   to go, and each one is done when that test passes against it.
+   ⚠️ **A RATING IS KNOWN; A POSITION IS PERCEIVED**, and the boundary asserted itself on the
+   first conversion: `pursuitLeverage` reads `mark.speed` and broke the instant its mark became
+   a `Seen`. Ratings resolve to the real actor -- a defender knows #22 is fast because that is
+   the scouting report, and does not know exactly where #22 is now.
 2. **`observe` / `desire` / `attempt`** on the objective contract.
 3. **Attribute-gated intent** at every decision site.
 4. **Play data** -- lift formation and assignments out of the engine. `_STALK_BY_RECEIVER` and
