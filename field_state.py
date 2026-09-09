@@ -901,6 +901,22 @@ def liveObjective(a):
     return getattr(o, 'run', None) or o if isinstance(o, ReadRun) else o
 
 
+def seenBy(a, field, slot):
+    """What `a` believes about `slot` -- his Picture if he has one, the truth if he does not.
+
+    ⚠️ THE FALLBACK IS FOR CALLERS OUTSIDE A TICK, not a shortcut. Objectives are exercised
+    directly by the suites and by the fitter, where nobody has handed the actor a Picture; a
+    decision made INSIDE a tick always has one.
+    """
+    if not slot:
+        return None
+    pic = getattr(a, 'picture', None)
+    if pic is not None:
+        return pic.get(slot)
+    other = field.actors.get(slot)
+    return None if other is None else Picture(field, a)._look(other)
+
+
 def _pursuers(field, a):
     """Everyone else on his side actually chasing the ball."""
     return [d for d in field.side(a.side)
@@ -926,8 +942,17 @@ def pursuitLeverage(field, a, mark, p):
     def side(d):
         return (d.x - mx) * lx + (d.y - my) * ly
 
+    # ⚠️ A RATING IS KNOWN; A POSITION IS PERCEIVED. `mark` may be a `Seen` now, and a `Seen`
+    # deliberately carries no ratings -- a defender does not perceive a number, he perceives a
+    # man somewhere doing something. How FAST that man is comes off the scouting report, so it
+    # is looked up on the real actor rather than believed.
+    markSpeed = getattr(mark, 'speed', None)
+    if markSpeed is None:
+        real = field.actors.get(getattr(mark, 'slot', '') or '')
+        markSpeed = real.speed if real is not None else 80.0
+
     def when(d):
-        t = _field.interceptTime((d.x, d.y), d.speed, (mx, my), (hx * n, hy * n), mark.speed)
+        t = _field.interceptTime((d.x, d.y), d.speed, (mx, my), (hx * n, hy * n), markSpeed)
         return t if t is not None else _field.distance(d.pos, (mx, my)) / max(1.0, d.speed * 0.1)
 
     mine, mineWhen = side(a), when(a)
@@ -991,11 +1016,18 @@ class PursueBall(Objective):
         return 'pursue' if self.crossed else 'flow'
 
     def target(self, a, field, at):
-        who = field.ballCarrier
-        if not who or who not in field.actors:
+        # ⚠️ THE FIRST OBJECTIVE TO DECIDE FROM A PICTURE RATHER THAN FROM THE FIELD. It is
+        # byte-identical today because the Picture is truthful, which is the point: the refactor
+        # and the behaviour change are separable, and this one has to be provably a no-op before
+        # any of it is allowed to be wrong.
+        #
+        # ⚠️ `interceptSpot` NEEDED NO CHANGE. It reads only x, y, vxs and vys off its mark, and
+        # a `Seen` carries all four -- so a defender can solve an intercept against the man he
+        # BELIEVES he is chasing, which is exactly where a bad read should cost him.
+        mark = seenBy(a, field, field.ballCarrier)
+        if mark is None:
             return None
-        mark = field.actors[who]
-        mx, my = at(who)
+        mx, my = mark.x, mark.y
         p = interceptSpot(a, mark)
         if p is None:
             p = (mx + mark.vxs * _field.ROUND_SECONDS * ANTICIPATION_FRACTION,
@@ -1288,6 +1320,10 @@ class Actor:
     # pass rusher, a blocker and the BALL CARRIER all re-read the field perfectly every slice
     # while a corner alone was penalised for having human reflexes.
     sinceDecision: float = 99.0
+    # ⚠️ SET BY THE FIELD AT THE MOMENT HE DECIDES, not carried between ticks. It is what he
+    # believes RIGHT NOW; holding a stale one here would be a second, invisible staleness model
+    # fighting the one in `Picture`.
+    picture: Optional['Picture'] = None
     heldTarget: Optional[Tuple[float, float]] = None
     shedding: float = 0.0                    # seconds still spent getting off a block
     faceWant: Optional[Tuple[float, float]] = None   # a facing his objective asked for
@@ -1456,6 +1492,96 @@ class Actor:
             elapsed = _field.ROUND_SECONDS * max(1e-9, fraction)
             self.vxs, self.vys = (self.x - ox) / elapsed, (self.y - oy) / elapsed
         return move
+
+
+# ── what a player believes ───────────────────────────────────────────────────
+# ⚠️ PERCEPTION IS THE SUBSTRATE, AND IT DOES NOT EXIST YET. Measured 2026-09-08: **53 places
+# read another actor's TRUE state directly, against 5 that go through any perception at all** --
+# `perceivedArrival` for the ball, `POCKET_BLIND_SECONDS` for a passer's clock, and `ReadRun`,
+# which is a delay on one decision rather than a picture. Everyone else knows where all twenty
+# players are, exactly, every tick.
+#
+# ⚠️ AND THE REACTION CLOCK IS DECISION CADENCE WEARING THE NAME OF REACTION TIME.
+# `sinceDecision >= a.reaction` throttles how OFTEN a man re-decides; when he does, he reads the
+# true positions. He decides less often and never on wrong information.
+#
+# ⚠️ THIS IS WHY ATTRIBUTES KEEP GOING INERT. Both existing perception features were added AFTER
+# an attribute was found to be doing nothing: clairvoyant tracking made `accuracy` inert (median
+# distance from the ball at arrival **0.00 yards**, so a throw three yards off the mark was
+# caught as cleanly as a perfect one) and a clairvoyant corner made his own read meaningless. An
+# attribute goes inert when there is nothing to be WRONG about; with perfect sight, `vision` and
+# `instinct` can only ever be tiebreakers on execution.
+#
+# ⚠️ PERCEPTION IS FOR DECISIONS, NEVER FOR CONTESTS. What a player BELIEVES decides where he
+# goes and what he tries. Whether a block holds, whether a tackle is made, how far a ball
+# travels -- those are the world, and they read the real actors. Routing a contest through a
+# Picture would make two men resolve the same collision differently, which is not perception,
+# it is a bug with a philosophy.
+@dataclass
+class Seen:
+    """One player as somebody else believes him to be.
+
+    Carries POSITION, MOTION and STATE -- not ratings. A defender does not perceive a number;
+    he perceives a man standing somewhere doing something.
+    """
+    slot: str
+    side: str
+    x: float
+    y: float
+    vxs: float
+    vys: float
+    engagedWith: Optional[str]
+    onTheLine: bool
+    unblocked: bool
+    job: str                       # what he APPEARS to be doing -- where a lie will live
+    hasBall: bool
+
+    @property
+    def pos(self) -> Tuple[float, float]:
+        return (self.x, self.y)
+
+
+class Picture:
+    """What one player believes about the field right now.
+
+    ⚠️ IT RETURNS THE TRUTH TODAY, ON PURPOSE. Built truthful first so the refactor and the
+    behaviour change are separable: routing every decision through here must be provably a
+    no-op before any of it is allowed to be wrong. Staleness, error and gaps come after, one at
+    a time, each measured.
+
+    ⚠️ THE TEST OF WHETHER THIS IS FINISHED: a change to `Picture` must be able to make a player
+    do the WRONG thing. If it cannot, this is three methods re-implementing `field` and it has
+    bought nothing.
+    """
+
+    __slots__ = ('field', 'viewer', '_seen')
+
+    def __init__(self, field, viewer):
+        self.field = field
+        self.viewer = viewer
+        self._seen: Dict[str, Optional[Seen]] = {}
+
+    def _look(self, a) -> Seen:
+        return Seen(slot=a.slot, side=a.side, x=a.x, y=a.y, vxs=a.vxs, vys=a.vys,
+                    engagedWith=a.engagedWith, onTheLine=a.onTheLine,
+                    unblocked=a.unblocked, job=type(a.objective).__name__ if a.objective else '',
+                    hasBall=(self.field.ballCarrier == a.slot))
+
+    def get(self, slot: str) -> Optional[Seen]:
+        if slot not in self._seen:
+            a = self.field.actors.get(slot)
+            self._seen[slot] = None if a is None else self._look(a)
+        return self._seen[slot]
+
+    def side(self, which: str) -> List[Seen]:
+        return [s for s in (self.get(k) for k in self.field.actors) if s and s.side == which]
+
+    def everyone(self) -> List[Seen]:
+        return [s for s in (self.get(k) for k in self.field.actors) if s]
+
+    def carrier(self) -> Optional[Seen]:
+        who = self.field.ballCarrier
+        return self.get(who) if who else None
 
 
 @dataclass
@@ -3821,6 +3947,7 @@ class FieldState:
         self.rng = rng
         self.los = float(lineOfScrimmage)
         self.tick = 0
+        self._pictures: Dict[str, 'Picture'] = {}
         self.actors: Dict[str, Actor] = {}
         self.ballCarrier: Optional[str] = None
         # ⚠️ SECONDS, NOT TICKS. Durations are a property of the world; expressing them in
@@ -4186,6 +4313,20 @@ class FieldState:
                 a.engagedTicks = 0
         self.ballCarrier = None
 
+    def pictureFor(self, a) -> 'Picture':
+        """What this player believes, for this tick.
+
+        ⚠️ ONE PER VIEWER PER TICK. Two men do not share a picture -- that is the whole point --
+        and rebuilding it inside a single decision would let one actor read two different
+        answers about the same opponent.
+        """
+        cache = self._pictures
+        got = cache.get(a.slot)
+        if got is None:
+            got = Picture(self, a)
+            cache[a.slot] = got
+        return got
+
     def _advanceOnce(self, targets, fractions, slice_, onStep):
         """One slice: DECIDE from what each man can see, DO, then REACT to what happened."""
         # ⚠️ EVERY TARGET IS READ OFF A FROZEN SNAPSHOT, then everyone moves. Mutating in
@@ -4194,6 +4335,7 @@ class FieldState:
         # the first build: a corner in man coverage landed on the receiver's exact new
         # coordinates, which is not coverage, it is teleportation.
         before = {s: (a.x, a.y) for s, a in self.actors.items()}
+        self._pictures = {}                 # everyone looks afresh at the top of the slice
         plan = {}
         step = _field.ROUND_SECONDS * max(1e-6, slice_)
         for slot, a in self.actors.items():
@@ -4213,6 +4355,7 @@ class FieldState:
                 continue
             a.sinceDecision += step
             if a.heldTarget is None or a.sinceDecision >= a.reaction:
+                a.picture = self.pictureFor(a)
                 a.heldTarget = self._defaultTarget(a, before)
                 a.sinceDecision = 0.0
             t = targets.get(slot) or a.heldTarget
