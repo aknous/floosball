@@ -427,6 +427,68 @@ hunting is what sent the tight end across the formation on 300 of 300 carries.
 
 ---
 
+## 9f. THE INTERCEPTION DIES AT "WHO GETS THERE", NOT AT THE PICK (2026-09-09)
+
+Interceptions run **0.45% of attempts against a real 2.3%**. Instrumented over 676 balls
+actually in the air:
+
+| | |
+|---|---:|
+| a defender is IN RANGE of the arrival point | **72.3%** |
+| a defender is FIRST to it | **4.0%** |
+| intercepted | 0.7% |
+| receiver's distance to the ball (p50) | **0.28 yd** |
+| nearest defender's distance (p50) | **1.51 yd** |
+| catch radius | 2.08 yd |
+
+⚠️ **THE PICK ROLL IS NOT THE PROBLEM AND NEITHER IS FACING.** When a defender IS first to the
+ball his mean pick chance is **0.296** — over 27 such arrivals that predicts 8.0 interceptions
+against 5 observed, which is sampling noise. `squareToBall` runs p50 **0.65**, so the ^1.4
+exponent is not eating the rate either. Both were prime suspects and both are exonerated.
+
+⚠️ **THE DEFENDER IS THERE AND NOT CLOSEST.** He is inside the catch radius on nearly three
+quarters of throws and wins the race on four percent of them, because the ball lands
+essentially ON the receiver — 0.28 yards. Everything upstream is working; the geometry at
+arrival is what refuses the interception.
+
+⚠️ **AND THE CAUSE IS A DESIGN DECISION ALREADY WRITTEN DOWN, not a bug.** The targeted
+receiver TRACKS the ball (`playTheBall(mine=True)` → `perceivedArrival`), and the file says
+why: *"a ball thrown wide is a ball the receiver can run to — that is what tracking is, and it
+is correct football... He cannot run UP. Height is where a miss survives the flight."* So
+horizontal inaccuracy is absorbed by construction, and a mis-thrown ball does NOT hand the
+trailing defender a closer path to it. The systematic-miss model's stated purpose — *"a poor
+passer now throws the interception the coverage model was already built to take"* — does not
+happen, because the receiver simply runs to the miss.
+
+### Two levers, and it is an owner call which
+
+1. **Corners rarely break on the ball.** `CoverMan.desire` weighs `edge` (yards closer to the
+   arrival point than the receiver), and since the ball is aimed AT the receiver that term is
+   almost always negative. A neutral corner needs **+0.60 yards** of believed edge, a
+   disciplined one **+2.65** — measured, they play the ball **3.7%** and **0.0%** of the time.
+   That bar is mine and I made it up; 4% is not football.
+2. **The receiver's tracking is perfect enough to erase accuracy.** Scaling his read of the
+   arrival point by `vision` already exists in `perceivedArrival`; making a poor tracker
+   genuinely fail to run a bad ball down is the other way to let the defender arrive first.
+
+⚠️ **DO NOT REACH FOR `PICK_AT_EVEN`.** It is the roll, the roll is measured correct, and
+raising it would buy the target rate by making every rare arrival pay double — the exact
+"fit the distribution" move this plan exists to stop.
+
+### Noticed on the way: TWO MISS MODELS ARE LIVE AND THEY STACK
+
+`initiative._resolveThrow` computes the anticipation miss (`anticip`, :1111 — the ball pulled
+back toward where the receiver IS) **and** still applies the old random scatter
+(`miss * cos(ang)`, 1.2-3.4 yards in a uniform direction) at the final `fld.throw(...)`, :1140.
+The comment above the anticipation model says it REPLACED the scatter — *"instead of scattering
+harmlessly in a circle"* — and the circle was never deleted. Same family as the `techniques`
+keying: a fix that was added without removing what it replaced. ⚠️ It is probably NOT the
+interception cause (the receiver tracks the ball wherever it goes, so the circle moves the
+meeting point rather than creating separation) but it is stale duplication in the one function
+where placement is decided, and `throwQuality` is computed there and read by NOTHING.
+
+---
+
 ## 9e. NO DEFENDER HAS EVER HAD ATTRIBUTES ON THE PASS PATH (2026-09-09)
 
 Found by finally running the pass harness against `CoverMan.desire`, which is what §9d wrongly
