@@ -208,7 +208,18 @@ only harmful as an objective.
    first conversion: `pursuitLeverage` reads `mark.speed` and broke the instant its mark became
    a `Seen`. Ratings resolve to the real actor -- a defender knows #22 is fast because that is
    the scouting report, and does not know exactly where #22 is now.
-2. **`observe` / `desire` / `attempt`** on the objective contract.
+2. **`observe` / `desire` / `attempt`** on the objective contract. **STARTED 2026-09-09.**
+   `observe` is the `Picture` and is done. `desire` is on the contract and has its first real
+   customer -- `PursueBall.desire` chooses between the ball and his leverage, gated by
+   DISCIPLINE and by help he can actually SEE. `attempt` is unbuilt.
+   ⚠️ **AND IT DIAGNOSED A REAL DEFECT RATHER THAN FIXING ONE.** Measured at n=700 with
+   intervals, a sharper defence now reads: instinct +0.27 (better), vision +/-0.03 (flat, was
+   -0.35 before the want existed), **discipline -0.31 (WORSE)**. Discipline buys leverage, and
+   leverage is net-negative: 4.75 ypc with it against 4.53 without, over 1,800 carries. So
+   `pursuitLeverage` COSTS the defence about a fifth of a yard a carry, and every attribute
+   that increases leverage-taking inherits that. It was built to stop the defence converging
+   in a pile and it has never been checked for whether it pays. **That is the next thing**, and
+   it is a behaviour question, not a constant.
 3. **Attribute-gated intent** at every decision site.
 4. **Play data** -- lift formation and assignments out of the engine. `_STALK_BY_RECEIVER` and
    friends become the first play's data.

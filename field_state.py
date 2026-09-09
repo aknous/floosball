@@ -206,6 +206,21 @@ class Objective:
     answer, not a failure: a quarterback who has reached the top of his drop is set, and a
     blocker who is already in the right place should not drift.
     """
+    def desire(self, a, pic) -> str:
+        """What he WANTS to do about what he believes -- before asking whether he can.
+
+        ⚠️ THIS IS WHERE A PLAYER STOPS BEING A POSITION AND BECOMES A PERSON. Everything else
+        here answers "where does his job send him"; this answers "what does HE want to do about
+        it", and it is the one place a mental attribute changes the ANSWER rather than the
+        quality of the execution. Two men in identical spots with identical pictures should be
+        able to want different things.
+
+        ⚠️ AND A WANT MUST BE ABLE TO BE WRONG, or discipline and creativity are decoration --
+        the same failure `observe` has now been caught in three times. The cost of wanting the
+        wrong thing is the product.
+        """
+        return ''
+
     def intent(self, a, field) -> str:
         """What he is trying to do RIGHT NOW, as a short name.
 
@@ -812,6 +827,9 @@ class DeepHelp(Objective):
 PURSUIT_LEVERAGE_ENABLED = True
 PURSUIT_LEVERAGE_YARDS = 2.6     # how far off the ball's line a leverage angle sits
 PURSUIT_TRAIL_YARDS = 2.2        # ...and how far behind it the cutback man plays
+DESIRE_LEVERAGE_BASE = 0.35        # how much he wants to trust the structure with nobody in sight
+DESIRE_LEVERAGE_PER_HELPER = 0.22  # ...and per team-mate he can actually SEE chasing
+
 PURSUIT_OWNER_MARGIN = 0.85      # you own a side if your angle beats the next man by this much
 
 
@@ -1079,7 +1097,30 @@ class PursueBall(Objective):
             if a.x >= field.los and mark.x < field.los:
                 return (max(field.los, p[0]), p[1])
             self.crossed = mark.x >= field.los
-        return pursuitLeverage(field, a, mark, p) if PURSUIT_LEVERAGE_ENABLED else p
+        # ⚠️ HE CHOOSES BETWEEN THE BALL AND HIS LEVERAGE, and it is a choice rather than a
+        # rule. Leverage was applied unconditionally, so a defender who could see help ALWAYS
+        # deferred -- which is why building sight made `vision` come out backwards: seeing more
+        # team-mates could only ever make him hang back. Wanting the ball is a want now.
+        if not PURSUIT_LEVERAGE_ENABLED or self.desire(a, field) == 'ball':
+            return p
+        return pursuitLeverage(field, a, mark, p)
+
+    def desire(self, a, pic) -> str:
+        """Trust the structure, or go and get him.
+
+        ⚠️ DISCIPLINE DECIDES THE ANSWER, NOT THE QUALITY. A disciplined man believes somebody
+        else has the other side and takes his leverage; an undisciplined one backs himself and
+        attacks the ball. Both are wrong sometimes, which is what makes it a decision --
+        leverage with nobody actually there is a free lane, and attacking with help already in
+        place is two men in one gap.
+
+        ⚠️ SEEN help, not real help. A man he cannot see cannot reassure him, which is what
+        makes `vision` worth having here instead of the handicap it currently is.
+        """
+        d = max(0.0, min(1.0, (float(getattr(a, 'discipline', 80.0)) - 60.0) / 40.0))
+        helpers = len(_pursuers(pic, a)) if hasattr(pic, 'side') else 0
+        want = DESIRE_LEVERAGE_BASE + DESIRE_LEVERAGE_PER_HELPER * min(3, helpers)
+        return 'leverage' if d >= 1.0 - want else 'ball'
 
 
 # ⚠️ 99.0 WAS AN OFF SWITCH WEARING A NUMBER, AND IT COST THE RUN ITS ENTIRE MIDDLE. The attack

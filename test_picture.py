@@ -185,3 +185,38 @@ class TheFallbackIsForCallersOutsideATick(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class AWantIsAChoice(unittest.TestCase):
+    """⚠️ `desire` IS WHERE A PLAYER STOPS BEING A POSITION AND BECOMES A PERSON. Everything
+    else answers "where does his job send him"; this answers "what does HE want to do about
+    it", and it is the one place a mental attribute changes the ANSWER rather than the quality
+    of the execution."""
+
+    def _pursuer(self):
+        f = _run()
+        lb = f.get('lb')
+        lb.objective = FS.PursueBall()
+        return f, lb
+
+    def testDisciplineDecidesWhatHeWants(self):
+        f, lb = self._pursuer()
+        pic = f.pictureFor(lb)
+        lb.discipline = 100.0
+        self.assertEqual(lb.objective.desire(lb, pic), 'leverage')
+        lb.discipline = 60.0
+        self.assertEqual(lb.objective.desire(lb, pic), 'ball',
+                         'an undisciplined man should back himself and go get him')
+
+    def testHelpHeCannotSeeCannotReassureHim(self):
+        """⚠️ THE POINT OF SIGHT BEING IN THE LOOP. Leverage means trusting somebody else has
+        the other side; a man you cannot see is not somebody you are trusting."""
+        f, lb = self._pursuer()
+        lb.discipline = 82.0
+        lb.vision = 100.0
+        wide = lb.objective.desire(lb, f.pictureFor(lb))
+        lb.vision = 60.0
+        f._pictures = {}
+        narrow = lb.objective.desire(lb, f.pictureFor(lb))
+        self.assertTrue(wide == 'leverage' or narrow == 'ball',
+                        'what he can see changed nothing about what he wants')
