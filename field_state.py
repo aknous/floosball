@@ -3609,7 +3609,7 @@ RUN_BLOCK_DECAY_PER_TICK = 1.233
 # protection level, which made protection look inert when it was simply always losing.
 # Real protection frequently holds for the whole drop. At 7 the pressure rate finally
 # responds: 99% at a poor line, 66% at an average one, 12% at a good one.
-BLOCK_RATING = 80.0              # a nameless lineman, league average
+BLOCK_RATING = 75.156              # a nameless lineman, league average
 
 # How wide a body is for the purpose of getting past it. Two bodies closer than this leave
 # no lane between them.
@@ -3747,9 +3747,9 @@ if BLOCK_AS_IMPEDIMENT:
     BLOCK_ENGAGED_DRAG = 7.036
     BLOCK_ENGAGED_FLOOR = 0.072
     DRAG_MAX = 0.249
-    BLOCK_DECAY_PER_TICK = 8.211
-    SHED_ADVANTAGE = 38.494
-    SHED_STRIDE = 0.418
+    BLOCK_DECAY_PER_TICK = 12.07
+    SHED_ADVANTAGE = 37.372
+    SHED_STRIDE = 0.729
 
 # Past this far off the ball a rusher is second level, and the line does not account for
 # him — the back does.
