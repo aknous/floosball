@@ -723,3 +723,41 @@ and its constants predate the blocking geometry, the positional blocking scale a
 tackle floor: it reads better on inside-run bands (8.4 against 13.8) purely because it was
 fitted there, and it is the model that pins defenders in place, which the owner rejected.
 Do not treat its numbers as a target.
+
+
+## The defense is a man short, and it is now the blocking item (2026-09-08)
+
+Corners read run instead of knowing it (owner, non-negotiable). That is correct and it cost
+a great deal, and chasing the cost led somewhere structural rather than numerical.
+
+**The refit could not recover it.** Twelve knobs, five training seeds, holdout verdict:
+band error 62.2 -> 40.9. It refilled the middle (1-3 from 5.1% to 21.2%, 7-15 from 43.0% to
+19.6%) and paid for it in football -- losses fell to 3.1% against a real 11, the housed band
+went to 16.3% against 4, and ypc landed at 15.46. It reached that by pushing the safety to
+21 yards deep. Those constants were NOT applied.
+
+**⚠️ THE DEFENSE FIELDS NINE MEN AGAINST TEN, WITH ONE LINEBACKER.** Real football is eleven
+against eleven with three. `DEFENSE_ALIGNMENT` is 4 nameless linemen + DE + LB + 2 CB + S;
+`OFFENSE_ALIGNMENT` is 5 nameless linemen + 5 skill players. The offense got its nameless
+scenery and the defense only got half of its own.
+
+Measured, adding nameless second-level defenders the same way:
+
+    linebackers   band err    ypc    7-15    25+
+    1 (today)         61.6   11.24   42.6    8.2
+    2                 48.0    7.57   29.9    3.4
+    3                 48.7    5.39   19.4    1.0
+    real                --    ~4.3   18.0    4.0
+
+One extra linebacker fixes the tail outright (housed 8.2% -> 3.4%, against a real 4) and
+halves ypc. This is the same hole reported from three directions: the tight end crossing the
+formation to the only second-level defender there is, the corner being the leading sweep
+tackler because he cheats, and the empty 15-25 band.
+
+⚠️ IT IS A DESIGN DECISION, NOT A FIX TO APPLY QUIETLY. The nameless-lineman rule was an
+explicit owner call ("no name, no stats, no card, never a fantasy point") and this extends it
+to the second level. It changes what a defense IS in this league. Owner call.
+
+⚠️ AND IT DOES NOT CLOSE 15-25, which reads 0.0 with one, two or three linebackers. Whatever
+that band is, it is not defender COUNT. One-to-three is also still starved (5-7% against 25),
+so runs that should die at the line are living to 3-7 instead.
