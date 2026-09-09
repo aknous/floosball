@@ -427,6 +427,156 @@ hunting is what sent the tight end across the formation on 300 of 300 carries.
 
 ---
 
+## 9i. THE MOVER IS HONEST; EVERY DECISION ABOUT REACHING A BALL IS NOT (2026-09-09)
+
+Owner: *"at every tick they should have a velocity and acceleration vector, which either help
+them or work against them as they try to make a play on the ball."* They do. The MOVER uses
+them. Nothing that decides whether a man can GET to a ball does.
+
+**Honest today.** `advance(v0, accel, top, seconds)` is real kinematics (`v0*t + 0.5*a*t**2`,
+with a recorded fix for a version that covered double distance). `moveToward` — *"He does not
+start at top speed and he does not turn for free."* `speedKeptThroughTurn(agility, turnRadians)`
+charges a hard cut. Actors carry `vx/vy` and `vxs/vys`.
+
+**Not honest.** Both places that ask "can he reach the ball" use the same naive scalar:
+
+```python
+reach = (yardsPerRound(a.speed) / ROUND_SECONDS) * seconds * BALL_BREAK_REACH
+```
+
+`a.speed` is the top-speed ATTRIBUTE. No current velocity, no heading, no turn, no acceleration
+from whatever speed he is actually at. A corner sprinting downfield AWAY from the ball is
+credited with the same range as a safety standing flat-footed looking at it.
+
+⚠️ **AND THE QUARTERBACK'S AIM IS CLAMPED WITH THE SAME FORMULA** — `_resolveThrow` limits the
+lead to *"how far he can genuinely travel in the flight"*, computed exactly this way. ⚠️ **BUT
+THAT CLAMP IS NOT THE BINDING CONSTRAINT AND SAYING SO WAS AN OVERSTATEMENT** (corrected on the
+owner's challenge): it allows 11.69 yd and the ball is thrown at 6.50, well inside it. The
+clamp bites only in the tail — long routes and hard adjustments — and on the defender's break
+gate.
+
+⚠️ **THE REAL REASON NOTHING IS UNCATCHABLE IS THE SHAPE OF THE MISS, NOT ITS SIZE.** Every
+miss this engine can produce is a SCALING ALONG THE RECEIVER'S OWN LEAD VECTOR — `pull` moves
+the ball short or long on the line from where he is to where he is going — plus a small uniform
+scatter. So the ball is thrown **16.5 degrees off his running line** and he keeps running onto
+it. **A ball thrown across him, or to the wrong shoulder, is not a category that exists.**
+Nothing is assumed about whether he CATCHES it (`resolveArrival` still tests the radius and the
+height, and he really is run there tick by tick) — what is nearly guaranteed is that he can
+REACH it, because the miss almost never points anywhere he is not already headed.
+
+⚠️ **So the trajectory work has a second requirement**: making the reachable set honest is not
+enough on its own. The miss must be able to point somewhere he is NOT going, or an honest
+reachable lobe will simply contain every ball anyway.
+
+⚠️ **THE CORRECT SOLVER IS 128 LINES BELOW IT IN THE SAME FILE.** `interceptWhen(a, mark,
+horizon)` bisects against `advance` and returns the earliest point he can actually reach;
+`blockSpot` already uses it, with a comment reading *"A block IS a pursuit problem — the
+difference is only where you aim."* It takes a `mark` carrying `vxs/vys`. **It would take the
+ball unchanged, if the ball had a velocity.**
+
+### Everything converges on one feature
+
+Give `BallInAir` a real trajectory — release point, release height, total flight — and position,
+velocity and height at any instant follow from `GRAVITY_YPSS` and the `T` that `chooseFlight`
+already picks. No new constants. Then:
+
+| today | after |
+|---|---|
+| the reachable set is a CIRCLE around a stationary receiver | a LOBE pointing where he is already going |
+| `playTheBall` is a scalar reach test | an `interceptSpot` call, like every other pursuit |
+| six objectives cannot see a ball at all | anyone under the path can play it |
+| a ball has one height, at arrival | height along the path — tipped at the line becomes testable |
+| a strong arm is strictly better | a hard throw that misses is less recoverable |
+
+⚠️ **Measured context for the receiver's ease.** Median flight ~1.3s; he could travel **11.69
+yd** (optimistic bound) and the ball lands **6.50 yd** from him — at 55% of his range, and only
+**16.5 degrees** off his running line. So most of that distance is ground he was covering
+anyway. He finishes **0.28 yd** from the ball against a **2.08 yd** catch radius: not stretching,
+standing on it.
+
+---
+
+## 9h. ⚠️ TWO OUTCOME NAMES FOR ONE EVENT, AND IT INVALIDATED MY OWN MEASUREMENTS (2026-09-09)
+
+`field_state.resolveArrival` returns **`'intercepted'`**; `initiative` translates that into the
+public result as **`state.outcome = 'interception'`**. Two names for one event, one internal and
+one external, differing by three letters.
+
+Every ad-hoc harness written during this investigation counted `'intercepted'` on the PUBLIC
+result — a key that is never present — so the interception column was **structurally zero
+whatever the engine did**. Two conclusions were drawn from it and both are retracted:
+
+- *"the corner's temperament produces INT 0.00% in all three arms"* — the column was zero
+  regardless of temperament
+- *"the overthrow produces zero interceptions"* — a broken counter, not a result
+
+⚠️ **THE OWNER CAUGHT IT FROM THE OUTSIDE**, on the grounds that a defender NEVER intercepting
+is improbable on its face — which is the right instinct and the one the numbers should have
+provoked in me. A measurement that returns a clean zero deserves more suspicion than a
+measurement that returns something awkward.
+
+⚠️ **THE ONE HARNESS THAT WAS RIGHT hooked `resolveArrival` DIRECTLY** and read its return
+value, which is why `9f`'s pipeline numbers (5 picks in 676 balls, 0.7%) agree with the full
+harness's 0.83% while every other probe said 0.00%. Reading the event where it HAPPENS rather
+than where it is reported is what saved it.
+
+⚠️ **`realroster_check` uses the right key and has all along**, so the league figures quoted in
+9e and 9f are sound; only the ad-hoc probes were wrong.
+
+**Fix the names, not the probes.** One event should have one name. Until then, anything counting
+pass outcomes must use `'interception'` on a `resolve()` result and `'intercepted'` on a
+`resolveArrival()` tuple, and that distinction is a trap for the next person.
+
+---
+
+## 9g. THE FOUR CAUSES OF AN INTERCEPTION, AND WHICH ONES THIS ENGINE HAS (2026-09-09)
+
+Owner's taxonomy, which is a better frame than the one the measurement started from. Two of
+the four **cannot happen at all**, which explains 0.45% against a real 2.3% far better than any
+constant does.
+
+| cause | state |
+|---|---|
+| **underthrown**, the covering defender takes it | modelled — but the receiver TRACKS the ball, so he runs the miss down |
+| **overthrown**, a safety takes it | **WAS IMPOSSIBLE** — now built, see below |
+| **corner undercuts the route** (mostly zone, QB never saw him) | mechanism exists, fires 3.7% at neutral; zone is never measured; the QB's "didn't see him" is a scalar wobble |
+| **tipped at the line** | absent |
+| **somebody jumps it along the way** | **STRUCTURALLY IMPOSSIBLE** — the ball has no path |
+
+### The overthrow — BUILT
+
+The lead was scaled by a `pull` capped at 1.0, so the ball always landed BETWEEN where the
+receiver was and where he was going: 82% of the way at accuracy 60, 91% at 80, 100% at 100.
+**Every miss in the league was short.** `ANTICIPATION_SPREAD` adds an error around that centre
+so a poor passer can also sail one past the lead point.
+⚠️ **The short BIAS is kept**, because it is a deliberate claim (`ANTICIPATION_FLOOR`'s own
+comment: a poor passer's characteristic error is throwing to where the man IS). The floor stays
+the CENTRE and the spread is added around it, rather than symmetrising the miss and deleting
+the claim.
+⚠️ **The spread must shrink FASTER than the bias**, or accuracy buys nothing in frequency. Linear,
+the overthrow rate came out FLAT at ~11% from accuracy 60 to 90 — the threshold in sigmas is
+`(1-FLOOR)(1-a)/(SPREAD(1-a))` and the `(1-a)` cancels. At `**1.4` it falls
+**11.4 / 9.2 / 5.6 / 1.9 / 0%** across 60-100.
+⚠️ **The error is drawn ONCE** and reused by the re-lead loop, or he leads his man by one error
+and throws by another — the exact lead-and-flight inconsistency that loop exists to close.
+
+### The flight path — NOT BUILT, and HEIGHT is part of it
+
+`BallInAir` carries `at` (where it comes down) and `seconds`. There is no trajectory, so
+`resolveArrival` can only ask who is near the arrival point and **nobody can be under the ball
+on its way**. That is what makes a tipped ball and a jumped-in-the-lane interception
+unreachable rather than merely rare.
+
+⚠️ **HEIGHT HAS TO BE A COMPONENT OF THE PATH** (owner, 2026-09-09). The ball already has a `z`
+at ARRIVAL and `reachCeiling`/`catchStretch` already answer whether a man can play a ball at a
+given height — but a single arrival height cannot say whether the ball was six feet up as it
+crossed the line of scrimmage. Without height along the path, "tipped at the line" has no test
+to fail: every ball would be battable by whoever is standing under it, and a lineman would swat
+deep balls that sailed ten feet over him. The trajectory and the height are one feature, not
+two, and building the path without it would produce exactly the wrong football.
+
+---
+
 ## 9f. THE INTERCEPTION DIES AT "WHO GETS THERE", NOT AT THE PICK (2026-09-09)
 
 Interceptions run **0.45% of attempts against a real 2.3%**. Instrumented over 676 balls

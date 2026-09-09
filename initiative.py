@@ -157,6 +157,36 @@ DISRUPT_YARDS = 2.899
 # a poor passer's ball is habitually behind the man.
 ANTICIPATION_FLOOR = 0.82
 
+# ⚠️ A QUARTERBACK COULD NOT OVERTHROW, AND THAT DELETED HALF OF WHY INTERCEPTIONS HAPPEN
+# (owner, 2026-09-09, listing the causes: *"a bad throw by the QB, either under thrown and
+# easier for the covering defender to catch, or overthrown where a player like the safety can
+# catch it"*). The lead was scaled by a `pull` capped at 1.0, so the ball always landed BETWEEN
+# where the receiver was and where he was going -- 82% of the way at accuracy 60, 91% at 80,
+# 100% at 100. Every miss in the league was short. The overthrown ball the safety comes down
+# with was not rare; it was unreachable.
+#
+# ⚠️ THE SHORT BIAS IS KEPT, BECAUSE IT IS A REAL CLAIM AND IT IS DELIBERATE. `ANTICIPATION_FLOOR`
+# exists because a poor passer's characteristic error is throwing to where the man IS rather
+# than where he will be, and symmetrising the miss would delete that. So the floor stays the
+# CENTRE of the error and this is the SPREAD around it: a bad passer is both habitually short
+# AND erratic, and the erratic half is what occasionally sails one past the lead point.
+#
+# ⚠️ IT SCALES WITH THE LEAD, WHICH IS WHY IT BELONGS HERE AND NOT IN YARDS. The same 0.15 of
+# pull is inches on a screen and several yards on a go route -- so overthrows happen downfield,
+# where they actually happen, without a depth term of their own.
+#
+# ⚠️ THE SPREAD MUST SHRINK FASTER THAN THE BIAS DOES, OR ACCURACY BUYS NOTHING IN FREQUENCY.
+# With a linear spread the overthrow rate came out FLAT at ~11% from accuracy 60 to 90, and the
+# arithmetic says why: the threshold in sigmas is `(1-FLOOR)(1-a) / (SPREAD(1-a))` and the
+# `(1-a)` cancels, so how OFTEN he sails one is independent of how accurate he is -- only how
+# far past changes. An elite passer overthrowing as often as a poor one is not a passing model.
+# At `**1.4` the frequency falls 11.4% -> 9.2% -> 5.6% -> 1.9% -> 0% across 60/70/80/90/100,
+# which is a real gradient, and a perfect passer still never misses.
+ANTICIPATION_SPREAD_EXP = 1.4
+ANTICIPATION_SPREAD = 0.15       # sd of the lead error for a passer with NO anticipation
+ANTICIPATION_PULL_MIN = 0.50     # ...and the bounds, so a miss stays a throw
+ANTICIPATION_PULL_MAX = 1.35
+
 DEFAULT_THROW_BAR = 46.572
 # ⚠️ THE QUARTERBACK WORKS A PROGRESSION, HE DOES NOT SURVEY THE FIELD. Reading every
 # receiver and throwing to the most open one is the maximum of N draws, and the maximum of
@@ -254,6 +284,7 @@ class PlayState:
         self.flight = None
         self.ballFlight = None
         self.throwQuality = None         # 0-100 at RELEASE, not by outcome
+        self.overthrown = False          # did the lead error sail PAST the lead point
         self.contested = None            # was the window contested at release
         self.tackledBy = None            # slot of the primary tackler
         self.interceptedBy = None        # slot of the defender who picked it off
@@ -1109,8 +1140,16 @@ def _resolveThrow(state, receiver, openness, rng):
         # throws the interception the coverage model was already built to take, instead of
         # scattering harmlessly in a circle.
         anticip = max(0.0, min(1.0, (qb.get('accuracy', 80.0) - 60.0) / 40.0))
-        aimX = rcv.x + (aimX - rcv.x) * (ANTICIPATION_FLOOR + (1.0 - ANTICIPATION_FLOOR) * anticip)
-        aimY = rcv.y + (aimY - rcv.y) * (ANTICIPATION_FLOOR + (1.0 - ANTICIPATION_FLOOR) * anticip)
+        # ⚠️ DRAWN ONCE AND REUSED. The re-lead loop below recomputes the aim from `pull`, so a
+        # second draw there would have him leading his man by one error and throwing by another
+        # -- the same lead-and-flight inconsistency that block already exists to close.
+        pull = (ANTICIPATION_FLOOR + (1.0 - ANTICIPATION_FLOOR) * anticip
+                + rng.gauss(0.0, ANTICIPATION_SPREAD
+                            * (1.0 - anticip) ** ANTICIPATION_SPREAD_EXP))
+        pull = max(ANTICIPATION_PULL_MIN, min(ANTICIPATION_PULL_MAX, pull))
+        state.overthrown = pull > 1.0
+        aimX = rcv.x + (aimX - rcv.x) * pull
+        aimY = rcv.y + (aimY - rcv.y) * pull
         # ⚠️ AND HOW HARD HE THROWS IT FOLLOWS FROM THE AIM, so it is decided here rather than
         # at the top: the ball speed that puts it there as the RECEIVER arrives.
         #
@@ -1134,7 +1173,6 @@ def _resolveThrow(state, receiver, openness, rng):
             n2 = _math.hypot(dx2, dy2)
             if n2 > span and n2 > 1e-6:
                 rx, ry = rcv.x + dx2 / n2 * span, rcv.y + dy2 / n2 * span
-            pull = ANTICIPATION_FLOOR + (1.0 - ANTICIPATION_FLOOR) * anticip
             aimX, aimY = rcv.x + (rx - rcv.x) * pull, rcv.y + (ry - rcv.y) * pull
     fld.throw('qb', receiver['slot'],
               (aimX + miss * _math.cos(ang), aimY + miss * _math.sin(ang)), secs, z=ballZ)
@@ -1478,7 +1516,7 @@ def _out(st, observer=None):
            'yac': st.yac, 'airYards': st.airYards, 'forced': st.forced,
            'sepAtCatch': st.sepAtCatch, 'tackleTicks': st.tackleTicks,
            'tackledBy': st.tackledBy, 'interceptedBy': st.interceptedBy,
-           'throwQuality': st.throwQuality, 'contested': st.contested,
+           'throwQuality': st.throwQuality, 'overthrown': st.overthrown, 'contested': st.contested,
            'carrierMoves': list(st.carrierMoves)}
     _record(st, out)
     return out
