@@ -285,19 +285,37 @@ class PlayState:
         # reads geometry instead of a distribution.
         self.los = (_fs.GOAL_LINE - float(yardsToEndzone)) \
             if yardsToEndzone is not None else PLAY_LOS
+        # ⚠️ `self.defenders` IS KEYED BY THE RECEIVER HE COVERS, NOT BY HIM. `defense['coverage']`
+        # is a {receiverSlot: defenderDict} map, so handing it straight to `align` passed
+        # `defAttrs`/`defenseSpeeds`/`techniques` under the keys 'wr1','wr2','te' while the
+        # field's defenders are 'cb1','cb2','s','de','lb','dl1'..'dl5' -- **zero overlap**.
+        # Measured: not one defender on the pass path has ever carried a real attribute, a
+        # real speed, or a real technique; every one of them played at the default 80.
+        #
+        # ⚠️ THE COMMENT BELOW CLAIMED THIS WAS ALREADY FIXED. "THE FIELD NEVER KNEW PRESS FROM
+        # OFF ... a decision the scheme makes, with nobody listening" -- and the fix passed
+        # `techniques=` under the wrong key, so nobody was still listening. A parameter being
+        # threaded is not the same as a value arriving.
+        #
+        # ⚠️ IT IS ALSO WHY THE CORNER'S WANT MEASURED FLAT. Forcing every corner's creativity
+        # and discipline across three arms produced byte-identical passing -- completion,
+        # interceptions, sacks, YAC and separation all to the decimal -- because the forced
+        # values went into a dict nothing read.
+        byDefender = {_COVER_BY_RECEIVER[slot]: d for slot, d in self.defenders.items()
+                      if slot in _COVER_BY_RECEIVER}
         self.field = _fs.FieldState(lineOfScrimmage=self.los, rng=rng).align(
             offenseSpeeds={r['slot']: r.get('speed', 84.0) for r in self.receivers},
             defenseSpeeds={slot: d.get('speed', 84.0)
-                           for slot, d in self.defenders.items()},
+                           for slot, d in byDefender.items()},
             attrs={r['slot']: r for r in self.receivers},
             # ⚠️ THE FIELD NEVER KNEW PRESS FROM OFF. `CORNER_DEPTH_BY_TECHNIQUE` and the
             # `techniques` parameter were built and never passed from the live path, so the
             # technique reached `coverage.py`'s separation model and nothing else -- a corner
             # aligned identically whatever the defense called. Same fault as `passRush` and
             # `coverage` before it: a decision the scheme makes, with nobody listening.
-            techniques={slot: d.get('technique') for slot, d in self.defenders.items()
+            techniques={slot: d.get('technique') for slot, d in byDefender.items()
                         if d.get('technique')},
-            defAttrs={slot: d for slot, d in self.defenders.items()})
+            defAttrs=dict(byDefender))
         # ⚠️ THE RUSH'S OWN RATINGS HAVE TO REACH THE FIELD, or the front the caller
         # described is not the front that plays. The field aligned its line at a default
         # 80 whatever `defense['rushers']` said, so a great pass rush and a poor one

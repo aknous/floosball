@@ -125,8 +125,40 @@ stat line, not a character, and *players as characters* is a design pillar.
 ⚠️ **THE ASYMMETRY IS THE POINT.** The offense recites a script it was trained on. The defense
 has no script -- it has reads. Everything interesting lives in that gap.
 
-**Offense:** `block` · `escape` · `route` · `carry`
+**Offense:** `block` · `escape` · `route` · `carry` · **`throw`**
 **Defense:** `cover` (man or zone) · `read` · `pursue` · `shed` · `tackle`
+
+⚠️ **`throw` WAS MISSING FROM THIS LIST, AND THE QUARTERBACK IS THE ONLY POSITION IN THE
+ENGINE WITH NO AGENCY** (owner, 2026-09-09: *"what about QB specific verbs? there's dropback,
+but escape, throw, throw away"*). Measured, his objective is `Dropback` — **15 lines**, retreat
+to the top of the drop and hold — and it is the one objective in the file with **no `desire`**.
+Every real decision he makes lives in `initiative.py` as procedural resolver code the actor
+engine cannot see:
+
+| decision | where it lives | lines |
+|---|---|---|
+| where he looks | `initiative._read` | 55 |
+| hold, or get out | `initiative._survivesPressure` | 62 |
+| the throw itself | `initiative._resolveThrow` | 219 |
+| throw it away | an OUTCOME STRING (`st.outcome = 'throwaway'`) | — |
+
+⚠️ **THIS IS THE SAME SHAPE AS EVERY FAULT THIS PLAN EXISTS TO FIX, at the most important
+position on the field.** `POSITION_VALUE` pays the quarterback the top multiplier and
+`FLOOS_POS_FORCE` measured him at **+2.52 wins**, roughly double a running back — and in the
+actor model he stands still. Worse, "throw it away" is not modelled as a CHOICE at all: it is a
+value assigned to `st.outcome` when nothing else worked, so a quarterback cannot decide to eat
+it, and no attribute can make him better or worse at deciding to.
+
+⚠️ **AND IT EXPLAINS WHY `escape` HAS NOTHING UNDER IT.** The verb was listed from the start
+and its only candidate class is that 15-line `Dropback`; the escape is `_survivesPressure`, a
+roll in another module. So the offense's five verbs currently map to four classes and two
+modules.
+
+**Consequence for step 5:** the collapse cannot just rename existing classes. `throw` and
+`escape` have to be BUILT as objectives with `desire` — hold or release, this receiver or the
+checkdown, escape or take it, throw it away or force it — before there is anything to collapse
+them onto. That is the largest single gap in the actor model and it should probably lead step
+5 rather than follow it.
 
 Today's sixteen objective classes collapse onto these. Several are one verb wearing a position's
 name: `FillGap`, `LastLine`, `DeepHelp`, `Contain` and `PursueBall` are all **pursue** with
@@ -301,6 +333,24 @@ only harmful as an objective.
      `test_formations.py` pins it, so removing it is a deliberate act with a failing test in
      front of it. Fix it with the coverage work, not here.
 5. **Collapse the objectives onto the nine verbs.**
+   **SURVEYED 2026-09-09.** Seventeen classes, 2,307 lines. The mapping:
+   - **block** — `PassBlock` 66, `ProtectPocket` 84, `RunBlock` 355, `LeadBlock` 145
+   - **pursue** — `PursueBall` 137, `LastLine` 132, `Contain` 85, `FillGap` 74, `DeepHelp` 267
+   - **cover** — `CoverMan` 230, `CoverZone` 53
+   - **read** — `ReadRun` 91, `ReadStance` 22
+   - **route** `RunRoute` 112 · **carry** `CarryTheBall` 261 · **escape** `Dropback` 15
+   - **shed** and **tackle** have NO class — they live inside the block contest and
+     `contestCarrier`. Two of the nine verbs are not objectives at all, which is worth
+     settling before the collapse rather than discovering during it.
+   ⚠️ **DO NOT COLLAPSE BY NAME.** The five pursue classes share `interceptSpot` and the
+   anticipation constant, and three of them share `pursuitLeverage` — but `FillGap` shares
+   NEITHER, and `Contain` has no `desire` at all. Merging them into one class with five modes
+   trades five honest classes for one that lies about being a single behaviour; the plan's
+   goal is a vocabulary small enough for step 6's concepts to attach to, not a smaller class
+   count. Extract what is genuinely shared (the intercept-and-anticipate tail) and leave the
+   reads as separate objectives if that is what they are.
+   ⚠️ **`RunBlock` at 355 lines is the largest objective in the file** and the natural first
+   cut, being mostly gap arithmetic that is not about blocking.
 6. **Concepts** -- draw, counter, play-action, RPO, expressed as lies told to the Picture.
 7. **Retire the outcome dials**, one at a time, watching legibility and the viewer.
 8. **Delete the distribution fit.**
@@ -374,6 +424,58 @@ one layer down: he drives the man off the play-side gap and there is nothing els
 want. Revisit only if the contest ever grows an aggressive set. `LeadBlock` DID get one,
 because the cost of both answers is already measured and written down in its own docstring --
 hunting is what sent the tight end across the formation on 300 of 300 carries.
+
+---
+
+## 9e. NO DEFENDER HAS EVER HAD ATTRIBUTES ON THE PASS PATH (2026-09-09)
+
+Found by finally running the pass harness against `CoverMan.desire`, which is what §9d wrongly
+claimed was impossible. The measurement came back **byte-identical across three temperaments**
+— completion, interceptions, sacks, YAC and separation all to the decimal, with the want firing
+at the same 4.1% in every arm.
+
+`initiative.resolve` builds its defenders from `defense['coverage']`, a map keyed by **the
+receiver each one covers** (`wr1`, `wr2`, `te`). It handed that dict straight to `align()` as
+`defAttrs`, `defenseSpeeds` AND `techniques`, while the field's defensive actors are `cb1`,
+`cb2`, `s`, `de`, `lb`, `dl1`..`dl5`. **Zero key overlap.** So on every pass measurement this
+project has ever taken, every defender played at the dataclass default of 80 — no attribute, no
+speed, no technique.
+
+⚠️ **A COMMENT THREE LINES ABOVE IT CLAIMED THE OPPOSITE**, and that is the transferable
+lesson: *"THE FIELD NEVER KNEW PRESS FROM OFF ... a decision the scheme makes, with nobody
+listening"* — and the fix it describes passed `techniques=` under the wrong key, so nobody was
+still listening. **A parameter being THREADED is not the same as a value ARRIVING**, and only a
+test that reads the ACTOR can tell those apart. `test_defender_attrs.py` does; reverting the
+keying fails 8 of its assertions.
+
+⚠️ **FOURTH INSTANCE OF THE RECURRING FAULT AND BY FAR THE LARGEST.** The others were one
+attribute on one side (`defAttrs` dropped on the run path, defensive flair missing from both run
+harnesses, the tight end's `blocking`). This one flattened the ENTIRE secondary in EVERY pass
+measurement — so the sack curve, the completion rate and the pass-rush terciles in
+`realroster_check` were all measured against a secondary of clones.
+
+### What the sweep says now that it can say anything
+
+900 dropbacks an arm, every corner in the league pinned to one temperament:
+
+| corner | plays the ball | comp | INT | YAC |
+|---|---|---|---|---|
+| bold + undisciplined | **35.1%** | 71.4% | 0.00% | 7.98 |
+| neutral | 3.7% | 69.1% | 0.00% | 10.15 |
+| safe + disciplined | **0.0%** | 70.1% | 0.00% | 10.50 |
+
+⚠️ **ONLY THE FIRST COLUMN IS TRUSTWORTHY.** It is measured on the decision itself and moves
+0 → 35%, so the want is unambiguously live. The outcome columns are NOT paired: a different
+decision consumes different randomness, so the arms diverge — and `sack%` (5.22 / 4.67 / 3.56)
+proves it, since corner temperament cannot affect the pass rush. Read completion and YAC as
+noise until a paired design exists.
+
+⚠️ **INTERCEPTIONS ARE 0.00% IN ALL THREE ARMS, and that is the real finding.** A corner
+playing the ball on a third of covered throws never comes down with one. `realroster_check`'s
+own header agrees: **INT 0.45% of attempts against a 2.3% target.** So the gamble currently has
+no upside to gamble FOR — which makes "play the ball" a dominated choice and the want a
+personality with no stake. That is a defect in the catch contest, not in the want, and it
+should be settled before `CoverMan` is touched by step 5.
 
 ---
 

@@ -88,7 +88,17 @@ def run(n=16000, seed=90210):
             covd[slot]={'coverage':d['cbCoverage'] if slot!='te' else d['sCoverage'],
                         'physicality':d['power'],'instinct':d['instinct'],'focus':d['focus'],
                         'speed':d['speed'],'ballSkills':d['hands'],
-                        'technique':rng.choice([cov.PRESS,cov.OFF]),'readChance':0.35,'closing':1.0}
+                        'technique':rng.choice([cov.PRESS,cov.OFF]),'readChance':0.35,'closing':1.0,
+                        # ⚠️ A CORNER'S TEMPERAMENT NEVER REACHED THE FIELD. `covd` is handed
+                        # straight to `align(defAttrs=...)`, which reads `creativity`,
+                        # `xFactor` and `discipline` off it -- and none of the three were here,
+                        # so every corner in the measured league defaulted to 80 and
+                        # `CoverMan.desire` returned the same want for all of them. Same
+                        # silence that hid the tight end's blocking and the run harnesses'
+                        # defensive flair; third time in this file's family.
+                        'creativity':d['creativity'],'xFactor':d['x_factor'],
+                        'discipline':d['discipline'],'vision':d.get('vision', d['instinct']),
+                        'hands':d['hands']}
         r=initiative.resolve(
             {'qb':{'instinct':qb['instinct'],'focus':qb['focus'],
                    'poise':qb['focus']*0.5+qb['discipline']*0.5,   # real poise proxy
