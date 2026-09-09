@@ -1,130 +1,228 @@
-# Actions, physics, and plays as scripts
+# Perception, actions, and plays as scripts
 
-**Owner direction, 2026-09-08:** *"define the actions each player can take and the physics and
-let it be what it is, instead of trying to come up with constants and variables to fit it into a
-box, and let the results be more emergent. we can mess with formations and plays so that
-receivers and RBs go the right way."*
+**Owner direction, 2026-09-08:**
+- *"define the actions each player can take and the physics and let it be what it is, instead of
+  trying to come up with constants and variables to fit it into a box, and let the results be
+  more emergent."*
+- *"we can mess with formations and plays so that receivers and RBs go the right way."*
+- *"defenders need to know how to cover, read, pursue, shed blocks, and tackle... the offensive
+  players are trying to block, escape pressure, run a route, run the ball to gain yards."*
+- *"these plays are scripts the offense is trained to recite."*
+- *"players need to be able to actually see/sense the field and all the players on it."*
+- *"you're right about needing to use mental attributes that decide intent. this is how players
+  can be differentiated besides physical attributes."*
 
-## Why, in one paragraph
+---
 
-Over one session, seven structural defects were found by **watching plays** and none by the
-fitter: blockers aiming past their man, blocked defenders making 94.6% of tackles for loss,
-blocks held twelve seconds past the whistle, the defensive end engaged on 75% of ticks and
-making 2 tackles in 278, the defense fielding nine men against ten, linebackers given a
-safety's objective and retreating off their own alignment, and receivers running fourteen yards
-sideways while never blocking a corner. Meanwhile the fits repeatedly *improved the score by
-breaking the football* -- pushing the safety to 21 yards deep, collapsing the loss rate to 3.1%,
-trading the sack rate away for run shape. ⚠️ **A distribution target is a thing an optimiser
-games. A wrong objective is a thing you can see.** The engine has been tuned toward a histogram
-while the players were doing things no footballer does.
+## 0. Why, and what is NOT wrong
 
-## The rule
+In one session, **seven structural defects were found by watching plays and none by fitting**:
+blockers aiming past their man; blocked defenders making 94.6% of all tackles for loss; blocks
+held twelve seconds past the whistle; a defensive end engaged on 75% of ticks who made 2 tackles
+in 278; the defense fielding nine men against ten; linebackers handed a safety's objective and
+retreating off their own alignment; receivers running fourteen yards sideways and never once
+blocking a corner.
 
-1. Define what a player can **do**, and the **physics** those actions run under.
-2. Let the outcome be whatever it is.
-3. Steer football through **formations and plays**, not through constants.
-4. `bandError` is a **smell detector, not a target**. It is what found the missing linebacker
-   ("nothing finishes past fifteen yards") and the retreating second level ("one-to-three is
-   starved"). Keep reading it. Never fit to it.
+Over the same session the fitter **repeatedly improved its score by breaking the football** --
+pushing the safety to 21 yards deep, collapsing the loss rate to 3.1% against a real 11, trading
+the sack rate away to buy run shape. ⚠️ **A distribution target is a thing an optimiser games. A
+wrong objective is a thing you can see.**
 
-## The actions
+⚠️ **THE FOUNDATION IS NOT THE PROBLEM AND SHOULD NOT BE REBUILT.** Every one of those seven was
+a wrong objective or a missing player. The actor/objective model, honest kinematics, the
+momentum vector, sampling invariance (rates per ROUND, geometry per SLICE), one carrier model,
+the recorder and the nameless-lineman rule all held up under everything this session did to
+them. Keep them.
+
+---
+
+## 1. Perception first, because everything else depends on it
+
+**Measured today: 53 places read another actor's TRUE state directly, against 5 that go through
+any perception at all.** There is no general perception layer. What exists is two narrow
+retrofits and a timing delay:
+
+- `perceivedArrival` -- where a player thinks the BALL will land, error scaled by `vision`.
+- `POCKET_BLIND_SECONDS` -- a passer's blindness to how much time he has.
+- `ReadRun` -- the corner's run/pass diagnosis. A delay on one decision, not a picture.
+
+⚠️ **THE REACTION CLOCK IS DECISION CADENCE WEARING THE NAME OF REACTION TIME.**
+`sinceDecision >= a.reaction` throttles how OFTEN a player re-decides, but when he does he reads
+`before` -- the true positions. He decides less often and **never on wrong information**.
+
+⚠️ **AND THIS IS WHY ATTRIBUTES KEEP GOING INERT.** Both existing perception features were added
+*after* an attribute was found to be doing nothing: clairvoyant ball tracking made `accuracy`
+inert (a receiver's median distance from the ball at arrival was **0.00 yards**, so a throw
+three yards off the mark was caught as cleanly as a perfect one), and a clairvoyant corner made
+his own read meaningless. The runner-move work found the same for `creativity`/`xFactor`. **An
+attribute goes inert when there is nothing to be wrong about.** If everyone sees perfectly,
+`vision` and `instinct` can only ever be tiebreakers on execution.
+
+### The `Picture`
+
+Every actor gets a **Picture**: what he BELIEVES is true. Decisions read the Picture; they never
+read `field`.
+
+| the picture is | in proportion to |
+|---|---|
+| **stale** | his reaction time |
+| **wrong** about position and velocity | his instinct |
+| **incomplete** -- some players are not in it at all | sight lines, distance, traffic |
+| **wrong about intent** -- what he thinks others are doing | instinct, and any lie being told |
+
+⚠️ **THE ONE RULE THAT KEEPS THIS FROM BEING CEREMONY: `observe` MUST BE ABLE TO RETURN
+SOMETHING FALSE.** Three hooks that always return the truth are a refactor that buys nothing.
+Wrongness is the product. If a change to `observe` cannot make a player do the wrong thing, it
+is not finished.
+
+---
+
+## 2. `observe` / `desire` / `attempt`
+
+The objective contract has anticipated these since it was written and they are **0/15 built**.
+The build plan already names `observe` as *"the one that keeps getting faked"*, and names the
+cost: every state transition is re-derived inside `target` on each call, a drift this engine has
+paid for **three** times.
+
+| hook | question | gated by |
+|---|---|---|
+| `observe` | what do I think is happening? | vision, instinct, reaction |
+| `desire` | what do I want to do about it? | **discipline** vs **creativity / xFactor** |
+| `attempt` | what do I try, and does it work? | physical attributes |
+
+`target` / `intent` / `facing` / `pace` remain -- they are how an attempt becomes movement.
+
+⚠️ **EVERY DECISION MUST COST SOMETHING WHEN IT IS WRONG**, or there is no decision. The corner
+read has this shape already: cover or pursue, and being late is the price. Nothing else does. A
+defender who jumps a route must be beatable deep; a blocker who lunges must be beaten inside.
+
+---
+
+## 3. Mental attributes decide INTENT, physical attributes decide OUTCOME
+
+This is the differentiation model. Today attributes gate a genuine *choice* in exactly **one**
+place -- `_flair` deciding whether a carrier TRIES a move, built precisely because
+`creativity`/`xFactor` were inert.
+
+| attribute | job |
+|---|---|
+| `vision` | how much of the field is in the Picture at all |
+| `instinct` | how WRONG the Picture is, and the quality of the read |
+| `reaction` | how STALE it is |
+| `discipline` | whether he sticks to the script |
+| `creativity` / `xFactor` | willingness to deviate, improvise, gamble |
+| `focus` | holding an assignment under a competing temptation |
+| physical | whether what he tried actually works |
+
+⚠️ **STRUCTURAL RULE: A DECISION SITE MUST CONSULT A MENTAL ATTRIBUTE.** Not a convention -- make
+it hard to write one that does not. A player who chooses identically to every other player is a
+stat line, not a character, and *players as characters* is a design pillar.
+
+---
+
+## 4. The verbs
 
 ⚠️ **THE ASYMMETRY IS THE POINT.** The offense recites a script it was trained on. The defense
-has no script -- it has reads. Everything interesting comes from that gap.
+has no script -- it has reads. Everything interesting lives in that gap.
 
-**Offense** -- four verbs:
-| verb | what it means |
-|---|---|
-| `block` | get between a man and the ball, and stay there |
-| `escape` | a passer avoiding pressure |
-| `route` | run the path the script says |
-| `carry` | run the ball to gain yards |
+**Offense:** `block` · `escape` · `route` · `carry`
+**Defense:** `cover` (man or zone) · `read` · `pursue` · `shed` · `tackle`
 
-**Defense** -- five verbs:
-| verb | what it means |
-|---|---|
-| `cover` | a man, or an area (zone) |
-| `read` | decide what the play IS, and be wrong sometimes |
-| `pursue` | go to the ball once you know where it is |
-| `shed` | get off a block |
-| `tackle` | bring the carrier down |
+Today's sixteen objective classes collapse onto these. Several are one verb wearing a position's
+name: `FillGap`, `LastLine`, `DeepHelp`, `Contain` and `PursueBall` are all **pursue** with
+different reads; `PassBlock`, `RunBlock`, `LeadBlock` and `ProtectPocket` are all **block** with
+different targets.
 
-Today's sixteen objective classes collapse onto these. Several are the same verb wearing a
-position's name (`FillGap`, `LastLine`, `DeepHelp`, `Contain` and `PursueBall` are all *pursue*
-with different reads; `PassBlock`, `RunBlock`, `LeadBlock` and `ProtectPocket` are all *block*
-with different targets), and one -- `ReadRun` -- is *read* already built, wrapping the others.
+---
 
-⚠️ **`read` IS THE ONE THAT MUST BE REAL.** It was built, and I kept it disabled for two
-sessions because the defense could not afford it. That was backwards: a corner who knows the
-play at the snap is not a defender, and the cost was telling us the front seven was broken.
+## 5. Plays are scripts, and they are DATA
 
-## Plays are scripts
+    FORMATION   who lines up where
+    ASSIGNMENT  per player: the verb, plus its parameter (a route, a gap, a man)
+    CONCEPT     what the script is pretending to be
 
-A play is **data**, not code:
+⚠️ **THE ENGINE HARDCODES ALL THREE TODAY.** One offensive alignment (`OFFENSE_ALIGNMENT`), runs
+as a gap string plus a `sweep` flag, and who blocks whom living in engine constants --
+`_STALK_BY_RECEIVER`, `LEAD_BACK_DEPTH`, `LEAD_BACK_GAP_SHARE`. **Every time the owner has said
+"the receiver should do X", the fix has been an edit to the engine.** That is the thing to
+invert.
 
-    FORMATION  who lines up where
-    ASSIGNMENT per player: the verb, plus its parameter (a route, a gap, a man to block)
-    CONCEPT    what the script is pretending to be (play-action, RPO, draw, counter)
+Concepts, in the order they teach the model something: `draw`, `counter`, `play-action`, `RPO`,
+`screen`.
 
-⚠️ **THE ENGINE CURRENTLY HARDCODES ALL THREE.** There is ONE offensive alignment
-(`OFFENSE_ALIGNMENT`), runs are a gap string plus a `sweep` flag, and who blocks whom lives in
-engine constants -- `_STALK_BY_RECEIVER`, `LEAD_BACK_DEPTH`, `LEAD_BACK_GAP_SHARE`. Every time
-the owner has said "the receiver should do X", the fix has been an edit to the engine. That is
-the thing to invert: those become play data, authored per play.
+⚠️ **A CONCEPT IS A LIE TOLD TO THE DEFENSE'S PICTURE.** A draw is not a run with different
+constants; it is a run the defense SEES as a pass for half a second. This is why perception has
+to come first -- without a Picture there is nothing for a concept to act on, and play-action can
+only be implemented as a fudge factor on somebody's constants.
 
-Concepts worth having, in the order they teach the model something:
-`draw` (a run that looks like a pass), `counter` (misdirection), `play-action` (a pass that
-looks like a run), `RPO` (the read is the quarterback's), `screen`.
+---
 
-⚠️ **A CONCEPT IS A LIE THE SCRIPT TELLS, AND ITS VALUE IS WHAT IT DOES TO THE DEFENSE'S READ.**
-`ReadRun` already exists to be fooled. A draw is not a run with different constants; it is a run
-the defense reads as a pass for half a second.
+## 6. The 156 constants
 
-## What happens to the 156 constants
-
-Three kinds, and only the third goes away:
-
-- **Anchored** -- top speed, acceleration, gravity, reaction time, tick length, body radius.
-  Measurable from reality, and this project has already caught two of them wrong against real
-  tracking data. These stay and should be *checked*, not fitted.
-- **Attribute to ability** -- how a rating becomes a capability. Design, but principled:
-  monotonic, interpretable, testable by *does a better player do better*. These stay.
+- **Anchored** -- top speed, acceleration, gravity, reaction, tick length, body radius.
+  Measurable; this project has already caught two wrong against real tracking data. These stay
+  and get *checked*, never fitted.
+- **Attribute to ability** -- how a rating becomes a capability. Principled and testable by *does
+  a better player do better*. These stay.
 - **Outcome dials** -- justified only by the histogram: `TACKLE_AT_EVEN`, `BLOCKED_AT_EVEN`,
   `RUN_SHED_ADVANTAGE`, `FORWARD_PROGRESS_YARDS`, `FOLLOW_THE_BLOCK`. Each needs a physical
   meaning or it goes.
 
-⚠️ Expect things to move when the dials come out. Some current behaviour is only right *because*
-it was fitted -- the 4-7 band being heavy is a candidate.
+⚠️ Expect things to move when the dials come out. Some current behaviour is right only BECAUSE
+it was fitted; the heavy 4-7 band is a candidate.
 
-## Validation, which has to change with it
+---
 
-Stop asking "does the histogram match the NFL". Ask what can actually be defended:
+## 7. Validation
 
-1. **Legibility** -- a better blocker beats a worse one, a faster back outruns a slower one.
-   `fit.legibilityError` already measures this and is currently a minor term inside the fit. It
-   should be the main assertion. Measured today: the line moves ypc -0.81 -> 9.81 between
-   blocking 40 and 100, which is the shape wanted.
-2. **Variance** -- the same play run twice does not give the same answer.
-3. **Recognisability** -- a sweep looks like a sweep, a draw looks like a draw. This is what the
-   viewer is for, and it is the only test that caught any of today's seven.
-4. **Sanity bounds, not targets** -- ypc in 3-6, sacks in 4-10. A bound you notice breaking, not
-   a number you tune toward.
+Stop asking "does the histogram match the NFL." Ask what can be defended:
 
-## Build order
+1. **Legibility** -- a better blocker beats a worse one; a faster back outruns a slower one.
+   `fit.legibilityError` already measures this as a minor term inside the fit and should be the
+   main assertion. Measured: the line moves ypc -0.81 -> 9.81 between blocking 40 and 100.
+2. **Variance** -- the same play twice does not give the same answer.
+3. **Recognisability** -- a sweep looks like a sweep, a draw looks like a draw. The viewer is the
+   instrument, and it is the only one that caught any of the seven.
+4. **Sanity bounds, not targets** -- ypc in 3-6, sacks in 4-10. Something you notice breaking,
+   not something you tune toward.
 
-1. **Play data.** Lift formation and assignments out of the engine into a declarative play. No
-   behaviour change; `_STALK_BY_RECEIVER` and friends become the first play's data.
-2. **Collapse the objectives onto the nine verbs.** Mostly renaming and merging; `pursue` is
-   five classes today.
-3. **Concepts.** Draw, counter, play-action, RPO -- each expressed as what it does to the
-   defense's read, not as its own code path.
-4. **Retire the dials.** One at a time, each either grounded or removed, watching legibility and
-   the viewer rather than band error.
-5. **Delete the distribution fit.** Keep `bandError` as a report.
+`bandError` stays as a **report**. It earned that: *"nothing finishes past fifteen yards"* found
+the missing linebacker and *"one-to-three is starved"* found the retreating second level. It is
+only harmful as an objective.
 
-## Known open, carried over
+---
 
-- 4-7 heavy (41% against a real 30) and 7-15 light (10% against 18): the middle is a yard short.
+## 8. Build order
+
+1. **`Picture`** -- the perception object, and route the 53 true reads through it. Start with it
+   returning the truth, so nothing changes; then make it stale, then wrong, then incomplete.
+2. **`observe` / `desire` / `attempt`** on the objective contract.
+3. **Attribute-gated intent** at every decision site.
+4. **Play data** -- lift formation and assignments out of the engine. `_STALK_BY_RECEIVER` and
+   friends become the first play's data.
+5. **Collapse the objectives onto the nine verbs.**
+6. **Concepts** -- draw, counter, play-action, RPO, expressed as lies told to the Picture.
+7. **Retire the outcome dials**, one at a time, watching legibility and the viewer.
+8. **Delete the distribution fit.**
+
+---
+
+## 9. Risks, named
+
+- ⚠️ **Agency can dissolve the script.** Eleven freelancers is the mirror of today's problem, not
+  a fix. `discipline` is the brake and must be load-bearing, not decorative.
+- ⚠️ **The hooks can become ceremony.** If `observe` cannot return something false, it is three
+  methods re-implementing `target`.
+- ⚠️ **Removing the dials will move the numbers.** That is the point, and it will still be
+  uncomfortable. The bounds in §7 are what to watch, not band error.
+- ⚠️ **Perception is expensive.** 53 call sites, and a per-actor Picture on every tick. Build it
+  truthful first and measure the cost before making it wrong.
+
+---
+
+## 10. Carried over, still open
+
+- 4-7 heavy (41% against a real 30), 7-15 light (10% against 18): the middle is a yard short.
 - Nothing finishes between 12 and 25 yards, under every constant combination tried.
 - Pass rush soft: 4.8 sacks against a real 7.0, given away by a fit buying run shape.
-- `daylightLane` is dead code with no callers, and looks exactly like the live read.
+- `daylightLane` is dead code with no callers and looks exactly like the live read.
