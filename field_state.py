@@ -1558,6 +1558,38 @@ PICTURE_ERROR_REFERENCE = 10.0   # ...and what that distance is
 PICTURE_ERROR_FLOOR = 0.12       # even a brilliant read is not a measurement
 
 
+# ⚠️ THE THIRD KIND OF WRONG: NOT SEEING HIM AT ALL. Stale and inexact still mean he has an
+# opinion about everybody. What a defender actually misses is the blocker arriving from outside
+# his view -- and a blindside block is not a small error in a position, it is a man who was
+# never in the picture. `vision` decides how wide he is aware.
+SIGHT_ENABLED = True
+SIGHT_NEAR = 3.2                 # this close and you feel him, whichever way you are facing
+SIGHT_HALF_NARROW = 62.0         # half-angle of awareness at vision 60, in degrees
+SIGHT_HALF_WIDE = 105.0          # ...and at vision 100
+
+
+def canSee(viewer, target) -> bool:
+    """Is this man in that man's picture at all.
+
+    ⚠️ THE BALL IS ALWAYS IN IT. Twenty-two people are watching the ball; a defender who lost
+    the CARRIER is not playing football, he is unconscious. What he misses is everybody else --
+    which is exactly the blocker he never saw.
+    """
+    if not SIGHT_ENABLED or target is viewer:
+        return True
+    far = _field.distance((viewer.x, viewer.y), (target.x, target.y))
+    if far <= SIGHT_NEAR:
+        return True
+    fx, fy = getattr(viewer, 'fx', 1.0), getattr(viewer, 'fy', 0.0)
+    n = _m.hypot(fx, fy)
+    if n < 1e-6 or far < 1e-6:
+        return True
+    dot = ((target.x - viewer.x) * fx + (target.y - viewer.y) * fy) / (far * n)
+    skill = max(0.0, min(1.0, (float(getattr(viewer, 'vision', 80.0)) - 60.0) / 40.0))
+    half = SIGHT_HALF_NARROW + (SIGHT_HALF_WIDE - SIGHT_HALF_NARROW) * skill
+    return dot >= _m.cos(_m.radians(half))
+
+
 def readError(viewer, target, at: float) -> Tuple[float, float]:
     """How wrong this man is about that man, right now.
 
@@ -1643,8 +1675,10 @@ class Picture:
         # served frozen data for anybody already looked at and FRESH data for anybody asked
         # about later -- the same player believing two different instants at once. He looks
         # once, and what he has is what he saw.
+        carrier = field.ballCarrier
         self._seen: Dict[str, Optional[Seen]] = {
-            k: self._look(v) for k, v in field.actors.items()}
+            k: self._look(v) for k, v in field.actors.items()
+            if k == carrier or canSee(viewer, v)}
 
     def _look(self, a) -> Seen:
         # ⚠️ HE IS NOT WRONG ABOUT HIMSELF. A man knows where his own feet are; putting error on
@@ -1665,10 +1699,10 @@ class Picture:
         return self._seen.get(slot)
 
     def side(self, which: str) -> List[Seen]:
-        return [s for s in (self.get(k) for k in self.field.actors) if s and s.side == which]
+        return [s for s in self._seen.values() if s and s.side == which]
 
     def everyone(self) -> List[Seen]:
-        return [s for s in (self.get(k) for k in self.field.actors) if s]
+        return [s for s in self._seen.values() if s]
 
     def carrier(self) -> Optional[Seen]:
         who = self.field.ballCarrier
@@ -1700,7 +1734,10 @@ class Picture:
 
     @property
     def actors(self) -> Dict[str, Seen]:
-        return {k: self.get(k) for k in self.field.actors}
+        # ⚠️ ONLY WHO HE CAN SEE. Built from every slot on the field this handed back `None` for
+        # anybody outside his view, so a caller iterating it met a man who was not there -- and
+        # `.slot` on nothing is the crash that found it. His picture contains what is in it.
+        return dict(self._seen)
 
     def rating(self, slot: str, name: str, default: float = 80.0) -> float:
         """A number off the scouting report.

@@ -68,11 +68,34 @@ class ThePictureIsCloseButNotExact(unittest.TestCase):
         dull = FS._field.distance(FS.Picture(f, lb).get('rb').pos, rb.pos)
         self.assertLess(sharp, dull, 'instinct is not deciding how wrong he is')
 
-    def testEverybodyIsInIt(self):
+    def testNotEverybodyIsInIt(self):
+        """⚠️ THIS ASSERTED THE OPPOSITE AND WAS RIGHT TO, until sight was built. A picture
+        containing all twenty men is a man with eyes in the back of his head; what a defender
+        actually misses is the blocker arriving from outside his view, and a blindside block is
+        not a small error in a position -- it is somebody who was never in the picture at all.
+        Measured, a defender holds 9 of 20 men at vision 60 and 17 at vision 100."""
         f = _run()
         pic = FS.Picture(f, f.get('lb'))
-        self.assertEqual(len(pic.everyone()), len(f.actors))
-        self.assertEqual(len(pic.side(FS.DEFENSE)), len(f.side(FS.DEFENSE)))
+        self.assertLess(len(pic.everyone()), len(f.actors))
+
+    def testTheBallIsAlwaysInIt(self):
+        """Twenty-two people are watching the ball. A defender who lost the CARRIER is not
+        playing football, he is unconscious."""
+        f = _run()
+        for slot in ('lb', 'cb1', 's', 'de'):
+            d = f.get(slot)
+            d.fx, d.fy = -1.0, 0.0            # pointed the wrong way entirely
+            self.assertIsNotNone(FS.Picture(f, d).carrier(),
+                                 f'{slot} lost the ball carrier')
+
+    def testAWiderMANSeesMore(self):
+        f = _run()
+        d = f.get('lb')
+        d.vision = 100.0
+        wide = len(FS.Picture(f, d).everyone())
+        d.vision = 60.0
+        self.assertLess(len(FS.Picture(f, d).everyone()), wide,
+                        'vision is not deciding how much of the field he holds')
 
     def testTwoPlayersDoNotShareOne(self):
         """The whole point is that they can disagree later."""
