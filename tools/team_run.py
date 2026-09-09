@@ -64,14 +64,19 @@ def matchup(offTeam, defTeam, rng=None):
         defAttrs[slot] = {'agility': _g(p, 'agility'), 'power': _g(p, 'power'),
                           'tackling': 0.5 * _g(p, 'power') + 0.3 * _g(p, 'speed')
                                       + 0.2 * _g(p, 'discipline'),
-                          'discipline': _g(p, 'discipline'), 'instinct': _g(p, 'instinct')}
+                          'discipline': _g(p, 'discipline'), 'instinct': _g(p, 'instinct'),
+                          # ⚠️ see `realrun_check` -- a defender's temperament has to reach him.
+                          'creativity': _g(p, 'creativity'), 'xFactor': _g(p, 'x_factor'),
+                          'vision': _g(p, 'vision')}
         defSpeeds[slot] = _g(p, 'speed')
     front = d['TE'][0]
     for slot in FS.DEFENSE_LINE:
         defAttrs[slot] = {'agility': _g(front, 'agility'), 'power': _g(front, 'power'),
                           'tackling': 0.5 * _g(front, 'power') + 0.3 * _g(front, 'speed')
                                       + 0.2 * _g(front, 'discipline'),
-                          'discipline': _g(front, 'discipline')}
+                          'discipline': _g(front, 'discipline'),
+                          'creativity': _g(front, 'creativity'),
+                          'xFactor': _g(front, 'x_factor')}
         defSpeeds[slot] = _g(front, 'speed')
     return ({'attrs': offAttrs, 'speeds': offSpeeds},
             {'attrs': defAttrs, 'speeds': defSpeeds})

@@ -60,13 +60,21 @@ def carry(rng):
         d = rng.choice(P[pool])
         defAttrs[slot] = {'agility': g(d,'agility'), 'power': g(d,'power'),
                           'tackling': 0.5*g(d,'power')+0.3*g(d,'speed')+0.2*g(d,'discipline'),
-                          'discipline': g(d,'discipline'), 'instinct': g(d,'instinct')}
+                          'discipline': g(d,'discipline'), 'instinct': g(d,'instinct'),
+                          # ⚠️ A DEFENDER GAMBLES WITH THESE AND THE HARNESS NEVER SENT THEM.
+                          # `CoverMan.desire` decides whether he goes for the ball or the man
+                          # off flair, so with these defaulted every corner in the measured
+                          # league had the identical temperament -- the same silence that hid
+                          # the tight end's blocking for the life of this file.
+                          'creativity': g(d,'creativity'), 'xFactor': g(d,'x_factor'),
+                          'vision': g(d,'vision')}
         defSpeeds[slot] = g(d,'speed')
     for slot in FS.DEFENSE_LINE:
         d = rng.choice(P['TE'])
         defAttrs[slot] = {'agility': g(d,'agility'), 'power': g(d,'power'),
                           'tackling': 0.5*g(d,'power')+0.3*g(d,'speed')+0.2*g(d,'discipline'),
-                          'discipline': g(d,'discipline')}
+                          'discipline': g(d,'discipline'),
+                          'creativity': g(d,'creativity'), 'xFactor': g(d,'x_factor')}
         defSpeeds[slot] = g(d,'speed')
     return ({'attrs': offAttrs, 'speeds': offSpeeds},
             {'attrs': defAttrs, 'speeds': defSpeeds})

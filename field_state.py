@@ -961,8 +961,12 @@ def seenBy(a, field, slot):
 
 def _pursuers(field, a):
     """Everyone else on his side actually chasing the ball."""
+    # ⚠️ BY SLOT, NOT BY IDENTITY. `Picture.side` returns `Seen`, and a viewer is in his own
+    # picture (at zero error, he knows where he is standing), so `d is not a` -- an Actor
+    # compared against a Seen -- was never once true and every pursuer counted HIMSELF as his
+    # own help. One phantom helper on every leverage decision in the league.
     return [d for d in field.side(a.side)
-            if d is not a and d.engagedWith is None
+            if d.slot != a.slot and d.engagedWith is None
             # ⚠️ BY JOB NAME, because these come out of a Picture now. `Seen.job` already
             # reports the LIVE job, so the wrapper problem `liveObjective` exists to solve is
             # handled at the moment of looking rather than at the moment of asking.
@@ -1151,6 +1155,21 @@ class PursueBall(Objective):
 LAST_LINE_CUSHION = 14.04    # yards of ball he keeps in front of him before he attacks
 LAST_LINE_HOLD = 15.80       # ...and the depth the last man holds while he reads
 
+# ⚠️ THE TRIGGER IS A WANT, NOT A DISTANCE. A pure cushion test makes every deep man in the
+# league identical: the ball reaches 14.04 yards and all of them attack on the same tick, so
+# the one position whose entire job is a judgement call had no judgement in it. What he is
+# really deciding is whether the front has him covered -- and the cost runs both ways, because
+# honest kinematics mean a safety who comes downhill early cannot get his depth back if he is
+# wrong, and one who never comes is the spectator this class was written to stop being.
+#
+# ⚠️ IT COUNTS **SEEN** BODIES, which is the whole reason this belongs in the Picture era. A
+# safety with poor instinct misreads where his help is standing and a narrow one does not see
+# it at all, so the same board produces a different decision for a different man -- and neither
+# of them is reading the real field.
+LAST_LINE_TRIGGER_EARLY = 6.0      # extra yards of cushion he will give up to come downhill
+LAST_LINE_TRIGGER_BASE = 0.92      # how willing he is when nobody is left in front of the ball
+LAST_LINE_TRIGGER_PER_BODY = 0.30  # ...and how much each body in front talks him out of it
+
 
 @dataclass
 class LastLine(Objective):
@@ -1188,6 +1207,38 @@ class LastLine(Objective):
     def reach(self) -> float:
         return LAST_LINE_CUSHION if self.cushion is None else self.cushion
 
+    def trigger(self, a, pic) -> float:
+        """The cushion he is actually keeping, once he has decided what he wants to do."""
+        r = self.reach()
+        return r + LAST_LINE_TRIGGER_EARLY if self.desire(a, pic) == 'attack' else r
+
+    def desire(self, a, pic) -> str:
+        """Come downhill, or keep the cushion.
+
+        ⚠️ DISCIPLINE IS THE ONE THING THAT KEEPS A LAST MAN BEHIND THE BALL. Everything about
+        being a footballer says go and make the tackle; the coaching says you are the last one
+        and nobody gets behind you. So discipline holds, and it holds HARDER the more help he
+        believes is still in front -- a man who can see the ball has already cleared everybody
+        is not being disciplined by staying deep, he is being late.
+
+        ⚠️ AND HE CAN BE WRONG EITHER WAY. Coming early with the front still intact spends the
+        depth he cannot buy back, so a cutback or a bounce outside runs through where he was
+        standing; staying when he is genuinely the last man is the 75-yard run this class
+        exists to prevent.
+        """
+        d = max(0.0, min(1.0, (float(getattr(a, 'discipline', 80.0)) - 60.0) / 40.0))
+        carrier = pic.carrier() if hasattr(pic, 'carrier') else None
+        if carrier is None:
+            return 'cushion'
+        front = 0
+        for t in (pic.side(a.side) if hasattr(pic, 'side') else ()):
+            if t.slot == a.slot or t.engagedWith is not None:
+                continue
+            if carrier.x < t.x < a.x:
+                front += 1
+        want = LAST_LINE_TRIGGER_BASE - LAST_LINE_TRIGGER_PER_BODY * min(3, front)
+        return 'attack' if d <= want else 'cushion'
+
     def holdAt(self, a, field) -> float:
         return a.x if self.depth is None else max(a.x, field.los + self.depth)
 
@@ -1205,7 +1256,7 @@ class LastLine(Objective):
         # ⚠️ HE ATTACKS WHEN THE BALL IS HIS PROBLEM, NOT BEFORE. Holding depth for the whole
         # play is not a defender, it is a spectator -- and holding it RELATIVE to a carrier
         # who keeps coming means he retreats forever and never makes a tackle.
-        if (a.x - mx) <= self.reach():
+        if (a.x - mx) <= self.trigger(a, field):
             p = interceptSpot(a, mark)
             if p is None:
                 p = (mx + mark.vxs * _field.ROUND_SECONDS * ANTICIPATION_FRACTION,
@@ -2531,7 +2582,8 @@ class CoverMan(Objective):
         if b is None:
             return None
         if b.to == self.mark and not self.turned:
-            return b.at                       # his man, and he is square to the throw
+            # his man, and he is square to the throw -- so it is his to decide
+            return b.at if self.desire(a, field) == 'ball' else None
         onBall = playTheBall(a, field)        # otherwise he has to be able to get there
         return onBall if onBall is not None else chaseBall(a, field)
 
@@ -2556,6 +2608,39 @@ class CoverMan(Objective):
             self.turned = True
             return None
         return (dx / n, dy / n) if n > 1e-6 else None
+
+    def desire(self, a, pic) -> str:
+        """Go for the ball, or play the man who is about to catch it.
+
+        ⚠️ THIS IS THE DEFENSIVE BACK'S WHOLE PERSONALITY IN ONE ANSWER. Flair is what makes
+        him reach for the interception; discipline is the coaching that says get him on the
+        ground and live to play the next snap. A corner with both is rare and plays the ball
+        when he is genuinely in position; a corner with neither concedes catches all afternoon
+        and is never beaten badly.
+
+        ⚠️ IT IS DELIBERATELY NOT GATED ON WHETHER HE CAN ACTUALLY GET THERE. That test exists
+        one branch down for a defender breaking on somebody ELSE'S ball, where it is a physical
+        question; here it is a judgement, and a judgement that can only be made when it is
+        already correct is not one.
+        """
+        b = pic.ball
+        if b is None:
+            return 'man'
+        sight = max(0.0, min(1.0, (float(getattr(a, 'vision', 80.0)) - 60.0) / 40.0))
+        spot = perceivedArrival(a, b, sight)
+        r = pic.get(self.mark) if hasattr(pic, 'get') else pic.actors.get(self.mark)
+        if r is None:
+            return 'man'
+        # ⚠️ HIS EDGE IS THE ONE HE BELIEVES HE HAS. Both distances are measured off the
+        # Picture and the arrival point is his own read of it, so a corner can talk himself
+        # into a ball he was never getting -- which is the whole reason this is a want and not
+        # a comparison the engine makes for him.
+        edge = _field.distance((r.x, r.y), spot) - _field.distance(a.pos, spot)
+        want = (COVER_GAMBLE_BASE + COVER_GAMBLE_FLAIR * flairOf(a)
+                - COVER_GAMBLE_DISCIPLINE * max(0.0, min(1.0,
+                    (float(getattr(a, 'discipline', 80.0)) - 60.0) / 40.0))
+                + COVER_GAMBLE_PER_YARD * edge)
+        return 'ball' if want >= 0.5 else 'man'
 
     def target(self, a, field, at):
         r = field.actors.get(self.mark)
@@ -2625,12 +2710,38 @@ class CoverMan(Objective):
 # what it is on a real field.
 REACTION_SECONDS = 0.22          # the league-average read, kept as the neutral point
 
+# ⚠️ BREAKING ON THE BALL WAS AUTOMATIC, WHICH MADE EVERY CORNER IN THE LEAGUE A GAMBLER. The
+# moment a throw went to his man, `_playingBall` handed back the arrival point and he left the
+# receiver for it -- so the one play a defensive back is famous for choosing was not a choice.
+#
+# ⚠️ AND THE COST IS ALREADY BUILT, WHICH IS WHY THIS IS WORTH GATING RATHER THAN INVENTING.
+# The arrival point he runs to is `perceivedArrival`, scaled by his own sight; a man who
+# misjudges it is standing somewhere the ball is not WHEN HIS RECEIVER CATCHES IT, and the
+# catch hands straight to the carrier phase with him out of position. Playing the body concedes
+# the completion and collects the tackle. Neither is right, which is the point.
+COVER_GAMBLE_BASE = 0.34          # how often a neutral corner goes for the ball itself
+COVER_GAMBLE_FLAIR = 0.46         # ...and how much creativity and xFactor add to it
+COVER_GAMBLE_DISCIPLINE = 0.38    # ...against how much coaching talks him out of it
+COVER_GAMBLE_PER_YARD = 0.20      # ...and per yard he believes he has on his man to the ball
+
 # ⚠️ REACTION IS AN ATTRIBUTE AND IT USED TO BE A CONSTANT EVERY PLAYER SHARED. `instinct`
 # decided where a defender AIMED and nothing about how fast he responded, so "he was late" --
 # the most legible mistake a big play can be made of -- could not happen to one man and not
 # another. A sharp defender reads a field 0.16s old and a poor one 0.32s.
 REACTION_FAST = 0.20             # at instinct 100
 REACTION_SLOW = 0.45             # at instinct 60
+
+
+def flairOf(a) -> float:
+    """How willing this man is to try something, 0..1 -- creativity and xFactor together.
+
+    ⚠️ ONE DEFINITION, BECAUSE THE LEGACY ENGINE PAID FOR HAVING TWO. `CLAUDE.md` records
+    `flairOf` being pulled up to module level there precisely so the punter and the ball
+    carrier stopped each carrying their own copy of it. This engine was one site away from the
+    same split the moment a defender got a want of his own.
+    """
+    return max(0.0, min(1.0, ((float(getattr(a, 'creativity', 80.0))
+                               + float(getattr(a, 'xFactor', 80.0))) / 2.0 - 60.0) / 40.0))
 
 
 def reactionOf(instinct: float) -> float:
@@ -2936,7 +3047,7 @@ def electMove(carrier, defender, rng):
     a disciplined defender resists in proportion to how audacious it was. Flair deliberately
     never touches whether it works -- that would make it a yardage buff, not a personality.
     """
-    flair = max(0.0, min(1.0, ((carrier.creativity + carrier.xFactor) / 2.0 - 60.0) / 40.0))
+    flair = flairOf(carrier)
     if rng.random() >= MOVE_BASE_CHANCE + MOVE_FLAIR_K * flair:
         return (None, 0.0)
     best, bestVal = None, -1e9
@@ -3389,6 +3500,18 @@ LEAD_BLOCK_LOOKAHEAD = 1.0       # seconds ahead of the carrier a lead blocker w
 LEAD_BLOCK_CORRIDOR = 9.0        # how wide "in the way of the ball" is
 LEAD_AHEAD_YARDS = 2.8           # how far in front of the ball a lead blocker runs
 LEAD_TAKE_RADIUS = 4.5           # how close a man has to be to his path before he takes him
+
+# ⚠️ HOW WIDE HE LOOKS IS THE BLOCKER'S OWN DECISION, and the project has already measured
+# both ways of getting it wrong. Hunting is what sent the tight end across the formation to
+# take the linebacker on 300 of 300 carries -- he solved an assignment problem instead of
+# running in front of the ball. Waiting is the mirror: a man who only takes what is already on
+# the path lets a defender arrive from outside it and never touches him.
+#
+# ⚠️ SO DISCIPLINE HOLDS THE PATH AND FLAIR GOES LOOKING, and a lead blocker who has neither
+# runs in front of nobody. This is the same three-part model the carrier's moves use, one job
+# to the side: willingness decides whether he leaves the path, the block contest decides
+# whether it was worth it.
+LEAD_HUNT_RADIUS = 8.5           # ...and how wide he looks when he has decided to go find one
 LEAD_BLOCK_OFF_WEIGHT = 1.6      # yards off the path are worth this many yards up it
 
 
@@ -3472,6 +3595,18 @@ class LeadBlock(Objective):
     def intent(self, a, field) -> str:
         return 'seal' if a.engagedWith else ('stalk' if self.stalk else 'lead')
 
+    def desire(self, a, pic) -> str:
+        """Stay in front of the ball, or go and find somebody to hit.
+
+        ⚠️ A STALKING RECEIVER HAS NO DECISION TO MAKE. His man is the one over him and that
+        is the whole assignment, so the want belongs to the man leading the ball -- the one
+        with a path to stay on and a temptation to leave it.
+        """
+        if self.stalk:
+            return 'path'
+        d = max(0.0, min(1.0, (float(getattr(a, 'discipline', 80.0)) - 60.0) / 40.0))
+        return 'hunt' if flairOf(a) > d else 'path'
+
     def target(self, a, field, at):
         # ⚠️ HE RUNS THE RUNNER'S PATH AND CLEARS IT, HE DOES NOT HUNT (owner, 2026-09-08:
         # *"lead blocking should mean run the same direction the runner is going and clear out
@@ -3497,7 +3632,8 @@ class LeadBlock(Objective):
             hx, hy = carrierHeading(field, carrier, getattr(a, 'playCall', None))
             spot = (carrier.x + hx * LEAD_AHEAD_YARDS, carrier.y + hy * LEAD_AHEAD_YARDS)
             near = None
-            bestD = LEAD_TAKE_RADIUS
+            bestD = (LEAD_HUNT_RADIUS if self.desire(a, field) == 'hunt'
+                     else LEAD_TAKE_RADIUS)
             for r in field.side(DEFENSE):
                 if r.engagedWith not in (None, a.slot) or r is carrier:
                     continue

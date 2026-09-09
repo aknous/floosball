@@ -301,6 +301,16 @@ something to be uncertain. Build it after step 1, not during.
 receive the actor, so the seam exists; nothing reads an attribute there yet. This is step 3 and
 it is where a player stops being a position and starts being a person.
 
+**Two blocking sites were LEFT WITHOUT A WANT ON PURPOSE, and both for the same reason.**
+`PassBlock` and `ProtectPocket` have an obvious-sounding decision -- set and mirror, or strike
+him at the line -- and the block contest has no way to tell those apart, so building the want
+would mean building the mechanism it decides between. That is a new outcome model wearing a
+personality, which is the exact trade this plan exists to stop making. `RunBlock` is the same
+one layer down: he drives the man off the play-side gap and there is nothing else he could
+want. Revisit only if the contest ever grows an aggressive set. `LeadBlock` DID get one,
+because the cost of both answers is already measured and written down in its own docstring --
+hunting is what sent the tight end across the formation on 300 of 300 carries.
+
 ---
 
 ## 10. Carried over, still open
