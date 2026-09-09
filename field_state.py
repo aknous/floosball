@@ -3643,6 +3643,18 @@ BODY_RADIUS = 0.5
 # 100% of them.**
 SECOND_LEVEL = ('lb', 'de')      # who fills at depth, reads, then closes
 SECOND_LEVEL_CUSHION = 5.14       # how much ball he keeps in front before he attacks
+# ⚠️ A LINEBACKER DOES NOT RETREAT, AND THIS MADE HIM (owner, 2026-09-08: *"the DE and LB
+# retreat 4-5 yards and kind of hover around 7-8 yards from the LOS"*, and *"the runs feel very
+# slow to develop"*). Both are in `SECOND_LEVEL`, which hands them `LastLine` -- a SAFETY
+# objective, whose `holdAt` is `max(x, los + depth)`. At 7.43 it literally backed them off their
+# 4.5-yard alignment to 7-8 yards and parked them there while the carrier came to them.
+# Measured by tick, DE 5.1 -> 6.5 -> 7.2 and LB 5.9 -> 7.9 -> 7.9 with the ball still behind the
+# line. That is not a read, it is a retreat, and it cost a third of the run distribution: the
+# one-to-three band read 6.1% against a real 25.
+#
+# ⚠️ BELOW ~4.5 THE CONSTANT STOPS DOING ANYTHING, because `holdAt` falls back to his own x and
+# he attacks from the snap -- 4.5, 3.5 and 2.0 all measure byte-identical at 68.4. The useful
+# range is narrow and it is between his alignment and a step behind it.
 SECOND_LEVEL_HOLD = 5.47          # ...and the depth he holds while he reads
 
 # ⚠️ A CORNER DOES NOT KNOW IT IS A RUN (owner, 2026-09-08: *"corners are supposed to cover
@@ -3739,7 +3751,7 @@ if BLOCK_AS_IMPEDIMENT:
     BLOCKED_TACKLE_RELIEF = 0.953
     BLOCKED_AT_EVEN = 0.965
     SECOND_LEVEL_CUSHION = 7.486
-    SECOND_LEVEL_HOLD = 7.429
+    SECOND_LEVEL_HOLD = 6.0
     LAST_LINE_CUSHION = 12.628          # 14 beat the fitted 9.3 on TRAIN as well as on holdout
     LAST_LINE_HOLD = 12.458
     # ⚠️ DRAG IS SHARED BY BOTH PHASES and was fitted against BOTH. Fitting it on the run alone
