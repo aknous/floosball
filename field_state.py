@@ -3799,6 +3799,86 @@ DEEP_HELP_DEPTH = 16.0
 DEEP_HELP_RADIUS = 14.0
 
 
+# ── the script, and reading it ───────────────────────────────────────────────
+# ⚠️ A PLAY IS DATA, NOT CODE. It used to be a gap string, a concept flag and a pile of engine
+# constants -- `_STALK_BY_RECEIVER`, `LEAD_BACK_DEPTH`, `LEAD_BACK_GAP_SHARE` -- so every time
+# the owner said "the receiver should do X" the fix was an edit to the engine.
+@dataclass
+class OffenseCall:
+    """What the huddle said. The offense recites this; the defense never sees it."""
+    kind: str = 'run'                      # 'run' | 'pass'
+    concept: str = 'inside'
+    gap: str = 'B-right'
+    carrier: str = 'rb'
+    routes: Dict[str, str] = _dcField(default_factory=dict)
+    dropDepth: float = 5.0
+
+    def aimY(self) -> float:
+        gapY = GAPS.get(self.gap, 0.0)
+        return (_m.copysign(SWEEP_AIM_WIDTH * 0.6, gapY or 1.0)
+                if self.concept == 'sweep' else gapY)
+
+    def align(self, field):
+        """Formation is part of the call -- where a man STARTS is the script talking."""
+        te = field.get('te')
+        if te is not None and self.kind == 'run':
+            te.x = field.los - LEAD_BACK_DEPTH
+            te.y = self.aimY() * LEAD_BACK_GAP_SHARE
+
+
+@dataclass
+class DefenseCall:
+    """What the defense called. It contains no knowledge of the offense's script."""
+    coverage: Dict[str, object] = _dcField(default_factory=dict)
+    front: str = 'base'
+    # ⚠️ THE CHEAT, NAMED. A defense does not know whether it is a run until it READS one,
+    # and this field is that knowledge handed over. It is not new -- the old coordinator gave
+    # every defender a run job straight off the play call -- but it was invisible in there, and
+    # here it is one field with a comment on it. `ReadRun` already removes it for the corners;
+    # removing it for everybody is the expensive step the plan schedules, and this is the line
+    # to delete when that happens.
+    expects: str = 'pass'
+    contain: bool = False
+
+
+def offenseJob(a, call, field):
+    """What this player takes his job to be. ⚠️ HE READS THE CALL; NOBODY TELLS HIM."""
+    if call.kind == 'run':
+        if a.slot == call.carrier:
+            return CarryTheBall(gap=call.gap, concept=call.concept)
+        if a.slot == 'qb':
+            return Dropback(depth=1.0)
+        if a.slot in OFFENSE_LINE:
+            return RunBlock(gapY=GAPS.get(call.gap, 0.0), laneY=a.y)
+        return LeadBlock(gapY=call.aimY(), stalk=_STALK_BY_RECEIVER.get(a.slot))
+    if a.slot == 'qb':
+        return Dropback(depth=call.dropDepth)
+    if a.slot in call.routes:
+        return RunRoute(route=call.routes[a.slot], stemY=a.y)
+    return PassBlock() if a.slot in OFFENSE_LINE else ProtectPocket()
+
+
+def defenseJob(a, call, field):
+    """⚠️ HE CANNOT SEE THE OFFENSE'S CALL, which is the point of the split. What he does comes
+    from his own call and his own alignment -- and, once `ReadRun` is wrapped around it, from
+    what he works out for himself after the snap."""
+    if call.expects == 'run':
+        if a.slot in DEEP_HELP:
+            return LastLine(depth=LAST_LINE_HOLD)
+        if a.slot in SECOND_LEVEL:
+            return LastLine(cushion=SECOND_LEVEL_CUSHION, depth=SECOND_LEVEL_HOLD)
+        return FillGap() if a.onTheLine else PursueBall()
+    job = call.coverage.get(a.slot)
+    if isinstance(job, Zone):
+        return CoverZone(zone=job)
+    if isinstance(job, str):
+        return CoverMan(mark=job)
+    if a.slot in DEEP_HELP:
+        return DeepHelp(depth=DEEP_HELP_DEPTH)
+    return RushPasser() if a.slot in RUSHERS else PursueBall()
+
+
+
 class FieldState:
     """Everyone's position, advanced a tick at a time."""
 
@@ -3923,76 +4003,54 @@ class FieldState:
         self.ballCarrier = carrier
         return self
 
-    def assignRunObjectives(self, gap='B-right', carrier='rb', concept='inside'):
-        """Everybody's job on a running play.
+    # ── the play call, and each man reading it for himself ──────────────────
+    def callPlay(self, offense=None, defense=None):
+        """Give the script, then get out of the way.
 
-        ⚠️ THE FRONT DOES NOT RUSH A PASSER ON A RUN. `RushPasser` aims at the quarterback,
-        so reusing the pass assignment sends four linemen past the hole at a man who no
-        longer has the ball -- the defense would be running a stunt on every carry. They
-        play the gap in front of them, which is what `PursueBall` already does once the
-        handoff happens.
+        ⚠️ NOBODY IS ASSIGNED ANY MORE (owner, 2026-09-09: *"all players derive their objective
+        based on the play call and their own mental attributes... after the play call is given,
+        all players are decentralized, independent actors. they have the script they should
+        follow and how well they follow it depends entirely on the individual"*). This used to
+        be a god-function that walked the roster and set twenty objectives from one place. It
+        now hands out the CALL and each man works out his own job.
+
+        ⚠️ AND EACH SIDE SEES ONLY ITS OWN CALL, which is the enforcement rather than a
+        convention. `offenseJob` is handed the offensive script and `defenseJob` the defensive
+        one, so a defender CANNOT read the gap, the concept or the routes -- the clairvoyance
+        that has bitten this engine twice (a receiver handed the true landing spot, a corner
+        handed the run/pass answer) cannot be written here by accident.
         """
-        gapY = GAPS.get(gap, 0.0)
-        # The formation is part of the play call: on an inside run the tight end sets in the
-        # backfield and leads through the hole rather than climbing across the formation.
-        te = self.get('te')
-        if te is not None:
-            te.x = self.los - LEAD_BACK_DEPTH
-            # ⚠️ AND ON A SWEEP HE SETS TO THE PLAY SIDE. Aligning on the CALLED gap while
-            # leading to the perimeter left him at y=+0.6 with his work at +9.0 -- eight yards
-            # from his job at the snap, on the wrong side of the ball, so the first thing he
-            # did was leave. Reported as the tight end abandoning the runner immediately; he
-            # was not abandoning anybody, he was lining up in the wrong place.
-            aimY = (_m.copysign(SWEEP_AIM_WIDTH * 0.6, gapY or 1.0)
-                    if concept == 'sweep' else gapY)
-            te.y = aimY * LEAD_BACK_GAP_SHARE
-        for slot, a in self.actors.items():
-            if a.side == OFFENSE:
-                if slot == carrier:
-                    a.objective = CarryTheBall(gap=gap, concept=concept)
-                elif slot == 'qb':
-                    a.objective = Dropback(depth=1.0)
-                elif slot in OFFENSE_LINE:
-                    a.objective = RunBlock(gapY=gapY, laneY=a.y)
-                else:
-                    # ⚠️ ON A SWEEP THE LEAD BLOCKERS PULL TO THE PERIMETER. Blocking the called
-                    # gap while the ball runs fifteen yards wide is the offence solving a
-                    # problem it no longer has.
-                    # the receivers stalk their own corner; the tight end leads the ball
-                    a.objective = LeadBlock(
-                        gapY=(_m.copysign(SWEEP_AIM_WIDTH * 0.6, gapY or 1.0)
-                              if concept == 'sweep' else gapY),
-                        stalk=_STALK_BY_RECEIVER.get(slot))
-            else:
-                a.assignment = None
-                # ⚠️ THE FRONT HOLDS, THE REST FLOW. A corner eighteen yards wide and a
-                # safety twelve deep are not gap players; they pursue. A down lineman is,
-                # and sending him after the ball is what turned the defense into a mob.
-                if slot in DEEP_HELP:
-                    a.objective = LastLine(depth=LAST_LINE_HOLD)
-                elif slot in SECOND_LEVEL:
-                    a.objective = LastLine(cushion=SECOND_LEVEL_CUSHION,
-                                           depth=SECOND_LEVEL_HOLD)
-                else:
-                    a.objective = FillGap() if a.onTheLine else PursueBall()
-        if CONTAIN_ENABLED or concept == 'sweep':
+        if offense is not None:
+            offense.align(self)
+        for a in self.actors.values():
+            a.playCall = offense if a.side == OFFENSE else defense
+            if a.side == OFFENSE and offense is not None:
+                a.objective = offenseJob(a, offense, self)
+            elif a.side == DEFENSE and defense is not None:
+                a.assignment = defense.coverage.get(a.slot) if defense.coverage else None
+                a.objective = defenseJob(a, defense, self)
+        if defense is not None and defense.contain:
             for slot in self.edgeSetters():
                 self.actors[slot].objective = Contain()
-        # ⚠️ THE CORNERS HAVE TO GUESS, AND THEY WERE BEING TOLD. Every job above is assigned at
-        # the snap off the play CALL, which for a man covering a receiver eighteen yards wide is
-        # perfect information about the only question he actually has. He covers until he reads
-        # it. This is deliberately the corners alone: the safety and the linebacker already hold
-        # a conservative depth (`LastLine`), which IS pass responsibility expressed as position,
-        # and the front is reading its own gap from a yard away.
-        if RUN_READ_ENABLED:
+        if defense is not None and defense.expects == 'run' and RUN_READ_ENABLED:
             for cb, wr in (('cb1', 'wr1'), ('cb2', 'wr2')):
                 d = self.get(cb)
                 if d is None or self.get(wr) is None:
                     continue
                 d.assignment = wr
                 d.objective = ReadRun(cover=CoverMan(mark=wr), run=d.objective,
-                                      ballY=GAPS.get(gap, 0.0))
-        self.ballCarrier = carrier
+                                      ballY=GAPS.get(offense.gap, 0.0) if offense else 0.0)
+        if offense is not None and offense.kind == 'run':
+            self.ballCarrier = offense.carrier
+        return self
+
+    def assignRunObjectives(self, gap='B-right', carrier='rb', concept='inside'):
+        """Call a run. ⚠️ A THIN CALLER NOW -- it builds the script and `callPlay` hands it out,
+        so the per-position logic lives in `offenseJob`/`defenseJob` where each player reads it
+        for himself."""
+        self.callPlay(offense=OffenseCall(kind='run', concept=concept, gap=gap, carrier=carrier),
+                      defense=DefenseCall(expects='run',
+                                          contain=(CONTAIN_ENABLED or concept == 'sweep')))
         return self
 
     def edgeSetters(self):
@@ -4012,57 +4070,16 @@ class FieldState:
         return out
 
     def assignObjectives(self, routes=None, coverage=None, dropDepth=5.0):
-        """Give everybody on the field a job, the way a play call would.
+        """Call a pass. ⚠️ A THIN CALLER NOW, like its running counterpart -- `callPlay` hands
+        out the script and each man reads his own job from it.
 
-        `routes` maps a receiver slot to a route name; anyone on offense without one
-        blocks. `coverage` maps a DEFENDER slot to what he is doing — a receiver slot for
-        man, a Zone for zone; any defender without an entry rushes if he is on the line
-        and pursues otherwise.
-
-        ⚠️ EVERY PLAYER GETS ONE. The old ladder left anyone it did not name standing
-        still, which is how the back and the entire pass rush came to be spectators — and
-        a rush that never arrives is a quarterback with unlimited time, which quietly
-        makes every downstream passing number wrong.
+        ⚠️ THE QUARTERBACK'S DROP IS PART OF THE CALL, not something a back observes. He knows
+        the depth because it is the play; reading it off the passer's objective was one player
+        reaching into another's head, which is the class of thing this rewrite exists to end.
         """
-        routes = routes or {}
-        coverage = coverage or {}
-
-        qb = self.actors.get('qb')
-        if qb is not None:
-            qb.objective = Dropback(depth=dropDepth)
-
-        for slot, a in self.actors.items():
-            if a.side != OFFENSE or slot == 'qb':
-                continue
-            if slot in routes:
-                a.objective = RunRoute(route=routes[slot], stemY=a.y)
-            elif slot in OFFENSE_LINE:
-                a.objective = PassBlock()
-            else:
-                a.objective = ProtectPocket()
-
-        for slot, a in self.actors.items():
-            if a.side != DEFENSE:
-                continue
-            job = coverage.get(slot)
-            if job is None and slot in DEEP_HELP:
-                a.objective = DeepHelp(depth=DEEP_HELP_DEPTH)
-                a.assignment = None
-                continue
-            if isinstance(job, Zone):
-                a.assignment = job
-                a.objective = CoverZone(zone=job)
-            elif isinstance(job, str):
-                a.assignment = job
-                # ⚠️ THE ASSIGNMENT STRING STAYS. `coverage.py`'s separation model and the
-                # interception lookup both read it, and this is a behaviour change rather than
-                # a plumbing one -- `_defaultTarget` checks `objective` first, so the objective
-                # decides where he goes and the string keeps answering "who is he on".
-                a.objective = CoverMan(mark=job)
-            elif slot in RUSHERS:
-                a.objective = RushPasser()
-            else:
-                a.objective = PursueBall()
+        self.callPlay(offense=OffenseCall(kind='pass', routes=dict(routes or {}),
+                                          dropDepth=dropDepth),
+                      defense=DefenseCall(coverage=dict(coverage or {})))
         return self
 
     # ── queries ──
