@@ -2581,10 +2581,19 @@ class CoverMan(Objective):
         b = field.ball
         if b is None:
             return None
-        if b.to == self.mark and not self.turned:
-            # his man, and he is square to the throw -- so it is his to decide
-            return b.at if self.desire(a, field) == 'ball' else None
-        onBall = playTheBall(a, field)        # otherwise he has to be able to get there
+        if b.to == self.mark:
+            # ⚠️ THE WANT SITS ABOVE THE `turned` SPLIT, AND UNDER IT IT WAS NEARLY DEAD. By
+            # the time a throw arrives the corner has almost always turned and run -- measured
+            # on a comeback, a curl, a dig and a go, `turned` was True on every single rep --
+            # so gating only the square case gated a branch that hardly ever runs. A man
+            # sprinting downfield has the same choice anybody has: look for the ball, or play
+            # through his hands and tackle him where he catches it.
+            if self.desire(a, field) != 'ball':
+                return None                   # he plays the body, not the ball
+            if not self.turned:
+                return b.at                   # square to the throw: he can go and get it
+            return playTheBall(a, field)      # turned: only if he finds it at all
+        onBall = playTheBall(a, field)        # somebody else's ball -- he has to GET there
         return onBall if onBall is not None else chaseBall(a, field)
 
     def facing(self, a, field, at):

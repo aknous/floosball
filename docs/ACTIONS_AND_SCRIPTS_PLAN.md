@@ -234,8 +234,40 @@ only harmful as an objective.
    thing it was built to measure. Do NOT set the cutback strength to make an attribute's sign
    come out right: train prefers 0.55 and holdout preferred 1.2, so the band signal cannot
    settle it either. It is an owner call about how two-way the run game should be.
+
+   **CONTINUED 2026-09-09.** `LastLine` (come downhill vs keep the cushion), `CoverMan` (play
+   the ball vs play the man) and `LeadBlock` (stay in front vs go find somebody) now decide
+   too. The last man's is the one with a clean A/B, because setting his extra cushion to zero
+   reproduces the old distance rule exactly. Paired over 400 carries a side:
+
+   | attribute on the deep man | old distance rule | with the want |
+   |---|---|---|
+   | discipline 60 -> 99 | **-0.16 ypc** | **-1.40 ypc** |
+   | instinct 60 -> 99 | -0.29 ypc | -0.44 ypc |
+
+   All four of his attributes now read the right way (discipline -1.06, instinct -0.68,
+   tackling -1.68, vision -0.48 over 500 carries a side), and an undisciplined safety gives up
+   5.87 ypc against a disciplined one's 4.47 -- honest kinematics mean depth spent early cannot
+   be bought back, so wanting the wrong thing has a price.
+   ⚠️ **`PassBlock`, `ProtectPocket` and `RunBlock` were skipped ON PURPOSE** -- see 9b.
+   ⚠️ **The corner's want cannot be measured at league level yet** -- see 9d, which is the
+   largest measurement hole in the project and is step 4/5's real job.
 4. **Play data** -- lift formation and assignments out of the engine. `_STALK_BY_RECEIVER` and
    friends become the first play's data.
+   **SURVEYED 2026-09-09**, so it starts from a list rather than a hunt. What is still engine
+   constant and belongs to a play or a formation:
+   - `OFFENSE_ALIGNMENT` / `DEFENSE_ALIGNMENT` -- one formation each, for every play in
+     football. `OffenseCall.align` already patches the tight end out of it at run time, which
+     is the tell: a formation is being expressed as an exception to a constant.
+   - `_STALK_BY_RECEIVER` -- who a receiver blocks. Read once, in `offenseJob`.
+   - `LEAD_BACK_DEPTH` / `LEAD_BACK_GAP_SHARE` -- the tight end's offset, i.e. formation.
+   - `CORNER_DEPTH_BY_TECHNIQUE` -- press or off is a defensive CALL and currently arrives
+     through an `align()` keyword rather than through `DefenseCall`.
+   - `RUSHERS`, `DEEP_HELP`, `SECOND_LEVEL` -- who rushes and who drops is the FRONT, and
+     `DefenseCall.front` exists and is read by nothing.
+   What does NOT move, and why: `OFFENSE_LINE` / `DEFENSE_LINE` / `ANONYMOUS` are roster
+   facts, not play facts, and `GAPS` / `GAP_ORDER` name the field rather than a call.
+   ⚠️ **`DefenseCall.expects` is the line to delete**, and it is already commented as such.
 5. **Collapse the objectives onto the nine verbs.**
 6. **Concepts** -- draw, counter, play-action, RPO, expressed as lies told to the Picture.
 7. **Retire the outcome dials**, one at a time, watching legibility and the viewer.
@@ -310,6 +342,38 @@ one layer down: he drives the man off the play-side gap and there is nothing els
 want. Revisit only if the contest ever grows an aggressive set. `LeadBlock` DID get one,
 because the cost of both answers is already measured and written down in its own docstring --
 hunting is what sent the tight end across the formation on 300 of 300 carries.
+
+---
+
+## 9d. THE PASSING GAME HAS NO END-TO-END HARNESS ON THIS PATH (2026-09-09)
+
+Found while trying to measure the corner's gamble, and it is the largest measurement hole in
+the project.
+
+`realroster_check.run` -- the only pass measurement with real players in it -- drives
+`initiative.resolve`, and that function's `_coverageJobs` hands every defender a **`Zone`**. So
+`CoverMan` is never constructed on the measured path, and neither is its want. The spatial
+coverage model and the measured coverage model are two different models, and only one of them
+has real rosters behind it.
+
+⚠️ **The run game does not have this problem**, which is why it was invisible: `resolveRun`
+builds the field, assigns the objectives and steps it, so every want on a carry is reachable
+from `realrun_check`. Everything measured in steps 2 and 3 so far has been a running play, and
+that is not a coincidence.
+
+⚠️ **A synthetic probe is not a substitute and produced a false negative first.** Throwing a
+ball to a fixed point six yards in front of the receiver measured comeback, curl, dig and go as
+byte-identical across three temperaments -- the throw was uncatchable in all four, so the
+outcome was a constant. Only the slant, the one route broken off by the fourth tick, showed the
+want at all (bold 51% intercepted against disciplined 0%, separation 1.56 against 3.95). The
+mechanism was live the whole time and the instrument could not see it.
+
+⚠️ It also hid a real defect for one build: the want was gated under `not self.turned`, and
+`turned` was True on every rep of every route by the time a throw landed. The want was
+correct and almost never asked.
+
+**This is step 4/5's real job.** Collapsing the objectives onto the nine verbs is not tidying
+if `initiative.resolve` still runs a parallel coverage model underneath it.
 
 ---
 
