@@ -64,12 +64,17 @@ def timeToPasser(f, ticks=16):
 
 class TheLine(unittest.TestCase):
 
-    def testFiveAndFour(self):
+    def testFiveAndFive(self):
+        """⚠️ THE DEFENSE USED TO FIELD NINE AGAINST TEN. It got four nameless linemen where
+        the offense got five, and made the difference up with the named END on the line --
+        where, measured over 300 carries, he was ENGAGED on 75% of ticks and made 2 tackles
+        out of 278. A named player with real attributes was scenery. Five against five frees
+        him to play the second level, over the tight end who is his man anyway."""
         f = fs.FieldState(25.0).align()
         self.assertEqual(5, len(fs.OFFENSE_LINE))
-        self.assertEqual(4, len(fs.DEFENSE_LINE))
+        self.assertEqual(5, len(fs.DEFENSE_LINE))
         self.assertEqual(10, len(f.side(fs.OFFENSE)))
-        self.assertEqual(9, len(f.side(fs.DEFENSE)))
+        self.assertEqual(10, len(f.side(fs.DEFENSE)))
 
     def testTheLineIsNameless(self):
         """They produce no fantasy points, so nothing that reports on players may pick
@@ -83,10 +88,15 @@ class TheLine(unittest.TestCase):
         """⚠️ Assigned one man at a time, each lineman grabs his own nearest rusher, the
         interior four claim the down linemen, and the EDGE is unblocked on every snap —
         measured, the end came home in 1.50s at every strength setting, which is the same
-        number the model produced with no line at all."""
-        f = snap(coverage={'cb1': 'wr1', 'cb2': 'wr2', 'lb': 'rb'})   # DE rushes
+        number the model produced with no line at all.
+
+        ⚠️ THE EDGE IS NOW A NAMELESS LINEMAN, not the named end. He moved to the second
+        level; the widest man on the line is `dl1`, and the lane rule is what is being
+        tested, not which player happens to stand there."""
+        f = snap(coverage={'cb1': 'wr1', 'cb2': 'wr2', 'lb': 'rb'})
         f.advance()
-        self.assertEqual('de', f.get('ol1').engagedWith,
+        edge = min(fs.DEFENSE_LINE, key=lambda s_: f.get(s_).y)
+        self.assertEqual(edge, f.get('ol1').engagedWith,
                          "the backside tackle must take the edge rusher")
 
     def testABlitzerDoesNotDisplaceADownLineman(self):

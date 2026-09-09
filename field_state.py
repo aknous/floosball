@@ -3435,21 +3435,37 @@ OFFENSE_ALIGNMENT = {
     'ol4': (0.0, 2.2),
     'ol5': (0.0, 4.5),
 }
+# ⚠️ FIVE NAMELESS LINEMEN, AND THE END PLAYS OFF THE BALL (owner, 2026-09-08: *"what if
+# instead of a defensive end on the line, we move that player to the linebacker level and just
+# have 5 nameless defensive lineman"*, *"because right now the DE does almost nothing but get
+# blocked"*). He was right on the evidence: measured over 300 carries the end was ENGAGED on
+# 75% of ticks and made **2 tackles out of 278**, so a named player with real attributes was
+# scenery while four nameless ones did his job.
+#
+# ⚠️ IT ALSO FIXES THE MAN COUNT. The offense fields ten and the defense fielded NINE, because
+# the offense got five nameless linemen and the defense only four. Five against five leaves the
+# named end free to play the second level, which is where his man is: `_COVER_BY_RECEIVER` maps
+# the TIGHT END to him, and he could not cover anybody from a three-point stance.
+#
+# ⚠️ AND IT IS THE OWNER'S OWN MATCHUP GRID, arrived at from the other side -- S on the QB, the
+# corners on the receivers, the end and the linebacker on the tight end and the back, covering
+# them when they release and rushing when they stay in.
 DEFENSE_ALIGNMENT = {
-    'de':  (1.5, -6.5),        # edge, outside the tackle
-    'lb':  (4.5, 2.0),         # off the ball
+    'de':  (4.5, -5.0),        # off the ball now, over the tight end
+    'lb':  (4.5, 2.0),
     'cb1': (6.0, -18.0),
     'cb2': (6.0, 16.0),
     's':   (12.0, 0.0),
-    'dl1': (1.0, -3.5),
-    'dl2': (1.0, -1.2),
-    'dl3': (1.0, 1.2),
-    'dl4': (1.0, 3.5),
+    'dl1': (1.0, -4.5),
+    'dl2': (1.0, -2.2),
+    'dl3': (1.0, 0.0),
+    'dl4': (1.0, 2.2),
+    'dl5': (1.0, 4.5),
 }
 
 # Nameless by design — used to keep them out of anything that reports on players.
 OFFENSE_LINE = ('ol1', 'ol2', 'ol3', 'ol4', 'ol5')
-DEFENSE_LINE = ('dl1', 'dl2', 'dl3', 'dl4')
+DEFENSE_LINE = ('dl1', 'dl2', 'dl3', 'dl4', 'dl5')
 ANONYMOUS = frozenset(OFFENSE_LINE + DEFENSE_LINE)
 
 # ⚠️ TECHNIQUE IS WHERE HE STANDS, and it was the missing half of the alignment. Every
@@ -3625,7 +3641,7 @@ BODY_RADIUS = 0.5
 # the 7-15 and 15-25 bands rather than a fix: whichever band he stood in was the band that
 # existed. Measured, of carries reaching 15 yards, **zero defenders were in front of the ball on
 # 100% of them.**
-SECOND_LEVEL = ('lb',)           # who fills at depth, reads, then closes
+SECOND_LEVEL = ('lb', 'de')      # who fills at depth, reads, then closes
 SECOND_LEVEL_CUSHION = 5.14       # how much ball he keeps in front before he attacks
 SECOND_LEVEL_HOLD = 5.47          # ...and the depth he holds while he reads
 
