@@ -3138,6 +3138,10 @@ def inTheWay(field, carrier, r):
 
 # Who a receiver walls off on a run: the man covering him, which is the coverage map's pairing.
 _STALK_BY_RECEIVER = {'wr1': 'cb1', 'wr2': 'cb2'}
+# The other half of the same pairing: who each named defender is responsible for until he reads
+# otherwise. The safety is deliberately absent -- his man is the quarterback, who never releases,
+# which is what makes him the free one.
+_MARK_BY_DEFENDER = {'cb1': 'wr1', 'cb2': 'wr2', 'de': 'te', 'lb': 'rb'}
 @dataclass
 class LeadBlock(Objective):
     """Block the second level: whoever is coming to fill, not who is on the line.
@@ -3827,6 +3831,29 @@ class OffenseCall:
 
 
 @dataclass
+class ReadStance(Objective):
+    """What a second-level defender does while he is still working out what the play is.
+
+    ⚠️ HE DOES NOT CHASE ANYBODY, AND WRAPPING HIM IN MAN COVERAGE MADE HIM FASTER TO THE BALL
+    RATHER THAN SLOWER. The linebacker's man is the running BACK, so "cover your man" on a carry
+    is "run at the ball carrier" -- measured, giving him `CoverMan` for his read window dropped
+    league ypc 5.37 to 3.34 and pushed tackles for loss to 22.9%. The read is supposed to cost
+    the defense a beat; it handed them a head start.
+
+    A man who has not diagnosed the play yet holds his depth and stays square. He is not
+    committing forward, because it might be a pass; he is not dropping, because it might be a
+    run. That indecision is the whole product.
+    """
+    depth: float = 0.0
+
+    def intent(self, a, field) -> str:
+        return 'read'
+
+    def target(self, a, field, at):
+        return (field.los + self.depth, a.y) if self.depth else None
+
+
+@dataclass
 class DefenseCall:
     """What the defense called. It contains no knowledge of the offense's script."""
     coverage: Dict[str, object] = _dcField(default_factory=dict)
@@ -4033,13 +4060,30 @@ class FieldState:
             for slot in self.edgeSetters():
                 self.actors[slot].objective = Contain()
         if defense is not None and defense.expects == 'run' and RUN_READ_ENABLED:
-            for cb, wr in (('cb1', 'wr1'), ('cb2', 'wr2')):
-                d = self.get(cb)
-                if d is None or self.get(wr) is None:
+            # ⚠️ THE LINE DOES NOT READ, AND THE NAMED PLAYERS DO (owner, 2026-09-09: *"the line
+            # is always trying to get to the backfield regardless of the play, but the named
+            # players have to make reads and react"*). A down lineman is a yard from the ball --
+            # he is not guessing about anything, he is attacking a gap. Everybody behind him is
+            # guessing, and until now only the two corners were: the end, the linebacker and the
+            # safety were handed the answer off the play call.
+            ballY = GAPS.get(offense.gap, 0.0) if offense else 0.0
+            for d in self.side(DEFENSE):
+                if d.onTheLine or d.slot in ANONYMOUS:
                     continue
-                d.assignment = wr
-                d.objective = ReadRun(cover=CoverMan(mark=wr), run=d.objective,
-                                      ballY=GAPS.get(offense.gap, 0.0) if offense else 0.0)
+                mark = _MARK_BY_DEFENDER.get(d.slot)
+                if mark is not None:
+                    d.assignment = mark
+                # ⚠️ THE SECOND LEVEL HOLDS; THE SECONDARY COVERS. A corner's man is a receiver
+                # running away from the ball, so covering him genuinely delays him. A
+                # linebacker's man is the BACK, so covering him is chasing the carrier -- see
+                # `ReadStance`, and the 5.37 -> 3.34 ypc that proved it.
+                if d.slot in SECOND_LEVEL:
+                    cover = ReadStance(depth=d.x - self.los)
+                elif mark is not None and self.get(mark) is not None:
+                    cover = CoverMan(mark=mark)
+                else:
+                    cover = ReadStance(depth=d.x - self.los)
+                d.objective = ReadRun(cover=cover, run=d.objective, ballY=ballY)
         if offense is not None and offense.kind == 'run':
             self.ballCarrier = offense.carrier
         return self

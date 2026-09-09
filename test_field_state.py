@@ -417,27 +417,28 @@ class TheSecondLevelIsAccountedFor(unittest.TestCase):
         off a `Picture`). So the property is asserted where it actually lives now: run the play
         and look at who ends up on whom.
         """
-        # ⚠️ EIGHT TICKS, NOT FIVE. On a bare synthetic field the first lead block does not
-        # form until tick 8 -- there are no real attributes and nobody starts inside a take
-        # radius. At five this passed vacuously with nobody engaged at all.
+        # ⚠️ ASSERTED ON WHO THEY ARE GOING FOR, NOT ON WHO THEY HAVE HOLD OF. Whether a block
+        # has FORMED by tick N is a timing accident of a synthetic field -- it moved when the
+        # second level was given a read stance, and this test duly broke twice for reasons that
+        # had nothing to do with clustering. Who each blocker has COMMITTED to is the claim.
         f = self._run()
-        for _ in range(8):
+        for _ in range(4):
             f.advance()
-        on = {s: a.engagedWith for s, a in f.actors.items()
-              if isinstance(a.objective, FS.LeadBlock) and a.engagedWith}
-        self.assertTrue(on, 'no lead blocker engaged anybody at all')
+        on = {s: a.objective.committed for s, a in f.actors.items()
+              if isinstance(a.objective, FS.LeadBlock) and a.objective.committed}
+        self.assertTrue(on, 'no lead blocker picked anybody at all')
         self.assertEqual(len(on.values()), len(set(on.values())),
                          f'blockers are stacked on one man: {on}')
 
     def testTheReceiversTakeTheCornersAndTheTightEndWorksInside(self):
         """A receiver split eighteen yards wide has no business climbing to a linebacker."""
         f = self._run()
-        for _ in range(8):
+        for _ in range(4):
             f.advance()
         for wr, cb in (('wr1', 'cb1'), ('wr2', 'cb2')):
-            got = f.get(wr).engagedWith
-            self.assertIn(got, (None, cb), f'{wr} went hunting: he is on {got}')
-        te = f.get('te').engagedWith
+            got = f.get(wr).objective.committed
+            self.assertIn(got, (None, cb), f'{wr} went hunting: he is going for {got}')
+        te = f.get('te').objective.committed
         self.assertNotIn(te, ('cb1', 'cb2'), 'the tight end crossed the formation to a corner')
 
     def testPursuitTakesAnAngleRatherThanChasingTheMan(self):
