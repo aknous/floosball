@@ -220,7 +220,20 @@ only harmful as an objective.
    that increases leverage-taking inherits that. It was built to stop the defence converging
    in a pile and it has never been checked for whether it pays. **That is the next thing**, and
    it is a behaviour question, not a constant.
-3. **Attribute-gated intent** at every decision site.
+3. **Attribute-gated intent** at every decision site. **STARTED 2026-09-09.** `PursueBall`
+   (ball vs leverage), `CarryTheBall` (downhill vs cutback) and `FillGap` (hold the gap vs
+   chase) now decide rather than execute. Measured over 600 carries a side, a sharper defence
+   reads: instinct **+1.70 ypc better**, vision **+0.68 better** (it was -0.35 before any of
+   this), discipline **-0.56 WORSE**.
+   ⚠️ **AND DISCIPLINE'S SIGN IS A DESIGN QUESTION, NOT A BUG.** Gap discipline is only worth
+   having if the offence PUNISHES indiscipline. At the current cutback strength it reads -0.36;
+   raise `STEER_CUTBACK_PULL` to 2.5 and the same attribute reads **+1.46**. ⚠️ The reversal
+   RATE barely moves either way (~2%), so it is not the count of cutbacks -- a more
+   daylight-sensitive carrier exploits a vacated gap with partial cuts that a
+   "reversed by a yard" metric does not count, which means that metric under-measures the
+   thing it was built to measure. Do NOT set the cutback strength to make an attribute's sign
+   come out right: train prefers 0.55 and holdout preferred 1.2, so the band signal cannot
+   settle it either. It is an owner call about how two-way the run game should be.
 4. **Play data** -- lift formation and assignments out of the engine. `_STALK_BY_RECEIVER` and
    friends become the first play's data.
 5. **Collapse the objectives onto the nine verbs.**

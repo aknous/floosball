@@ -3015,6 +3015,10 @@ LEAD_BACK_GAP_SHARE = 0.5        # how far toward the hole he offsets before the
 
 
 
+GAP_INTEGRITY_WIDTH = 3.4        # how far off his lane the ball can be before he leaves it
+GAP_INTEGRITY_SPENT = 1.5        # ...and how far past him it has to get before holding is moot
+
+
 @dataclass
 class FillGap(Objective):
     """Attack the gap in front of you and hold it.
@@ -3025,6 +3029,8 @@ class FillGap(Objective):
     stampede, not a front. A down lineman's job is the gap he lines up in; the ball comes to
     him. Only the second level and the perimeter flow.
     """
+    laneY: Optional[float] = None
+
     def intent(self, a, field) -> str:
         if a.engagedWith:
             return 'engaged'
@@ -3060,7 +3066,32 @@ class FillGap(Objective):
         carrier = field.get(field.ballCarrier) if field.ballCarrier else None
         if carrier is None:
             return (field.los - PENETRATION_DEPTH, a.y)
+        # ⚠️ THE CLASS SAID ONE THING AND DID ANOTHER. Its own docstring is "a down lineman's
+        # job is the gap he lines up in; the ball comes to him" -- and a free lineman ran
+        # straight at the carrier, which is the stampede the class exists to prevent. Whether
+        # he holds is now a DECISION, and it is the one virtue a defensive lineman actually has.
+        if self.desire(a, field) == 'gap':
+            return (carrier.x, self.laneY if self.laneY is not None else a.y)
         return (carrier.x, carrier.y)
+
+    def desire(self, a, pic) -> str:
+        """Hold the gap, or go and get him.
+
+        ⚠️ BOTH ARE WRONG SOMETIMES, WHICH IS WHAT MAKES IT A DECISION -- and the cutback is
+        what gives it teeth. Holding when the ball has genuinely gone elsewhere takes him out
+        of the play; chasing VACATES the lane he was standing in, which is now a real cost
+        rather than a theoretical one, because a back who sees more daylight on the backside
+        will take it.
+        """
+        d = max(0.0, min(1.0, (float(getattr(a, 'discipline', 80.0)) - 60.0) / 40.0))
+        carrier = pic.carrier() if hasattr(pic, 'carrier') else None
+        if carrier is None:
+            return 'gap'
+        # once the ball has clearly committed past him, gap integrity is spent and he chases
+        if carrier.x > a.x + GAP_INTEGRITY_SPENT:
+            return 'ball'
+        wide = abs(carrier.y - (self.laneY if self.laneY is not None else a.y))
+        return 'gap' if wide <= GAP_INTEGRITY_WIDTH * (0.4 + 1.2 * d) else 'ball'
 
 
 @dataclass
@@ -4187,7 +4218,7 @@ def defenseJob(a, call, field):
             return LastLine(depth=LAST_LINE_HOLD)
         if a.slot in SECOND_LEVEL:
             return LastLine(cushion=SECOND_LEVEL_CUSHION, depth=SECOND_LEVEL_HOLD)
-        return FillGap() if a.onTheLine else PursueBall()
+        return FillGap(laneY=a.y) if a.onTheLine else PursueBall()
     job = call.coverage.get(a.slot)
     if isinstance(job, Zone):
         return CoverZone(zone=job)
