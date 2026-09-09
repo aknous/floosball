@@ -1017,7 +1017,15 @@ def pursuitLeverage(field, a, mark, p):
         # nobody has the other side -- cross the ball and take it
         off = -PURSUIT_LEVERAGE_YARDS if mine >= 0 else PURSUIT_LEVERAGE_YARDS
         return (p[0] + lx * off, p[1] + ly * off)
-    # both sides are spoken for: play the cutback, behind the ball rather than beside it
+    # ⚠️ ONE MAN PLAYS THE CUTBACK, NOT EVERYBODY WHO NOTICES IT IS COVERED. This branch fires
+    # when both sides are spoken for, and with sight showing two or three rivals on 97% of looks
+    # that is nearly always -- so it became the DEFAULT: measured, 43.2% of every pursuit
+    # decision in the league sent a defender BEHIND the ball, against 10.2% taking the far side.
+    # Half a defence playing one job is not a structure, it is an evacuation.
+    behind = [d for d in others
+              if (d.x - mx) * hx + (d.y - my) * hy < 0.0]
+    if behind:
+        return p                                  # somebody already has it; get on with chasing
     return (mx - hx * PURSUIT_TRAIL_YARDS, my - hy * PURSUIT_TRAIL_YARDS)
 
 
@@ -3181,6 +3189,18 @@ STEER_DANGER_CUTOFF = 0.744       # above this, a direction is refused outright
 STEER_MOMENTUM = 0.06            # how much he favours the way he is already going
 STEER_MIN_FORWARD = -0.15        # he will run sideways to find a crease, never backwards
 STEER_DANGER_WEIGHT = 0.443        # how much he trades straight-line progress for a cleaner way
+# ⚠️ A CUTBACK WAS ARITHMETICALLY IMPOSSIBLE, NOT MERELY RARE. `interest` is dominated by the
+# DOWNFIELD component, so turning square costs about 1.0 of it while danger could subtract at
+# most `STEER_DANGER_WEIGHT` -- 0.443. No amount of traffic could ever buy a lateral cut, and
+# measured over 153 carries the back reversed direction on **0%** of them, p50 and p90 both
+# 0.00 yards. Meanwhile 43% of every pursuit decision in the league was a defender dropping
+# behind the ball to cover the cutback that could not happen.
+STEER_CUTBACK_TRADE = 3.2        # how much more he will give up when he WANTS to cut back
+STEER_CUTBACK_MIN_FORWARD = -0.75  # ...and how far back he will turn to do it
+CUTBACK_DAYLIGHT_EDGE = 2.5      # yards of extra room the backside needs before he wants it
+STEER_CUTBACK_PULL = 0.55        # how hard the open side pulls once he has decided
+CUTBACK_LOOK_AHEAD = 9.0         # how far up each side he compares
+CUTBACK_LANE_WIDTH = 5.0         # how wide a side is when he asks who is in it
 STEER_GAP_PULL = 0.55            # how much the called hole pulls, before he has cleared the line
 
 
@@ -3206,6 +3226,14 @@ def steerCarrier(field, carrier, calledGapY=None):
         threats.append((d.x, d.y, _field.yardsPerRound(sp) / _field.ROUND_SECONDS * horizon))
 
     cx, cy = carrier.x, carrier.y
+    # ⚠️ WANTING TO CUT BACK IS A DECISION, NOT A FALLBACK. It comes off the carrier's own
+    # objective so `vision` decides whether he SEES the backside and `creativity` whether he
+    # will take it -- two backs behind the same blocking should not run the same play.
+    obj = getattr(carrier, 'objective', None)
+    want = obj.desire(carrier, field) if hasattr(obj, 'desire') else ''
+    backside = 0.0
+    if want == 'cutback':
+        backside = -1.0 if carrier.vy > 0 else 1.0
     hx, hy = (carrier.vx, carrier.vy)
     n = (hx * hx + hy * hy) ** 0.5
     hx, hy = (hx / n, hy / n) if n > 1e-6 else (1.0, 0.0)
@@ -3220,7 +3248,7 @@ def steerCarrier(field, carrier, calledGapY=None):
         # carrier does not flee. The arc is the objective and the steering inside it is the
         # not-in-a-straight-line part -- avoidance chooses BETWEEN ways forward, it never
         # chooses not to go.
-        if ux < STEER_MIN_FORWARD:
+        if ux < (STEER_CUTBACK_MIN_FORWARD if want == 'cutback' else STEER_MIN_FORWARD):
             continue
         ex, ey = cx + ux * mine, cy + uy * mine
         if abs(ey) > FIELD_HALF_WIDTH - 1.0:
@@ -3246,6 +3274,8 @@ def steerCarrier(field, carrier, calledGapY=None):
         # replayable, and it says the right thing: poor vision does not make a back see a
         # phantom defender, it makes him unable to tell a crease from a wall.
         interest = ux + STEER_MOMENTUM * (ux * hx + uy * hy)
+        if want == 'cutback' and uy * backside > 0.0:
+            interest += STEER_CUTBACK_PULL * uy * backside
         if calledGapY is not None and carrier.x < field.los:
             want = 1.0 if calledGapY > cy else -1.0
             interest += STEER_GAP_PULL * uy * want * min(1.0, abs(calledGapY - cy) / 3.0)
@@ -3286,8 +3316,9 @@ def steerCarrier(field, carrier, calledGapY=None):
         # makes him prefer the cleaner of two ways that are both open, which is the actual
         # behaviour: a crease two steps to the left is worth 8% of a yard of straight-line
         # progress, because cos(22.5 degrees) is 0.92.
-        if rel < STEER_DANGER_CUTOFF and interest - STEER_DANGER_WEIGHT * rel > bestScore:
-            best, bestScore = (ux, uy), interest - STEER_DANGER_WEIGHT * rel
+        weight = STEER_DANGER_WEIGHT * (STEER_CUTBACK_TRADE if want == 'cutback' else 1.0)
+        if rel < STEER_DANGER_CUTOFF and interest - weight * rel > bestScore:
+            best, bestScore = (ux, uy), interest - weight * rel
     return best or safest or (1.0, 0.0)
 
 
@@ -3527,6 +3558,40 @@ class CarryTheBall(Objective):
         if not self.committed:
             return 'press'
         return 'free' if a.x - field.los >= RUN_THROUGH_YARDS else 'cut'
+
+    def desire(self, a, pic) -> str:
+        """Keep going, or cut back to the side with more daylight.
+
+        ⚠️ HE COMPARES THE TWO SIDES, WHICH IS WHAT "MORE DAYLIGHT" MEANS (owner, 2026-09-09).
+        Not "is the front side bad" -- a back does not stop because it is crowded, he goes the
+        other way because it is emptier. So it is a comparison, and it needs a real margin
+        (`CUTBACK_DAYLIGHT_EDGE`) or he would weave on noise.
+
+        ⚠️ `vision` DECIDES WHETHER HE SEES IT AND `creativity` WHETHER HE TAKES IT. The
+        unblocked men he counts come out of his own picture, so a back who cannot see the
+        backside cannot want it -- which is the attribute doing work in the geometry rather
+        than in a dice roll, the same shape as the runner-move model.
+        """
+        if not hasattr(pic, 'side') or a.currentSpeed < 1.0:
+            return ''
+        room = {1.0: 0.0, -1.0: 0.0}
+        for sgn in room:
+            clear = CUTBACK_LOOK_AHEAD
+            for d in pic.side(DEFENSE):
+                if d.engagedWith is not None:
+                    continue
+                ahead = d.x - a.x
+                if ahead < -1.0 or ahead > CUTBACK_LOOK_AHEAD:
+                    continue
+                if (d.y - a.y) * sgn > 0.0 and abs(d.y - a.y) <= CUTBACK_LANE_WIDTH:
+                    clear = min(clear, max(0.0, ahead))
+            room[sgn] = clear
+        going = 1.0 if a.vy >= 0.0 else -1.0
+        gain = room[-going] - room[going]
+        if gain < CUTBACK_DAYLIGHT_EDGE:
+            return ''
+        bold = max(0.0, min(1.0, (float(getattr(a, 'creativity', 80.0)) - 60.0) / 40.0))
+        return 'cutback' if gain >= CUTBACK_DAYLIGHT_EDGE * (1.6 - 0.6 * bold) else ''
 
     def target(self, a, field, at):
         # ⚠️ THE HANDOFF COSTS A BEAT, AND WITHOUT IT THE BACK TELEPORTS THROUGH THE FRONT.

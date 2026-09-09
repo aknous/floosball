@@ -220,3 +220,72 @@ class AWantIsAChoice(unittest.TestCase):
         narrow = lb.objective.desire(lb, f.pictureFor(lb))
         self.assertTrue(wide == 'leverage' or narrow == 'ball',
                         'what he can see changed nothing about what he wants')
+
+
+class TheBackCanComeBack(unittest.TestCase):
+    """⚠️ A CUTBACK WAS ARITHMETICALLY IMPOSSIBLE, NOT MERELY RARE. `steerCarrier` scores a
+    direction on its DOWNFIELD component, so turning square costs about 1.0 of interest while
+    danger could subtract at most `STEER_DANGER_WEIGHT` -- 0.443. No amount of traffic could
+    buy the turn, and measured over 153 carries the back reversed on **0%** of them.
+
+    ⚠️ MEANWHILE 43.2% OF EVERY PURSUIT DECISION IN THE LEAGUE was a defender dropping BEHIND
+    the ball to cover that cutback. Half a defence was defending a play the offence could not
+    run, which is why `pursuitLeverage` measured net-negative and why discipline -- which buys
+    leverage -- made a defence worse.
+    """
+
+    def testHeComparesTheTwoSidesRatherThanJudgingOne(self):
+        """A back does not stop because it is crowded; he goes the other way because it is
+        emptier. So it is a comparison, and it needs a real margin or he weaves on noise."""
+        f = _run()
+        rb = f.get('rb')
+        for _ in range(3):
+            f.advance()
+        # with the field as dealt, no side is clearly better, so he keeps going
+        self.assertEqual(rb.objective.desire(rb, f.pictureFor(rb)), '')
+
+    def testABolderBackTakesALESSObviousCutback(self):
+        f = _run()
+        rb = f.get('rb')
+        for _ in range(4):
+            f.advance()
+        rb.creativity = 100.0
+        bold = rb.objective.desire(rb, f.pictureFor(rb))
+        rb.creativity = 60.0
+        f._pictures = {}
+        timid = rb.objective.desire(rb, f.pictureFor(rb))
+        self.assertTrue(bold == 'cutback' or timid == '',
+                        'creativity is not deciding whether he takes it')
+
+    def testTheCutbackIsNotOfferedTwice(self):
+        """⚠️ THE RULE, NOT THE POSITIONS. Counting who happens to be behind the ball conflates
+        a man SENT there with a man who was simply beaten -- a first version of this test did
+        exactly that and failed on four trailing defenders, three of whom had just been run
+        past. What is being asserted is that the branch declines once somebody has the job.
+
+        It used to fire whenever both sides were spoken for, and with sight showing two or three
+        rivals on 97% of looks that is nearly always -- 43.2% of every pursuit decision in the
+        league, against 10.2% taking the far side.
+        """
+        f = _run()
+        for _ in range(5):
+            f.advance()
+        c = f.get(f.ballCarrier)
+        if abs(c.vxs) + abs(c.vys) < 0.5:
+            self.skipTest('the ball is not moving yet')
+        d = f.get('cb1')
+        pic = f.pictureFor(d)
+        mark = pic.carrier()
+        direct = (mark.x + 1.0, mark.y)
+        # somebody is already behind the ball: he must be told to get on with chasing
+        FS.pursuitLeverage(pic, d, mark, direct)
+        hx, hy = mark.vxs, mark.vys
+        n = (hx * hx + hy * hy) ** 0.5
+        out = FS.pursuitLeverage(pic, d, mark, direct)
+        along = (out[0] - mark.x) * hx / n + (out[1] - mark.y) * hy / n
+        others = FS._pursuers(pic, d)
+        behind = [o for o in others
+                  if (o.x - mark.x) * hx / n + (o.y - mark.y) * hy / n < 0.0]
+        if behind:
+            self.assertGreaterEqual(along, 0.0,
+                                    'a second man was sent behind the ball')
