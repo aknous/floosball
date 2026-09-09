@@ -3187,7 +3187,7 @@ FOLLOW_THE_BLOCK = 1.2           # in DEFENDERS, the unit `gapCongestion` counts
 FOLLOW_THE_BLOCK_LANE = 2.6      # how close his block has to be to count as being in this lane
 
 
-def leadBlockBonus(field, carrier, laneY: float) -> float:
+def leadBlockBonus(field, carrier, laneY: float, trust: float = 1.0) -> float:
     """What it is worth to run where your lead blocker is working.
 
     ⚠️ HE HAD NO REASON TO FOLLOW ANYBODY (owner, 2026-09-08: *"the tight end needs to hit the
@@ -3210,7 +3210,13 @@ def leadBlockBonus(field, carrier, laneY: float) -> float:
         if abs(b.y - laneY) <= FOLLOW_THE_BLOCK_LANE:
             # a block he has actually MADE is worth more than one he is running toward
             best = max(best, FOLLOW_THE_BLOCK if b.engagedWith else FOLLOW_THE_BLOCK * 0.45)
-    return best
+    # ⚠️ SCALING THIS BY THE BACK'S DISCIPLINE WAS TRIED AND REVERTED. "Stay with your lead
+    # blocker" is genuinely half of what discipline means, but the bonus is SUBTRACTED FROM A
+    # GAP'S SCORE -- so making it bigger makes the blocker's gap look better and the back
+    # CHANGES GAPS to follow him. Measured, a disciplined back went from leaving the call on
+    # 25% of carries to 56%: "follow your blocker" fought "follow the call" and won. The trait
+    # needs a channel that does not run through the gap read.
+    return best * trust
 
 
 STEER_BINS = 16                  # candidate directions
@@ -3676,7 +3682,11 @@ class CarryTheBall(Objective):
             else:
                 return (field.los + SWEEP_AIM_DEPTH, sgn * SWEEP_AIM_WIDTH)
         if not self.committed and field.tick >= self.meshTicks + GAP_READ_TICKS - 1:
-            self.gap = bestGap(field, self.gap)
+            # ⚠️ HIS OWN PATIENCE WITH THE CALL. Following the play is discipline; knowing
+            # when it is dead is instinct, and instinct is already in the counting because the
+            # congestion comes out of HIS picture.
+            disc = max(0.0, min(1.0, (float(getattr(a, 'discipline', 80.0)) - 60.0) / 40.0))
+            self.gap = bestGap(field, self.gap, 1.0 + GAP_CHANGE_DISCIPLINE * disc)
             self.committed = True
         # ⚠️ AIM THROUGH THE HOLE, NOT AT IT. A target ON the gap is a point he arrives at
         # and stops on -- `moveToward` zeroes his velocity there -- so the back pulled up in
@@ -3737,8 +3747,26 @@ def gapCongestion(field, gapName) -> float:
     return n
 
 
-def bestGap(field, called):
-    """The called gap unless a neighbour is cleaner.
+GAP_CHANGE_MARGIN = 0.25         # defenders of daylight a neighbour must be better by
+GAP_CHANGE_DISCIPLINE = 1.4      # how much a disciplined back raises that bar
+
+
+def bestGap(field, called, patience: float = 1.0, trust: float = 1.0):
+    """The called gap unless a neighbour is clearly cleaner.
+
+    ⚠️ HOW MUCH BETTER "CLEANER" HAS TO BE IS A CHARACTER TRAIT (owner, 2026-09-09:
+    *"discipline is following the play call, but once the play is happening, a good runner
+    should be able to read and adjust... a disciplined runner with good instinct should know
+    when to find a different gap if the assigned one is stuffed"*). It was a flat 0.25 and
+    consulted no attribute at all, so every back in the league bailed on his call at exactly
+    the same provocation.
+
+    ⚠️ DISCIPLINE AND INSTINCT ARE NOT OPPOSITES HERE, WHICH IS THE WHOLE POINT. Discipline
+    sets the BAR -- how wrong the call has to look before he leaves it -- and instinct decides
+    whether he is RIGHT about that, because the congestion he counts comes out of his own
+    picture and a poor reader miscounts it. A disciplined back with no instinct runs into a
+    stuffed hole patiently; an instinctive one with no discipline abandons a good call on a
+    whisper. The back you want has both.
 
     ⚠️ HE DOES NOT TAKE THE BEST HOLE ON THE FIELD. A back cuts to what is NEXT TO him; a
     called run to the right does not become a run to the left because the backside is empty,
@@ -3747,12 +3775,13 @@ def bestGap(field, called):
     carrier = field.get(field.ballCarrier) if field.ballCarrier else None
     i = GAP_ORDER.index(called) if called in GAP_ORDER else 3
     score = lambda g: (gapCongestion(field, g)
-                       - (leadBlockBonus(field, carrier, GAPS.get(g, 0.0)) if carrier else 0.0))
+                       - (leadBlockBonus(field, carrier, GAPS.get(g, 0.0), trust)
+                          if carrier else 0.0))
     best, bestN = called, score(called)
     for j in (i - 1, i + 1):
         if 0 <= j < len(GAP_ORDER):
             n = score(GAP_ORDER[j])
-            if n < bestN - 0.25:                  # a real difference, not a tie
+            if n < bestN - GAP_CHANGE_MARGIN * patience:   # a real difference, not a tie
                 best, bestN = GAP_ORDER[j], n
     return best
 

@@ -256,6 +256,38 @@ only harmful as an objective.
 
 ---
 
+## 9c. Why a runner's DISCIPLINE cannot pay yet (2026-09-09)
+
+Owner: *"discipline is staying with your lead blocker, discipline is selling a fake on a
+counter or play action, discipline is following the play call, but once the play is happening,
+a good runner should be able to read and adjust. a disciplined runner with good instinct should
+know when to find a different gap if the assigned one is stuffed."*
+
+Built: the back's patience with his own call is his own. `bestGap` used a flat 0.25 margin and
+consulted NO attribute, so every back in the league bailed at exactly the same provocation.
+Discipline sets the BAR and instinct decides whether he is RIGHT about it, because the
+congestion he counts comes out of his own picture.
+
+Measured over 500 carries a side: **instinct +0.80 ypc** (a smarter back gains more, correct),
+**discipline -0.93** (a disciplined back gains less).
+
+⚠️ **AND THAT IS STRUCTURAL, NOT A TUNING MISS.** Every consequence of discipline currently
+available to a RUNNER is a downside: it makes him follow a call that is sometimes dead. Its
+upsides in the owner's own list are *selling a fake on a counter or play action* -- and those
+CONCEPTS DO NOT EXIST YET (step 6). Discipline pays when the script is worth following, and a
+script with no deception in it is only worth following when it happens to be right.
+
+⚠️ Scaling the follow-your-blocker bonus by discipline was tried and REVERTED. It is genuinely
+half of what discipline means, but that bonus is subtracted from a GAP'S SCORE, so raising it
+makes the blocker's gap look better and the back changes gaps to follow him -- measured, a
+disciplined back went from leaving his call on 25% of carries to 56%. "Follow your blocker"
+fought "follow the call" and won. The trait needs a channel that does not run through the gap
+read.
+
+**Do not tune this sign.** Re-measure it after step 6.
+
+---
+
 ## 9b. Ideas noted, not built
 
 **A defensive call can SELL OUT on run or pass** (owner, 2026-09-09): guess right and it is an
