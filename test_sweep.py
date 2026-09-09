@@ -43,8 +43,30 @@ class HeStretchesThenTurnsUp(unittest.TestCase):
         f = _field()
         rb = f.get('rb')
         f.advance(); f.advance(); f.advance()
-        self.assertGreater(abs(rb.y), 6.0, 'he never got width')
+        self.assertGreater(abs(rb.y), 4.0, 'he never got width')
         self.assertLess(rb.x - f.los, 2.0, 'he went downhill instead of stretching it')
+
+    def testASealedCornerLetsHimTurnUpSOONER(self):
+        """⚠️ THE THRESHOLD ABOVE WAS 6.0 AND IT WAS MEASURING THE WRONG THING. It was set when
+        receivers ran at the ball and never blocked a corner at all, so the back had to run
+        himself to the sideline before the edge was ever his. Once the receiver walls the corner
+        off, turning up INSIDE that block is the whole point of the play -- he reached 5.3 yards
+        instead of 6.0 and the suite read it as a regression.
+
+        So the claim is made properly: he stretches, and a corner who has been sealed lets him
+        turn up EARLIER than one who is free. That is a comparison, not a magic number.
+        """
+        def width(sealed):
+            f = _field()
+            rb, cb = f.get('rb'), f.get('cb2')
+            if not sealed:
+                cb.objective = FS.PursueBall()      # nobody accounts for him
+                f.get('wr2').objective = FS.LeadBlock()
+            for _ in range(4):
+                f.advance()
+            return abs(rb.y)
+        self.assertLess(width(True), width(False),
+                        'sealing the corner did not let him turn up any sooner')
 
     def testAnInsideRunDoesNotStretch(self):
         f = _field(concept='inside')

@@ -3063,6 +3063,10 @@ def inTheWay(field, carrier, r):
     return (along, off)
 
 
+# Who a receiver walls off on a run: the man covering him, which is the coverage map's pairing.
+_STALK_BY_RECEIVER = {'wr1': 'cb1', 'wr2': 'cb2'}
+
+
 def assignLeadBlocks(field):
     """Who climbs to whom, decided for the whole unit at once.
 
@@ -3164,9 +3168,19 @@ class LeadBlock(Objective):
     """
     gapY: float = 0.0
     committed: Optional[str] = None
+    # ⚠️ A RECEIVER DOES NOT LEAD THE BALL, HE STALKS THE MAN OVER HIM (owner, 2026-09-08:
+    # *"the receivers just seem to run parallel to the LOS at the start of the play instead of
+    # running downfield and trying to block and clear out the corners"*). Leading the ball is
+    # right for a back or a tight end who starts NEXT to it; for a man split eighteen yards wide
+    # it points him at the middle of the field, so he runs across the formation instead of at
+    # his corner. Measured over the first three ticks of a run, receivers travelled 14.0 and
+    # 12.7 yards LATERALLY against 2.7 and 3.1 downfield, and blocked the linebacker 32 times
+    # and a corner NEVER. `stalk` pins him to his own man, which is the same WR-CB pairing the
+    # coverage map already uses.
+    stalk: Optional[str] = None
 
     def intent(self, a, field) -> str:
-        return 'seal' if a.engagedWith else 'lead'
+        return 'seal' if a.engagedWith else ('stalk' if self.stalk else 'lead')
 
     def target(self, a, field, at):
         # ⚠️ HE RUNS THE RUNNER'S PATH AND CLEARS IT, HE DOES NOT HUNT (owner, 2026-09-08:
@@ -3178,6 +3192,17 @@ class LeadBlock(Objective):
         # inside the corridor. A lead blocker is not solving an assignment problem; he is running
         # in front of the ball, and the man he blocks is whoever turns up there.
         carrier = field.get(field.ballCarrier) if field.ballCarrier else None
+        if self.stalk:
+            d = field.get(self.stalk)
+            if d is not None:
+                self.committed = self.stalk
+                if carrier is None or carrier is a:
+                    return (d.x, d.y)
+                # get between him and the ball, which is what walling a corner off IS
+                vx, vy = carrier.x - d.x, carrier.y - d.y
+                n = _m.hypot(vx, vy)
+                step = BODY_RADIUS * 1.3
+                return (d.x + vx / n * step, d.y + vy / n * step) if n > 1e-6 else (d.x, d.y)
         if carrier is not None and carrier is not a:
             hx, hy = carrierHeading(field, carrier)
             spot = (carrier.x + hx * LEAD_AHEAD_YARDS, carrier.y + hy * LEAD_AHEAD_YARDS)
@@ -3945,8 +3970,11 @@ class FieldState:
                     # ⚠️ ON A SWEEP THE LEAD BLOCKERS PULL TO THE PERIMETER. Blocking the called
                     # gap while the ball runs fifteen yards wide is the offence solving a
                     # problem it no longer has.
-                    a.objective = LeadBlock(gapY=(_m.copysign(SWEEP_AIM_WIDTH * 0.6, gapY or 1.0)
-                                                  if concept == 'sweep' else gapY))
+                    # the receivers stalk their own corner; the tight end leads the ball
+                    a.objective = LeadBlock(
+                        gapY=(_m.copysign(SWEEP_AIM_WIDTH * 0.6, gapY or 1.0)
+                              if concept == 'sweep' else gapY),
+                        stalk=_STALK_BY_RECEIVER.get(slot))
             else:
                 a.assignment = None
                 # ⚠️ THE FRONT HOLDS, THE REST FLOW. A corner eighteen yards wide and a
