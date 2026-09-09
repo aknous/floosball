@@ -250,8 +250,10 @@ only harmful as an objective.
    5.87 ypc against a disciplined one's 4.47 -- honest kinematics mean depth spent early cannot
    be bought back, so wanting the wrong thing has a price.
    ⚠️ **`PassBlock`, `ProtectPocket` and `RunBlock` were skipped ON PURPOSE** -- see 9b.
-   ⚠️ **The corner's want cannot be measured at league level yet** -- see 9d, which is the
-   largest measurement hole in the project and is step 4/5's real job.
+   ⚠️ **The corner's want has NOT been measured at league level** -- and 9d, which claimed it
+   could not be, is WRONG and retracted. The pass harness runs man coverage and builds a real
+   `CoverMan` on every rep, so this is a measurement nobody has run rather than one nothing
+   allows.
 4. **Play data** -- lift formation and assignments out of the engine. `_STALK_BY_RECEIVER` and
    friends become the first play's data.
    **SURVEYED 2026-09-09**, so it starts from a list rather than a hunt. What is still engine
@@ -375,35 +377,44 @@ hunting is what sent the tight end across the formation on 300 of 300 carries.
 
 ---
 
-## 9d. THE PASSING GAME HAS NO END-TO-END HARNESS ON THIS PATH (2026-09-09)
+## 9d. ~~THE PASSING GAME HAS NO END-TO-END HARNESS~~ — **WRONG, RETRACTED 2026-09-09**
 
-Found while trying to measure the corner's gamble, and it is the largest measurement hole in
-the project.
+⚠️ **THIS SECTION WAS FALSE AND IT WAS RECORDED AS "the largest measurement hole in the
+project", in this plan AND in the handoff.** Read it as a worked example of a bad finding, not
+as a finding.
 
-`realroster_check.run` -- the only pass measurement with real players in it -- drives
-`initiative.resolve`, and that function's `_coverageJobs` hands every defender a **`Zone`**. So
-`CoverMan` is never constructed on the measured path, and neither is its want. The spatial
-coverage model and the measured coverage model are two different models, and only one of them
-has real rosters behind it.
+**The claim was:** `realroster_check` drives `initiative.resolve`, whose `_coverageJobs` hands
+every defender a `Zone`, so `CoverMan` is never constructed on the only pass path with real
+players behind it — two coverage models, one league.
 
-⚠️ **The run game does not have this problem**, which is why it was invisible: `resolveRun`
-builds the field, assigns the objectives and steps it, so every want on a carry is reachable
-from `realrun_check`. Everything measured in steps 2 and 3 so far has been a running play, and
-that is not a coincidence.
+**What is actually there** (`initiative.py:363-371`):
 
-⚠️ **A synthetic probe is not a substitute and produced a false negative first.** Throwing a
-ball to a fixed point six yards in front of the receiver measured comeback, curl, dig and go as
-byte-identical across three temperaments -- the throw was uncatchable in all four, so the
-outcome was a constant. Only the slant, the one route broken off by the fourth tick, showed the
-want at all (bold 51% intercepted against disciplined 0%, separation 1.56 against 3.95). The
-mechanism was live the whole time and the instrument could not see it.
+```python
+coverage=self._coverageJobs() if self.zoneCall else
+         {_COVER_BY_RECEIVER[r['slot']]: r['slot'] for r in self.receivers ...}
+```
 
-⚠️ It also hid a real defect for one build: the want was gated under `not self.turned`, and
-`turned` was True on every rep of every route by the time a throw landed. The want was
-correct and almost never asked.
+It BRANCHES. `_coverageJobs` runs only under `zoneCall`, and `zoneCall` is
+`coverageType in ('zone', 'match')` with **`'man'` as the default** (`:235`).
+`realroster_check` never sets `coverageType` at all — so the entire measured harness runs MAN
+coverage, the map is `{cornerSlot: receiverSlot}` strings, and `defenseJob` builds a real
+`CoverMan` on every rep. The corner's want has been measurable the whole time.
 
-**This is step 4/5's real job.** Collapsing the objectives onto the nine verbs is not tidying
-if `initiative.resolve` still runs a parallel coverage model underneath it.
+⚠️ **HOW IT HAPPENED, because the shape matters more than the fact.** I read `_coverageJobs`,
+saw it return Zones, and never read the line that calls it. Then a synthetic probe returned all
+zeros — for an unrelated reason, an uncatchable throw geometry — and I took that as
+confirmation instead of as the instrument failing. A wrong diagnosis plus a broken instrument
+agreeing with each other is not evidence; it is the same mistake twice.
+
+⚠️ **What survives.** The observation that steps 2 and 3 were measured entirely on RUNNING
+plays is still true, and still worth acting on: nothing has measured the corner's gamble at
+league scale, not because it is unreachable but because nobody has run the pass harness against
+it. That is an afternoon's measurement, not a structural repair.
+
+⚠️ **What does NOT survive:** "there are two coverage models", "step 4/5's real job", and the
+claim that a data refactor is blocked on it. `initiative.resolve` genuinely does have its own
+statistical layer over the field, and consolidating that is still worth doing — but it is a
+consolidation, not a hole, and the zone path is a real supported call rather than an accident.
 
 ---
 

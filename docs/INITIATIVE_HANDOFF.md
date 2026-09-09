@@ -1815,26 +1815,27 @@ Holdout: band error ~37, ypc ~4.5 (real 4.3), sacks 5.33 against a real 7.0, pre
 against 35, completion 69.2 against 65. Defence attributes read instinct +1.70, vision +0.68,
 **discipline -0.56**.
 
-### ⚠️ THE ONE THING TO PICK UP FIRST: THE PASSING GAME HAS NO HARNESS ON THIS PATH
+### ⚠️ RETRACTED: "THE PASSING GAME HAS NO HARNESS ON THIS PATH" WAS WRONG
 
-Written up as §9d of the plan, and it is the largest measurement hole in the project.
+**This section used to say the passing game could not be measured on this path, and called it
+the largest measurement hole in the project. It is false. Corrected 2026-09-09; the plan's §9d
+carries the full post-mortem.**
 
-`realroster_check.run` -- the only pass measurement with real players in it -- drives
-`initiative.resolve`, whose `_coverageJobs` hands every defender a **`Zone`**. So `CoverMan` is
-never constructed on the measured path and neither is its want. **There are two coverage models
-and only one of them has a league behind it.**
+The claim was that `realroster_check` drives `initiative.resolve`, whose `_coverageJobs` hands
+every defender a `Zone`, so `CoverMan` is never built. What `initiative.py:363-371` actually
+does is BRANCH: `_coverageJobs` runs only when `zoneCall` is true, `zoneCall` is
+`coverageType in ('zone','match')`, the default is `'man'`, and `realroster_check` never sets
+it. **The whole measured harness runs man coverage and builds a real `CoverMan` on every rep.**
 
-⚠️ The run game does not have this problem, which is why it stayed invisible: `resolveRun`
-builds the field, assigns objectives and steps it, so every want on a carry is reachable from
-`realrun_check`. Everything measured in steps 2 and 3 is a running play. That is not a
-coincidence and it is not a coverage choice — it is the only thing that was measurable.
+⚠️ **The failure mode is worth more than the fact.** I read the helper and never read the line
+that calls it; then a synthetic probe came back all zeros for an unrelated reason (an
+uncatchable throw geometry) and I took that as confirmation rather than as the instrument
+failing. **A wrong diagnosis and a broken instrument agreeing with each other is not evidence.**
 
-⚠️ **A synthetic probe is not a substitute, and gave a false negative first.** Throwing to a
-fixed point six yards in front of the receiver measured comeback, curl, dig and go as
-byte-identical across three temperaments — the throw was uncatchable in all four, so the
-outcome was a constant and the instrument read zero. Only the slant, the one route broken off
-by the fourth tick, showed anything at all: bold 51% intercepted against disciplined 0%,
-separation 1.56 against 3.95.
+⚠️ **What survives:** steps 2 and 3 were measured entirely on RUNNING plays, and the corner's
+gamble still has no league-scale number behind it. That is a measurement nobody has run, not a
+structural repair — an afternoon, not a project. Run the pass harness against `CoverMan.desire`
+before trusting anything about it.
 
 ### ⚠️ DISCIPLINE'S SIGN IS AN OWNER CALL, AND IT IS PARKED ON PURPOSE
 
