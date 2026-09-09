@@ -1777,3 +1777,110 @@ Hang is ballistics: a throw covering `d` maximises it at a 45-degree launch,
 ⚠️ Past a point the fastest ball an arm owns is already slower than a 45-degree lob (at 60
 yards, 3.60s against 3.35s), so there is no lofting decision left to make and it comes out a
 line drive. That falls out of `max(fastest, min(slowest, need))` rather than needing a rule.
+
+---
+
+## 9. STOP POINT, 2026-09-09 — the desire model, and the hole it found
+
+Branch **`feature/honest-kinematics`**, working tree clean, HEAD `55fa93f`. Nothing on
+`development` or `main`; production is still entirely `floosball_game.py`.
+
+⚠️ **THE ACTIVE PLAN IS `docs/ACTIONS_AND_SCRIPTS_PLAN.md`, NOT `ENGINE_BUILD_PLAN.md`.** The
+owner redirected on 2026-09-08: stop fitting constants to force a distribution, define the
+actions and the physics and let the outcome be emergent, steer football through formations and
+plays. That plan carries the eight-step build order, the nine verbs, the three kinds of
+constant, and the validation rule (does a better player play better). This section is only
+where the work stopped.
+
+### Where the build order stands
+
+| step | state |
+|---|---|
+| 1. `Picture` | **DONE.** Perception is stale, wrong and incomplete; 16 objectives decide from one. |
+| 2. `observe` / `desire` / `attempt` | `observe` done, `desire` done, **`attempt` unbuilt.** |
+| 3. Attribute-gated intent | **DONE.** Six sites decide rather than execute. |
+| 4. Play data | **NOT STARTED.** Survey written into the plan; start from that list. |
+| 5. Collapse onto the nine verbs | not started |
+| 6. Concepts as lies told to the Picture | not started |
+| 7. Retire the outcome dials | not started |
+| 8. Delete the distribution fit | not started |
+
+The six sites that now decide: `PursueBall` (ball vs leverage), `CarryTheBall` (downhill vs
+cutback), `FillGap` (hold the gap vs chase), `LastLine` (come downhill vs keep the cushion),
+`CoverMan` (play the ball vs play the man), `LeadBlock` (stay in front vs go find somebody).
+
+### The league, as it stood at the stop
+
+Holdout: band error ~37, ypc ~4.5 (real 4.3), sacks 5.33 against a real 7.0, pressure 39.2
+against 35, completion 69.2 against 65. Defence attributes read instinct +1.70, vision +0.68,
+**discipline -0.56**.
+
+### ⚠️ THE ONE THING TO PICK UP FIRST: THE PASSING GAME HAS NO HARNESS ON THIS PATH
+
+Written up as §9d of the plan, and it is the largest measurement hole in the project.
+
+`realroster_check.run` -- the only pass measurement with real players in it -- drives
+`initiative.resolve`, whose `_coverageJobs` hands every defender a **`Zone`**. So `CoverMan` is
+never constructed on the measured path and neither is its want. **There are two coverage models
+and only one of them has a league behind it.**
+
+⚠️ The run game does not have this problem, which is why it stayed invisible: `resolveRun`
+builds the field, assigns objectives and steps it, so every want on a carry is reachable from
+`realrun_check`. Everything measured in steps 2 and 3 is a running play. That is not a
+coincidence and it is not a coverage choice — it is the only thing that was measurable.
+
+⚠️ **A synthetic probe is not a substitute, and gave a false negative first.** Throwing to a
+fixed point six yards in front of the receiver measured comeback, curl, dig and go as
+byte-identical across three temperaments — the throw was uncatchable in all four, so the
+outcome was a constant and the instrument read zero. Only the slant, the one route broken off
+by the fourth tick, showed anything at all: bold 51% intercepted against disciplined 0%,
+separation 1.56 against 3.95.
+
+### ⚠️ DISCIPLINE'S SIGN IS AN OWNER CALL, AND IT IS PARKED ON PURPOSE
+
+Two entries in the plan (§9c and step 3) record it and both end **"do not tune this sign"**.
+A runner's discipline reads negative because the offence cannot yet punish indiscipline —
+that needs concepts (step 6), which do not exist. Raising `STEER_CUTBACK_PULL` to 2.5 flips
+the defensive reading of discipline from -0.36 to +1.46, and train prefers 0.55 while holdout
+preferred 1.2, so the band signal cannot settle it either. It is a question about how two-way
+the run game should be, not a constant to solve.
+
+### ⚠️ THE RECURRING FAULT, ON ITS FOURTH AND FIFTH APPEARANCE
+
+Section 2 of this file names it: an attribute measures inert because nothing it touches can be
+WRONG, or because it was never connected. Two more this session, both found by building rather
+than by fitting:
+
+- `_pursuers` filtered `d is not a` — an Actor compared against a `Seen`, which is never true,
+  and a viewer IS in his own Picture. **Every pursuer in the league counted himself as his own
+  help** on every leverage decision.
+- `creativity` and `xFactor` never reached a defender in either run harness, so every corner
+  measured with the identical temperament. Same silence that hid the tight end's `blocking`
+  for the life of that file (§3g).
+
+⚠️ And a third of the same family in the objective itself: `CoverMan.desire` was gated under
+`not self.turned`, and `turned` was True on every rep of every route by the time a throw
+landed. The want was correct and almost never asked.
+
+### Deliberately NOT built, so it is not re-litigated
+
+- **`PassBlock` / `ProtectPocket` / `RunBlock` have no want**, and the reason is in §9b: their
+  decision (set and mirror, or strike him at the line) is between two things the block contest
+  cannot tell apart, so building the want means building a new outcome model wearing a
+  personality. `LeadBlock` got one because the cost of both answers is already measured.
+- **A defensive call that sells out on run or pass** — noted in §9b, wants the read layer to be
+  real for everybody first, because selling out is a bet and a bet needs uncertainty.
+
+### Standing traps for whoever picks this up
+
+- ⚠️ **Six `test_field_state` failures are PRE-EXISTING** (`ManCoverageIsLeverage` x2,
+  `ZoneIsAPlaceThatBecomesAPerson` x2, `ARouteBreakCreatesSeparation::testAndHeRecovers`,
+  `TheSecondLevelIsAccountedFor::testPursuitTakesAnAngleRatherThanChasingTheMan`). Verified
+  against a worktree at the previous commit: same six, same assertion values to the decimal.
+  Everything else is green.
+- ⚠️ **`git checkout field_state.py` destroyed uncommitted work twice this session.** Commit
+  before measuring.
+- ⚠️ **Importing `realrun_check` costs ~2 minutes** (it loads the real player pool), so every
+  measurement is a background job. Budget for it.
+- ⚠️ **`str.replace()` fails silently.** Assert the match count on every scripted edit.
+- ⚠️ Determinism is `zlib.crc32`, never `hash` — that is salted per process.
