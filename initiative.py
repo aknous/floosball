@@ -569,9 +569,16 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     """
     rng = rng or _random.Random()
     los = (_fs.GOAL_LINE - float(yardsToEndzone)) if yardsToEndzone is not None else PLAY_LOS
+    # ⚠️ THE DEFENCE'S ATTRIBUTES WERE NEVER REACHING THE FIELD. `align` takes `defAttrs` and
+    # this call never passed it, so every defender in every carry ran at the default 80 --
+    # tackling, power, discipline and instinct alike. The harness has been building those
+    # attributes for ten defenders and throwing them away at the door, which means no defensive
+    # rating has decided anything in the run game, and any measurement of one came back inert
+    # BY CONSTRUCTION. Found while checking whether `instinct` did any work: sharp and dull
+    # defences measured identical to two decimals because they were the same players.
     field = _fs.FieldState(lineOfScrimmage=los, rng=rng).align(
         offenseSpeeds=offense.get('speeds'), defenseSpeeds=defense.get('speeds'),
-        attrs=offense.get('attrs'))
+        attrs=offense.get('attrs'), defAttrs=defense.get('attrs'))
     field.assignRunObjectives(gap=gap, carrier='rb', concept=concept)
 
     rb = field.get('rb')

@@ -1548,6 +1548,47 @@ class Actor:
 # travels -- those are the world, and they read the real actors. Routing a contest through a
 # Picture would make two men resolve the same collision differently, which is not perception,
 # it is a bug with a philosophy.
+# ⚠️ WRONGNESS IS THE PRODUCT. A picture that is merely STALE still tells the truth about a
+# past moment, and a player acting on a true past is only slightly handicapped. What makes
+# `instinct` an attribute rather than a tiebreaker is that two men looking at the same field
+# come away believing different things -- and one of them is more nearly right.
+PICTURE_ERROR_ENABLED = True
+PICTURE_ERROR_YARDS = 0.55       # how far off a poor read is, at the reference distance
+PICTURE_ERROR_REFERENCE = 10.0   # ...and what that distance is
+PICTURE_ERROR_FLOOR = 0.12       # even a brilliant read is not a measurement
+
+
+def readError(viewer, target, at: float) -> Tuple[float, float]:
+    """How wrong this man is about that man, right now.
+
+    ⚠️ DETERMINISTIC PER (VIEWER, TARGET, MOMENT), and that is not tidiness. A picture is asked
+    the same question several times inside one decision -- `interceptSpot` alone reads a mark
+    repeatedly -- and a fresh draw each time would put one player in several places at once
+    while a single defender was deciding. He is wrong in ONE specific way until he looks again.
+
+    ⚠️ AND IT USES `crc32`, NOT `hash`. Python salts `hash` per process, so a replay would not
+    reproduce -- this engine has already shipped that bug once.
+    """
+    if not PICTURE_ERROR_ENABLED:
+        return (0.0, 0.0)
+    skill = max(0.0, min(1.0, (float(getattr(viewer, 'instinct', 80.0)) - 60.0) / 40.0))
+    far = _field.distance((viewer.x, viewer.y), (target.x, target.y))
+    size = (PICTURE_ERROR_FLOOR
+            + PICTURE_ERROR_YARDS * (1.0 - skill) * (far / PICTURE_ERROR_REFERENCE))
+    # ⚠️ THE SEED MUST CARRY THE SITUATION, NOT JUST THE SLOTS. Keyed on slot names and the
+    # clock alone, every linebacker in the league misreads every back the same way on every
+    # snap -- a fixed bias wearing the costume of an error. Two pass-rush suites caught it as a
+    # non-monotonic matchup: the same arbitrary offset applied to all five fronts, so it could
+    # flip one and there was no averaging to wash it out. Where the two men are standing makes
+    # it a property of the moment.
+    seed = (f'{viewer.slot}|{target.slot}|{at:.3f}'
+            f'|{viewer.x:.1f},{viewer.y:.1f}|{target.x:.1f},{target.y:.1f}').encode()
+    h = _crc32(seed)
+    ang = (h % 3600) / 3600.0 * 6.28318530718
+    mag = ((h >> 12) % 1000) / 1000.0 * size
+    return (_m.cos(ang) * mag, _m.sin(ang) * mag)
+
+
 @dataclass
 class Seen:
     """One player as somebody else believes him to be.
@@ -1592,15 +1633,25 @@ class Picture:
     bought nothing.
     """
 
-    __slots__ = ('field', 'viewer', '_seen')
+    __slots__ = ('field', 'viewer', 'at', '_seen')
 
     def __init__(self, field, viewer):
         self.field = field
         self.viewer = viewer
-        self._seen: Dict[str, Optional[Seen]] = {}
+        self.at = field.clock
+        # ⚠️ ONE MOMENT, NOT A MIX. Looking men up lazily meant a picture HELD between decisions
+        # served frozen data for anybody already looked at and FRESH data for anybody asked
+        # about later -- the same player believing two different instants at once. He looks
+        # once, and what he has is what he saw.
+        self._seen: Dict[str, Optional[Seen]] = {
+            k: self._look(v) for k, v in field.actors.items()}
 
     def _look(self, a) -> Seen:
-        return Seen(slot=a.slot, side=a.side, x=a.x, y=a.y, vxs=a.vxs, vys=a.vys,
+        # ⚠️ HE IS NOT WRONG ABOUT HIMSELF. A man knows where his own feet are; putting error on
+        # that would be modelling vertigo, and it would make every objective's own-position
+        # arithmetic noise.
+        ex, ey = (0.0, 0.0) if a is self.viewer else readError(self.viewer, a, self.at)
+        return Seen(slot=a.slot, side=a.side, x=a.x + ex, y=a.y + ey, vxs=a.vxs, vys=a.vys,
                     vx=a.vx, vy=a.vy,
                     engagedWith=a.engagedWith, onTheLine=a.onTheLine,
                     # ⚠️ THE LIVE JOB, NOT THE WRAPPER. A corner inside `ReadRun` is
@@ -1611,10 +1662,7 @@ class Picture:
                     hasBall=(self.field.ballCarrier == a.slot))
 
     def get(self, slot: str) -> Optional[Seen]:
-        if slot not in self._seen:
-            a = self.field.actors.get(slot)
-            self._seen[slot] = None if a is None else self._look(a)
-        return self._seen[slot]
+        return self._seen.get(slot)
 
     def side(self, which: str) -> List[Seen]:
         return [s for s in (self.get(k) for k in self.field.actors) if s and s.side == which]
@@ -4379,7 +4427,10 @@ class FieldState:
                 continue
             a.sinceDecision += step
             if a.heldTarget is None or a.sinceDecision >= a.reaction:
-                a.picture = self.pictureFor(a)
+                # ⚠️ A NEW LOOK, AND HE KEEPS IT UNTIL HE LOOKS AGAIN. Between decisions his
+                # picture is genuinely old -- that is what a reaction time IS, and it is the
+                # difference between deciding less often and deciding on stale information.
+                a.picture = Picture(self, a)
                 a.heldTarget = self._defaultTarget(a, before)
                 a.sinceDecision = 0.0
             t = targets.get(slot) or a.heldTarget

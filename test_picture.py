@@ -26,17 +26,47 @@ def _run(gap='C-right'):
     return f
 
 
-class ThePictureIsTruthfulForNow(unittest.TestCase):
-    """Built truthful on purpose, so the refactor and the behaviour change are separable."""
+class ThePictureIsCloseButNotExact(unittest.TestCase):
+    """⚠️ THIS USED TO ASSERT THE PICTURE WAS EXACTLY TRUE, and it was, on purpose: built
+    truthful first so the refactor and the behaviour change stayed separable. Reading error is
+    now on, so exactness is the wrong claim -- what survives is that he is roughly right, knows
+    who he is looking at, and can see who has the ball."""
 
-    def testItReportsWhatIsThere(self):
+    def testItReportsWhoAndRoughlyWhere(self):
         f = _run()
         pic = FS.Picture(f, f.get('lb'))
         rb = f.get('rb')
         seen = pic.get('rb')
-        self.assertEqual((seen.x, seen.y), (rb.x, rb.y))
         self.assertEqual(seen.slot, 'rb')
         self.assertTrue(seen.hasBall)
+        self.assertLess(FS._field.distance(seen.pos, rb.pos), 2.0,
+                        'he has lost the man entirely, not misread him')
+
+    def testHeIsNeverWrongAboutHimself(self):
+        """A man knows where his own feet are; error there would be vertigo."""
+        f = _run()
+        lb = f.get('lb')
+        seen = FS.Picture(f, lb).get('lb')
+        self.assertEqual((seen.x, seen.y), (lb.x, lb.y))
+
+    def testTheSameLookTwiceAgrees(self):
+        """⚠️ A DECISION ASKS THE SAME QUESTION SEVERAL TIMES -- `interceptSpot` alone reads a
+        mark repeatedly -- and a fresh draw each time would put one player in several places
+        while a single defender was deciding."""
+        f = _run()
+        pic = FS.Picture(f, f.get('lb'))
+        self.assertEqual(pic.get('rb').pos, pic.get('rb').pos)
+        self.assertEqual(FS.Picture(f, f.get('lb')).get('rb').pos, pic.get('rb').pos)
+
+    def testASharperManIsLessWrong(self):
+        f = _run()
+        lb = f.get('lb')
+        rb = f.get('rb')
+        lb.instinct = 100.0
+        sharp = FS._field.distance(FS.Picture(f, lb).get('rb').pos, rb.pos)
+        lb.instinct = 60.0
+        dull = FS._field.distance(FS.Picture(f, lb).get('rb').pos, rb.pos)
+        self.assertLess(sharp, dull, 'instinct is not deciding how wrong he is')
 
     def testEverybodyIsInIt(self):
         f = _run()
