@@ -401,7 +401,7 @@ class PassBlock(Objective):
             # to y=0.4 and back once the back took him. The second level is the back's
             # work; the line stays on the men it lines up against.
             free = [r for r in field.side(DEFENSE)
-                    if isinstance(r.objective, RushPasser)
+                    if isJob(r, 'RushPasser')
                     and r.onTheLine
                     and r.engagedWith in (None, a.slot)]
             if not free:
@@ -464,7 +464,10 @@ class ProtectPocket(Objective):
         # back, and the two swapped places. He then spent the play three to four yards in
         # front of the man he is protecting, which is how a lineman who beats his block
         # walks in behind him. A back knows the drop depth: it is the play call.
-        drop = getattr(qb.objective, 'depth', None)
+        # ⚠️ HE KNOWS THE DROP BECAUSE IT IS THE PLAY, not because he looked at the passer.
+        # This read `qb.objective.depth` -- one player reaching into another's head for a
+        # number that was in the huddle call all along.
+        drop = getattr(getattr(a, 'playCall', None), 'dropDepth', None)
         if drop is not None:
             qx = min(qx, field.los - float(drop))
         spot = (min(qx + self.depth, field.los - 0.3), qy)
@@ -487,7 +490,7 @@ class ProtectPocket(Objective):
         # A back in protection sets in the pocket and takes on whoever ARRIVES; going out
         # to find them is how the pocket gets a hole in it.
         free = [r for r in field.side(DEFENSE)
-                if isinstance(r.objective, RushPasser) and r.engagedWith is None
+                if isJob(r, 'RushPasser') and r.engagedWith is None
                 and r.x <= field.los + PENETRATION_DEPTH]
         if not free:
             return spot
@@ -561,7 +564,7 @@ class RushPasser(Objective):
         # Bodies that can obstruct: anyone blocking, and anyone already tied up in a block.
         blockers = [b for b in field.actors.values()
                     if b.slot != a.slot and b.side == OFFENSE
-                    and (isinstance(b.objective, (PassBlock, ProtectPocket))
+                    and (isJob(b, 'PassBlock', 'ProtectPocket')
                          or b.engagedWith is not None)]
         if not blockers:
             return (qx, qy)
@@ -779,7 +782,7 @@ class DeepHelp(Objective):
         if chase is not None:
             return chase
         threats = [t for t in field.side(OFFENSE)
-                   if isinstance(t.objective, RunRoute)]
+                   if isJob(t, 'RunRoute')]
         want = field.los + self.depth
         if not threats:
             return (want, 0.0)
@@ -901,6 +904,27 @@ def liveObjective(a):
     return getattr(o, 'run', None) or o if isinstance(o, ReadRun) else o
 
 
+def isJob(seen, *names) -> bool:
+    """Does this man appear to be doing one of these jobs?
+
+    ⚠️ A NAME, NOT A CLASS. What a watcher perceives is behaviour -- a man in a stance, a man
+    running at the passer -- and behaviour is exactly what a fake corrupts. Comparing classes
+    would mean reading the real objective off the real actor, which is the clairvoyance being
+    removed.
+    """
+    if seen is None:
+        return False
+    # ⚠️ IT ANSWERS FOR A `Seen` OR A REAL ACTOR. Contests run on real actors and decisions on
+    # perceived ones, and both legitimately ask what a man is doing -- `pocketRead` is a contest
+    # and broke the moment this assumed a `Seen`. Deriving the name from the live objective is
+    # the same answer either way, which is what makes one test usable on both sides of the line.
+    job = getattr(seen, 'job', None)
+    if job is None:
+        obj = liveObjective(seen)
+        job = type(obj).__name__ if obj is not None else ''
+    return job in names
+
+
 def seenBy(a, field, slot):
     """What `a` believes about `slot` -- his Picture if he has one, the truth if he does not.
 
@@ -921,7 +945,10 @@ def _pursuers(field, a):
     """Everyone else on his side actually chasing the ball."""
     return [d for d in field.side(a.side)
             if d is not a and d.engagedWith is None
-            and isinstance(liveObjective(d), (PursueBall, LastLine, Contain))]
+            # ⚠️ BY JOB NAME, because these come out of a Picture now. `Seen.job` already
+            # reports the LIVE job, so the wrapper problem `liveObjective` exists to solve is
+            # handled at the moment of looking rather than at the moment of asking.
+            and isJob(d, 'PursueBall', 'LastLine', 'Contain')]
 
 
 def pursuitLeverage(field, a, mark, p):
@@ -946,14 +973,18 @@ def pursuitLeverage(field, a, mark, p):
     # deliberately carries no ratings -- a defender does not perceive a number, he perceives a
     # man somewhere doing something. How FAST that man is comes off the scouting report, so it
     # is looked up on the real actor rather than believed.
-    markSpeed = getattr(mark, 'speed', None)
-    if markSpeed is None:
-        real = field.actors.get(getattr(mark, 'slot', '') or '')
-        markSpeed = real.speed if real is not None else 80.0
+    # ⚠️ ASK FOR THE RATING RATHER THAN REACHING FOR IT. `Picture.actors` returns `Seen`, so
+    # the old fallback -- look the real man up and read `.speed` -- now finds another `Seen` and
+    # fails. That failure is the boundary working: a rating has to be requested.
+    markSpeed = (field.rating(mark.slot, 'speed') if hasattr(field, 'rating')
+                 else getattr(mark, 'speed', 80.0))
 
     def when(d):
-        t = _field.interceptTime((d.x, d.y), d.speed, (mx, my), (hx * n, hy * n), markSpeed)
-        return t if t is not None else _field.distance(d.pos, (mx, my)) / max(1.0, d.speed * 0.1)
+        # ⚠️ HIS RIVALS' SPEED IS A SCOUTING FACT TOO. He is judging whether a team-mate beats
+        # him to a spot, which needs how fast that team-mate is -- known, not perceived.
+        sp = field.rating(d.slot, 'speed') if hasattr(field, 'rating') else d.speed
+        t = _field.interceptTime((d.x, d.y), sp, (mx, my), (hx * n, hy * n), markSpeed)
+        return t if t is not None else _field.distance(d.pos, (mx, my)) / max(1.0, sp * 0.1)
 
     mine, mineWhen = side(a), when(a)
     others = _pursuers(field, a)
@@ -1530,11 +1561,18 @@ class Seen:
     y: float
     vxs: float
     vys: float
-    engagedWith: Optional[str]
-    onTheLine: bool
-    unblocked: bool
-    job: str                       # what he APPEARS to be doing -- where a lie will live
-    hasBall: bool
+    # ⚠️ PER-SLICE VELOCITY TOO, because several decisions anticipate a man a slice ahead. It is
+    # the same motion expressed in the engine's step rather than in seconds; a watcher perceives
+    # movement, not the timestep it was sampled at, so both are here rather than making callers
+    # convert and get it wrong -- this file has already shipped `vx`, `vxs` and `vxs *
+    # ROUND_SECONDS` as three spellings of one idea.
+    vx: float = 0.0
+    vy: float = 0.0
+    engagedWith: Optional[str] = None
+    onTheLine: bool = False
+    unblocked: bool = False
+    job: str = ''                  # what he APPEARS to be doing -- where a lie will live
+    hasBall: bool = False
 
     @property
     def pos(self) -> Tuple[float, float]:
@@ -1563,8 +1601,13 @@ class Picture:
 
     def _look(self, a) -> Seen:
         return Seen(slot=a.slot, side=a.side, x=a.x, y=a.y, vxs=a.vxs, vys=a.vys,
+                    vx=a.vx, vy=a.vy,
                     engagedWith=a.engagedWith, onTheLine=a.onTheLine,
-                    unblocked=a.unblocked, job=type(a.objective).__name__ if a.objective else '',
+                    # ⚠️ THE LIVE JOB, NOT THE WRAPPER. A corner inside `ReadRun` is
+                    # covering or pursuing; 'ReadRun' is not a thing anybody can watch him
+                    # do, and reporting it would hide him from every job test on the field.
+                    unblocked=a.unblocked,
+                    job=type(liveObjective(a)).__name__ if a.objective else '',
                     hasBall=(self.field.ballCarrier == a.slot))
 
     def get(self, slot: str) -> Optional[Seen]:
@@ -1582,6 +1625,53 @@ class Picture:
     def carrier(self) -> Optional[Seen]:
         who = self.field.ballCarrier
         return self.get(who) if who else None
+
+    # ── world facts, which everybody knows ──────────────────────────────────
+    # ⚠️ THE LINE OF SCRIMMAGE IS NOT A PERCEPTION. Neither is the clock or where the sideline
+    # is: every player knows those, and modelling doubt about them would be modelling amnesia.
+    # What is perceived is where the other twenty MEN are and what they are doing.
+    @property
+    def los(self):
+        return self.field.los
+
+    @property
+    def tick(self):
+        return self.field.tick
+
+    @property
+    def clock(self):
+        return self.field.clock
+
+    @property
+    def ball(self):
+        return self.field.ball
+
+    @property
+    def ballCarrier(self):
+        return self.field.ballCarrier
+
+    @property
+    def actors(self) -> Dict[str, Seen]:
+        return {k: self.get(k) for k in self.field.actors}
+
+    def rating(self, slot: str, name: str, default: float = 80.0) -> float:
+        """A number off the scouting report.
+
+        ⚠️ EXPLICIT ON PURPOSE. `Seen` carries no ratings, so a decision that wants one has to
+        ASK -- which makes "he knows #22 is fast" a visible, deliberate act rather than
+        something that leaks in because the real actor happened to be reachable.
+        """
+        a = self.field.actors.get(slot)
+        return float(getattr(a, name, default)) if a is not None else default
+
+    def real(self, slot: str):
+        """The actual actor. ⚠️ FOR CONTESTS AND MUTATION ONLY, NEVER FOR A DECISION.
+
+        Resolving a block, a tackle or a ball flight is the WORLD happening, and the world does
+        not consult anybody's opinion -- two men must resolve the same collision identically.
+        Anything reading this to decide where to GO has defeated the point of the class.
+        """
+        return self.field.actors.get(slot)
 
 
 @dataclass
@@ -1966,7 +2056,7 @@ def pocketRead(field, qb, rng=None):
     import math as _m
     best = None
     for d in field.side(DEFENSE):
-        if d.engagedWith is not None or not isinstance(d.objective, RushPasser):
+        if d.engagedWith is not None or not isJob(d, 'RushPasser'):
             continue
         dx, dy = qb.x - d.x, qb.y - d.y
         gap = _m.hypot(dx, dy)
@@ -2016,11 +2106,11 @@ def unclaimedThreat(field, blocker):
     best, bestD = None, None
     mates = [m for m in field.side(blocker.side)
              if m is not blocker and m.engagedWith is None
-             and isinstance(m.objective, (RunBlock, PassBlock, LeadBlock, ProtectPocket))]
+             and isJob(m, 'RunBlock', 'PassBlock', 'LeadBlock', 'ProtectPocket')]
     for d in field.side(DEFENSE):
         if d.engagedWith is not None:
             continue
-        if not isinstance(d.objective, (RushPasser, FillGap, PursueBall, Contain)):
+        if not isJob(d, 'RushPasser', 'FillGap', 'PursueBall', 'Contain'):
             continue
         dist = _field.distance(blocker.pos, d.pos)
         if dist > BLOCK_SEARCH_YARDS:
@@ -2948,7 +3038,7 @@ def leadBlockBonus(field, carrier, laneY: float) -> float:
     """
     best = 0.0
     for b in field.side(OFFENSE):
-        if b is carrier or not isinstance(b.objective, (LeadBlock, RunBlock)):
+        if b is carrier or not isJob(b, 'LeadBlock', 'RunBlock'):
             continue
         if b.x < carrier.x - 1.0:            # behind the ball: he is not leading anybody
             continue
@@ -2983,7 +3073,11 @@ def steerCarrier(field, carrier, calledGapY=None):
     for d in field.side(DEFENSE):
         if d.engagedWith is not None:
             continue
-        threats.append((d.x, d.y, _field.yardsPerRound(d.speed) / _field.ROUND_SECONDS * horizon))
+        # ⚠️ HOW FAST THAT MAN IS COMES OFF THE SCOUTING REPORT, not off his body. `Seen`
+        # carries no ratings, so the carrier ASKS -- which is a back who knows the corner
+        # over there is quick, and does not know exactly where he is.
+        sp = field.rating(d.slot, 'speed') if hasattr(field, 'rating') else d.speed
+        threats.append((d.x, d.y, _field.yardsPerRound(sp) / _field.ROUND_SECONDS * horizon))
 
     cx, cy = carrier.x, carrier.y
     hx, hy = (carrier.vx, carrier.vy)
@@ -3104,30 +3198,38 @@ LEAD_TAKE_RADIUS = 4.5           # how close a man has to be to his path before 
 LEAD_BLOCK_OFF_WEIGHT = 1.6      # yards off the path are worth this many yards up it
 
 
-def carrierHeading(field, carrier):
-    """Where the ball is actually going, as a unit vector.
+def carrierHeading(pic, carrier, call=None):
+    """Where the ball is going, as a unit vector.
 
     ⚠️ A LEAD BLOCKER LEADS THE RUNNER, so the only thing that defines "in the way" is the
     runner's own path -- and on a sweep that path is nothing like the called gap. Reading it
-    off the carrier's OBJECTIVE rather than off his velocity is what makes it usable at the
-    snap, when he has barely moved and his velocity says nothing about where he is headed.
+    off the CALL rather than off his velocity is what makes it usable at the snap, when he has
+    barely moved and his velocity says nothing about where he is headed.
+
+    ⚠️ AND IT COMES FROM THE BLOCKER'S OWN SCRIPT, NOT FROM THE CARRIER'S HEAD. This used to
+    read `carrier.objective` -- one player reaching into another to find out where he meant to
+    go. A blocker knows where the ball is going because HE WAS IN THE HUDDLE; that is what a
+    play call IS. A defender has no call to read, so he falls back to the carrier's motion,
+    which is exactly the asymmetry the whole design rests on.
     """
-    obj = carrier.objective
     aim = (carrier.x + 10.0, carrier.y)
-    if isinstance(obj, CarryTheBall):
-        if obj.concept == 'sweep' and not obj.turnedUp:
-            sgn = 1.0 if GAPS.get(obj.gap, 0.0) >= 0.0 else -1.0
-            aim = (field.los + SWEEP_AIM_DEPTH, sgn * SWEEP_AIM_WIDTH)
+    if call is not None and getattr(call, 'kind', None) == 'run':
+        gapY = GAPS.get(call.gap, 0.0)
+        if call.concept == 'sweep' and abs(carrier.y) < SWEEP_AIM_WIDTH - 1.0:
+            sgn = 1.0 if gapY >= 0.0 else -1.0
+            aim = (pic.los + SWEEP_AIM_DEPTH, sgn * SWEEP_AIM_WIDTH)
         else:
-            aim = (carrier.x + 10.0, GAPS.get(obj.gap, carrier.y))
+            aim = (carrier.x + 10.0, gapY)
+    elif abs(carrier.vxs) + abs(carrier.vys) > 0.5:
+        aim = (carrier.x + carrier.vxs, carrier.y + carrier.vys)
     dx, dy = aim[0] - carrier.x, aim[1] - carrier.y
     n = _m.hypot(dx, dy)
     return (dx / n, dy / n) if n > 1e-6 else (1.0, 0.0)
 
 
-def inTheWay(field, carrier, r):
+def inTheWay(field, carrier, r, call=None):
     """(how far up the path he stands, how far off it) -- or None if he is not on it."""
-    hx, hy = carrierHeading(field, carrier)
+    hx, hy = carrierHeading(field, carrier, call)
     ax, ay = r.x - carrier.x, r.y - carrier.y
     along = ax * hx + ay * hy
     off = abs(-ax * hy + ay * hx)
@@ -3198,7 +3300,7 @@ class LeadBlock(Objective):
                 step = BODY_RADIUS * 1.3
                 return (d.x + vx / n * step, d.y + vy / n * step) if n > 1e-6 else (d.x, d.y)
         if carrier is not None and carrier is not a:
-            hx, hy = carrierHeading(field, carrier)
+            hx, hy = carrierHeading(field, carrier, getattr(a, 'playCall', None))
             spot = (carrier.x + hx * LEAD_AHEAD_YARDS, carrier.y + hy * LEAD_AHEAD_YARDS)
             near = None
             bestD = LEAD_TAKE_RADIUS
@@ -4778,13 +4880,19 @@ class FieldState:
 
     def _defaultTarget(self, a: Actor, before=None) -> Optional[Tuple[float, float]]:
         """Where he goes if nobody said otherwise."""
-        at = (lambda s: before[s]) if before else (lambda s: self.actors[s].pos)
+        # ⚠️ A DECISION IS HANDED A PICTURE, NOT THE FIELD. `Picture.get` returns a `Seen` --
+        # no ratings, no methods, nothing to mutate -- so an objective that reaches for the
+        # truth to decide where to go fails loudly instead of quietly reading something nobody
+        # could know. The world stays reachable for CONTESTS through `pic.real()`, which says
+        # what it is doing in its name.
+        pic = a.picture if a.picture is not None else self.pictureFor(a)
+        at = (lambda s: before[s]) if before else (lambda s: pic.get(s).pos)
         # ⚠️ THE OBJECTIVE OUTRANKS EVERYTHING BELOW, INCLUDING THE CARRIER RULE. That
         # rule reads "anyone holding the ball runs at the goal line", which is right for a
         # ball carrier and catastrophic for a quarterback in a dropback — `align()` hands
         # him the ball, so he matched it on every snap and sprinted 20 yards downfield.
         if a.objective is not None:
-            return a.objective.target(a, self, at)
+            return a.objective.target(a, pic, at)
         if isinstance(a.assignment, Zone):
             # ⚠️ THE ZONE BECOMES A MAN once somebody is in it. Until then he plays the spot.
             threats = [t for t in self.side(OFFENSE) if a.assignment.contains(at(t.slot))]

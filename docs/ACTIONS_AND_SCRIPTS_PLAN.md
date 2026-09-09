@@ -232,6 +232,21 @@ only harmful as an objective.
 
 ---
 
+## 9b. Ideas noted, not built
+
+**A defensive call can SELL OUT on run or pass** (owner, 2026-09-09): guess right and it is an
+advantage, guess wrong and it is a disadvantage. `DefenseCall` already has `front` and the
+named-and-deletable `expects`, so the shape is there -- a call would bias every defender's
+`ReadStance` and his read TIME rather than handing him the answer. ⚠️ It only means anything
+once the read layer is real for everybody, because selling out is a bet, and a bet needs
+something to be uncertain. Build it after step 1, not during.
+
+**Discipline decides how faithfully the script is executed.** `offenseJob`/`defenseJob` already
+receive the actor, so the seam exists; nothing reads an attribute there yet. This is step 3 and
+it is where a player stops being a position and starts being a person.
+
+---
+
 ## 10. Carried over, still open
 
 - 4-7 heavy (41% against a real 30), 7-15 light (10% against 18): the middle is a yard short.

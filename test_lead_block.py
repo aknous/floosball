@@ -116,12 +116,20 @@ class TheBlockerGetsBetweenHisManAndTheBall(unittest.TestCase):
         self.assertGreater(blocked, 12, f'the force defender was blocked on only {blocked}/25')
 
     def testInTheWayIsAboutThePathNotAPoint(self):
+        """⚠️ THE PATH COMES FROM THE CALL, NOT FROM THE CARRIER'S HEAD. `carrierHeading` used
+        to read the carrier's OBJECTIVE to learn the concept -- one player reaching into another
+        to find out where he meant to go. A blocker knows because he was in the huddle, so the
+        call is passed in; without it the heading falls back to motion, which at the snap is
+        nothing, and every defender correctly reads as not-in-the-way."""
         f = self._sweep()
         rb = f.get('rb')
+        call = f.get('te').playCall
         # the corner the sweep is running at is on the path; the backside corner is not
-        self.assertIsNotNone(FS.inTheWay(f, rb, f.get('cb2')))
-        self.assertIsNone(FS.inTheWay(f, rb, f.get('cb1')),
+        self.assertIsNotNone(FS.inTheWay(f, rb, f.get('cb2'), call))
+        self.assertIsNone(FS.inTheWay(f, rb, f.get('cb1'), call),
                           'the backside corner is not in the way of a play going the other way')
+        self.assertIsNone(FS.inTheWay(f, rb, f.get('cb2')),
+                          'with no call and no motion, nobody should read as being in the way')
 
 
 class ACornerHasToGuess(unittest.TestCase):
