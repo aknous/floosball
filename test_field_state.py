@@ -406,29 +406,39 @@ class TheSecondLevelIsAccountedFor(unittest.TestCase):
         f.assignRunObjectives(gap=gap, carrier='rb')
         return f
 
-    def testTheNearestBlockerTakesTheThreatNearestTheHole(self):
-        """⚠️ Assigned one man at a time in whatever order the actors were stored in, the
-        receiver split EIGHTEEN YARDS WIDE claimed the linebacker on every snap while the
-        tight end, nine yards nearer, climbed to a corner. Measured, the linebacker was then
-        unblocked on 400 of 400 carries and made 60% of every tackle in the league."""
-        f = self._run()
-        FS.assignLeadBlocks(f)
-        picks = {s: a.objective.committed for s, a in f.actors.items()
-                 if isinstance(a.objective, FS.LeadBlock)}
-        self.assertEqual(picks.get('te'), 'lb',
-                         f'the man who can reach the backer is not on him: {picks}')
-        self.assertNotIn('lb', [v for k, v in picks.items() if k != 'te'],
-                         'two blockers are climbing to the same linebacker')
+    def testBlockersDoNotAllClimbToTheSameMan(self):
+        """⚠️ THE CLAIM SURVIVED ITS IMPLEMENTATION. This used to call `assignLeadBlocks`, a
+        coordinator that assigned the whole unit at once, and it was written because greedy
+        per-blocker choice put the tight end AND both receivers on the linebacker -- three men
+        doing one job while the safety and both corners ran free.
 
-    def testNobodyIsAssignedTwice(self):
-        """⚠️ Every lead blocker picking the threat nearest the hole put the tight end AND
-        both receivers on the linebacker, which is three men doing one job while the safety
-        and both corners ran free."""
+        That coordinator is deleted (measured at **0 calls over 240 carries**, dead since
+        blockers began choosing for themselves, and the one thing stopping objectives deciding
+        off a `Picture`). So the property is asserted where it actually lives now: run the play
+        and look at who ends up on whom.
+        """
+        # ⚠️ EIGHT TICKS, NOT FIVE. On a bare synthetic field the first lead block does not
+        # form until tick 8 -- there are no real attributes and nobody starts inside a take
+        # radius. At five this passed vacuously with nobody engaged at all.
         f = self._run()
-        FS.assignLeadBlocks(f)
-        taken = [a.objective.committed for a in f.actors.values()
-                 if isinstance(a.objective, FS.LeadBlock) and a.objective.committed]
-        self.assertEqual(len(taken), len(set(taken)), f'a threat is double-teamed: {taken}')
+        for _ in range(8):
+            f.advance()
+        on = {s: a.engagedWith for s, a in f.actors.items()
+              if isinstance(a.objective, FS.LeadBlock) and a.engagedWith}
+        self.assertTrue(on, 'no lead blocker engaged anybody at all')
+        self.assertEqual(len(on.values()), len(set(on.values())),
+                         f'blockers are stacked on one man: {on}')
+
+    def testTheReceiversTakeTheCornersAndTheTightEndWorksInside(self):
+        """A receiver split eighteen yards wide has no business climbing to a linebacker."""
+        f = self._run()
+        for _ in range(8):
+            f.advance()
+        for wr, cb in (('wr1', 'cb1'), ('wr2', 'cb2')):
+            got = f.get(wr).engagedWith
+            self.assertIn(got, (None, cb), f'{wr} went hunting: he is on {got}')
+        te = f.get('te').engagedWith
+        self.assertNotIn(te, ('cb1', 'cb2'), 'the tight end crossed the formation to a corner')
 
     def testPursuitTakesAnAngleRatherThanChasingTheMan(self):
         """⚠️ Running at where he IS closes at the difference of speeds, so a defender behind

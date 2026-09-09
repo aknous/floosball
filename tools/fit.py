@@ -143,8 +143,13 @@ RUN_PARAMS = [
     (FS, 'CONTEST_RADIUS',          1.20, 4.00),
     (FS, 'TRAFFIC_SLOWEST',         0.25, 0.95),
     (FS, 'TRAFFIC_REACH',           2.00, 9.00),
-    (FS, 'DAYLIGHT_DEVIATION_COST', 0.15, 1.40),
-    (FS, 'DAYLIGHT_CORRIDOR',       0.80, 2.60),
+    # ⚠️ `DAYLIGHT_DEVIATION_COST` AND `DAYLIGHT_CORRIDOR` WERE FITTED KNOBS THAT CHANGED
+    # NOTHING. The first fed only `daylightLane`, which had no callers and is now deleted; the
+    # second feeds `laneClearance`, which survives only as a DISPLAY metric for the viewer. The
+    # fitter has been spending evaluations tuning a number that reaches no outcome -- which is
+    # the same silent-default family as a dataclass default, and exactly what `_checkSettable`
+    # exists to catch. It cannot see this one, because the constant IS read, just not by
+    # anything that matters.
     (FS, 'DRIVE_YARDS_PER_TICK',    0.40, 2.20),
     # the steering model -- how hard he trades straight-line progress for a cleaner way
     (FS, 'STEER_DANGER_CUTOFF',     0.40, 0.99),

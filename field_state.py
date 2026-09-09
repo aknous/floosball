@@ -2900,10 +2900,8 @@ class RunBlock(Objective):
 
 
 
-DAYLIGHT_LANES = (-3.2, -1.6, 0.0, 1.6, 3.2)   # cuts he can consider, relative to himself
 DAYLIGHT_CORRIDOR = 2.392                        # how wide a lane is when asking who is in it
 DAYLIGHT_REACH = 12.0                          # how far ahead he bothers looking
-DAYLIGHT_DEVIATION_COST = 1.034                 # yards of clearance a yard of cut has to buy
 TRAFFIC_SLOWEST = 0.456                         # share of his stride left with a man in his face
 TRAFFIC_REACH = 3.177                            # how close a body has to be to cost him speed
 
@@ -2960,57 +2958,6 @@ def leadBlockBonus(field, carrier, laneY: float) -> float:
     return best
 
 
-# ⚠️ DEAD CODE, AND IT LOOKS EXACTLY LIKE THE LIVE READ. `daylightLane` has NO CALLERS -- the
-# carrier's lane comes from `bestGap`/`gapCongestion` -- so `DAYLIGHT_LANES`, `DAYLIGHT_REACH`
-# and `DAYLIGHT_DEVIATION_COST` decide nothing, which is the measured "daylight constants are
-# inert" finding written down. A follow-your-blocker term was added here first and measured
-# byte-identical, because nothing runs it. Delete it or wire it; do not tune it.
-def daylightLane(field, carrier, calledGap: str = '') -> float:
-    """The lane he cuts to, and how well he sees it.
-
-    ⚠️ VISION IS WHAT HE EXPRESSES HERE. A back with instinct sees the lane that is actually
-    clearest; one without takes the one he was given and hopes. That is the attribute doing
-    work in the geometry rather than in a dice roll -- and it is why two backs behind the
-    same line get different days.
-
-    ⚠️ AND THE CUT HAS A PRICE. Without one he slides to whichever lane is momentarily
-    widest and never runs north, which is not a running back, it is a man avoiding contact.
-    Clearance has to BUY the deviation.
-    """
-    home = GAPS.get(calledGap, carrier.y)
-    sight = max(0.0, min(1.0, (float(getattr(carrier, 'vision', 80.0)) - 60.0) / 40.0))
-    best, bestScore = home, -1e9
-    for off in DAYLIGHT_LANES:
-        laneY = carrier.y + off
-        if abs(laneY) > FIELD_HALF_WIDTH - 2.0:
-            continue
-        clear = laneClearance(field, carrier, laneY)
-        score = clear - DAYLIGHT_DEVIATION_COST * abs(off)
-        if score > bestScore:
-            best, bestScore = laneY, score
-    # A poor reader keeps drifting back toward the lane the play called; a good one trusts
-    # what he sees. Nobody is fully one or the other.
-    return best * (0.45 + 0.55 * sight) + home * (0.55 - 0.55 * sight)
-
-
-# ── steering: he is trying to gain yards, not to run in a straight line ──────
-# ⚠️ THE CARRIER PICKED A CORRIDOR AND RAN INTO WHATEVER WAS IN IT. `daylightLane` chose one of
-# five discrete offsets within +/-3.2 yards and aimed twelve yards downfield through it -- which
-# is choosing a LANE, not avoiding a MAN. Measured against real tracking, a ball carrier travels
-# a median 8.5 yards laterally before he is even five yards past the line; this engine's MAXIMUM
-# over 1,800 carries was 7.2, with a p50 of 1.8. He was not avoiding anybody.
-#
-# ⚠️ THIS IS CONTEXT STEERING (Fray, Game AI Pro 2), AND THE ARBITRATION IS THE POINT. Summing
-# "avoid left" and "avoid right" averages to "run straight into him" -- the documented failure
-# mode of every force-summing steering model, and the one this design was walking into. So
-# danger MASKS directions rather than pulling on them, and among what survives he takes the most
-# downfield. When two pressures disagree he picks a THIRD direction neither objected to, which
-# is what a cutback is.
-#
-# ⚠️ DANGER IS AN INTERCEPT QUESTION, NOT A DISTANCE ONE. "Can he be at my destination when I
-# get there" accounts for his speed and his angle for free, which is the same insight that fixed
-# `PursueBall`; a plain distance falloff would rate a slow defender in front of you as safe as a
-# fast one to the side.
 STEER_BINS = 16                  # candidate directions
 STEER_LOOKAHEAD = 1.425            # seconds of intent he steers on
 STEER_DANGER_MARGIN = 2.6        # yards of a defender's spare closing that makes a way shut
@@ -3191,93 +3138,6 @@ def inTheWay(field, carrier, r):
 
 # Who a receiver walls off on a run: the man covering him, which is the coverage map's pairing.
 _STALK_BY_RECEIVER = {'wr1': 'cb1', 'wr2': 'cb2'}
-
-
-def assignLeadBlocks(field):
-    """Who climbs to whom, decided for the whole unit at once.
-
-    ⚠️ ONE MAN AT A TIME IS A DICE ROLL WEARING A POSITION, and this is the same greedy
-    fault `_pairTheLine` already fixed for the front. Each lead blocker took the threat
-    nearest the HOLE, which is the right football question, but he took it in whatever order
-    the actors happened to be stored in -- so the first blocker asked claimed the most
-    dangerous man whether or not he could ever reach him.
-
-    ⚠️ MEASURED, THAT PUT THE RECEIVER SPLIT EIGHTEEN YARDS WIDE ON THE LINEBACKER ON EVERY
-    SNAP while the tight end, who is nine yards nearer, climbed to a corner. The linebacker
-    was then unblocked on 400 of 400 carries and made 60% of every tackle in the league at
-    a mean depth of two feet -- the exact symptom `LeadBlock` was written to remove, arriving
-    by a different route.
-
-    ⚠️ THE THREAT ORDER IS THE FOOTBALL FACT AND THE BLOCKER ORDER IS NOT. So the sort is on
-    the DEFENDERS -- nearest the hole is most urgent -- and each in turn takes the blocker
-    who can actually get to him. A blocker with a live assignment keeps it: re-picking every
-    tick is not a decision, it is a drift, and the same lesson is written into the back's
-    own read one class down.
-    """
-    blockers = [a for a in field.side(OFFENSE) if isinstance(a.objective, LeadBlock)]
-    if not blockers:
-        return
-    # ⚠️ HE RE-READS WHEN THE MAN HE PICKED IS NO LONGER IN THE WAY (owner, 2026-09-08: *"the
-    # tight end should lead the runner and block the first unblocked defender that is in the
-    # way"*). Committing once and holding is right for avoiding a blocker who oscillates, and
-    # wrong the moment the play develops past the man he chose: on a sweep the assignment was
-    # made at tick 1 with the back still in the backfield, so the linebacker WAS the nearest
-    # threat, and the tight end held that block for the whole play while the corner setting the
-    # edge ran free. Measured, the TE blocked the LB on 292 of 300 sweeps and the corner made
-    # 272 of the 300 tackles. Being passed by the ball ends the assignment; being engaged by
-    # somebody else always did.
-    carrier = field.get(field.ballCarrier) if field.ballCarrier else None
-    taken, needy = set(), []
-    for b in blockers:
-        d = field.get(b.objective.committed) if b.objective.committed else None
-        stale = (BLOCK_AS_IMPEDIMENT and d is not None and carrier is not None
-                 and d is not carrier and inTheWay(field, carrier, d) is None)
-        if d is not None and d.engagedWith in (None, b.slot) and not stale:
-            taken.add(d.slot)
-        else:
-            b.objective.committed = None
-            needy.append(b)
-    if not needy:
-        return
-    # ⚠️ THE HOLE MOVES WITH THE BALL, AND ON A SWEEP IT MOVES FIFTEEN YARDS. Sorting threats
-    # by distance to a FIXED point sends the lead blocker to the perimeter on the snap, where
-    # he blocks the man nearest a spot the ball has not reached and will not reach for two
-    # seconds -- he arrives alone, engages nobody useful, and the carrier runs up behind him
-    # unescorted. A lead blocker leads the BALL: the most urgent threat is the one nearest
-    # where the carrier is headed, which is a fact about the carrier, not about the call.
-    mine = {b.slot for b in needy}
-    live = [r for r in field.side(DEFENSE)
-            if not r.onTheLine and r.slot not in taken
-            and (r.engagedWith is None or r.engagedWith in mine)]
-    # ⚠️ FIRST IN THE WAY OF THE BALL, not nearest to a fixed hole. The hole is a point and a
-    # sweep is a path: ranked against a point at the called gap the linebacker beat the corner
-    # by half a yard, and the corner is the man the play actually has to get past.
-    if carrier is not None and BLOCK_AS_IMPEDIMENT:
-        ranked = []
-        for r in live:
-            w = inTheWay(field, carrier, r)
-            if w is not None:
-                ranked.append((w, r))
-        # ⚠️ HOW FAR UP THE PATH AND HOW FAR OFF IT, NOT JUST HOW FAR UP. Sorting on the tuple
-        # made `along` dominate and `off` a mere tiebreak, so the nearest man ahead won whatever
-        # side of the ball he stood on -- measured, the tight end took the LINEBACKER on 300 of
-        # 300 carries, and on left-side runs the linebacker aligns right, so his man was on the
-        # opposite side of the ball from the called gap on HALF of them. Reported as the tight
-        # end going a completely different direction through the line from the runner.
-        threats = [r for _w, r in sorted(ranked,
-                   key=lambda x: x[0][0] + x[0][1] * LEAD_BLOCK_OFF_WEIGHT)]
-    else:
-        hole = (field.los + 2.0, needy[0].objective.gapY)
-        threats = sorted(live, key=lambda r: _field.distance(r.pos, hole))
-    free = list(needy)
-    for r in threats:
-        if not free:
-            break
-        b = min(free, key=lambda x: _field.distance(x.pos, r.pos))
-        free.remove(b)
-        b.objective.committed = r.slot
-
-
 @dataclass
 class LeadBlock(Objective):
     """Block the second level: whoever is coming to fill, not who is on the line.
@@ -3289,8 +3149,12 @@ class LeadBlock(Objective):
     tight end and the receivers are the men who are free to take him, which is what they do
     on a real running play.
 
-    ⚠️ WHO TAKES WHOM IS DECIDED FOR THE UNIT, NOT BY WHOEVER ASKS FIRST -- see
-    `assignLeadBlocks`, which is where that went wrong and what it cost.
+    ⚠️ HE PICKS HIS OWN MAN. This used to be decided FOR THE UNIT by `assignLeadBlocks`, a
+    coordinator that reached into other players and set their assignments -- which is not
+    something one man can do to another, and which measured **0 calls over 240 carries** by the
+    time it was deleted: the lead blocker had already started choosing for himself. It was also
+    the one thing stopping objectives deciding off a `Picture`, since a decision must not mutate
+    anybody else.
     """
     gapY: float = 0.0
     committed: Optional[str] = None
@@ -3348,10 +3212,7 @@ class LeadBlock(Objective):
         else:
             d = field.get(self.committed) if self.committed else None
             if d is None or d.engagedWith not in (None, a.slot):
-                assignLeadBlocks(field)
-                d = field.get(self.committed) if self.committed else None
-                if d is None:
-                    return (field.los + 3.0, a.y)
+                return (field.los + 3.0, a.y)
         # ⚠️ HE LEADS HIS MAN. Targeting the frozen snapshot chases where the defender WAS,
         # and a second-level defender is himself moving to the ball -- so the blocker closes
         # and never arrives. Measured, the tight end went 9.18 yards to 3.60 and stalled
