@@ -48,11 +48,15 @@ def capture(name, concept, defense, offense, depth=5.0, seed=3):
             # The ball covers 12-18 yards in a tick against a body a yard wide, so per-frame
             # positions are a teleport, not an arc. The trajectory is fixed the moment it is
             # thrown, so it is emitted once and the page draws it as a line.
-            if not frames or not any(fr.get('arc') for fr in frames):
-                ball['arc'] = [[round(f.ball.posAt(f.ball.total * i / 48.0)[0] - los, 2),
-                                round(f.ball.posAt(f.ball.total * i / 48.0)[1], 2),
-                                round(f.ball.posAt(f.ball.total * i / 48.0)[2], 2)]
-                               for i in range(49)]
+            # ⚠️ ONCE PER PLAY, AND THE FIRST VERSION OF THIS DID IT ON EVERY FRAME. The guard
+            # looked for `arc` on the FRAME while it is stored on the frame's BALL, so it was
+            # always true -- and each point called `posAt` three times, so a play cost 147
+            # solves per ball-frame instead of 49 once. The export hung.
+            already = any(fr.get('ball') and fr['ball'].get('arc') for fr in frames)
+            if not already:
+                ball['arc'] = [[round(q[0] - los, 2), round(q[1], 2), round(q[2], 2)]
+                               for q in (f.ball.posAt(f.ball.total * i / 48.0)
+                                         for i in range(49))]
         frames.append({
             'label': label,
             'ball': ball,

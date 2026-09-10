@@ -459,9 +459,25 @@ class RunRoute(Objective):
             room = min(ROUTE_BACK_YARDS, depth * ROUTE_BACK_DEPTH_SHARE)
             carry = depth - min(room, beyond * _field.yardsPerRound(a.speed) * ROUTE_BACK_RATE)
         else:
-            carry = depth + beyond * _field.yardsPerRound(a.speed) * {
-                'straight': 0.55, 'in': 0.16, 'out': 0.11, 'across': 0.11
-            }.get(brk, 0.15)
+            # ⚠️ A ROUTE THAT WORKS ACROSS MUST STOP CLIMBING, AND THIS ONE CLIMBED FOR EVER
+            # (owner, 2026-09-09: *"even the check down passes, the RB is catching the ball 10
+            # yards past the LOS when it should be a very short pass"*). `beyond` grows every
+            # tick with nothing bounding it, so a FLAT route -- tier 3.35 -- walked its aiming
+            # point downfield 0.66 yards a tick: 4.04, 4.74, 5.43, 6.12 and on. The passer aims
+            # at that point, so the longer he held the ball the deeper the checkdown became.
+            #
+            # ⚠️ THE `back` BRANCH ABOVE ALREADY HAD THIS BOUND AND THE FORWARD ONE DID NOT --
+            # its comment even says letting the return grow with `beyond` "would walk him into
+            # his own backfield". The same argument applies going the other way and was only
+            # ever made in one direction.
+            #
+            # ⚠️ `straight` IS DELIBERATELY EXEMPT. A go route genuinely does keep running, and
+            # capping it would make a receiver stop at 27 yards and wait to be caught.
+            rate = {'straight': 0.55, 'in': 0.16, 'out': 0.11, 'across': 0.11}.get(brk, 0.15)
+            gained = beyond * _field.yardsPerRound(a.speed) * rate
+            if brk != 'straight':
+                gained = min(gained, depth * ROUTE_CARRY_SHARE)
+            carry = depth + gained
         return (field.los + carry, breakY)
 
 
@@ -2037,6 +2053,11 @@ ANTICIPATION_FRACTION = 0.45
 ROUTE_BACK_YARDS = 4.0           # how far a comeback works back toward the passer
 ROUTE_BACK_DEPTH_SHARE = 0.35    # ...scaled by the route's own depth, so a hitch returns less
 ROUTE_BACK_RATE = 0.55           # how quickly he covers that ground once he has turned
+# ⚠️ HOW FAR PAST HIS OWN DEPTH A BREAKING ROUTE MAY DRIFT, as a share of that depth. A flat
+# route is three yards and works to the sideline; a dig is seventeen and works across. Neither
+# keeps climbing, and both used to. Scaled by depth rather than fixed, so it means the same
+# thing to a screen and to a comeback.
+ROUTE_CARRY_SHARE = 0.45
 ROUTE_BACK_LATERAL = 0.40        # and he works back toward the boundary, not straight down it
 # ⚠️ RAW DISTANCE IS THE WRONG METRIC FOR COVERAGE, AND IT DISTORTED EVERY REACTION
 # MEASUREMENT IN THIS BUILD. A corner sitting at exactly `MAN_CUSHION_YARDS` is covering
