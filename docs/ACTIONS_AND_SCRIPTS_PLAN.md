@@ -994,14 +994,50 @@ is not one model. (Today `dragOn` branches on side and on objective class via `_
 
 ### 14.1d ⚠️ TWO THINGS THE RULE MAKES HARD, NAMED NOW RATHER THAN DISCOVERED
 
-**1. What physically ends a play.** `contestCarrier` is a probability roll, and deleting it in
-favour of "force" does not work: a force slows a carrier, it does not bring him to the ground.
-Something must express **grip** — a defender who has WRAPPED him — and if that comes back as a
-roll we have reintroduced exactly what we removed. A defensible physical reading is a
-*constraint*: contact plus a hold that couples the two bodies, which then either breaks (his
-power against the tackler's grip, both body properties) or does not. ⚠️ **This is the single
-hardest question in the plan and the run band rides entirely on it. Settle it before stage 5,
-not during.**
+**1. What physically ends a play — SETTLED BY THE OWNER, 2026-09-10.** *"tackles and getting
+the ball carrier down will need some work, some of it may still need to be weighted dice rolls,
+but runner momentum vs the tackler, strength, tackling ability, all those forces have to be
+factored in to see if the runner is actually brought down."*
+
+⚠️ **THE ROLL MAY STAY; ITS INPUTS MAY NOT.** That is the whole ruling and it resolves the
+tension cleanly — a tackle is a contest and a contest can be stochastic, but **the odds must be
+computed from physical quantities the integrator already produces**, not from a tuned
+attribute-difference table. The line to hold: *no constant may set the ODDS; constants may only
+describe BODIES.*
+
+⚠️ **AND MOMENTUM IS NOT IN THE TACKLE TODAY — AT ALL.** The live expression is
+
+```python
+elusive = 0.6 * rb.agility + 0.4 * rb.power
+chance  = (TACKLE_AT_EVEN + (a.tackling - elusive) * TACKLE_SWING) * tackleQuality(a, rb, when)
+```
+
+Neither man's **mass** and neither man's **velocity** appears. **A carrier at full stride and a
+carrier standing still are brought down at the same rate**, and `TACKLE_AT_EVEN` / `TACKLE_SWING`
+are two tuned constants doing all the work. `tackleQuality` is the one honest term already
+there — it reads the ANGLE of approach against the carrier's own velocity, plus how much of the
+tick the tackler had left — and it should survive largely as is.
+
+**What the contest must read after the integrator lands:**
+
+| term | today | after |
+|---|---|---|
+| carrier momentum | **absent** | `mass × velocity` — a quantity the integrator produces |
+| tackler momentum | **absent** | same, and the CLOSING component is what matters |
+| collision geometry | `tackleQuality` (angle + control) | keep |
+| strength | `rb.power` inside a fitted blend | his body's strength, against the tackler's |
+| tackling ability | `a.tackling` inside a fitted blend | the skill term — the one genuinely non-physical input, and it belongs |
+| the constants | `TACKLE_AT_EVEN`, `TACKLE_SWING` | **gone** — the odds fall out of the above |
+
+⚠️ **A HIT IS AN IMPULSE BEFORE IT IS A ROLL.** Two bodies meeting exchange momentum whatever
+the roll says, so the collision should affect both men's velocity through the ONE contact model
+(§14.1c) and the roll then decides only whether the hold sticks. That ordering is what keeps
+this from being a bespoke tackle physics: the hit is the same physics as any other contact, and
+only **grip** is special.
+
+⚠️ **THE RUN BAND RIDES ENTIRELY ON THIS.** Settle it before stage 5, not during — and expect
+`BREAK_SPEED_COST`, `BREAK_YARDS_BOUGHT`, `FORWARD_PROGRESS_YARDS`, `BLOCKED_AT_EVEN` and
+`BLOCKED_TACKLE_RELIEF` to be re-derived or deleted along with the two odds constants.
 
 **2. `engagedWith` probably does not survive.** Pairing two men is a bespoke concept — under
 one contact model there is no pair, only bodies near each other and the forces between them.
