@@ -2473,10 +2473,15 @@ binds, measure how often `diff > allowed`, not the ratio of the two.
 | pressure % | 10.83 | **10.64** |
 | INT % of att | 0.70 | 0.67 |
 | completion % | 68.06 | 68.20 |
-| ypc (seed 7) | 5.08 | 4.98 |
-| stuffs | 15.1% | 14.5% |
-| 4-6 yd | 10.1% | 10.5% |
+| ypc (seed 7 / 11) | 5.08 / 4.66 | 4.98 / 4.87 |
+| stuffs (seed 7 / 11) | 15.1% / 15.2% | **14.5% / 13.6%** |
+| 4-6 yd | 10.1% / 11.0% | 10.5% / 11.0% |
 | p50 | 1.9 | 1.9 |
+
+⚠️ **BOTH SEEDS AGREE ON THE ONE REAL EFFECT, AND IT IS THE WRONG DIRECTION.** Mean ypc is
+unchanged (4.87 -> 4.93, inside the documented 0.42 noise) and the 4-6 band barely moves, but
+**stuffs fall 1.1pp on both seeds** — away from the real 18%, which this build is already
+short of.
 
 ⚠️ **THE PASS HARNESS IS DETERMINISTIC** (`realroster_check` runs at import with its own fixed
 seed and ignores the CLI arg — see §16), so those small pass moves are REAL, and they are the
