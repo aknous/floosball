@@ -1977,3 +1977,89 @@ decision against an attribute, check that it arrives.**
 session counted `'intercepted'` on a result that says `'interception'`, so the column was
 structurally zero and two conclusions were drawn from it before the owner questioned the
 premise.
+
+---
+
+## 11. 2026-09-10 — the pass rush was "was somebody unblocked"
+
+Triage of the five `test_initiative` failures recorded in §10. **Four of the five are one
+subsystem**, as §10 guessed, but not for the reason it guessed: the lead there was `de` being
+promoted to a real rusher by the defender-keying fix. That was wrong — `de` covers the tight
+end and does not rush in the base call. What was actually there was worse.
+
+### Three faults, all committed (`46cae0b`, plus the drag change)
+
+| | |
+|---|---|
+| **The caller said four rushers and six men rushed** | `assignObjectives` never set `DefenseCall.rush`, which falls back to `RUSHERS` — every down lineman **plus the end and the linebacker**. `defense['rushers']` only carries ratings for the men the caller named, so the extra two rushed at a default 80. Measured: **6.00 rushers on every snap** where the fixture asked for four. |
+| **The man who got home was rebuilt at a flat 80** | `_survivesPressure` reads `rusher.rating`; the call site handed it `_rush.Rusher(_arrived, 80.0, 80.0)` whatever his rating. The one term in the escape roll that prices the RUSH was a constant. |
+| **Beating your blocker was worth almost nothing** | `_canStillBlock` refuses a re-block only once the rusher is DEEPER than his man. A pass rusher sheds ~5.5 yards out and gets one round before the next `advance` re-pairs him, which is nowhere near enough to get past anybody — so that guard, whose own docstring records it fixing this exact inversion once before, is unreachable for the pass. Blockers now pay for being beaten (`BEATEN_RECOVERY_SECONDS`) the way rushers already paid for shedding, and a beaten man stops counting as *actively* impeding in `dragOn`. |
+
+⚠️ **THE HEADLINE MEASUREMENT.** Arrivals credited to the four RATED linemen, by rush rating
+66 / 80 / 91.2, on the unit fixture:
+
+```
+before    22 / 7 / 8       of 640 / 371 / 365 total
+after      0 / 4 / 58
+```
+
+Every other arrival, before, came from **the one unblocked linebacker — who never varies**.
+So the entire pass rush was "was somebody unblocked", rush rating moved nothing, and the
+residual it did appear to move was *inverted* because it was noise on twenty-odd events. That
+is `testPassRushQualityDiscriminates` and three of its neighbours, in one line.
+
+⚠️ **THE LEVEL COLLAPSED, AND THAT IS THE HONEST CONSEQUENCE.** Removing two phantom
+unblocked rushers removes almost all the sacks. **Do not put them back.** The rush is now
+monotonic and rating-driven for the first time; what it does not have is a working path from
+*won his rep* to *got home*.
+
+### ⚠️ Where that path breaks, and what it is NOT
+
+A rusher who beats his block covers **0.99 yards in his free round** against a top stride of
+**6.30** — 15.75% — and **96.6% of what he moves is straight at the passer**, so his direction
+is fine. He is simply crawling, and from 5.5 yards he needs about seven clear rounds where a
+play lasts six.
+
+Two plausible causes were measured and **ruled out**, so nobody should spend the morning on
+them again:
+
+- **NOT drag.** Instrumented inside `dragOn`: `keep` averages **0.822** and **0.0%** of samples
+  are at `DRAG_FLOOR`. He keeps four fifths of his stride. Mean bodies in his path 1.63.
+- **NOT re-pairing.** `BEATEN_RECOVERY_SECONDS` plus dropping the beaten man's `DRAG_ACTIVE`
+  moved closing from 0.83 to **0.96** yards a round. Real, correct, and small.
+
+⚠️ **AND THE REMAINING SUSPECT IS NOT YET NAILED — DO NOT WRITE IT UP AS IF IT WERE.**
+Acceleration is the obvious candidate: from rest one round covers **1.07 yd**, which matches
+the measured 0.99 almost exactly. But the velocity probe says he is at **2.60 yd/s at the
+moment he sheds** (and a *held* rusher is at 1.54, not frozen), and from that velocity one
+round should cover ~3.0 yards, not 0.99. **The two probes disagree by 3x**, which means one of
+them is mis-calibrated — most likely `vxs`/`vys` being per-slice displacement rather than
+yards per second. **Settle that first**; the answer decides whether the fix is seeding velocity
+through a shed, or something in `moveToward`'s `share`/`arrive`/`pace` capping him.
+
+### ⚠️ A unit test asserted this property and passed throughout
+
+`test_pocket.testABeatenBlockerCannotRecoverHim` has been green the whole time. It asserts the
+property at **tick** granularity, where `_shedThisRound` covers it; the failure was at **round**
+granularity, one layer up, where nothing did. All 12 of `test_pocket` still pass, including
+`testTheMatchupIsMonotonic`.
+
+### ⚠️ The fifth failure is a different subsystem
+
+`testAnOpenReceiverGainsMoreThanACoveredOne` wants open YAC > 3x covered and gets **1.77x**
+(4.58 against 2.59). `testTheGradientIsMonotonic` passes, so the direction is right and only
+the magnitude is short. This is the carrier model, i.e. §3's known-crude
+`CARRIER_PATH_EFFICIENCY` and §10's item 3 (the owner's rule that a receiver keeps his velocity
+through a catch unless an underthrow forces a reversal). **Same area, do it together, and do
+not tune it as a separate number.**
+
+### ⚠️ Two process traps paid for again
+
+- **A helper loop that edits a file and restores it afterwards will leave it edited** when the
+  shell is backgrounded mid-loop. `initiative.py` was left holding a `speed`-only experiment.
+  Do variant sweeps by monkeypatching **inside one process**, never by editing the file.
+- **A probe that cannot see the thing it asserts will report a clean zero.** My first shed
+  probe sampled only on rounds where the rusher was still free, so it recorded "he closes
+  0.00 yards" — a number it was structurally incapable of measuring. It nearly went into a
+  code comment as a finding. §10's own rule caught it: a clean zero deserves more suspicion
+  than an awkward number.

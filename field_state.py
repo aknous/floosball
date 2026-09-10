@@ -2813,14 +2813,27 @@ BLOCK_ENGAGED_DRAG = 3.4         # how much harder a man is to move THROUGH than
 BLOCK_ENGAGED_FLOOR = 0.065       # a man with hands on you CAN stop your progress -- that is the job
 
 
-def _impeding(a, other) -> bool:
-    """Is this man's JOB to be in that man's way, right now."""
+def _impeding(a, other, field=None) -> bool:
+    """Is this man's JOB to be in that man's way, right now.
+
+    ⚠️ A MAN YOU HAVE JUST BEATEN IS NOT STILL BLOCKING YOU. He is still a BODY -- base drag
+    stands, because you are standing inside him -- but the `DRAG_ACTIVE` multiplier is for
+    somebody doing the job, and the whole meaning of a shed is that he is not doing it any
+    more. Left in, winning your rep bought nothing: measured, a free rusher closed **0.83
+    yards a round** against a stride of roughly six, sitting on `DRAG_FLOOR` almost every
+    round, so he needed about seven clear rounds to cover the five and a half yards he sheds
+    at and a play lasts six.
+    """
     o = other.objective
     if o is None:
         return False
     if other.side == a.side:
         return False
-    return isinstance(o, (RunBlock, PassBlock, LeadBlock, ProtectPocket))
+    if not isinstance(o, (RunBlock, PassBlock, LeadBlock, ProtectPocket)):
+        return False
+    if field is not None and getattr(field, '_beaten', {}).get((other.slot, a.slot), 0.0) > 0.0:
+        return False
+    return True
 
 
 def dragOn(field, a, heading) -> float:
@@ -2857,7 +2870,7 @@ def dragOn(field, a, heading) -> float:
         # ⚠️ MASS IS POWER. A back squeezes past a corner far more easily than past a tackle,
         # and without this a hole is worth the same whoever is standing in it.
         cost *= 0.6 + 0.4 * (float(other.power) / 80.0)
-        if _impeding(a, other):
+        if _impeding(a, other, field):
             cost *= DRAG_ACTIVE
             # ⚠️ THE MAN WHO HAS HOLD OF HIM COSTS MOST. Being in someone's way is one thing;
             # being ENGAGED is the block itself. Without this, lifting the freeze replaced a
