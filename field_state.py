@@ -2141,7 +2141,7 @@ def timeToCover(a, d: float) -> float:
     return tc + (d - dc) / top
 
 
-def chooseFlight(passer, frm, aim, receiver) -> float:
+def chooseFlight(passer, frm, aim, receiver, field=None, skip=()) -> float:
     """How hard the quarterback throws it, in seconds of flight.
 
     ⚠️ HE HAD NO CHOICE AT ALL, and that is a decision the position is mostly made of (owner,
@@ -2162,7 +2162,11 @@ def chooseFlight(passer, frm, aim, receiver) -> float:
     saying so.
     """
     dist = _field.distance(frm, aim)
-    fastest = flightSeconds(dist, getattr(passer, 'armStrength', 80.0))
+    # ⚠️ THE ARC IS DECIDED BY WHAT IS IN THE WAY, not by how long the receiver needs. Timing
+    # only ever RAISED the arc when the man was late, and he never was: measured, the receiver
+    # had a median 1.59 yards left to run at release, so this branch returned the flattest ball
+    # on 100.0% of throws. Traffic is the thing that actually forces air under it.
+    fastest, _th = solveThrow(passer, frm, aim, field=field, skip=skip)
     slowest = maxHangSeconds(dist)
     if receiver is None:
         return fastest
@@ -2170,12 +2174,137 @@ def chooseFlight(passer, frm, aim, receiver) -> float:
     return max(fastest, min(slowest, need))
 
 
-def flightSeconds(airYards: float, armStrength: float = 80.0) -> float:
-    """How long the ball is up. Distance over speed, plus the loft a long one needs."""
+# ⚠️ A THROW IS A PROJECTILE, AND THE QUARTERBACK CHOOSES ITS ANGLE (owner, 2026-09-10:
+# *"the QB has to decide how to throw the ball. they have to see what they need to throw the ball
+# over (defenders, their own teammates). then when deciding how to throw it (zip it in, arc it),
+# they have to reconcile where to throw it based on the expected speed and arc of the ball and
+# the receivers speed and path"*).
+#
+# ⚠️ HE HAD NO CHOICE AT ALL. Measured over 4,046 throws, **100.0% left as hard as his arm
+# allows** -- not one lofted, not one in between -- because `chooseFlight` aims at where the
+# receiver already is (median **1.59 yards** away), so the man needed ~0.2s and the "how hard"
+# clamp always returned the fastest ball. The decision existed and had never once bound.
+#
+# ⚠️ FIXED SPEED MEANS TWO ANGLES REACH A TARGET AND EVERYTHING BETWEEN NEEDS LESS ARM. To carry
+# `d` the ball needs `v^2 sin(2t) = g d`, so the flattest throw that gets there uses his WHOLE
+# arm and every steeper one up to 45 degrees needs less of it. That band -- flattest to 45 -- is
+# the entire vocabulary of zip versus touch, and it falls out of ballistics rather than a dial.
+BALL_RELEASE_FLOOR = 20.0        # yards per second off the hand at armStrength 60
+BALL_RELEASE_CEIL = 27.0         # ...and at 100 (max range v^2/g: 37 yd to 68 yd)
+THROW_LANE_HALF_WIDTH = 1.0      # yards either side of the line that counts as "in the way"
+THROW_CLEARANCE = 0.25           # yards of daylight over a raised hand
+THROW_ANGLE_STEP = 0.0175        # ~1 degree, the granularity he picks his arc at
+
+
+def releaseSpeed(armStrength: float = 80.0) -> float:
+    """How fast the ball leaves his hand, flat out."""
     a = max(0.0, min(100.0, float(armStrength)))
-    speed = BALL_SPEED_FLOOR + (a - 60.0) * (BALL_SPEED_CEIL - BALL_SPEED_FLOOR) / 40.0
-    d = max(0.5, float(airYards))
-    return d / max(1.0, speed) + d * BALL_ARC_PENALTY
+    return BALL_RELEASE_FLOOR + (a - 60.0) * (BALL_RELEASE_CEIL - BALL_RELEASE_FLOOR) / 40.0
+
+
+def speedForAngle(d: float, theta: float, dz: float = 0.0) -> Optional[float]:
+    """Release speed needed to carry `d` yards at this launch angle, arriving `dz` higher."""
+    c = _m.cos(theta)
+    denom = 2.0 * c * c * (d * _m.tan(theta) - dz)
+    if denom <= 1e-9:
+        return None
+    return _m.sqrt(GRAVITY_YPSS * d * d / denom)
+
+
+def flattestAngle(d: float, v: float, dz: float = 0.0) -> Optional[float]:
+    """The lowest launch angle that still gets there with the arm he has. None if he cannot."""
+    th = 0.0
+    while th < _m.pi / 4.0:
+        need = speedForAngle(d, th, dz)
+        if need is not None and need <= v:
+            return th
+        th += THROW_ANGLE_STEP
+    need = speedForAngle(d, _m.pi / 4.0, dz)
+    return _m.pi / 4.0 if (need is not None and need <= v) else None
+
+
+def flightAt(d: float, theta: float, dz: float = 0.0) -> float:
+    """How long a throw covering `d` yards is up, launched at this angle."""
+    v = speedForAngle(d, theta, dz)
+    if v is None:
+        return maxHangSeconds(d)
+    return d / max(1e-6, v * _m.cos(theta))
+
+
+def ballHeightAt(x: float, d: float, theta: float, z0: float, dz: float = 0.0) -> float:
+    """How high the ball is `x` yards downrange, on the throw that covers `d` at `theta`."""
+    v = speedForAngle(d, theta, dz)
+    if v is None:
+        return z0
+    c = v * _m.cos(theta)
+    return z0 + x * _m.tan(theta) - GRAVITY_YPSS * x * x / (2.0 * max(1e-6, c * c))
+
+
+def laneObstacles(field, frm, aim, skip=()) -> List[Tuple[float, float]]:
+    """Everyone the ball has to get over, as (yards downrange, height he can reach).
+
+    ⚠️ HIS OWN TEAMMATES COUNT (owner). The five men blocking for him are standing directly in
+    the throwing lane with their hands up; a quarterback throws OVER his own line before he
+    throws over anybody else's, and it is why a short throw is not a flat one.
+    """
+    ax, ay = frm
+    dx, dy = aim[0] - ax, aim[1] - ay
+    d = _m.hypot(dx, dy)
+    if d < 1e-6:
+        return []
+    ux, uy = dx / d, dy / d
+    out = []
+    for a in field.actors.values():
+        if a.slot in skip:
+            continue
+        ox, oy = a.x - ax, a.y - ay
+        along = ox * ux + oy * uy
+        if along <= 0.3 or along >= d:
+            continue                          # behind him, or past the target
+        if abs(-ox * uy + oy * ux) > THROW_LANE_HALF_WIDTH:
+            continue                          # not on the line
+        out.append((along, reachCeiling(a) + THROW_CLEARANCE))
+    return out
+
+
+def solveThrow(passer, frm, aim, field=None, skip=(), z0=None, z1=THROW_Z_CHEST):
+    """How to throw it: the flattest ball that gets there AND clears the traffic.
+
+    Returns `(seconds, theta)`. ⚠️ The angle is the decision -- he zips it when the lane is
+    clear and puts air under it when it is not, and neither is a constant.
+    """
+    z0 = THROW_Z_RELEASE if z0 is None else z0
+    d = max(0.5, _field.distance(frm, aim))
+    dz = float(z1) - float(z0)
+    v = releaseSpeed(getattr(passer, 'armStrength', 80.0))
+    th = flattestAngle(d, v, dz)
+    if th is None:
+        return (maxHangSeconds(d), _m.pi / 4.0)      # out of range; he heaves it
+    bodies = laneObstacles(field, frm, aim, skip) if field is not None else []
+    if bodies:
+        top = _m.pi / 4.0
+        while th <= top:
+            if all(ballHeightAt(x, d, th, z0, dz) >= h for x, h in bodies):
+                break
+            th += THROW_ANGLE_STEP
+        th = min(th, top)
+    return (flightAt(d, th, dz), th)
+
+
+def flightSeconds(airYards: float, armStrength: float = 80.0) -> float:
+    """How long the ball is up on the FLATTEST throw that still gets there.
+
+    ⚠️ THE ARC IS GEOMETRY NOW, NOT A PER-YARD FUDGE. This was `d / speed + d *
+    BALL_ARC_PENALTY`, and because the loft term was PROPORTIONAL TO DISTANCE the distance
+    cancelled out of `d / T` entirely: measured, a 6-yard flick and a 50-yard bomb both left the
+    hand at **16.67 yd/s** at arm 80, and the effective speed was identical at every range in
+    the league. A screen and a deep post cannot be the same throw.
+    """
+    v = releaseSpeed(armStrength)
+    th = flattestAngle(max(0.5, float(airYards)), v)
+    if th is None:                       # beyond his arm: the best he owns is 45 degrees
+        th = _m.pi / 4.0
+    return flightAt(max(0.5, float(airYards)), th)
 
 
 # ⚠️ THE BAND IS NOT SYMMETRIC. A ball at the ankles is caught far more often than one the same

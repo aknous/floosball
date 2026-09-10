@@ -1234,7 +1234,12 @@ def _resolveThrow(state, receiver, openness, rng):
         passer = fld.get('qb')
         frm = (passer.x, passer.y) if passer is not None else (fld.los, 0.0)
         for _ in range(2):
-            secs = _fs.chooseFlight(passer, frm, (aimX, aimY), rcv)
+            # ⚠️ HE THROWS OVER THE TRAFFIC, AND THAT INCLUDES HIS OWN LINE. The field and the
+            # men to ignore go in, so the arc is decided by what is actually standing in the
+            # lane rather than by a per-yard constant. `qb` and the target are skipped: he is
+            # not throwing over himself, and the receiver is who the ball is FOR.
+            secs = _fs.chooseFlight(passer, frm, (aimX, aimY), rcv,
+                                    field=fld, skip=('qb', receiver['slot']))
             reFlight = max(1, int(round(secs / _field.ROUND_SECONDS)))
             reLead = _routeTarget(fld, receiver, state.round + reFlight)
             if reLead is None:
