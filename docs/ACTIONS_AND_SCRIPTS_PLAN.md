@@ -12,6 +12,33 @@
 - *"you're right about needing to use mental attributes that decide intent. this is how players
   can be differentiated besides physical attributes."*
 
+- *"I dont want to keep adding constants and tuning to get to a real life number. I want to
+  train behavior. offensive lineman need to block a defender, and the defenders need to do
+  whatever they can to get around or through the block and pursue their objective. it needs to
+  look like football first... it may be an issue of physics, one side being too strong,
+  distances or timing not right."* (2026-09-10)
+
+---
+
+## ⚠️ STEP TRACKER — keep this current, it is the thing that gets lost
+
+Owner, 2026-09-10: *"lets not lose sight of this plan."* Everything below is detail; this table
+is the plan. Update it in the same commit that moves a step.
+
+| # | step | state |
+|---|---|---|
+| 1 | `Picture` — route every read through perception | **partial** — `Seen`/`Picture`/`pictureFor` in and truthful, **1 of 16 objectives converted** (`PursueBall`). Each is done when `test_picture.py`'s falsifiability test passes against it. |
+| 2 | `observe` / `desire` / `attempt` on the contract | **partial** — `observe` done (it is the `Picture`), `desire` on the contract with real customers, **`attempt` unbuilt**. |
+| 3 | Attribute-gated intent at every decision site | **partial** — 6 objectives decide (`PursueBall`, `CarryTheBall`, `FillGap`, `LastLine`, `CoverMan`, `LeadBlock`), plus `Passer` and `RushPasser` since. ⚠️ **`PassBlock` / `ProtectPocket` / `RunBlock` deferred on purpose (§9b) — this is now §14 and is the live item.** |
+| 4 | Plays and formations as DATA | ✅ **done** 2026-09-09 — `Formation`, `PRO_SET`/`I_FORM`/`BASE_FRONT`, calls carry `formation`/`stalk`/`technique`/`rush`/`deep`/`second`. Verified identical across 220 actor-states. |
+| 5 | Collapse the objectives onto the nine verbs | **surveyed only** — 17 classes, 2,307 lines, mapping written. ⚠️ `shed` and `tackle` have no class at all; settle that before collapsing. |
+| 6 | Concepts — draw, counter, play-action, RPO as lies told to the `Picture` | **not started** |
+| 7 | Retire the outcome dials, one at a time | **not started** — §14 is the first real bite at this. |
+| 8 | Delete the distribution fit | **not started** |
+
+⚠️ **STEPS 7 AND 8 ARE THE OWNER'S 2026-09-10 INSTRUCTION, WRITTEN DOWN A MONTH EARLIER.** If a
+session is adding a constant rather than removing one, it has drifted off this plan.
+
 ---
 
 ## 0. Why, and what is NOT wrong
@@ -870,3 +897,107 @@ consolidation, not a hole, and the zone path is a real supported call rather tha
 - Nothing finishes between 12 and 25 yards, under every constant combination tried.
 - Pass rush soft: 4.8 sacks against a real 7.0, given away by a fit buying run shape.
 - `daylightLane` is dead code with no callers and looks exactly like the live read.
+
+
+---
+
+## 14. THE BLOCK CONTEST AS PHYSICS — plan, 2026-09-10
+
+This is step 3's deferred item (§9b) and the first real bite at step 7. It is **not a new
+subsystem**: the behaviour the owner describes is already written in two places and is locked
+by one shared line.
+
+### 14.1 What is actually wrong
+
+`dragOn` returns a SHARE, and `moveToward` spends it as TIME:
+
+```python
+seconds = ROUND_SECONDS * fraction          # fraction carries the drag share
+room    = accel * seconds                   # how much his velocity may CHANGE
+step    = sp * seconds                      # how far he moves
+allowed = turnRateOf(agility) * seconds     # how fast his hips come round
+```
+
+So a blocked man is not pushed, held or slowed — **he experiences less time.** Measured over
+4,804 blocked rounds at rating 80:
+
+| | measured | a force would give |
+|---|---|---|
+| speed while blocked | 1.52 yd/s (top 8.40) | — |
+| **change in speed per round** | **+0.431 yd/s** | clearly negative |
+| **hips turned per round** | **5.0°** of the 270° his agility allows | free to work |
+
+⚠️ **A BLOCK NEVER SLOWS ANYBODY.** His speed RISES while blocked. Nothing opposes his motion.
+
+⚠️ **AND THE TWO PLACES THAT ALREADY IMPLEMENT "GET AROUND HIM" ARE BOTH DEFEATED BY THAT ONE
+LINE.** This is the important part, and it is why the fix may be small:
+
+- **`RushPasser.target` already bends the approach** around obstructing bodies, deliberately,
+  with its own measured note about why it offsets the PASSER rather than aiming beside the
+  blocker. The intent to get around exists.
+- **`dragOn`'s own comment already claims the escape is open**: *"IT IS DIRECTIONAL, so this
+  costs him only the way he is trying to GO. He is free to work laterally, try a move, or come
+  off the block — which is what stops this being the freeze again under another name."*
+
+He is steering into a bend he is not permitted to turn into. **The design intent is already the
+owner's; the mechanism contradicts it.**
+
+### 14.2 The shape of the fix
+
+Not "add a force term". Split what `seconds` conflates, then let the existing behaviour run:
+
+1. **Time is time.** `seconds` becomes the real tick length for everyone. Contact stops buying
+   or spending clock.
+2. **Contact is a resistive ACCELERATION**, opposing the rusher along the axis to the man on
+   him, sized by the strength differential (`blockRating` against his drive). If it exceeds his
+   drive he decelerates — that is the pocket holding. If it does not, he works through slowly —
+   that is going THROUGH.
+3. **Resistance is anisotropic**: strong along the blocker's axis, weak laterally. That is what
+   makes going AROUND a real option and what gives `agility` a job it does not have today.
+4. **Hips are never gated by contact.** `turnRateOf(agility) * realSeconds`, always.
+5. **The shed becomes geometric, not a roll.** He is past when his own motion has taken him
+   past — which `_canStillBlock` already tests positionally, and which §11 measured as
+   unreachable *precisely because he could not move*.
+
+### 14.3 Constants this is expected to DELETE
+
+Step 7, concretely. Each is an outcome dial standing in for the physics above:
+
+`SHED_ADVANTAGE` · `RUN_SHED_ADVANTAGE` · `BLOCK_DECAY_PER_TICK` · `RUN_BLOCK_DECAY_PER_TICK` ·
+`BLOCK_ENGAGED_DRAG` · `BLOCK_ENGAGED_FLOOR` · `blockRoll`/`BLOCK_ROLL_SD` · `SHED_STRIDE` ·
+`SHED_RECOVERY_SECONDS` · `BEATEN_RECOVERY_SECONDS` (mine, from §11 — it should not survive
+this) · possibly `POCKET_GIVE_PER_TICK` and `_pocketDrift` entirely.
+
+⚠️ **A constant that survives must be a PROPERTY OF A BODY** (mass, strength, reach, turn rate),
+not a rate of an outcome. That is the test for whether this landed.
+
+### 14.4 Build order — staged, each stage measured and revertible
+
+⚠️ **STAGE 0 FIRST, AND DO NOT SKIP IT.** Capture the current run AND pass bands before
+touching anything: ypc, stuff rate, 20+ rate, band error, sacks, pressure, completion, YAC.
+§12 records that these four constants were co-fitted across both phases, and the fitter's own
+note says fitting drag on the run alone once took the sack rate from 6.18% to 0.21%. **The run
+moves with this.**
+
+| stage | change | why it is separable |
+|---|---|---|
+| **1** | **Free the hips** — `turnRateOf` uses real seconds, not dragged seconds. | One line. Isolates "can he get around at all" from every other question, and may be most of the fix on its own since the steering already exists. |
+| **2** | Contact decelerates: replace the ENGAGED branch of drag with a resistive acceleration. Traffic drag (unengaged bodies) untouched. | Keeps the crowd model out of it. |
+| **3** | Make the resistance anisotropic — strong on the blocker's axis, weak laterally. | This is the one that creates the arc; it needs 1 and 2 under it. |
+| **4** | Retire the shed roll; engagement ends on geometry. | Deletes the §14.3 list. |
+| **5** | Now give `PassBlock`/`ProtectPocket`/`RunBlock` a `desire` — set-and-mirror vs strike. | §9b refused this because *"the block contest has no way to tell those apart"*. After 1-4 it does. Closes step 3. |
+| **6** | Re-measure; re-fit only what is left, if anything. | Calibration stays LAST, per Part 5 of the engine plan. |
+
+⚠️ **JUDGE EACH STAGE BY EYE FIRST, ON THE VIEWER, THEN BY BAND.** The owner's rule is that it
+must LOOK like football before the numbers matter, and the current sack rate is a cliff (1.2%
+at rush 80, 22.6% at 91.2) — so a sack-rate delta at this moment is measuring a threshold, not
+a behaviour, and will point the wrong way.
+
+⚠️ **DO NOT RE-FIT BETWEEN STAGES.** A force model changes what the surviving constants MEAN,
+so the fit is downstream of the whole sequence. Re-fitting at stage 2 would bake the half-built
+model in and make stages 3-5 unmeasurable.
+
+⚠️ **EXPECT THE RUN TO GET WORSE BEFORE STAGE 4.** Run blocking rides `_driveTheBlocks`, which
+reads the same edge expression the shed does. Stage 2 changes the pass side of that contest
+while the run side still expects the old one; that is tolerable mid-sequence and is the reason
+stage 0 exists.
