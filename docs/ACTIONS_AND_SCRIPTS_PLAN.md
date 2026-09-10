@@ -969,6 +969,52 @@ player who is being blocked AND jammed AND in traffic has three unrelated penalt
 him in three unrelated ways. **That is the constants-synthesising-behaviour pattern at its
 root**, and fixing blocking alone would leave five of them standing.
 
+### 14.1c ⚠️ THE GOVERNING RULE — ONE SET OF PHYSICAL RULES, FOR EVERYBODY
+
+Owner, 2026-09-10: *"every player should have the same contact modeling and physics, we
+shouldnt be having separate physics models for difference concerns. every player follows the
+same physical rules."*
+
+⚠️ **THIS IS STRONGER THAN "MAKE THE SIX INTO FORCES", AND THE DIFFERENCE MATTERS.** Converting
+each of the six leaves six SITES with better internals. The rule says the sites stop existing:
+
+> **Contact is resolved ONCE, identically, for every player on the field. Role decides only
+> WHERE A MAN IS TRYING TO GO (his objective) and WHAT BODY HE HAS (mass, strength, reach,
+> turn rate). Nothing else may branch on what he is "doing".**
+
+So there is no block force, no jam force, no tackle force. Two bodies occupying the same space
+push on each other, and a "block" is nothing more than **an offensive player whose intent is to
+stand between a defender and the passer.** The physics of him being there is the physics of
+anyone being there.
+
+⚠️ **THE TEST**: `grep` the contact resolution for `isinstance(..., PassBlock)`, `RunBlock`,
+`RushPasser`, `slot in OFFENSE_LINE`, or `side ==`. If the physics branches on any of those, it
+is not one model. (Today `dragOn` branches on side and on objective class via `_impeding`, and
+`_driveTheBlocks` branches on objective class and side. Both must go.)
+
+### 14.1d ⚠️ TWO THINGS THE RULE MAKES HARD, NAMED NOW RATHER THAN DISCOVERED
+
+**1. What physically ends a play.** `contestCarrier` is a probability roll, and deleting it in
+favour of "force" does not work: a force slows a carrier, it does not bring him to the ground.
+Something must express **grip** — a defender who has WRAPPED him — and if that comes back as a
+roll we have reintroduced exactly what we removed. A defensible physical reading is a
+*constraint*: contact plus a hold that couples the two bodies, which then either breaks (his
+power against the tackler's grip, both body properties) or does not. ⚠️ **This is the single
+hardest question in the plan and the run band rides entirely on it. Settle it before stage 5,
+not during.**
+
+**2. `engagedWith` probably does not survive.** Pairing two men is a bespoke concept — under
+one contact model there is no pair, only bodies near each other and the forces between them.
+Everything hanging off it goes with it: `engagedTicks`, `blockRoll`, `_pairTheLine`,
+`_reformEngagements`, `_canStillBlock`, `_shedThisRound`, `_beaten`. ⚠️ **That is a very large
+blast radius** — `engagedWith` is read in at least a dozen places including tackle relief,
+pursuit and the play feed — so it is a stage of its own, and it is the point of no return.
+
+⚠️ **A LEGITIMATE FALLBACK IF THE PAIRING TURNS OUT TO BE LOAD-BEARING:** keep `engagedWith` as
+a *derived* fact (these two bodies are in sustained contact) rather than an *assigned* one. That
+still satisfies the rule — it is an observation about physics, not an input to it — and it keeps
+the readers working. Decide this with measurement, not in advance.
+
 ### 14.2 The shape of the fix — ONE model, blocking as its first consumer
 
 **Every actor is a body: mass, momentum, and a force accumulator.** One integrator:
@@ -1032,7 +1078,8 @@ note says fitting drag on the run alone once took the sack rate from 6.18% to 0.
 | **2** | **Mass and a force accumulator on `Actor`**, and an integrator that sums them. Nothing applies a force yet, so his own drive still moves him exactly as now. | **must be byte-identical** |
 | **3** | **His own legs become a force.** Self-propulsion moves onto the accumulator; top speed stays a cap. | byte-identical or within noise |
 | **4** | **Contact becomes a force**, starting with the engaged block: a normal force along the axis between them, sized by strength differential, weak laterally. Deletes `dragOn`'s engaged branch. | blocking behaviour by eye first, then bands |
-| **5** | **Convert the other five, one at a time**, deleting each bespoke model as it lands: traffic drag, the jam, `_driveTheBlocks`, `_pocketDrift`, `contestCarrier`. | one stage each, bands after each |
+| **5** | **DELETE the other five**, one at a time, onto the one model: traffic drag, the jam, `_driveTheBlocks`, `_pocketDrift`, `contestCarrier`. Not converted in place — removed, with the general model doing their work. | one stage each, bands after each |
+| **5b** | **Retire `engagedWith` as an ASSIGNMENT** (see §14.1d), or demote it to a derived observation. Point of no return. | full suite; feed and viewer still legible |
 | **6** | **The shed becomes geometric** — he is past when his motion has taken him past. Deletes the roll and its constants. | §14.3 list should be gone |
 | **7** | Now `PassBlock`/`ProtectPocket`/`RunBlock` get a `desire` — set-and-mirror vs strike. | closes step 3 |
 | **8** | Re-measure; re-fit only what is left, if anything. | calibration stays LAST |
