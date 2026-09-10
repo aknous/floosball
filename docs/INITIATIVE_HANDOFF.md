@@ -1918,12 +1918,30 @@ rate falling is never on its own a reason to revert.
 
 ### ⚠️ OPEN AND IMPORTANT — read before doing anything else
 
-1. **`test_initiative` went 2 failures → 5.** Measured at session start: `2 failed, 23 passed`.
-   Measured this evening: `Ran 24 tests ... FAILED (failures=5)`. **The three new failures have
-   NOT been identified** — the run takes ~16 minutes and the last one was still going at the
-   stop. Some are probably deliberate (the route bound and the pressure tax move exactly what a
-   pass suite asserts on) and some may be real breakage. **Run `.venv/bin/python
-   test_initiative.py` first and triage those three before building anything else.**
+1. **`test_initiative` went 2 failures → 5, AND HERE ARE THE FIVE.** The run landed after the
+   handoff was first written; these are the actual assertions, so nobody needs to spend sixteen
+   minutes rediscovering them.
+
+   | test | what it says |
+   |---|---|
+   | `testPassRushQualityDiscriminates` | **`flat rush: 0.324 vs 0.264`** — an ELITE rush sacks LESS than a POOR one. **Inverted, not merely flat.** |
+   | `testMostPressureNeverReachesHim` | `disruption and arrival have collapsed: 1914 vs 1740` — needs disrupted > reached × 1.3; nearly every disruption now arrives. |
+   | `testAnUnblockedBlitzerIsMoreDangerous` | same family. |
+   | `testPressureRespondsToProtection` | same family. |
+   | `testAnOpenReceiverGainsMoreThanACoveredOne` | `being open buys nothing after the catch` — open 4.58 against covered × 3 = 7.77. |
+
+   ⚠️ **FOUR OF THE FIVE ARE THE PASS RUSH**, which points at one change rather than five: the
+   defender-keying fix (9e). `byDefender` maps coverage slots, and **`de` IS A RUSHER in the
+   base front** — so the end went from default-80 to real attributes drawn from the TE pool,
+   while `dl1`-`dl5` still get nothing. A front where one rusher is real and five are default
+   is a plausible way to invert rush quality. **Check that first.**
+   ⚠️ The YAC failure is likelier the route bound (`ROUTE_CARRY_SHARE`) or press coverage
+   changing where receivers and corners end up at the catch.
+   ⚠️ **Deleting `_inStrideSpeed` cannot be the cause of the YAC one** — it had no production
+   caller, verified before removal. Do not chase that.
+   ⚠️ **Two of the five were ALREADY failing at session start** (`2 failed, 23 passed`), so
+   three of these are new and two are not; which two is unknown. Get a baseline by stashing to
+   `6ae2cbb` before assuming any single one is today's doing.
 2. **The quarterback still cannot run.** The resolver's outcomes are
    `complete/incomplete/interception/sack/throwaway` — there is no scramble, so the `escape`
    want has nowhere to land and `agility` has no payoff on a passing down. Throwing on the run
