@@ -4713,6 +4713,24 @@ SECOND_LEVEL_DEPTH = 2.5
 
 # How far a rusher must get past a blocker before that blocker can no longer recover him.
 BEATEN_TOLERANCE = 0.6
+# ⚠️ BEING BEATEN COSTS THE BLOCKER TIME, WHICH IS THE MIRROR OF `SHED_RECOVERY_SECONDS`.
+# `_canStillBlock` already refuses to let a beaten man re-take his rusher -- and it decides
+# that POSITIONALLY, on whether the rusher has got PAST him. A pass rusher sheds around five
+# and a half yards from the passer and gets one round of movement before the top of the next
+# `advance` re-pairs him, which is not enough to get past anybody, so for the pass rush that
+# test is very nearly unreachable and the guard its docstring describes never fires.
+#
+# ⚠️ SO BEATING YOUR MAN WAS WORTH ALMOST NOTHING, AND THE WHOLE PASS RUSH WAS "WAS SOMEBODY
+# UNBLOCKED". Measured on the unit fixture at three rush ratings, the four RATED linemen
+# produced **7 of 371 arrivals** at 80 (22 of 640 at 66, 8 of 365 at 91) while the single
+# unblocked linebacker produced every other one. A rush rating therefore could not move the
+# sack rate -- which is `testPassRushQualityDiscriminates` and three of its neighbours -- and
+# the residual it did move was inverted, because it was noise on twenty-odd events.
+#
+# ⚠️ IT IS THE INVERTED MATCHUP `_canStillBlock`'s OWN DOCSTRING RECORDS, RETURNED BY A
+# DIFFERENT ROUTE. That note fixed a rusher being re-taken on the next TICK; this is the same
+# man being re-taken at the top of the next ROUND, which the positional test cannot see.
+BEATEN_RECOVERY_SECONDS = 0.85   # ...long enough that the win buys him a clear round
 
 # ⚠️ A BLOCK IS A CONTEST, AND CONTESTS ARE ROLLED. Resolved from ratings alone the shed
 # time is a step function of the matchup, so with the passer's read on a fixed schedule
@@ -4921,6 +4939,8 @@ class FieldState:
         self.rng = rng
         self.los = float(lineOfScrimmage)
         self.tick = 0
+        # (blockerSlot, rusherSlot) -> seconds this blocker is still recovering from being beaten
+        self._beaten: Dict[Tuple[str, str], float] = {}
         self._pictures: Dict[str, 'Picture'] = {}
         self.actors: Dict[str, Actor] = {}
         self.ballCarrier: Optional[str] = None
@@ -5123,7 +5143,7 @@ class FieldState:
                 out.append(max(wide, key=lambda a: abs(a.y)).slot)
         return out
 
-    def assignObjectives(self, routes=None, coverage=None, dropDepth=5.0):
+    def assignObjectives(self, routes=None, coverage=None, dropDepth=5.0, rush=None):
         """Call a pass. ⚠️ A THIN CALLER NOW, like its running counterpart -- `callPlay` hands
         out the script and each man reads his own job from it.
 
@@ -5131,9 +5151,17 @@ class FieldState:
         the depth because it is the play; reading it off the passer's objective was one player
         reaching into another's head, which is the class of thing this rewrite exists to end.
         """
+        # ⚠️ THE FRONT THE CALLER DESCRIBED HAS TO BE THE FRONT THAT PLAYS. `rush=None` falls
+        # back to `RUSHERS`, which is EVERY down lineman plus the end and the linebacker --
+        # so a caller asking for a four-man rush got a SIX-man one, two of whom carried no
+        # rating because the caller only had four to give. Measured on the unit fixture: six
+        # rushers on every snap against five blockers, one permanently unblocked, and rush
+        # quality diluted by a third before any contest was run. Same fault as `passRush` and
+        # `coverage`: the caller states a fact and nothing downstream reads it.
         self.callPlay(offense=OffenseCall(kind='pass', routes=dict(routes or {}),
                                           dropDepth=dropDepth),
-                      defense=DefenseCall(coverage=dict(coverage or {})))
+                      defense=DefenseCall(coverage=dict(coverage or {}),
+                                          rush=(tuple(rush) if rush is not None else None)))
         return self
 
     # ── queries ──
@@ -5210,6 +5238,12 @@ class FieldState:
         Returns the actions that completed, so a caller can resolve them.
         """
         self.clock += dt
+        for pair in list(getattr(self, '_beaten', ())):
+            left = self._beaten[pair] - dt
+            if left <= 0.0:
+                del self._beaten[pair]
+            else:
+                self._beaten[pair] = left
         done = []
         for act in list(self.actions):
             if act.spend(dt):
@@ -5439,6 +5473,8 @@ class FieldState:
         the first tick — measured, the whole rush came free at 1.50s on every matchup.
         Getting past a man is about how deep he is, which is the x axis.
         """
+        if getattr(self, '_beaten', {}).get((blocker.slot, rusher.slot), 0.0) > 0.0:
+            return False
         qb = self.actors.get('qb')
         if qb is None:
             return True
@@ -5761,6 +5797,12 @@ class FieldState:
                         # blitzes only. `_canStillBlock` is depth-based and cannot see this:
                         # the rusher has not got PAST him yet, he has just beaten him.
                         self._shedThisRound.add((a.slot, other.slot))
+                        # ⚠️ AND HE STAYS BEATEN PAST THE END OF THE ROUND. `_shedThisRound` is
+                        # cleared at the top of every `advance`, so on its own it buys the rusher
+                        # exactly one round -- and a round is not enough to cover the five and a
+                        # half yards he sheds at, so the positional guard below never fires.
+                        if not _isRun:
+                            self._beaten[(a.slot, other.slot)] = BEATEN_RECOVERY_SECONDS
                     continue
             # ⚠️ A LINE BLOCKS BY LANE — you take the man over you. Taking the rusher
             # nearest the PASSER instead left the EDGE unblocked on every single snap,

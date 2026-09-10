@@ -406,7 +406,15 @@ class PlayState:
         # front of him. Aligning a field is not the same as running a play on it.
         # Everyone gets a job: receivers run their routes, the rest of the offense blocks,
         # the front rushes, the named defenders cover their man and the safety plays deep.
+        # ⚠️ THE FRONT THE CALLER DESCRIBED IS THE FRONT THAT PLAYS. `assignObjectives` used to
+        # leave `rush` unset, which falls back to `RUSHERS` -- every down lineman plus the end
+        # and the linebacker -- so `defense['rushers']` said FOUR and SIX men rushed, two of
+        # them carrying no rating because the caller only had four to hand out. Measured on the
+        # unit fixture: 6.00 rushers on every snap. The men who get the ratings are exactly the
+        # men who rush.
+        rushSlots = tuple(frontSlots[:len(rushRatings)]) if rushRatings else None
         self.field.assignObjectives(
+            rush=rushSlots,
             routes={r['slot']: r.get('route', '') for r in self.receivers},
             coverage=self._coverageJobs() if self.zoneCall else
                      {_COVER_BY_RECEIVER[r['slot']]: r['slot']
@@ -823,7 +831,14 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                 st.pressured = True
             if _arrived is not None:
                 st.pressures += 1
-                if not _survivesPressure(st, _rush.Rusher(_arrived, 80.0, 80.0), rng):
+                # ⚠️ THE MAN WHO GOT HOME IS THE MAN WHO GOT HOME. This built a stand-in
+                # `Rusher` at a flat 80.0 whatever his rating, and `_survivesPressure` reads
+                # `rusher.rating` -- so the one term in the escape roll that prices the RUSH
+                # was a constant, and an elite front converted its arrivals at exactly the
+                # rate a poor one did. Same fault as `passRush`, `coverage` and `elusiveness`
+                # before it: a silent default standing in for an attribute that is right there.
+                if not _survivesPressure(st, _rush.Rusher(_arrived, _rusherRating(st, _arrived),
+                                                          80.0), rng):
                     st.outcome, st.sackedBy = 'sack', _arrived
                     return _out(st)
 
@@ -936,6 +951,20 @@ def _fieldRush(state):
         if gap <= ARRIVAL_YARDS and (best is None or gap < best):
             arrived, best = d.slot, gap
     return arrived, disrupting
+
+
+def _rusherRating(state, slot) -> float:
+    """How good the man who just arrived is, read off the field rather than assumed.
+
+    ⚠️ `align` writes a rusher's rating into BOTH `power` and `speed` (see the front
+    plumbing in `PassPlay`), so either one recovers it; the mean is taken so a future front
+    that sets them apart degrades honestly instead of picking a side.
+    """
+    f = getattr(state, 'field', None)
+    a = f.get(slot) if f is not None else None
+    if a is None:
+        return 80.0
+    return (float(getattr(a, 'power', 80.0)) + float(getattr(a, 'speed', 80.0))) / 2.0
 
 
 def _passerWant(state) -> str:
