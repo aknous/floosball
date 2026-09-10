@@ -1889,3 +1889,73 @@ landed. The want was correct and almost never asked.
   measurement is a background job. Budget for it.
 - ⚠️ **`str.replace()` fails silently.** Assert the match count on every scripted edit.
 - ⚠️ Determinism is `zlib.crc32`, never `hash` — that is salted per process.
+
+---
+
+## 10. STOP POINT, 2026-09-09 (evening) — the ball became an object, the QB got a want
+
+Branch **`feature/honest-kinematics`**, HEAD around `f5ad0a9`. Nothing on `development` or
+`main` from this work; production is still `floosball_game.py`.
+
+⚠️ **THE GOVERNING RULE WAS RESTATED AND IT IS AN ORDERING** (owner, 2026-09-09): *"I'm looking
+for something that looks like football, not a model that produces football-like numbers. Once
+it looks like football, then we can tune the numbers."* Written into §7 of
+`ACTIONS_AND_SCRIPTS_PLAN.md`. A mechanism that watches right and measures wrong is progress; a
+rate falling is never on its own a reason to revert.
+
+### Built today
+
+| | |
+|---|---|
+| **Formations and fronts are data** | `Formation`, `PRO_SET`/`I_FORM`/`BASE_FRONT`; `OffenseCall` carries `formation`/`stalk`, `DefenseCall` carries `formation`/`technique`/`rush`/`deep`/`second`. Verified identical to the previous commit across 220 actor-states. |
+| **The ball is an object** | `BallInAir` carries release point, release height and total flight; `posAt`/`velAt` give position, velocity and height at any instant. No new constant — the parabola falls out of `GRAVITY_YPSS` and the `T` `chooseFlight` already picks. |
+| **`ballContact`** | Analytic closest-approach over one tick's window, returning `(slot, seconds, 'catch'\|'deflect')`. |
+| **The quarterback has a want** | `Passer` decides hold / escape / throw-it-away off `pocketRead`; `initiative` consults it instead of deciding for him. |
+| **Pressure taxes any throw** | not only a forced one. |
+| **A quarterback can overthrow** | the lead error was capped at 1.0, so every miss in the league was SHORT. |
+| **Routes stop climbing** | `ROUTE_CARRY_SHARE` bounds the forward drift the way `back` routes were already bounded. |
+| **Viewer** | ball arc, reach volumes, velocity/acceleration vectors, pass detail. Published at the artifact URL in `tools/viz/build.py`. |
+
+### ⚠️ OPEN AND IMPORTANT — read before doing anything else
+
+1. **`test_initiative` went 2 failures → 5.** Measured at session start: `2 failed, 23 passed`.
+   Measured this evening: `Ran 24 tests ... FAILED (failures=5)`. **The three new failures have
+   NOT been identified** — the run takes ~16 minutes and the last one was still going at the
+   stop. Some are probably deliberate (the route bound and the pressure tax move exactly what a
+   pass suite asserts on) and some may be real breakage. **Run `.venv/bin/python
+   test_initiative.py` first and triage those three before building anything else.**
+2. **The quarterback still cannot run.** The resolver's outcomes are
+   `complete/incomplete/interception/sack/throwaway` — there is no scramble, so the `escape`
+   want has nowhere to land and `agility` has no payoff on a passing down. Throwing on the run
+   does not exist either, and it needs the scramble first.
+3. **A ball at his hip stops the receiver dead** (0.7 yd/s, no reversal) — probably violates the
+   owner's rule that velocity is preserved through a catch unless an underthrow forces a
+   reversal. The `arrive` clamp is pacing him not to overrun the landing spot. ⚠️ Turning
+   `arrive` off entirely is recorded as costing completions 62 → 42; this needs the narrow case.
+4. **Deep balls peak at 26-37 feet.** `chooseFlight` reaches toward the 45-degree ballistic
+   maximum, which is a moon ball. Now visible on the viewer.
+5. **Press coverage has never been calibrated** because it never ran until today's keying fix.
+6. **Six of ten objectives still cannot see a ball in the air**, and `playTheBall` is still a
+   scalar reach test rather than an `interceptSpot` call — the trajectory exists now, so that
+   swap is available and `resolveArrival` still uses nearest-to-the-landing-spot.
+
+### ⚠️ THE RECURRING FAULT, five more times
+
+An attribute is read after nobody checked it was plumbed. Today: `defAttrs`/`defenseSpeeds`/
+`techniques` keyed by RECEIVER on the whole pass path (no defender had ever had an attribute);
+`creativity`/`xFactor` missing from both run harnesses and the pass one; `poise` never on the
+`Actor` at all; the viewer's velocity read from the reach-radius indices. **Before writing a
+decision against an attribute, check that it arrives.**
+
+### ⚠️ AND TWO WRONG FINDINGS OF MINE, both corrected in the plan
+
+- **§9d** claimed the pass harness never builds `CoverMan`. False — it branches on
+  `coverageType`, the default is man, and the harness never sets it. Retracted with a measured
+  count (`CoverMan` 97, `CoverZone` 0).
+- **§9k** framed 0.83% interceptions as a regression to restore. The owner corrected the frame:
+  the old number came from the fitted build being dismantled and **is not a target**.
+
+⚠️ **A clean zero deserves more suspicion than an awkward number.** Every ad-hoc harness this
+session counted `'intercepted'` on a result that says `'interception'`, so the column was
+structurally zero and two conclusions were drawn from it before the owner questioned the
+premise.
