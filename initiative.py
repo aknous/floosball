@@ -815,6 +815,13 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
             # to disagree: a passer who does not see it coming is what a blindside sack is.
             _felt = _fs.pocketRead(st.field, st.field.get('qb'), rng)
             st.pressuredNow = _felt is not None and _felt <= _fs.POCKET_PANIC_SECONDS
+            # ⚠️ HIS OBJECTIVE HAS TO KNOW HOW LONG HE HAS BEEN LOOKING, or `Passer` can never
+            # want 'away' -- it refuses to give up a down before he has had a real look, and
+            # `held` is the only thing that says he has.
+            _qb = st.field.get('qb')
+            _obj = _fs.liveObjective(_qb) if _qb is not None else None
+            if _obj is not None and hasattr(_obj, 'held'):
+                _obj.held = max(0, rnd - dropRounds) * _field.ROUND_SECONDS
             if _disrupting:
                 st.pressured = True
             if _arrived is not None:
@@ -863,6 +870,19 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
             # down; wiring the two together is the open item.
             forced = (st.pressuredNow or readCheckpoint >= concept.get('patience', 3)) \
                 and best is not None
+            # ⚠️ UNDER PRESSURE WITH NOBODY OPEN THERE ARE TWO ANSWERS, AND HE PICKS. Forcing it
+            # into coverage and giving up on the down are both real quarterbacking, and which
+            # one he does was decided here by a rule about the situation rather than by him.
+            # `Passer.desire` weighs his poise and his nerve; wanting 'away' is wanting to eat
+            # the down rather than throw it to somebody who is covered.
+            #
+            # ⚠️ AN OPEN MAN STILL GETS THE BALL. The want only arbitrates the pressured case
+            # where the read is NOT there -- a quarterback who throws one away with a receiver
+            # running free is not decisive, he is broken.
+            if (_passerWant(st) == 'away'
+                    and bestOpen < concept.get('throwBar', DEFAULT_THROW_BAR)):
+                st.outcome, st.openness = 'throwaway', bestOpen
+                return _out(st)
             if bestOpen >= concept.get('throwBar', DEFAULT_THROW_BAR) or forced:
                 # ⚠️ THE THROW IS NOT THE END OF THE PLAY. Ball flight is its own ticks,
                 # the defence reacts during them, and a catch hands off into pursuit.
@@ -919,6 +939,27 @@ def _fieldRush(state):
         if gap <= ARRIVAL_YARDS and (best is None or gap < best):
             arrived, best = d.slot, gap
     return arrived, disrupting
+
+
+def _passerWant(state) -> str:
+    """What the quarterback wants to do about the rush: 'hold' | 'escape' | 'away'.
+
+    ⚠️ IT IS HIS OBJECTIVE'S ANSWER, NOT THIS FILE'S. `Passer.desire` reads `pocketRead` --
+    vision-scaled, and allowed to be wrong -- and weighs it against his poise, his agility and
+    his nerve. Asking him is the point: giving up on a down used to be a value this module
+    assigned when nothing else had worked (`st.outcome = 'throwaway'`), so no quarterback could
+    decide to eat one and no attribute could make him better or worse at deciding.
+    """
+    qb = state.field.get('qb') if state.field is not None else None
+    if qb is None:
+        return 'hold'
+    obj = _fs.liveObjective(qb)
+    if obj is None or not hasattr(obj, 'desire'):
+        return 'hold'
+    try:
+        return obj.desire(qb, state.field) or 'hold'
+    except Exception:
+        return 'hold'
 
 
 def _survivesPressure(state, rusher, rng) -> bool:
@@ -1061,9 +1102,13 @@ def _resolveThrow(state, receiver, openness, rng):
     # never reached the receiver's line at all. Every counter here has the same shape: a
     # throw that is dropped was still a throw, and a window is contested whether or not the
     # ball is caught.
+    # ⚠️ `pressuredNow`, NOT the latched `pressured`. This file's own note says the latch is the
+    # correct STAT and the wrong input to a decision -- a play where a rusher once got home is
+    # pressured forever, and a passer who has worked back to a clean pocket is not throwing
+    # under duress. It was inert while the penalty only applied to forced throws; it is not now.
     state.throwQuality = 100.0 * _cov.onTargetChance(
         qb.get('accuracy', 80.0), air, state.forced,
-        duressSkill=qb.get('poise', 80.0) if state.pressured else None)
+        duressSkill=qb.get('poise', 80.0), pressured=bool(state.pressuredNow))
     state.contested = (openness < CONTESTED_OPENNESS)
 
     # ⚠️ THE FIELD KEEPS RUNNING WHILE THE BALL IS UP. `coverage.flightTicks` has always
@@ -1090,7 +1135,8 @@ def _resolveThrow(state, receiver, openness, rng):
     arm = qb.get('armStrength', qb.get('accuracy', 80.0))
     secs = _fs.flightSeconds(air, arm)      # provisional: the aim point needs a flight time
     onTarget = rng.random() < _cov.onTargetChance(
-        qb.get('accuracy', 80.0), air, state.forced, duressSkill=qb.get('poise', 80.0))
+        qb.get('accuracy', 80.0), air, state.forced, duressSkill=qb.get('poise', 80.0),
+        pressured=bool(state.pressuredNow))
     miss = 0.0 if onTarget else (1.2 + rng.random() * 2.2)
     ang = rng.random() * 6.283185
     # ⚠️ AN ERRANT THROW MISSES IN THREE DIMENSIONS, AND ONLY THE VERTICAL ONE STICKS. A ball

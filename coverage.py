@@ -281,7 +281,18 @@ THROW_PIVOT = 80.0
 # fitted to make the league land -- which is why it is trustworthy at the tails too.
 THROW_AT_PIVOT = 0.78          # on-target rate for a neutral quarterback, clean
 THROW_SWING = 0.009
-THROW_FORCED_PENALTY = 0.26    # letting it go with a rusher on him
+THROW_FORCED_PENALTY = 0.26    # letting it go to a covered man with a rusher on him
+# ⚠️ PRESSURE ONLY TAXED A *FORCED* THROW, so a quarterback with a man in his face throwing to
+# an OPEN receiver was exactly as accurate as one standing clean (owner, 2026-09-09: *"does
+# passing under pressure degrade the throw quality at all?"*). `forced` is set only when the
+# best read is below the throw bar, so the whole pressured-and-open case paid nothing -- and
+# that is most of what a pocket does to a passer. The result was a pocket with no gradient:
+# fine, fine, fine, sack.
+#
+# ⚠️ IT IS SMALLER THAN THE FORCED PENALTY AND MUST STAY SO. Throwing to a covered man while
+# being hit is a worse throw than throwing to an open one while being hit; collapsing the two
+# would delete the distinction `forced` exists to draw.
+THROW_DURESS_PENALTY = 0.11    # ...and letting it go to an OPEN man with a rusher on him
 THROW_DEPTH_PENALTY = 0.006    # per air yard: a deep ball is harder to place
 # ⚠️ A ball off target is not automatically incomplete — a good receiver goes and gets it,
 # which is the bailout the receiver stat already tracks.
@@ -296,15 +307,22 @@ BAILOUT_SWING = 0.010
 OFFTARGET_PICK_CHANCE = 0.25   # a badly missed ball can land in the wrong hands
 
 
-def onTargetChance(accuracy, airYards, forced, duressSkill=None):
+def onTargetChance(accuracy, airYards, forced, duressSkill=None, pressured=False):
     """⚠️ THE DURESS PENALTY SCALES WITH SKILL. A composed, accurate passer loses far less
     off a forced throw than a poor one, so pressure punishes the weak rather than taxing
-    everybody equally."""
+    everybody equally.
+
+    ⚠️ AND IT APPLIES TO ANY THROW UNDER PRESSURE, not only a forced one. `forced` means the
+    READ was not there; `pressured` means a rusher was. They are different facts and the model
+    used to charge only the first, so a passer with a man in his face hitting an open receiver
+    threw as well as one standing clean.
+    """
     p = THROW_AT_PIVOT + (accuracy - THROW_PIVOT) * THROW_SWING
     p -= airYards * THROW_DEPTH_PENALTY
-    if forced:
+    if forced or pressured:
         skill = accuracy if duressSkill is None else duressSkill
-        p -= THROW_FORCED_PENALTY * (2.0 - max(0.4, min(1.6, skill / THROW_PIVOT)))
+        cost = THROW_FORCED_PENALTY if forced else THROW_DURESS_PENALTY
+        p -= cost * (2.0 - max(0.4, min(1.6, skill / THROW_PIVOT)))
     return max(0.05, min(0.97, p))
 
 
