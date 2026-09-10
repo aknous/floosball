@@ -861,7 +861,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
             # ⚠️ HIS TURN IS HIS READ. The progression is not replaced by initiative, it
             # is what the quarterback DOES on his turn — which is why it folds in rather
             # than competing.
-            best, bestOpen = _read(st, concept, readCheckpoint)
+            best, bestOpen, bestSeen = _read(st, concept, readCheckpoint)
             # ⚠️ HE DOES NOT ALWAYS GET TO WAIT FOR AN OPEN MAN, and while he did,
             # EVERY throw was to one by construction — completions came out at 96-99%
             # and interceptions at 0.00% no matter where the bar, the contest range or
@@ -891,15 +891,19 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
             # ⚠️ AN OPEN MAN STILL GETS THE BALL. The want only arbitrates the pressured case
             # where the read is NOT there -- a quarterback who throws one away with a receiver
             # running free is not decisive, he is broken.
-            if (_passerWant(st) == 'away'
-                    and bestOpen < concept.get('throwBar', DEFAULT_THROW_BAR)):
+            # ⚠️ THE BAR IS READ AGAINST WHAT HE SEES, AND THE CALLER USED TO TEST THE TRUTH.
+            # `_read`'s own docstring says testing the real openness here "would leave the error
+            # decorative -- he would still only ever throw to men who genuinely were open, which
+            # is the whole defect" -- and that is exactly what this did.
+            _bar = concept.get('throwBar') or _windowHeTakes(st)
+            if _passerWant(st) == 'away' and bestSeen < _bar:
                 st.outcome, st.openness = 'throwaway', bestOpen
                 return _out(st)
-            if bestOpen >= concept.get('throwBar', DEFAULT_THROW_BAR) or forced:
+            if bestSeen >= _bar or forced:
                 # ⚠️ THE THROW IS NOT THE END OF THE PLAY. Ball flight is its own ticks,
                 # the defence reacts during them, and a catch hands off into pursuit.
                 st.target, st.openness = best, bestOpen
-                st.forced = bestOpen < concept.get('throwBar', DEFAULT_THROW_BAR)
+                st.forced = bestSeen < _bar
                 return _resolveThrow(st, best, bestOpen, rng)
             if readCheckpoint >= concept.get('patience', 3) + 1:
                 st.outcome, st.openness = 'throwaway', bestOpen
@@ -1059,6 +1063,61 @@ def _seenOpenness(state, actual):
     return actual + (state.rng.gauss(0.0, spread) if spread > 1e-6 else 0.0)
 
 
+# ⚠️ THE QUARTERBACK READ A DIFFERENT FIELD THAN THE BALL LANDED ON. `_resolveCoverage`
+# computes openness entirely inside `coverage.py` off the `state.defenders` DICT and never looks
+# at the field, while `resolveArrival` decides the catch from where bodies actually are. Two
+# models of "how open is this man", and only the one disconnected from the field decided
+# anything the passer did. Measured over 1,202 throws that reached a receiver,
+# **corr(his read, separation at arrival) = +0.014** -- his read predicted NOTHING about how
+# open the man turned out to be -- and it was systematically optimistic besides (p50 26.6
+# against the field's 17.4).
+#
+# ⚠️ THE PROGRESSION STAYS (owner, 2026-09-10: *"each play has a progression, look here first,
+# here second, here third"*). This does NOT reintroduce the survey `SEQUENTIAL_READ`'s comment
+# warns about -- he still works his reads in the authored order, one per beat, answering "is my
+# guy there?" What changes is where the ANSWER comes from.
+FIELD_READ = True                 # the read looks at the field; set False for the old model
+# ⚠️ SWEPT, AND IT GOVERNS THE THROWAWAY RATE AND NOTHING ELSE. 26/32/38/44/50 gave
+# throwaways .011/.031/.043/.057/.108 against a real ~.035, so this is set where a
+# league-average passer gives up on the down about as often as one really does. ⚠️ It does NOT
+# control sacks: those sat at .002-.009 across the WHOLE sweep because the pass rush is the
+# collapsed one from §11-§12 of the handoff, and no read setting can put them back.
+WINDOW_AT_NEUTRAL = 34.0          # openness a league-average passer calls throwable
+WINDOW_DISCIPLINE_SWING = 8.0     # ...and how much his discipline moves it
+
+
+def _fieldOpenness(state, slot):
+    """How open this man is ON THE FIELD, in the units the rest of the model already speaks.
+
+    ⚠️ THROUGH `opennessFrom`, DELIBERATELY. The scale is shared with the catch model and with
+    `separationFrom`, so re-sourcing the read does not silently re-scale everything downstream.
+    """
+    fld = getattr(state, 'field', None)
+    r = fld.get(slot) if fld is not None else None
+    if r is None:
+        return None
+    best = None
+    for d in fld.side(_fs.DEFENSE):
+        g = _math.hypot(d.x - r.x, d.y - r.y)
+        if best is None or g < best:
+            best = g
+    return None if best is None else _cov.opennessFrom(best)
+
+
+def _windowHeTakes(state):
+    """How open is open enough -- HIS answer, not the league's.
+
+    ⚠️ `DEFAULT_THROW_BAR` NAMED NOTHING AND HAD NEVER BEEN REACHABLE. Measured on the live
+    path, **1.1% of reads cleared it** -- so every throw in the league came through the `forced`
+    branch and never through a read coming open, which is where a 17% throwaway rate comes from.
+    A gunslinger throws into a window a careful passer waits on; that is a property of the man,
+    which is what §14.1e says a constant is allowed to be.
+    """
+    qb = getattr(state, 'qb', None) or {}
+    disc = max(0.0, min(1.0, (float(qb.get('discipline', 80.0)) - 60.0) / 40.0))
+    return WINDOW_AT_NEUTRAL + WINDOW_DISCIPLINE_SWING * (disc - 0.5) * 2.0
+
+
 def _read(state, concept, readCheckpoint):
     """Who the quarterback is looking at on this beat, and how open he is.
 
@@ -1081,7 +1140,7 @@ def _read(state, concept, readCheckpoint):
             seen = _seenOpenness(state, o)
             if seen > bestSeen:
                 best, bestOpen, bestSeen = r, o, seen
-        return best, bestOpen
+        return best, bestOpen, bestSeen
 
     bySlot = {r['slot']: r for r in state.receivers}
     # ⚠️ A slot the progression never names is still a live receiver -- the back leaking
@@ -1090,14 +1149,22 @@ def _read(state, concept, readCheckpoint):
     chain = [bySlot[s] for s in order if s in bySlot]
     chain += [r for r in state.receivers if r['slot'] not in order]
     if not chain:
-        return None, -1.0
+        return None, -1.0, -1e9
 
     bar = concept.get('throwBar', DEFAULT_THROW_BAR)
     if SEQUENTIAL_READ:
         # One read per beat, and the question is yes or no. He is on exactly one man.
         at = min(max(0, readCheckpoint - 1), len(chain) - 1)
         r = chain[at]
-        return r, _resolveCoverage(state, r, readCheckpoint)
+        o = None
+        if FIELD_READ:
+            o = _fieldOpenness(state, r['slot'])
+        if o is None:
+            o = _resolveCoverage(state, r, readCheckpoint)
+        # ⚠️ AND HE ANSWERS ON WHAT HE SEES. `_seenOpenness` existed, was vision-scaled, and was
+        # called ZERO times on the live path -- both of its call sites sat in branches
+        # production never reaches, so no quarterback in the league had vision at all.
+        return r, o, _seenOpenness(state, o)
 
     seen = chain[:max(1, readCheckpoint)]
     best, bestOpen, bestSeen = None, -1.0, -1e9
@@ -1111,8 +1178,8 @@ def _read(state, concept, readCheckpoint):
         if look > bestSeen:
             best, bestOpen, bestSeen = r, o, look
         if look >= bar:
-            return r, o
-    return best, bestOpen
+            return r, o, look
+    return best, bestOpen, bestSeen
 
 
 def _resolveThrow(state, receiver, openness, rng):
