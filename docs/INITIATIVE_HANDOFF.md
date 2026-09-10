@@ -2441,3 +2441,58 @@ in front of the back.
 ⚠️ **ONE SEED IS NOT A MEASUREMENT** (`realrun_check`'s own docstring): ypc has a seed-to-seed
 sd of 0.21, so a ypc delta under ~0.4 is noise. Take two seeds before believing any stage moved
 the run.
+
+
+---
+
+## 18. FORCE MODEL — STAGE 1 TRIED, MEASURED INERT, REVERTED
+
+**The change**: hips turn on the real clock rather than the drag-reduced one. `dragOn`'s share
+scales `seconds`, and `seconds` gates `turnRateOf`, so obstruction was slowing a man's CLOCK
+rather than slowing HIM. `moveToward` gained `realSeconds=`; `_advanceOnce` passed
+`ROUND_SECONDS * slice_`, on the reasoning that a sub-step genuinely is a fraction of a round
+while drag and a jam are obstruction wearing time's clothes.
+
+### ⚠️ MY JUSTIFICATION FOR IT WAS FALSE
+
+§13 measured a blocked rusher turning **5.0 degrees a round where his agility allows 270** and
+called him "98% frozen in orientation". **That is a misreading.** `allowed` is a CAP and the
+turn taken is `min(allowed, diff)` — he was never hitting it. Measured after freeing it, he
+turns **3.6 degrees**, i.e. LESS, and his facing sits **6.0 degrees off the passer** either
+way. He was turning as much as he wanted to. Facing follows velocity, and his velocity already
+points where `RushPasser.target` steers him.
+
+⚠️ **"DEGREES TURNED" AGAINST "DEGREES ALLOWED" IS NOT A CONSTRAINT MEASUREMENT.** To show a cap
+binds, measure how often `diff > allowed`, not the ratio of the two.
+
+### And the bands agree it does nothing
+
+| | baseline | stage 1 |
+|---|---|---|
+| sack % | 1.47 | **1.43** |
+| pressure % | 10.83 | **10.64** |
+| INT % of att | 0.70 | 0.67 |
+| completion % | 68.06 | 68.20 |
+| ypc (seed 7) | 5.08 | 4.98 |
+| stuffs | 15.1% | 14.5% |
+| 4-6 yd | 10.1% | 10.5% |
+| p50 | 1.9 | 1.9 |
+
+⚠️ **THE PASS HARNESS IS DETERMINISTIC** (`realroster_check` runs at import with its own fixed
+seed and ignores the CLI arg — see §16), so those small pass moves are REAL, and they are the
+wrong way. The run moves sit inside the documented 0.42 seed noise. **Reverted.**
+
+### ⚠️ What this leaves standing, which is the useful part
+
+Getting around a block is **not** blocked by orientation. He steers, he faces where he steers,
+and the cap never binds. So the block being a TIME TAX RATHER THAN A FORCE is doing all of the
+work — §13's other finding, the one that survives — and that is stages 2-4, exactly where the
+plan put the real job.
+
+⚠️ **"Hips are never gated by contact" (§14.2, item 4) is still correct and should be
+re-applied AT STAGE 4**, where a force model can justify it, rather than before it on a
+measurement that does not support it. The patch is small; do not carry it in the meantime.
+
+⚠️ **SECOND WRONG HYPOTHESIS IN A ROW** (the stale throw bar was the first). Both were killed by
+measurement rather than by reasoning, which is the process working — but the pattern is that a
+number I have not tried to falsify reads as evidence.
