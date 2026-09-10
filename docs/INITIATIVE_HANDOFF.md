@@ -2028,14 +2028,50 @@ them again:
 - **NOT re-pairing.** `BEATEN_RECOVERY_SECONDS` plus dropping the beaten man's `DRAG_ACTIVE`
   moved closing from 0.83 to **0.96** yards a round. Real, correct, and small.
 
-⚠️ **AND THE REMAINING SUSPECT IS NOT YET NAILED — DO NOT WRITE IT UP AS IF IT WERE.**
-Acceleration is the obvious candidate: from rest one round covers **1.07 yd**, which matches
-the measured 0.99 almost exactly. But the velocity probe says he is at **2.60 yd/s at the
-moment he sheds** (and a *held* rusher is at 1.54, not frozen), and from that velocity one
-round should cover ~3.0 yards, not 0.99. **The two probes disagree by 3x**, which means one of
-them is mis-calibrated — most likely `vxs`/`vys` being per-slice displacement rather than
-yards per second. **Settle that first**; the answer decides whether the fix is seeding velocity
-through a shed, or something in `moveToward`'s `share`/`arrive`/`pace` capping him.
+⚠️ **THE 3x PROBE DISAGREEMENT IS SETTLED: `MOVEMENT_SUBSTEPS` IS 3, NOT 1.** §10 said it
+defaults to 1; `field_state.py:4498` sets it to **3**. So every per-`moveToward` number is per
+THIRD of a round, and once that is divided out the probes reconcile exactly. Instrumented
+inside `moveToward` for free rushers (n=10,580 slices):
+
+| | mean | p10 | p90 |
+|---|---|---|---|
+| top speed | 8.40 yd/s | | |
+| facing-capped ceiling | 6.82 | 3.80 | 8.40 |
+| seconds granted in the slice | **0.193** of 0.25 | 0.136 | 0.250 |
+| turn debt | **0.000** | | |
+| speed entering the slice | **2.49 yd/s** | 0.62 | 4.53 |
+| yards moved | 0.544 | 0.165 | 1.068 |
+
+`2.49 × 0.193 + ½ × 3.8 × 0.193² = 0.55` against a measured 0.544. The arithmetic closes.
+
+⚠️ **SO THE ANSWER IS ACCELERATION, AND THE SHAPE OF THE PROBLEM IS GEOMETRIC.** He comes off
+a block at **2.5 yd/s against a top speed of 8.4** and gains 3.8 yd/s², so he needs about **one
+and a half uninterrupted rounds** just to get going — and he is 5.5 yards away with roughly one
+round before the shed clock puts him back on a blocker. Note `share` scales **seconds**, not
+speed (`moveToward:1653`), which is worth knowing before touching `dragOn`.
+
+⚠️ **THE OBVIOUS FIX IS ALREADY REFUTED — DO NOT SPEND THE MORNING ON IT.** "Beating a block
+means being through the LINE, so no lineman may take him, not just the one he beat" was built
+and measured: arrivals by rush rating **0/4/58 → 0/6/41**, and `free%` **did not move at all**
+(~20% either way), because `_pairTheLine` sorts by lane and offers him the same blocker
+anyway. Reverted; the refutation is recorded in `_canStillBlock`'s own comment.
+
+⚠️ **`free%` HOLDING AT ~20% ACROSS EVERY ARM IS THE REAL NUMBER TO AIM AT.** He wins his rep
+one round in five whatever his rating and whoever may re-block him — that comes from
+`SHED_ADVANTAGE` (38.0) against `BLOCK_DECAY_PER_TICK` (10.8), i.e. **time held, not rating**,
+which is why rush quality is nearly inert even after the plumbing is right. Three candidate
+directions, in the order I would try them:
+
+1. **The pocket should be collapsing, so the win happens closer than 5.5 yards.** That is
+   exactly what `BLOCK_AS_IMPEDIMENT` models — blocked men MOVE — and it is built, fitted
+   (`field_state.py:4706`) and **off by default** because it was fitted against a different
+   physics and scores worse under the freeze. This is the most likely real answer and the
+   most expensive.
+2. **Rating should decide the shed, not the clock.** `SHED_ADVANTAGE` 38 against a decay of
+   10.8/tick means a shed is ~3.5 ticks for everybody; a 25-point rating gap ought to matter
+   more than that.
+3. **He should not come off a block at 2.5 yd/s.** Seeding velocity through a shed is the
+   cheap version, and it is the most inventive of the three, so try it last.
 
 ### ⚠️ A unit test asserted this property and passed throughout
 

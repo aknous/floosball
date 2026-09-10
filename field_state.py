@@ -5486,6 +5486,11 @@ class FieldState:
         the first tick — measured, the whole rush came free at 1.50s on every matchup.
         Getting past a man is about how deep he is, which is the x axis.
         """
+        # ⚠️ KEYED BY PAIR, AND WIDENING IT TO THE RUSHER WAS TRIED AND MEASURED WORSE. The idea
+        # that beating a block means being through the LINE -- so no lineman may take him, not
+        # just the one he beat -- is the obvious next thought and it buys nothing: arrivals by
+        # rush rating went 0/4/58 to 0/6/41, and `free%` did not move at all (~20% either way),
+        # because `_pairTheLine` sorts by lane and offers him the same blocker again anyway.
         if getattr(self, '_beaten', {}).get((blocker.slot, rusher.slot), 0.0) > 0.0:
             return False
         qb = self.actors.get('qb')
