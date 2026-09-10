@@ -2201,3 +2201,30 @@ him faster, and §11 measured that the free round is limited by acceleration (en
 2.49 yd/s, granted 0.193s of it, zero turn debt, facing 0.812). **The open question is why a
 completely unobstructed rusher covers one yard in a round**, and it is upstream of blocking
 entirely.
+
+### Suite state after the day's work: 5 failures → 2
+
+```
+was  testPassRushQualityDiscriminates      now PASS
+     testMostPressureNeverReachesHim       now PASS
+     testAnUnblockedBlitzerIsMoreDangerous now PASS
+     testPressureRespondsToProtection      now PASS
+     testAnOpenReceiverGainsMoreThanACoveredOne   STILL FAILS (5.65, needs 8.14)
+new  testADeepDropIsStillMoreDangerous     FAILS (0.001 against 0.0047)
+```
+
+⚠️ **THE FOUR RUSH TESTS PASS, AND AT LEAST TWO OF THEM PASS FOR THE WRONG REASON.**
+`testPassRushQualityDiscriminates` wants elite > poor × 1.5 and now gets 22.6% against ~0.0%,
+which clears the bar by the poor arm being ZERO rather than by the gradient being healthy.
+`testMostPressureNeverReachesHim` wants disruption > arrival × 1.3, and arrivals collapsing
+makes that trivially true. **Green here is not evidence the rush is right** — the level is
+wrong in a way these assertions cannot see, and §12's one-yard-a-round finding is what to fix.
+
+⚠️ **`testADeepDropIsStillMoreDangerous` IS NEW AND IS A CASUALTY OF THE SAME THING.** It
+compares a 7-yard drop's sack rate against a 5-yard drop's and gets **0.001 against 0.0047** —
+both arms are noise, because the league-average sack rate is now a tenth of a percent. It will
+come back on its own when the rush arrives on time; it is not a separate bug.
+
+⚠️ **THE YAC FAILURE DID NOT MOVE** (4.58/7.77 before, 5.65/8.14 now — a ratio of 1.77 → 1.74),
+which is the expected result and worth recording: nothing done to the pass rush should have
+touched it, and nothing did. It is the carrier model, per §11.
