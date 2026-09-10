@@ -2376,3 +2376,25 @@ thing. Two candidate directions, and they compose:
 ⚠️ Note the throwaway rate is NOT the `Passer` want: measured, wants ran **hold 5537 / away
 365**, so `away` is 6% of decisions against a 17% throwaway rate. Most throwaways come from the
 patience fallthrough, which is what an unreachable bar produces.
+
+
+---
+
+## 16. ⚠️ `realroster_check.py` RUNS 18,000 PLAYS ON IMPORT
+
+It has **no `if __name__ == "__main__"` guard** — the whole pass measurement sits at module
+level. `realrun_check.py` does `import realroster_check as RR` for its `P` roster pool, so
+**every run measurement silently runs the pass measurement first**, and a three-seed run
+baseline runs the 18,000-play pass harness three extra times.
+
+⚠️ **IT ALSO CORRUPTS A NAIVE CAPTURE.** `realrun_check.py 7 | head -4` returns
+`realroster_check`'s banner rather than any run number, because the import's output comes
+first. That is how a stage-0 baseline came back with no run data in it.
+
+⚠️ **THE SILVER LINING IS WORTH KEEPING**: one `realrun_check.py` invocation yields BOTH
+phases, which is exactly what the force-model staging needs. Until the guard is added, capture
+with `grep -E "ypc |sack %|completion %|INT % of att|pressure %|YAC mean"` rather than by line
+position, and do not run `realroster_check.py` separately — it is already included.
+
+⚠️ **Adding the guard is a one-line fix and will BREAK that convenience**, so whoever adds it
+should give `realrun_check` its own explicit call to the pass measurement, or accept two runs.
