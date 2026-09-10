@@ -1051,6 +1051,65 @@ a *derived* fact (these two bodies are in sustained contact) rather than an *ass
 still satisfies the rule — it is an observation about physics, not an input to it — and it keeps
 the readers working. Decide this with measurement, not in advance.
 
+### 14.1e ⚠️ WHERE THE DICE ARE ALLOWED — the general rule
+
+Owner, 2026-09-10, on the catch: *"we can't model the physics of everything. but we can model
+the receiver running their route and reaching for the ball. the actual catch decision may need
+to fall back on a dice roll."* Same shape as the tackle ruling, so it is a RULE, not two
+rulings:
+
+> **Physics decides where every body and the ball ARE and how fast they are MOVING. A discrete
+> outcome that turns on something the model does not simulate — grip, hands, concentration, the
+> ball's rotation — MAY be a weighted roll. The weights must be computed from the physical
+> state the model already produced, never from a tuned table.**
+
+Three consequences, and the third is the test:
+
+1. **The roll is the LAST step**, after physics has put everyone where they are. It never
+   decides position, only what happens at a position.
+2. **No constant may set the odds; constants describe bodies.** (mass, strength, reach, hands,
+   tackling, turn rate.)
+3. ⚠️ **If you cannot name the physical quantity a term stands for, it is a synthesised
+   behaviour.** `TACKLE_AT_EVEN` names nothing. `catchStretch` names how far he had to reach.
+
+⚠️ **THIS IS ALSO WHERE THE RULE STOPS.** Not everything needs a roll: the block shed should be
+GEOMETRIC (§14.2, stage 6) because "am I past him" is a question physics can answer completely.
+Reach for the dice only when the model genuinely does not simulate the deciding factor.
+
+### 14.1f The catch, measured against that rule
+
+`field_state.resolveArrival` is in **better shape than the tackle** — most of the physics is
+already there and only the odds are synthetic.
+
+**Already physical, and should survive:**
+
+| term | what it is |
+|---|---|
+| `dR` / `dD` | how far each man actually is from the ball's arrival point |
+| `catchStretch(r, z, dR)` | how far he must extend, **including the ball's HEIGHT** |
+| `canR` / `canD` | the reach-volume test — can he play it at all |
+| `squareToBall` | whether he is looking at it, or has his back to the throw |
+| `(dR - dD)` | how much one man beat the other to it |
+
+**Synthetic, and to be re-derived:** `PICK_AT_EVEN`, `PICK_SWING`, `PICK_FACING_EXP`,
+`DROP_AT_EVEN`, `CONTEST_DROP`, and the bare `0.06` / `0.30` / `0.004` in the same expression.
+
+⚠️ **AND ONE PHYSICAL INPUT IS MISSING ENTIRELY: THE RECEIVER'S VELOCITY RELATIVE TO THE BALL.**
+The catch reads DISTANCE (`stretchR`) and never RELATIVE MOTION, so a ball led perfectly into a
+receiver's stride and one thrown behind him that he must reverse for are the same catch at the
+same odds. That directly contradicts a standing owner ruling — *"a receiver should preserve
+their velocity through the catch, unless due to an underthrow they need to reverse course"*
+(2026-09-09) — which is a statement ABOUT relative velocity, currently unexpressed in the
+outcome.
+
+⚠️ **BALL SPEED IS ALSO AVAILABLE AND UNUSED.** `BallInAir.velAt(t)` exists and is real; a
+bullet arriving hot and a soft touch pass are not the same catch. Both terms are free — the
+integrator and the trajectory already produce them.
+
+⚠️ **SO THE CATCH IS A CHEAPER WIN THAN THE TACKLE** and does not depend on the integrator. It
+can be done any time after stage 1, independently, and is a good way to prove the rule before
+committing to the expensive stages.
+
 ### 14.2 The shape of the fix — ONE model, blocking as its first consumer
 
 **Every actor is a body: mass, momentum, and a force accumulator.** One integrator:
