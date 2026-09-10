@@ -251,6 +251,91 @@ class Objective:
         return None
 
 
+# ⚠️ THE QUARTERBACK IS THE ONLY POSITION IN THIS ENGINE WITH NO AGENCY, and he is the most
+# impactful one in it: `FLOOS_POS_FORCE` measures him at +2.52 wins, roughly double a running
+# back. His objective was `Dropback` -- fifteen lines, retreat and hold -- and the only one in
+# the file with no `desire`. Every real decision he makes lives in `initiative.py` as procedural
+# resolver code the actor engine cannot see: where he looks (`_read`), whether he survives the
+# rush (`_survivesPressure`), the throw itself (`_resolveThrow`) -- and "throw it away" is not a
+# decision at all, it is a value assigned to `st.outcome` when nothing else worked.
+#
+# ⚠️ SO HE COULD NOT DECIDE TO EAT ONE, and no attribute could make him better or worse at
+# deciding to. This is the first half of closing that: the three choices that are purely about
+# the POCKET and the CLOCK become his own want. Which receiver to throw to stays in `_read` for
+# now -- a progression is genuinely its own problem -- but WHETHER to throw, run, or give up on
+# the down is his.
+PASSER_PANIC_SECONDS = 1.10      # felt time-to-pressure at which a neutral passer must act
+PASSER_POISE_SECONDS = 0.55      # ...moved this much by poise, either way
+PASSER_ESCAPE_AGILITY = 0.55     # agility at which he backs himself to run rather than eat it
+PASSER_ESCAPE_NERVE = 0.30       # ...and how much self-belief tilts that
+PASSER_AWAY_MIN_HELD = 1.20      # he will not throw one away before he has had a real look
+
+
+@dataclass
+class Passer(Objective):
+    """Drop, set, and decide what to do about the rush. The quarterback's own want.
+
+    ⚠️ THE THREE ANSWERS ALL COST SOMETHING, which is what makes it a decision rather than a
+    reaction. Holding is how a sack happens. Escaping gives up the throw he had. Throwing it
+    away spends the down on purpose. A passer who never panics is sacked; one who always does
+    never completes anything.
+
+    ⚠️ HE DECIDES ON WHAT HE FEELS, NOT ON WHAT IS TRUE. `pocketRead` is already vision-scaled
+    and already able to be wrong -- a blind passer feels a clean pocket while a free rusher
+    closes, and a jumpy one flushes from a pocket that was fine. That is the attribute doing
+    work rather than describing him.
+    """
+    depth: float = 5.0
+    held: float = 0.0                        # seconds since he reached the top of the drop
+
+    def _set(self, a, field) -> bool:
+        return a.x <= field.los - self.depth + 0.5
+
+    def intent(self, a, field) -> str:
+        if not self._set(a, field):
+            return 'drop'
+        want = self.desire(a, field)
+        return {'hold': 'set', 'escape': 'escape', 'away': 'away'}.get(want, 'set')
+
+    def desire(self, a, pic) -> str:
+        """Hold the pocket, leave it, or get rid of the ball."""
+        felt = pocketRead(pic, a)
+        if felt is None:
+            return 'hold'                    # he feels clean, so he works the read
+        poise = max(0.0, min(1.0, (float(getattr(a, 'poise', getattr(a, 'focus', 80.0))) - 60.0) / 40.0))
+        # a poised passer waits later; a jumpy one bails early
+        bar = PASSER_PANIC_SECONDS - PASSER_POISE_SECONDS * (poise - 0.5) * 2.0
+        if felt > bar:
+            return 'hold'
+        # he has to do something. Does he back himself to run?
+        agile = max(0.0, min(1.0, (float(getattr(a, 'agility', 80.0)) - 60.0) / 40.0))
+        nerve = flairOf(a)
+        if agile + PASSER_ESCAPE_NERVE * (nerve - 0.5) >= PASSER_ESCAPE_AGILITY:
+            return 'escape'
+        # ⚠️ AND HE WILL NOT THROW ONE AWAY BEFORE HE HAS LOOKED. Panicking into a throwaway on
+        # the first beat is not a quarterback, it is a man who did not want the ball.
+        return 'away' if self.held >= PASSER_AWAY_MIN_HELD else 'hold'
+
+    def target(self, a, field, at):
+        want = self.desire(a, field) if self._set(a, field) else 'hold'
+        if want == 'escape':
+            # ⚠️ AWAY FROM THE NEAREST THREAT, NOT TO A SCRIPTED SPOT. Where the pocket is
+            # collapsing from is a fact about the field, so the escape lane falls out of it.
+            worst, gap = None, 1e9
+            for d in (field.side(DEFENSE) if hasattr(field, 'side') else ()):
+                if getattr(d, 'engagedWith', None) is not None:
+                    continue
+                g = _m.hypot(d.x - a.x, d.y - a.y)
+                if g < gap:
+                    worst, gap = d, g
+            if worst is not None:
+                dx, dy = a.x - worst.x, a.y - worst.y
+                n = _m.hypot(dx, dy) or 1.0
+                return (a.x + dx / n * 2.0, a.y + dy / n * 2.0)
+        want_x = field.los - self.depth
+        return (want_x, a.y) if a.x > want_x + 0.15 else None
+
+
 @dataclass
 class Dropback(Objective):
     """Retreat to the top of the drop, then hold. The quarterback's default."""
@@ -549,6 +634,36 @@ class RushPasser(Objective):
     level has to run much further around. Nobody scripts either case.
     """
     at_: str = 'qb'
+
+    def desire(self, a, pic) -> str:
+        """Keep working the block, or give up on the sack and get a hand in the throw.
+
+        ⚠️ HANDS UP IS WHAT A RUSHER DOES WHEN HE HAS LOST, NOT WON (owner, 2026-09-09:
+        *"hands up is usually when they can't get to the QB through their block and they're
+        just trying to disrupt the pass"*). A first reading of this had it backwards -- a man
+        who has BEATEN his blocker keeps rushing, because he is about to get there. The one
+        who converts to disruption is the one the block is holding.
+
+        ⚠️ `engagedTicks` IS THE STALEMATE CLOCK AND IT ALREADY EXISTS. A block that has held
+        for several ticks is a rush that is not going to arrive.
+
+        ⚠️ IT MUST COST HIM THE RUSH, or every lineman does it every snap. Wanting `hands` is
+        wanting to STOP pressing toward the passer, so against a quarterback who holds the ball
+        he has spent the down.
+
+        ⚠️ AND `instinct` DECIDES, not power -- reading that the ball is about to come out is
+        the skill. Whether he could beat the block is a contest he has already lost by the time
+        this is asked.
+        """
+        if getattr(a, 'engagedWith', None) is None:
+            return 'rush'
+        held = float(getattr(a, 'engagedTicks', 0))
+        if held < RUSH_HANDS_MIN_TICKS:
+            return 'rush'
+        sharp = max(0.0, min(1.0, (float(getattr(a, 'instinct', 80.0)) - 60.0) / 40.0))
+        want = (RUSH_HANDS_BASE + RUSH_HANDS_PER_TICK * (held - RUSH_HANDS_MIN_TICKS)
+                + RUSH_HANDS_INSTINCT * sharp)
+        return 'hands' if want >= 0.5 else 'rush'
 
     def intent(self, a, field) -> str:
         # ⚠️ ONE DEFINITION WITH `target`. This file has already paid for `intent` and
@@ -1442,7 +1557,14 @@ class Actor:
     # ball thrown over a receiver's head, which is the one miss he cannot run to.
     reach: float = 80.0
     ballSkills: float = 80.0                 # playing it in the air
-    armStrength: float = 80.0                # how hard he can throw it
+    armStrength: float = 80.0
+    # ⚠️ `poise` DECIDES HOW LATE A PASSER CAN WAIT, AND IT WAS NOT ON THE FIELD AT ALL. It is a
+    # key on `initiative`'s quarterback dict (focus and discipline, blended) and never reached an
+    # Actor -- so `Passer.desire` would have read the default for every quarterback in the
+    # league and they would all have panicked in unison. Fourth attribute this session found
+    # reading a value that never arrives; the pattern is that a DECISION is written against an
+    # attribute nobody checked was plumbed.
+    poise: float = 80.0                # how hard he can throw it
     currentSpeed: float = 0.0                # yards per second, ramps toward top
     turnDebt: float = 0.0
     # ⚠️ HOW STALE HIS PICTURE OF THE FIELD IS, IN SECONDS. One rule replacing two: reaction
@@ -1974,6 +2096,9 @@ def maxHangSeconds(d: float) -> float:
 CATCH_RADIUS_FLOOR = 1.70        # yards of lateral extension at reach 60
 CATCH_RADIUS_CEIL = 2.45         # ...and at reach 100
 THROW_Z_CHEST = 1.2              # where a ball on the numbers arrives, in yards
+# ⚠️ HE DOES NOT RELEASE IT AT CHEST HEIGHT. A throw leaves above the shoulder, and the
+# difference is the whole reason a ball can be high at the line and catchable at the numbers.
+THROW_Z_RELEASE = 1.9            # where the ball leaves his hand
 THROW_Z_MISS = 1.35              # how far off in height a miss goes, before the draw
 
 
@@ -2110,6 +2235,174 @@ def squareToBall(a, at) -> float:
     return max(0.0, min(1.0, (a.fx * dx + a.fy * dy) / n * 0.5 + 0.5))
 
 
+# ⚠️ BATTING A BALL DOWN IS NOT CATCHING IT, AND THE ENVELOPE IS SMALLER, NOT BIGGER (owner,
+# 2026-09-09: *"the reach for a player trying to bat the ball should be LESS than a receiver.
+# they can only bat balls out of the air, they're being blocked, and they can't aim, they're
+# just trying to get a hand up and hope to bat it"*).
+#
+# ⚠️ A FIRST PASS HAD THIS BACKWARDS, reasoning from abstract reach: one hand at full extension
+# does cover more ground than a two-handed catch. That is true of a free man playing a ball he
+# can see -- and it is not the situation a lineman is in. He is ENGAGED, so he cannot move
+# laterally at all; he is reacting to a ball released beside him, so he cannot aim; and he has
+# no chance of controlling it. What he can do is get an arm up, which is why the CEILING is the
+# one dimension that survives.
+#
+# So the envelope is conditioned on the situation rather than being a fixed multiple:
+#   free and playing the ball  -> a little wider than his catch radius (one hand extended)
+#   engaged with a blocker     -> a fraction of it laterally, nearly all of it vertically
+#
+# ⚠️ IT IS ALSO THE HONEST SOURCE OF THE BREAK-UP / INTERCEPTION SPLIT, which `squareToBall`
+# carries on its own today. Facing answers whether he catches what he reaches; reach answers
+# whether he could only ever have touched it. One term was doing two jobs.
+DEFLECT_REACH_MULT = 1.15        # a free man's one-handed extension, over his catching radius
+DEFLECT_CEILING_ADD = 0.45       # ...and how much higher fingertips go than a controlled catch
+DEFLECT_ENGAGED_REACH = 0.45     # what a BLOCKED man keeps laterally -- he cannot step
+DEFLECT_ENGAGED_CEILING = 0.80   # ...but an arm still goes up, which is the whole play
+
+
+def _preCommitted(a, field) -> bool:
+    """Was his hand already up when the ball came out, so he owes no reaction time."""
+    obj = liveObjective(a)
+    if obj is None or not hasattr(obj, 'desire'):
+        return False
+    try:
+        return obj.desire(a, field) == 'hands'
+    except Exception:
+        return False
+
+
+def catchVolume(a) -> Tuple[float, float, float]:
+    """His CATCH envelope: (lateral radius, top of his reach, bottom). An ellipsoid.
+
+    ⚠️ IT ALREADY EXISTED IN PIECES. `catchRadius` gives the lateral extension and
+    `reachCeiling`/`REACH_LOW` the vertical band; nothing had ever put them together as one
+    volume because nothing had a ball PATH to test a volume against.
+    """
+    return (catchRadius(a), reachCeiling(a), REACH_LOW)
+
+
+def deflectVolume(a) -> Tuple[float, float, float]:
+    """Everything he can get a HAND to -- catchable or not, and smaller when he is blocked."""
+    rad, high, low = catchVolume(a)
+    rad *= DEFLECT_REACH_MULT
+    high += DEFLECT_CEILING_ADD
+    if getattr(a, 'engagedWith', None) is not None:
+        # a blocked man cannot step to the ball; the arm is all he has
+        rad *= DEFLECT_ENGAGED_REACH
+        high = catchVolume(a)[1] + DEFLECT_CEILING_ADD * DEFLECT_ENGAGED_CEILING
+        low = catchVolume(a)[2]
+    return (rad, high, max(0.0, low - 0.20))
+
+
+def ballContact(field, ball, window: float, skip=()) -> Optional[Tuple[str, float]]:
+    """First player whose catch volume the ball passes through in the next `window` seconds.
+
+    Returns `(slot, secondsFromNow)`, earliest first, or None.
+
+    ⚠️ SOLVED, NOT SAMPLED, AND THE ARITHMETIC IS NOT CLOSE. A ball travels **12-18 yards in a
+    single tick** against a catch volume about **4 yards across**, so testing the ball's
+    position at tick boundaries steps clean over **72%** of the volumes it actually passes
+    through. Sub-stepping does not rescue it either: at the movement dial's measured n=3 the
+    ball still moves 5 yards a slice, and even a step small enough on average fails exactly at
+    the extremes that matter -- the hardest throw (24 yd/s) and the smallest defender (a 3.4
+    yard volume). Closest approach is a quadratic; it is exact, costs nothing, and cannot break
+    when somebody later changes `MOVEMENT_SUBSTEPS`.
+
+    ⚠️ THE WINDOW IS THIS TICK, NOT THE WHOLE FLIGHT, and that distinction is one this engine
+    has already paid for: *"THE OUTCOME USED TO BE DECIDED BEFORE THE BALL WAS THROWN ... so a
+    corner breaking on the throw was decoration."* Solving to the end of the flight would
+    assume every player carries on as he is and delete reaction entirely. Each tick men see the
+    ball, decide and move; the solve only resolves the continuous event INSIDE the step they
+    just took.
+
+    ⚠️ FIRST CONTACT WINS (owner, 2026-09-09) -- if a lineman's volume meets the ball at 0.4s
+    and the intended receiver's at 1.3s, the lineman gets it, and a tip becomes a NEW BALL with
+    its own path rather than an outcome flag. That is what makes it a system: the new ball gets
+    this same test and anybody can come down with it.
+    """
+    if ball is None or window <= 0.0:
+        return None
+    t0 = ball.flown()
+    span = min(float(window), max(0.0, ball.total - t0))
+    if span <= 0.0:
+        return None
+    bx, by, _bz = ball.posAt(t0)
+    vbx, vby, _vbz = ball.velAt(t0)
+    best = None
+    # ⚠️ THE PASSER IS NOT A CANDIDATE FOR HIS OWN THROW. The ball leaves from inside his catch
+    # volume, so the very first solve returns HIM at t=0 -- caught immediately when this was
+    # first run, and the kind of thing a rate-only test would have shown as "interceptions are
+    # fine now". A quarterback catching his own pass is not a rare edge; it is every throw.
+    skip = set(skip) | {ball.frm}
+    for a in field.actors.values():
+        if a.slot in skip:
+            continue
+        # solve against the OUTER envelope; whether he could have caught what he reached is
+        # decided afterwards, from where the ball actually was.
+        rad, high, low = deflectVolume(a)
+        # relative motion over the window, in the plane
+        px, py = a.x - bx, a.y - by
+        vx, vy = (getattr(a, 'vxs', 0.0) - vbx), (getattr(a, 'vys', 0.0) - vby)
+        # |p + v t| = rad  ->  (v.v) t^2 + 2(p.v) t + (p.p - rad^2) = 0
+        aa = vx * vx + vy * vy
+        bb = 2.0 * (px * vx + py * vy)
+        cc = px * px + py * py - rad * rad
+        if cc <= 0.0:
+            t = 0.0                                   # already inside it
+        elif aa <= 1e-9:
+            continue                                  # no relative motion, and outside
+        else:
+            disc = bb * bb - 4.0 * aa * cc
+            if disc < 0.0:
+                continue                              # never close enough
+            root = _m.sqrt(disc)
+            t = (-bb - root) / (2.0 * aa)
+            if t < 0.0:
+                t = (-bb + root) / (2.0 * aa)
+            if t < 0.0 or t > span:
+                continue
+        # ⚠️ AND THE HEIGHT HAS TO BE HIS, WHICH IS THE HALF A LATERAL TEST CANNOT SEE. A ball
+        # crossing the line four yards up is over every lineman on the field; the same ball at
+        # the numbers is battable. Without this the volume is a cylinder of infinite height and
+        # every deep ball gets tipped at the line.
+        bx2, by2, z = ball.posAt(t0 + t)
+        if z > high or z < low:
+            continue
+        # ⚠️ GEOMETRIC OVERLAP IS NOT A PLAY ON THE BALL, and without this every pass is
+        # batted: the rusher stands 2.77 yd from the release with a 2.08 yd volume and the ball
+        # leaves at 1.9 yd, so he contacts EVERY throw. What decides it is how long the ball is
+        # inside his envelope against how fast he reads -- both of which the file already owns.
+        # A ball crossing a rusher in 0.19s is unplayable by a man who reads in 0.33s; the same
+        # ball hanging in a safety's for 0.70s is very playable. Nothing is tuned: it falls out
+        # of ball speed, his reach and `reactionOf(instinct)`.
+        #
+        # ⚠️ AND A MAN WHO PRE-COMMITTED HAS ALREADY PAID THE REACTION (owner). A rusher whose
+        # block is holding gives up on the sack and gets an arm up -- see `RushPasser.desire` --
+        # so he is not reacting to the throw, he was waiting for it. That is the only way a
+        # 0.19s ball ever gets touched at the line, and it costs him the rush.
+        speed = _m.hypot(vbx, vby) or 1e-6
+        dwell = (2.0 * rad) / speed
+        if not _preCommitted(a, field):
+            if dwell < reactionOf(getattr(a, 'instinct', 80.0)):
+                continue
+        if best is None or t < best[1]:
+            # could he have CAUGHT it there, or only got a hand to it?
+            # ⚠️ A BLOCKED MAN CANNOT CATCH IT, ONLY BAT IT, and the arithmetic says so before
+            # the football does: his deflect radius (1.07 at reach 80) is SMALLER than his
+            # catch radius (2.08), so anything he could reach is trivially inside the catch
+            # volume and every tip came back classified as a catch. Being held by a blocker is
+            # exactly the state in which a man has no chance of controlling a ball.
+            if getattr(a, 'engagedWith', None) is not None:
+                catchable = False
+            else:
+                cr, ch, cl = catchVolume(a)
+                gap = _m.hypot((a.x + getattr(a, 'vxs', 0.0) * t) - bx2,
+                               (a.y + getattr(a, 'vys', 0.0) * t) - by2)
+                catchable = gap <= cr and cl <= z <= ch
+            best = (a.slot, t, 'catch' if catchable else 'deflect')
+    return best
+
+
 def resolveArrival(field, rng):
     """Who comes down with it, decided by where everybody actually got to.
 
@@ -2211,10 +2504,67 @@ class BallInAir:
     # what decides how much of it he covers.
     z: float = 1.2                          # yards off the ground at arrival; chest is ~1.2
     contested: List[str] = None
+    # ── the path, so the ball is an object in flight and not a timer ─────────
+    # ⚠️ A BALL WITH NO PATH CANNOT BE PLAYED BY ANYBODY WHO IS NOT AT THE END OF IT (owner,
+    # 2026-09-09). `at` + `seconds` is a destination and a countdown: it says where the ball
+    # WILL be and nothing about where it IS, so `resolveArrival` could only ever ask who is
+    # nearest the landing spot. A tipped ball at the line, a linebacker jumping a route, and a
+    # safety under an overthrow are all the same missing fact -- nobody can be UNDER the ball.
+    #
+    # ⚠️ AND HEIGHT IS PART OF THE PATH, NOT A PROPERTY OF THE ARRIVAL (owner). A single
+    # arrival height cannot say whether the ball was six feet up as it crossed the line. Without
+    # it "tipped at the line" has no test to fail: every ball would be battable by whoever stood
+    # under it, and a lineman would swat deep balls that sailed ten feet over his head. Measured
+    # on the real numbers, a quick out crosses the line at 1.92 yd and a deep post at 4.30.
+    #
+    # ⚠️ NONE OF THIS NEEDS A NEW CONSTANT. `GRAVITY_YPSS` is here, `maxHangSeconds` is a real
+    # 45-degree ballistic bound, and `chooseFlight` already picks the T that separates a line
+    # drive from a lofted ball. Distance, time, gravity and two endpoint heights determine the
+    # parabola completely.
+    origin: Tuple[float, float] = (0.0, 0.0)   # where it was released
+    z0: float = THROW_Z_RELEASE                # ...and how high
+    total: float = 0.0                         # the whole flight; `seconds` counts DOWN from it
 
     def __post_init__(self):
         if self.contested is None:
             self.contested = []
+        if self.total <= 0.0:
+            self.total = max(1e-6, float(self.seconds))
+
+    def flown(self) -> float:
+        """Seconds since release."""
+        return max(0.0, min(self.total, self.total - self.seconds))
+
+    def _vz0(self) -> float:
+        """Launch vertical speed, from the two endpoint heights and the flight time."""
+        T = max(1e-6, self.total)
+        return (self.z - self.z0 + 0.5 * GRAVITY_YPSS * T * T) / T
+
+    def posAt(self, t: float) -> Tuple[float, float, float]:
+        """(x, y, z) `t` seconds after release. Horizontal is linear; vertical is the arc."""
+        T = max(1e-6, self.total)
+        t = max(0.0, min(T, float(t)))
+        f = t / T
+        return (self.origin[0] + (self.at[0] - self.origin[0]) * f,
+                self.origin[1] + (self.at[1] - self.origin[1]) * f,
+                self.z0 + self._vz0() * t - 0.5 * GRAVITY_YPSS * t * t)
+
+    def velAt(self, t: float) -> Tuple[float, float, float]:
+        """(vx, vy, vz) in yards per second. Horizontal is constant -- no drag is modelled."""
+        T = max(1e-6, self.total)
+        t = max(0.0, min(T, float(t)))
+        return ((self.at[0] - self.origin[0]) / T,
+                (self.at[1] - self.origin[1]) / T,
+                self._vz0() - GRAVITY_YPSS * t)
+
+    def pos(self) -> Tuple[float, float, float]:
+        """Where it is right now."""
+        return self.posAt(self.flown())
+
+    def vel(self) -> Tuple[float, float, float]:
+        """How fast, right now. ⚠️ Horizontal speed is `distance / T`, so ARM STRENGTH reaches
+        it through `chooseFlight`: a harder throw is a shorter T and a faster ball."""
+        return self.velAt(self.flown())
 
 
 # ── the passer reads his own pocket ─────────────────────────────────────────
@@ -2518,6 +2868,15 @@ def openness(field, receiver: str, defender: str, cushion: float = None) -> Opti
     gap = ((d.x - r.x) ** 2 + (d.y - r.y) ** 2) ** 0.5
     return max(0.0, gap - (MAN_CUSHION_YARDS if cushion is None else cushion))
 
+
+# ⚠️ WHEN A RUSHER GIVES UP ON THE SACK AND PLAYS THE THROW. He is engaged and the block is
+# holding, so the rush is not going to arrive -- the value left in the down is an arm in the
+# throwing lane. Gated on `engagedTicks` (the stalemate is already measured), decided by
+# `instinct` (reading that the ball is coming), and it COSTS him the rush.
+RUSH_HANDS_MIN_TICKS = 2         # ticks a block must hold before he calls the rush lost
+RUSH_HANDS_PER_TICK = 0.18       # ...and how much each further tick pushes him to give up
+RUSH_HANDS_BASE = 0.10
+RUSH_HANDS_INSTINCT = 0.34       # how much reading the throw moves it
 
 BALL_BREAK_REACH = 1.15          # how far past his own legs a defender will break
 BALL_BREAK_SIGHT = 0.20          # sight needed to find a ball he is not already covering
@@ -4502,7 +4861,10 @@ def offenseJob(a, call, field):
             return RunBlock(gapY=GAPS.get(call.gap, 0.0), laneY=a.y)
         return LeadBlock(gapY=call.aimY(), stalk=(call.stalk or {}).get(a.slot))
     if a.slot == 'qb':
-        return Dropback(depth=call.dropDepth)
+        # ⚠️ HE GETS A WANT NOW. `Dropback` survives for the RUN, where his job really is to
+        # carry out a fake and get out of the way; on a pass he is `Passer`, which decides
+        # between holding the pocket, leaving it and giving up on the down.
+        return Passer(depth=call.dropDepth)
     if a.slot in call.routes:
         return RunRoute(route=call.routes[a.slot], stemY=a.y)
     return PassBlock() if a.slot in OFFENSE_LINE else ProtectPocket()
@@ -4577,6 +4939,7 @@ class FieldState:
                                       ballSkills=a.get('ballSkills', a.get('hands', 80.0)),
                                       reach=a.get('reach', 80.0),
                                       armStrength=a.get('armStrength', 80.0),
+                                      poise=a.get('poise', a.get('focus', 80.0)),
                                       reaction=reactionOf(a.get('instinct', 80.0)))
         defAttrs = defAttrs or {}
         for slot, (dx, dy) in DEFENSE_ALIGNMENT.items():
@@ -4598,6 +4961,7 @@ class FieldState:
                                       ballSkills=a.get('ballSkills', a.get('hands', 80.0)),
                                       reach=a.get('reach', 80.0),
                                       armStrength=a.get('armStrength', 80.0),
+                                      poise=a.get('poise', a.get('focus', 80.0)),
                                       reaction=reactionOf(a.get('instinct', 80.0)))
             # ⚠️ WHO IS IN THE FRONT IS AN ALIGNMENT FACT, decided once at the snap. Read
             # from live position instead, a blitzing linebacker becomes "on the line" the
@@ -4850,7 +5214,13 @@ class FieldState:
     def throw(self, frm: str, to: str, at: Tuple[float, float], seconds: float,
               z: float = 1.2) -> None:
         """Put the ball in the air, where everyone can see it."""
-        self.ball = BallInAir(frm=frm, to=to, at=at, seconds=seconds, z=z)
+        # ⚠️ THE RELEASE POINT IS PART OF THE BALL. Without it the path has one end, and a ball
+        # with one end is the timer this class used to be. It comes off the passer if he is on
+        # the field; the fallback keeps a rig that throws without one working.
+        p = self.get(frm)
+        origin = (p.x, p.y) if p is not None else (self.los, at[1])
+        self.ball = BallInAir(frm=frm, to=to, at=at, seconds=seconds, z=z,
+                              origin=origin, z0=THROW_Z_RELEASE, total=max(1e-6, float(seconds)))
         # ⚠️ AND THE BLOCKS ALREADY HOLDING LET GO. Refusing to form NEW ones is only half of
         # it -- a block struck at the snap would otherwise hold through the entire flight,
         # which is the case that was actually pinning the front.

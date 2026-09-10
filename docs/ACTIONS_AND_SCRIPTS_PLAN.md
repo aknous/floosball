@@ -207,7 +207,26 @@ it was fitted; the heavy 4-7 band is a candidate.
 
 ## 7. Validation
 
-Stop asking "does the histogram match the NFL." Ask what can be defended:
+⚠️ **IT LOOKS LIKE FOOTBALL FIRST; THE NUMBERS ARE TUNED AFTER** (owner, 2026-09-09: *"I'm
+looking for something that looks like football, not a model that produces football-like
+numbers. once it looks like football, then we can tune the numbers"*). That is an ORDERING, not
+a preference, and it decides what to do when the two disagree:
+
+- a mechanism that watches right and measures wrong is **progress**, and the number is tuned later
+- a mechanism that measures right and watches wrong is **the thing this plan exists to delete**
+- so a rate falling is never on its own a reason to revert a change
+
+⚠️ **THE COST OF IGNORING THE ORDER IS ON RECORD IN 9k.** Interceptions read 2.54% on
+2026-09-06 — dead on target, produced by the fitted build the owner had already rejected on
+WATCHING it. Treating that number as a thing to restore would have meant re-fitting the model
+we are dismantling, and an afternoon of diagnosis was spent before the ordering was restated.
+
+⚠️ **PRACTICALLY: THE HARNESS IS NOT THE PRIMARY INSTRUMENT.** It cannot see a press corner
+standing in the wrong place, a receiver drifting parallel to the line, or a tight end crossing
+the formation — every one of which was found by watching. Run the viewer first and the harness
+to confirm, not the other way round.
+
+Then, once it looks right, ask what can be defended:
 
 1. **Legibility** -- a better blocker beats a worse one; a faster back outruns a slower one.
    `fit.legibilityError` already measures this as a minor term inside the fit and should be the
@@ -424,6 +443,115 @@ one layer down: he drives the man off the play-side gap and there is nothing els
 want. Revisit only if the contest ever grows an aggressive set. `LeadBlock` DID get one,
 because the cost of both answers is already measured and written down in its own docstring --
 hunting is what sent the tight end across the formation on 300 of 300 carries.
+
+---
+
+## 9k. ⚠️ THE OLD INTERCEPTION NUMBER IS NOT A TARGET TO RESTORE (2026-09-09)
+
+⚠️ **READ THIS BEFORE 9f AND 9g.** Both diagnose 0.45-0.83% interceptions as a structural gap
+and treat the shortfall as the thing to explain. The premise needs two corrections, in opposite
+directions.
+
+**First: the rate did move, and I moved it.** `initiative.FIELD_ARRIVAL`'s comment records the
+field-arrival model measured on 2026-09-06 at **interceptions 2.54 against a real 2.3**. This
+morning's harness read **2.75%** before any change of mine and **0.83%** after the
+defender-keying fix (9e). So an afternoon of diagnosis got built on a number I had caused an
+hour earlier, without checking whether it had ever been different. ⚠️ **Check whether a bad
+number was ever a good number before explaining why it is bad.**
+
+**Second, and this is the one that matters: THE OLD NUMBER IS NOT A TARGET** (owner, 2026-09-09:
+*"a few days ago we had things tuned right but it didn't look like real football, so I wouldn't
+take those previous numbers as anything to go off of"*). 2.54% was produced by the build this
+whole plan exists to dismantle — constants fitted until the distribution matched, on a model
+that measured correct and watched wrong. **Restoring it would be re-fitting.** The rate is an
+output; the question is whether the mechanism underneath it is football.
+
+⚠️ **SO THE KEYING FIX IS NOT A REGRESSION TO REVERT.** It gave every defender, for the first
+time, real attributes, real speed and **a real press/off technique** — and press changes where
+a corner STANDS, not how good he is: half of them now align at 1.0 yard instead of 6.0, and a
+beaten press corner is out of the play entirely. **Press coverage has never run in this engine,
+so it has never been calibrated.** That the rate fell when it switched on is information about
+press, not evidence the fix was wrong.
+
+⚠️ **WHAT THIS MEANS FOR STEPS 7-8.** They already say retire the outcome dials and delete the
+distribution fit. This is the first live case: there is now a number that is FAR from football
+and a mechanism that is CLOSER to it than what produced the better number. Take the mechanism.
+
+---
+
+## 9j. THE BALL AS AN OBJECT — BUILT, AND THE THREE RULINGS ON TOP (2026-09-09)
+
+Owner's model, which is better than what was there: *"each receiver essentially has a sphere
+around them based on their reach of where the ball has to be for them to catch it... so it's
+just based on whether the receiver's route intersects with the ball's path at the right time."*
+
+**Built.** `BallInAir` carries `origin`, `z0` and `total`, so `posAt`/`velAt` give position,
+velocity and height at any instant. The parabola is determined by distance, flight time,
+`GRAVITY_YPSS` and the two endpoint heights — **no new constant**. Verified on a real throw:
+released 1.9 yd up, peaks at 4.98 (about 15 feet) at the midpoint, crosses the line at ~3.8,
+lands at 1.2, launch speed 21.6 yd/s.
+
+**`ballContact(field, ball, window)`** solves closest approach analytically over one tick's
+window and returns `(slot, seconds, 'catch'|'deflect')`, earliest first.
+
+⚠️ **SOLVED, NOT SAMPLED.** A ball moves **12-18 yards in one tick** against a volume ~4 yards
+across, so testing at tick boundaries steps over **72%** of the volumes it passes through.
+Sub-stepping does not rescue it: the movement dial's measured n=3 still moves the ball 5 yards
+a slice, and a step small enough on average still fails at the extremes that matter — the
+hardest throw (24 yd/s) and the smallest defender (a 3.4-yard volume). A quadratic is exact,
+free, and cannot break when somebody later changes `MOVEMENT_SUBSTEPS`.
+
+⚠️ **THE WINDOW IS ONE TICK, NOT THE FLIGHT.** Solving to the end would assume everyone carries
+on as they are and delete reaction — *"so a corner breaking on the throw was decoration"*, which
+this engine has already paid for once. Each tick men see, decide and move; the solve only
+resolves the continuous event inside the step they just took.
+
+### The three rulings
+
+1. **First contact wins, and a tip becomes a NEW BALL** (owner). Not an outcome flag — a new
+   trajectory that gets this same test, so anyone can come down with it.
+2. **BATTING REACH IS NOT CATCHING REACH** (owner). A deflection is one hand at full extension
+   with no control; a catch needs two hands and the body under it. `deflectVolume` is
+   `DEFLECT_REACH_MULT` (1.35) wider and `DEFLECT_CEILING_ADD` (0.45) higher, and `ballContact`
+   solves against the OUTER envelope then reports whether the ball was also inside the inner
+   one. ⚠️ This is also the honest source of the **break-up / interception split**, which
+   `squareToBall` was carrying alone — facing answers whether he catches what he reaches, reach
+   answers whether he could only ever have touched it. One term was doing two jobs.
+3. **A DEFENDER CAN PRE-COMMIT** (owner: *"DEs can also anticipate a throw and put a hand up
+   before the ball is thrown"*). NOT BUILT — see below.
+
+### ⚠️ GEOMETRIC OVERLAP IS NOT A PLAY ON THE BALL, and the gate is physics
+
+Caught immediately on first run: the pass rusher sits **2.77 yd** from the release with a 2.08
+yd volume, and the ball leaves at **1.9 yd** — inside his 2.55 ceiling. He contacts *every
+single throw*. If overlap counted, every pass would be batted.
+
+The honest gate is **dwell time against reaction time**, and both already exist:
+
+| | ball speed | dwell in the volume |
+|---|---:|---:|
+| rusher beside the release | 21.6 yd/s | **0.193s** |
+| corner on a 12-yard out | 14.0 | 0.297s |
+| safety under a lofted ball | 7.0 | **0.700s** |
+
+against `reactionOf`: **0.20s** at instinct 100, **0.33s** at 80, **0.45s** at 60. A ball
+crossing a rusher's volume in 0.19s is unplayable by a man who reads in 0.33s; the same ball
+hanging in a safety's for 0.70s is very playable. So tipped balls come out rare and
+skill-gated, deep balls come out contestable, `instinct` earns a new job through a constant it
+already owns — and a hard throw shortens every defender's window, which is the BENEFIT of arm
+strength to set against the overthrow's cost.
+
+### Still to build
+
+- **wire dwell-vs-reaction into `ballContact`** so it returns plays rather than overlaps, then
+  replace `resolveArrival`'s nearest-to-the-landing-spot test with it
+- **pre-commitment** (ruling 3): a rusher who stops rushing and gets his hands up has an
+  effective reaction of ~0 and can play a 0.19s ball. It belongs in the `desire` model — rush or
+  get the hands up — and it must COST him pressure when he is wrong, or every rusher does it.
+- ⚠️ **THE QUARTERBACK SHOULD SEE THE HANDS AND THROW AWAY FROM THEM** (owner). He currently
+  cannot: there is no `Picture` in `initiative.py` at all, and his only misread is a scalar
+  wobble on an openness number. This is the same QB-has-no-agency gap as `throw` and `escape`
+  having no objective — the lane is a thing he should perceive and decide about.
 
 ---
 
