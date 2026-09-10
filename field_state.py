@@ -2229,6 +2229,47 @@ def catchStretch(a, z: float, gap: float) -> float:
     return out
 
 
+# ⚠️ TWO PHYSICAL TERMS THE CATCH NEVER READ, AND BOTH ARE ALREADY ON THE FIELD.
+# Owner, 2026-09-10: *"it should be difficult to catch a ball thrown behind them because their
+# momentum is carrying them away from where the ball crosses their path"* and *"balls thrown
+# harder are more difficult to catch and would be prone to more drops for receivers with a low
+# hands attribute."*
+#
+# ⚠️ THE CATCH READ DISTANCE AND NEVER RELATIVE MOTION. `catchStretch` says how far he had to
+# reach; nothing said which way he was going when he got there, so a ball led into his stride
+# and one he had to reverse for were the same catch at the same odds.
+#
+# ⚠️ AND THE HARD-BALL PENALTY IS AN INTERACTION WITH `hands`, NOT AN ADDITIVE TERM (owner).
+# Additive would tax every receiver equally, which is the opposite of the point: elite hands are
+# very nearly immune to a bullet and poor hands are what a bullet finds out.
+#
+# ⚠️ THESE NAME PHYSICAL QUANTITIES, WHICH IS THE TEST §14.1e SETS. A speed, and a rate per
+# yard-per-second of it. `DROP_AT_EVEN` names nothing, which is why it is still a candidate for
+# removal rather than a model.
+CATCH_CLEAN_SPEED = 17.0         # arrival speed (yd/s) an average pair of hands handles cleanly
+CATCH_HARD_PER_YDS = 0.030       # ...drop added per yd/s past it, at the WORST hands
+CATCH_AWAY_PER_YDS = 0.060       # drop added per yd/s of his own velocity carrying him off it
+
+
+def catchDifficulty(a, at, ballSpeed: float, skill: float) -> float:
+    """How much harder the PHYSICS makes securing this ball, 0 upward.
+
+    ⚠️ ONE FUNCTION FOR BOTH MEN. A receiver catching and a defender picking it off are the same
+    physical act — get a body to a moving ball and hold on — so the physics is shared and only
+    the BODY differs, which is `skill` (`hands` for one, `ballSkills` for the other). That is
+    §14.1c's rule applied where it is cheapest to apply: role decides what body he has, never
+    what physics he gets.
+    """
+    dx, dy = at[0] - a.x, at[1] - a.y
+    n = _m.hypot(dx, dy)
+    # The component of his own velocity pointing AWAY from where the ball is arriving. Zero if
+    # he is moving toward it or standing still; large if he is being carried off it.
+    away = 0.0 if n < 1e-6 else max(0.0, -((a.vxs * dx + a.vys * dy) / n))
+    q = max(0.0, min(1.0, (float(skill) - 60.0) / 40.0))
+    hard = max(0.0, float(ballSpeed) - CATCH_CLEAN_SPEED) * (1.0 - q)
+    return CATCH_AWAY_PER_YDS * away + CATCH_HARD_PER_YDS * hard
+
+
 PICK_AT_EVEN = 0.550              # a defender first to the ball, at even skill
 PICK_SWING = 0.006
 PICK_FACING_EXP = 1.40           # how hard being turned away costs him the catch
@@ -2452,6 +2493,12 @@ def resolveArrival(field, rng):
         if gap < dD:
             best, dD = d, gap
     z = float(getattr(b, 'z', 1.2))
+    # ⚠️ HOW FAST IT IS TRAVELLING WHEN IT REACHES HIM -- the full 3D speed, so a ball dropping
+    # steeply out of a high arc is priced as well as a flat bullet. `armStrength` reaches this
+    # through `chooseFlight`, which picks the flight TIME, so a hard ball and a soft one are
+    # already a quarterback's choice; until now nothing downstream could tell them apart.
+    _bv = b.vel()
+    ballSpeed = _m.sqrt(_bv[0] * _bv[0] + _bv[1] * _bv[1] + _bv[2] * _bv[2])
     # ⚠️ REACHING IS PART OF GETTING THERE. Being inside the catch radius is not the same as
     # being able to play the ball -- an overthrow lands in a cylinder both men are standing in
     # and neither can touch, which is exactly the play a fan sees as sailing over everyone.
@@ -2468,6 +2515,9 @@ def resolveArrival(field, rng):
         # ...and whether he is looking at it. A man running with his back to the throw gets a
         # hand to it; he does not come down with it.
         chance = (PICK_AT_EVEN + edge) * squareToBall(best, b.at) ** PICK_FACING_EXP
+        # ⚠️ THE SAME PHYSICS AS THE RECEIVER'S. A defender running away from the ball, or one
+        # meeting a bullet with poor ball skills, does not come down with it either.
+        chance -= catchDifficulty(best, b.at, ballSpeed, best.ballSkills)
         if rng.random() < max(0.02, min(0.85, chance)):
             return ('intercepted', best.slot, dR, dD)
         return ('incomplete', best.slot, dR, dD)   # broken up
@@ -2476,6 +2526,7 @@ def resolveArrival(field, rng):
     contested = canD
     drop = (CONTEST_DROP if contested else DROP_AT_EVEN) - (r.hands - 80.0) * 0.004
     drop += stretchR
+    drop += catchDifficulty(r, b.at, ballSpeed, r.hands)
     if rng.random() < max(0.01, min(0.95, drop)):
         return ('incomplete', best.slot if contested else None, dR, dD)
     return ('complete', b.to, dR, dD)

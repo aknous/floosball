@@ -25152,3 +25152,18 @@
 2026-09-07 11:25:25 - floosball.api - INFO - Shutting down Floosball API server
 2026-09-07 11:25:25 - floosball.api - INFO - Closing 0 WebSocket connections
 2026-09-07 11:25:25 - floosball.api - INFO - API server shutdown complete
+2026-09-10 11:32:58 - floosball.websocket - INFO - WebSocket ConnectionManager initialized
+2026-09-10 11:32:58 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-09-10 11:32:58 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-09-10 11:32:58 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-09-10 11:32:58 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-09-10 11:32:58 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-09-10 11:32:58 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-09-10 11:32:58 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-09-10 11:32:58 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-09-10 11:32:58 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-09-10 11:32:58 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-09-10 11:32:58 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-09-10 11:32:58 - floosball.random_batch - INFO - Cleared all random batch caches
+2026-09-10 11:32:58 - floosball.timingManager - INFO - TimingManager initialized in fast mode
+2026-09-10 11:32:58 - floosball.random_batch - INFO - Cleared all random batch caches
