@@ -2398,3 +2398,46 @@ position, and do not run `realroster_check.py` separately — it is already incl
 
 ⚠️ **Adding the guard is a one-line fix and will BREAK that convenience**, so whoever adds it
 should give `realrun_check` its own explicit call to the pass measurement, or accept two runs.
+
+
+---
+
+## 17. FORCE MODEL — STAGE 0 BASELINE (`3c30b84`, seed 7)
+
+The numbers every later stage is measured against. Real rosters, one
+`realrun_check.py` invocation (which yields both phases — see §16).
+
+**Pass, 18,000 plays**
+
+| | sim | real |
+|---|---|---|
+| sack % | **1.47** | 7.0 |
+| **pressure %** | **10.83** | **35.0** |
+| press → sack | 13.59 | 20 |
+| completion % | 68.06 | 65 |
+| INT % of attempts | 0.70 | 2.3 |
+| YAC mean | 7.88 | 4.7 |
+| yards / completion | 22.40 | 11.2 |
+
+⚠️ **PRESSURE AT 10.8% IS THE SHARPEST NUMBER ON THE PAGE**, and it is worse than the sack
+rate it explains. The rush does not merely fail to FINISH — it barely arrives. Every passing
+number downstream inherits it: no pressure means no forced throws, which is most of why
+interceptions sit at 0.70% against a real 2.3%.
+
+**Run, 3,000 carries**
+
+```
+ypc  5.08 [4.26]   stuffs 15.1% [18%]   20+ 3.4% [2.5%]   4-6yd 10.1% [17%]
+p10 -0.3   p25 0.6   p50 1.9 [3.0]   p75 4.9   p90 7.8 [10.0]   max 76
+```
+
+⚠️ **THE RUN IS BIMODAL, AND THAT IS THE SAME DEFECT SEEN FROM THE OTHER SIDE.** ypc is HIGH
+(5.08) while the median is LOW (1.9 against a real 3.0): too many stuffed carries and too many
+long ones, with the honest 4-6 yard band at **10.1% against a real 17%**. A hollow middle is
+exactly what "a blocked man cannot be gone around, only shed by a die roll" produces — either
+the die says he is still blocked and the carry dies, or it says he is free and nothing is left
+in front of the back.
+
+⚠️ **ONE SEED IS NOT A MEASUREMENT** (`realrun_check`'s own docstring): ypc has a seed-to-seed
+sd of 0.21, so a ypc delta under ~0.4 is noise. Take two seeds before believing any stage moved
+the run.
