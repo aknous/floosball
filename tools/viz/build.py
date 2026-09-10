@@ -54,7 +54,8 @@ def runs():
                         'ev': f.get('events') or [],
                         'a': {s: [a['x'], a['y'], a['side'][0], 1 if a['anon'] else 0,
                                   a['engagedWith'] or '', a['job'] or '',
-                                  a.get('catchR', 0), a.get('deflectR', 0)]
+                                  a.get('catchR', 0), a.get('deflectR', 0),
+                                  a.get('vx', 0), a.get('vy', 0)]
                               for s, a in f['actors'].items()}}
                        for f in p['frames']],
         })
@@ -78,6 +79,8 @@ def runs():
             'pass': {'outcome': r.get('outcome'), 'target': r.get('target'),
                      'air': r.get('airYards'), 'yac': r.get('yac'),
                      'quality': r.get('throwQuality'), 'openness': r.get('openness'),
+                     'overthrown': bool(r.get('overthrown')),
+                     'airYards': r.get('airYards'), 'sep': r.get('sepAtCatch'),
                      'contested': bool(r.get('contested')),
                      'pressured': bool(r.get('pressured'))},
             # ⚠️ THE ARC RIDES ON THE PLAY, NOT THE FRAME. It is fixed the moment the ball
@@ -90,7 +93,8 @@ def runs():
                                  if f.get('ball') else None),
                         'a': {s: [a['x'], a['y'], a['side'][0], 1 if a['anon'] else 0,
                                   a['engagedWith'] or '', a['job'] or '',
-                                  a.get('catchR', 0), a.get('deflectR', 0)]
+                                  a.get('catchR', 0), a.get('deflectR', 0),
+                                  a.get('vx', 0), a.get('vy', 0)]
                               for s, a in f['actors'].items()}}
                        for f in p['frames']],
         })

@@ -339,11 +339,16 @@ class YardsAfterTheCatch(unittest.TestCase):
                 means.append(sum(b) / len(b))
         self.assertEqual(means, sorted(means), f'not monotonic in openness: {means}')
 
-    def testCatchingItInStrideMatters(self):
-        """⚠️ A contested catch leaves him standing; a clean one leaves him running."""
-        contested = initiative._inStrideSpeed({'speed': 90.0}, 0.2)
-        clean = initiative._inStrideSpeed({'speed': 90.0}, 6.0)
-        self.assertGreater(clean, contested * 1.3)
+    # ⚠️ THE IN-STRIDE MODEL IS GONE, AND THIS TEST WAS THE ONLY THING HOLDING IT UP.
+    # `_inStrideSpeed` had no production caller -- the synthetic field that fed it was
+    # replaced when the real field took over the carrier, and the function survived the
+    # replacement with a test keeping it warm. The physics now produces what it approximated,
+    # and produces it BETTER: it reads the receiver's own velocity at the catch rather than
+    # his separation from a defender, so an UNCONTESTED underthrow -- nobody near him, he
+    # stops and comes back alone -- is correctly a dead stop where the old model scored it
+    # "wide open, full stride". Measured on a real deep ball: led ahead he keeps 8.4 yd/s and
+    # gains 6.30 next tick; thrown behind him he is running at -179 degrees and his first
+    # carrying tick goes BACKWARDS.
 
     def testTheWholeDefencePursues(self):
         """⚠️ One man per receiver meant a two-receiver concept was chased by two defenders

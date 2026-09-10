@@ -65,7 +65,16 @@ def capture(name, concept, defense, offense, depth=5.0, seed=3):
             # and `deflectVolume` differ per player AND per situation -- a blocked lineman keeps
             # his arm and loses the ground -- so a hardcoded circle would be a lie that looks
             # like a feature.
+            # ⚠️ VELOCITY IS A VECTOR AND THE PAGE HAD NEITHER HALF OF IT. Every question the
+            # viewer has actually been asked -- why did the receiver stall after the catch, is
+            # the corner running the wrong way, did the back reverse -- is a question about
+            # HEADING and SPEED, and both were on the actors the whole time (`vxs`/`vys`, yards
+            # per second) and thrown away at the export. Acceleration is derived on the page
+            # from consecutive frames rather than stored, because it IS the difference between
+            # them and storing it invites the two disagreeing.
             'actors': {s: {'x': round(a.x - los, 2), 'y': round(a.y, 2),
+                           'vx': round(getattr(a, 'vxs', 0.0), 2),
+                           'vy': round(getattr(a, 'vys', 0.0), 2),
                            'catchR': round(fs.catchVolume(a)[0], 2),
                            'deflectR': round(fs.deflectVolume(a)[0], 2),
                            'reachTop': round(fs.catchVolume(a)[1], 2),

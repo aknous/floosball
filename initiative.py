@@ -53,11 +53,8 @@ ESCAPE_SECOND_EFFORT = 0.276
 ESCAPE_YARDS_BOUGHT = 5.0
 
 # ── the catch, and what kind of runner it leaves ─────────────────────────────
-IN_STRIDE_SEPARATION = 4.0   # yards of space at which he is running free
-IN_STRIDE_FLOOR = 0.55
 # What a receiver keeps when the route asked him to stop and wait. Below the floor above,
 # because that floor is for a man who is moving and merely covered.
-SETTLED_STRIDE = 0.42       # ...and what a fully contested catch leaves him
 HELP_SPREAD_BASE = 5.0
 HELP_SPREAD_PER_AIR_YARD = 0.42
 DEFENDERS_ON_FIELD = 5
@@ -1319,29 +1316,6 @@ def _resolveThrow(state, receiver, openness, rng):
     state.tackledBy = carried.get('tackledBy')
     state.carrierMoves = carried.get('moves', [])
     return _out(state)
-
-
-def _inStrideSpeed(receiver, sepAtCatch):
-    """How much of his speed he keeps through the catch.
-
-    ⚠️ CATCHING IT IN STRIDE IS HALF OF WHAT YARDS AFTER THE CATCH ARE. A receiver who
-    takes it clean at full speed is already running; one who has to stop, turn back, go up
-    for it or absorb a hit is starting from nothing with a defender on him. Nothing modelled
-    this, so a contested catch and a clean one produced the same carrier.
-    """
-    full = receiver.get('speed', 84.0)
-    stride = max(0.0, min(1.0, sepAtCatch / IN_STRIDE_SEPARATION))
-    # ⚠️ SOME ROUTES ARE MEANT TO STOP (owner, 2026-09-01). A hitch, a curl and a comeback
-    # settle and wait for the ball — that is the route, not a fault — and a receiver
-    # catching one is standing still by design. Judging stride on separation alone said a
-    # wide-open curl was caught at full speed, which is exactly the catch that has no
-    # yards after it. `_POST_BREAK_CARRY` already knows which routes stop; this is the
-    # same fact reaching the carrier.
-    spec = _routes.ROUTE_TREE.get(receiver.get('route') or '')
-    settled = bool(spec) and spec.get('break') == 'back'
-    if settled:
-        return full * SETTLED_STRIDE
-    return full * (IN_STRIDE_FLOOR + (1.0 - IN_STRIDE_FLOOR) * stride)
 
 
 # Which defender is covering which receiver, so pursuit can skip the man the separation

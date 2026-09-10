@@ -43,7 +43,13 @@ const BODY_YD = DATA.bodyYd ?? 0.5;        // injected from field_state.BODY_RAD
 let V=windowFor(RUNS[0]), SCALE=1, OX=0, OY=0;
 // What the viewer is showing. Both default ON for a pass because they are the two things a
 // throw cannot be read without, and both are cheap to switch off when they get in the way.
-const SHOW = {arc:true, reach:false};
+// ⚠️ THE ACTOR ROW IS POSITIONAL, so a reader that hardcodes an index breaks silently the
+// moment a field is added ahead of it -- which is exactly what happened: the vector code read
+// 6 and 7 (`catchR`/`deflectR`, near-identical for everybody) and drew every player the same
+// arrow. Named once, here, beside the row that `build.py` emits.
+const A = {X:0, Y:1, SIDE:2, ANON:3, ENG:4, JOB:5, CATCH_R:6, DEFLECT_R:7, VX:8, VY:9};
+
+const SHOW = {arc:true, reach:false, vec:false};
 function fitScale(){
   const wYd=V.YMAX-V.YMIN, hYd=V.XMAX-V.XMIN;
   SCALE=Math.min((W-2*PADX)/wYd, (H-2*PADY)/hYd);
@@ -145,6 +151,35 @@ function draw(){
           'stroke-dasharray':'2 3'}));
       svg.appendChild(mk('circle',{cx:sx(y), cy:sy(x), r:Math.max(1,cR*SCALE),
         fill:col, opacity:.07, stroke:col, 'stroke-width':.7, opacity:.22}));
+    }
+  }
+
+  // ⚠️ VELOCITY IS DRAWN, ACCELERATION IS DERIVED. Acceleration IS the change in velocity
+  // between two frames, so storing it alongside would be two numbers that can disagree; the
+  // page differences what it already has. Velocity is solid and scaled to a second of travel,
+  // so the line length reads as "where he gets to next"; acceleration is dashed and scaled up,
+  // because it is small and what matters is its DIRECTION -- pointing against his velocity is
+  // a man braking, which is the whole answer to why a receiver stalls after a catch.
+  if(SHOW.vec){
+    const prev = run.frames[Math.max(0, Math.min(turn,run.frames.length-1)-1)];
+    for(const [s,a] of Object.entries(fr.a)){
+      // ⚠️ 8 AND 9, NOT 6 AND 7. Six and seven are `catchR`/`deflectR` -- the reach radii,
+      // which are 2.08 and 2.39 for nearly every player -- so reading them drew every man an
+      // IDENTICAL vector pointing the same way. Reported from the page in exactly those terms.
+      // A wrong index into a positional array is invisible until the values happen to differ.
+      const vx=a[A.VX]||0, vy=a[A.VY]||0;
+      if(Math.abs(vx)+Math.abs(vy) < 0.15) continue;
+      const col = a[2]==='d' ? 'var(--clay)' : 'var(--bone)';
+      svg.appendChild(mk('line',{x1:sx(a[1]), y1:sy(a[0]),
+        x2:sx(a[1]+vy), y2:sy(a[0]+vx), stroke:col, 'stroke-width':1.3, opacity:.85}));
+      const p = prev && prev.a[s];
+      if(p){
+        const ax=(vx-(p[A.VX]||0)), ay=(vy-(p[A.VY]||0));
+        if(Math.abs(ax)+Math.abs(ay) > 0.2)
+          svg.appendChild(mk('line',{x1:sx(a[1]), y1:sy(a[0]),
+            x2:sx(a[1]+ay*1.6), y2:sy(a[0]+ax*1.6), stroke:'var(--amber)',
+            'stroke-width':1, opacity:.7, 'stroke-dasharray':'2 2'}));
+      }
     }
   }
 
@@ -252,6 +287,9 @@ function renderResult(run){
        ${p.air!=null?`<span>air <b>${p.air.toFixed(1)}</b></span>`:''}
        ${p.yac!=null?`<span>after catch <b>${p.yac.toFixed(1)}</b></span>`:''}
        ${p.quality!=null?`<span>throw <b>${p.quality.toFixed(0)}</b></span>`:''}
+       ${p.openness!=null?`<span>window <b>${p.openness.toFixed(0)}</b></span>`:''}
+       ${p.sep!=null?`<span>sep at catch <b>${p.sep.toFixed(1)}</b></span>`:''}
+       ${p.overthrown?'<span style="color:var(--warn)">overthrown</span>':''}
        ${p.contested?'<span>contested</span>':''}
        ${p.pressured?'<span>under pressure</span>':''}
        ${run.by?`<span>by <b>${run.by}</b></span>`:''}`;
@@ -329,6 +367,7 @@ el('play').onclick=play;
 el('scrub').oninput=e=>{stop();turn=+e.target.value;draw();};
 el('togArc').onchange=e=>{SHOW.arc=e.target.checked;draw();};
 el('togReach').onchange=e=>{SHOW.reach=e.target.checked;draw();};
+el('togVec').onchange=e=>{SHOW.vec=e.target.checked;draw();};
 
 addEventListener('keydown',e=>{
   const n=RUNS[cur].frames.length;
