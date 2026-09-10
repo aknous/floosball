@@ -2062,11 +2062,23 @@ one round in five whatever his rating and whoever may re-block him — that come
 which is why rush quality is nearly inert even after the plumbing is right. Three candidate
 directions, in the order I would try them:
 
-1. **The pocket should be collapsing, so the win happens closer than 5.5 yards.** That is
-   exactly what `BLOCK_AS_IMPEDIMENT` models — blocked men MOVE — and it is built, fitted
-   (`field_state.py:4706`) and **off by default** because it was fitted against a different
-   physics and scores worse under the freeze. This is the most likely real answer and the
-   most expensive.
+1. ~~**The pocket should be collapsing** — that is what `BLOCK_AS_IMPEDIMENT` models and it
+   is off by default.~~ ⚠️ **WRONG, AND IT WAS WRONG WHEN WRITTEN.** `BLOCK_AS_IMPEDIMENT`
+   defaults to **TRUE** (`field_state.py:2811`, `'1' != '0'`) and the owner switched it on
+   2026-09-08. **Every measurement in this section was already taken under it**, with the
+   fitted overrides live (`BLOCK_ENGAGED_DRAG` 7.036, `DRAG_MAX` 0.249, `BLOCK_DECAY_PER_TICK`
+   12.07, `SHED_ADVANTAGE` 37.372). I read the `if BLOCK_AS_IMPEDIMENT:` override block and
+   inferred the default from it instead of reading the flag — the fault this document exists
+   to record, committed inside the document recording it.
+
+   **What survives is the QUESTION, and it now has a sharper answer.** Blocked men do move,
+   so the pocket is free to collapse and it does not: measured, a rusher HELD by a block
+   closes **−0.20 yards a round at rating 80** and **+0.12 at 91.2** — the blocker is winning
+   ground, so the pocket inflates rather than collapsing, and the rusher is no closer at the
+   shed than he was at the snap. `_pocketDrift` is deliberately zeroed under this model
+   (`_resolveEngagements`, on the reasoning that the rusher already pushes through `dragOn` at
+   whatever rate he wins by), so the scripted give is gone and the emergent one is negative.
+   **That is the thing to chase.**
 2. **Rating should decide the shed, not the clock.** `SHED_ADVANTAGE` 38 against a decay of
    10.8/tick means a shed is ~3.5 ticks for everybody; a 25-point rating gap ought to matter
    more than that.
@@ -2099,3 +2111,93 @@ not tune it as a separate number.**
   0.00 yards" — a number it was structurally incapable of measuring. It nearly went into a
   code comment as a finding. §10's own rule caught it: a clean zero deserves more suspicion
   than an awkward number.
+
+
+---
+
+## 12. 2026-09-10 — `BLOCK_AS_IMPEDIMENT` was already on, and the rush takes six seconds
+
+⚠️ **THE FLAG DEFAULTS TO TRUE** (`field_state.py:2811`, `_os.environ.get('FLOOS_BLOCK_IMPEDIMENT', '1') != '0'`),
+switched on by the owner 2026-09-08. §11's direction 1 said it was off and shelved; that was
+wrong, and **every measurement in §11 was already taken under it**, with the fitted overrides
+live (`BLOCK_ENGAGED_DRAG` 7.036, `BLOCK_ENGAGED_FLOOR` 0.072, `DRAG_MAX` 0.249,
+`BLOCK_DECAY_PER_TICK` 12.07, `SHED_ADVANTAGE` 37.372). I read the `if BLOCK_AS_IMPEDIMENT:`
+override block and inferred the default from it rather than reading the flag.
+
+### The frozen control, for the record
+
+`FLOOS_BLOCK_IMPEDIMENT=0`, unit fixture, mean gap from the passer by round:
+
+```
+frozen      rush 80   4.6  6.1  5.6  4.9  4.5                       sack 0.0%
+            rush 91   4.5  5.7  5.1  4.6  4.1  2.9  2.5             sack 1.0%
+impediment  rush 80   4.7  6.5  6.1  5.2  4.4  2.4  1.6  0.8        sack 1.2%
+            rush 91   4.7  6.1  5.3  4.4  3.4  1.8  1.1  1.1        sack 22.6%
+```
+
+The frozen rush **stalls at four and a half yards and never arrives**. The impediment model is
+strictly better and should stay on. (Round 2 grows under both because the passer is still
+dropping.)
+
+### ⚠️ What the comparison actually exposed
+
+**The rush reaches the passer at round 6-8, which is 4.5 to 6.0 seconds.** Real football's sack
+lands around 2.7s. The whole front closes at roughly **one yard a round** against a top stride
+of 6.3.
+
+⚠️ **BECAUSE THE BLOCK IS 93% OF A FREEZE.** `BLOCK_ENGAGED_FLOOR` is **0.072** — a blocked
+rusher keeps 7.2% of his stride — so the "blocked men MOVE" model moves them almost not at all,
+and the pocket's collapse comes almost entirely from the ~20% of rounds where a rusher is free.
+Measured on held rounds he closes **−0.20 yards a round at rating 80** and **+0.12 at 91.2**:
+the blocker is winning ground, so while blocks hold the pocket *inflates*.
+
+⚠️ **AND THAT PRODUCES A CLIFF, WHICH IS THE PROPERTY TO FIX FIRST.** Sacks run **1.2% at rush
+80 and 22.6% at 91.2** — nineteen-fold across a band real rosters barely span. Arrival time is
+landing right where plays end, so a small change in closing speed moves a play across the
+boundary. A rate that hypersensitive cannot be tuned; the arrival has to happen well inside the
+play, and then rating decides how often rather than whether.
+
+⚠️ `BLOCK_ENGAGED_FLOOR` and `BLOCK_ENGAGED_DRAG` were **co-fitted against the run and the pass
+together** — the fitter's own note records that fitting drag on the run alone once took the
+sack rate from 6.18% to 0.21%. So this is not a pass-only dial and `test_run` is part of the
+verdict.
+
+### ⚠️ `BLOCK_ENGAGED_FLOOR` IS NOT THE LEVER — swept and rejected
+
+500 plays a cell, unit fixture, sack rate by rush rating:
+
+| floor | rush 66 | rush 80 | rush 91.2 | throwaway @80 | mean sack round |
+|---|---|---|---|---|---|
+| **0.072** (fitted) | 0.0% | 1.2% | 22.6% | 19% | 4.3-5.0 |
+| 0.120 | 0.0% | 5.8% | **42.2%** | 12% | 5.4-6.0 |
+| 0.180 | 0.2% | 16.0% | 40.8% | **41%** | 5.3-5.8 |
+| 0.250 | 4.4% | 6.8% | 30.0% | **67%** | 4.8-6.3 |
+
+Three reasons to stop here rather than pick a value:
+
+1. **The cliff never closes.** At every floor a 66 rush is at or near zero and a 91 rush is
+   between 22% and 42%. Raising the floor raises the whole curve; it does not make rating a
+   gradient instead of a switch.
+2. **It is not monotonic at the top** (42.2 → 40.8 → 30.0), which is the signature of a
+   threshold rather than a rate — the arrival is landing where plays end, so a faster rush
+   starts converting sacks into throwaways instead.
+3. **Throwaways run away with it** — 19% → 67% at floor 0.25. The passer is bailing, not being
+   sacked, so the "improvement" is the quarterback giving up on the down.
+
+⚠️ **AND THE ARRIVAL BARELY MOVES.** Mean sack round stays at 4.3-6.3 across a 3.5x change in
+the floor. The gap curve compresses a little (floor 0.25 reaches ~1 yard by round 6 rather than
+round 8) and the *timing of the sack itself* does not.
+
+### ⚠️ The number that actually needs explaining
+
+**The pass rush travels about one yard a round, against a stride of 6.3** — and that is true on
+FREE rounds too (0.96-0.99 measured in §11), not only while blocked. So the front moves at
+roughly a sixth of human speed whatever is happening to it, and no engaged-drag setting can
+touch the free half of that.
+
+⚠️ **DO NOT REACH FOR `SHED_ADVANTAGE` NEXT WITHOUT READING §11's `free%` FINDING.** He is
+already free about one round in five at every rating; making him free more often does not make
+him faster, and §11 measured that the free round is limited by acceleration (enters a slice at
+2.49 yd/s, granted 0.193s of it, zero turn debt, facing 0.812). **The open question is why a
+completely unobstructed rusher covers one yard in a round**, and it is upstream of blocking
+entirely.
