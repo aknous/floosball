@@ -140,6 +140,52 @@ def turnRateOf(agility: float) -> float:
     deg = FACING_TURN_DEG + (float(agility) - 80.0) * FACING_TURN_SWING
     return max(60.0, deg) * _m.pi / 180.0
 
+# ── mass, and the one force accumulator ──────────────────────────────────────
+# ⚠️ NO `Actor` HAS EVER HAD MASS, and `power` stood in for it in exactly ONE line -- `dragOn`'s
+# `cost *= 0.6 + 0.4 * (other.power / 80.0)`, commented "MASS IS POWER". Surveyed, there are SIX
+# contact models on this field and not one of them is a force: `dragOn` returns a share of TIME,
+# `_resolveEngagements` a rating-point dice roll, `_pocketDrift` yards of give, `_driveTheBlocks`
+# a direct position write, `_resolveJams` another share, `contestCarrier` a probability. They
+# cannot compose, so a man being blocked AND jammed AND in traffic takes three unrelated
+# penalties in three unrelated ways. Forces ADD, which is the whole reason to have one.
+#
+# ⚠️ MASS IS A PROPERTY OF A BODY, WHICH IS THE ONE KIND OF CONSTANT §14.3 ALLOWS TO SURVIVE.
+# These are not fitted and they are not outcome rates -- they are what the positions weigh, in
+# pounds. Only RATIOS reach the physics (`a = F / m`), so the unit is a scale on force and
+# nothing else; pounds because they are legible next to a real roster.
+#
+# ⚠️ AND THE POWER TERM IS `dragOn`'S OWN EXPRESSION, KEPT VERBATIM ON PURPOSE. It is the same
+# quantity by two names today; when traffic becomes a force (stage 5) that line is redundant and
+# should be DELETED rather than left standing as a second, informal mass that can disagree.
+MASS_BY_SLOT = {
+    'ol': 315.0,    # the five nameless linemen
+    'dl': 295.0,
+    'te': 250.0,
+    'de': 250.0,    # off the ball over the tight end -- an edge body, not an interior one
+    'lb': 240.0,
+    'qb': 225.0,
+    'rb': 215.0,
+    's':  205.0,
+    'wr': 200.0,
+    'cb': 195.0,
+}
+MASS_UNKNOWN_SLOT = 225.0        # a league-average body, for a slot the table does not name
+MASS_POWER_FLOOR = 0.6           # how much of a body is the POSITION rather than the man,
+MASS_POWER_SHARE = 0.4           # and how much is his own power -- `dragOn`'s split
+
+
+def massOf(slot: str, power: float = 80.0) -> float:
+    """What this body weighs, in pounds: the position he plays, and how strong he is.
+
+    ⚠️ THE SLOT NUMBER IS NOT PART OF THE POSITION. `ol1`..`ol5` are five interchangeable
+    bodies and `wr1`/`wr2` two receivers, so the digits come off before the lookup -- otherwise
+    every numbered slot in the league falls through to the default and the line weighs the same
+    as a quarterback, silently.
+    """
+    key = str(slot or '').rstrip('0123456789')
+    return MASS_BY_SLOT.get(key, MASS_UNKNOWN_SLOT) * (
+        MASS_POWER_FLOOR + MASS_POWER_SHARE * (float(power) / 80.0))
+
 
 TURN_SPEED_KEPT_AT_PIVOT = 0.55   # share of speed kept through a 90-degree cut, at agility 80
 TURN_AGILITY_SWING = 0.010
@@ -1603,10 +1649,59 @@ class Actor:
     reaction: float = 0.22                   # how old his picture of the field is
     technique: str = ''                      # 'press' or 'off', for a corner
     jamShare: float = 1.0                    # stride left after contact at the line
+    # ⚠️ ONE ACCUMULATOR, WHICH IS THE WHOLE POINT -- forces ADD, so a man blocked and jammed
+    # and in traffic is one sum rather than three penalties in three currencies. Cleared at the
+    # top of every slice (contact is geometry, and geometry is per slice) and consumed by
+    # `moveToward`'s integrator. Pound-yards per second squared; see `massOf` on the unit.
+    forceX: float = 0.0
+    forceY: float = 0.0
 
     @property
     def pos(self) -> Tuple[float, float]:
         return (self.x, self.y)
+
+    @property
+    def mass(self) -> float:
+        """What he weighs, in pounds -- a property of his BODY, never a rate of an outcome.
+
+        ⚠️ DERIVED RATHER THAN STORED so that every `Actor(...)` already written -- two
+        production sites and every fixture in the suite -- gets a truthful mass without being
+        touched. A field would have had to be threaded through each of them, and the ones that
+        were missed would have weighed the default while looking correct.
+        """
+        return massOf(self.slot, self.power)
+
+    def applyForce(self, fx: float, fy: float) -> None:
+        """Add a push to this slice's sum. Whoever is pushing does not care who else is."""
+        self.forceX += fx
+        self.forceY += fy
+
+    def clearForces(self) -> None:
+        self.forceX = self.forceY = 0.0
+
+    def _integrateForces(self, seconds: float, sp: float) -> float:
+        """`F = sum(F)`, `a = F / m`, `v += a * dt`. The `x += v * dt` half is the step below.
+
+        ⚠️ IT IS A NO-OP WHEN NOTHING IS PUSHING HIM, BY CONSTRUCTION AND NOT BY MEASUREMENT.
+        `v += 0.0` is already identity in IEEE-754, but short-circuiting on the sum is what
+        makes stage 2's byte-identity a fact you can read off the code rather than a harness
+        result you have to trust -- and stages 4-6 are only measurable against a stage that
+        provably did not move the league.
+
+        ⚠️ IT RUNS AFTER THE TOP-SPEED CAP, NOT BEFORE, and that ordering is a physical claim.
+        `cap` is what his LEGS can generate, shrunk further by `facingFactor` and by `arrive`
+        (to nearly zero for a man standing on his landmark). A hit is not his legs. Clamping an
+        external push to it would mean a body cannot be driven backwards faster than it can run
+        forwards, and cannot be moved AT ALL while standing on a spot -- which is the pin the
+        block model was rejected for. What bounds a pushed body is the force, not his forty.
+        """
+        if self.forceX or self.forceY:
+            m = self.mass
+            self.vxs += self.forceX / m * seconds
+            self.vys += self.forceY / m * seconds
+            sp = _m.hypot(self.vxs, self.vys)
+        self.forceX = self.forceY = 0.0
+        return sp
 
     @property
     def topSpeed(self) -> float:
@@ -1729,10 +1824,21 @@ class Actor:
             if sp > cap and sp > 1e-9:
                 self.vxs, self.vys = self.vxs / sp * cap, self.vys / sp * cap
                 sp = cap
+            # ⚠️ EVERY OTHER FORCE ON HIM, SUMMED AND SPENT. Today the sum is always zero and
+            # this line is inert -- that is stage 2. His own drive is still the steering above;
+            # stage 3 moves that onto the accumulator too, and only then is there one integrator
+            # rather than an integrator running beside a steering model.
+            sp = self._integrateForces(seconds, sp)
             self.currentSpeed = sp
             step = sp * seconds
             ux, uy = (self.vxs / sp, self.vys / sp) if sp > 1e-9 else (ux, uy)
         else:
+            # ⚠️ THE PRE-MOMENTUM MOVER CANNOT CARRY A FORCE, because it has no velocity VECTOR
+            # to push -- speed is a scalar along the line to the target. It survives only as the
+            # `MOMENTUM_ENABLED=False` control and the league never takes it, so a force is
+            # DROPPED here loudly (cleared) rather than silently accumulating into the next
+            # slice under a model that has nowhere to put it.
+            self.clearForces()
             step, self.currentSpeed = advance(self.currentSpeed, accel, cap, seconds)
         # His hips come round toward where he WANTS them, at a rate his agility sets -- which
         # is where he is going unless his objective asked for something else.
@@ -5501,6 +5607,17 @@ class FieldState:
         # coordinates, which is not coverage, it is teleportation.
         before = {s: (a.x, a.y) for s, a in self.actors.items()}
         self._pictures = {}                 # everyone looks afresh at the top of the slice
+        # ⚠️ FORCES ARE SUMMED FRESH EVERY SLICE, and that is not bookkeeping -- contact is
+        # GEOMETRY, and geometry changes between slices, so a force carried over is a push from
+        # a collision that has already ended. `moveToward` consumes and clears each man's own;
+        # this catches anyone who does not move at all this slice.
+        #
+        # ⚠️ CONTACT FORCES BELONG BETWEEN THIS CLEAR AND THE MOVE LOOP BELOW, not up in
+        # `advance` beside `_driveTheBlocks` -- those are RATES and fire once a round, and a
+        # force computed once a round would be wiped by the next slice's clear. That is the
+        # sampling-invariance split this file has already paid for four times.
+        for _a in self.actors.values():
+            _a.clearForces()
         plan = {}
         step = _field.ROUND_SECONDS * max(1e-6, slice_)
         for slot, a in self.actors.items():

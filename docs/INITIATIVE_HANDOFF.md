@@ -2501,3 +2501,83 @@ measurement that does not support it. The patch is small; do not carry it in the
 ⚠️ **SECOND WRONG HYPOTHESIS IN A ROW** (the stale throw bar was the first). Both were killed by
 measurement rather than by reasoning, which is the process working — but the pattern is that a
 number I have not tried to falsify reads as evidence.
+
+---
+
+## 19. FORCE MODEL — STAGE 2: EVERY PLAYER IS A BODY WITH A MASS AND ONE ACCUMULATOR
+
+§14.4 stage 2, and it is **byte-identical** — `realrun_check.py 7` (which yields both phases,
+see §16) produced output character-for-character equal to `3c30b84`'s across **18,000 pass
+plays and 3,000 carries**, with the same seed stream reaching the same decisions. That is the
+whole deliverable: stages 4-6 are measured against this, so a stage that moved the league by
+one ulp would make every later measurement a measurement against a moved baseline.
+
+### What landed
+
+| | where | what it is |
+|---|---|---|
+| `MASS_BY_SLOT` / `massOf(slot, power)` | beside `accelerationOf` / `turnRateOf` | what a body WEIGHS, in pounds, from the position and the man |
+| `Actor.mass` | a derived property | so no `Actor(...)` call site had to be touched |
+| `Actor.forceX/forceY` + `applyForce` / `clearForces` | the dataclass | **one** accumulator — forces ADD |
+| `Actor._integrateForces(seconds, sp)` | consumed inside `moveToward` | `F = ΣF`, `a = F/m`, `v += a·dt`. The `x += v·dt` half was already the mover. |
+| the per-slice clear | top of `_advanceOnce` | contact is GEOMETRY, so it is per slice, not per round |
+
+### ⚠️ FOUR DECISIONS INSIDE IT THAT ARE CLAIMS, NOT PLUMBING
+
+**1. The byte-identity is BY CONSTRUCTION, not by measurement.** `_integrateForces`
+short-circuits on `if self.forceX or self.forceY`. `v += 0.0` is already identity in IEEE-754,
+so the guard buys no arithmetic — it buys the property being *readable off the code* rather
+than trusted from a harness. The harness run then confirms it independently.
+
+**2. The integrator runs AFTER the top-speed cap, and that ordering is a physical claim.**
+`cap` is what his LEGS can generate — shrunk further by `facingFactor`, and by `arrive` down to
+nearly zero for a man standing on his landmark. A hit is not his legs. Clamping an external
+push to it would mean a body cannot be driven backwards faster than it can run forwards, and
+**cannot be moved at all while standing still** — which is the pin the block model was rejected
+for, arriving by a new route. What bounds a pushed body is the force, not his forty.
+
+**3. Mass is derived from the slot, not stored on the Actor.** Two production sites and every
+fixture in the suite construct `Actor(...)`; a stored field would have had to be threaded
+through each of them, and the ones that were missed would have weighed the default while
+looking correct. ⚠️ That is exactly how `blocking`, `passRush`, `coverage`, `elusiveness`,
+`vision` and `poise` each went silently inert on this field — a value that never arrives.
+
+**4. The power term is `dragOn`'s own expression, verbatim.** `0.6 + 0.4 * (power / 80)`.
+⚠️ **`dragOn`'s `cost *= 0.6 + 0.4 * (other.power / 80.0)` — the line commented "MASS IS
+POWER" — is now the same quantity by two names.** When traffic becomes a force at stage 5 that
+line must be DELETED, not left standing as a second, informal mass that can disagree with the
+first.
+
+### ⚠️ The pre-momentum mover cannot carry a force, and it says so
+
+`MOMENTUM_ENABLED=False` is a scalar-speed model along the line to the target — there is no
+velocity VECTOR to push. That branch now calls `clearForces()` explicitly and drops the push,
+rather than letting it accumulate silently into the next slice under a model with nowhere to
+put it. The league never takes that branch; it survives only as a control.
+
+### Where the contact forces go at stage 4
+
+Between the per-slice `clearForces()` at the top of `_advanceOnce` and the move loop below it.
+⚠️ **NOT up in `advance()` beside `_driveTheBlocks`** — those are RATES and fire once a round
+(the "rates per ROUND, geometry per SLICE" rule), and a force computed once a round would be
+wiped by the next slice's clear.
+
+### Suite
+
+`test_field_state.py` gains `EveryPlayerIsABody` (7 tests): mass ignores the slot's digits
+(`ol1`..`ol5` are one body — looking up the raw slot would drop the whole line to the default
+and make it weigh a quarterback, silently), a stronger man at a position is heavier, the same
+push on two bodies moves them in **exact** inverse proportion to their mass, forces add, a push
+is spent once, an empty accumulator touches nothing, and the field clears forces every slice.
+
+⚠️ **Pre-existing failures are unchanged and were verified against `92eb386` by stashing**:
+`test_field_state` 6 (coverage leverage ×2, zone ×2, route-break recovery, pursuit angle) and
+`test_initiative` 4 (deep-drop danger, pocket presence, YAC open-vs-covered ×2). Same names,
+same counts, both before and after. `test_field` 19, `test_initiative_resolver` 29,
+`test_picture` 18, `test_momentum` 17, `test_rush` 19, `test_lead_block` 13 all pass.
+
+### ⚠️ Two process notes for stage 3
+
+- **`test_initiative.py` takes 13 minutes.** Budget for it; do not assume a hung run.
+- **A stash-and-rerun is the cheap way to prove a failure is pre-existing** — but only with no
+  harness in flight, since the next test file to be collected imports the stashed source.

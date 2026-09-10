@@ -653,5 +653,84 @@ class TheLeadBlockActuallyHappens(unittest.TestCase):
         self.assertGreater(blocked, 0, 'no lead block ever forms on the linebacker')
 
 
+
+class EveryPlayerIsABody(unittest.TestCase):
+    """Stage 2 of the force model (§14.4): mass and ONE accumulator, and nothing pushes yet.
+
+    ⚠️ THE VALUE OF THE STAGE IS THAT IT DID NOT MOVE THE LEAGUE. Stages 4-6 are measured
+    against it, so if introducing the integrator shifts anything, every later measurement is
+    against a moved baseline. What is pinned here is therefore both halves: the machinery is
+    real, and while nothing pushes it is inert.
+    """
+
+    def testMassIsAPositionAndNotASlotString(self):
+        """⚠️ `ol1`..`ol5` are five interchangeable bodies and the digits are not part of the
+        position. Looking the raw slot up means every numbered slot in the league misses the
+        table and falls through to the default -- so the line would weigh what a quarterback
+        weighs, silently and with nothing raising."""
+        self.assertEqual(FS.massOf('ol1'), FS.massOf('ol5'))
+        self.assertEqual(FS.massOf('wr1'), FS.massOf('wr2'))
+        self.assertGreater(FS.massOf('ol3'), FS.massOf('cb1'))
+        self.assertGreater(FS.massOf('dl1'), FS.massOf('wr1'))
+        self.assertGreater(FS.massOf('lb'), FS.massOf('rb'))
+
+    def testAStrongerBodyAtTheSamePositionIsHeavier(self):
+        """Mass is the position AND the man -- `dragOn`'s own split, so the two cannot
+        disagree once traffic becomes a force and that line is deleted."""
+        self.assertGreater(FS.massOf('rb', 100.0), FS.massOf('rb', 80.0))
+        self.assertGreater(FS.massOf('rb', 80.0), FS.massOf('rb', 60.0))
+        self.assertAlmostEqual(FS.massOf('rb', 80.0), FS.MASS_BY_SLOT['rb'])
+
+    def testTheIntegratorIsForceOverMass(self):
+        """⚠️ THE SAME PUSH ON TWO BODIES MOVES THEM IN INVERSE PROPORTION TO THEIR MASS,
+        exactly -- that is `a = F / m` and not a resemblance to it. Six contact models used to
+        answer this in six currencies (a share of time, a dice roll, yards of give, a position
+        write, another share, a probability) and none of them could compose with any other."""
+        heavy = FS.Actor('ol3', FS.OFFENSE, 0.0, 0.0)
+        light = FS.Actor('cb1', FS.DEFENSE, 0.0, 0.0)
+        for a in (heavy, light):
+            a.applyForce(0.0, 2000.0)
+            a.moveToward((30.0, 0.0), 1.0, arrive=False)
+        self.assertGreater(light.vys, heavy.vys)
+        self.assertAlmostEqual(light.vys / heavy.vys, heavy.mass / light.mass, places=9)
+
+    def testForcesAddRatherThanCompete(self):
+        """⚠️ THE WHOLE REASON FOR AN ACCUMULATOR. A man blocked and jammed and in traffic
+        used to take three unrelated penalties in three unrelated currencies; two pushes on
+        one body are one sum."""
+        a = FS.Actor('rb', FS.OFFENSE, 0.0, 0.0)
+        a.applyForce(0.0, 300.0)
+        a.applyForce(0.0, -700.0)
+        self.assertAlmostEqual(a.forceY, -400.0)
+
+    def testAPushIsSpentOnceAndThenGone(self):
+        a = FS.Actor('rb', FS.OFFENSE, 0.0, 0.0)
+        a.applyForce(0.0, 900.0)
+        a.moveToward((30.0, 0.0), 1.0, arrive=False)
+        self.assertEqual((a.forceX, a.forceY), (0.0, 0.0))
+
+    def testAnEmptyAccumulatorTouchesNothing(self):
+        """⚠️ THIS IS STAGE 2'S BYTE-IDENTITY, AS A PROPERTY RATHER THAN A HARNESS RESULT.
+        `v += 0.0` is already identity in IEEE-754, but the short-circuit is what makes the
+        claim readable off the code -- and a stage that moves the league by one ulp is a
+        stage every later measurement is wrong against."""
+        a = FS.Actor('rb', FS.OFFENSE, 0.0, 0.0)
+        a.vxs, a.vys = 3.3, -1.7
+        self.assertEqual(a._integrateForces(0.25, 4.125), 4.125)
+        self.assertEqual((a.vxs, a.vys), (3.3, -1.7))
+
+    def testTheFieldClearsForcesEverySliceRatherThanEveryRound(self):
+        """⚠️ CONTACT IS GEOMETRY AND GEOMETRY IS PER SLICE. A force surviving into the next
+        slice is a push from a collision that has already ended -- the same sampling-invariance
+        split (rates per ROUND, geometry per SLICE) this file has paid for four times."""
+        f = FS.FieldState(30.0).align()
+        f.get('rb').applyForce(0.0, 5000.0)
+        f.advance(targets={'rb': (60.0, 2.0)})
+        self.assertEqual((f.get('rb').forceX, f.get('rb').forceY), (0.0, 0.0))
+        # ...and a man who never moves does not hoard one either
+        f.get('ol3').applyForce(0.0, 5000.0)
+        f.advance()
+        self.assertEqual((f.get('ol3').forceX, f.get('ol3').forceY), (0.0, 0.0))
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

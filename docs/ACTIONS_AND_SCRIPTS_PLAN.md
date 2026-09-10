@@ -29,7 +29,7 @@ is the plan. Update it in the same commit that moves a step.
 |---|---|---|
 | 1 | `Picture` — route every read through perception | **partial** — `Seen`/`Picture`/`pictureFor` in and truthful, **1 of 16 objectives converted** (`PursueBall`). Each is done when `test_picture.py`'s falsifiability test passes against it. |
 | 2 | `observe` / `desire` / `attempt` on the contract | **partial** — `observe` done (it is the `Picture`), `desire` on the contract with real customers, **`attempt` unbuilt**. |
-| 3 | Attribute-gated intent at every decision site | **partial** — 6 objectives decide (`PursueBall`, `CarryTheBall`, `FillGap`, `LastLine`, `CoverMan`, `LeadBlock`), plus `Passer` and `RushPasser` since. ⚠️ **`PassBlock` / `ProtectPocket` / `RunBlock` deferred on purpose (§9b) — this is now §14 and is the live item.** |
+| 3 | Attribute-gated intent at every decision site | **partial** — 6 objectives decide (`PursueBall`, `CarryTheBall`, `FillGap`, `LastLine`, `CoverMan`, `LeadBlock`), plus `Passer` and `RushPasser` since. ⚠️ **`PassBlock` / `ProtectPocket` / `RunBlock` deferred on purpose (§9b) — this is now §14 and is the live item. Stages 0 and 2 of §14.4 are done; stage 1 was tried and reverted; stage 3 is next.** |
 | 4 | Plays and formations as DATA | ✅ **done** 2026-09-09 — `Formation`, `PRO_SET`/`I_FORM`/`BASE_FRONT`, calls carry `formation`/`stalk`/`technique`/`rush`/`deep`/`second`. Verified identical across 220 actor-states. |
 | 5 | Collapse the objectives onto the nine verbs | **surveyed only** — 17 classes, 2,307 lines, mapping written. ⚠️ `shed` and `tackle` have no class at all; settle that before collapsing. |
 | 6 | Concepts — draw, counter, play-action, RPO as lies told to the `Picture` | **not started** |
@@ -1199,11 +1199,12 @@ touching anything: ypc, stuff rate, 20+ rate, band error, sacks, pressure, compl
 §12 records that the blocking constants were co-fitted across both phases, and the fitter's own
 note says fitting drag on the run alone once took the sack rate from 6.18% to 0.21%.
 
-| stage | change | verification |
+| stage | change | state / verification |
 |---|---|---|
-| **1** | **Free the hips** — `turnRateOf` uses real seconds, not dragged seconds. Independent of everything below and may be most of the blocking fix on its own, since the steering already exists. | run + pass bands; watch it on the viewer |
-| **2** | **Mass and a force accumulator on `Actor`**, and an integrator that sums them. Nothing applies a force yet, so his own drive still moves him exactly as now. | **must be byte-identical** |
-| **3** | **His own legs become a force.** Self-propulsion moves onto the accumulator; top speed stays a cap. | byte-identical or within noise |
+| **0** | Capture the run and pass bands before anything moves. | ✅ **done** `6aebcc1` — §17 of the handoff |
+| **1** | **Free the hips** — `turnRateOf` uses real seconds, not dragged seconds. Independent of everything below and may be most of the blocking fix on its own, since the steering already exists. | ⛔ **tried, measured inert, REVERTED** `32630c1`/`92eb386` — §18. The justification was a misread; the cap never binds. Re-apply at stage 4 where a force model can justify it, and **do not carry the patch in the meantime**. |
+| **2** | **Mass and a force accumulator on `Actor`**, and an integrator that sums them. Nothing applies a force yet, so his own drive still moves him exactly as now. | ✅ **done** — `massOf`, `Actor.mass`/`applyForce`/`clearForces`/`_integrateForces`. **Byte-identical**: `realrun_check.py 7` output identical to `3c30b84`'s, all 21,000 plays. §19. |
+| **3** | **His own legs become a force.** Self-propulsion moves onto the accumulator; top speed stays a cap. | **NEXT** — byte-identical or within noise |
 | **4** | **Contact becomes a force**, starting with the engaged block: a normal force along the axis between them, sized by strength differential, weak laterally. Deletes `dragOn`'s engaged branch. | blocking behaviour by eye first, then bands |
 | **5** | **DELETE the other five**, one at a time, onto the one model: traffic drag, the jam, `_driveTheBlocks`, `_pocketDrift`, `contestCarrier`. Not converted in place — removed, with the general model doing their work. | one stage each, bands after each |
 | **5b** | **Retire `engagedWith` as an ASSIGNMENT** (see §14.1d), or demote it to a derived observation. Point of no return. | full suite; feed and viewer still legible |
