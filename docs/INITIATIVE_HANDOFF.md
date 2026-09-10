@@ -2301,3 +2301,78 @@ Not a proposal to build blind — the shape, so it can be argued with first:
 pass, and the fitter's own note records that fitting drag on the run alone once took the sack
 rate from 6.18% to 0.21%. A force model changes what they mean, so the fit is downstream of it,
 not a way in.
+
+
+---
+
+## 15. 2026-09-10 — the quarterback reads a different field than the ball lands on
+
+Investigating a 16.9% throwaway rate (real ~3.5%). Two confirmed defects, one refuted
+hypothesis, and the refutation is what found the real one.
+
+### ⚠️ 1. THE QUARTERBACK HAS NO VISION ON THE LIVE PATH
+
+`_seenOpenness` — the whole `READ_BLINDNESS` mechanism, and the only source of "he throws
+accurately to the WRONG man" — is called **zero times** in production. `_read` has three
+branches; both call sites sit in branches production never reaches:
+
+```python
+if not PROGRESSION_READ or not order:   # branch A — uses _seenOpenness
+if SEQUENTIAL_READ:                     # branch B — returns TRUE openness, RETURNS HERE
+                                        # branch C — uses _seenOpenness, unreachable
+```
+
+Both flags are True and `initiative_resolver.py:342` passes `order`, so production is always
+branch B. ⚠️ **THE UNIT FIXTURE TAKES BRANCH A** (`test_initiative._play` builds its concept
+with no `order`), so anything measured through it is measuring code the league does not run —
+which I did, and reported, before checking. That is the third time today.
+
+### ⚠️ 2. THE THROW BAR HAS NEVER BEEN REACHABLE — AND IT IS NOT STALE
+
+`DEFAULT_THROW_BAR` is 46.572 against a true-openness distribution of p50 **19.3**, p90
+**39.0**. Measured on the production path, **1.1% of reads clear it**, so essentially every
+throw in the league comes through the `forced` branch — pressure, or running out of patience —
+and never through a read coming open.
+
+⚠️ **MY HYPOTHESIS WAS THAT THE BAR WENT STALE WHEN THE DEFENDER-KEYING FIX TIGHTENED COVERAGE.
+IT IS WRONG, AND THE A/B REFUTES IT:**
+
+| | openness p50 | p90 | clears the bar |
+|---|---|---|---|
+| pre-fix (defender attrs do not land) | 19.7 | 39.3 | **1.07%** |
+| current (defender attrs land) | 19.3 | 39.1 | **1.10%** |
+
+Identical. The bar was inert the day it was fitted and is inert now.
+
+### ⚠️ 3. AND THAT IS BECAUSE THERE ARE TWO MODELS OF HOW OPEN A MAN IS
+
+`_resolveCoverage` computes openness **entirely inside `coverage.py`** — `manSeparation` →
+`separationAtCatch` → `opennessFrom`, off the `state.defenders` DICT. **It never reads the
+field.** So the quarterback chooses his target from a statistical coverage model while the ball
+arrives into actual geometry, and neither knows about the other.
+
+⚠️ **THE SAME A/B PROVES BOTH HALVES AT ONCE.** Removing the field's defender attributes left
+openness untouched (the read cannot see them) while moving **completions 23.9% → 52.3%** and
+**interceptions 10.3% → 2.2%** (the arrival is nothing but them). Two models, one job, and only
+one of them decides anything the passer does.
+
+⚠️ This is the recurring fault in its purest form so far, and it subsumes the other two: a bar
+tested against a model disconnected from the field cannot be calibrated, and vision applied to
+that model would be vision of a field nobody plays on.
+
+### Where to go
+
+**Do NOT re-fit the bar.** It is not a number that drifted; it is a number measuring the wrong
+thing. Two candidate directions, and they compose:
+
+1. **The read should look at the field**, the way `resolveArrival` does — openness becomes
+   geometry (who is near him, where they are going) rather than a parallel statistical model.
+   That deletes the duplicate and makes vision meaningful, because there is then a real field
+   to see wrongly.
+2. **"How open is open enough" is a WANT, not a league constant** (§14.1e's rule: constants
+   describe bodies). A gunslinger throws into a window a careful passer waits on — `instinct`
+   and `_undiscipline`, the machinery `Passer.desire` already uses for hold/escape/away.
+
+⚠️ Note the throwaway rate is NOT the `Passer` want: measured, wants ran **hold 5537 / away
+365**, so `away` is 6% of decisions against a 17% throwaway rate. Most throwaways come from the
+patience fallthrough, which is what an unreachable bar produces.
