@@ -2485,7 +2485,11 @@ short of.
 
 ⚠️ **THE PASS HARNESS IS DETERMINISTIC** (`realroster_check` runs at import with its own fixed
 seed and ignores the CLI arg — see §16), so those small pass moves are REAL, and they are the
-wrong way. The run moves sit inside the documented 0.42 seed noise. **Reverted.**
+wrong way. ⚠️ **QUALIFIED BY §20 — DETERMINISTIC IS NOT INFINITELY SENSITIVE.** A perturbation
+that is provably not a behaviour at all (pure floating-point reordering) still moves the sack
+rate **0.04pp**, which is exactly the sack move reported here, so that number was never
+evidence. The pressure move (**0.19pp against a 0.01pp floor**) and both run seeds' stuffs
+still carry the conclusion; the sack column does not. The run moves sit inside the documented 0.42 seed noise. **Reverted.**
 
 ### ⚠️ What this leaves standing, which is the useful part
 
@@ -2581,3 +2585,79 @@ same counts, both before and after. `test_field` 19, `test_initiative_resolver` 
 - **`test_initiative.py` takes 13 minutes.** Budget for it; do not assume a hung run.
 - **A stash-and-rerun is the cheap way to prove a failure is pre-existing** — but only with no
   harness in flight, since the next test file to be collected imports the stashed source.
+
+---
+
+## 20. FORCE MODEL — STAGE 3: HIS LEGS ARE A FORCE, AND THE HARNESS HAS A FLOATING-POINT FLOOR
+
+§14.4 stage 3. `moveToward` still computes the same steering — aim the velocity at `u * cap`,
+clamp the change to `room = accel * seconds` (or `accel * MOMENTUM_DECEL_MULT` when braking) —
+but it no longer writes that change onto the velocity itself. It hands it to the accumulator as
+a force (`F = dv / dt * m`) and `_integrateForces` is the only thing on the field that changes
+a velocity.
+
+⚠️ **THE POINT IS NOT THE ARITHMETIC, IT IS THAT PUSHING OFF THE GROUND STOPS BEING A
+PRIVILEGED MECHANISM.** `sum(F) / m` and `sum(F / m)` are the same number, so composition was
+never in doubt; what the accumulator buys is that a sixth contact model can be ADDED to the sum
+instead of arriving in a seventh currency. A man driving with his legs while a blocker drives
+him is now one addition — which is what makes "one side being too strong" (the owner's own
+sentence) a measurable claim rather than a `SHED_ADVANTAGE` threshold.
+
+### ⚠️ THE HARNESS HAS A FLOATING-POINT FLOOR, AND IT IS NOW MEASURED
+
+| | baseline `3c30b84` | stage 3 |
+|---|---|---|
+| **run, 3,000 carries** | ypc 5.08 / stuffs 15.1% / p50 1.9 | **byte-identical, every line** |
+| sack % | 1.47 | 1.51 |
+| pressure % | 10.83 | 10.84 |
+| INT % of att | 0.70 | 0.71 |
+| YAC mean | 7.88 | 7.92 |
+| yds / completion | 22.40 | 22.44 |
+
+⚠️ **EVERY ONE OF THOSE PASS MOVES IS ROUNDING, AND THAT IS PROVABLE RATHER THAN ASSUMED.** The
+control flow, the clamps and their order are unchanged; the only difference is that `dv` now
+makes the trip `dv → dv/dt·m → /m·dt`, and no such round trip is exact in IEEE-754. A few
+comparisons flip, the RNG stream for those plays diverges, and the aggregate moves. **The sack
+delta is 7 plays in 18,000 — 0.04%.**
+
+⚠️ **SO §18's "THE PASS HARNESS IS DETERMINISTIC, SO THOSE SMALL PASS MOVES ARE REAL" NEEDS A
+FLOOR ON IT.** Deterministic means *reproducible*, not *infinitely sensitive*: a perturbation
+too small to be a behaviour at all still moves the sack rate by **0.04pp**. Stage 1's reported
+sack move was **−0.04pp — exactly the floor**, i.e. it was never evidence of anything. ⚠️ Stage
+1's *conclusion* still stands, because it rested on the other two numbers: pressure moved
+**0.19pp against a floor of 0.01pp** (19×), and stuffs moved on both run seeds where a pure
+rounding perturbation leaves the run phase byte-identical. **Read a pass delta against the floor
+now, not against zero.**
+
+⚠️ **AND THE RUN HARNESS IS THE MORE SENSITIVE INSTRUMENT FOR CONTROL-FLOW CHANGES, NOT THE
+LESS.** Three thousand carries survived a rounding perturbation with zero flipped plays. Its
+weakness is seed-to-seed spread (ypc sd 0.21), which is a different thing entirely — noise in
+the POPULATION rather than in the instrument. Two seeds, always.
+
+### ⚠️ TWO LANDMINES FOR STAGE 4, BOTH ALREADY IN THE CODE
+
+Neither can bite today because nothing pushes. Both bite the moment something does, and both
+are the same failure — **a body that cannot be moved** — which is precisely what the frozen
+block model was rejected for.
+
+**1. The top-speed cap sits BELOW the integrator and will clamp a contact push.** `cap` is what
+his LEGS can hold: `topSpeed * facingFactor`, and `arrive` shrinks it to `d / seconds` — nearly
+ZERO for a man standing on his landmark. A receiver who has arrived at his spot therefore
+cannot be shoved off it, and a rusher cannot be driven backwards faster than he can run
+forwards. ⚠️ **DO NOT simply move the integrator below the cap** — that was stage 2's shape and
+it lets his own legs escape the clamp, which is a real behaviour change. The cap is a limit on
+what his LEGS may ADD, so the fix has to distinguish the self-driven part; which form it takes
+is a measurement, not a guess.
+
+**2. `moveToward` returns early when he is already standing on his target** (`d <= 1e-9`), and
+that return happens above the integrator, so his accumulated forces are dropped unspent. The
+next slice's `clearForces()` then wipes them. A blocked man whose objective is the spot he
+occupies is exactly the case this hits.
+
+### Suite
+
+`test_field_state.py` gains `testHisOwnLegsGoThroughTheSameSum` (8 in `EveryPlayerIsABody`).
+⚠️ `testTheIntegratorIsForceOverMass` now measures the integrator DIRECTLY rather than through
+`moveToward`, because landmine 1 clamps a push that size — a test written through the mover
+would have frozen whichever answer happened to ship. Pre-existing failures unchanged: 6 in
+`test_field_state`.

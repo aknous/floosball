@@ -685,14 +685,29 @@ class EveryPlayerIsABody(unittest.TestCase):
         """⚠️ THE SAME PUSH ON TWO BODIES MOVES THEM IN INVERSE PROPORTION TO THEIR MASS,
         exactly -- that is `a = F / m` and not a resemblance to it. Six contact models used to
         answer this in six currencies (a share of time, a dice roll, yards of give, a position
-        write, another share, a probability) and none of them could compose with any other."""
+        write, another share, a probability) and none of them could compose with any other.
+
+        ⚠️ MEASURED ON THE INTEGRATOR ITSELF, NOT THROUGH `moveToward`, because the top-speed
+        cap sits below it and would clamp a push this size -- which is the open stage-4
+        question, and a test that rode on the answer would freeze whichever one shipped."""
         heavy = FS.Actor('ol3', FS.OFFENSE, 0.0, 0.0)
         light = FS.Actor('cb1', FS.DEFENSE, 0.0, 0.0)
         for a in (heavy, light):
             a.applyForce(0.0, 2000.0)
-            a.moveToward((30.0, 0.0), 1.0, arrive=False)
+            a._integrateForces(0.75)
         self.assertGreater(light.vys, heavy.vys)
         self.assertAlmostEqual(light.vys / heavy.vys, heavy.mass / light.mass, places=9)
+
+    def testHisOwnLegsGoThroughTheSameSum(self):
+        """⚠️ STAGE 3: pushing off the ground is not a privileged mechanism. A man who is
+        driving with his legs and being driven by a blocker is ONE addition, not two
+        mechanisms taking turns -- which is what lets one side be too strong rather than one
+        side spending the other's clock."""
+        a = FS.Actor('rb', FS.OFFENSE, 0.0, 0.0)
+        self.assertEqual((a.forceX, a.forceY), (0.0, 0.0))
+        a.moveToward((30.0, 0.0), 1.0, arrive=False)
+        self.assertGreater(a.currentSpeed, 0.0, 'his legs never reached the accumulator')
+        self.assertEqual((a.forceX, a.forceY), (0.0, 0.0), 'the sum was not spent')
 
     def testForcesAddRatherThanCompete(self):
         """⚠️ THE WHOLE REASON FOR AN ACCUMULATOR. A man blocked and jammed and in traffic
@@ -716,7 +731,7 @@ class EveryPlayerIsABody(unittest.TestCase):
         stage every later measurement is wrong against."""
         a = FS.Actor('rb', FS.OFFENSE, 0.0, 0.0)
         a.vxs, a.vys = 3.3, -1.7
-        self.assertEqual(a._integrateForces(0.25, 4.125), 4.125)
+        a._integrateForces(0.25)
         self.assertEqual((a.vxs, a.vys), (3.3, -1.7))
 
     def testTheFieldClearsForcesEverySliceRatherThanEveryRound(self):

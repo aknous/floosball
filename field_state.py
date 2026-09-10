@@ -1679,29 +1679,32 @@ class Actor:
     def clearForces(self) -> None:
         self.forceX = self.forceY = 0.0
 
-    def _integrateForces(self, seconds: float, sp: float) -> float:
-        """`F = sum(F)`, `a = F / m`, `v += a * dt`. The `x += v * dt` half is the step below.
+    def _integrateForces(self, seconds: float) -> float:
+        """`F = sum(F)`, `a = F / m`, `v += a * dt`, and hand back his new speed.
 
-        ⚠️ IT IS A NO-OP WHEN NOTHING IS PUSHING HIM, BY CONSTRUCTION AND NOT BY MEASUREMENT.
-        `v += 0.0` is already identity in IEEE-754, but short-circuiting on the sum is what
-        makes stage 2's byte-identity a fact you can read off the code rather than a harness
-        result you have to trust -- and stages 4-6 are only measurable against a stage that
-        provably did not move the league.
+        The `x += v * dt` half is the step below -- the mover's displacement has always
+        followed his velocity, so it was already the second half of this.
 
-        ⚠️ IT RUNS AFTER THE TOP-SPEED CAP, NOT BEFORE, and that ordering is a physical claim.
-        `cap` is what his LEGS can generate, shrunk further by `facingFactor` and by `arrive`
-        (to nearly zero for a man standing on his landmark). A hit is not his legs. Clamping an
-        external push to it would mean a body cannot be driven backwards faster than it can run
-        forwards, and cannot be moved AT ALL while standing on a spot -- which is the pin the
-        block model was rejected for. What bounds a pushed body is the force, not his forty.
+        ⚠️ THIS IS THE ONLY THING THAT CHANGES A VELOCITY. His own legs are a force in the sum
+        like anything else, so a man being driven by a blocker and driving with his legs is one
+        addition rather than two mechanisms taking turns. That is the whole reason for an
+        accumulator: `sum(F) / m` and `sum(F / m)` are the same number, but only the first has
+        somewhere for a sixth contact model to be added without a seventh currency.
+
+        ⚠️ OPEN, AND STAGE 4 MUST ANSWER IT: THE TOP-SPEED CAP SITS BELOW THIS AND WILL CLAMP A
+        CONTACT PUSH. `cap` is what his LEGS can hold -- `topSpeed * facingFactor`, and `arrive`
+        shrinks it to nearly ZERO for a man standing on his landmark. So as written, a receiver
+        who has arrived cannot be moved by a collision at all, which is the pin the block model
+        was rejected for arriving by a new route. It is harmless today (nothing pushes) and it
+        must not be guessed at now: the cap is a limit on what his legs may ADD, so the fix is
+        to apply it to the self-driven part, and which form that takes is a measurement.
         """
         if self.forceX or self.forceY:
             m = self.mass
             self.vxs += self.forceX / m * seconds
             self.vys += self.forceY / m * seconds
-            sp = _m.hypot(self.vxs, self.vys)
-        self.forceX = self.forceY = 0.0
-        return sp
+            self.forceX = self.forceY = 0.0
+        return _m.hypot(self.vxs, self.vys)
 
     @property
     def topSpeed(self) -> float:
@@ -1818,17 +1821,17 @@ class Actor:
                 room = (accel * MOMENTUM_DECEL_MULT if fighting else accel) * seconds
                 if n > room:
                     dvx, dvy = dvx / n * room, dvy / n * room
-                self.vxs += dvx
-                self.vys += dvy
-            sp = _m.hypot(self.vxs, self.vys)
+                # ⚠️ HIS LEGS ARE A FORCE, AND `room` IS WHAT THEY CAN GENERATE. `accel` is his
+                # burst -- an acceleration, so `F = m * a` -- and the clamp above is that limit
+                # spelt in velocity. Pushing off the ground is not a privileged mechanism; it
+                # goes in the same sum as the man with hands on him, which is what lets one
+                # side be too strong (§14.1's owner sentence) rather than one side spending the
+                # other's clock.
+                self.applyForce(dvx / seconds * self.mass, dvy / seconds * self.mass)
+            sp = self._integrateForces(seconds)
             if sp > cap and sp > 1e-9:
                 self.vxs, self.vys = self.vxs / sp * cap, self.vys / sp * cap
                 sp = cap
-            # ⚠️ EVERY OTHER FORCE ON HIM, SUMMED AND SPENT. Today the sum is always zero and
-            # this line is inert -- that is stage 2. His own drive is still the steering above;
-            # stage 3 moves that onto the accumulator too, and only then is there one integrator
-            # rather than an integrator running beside a steering model.
-            sp = self._integrateForces(seconds, sp)
             self.currentSpeed = sp
             step = sp * seconds
             ux, uy = (self.vxs / sp, self.vys / sp) if sp > 1e-9 else (ux, uy)
