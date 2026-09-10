@@ -41,6 +41,9 @@ function windowFor(run){
 // that judgement wrong in a way no amount of watching corrects for.
 const BODY_YD = DATA.bodyYd ?? 0.5;        // injected from field_state.BODY_RADIUS
 let V=windowFor(RUNS[0]), SCALE=1, OX=0, OY=0;
+// What the viewer is showing. Both default ON for a pass because they are the two things a
+// throw cannot be read without, and both are cheap to switch off when they get in the way.
+const SHOW = {arc:true, reach:false};
 function fitScale(){
   const wYd=V.YMAX-V.YMIN, hYd=V.XMAX-V.XMIN;
   SCALE=Math.min((W-2*PADX)/wYd, (H-2*PADY)/hYd);
@@ -100,6 +103,22 @@ function draw(){
       'stroke-dasharray':'3 3'}));
   }
 
+  // ⚠️ THE FLIGHT PATH, SAMPLED FINELY, BECAUSE ONE POINT PER TICK IS NOT AN ARC. The ball
+  // covers 12-18 yards in a tick, so the per-frame positions are a teleport -- the engine emits
+  // 49 points along the real parabola and this draws them. The path is dashed where the ball
+  // has not got to yet and solid behind it, so the marker reads as travelling ALONG something.
+  if(SHOW.arc && run.arc && fr.ball){
+    const prog = Math.max(0, Math.min(1, (run.frames.filter(f=>f.ball).indexOf(fr)+1)
+                                        / Math.max(1, run.frames.filter(f=>f.ball).length)));
+    const cut = Math.round(prog * (run.arc.length - 1));
+    const pts = q => q.map(([x,y])=>`${sx(y)},${sy(x)}`).join(' ');
+    if(cut > 0)
+      svg.appendChild(mk('polyline',{points:pts(run.arc.slice(0, cut+1)), fill:'none',
+        stroke:'var(--bone)', 'stroke-width':1.4, opacity:.75}));
+    svg.appendChild(mk('polyline',{points:pts(run.arc.slice(cut)), fill:'none',
+      stroke:'var(--bone)', 'stroke-width':1, opacity:.30, 'stroke-dasharray':'4 4'}));
+  }
+
   // ⚠️ THE BALL IS A THING ON THE FIELD, and a pass is unreadable without it -- the throw is
   // the whole play. Drawn with a shadow on the turf so its HEIGHT reads: the marker rises off
   // its own shadow as the ball climbs, which is what `z` means.
@@ -109,6 +128,24 @@ function draw(){
       fill:'#000', opacity:.35}));
     svg.appendChild(mk('circle',{cx:sx(by), cy:sy(bx)-lift, r:3.1,
       fill:'var(--bone)', stroke:'#5b3a1e','stroke-width':1}));
+  }
+
+  // ⚠️ REACH VOLUMES ARE THE ENGINE'S, NOT A CIRCLE THIS PAGE INVENTS. `catchR` and
+  // `deflectR` differ per player AND per situation -- a BLOCKED lineman keeps his arm and
+  // loses the ground, 2.08 down to 1.07 -- so drawing one radius for everybody would look
+  // like a feature and be a lie.
+  if(SHOW.reach){
+    for(const [s,a] of Object.entries(fr.a)){
+      const [x,y,side,anon,eng,job,cR,dR] = a;
+      if(!cR) continue;
+      const col = side==='d' ? 'var(--def)' : 'var(--off)';
+      if(dR && Math.abs(dR-cR) > 0.01)
+        svg.appendChild(mk('circle',{cx:sx(y), cy:sy(x), r:Math.max(1,dR*SCALE),
+          fill:'none', stroke:col, 'stroke-width':.7, opacity:.30,
+          'stroke-dasharray':'2 3'}));
+      svg.appendChild(mk('circle',{cx:sx(y), cy:sy(x), r:Math.max(1,cR*SCALE),
+        fill:col, opacity:.07, stroke:col, 'stroke-width':.7, opacity:.22}));
+    }
   }
 
   for(const [s,a] of Object.entries(fr.a)){
@@ -290,6 +327,8 @@ function play(){
 
 el('play').onclick=play;
 el('scrub').oninput=e=>{stop();turn=+e.target.value;draw();};
+el('togArc').onchange=e=>{SHOW.arc=e.target.checked;draw();};
+el('togReach').onchange=e=>{SHOW.reach=e.target.checked;draw();};
 
 addEventListener('keydown',e=>{
   const n=RUNS[cur].frames.length;

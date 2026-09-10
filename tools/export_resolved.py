@@ -33,21 +33,38 @@ def capture(name, concept, defense, offense, depth=5.0, seed=3):
     def watch(st, label):
         f = st.field
         los = f.los     # read it from the field, never assume it
-        # ⚠️ The ball is drawn along its FLIGHT, not parked at the catch point. While it
-        # is up, `ballFlight` is how far along it is; the viewer interpolates from the
-        # passer to the receiver, so a deep ball visibly hangs.
+        # ⚠️ THIS USED TO EMIT THE RECEIVER'S POSITION AND CALL IT THE BALL. The viewer then
+        # lerped from the passer to wherever the man currently was -- no arc, no height, and it
+        # TRACKED HIM rather than flying, which is why a throw could not be seen. It was a
+        # stand-in from before the ball had a position of its own; `BallInAir` now carries the
+        # release point, the flight time and the arc, so it can simply be asked.
         ball = None
-        if st.target is not None:
-            r = f.get(st.target['slot'])
-            if r is not None:
-                ball = {'to': st.target['slot'],
-                        'x': round(r.x - los, 2), 'y': round(r.y, 2),
-                        'progress': st.ballFlight if st.ballFlight is not None else 1.0}
+        if getattr(f, 'ball', None) is not None:
+            bx, by, bz = f.ball.pos()
+            ball = {'to': f.ball.to,
+                    'x': round(bx - los, 2), 'y': round(by, 2), 'z': round(bz, 2),
+                    'progress': round(f.ball.flown() / max(1e-6, f.ball.total), 3)}
+            # ⚠️ AND THE WHOLE PATH, SAMPLED FINELY, BECAUSE ONE POINT PER TICK IS NOT A FLIGHT.
+            # The ball covers 12-18 yards in a tick against a body a yard wide, so per-frame
+            # positions are a teleport, not an arc. The trajectory is fixed the moment it is
+            # thrown, so it is emitted once and the page draws it as a line.
+            if not frames or not any(fr.get('arc') for fr in frames):
+                ball['arc'] = [[round(f.ball.posAt(f.ball.total * i / 48.0)[0] - los, 2),
+                                round(f.ball.posAt(f.ball.total * i / 48.0)[1], 2),
+                                round(f.ball.posAt(f.ball.total * i / 48.0)[2], 2)]
+                               for i in range(49)]
         frames.append({
             'label': label,
             'ball': ball,
             'outcome': st.outcome,
+            # ⚠️ THE REACH VOLUMES COME FROM THE ENGINE, not a copy in the page. `catchVolume`
+            # and `deflectVolume` differ per player AND per situation -- a blocked lineman keeps
+            # his arm and loses the ground -- so a hardcoded circle would be a lie that looks
+            # like a feature.
             'actors': {s: {'x': round(a.x - los, 2), 'y': round(a.y, 2),
+                           'catchR': round(fs.catchVolume(a)[0], 2),
+                           'deflectR': round(fs.deflectVolume(a)[0], 2),
+                           'reachTop': round(fs.catchVolume(a)[1], 2),
                            'side': 'off' if s in fs.OFFENSE_ALIGNMENT else 'def',
                            'job': type(a.objective).__name__ if a.objective
                                   else ('CoverMan' if isinstance(a.assignment, str)

@@ -53,7 +53,8 @@ def runs():
             'frames': [{'t': f['label'], 'lane': f['lane'], 'stride': f['stride'],
                         'ev': f.get('events') or [],
                         'a': {s: [a['x'], a['y'], a['side'][0], 1 if a['anon'] else 0,
-                                  a['engagedWith'] or '', a['job'] or '']
+                                  a['engagedWith'] or '', a['job'] or '',
+                                  a.get('catchR', 0), a.get('deflectR', 0)]
                               for s, a in f['actors'].items()}}
                        for f in p['frames']],
         })
@@ -79,11 +80,17 @@ def runs():
                      'quality': r.get('throwQuality'), 'openness': r.get('openness'),
                      'contested': bool(r.get('contested')),
                      'pressured': bool(r.get('pressured'))},
+            # ⚠️ THE ARC RIDES ON THE PLAY, NOT THE FRAME. It is fixed the moment the ball
+            # leaves his hand, so carrying a copy per frame would be the same polyline
+            # forty times and a chance for two of them to disagree.
+            'arc': next((f['ball']['arc'] for f in p['frames']
+                         if f.get('ball') and f['ball'].get('arc')), None),
             'frames': [{'t': f['label'], 'lane': None, 'stride': None, 'ev': [],
                         'ball': ([f['ball']['x'], f['ball']['y'], f['ball'].get('z', 1.2)]
                                  if f.get('ball') else None),
                         'a': {s: [a['x'], a['y'], a['side'][0], 1 if a['anon'] else 0,
-                                  a['engagedWith'] or '', a['job'] or '']
+                                  a['engagedWith'] or '', a['job'] or '',
+                                  a.get('catchR', 0), a.get('deflectR', 0)]
                               for s, a in f['actors'].items()}}
                        for f in p['frames']],
         })
