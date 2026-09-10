@@ -942,7 +942,55 @@ LINE.** This is the important part, and it is why the fix may be small:
 He is steering into a bend he is not permitted to turn into. **The design intent is already the
 owner's; the mechanism contradicts it.**
 
-### 14.2 The shape of the fix
+### 14.1b ⚠️ THE TARGET IS ONE PHYSICAL MODEL, NOT A BETTER BLOCK CONTEST
+
+Owner, 2026-09-10: *"I just want to make sure the path we're on is to make every player a
+physical object that can apply force to others and have force applied to them. and not have
+some constants to try to synthesize behavior."*
+
+**§14.2's first draft did not do that** — it made the BLOCK a force and left every other contact
+as its own model. Surveyed, there are **six contact models on this field and not one of them is
+a force:**
+
+| site | what it outputs | composes with the others? |
+|---|---|---|
+| `dragOn` | a share of TIME | no |
+| `_resolveEngagements` (the shed) | a rating-point DICE ROLL | no |
+| `_pocketDrift` | YARDS of give (zeroed under the impediment model) | no |
+| `_driveTheBlocks` | direct POSITION WRITES | no |
+| `_resolveJams` | `jamShare`, another SHARE | no |
+| `contestCarrier` (the tackle) | a PROBABILITY ROLL | no |
+
+⚠️ **AND NO `Actor` HAS MASS.** `power` stands in for it in exactly one line — `dragOn`'s
+`cost *= 0.6 + 0.4 * (other.power / 80.0)`, commented *"MASS IS POWER"* — and nowhere else.
+
+So six mechanisms each answer "what happens when two men meet" in a different currency, and a
+player who is being blocked AND jammed AND in traffic has three unrelated penalties applied to
+him in three unrelated ways. **That is the constants-synthesising-behaviour pattern at its
+root**, and fixing blocking alone would leave five of them standing.
+
+### 14.2 The shape of the fix — ONE model, blocking as its first consumer
+
+**Every actor is a body: mass, momentum, and a force accumulator.** One integrator:
+
+```
+each tick:   F = sum of every force on him this tick
+             a = F / mass                 (his own drive is a force too)
+             v += a * dt                  (capped by top speed)
+             x += v * dt
+```
+
+Then a block, a jam, a tackle, a body in traffic and his own legs are **the same code with
+different force vectors**, and they compose for free because forces add. The parameters that
+remain are **mass, strength, reach, turn rate** — properties of a body, not rates of an outcome.
+
+⚠️ **MASS IS NOT A NEW ATTRIBUTE TO INVENT** — derive it from `power` and position, which is
+what `dragOn` already does informally. A lineman is heavy, a corner is not.
+
+⚠️ **HIPS ARE ORIENTATION, NOT FORCE.** `turnRateOf(agility)` stays a body property and is
+never gated by contact — that is §14.1's finding and it is independent of the force work.
+
+
 
 Not "add a force term". Split what `seconds` conflates, then let the existing behaviour run:
 
@@ -971,33 +1019,38 @@ this) · possibly `POCKET_GIVE_PER_TICK` and `_pocketDrift` entirely.
 ⚠️ **A constant that survives must be a PROPERTY OF A BODY** (mass, strength, reach, turn rate),
 not a rate of an outcome. That is the test for whether this landed.
 
-### 14.4 Build order — staged, each stage measured and revertible
+### 14.4 Build order — the integrator first, then the six models onto it
 
 ⚠️ **STAGE 0 FIRST, AND DO NOT SKIP IT.** Capture the current run AND pass bands before
 touching anything: ypc, stuff rate, 20+ rate, band error, sacks, pressure, completion, YAC.
-§12 records that these four constants were co-fitted across both phases, and the fitter's own
-note says fitting drag on the run alone once took the sack rate from 6.18% to 0.21%. **The run
-moves with this.**
+§12 records that the blocking constants were co-fitted across both phases, and the fitter's own
+note says fitting drag on the run alone once took the sack rate from 6.18% to 0.21%.
 
-| stage | change | why it is separable |
+| stage | change | verification |
 |---|---|---|
-| **1** | **Free the hips** — `turnRateOf` uses real seconds, not dragged seconds. | One line. Isolates "can he get around at all" from every other question, and may be most of the fix on its own since the steering already exists. |
-| **2** | Contact decelerates: replace the ENGAGED branch of drag with a resistive acceleration. Traffic drag (unengaged bodies) untouched. | Keeps the crowd model out of it. |
-| **3** | Make the resistance anisotropic — strong on the blocker's axis, weak laterally. | This is the one that creates the arc; it needs 1 and 2 under it. |
-| **4** | Retire the shed roll; engagement ends on geometry. | Deletes the §14.3 list. |
-| **5** | Now give `PassBlock`/`ProtectPocket`/`RunBlock` a `desire` — set-and-mirror vs strike. | §9b refused this because *"the block contest has no way to tell those apart"*. After 1-4 it does. Closes step 3. |
-| **6** | Re-measure; re-fit only what is left, if anything. | Calibration stays LAST, per Part 5 of the engine plan. |
+| **1** | **Free the hips** — `turnRateOf` uses real seconds, not dragged seconds. Independent of everything below and may be most of the blocking fix on its own, since the steering already exists. | run + pass bands; watch it on the viewer |
+| **2** | **Mass and a force accumulator on `Actor`**, and an integrator that sums them. Nothing applies a force yet, so his own drive still moves him exactly as now. | **must be byte-identical** |
+| **3** | **His own legs become a force.** Self-propulsion moves onto the accumulator; top speed stays a cap. | byte-identical or within noise |
+| **4** | **Contact becomes a force**, starting with the engaged block: a normal force along the axis between them, sized by strength differential, weak laterally. Deletes `dragOn`'s engaged branch. | blocking behaviour by eye first, then bands |
+| **5** | **Convert the other five, one at a time**, deleting each bespoke model as it lands: traffic drag, the jam, `_driveTheBlocks`, `_pocketDrift`, `contestCarrier`. | one stage each, bands after each |
+| **6** | **The shed becomes geometric** — he is past when his motion has taken him past. Deletes the roll and its constants. | §14.3 list should be gone |
+| **7** | Now `PassBlock`/`ProtectPocket`/`RunBlock` get a `desire` — set-and-mirror vs strike. | closes step 3 |
+| **8** | Re-measure; re-fit only what is left, if anything. | calibration stays LAST |
+
+⚠️ **STAGE 5 IS THE EXPENSIVE ONE AND `contestCarrier` IS THE RISKIEST ITEM IN IT** — the tackle
+is what the whole run band rides on. Do it last within that stage.
+
+⚠️ **STAGES 2 AND 3 MUST BE BYTE-IDENTICAL, AND THAT IS THE POINT.** Introducing the integrator
+without changing behaviour is what makes stages 4-6 measurable; if stage 2 moves the league,
+the integrator is wrong and every later measurement is against a moved baseline.
 
 ⚠️ **JUDGE EACH STAGE BY EYE FIRST, ON THE VIEWER, THEN BY BAND.** The owner's rule is that it
 must LOOK like football before the numbers matter, and the current sack rate is a cliff (1.2%
-at rush 80, 22.6% at 91.2) — so a sack-rate delta at this moment is measuring a threshold, not
-a behaviour, and will point the wrong way.
+at rush 80, 22.6% at 91.2) — so a sack-rate delta right now measures a threshold, not a
+behaviour, and will point the wrong way.
 
 ⚠️ **DO NOT RE-FIT BETWEEN STAGES.** A force model changes what the surviving constants MEAN,
-so the fit is downstream of the whole sequence. Re-fitting at stage 2 would bake the half-built
-model in and make stages 3-5 unmeasurable.
+so the fit is downstream of the whole sequence.
 
-⚠️ **EXPECT THE RUN TO GET WORSE BEFORE STAGE 4.** Run blocking rides `_driveTheBlocks`, which
-reads the same edge expression the shed does. Stage 2 changes the pass side of that contest
-while the run side still expects the old one; that is tolerable mid-sequence and is the reason
-stage 0 exists.
+⚠️ **THIS IS THE LARGEST CHANGE ON THE BRANCH.** It replaces six mechanisms with one. The
+staging exists so it can be abandoned at any stage boundary with the league still standing.
