@@ -208,48 +208,64 @@ class TheFieldHasEdges(unittest.TestCase):
         self.assertTrue(FS.inBounds(wr.pos), f'{wr.pos} is off the field')
         self.assertLessEqual(abs(wr.y), FS.FIELD_HALF_WIDTH + 1e-6)
 
-    def testEngagementImpedesAPlayerRatherThanPinningHim(self):
+    def testABlockIsAForceBalanceRatherThanAPinOrATax(self):
         """A block is a push, not a pin (owner, 2026-09-07).
 
-        ⚠️ THIS TEST USED TO ASSERT THE OPPOSITE -- that an engaged man does not move at all --
-        and that WAS the model until the blocking rework. Pinning is what the owner rejected
-        outright ("blockers can't hold a defender, literally a penalty in real football"), and
-        it is also what let a blocked defender make 58.9% of all tackles once he could reach
-        the ball. He moves; he is just very hard to move THROUGH.
-        """
-        f = FS.FieldState(30.0).align()
-        de, te = f.get('de'), f.get('te')
-        te.x, te.y = de.x - 0.8, de.y            # squarely in his path
-        de.engagedWith, te.engagedWith = 'te', 'de'
-        # ⚠️ ONE TICK, because this blocker cannot follow him. Given no objective he stands
-        # where he is put, so from the second tick the defender is simply past him and drag
-        # correctly stops applying -- measured over four ticks the arms read 15.90 and 16.35,
-        # which says nothing about blocking and everything about a stationary blocker.
-        before = de.pos
-        f.advance(targets={'de': (10.0, de.y)})
-        moved = FS._field.distance(de.pos, before)
-        self.assertGreater(moved, 0.0, 'a blocked man is pinned, which is a hold')
-        free = FS.FieldState(30.0).align()
-        fd = free.get('de')
-        start = fd.pos
-        free.advance(targets={'de': (10.0, fd.y)})
-        self.assertLess(moved, 0.85 * FS._field.distance(fd.pos, start),
-                        'being blocked cost him almost nothing')
+        ⚠️ THIS TEST HAS NOW BEEN WRONG IN BOTH DIRECTIONS, and the two are instructive. It
+        first asserted that an engaged man does NOT MOVE -- the pin the owner rejected outright
+        ("blockers can't hold a defender, literally a penalty in real football"). It was then
+        flipped to assert he creeps forward through the man on him, which is the drag model:
+        a block as a fractional tax on his stride, so he always makes SOME ground however badly
+        he is beaten. Both are wrong for the same reason -- neither is a contest.
 
-    def testAndTheStrideCostIsWhereTheBlockLives(self):
-        """The push itself, measured on `dragOn` rather than on a tick of travel."""
+        ⚠️ WHAT A FORCE MODEL CLAIMS INSTEAD, and what is pinned here: driving straight into an
+        equal man gets you NOWHERE (he is not taxed, he is opposed), driving into a weaker one
+        takes you THROUGH him, and neither has anything to do with whether he can still move --
+        going AROUND is untouched, because a normal force is normal.
+        """
+        def rush(blockerBlocking, target):
+            f = FS.FieldState(30.0).align()
+            de, te = f.get('de'), f.get('te')
+            te.x, te.y = de.x - 0.8, de.y            # squarely in his path
+            te.blocking = blockerBlocking
+            de.engagedWith, te.engagedWith = 'te', 'de'
+            before = de.pos
+            f.advance(targets={'de': target(de)})
+            # ⚠️ HE RUSHES TOWARD A SMALLER x -- the passer is behind the line -- so PROGRESS is
+            # a fall in x. Reading the raw delta reports a won rep as a loss.
+            return before[0] - de.x, abs(de.y - before[1])
+
+        # ⚠️ ONE TICK, because this blocker cannot follow him -- with no objective he stands
+        # where he is put, so from the second tick he is simply not in the way any more.
+        through, _ = rush(80.0, lambda de: (10.0, de.y))
+        self.assertLess(abs(through), 0.05,
+                        'an even man head-on was gone through, so the block is a tax not a wall')
+        beaten, _ = rush(58.0, lambda de: (10.0, de.y))
+        self.assertGreater(beaten, 0.10,
+                           'a badly beaten blocker still stopped him -- one side cannot be too strong')
+        # ⚠️ AND HE IS NOT FROZEN. The constraint is expressed along the line between the two
+        # bodies and touches nothing else, so his lateral drive is his own -- which is what
+        # "get around or through" (owner, 2026-09-10) needs in order to be two behaviours.
+        _, sideways = rush(80.0, lambda de: (de.x, de.y + 20.0))
+        self.assertGreater(sideways, 0.5, 'a blocked man cannot work laterally, which is a pin')
+
+    def testTheManOnHimIsNoLongerDragAtAll(self):
+        """⚠️ REWRITTEN AT STAGE 4, AND THE OLD ASSERTION WAS THE DEFECT. It required
+        `dragOn` to take 65% of a blocked man's stride -- i.e. it pinned the block being a
+        SLOW CLOCK, which is what §13 found and what `BLOCK_ENGAGED_DRAG` and
+        `BLOCK_ENGAGED_FLOOR` were. The man he is in contact with is now a FORCE and is
+        skipped by the drag entirely; charging him both would be a double count."""
         f = FS.FieldState(30.0).align()
         de, te = f.get('de'), f.get('te')
-        # ⚠️ HE HAS TO BE BLOCKING. `_impeding` asks what the other man is DOING -- a body with
-        # no objective is traffic, not a block, and charges only the base drag (0.875 kept).
         de.objective, te.objective = FS.RushPasser(), FS.PassBlock()
         de.engagedWith, te.engagedWith = 'te', 'de'
         te.x, te.y = de.x - 0.8, de.y                 # squarely in his path
-        inPath = FS.dragOn(f, de, (-1.0, 0.0))
-        te.y = de.y + 3.0                              # beaten to the side
-        beaten = FS.dragOn(f, de, (-1.0, 0.0))
-        self.assertLess(inPath, 0.35, 'a man with hands on you barely slows you')
-        self.assertGreater(beaten, 0.9, 'beating the block did not free him')
+        self.assertEqual(FS.dragOn(f, de, (-1.0, 0.0)), 1.0,
+                         'the man he is engaged with is still being charged as traffic')
+        # ...and a bystander in the same spot still is traffic
+        te.engagedWith = de.engagedWith = None
+        self.assertLess(FS.dragOn(f, de, (-1.0, 0.0)), 1.0,
+                        'a body in his path stopped costing anything')
 
 
 class OneOrigin(unittest.TestCase):

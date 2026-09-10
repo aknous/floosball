@@ -2661,3 +2661,139 @@ occupies is exactly the case this hits.
 `moveToward`, because landmine 1 clamps a push that size — a test written through the mover
 would have frozen whichever answer happened to ship. Pre-existing failures unchanged: 6 in
 `test_field_state`.
+
+---
+
+## 21. FORCE MODEL — STAGE 4: CONTACT IS A FORCE, AND THE RUSH FINALLY DISCRIMINATES
+
+§14.4 stage 4, the first stage that changes behaviour. `dragOn`'s engaged branch is gone and
+`resolveContact` is the one law. It reads two bodies and nothing else — no side, no objective
+class, no slot — which is §14.1c's test.
+
+### The law, in three parts, none of which branches on a role
+
+| part | what it says | new constants |
+|---|---|---|
+| **normal constraint** | along the line between them the pair shares one acceleration, `an = (pa − pb) / (ma + mb)` | **none** |
+| **normal impulse** | bodies that grab each other do not bounce: they take a common normal velocity, mass-weighted | **none** (restitution 0) |
+| **Coulomb friction** | tangential force carried up to `mu × min(pa, pb)`, then they SLIP | **one** (`CONTACT_FRICTION`) |
+
+where each man's press is `pa = mass × accelerationOf(agility, power) × blockRating / 80`.
+
+⚠️ **AN EVEN CONTEST GIVES `an = 0` AND BOTH MEN STOP DEAD ALONG THE NORMAL.** Nobody has to
+win. That is a held block falling out of arithmetic instead of out of `SHED_ADVANTAGE`.
+
+### ⚠️ THE CORRECTION THAT MADE IT WORK: A BRACED MAN IS NOT A STEERING PROBLEM
+
+The first build fed the constraint each man's ACCUMULATED drive — his steering force. It was a
+disaster and the reason is worth keeping: **the steering model computes the force needed to
+REACH A DESIRED VELOCITY, and an anchoring blocker's desired velocity is zero.** He is standing
+on the spot he wants to be on, so his accumulated drive is nearly nothing, while the rusher —
+aiming at a passer five yards away — brings his whole burst. Measured, the rusher closed **1.23
+yards a round** through a man who was supposedly blocking him.
+
+⚠️ **NO STEERING MODEL CAN EXPRESS BRACING.** A man leaning on another is at full exertion and
+moving nowhere; "force needed to reach my desired velocity" says that is zero force. So along
+the normal each man's own drive is taken back OFF the sum and replaced with what his legs can
+put into the ground. Symmetric, so it is still one law: a body in contact pushes, and the
+stronger push decides which way the pair goes.
+
+⚠️ **LEG FORCES ARE EXTERNAL TO THE PAIR AND MUST NOT CANCEL.** The brace is feet against the
+ground, so `pa − pb` genuinely accelerates both men — two men leaning on each other really can
+travel. The FRICTION term is internal (his hands on the other man) and is applied equal and
+opposite. Getting that backwards would let a pair manufacture speed sideways out of nothing.
+
+### ⚠️ "WEAK LATERALLY" AND "ZERO LATERALLY" ARE NOT THE SAME THING
+
+§14.2 asked for resistance "strong along the blocker's axis, weak laterally". A bare normal
+constraint is strong along it and **exactly zero** across it, and I shipped that first. Measured
+against the model it replaced, it **doubled** a blocked defender's sideways travel — **0.79 →
+1.69 yards a round, a full stride** — and took the run's stuff rate to **37% against a real
+18%**. Going around a block was not merely possible, it was free.
+
+Coulomb friction is the fix and it is the standard contact model rather than a synthesised
+behaviour: stick below `mu × N`, slip above it, and which one happens falls out of the numbers.
+⚠️ `blocking` rides it for nothing, because `N = min(pa, pb)` already carries `blockRating`.
+
+### ⚠️ 1.0 YARD IS A TORSO, NOT TWO MEN WITH HANDS ON EACH OTHER
+
+Contact was tested at `2 × BODY_RADIUS`, whose own comment calls it "a three-foot-wide man".
+Measured on the run, only **53% of engaged ticks had the two men inside it** — the law was
+firing intermittently and a blocked man walked free the rest of the time. Contact is now bodies
+plus the arms between them, ⚠️ **which is the first thing in either engine ever to read
+`reach`** — a core-5 attribute every player is generated with and nothing consumed. §14.2's own
+list of surviving parameters names it. At neutral reach the range is **1.75 yards**.
+⚠️ Neither harness passes `reach` yet, so every arm is currently neutral; that is a plumbing
+gap, not a reason to write the length as a constant.
+
+### The bands
+
+| | baseline `3c30b84` | stage 4, no friction | **stage 4** | real |
+|---|---|---|---|---|
+| **sack% by rusher tercile** | 1.19 / 1.53 / **1.70** | 1.90 / 3.43 / 5.04 | **1.82 / 3.16 / 4.42** | — |
+| sack % | 1.47 | 3.46 | **3.13** | 7.0 |
+| pressure % | 10.83 | 15.19 | **13.21** | 35.0 |
+| press → sack | 13.59 | 22.74 | **23.72** | 20.0 |
+| completion % | 68.06 | 68.65 | **67.53** | 65.0 |
+| INT % of att | 0.70 | 0.79 | **0.76** | 2.3 |
+| YAC mean | 7.88 | 8.32 | **7.34** | 4.7 |
+| **stuffs** | 15.1 | 37.0 | **18.3** | **18.0** |
+| 20+ | 3.4 | 1.6 | **2.0** | 2.5 |
+| ypc (seed 7 / 11) | 5.08 / 4.54 | 2.74 | **3.25 / 4.15** | 4.26 |
+| 4-6 yd band | 10.1 | 8.3 | **9.0** | 17.0 |
+| p50 | 1.9 | 0.8 | **1.6** | 3.0 |
+
+⚠️ **THE HEADLINE IS THE TERCILE ROW, NOT THE SACK RATE.** A rusher's quality used to buy a
+**1.43x** spread in sacks; it now buys **2.43x**. The plan warned that the sack RATE at this
+point measures a threshold rather than a behaviour, and the tercile spread is the number that
+says the rush became a contest.
+
+⚠️ **AND THE QB-PRESENCE COLUMN WAS INVERTED WITHOUT FRICTION AND IS CORRECT WITH IT.** Baseline
+1.68 / 1.52 / 1.07, no-friction **3.03 / 3.54 / 3.68 (an elite pocket presence sacked MOST)**,
+final 3.22 / 3.15 / 2.97. That inversion is the sharpest single piece of evidence that the
+zero-friction version was wrong, and it is not visible in ypc or the sack rate.
+
+⚠️ **WHAT DID NOT IMPROVE: the run's MIDDLE.** Stuffs and the 20+ tail both landed on target and
+the median (1.6 against a real 3.0) and the 4-6 band (9.0 against 17.0) did not. The hollow
+middle is the oldest open item on this branch and stage 4 did not touch it. **Do not fit it
+here** — calibration is stage 8, and §14.4 records that fitting drag on the run alone once took
+the sack rate from 6.18% to 0.21%.
+
+### ⚠️ `_driveTheBlocks` WAS SUSPECTED AND IS INNOCENT — MEASURED
+
+The obvious theory for the run regression was that `_driveTheBlocks` (direct position writes on
+a running play) was now double-counting against the contact force. **It is not**: removing it
+moved ypc **2.74 → 2.87** and stuffs **37.2 → 39.7**, i.e. slightly the WRONG way. The cause was
+entirely the missing friction and the too-tight contact range. Do not delete it at stage 5 on
+the double-count theory; delete it on its own merits.
+
+### ⚠️ The two landmines from §20 are cleared
+
+`moveToward` no longer drops a standing man's forces (`_driftOnForce`), so a man whose objective
+is the spot he occupies can still be pushed off it. The top-speed cap still sits below the
+integrator — **but the brace now makes that harmless for a block**, because the contest is
+settled in force before anyone integrates. It will matter again for a COLLISION at stage 5.
+
+### The mover is split, and that is the structural change
+
+`moveToward(defer=True)` banks a man's drive and stops; `stride()` finishes once contacts are
+resolved. **Accumulate → resolve → integrate**, which is the order any physics engine runs in.
+Nobody can integrate until everybody has accumulated, because a contact is decided by what BOTH
+men are pushing with. `_place()` is the shared tail (hips, then displacement).
+
+### Suite
+
+Two tests in `test_field_state.py` asserted the model that was deleted and were rewritten:
+- `testAndTheStrideCostIsWhereTheBlockLives` → **`testTheManOnHimIsNoLongerDragAtAll`**. It
+  required `dragOn` to take 65% of a blocked man's stride, i.e. it pinned the block being a slow
+  clock.
+- `testEngagementImpedesAPlayerRatherThanPinningHim` → **`testABlockIsAForceBalanceRatherThanAPinOrATax`**.
+  ⚠️ **This test has now been wrong in both directions and the pair is instructive**: it first
+  asserted a blocked man does not move at all (the pin the owner rejected), was flipped to
+  assert he creeps forward through the man on him (the drag model — a block as a fractional tax,
+  so he always makes SOME ground however badly he is beaten), and neither is a contest. It now
+  pins that head-on into an equal man goes nowhere, into a weaker one goes through, and lateral
+  is his own. ⚠️ Writing it cost a sign error worth remembering: **he rushes toward SMALLER x**,
+  so progress is a fall in x and the raw delta reports a won rep as a loss.
+
+Pre-existing failures unchanged: `test_field_state` 6, `test_initiative` 4, `test_ball_flight` 1.

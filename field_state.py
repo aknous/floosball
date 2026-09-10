@@ -70,6 +70,12 @@ FIELD_HALF_WIDTH = _field.FIELD_HALF_WIDTH
 # around the line contest could make it matter.
 BURST_FLOOR_YPSS = 2.65      # yards/sec^2 at attribute 60
 BURST_CEIL_YPSS = 4.95       # ...and at 100
+# The league's neutral attribute. Everything here is read against it, not against a scale of
+# its own -- a second neutral point is how two definitions of "average" start to drift.
+NEUTRAL_RATING = 80.0
+# How much of a contact's push a man can hold ACROSS it rather than through it -- the grip in
+# his hands, as a share of what he is braced for. See `resolveContact`.
+CONTACT_FRICTION = 0.40
 BURST_AGILITY_WEIGHT = 0.55
 BURST_POWER_WEIGHT = 0.45
 
@@ -1655,6 +1661,8 @@ class Actor:
     # `moveToward`'s integrator. Pound-yards per second squared; see `massOf` on the unit.
     forceX: float = 0.0
     forceY: float = 0.0
+    # what `moveToward(defer=True)` worked out and `stride()` still has to spend
+    _pending: Optional[tuple] = None
 
     @property
     def pos(self) -> Tuple[float, float]:
@@ -1734,19 +1742,33 @@ class Actor:
         self.currentSpeed = value
 
     def moveToward(self, target: Tuple[float, float], fraction: float = 1.0,
-                   arrive: bool = True, pace: float = None) -> float:
+                   arrive: bool = True, pace: float = None, defer: bool = False) -> float:
         """Step toward a point, accelerating and paying for any change of direction.
 
         ⚠️ HE DOES NOT START AT TOP SPEED and he does not turn for free. Both were true
         before: every actor moved a flat `yardsPerRound(speed)` from a standstill and could
         reverse direction at full stride.
+
+        ⚠️ `defer` SPLITS THE TICK IN TWO, AND IT IS WHAT MAKES CONTACT RESOLVABLE AT ALL. A
+        contact between two bodies is decided by what BOTH of them are pushing with, so nobody
+        can integrate until everybody has accumulated. With `defer` he works out his drive,
+        banks it on the accumulator and stops; `stride()` finishes the step once the contacts
+        between everyone have been resolved. That is accumulate -> resolve -> integrate, which
+        is the order any physics engine runs in and the order §14.2's integrator implies.
         """
         import math as _m
         dx, dy = target[0] - self.x, target[1] - self.y
         d = (dx * dx + dy * dy) ** 0.5
         if d <= 1e-9:
+            # ⚠️ HE IS STANDING ON HIS TARGET, WHICH IS NOT THE SAME AS BEING IMMOVABLE. His
+            # legs do nothing, but a force already on him still has to spend itself or a man
+            # whose objective is the spot he occupies can never be pushed off it -- which is
+            # the pin the frozen block model was rejected for, arriving by a new route.
             self.vx = self.vy = 0.0
-            return 0.0
+            if defer:
+                self._pending = None
+                return 0.0
+            return self._driftOnForce(_field.ROUND_SECONDS * max(0.0, fraction))
         # What the turn costs: the angle between where he was going and where he now must.
         seconds = _field.ROUND_SECONDS * max(0.0, fraction)
         ux, uy = dx / d, dy / d
@@ -1828,21 +1850,63 @@ class Actor:
                 # side be too strong (§14.1's owner sentence) rather than one side spending the
                 # other's clock.
                 self.applyForce(dvx / seconds * self.mass, dvy / seconds * self.mass)
-            sp = self._integrateForces(seconds)
-            if sp > cap and sp > 1e-9:
-                self.vxs, self.vys = self.vxs / sp * cap, self.vys / sp * cap
-                sp = cap
-            self.currentSpeed = sp
-            step = sp * seconds
-            ux, uy = (self.vxs / sp, self.vys / sp) if sp > 1e-9 else (ux, uy)
-        else:
-            # ⚠️ THE PRE-MOMENTUM MOVER CANNOT CARRY A FORCE, because it has no velocity VECTOR
-            # to push -- speed is a scalar along the line to the target. It survives only as the
-            # `MOMENTUM_ENABLED=False` control and the league never takes it, so a force is
-            # DROPPED here loudly (cleared) rather than silently accumulating into the next
-            # slice under a model that has nowhere to put it.
-            self.clearForces()
-            step, self.currentSpeed = advance(self.currentSpeed, accel, cap, seconds)
+            self._pending = (seconds, cap, ux, uy, d, arrive)
+            if defer:
+                return 0.0                    # `stride()` finishes him once contact is resolved
+            return self.stride()
+        # ⚠️ THE PRE-MOMENTUM MOVER CANNOT CARRY A FORCE, because it has no velocity VECTOR to
+        # push -- speed is a scalar along the line to the target. It survives only as the
+        # `MOMENTUM_ENABLED=False` control and the league never takes it, so a force is DROPPED
+        # here loudly (cleared) rather than silently accumulating into the next slice under a
+        # model with nowhere to put it.
+        self.clearForces()
+        self._pending = None
+        step, self.currentSpeed = advance(self.currentSpeed, accel, cap, seconds)
+        return self._place(step, ux, uy, d, arrive, seconds, fraction)
+
+    def stride(self) -> float:
+        """Finish a deferred step: integrate every force on him, then move.
+
+        ⚠️ THE SECOND HALF OF A TICK, AND IT EXISTS SO CONTACT CAN SIT BETWEEN THE HALVES. What
+        a contact does to two men depends on what BOTH are pushing with, so nobody may integrate
+        until everybody has accumulated. Called with no deferred step it is a no-op, which is
+        what makes the undeferred `moveToward` path exactly what it was.
+        """
+        pend = self._pending
+        if pend is None:
+            return 0.0
+        self._pending = None
+        seconds, cap, ux, uy, d, arrive = pend
+        sp = self._integrateForces(seconds)
+        if sp > cap and sp > 1e-9:
+            self.vxs, self.vys = self.vxs / sp * cap, self.vys / sp * cap
+            sp = cap
+        self.currentSpeed = sp
+        step = sp * seconds
+        ux, uy = (self.vxs / sp, self.vys / sp) if sp > 1e-9 else (ux, uy)
+        return self._place(step, ux, uy, d, arrive, seconds)
+
+    def _driftOnForce(self, seconds: float) -> float:
+        """He is standing on his target, so only somebody else can move him.
+
+        ⚠️ THE EARLY RETURN USED TO DROP HIS FORCES UNSPENT, and a man whose objective is the
+        spot he occupies is exactly the man a blocker is trying to move. Left alone that is the
+        frozen block model returning by a side door: immovable, and silently so.
+        """
+        if not (self.forceX or self.forceY):
+            return 0.0
+        sp = self._integrateForces(seconds)
+        if sp <= 1e-9 or seconds <= 0.0:
+            return 0.0
+        move = sp * seconds
+        ox, oy = self.x, self.y
+        self.x += self.vxs / sp * move
+        self.y += self.vys / sp * move
+        self.vx, self.vy = self.x - ox, self.y - oy
+        return move
+
+    def _place(self, step, ux, uy, d, arrive, seconds, fraction=None) -> float:
+        """Hips round, then the displacement. Shared by both movers."""
         # His hips come round toward where he WANTS them, at a rate his agility sets -- which
         # is where he is going unless his objective asked for something else.
         fa = _m.atan2(self.fy, self.fx)
@@ -3098,8 +3162,12 @@ DRAG_FLOOR = 0.15                # he is never fully pinned by traffic alone
 # as a control and it is NOT maintained: its constants were fitted before the blocking geometry,
 # the positional blocking scale and the tackle floor were fixed.
 BLOCK_AS_IMPEDIMENT = _os.environ.get('FLOOS_BLOCK_IMPEDIMENT', '1') != '0'
-BLOCK_ENGAGED_DRAG = 3.4         # how much harder a man is to move THROUGH than to run past
-BLOCK_ENGAGED_FLOOR = 0.065       # a man with hands on you CAN stop your progress -- that is the job
+# ⚠️ `BLOCK_ENGAGED_DRAG` AND `BLOCK_ENGAGED_FLOOR` ARE DELETED (§14.3, stage 4). They were the
+# two dials that made a block a slow clock: one said a man with hands on you is 3.4x harder to
+# run THROUGH than a bystander, the other said he can take all but 6.5% of your stride. Neither
+# named a physical quantity -- they named an outcome, and what they actually did was spend the
+# rusher's tick rather than push him. `resolveContact` replaces both with the rigid normal
+# constraint, which takes no parameter at all.
 
 
 def _impeding(a, other, field=None) -> bool:
@@ -3125,6 +3193,139 @@ def _impeding(a, other, field=None) -> bool:
     return True
 
 
+# ── contact: two bodies do not pass through each other ───────────────────────
+# ⚠️ THIS IS THE ONE CONTACT LAW, AND IT TAKES NO PARAMETER AT ALL. It is the rigid normal
+# constraint: along the line between two bodies that are being pressed together, they move as
+# ONE body of their combined mass under the sum of what they are pushing with. Everything else
+# falls out of that.
+#
+#   n            the unit vector from one body to the other -- the contact normal
+#   fa, fb       what each man's forces are doing along it, this slice
+#   an           (fa + fb) / (ma + mb)      the acceleration they must share
+#   the contact  ma*an - fa   on one,   mb*an - fb   on the other
+#
+# Those two are equal and opposite by construction, so it is Newton's third law rather than a
+# rule about blocking. ⚠️ **NO CONSTANT SETS THE OUTCOME**: who gives ground is decided by mass
+# and by how hard each man's legs push, both of which are properties of a body.
+#
+# ⚠️ AND THIS IS WHY A HELD BLOCK STOPS BEING A DICE ROLL. Two evenly-matched men produce
+# `an ~ 0` -- both stop dead ALONG THE NORMAL, which is what a stalemate at the point of contact
+# actually is. Nobody had to win. A stronger blocker gives a NEGATIVE shared acceleration and
+# drives the pair backwards; a stronger rusher walks the pocket in, which is `_pocketDrift`
+# without `_pocketDrift`.
+#
+# ⚠️ AND GOING AROUND IS FREE, WITHOUT AN ANISOTROPY CONSTANT. The constraint is expressed
+# ALONG THE NORMAL and touches nothing else, so the rusher's lateral drive is untouched: he can
+# work across the blocker's face at his full leg force while being stopped dead through him.
+# §14.2 asked for resistance that is "strong along the blocker's axis, weak laterally" -- a
+# normal force is that by definition, not by tuning.
+#
+# ⚠️ IT DOES NOT KILL THE RELATIVE NORMAL VELOCITY. A true rigid contact also removes the
+# closing speed as an IMPULSE; this only removes the closing ACCELERATION. For a block that is
+# right (the two are already nearly at rest against each other -- measured p50 0.77 yards apart
+# at 0.63 and 0.50 yd/s) and for a COLLISION it is not, which is §14.1d's "a hit is an impulse
+# before it is a roll" and belongs with the tackle at stage 5.
+# ⚠️ `CONTACT_DISTANCE` IS DEFINED WITH `BODY_RADIUS`, further down the file, because it IS
+# `BODY_RADIUS` -- two men touch when their centres are two radii apart, and stating it twice
+# is how two definitions of one distance start to drift. Python resolves it at call time.
+def resolveContact(a, b) -> None:
+    """Stop these two bodies driving through each other, along the line between them."""
+    dx, dy = b.x - a.x, b.y - a.y
+    d = (dx * dx + dy * dy) ** 0.5
+    if d < 1e-9 or d > contactRange(a, b):
+        return                                   # out of reach; there is nothing to resolve
+    nx, ny = dx / d, dy / d
+    ma, mb = a.mass, b.mass
+    # ⚠️ A CONTACT KILLS THE CLOSING SPEED AS WELL AS THE CLOSING ACCELERATION, and without
+    # this half the two men drift apart and the "contact" starts acting at a distance. The
+    # constraint below removes only the relative normal ACCELERATION, so whatever relative
+    # normal VELOCITY they already had survives it -- measured, engaged pairs opened from 0.77
+    # to 1.13 yards apart and only 6% were still touching. Bodies that grab each other do not
+    # bounce, so the two take a common normal velocity, weighted by mass. That is conservation
+    # of momentum with no restitution term, and restitution is the constant this does not need.
+    #
+    # ⚠️ AN IMPULSE IS NOT A FORCE AND MUST NOT GO THROUGH THE ACCUMULATOR. `J = m * dv` acts
+    # instantaneously; a force acts over `dt`. Routing it through the force sum would divide it
+    # by a `dt` that is not the same for both men (a turn debt shortens one man's slice) and
+    # would then be clamped by his top speed, which is the stage-4 landmine. It is the same law
+    # at a different time scale, and it is the only other writer of a velocity.
+    van = a.vxs * nx + a.vys * ny
+    vbn = b.vxs * nx + b.vys * ny
+    if vbn < van:                                # closing on each other
+        common = (ma * van + mb * vbn) / (ma + mb)
+        a.vxs += (common - van) * nx
+        a.vys += (common - van) * ny
+        b.vxs += (common - vbn) * nx
+        b.vys += (common - vbn) * ny
+    # ⚠️ ALONG THE NORMAL, HIS LEGS GO INTO THE MAN, NOT INTO RUNNING. Take the normal part of
+    # each man's own drive back off the sum and replace it with what he can BRACE with.
+    #
+    # ⚠️ THIS IS THE CORRECTION THAT MADE THE BLOCK WORK, and the fault it fixes is subtle: the
+    # steering model computes the force needed to REACH A DESIRED VELOCITY, and an anchoring
+    # blocker's desired velocity is nearly zero -- he is standing on the spot he wants. So his
+    # accumulated drive was almost nothing while the rusher, aiming at a passer five yards away,
+    # brought his whole burst. Measured, the rusher then closed **1.23 yards a round** through a
+    # man who was supposedly blocking him. A braced man is at FULL exertion and moving nowhere;
+    # that is what bracing IS, and no steering model can express it.
+    fa = a.forceX * nx + a.forceY * ny
+    fb = b.forceX * nx + b.forceY * ny
+    a.applyForce(-fa * nx, -fa * ny)
+    b.applyForce(-fb * nx, -fb * ny)
+    # ⚠️ AND IT IS SYMMETRIC, WHICH IS WHAT KEEPS IT ONE LAW. Both men press into each other at
+    # what their legs can put into the ground -- `F = m * a` off the burst they already own. No
+    # branch on who is "the blocker": a body in contact pushes, and the stronger push decides
+    # which way the pair goes. An even contest gives `an = 0` and both stop dead along the
+    # normal, which is a held block that nobody had to win.
+    # ⚠️ AND `blocking` IS HOW MUCH OF THAT DRIVE HE LANDS. Hands inside and hips under put a
+    # man's legs into the other man; hands outside put them into the air. Without this term the
+    # contest is mass and burst alone and `blocking` -- 26% of the legacy line contest, and an
+    # attribute both run harnesses go out of their way to feed -- decides nothing that happens
+    # at the point of contact. That is the silent-inert failure this file has already paid for
+    # with `passRush`, `coverage`, `elusiveness`, `vision` and `poise`.
+    #
+    # ⚠️ SYMMETRIC, AND `blockRating` IS THE ONE DEFINITION. A defender's own hands are the same
+    # question asked from the other side; his positional scale is 1.0 and his attribute defaults
+    # to 80, so today he sits at neutral and the plumbing gap is his, not this law's.
+    pa = ma * accelerationOf(a.agility, a.power) * blockRating(a) / NEUTRAL_RATING
+    pb = mb * accelerationOf(b.agility, b.power) * blockRating(b) / NEUTRAL_RATING
+    an = (pa - pb) / (ma + mb)
+    # ⚠️ THE PAIR'S ACCELERATION IS NOT ZERO AND MUST NOT BE. These are LEG forces against the
+    # ground, so they are external to the pair -- unlike the contact itself, which is internal
+    # and cancels. Two men leaning on each other really can travel.
+    a.applyForce(ma * an * nx, ma * an * ny)
+    b.applyForce(mb * an * nx, mb * an * ny)
+    # ⚠️ AND ACROSS THE CONTACT, HANDS STILL HOLD -- WEAKLY. §14.2 asked for resistance "strong
+    # along the blocker's axis, weak laterally"; a bare normal constraint is strong along it and
+    # **ZERO** laterally, which is not the same thing and is not football. Measured, it doubled
+    # a blocked defender's sideways travel against the model it replaced (0.79 -> 1.69 yards a
+    # round, a full stride) and took the run's stuff rate to 37% against a real 18%: going
+    # around a block was not merely possible, it was FREE.
+    #
+    # ⚠️ THIS IS COULOMB FRICTION, WHICH IS THE STANDARD CONTACT MODEL AND NOT A SYNTHESISED
+    # BEHAVIOUR: tangential force is carried up to `mu` times the normal force, and above that
+    # the two men SLIP across each other. Stick and slip are the two halves of getting around a
+    # block, and which one happens falls out of the numbers rather than being chosen.
+    #
+    # ⚠️ `mu` IS THE ONE GENUINELY NEW DIMENSIONLESS NUMBER IN STAGE 4, and it is a property of
+    # a grip rather than a rate of an outcome. `blocking` rides it for free: the normal force it
+    # scales is `min(pa, pb)`, which already carries `blockRating`, so a lineman with his hands
+    # inside holds a man across his face harder without a second term for it.
+    tx, ty = -ny, nx
+    grip = CONTACT_FRICTION * min(pa, pb)
+    ta = a.forceX * tx + a.forceY * ty
+    tb = b.forceX * tx + b.forceY * ty
+    at = (ta + tb) / (ma + mb)                   # what they would do if the hands held
+    need = ma * at - ta
+    if abs(need) > grip:
+        need = grip if need > 0.0 else -grip     # the hands slip, and he works across his face
+    # ⚠️ EQUAL AND OPPOSITE, unlike the brace above. Friction is INTERNAL to the pair -- it is
+    # one man's hands on another, not either man's feet on the ground -- so it can redirect the
+    # pair but never accelerate it. Getting that backwards would let two men in contact
+    # manufacture speed sideways out of nothing.
+    a.applyForce(need * tx, need * ty)
+    b.applyForce(-need * tx, -need * ty)
+
+
 def dragOn(field, a, heading) -> float:
     """Share of his stride he keeps, given the bodies in front of him. 1.0 is clear."""
     if not DRAG_ENABLED:
@@ -3143,9 +3344,16 @@ def dragOn(field, a, heading) -> float:
     # inside of is not there.
     reach = max(DRAG_REACH, 2.0 * BODY_RADIUS)
     keep = 1.0
-    engaged = False
     for other in field.actors.values():
         if other is a:
+            continue
+        # ⚠️ THE MAN WITH HANDS ON YOU IS NOT TRAFFIC, HE IS A CONTACT. `BLOCK_ENGAGED_DRAG` and
+        # `BLOCK_ENGAGED_FLOOR` used to be applied here, and what they did was take TIME off his
+        # clock -- measured over 4,804 blocked rounds, a blocked rusher's speed ROSE 0.431 yd/s
+        # a round, because nothing in the model opposed his motion. `resolveContact` opposes it,
+        # so charging him drag for the same body as well would be the double count `_pocketDrift`
+        # already is under this model.
+        if BLOCK_AS_IMPEDIMENT and a.engagedWith == other.slot:
             continue
         dx, dy = other.x - a.x, other.y - a.y
         along = dx * ux + dy * uy
@@ -3161,25 +3369,12 @@ def dragOn(field, a, heading) -> float:
         cost *= 0.6 + 0.4 * (float(other.power) / 80.0)
         if _impeding(a, other, field):
             cost *= DRAG_ACTIVE
-            # ⚠️ THE MAN WHO HAS HOLD OF HIM COSTS MOST. Being in someone's way is one thing;
-            # being ENGAGED is the block itself. Without this, lifting the freeze replaced a
-            # block with nothing -- measured, a rusher with a blocker squarely in his path kept
-            # **73%** of his stride, so he simply walked to the passer and sacks hit 34%.
-            if BLOCK_AS_IMPEDIMENT and a.engagedWith == other.slot:
-                cost *= BLOCK_ENGAGED_DRAG
-                engaged = True
         keep *= max(0.0, 1.0 - min(0.985, cost))
-    # ⚠️ `DRAG_FLOOR` IS ABOUT TRAFFIC, AND AN ENGAGED BLOCKER IS NOT TRAFFIC. "Never fully
-    # pinned" is right for running through a crowd and wrong for a man who has his hands on
-    # you: a pass blocker can legitimately stop a rusher's forward progress for two seconds
-    # without holding him, which is the whole job. At the traffic floor an engaged rusher kept
-    # 15% of his stride -- 1.35 yd/s, four yards over a dropback, which is enough to walk to
-    # the passer from where he lines up. Measured, that put sacks at 36.75%.
-    #
-    # ⚠️ IT IS DIRECTIONAL, so this costs him only the way he is trying to GO. He is free to
-    # work laterally, try a move, or come off the block -- which is what stops this being the
-    # freeze again under another name.
-    return max(BLOCK_ENGAGED_FLOOR if engaged else DRAG_FLOOR, keep)
+    # ⚠️ `DRAG_FLOOR` IS ABOUT TRAFFIC, and traffic is all that is left here -- the engaged man
+    # is skipped above and settled as a force. "Never fully pinned" is right for running through
+    # a crowd; it was wrong for a man with his hands on you, which is why this used to carry a
+    # second, much lower floor for that case.
+    return max(DRAG_FLOOR, keep)
 
 
 def openness(field, receiver: str, defender: str, cushion: float = None) -> Optional[float]:
@@ -3854,9 +4049,9 @@ class FillGap(Objective):
             # ball ran past him. Holding a gap means holding it against the BALL, so he works
             # toward the play and the blocker's body is what stops him getting there.
             #
-            # ⚠️ THE IMPEDIMENT HAS TO DO THE WORK NOW, not the objective. `dragOn` charges him
-            # for the man on him (`DRAG_ACTIVE` x `BLOCK_ENGAGED_DRAG`), so he leans toward the
-            # ball and barely moves while the block holds -- which is what a block looks like.
+            # ⚠️ THE CONTACT HAS TO DO THE WORK NOW, not the objective. `resolveContact` stops
+            # him driving through the man on him, so he leans toward the ball and gets nowhere
+            # while the block holds -- which is what a block looks like.
             # ⚠️ HE AIMS AT HIS OBJECTIVE, WHICH IS THE BALL (owner, 2026-09-07). A first
             # pass clamped how far he could lean toward it, which is an artificial limit on
             # what he WANTS -- the block is supposed to be the only thing stopping him, and
@@ -4878,6 +5073,31 @@ BLOCK_RATING = 75.156              # a nameless lineman, league average
 # Shoulders with pads are about 2.5 feet; 0.5 yards of radius is a three-foot-wide man, which
 # is generous for arms and remains half what this used to claim.
 BODY_RADIUS = 0.5
+# ⚠️ TWO ENGAGED MEN ARE NOT TORSO TO TORSO, THEY ARE HANDS ON EACH OTHER, and reading contact
+# at two body radii (1.0 yard, which the note above calls a three-foot-wide man) meant the
+# contact was simply NOT RUNNING for half the block: measured on the run, only **53% of engaged
+# ticks had the two men inside it**, so the law fired intermittently and a blocked man walked
+# free the rest of the time. Bodies plus the arms between them is the honest distance.
+#
+# ⚠️ AND IT IS WHAT FINALLY READS `reach`. It is a core-5 attribute -- every player is generated
+# with one -- and until now NOTHING in either engine consumed it. How far a man can hold another
+# off is exactly what it means, and it is on §14.2's list of parameters allowed to survive
+# (mass, strength, reach, turn rate) because it describes a body rather than an outcome.
+# ⚠️ Neither harness passes `reach` yet, so every arm is currently the neutral 0.375; that is a
+# plumbing gap to close, not a reason to write the length as a constant instead.
+ARM_REACH_MIN = 0.25             # yards of working reach at 60 -- arms bent, hands inside
+ARM_REACH_MAX = 0.50             # ...and at 100
+
+
+def armsOf(reach: float) -> float:
+    """How far past his own body a man can hold somebody, in yards."""
+    t = max(0.0, min(1.0, (float(reach) - 60.0) / 40.0))
+    return ARM_REACH_MIN + (ARM_REACH_MAX - ARM_REACH_MIN) * t
+
+
+def contactRange(a, b) -> float:
+    """How close two men have to be for one to have hands on the other."""
+    return 2.0 * BODY_RADIUS + armsOf(getattr(a, 'reach', 80.0)) + armsOf(getattr(b, 'reach', 80.0))
 
 # ⚠️ THE DEFENCE HAD ONE DEPTH LAYER AND NEEDS TWO (2026-09-06). `PursueBall`'s
 # line-of-scrimmage rule is a BOUNDARY -- right that it stops a linebacker running himself into
@@ -5002,8 +5222,7 @@ if BLOCK_AS_IMPEDIMENT:
     LAST_LINE_HOLD = 12.458
     # ⚠️ DRAG IS SHARED BY BOTH PHASES and was fitted against BOTH. Fitting it on the run alone
     # zeroed the sack rate once already in this project (6.18% -> 0.21%).
-    BLOCK_ENGAGED_DRAG = 7.036
-    BLOCK_ENGAGED_FLOOR = 0.072
+    # (the fitted `BLOCK_ENGAGED_DRAG` 7.036 / `BLOCK_ENGAGED_FLOOR` 0.072 went with the dials)
     DRAG_MAX = 0.249
     BLOCK_DECAY_PER_TICK = 12.07
     SHED_ADVANTAGE = 37.372
@@ -5691,13 +5910,52 @@ class FieldState:
                         wantPace = a.objective.pace(a, self)
                     except Exception:
                         wantPace = None
-            a.moveToward(t, share * slice_ * a.jamShare, arrive=wantArrive, pace=wantPace)
+            a.moveToward(t, share * slice_ * a.jamShare, arrive=wantArrive, pace=wantPace,
+                         defer=True)
+        # ⚠️ ACCUMULATE -> RESOLVE -> INTEGRATE, and the middle step is the whole of stage 4.
+        # What a contact does to two men depends on what BOTH are pushing with, so the drive
+        # loop above only BANKS each man's legs; nobody's velocity has moved yet. Contacts are
+        # settled against that complete picture, and only then does anyone take his step.
+        self._resolveContacts()
+        for _slot, a in self.actors.items():
+            if a._pending is not None:
+                a.stride()
+            elif a.forceX or a.forceY:
+                # standing on his target, but somebody is pushing him off it
+                a._driftOnForce(sliceSeconds)
+            else:
+                continue
             a.x, a.y = clampToField(a.pos)
         self._engageLeadBlocks()
         if onStep is not None:
             onStep(before, slice_)
 
     _shedThisRound = frozenset()
+
+    def _resolveContacts(self):
+        """Settle every pair of bodies in sustained contact, with the one contact law.
+
+        ⚠️ THE LAW IS ROLE-FREE; WHAT IS STAGED IS THE PAIR SET. `resolveContact` reads two
+        bodies and nothing else -- no side, no objective class, no slot -- which is §14.1c's
+        test. This selects only pairs that are already ENGAGED, because stage 4 is the block;
+        stage 5 widens the same law onto traffic, the jam and the tackle by widening THIS, and
+        stage 5b can then let contact be what DEFINES an engagement rather than the reverse.
+
+        ⚠️ AN ENGAGEMENT REALLY IS CONTACT, MEASURED: over 2,192 engaged pairs on the real pass
+        path the two men were **0.77 yards apart at the median and inside two body radii 94% of
+        the time**, with the blocker on the rusher's line to the passer on **99.2%**. The 4.8
+        yard pairing radius is an ACQUISITION reach, not how far apart they then stand.
+        """
+        seen = set()
+        for slot, a in self.actors.items():
+            other = a.engagedWith
+            if other is None or other in seen:
+                continue
+            b = self.actors.get(other)
+            if b is None or b.engagedWith != slot:
+                continue
+            seen.add(slot)
+            resolveContact(a, b)
 
     def _resolveJams(self):
         """A press corner puts hands on his man at the release. The defense's first verb.
