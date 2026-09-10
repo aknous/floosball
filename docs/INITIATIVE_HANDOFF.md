@@ -2228,3 +2228,76 @@ come back on its own when the rush arrives on time; it is not a separate bug.
 ⚠️ **THE YAC FAILURE DID NOT MOVE** (4.58/7.77 before, 5.65/8.14 now — a ratio of 1.77 → 1.74),
 which is the expected result and worth recording: nothing done to the pass rush should have
 touched it, and nothing did. It is the carrier model, per §11.
+
+
+---
+
+## 13. 2026-09-10 — A BLOCK IS A SLOW CLOCK, NOT A FORCE
+
+⚠️ **OWNER, RESTATING THE RULE AND REJECTING MY APPROACH** (2026-09-10): *"I dont want to keep
+adding constants and tuning to get to a real life number. I want to train behavior. offensive
+lineman need to block a defender, and the defenders need to do whatever they can to get around
+or through the block and pursue their objective. It may be an issue of physics, one side being
+too strong, distances or timing not right."*
+
+He is right, and §11-§12 drifted: I added a constant (`BEATEN_RECOVERY_SECONDS`) and swept
+another (`BLOCK_ENGAGED_FLOOR`). Investigating the physics instead finds the actual defect, and
+it is structural.
+
+### `dragOn` scales SECONDS, and `seconds` gates everything
+
+In `moveToward`:
+
+```python
+room    = accel * seconds                   # how much his velocity may CHANGE
+step    = sp * seconds                      # how far he moves
+allowed = turnRateOf(agility) * seconds     # how fast his hips come round
+```
+
+`seconds = ROUND_SECONDS * fraction`, and `fraction` is the drag `keep`. So a blocked man is
+not pushed, held or slowed — **he experiences less time.** Measured over 4,804 blocked
+rounds at rating 80:
+
+| | measured | what a force would do |
+|---|---|---|
+| speed while blocked | 1.52 yd/s (top 8.40) | — |
+| **change in speed per round** | **+0.431 yd/s** | clearly negative |
+| **hips turned per round** | **5.0°** (his own rate allows 270°) | free to work |
+| facing off the passer | 6.8° | — |
+
+⚠️ **A BLOCK NEVER SLOWS ANYBODY DOWN.** A blocked rusher's speed *rises* half a yard a second
+per round. Nothing in the model opposes his motion; the blocker only takes time off his clock.
+
+⚠️ **AND HE CANNOT WORK HIS HIPS — 5° OF 270°, i.e. 98% FROZEN IN ORIENTATION.** This is the
+sharper half. **Getting AROUND a block is impossible by construction**: the only exit is the
+`SHED_ADVANTAGE` roll, which is "through", as a die. The owner's sentence — *"do whatever they
+can to get around or through"* — describes two behaviours and the engine can express neither
+as behaviour. That is why the rush is a sequence of thresholds and why every rate off it comes
+out as a cliff.
+
+⚠️ **THIS IS ALSO WHY THE PLAN COULD NOT GIVE BLOCKING A `desire`.** §9b of
+`ACTIONS_AND_SCRIPTS_PLAN.md` left `PassBlock`, `ProtectPocket` and `RunBlock` without a want
+**on purpose**, reasoning that *"the block contest has no way to tell those apart, so building
+the want would mean building the mechanism it decides between."* Exactly so. The deferred item
+and today's defect are the same item.
+
+### What a force model would have to say
+
+Not a proposal to build blind — the shape, so it can be argued with first:
+
+- A blocker applies a decelerating force along the line between them, sized by the strength
+  differential. **Then "one side being too strong" becomes a measurable claim** rather than a
+  `SHED_ADVANTAGE` threshold.
+- Drag stops gating `turnRateOf`. A held rusher works his hips at his own rate, so **agility
+  buys the arc** and getting around the block exists.
+- The shed stops being a roll: he is past the blocker when his own motion has taken him past,
+  which `_canStillBlock` already tests positionally and which §11 measured as unreachable
+  precisely because he could not move.
+- ⚠️ **`SHED_ADVANTAGE`, `BLOCK_DECAY_PER_TICK`, `BLOCK_ENGAGED_DRAG` and `BLOCK_ENGAGED_FLOOR`
+  are then candidates for DELETION**, which is steps 7 and 8 of the plan (retire the outcome
+  dials; delete the distribution fit) reaching blocking.
+
+⚠️ **DO NOT START THIS BY RE-FITTING.** The four constants above were co-fitted across run and
+pass, and the fitter's own note records that fitting drag on the run alone once took the sack
+rate from 6.18% to 0.21%. A force model changes what they mean, so the fit is downstream of it,
+not a way in.
