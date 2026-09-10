@@ -1106,9 +1106,41 @@ outcome.
 bullet arriving hot and a soft touch pass are not the same catch. Both terms are free — the
 integrator and the trajectory already produce them.
 
-⚠️ **SO THE CATCH IS A CHEAPER WIN THAN THE TACKLE** and does not depend on the integrator. It
-can be done any time after stage 1, independently, and is a good way to prove the rule before
-committing to the expensive stages.
+#### The two missing terms, specified (owner, 2026-09-10)
+
+**1. A BALL THROWN BEHIND HIM.** *"it should be difficult to catch a ball thrown behind them
+because their momentum is carrying them away from where the ball crosses their path."*
+
+The term is the receiver's **momentum against the direction to the ball**: with `d` the vector
+from him to the arrival point and `v` his velocity, a negative `d · v̂` means the ball crosses
+behind him, and the cost scales with **how fast he is going** as well as how far behind it is.
+A stationary receiver reaching back is a nuisance; one at full stride is being carried away from
+it, which is the owner's sentence exactly.
+
+⚠️ **THIS IS NOT `squareToBall`, AND THE DISTINCTION IS THE WHOLE POINT.** Facing is where his
+head and shoulders are; momentum is where his legs are taking him. He can turn and look at a
+ball he is still running away from. They are different quantities and only the first exists
+today — ⚠️ **and it is read ONLY on the interception branch**: the drop expression carries no
+facing term at all, so a receiver's own orientation does not currently affect his own catch.
+
+**2. HARD BALLS ARE HARDER TO CATCH, AND THE PENALTY IS AN INTERACTION WITH `hands`.** Owner:
+*"balls thrown harder are more difficult to catch and would be prone to more drops for
+receivers with a low hands attribute."* So it is **not an additive term** — ball speed × (1 −
+hands quality), so elite hands are near immune to a bullet and poor hands are punished by it.
+Arrival speed comes from `BallInAir.velAt(t)`, which is real and unread.
+
+⚠️ **AND THIS ONE PAYS FOR ITSELF IN BEHAVIOUR, NOT JUST REALISM.** `chooseFlight` already lets
+the quarterback PICK his flight time between the fastest ball his arm owns and the ballistic
+slowest, aiming to arrive as the receiver does. Once a hard ball is harder to catch, that choice
+becomes a genuine trade — **drive it in to beat the defender, or take something off it so your
+man holds on** — decided by who the receiver is. Nobody scripts that; it falls out of two
+existing mechanisms being connected. It is the clearest example in the plan of physics
+producing a decision instead of a constant naming one.
+
+⚠️ **SO THE CATCH IS A CHEAPER WIN THAN THE TACKLE** and does not depend on the integrator. Both
+terms already exist (`velAt` on the ball, velocity on the actor), so it can be done any time
+after stage 1, independently, and is the best available way to prove the rule before committing
+to the expensive stages.
 
 ### 14.2 The shape of the fix — ONE model, blocking as its first consumer
 
