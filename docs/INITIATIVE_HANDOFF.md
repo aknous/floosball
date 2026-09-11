@@ -2941,3 +2941,87 @@ A hit is an impulse plus a grip roll, not a constraint.
 bodies and nothing else; what is staged is which pairs are handed to it. Stage 4 handed it
 engaged pairs; the next stage hands it everybody, and the carrier is the last one in, not the
 first one out.
+
+---
+
+## 24. STOP POINT — THE TACKLE AS A COLLISION: BUILT, MEASURED, PARKED ON `wip/tackle-as-collision`
+
+⚠️ **`feature/honest-kinematics` IS AT `10e12ac` AND IS CLEAN.** The tackle rewrite is on
+**`wip/tackle-as-collision`** so it does not have to be written twice. It is structurally right
+and its bands are not landed — read this section before picking it up, and do not merge it.
+
+### What is built there, and is worth keeping
+
+| | |
+|---|---|
+| `collide(tackler, carrier)` | perfectly inelastic momentum exchange along the line between them; returns **(impulse delivered, momentum still sliding ACROSS him)**. The hit lands whether or not the hold does. |
+| `tackleOdds` | `hold / (hold + fight)` — hold = impulse × how squarely he arrived × his tackling; fight = the slip momentum × his power |
+| deleted | `TACKLE_AT_EVEN`, `TACKLE_SWING`, `BREAK_YARDS_BOUGHT`, `BREAK_SPEED_COST` |
+| `reachBetween` | extracted, so the contact range has one definition |
+
+⚠️ **A RATIO, NOT A DIFFERENCE, IS WHAT REMOVES THE ADDITIVE CONSTANT.** Both sides are a
+reduced mass times a RELATIVE speed, so they are commensurable, the form is dimensionless and
+bounded in [0,1], and it sits at 0.5 at parity without anybody choosing where parity is.
+
+⚠️ **THE WAY OUT OF A TACKLE IS SIDEWAYS, AND THAT IS NOT A STYLE CHOICE.** The inelastic
+exchange zeroes the relative NORMAL velocity by construction, so every bit of relative motion
+the two men have left is tangential — the carrier sliding across the arms. Comparing the impulse
+against the carrier's ABSOLUTE momentum instead (a reduced mass against a full one, a difference
+against a total) measured **ypc 12.04 with a p90 of 75 yards**.
+
+⚠️ **`agility` DELIBERATELY LEFT THE CONTEST.** The old `elusive` blended it with power, which
+made quickness a way to survive a hit already taken. Quickness is for NOT taking it — `electMove`
+and the geometry. Power is what fights out of a hold.
+
+### Every arm measured (1,200 carries; real ypc 4.26 / stuffs 18.0% / 4-6 17.0% / p50 3.0)
+
+| | ypc | stuffs | 4-6 | p50 |
+|---|---|---|---|---|
+| **stage 5a, old tackle (what is on the branch)** | **3.89** | **17.6%** | 8.4% | 1.6 |
+| new tackle, absolute-momentum fight | 12.04 | 8.4% | 9.7% | 2.0 |
+| new tackle, slip fight (as parked) | 7.37 | 6.1% | 7.7% | 1.7 |
+| …blocked relief 0.50 | 5.29 | 22.2% | 6.5% | 1.1 |
+| …blocked relief 0.00 | 4.38 | 29.2% | 5.4% | 0.8 |
+| carrier joined `_resolveContacts` | 20.85 | 14.5% | 5.2% | 2.2 |
+
+### ⚠️ THE DIAGNOSIS — AND IT IS NOT A CALIBRATION PROBLEM
+
+**1. The angle is counted twice.** `tackleQuality`'s leverage term measures how squarely the
+tackler is in the carrier's path; the closing/slip split of the collision measures the same
+thing again. §14.1d said keep `tackleQuality`, written before the collision existed. Its
+*control* half (how much of the tick he had left) is not redundant; its *leverage* half now is.
+**That is the first thing to test** — it was the next measurement when the session stopped.
+
+**2. Most tackle attempts in this sim are glancing, and the model is correctly reporting it.**
+Measured over 1,837 attempts: closing speed p50 **2.55 yd/s** against a carrier speed p50 4.15,
+and the tackler is NOT gaining at all on **24.5%** of them. The old expression paid ~0.87 ×
+quality regardless; the new one prices the approach. ⚠️ **If defenders take bad angles, the fix
+is `PursueBall`, not the odds.** Do not inflate the odds to hide it.
+
+**3. 83.2% of tackle attempts are made by a BLOCKED defender**, and the physics does not yet
+separate them — measured, `hold/(hold+fight)` is 0.299 for blocked men and 0.306 for free ones.
+Their closing speed does differ (1.73 vs 3.15), and it washes out. So `BLOCKED_TACKLE_RELIEF` is
+still load-bearing and still synthetic, and no setting of it works: 0.94 leaves the carrier free
+(ypc 6.8), 0.00 lets held men make 29% of carries a stuff.
+
+**4. ⚠️ AND THE CARRIER CANNOT SIMPLY JOIN THE CONTACT SYSTEM — THE RANGES DISAGREE.** Contacts
+resolve in `_advanceOnce` **before anyone moves**, at an arm's-length reach; the contest resolves
+in `onStep` **after**, on the swept `closestApproach` within `CONTEST_RADIUS` (2.289). A carrier
+covers four to six yards in a tick, so detecting his contact at the start-of-slice position is
+the knife edge this file warns about everywhere else. Wiring him in gave **ypc 20.85** because
+most defenders had no recorded hit at all. **Two ranges and two moments for one event.**
+
+### Three candidate directions, in the order I would try them
+
+1. **Drop the leverage half of `tackleQuality`** (`TACKLE_LEVERAGE_WEIGHT = 0`) so the angle is
+   priced once, by the collision. Cheapest test, and it was the next one queued.
+2. **Give the contact system a swept test** so the carrier can join it honestly — `closestApproach`
+   inside `resolveContact`, or resolve contacts after movement. That is the only way §23's
+   traffic work and this both land, and it is the real prize: widening moved the 4-6 band
+   **8.4% → 14%** against a real 17%.
+3. **Fix the approach, not the odds.** If closing speed stays at p50 2.55 yd/s the tackle is
+   honestly weak, and `PursueBall`'s pursuit angle is where that lives.
+
+⚠️ **DO NOT re-fit `BLOCKED_TACKLE_RELIEF` to rescue a form.** It is one of the constants §14.3
+expects to delete, and every setting of it was measured above — it is not a free parameter that
+happens to be untuned, it is a symptom of the block not yet keeping a held man off the ball.
