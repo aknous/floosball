@@ -223,20 +223,37 @@ class TheFieldHasEdges(unittest.TestCase):
         takes you THROUGH him, and neither has anything to do with whether he can still move --
         going AROUND is untouched, because a normal force is normal.
         """
-        def rush(blockerBlocking, target):
+        def rush(blockerBlocking, target, blocking=True):
             f = FS.FieldState(30.0).align()
             de, te = f.get('de'), f.get('te')
             te.x, te.y = de.x - 0.8, de.y            # squarely in his path
             te.blocking = blockerBlocking
             de.engagedWith, te.engagedWith = 'te', 'de'
             before = de.pos
-            f.advance(targets={'de': target(de)})
+            # ⚠️ BOTH MEN ARE DRIVEN BY AN EXPLICIT TARGET, so this measures the CONTACT LAW and
+            # not `PassBlock`'s aiming. Building the fixture out of objectives put the blocker's
+            # target BEHIND him -- `blockSpot` sets between his man and the passer, and hand-
+            # placing him had already put him there -- so he pressed at nothing and the test
+            # failed against a model that is correct in production. Measured on the real pass
+            # path a blocker's intent points at his man with a median `n . w` of +0.74 and only
+            # 5.6% points away. ⚠️ THAT IS THE UNIT-FIXTURE-TAKES-A-DIFFERENT-PATH TRAP (§15)
+            # for the fourth time on this branch: check which path a fixture exercises before
+            # believing what it says about the league.
+            want = {'de': target(de)}
+            if blocking:
+                want['te'] = de.pos                  # he is driving into the man he is blocking
+            f.advance(targets=want)
             # ⚠️ HE RUSHES TOWARD A SMALLER x -- the passer is behind the line -- so PROGRESS is
             # a fall in x. Reading the raw delta reports a won rep as a loss.
             return before[0] - de.x, abs(de.y - before[1])
 
         # ⚠️ ONE TICK, because this blocker cannot follow him -- with no objective he stands
         # where he is put, so from the second tick he is simply not in the way any more.
+        f = FS.FieldState(30.0).align()
+        fd = f.get('de'); fd.objective = FS.RushPasser()
+        start = fd.x
+        f.advance(targets={'de': (10.0, fd.y)})
+        free = start - fd.x                         # ...with nobody in his way at all
         through, _ = rush(80.0, lambda de: (10.0, de.y))
         self.assertLess(abs(through), 0.05,
                         'an even man head-on was gone through, so the block is a tax not a wall')
@@ -248,6 +265,13 @@ class TheFieldHasEdges(unittest.TestCase):
         # "get around or through" (owner, 2026-09-10) needs in order to be two behaviours.
         _, sideways = rush(80.0, lambda de: (de.x, de.y + 20.0))
         self.assertGreater(sideways, 0.5, 'a blocked man cannot work laterally, which is a pin')
+        # ⚠️ AND A BODY THAT IS NOT TRYING TO BLOCK HIM IS NOT A WALL -- he drives it along with
+        # him and is slowed by carrying it, which is the mass being shared rather than a rule
+        # about blocking. Without this the one contact law cannot be pointed at the whole field:
+        # any two men who touched would lock together.
+        luggage, _ = rush(80.0, lambda de: (10.0, de.y), blocking=False)
+        self.assertGreater(luggage, 0.3, 'a man with no intent to block him stopped him dead')
+        self.assertLess(luggage, free, 'driving a body along cost him nothing')
 
     def testTheManOnHimIsNoLongerDragAtAll(self):
         """⚠️ REWRITTEN AT STAGE 4, AND THE OLD ASSERTION WAS THE DEFECT. It required

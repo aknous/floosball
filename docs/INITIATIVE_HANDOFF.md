@@ -2797,3 +2797,88 @@ Two tests in `test_field_state.py` asserted the model that was deleted and were 
   so progress is a fall in x and the raw delta reports a won rep as a loss.
 
 Pre-existing failures unchanged: `test_field_state` 6, `test_initiative` 4, `test_ball_flight` 1.
+
+---
+
+## 22. STAGE 5a — `_pocketDrift` DELETED, AND THE BRACE BECOMES CONDITIONAL ON INTENT
+
+Two changes. The first is free; the second is the prerequisite for pointing the one contact law
+at the whole field, and it was found by trying to.
+
+### 1. `_pocketDrift` is gone, with `POCKET_GIVE_PER_TICK` and `POCKET_FLOOR`
+
+It wrote the pocket collapsing BY HAND — yards of give per tick off a rating difference —
+because `advance` used to pin an engaged pair and frozen men cannot walk backwards. They are not
+frozen: `resolveContact` gives the pair one shared acceleration, so a rusher who out-presses his
+blocker walks them both in and one who is out-pressed goes backwards. **The collapse is the
+contest now rather than a scripted consequence of it.**
+
+⚠️ **It was already dead on every path** (runs zeroed it explicitly, `BLOCK_AS_IMPEDIMENT`
+zeroed the rest), so the deletion is byte-identical — verified, 1,200 carries identical to the
+digit. ⚠️ It does change the frozen `FLOOS_BLOCK_IMPEDIMENT=0` control, which loses its pocket
+collapse; that control is explicitly unmaintained and its constants were fitted against physics
+that no longer exists.
+
+### 2. ⚠️ AN UNCONDITIONAL BRACE CANNOT BE POINTED AT THE WHOLE FIELD
+
+Stage 4 had both men press at full leg force toward each other whenever they touched. That is
+right for two men who are both pressing and **wrong for two who merely touch**: a heavy man
+standing beside a light one would accelerate the pair along for no reason at all. Every later
+item in stage 5 widens the pair set, so the condition has to exist first.
+
+The condition is **intent**: `pressingInto(m, n)` = how much of his target direction points at
+the other body, and his press is scaled by it. §14.1c allows exactly this — role decides where
+a man is trying to go and nothing else. ⚠️ **It is INTENT, not his accumulated force**: an
+anchoring blocker's steering force is nearly zero, so its direction is whatever rounding leaves
+behind.
+
+⚠️ **ARMS ARE EXTENDED FOR SOMEBODY, NOT PERMANENTLY**, so the contact range scales by the same
+term: `2·BODY_RADIUS + arms_a·intoB + arms_b·intoA`. A man reaching for you holds you off at
+arm's length; a man running past has his arms running too. Without this, two men jogging past
+each other at 1.75 yards is a collision.
+
+### ⚠️ THE MEASUREMENT THAT ALMOST SENT ME THE WRONG WAY
+
+Measured on the RUN path over 13,000 pairs, a blocker's intent points at his man with a median
+`n·w` of **+0.90** (92% past +0.5). Good. Then the unit fixture failed — the blocker pressed at
+**exactly nothing** — and the obvious conclusion was that the gate was wrong.
+
+⚠️ **It was the FIXTURE.** A run blocker drives THROUGH his man; a pass blocker sets BETWEEN his
+man and the passer, so hand-placing the blocker already at that spot left `blockSpot` aiming him
+BACKWARDS, away from the man he was blocking. Measured on the real pass path: **p50 +0.74, 71.8%
+past +0.5, 5.6% away.** Production was fine on both paths the whole time.
+
+⚠️ **THAT IS THE UNIT-FIXTURE-TAKES-A-DIFFERENT-PATH TRAP (§15) FOR THE FOURTH TIME ON THIS
+BRANCH.** The rule that keeps paying: *check which path a fixture exercises before believing
+what it says about the league.* The test now drives both men with explicit targets, so it
+measures the CONTACT LAW rather than `PassBlock`'s aiming — which is what a unit test of a
+contact law should do.
+
+⚠️ **AND THE RUN/PASS DIFFERENCE IS REAL AND WORTH KEEPING IN MIND**: the two kinds of blocker
+have genuinely different intent geometry, and any future gate written on intent has to be
+checked against both paths, not one.
+
+### Bands
+
+| | baseline | stage 4 | **stage 5a** | real |
+|---|---|---|---|---|
+| sack % | 1.47 | 3.13 | **3.75** | 7.0 |
+| pressure % | 10.83 | 13.21 | **15.01** | 35.0 |
+| press → sack | 13.59 | 23.72 | **24.99** | 20.0 |
+| completion % | 68.06 | 67.53 | **66.86** | 65.0 |
+| INT % of att | 0.70 | 0.76 | **0.99** | 2.3 |
+| YAC mean | 7.88 | 7.34 | **7.16** | 4.7 |
+| ypc | 5.08 | 3.71 | **3.97** | 4.26 |
+| stuffs | 15.1 | 18.3 | **17.3** | 18.0 |
+| 20+ | 3.4 | 2.0 | **2.5** | 2.5 |
+| 4-6 band | 10.1 | 9.0 | **8.9** | 17.0 |
+| p50 | 1.9 | 1.6 | **1.6** | 3.0 |
+| sack% by rusher | 1.19/1.53/1.70 | 1.82/3.16/4.42 | **2.30/3.40/5.55** | — |
+| sack% by QB presence | 1.68/1.52/1.07 | 3.22/3.15/2.97 | **4.06/3.79/3.28** | — |
+
+Every line moved toward football or held. The QB-presence spread widened from 1.08x to 1.24x in
+the correct direction, and 20+ runs landed exactly on 2.5.
+
+⚠️ **The run's middle STILL has not moved** (p50 1.6 against 3.0, the 4-6 band 8.9 against 17.0).
+Three stages have now left it alone. It is the oldest open item on the branch and it is not a
+blocking problem — do not keep expecting a contact change to fix it.

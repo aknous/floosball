@@ -3228,13 +3228,49 @@ def _impeding(a, other, field=None) -> bool:
 # ⚠️ `CONTACT_DISTANCE` IS DEFINED WITH `BODY_RADIUS`, further down the file, because it IS
 # `BODY_RADIUS` -- two men touch when their centres are two radii apart, and stating it twice
 # is how two definitions of one distance start to drift. Python resolves it at call time.
+def pressingInto(m, nx: float, ny: float) -> float:
+    """How much of this man's intent points the way `(nx, ny)` does. 0 means across it or away.
+
+    ⚠️ THIS IS WHAT MAKES ONE CONTACT LAW SAFE TO POINT AT THE WHOLE FIELD. Stage 4 had both
+    men brace at full leg force unconditionally, which is right for two men who are both
+    pressing and WRONG for two who merely touch -- a heavy man standing beside a light one
+    would push the pair along for no reason at all. Intent is the condition: a man drives into
+    what he is trying to get to, and past everything else.
+
+    ⚠️ MEASURED BEFORE IT WAS BUILT, over 13,000 engaged pairs on real rosters: a BLOCKER's
+    intent points at the man he is on with a median `n . w` of **+0.90**, and 92% of the time
+    it is past +0.5. The rusher reads +0.81 and 77%, with **13.4% pointing AWAY** -- those are
+    the men who have worked past their blocker, and their press falling off is the shed
+    starting to be geometric on its own.
+
+    ⚠️ IT IS INTENT, NOT HIS FORCE. An anchoring blocker's steering force is nearly zero (he is
+    standing where he wants to be), so its DIRECTION is whatever rounding leaves behind. His
+    target is what says where he is driving. §14.1c allows exactly this: role decides where a
+    man is trying to go, and nothing else.
+    """
+    pend = getattr(m, '_pending', None)
+    if pend is None:
+        return 0.0                               # nowhere to be, so nothing to drive into
+    return max(0.0, nx * pend[2] + ny * pend[3])
+
+
 def resolveContact(a, b) -> None:
     """Stop these two bodies driving through each other, along the line between them."""
     dx, dy = b.x - a.x, b.y - a.y
     d = (dx * dx + dy * dy) ** 0.5
-    if d < 1e-9 or d > contactRange(a, b):
-        return                                   # out of reach; there is nothing to resolve
+    if d < 1e-9:
+        return
     nx, ny = dx / d, dy / d
+    intoB = pressingInto(a, nx, ny)              # a driving at b
+    intoA = pressingInto(b, -nx, -ny)            # ...and b at a
+    # ⚠️ ARMS ARE EXTENDED FOR SOMEBODY, NOT PERMANENTLY. A man reaching for you can hold you
+    # off at arm's length; a man running past you has his arms running too, and at his torso is
+    # the only place he is in your way. Reading the full reach for both would make two men
+    # jogging past each other at 1.75 yards a collision.
+    reach = 2.0 * BODY_RADIUS + armsOf(getattr(a, 'reach', 80.0)) * intoB \
+                              + armsOf(getattr(b, 'reach', 80.0)) * intoA
+    if d > reach:
+        return                                   # out of reach; there is nothing to resolve
     ma, mb = a.mass, b.mass
     # ⚠️ A CONTACT KILLS THE CLOSING SPEED AS WELL AS THE CLOSING ACCELERATION, and without
     # this half the two men drift apart and the "contact" starts acting at a distance. The
@@ -3286,8 +3322,8 @@ def resolveContact(a, b) -> None:
     # ⚠️ SYMMETRIC, AND `blockRating` IS THE ONE DEFINITION. A defender's own hands are the same
     # question asked from the other side; his positional scale is 1.0 and his attribute defaults
     # to 80, so today he sits at neutral and the plumbing gap is his, not this law's.
-    pa = ma * accelerationOf(a.agility, a.power) * blockRating(a) / NEUTRAL_RATING
-    pb = mb * accelerationOf(b.agility, b.power) * blockRating(b) / NEUTRAL_RATING
+    pa = ma * accelerationOf(a.agility, a.power) * blockRating(a) / NEUTRAL_RATING * intoB
+    pb = mb * accelerationOf(b.agility, b.power) * blockRating(b) / NEUTRAL_RATING * intoA
     an = (pa - pb) / (ma + mb)
     # ⚠️ THE PAIR'S ACCELERATION IS NOT ZERO AND MUST NOT BE. These are LEG forces against the
     # ground, so they are external to the pair -- unlike the contact itself, which is internal
@@ -4983,15 +5019,11 @@ MOVEMENT_SUBSTEPS = 3
 
 ENGAGE_RADIUS = 1.2
 
-# ⚠️ A BLOCK IS A CONTEST, NOT A WALL. Freezing an engaged pair was fine when one back
-# blocked one rusher, and becomes nonsense with a real line: five blockers on four rushers
-# means every rusher is held forever and the passer is never touched. A held pair gives
-# ground toward the passer at a rate set by who is winning, which is what a collapsing
-# pocket IS, and a rusher far enough ahead sheds the block and comes free.
-POCKET_GIVE_PER_TICK = 0.55      # yards a decisively-beaten blocker yields per tick
-# How close an engaged pair may be squeezed to the passer. Past this the rusher would be
-# behind the protection while still being blocked, which no longer describes anything.
-POCKET_FLOOR = 2.6
+# ⚠️ A BLOCK IS A CONTEST, NOT A WALL -- and `POCKET_GIVE_PER_TICK` / `POCKET_FLOOR` are DELETED
+# because that is now literally true rather than something the engine had to be told. They wrote
+# the collapse by hand (yards of give per tick, plus a floor so the pair did not squeeze THROUGH
+# the passer) back when `advance` pinned an engaged pair and frozen men could not walk backwards.
+# `resolveContact` gives the pair one shared acceleration, so who gives ground is the contest.
 # How near the line a rusher must be before a back treats him as a threat worth stepping
 # toward. ⚠️ Sized against a blitzer's actual closing speed, not by eye: at 1.0 he had to
 # be PAST the line, and a linebacker covers six yards in a tick, so he went from behind
@@ -5095,9 +5127,6 @@ def armsOf(reach: float) -> float:
     return ARM_REACH_MIN + (ARM_REACH_MAX - ARM_REACH_MIN) * t
 
 
-def contactRange(a, b) -> float:
-    """How close two men have to be for one to have hands on the other."""
-    return 2.0 * BODY_RADIUS + armsOf(getattr(a, 'reach', 80.0)) + armsOf(getattr(b, 'reach', 80.0))
 
 # ⚠️ THE DEFENCE HAD ONE DEPTH LAYER AND NEEDS TWO (2026-09-06). `PursueBall`'s
 # line-of-scrimmage rule is a BOUNDARY -- right that it stops a linebacker running himself into
@@ -6152,18 +6181,6 @@ class FieldState:
         """This engagement's luck, in rating points. Zero without an rng."""
         return self.rng.gauss(0.0, BLOCK_ROLL_SD) if self.rng is not None else 0.0
 
-    def _pocketDrift(self, blocker, rusher):
-        """How far this pair gives up toward the passer this tick.
-
-        Positive means the rusher is winning and the pocket is collapsing. An even matchup
-        gives nothing, which is what a held block looks like.
-        """
-        edge = ((rusher.power + rusher.speed) / 2.0
-                - blockRating(blocker)
-                + rusher.engagedTicks * BLOCK_DECAY_PER_TICK
-                + rusher.blockRoll)
-        return max(0.0, edge / SHED_ADVANTAGE) * POCKET_GIVE_PER_TICK
-
     def _unit(self, fromPos, toPos):
         dx, dy = toPos[0] - fromPos[0], toPos[1] - fromPos[1]
         n = (dx * dx + dy * dy) ** 0.5
@@ -6300,39 +6317,24 @@ class FieldState:
                     # the passer together at the loser's rate — that is a pocket
                     # collapsing rather than a wall holding. A rusher who is winning
                     # outright works free and finishes on his own.
+                    # ⚠️ `_pocketDrift` IS DELETED (§14.3, stage 5). It wrote the pocket
+                    # collapsing BY HAND -- yards of give per tick, off a rating difference --
+                    # because `advance` used to pin an engaged pair and frozen men cannot walk
+                    # backwards. They are not frozen now: `resolveContact` gives the pair one
+                    # shared acceleration along the line between them, so a rusher who
+                    # out-presses his blocker walks them BOTH toward the passer and one who is
+                    # out-pressed goes backwards. The collapse is the contest rather than a
+                    # scripted consequence of it, and its two constants (`POCKET_GIVE_PER_TICK`,
+                    # `POCKET_FLOOR`) went with it.
+                    #
+                    # ⚠️ IT WAS ALREADY DEAD AND THAT IS WHY THIS IS FREE. Every path zeroed it
+                    # -- runs explicitly, and `BLOCK_AS_IMPEDIMENT` (on since before this
+                    # branch) zeroed the rest -- so this deletion is byte-identical under the
+                    # shipping model. ⚠️ It does change the frozen `FLOOS_BLOCK_IMPEDIMENT=0`
+                    # control, which loses its pocket collapse; that control is explicitly not
+                    # maintained and its constants were fitted against physics that is gone.
                     a.engagedTicks += 1
                     other.engagedTicks = a.engagedTicks
-                    drift = self._pocketDrift(a, other)
-                    # ⚠️ A COLLAPSING POCKET STOPS AT THE PASSER, NOT THROUGH HIM. Left
-                    # uncapped the pair drifts right onto the quarterback, so by the time
-                    # a rusher sheds he is already DEEPER than the back — and
-                    # `_canStillBlock` then locks the back out of a man he is standing
-                    # next to. Reported as the back letting a lineman who broke free walk
-                    # in. The pocket squeezes; it does not pass through the man inside it.
-                    if qb is not None and _field.distance(other.pos, qb.pos) <= POCKET_FLOOR:
-                        drift = 0.0
-                    # ⚠️ THE POCKET DRIFT IS A PASSING IDEA AND MUST NOT REACH A RUN. It
-                    # walks the engaged pair toward the QUARTERBACK, which on a carry drags
-                    # the whole front backwards toward a man who handed the ball off two
-                    # ticks ago. `_driveTheBlocks` is the run's equivalent and it pushes
-                    # along the line of scrimmage, where the yards are.
-                    if _isRun:
-                        drift = 0.0
-                    # ⚠️ AND UNDER THE IMPEDIMENT MODEL THE POCKET COLLAPSES BY ITSELF, so
-                    # the scripted give is a DOUBLE COUNT. `_pocketDrift` exists because
-                    # `advance` pins an engaged pair: frozen men cannot walk backwards, so the
-                    # collapse had to be written by hand. Once they move under their own legs
-                    # the rusher is already pushing through `dragOn` at whatever rate he wins
-                    # by -- adding the hand-written give on top moves him twice and is a large
-                    # part of why lifting the freeze read as 36.75% sacks.
-                    if BLOCK_AS_IMPEDIMENT:
-                        drift = 0.0
-                    if drift > 0 and qb is not None:
-                        dx, dy = qb.x - other.x, qb.y - other.y
-                        n = max(1e-6, (dx * dx + dy * dy) ** 0.5)
-                        for m in (a, other):
-                            m.x += dx / n * drift
-                            m.y += dy / n * drift
                     edge = ((other.power + other.speed) / 2.0
                             - blockRating(a)
                             + other.engagedTicks * (RUN_BLOCK_DECAY_PER_TICK if _isRun
