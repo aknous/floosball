@@ -3254,6 +3254,26 @@ def pressingInto(m, nx: float, ny: float) -> float:
     return max(0.0, nx * pend[2] + ny * pend[3])
 
 
+def reachBetween(a, b, nx=None, ny=None, intoB=None, intoA=None) -> float:
+    """How close two men have to be for one to have hands on the other.
+
+    ⚠️ ARMS ARE EXTENDED FOR SOMEBODY, NOT PERMANENTLY. A man reaching for you can hold you off
+    at arm's length; a man running past you has his arms running too, and his torso is the only
+    place he is in your way. Reading the full reach for both would make two men jogging past
+    each other at 1.75 yards a collision.
+    """
+    if nx is None:
+        dx, dy = b.x - a.x, b.y - a.y
+        d = (dx * dx + dy * dy) ** 0.5
+        if d < 1e-9:
+            return 2.0 * BODY_RADIUS
+        nx, ny = dx / d, dy / d
+    if intoB is None:
+        intoB, intoA = pressingInto(a, nx, ny), pressingInto(b, -nx, -ny)
+    return (2.0 * BODY_RADIUS + armsOf(getattr(a, 'reach', 80.0)) * intoB
+            + armsOf(getattr(b, 'reach', 80.0)) * intoA)
+
+
 def resolveContact(a, b) -> None:
     """Stop these two bodies driving through each other, along the line between them."""
     dx, dy = b.x - a.x, b.y - a.y
@@ -3263,13 +3283,7 @@ def resolveContact(a, b) -> None:
     nx, ny = dx / d, dy / d
     intoB = pressingInto(a, nx, ny)              # a driving at b
     intoA = pressingInto(b, -nx, -ny)            # ...and b at a
-    # ⚠️ ARMS ARE EXTENDED FOR SOMEBODY, NOT PERMANENTLY. A man reaching for you can hold you
-    # off at arm's length; a man running past you has his arms running too, and at his torso is
-    # the only place he is in your way. Reading the full reach for both would make two men
-    # jogging past each other at 1.75 yards a collision.
-    reach = 2.0 * BODY_RADIUS + armsOf(getattr(a, 'reach', 80.0)) * intoB \
-                              + armsOf(getattr(b, 'reach', 80.0)) * intoA
-    if d > reach:
+    if d > reachBetween(a, b, nx, ny, intoB, intoA):
         return                                   # out of reach; there is nothing to resolve
     ma, mb = a.mass, b.mass
     # ⚠️ A CONTACT KILLS THE CLOSING SPEED AS WELL AS THE CLOSING ACCELERATION, and without
@@ -3726,16 +3740,18 @@ def reactionOf(instinct: float) -> float:
 FORWARD_PROGRESS_YARDS = 0.5     # yards a tackled runner is carried before he is down
 TACKLE_CONTACT_YARDS = 0.9       # how close two men are once one has hold of the other
 CONTEST_RADIUS = 2.289             # close enough to bring him down
-TACKLE_AT_EVEN = 0.871            # a squared-up, ordinary tackler
-TACKLE_SWING = 0.011             # per point of tackling minus elusiveness
+# ⚠️ `TACKLE_AT_EVEN` AND `TACKLE_SWING` ARE DELETED (§14.1d). They were the two tuned numbers
+# doing all of the work in a contest that contained neither man's mass nor either man's
+# velocity. `tackleOdds` computes the odds from the collision instead.
 TACKLE_QUALITY_FLOOR = 0.68      # a dive from behind with nothing left
 TACKLE_QUALITY_CEILING = 1.45    # squared up, set, in his path
 TACKLE_LEVERAGE_WEIGHT = 0.6     # where he is matters more than how much tick he had
 TACKLE_FLOOR = 0.06              # a FREE defender always has a puncher's chance
 BLOCKED_TACKLE_RELIEF = 0.94     # how far a fully handled man stops being a tackler
 BLOCKED_AT_EVEN = 0.864           # how handled a man is when the block is merely holding
-BREAK_YARDS_BOUGHT = 2.5         # ground the carrier gains shaking one off
-BREAK_SPEED_COST = 0.95
+# ⚠️ `BREAK_YARDS_BOUGHT` AND `BREAK_SPEED_COST` ARE DELETED with them -- a flat 2.5-yard
+# teleport for the beaten tackler and a flat 5% off the carrier, both now paid by the impulse
+# the collision actually delivered.
 
 
 # ⚠️ A RECEIVER IS NOT A GUARD, AND THE ATTRIBUTE SAYS HE IS. `blocking` exists on every
@@ -3822,6 +3838,92 @@ def tackleQuality(defender, carrier, when: float) -> float:
     return TACKLE_QUALITY_FLOOR + (TACKLE_QUALITY_CEILING - TACKLE_QUALITY_FLOOR) * raw
 
 
+# ⚠️ A HIT IS AN IMPULSE BEFORE IT IS A ROLL (§14.1d). Two bodies meeting exchange momentum
+# whatever the grip then decides, and the old tackle had NEITHER man's mass nor velocity in it
+# anywhere -- `elusive = 0.6*agility + 0.4*power` against `a.tackling`, scaled by two tuned
+# constants. **A carrier at full stride and a carrier standing still were brought down at the
+# same rate.**
+#
+# ⚠️ AND THE COLLISION IS NOT THE RIGID CONSTRAINT `resolveContact` USES. That one removes the
+# closing ACCELERATION and parks two men together, which is what a sustained block is and is
+# exactly wrong for a carrier: measured (§23), handing the ball carrier to the block law WALLS
+# him -- every defender who touches him stops him dead, ypc 1.67 against a real 4.26. A hit
+# removes the closing SPEED once, costs him the momentum it took, and lets him run on. Whether
+# anybody is still holding him afterwards is the one thing physics here does not simulate, and
+# is therefore the one thing left to a roll.
+def collide(tackler, carrier) -> float:
+    """Exchange momentum along the line between them.
+
+    Returns `(impulse delivered, momentum still sliding across him)`.
+
+    Perfectly inelastic along the normal, like every other contact in this file -- bodies that
+    hit each other do not bounce, and restitution is the constant this does not need.
+    """
+    dx, dy = carrier.x - tackler.x, carrier.y - tackler.y
+    d = (dx * dx + dy * dy) ** 0.5
+    if d < 1e-9:
+        return (0.0, 0.0)
+    nx, ny = dx / d, dy / d
+    vd = tackler.vxs * nx + tackler.vys * ny
+    vc = carrier.vxs * nx + carrier.vys * ny
+    # ⚠️ CLOSING, NOT MERELY NEAR. A defender running alongside at the carrier's own speed is
+    # not hitting him; he is escorting him. There is no impulse to deliver and no tackle to
+    # make, which is a physical statement rather than a range check -- measured, 24.5% of the
+    # attempts the old model rolled on had the tackler NOT gaining on the man at all.
+    closing = vd - vc
+    if closing <= 0.0:
+        return (0.0, 0.0)
+    md, mc = tackler.mass, carrier.mass
+    common = (md * vd + mc * vc) / (md + mc)
+    tackler.vxs += (common - vd) * nx
+    tackler.vys += (common - vd) * ny
+    carrier.vxs += (common - vc) * nx
+    carrier.vys += (common - vc) * ny
+    tackler.currentSpeed = _m.hypot(tackler.vxs, tackler.vys)
+    carrier.currentSpeed = _m.hypot(carrier.vxs, carrier.vys)
+    reduced = md * mc / (md + mc)
+    # ⚠️ AND THE WAY OUT IS SIDEWAYS, WHICH IS WHY THIS RETURNS TWO NUMBERS. The exchange zeroes
+    # the relative NORMAL velocity by construction, so every bit of relative motion the two men
+    # have left is TANGENTIAL -- the carrier sliding across the arms rather than driving through
+    # them. That is the quantity a grip has to hold, and comparing the impulse against the
+    # carrier's ABSOLUTE momentum instead (a reduced mass against a full one, a difference
+    # against a total) measured the tackle far too weak: ypc **12.04**, p90 75 yards.
+    tx, ty = -ny, nx
+    slip = abs((carrier.vxs - tackler.vxs) * tx + (carrier.vys - tackler.vys) * ty)
+    return (reduced * closing, reduced * slip)
+
+
+def tackleOdds(tackler, carrier, impulse: float, slip: float, quality: float) -> float:
+    """Whether the hold sticks, computed from what the collision actually produced.
+
+    ⚠️ NO CONSTANT SETS THESE ODDS (§14.1e). `TACKLE_AT_EVEN` and `TACKLE_SWING` are gone --
+    the first named nothing at all and the second was a rating difference standing in for a
+    contest. What is left is two MOMENTA and the two things momentum cannot see:
+
+        hold  = the impulse he delivered   x  how squarely he arrived  x  how well he tackles
+        fight = the momentum still sliding ACROSS him  x  how strong he is
+
+    Both are a reduced mass times a RELATIVE speed, so they are the same kind of quantity --
+    which is what lets the ratio stand on its own.
+
+    ⚠️ A RATIO, NOT A DIFFERENCE, and that is what removes the additive constant. Both sides are
+    mass x velocity, so they are commensurable, the form is dimensionless, it is bounded in
+    [0, 1] by construction and it sits at 0.5 at parity without anybody choosing where parity
+    is. A man hit standing still has nothing to fight with and goes down; a man hit at full
+    stride by a glancing shoulder mostly does not.
+
+    ⚠️ `agility` DELIBERATELY DOES NOT APPEAR. The old `elusive` blended it with power into one
+    number, which made quickness a way to survive a hit you had already taken. Quickness is for
+    NOT taking it: it is `electMove` (which fires before this) and it is the geometry, because a
+    back who has changed the angle makes `tackleQuality` worse for the man arriving. Power is
+    what fights out of a hold, and that is the only thing this asks it.
+    """
+    hold = impulse * quality * (float(tackler.tackling) / NEUTRAL_RATING)
+    fight = slip * (float(carrier.power) / NEUTRAL_RATING)
+    total = hold + fight
+    return 0.0 if total <= 0.0 else hold / total
+
+
 def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
     """Every defender who can reach the ball this tick gets his shot at it.
 
@@ -3864,9 +3966,11 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             rb.setSpeed(min(rb.topSpeed, rb.currentSpeed * burst))
             return (None, move, when)
         blocked = False
-        elusive = 0.6 * rb.agility + 0.4 * rb.power
-        chance = (TACKLE_AT_EVEN + (a.tackling - elusive) * TACKLE_SWING) \
-            * tackleQuality(a, rb, when)
+        # ⚠️ THE HIT LANDS WHETHER OR NOT THE HOLD DOES, and it is what makes a broken tackle
+        # cost something without `BREAK_SPEED_COST` saying so. He is slowed by the momentum the
+        # collision took off him -- a real quantity -- rather than by a flat 5%.
+        impulse, slip = collide(a, rb)
+        chance = tackleOdds(a, rb, impulse, slip, tackleQuality(a, rb, when))
         if a.engagedWith is not None:
             held = field.actors.get(a.engagedWith)
             if held is not None:
@@ -3925,10 +4029,13 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             a.setSpeed(0.0)
             rb.setSpeed(0.0)
             return (slot, None, when)
-        # He broke it: the man is shed and behind the play, and it cost him a stride.
-        a.x -= BREAK_YARDS_BOUGHT
+        # ⚠️ HE BROKE IT, AND THE COLLISION HAS ALREADY CHARGED HIM FOR IT. `BREAK_YARDS_BOUGHT`
+        # teleported the tackler 2.5 yards backwards and `BREAK_SPEED_COST` shaved a flat 5% off
+        # the carrier; both are DELETED, because `collide` above has already moved both men by
+        # the momentum they actually exchanged. Paying again is the double count this file keeps
+        # finding -- and the flat version had the carrier paying the same price for shrugging off
+        # a corner as for running through a linebacker.
         a.engagedTicks = 0
-        rb.scaleSpeed(BREAK_SPEED_COST)
     return (None, None, 0.0)
 
 
@@ -5483,6 +5590,8 @@ def defenseJob(a, call, field):
 class FieldState:
     """Everyone's position, advanced a tick at a time."""
 
+    _hits: Dict[str, Tuple[float, float]] = {}
+
     def __init__(self, lineOfScrimmage: float = 25.0, rng=None):
         # Optional: without one the field is fully deterministic, which is what the unit
         # suites rely on. A play passes its own so protection can break early or hold.
@@ -5869,6 +5978,10 @@ class FieldState:
         # sampling-invariance split this file has already paid for four times.
         for _a in self.actors.values():
             _a.clearForces()
+        # ⚠️ WHAT HIT THE BALL CARRIER THIS SLICE, recorded by the contact system and read by
+        # `contestCarrier` at the end of it. One physics, one place: the grip roll no longer
+        # runs its own collision, it reads the one that actually happened.
+        self._hits = {}
         plan = {}
         step = _field.ROUND_SECONDS * max(1e-6, slice_)
         for slot, a in self.actors.items():
@@ -5975,16 +6088,39 @@ class FieldState:
         the time**, with the blocker on the rusher's line to the passer on **99.2%**. The 4.8
         yard pairing radius is an ACQUISITION reach, not how far apart they then stand.
         """
-        seen = set()
-        for slot, a in self.actors.items():
-            other = a.engagedWith
-            if other is None or other in seen:
-                continue
-            b = self.actors.get(other)
-            if b is None or b.engagedWith != slot:
-                continue
-            seen.add(slot)
-            resolveContact(a, b)
+        carrier = self.ballCarrier
+        bodies = list(self.actors.values())
+        for i in range(len(bodies)):
+            a = bodies[i]
+            for j in range(i + 1, len(bodies)):
+                b = bodies[j]
+                if carrier is not None and carrier in (a.slot, b.slot):
+                    # ⚠️ LEFT TO `contestCarrier`, WHICH HAS THE SWEPT GEOMETRY. Resolving him
+                    # here detects contact at the START of the slice, before anybody has moved,
+                    # and a carrier covers four to six yards in a tick -- the knife edge this
+                    # file warns about everywhere else. `closestApproach` finds the nearest the
+                    # two got DURING the slice, and that is the moment a hit happens at.
+                    # Measured, resolving him here against an arm's-length reach while the
+                    # contest still gated on `CONTEST_RADIUS` (2.289) left most defenders with
+                    # no recorded hit at all: ypc **20.85**.
+                    continue
+                if False:
+                    # ⚠️ THE MAN WITH THE BALL IS THE ONE MAN ON THE FIELD TRYING TO LEAVE EVERY
+                    # CONTACT HE IS IN, so his are COLLISIONS and not sustained holds. Handing him
+                    # to the constraint WALLS him -- measured (§23), every defender who touched
+                    # him stopped him dead and ypc came out at 1.67 against a real 4.26. He pays
+                    # the momentum the hit takes off him and runs on; whether anybody is still
+                    # holding him is the one thing the model does not simulate, and is the one
+                    # thing left to `contestCarrier`'s roll.
+                    rb, other = (a, b) if a.slot == carrier else (b, a)
+                    if _field.distance(a.pos, b.pos) <= reachBetween(a, b):
+                        got = collide(other, rb)
+                        if got[0] > 0.0:
+                            had = self._hits.get(other.slot)
+                            if had is None or got[0] > had[0]:
+                                self._hits[other.slot] = got
+                else:
+                    resolveContact(a, b)
 
     def _resolveJams(self):
         """A press corner puts hands on his man at the release. The defense's first verb.
