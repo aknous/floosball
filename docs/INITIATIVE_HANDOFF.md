@@ -2882,3 +2882,62 @@ the correct direction, and 20+ runs landed exactly on 2.5.
 ⚠️ **The run's middle STILL has not moved** (p50 1.6 against 3.0, the 4-6 band 8.9 against 17.0).
 Three stages have now left it alone. It is the oldest open item on the branch and it is not a
 blocking problem — do not keep expecting a contact change to fix it.
+
+---
+
+## 23. ⚠️ STAGE 5b BLOCKED: TRAFFIC DRAG AND THE TACKLE ARE THE SAME EVENT — TRIED, MEASURED, REVERTED
+
+Item 2 of stage 5 is "delete traffic drag, widen the one contact law to every body". It was
+built (`_resolveContacts` over all pairs, `dragOn` deleted) and **reverted**, because it cannot
+be landed before item 5. §14.1d said *"settle what physically ends a play before stage 5, not
+during it"*; this is the concrete reason, measured.
+
+### The A/B, on the run, 1,200 carries each
+
+| pair set | ypc | stuffs | **4-6 band** | p50 |
+|---|---|---|---|---|
+| **stage 5a** (engaged pairs only, `dragOn` for the rest) | **3.89** | **17.6%** | **8.4%** | 1.6 |
+| every body, carrier included | 1.67 | 31.6% | 8.2% | 0.6 |
+| every body, carrier excluded | 3.54 | 11.2% | **14.0%** | 1.9 |
+| opposing sides only, carrier included | 3.84 | 11.0% | **13.8%** | 2.0 |
+| opposing sides only, carrier excluded | 4.62 | 8.6% | **14.1%** | 2.2 |
+| carrier keeps `dragOn`, everyone else on contact | 2.95 | 11.2% | 10.6% | 1.5 |
+| *real* | *4.26* | *18.0%* | *17.0%* | *3.0* |
+
+### ⚠️ THE FINDING WORTH KEEPING: THE HOLLOW MIDDLE IS TRAFFIC, NOT BLOCKING
+
+**The 4-6 yard band goes 8.4% → ~14% in EVERY widened variant** (real 17%), and the median
+moves 1.6 → 1.9-2.2. That is the first movement on the hollow middle in three stages of blocking
+work, and it says plainly where the missing middle comes from: **bodies in the way, resolved as
+bodies.** Do not keep expecting a better block contest to produce it — measured, it does not.
+
+### ⚠️ AND WHY IT CANNOT SHIP YET
+
+**A body in the ball carrier's path is a TACKLE, and the contact law cannot tell the two apart.**
+
+- Include the carrier and the rigid constraint **walls him**: every defender who touches him
+  stops him dead before `contestCarrier` rolls at all (ypc 1.67, stuffs 31.6%). Contact is doing
+  the whole of tackling, with no way to break free.
+- Exclude the carrier *and* delete his traffic drag and **nothing obstructs him at all** — he
+  runs a crowded box untouched (stuffs 8.6-11.2% against a real 18%).
+- Keep `dragOn` alive for the carrier alone and it is two models on one job, and it measures
+  worse than either (ypc 2.95, and the 4-6 band gives most of its gain back at 10.6%).
+
+⚠️ **SO THE ORDER IN §14.4 IS WRONG IN ONE PLACE.** It lists `contestCarrier` LAST within stage 5
+because it is the riskiest. It is the riskiest, and it is also a **prerequisite** for the item
+listed first: traffic drag cannot be deleted while the carrier's own contact has nowhere to go.
+⚠️ **Do the tackle FIRST, then traffic, the jam and `_driveTheBlocks` fall out behind it.**
+
+### What the tackle has to answer before this can be retried
+
+§14.1d's ruling stands — the roll may stay, its inputs may not — and this adds a requirement it
+did not name: **the contact must slow the carrier without stopping him.** Concretely the same
+collision has to produce (a) an impulse that costs him speed and changes his line, and (b) a
+separate question of whether the man holds on. The rigid normal constraint is the wrong primitive
+for (a) on a moving carrier: it conserves the pair's momentum and therefore parks them together.
+A hit is an impulse plus a grip roll, not a constraint.
+
+⚠️ **The staging gate is legitimate, the law is not gated.** `resolveContact` still reads two
+bodies and nothing else; what is staged is which pairs are handed to it. Stage 4 handed it
+engaged pairs; the next stage hands it everybody, and the carrier is the last one in, not the
+first one out.
