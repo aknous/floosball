@@ -3128,3 +3128,84 @@ angle a chasing defender takes — is the third direction §24 named and has not
 ⚠️ **Do not attack these by re-weighting the tackle.** Fifteen arms of tackle-odds measurement
 are recorded in §24 and above; none of them moved the histogram's shape. The shape came from one
 geometric rule.
+
+---
+
+## 26. THE OWNER'S TACKLE MODEL, BUILT — AND THE RUN GAME BOTTOMS OUT AT BLOCKER INTENT
+
+Owner, 2026-09-11: *"a solid tackle requires the defender be square to the runner, their body
+free to drive through the runner, and arms free to wrap them up. so arms is definitely part of
+it. a defender engaged in a block mostly cant do much more than get one arm on the runner, thats
+an arm tackle, and the runner with sufficient power should be able to run through it."*
+
+Built on `wip/tackle-as-collision`. Three requirements, each graded:
+
+| requirement | where it lives |
+|---|---|
+| **square** to the runner | `tackleQuality`'s leverage term — already existed, kept |
+| **body free** to drive through | `1 - armsCommit`, from the contact geometry |
+| **arms free** to wrap | the same term, floored at `ARM_ONLY_TACKLE` — he always has one arm |
+| the runner **runs through** it | `fight` carries his `power`; an arm tackle is a quarter of a hit |
+
+⚠️ **AND IT CORRECTED A REAL ERROR IN WHAT I HAD BUILT.** §25's arms rule was a GATE: arms busy →
+torso-only reach → a blocked lineman could not touch the carrier at all. The owner's model is a
+GRADE: he gets an arm on him. Gating made him *absent from the gap* rather than *weak in it*, and
+that is why stuffs fell to 0.1% — nothing touched the back at the line. One arm reaches as far as
+two, so commitment now grades what the contact can DO, never how far it reaches.
+
+⚠️ **THREE FITTED CONSTANTS DELETED FOR ONE PHYSICAL ONE.** `TACKLE_FLOOR` (0.06),
+`BLOCKED_TACKLE_RELIEF` (0.94) and `BLOCKED_AT_EVEN` (0.864) were three separate answers to one
+question — how much of a tackler is left when a blocker has hold of him — asked as a probability
+floor, a relief multiplier and a centring point. `ARM_ONLY_TACKLE` answers it once. The puncher's
+chance needs no floor because **the arm IS the puncher's chance**. The whole engaged-relief block
+inside `contestCarrier` went with them: it was a second copy of the block contest, living inside
+the tackle, re-deriving something the contact law already knows (`armsCommit`).
+
+### ⚠️ A REAL BUG IN THE BLOCK'S FRICTION, FOUND ON THE WAY
+
+`grip = CONTACT_FRICTION * min(pa, pb)`. Coulomb friction is `mu x N`, and N is the normal force
+the contact actually transmits (`ma * an - pa`, which the solve above already produces). Using
+the smaller of the two PRESSES meant **a man who was not pressing back got almost no friction
+applied to him** — which is exactly the man sliding across his blocker's face, since a defender
+flowing to the ball aims at the BALL and barely presses into the blocker at all. A blocker's grip
+does not depend on his man pushing back. Fixed; it is correct either way, and it is **not** the
+lever (see below).
+
+### ⚠️ NO HOLE EVER OPENS. NOT ONCE.
+
+The measurement that ends the run-game investigation, over 400 carries:
+
+| | |
+|---|---|
+| daylight at the aiming point (nearest front defender), tick 1 / 2 / 3 | **0.56 / 0.21 / 0.18 yards** |
+| share of ticks with room for the carrier to fit (1.38 yd) | ⚠️ **0.0%** |
+| a blocked defender's travel **toward** the hole | **+0.975 yd/tick**, toward on 78.8% of ticks |
+
+⚠️ **AND IT IS NOT THE DEFENDER SLIPPING PAST HIS BLOCKER — THE PAIR WALKS TO THE BALL
+TOGETHER.** Proven two ways. Grip is **provably inert** on it: sweeping `CONTACT_FRICTION` from
+0.4 to 3.0 leaves the flow at +0.96..+0.98 and daylight at 0.24 with 0.0% room, which is what
+must happen, because friction is INTERNAL to a pair and can redistribute their motion but never
+move the pair. And measured directly: **both men travel toward the hole on 73.4% of ticks**
+(defender +0.975, blocker +0.876) with their separation growing only +0.297 yd/tick.
+
+**The blocker's intent tracks his man, so his man leads him to the ball.** Nothing in the physics
+can stop that, by construction — and nothing should. A blocker who holds a SPOT seals a hole; a
+blocker who holds a MAN gets walked out of the play while still technically blocking him.
+
+### ⚠️ SO THE RUN GAME BOTTOMS OUT AT STAGE 7, NOT AT THE CONTACT LAW OR THE TACKLE
+
+That is the session's conclusion and it is now measured rather than argued. Everything the run
+band does wrong — the 0-2 pile, the missing 4-6, the fake stuffs, the tackle model's refusal to
+land at **any** of the ~20 settings recorded in §24-§26 — follows from a hole that never exists.
+And the hole is a question about what a blocker WANTS, which §14.4 put at stage 7 (*"`PassBlock` /
+`ProtectPocket` / `RunBlock` get a `desire` — set-and-mirror vs strike"*).
+
+⚠️ **DO NOT attack it by re-weighting the tackle, the friction or the reach.** Those are swept and
+recorded: the tackle odds across fifteen arms, `CONTACT_FRICTION` across an 8x range, `ARM_REACH`
+across four values, `BLOCKED_TACKLE_RELIEF` across three. **None of them moves the daylight off
+0.0%.** One thing will: a blocker whose target is the ground he is defending rather than the man
+in front of him.
+
+⚠️ **AND A MIRRORING BLOCKER IS NOT THAT** — it is the opposite, and it was measured: pinning
+`RunBlock.target` to the defender's own position made the pair migration slightly WORSE on the
+gap (+0.876 is already the real target's behaviour). Seal, not mirror.

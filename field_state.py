@@ -1664,11 +1664,12 @@ class Actor:
     # where he is currently driving, as a unit vector -- see `pressingInto`
     aimx: float = 0.0
     aimy: float = 0.0
-    # ⚠️ WHOSE BODY HIS HANDS ARE ON. One pair of arms, one man -- see `reachBetween`. Derived
-    # fresh every slice from the geometry, never assigned, so it is an observation about contact
-    # rather than an input to it (§14.1d's fallback for `engagedWith`, arrived at from the
-    # other side).
+    # ⚠️ WHOSE BODY HIS HANDS ARE ON, AND HOW HARD. One pair of arms and one body: a man already
+    # driving into somebody has neither free for anybody else. Derived fresh every slice from the
+    # geometry, never assigned, so it is an observation about contact rather than an input to it
+    # (§14.1d's fallback for `engagedWith`, arrived at from the other side).
     armsOn: str = ''
+    armsCommit: float = 0.0          # 0 = his own man, 1 = fully into somebody else
     # what `moveToward(defer=True)` worked out and `stride()` still has to spend
     _pending: Optional[tuple] = None
 
@@ -3273,16 +3274,18 @@ def reachBetween(a, b, nx=None, ny=None, intoB=None, intoA=None) -> float:
     place he is in your way. Reading the full reach for both would make two men jogging past
     each other at 1.75 yards a collision.
 
-    ⚠️ AND A MAN HAS ONE PAIR OF ARMS (`armsOn`). A lineman two-hand-fighting a guard cannot also
-    wrap a back going by; he is a BODY in the way, not a tackler. Without this the front is a
-    wall with no hole in it ARITHMETICALLY: the linemen align 2.2 yards apart, a carrier needs
-    `2 x (BODY_RADIUS + arms)` = **2.75 yards** of clearance between two centres to pass without
-    entering somebody's reach, and 2.2 < 2.75. So every gap was covered from both sides and the
-    back could not get through one without being reachable.
-    ⚠️ MEASURED, THAT IS EXACTLY WHAT WAS HAPPENING: **97% of all tackles for loss were made by
-    a BLOCKED defensive lineman**, and 56% of the 0-2 yard band. This engine has fixed that
-    defect once before -- the note on `TACKLE_FLOOR` records 94.6% -- and it came back by a new
-    route, as geometry rather than as a probability floor.
+    ⚠️ ONE ARM REACHES AS FAR AS TWO, so commitment does NOT shorten this -- it grades what the
+    contact can DO (`tackleOdds`). An earlier build gated reach on `armsOn` and that was wrong
+    for the reason the owner gives: *"a defender engaged in a block mostly cant do much more than
+    get one arm on the runner, thats an arm tackle, and the runner with sufficient power should be
+    able to run through it."* He is not absent from the gap, he is weak in it. Gating the reach
+    made him absent -- measured, stuff rate 17.6% -> **0.1%**, because nothing touched the back at
+    the line at all.
+
+    ⚠️ AND THE FRONT STILL HAS NO HOLE IN IT ARITHMETICALLY, which is why that matters: the
+    linemen align 2.2 yards apart and a carrier needs `2 x (BODY_RADIUS + arms)` = **2.75 yards**
+    between two centres to pass without entering somebody's reach. He is going to be reached. The
+    question is only whether the man reaching him has anything behind it.
     """
     if nx is None:
         dx, dy = b.x - a.x, b.y - a.y
@@ -3292,9 +3295,8 @@ def reachBetween(a, b, nx=None, ny=None, intoB=None, intoA=None) -> float:
         nx, ny = dx / d, dy / d
     if intoB is None:
         intoB, intoA = pressingInto(a, nx, ny), pressingInto(b, -nx, -ny)
-    aArms = armsOf(getattr(a, 'reach', 80.0)) * intoB if a.armsOn in ('', b.slot) else 0.0
-    bArms = armsOf(getattr(b, 'reach', 80.0)) * intoA if b.armsOn in ('', a.slot) else 0.0
-    return 2.0 * BODY_RADIUS + aArms + bArms
+    return (2.0 * BODY_RADIUS + armsOf(getattr(a, 'reach', 80.0)) * intoB
+            + armsOf(getattr(b, 'reach', 80.0)) * intoA)
 
 
 def resolveContact(a, b) -> None:
@@ -3384,7 +3386,14 @@ def resolveContact(a, b) -> None:
     # scales is `min(pa, pb)`, which already carries `blockRating`, so a lineman with his hands
     # inside holds a man across his face harder without a second term for it.
     tx, ty = -ny, nx
-    grip = CONTACT_FRICTION * min(pa, pb)
+    # ⚠️ FRICTION RIDES THE NORMAL FORCE ACTUALLY TRANSMITTED, NOT `min(pa, pb)`, AND THAT WAS A
+    # REAL BUG. Coulomb friction is `mu x N`, and N is what the contact carries -- `ma * an - pa`
+    # by construction above. Using the smaller of the two PRESSES instead meant a man who was not
+    # pressing BACK got almost no friction applied to him, which is exactly the man sliding across
+    # his blocker's face: a defender flowing laterally toward the ball aims at the BALL, so his
+    # press into the blocker is small, so `min(pa, pb)` was small, so the hands he was supposedly
+    # fighting held nothing. A blocker's grip does not depend on his man pushing back.
+    grip = CONTACT_FRICTION * abs(ma * an - pa)
     ta = a.forceX * tx + a.forceY * ty
     tb = b.forceX * tx + b.forceY * ty
     at = (ta + tb) / (ma + mb)                   # what they would do if the hands held
@@ -3769,9 +3778,12 @@ CONTEST_RADIUS = 2.289             # close enough to bring him down
 TACKLE_QUALITY_FLOOR = 0.68      # a dive from behind with nothing left
 TACKLE_QUALITY_CEILING = 1.45    # squared up, set, in his path
 TACKLE_LEVERAGE_WEIGHT = 0.6     # where he is matters more than how much tick he had
-TACKLE_FLOOR = 0.06              # a FREE defender always has a puncher's chance
-BLOCKED_TACKLE_RELIEF = 0.94     # how far a fully handled man stops being a tackler
-BLOCKED_AT_EVEN = 0.864           # how handled a man is when the block is merely holding
+# ⚠️ `TACKLE_FLOOR`, `BLOCKED_TACKLE_RELIEF` AND `BLOCKED_AT_EVEN` ARE DELETED, and one number
+# replaces all three. They were three fitted answers to one physical question -- how much of a
+# tackler is left when a blocker has hold of him -- asked as a probability floor, a relief
+# multiplier and a centring point. The answer is an ARM: he can get one on the runner and he has
+# no body behind it. The puncher's chance needs no floor because the arm IS the puncher's chance.
+ARM_ONLY_TACKLE = 0.25           # share of a full tackle a man reduced to one arm delivers
 # ⚠️ `BREAK_YARDS_BOUGHT` AND `BREAK_SPEED_COST` ARE DELETED with them -- a flat 2.5-yard
 # teleport for the beaten tackler and a flat 5% off the carrier, both now paid by the impulse
 # the collision actually delivered.
@@ -3923,9 +3935,15 @@ def tackleOdds(tackler, carrier, impulse: float, slip: float, quality: float) ->
     the first named nothing at all and the second was a rating difference standing in for a
     contest. What is left is two MOMENTA and the two things momentum cannot see:
 
-        hold  = what his legs can drive  x  how squarely he arrived  x  how well he tackles
-                                          x  (1 + how much of the carrier's motion the hit took)
+        hold  = what his legs can drive  x  how much of his BODY is free to drive it
+                                         x  how SQUARELY he arrived  x  how well he tackles
+                                         x  (1 + how much of the carrier's motion the hit took)
         fight = what the carrier's legs can drive  x  how strong he is
+
+    ⚠️ THREE THINGS A SOLID TACKLE NEEDS (owner, 2026-09-11): *"the defender be square to the
+    runner, their body free to drive through the runner, and arms free to wrap them up."* Square
+    is `quality`; body-free and arms-free are `committed` below; the wrap is what the roll is
+    about. A man who has none of the first two still has an arm.
 
     Both are a mass times a burst -- the same quantity the block contest presses with -- so they
     are commensurable and the ratio needs no constant to say where parity is.
@@ -3957,7 +3975,16 @@ def tackleOdds(tackler, carrier, impulse: float, slip: float, quality: float) ->
     # fraction of the carrier's relative motion the hit actually took off him. Squared up it is
     # 1 and doubles the grip; a glancing brush-by is 0 and the grip stands on its own.
     hitShare = 0.0 if (impulse + slip) <= 0.0 else impulse / (impulse + slip)
-    hold = (tackler.mass * accelerationOf(tackler.agility, tackler.power)
+    # ⚠️ IS HIS BODY HIS OWN. A defender already driving into a blocker cannot also drive through
+    # the runner, and what he has left is an arm. At `free == 1` the whole body comes; at
+    # `free == 0` only `ARM_ONLY_TACKLE` of it does, and `fight` carries the carrier's power, so
+    # a strong runner goes through an arm tackle and a weak one does not. That is a GRADE rather
+    # than a gate, which is the correction: being blocked does not make a man absent from the
+    # gap, it makes him weak in it.
+    free = 1.0 - max(0.0, min(1.0, float(getattr(tackler, 'armsCommit', 0.0))
+                              if getattr(tackler, 'armsOn', '') not in ('', carrier.slot) else 0.0))
+    committed = free + ARM_ONLY_TACKLE * (1.0 - free)
+    hold = (tackler.mass * accelerationOf(tackler.agility, tackler.power) * committed
             * (float(tackler.tackling) / NEUTRAL_RATING) * quality * (1.0 + hitShare))
     fight = (carrier.mass * accelerationOf(carrier.agility, carrier.power)
              * (float(carrier.power) / NEUTRAL_RATING))
@@ -4013,25 +4040,13 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         if move is not None:
             rb.setSpeed(min(rb.topSpeed, rb.currentSpeed * burst))
             return (None, move, when)
-        blocked = False
-        # ⚠️ THE HIT LANDS WHETHER OR NOT THE HOLD DOES, and it is what makes a broken tackle
-        # cost something without `BREAK_SPEED_COST` saying so. He is slowed by the momentum the
-        # collision took off him -- a real quantity -- rather than by a flat 5%.
+        # ⚠️ BEING BLOCKED IS NOW PRICED IN `tackleOdds`, AS AN ARM RATHER THAN A RELIEF. This
+        # block used to re-derive the shed edge here and multiply the chance down by
+        # `BLOCKED_AT_EVEN` x `BLOCKED_TACKLE_RELIEF` -- a second copy of the block contest,
+        # living inside the tackle, answering a question the contact law already knows the answer
+        # to (`armsCommit`).
         impulse, slip = collide(a, rb)
         chance = tackleOdds(a, rb, impulse, slip, tackleQuality(a, rb, when))
-        if a.engagedWith is not None:
-            held = field.actors.get(a.engagedWith)
-            if held is not None:
-                edge = ((a.power + a.speed) / 2.0 - blockRating(held)
-                        + a.engagedTicks * RUN_BLOCK_DECAY_PER_TICK + a.blockRoll)
-                # ⚠️ BEING BLOCKED AT ALL IS MOST OF THE EFFECT, and centring this on 0.5
-                # said a man with a blocker on him is half a tackler -- so the four down
-                # linemen the carrier runs past each got a real shot at him and the league
-                # stuffed 63% of carries. A block that is merely HOLDING should very nearly
-                # remove him; the edge then modulates from there.
-                handled = max(0.0, min(1.0, BLOCKED_AT_EVEN - edge / (2.0 * SHED_ADVANTAGE)))
-                chance *= (1.0 - handled * BLOCKED_TACKLE_RELIEF)
-                blocked = True
         # ⚠️ THE PUNCHER'S-CHANCE FLOOR IS FOR A FREE DEFENDER, AND IT WAS RESCUING HELD ONES. It
         # is applied AFTER the relief multiplier, so however thoroughly a man was blocked he still
         # rolled 6% every attempt -- and with four linemen held on one carry that is a real
@@ -4040,8 +4055,7 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         # path. Measured, 58.9% of all tackles and **94.6% of tackles FOR LOSS** were made by a
         # defender with a blocker on him -- the same defect this engine already fixed once, and
         # the whole purpose of a block.
-        floor = 0.0 if blocked else TACKLE_FLOOR
-        if rng.random() < max(floor, min(0.97, chance)):
+        if rng.random() < min(0.97, chance):
             # ⚠️ BOTH MEN GO BACK TO THE MOMENT OF CONTACT, NOT JUST THE CARRIER. `closestApproach`
             # finds when DURING the tick the two were nearest, and only the carrier was being
             # rewound to it -- so the tackler kept the position he would have reached at the end
@@ -5398,8 +5412,7 @@ class ReadRun(Objective):
 # barely mattered; once blocked men MOVE it decides the run game.
 if BLOCK_AS_IMPEDIMENT:
     BLOCK_RELEASE_PAST_YARDS = 3.0
-    BLOCKED_TACKLE_RELIEF = 0.953
-    BLOCKED_AT_EVEN = 0.965
+    # (the fitted `BLOCKED_TACKLE_RELIEF` 0.953 / `BLOCKED_AT_EVEN` 0.965 went with the dials)
     SECOND_LEVEL_CUSHION = 7.486
     SECOND_LEVEL_HOLD = 6.0
     LAST_LINE_CUSHION = 12.628          # 14 beat the fitted 9.3 on TRAIN as well as on holdout
@@ -6158,7 +6171,7 @@ class FieldState:
                 into = pressingInto(m, dx / far, dy / far)
                 if into > bestInto:
                     best, bestInto = other.slot, into
-            m.armsOn = best
+            m.armsOn, m.armsCommit = best, bestInto
         for i in range(len(bodies)):
             a = bodies[i]
             for j in range(i + 1, len(bodies)):
