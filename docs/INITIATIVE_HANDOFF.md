@@ -3533,3 +3533,58 @@ and whether a blocked lineman should be making 94% of the tackles for loss at al
 ⚠️ **THIS IS NOT A LANDING.** ypc is 3.22 against 4.26 and was 4.87 before this push; it stays on
 `wip/tackle-as-collision`. What landed is a *mechanism* that is right for the first time, and a
 much sharper statement of what is left.
+
+---
+
+## 31. ⚠️ NO — BLOCKERS ARE NOT MOVING ANYBODY, AND HOLES ARE NOT OPENING. A CORRECTION.
+
+Owner's question, and the honest answer is no to both. ⚠️ **§30 CLAIMED "a block finally moves
+its man OUT of the hole". THAT WAS WRONG** — `press +0.10` is the instantaneous DIRECTION of the
+contact normal, and I reported a direction as if it were a result. The normal points the right
+way on average; the man still ends up closer to the hole than he started.
+
+### Displacement from where he lined up, against a control where blockers STAND STILL
+
+| | as built | blockers do nothing | difference |
+|---|---|---|---|
+| **PLAY-SIDE** defender, tick 3 | **−0.618 yd** | −0.692 yd | **0.074 yd** |
+| play-side, tick 4 | −0.973 | −1.065 | 0.092 |
+| backside, tick 3 | −0.304 | −0.687 | 0.383 |
+| backside, tick 4 | −1.124 | −2.186 | 1.062 |
+| ypc | 3.35 | 2.27 | — |
+
+*(negative = he moved TOWARD the gap. Positive would be driven out of it.)*
+
+⚠️ **AT THE POINT OF ATTACK, BLOCKING IS WORTH SEVEN HUNDREDTHS OF A YARD.** The play-side
+lineman ends up 0.6 yards nearer the hole than he started whether anybody blocks him or not.
+Everything blocking does is **backside** — it halves pursuit flow — which is why ypc is 3.35
+instead of 2.27 and why every internal metric improved while the yardage did not.
+
+### And the hole
+
+| clear corridor at the back's own y as he crosses the line | as built | blockers do nothing |
+|---|---|---|
+| p50 | 0.85 yd | 0.78 yd |
+| inside a defender's reach (0.88 yd) | **50.6%** | 55.9% |
+
+⚠️ **Blocking buys 0.07 yards of corridor and five percentage points of clearance.** No hole is
+being opened. The back threads the alignment's own window or he does not.
+
+⚠️ **THE CONTROL IS WHAT MAKES THIS TRUSTWORTHY**, and it is the rule from §28 applied: the probe
+moves (ypc 3.35 → 2.27, backside displacement 0.30 → 0.69), so its inability to find play-side
+displacement is a fact about the model and not about the instrument.
+
+### ⚠️ WHY: A BRACE IS ONE-DIMENSIONAL, AND BEING WALKED SIDEWAYS IS TANGENTIAL
+
+The contest resolves along the normal between two bodies. A defender flowing to the gap is moving
+**tangentially**, and the only thing opposing tangential motion is friction — which is INTERNAL
+to the pair, so it can stop them sliding across each other and can never stop the PAIR moving.
+The blocker follows his man and both arrive at the hole together.
+
+So a blocker has **no way to plant and refuse to be moved sideways.** `pressingInto` gives him a
+press along the normal and nothing else; his legs do not resist being walked laterally. That is a
+missing physical effect, not a tuning problem, and it is the same shape as the one the snap-count
+work just fixed: a quantity every body obviously has that the model never asks for.
+
+⚠️ **DO NOT REACH FOR `CONTACT_FRICTION`** — swept 0.4 → 3.0 after the `min(pa, pb)` bug was
+fixed, and the flow did not move (+0.97 → +0.96), for the structural reason above.
