@@ -3302,3 +3302,76 @@ Every link is measured, and only the last one is unbuilt:
 ⚠️ **AND THAT IS WHY ~20 SETTINGS OF THE TACKLE NEVER LANDED** (§24-§26). The tackle was being
 asked to fix a distribution whose shape is decided three steps upstream, before anybody is
 tackled at all.
+
+---
+
+## 28. LEVERAGE ON THE APPROACH — BUILT, AND THE INTERIOR LINE HAS NO APPROACH
+
+`RunBlock` is now **set, then strike**: `leverage()` shades his aim to the gap side of his man on
+the way to him (a body's width, `2 x BODY_RADIUS` — derived, not chosen), and the engaged aim
+drives him AWAY from the gap instead of at the ball. `blockSpot` gained an optional `shade` so the
+OBJECTIVE decides which side it wants and the intercept solver stays a pure "where will he be".
+
+⚠️ **AND IT IS INERT FOR THE FIVE MEN WHO MATTER.** Measured: **all five offensive linemen are
+engaged after ONE tick** (they start 1.0 yard apart against a 4.8-yard pairing radius), so an
+interior lineman has no approach in which to take a side. The leverage term only ever reaches the
+tight end and back climbing to the second level.
+
+⚠️ **AND THE FRONT IS ALIGNED HEAD-UP, SO NEITHER SIDE HAS LEVERAGE BY CONSTRUCTION.** `OL y` and
+`DL y` are the *same five numbers* (−4.5, −2.2, 0, 2.2, 4.5). Real fronts shade — a 1-technique on
+the centre's shoulder, a 3-technique on the guard's outside shoulder — and nothing here does.
+Shading the front into the gaps takes gap-side leverage **18% → 50%**, which confirms alignment is
+the lever for the interior; it also puts the linemen IN the gaps, and stuffs go to 51%.
+
+### Three drive directions, measured (700 carries each)
+
+| aim | ypc | stuffs | [0,2) | 4-6 | gapSide | front driven off the line |
+|---|---|---|---|---|---|---|
+| toward the ball (the live one) | 8.33 | 2.9% | 49.4% | 7.9% | 41.5% | +1.53 |
+| away from the gap | 4.62 | 39.7% | 31.4% | 6.1% | 20.4% | +0.74 |
+| away from the ball | 6.38 | 0.4% | 59.9% | 6.1% | 40.9% | +1.69 |
+| *real* | *4.26* | *18.0%* | *21.0%* | *17.0%* | — | — |
+
+⚠️ **NONE OF THEM LANDS, AND THEY FAIL THE SAME WAY**: `[0,2)` is 31-60% against a real 21% and
+the 4-6 band is 6-8% against 17% in every arm. The away-from-the-gap aim is 74° lateral, so the
+front is barely driven backward (+0.74 against +1.5-1.7 for the others) and everything dies at the
+line; the two that DO drive it back let the carrier through untouched instead. **The run
+distribution is still not solved.**
+
+### ⚠️ FOUR INSTRUMENTATION ARTIFACTS IN ONE SESSION — THE REAL LESSON
+
+Every one of these produced a confident number that was measuring something else. This is now the
+dominant risk on this branch, above any modelling question:
+
+1. **`runprobe.py`'s `touching` column read `getattr(FS, 'CONTACT_DISTANCE', 1.0)` after I deleted
+   that constant** — silently 1.0 against a true range of 1.35-1.75, reporting 12-19% where the
+   real figure is 85%. ⚠️ A `getattr` default keeps returning a number after its constant is gone.
+2. **`gapAim` does not exist**, so a probe's `try/except` fell back to the ball carrier's CURRENT
+   y — measuring leverage against a moving reference. The "room to run 0.0%" in §26-§27 is that
+   artifact; against the real gap it is 38-44%.
+3. **The daylight band (`abs(x - los) < 3.0`) empties as the pair is driven downfield**, so a drive
+   aim "improves daylight" by pushing the men measured out of the window.
+4. **`BASE_FRONT = Formation('base', dict(DEFENSE_ALIGNMENT))` snapshots at import**, so patching
+   `DEFENSE_ALIGNMENT` changed nothing — three alignment arms came back byte-identical. ⚠️ That
+   tell is the only reason it was caught; identical arms are evidence, which is the lesson
+   `test_running_clock.py` already records.
+
+⚠️ **SO: BEFORE TRUSTING ANY PROBE ON THIS BRANCH, PROVE IT CAN MOVE.** Run it against a change
+that MUST shift it and confirm it does. Three of the four above would have been caught in one
+minute by that check, and two of them reached the handoff as findings.
+
+### Where the run game stands
+
+The causal chain in §27 still holds, and §27's own "0.0% room" figure is corrected to 38-44% by
+artifact 2 above — so **the hole is not absent, it is too narrow and too late.** What is
+established:
+
+- leverage decides the direction of every block (a press acts along the line between bodies)
+- the interior line cannot take leverage: no approach, and head-up alignment
+- therefore interior leverage is an **alignment** question, not an objective one
+- and no drive direction fixes the distribution on its own
+
+⚠️ **The next thing to try is the one that has not been tried: give the interior line a real
+first step.** Either the pairing must not engage until a blocker has taken his side, or the front
+must align shaded so a side exists to take. Both are cheap; neither has been measured in
+combination with the leverage term.

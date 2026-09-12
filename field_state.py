@@ -1068,8 +1068,8 @@ def interceptSpot(a, mark, horizon=6.0):
     return (mark.x + mark.vxs * t, mark.y + mark.vys * t)
 
 
-def blockSpot(a, d, at):
-    """Where a blocker aims: where his man WILL be, not where he was.
+def blockSpot(a, d, at, shade: float = 0.0):
+    """Where a blocker aims: where his man WILL be, not where he was, shaded by `shade`.
 
     ⚠️ A BLOCKER AIMING AT A FROZEN SNAPSHOT IS BEATEN BY CONSTRUCTION. Targets are read off
     the start-of-tick positions, so a blocker who runs at his man's coordinates arrives where
@@ -1089,7 +1089,14 @@ def blockSpot(a, d, at):
     if not BLOCK_AS_IMPEDIMENT:
         return at(d.slot)                       # shipped path: unchanged, see the flag
     spot = interceptSpot(a, d)
-    return spot if spot is not None else at(d.slot)
+    if spot is None:
+        spot = at(d.slot)
+    # ⚠️ LEVERAGE IS A PROPERTY OF THE APPROACH AND THE SOLVER MAY NOT CHOOSE IT. Which side of
+    # his man a blocker wants is a question about the PLAY -- the gap the back is running to -- so
+    # the objective passes it in. `interceptSpot` answers where his man will be and nothing else;
+    # shading it in here would make a pass blocker and a run blocker take the same side of a
+    # rusher for two entirely different reasons.
+    return (spot[0], spot[1] + shade)
 
 
 def liveObjective(a):
@@ -4304,6 +4311,15 @@ class RunBlock(Objective):
     construction -- `moveToward` stops on arrival -- so the block never moves anybody and a
     dominant line reads identically to a beaten one. The aiming point is through him, away
     from the gap the back is running to, which is what a drive block IS.
+
+    ⚠️ AND IT IS TWO PHASES IN THIS ORDER: **SET, THEN STRIKE.** On the approach he shades to the
+    gap side of his man (`leverage`), because a press acts only along the line between two bodies
+    and that is the only way to end up able to move him AWAY from the hole. Once he is on him, he
+    drives. The other order cannot work -- leverage taken after contact measures backwards.
+
+    ⚠️ THIS IS DISPLACEMENT, AND PASS PROTECTION IS NOT (owner, 2026-09-11: *"pass blocking is
+    different, its protection, keep them away from the pocket and the QB"*). `PassBlock` stays
+    interposition and must not borrow any of this.
     """
     gapY: float = 0.0
     committed: Optional[str] = None
@@ -4313,6 +4329,20 @@ class RunBlock(Objective):
         if a.engagedWith:
             return 'drive'
         return 'climb' if unclaimedThreat(field, a) is not None else 'fire'
+
+    def leverage(self, y: float) -> float:
+        """Which way, and how far, he shades to get his body between his man and the hole.
+
+        ⚠️ A PRESS PUSHES ONLY ALONG THE LINE BETWEEN TWO BODIES, so where a blocker STANDS is the
+        only thing deciding which way he can move anybody. Measured before this existed, he was on
+        the gap side of his man on **29% of ticks** and drove him **INTO** the hole by 0.27 yards a
+        tick. No aiming point can fix a man standing on the wrong side.
+
+        ⚠️ IT IS A BODY'S WIDTH, NOT A TUNED SHADE. Getting your body across his face is exactly
+        `2 x BODY_RADIUS` of lateral offset; a number chosen by eye here would be the first fitted
+        constant in the blocking model.
+        """
+        return (-2.0 * BODY_RADIUS) if y >= self.gapY else (2.0 * BODY_RADIUS)
 
     def target(self, a, field, at):
         if self.laneY is None:
@@ -4331,8 +4361,14 @@ class RunBlock(Objective):
                 # arrival -- and returning his coordinates directly reintroduced the bug this
                 # class's own docstring warns about: measured, blockers left their lane to
                 # stand next to somebody and ypc fell 4.87 to 3.23.
-                away = 1.0 if free.y >= self.gapY else -1.0
-                return (free.x + DRIVE_YARDS_PER_TICK, free.y + away * GAP_WIDTH)
+                # ⚠️ THE SET, AND IT CANNOT BE DONE LATER. He shades to the GAP side of his man
+                # on the way to him, so that when he arrives the line between them points AWAY
+                # from the hole and his press can move him there. Shading an already-ENGAGED
+                # blocker measured leverage going backwards -- 29% -> 24% -> 21% -> 19% as the
+                # shade grew -- because crossing his man's face is exactly the lateral motion the
+                # normal constraint and friction exist to resist. He is held square by the thing
+                # that makes the block work, so the set happens while nobody is touching him.
+                return blockSpot(a, free, at, shade=self.leverage(free.y))
             return (field.los + 0.8, self.laneY)
         dx, dy = blockSpot(a, d, at)
         # ⚠️ HE BLOCKS THE PATH TO THE BALL, NOT A GAP (owner, 2026-09-07: *"they can just push
@@ -4345,15 +4381,18 @@ class RunBlock(Objective):
         # ⚠️ INTERPOSE, THEN PUSH. He puts himself between his man and the ball and drives
         # from there, which is both what a block IS and what keeps him in the way as his man
         # tries to get around it.
-        carrier = field.get(field.ballCarrier) if field.ballCarrier else None
-        if carrier is None or not BLOCK_AS_IMPEDIMENT:
-            away = 1.0 if dy >= self.gapY else -1.0
-            return (dx + DRIVE_YARDS_PER_TICK, dy + away * GAP_WIDTH)
-        vx, vy = carrier.x - dx, carrier.y - dy
-        n = _m.hypot(vx, vy)
-        if n < 1e-6:
-            return (dx + DRIVE_YARDS_PER_TICK, dy)
-        return (dx + vx / n * DRIVE_YARDS_PER_TICK, dy + vy / n * DRIVE_YARDS_PER_TICK)
+        # ⚠️ THE STRIKE: HE DRIVES HIS MAN OUT OF THE WAY (owner, 2026-09-11: *"a blockers intent
+        # is to MOVE the person they are blocking, they want to move them out of the way"*). This
+        # used to aim past the defender TOWARD THE CARRIER -- it drove his man AT the ball, which
+        # is the opposite of blocking him -- while the away-from-the-gap aim survived only on the
+        # dead `carrier is None` branch and the class docstring described THAT as if it were live.
+        #
+        # ⚠️ IT WAS REPLACED FOR A REASON THAT IS NO LONGER TRUE. The note read *"run blocks held
+        # 56% of ticks under the freeze and 33% once the defender could move"* -- so TARGETING was
+        # being used to hold two men together because the physics could not. `resolveContact`
+        # holds them now; measured with this aim restored, blocks hold **78%** of ticks.
+        away = 1.0 if dy >= self.gapY else -1.0
+        return (dx + DRIVE_YARDS_PER_TICK, dy + away * GAP_WIDTH)
 
 
 
