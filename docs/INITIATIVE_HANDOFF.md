@@ -3655,3 +3655,59 @@ So `CarryTheBall` should get a `pace` hook that times him to the mesh point, and
 `MESH_SPEED_KEPT` should go. ⚠️ **Do not simply raise it to 0.949 to land ypc** — that is the
 fitted value, it is the number the optimiser wanted for its own reasons, and picking it because
 it scores well is exactly the trap this branch exists to get out of.
+
+---
+
+## 33. ⚠️ THE PASS GAME HAS BEEN BROKEN SINCE THE FIRST COMMIT ON THIS BRANCH, AND I NEVER MEASURED IT
+
+The worst process failure of this initiative, found by accident while checking whether deleting
+`MESH_SPEED_KEPT` had touched the pass.
+
+| | sack % | pressure % | completion % | INT % | YAC |
+|---|---|---|---|---|---|
+| **`feature/honest-kinematics`** (reference) | **3.75** | **15.01** | **66.86** | **0.99** | **7.16** |
+| `2a258e4` the FIRST WIP commit | 0.20 | 7.40 | 36.51 | 6.72 | 24.44 |
+| `b1ba021` round 2 | 0.10 | 7.05 | 39.35 | 7.32 | 21.62 |
+| `7220965` the owner's tackle model | 0.30 | 7.80 | 41.67 | 7.33 | 23.58 |
+| `2561512` one pair of arms | 0.05 | 7.50 | 36.77 | 7.46 | 20.71 |
+| `55fa6db` snap-count advantage | **0.00** | **1.70** | **35.97** | 7.25 | 22.20 |
+
+⚠️ **IT WAS ALREADY BROKEN AT `2a258e4`** — the commit parked at the end of the first tackle
+session. §24 recorded that commit's RUN bands in detail and **never ran the pass harness on it**,
+and nothing since did either. **Nine commits and two sessions of work sit on top of a pass game
+that produces no sacks, 7% pressure and 36% completions.**
+
+### ⚠️ WHY IT WENT UNSEEN, WHICH IS THE LESSON
+
+`realrun_check.py` runs BOTH phases in one invocation — §16 records that as a convenience — and I
+stopped using it. Every measurement from §25 onward was the fast run-only probe (`runprobe.py`,
+40 seconds against 4.5 minutes), because the run was what was being worked on. **The speed of the
+instrument chose the scope of the measurement**, and the half that was not being worked on was
+silently free to rot.
+
+⚠️ **THE RULE: A CHANGE TO SHARED PHYSICS IS NEVER A RUN CHANGE OR A PASS CHANGE.** `resolveContact`,
+`collide`, `reachBetween`, `pressingInto` and the snap reaction are all shared by both phases.
+Run the full harness at every commit that touches them, however slow it is; the fast probe is for
+iterating between commits, not for deciding one.
+
+### What is known about the cause
+
+Not yet localized below the commit. The shape says the front, not the catch: **pressure halves
+(15.01 → 7.40) and sacks essentially vanish**, so the quarterback is never hurried, holds the
+ball, and the patience fallthrough turns throws into throwaways — which is what drags completion
+percentage down without anybody touching the catch model. YAC trebling (7.16 → 24.44) is the
+tackle rewrite reaching receivers, which is expected and separate.
+
+⚠️ **`2a258e4` IS WHERE TO LOOK, AND THE CANDIDATE IS `reachBetween`.** That commit extracted it
+"so the contact range has one definition" — a refactor, and the only thing in it that touches
+BLOCKING rather than tackling. If the extraction changed what reach an engaged pair gets, pass
+protection got stronger and the rush stopped arriving. Bisect inside the commit before assuming.
+
+### Where this leaves the branch
+
+- `feature/honest-kinematics` is untouched and its pass game is intact (sack 3.75 / pressure 15.01
+  / completion 66.86). **Nothing from the WIP branch should be merged until this is found.**
+- The RUN findings on WIP stand — they are run-only measurements and the run harness is unaffected
+  by the pass break — but the branch as a whole is not viable.
+- ⚠️ **Do not "fix" it by reverting the tackle work.** The bands above localize it to one commit;
+  find the line.
