@@ -3711,3 +3711,59 @@ protection got stronger and the rush stopped arriving. Bisect inside the commit 
   by the pass break — but the branch as a whole is not viable.
 - ⚠️ **Do not "fix" it by reverting the tackle work.** The bands above localize it to one commit;
   find the line.
+
+---
+
+## 34. THE PASS REGRESSION, FOUND AND FIXED — IT WAS A REVERTED EXPERIMENT THAT LEAKED IN
+
+`_resolveContacts` was handing the one contact law **every pair of bodies on the field**. §23
+measured exactly that widening and **reverted it on `feature/honest-kinematics`**; the first
+commit on this branch carried the widened loop in regardless, and §33 explains why nobody saw it
+for nine commits. Restoring engaged-pairs-only is the whole fix.
+
+⚠️ **THE DIAGNOSIS WAS THE CHEAP PART, AND IT CAME FROM READING THE DIFF RATHER THAN THE CODE.**
+Four bisect runs localized it to one commit; one `git diff` of that commit against its parent,
+with comments stripped, put the widened loop on screen in a dozen lines. **Diff the commit the
+bisect names before theorising about the code it contains.**
+
+### Both phases, full harness, 18,000 plays and 3,000 carries
+
+| | broken | **fixed** | `feature` reference | target |
+|---|---|---|---|---|
+| sack % | 0.02 | **1.90** | 3.75 | 7.0 |
+| pressure % | 2.34 | **10.84** | 15.01 | 35.0 |
+| press → sack | 0.95 | **17.53** | 24.99 | 20.0 |
+| **completion %** | 38.51 | **64.46** | 66.86 | **65.0** |
+| **INT % of att** | 8.01 | **2.10** | 0.99 | **2.3** |
+| YAC mean | 22.86 | 18.20 | 7.16 | 4.7 |
+| yds / completion | 34.49 | 32.28 | 21.96 | 11.2 |
+| ypc | — | **4.00** | 3.97 | **4.26** |
+| stuffs | — | 37.1% | 17.3% | 18.0% |
+| 4-6 band | — | 6.9% | 8.9% | 17.0% |
+| p50 / p90 | — | 0.7 / 5.8 | 1.6 / 9.8 | 3.0 / 10.0 |
+
+⚠️ **COMPLETION AND INTERCEPTIONS ARE THE BEST THIS BRANCH HAS PRODUCED, and better than the
+reference against target** — 64.46 against a 65.0 target, and **2.10 against 2.3 where the
+reference managed 0.99.** The new tackle model and the honest pass rush earn that; it is the
+first sign any of this work helps the pass.
+
+⚠️ **AND ypc 4.00 IS THE CLOSEST TO REAL (4.26) THE BRANCH HAS EVER BEEN** — but on a badly
+left-shifted distribution (stuffs 37.1% against 18%, p50 0.7 against 3.0), so it is the right
+mean over the wrong shape and must not be read as landing.
+
+⚠️ **ONE NUMBER WORTH KEEPING: the back's depth variance at the decisive tick went 0.76 → 1.32**
+(sd, turn 3, 3,000 carries). That is the first time anything on this branch widened it, and a
+distribution is what it has been missing — see the §1 argument that a clairvoyant defence cannot
+produce one.
+
+### The two residuals, both the tackle reaching the pass game
+
+1. **YAC 18.20 against a reference 7.16** and yards/completion 32.28 against 21.96. A receiver
+   with the ball is not being brought down — the same "nobody tackles the carrier" hole the run
+   has, now visible on the other phase. It is the single worst number on the page.
+2. **Sacks and pressure sit below the reference** (1.90 vs 3.75, 10.84 vs 15.01) and the rusher
+   tercile spread narrowed to 2.03x from 2.41x. The snap-count reaction, the arms rule and the
+   grip all touch the front; none has been measured on the pass individually.
+
+⚠️ **BOTH ARE NOW MEASURABLE AND NEITHER IS A MYSTERY.** The branch is viable again: it is no
+longer a run-only experiment sitting on a broken pass game.
