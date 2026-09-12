@@ -1661,6 +1661,9 @@ class Actor:
     # `moveToward`'s integrator. Pound-yards per second squared; see `massOf` on the unit.
     forceX: float = 0.0
     forceY: float = 0.0
+    # where he is currently driving, as a unit vector -- see `pressingInto`
+    aimx: float = 0.0
+    aimy: float = 0.0
     # what `moveToward(defer=True)` worked out and `stride()` still has to spend
     _pending: Optional[tuple] = None
 
@@ -1850,6 +1853,7 @@ class Actor:
                 # side be too strong (§14.1's owner sentence) rather than one side spending the
                 # other's clock.
                 self.applyForce(dvx / seconds * self.mass, dvy / seconds * self.mass)
+            self.aimx, self.aimy = ux, uy
             self._pending = (seconds, cap, ux, uy, d, arrive)
             if defer:
                 return 0.0                    # `stride()` finishes him once contact is resolved
@@ -3247,11 +3251,13 @@ def pressingInto(m, nx: float, ny: float) -> float:
     standing where he wants to be), so its DIRECTION is whatever rounding leaves behind. His
     target is what says where he is driving. §14.1c allows exactly this: role decides where a
     man is trying to go, and nothing else.
+
+    ⚠️ IT READS `aimx`/`aimy`, NOT `_pending`. `_pending` is consumed by `stride()` and gone, so
+    anything asking this question AFTER movement -- `contestCarrier` runs on `onStep`, at the end
+    of the slice -- would silently read zero and conclude that nobody on the field is reaching
+    for anybody. A man's intent outlives the step that acted on it.
     """
-    pend = getattr(m, '_pending', None)
-    if pend is None:
-        return 0.0                               # nowhere to be, so nothing to drive into
-    return max(0.0, nx * pend[2] + ny * pend[3])
+    return max(0.0, nx * float(getattr(m, 'aimx', 0.0)) + ny * float(getattr(m, 'aimy', 0.0)))
 
 
 def reachBetween(a, b, nx=None, ny=None, intoB=None, intoA=None) -> float:
@@ -3900,11 +3906,12 @@ def tackleOdds(tackler, carrier, impulse: float, slip: float, quality: float) ->
     the first named nothing at all and the second was a rating difference standing in for a
     contest. What is left is two MOMENTA and the two things momentum cannot see:
 
-        hold  = the impulse he delivered   x  how squarely he arrived  x  how well he tackles
-        fight = the momentum still sliding ACROSS him  x  how strong he is
+        hold  = what his legs can drive  x  how squarely he arrived  x  how well he tackles
+                                          x  (1 + how much of the carrier's motion the hit took)
+        fight = what the carrier's legs can drive  x  how strong he is
 
-    Both are a reduced mass times a RELATIVE speed, so they are the same kind of quantity --
-    which is what lets the ratio stand on its own.
+    Both are a mass times a burst -- the same quantity the block contest presses with -- so they
+    are commensurable and the ratio needs no constant to say where parity is.
 
     ⚠️ A RATIO, NOT A DIFFERENCE, and that is what removes the additive constant. Both sides are
     mass x velocity, so they are commensurable, the form is dimensionless, it is bounded in
@@ -3918,8 +3925,25 @@ def tackleOdds(tackler, carrier, impulse: float, slip: float, quality: float) ->
     back who has changed the angle makes `tackleQuality` worse for the man arriving. Power is
     what fights out of a hold, and that is the only thing this asks it.
     """
-    hold = impulse * quality * (float(tackler.tackling) / NEUTRAL_RATING)
-    fight = slip * (float(carrier.power) / NEUTRAL_RATING)
+    # ⚠️ A GRIP EXISTS WHETHER OR NOT THERE WAS A COLLISION, and building the odds on the
+    # impulse ALONE said otherwise. Measured, **30% of tackle attempts have no closing speed at
+    # all** -- a defender running alongside the carrier is not hitting him, he is escorting him
+    # -- and a pure-collision model gives every one of those a chance of exactly zero. So a
+    # chase-down was impossible by construction, and 19% of carries were never brought down:
+    # ypc 19.20 on a MEDIAN of 2.8 yards, i.e. the centre of the distribution was the best this
+    # branch has measured and the tail was a touchdown.
+    #
+    # ⚠️ SO THE CONTEST IS BETWEEN TWO FORCES, AND THE COLLISION SCALES IT. Both sides are
+    # `mass x burst` -- what each man's legs can put into the ground, the same quantity the block
+    # contest uses -- so they are commensurable and parity needs no constant to say where it is.
+    # `hitShare` is the collision's contribution, and it is DIMENSIONLESS by construction: the
+    # fraction of the carrier's relative motion the hit actually took off him. Squared up it is
+    # 1 and doubles the grip; a glancing brush-by is 0 and the grip stands on its own.
+    hitShare = 0.0 if (impulse + slip) <= 0.0 else impulse / (impulse + slip)
+    hold = (tackler.mass * accelerationOf(tackler.agility, tackler.power)
+            * (float(tackler.tackling) / NEUTRAL_RATING) * quality * (1.0 + hitShare))
+    fight = (carrier.mass * accelerationOf(carrier.agility, carrier.power)
+             * (float(carrier.power) / NEUTRAL_RATING))
     total = hold + fight
     return 0.0 if total <= 0.0 else hold / total
 
@@ -3952,8 +3976,15 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
     for slot, a in field.actors.items():
         if a.side != DEFENSE:
             continue
+        # ⚠️ ONE CONTACT RANGE, AND `CONTEST_RADIUS` IS DELETED. It was 2.289 yards -- a fitted
+        # number for "close enough to bring him down" -- while the contact law reaches a body
+        # plus the arms on it (~1.75 at neutral). Two ranges for one event, and the wider one
+        # was letting a defender roll a tackle from outside arm's length: measured, the pair was
+        # **1.85 yards apart at the median** at the moment of the attempt, with their relative
+        # motion mostly SIDEWAYS. Those are not collisions, they are near misses, and pricing
+        # them as collisions is what measured the new tackle at ypc 7.37.
         near, when = closestApproach(rbWas, rb.pos, before.get(slot, a.pos), a.pos)
-        if near > CONTEST_RADIUS:
+        if near > reachBetween(a, rb):
             attempted.discard(slot)          # he is off the ball; a fresh approach is a fresh shot
             continue
         if slot in attempted:
