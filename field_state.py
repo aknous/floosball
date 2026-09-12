@@ -1664,6 +1664,11 @@ class Actor:
     # where he is currently driving, as a unit vector -- see `pressingInto`
     aimx: float = 0.0
     aimy: float = 0.0
+    # ⚠️ WHOSE BODY HIS HANDS ARE ON. One pair of arms, one man -- see `reachBetween`. Derived
+    # fresh every slice from the geometry, never assigned, so it is an observation about contact
+    # rather than an input to it (§14.1d's fallback for `engagedWith`, arrived at from the
+    # other side).
+    armsOn: str = ''
     # what `moveToward(defer=True)` worked out and `stride()` still has to spend
     _pending: Optional[tuple] = None
 
@@ -3267,6 +3272,17 @@ def reachBetween(a, b, nx=None, ny=None, intoB=None, intoA=None) -> float:
     at arm's length; a man running past you has his arms running too, and his torso is the only
     place he is in your way. Reading the full reach for both would make two men jogging past
     each other at 1.75 yards a collision.
+
+    ⚠️ AND A MAN HAS ONE PAIR OF ARMS (`armsOn`). A lineman two-hand-fighting a guard cannot also
+    wrap a back going by; he is a BODY in the way, not a tackler. Without this the front is a
+    wall with no hole in it ARITHMETICALLY: the linemen align 2.2 yards apart, a carrier needs
+    `2 x (BODY_RADIUS + arms)` = **2.75 yards** of clearance between two centres to pass without
+    entering somebody's reach, and 2.2 < 2.75. So every gap was covered from both sides and the
+    back could not get through one without being reachable.
+    ⚠️ MEASURED, THAT IS EXACTLY WHAT WAS HAPPENING: **97% of all tackles for loss were made by
+    a BLOCKED defensive lineman**, and 56% of the 0-2 yard band. This engine has fixed that
+    defect once before -- the note on `TACKLE_FLOOR` records 94.6% -- and it came back by a new
+    route, as geometry rather than as a probability floor.
     """
     if nx is None:
         dx, dy = b.x - a.x, b.y - a.y
@@ -3276,8 +3292,9 @@ def reachBetween(a, b, nx=None, ny=None, intoB=None, intoA=None) -> float:
         nx, ny = dx / d, dy / d
     if intoB is None:
         intoB, intoA = pressingInto(a, nx, ny), pressingInto(b, -nx, -ny)
-    return (2.0 * BODY_RADIUS + armsOf(getattr(a, 'reach', 80.0)) * intoB
-            + armsOf(getattr(b, 'reach', 80.0)) * intoA)
+    aArms = armsOf(getattr(a, 'reach', 80.0)) * intoB if a.armsOn in ('', b.slot) else 0.0
+    bArms = armsOf(getattr(b, 'reach', 80.0)) * intoA if b.armsOn in ('', a.slot) else 0.0
+    return 2.0 * BODY_RADIUS + aArms + bArms
 
 
 def resolveContact(a, b) -> None:
@@ -6121,6 +6138,27 @@ class FieldState:
         """
         carrier = self.ballCarrier
         bodies = list(self.actors.values())
+        # ⚠️ WHOSE ARMS ARE ON WHOM, DERIVED AND NOT ASSIGNED. Each man commits his hands to the
+        # one body he is driving into hardest and within reach of; everyone else gets his torso.
+        # It is recomputed from scratch every slice, so a man who comes off a block has his
+        # hands back the moment the geometry says so -- which is what makes this an observation
+        # about contact rather than a second `engagedWith`.
+        for m in bodies:
+            m.armsOn = ''
+        for m in bodies:
+            best, bestInto = '', 0.0
+            arms = armsOf(getattr(m, 'reach', 80.0))
+            for other in bodies:
+                if other is m:
+                    continue
+                dx, dy = other.x - m.x, other.y - m.y
+                far = (dx * dx + dy * dy) ** 0.5
+                if far < 1e-9 or far > 2.0 * BODY_RADIUS + arms:
+                    continue
+                into = pressingInto(m, dx / far, dy / far)
+                if into > bestInto:
+                    best, bestInto = other.slot, into
+            m.armsOn = best
         for i in range(len(bodies)):
             a = bodies[i]
             for j in range(i + 1, len(bodies)):

@@ -3025,3 +3025,106 @@ most defenders had no recorded hit at all. **Two ranges and two moments for one 
 ⚠️ **DO NOT re-fit `BLOCKED_TACKLE_RELIEF` to rescue a form.** It is one of the constants §14.3
 expects to delete, and every setting of it was measured above — it is not a free parameter that
 happens to be untuned, it is a symptom of the block not yet keeping a held man off the ball.
+
+---
+
+## 25. ⚠️ THE FRONT HAD NO HOLE IN IT, ARITHMETICALLY — AND 97% OF TACKLES FOR LOSS WERE MADE BY BLOCKED LINEMEN
+
+The tackle session's real finding, and it is not about the tackle. Still on
+**`wip/tackle-as-collision`**; `feature/honest-kinematics` is untouched.
+
+### What four dead hypotheses bought
+
+All killed by measurement, in order, and each one narrowed it:
+
+| hypothesis | result |
+|---|---|
+| the angle is double-counted, so drop `tackleQuality`'s leverage half | **dead** — ypc 7.37 → 8.46, worse |
+| the gate is too wide, so use arm's reach instead of `CONTEST_RADIUS` | **dead as a fix** — ypc 20.17, stuffs 0.5%. It IS a real two-range defect; it is not the binding one |
+| defenders never reach the carrier | **dead** — somebody gets inside arm's reach on 97% of carries |
+| the blocker does not mirror his man, so the hole shuts | **dead alone** — mirroring moved lateral flow 1.56 → 1.48 and the 4-6 band 8.4% → 10.2% |
+
+⚠️ **AND ONE OF MY OWN MEASUREMENTS WAS LYING TO ME FOR THE WHOLE SESSION.** `runprobe.py`'s
+`touching` column compares against `FS.CONTACT_DISTANCE`, a constant I deleted — so it silently
+fell back to 1.0 while the real range is `reachBetween` (1.35-1.75), and every "touching 12-19%"
+reading in this session's run probes was measuring the wrong bar. Instrumented properly, **85%
+of engaged pair-slices are inside the contact law's reach.** The contact was working the whole
+time. ⚠️ A probe that reads a constant by `getattr(..., default)` keeps returning a number after
+the constant is gone.
+
+### ⚠️ THE HISTOGRAM IS WHAT FOUND IT, AND PERCENTILES HAD BEEN HIDING IT
+
+| yards | sim | real |
+|---|---|---|
+| ≤ -1 | **1.3%** | 8.0% |
+| [0,2) | **57.3%** | 21.0% |
+| 4-6 | 8.4% | 17.0% |
+| 10-19 | **0.7%** | 12.0% |
+| 20+ | 2.6% | 2.5% |
+
+Three stages of blocking work had been read through `ypc / stuffs / p50 / p90`, and ypc 3.89
+against a real 4.26 looks close. The histogram says the sim piles **57% of carries into the
+first two yards** and has **almost nothing between 10 and 19**. ⚠️ **Plot the distribution, do
+not sample it** — `stuffs 17.6%` (a `y <= 0` count) looked healthy and was hiding both.
+
+### ⚠️ AND THE CAUSE IS GEOMETRY, NOT ODDS
+
+Asking *who* ends each carry, which I had not done:
+
+> **Of every carry that LOSES yardage, 97% is tackled by a BLOCKED defensive lineman.** 56% of
+> the 0-2 yard band likewise.
+
+⚠️ **THIS ENGINE HAS FIXED THAT EXACT DEFECT ONCE BEFORE** — the note on `TACKLE_FLOOR` records
+*"58.9% of all tackles and 94.6% of tackles FOR LOSS were made by a defender with a blocker on
+him"* — and it came back **by a new route**: as geometry rather than as a probability floor, so
+the old guard (`BLOCKED_TACKLE_RELIEF`) never saw it.
+
+**The front has no hole in it, and the arithmetic is three lines:**
+
+- the five linemen align **2.2 yards** apart (`DEFENSE_ALIGNMENT`)
+- a carrier needs `2 × (BODY_RADIUS + arms)` = **2.75 yards** between two centres to pass
+  without entering somebody's reach
+- 2.2 < 2.75, so **every gap is covered from both sides and no hole can fit**
+
+So the back could not get through the front without being reachable by a man who was already
+blocked — and the branch's healthy-looking 17.6% stuff rate was that, not run defense.
+
+### The fix, and what it does: ONE PAIR OF ARMS
+
+`Actor.armsOn` — whose body his hands are on. A man commits his arms to the one body he is
+driving into hardest and within reach of; **for everybody else he is a BODY IN THE WAY, not a
+tackler.** A lineman two-hand-fighting a guard cannot also wrap a back going by.
+
+⚠️ **DERIVED EVERY SLICE FROM THE GEOMETRY, NEVER ASSIGNED.** That is §14.1d's fallback for
+`engagedWith` arrived at from the other side: it is an observation about contact rather than an
+input to it, so a man who comes off a block has his hands back the moment the geometry says so.
+
+**Measured (1,200 carries), with the new tackle and a mirroring blocker:**
+
+| | before | **arms rule** | real |
+|---|---|---|---|
+| [0,2) | 40.9% | **21.9%** | **21.0%** |
+| 4-6 | 8.4% | **15.7%** | **17.0%** |
+| p50 | 1.6 | **3.5** | **3.0** |
+| stuffs | 17.6% | **0.1%** | 18.0% |
+| 10-19 | 0.7% | 2.2% | 12.0% |
+| p90 | 6.6 | **75.0** | 10.0 |
+
+⚠️ **THE MIDDLE OF THE DISTRIBUTION IS RIGHT FOR THE FIRST TIME ON THIS BRANCH** — and both
+tails are now wrong, which is a different and better problem to have. It is NOT shippable.
+
+### The two remaining holes, named
+
+**1. NOTHING HAPPENS BEHIND THE LINE (stuffs 0.1% against 18%).** With his arms busy a blocked
+lineman cannot make the tackle, and nothing replaces him: real stuffs come from **penetration** —
+a lineman who BEATS his block and arrives in the backfield free. Shed linemen can tackle under
+this rule (they appear in the split), there is just almost no penetration to convert. ⚠️ That is
+the shed, which is stage 6, and it is now the thing gating the run's left tail.
+
+**2. 23.4% OF CARRIES GO 7+ YARDS AND 40% OF THOSE ARE NEVER TACKLED AT ALL.** The secondary
+cannot run anybody down, which is why p90 is 75 (a touchdown) rather than 10. Pursuit — the
+angle a chasing defender takes — is the third direction §24 named and has not been touched.
+
+⚠️ **Do not attack these by re-weighting the tackle.** Fifteen arms of tackle-odds measurement
+are recorded in §24 and above; none of them moved the histogram's shape. The shape came from one
+geometric rule.
