@@ -4194,7 +4194,12 @@ MESH_DEPTH = 2.2                 # how far behind the line the handoff happens
 # ⚠️ RE-DERIVED AT THREE SLICES. The multiplier is not "how gathered is he" but "how gathered
 # given how fast he can get going again", and finer sampling costs him ground while
 # re-accelerating -- so the same number is a stiffer penalty than it was tuned to be.
-MESH_SPEED_KEPT = 0.433           # a back takes the ball gathered, not at a sprint
+# ⚠️ `MESH_SPEED_KEPT` IS DELETED. It multiplied 57% off the carrier's speed at the handoff --
+# measured, he crossed the line at 2.0s at **22% of his top speed** against a real 1.3-1.8s at
+# 80-90%, and it was worth about three yards of ypc. It stood in for a real constraint (he cannot
+# reach the mesh before the quarterback does), and that constraint is a DEADLINE: it belongs in
+# `CarryTheBall.pace`, not in a multiplier applied after the fact. ⚠️ The fitter wanted 0.949 for
+# it -- essentially no loss -- against a 0.433 chosen by hand. That disagreement was the tell.
 BLOCK_PAIR_SHARE = 0.7           # how much of the push the blocker gives up too
 RUN_LINE_TICKS = 6               # ticks of line phase before the open field takes over
 RUN_THROUGH_YARDS = 3.0          # past the line of scrimmage counts as through it
@@ -4911,6 +4916,38 @@ class CarryTheBall(Objective):
         bold = max(0.0, min(1.0, (float(getattr(a, 'creativity', 80.0)) - 60.0) / 40.0))
         return 'cutback' if gain >= CUTBACK_DAYLIGHT_EDGE * (1.6 - 0.6 * bold) else ''
 
+    def arrive(self, a, field) -> bool:
+        """He TIMES the mesh point and RUNS THROUGH everything after it.
+
+        ⚠️ THE TWO HALVES ARE OPPOSITE AND BOTH MATTER. Before the handoff the mesh is a landmark
+        he has to be at when the ball is -- that is `arrive=True`, and it is what lets `pace`
+        throttle him. After it every aiming point is a place he is running THROUGH, and stopping
+        on one is the trap `moveToward`'s docstring says has been rediscovered three times.
+        ⚠️ Measured, that second half ALONE is inert (the speed profile is 34/32/22 either way).
+        It is here because it is true, not because it moves a number -- and saying so stops it
+        being rediscovered a fourth time.
+        """
+        return field.tick < self.meshTicks
+
+    def pace(self, a, field):
+        """How long he has to reach the mesh. He cannot get there before the ball does.
+
+        ⚠️ THIS REPLACES `MESH_SPEED_KEPT`, AND THE DIFFERENCE IS A DEADLINE AGAINST A
+        MULTIPLIER. The old model let him accelerate flat out at the landmark and then cut 57%
+        off his speed for arriving -- so the fastest thing he did all play was thrown away, and
+        he crossed the line at 22% of top speed. He is not gathering, he is WAITING FOR THE
+        QUARTERBACK: the exchange happens when the quarterback has turned, and no amount of leg
+        speed moves that moment. So he throttles to the pace that puts him there on time and
+        arrives STILL MOVING.
+
+        ⚠️ IT IS THE SAME HOOK, FOR THE SAME REASON, AS THE RECEIVER'S. `pace` exists because a
+        receiver "braked to a stop and caught the ball standing still". This is that failure one
+        position over, and it had a constant bolted on instead of the hook.
+        """
+        if field.tick >= self.meshTicks:
+            return None
+        return max(1e-3, (self.meshTicks - field.tick) * _field.ROUND_SECONDS)
+
     def target(self, a, field, at):
         # ⚠️ THE HANDOFF COSTS A BEAT, AND WITHOUT IT THE BACK TELEPORTS THROUGH THE FRONT.
         # Measured from the snap: tick 1 carried him to x=-1.28 and tick 2 to x=+4.70 --
@@ -4927,15 +4964,7 @@ class CarryTheBall(Objective):
         # for him are the ones deciding whether he gets through.
         if field.tick < self.meshTicks:
             return (field.los - MESH_DEPTH, a.y + (GAPS.get(self.gap, 0.0) - a.y) * 0.25)
-        if not self.tookIt:
-            # ⚠️ HE TAKES THE BALL UNDER CONTROL, NOT AT A SPRINT. Arriving at the mesh with
-            # full momentum meant the next tick was still six yards and he cleared the front
-            # anyway -- the beat was spent and bought nothing. A back at the mesh point is
-            # gathering; the burst comes AFTER the ball is in his hands, which is what makes
-            # the run at the hole an acceleration and puts him at the line rather than
-            # through it.
-            a.scaleSpeed(MESH_SPEED_KEPT)
-            self.tookIt = True
+        self.tookIt = True
         # ⚠️ HE READS ONCE AND COMMITS. Re-reading every tick is not a read, it is a drift:
         # each tick moved him one gap, so over two read ticks a called B-right run came out
         # at C-LEFT, three gaps away and on the other side of the center. A back presses,
