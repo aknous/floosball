@@ -3588,3 +3588,70 @@ work just fixed: a quantity every body obviously has that the model never asks f
 
 ⚠️ **DO NOT REACH FOR `CONTACT_FRICTION`** — swept 0.4 → 3.0 after the `min(pa, pb)` bug was
 fixed, and the flow did not move (+0.97 → +0.96), for the structural reason above.
+
+---
+
+## 32. ⚠️ YES — RUNS DEVELOP FAR TOO SLOWLY, AND THE HANDOFF COSTS 57% OF HIS SPEED
+
+Owner, 2026-09-12: *"typical run plays are the runner immediately starting to the line at the
+snap and hitting it quick."* He is right, and the mechanism is specific.
+
+### Measured, 500 carries
+
+| tick | time | depth | **speed** | still off the aiming point |
+|---|---|---|---|---|
+| 1 | 0.75s | −3.20 | **34%** | 3.71 yd |
+| 2 | 1.50s | −1.30 | **32%** | 2.61 yd |
+| 3 | 2.25s | +0.78 | **22%** | 1.85 yd |
+| 4 | 3.00s | +3.22 | 31% | 1.74 yd |
+
+He crosses the line at about **2.0 seconds at 22% of his top speed** (1.8 yd/s of a possible
+8.40). Real: the line at 1.3-1.8s at 80-90%.
+
+### ⚠️ NOTHING IS CAPPING HIM — IT IS WHAT GETS SUBTRACTED
+
+Instrumented inside the carrier's own mover, per slice: `facingCap` **0.98**, `arriveCap` 0.92,
+drag share **1.00** at the median, `turnDebt` **0.00**. Every ceiling is open. Two hypotheses
+died on the way to that:
+
+- **traffic and contact** — with every defender FROZEN at his alignment he is still at 34 / 38 /
+  39%, so it is not the defence (ypc goes 3.37 → 25.18 and the speed barely moves).
+- **the `arrive` clamp** — `CarryTheBall` has no `arrive` hook so it defaults to True, which is
+  the documented braking trap. Forcing it False changed the profile **not at all** (34/32/22
+  either way). Worth knowing, since it looked like a certainty.
+
+### ⚠️ THE CAUSE: `MESH_SPEED_KEPT = 0.433`
+
+`CarryTheBall.target` calls `a.scaleSpeed(MESH_SPEED_KEPT)` at the handoff — **he loses 57% of
+his speed taking the ball** — commented *"a back takes the ball gathered, not at a sprint"*. He
+then has roughly one tick of clean acceleration before he is into contact, which is why he never
+gets above 40%.
+
+⚠️ **AND THE FITTER DISAGREED WITH IT.** The fitted-constants block records `MESH_SPEED_KEPT
+0.949` — essentially no loss — against a shipped 0.433 chosen by hand.
+
+Measured sensitivity (700 carries):
+
+| `MESH_SPEED_KEPT` | ypc | stuffs | [0,2) | 10-19 | p90 | crosses at |
+|---|---|---|---|---|---|---|
+| 0.433 (shipped) | 3.22 | 22.1% | 58.1% | 0.3% | 3.6 | +0.76 @ 21% |
+| 0.70 | 4.86 | 23.7% | 45.1% | 2.9% | 7.6 | +1.40 @ 29% |
+| 0.85 | 4.91 | 22.3% | 45.7% | 2.9% | 7.9 | +1.70 @ 30% |
+| 0.949 (the fit) | 6.16 | 18.6% | 41.1% | 4.0% | 9.8 | +1.97 @ 33% |
+| *real* | *4.26* | *18.0%* | *21.0%* | *12.0%* | *10.0* | — |
+
+⚠️ **It is worth about three yards of ypc — the largest single lever found in this
+investigation**, and `GAP_READ_TICKS` is not a factor (2 → 1 moves ypc 4.91 → 4.86).
+
+### ⚠️ THE FIX SHOULD DELETE THE CONSTANT, NOT RETUNE IT
+
+A back does not lose half his speed because of a multiplier; he is **matching the quarterback's
+timing** — he cannot arrive at the mesh before the ball does. That is a PACING problem, and the
+mover already solves it for receivers: `pace` exists precisely so a man "throttles to the speed
+that puts him there ON TIME and arrives still moving", and it was built because a receiver
+"braked to a stop and caught the ball standing still" — the same failure, one position over.
+
+So `CarryTheBall` should get a `pace` hook that times him to the mesh point, and
+`MESH_SPEED_KEPT` should go. ⚠️ **Do not simply raise it to 0.949 to land ypc** — that is the
+fitted value, it is the number the optimiser wanted for its own reasons, and picking it because
+it scores well is exactly the trap this branch exists to get out of.
