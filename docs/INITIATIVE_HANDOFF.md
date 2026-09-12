@@ -3375,3 +3375,91 @@ established:
 first step.** Either the pairing must not engage until a blocker has taken his side, or the front
 must align shaded so a side exists to take. Both are cheap; neither has been measured in
 combination with the leverage term.
+
+---
+
+## 29. THE FIRST STEP, BUILT AS A PHASE — AND WHY LEVERAGE ALONE IS NOT ENOUGH
+
+### What made it work: the set is a PHASE, not a branch on engagement
+
+`RunBlock.hasLeverage` — he works to the gap side until he HAS it, then he drives. That one change
+is the difference between §28's inert version and a working one:
+
+| | §28 (branch on `engagedWith`) | §29 (phase) |
+|---|---|---|
+| gap-side leverage, tick 1 / 2 / 3 | — | **32.2% → 43.9% → 52.5%** |
+| mean lateral offset by tick 3 | — | **+0.093 yd** (was −0.155 at tick 1) |
+| overall gap-side | 18.0% | **35.5%** |
+| press direction (− = into the hole) | −0.93 | **−0.37** |
+
+⚠️ **§28 WAS INERT FOR A REASON WORTH REMEMBERING:** all five offensive linemen are **engaged
+after one tick** (1.0 yard apart against a 4.8-yard pairing radius), so a shade applied only
+while UNENGAGED never reached the interior line. And shading him for the *whole* rep is worse
+still — he slides sideways forever and never drives. Engagement is not the phase boundary;
+**having the side is.** The set also takes no `+DRIVE` in x: at the snap both men are at rest, the
+normal force between them is near zero, and Coulomb friction has almost nothing to resist a
+lateral step with. That window *is* the first step.
+
+### ⚠️ CORRECTION TO §25: "NO HOLE CAN FIT" WAS WRONG ARITHMETIC, AND IT WAS MINE
+
+§25 claimed the front has no hole in it because a carrier needs `2 × (BODY_RADIUS + arms)` =
+2.75 yards between two centres against a 2.2-yard spacing. **That added the carrier's whole
+diameter where the test is centre-to-reach.** A defender reaches 0.875 yards from his own centre,
+so between linemen 2.2 apart there is a clear window from 0.875 to 1.325 — **0.45 yards wide,
+centred exactly on the B gap at 1.1.** Tight, but real.
+
+Measured at the tick the back crosses the line, 422 carries:
+
+| | |
+|---|---|
+| lateral gap to the nearest front defender | p10 0.09, **p50 1.04**, p90 3.03 |
+| within that man's reach | **47.6%** |
+| …and that man was blocked | **99.8%** |
+
+So he threads it about half the time. ⚠️ **That is the fifth arithmetic or instrumentation error
+this session** (see §28's list of four) and the first one I published as a headline finding. The
+rule stands and should be applied to arithmetic too, not just probes: **prove the number by
+measuring it, even when the algebra looks conclusive.**
+
+### ⚠️ AND `ARM_ONLY_TACKLE` IS NOT THE LEVER FOR THE SHAPE — SWEPT
+
+Stuffs are still **99% blocked linemen**, so the obvious suspect was the arm tackle converting too
+often (34% at 0.25, which I picked by feel). Swept as sensitivity, not as a fit:
+
+| `ARM_ONLY_TACKLE` | one arm sticks | ypc | stuffs | [0,2) | 4-6 |
+|---|---|---|---|---|---|
+| 0.25 | 34.0% | 4.87 | 28.3% | 45.1% | 4.3% |
+| 0.15 | 23.6% | 5.89 | 25.1% | 45.9% | 4.0% |
+| 0.10 | 17.1% | 5.96 | 22.7% | 48.4% | 6.3% |
+| 0.05 | 9.3% | 6.27 | 20.6% | 48.6% | 5.3% |
+| *real* | — | *4.26* | *18.0%* | *21.0%* | *17.0%* |
+
+⚠️ **It moves carries from `<0` into `[0,2)` and NEVER into 4-6.** `[0,2)` sits at 45-49% and the
+4-6 band at 4-6% across the whole range. So the 0-2 pile is not arm tackles converting, and this
+constant should be left where anatomy puts it rather than turned to chase a band.
+
+### ⚠️ THE NEXT CAUSE, AND IT IS ARITHMETIC RATHER THAN A GUESS: BLOCKS CANNOT DISPLACE
+
+A block now gets leverage and still moves nobody. The contest, at real measured attributes
+(OL `blocking` 80.9, DL from the tight-end pool):
+
+```
+OL press 1210    DL press 1136    imbalance 6.5%
+shared acceleration  +0.121 yd/s^2
+displacement after 1 / 2 / 3 ticks:  +0.034 / +0.136 / +0.307 yards
+```
+
+⚠️ **A THIRD OF A YARD OVER THE WHOLE REP.** Two near-identical bodies pressing with
+`mass × burst × blocking/80` produce a 6.5% imbalance, and 6.5% of nothing is nothing. Real drive
+blocking moves a man a yard or two, and it does so because **the offense comes off the ball
+first** — it knows the snap count and the defense is reacting.
+
+⚠️ **AND THAT IS A PHYSICAL QUANTITY THIS ENGINE ALREADY HAS.** Every `Actor` carries a `reaction`
+time and `sinceDecision`; the defense simply is not charged one at the snap. ⚠️ **`RUN_DRIVE_BIAS
+= 0.172` exists for exactly this** — its comment reads *"the offence is the side coming off the
+ball on a run"* — and it is now **unused**, left behind when `_driveTheBlocks`' ratio was
+rewritten. Expressing it as a snap-count reaction advantage would delete it rather than restore
+it, which is step 7 of the plan done the right way round.
+
+**That is the next thing to build, and it is the first candidate in this whole investigation that
+is a MISSING physical effect rather than a misplaced one.**

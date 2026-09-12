@@ -4344,6 +4344,18 @@ class RunBlock(Objective):
         """
         return (-2.0 * BODY_RADIUS) if y >= self.gapY else (2.0 * BODY_RADIUS)
 
+    def hasLeverage(self, a, y: float) -> bool:
+        """Is he already between his man and the hole.
+
+        ⚠️ THE SET IS A PHASE, NOT A BRANCH ON WHETHER HE IS ENGAGED, and getting that wrong made
+        the first attempt inert. All five offensive linemen are **engaged after ONE tick** -- they
+        line up 1.0 yard apart against a 4.8 yard pairing radius, so they are in contact before
+        anybody has moved -- so a shade applied only while UNENGAGED never reached the interior
+        line at all. And shading him for the whole rep measured worse still: he slides sideways
+        forever and never drives. He works to the side until he HAS it, then he strikes.
+        """
+        return (y - a.y) * (1.0 if y >= self.gapY else -1.0) > 0.0
+
     def target(self, a, field, at):
         if self.laneY is None:
             self.laneY = a.y
@@ -4371,16 +4383,13 @@ class RunBlock(Objective):
                 return blockSpot(a, free, at, shade=self.leverage(free.y))
             return (field.los + 0.8, self.laneY)
         dx, dy = blockSpot(a, d, at)
-        # ⚠️ HE BLOCKS THE PATH TO THE BALL, NOT A GAP (owner, 2026-09-07: *"they can just push
-        # out of the way and block their path"*). "Through him and away from the hole" is a
-        # DRIVE aim, and it was right only while a blocked defender was frozen: once he works
-        # toward the carrier the blocker aiming at a gap falls behind him, and the pair comes
-        # apart. Measured, run blocks held 56% of ticks under the freeze and 33% once the
-        # defender could move -- the block was releasing because nobody was following him.
-        #
-        # ⚠️ INTERPOSE, THEN PUSH. He puts himself between his man and the ball and drives
-        # from there, which is both what a block IS and what keeps him in the way as his man
-        # tries to get around it.
+        # ⚠️ THE SET: HIS FIRST STEP IS LATERAL, TO GET HIS BODY ACROSS HIS MAN'S FACE. There is
+        # deliberately no `+DRIVE` in x here -- he is not driving yet, he is winning the side. At
+        # the snap he can: both men are at rest, so the normal force between them is near zero and
+        # Coulomb friction (`mu x N`) has almost nothing to resist a lateral step with. That window
+        # IS the first step, and it closes as soon as the contest loads up.
+        if not self.hasLeverage(a, dy):
+            return (dx, dy + self.leverage(dy))
         # ⚠️ THE STRIKE: HE DRIVES HIS MAN OUT OF THE WAY (owner, 2026-09-11: *"a blockers intent
         # is to MOVE the person they are blocking, they want to move them out of the way"*). This
         # used to aim past the defender TOWARD THE CARRIER -- it drove his man AT the ball, which
