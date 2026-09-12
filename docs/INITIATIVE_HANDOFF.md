@@ -3463,3 +3463,73 @@ it, which is step 7 of the plan done the right way round.
 
 **That is the next thing to build, and it is the first candidate in this whole investigation that
 is a MISSING physical effect rather than a misplaced one.**
+
+---
+
+## 30. THE SNAP-COUNT ADVANTAGE — BLOCKING IS FIXED BY EVERY INTERNAL MEASURE, AND THE YARDAGE GOT WORSE
+
+### Built
+
+**The offence knows the snap count; the defence is reacting to the ball moving.** Every actor
+started the play with `sinceDecision = 99.0` and no held target, so the `heldTarget is None`
+branch forced a decision out of EVERYBODY on tick 1 — the whole defence read the play at the
+instant the ball moved. The defence now starts at `sinceDecision = 0.0` holding **the ground it
+is standing on**, so it presses nothing until it has read the play.
+
+⚠️ **IT COSTS A REAL `reaction`, NOT A CONSTANT** — `reactionOf(instinct)` is 0.20s at instinct
+100 and 0.45s at 60 against a 0.25s slice, so a sharp front loses most of one slice and a slow
+one nearly two. ⚠️ **`RUN_DRIVE_BIAS = 0.172` is the fitted version of exactly this** (*"the
+offence is the side coming off the ball on a run"*), already unused — this **deletes** it rather
+than reinstating it. It is also the first real job `instinct` has had in the front seven.
+
+⚠️ **AND THE HELD TARGET IS LOAD-BEARING**: without it the `is None` branch decides for him
+anyway and the delay is silently skipped.
+
+### ⚠️ AND THE SET HAD TO BECOME A REPOSITION RATHER THAN A PRESS
+
+The two interacted badly at first. The set aimed at `dx` — where his man will BE — so the
+blocker's drive pointed straight into him; and while the defence is still reacting it is not
+pressing back, so **the blocker simply dragged his man sideways, toward the gap side, which is
+the hole.** `[0,2)` went to 65.4%. He now slides across at his own depth (`a.x`), so
+`pressingInto` reads him as going PAST rather than through.
+
+### The three steps, measured (700 carries each)
+
+| | gapSide | press | daylight | ypc | stuffs | [0,2) | 4-6 | p90 |
+|---|---|---|---|---|---|---|---|---|
+| leverage as a phase (§29) | 35.5% | −0.37 | 0.73 | 4.87 | 28.3% | 45.1% | 4.3% | 7.6 |
+| + snap-count reaction | 48.3% | −0.25 | 0.91 | 3.15 | 13.6% | 65.4% | 4.1% | 4.1 |
+| + set as a reposition | **58.2%** | **+0.10** | **1.12** | 3.22 | 22.1% | 58.1% | 2.7% | 3.6 |
+| *real* | — | — | — | *4.26* | *18.0%* | *21.0%* | *17.0%* | *10.0* |
+
+⚠️ **THE PRESS IS POSITIVE FOR THE FIRST TIME ON THIS BRANCH.** A block finally moves its man
+OUT of the hole rather than into it, leverage is better than a coin flip, daylight is up 53%, and
+a blocked defender's drift toward the gap is down from +0.97 to +0.57.
+
+⚠️ **AND EVERY ONE OF THOSE STEPS MADE THE YARDAGE WORSE.** That dissociation is the finding:
+three consecutive changes improved every internal blocking measure monotonically while ypc fell
+4.87 → 3.22 and `[0,2)` rose 45% → 58%. **Blocking at the line was not what was capping the run.**
+
+### ⚠️ WHERE IT ACTUALLY ENDS NOW: THE SECOND LEVEL
+
+Asking who ends each carry, 1,500 carries, after all three changes:
+
+| band | share | who |
+|---|---|---|
+| `<0` | 22.7% | dl1-5, **94% of them BLOCKED** |
+| `0-2` | 56.1% | ⚠️ **linebacker 42%**, de 19%, then the line |
+| `2-6` | 15.6% | linebacker 48%, de 27% |
+| `7+` | 5.7% | safety 33%, nobody 35% |
+
+The 0-2 band used to be the front (`de 29% / dl1 18% / dl2 16% / lb 11%`). It is now the
+**linebacker**, coming downhill from 4.5 yards and meeting the back at the line. So the run is
+capped by the SECOND LEVEL, not the front — and the front's remaining contribution is still an
+arm tackle from a man who is blocked (94% of the negative band).
+
+⚠️ **DO NOT KEEP IMPROVING THE LINE.** Three changes in a row proved it is not the constraint.
+The two live questions are the lead block on the linebacker (`LeadBlock` / `_engageLeadBlocks`)
+and whether a blocked lineman should be making 94% of the tackles for loss at all.
+
+⚠️ **THIS IS NOT A LANDING.** ypc is 3.22 against 4.26 and was 4.87 before this push; it stays on
+`wip/tackle-as-collision`. What landed is a *mechanism* that is right for the first time, and a
+much sharper statement of what is left.

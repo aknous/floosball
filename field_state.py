@@ -4389,7 +4389,13 @@ class RunBlock(Objective):
         # Coulomb friction (`mu x N`) has almost nothing to resist a lateral step with. That window
         # IS the first step, and it closes as soon as the contest loads up.
         if not self.hasLeverage(a, dy):
-            return (dx, dy + self.leverage(dy))
+            # ⚠️ THE SET IS A REPOSITION, NOT A PRESS, AND AIMING AT HIS MAN'S DEPTH MAKES IT ONE.
+            # `dx` is where the defender will BE, so a target there points the blocker's drive
+            # straight into him -- and while the defence is still reacting to the snap it is not
+            # pressing back, so the blocker simply DRAGS his man sideways. Toward the gap side,
+            # which is the hole. Measured, that took `[0,2)` to 65.4%. He slides across at his own
+            # depth instead, so `pressingInto` reads him as going PAST rather than through.
+            return (a.x, dy + self.leverage(dy))
         # ⚠️ THE STRIKE: HE DRIVES HIS MAN OUT OF THE WAY (owner, 2026-09-11: *"a blockers intent
         # is to MOVE the person they are blocking, they want to move them out of the way"*). This
         # used to aim past the defender TOWARD THE CARRIER -- it drove his man AT the ball, which
@@ -5785,6 +5791,28 @@ class FieldState:
         # downfield, which hands the whole defence a free 180 at the snap.
         for a in self.actors.values():
             a.fx, a.fy = (1.0, 0.0) if a.side == OFFENSE else (-1.0, 0.0)
+        # ⚠️ THE OFFENCE KNOWS THE SNAP COUNT AND THE DEFENCE IS REACTING TO THE BALL MOVING.
+        # Every actor started the play with `sinceDecision = 99.0` and no held target, so the
+        # `heldTarget is None` branch forced a decision out of EVERYBODY on the first tick -- the
+        # whole defence read the play at the exact instant the ball moved. That is the one
+        # advantage football's offence actually has, and the engine was giving it away.
+        #
+        # ⚠️ IT COSTS THE DEFENCE A REAL `reaction`, NOT A CONSTANT. `reactionOf(instinct)` is
+        # 0.20s at instinct 100 and 0.45s at 60, against a 0.25s slice -- so a sharp front loses
+        # most of one slice and a slow one loses nearly two. ⚠️ **`RUN_DRIVE_BIAS = 0.172` exists
+        # for exactly this** (*"the offence is the side coming off the ball on a run"*) and is
+        # already unused; this is the physical version of it and DELETES it rather than
+        # reinstating it. It is also the first real job `instinct` has had in the front seven.
+        #
+        # ⚠️ HE HOLDS HIS STANCE, HE DOES NOT GET A FREE TARGET. The held target is the ground he
+        # is standing on, so he presses nothing until he has read the play -- and under the force
+        # model a man who is not pressing contributes nothing to the contest, which is exactly
+        # what "coming off the ball first" has to mean. Without the held target the `is None`
+        # branch decides for him anyway and the delay is silently skipped.
+        for a in self.actors.values():
+            if a.side == DEFENSE:
+                a.sinceDecision = 0.0
+                a.heldTarget = a.pos
         self.ballCarrier = 'qb'
         self.actors['qb'].hasBall = True
         return self
