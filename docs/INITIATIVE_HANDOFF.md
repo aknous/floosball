@@ -3209,3 +3209,96 @@ in front of him.
 ⚠️ **AND A MIRRORING BLOCKER IS NOT THAT** — it is the opposite, and it was measured: pinning
 `RunBlock.target` to the defender's own position made the pair migration slightly WORSE on the
 gap (+0.876 is already the real target's behaviour). Seal, not mirror.
+
+---
+
+## 27. ⚠️ RUN BLOCKING AIMS ITS MAN AT THE BALL — AND LEVERAGE IS WON ON THE APPROACH, NOT AFTER CONTACT
+
+Owner, 2026-09-11, two rulings that are NOT the same job and must not be collapsed:
+
+> *"a blockers intent is to MOVE the person they are blocking, they want to move them out of the way."*
+>
+> *"thats run blocking though. pass blocking is different, its protection, keep them away from the pocket and the QB."*
+
+So **run blocking is DISPLACEMENT and pass protection is INTERPOSITION.** `PassBlock`'s docstring
+already says the second ("stay between him and the passer") and measures correctly — a pass
+blocker's intent points at his man with a median `n·w` of **+0.74** and blocks hold. ⚠️ **Nothing
+in this section applies to pass protection**; applying a displacement aim there would be a
+blocker trying to drive a rusher somewhere instead of standing in his way.
+
+### ⚠️ 1. THE LIVE RUN-BLOCK AIM DRIVES HIS MAN AT THE BALL
+
+`RunBlock.target`, live branch:
+
+```python
+vx, vy = carrier.x - dx, carrier.y - dy                 # from his man TOWARD THE CARRIER
+return (dx + vx / n * DRIVE_YARDS_PER_TICK, dy + vy / n * DRIVE_YARDS_PER_TICK)
+```
+
+The away-from-the-gap DRIVE aim still exists — on the branch taken only when there is no carrier
+or the frozen model is on, i.e. **never in the league.** ⚠️ And the class docstring still
+describes the dead branch: *"The aiming point is through him, away from the gap the back is
+running to, which is what a drive block IS."*
+
+⚠️ **IT WAS REPLACED FOR A REASON THAT IS NO LONGER TRUE.** The comment records it: *"once he
+works toward the carrier the blocker aiming at a gap falls behind him, and the pair comes
+apart... run blocks held 56% of ticks under the freeze and 33% once the defender could move."*
+Targeting was being used to keep two men together because the physics could not. **The contact
+holds them now** — restoring the drive aim measured blocks held at **78%**, not 33%. The
+objection is dead and the aim should come back.
+
+Measured, 700 carries: drive-at-the-ball **ypc 8.88 / stuffs 2.4%** against drive-out-of-the-way
+**ypc 4.78 / stuffs 38.6%**. Not landable on its own — it overshoots hard — because of the next
+finding.
+
+### ⚠️ 2. A PRESS ONLY PUSHES ALONG THE LINE BETWEEN TWO BODIES, SO POSITION DECIDES DIRECTION
+
+This is the one that explains the run game, and it makes intent almost irrelevant:
+
+| | |
+|---|---|
+| blocker is on the GAP SIDE of his man (has leverage) | **29% of ticks** |
+| which way the press actually moves him (mean) | **−0.27 yards, INTO the hole** |
+
+⚠️ **HE IS ON THE WRONG SIDE 71% OF THE TIME, SO HE DRIVES HIS MAN INTO THE GAP NO MATTER WHAT
+THE AIM SAYS.** A contact force acts along the normal between two bodies — that is the whole
+reason the block model is parameter-free — and the corollary is that **where a blocker stands is
+the only thing that decides which direction he can move anybody.** Writing a better aiming point
+cannot fix a man standing on the wrong side.
+
+`blockSpot` is a pure intercept: `interceptSpot(a, d)`, where his man WILL be. **There is no
+leverage term anywhere in blocking.** ⚠️ The engine HAS the idea — `MAN_LEVERAGE_YARDS = 1.0`,
+*"how far to one side he shades when he has leverage"* — and it exists only for coverage.
+
+### ⚠️ 3. AND LEVERAGE CANNOT BE TAKEN AFTER CONTACT — MEASURED, IT GETS WORSE
+
+Shading the engaged blocker's aim to the gap side drove gap-side leverage **DOWN**, 29% → 24% →
+21% → 19% as the shade grew 0.5 → 1.0 → 1.6 yards. The reason is the contact law itself: to get
+around to his man's gap side he has to travel laterally past him, and that is exactly the motion
+the normal constraint and friction resist. **He is held square by the thing that makes the block
+work.**
+
+> **So leverage is won on the APPROACH and is fixed at the moment of contact.** That is "set,
+> then strike" in the literal order: the set IS the leverage, and it happens before anybody
+> touches anybody.
+
+⚠️ **THAT RELOCATES THE FIX.** It belongs in the pre-engagement aim — `blockSpot` /
+`interceptSpot`, and the `fire` / `climb` branches — NOT in the engaged drive, where three
+settings of it measured backwards. Stage 7's `desire` is therefore a choice made on the way to
+the block, not during it.
+
+### Where this leaves the run game, as a chain
+
+Every link is measured, and only the last one is unbuilt:
+
+1. a blocker arrives square because his aim has no leverage term (gap-side 29%)
+2. a press acts along the line between bodies, so he drives his man **into** the hole (−0.27)
+3. and the live aim points his man at the ball anyway, compounding it
+4. so **no hole ever opens** — daylight 0.18-0.56 yd, room to run **0.0% of ticks** (§26)
+5. so the back runs through 2+ engaged linemen's reach on every carry (2.2 < 2.75, §25)
+6. so **97% of tackles for loss are made by blocked linemen** (§25) and 57% of carries pile into
+   the first two yards (§26)
+
+⚠️ **AND THAT IS WHY ~20 SETTINGS OF THE TACKLE NEVER LANDED** (§24-§26). The tackle was being
+asked to fix a distribution whose shape is decided three steps upstream, before anybody is
+tackled at all.
