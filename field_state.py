@@ -6277,37 +6277,26 @@ class FieldState:
                 if into > bestInto:
                     best, bestInto = other.slot, into
             m.armsOn, m.armsCommit = best, bestInto
-        for i in range(len(bodies)):
-            a = bodies[i]
-            for j in range(i + 1, len(bodies)):
-                b = bodies[j]
-                if carrier is not None and carrier in (a.slot, b.slot):
-                    # ⚠️ LEFT TO `contestCarrier`, WHICH HAS THE SWEPT GEOMETRY. Resolving him
-                    # here detects contact at the START of the slice, before anybody has moved,
-                    # and a carrier covers four to six yards in a tick -- the knife edge this
-                    # file warns about everywhere else. `closestApproach` finds the nearest the
-                    # two got DURING the slice, and that is the moment a hit happens at.
-                    # Measured, resolving him here against an arm's-length reach while the
-                    # contest still gated on `CONTEST_RADIUS` (2.289) left most defenders with
-                    # no recorded hit at all: ypc **20.85**.
-                    continue
-                if False:
-                    # ⚠️ THE MAN WITH THE BALL IS THE ONE MAN ON THE FIELD TRYING TO LEAVE EVERY
-                    # CONTACT HE IS IN, so his are COLLISIONS and not sustained holds. Handing him
-                    # to the constraint WALLS him -- measured (§23), every defender who touched
-                    # him stopped him dead and ypc came out at 1.67 against a real 4.26. He pays
-                    # the momentum the hit takes off him and runs on; whether anybody is still
-                    # holding him is the one thing the model does not simulate, and is the one
-                    # thing left to `contestCarrier`'s roll.
-                    rb, other = (a, b) if a.slot == carrier else (b, a)
-                    if _field.distance(a.pos, b.pos) <= reachBetween(a, b):
-                        got = collide(other, rb)
-                        if got[0] > 0.0:
-                            had = self._hits.get(other.slot)
-                            if had is None or got[0] > had[0]:
-                                self._hits[other.slot] = got
-                else:
-                    resolveContact(a, b)
+        # ⚠️ ENGAGED PAIRS ONLY, AND THE WIDER LOOP THAT WAS HERE IS A REVERTED EXPERIMENT THAT
+        # LEAKED IN. §23 measured handing the one contact law EVERY pair of bodies and reverted
+        # it on `feature/honest-kinematics`; the first commit on this branch carried the widened
+        # loop anyway, and it was never noticed because every measurement afterwards was run-only
+        # (§33). On the pass it is catastrophic: receivers and corners, blockers and rushers all
+        # press each other, so **pressure fell 15.01% -> 7.40% and sacks went to zero**.
+        #
+        # ⚠️ THE PAIR SET IS THE STAGED PART; THE LAW IS NOT (§14.1c). `resolveContact` reads two
+        # bodies and nothing else. Widening this is stage 5, it needs the carrier's contact
+        # semantics settled first, and it must be measured on BOTH phases when it happens.
+        seen = set()
+        for slot, a in self.actors.items():
+            other = a.engagedWith
+            if other is None or other in seen:
+                continue
+            b = self.actors.get(other)
+            if b is None or b.engagedWith != slot:
+                continue
+            seen.add(slot)
+            resolveContact(a, b)
 
     def _resolveJams(self):
         """A press corner puts hands on his man at the release. The defense's first verb.
