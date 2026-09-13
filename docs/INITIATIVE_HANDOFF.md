@@ -3901,3 +3901,66 @@ where you are and one who thinks you are running when you are throwing.
 Picture). So the two remaining items on steps 1 and 6 are **the same item**, and the case for
 perception producing the run's missing middle now rests entirely on it — untested, because the
 mechanism does not exist yet.
+
+---
+
+## 37. THE LIE EXISTS: A DRAW IS WORTH A YARD, AND STEP 6 HAS A MECHANISM
+
+`Seen.job`'s comment had said *"where a lie will live"* since the Picture was written, and nothing
+had ever been put in it. Now something can be.
+
+| | |
+|---|---|
+| `Actor.shows` | the job he is SELLING. Empty means he shows his real job — so it is inert by construction and a fake is one assignment |
+| `Picture._jobOf` | reports the lie to this viewer, unless he reads through it |
+| `seesThrough` | whether he buys it, gated on `instinct` — **20% / 42% / 71%** at instinct 60 / 80 / 100 |
+| `ReadRun._tell` | the run/pass diagnosis, which now LOOKS at something |
+
+⚠️ **THE RUN READ WAS A TIMER, NOT A READ.** `runReadSeconds` started counting at the snap
+whatever the offence did, so a defender diagnosed every play correctly and the only question was
+how fast. Its own docstring names the tell — *"a corner reads run off the LINE: blockers coming
+forward"* — and it never looked at one. The clock now measures how long he takes to process what
+he actually saw, which is what it was always described as.
+
+### Measured (700 carries each)
+
+| | ypc | p90 | 10-19 | the defence reads it at |
+|---|---|---|---|---|
+| honest run | 3.97 | 6.4 | 2.7% | 0.61s |
+| **draw — the front sells pass protection** | **5.00** | **8.2** | 3.1% | **0.71s** |
+
+⚠️ **AND THE HONEST RUN IS BYTE-IDENTICAL, as is the whole league**: ypc 3.91 / stuffs 38.3% /
+20+ 3.6% / 4-6 6.8% before and after, pass inside noise, unit failures unchanged. **A concept is
+now one line of play data**, not a subsystem — which is what step 6 asked for.
+
+### ⚠️ THREE BUGS ON THE WAY, AND ALL THREE LOOKED LIKE "THE FEATURE IS INERT"
+
+Each produced a **byte-identical** A/B with the lie sitting on the field:
+
+1. **`seesThrough` rolled per TARGET.** With six blockers selling one story, P(fooled by all six)
+   is 0.54⁶ ≈ 2.5% — a fake could never work, and he believed two men telling the same lie were
+   telling different ones. It is keyed on the LIE now, not the liar: he reads the play, not each
+   man separately, and re-rolls each moment so a fake wears off rather than lasting the down.
+2. **`_tell` used `any()`.** One honest-looking lineman diagnosed the whole play. The tell is
+   *blockers*, plural — it is a preponderance now.
+3. ⚠️ **`facing` was handed the REAL FieldState while `target` got the Picture** — a truth
+   channel my §36 audit missed twice, because it is not a *read*, it is an ARGUMENT. `ReadRun`
+   resolves through whichever object it is given, and `facing` fires for every actor every slice.
+   ⚠️ **And fixing it was not enough**: the snap-count reaction (§30) means a defender does not
+   re-decide on the first slice, so `a.picture` was **None** at the snap and every caller that
+   falls back to the real field was reading the truth at the exact moment the offence is selling
+   him something. A man now always has a picture, whether or not he is re-deciding.
+
+⚠️ **THE LESSON, AND IT IS A GENERAL ONE: A CHANGE THAT MEASURES *BYTE-IDENTICAL* WHEN IT SHOULD
+DO SOMETHING IS NOT INERT — IT IS NOT REACHING.** "Inert" is a result with noise in it. Three
+times running, identical-to-the-digit meant the code never executed on the path being measured.
+Check the wiring before believing the measurement — and §35/§36's *genuinely* inert results are
+distinguishable precisely because they moved, slightly, in the way a real-but-small effect does.
+
+### What this leaves
+
+- **Step 6 is unblocked**: counter, play-action and RPO are each a `shows` assignment on different
+  men, with no new mechanism. What is missing is the play DATA that sets them.
+- ⚠️ **The run's missing middle is still not explained.** A draw is worth a yard, but the honest
+  run is unchanged, so the §1 argument — that the missing 4-6 band is missing perception — is
+  still untested. It would need concepts in the actual play mix, not a single fake measured alone.

@@ -1671,6 +1671,11 @@ class Actor:
     # where he is currently driving, as a unit vector -- see `pressingInto`
     aimx: float = 0.0
     aimy: float = 0.0
+    # ⚠️ WHAT HE IS SELLING, WHICH NEED NOT BE WHAT HE IS DOING. Empty means he shows his real
+    # job, which is every player on every play until a concept says otherwise -- so this is inert
+    # by construction and a fake is one assignment. It is the slot `Seen.job`'s own comment has
+    # been reserving ("where a lie will live") since the Picture was written.
+    shows: str = ''
     # ⚠️ WHOSE BODY HIS HANDS ARE ON, AND HOW HARD. One pair of arms and one body: a man already
     # driving into somebody has neither free for anybody else. Derived fresh every slice from the
     # geometry, never assigned, so it is an observation about contact rather than an input to it
@@ -1984,6 +1989,11 @@ PICTURE_ERROR_ENABLED = True
 PICTURE_ERROR_YARDS = 0.55       # how far off a poor read is, at the reference distance
 PICTURE_ERROR_REFERENCE = 10.0   # ...and what that distance is
 PICTURE_ERROR_FLOOR = 0.12       # even a brilliant read is not a measurement
+# ⚠️ HOW OFTEN A FAKE IS READ, by the same attribute that decides how wrong a picture is. These
+# are the two ends of `instinct`, not a tuning pair -- a fake nobody ever reads is a cheat and one
+# everybody reads is decoration, so both ends have to be real.
+FAKE_SEEN_THROUGH_SLOW = 0.20    # at instinct 60
+FAKE_SEEN_THROUGH_SHARP = 0.75   # ...and at 100
 
 
 # ⚠️ THE THIRD KIND OF WRONG: NOT SEEING HIM AT ALL. Stale and inexact still mean he has an
@@ -2058,6 +2068,29 @@ def _errorDraw(viewer, target, at: float, size: float, salt: str):
     ang = (h % 3600) / 3600.0 * 6.28318530718
     mag = ((h >> 12) % 1000) / 1000.0 * size
     return (_m.cos(ang) * mag, _m.sin(ang) * mag)
+
+
+def seesThrough(viewer, target, at: float) -> bool:
+    """Does this man read the fake, or buy it.
+
+    ⚠️ A LIE MUST BE BEATABLE OR IT IS A CHEAT, AND BUYING IT MUST COST SOMETHING OR IT IS
+    DECORATION. `instinct` is the attribute -- the same one that decides how wrong his picture
+    is about position -- so a sharp defender is both more precise and harder to fool, which is
+    what the attribute already means everywhere else in this file.
+
+    ⚠️ DETERMINISTIC PER (VIEWER, TARGET, MOMENT), like `readError` and for the same reason: a
+    picture is asked the same question several times inside one decision, and a fresh roll each
+    time would have a defender believing the fake and seeing through it in the same breath.
+    """
+    skill = max(0.0, min(1.0, (float(getattr(viewer, 'instinct', 80.0)) - 60.0) / 40.0))
+    odds = FAKE_SEEN_THROUGH_SLOW + (FAKE_SEEN_THROUGH_SHARP - FAKE_SEEN_THROUGH_SLOW) * skill
+    # ⚠️ HE READS THE PLAY, NOT EACH MAN SEPARATELY, so the seed carries the LIE and not the
+    # liar. Rolled per target he would read one lineman of six correctly almost every snap
+    # (P(all six fooled) = 0.54^6 ~ 2.5% at instinct 80) and a fake could never work; it also
+    # made him believe two men selling the same story were selling different ones. He re-rolls
+    # each moment, which is how a fake wears off rather than lasting the down.
+    seed = f's|{viewer.slot}|{getattr(target, "shows", "")}|{at:.3f}'.encode()
+    return (_crc32(seed) % 1000) / 1000.0 < odds
 
 
 def readMotionError(viewer, target, at: float) -> Tuple[float, float]:
@@ -2160,8 +2193,28 @@ class Picture:
                     # covering or pursuing; 'ReadRun' is not a thing anybody can watch him
                     # do, and reporting it would hide him from every job test on the field.
                     unblocked=a.unblocked,
-                    job=type(liveObjective(a)).__name__ if a.objective else '',
+                    job=self._jobOf(a),
                     hasBall=(self.field.ballCarrier == a.slot))
+
+    def _jobOf(self, a) -> str:
+        """What this viewer believes that man is doing.
+
+        ⚠️ THIS IS THE ONLY KIND OF WRONGNESS §1 ASKS FOR THAT WAS NEVER BUILT. Position and
+        velocity error make a defender a few inches off and -- measured, §36 -- change nothing he
+        DECIDES. Being wrong about what a man is DOING changes the decision itself: he does not
+        misjudge the quarterback by eight inches, he believes the quarterback handed it off.
+
+        ⚠️ AND IT IS WHERE EVERY CONCEPT LIVES (step 6). A draw, a counter, play-action and an
+        RPO are the same mechanism wearing different names -- men showing one job while doing
+        another -- so they are one line of play data each rather than four subsystems.
+        """
+        if a.objective is None:
+            return ''
+        real = type(liveObjective(a)).__name__
+        sold = getattr(a, 'shows', '')
+        if not sold or sold == real or a is self.viewer:
+            return real
+        return real if seesThrough(self.viewer, a, self.at) else sold
 
     def get(self, slot: str) -> Optional[Seen]:
         return self._seen.get(slot)
@@ -5496,7 +5549,7 @@ class ReadRun(Objective):
     ballY: float = 0.0
 
     def _live(self, a, field):
-        if self.readAt is None:
+        if self.readAt is None and self._tell(a, field):
             # ⚠️ THE CLOCK STARTS AT THE SNAP, NOT THE HANDOFF. A corner reads run off the
             # LINE -- blockers coming forward is the tell, and it is there before the back has
             # the ball. Started at the handoff (~1.5s) his read landed near 2.8s, after most
@@ -5510,6 +5563,36 @@ class ReadRun(Objective):
         if self.readAt is not None and field.clock >= self.readAt:
             return self.run
         return self.cover
+
+    def _tell(self, a, field) -> bool:
+        """Has he SEEN anything that says run yet.
+
+        ⚠️ THE READ WAS A TIMER, NOT A READ. `runReadSeconds` started counting at the snap
+        whatever the offence did, so a defender diagnosed the play correctly on every snap and
+        the only question was how fast. His own docstring names the tell -- *"a corner reads run
+        off the LINE: blockers coming forward"* -- and never looked at one.
+
+        ⚠️ SO THIS IS WHERE A FAKE FINALLY COSTS SOMETHING. He asks his PICTURE what the men in
+        front of him appear to be doing, and a lineman selling pass protection on a draw is not a
+        tell. The clock he already had then measures how long he takes to process what he saw,
+        which is what it was always supposed to be.
+
+        ⚠️ IF HE CAN SEE NO BLOCKER AT ALL he has no tell and keeps covering -- that is the
+        honest answer and it is the case a wide corner is in, which is exactly why he is late to
+        a run by alignment rather than by ability.
+        """
+        # ⚠️ A PREPONDERANCE, NOT `any`. The tell is *blockers*, plural -- coming forward
+        # together is what a run looks like. Written as `any` one honest-looking lineman
+        # diagnosed the play, so a fake that fooled five of six changed nothing at all.
+        try:
+            front = [m for m in field.side(OFFENSE)
+                     if isJob(m, 'RunBlock', 'LeadBlock', 'PassBlock', 'ProtectPocket')]
+        except Exception:
+            return True
+        if not front:
+            return False
+        run = sum(1 for m in front if isJob(m, 'RunBlock', 'LeadBlock'))
+        return run * 2 > len(front)
 
     def intent(self, a, field) -> str:
         live = self._live(a, field)
@@ -6206,6 +6289,14 @@ class FieldState:
             if a.engagedWith is not None and not BLOCK_AS_IMPEDIMENT:
                 continue
             a.sinceDecision += step
+            # ⚠️ A MAN ALWAYS HAS A PICTURE, EVEN BEFORE HIS FIRST DECISION. It used to be built
+            # only when he re-decides, which was fine until the snap-count reaction (§30) made
+            # the defence hold its stance through the first slice -- from then on a defender
+            # entered the play with `picture = None`, and every caller that falls back to the
+            # real field on a missing picture was quietly reading the TRUTH at the one moment
+            # the offence is selling him something. Measured: a draw was byte-identical.
+            if a.picture is None:
+                a.picture = Picture(self, a)
             if a.heldTarget is None or a.sinceDecision >= a.reaction:
                 # ⚠️ A NEW LOOK, AND HE KEEPS IT UNTIL HE LOOKS AGAIN. Between decisions his
                 # picture is genuinely old -- that is what a reaction time IS, and it is the
@@ -6235,7 +6326,13 @@ class FieldState:
         atBefore = lambda sl: before.get(sl, self.actors[sl].pos)
         for slot, t in plan.items():
             a = self.actors[slot]
-            a.faceWant = (a.objective.facing(a, self, atBefore)
+            # ⚠️ `facing` WAS HANDED THE REAL FIELD WHILE `target` GOT THE PICTURE, and that is
+            # a truth channel my own audit missed twice because it is not a read, it is an
+            # ARGUMENT. It matters because `ReadRun` resolves its run/pass diagnosis through
+            # whichever object it is given: the facing call fires for every actor every slice,
+            # so the read was always made against the truth and a fake could never reach it.
+            # Measured, a draw was byte-identical with the lie sitting on the field.
+            a.faceWant = (a.objective.facing(a, a.picture or self, atBefore)
                           if a.objective is not None else None)
             # ⚠️ DRAG IS A PROPERTY OF MOVING, NOT A FAVOUR GRANTED TO ONE SLOT. `fractions`
             # stays as an explicit override so a caller can still pin a single player, but
