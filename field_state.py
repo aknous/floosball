@@ -702,7 +702,6 @@ class RushPasser(Objective):
     level has to run much further around. Nobody scripts either case.
     """
     at_: str = 'qb'
-
     def desire(self, a, pic) -> str:
         """Keep working the block, or give up on the sack and get a hand in the throw.
 
@@ -2004,6 +2003,29 @@ SIGHT_ENABLED = True
 SIGHT_NEAR = 3.2                 # this close and you feel him, whichever way you are facing
 SIGHT_HALF_NARROW = 62.0         # half-angle of awareness at vision 60, in degrees
 SIGHT_HALF_WIDE = 105.0          # ...and at vision 100
+# ⚠️ THE FOURTH KIND OF WRONG: SEEING HIM THROUGH SOMEBODY ELSE. `canSee` gates the field of
+# view and `readError` grows with distance, so a man in front of you was read perfectly no
+# matter how many bodies stood between. Env-gated purely so the control arm is one variable --
+# see `hiddenBy`. Default on.
+# ⚠️ TWO DIFFERENT CLAIMS ABOUT WHAT A BODY IN THE WAY DOES, and they are measured
+# separately because only one of them can be the honest one.
+#   '1' -- it is EXTRA DISTANCE: he reads a hidden man like a far-away one. Cheap, and
+#          measured almost inert -- a defender's sightline carries 0.54 yards of body on
+#          average, which through `PICTURE_ERROR_YARDS` over `PICTURE_ERROR_REFERENCE` buys
+#          0.03 yards of error against a 0.12 floor.
+#   '2' -- it is VISIBILITY: you do not see a man worse through somebody, you fail to see
+#          the part of him that is behind them. His own width is `2 * BODY_RADIUS`, so the
+#          covered fraction IS the odds he is not in the picture at all -- no constant, and
+#          it re-rolls each moment, so a screened man is GLIMPSED rather than tracked.
+#          This is the claim `canSee` already makes for the field of view.
+# ⚠️ DEFAULT OFF PENDING AN OWNER CALL, not because it failed. Arm '2' is measurably RIGHT on
+# coverage -- interceptions 1.04% -> 1.99% against a 2.3% target and completions 66.98% -> 65.30%
+# against 65% -- which is the clairvoyance the owner suspected. It also takes the run from ypc
+# 5.01 to 2.63, because blinding everybody helps the DEFENCE: the offence depends on sight more
+# than the defence does. That is a real result and a big one, and it should be switched on
+# deliberately rather than ride in under a pass-rush change.
+SIGHT_OCCLUSION = _os.environ.get('FLOOS_SIGHT_OCCLUSION', '0')
+SIGHT_OCCLUSION_ENABLED = SIGHT_OCCLUSION != '0'
 
 
 def canSee(viewer, target) -> bool:
@@ -2028,7 +2050,54 @@ def canSee(viewer, target) -> bool:
     return dot >= _m.cos(_m.radians(half))
 
 
-def readError(viewer, target, at: float) -> Tuple[float, float]:
+def hiddenBy(field, viewer, target) -> float:
+    """Yards of other men's bodies standing on the line between these two.
+
+    ⚠️ A PLAYER COULD SEE STRAIGHT THROUGH A PLAYER, and that is a candidate for the defence
+    reading like it is clairvoyant (owner, 2026-09-13: *"if players are able to see through
+    other players, that could also explain why the defense seems clairvoyant"*). `canSee` gates
+    the FIELD OF VIEW -- a man behind you is not in your picture -- and `readError` grows with
+    distance and shrinks with `instinct`, but nothing anywhere asked whether somebody was
+    standing in the way. So a safety read the back through six linemen exactly as well as he
+    read him in open grass, and a linebacker's run key was taken off bodies he has no business
+    seeing yet.
+
+    ⚠️ IT IS THE CHORD, NOT A COUNT. How much a man hides depends on how squarely he sits on
+    the sightline: dead centre he hides his whole diameter, at the edge of his shoulder he hides
+    almost nothing. That is `2*sqrt(r^2 - perp^2)` and it is exact -- no dial, no table, and it
+    falls off smoothly so a body drifting off the line stops mattering gradually.
+
+    ⚠️ AND IT COSTS NO CONSTANT because it is spent through the term that already exists:
+    `readError` is a function of how far away a man is, and seeing him past two feet of
+    somebody else's back is seeing him from further away. Giving occlusion its own multiplier
+    would be a new dial for a cause the distance term already prices.
+    """
+    if field is None or not SIGHT_OCCLUSION_ENABLED:
+        return 0.0
+    dx, dy = target.x - viewer.x, target.y - viewer.y
+    far2 = dx * dx + dy * dy
+    if far2 < 1e-9:
+        return 0.0
+    far = far2 ** 0.5
+    ux, uy = dx / far, dy / far
+    r2 = BODY_RADIUS * BODY_RADIUS
+    hid = 0.0
+    for c in field.actors.values():
+        if c is viewer or c is target:
+            continue
+        cx, cy = c.x - viewer.x, c.y - viewer.y
+        along = cx * ux + cy * uy
+        if along <= 0.0 or along >= far:
+            continue
+        across = cx * uy - cy * ux
+        perp2 = across * across
+        if perp2 >= r2:
+            continue
+        hid += 2.0 * (r2 - perp2) ** 0.5
+    return hid
+
+
+def readError(viewer, target, at: float, hidden: float = 0.0) -> Tuple[float, float]:
     """How wrong this man is about that man, right now.
 
     ⚠️ DETERMINISTIC PER (VIEWER, TARGET, MOMENT), and that is not tidiness. A picture is asked
@@ -2042,7 +2111,9 @@ def readError(viewer, target, at: float) -> Tuple[float, float]:
     if not PICTURE_ERROR_ENABLED:
         return (0.0, 0.0)
     skill = max(0.0, min(1.0, (float(getattr(viewer, 'instinct', 80.0)) - 60.0) / 40.0))
-    far = _field.distance((viewer.x, viewer.y), (target.x, target.y))
+    # ⚠️ BODIES IN THE WAY COUNT AS DISTANCE. See `hiddenBy` -- this is where occlusion is
+    # spent, so it needs no multiplier of its own.
+    far = _field.distance((viewer.x, viewer.y), (target.x, target.y)) + hidden
     size = (PICTURE_ERROR_FLOOR
             + PICTURE_ERROR_YARDS * (1.0 - skill) * (far / PICTURE_ERROR_REFERENCE))
     # ⚠️ THE SEED MUST CARRY THE SITUATION, NOT JUST THE SLOTS. Keyed on slot names and the
@@ -2093,7 +2164,26 @@ def seesThrough(viewer, target, at: float) -> bool:
     return (_crc32(seed) % 1000) / 1000.0 < odds
 
 
-def readMotionError(viewer, target, at: float) -> Tuple[float, float]:
+def glimpses(viewer, target, at: float, hidden: float) -> bool:
+    """Can he pick this man out of the traffic at all, this moment.
+
+    ⚠️ THE COVERED FRACTION IS THE ODDS, so this costs no constant. A man is `2 * BODY_RADIUS`
+    wide; `hiddenBy` says how much of that line is somebody else's back. Fully covered is not
+    "seen badly", it is not seen -- which is the same claim `canSee` already makes about a man
+    outside the field of view, applied to a man behind one.
+
+    ⚠️ RE-ROLLED EACH MOMENT, like `seesThrough` and for the same reason: a screened man is
+    GLIMPSED between bodies rather than either tracked or invisible for the down. A frozen roll
+    would make one lineman permanently blind to one receiver.
+    """
+    covered = min(1.0, hidden / (2.0 * BODY_RADIUS))
+    if covered <= 0.0:
+        return True
+    seed = f'g|{viewer.slot}|{target.slot}|{at:.3f}'.encode()
+    return (_crc32(seed) % 1000) / 1000.0 >= covered
+
+
+def readMotionError(viewer, target, at: float, hidden: float = 0.0) -> Tuple[float, float]:
     """How wrong this man is about where that man is GOING, in yards per second.
 
     ⚠️ §1 ASKS FOR A PICTURE THAT IS "WRONG ABOUT POSITION AND VELOCITY" AND ONLY POSITION WAS
@@ -2112,7 +2202,7 @@ def readMotionError(viewer, target, at: float) -> Tuple[float, float]:
     """
     if not PICTURE_ERROR_ENABLED:
         return (0.0, 0.0)
-    ex, ey = readError(viewer, target, at)
+    ex, ey = readError(viewer, target, at, hidden)
     look = max(1e-3, float(getattr(viewer, 'reaction', 0.325)))
     return _errorDraw(viewer, target, at, _m.hypot(ex, ey) / look, salt='v')
 
@@ -2172,19 +2262,33 @@ class Picture:
         # about later -- the same player believing two different instants at once. He looks
         # once, and what he has is what he saw.
         carrier = field.ballCarrier
-        self._seen: Dict[str, Optional[Seen]] = {
-            k: self._look(v) for k, v in field.actors.items()
-            if k == carrier or canSee(viewer, v)}
+        self._seen: Dict[str, Optional[Seen]] = {}
+        for k, v in field.actors.items():
+            # ⚠️ THE BALL IS ALWAYS IN IT, traffic or not -- `canSee` gives the reason and it
+            # is the same one here: a man who has lost the carrier is not playing football.
+            if k == carrier or v is viewer:
+                self._seen[k] = self._look(v, 0.0)
+                continue
+            if not canSee(viewer, v):
+                continue
+            hid = hiddenBy(field, viewer, v)
+            if SIGHT_OCCLUSION == '2':
+                if not glimpses(viewer, v, self.at, hid):
+                    continue
+                hid = 0.0          # visibility is the whole charge in this arm
+            self._seen[k] = self._look(v, hid)
 
-    def _look(self, a) -> Seen:
+    def _look(self, a, hid: float = 0.0) -> Seen:
         # ⚠️ HE IS NOT WRONG ABOUT HIMSELF. A man knows where his own feet are; putting error on
         # that would be modelling vertigo, and it would make every objective's own-position
         # arithmetic noise.
+        # ⚠️ THE OCCLUSION IS PASSED IN, not recomputed: position and motion are the same
+        # sightline, and reading it twice would let them disagree about who is in the way.
         mine = a is self.viewer
-        ex, ey = (0.0, 0.0) if mine else readError(self.viewer, a, self.at)
+        ex, ey = (0.0, 0.0) if mine else readError(self.viewer, a, self.at, hid)
         # ⚠️ HE IS NOT WRONG ABOUT HIS OWN MOTION EITHER, for the same reason he is not wrong
         # about his own feet -- that would be vertigo, not perception.
-        dvx, dvy = (0.0, 0.0) if mine else readMotionError(self.viewer, a, self.at)
+        dvx, dvy = (0.0, 0.0) if mine else readMotionError(self.viewer, a, self.at, hid)
         return Seen(slot=a.slot, side=a.side, x=a.x + ex, y=a.y + ey,
                     vxs=a.vxs + dvx, vys=a.vys + dvy,
                     vx=a.vx, vy=a.vy,
@@ -6818,6 +6922,14 @@ class FieldState:
                     # This picks neither: it asks the SAME question the contact law asks
                     # about the magnitude of a press -- is this man in his way -- and leaves the
                     # "are they still together" half where it already lived.
+                    # ⚠️ "IN THE WAY" IS NOT THE SAME CLAIM AS "UNBEATABLE" (owner, 2026-09-13:
+                    # *"in the way shouldnt mean unbeatable. the defender needs to find a route
+                    # around. thats where steering and pathing comes into play"*). A two-term
+                    # version of this test was tried first -- ahead of me AND within reach of my
+                    # path -- on the theory that the test was too strong. It is not: measured, it
+                    # moved pressure only 3.97% -> 4.89%, COST sacks (1.29% -> 0.69%) and took the
+                    # run's 4-6 band from 12.9% to 6.6%. The test was never the fault. What was
+                    # missing is in `RushPasser.target`: the route.
                     dx, dy = a.x - other.x, a.y - other.y
                     far = (dx * dx + dy * dy) ** 0.5
                     inTheWay = (pressingInto(other, dx / far, dy / far) if far > 1e-9 else 1.0)

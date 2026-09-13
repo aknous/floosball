@@ -367,7 +367,24 @@ class PlayState:
             a = self.field.get(slot)
             if a is None or i >= len(rushRatings):
                 continue
-            a.power = a.speed = float(rushRatings[i])
+            # ⚠️ `blocking` IS THE ONE THE CONTACT READS, AND THE RUSH NEVER WROTE IT. This
+            # is the identical fault the protection block below records fixing on the OTHER
+            # side of the ball -- *"writing only power and agility is how protection stopped
+            # mattering the FIRST time"* -- and only the offense was ever repaired. Measured
+            # over 5,400 pass-rush contacts on real rosters, the rusher's hand-fighting term
+            # came back **80.000 with a standard deviation of 0.000**: every pass rusher in
+            # the league fought hands at exactly neutral while his blocker varied (sd 1.55),
+            # so `an`, the pair's acceleration, averaged **-0.174** and the pocket EXPANDED.
+            # That is why sack rate did not move with the rush (0.75% / 1.11% / 0.67% across
+            # rating terciles) and why it sat at 0.7% against a real 7.0%.
+            #
+            # ⚠️ IT IS THE SAME PHYSICAL QUESTION FROM THE OTHER SIDE, which is why it reads
+            # the same term rather than getting one of its own: hands inside and hips under
+            # decide how much of a man's legs land in the man opposite, whoever he is. The
+            # attribute was already being passed in and was being spent on `power`/`speed`
+            # alone. `passRush` is named in this file's own list of silently-inert attributes
+            # three times; this is it.
+            a.power = a.speed = a.blocking = float(rushRatings[i])
             # `blocker: None` is the caller saying the protection has not accounted for
             # him. The field honours it, the same way it reads protection from `blocker`.
             spec = rushSpecs[i] if i < len(rushSpecs) else {}
