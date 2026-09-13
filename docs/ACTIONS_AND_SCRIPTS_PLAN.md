@@ -27,7 +27,7 @@ is the plan. Update it in the same commit that moves a step.
 
 | # | step | state |
 |---|---|---|
-| 1 | `Picture` — route every read through perception | **partial** — `Seen`/`Picture`/`pictureFor` in and truthful, **1 of 16 objectives converted** (`PursueBall`). Each is done when `test_picture.py`'s falsifiability test passes against it. |
+| 1 | `Picture` — route every read through perception | **further along than this line used to claim (§35)** — the Picture IS the `field` every objective receives (`target(a, pic, at)`), so `field.get()` inside one is a PERCEIVED read: **39 of them across 14 of 18 objectives.** ⚠️ **Three holes remain, counted: `at()` is a truth channel (24 calls, 10 objectives), raw `field.actors` (17 reads), and `Seen.job` always carries the TRUE job — no lie is ever told, which is what STEP 6 is downstream of.** Velocity error is built (`readMotionError`) and measured INERT; close the truth channels before re-measuring it. |
 | 2 | `observe` / `desire` / `attempt` on the contract | **partial** — `observe` done (it is the `Picture`), `desire` on the contract with real customers, **`attempt` unbuilt**. |
 | 3 | Attribute-gated intent at every decision site | **partial** — 6 objectives decide (`PursueBall`, `CarryTheBall`, `FillGap`, `LastLine`, `CoverMan`, `LeadBlock`), plus `Passer` and `RushPasser`. ⚠️ **`RunBlock` now decides too** (`leverage` / `hasLeverage` — set then strike, §29) and `CarryTheBall` got `arrive`/`pace` (§32). `PassBlock` / `ProtectPocket` still have no want. |
 | 4 | Plays and formations as DATA | ✅ **done** 2026-09-09 — `Formation`, `PRO_SET`/`I_FORM`/`BASE_FRONT`, calls carry `formation`/`stalk`/`technique`/`rush`/`deep`/`second`. Verified identical across 220 actor-states. |
