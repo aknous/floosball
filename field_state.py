@@ -3272,6 +3272,14 @@ DRAG_FLOOR = 0.15                # he is never fully pinned by traffic alone
 # as a control and it is NOT maintained: its constants were fitted before the blocking geometry,
 # the positional blocking scale and the tackle floor were fixed.
 BLOCK_AS_IMPEDIMENT = _os.environ.get('FLOOS_BLOCK_IMPEDIMENT', '1') != '0'
+# ⚠️ THE SHED IS GEOMETRY NOW, so `RUN_SHED_ADVANTAGE`, `BLOCK_DECAY_PER_TICK` and
+# `BEATEN_RECOVERY_SECONDS` ARE DELETED with it, and `CONTEST_RADIUS` (the fitted 2.289-yard
+# tackle range, replaced by arm's reach) went with the tackle. A man is off a block when the
+# blocker is no longer in his way -- not when a rating difference plus a per-tick bonus plus a
+# gaussian clears a threshold. ⚠️ `SHED_ADVANTAGE`, `RUN_BLOCK_DECAY_PER_TICK`, `BLOCK_ROLL_SD`
+# and `RUN_DRIVE_BIAS` SURVIVE, and only inside `_driveTheBlocks` -- the direct position write
+# that is stage 5's remaining item. They die with it, not with the shed.
+#
 # ⚠️ `BLOCK_ENGAGED_DRAG` AND `BLOCK_ENGAGED_FLOOR` ARE DELETED (§14.3, stage 4). They were the
 # two dials that made a block a slow clock: one said a man with hands on you is 3.4x harder to
 # run THROUGH than a bystander, the other said he can take all but 6.5% of your stride. Neither
@@ -3871,7 +3879,6 @@ def reactionOf(instinct: float) -> float:
 # 11.9% against 11, which is the number this constant exists to fix.
 FORWARD_PROGRESS_YARDS = 0.5     # yards a tackled runner is carried before he is down
 TACKLE_CONTACT_YARDS = 0.9       # how close two men are once one has hold of the other
-CONTEST_RADIUS = 2.289             # close enough to bring him down
 # ⚠️ `TACKLE_AT_EVEN` AND `TACKLE_SWING` ARE DELETED (§14.1d). They were the two tuned numbers
 # doing all of the work in a contest that contained neither man's mass nor either man's
 # velocity. `tackleOdds` computes the odds from the collision instead.
@@ -5382,7 +5389,6 @@ PENETRATION_DEPTH = 5.0
 # pressure on 0% of dropbacks inside the ~3s a quarterback has. 33 lands the even matchup
 # at 3.00s, which is where real football sits.
 SHED_ADVANTAGE = 38.0            # rating points of edge that break a block outright
-RUN_SHED_ADVANTAGE = 28.18        # a run block is decided far sooner than a pass block
 # ⚠️ AND NO BLOCK HOLDS FOREVER. With a real line there are six blockers for six rushers,
 # so at even strength every rusher is held and the passer is NEVER touched — measured, not
 # one arm got home in ten ticks at any strength setting. Protection breaks down with time,
@@ -5398,7 +5404,6 @@ RUN_SHED_ADVANTAGE = 28.18        # a run block is decided far sooner than a pas
 # finely movement is sampled, but the ground a shedding rusher covers afterwards is not -- so
 # the same decay left the even-strength clock at 9.75s against a 3.0-6.0 spec. 13.0 puts it at
 # 4.5s and lands the pass rates together: sack 6.88%, pressure 34.4%, pressure-to-sack 20.0%.
-BLOCK_DECAY_PER_TICK = 10.805      # rating points of edge the rusher gains per tick held
 # ⚠️ AND THE RUN KEEPS ITS OWN, for the same reason `RUN_SHED_ADVANTAGE` already exists: a run
 # block is decided in two ticks and pass protection is a hold over five, so one decay rate
 # cannot serve both. Raising the pass clock to 13 and letting the run share it made the front
@@ -5627,7 +5632,6 @@ if BLOCK_AS_IMPEDIMENT:
     # zeroed the sack rate once already in this project (6.18% -> 0.21%).
     # (the fitted `BLOCK_ENGAGED_DRAG` 7.036 / `BLOCK_ENGAGED_FLOOR` 0.072 went with the dials)
     DRAG_MAX = 0.249
-    BLOCK_DECAY_PER_TICK = 12.07
     SHED_ADVANTAGE = 37.372
     SHED_STRIDE = 0.729
 
@@ -5654,7 +5658,6 @@ BEATEN_TOLERANCE = 0.6
 # ⚠️ IT IS THE INVERTED MATCHUP `_canStillBlock`'s OWN DOCSTRING RECORDS, RETURNED BY A
 # DIFFERENT ROUTE. That note fixed a rusher being re-taken on the next TICK; this is the same
 # man being re-taken at the top of the next ROUND, which the positional test cannot see.
-BEATEN_RECOVERY_SECONDS = 0.85   # ...long enough that the win buys him a clear round
 
 # ⚠️ A BLOCK IS A CONTEST, AND CONTESTS ARE ROLLED. Resolved from ratings alone the shed
 # time is a step function of the matchup, so with the passer's read on a fixed schedule
@@ -6784,52 +6787,60 @@ class FieldState:
                     # maintained and its constants were fitted against physics that is gone.
                     a.engagedTicks += 1
                     other.engagedTicks = a.engagedTicks
-                    edge = ((other.power + other.speed) / 2.0
-                            - blockRating(a)
-                            + other.engagedTicks * (RUN_BLOCK_DECAY_PER_TICK if _isRun
-                                                    else BLOCK_DECAY_PER_TICK)
-                            + other.blockRoll)
-                    # ⚠️ A RUN BLOCK IS WON OR LOST AT THE SNAP; PASS PROTECTION IS A HOLD.
-                    # `SHED_ADVANTAGE` is calibrated for a rush that has four or five ticks
-                    # to work, so against a carry that is over in two it is unreachable: at
-                    # neutral attributes a tick-1 shed needed a 3.4-sigma block roll, so
-                    # penetration never arrived before the back did and stuffs sat at 0.0%
-                    # against legacy's 21%. The front gets its own bar because it is being
-                    # asked a different question.
-                    if edge >= (RUN_SHED_ADVANTAGE if _isRun else SHED_ADVANTAGE):
+                    # ⚠️ THE SHED IS GEOMETRY NOW, NOT A DIE. It was a rating difference against
+                    # `SHED_ADVANTAGE` with a per-tick decay and a gaussian roll -- so getting off
+                    # a block was not something a player DID, it was something that happened to
+                    # him on a timer, and §14.1e says plainly that "am I past him" is a question
+                    # physics can answer completely.
+                    #
+                    # ⚠️ AND THE WORKING IS ALREADY HAPPENING, which is what makes this a deletion
+                    # rather than a new mechanism. The contact law resists a rusher along the
+                    # normal and only rubs at him across it (`CONTACT_FRICTION`), so he has been
+                    # working across his man's face the whole rep at a rate his own drive and the
+                    # blocker's grip decide. This just stops pretending the moment he arrives is
+                    # a coin flip: **he is off the block when the blocker is no longer between
+                    # him and where he is going.**
+                    #
+                    # ⚠️ `pressingInto` IS THE TEST AND IT IS THE SAME ONE THE CONTACT USES, so a
+                    # block cannot end while it is still doing anything. Zero means the man in
+                    # front of him is no longer in front of him.
+                    # ⚠️ A BLOCK ENDS WHEN THE BLOCKER IS NO LONGER IN THE WAY, and that is
+                    # the same question `resolveContact` asks to size a press. `engagedWith`
+                    # stops being an assignment that ends by dice and becomes an observation
+                    # about two bodies, which is §14.1d's stage 5b arriving on its own terms.
+                    #
+                    # ⚠️ TWO DEFINITIONS OF "PAST HIM" WERE MEASURED AND NEITHER WON ON ITS
+                    # MERITS: by AIM (the blocker is outside 90 degrees of where he wants to go)
+                    # gave the best middle -- `[0,2)` 21.0% against a real 21.0%, the 4-6 band
+                    # 12.9% -- and the worst tail (p90 4.7); by MOTION (§14.2's wording) held
+                    # blocks nearly twice as long, 14.7 ticks against 8.6, and gave p90 8.7 with
+                    # a 8.3% middle. Picking between them on the bands would have been fitting.
+                    # This picks neither: it asks the SAME question the contact law asks
+                    # about the magnitude of a press -- is this man in his way -- and leaves the
+                    # "are they still together" half where it already lived.
+                    dx, dy = a.x - other.x, a.y - other.y
+                    far = (dx * dx + dy * dy) ** 0.5
+                    inTheWay = (pressingInto(other, dx / far, dy / far) if far > 1e-9 else 1.0)
+                    # ⚠️ NO DISTANCE TEST HERE: `_reformEngagements` already releases a pair
+                    # that has come apart, and adding a second, tighter one made two rules own
+                    # one release -- the exact duplication this work keeps deleting. Measured, it
+                    # also read worst of the four (stuffs 49.1%). This owns "is he still in the
+                    # way"; that owns "are they still together".
+                    # ⚠️ AND HE CANNOT BE PAST A MAN HE HAS ONLY JUST MET. Without this the
+                    # release fires on the tick the block FORMS -- `_engageLeadBlocks` pairs a
+                    # climbing blocker on closest approach, and a linebacker's aim is at the
+                    # BALL, so a blocker arriving from his side is instantly "not in the way".
+                    # Measured, the second-level block then never formed at all: the suite's
+                    # "no lead block ever forms on the linebacker" caught it. Getting past
+                    # somebody takes a beat, and `engagedTicks` is that beat -- no constant.
+                    # ⚠️ `>= 2`, NOT `>= 1`: the counter is incremented a few lines above, so it
+                    # already reads 1 on the tick the block forms and a `>= 1` guard is a no-op.
+                    # Measured as byte-identical, which is the tell (§37).
+                    if inTheWay <= 0.0 and a.engagedTicks >= 2:
                         other.engagedWith = None
                         a.engagedWith = None
                         other.engagedTicks = a.engagedTicks = 0
-                        # ⚠️ BEATING A MAN IS NOT DELETING HIM. Until now a shed set
-                        # `engagedWith = None` and the blocker was simply GONE -- no grabbing,
-                        # no riding, no hand on him, no half-beaten state -- so a defender who
-                        # won his rep had a completely free run at the ball. Measured, only
-                        # 20.2% of free-defender samples had any drag on them at all, and half
-                        # the time the man he had just beaten was BEHIND him, where directional
-                        # drag correctly gives nothing.
-                        #
-                        # ⚠️ IT IS A COST IN TIME, NOT A LEASH. He is free to go wherever he
-                        # likes; he just does not arrive at full speed, because getting off a
-                        # block costs a beat. That keeps the shed a real win while stopping it
-                        # being a teleport, and it is what the 3.6x blocking sensitivity is
-                        # made of -- the free WINDOW, not the eventual outcome.
-                        other.shedding = SHED_RECOVERY_SECONDS
-                        # ⚠️ A MAN YOU JUST LOST IS NOT A MAN YOU RE-GRAB THIS INSTANT, and
-                        # this only bites once movement is sampled finely. Shedding is decided
-                        # once a round but PAIRING is geometry and runs every slice, so at
-                        # three slices a beaten blocker got two more chances to recover his
-                        # rusher inside the same round -- measured, the four-man rush stopped
-                        # reaching the passer AT ALL (16 rounds, no arrival at any distance)
-                        # while the overall sack rate looked fine because it had quietly become
-                        # blitzes only. `_canStillBlock` is depth-based and cannot see this:
-                        # the rusher has not got PAST him yet, he has just beaten him.
                         self._shedThisRound.add((a.slot, other.slot))
-                        # ⚠️ AND HE STAYS BEATEN PAST THE END OF THE ROUND. `_shedThisRound` is
-                        # cleared at the top of every `advance`, so on its own it buys the rusher
-                        # exactly one round -- and a round is not enough to cover the five and a
-                        # half yards he sheds at, so the positional guard below never fires.
-                        if not _isRun:
-                            self._beaten[(a.slot, other.slot)] = BEATEN_RECOVERY_SECONDS
                     continue
             # ⚠️ A LINE BLOCKS BY LANE — you take the man over you. Taking the rusher
             # nearest the PASSER instead left the EDGE unblocked on every single snap,

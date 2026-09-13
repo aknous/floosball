@@ -3964,3 +3964,58 @@ distinguishable precisely because they moved, slightly, in the way a real-but-sm
 - ⚠️ **The run's missing middle is still not explained.** A draw is worth a yard, but the honest
   run is unchanged, so the §1 argument — that the missing 4-6 band is missing perception — is
   still untested. It would need concepts in the actual play mix, not a single fake measured alone.
+
+---
+
+## 38. THE SHED IS GEOMETRY — AND IT MAKES PASS PROTECTION UNBEATABLE
+
+Stage 6. Getting off a block was a rating difference against `SHED_ADVANTAGE` plus a per-tick
+bonus plus a gaussian: **not something a player did, something that happened to him on a timer.**
+It is now a question about where he is — *is the man on me still in my way* — which is the same
+question `resolveContact` asks to size a press.
+
+⚠️ **`engagedWith` STOPS BEING AN ASSIGNMENT THAT ENDS BY DICE** and becomes an observation about
+two bodies, which is §14.1d's stage 5b arriving on its own terms, like `armsOn` before it.
+
+**Deleted: `RUN_SHED_ADVANTAGE`, `BLOCK_DECAY_PER_TICK`, `BEATEN_RECOVERY_SECONDS`** and, while
+tidying, **`CONTEST_RADIUS`**. ⚠️ `SHED_ADVANTAGE`, `RUN_BLOCK_DECAY_PER_TICK`, `BLOCK_ROLL_SD`
+and `RUN_DRIVE_BIAS` survive **only inside `_driveTheBlocks`** — stage 5's remaining item. They
+die with it, not with the shed. Step 7 is now **16 deleted / 4 left, all in one function.**
+
+### ⚠️ AND IT BREAKS THE PASS RUSH, FOR A REASON WORTH WRITING DOWN
+
+| | die-roll shed | **geometric shed** | reference | target |
+|---|---|---|---|---|
+| **pressure %** | 11.40 | ⚠️ **3.97** | 15.01 | 35.0 |
+| sack % | 2.07 | 1.29 | 3.75 | 7.0 |
+| completion % | 66.33 | 66.74 | 66.86 | 65.0 |
+| ypc | 3.91 | **4.66** | 3.97 | 4.26 |
+| 20+ | 3.6% | 4.6% | — | 2.5% |
+
+> **A pass blocker's entire job is to stay between the rusher and the passer. So under a shed
+> that asks "is he in my way", the answer is *yes, by construction, forever* — and the block can
+> never be beaten.** The die roll was the only thing that ever let a rusher win.
+
+That is the sharpest thing this stage found: the run and the pass need the same shed to answer
+**different questions**, because a run blocker is trying to move you and a pass blocker is trying
+to stay in front of you. "In my way" is right for the first and vacuous for the second.
+
+⚠️ **THE CANDIDATE IS ALREADY MEASURED**: §14.2's own wording is *"he is past when his own MOTION
+has taken him past"* — the blocker behind him relative to where he is actually going, not where
+he wants to go. On the run that variant held blocks nearly twice as long (14.7 ticks against 8.6)
+and gave ypc 5.46 / p90 8.7. **Its pressure was never measured** — measure it before choosing.
+
+### On the run it is the best shape the branch has produced
+
+`[0,2)` **29.9% → 21.0% against a real 21.0%**, and the 4-6 band **6.0% → 12.9%** against 17% —
+the first real movement on the missing middle in the whole investigation. ⚠️ Those figures are
+from the `aim` variant measured alone; with the one-beat guard below it reads `[0,2)` 26.4% and
+4-6 8.6%.
+
+⚠️ **ONE GUARD, AND IT COSTS NO CONSTANT**: a man cannot be past somebody he has only just met.
+Without it the release fires on the tick the block FORMS — a linebacker's aim is at the ball, so a
+blocker arriving from his side is instantly "not in the way" — and the second-level block never
+formed at all. ⚠️ `engagedTicks >= 2`, not `>= 1`: the counter is incremented a few lines above,
+so `>= 1` is a no-op, and it measured **byte-identical**, which §37 says is the tell.
+
+Unit failures **8 → 7**, the lead-block test recovered.
