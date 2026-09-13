@@ -3840,3 +3840,64 @@ bar; 3.046 against 3.0), the third is not: `testTheTightEndsBlockingActuallyDeci
 reports **blocking 40 → 6.07 yards and blocking 100 → 3.63** — anti-correlated, which is a real
 defect somewhere in the leverage / set-strike / arms work and is NOT the velocity error (all eight
 failures reproduce with it stashed). Bisect it the way §34's pass break was bisected.
+
+---
+
+## 36. STEP 1's LAST TRUTH CHANNEL IS CLOSED — AND PERCEPTION IS INERT ON THE BANDS
+
+### The audit, corrected a third time and now exact
+
+⚠️ **`Picture.actors` returns `Dict[str, Seen]`** — perceived and sight-filtered — so §35's "17 raw
+`field.actors` reads" were perceived too. And `.real()`, the documented escape hatch (*"FOR
+CONTESTS AND MUTATION ONLY, NEVER FOR A DECISION"*), is used **zero times inside any objective**.
+The class was in better shape than three of my own audits said.
+
+**That left exactly one truth channel**: the `at` callable, bound to `before` — the frozen TRUE
+positions — and read **24 times across 10 objectives**. A blocker could be wrong about where his
+man was and then aim at where his man actually was.
+
+### Closed
+
+`at` now reads the Picture. ⚠️ **Nothing is lost from the frozen-snapshot rule**: the Picture is
+built once per viewer per tick, before anybody moves, which is the same instant `before` captures
+— so it is perceived AND frozen rather than true and frozen.
+
+⚠️ **The residue is a man he cannot see at all**, where 24 call sites do arithmetic on what comes
+back and handing them `None` is a change of contract, not of information. **Measured: 13 of 34,074
+picture lookups, 0.04%.** Closing it properly means objectives learning to say "I do not know
+where he is", which is its own step.
+
+### ⚠️ AND BOTH PERCEPTION STEPS ARE INERT
+
+| | position error only | + velocity error | **+ `at()` perceived** | target |
+|---|---|---|---|---|
+| sack % | 1.90 | 1.67 | 2.18 | 7.0 |
+| pressure % | 10.84 | 12.24 | 11.42 | 35.0 |
+| completion % | 64.46 | 64.06 | **66.51** | 65.0 |
+| INT % of att | 2.10 | 2.21 | **1.23** | 2.3 |
+| YAC | 18.20 | 18.66 | 19.18 | 4.7 |
+| ypc | 4.00 | 3.95 | 3.91 | 4.26 |
+| 4-6 band | 6.9% | 5.2% | 6.8% | 17.0% |
+| **depth sd, decisive tick** | **1.32** | **1.34** | **1.31** | — |
+
+⚠️ **THE DEPTH VARIANCE DID NOT MOVE ACROSS ANY OF IT — 1.32 / 1.34 / 1.31.** That was the number
+the whole §1 argument rested on: *a clairvoyant defence cannot produce a distribution, so make it
+wrong and a distribution appears.* **Two pieces built, both correct, both inert.** Interceptions
+are the only real casualty (2.10 → 1.23 against a 2.3 target).
+
+⚠️ **DO NOT RESCUE IT BY ENLARGING THE ERROR.** Position error averages ~0.17 yards at eight
+yards; that is an honest magnitude and making it bite by inflating it is fitting a constant to a
+band. The measurement says the decisions are not sensitive at the scale real perception error
+has, which is a fact about the decisions.
+
+### ⚠️ WHICH LEAVES THE INTERESTING HOLE AS THE ONLY ONE LEFT
+
+`Seen.job` still carries the TRUE job. Every wrongness §1 asks for is now built **except being
+wrong about what somebody is DOING** — and that is the one the missing distribution would most
+plausibly come from, because it is the difference between a defender who is slightly off about
+where you are and one who thinks you are running when you are throwing.
+
+⚠️ **It is also exactly what STEP 6 needs** (draw, counter, play-action, RPO as lies told to the
+Picture). So the two remaining items on steps 1 and 6 are **the same item**, and the case for
+perception producing the run's missing middle now rests entirely on it — untested, because the
+mechanism does not exist yet.

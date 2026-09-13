@@ -6775,7 +6775,26 @@ class FieldState:
         # could know. The world stays reachable for CONTESTS through `pic.real()`, which says
         # what it is doing in its name.
         pic = a.picture if a.picture is not None else self.pictureFor(a)
-        at = (lambda s: before[s]) if before else (lambda s: pic.get(s).pos)
+        # ⚠️ `at` WAS THE LAST TRUTH CHANNEL INTO A DECISION, AND IT WAS THE BUSIEST ONE: bound
+        # to `before`, the frozen TRUE positions, and read **24 times across 10 objectives**
+        # while everything around it had gone through the Picture. A blocker could be wrong
+        # about where his man was and then aim at where his man actually was.
+        #
+        # ⚠️ THE PICTURE IS ALREADY FROZEN, so this loses nothing the snapshot rule was for: it
+        # is built once per viewer per tick, before anybody moves, which is the same instant
+        # `before` captures. Perceived AND frozen, rather than true and frozen.
+        #
+        # ⚠️ THE FALLBACK IS FOR A MAN HE CANNOT SEE AT ALL, and it is the one place this still
+        # leaks: `Picture` drops anybody outside his view (`canSee`), and 24 call sites do
+        # arithmetic on what comes back, so handing them `None` is a change of contract rather
+        # than a change of information. Measured before shipping so the residue is a number and
+        # not a hope -- see the handoff. Closing it properly means the objectives learning to
+        # say "I do not know where he is", which is its own step.
+        def at(slot, _pic=pic, _before=before):
+            got = _pic.get(slot)
+            if got is not None:
+                return got.pos
+            return _before[slot] if _before and slot in _before else _pic.field.actors[slot].pos
         # ⚠️ THE OBJECTIVE OUTRANKS EVERYTHING BELOW, INCLUDING THE CARRIER RULE. That
         # rule reads "anyone holding the ball runs at the goal line", which is right for a
         # ball carrier and catastrophic for a quarterback in a dropback — `align()` hands
