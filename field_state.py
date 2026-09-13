@@ -2041,12 +2041,47 @@ def readError(viewer, target, at: float) -> Tuple[float, float]:
     # non-monotonic matchup: the same arbitrary offset applied to all five fronts, so it could
     # flip one and there was no averaging to wash it out. Where the two men are standing makes
     # it a property of the moment.
-    seed = (f'{viewer.slot}|{target.slot}|{at:.3f}'
+    return _errorDraw(viewer, target, at, size, salt='p')
+
+
+def _errorDraw(viewer, target, at: float, size: float, salt: str):
+    """One deterministic wrong vector, of this magnitude, for this pair at this moment.
+
+    ⚠️ `salt` IS WHAT KEEPS TWO READS INDEPENDENT. Position and motion are misjudged separately
+    -- a man can have you in the right place going the wrong way -- so reusing one draw for both
+    would tie a defender's velocity error to his position error in direction AND make the two
+    cancel or compound together for the whole play.
+    """
+    seed = (f'{salt}|{viewer.slot}|{target.slot}|{at:.3f}'
             f'|{viewer.x:.1f},{viewer.y:.1f}|{target.x:.1f},{target.y:.1f}').encode()
     h = _crc32(seed)
     ang = (h % 3600) / 3600.0 * 6.28318530718
     mag = ((h >> 12) % 1000) / 1000.0 * size
     return (_m.cos(ang) * mag, _m.sin(ang) * mag)
+
+
+def readMotionError(viewer, target, at: float) -> Tuple[float, float]:
+    """How wrong this man is about where that man is GOING, in yards per second.
+
+    ⚠️ §1 ASKS FOR A PICTURE THAT IS "WRONG ABOUT POSITION AND VELOCITY" AND ONLY POSITION WAS
+    EVER WRONG. `_look` copied `vxs`/`vys` across exactly, so a defender was fuzzy about where
+    you are and PERFECT about where you were going -- and velocity is what every anticipation in
+    the engine is built on (`interceptSpot`, the pursuit angle, `blockSpot`). A man who is never
+    wrong about motion takes the same angle on every snap, which is a geometry rather than a
+    distribution.
+
+    ⚠️ IT IS DERIVED FROM THE POSITION ERROR, NOT GIVEN A CONSTANT OF ITS OWN: **you cannot know
+    a man's velocity better than you know his position, divided by how often you look at him.**
+    So the size is `readError`'s own magnitude over the viewer's `reaction` -- which ties the two
+    attributes together exactly as the spec does (wrongness from `instinct`, staleness from
+    `reaction`) and makes a man who is both inexact and slow badly wrong about motion, while
+    costing no new number.
+    """
+    if not PICTURE_ERROR_ENABLED:
+        return (0.0, 0.0)
+    ex, ey = readError(viewer, target, at)
+    look = max(1e-3, float(getattr(viewer, 'reaction', 0.325)))
+    return _errorDraw(viewer, target, at, _m.hypot(ex, ey) / look, salt='v')
 
 
 @dataclass
@@ -2112,8 +2147,13 @@ class Picture:
         # ⚠️ HE IS NOT WRONG ABOUT HIMSELF. A man knows where his own feet are; putting error on
         # that would be modelling vertigo, and it would make every objective's own-position
         # arithmetic noise.
-        ex, ey = (0.0, 0.0) if a is self.viewer else readError(self.viewer, a, self.at)
-        return Seen(slot=a.slot, side=a.side, x=a.x + ex, y=a.y + ey, vxs=a.vxs, vys=a.vys,
+        mine = a is self.viewer
+        ex, ey = (0.0, 0.0) if mine else readError(self.viewer, a, self.at)
+        # ⚠️ HE IS NOT WRONG ABOUT HIS OWN MOTION EITHER, for the same reason he is not wrong
+        # about his own feet -- that would be vertigo, not perception.
+        dvx, dvy = (0.0, 0.0) if mine else readMotionError(self.viewer, a, self.at)
+        return Seen(slot=a.slot, side=a.side, x=a.x + ex, y=a.y + ey,
+                    vxs=a.vxs + dvx, vys=a.vys + dvy,
                     vx=a.vx, vy=a.vy,
                     engagedWith=a.engagedWith, onTheLine=a.onTheLine,
                     # ⚠️ THE LIVE JOB, NOT THE WRAPPER. A corner inside `ReadRun` is

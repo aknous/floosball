@@ -3767,3 +3767,76 @@ produce one.
 
 ⚠️ **BOTH ARE NOW MEASURABLE AND NEITHER IS A MYSTERY.** The branch is viable again: it is no
 longer a run-only experiment sitting on a broken pass game.
+
+---
+
+## 35. STEP 1 AUDITED PROPERLY — THE TRACKER WAS WRONG IN THE ENCOURAGING DIRECTION, AND VELOCITY ERROR IS INERT
+
+### ⚠️ THE PICTURE *IS* THE `field` EVERY OBJECTIVE RECEIVES
+
+`_defaultTarget`:
+
+```python
+pic = a.picture if a.picture is not None else self.pictureFor(a)
+at  = (lambda s: before[s]) if before else (lambda s: pic.get(s).pos)
+return a.objective.target(a, pic, at)
+```
+
+So `field.get(...)` inside an objective **is** `Picture.get(...)` — a `Seen` carrying position
+error and filtered by sight. `los` / `tick` / `clock` / `ball` are `@property` on `Picture`, which
+is why nothing notices. ⚠️ **The tracker's "1 of 16 objectives converted (`PursueBall`)" was wrong
+on the count (18), the identity, and the direction: 39 perceived reads are spread across 14 of
+them.** Two separate audits of mine mis-measured this — the first by splitting class bodies
+badly, the second by counting `field.get(` as a direct read when it is the perception call.
+
+### The three real holes, counted
+
+| hole | size | why it matters |
+|---|---|---|
+| **`at()` is a truth channel** | **24 calls, 10 objectives** | bound to `before`, the frozen TRUE positions |
+| **raw `field.actors`** | **17 reads** | `Contain` 9, `LastLine` 3, `CoverMan` 3 — straight past the Picture |
+| **velocity was never wrong** | all of it | built now, see below |
+| **intent is never a lie** | all of it | `Seen.job` carries the TRUE job |
+
+⚠️ **`Seen.job`'s own comment reads *"what he APPEARS to be doing — where a lie will live"*. The
+slot was cut and nothing was ever put in it, and STEP 6 (draw, counter, play-action, RPO as lies
+told to the Picture) is entirely downstream of it.** That is why step 6 reads "not started": it
+has no mechanism to be not-started ON.
+
+### Velocity error: built, and measured INERT
+
+`readMotionError` — ⚠️ **derived, not given a constant**: you cannot know a man's velocity better
+than you know his position divided by how often you look at him, so its size is `readError`'s own
+magnitude over the viewer's `reaction`. That ties the spec's two attributes together exactly as
+§1 states them (wrongness from `instinct`, staleness from `reaction`) and costs no new number.
+`_errorDraw` gained a `salt` so position and motion are independent draws — a man can have you in
+the right place going the wrong way.
+
+| | position only | **+ velocity error** |
+|---|---|---|
+| sack % / pressure % | 1.90 / 10.84 | 1.67 / 12.24 |
+| completion % / INT % | 64.46 / 2.10 | 64.06 / 2.21 |
+| YAC | 18.20 | 18.66 |
+| ypc / stuffs | 4.00 / 37.1% | 3.95 / 39.6% |
+| 4-6 band / p50 / p90 | 6.9% / 0.7 / 5.8 | 5.2% / 0.5 / 5.9 |
+| **depth sd, decisive tick** | **1.32** | **1.34** |
+
+⚠️ **EVERYTHING IS INSIDE NOISE, AND THE DEPTH VARIANCE — THE NUMBER I EXPECTED IT TO MOVE — WENT
+1.32 → 1.34.** `test_picture` 18/18, no new unit failures. So **the §1-flavoured hypothesis that
+"the missing middle may be the missing Picture" is NOT supported by its first piece.**
+
+⚠️ **DO NOT INFLATE `PICTURE_ERROR_YARDS` TO MAKE IT MATTER.** It is inert at an honest magnitude
+(measured 0.09-0.20 yd/s of motion error against speeds of 4-8); making it bite by enlarging the
+error is fitting a constant to a band. The candidate explanation is the table above: **the two
+truth channels are 41 reads against 39 perceived ones**, so corrupting a `Seen` may simply not
+reach the decisions that matter. ⚠️ **Close `at()` and `field.actors` FIRST, then re-measure the
+velocity error** — it is kept because it is true and free, not because it did anything.
+
+### ⚠️ And a process failure, the same one as §33 one suite over
+
+`test_field_state` went 6 failures → 8 somewhere inside this session's run of commits, and **I did
+not run the unit suite between them.** Two of the three new ones are marginal (2.59 against a 2.5
+bar; 3.046 against 3.0), the third is not: `testTheTightEndsBlockingActuallyDecidesSomething`
+reports **blocking 40 → 6.07 yards and blocking 100 → 3.63** — anti-correlated, which is a real
+defect somewhere in the leverage / set-strike / arms work and is NOT the velocity error (all eight
+failures reproduce with it stashed). Bisect it the way §34's pass break was bisected.
