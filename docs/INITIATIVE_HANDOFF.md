@@ -4634,3 +4634,81 @@ refuted here. **Stop attributing it to the front.** The next place to look is th
 ends a run that is NOT a tackle at the line — the second-level fit, the pursuit angle, and
 whether a back who is through the hole is ever caught from behind at four yards rather than
 either stopped at one or gone for twenty.
+
+---
+
+## 45. THE SET SHADED A FULL BODY WIDTH, SO THE BLOCKER PARKED EXACTLY ON THE CONTACT BOUNDARY
+
+⚠️ **FOUND BY WATCHING, WHICH IS THE POINT.** Owner, 2026-09-18, on the first stuffed run in the
+viewer: *"at the snap, all the linemen immediately move laterally across the LOS, and the
+defenders just run right by them."* Four mechanisms had been tried against this run game and
+reverted (§42, §43, §44); none of them was this, and no band measurement would have found it.
+
+### Both halves were real, and they have DIFFERENT causes
+
+| | before | after |
+|---|---|---|
+| lineman lateral drift from his alignment | 1.0-1.4 yd | 0.8-1.3 yd |
+| ticks with a lineman past the line of scrimmage | 49% | 47% |
+| **defensive linemen who never touch a blocker all play** | **28%** | **22%** |
+| **defenders reaching the backfield NEVER TOUCHED by anybody** | **44%** | **26%** |
+
+### ⚠️ THE ARITHMETIC: TANGENT IS NOT OVERLAP
+
+`RunBlock.leverage` returned `2 x BODY_RADIUS` and its comment called that *"getting your body
+across his face ... a number chosen by eye here would be the first fitted constant"*. It is the
+wrong number and the confident comment is what kept it: two bodies of radius `BODY_RADIUS` whose
+CENTRES are `2 x BODY_RADIUS` apart are **exactly tangent**, grazing at one point with zero
+overlap — and `reachBetween` at rest is that same `2 x BODY_RADIUS`. So the set steered every
+blocker to a point precisely ON the contact boundary and `moveToward`'s arrive-clamp parked him
+there. Measured, the pair sat **1.0-1.2 yards apart at every tick** with contact flickering
+55-64% and falling to 17% by tick 6.
+
+**Across a man's face means your body is in his path**, which is overlap. Half the tangent
+distance puts his centre at the man's shoulder, bodies through each other by half.
+
+### The two faults are separable, and only one costs the contact
+
+Swept both independently, 1,200 carries a cell:
+
+| set shade | never touch a blocker | | strike offset | never touch |
+|---|---|---|---|---|
+| 1.00 yd (was) | 28% | | 1.60 yd (`GAP_WIDTH`, is) | 28% |
+| 0.50 yd (**now**) | 22% | | 1.00 yd | 27% |
+| 0.30 yd | **8%** | | 0.50 yd | 27% |
+| 0.00 yd | 8% | | 0.00 yd | 27% |
+
+⚠️ **THE STRIKE'S OFFSET IS NOT THE CONTACT PROBLEM AND IS DELIBERATELY LEFT ALONE.** It aims
+`+/- GAP_WIDTH` (1.6 yards) from the man — further than anybody can reach — and moves the
+YARDAGE (p50 1.0 → 1.8 at zero offset) while leaving never-touch at 27%. ⚠️ And the drift ACROSS
+the line is its `+DRIVE_YARDS_PER_TICK`, re-aimed every tick, which is why the shade fix barely
+moved that row.
+
+⚠️ **0.30 RECOVERS MORE CONTACT AND IS NOT TAKEN.** `BODY_RADIUS` is derivable — half of tangent
+— and 0.30 is a number chosen because it scored well, which is the practice this branch exists to
+remove. If the residual 22% matters, find what it is; do not tune this.
+
+### Measured, 3 seeds a side on the run and 3,000 plays on the pass
+
+| | before | **after** | real / target |
+|---|---|---|---|
+| stuffs | 34.8% | **31.3%** | 18.0% |
+| run p50 | 0.9 | **1.17** | 3.0 |
+| run 4-6 band | 6.9% | 7.6% | 17.0% |
+| tackles by the defensive line | 53.4% | 51.7% | — |
+| ...at a mean depth of | −0.22 | **−0.12** | — |
+| tackles by a linebacker | 19.6% | **22.0%** | — |
+| run ypc | 4.74 | 4.83 | 4.26 |
+| pass sack % | 8.35 | 7.47 | 7.0 |
+| pass completion % | 64.97 | 63.10 | 65.0 |
+
+⚠️ **EVERY RUN MEASURE MOVES THE RIGHT WAY AND THE 4-6 BAND STILL DOES NOT FILL** (6.9% → 7.6%
+against 17%). This is a real defect fixed on its own merits; it is not a claim that the run is
+solved, and the missing middle remains unexplained after five attempts.
+
+### ⚠️ THE LESSON, AND IT IS THE ONE §0 ALREADY WROTE DOWN
+
+Five mechanisms have now been tried against the run band by measurement and all five were
+reverted or inert. **The only thing that has moved it was a defect somebody SAW** — the same
+result §0 records from the first session, where seven structural faults were found by watching
+and none by fitting. Watch the viewer before proposing the sixth mechanism.

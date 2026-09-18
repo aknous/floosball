@@ -4736,11 +4736,30 @@ class RunBlock(Objective):
         the gap side of his man on **29% of ticks** and drove him **INTO** the hole by 0.27 yards a
         tick. No aiming point can fix a man standing on the wrong side.
 
-        ⚠️ IT IS A BODY'S WIDTH, NOT A TUNED SHADE. Getting your body across his face is exactly
-        `2 x BODY_RADIUS` of lateral offset; a number chosen by eye here would be the first fitted
-        constant in the blocking model.
+        ⚠️ HALF A BODY, AND THE FULL BODY WAS AN ARITHMETIC ERROR WITH A CONFIDENT COMMENT ON IT.
+        This read `2 x BODY_RADIUS` and called that "getting your body across his face". It is
+        not: two bodies of radius `BODY_RADIUS` whose CENTRES are `2 x BODY_RADIUS` apart are
+        exactly TANGENT -- grazing at a single point with zero overlap -- and `reachBetween` at
+        rest is that same `2 x BODY_RADIUS`, so the set parked every blocker precisely ON the
+        contact boundary. Across a man's face means your body is IN HIS PATH, which is overlap.
+        Half the tangent distance puts his centre at the man's shoulder and the two bodies
+        through each other by half, which is the thing the phrase describes.
+
+        ⚠️ FOUND BY WATCHING, NOT BY MEASURING (owner, 2026-09-18: *"at the snap, all the
+        linemen immediately move laterally across the LOS, and the defenders just run right by
+        them"*). Both halves were real: linemen drift **1.0-1.4 yards** off their alignment and
+        sit past the line on **49%** of ticks, **28% of defensive linemen never get a hand on a
+        blocker all play**, and **44% of the defenders who reach the backfield were never touched
+        by anybody**. Measured, shrinking this offset is what recovers the contact -- never-touch
+        **28% -> 8%** as it comes in -- and no change to the block CONTEST moves it at all, which
+        is the fourth mechanism this run game has refused.
+
+        ⚠️ THE STRIKE'S OWN OFFSET IS A SEPARATE DIAL AND IS DELIBERATELY NOT TOUCHED HERE. It
+        aims `+/- GAP_WIDTH` (1.6 yards) from the man, further than anybody can reach, and
+        measured it moves the YARDAGE (p50 1.0 -> 1.8 at zero) while leaving never-touch at 27%.
+        Two faults, one symptom; this fixes the one that costs the contact.
         """
-        return (-2.0 * BODY_RADIUS) if y >= self.gapY else (2.0 * BODY_RADIUS)
+        return (-BODY_RADIUS) if y >= self.gapY else BODY_RADIUS
 
     def hasLeverage(self, a, y: float) -> bool:
         """Is he already between his man and the hole.
