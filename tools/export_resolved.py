@@ -114,10 +114,29 @@ def captureRunRecorded(name, offense, defense, gap, seed=3, concept='inside'):
     """
     import random
     from trajectory import Recorder, decode
+    # ⚠️ A RECORDED RUN USED TO CARRY POSITIONS AND NOTHING ELSE -- every actor was exported
+    # with `engagedWith: None` and `job: None` -- so the viewer's engagement links and its
+    # blocked-defender shading were DEAD on exactly the play type the run game is judged on.
+    # They worked on passes, which is why it was never obvious.
+    #
+    # ⚠️ AND THE TWO ARE DIFFERENT QUESTIONS, WHICH IS THE WHOLE POINT OF SHOWING BOTH (§44).
+    # `engagedWith` is the ASSIGNMENT -- formed at a 4.8-yard acquisition radius and held to
+    # 3.0 -- while `armsOn` is CONTACT, about 1.25-1.5 yards. Measured, of the engaged defenders
+    # who make a tackle for loss, **64.6% have nobody's hands on them at all**. A viewer that
+    # draws only the first shows a front that is fully blocked; drawing both shows the gap.
+    def _perActor(fn):
+        return lambda f: {s: fn(a) for s, a in f.actors.items()}
     rec = Recorder(hz=fs.MOVEMENT_SUBSTEPS / F.ROUND_SECONDS, probes={
         'lane': lambda f: round(fs.laneClearance(f, f.get('rb'), f.get('rb').y), 2)
                           if f.get('rb') else None,
         'stride': lambda f: round(fs.trafficFraction(f, f.get('rb')), 3) if f.get('rb') else None,
+        'eng': _perActor(lambda a: getattr(a, 'engagedWith', None) or ''),
+        'arms': _perActor(lambda a: getattr(a, 'armsOn', '') or ''),
+        'job': _perActor(lambda a: type(a.objective).__name__ if a.objective else ''),
+        # ⚠️ HIS SPEED, BECAUSE A CARRY THAT DIES AT THE LINE AND ONE THAT IS NEVER GOING
+        # ANYWHERE LOOK IDENTICAL IN POSITION. §32 found the handoff was costing 57% of it.
+        'rbv': lambda f: (round((f.get('rb').vxs ** 2 + f.get('rb').vys ** 2) ** 0.5, 2)
+                          if f.get('rb') else None),
     })
     out = I.resolveRun(offense, defense, gap=gap, rng=random.Random(seed),
                        concept=concept, recorder=rec)
@@ -128,18 +147,23 @@ def captureRunRecorded(name, offense, defense, gap, seed=3, concept='inside'):
     for e in payload['events']:
         byFrame.setdefault(e['t'], []).append(e)
     frames = []
+    ser = payload['series']
+    at = lambda key, i: (ser.get(key) or [None])[i] if i < len(ser.get(key) or []) else None
     for i, row in enumerate(positions):
+        eng, arms, job = at('eng', i) or {}, at('arms', i) or {}, at('job', i) or {}
         frames.append({
             'label': f'{i / max(1e-9, payload["hz"]):.2f}s',
             'ball': None, 'outcome': None,
-            'lane': (payload['series'].get('lane') or [None])[i]
-                    if i < len(payload['series'].get('lane') or []) else None,
-            'stride': (payload['series'].get('stride') or [None])[i]
-                      if i < len(payload['series'].get('stride') or []) else None,
+            'lane': at('lane', i), 'stride': at('stride', i), 'rbv': at('rbv', i),
             'events': byFrame.get(i, []),
             'actors': {s: {'x': round(x - los, 2), 'y': round(y, 2),
                            'side': 'off' if s in fs.OFFENSE_ALIGNMENT else 'def',
-                           'job': None, 'assignment': None, 'engagedWith': None,
+                           'job': job.get(s) or None, 'assignment': None,
+                           'engagedWith': eng.get(s) or None,
+                           # whose hands are on HIM -- the contact, read from the other side
+                           'handsOn': arms.get(s) or None,
+                           'heldBy': next((o for o, t in arms.items()
+                                           if t == s and o != s), None),
                            'anon': s in fs.ANONYMOUS, 'hasBall': s == 'rb'}
                        for s, (x, y) in row.items()},
         })
@@ -258,11 +282,16 @@ def _oneRoster(rr, seed):
     return rr.carry(random.Random(seed))
 
 
-def sampleRunsByBand(rr, perBand=3, tries=2600, concept='inside'):
+def sampleRunsByBand(rr, perBand=3, tries=2600, concept='inside', focus=None):
     """⚠️ SWEEPS ARE SAMPLED SEPARATELY, not mixed into the inside bands. A sweep is a
     different PLAY, and averaging it into the same histogram hides both -- the question the
     page has to answer is what a sweep looks like AS a sweep."""
     import random
+    # ⚠️ SAMPLE THE BAND THAT IS THE QUESTION. A third of every carry in this model LOSES
+    # yardage against a real ~5%, so three examples of it and three of a housecall gives the
+    # page equal weight on a 32% problem and a 4% one. `focus` oversamples without changing
+    # the histogram, which is still measured over every carry.
+    want = lambda name: (focus or {}).get(name, perBand)
     picked = {b[2]: [] for b in RUN_BANDS}
     counts = {b[2]: 0 for b in RUN_BANDS}
     total = 0
@@ -277,7 +306,7 @@ def sampleRunsByBand(rr, perBand=3, tries=2600, concept='inside'):
         for lo, hi, name in RUN_BANDS:
             if lo <= y < hi:
                 counts[name] += 1
-                if len(picked[name]) < perBand:
+                if len(picked[name]) < want(name):
                     picked[name].append((name, seed, gap))
                 break
     hist = [{'band': n, 'pct': round(100.0 * counts[n] / max(1, total), 1),
@@ -306,7 +335,7 @@ if __name__ == '__main__':
     import contextlib, io as _io
     with contextlib.redirect_stdout(_io.StringIO()):
         import realrun_check as _rr
-    hist, picks = sampleRunsByBand(_rr)
+    hist, picks = sampleRunsByBand(_rr, focus={'stuffed': 8, 'under 2': 5, '4 to 7': 4})
     sweepHist, sweepPicks = sampleRunsByBand(_rr, perBand=2, tries=1400, concept='sweep')
     for band, seed, gap, concept in picks + sweepPicks:
         off, dfn = _oneRoster(_rr, seed)

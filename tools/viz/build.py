@@ -50,12 +50,18 @@ def runs():
             'atLine': round(r.get('atLine') or 0, 2),
             'after': round(r.get('afterContact') or 0, 2),
             'by': r.get('tackledBy'), 'moves': r.get('moves') or [],
+            # ⚠️ TWO NEW COLUMNS, AND THEY ARE NOT THE SAME COLUMN. `HELD` is who has hands on
+            # him (contact, ~1.3 yd); `ENG` is who he is assigned to (acquisition, 4.8 yd).
+            # §44 measured them disagreeing on 64.6% of the tackles that decide the run game,
+            # so a page that draws only one of them cannot show the thing worth looking at.
             'frames': [{'t': f['label'], 'lane': f['lane'], 'stride': f['stride'],
+                        'rbv': f.get('rbv'),
                         'ev': f.get('events') or [],
                         'a': {s: [a['x'], a['y'], a['side'][0], 1 if a['anon'] else 0,
                                   a['engagedWith'] or '', a['job'] or '',
                                   a.get('catchR', 0), a.get('deflectR', 0),
-                                  a.get('vx', 0), a.get('vy', 0)]
+                                  a.get('vx', 0), a.get('vy', 0),
+                                  a.get('heldBy') or '', a.get('handsOn') or '']
                               for s, a in f['actors'].items()}}
                        for f in p['frames']],
         })
@@ -94,7 +100,8 @@ def runs():
                         'a': {s: [a['x'], a['y'], a['side'][0], 1 if a['anon'] else 0,
                                   a['engagedWith'] or '', a['job'] or '',
                                   a.get('catchR', 0), a.get('deflectR', 0),
-                                  a.get('vx', 0), a.get('vy', 0)]
+                                  a.get('vx', 0), a.get('vy', 0),
+                                  a.get('heldBy') or '', a.get('handsOn') or '']
                               for s, a in f['actors'].items()}}
                        for f in p['frames']],
         })

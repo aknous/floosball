@@ -47,7 +47,8 @@ let V=windowFor(RUNS[0]), SCALE=1, OX=0, OY=0;
 // moment a field is added ahead of it -- which is exactly what happened: the vector code read
 // 6 and 7 (`catchR`/`deflectR`, near-identical for everybody) and drew every player the same
 // arrow. Named once, here, beside the row that `build.py` emits.
-const A = {X:0, Y:1, SIDE:2, ANON:3, ENG:4, JOB:5, CATCH_R:6, DEFLECT_R:7, VX:8, VY:9};
+const A = {X:0, Y:1, SIDE:2, ANON:3, ENG:4, JOB:5, CATCH_R:6, DEFLECT_R:7, VX:8, VY:9,
+           HELD:10, HANDS:11};
 
 const SHOW = {arc:true, reach:false, vec:false};
 function fitScale(){
@@ -92,11 +93,17 @@ function draw(){
     }
   }
 
+  // An ASSIGNMENT is drawn faint and dashed; a CONTACT -- somebody's hands actually on him --
+  // is drawn solid. They are different distances (4.8 yards against about 1.3) and the gap
+  // between them is where a blocked defender makes a tackle nobody is holding him off.
   for(const [s,a] of Object.entries(fr.a)){
-    const partner = a[4] && fr.a[a[4]];
-    if(!partner || a[2]!=='o') continue;
+    const partner = a[A.ENG] && fr.a[a[A.ENG]];
+    if(!partner || a[A.SIDE]!=='o') continue;
+    const touching = a[A.HANDS]===a[A.ENG] || partner[A.HANDS]===s;
     svg.appendChild(mk('line',{x1:sx(a[1]),y1:sy(a[0]),x2:sx(partner[1]),y2:sy(partner[0]),
-      stroke:'var(--ink3)','stroke-width':1,opacity:.75}));
+      stroke: touching?'var(--ink3)':'var(--clay)','stroke-width':touching?1.4:1,
+      opacity: touching?.8:.35,
+      ...(touching?{}:{'stroke-dasharray':'3 3'})}));
   }
 
   const trail=[];
@@ -186,7 +193,10 @@ function draw(){
   for(const [s,a] of Object.entries(fr.a)){
     const [x,y,side,anon,eng] = a;
     const isBall = s==='rb';
-    const blocked = side==='d' && eng;
+    // ⚠️ "BLOCKED" MEANS SOMEBODY HAS HANDS ON HIM, not that he has been assigned to. Shading
+    // on the assignment drew a fully-blocked front on plays where nobody was touching anybody.
+    const blocked = side==='d' && !!a[A.HELD];
+    const assigned = side==='d' && !!eng && !a[A.HELD];
     // ⚠️ A BODY IS 1.1 YARDS OF RADIUS, so it is drawn at that -- a fixed pixel size made a
     // player look enormous on a short carry and like a speck on a long one, which is the same
     // lie about space in a different coat. Floored so nobody vanishes at full-field zoom.
@@ -197,6 +207,10 @@ function draw(){
     const g=mk('g');
     g.appendChild(mk('circle',{cx:sx(y),cy:sy(x),r:r,fill:fill,
       stroke: blocked?'var(--clay)':'none','stroke-width':1, opacity: blocked?.85:1}));
+    // a man who has been TAKEN but is not being touched: the ring says assigned, the fill says free
+    if(assigned)
+      g.appendChild(mk('circle',{cx:sx(y),cy:sy(x),r:r+2.5,fill:'none',
+        stroke:'var(--clay)','stroke-width':.8,opacity:.5,'stroke-dasharray':'2 2'}));
     if(!anon){
       const t=mk('text',{x:sx(y),y:sy(x)+3.4,'text-anchor':'middle','font-size':8.5,
         'font-family':'var(--mono)','font-weight':500,

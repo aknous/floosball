@@ -3,8 +3,9 @@
   <p class="eyebrow">Initiative engine &middot; run resolution</p>
   <h1>Carry Frames</h1>
   <p class="sub">Every carry the model produces, drawn one turn at a time. Downfield is up.
-  The amber band is the lane the back is reading; a hairline between two men is a block that
-  is currently holding. Press <b>Play</b>, or use the arrow keys.</p>
+  The amber band is the lane the back is reading. A <b>solid</b> hairline between two men is a
+  block with hands actually on somebody; a <b>dashed</b> one is an assignment with nobody
+  touching. Press <b>Play</b>, or use the arrow keys.</p>
 </header>
 
 <div class="cols">
@@ -22,8 +23,10 @@
       <span><i style="background:var(--amber)"></i>ball carrier</span>
       <span><i style="background:var(--bone)"></i>offense</span>
       <span><i style="background:var(--clay)"></i>defense</span>
-      <span><i style="background:#4a3a2a;border:1px solid var(--clay)"></i>blocked</span>
-      <span>&mdash; block holding</span>
+      <span><i style="background:#4a3a2a;border:1px solid var(--clay)"></i>hands on him</span>
+      <span><i style="background:var(--clay);box-shadow:0 0 0 2px var(--ground),0 0 0 3px var(--clay)"></i>assigned, untouched</span>
+      <span>&mdash; contact</span>
+      <span style="color:var(--clay)">&#8231;&#8231; assignment only</span>
       <span>&mdash; velocity (1s of travel)</span>
       <span style="color:var(--amber)">&#8231;&#8231; acceleration</span>
     </div>
@@ -45,30 +48,23 @@
 <div class="strip" id="picker" role="group" aria-label="carries"></div>
 
 <div class="finding">
-  <b>Seven things changed since the last build, and every one of them came from watching, not
-  from fitting.</b> Blockers were aiming past their man; a blocked defender was making the
-  tackle; blocks were held twelve seconds past the whistle; the defensive end was scenery; the
-  defense was a man short; linebackers retreated like safeties; and receivers ignored the
-  corners. The fitter found none of them.
+  <b>A third of every carry in this model loses yardage. Real football loses about five
+  percent.</b> 63% of carries gain a yard or less against a real 18%, and the 4-6 yard band sits
+  at 7% against 17%. The hollow middle is not a separate defect &mdash; it is what is left once
+  two thirds of the distribution is piled up at the line.
   <br><br>
-  <b>The front is rebuilt.</b> Five nameless linemen instead of four, with the named end off the
-  ball over the tight end who is his man anyway. On the line he was ENGAGED on 75% of ticks and
-  made 2 tackles out of 278; off it, engaged on 4% and 100 of 291. The offense used to field ten
-  men against nine.
+  <b>The defensive line makes 54% of every tackle, at a mean of &minus;0.19 yards.</b> A
+  linebacker tackle produces a median of 3.2 &mdash; exactly the missing band &mdash; on only 20%
+  of plays. The second level is not broken, it is starved.
   <br><br>
-  <b>The second level stopped retreating.</b> Both were given a SAFETY&rsquo;s objective, which
-  backed them off their 4.5-yard alignment to 7-8 yards and parked them there while the ball
-  came to them &mdash; measured by tick, the linebacker went 5.9 to 7.9 with the carrier still
-  behind the line. That alone was costing a third of the run distribution.
+  <b>92% of tackles for loss are made by a defender with a blocker on him</b>, and on 65% of
+  those <b>nobody&rsquo;s hands are on him at all</b>. That is the reason this page now draws the
+  two separately: a pair is &ldquo;engaged&rdquo; from 4.8 yards and holds to 3.0, while hands
+  reach about 1.3. The dashed links are the gap.
   <br><br>
-  <b>Receivers block their corner now.</b> They used to run 14 yards sideways and 3 downfield,
-  blocking the linebacker and never once a corner. Sweeps went from <b>73% stuffed to 22%</b>,
-  which is what real football does &mdash; a sweep runs behind a receiver walling off the force
-  defender, and there was nothing there before.
-  <br><br>
-  <b>Still wrong, and named rather than hidden:</b> the four-to-seven band is heavy at 41%
-  against a real 30 and seven-to-fifteen is light at 10% against 18, so the middle is a yard or
-  so short. Nothing finishes between twelve and twenty-five yards. And the pass rush is soft at
-  4.8 sacks against a real 7.0.
-</div>
+  <b>Four fixes have been tried against this and all four were measured and reverted</b> &mdash;
+  widening the contact law to traffic, pricing the block from the man being blocked, and making
+  engagement mean contact (twice). Each moved something and none filled the middle. What is on
+  screen is the question, not an answer.
+
 </div>
