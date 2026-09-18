@@ -4558,3 +4558,79 @@ traffic. **This moves 5b ahead of step 7.** The current chain is:
 > making 54% of the tackles at the line → the second level gets the carries it already handles
 > correctly (p50 3.2) → the 4-6 band fills → *then* step 7's displacement/interposition `desire`,
 > and *then* traffic.
+
+---
+
+## 44. STAGE 5b — TRIED IN ITS DIRECT FORM, MEASURED, REFUTED. THE SPLIT IS THE REAL ITEM.
+
+§43 named 5b as the gate: a pair forms at `ENGAGE_RADIUS * 4` (**4.8 yards**) and survives to
+`* 2.5` (**3.0**) while hands reach about 1.25-1.5, so a defender is "blocked" with nobody
+touching him on 64.6% of the tackles for loss he makes. The direct reading of 5b — **make the
+engagement radius the contact radius** — was built and measured.
+
+### ⚠️ FIRST, A MECHANISM WORTH KEEPING: FORM AND RELEASE MUST NOT BE THE SAME DISTANCE
+
+With both at `reachBetween` the run came apart entirely (ypc 8.43, stuffs 10.6%, the 4-6 band
+DOWN to 4.3%). A pair sitting on the boundary flickers engaged/not every slice, which resets
+`engagedTicks` and starves `_driveTheBlocks` — a per-round rate — of the persistence it runs on.
+**Form on contact, hold until they come apart** fixed that and is the right shape for a block.
+
+### The mechanism works exactly as §43 predicted, and it is still not shippable
+
+3 seeds a side on the run, 3,000 plays on the pass:
+
+| | control | **engagement = contact** | real / target |
+|---|---|---|---|
+| tackles by the defensive line | 53.4% | **39.4%** | — |
+| ...at a mean depth of | **−0.22** | **+0.61** | — |
+| tackles by a linebacker | 19.6% | **26.0%** | — |
+| run p50 | 0.9 | **2.0** | 3.0 |
+| run stuffs | 34.8% | **9.4%** | 18.0% |
+| run ypc | 4.74 | 5.58 | 4.26 |
+| **run 4-6 band** | **6.9%** | **6.9%** | **17.0%** |
+| pass pressure % | 16.70 | **62.27** | 35.0 |
+| pass sack % | 7.93 | **15.07** | 7.0 |
+
+⚠️ **THE FRONT DOES STOP FINISHING THE PLAY AT THE LINE** — its share falls a third and its mean
+depth crosses from behind the line to in front of it, and the second level picks up what it drops.
+That is the whole causal chain of §43, confirmed.
+
+⚠️ **AND THE 4-6 BAND DOES NOT MOVE — 6.9% BOTH WAYS.** The distribution shifts right without
+filling the middle: mass goes from *stuffed* to *about two yards*, not to four-to-six. So the
+chain in §43 is real up to its last link and **wrong at it**. The missing middle is not downstream
+of who makes the tackle.
+
+⚠️ **AND THE PASS BREAKS**: pressure **62.27%** against a 35% target. A pass blocker who is only
+engaged while touching cannot hold a rusher who has taken a step, and pass protection is
+interposition — staying in front — which is precisely the job that does not require contact.
+**That is step 7's distinction again, now blocking 5b as well.**
+
+### ⚠️ WHAT 5b ACTUALLY IS: TWO FIELDS, NOT A RADIUS
+
+The plan's own wording is *"retire `engagedWith` as an ASSIGNMENT, **or demote it to a derived
+observation**"*, and the measurements say it must be both, because the two halves have different
+consumers:
+
+* **`assignment`** — sticky, chosen at acquisition range, is what `_pairTheLine` produces. Read by
+  `_driveTheBlocks`, `dragOn`/`_impeding`, `PassBlock.committed`, `_canStillBlock`, the `intent`
+  strings and `advance`'s engaged handling. **Pass protection lives here** and is why the radius
+  cannot simply tighten.
+* **`engagedWith`** — derived, true only while the two are in contact. Read by `tackleOdds`'s
+  block pricing, the geometric shed, and `_resolveContacts`' pair set. **The run's tackle problem
+  lives here.**
+
+⚠️ It is a ~20-site refactor and the read sites are already enumerated: 12 in `target`, 6 in
+`intent`, 6 in `_resolveEngagements`, 5 in `_reformEngagements`, 3 each in `desire`,
+`_resolveContacts`, `_pairTheLine` and `_engageLeadBlocks`, and singles across `dragOn`,
+`laneClearance`, `gapCongestion`, `edgeIsWon`, `unclaimedThreat`, `steerCarrier`, `pocketRead`,
+`_pursuers`, `deflectVolume`, `ballContact`, `_look` and `_advanceOnce`. **Classify every one
+before changing any**, because the flag version above changes all of them at once and that is
+exactly why it reads as two separate regressions.
+
+⚠️ **AND THE MISSING MIDDLE IS STILL UNEXPLAINED.** Three stages of blocking work, the traffic
+widening, the tackle rebuild and now this have all left the 4-6 band between 6% and 9% against a
+real 17%. §23's "it is traffic" is refuted (§42) and §43's "it is who finishes the carry" is
+refuted here. **Stop attributing it to the front.** The next place to look is the carrier: what
+ends a run that is NOT a tackle at the line — the second-level fit, the pursuit angle, and
+whether a back who is through the hole is ever caught from behind at four yards rather than
+either stopped at one or gone for twenty.
