@@ -1855,7 +1855,37 @@ class Actor:
             # is what makes it expressible -- it is the only target on the field that says when
             # it will be there.
             if arrive:
-                cap = min(cap, d / max(seconds, pace if pace else 0.0))
+                # ⚠️ `d / seconds` HAS NO CONTINUUM LIMIT, AND THAT IS WHY NOTHING ON THIS
+                # BRANCH CONVERGED. It reads "be there by the end of THIS SLICE", so the speed
+                # it permits DIVERGES as the slice shrinks: at `MOVEMENT_SUBSTEPS` 3 a man half
+                # a yard from his landmark may travel 2.0 yd/s, at 12 he may travel 8.0 -- his
+                # full sprint, to cover half a yard -- and at 48, 32.0. A term that scales as
+                # 1/dt is a numerical artifact by definition.
+                #
+                # ⚠️ MEASURED, WITH NO RNG ANYWHERE: refining the timestep did not converge the
+                # deterministic pocket clock, it ERASED THE MATCHUP. At substeps 32 a 94-rated
+                # rush against a 70 line and a 70 against a 94 both reached the passer in 6.00s,
+                # because a blocker who can snap back to his spot arbitrarily fast cannot be
+                # beaten by anybody. So the sack rate falling 28.3% -> 0.1% under refinement was
+                # never the model getting more accurate; it was this term going to infinity.
+                #
+                # ⚠️ SO NEITHER END OF THAT SWEEP WAS "THE TRUTH" -- the model had no continuum
+                # limit to be right about. §39 left that open and it is settled here: the pass
+                # rush is not secretly ten times weaker, it was ill-posed.
+                #
+                # ⚠️ THE BRAKING LAW IS THE EXACT ANSWER AND COSTS NO CONSTANT. The fastest a
+                # man may be going at distance `d` and still stop ON the spot is `sqrt(2 a d)`,
+                # with `a` the deceleration he already has. It is timestep-free by construction,
+                # and it crosses his top speed at about six yards, so beyond that it does not
+                # bind and the old behaviour stands.
+                #
+                # ⚠️ `pace` IS A REAL DEADLINE AND KEEPS ITS OWN RULE. It says when he has to be
+                # there -- the ball's remaining flight -- which is a fact about the world rather
+                # than about the sampling, and the catch timing is built on it.
+                if pace:
+                    cap = min(cap, d / max(seconds, pace))
+                else:
+                    cap = min(cap, (2.0 * accel * MOMENTUM_DECEL_MULT * d) ** 0.5)
             dvx, dvy = ux * cap - self.vxs, uy * cap - self.vys
             n = _m.hypot(dvx, dvy)
             if n > 1e-9:

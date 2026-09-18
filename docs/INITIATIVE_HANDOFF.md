@@ -4188,3 +4188,117 @@ no-overshoot speed FOR A SLICE. It is not obviously a bug — it may be that fin
 simply more accurate and the model's true pressure is nearer the substeps-12 figure of 0.1% than
 the substeps-3 figure of 1.1%. That would mean the front is far weaker than the headline numbers
 on this branch say. **Settle this before tuning anything else on the pass rush.**
+
+---
+
+## 40. SAMPLING INVARIANCE, SETTLED — THE MODEL HAD NO CONTINUUM LIMIT, AND NOW IT DOES
+
+§39 left the uncomfortable question open: pressure collapses as the timestep shrinks, so is the
+fine-timestep answer the true one and the front secretly ten times weaker? **No. The question was
+ill-posed, and this settles it.**
+
+### ⚠️ `d / seconds` IS A 1/dt TERM, AND A 1/dt TERM HAS NO CONTINUUM LIMIT BY DEFINITION
+
+`moveToward`'s `arrive` clamp read *"be on your landmark by the end of THIS SLICE"*, so the speed
+it permits **diverges as the slice shrinks**. For a man half a yard from his spot:
+
+| `MOVEMENT_SUBSTEPS` | permitted speed |
+|---|---|
+| 3 | 2.0 yd/s |
+| 12 | **8.0 yd/s — his full sprint, to cover half a yard** |
+| 48 | 32.0 |
+
+### ⚠️ AND REFINING DID NOT CONVERGE THE MODEL, IT ERASED THE MATCHUP
+
+Measured on the deterministic pocket fixture (**no rng anywhere**, so this is not noise), time to
+the passer across the matchup range:
+
+```
+dl/ol    94/70  86/76  80/80  76/86  70/94
+sub 3     3.00   3.00   3.75   6.00   5.25
+sub 32    6.00   6.00   6.00   6.00   6.75      <- the matchup has vanished
+sub 48    6.00   6.00   6.75   5.25   7.50
+```
+
+A blocker who can snap back to his spot arbitrarily fast **cannot be beaten by anybody**, so the
+sack rate falling 28.3% → 0.1% under refinement was never the model becoming more accurate. It
+was this term going to infinity. ⚠️ **Neither end of that sweep was "the truth" — there was no
+truth to be right about.**
+
+### The fix is the braking law, and it costs no constant
+
+The fastest a man may be going at distance `d` and still stop ON the spot is **`sqrt(2 a d)`**,
+with `a` the deceleration he already has (`accelerationOf` × `MOMENTUM_DECEL_MULT`). Timestep-free
+by construction. It crosses his top speed at about **six yards**, so beyond that it does not bind
+and the old behaviour stands; inside a yard it is actually LOOSER than the old clamp at substeps 3
+(1.74 against 1.00 at d=0.25), which is why it is not simply "everyone slower".
+
+⚠️ **`pace` KEEPS ITS OWN RULE.** It says when he has to be there — the ball's remaining flight —
+which is a fact about the world rather than about the sampling, and the catch timing is built on
+it. Only the no-deadline branch changes.
+
+### After: the matchup survives refinement
+
+```
+dl/ol    94/70  86/76  80/80  76/86  70/94
+sub 3     3.00   3.00   4.50   6.75   6.00
+sub 24    3.75   4.50   8.25      -   7.50
+sub 48    3.75   3.75   5.25   6.75   9.75      <- perfectly monotone
+```
+
+And the aggregate now **settles** instead of sliding: pressure 35.3 / 5.9 / 8.2 / 3.3 / 2.2 / 2.2
+at substeps 1 / 2 / 3 / 6 / 12 / 24.
+
+### ⚠️ BUT IT CONVERGES TO A PASS RUSH THAT DOES NOT EXIST, AND THAT IS A MODELLING GAP
+
+Converged pressure at the shipped alignment is **2.2% against a 35% target**. That is not a
+numerical artifact any more — it is the honest answer for a front that begins in body contact with
+no channel to win: through is a symmetric push contest, and around is geometrically closed (a ~60°
+detour, §38's commit). ⚠️ **So §39's two findings are ONE finding.** The numerics were masking the
+modelling gap, and the modelling gap is runway.
+
+With the braking law AND the derived neutral zone (x = 1.306 = two body radii + the length of the
+ball), 3,000 plays a cell:
+
+| | sack % | pressure % | completion % | INT % | sack% by rush poor/mid/elite |
+|---|---|---|---|---|---|
+| x=1.0, sub 3 | 1.47 | 8.23 | 64.29 | 2.50 | 1.20 / 1.49 / 1.71 |
+| x=1.0, sub 12 | 0.30 | 2.20 | 68.86 | 1.70 | 0.30 / 0.50 / 0.10 |
+| **x=1.3, sub 3** | **8.70** | 17.77 | 63.31 | **2.47** | 8.23 / 8.16 / 9.71 |
+| **x=1.3, sub 12** | **5.20** | 10.97 | 68.88 | 2.09 | 4.20 / 5.47 / 5.93 |
+| *target* | *7.0* | *35.0* | *65.0* | *2.3* | |
+
+⚠️ **THE RATIO IS THE POINT, NOT THE LEVEL.** At x=1.0 the answer moves **4.9x** between substeps
+3 and 12 and the rush rating reads as pure noise at 12 (0.30 / 0.50 / 0.10). At x=1.3 it moves
+**1.7x** and the rating discriminates at BOTH timesteps. A front with runway is a front whose
+answer means something at more than one sampling rate.
+
+### What is landed, and what is not
+
+**Landed: the braking law.** It is a correctness fix — a term with no continuum limit is a bug at
+any setting — not a tuning change. ⚠️ It costs the run slightly at substeps 3 (3 seeds a side: ypc
+4.20 → 4.57 against a real 4.26, 20+ 3.7% → 4.2%, the 4-6 band 8.2% → 7.0%, p90 6.9 → 7.2 toward a
+real 10.0). That price is real and is paid deliberately: the run numbers at substeps 3 were never
+trustworthy, because they were quoted off a model that had no limit to be quoted against.
+
+**Not landed: the alignment.** Still 1.0. It is the owner's call and it is a football question.
+
+### ⚠️ THE NEXT QUESTION THIS OPENS: WHO SHOULD `arrive` AT ALL — AND THE OBVIOUS ANSWER IS REFUTED
+
+**`CarryTheBall` is the ONLY objective in the file that defines `arrive`.** Every other one —
+`RushPasser`, `PursueBall`, `FillGap`, `CoverMan`, `LastLine` — inherits the default `True`, so
+every defender in the model is braking to a **dead stop on his target**, and a pass rusher is
+braking to a stop on the quarterback. The braking law now charges the full physical price of that
+(capped at 4.93 yd/s two yards out), which is where most of the run cost above comes from.
+
+⚠️ **AND SIMPLY TURNING IT OFF FOR CHASERS IS MEASURED WORSE, SO DO NOT RETRY IT.** With
+`arrive=False` on `RushPasser`/`PursueBall`/`LastLine`/`Contain`: sacks **1.47% → 0.77%** and the
+rush tercile flattens (1.20/1.49/1.71 → 0.40/0.80/1.10). It is the identical overshoot failure
+`moveToward` already records for a receiver at the catch point — *"without a clamp he reaches the
+spot EARLY and keeps going, so he is FURTHER from the ball at arrival"* — and a chaser oscillates
+around his man for the same reason.
+
+⚠️ **So the answer is not a boolean, it is `pace`.** A chaser has neither "stop here" nor "run
+through here" as his goal; he has *intercept this man*, which is a DEADLINE, and `pace` is the
+mechanism that already expresses one. ⚠️ **Do not instead loosen the braking law** — that is the
+1/dt term returning by a side door.
