@@ -4470,3 +4470,91 @@ pressure number, and a direct hit on the "sacks are right but there are no hurri
 It cost completions (64.74 → 62.24) and interceptions (2.11 → 3.28), so it is not shippable as
 written. ⚠️ But it says the hurry is hiding in **how long a pass blocker's brace should hold**,
 which is exactly what step 7 is about to define.
+
+---
+
+## 43. STEP 7 — ITS STATED JUSTIFICATION IS STALE, AND THE REAL ITEM IS 5b
+
+Step 7 (`PassBlock`/`ProtectPocket`/`RunBlock` get a `desire`) is recorded in the tracker as *"THE
+GATING ITEM FOR THE WHOLE RUN GAME"*, on the evidence that *"daylight at the aiming point is
+0.18-0.56 yards and the share of ticks with room for the carrier to fit is **0.0% — no hole ever
+opens**"*. **Re-measured on the current model, that is no longer true.**
+
+| | tracker (§26-era) | **now** |
+|---|---|---|
+| clearance at the aiming point | 0.18-0.56 yd | p50 **0.39**, p90 **3.36**, max 6.05 |
+| ticks with room for the carrier | **0.0%** | **35.0%** |
+
+Holes open on a third of the ticks that matter. The set-then-strike phase and the approach
+leverage (§29, §30) did their job; **do not start step 7 from the premise that nothing opens.**
+
+### ⚠️ SO WHERE DOES THE HOLLOW MIDDLE COME FROM? THE FRONT ENDS THE PLAY.
+
+Over 800 carries, by who made the tackle:
+
+| ender | share | mean yards | p50 |
+|---|---|---|---|
+| **defensive line** | **54.5%** | **−0.19** | −0.2 |
+| linebacker | 19.8% | +3.58 | 3.2 |
+| end | 11.9% | +3.06 | 2.2 |
+| nobody (housecall) | 4.4% | +75.0 | — |
+| safety / corners | 9.5% | +6 to +24 | — |
+
+⚠️ **THE SECOND LEVEL IS NOT BROKEN — IT IS STARVED.** When a linebacker makes the tackle the
+result is p50 **3.2 yards**, which is exactly the band the model is missing. He only gets 19.8% of
+the plays, because the defensive line has already ended half of them at the line. The hollow
+middle is not a blocking-quality problem and not a traffic problem; it is **who finishes the
+carry**.
+
+### ⚠️ AND IT IS THE DEFECT THIS ENGINE ALREADY FIXED ONCE, RETURNED
+
+| | measured now | the file's record of the last time |
+|---|---|---|
+| tackles made by a man with a blocker on him | **64.4%** | 58.9% |
+| **tackles FOR LOSS** by a man with a blocker on him | **92.1%** | 94.6% |
+| a blocked man's mean tackle odds | **0.492** | — |
+| a free man's mean tackle odds | 0.530 | — |
+
+Being blocked costs a defender **7% of his tackle odds**. `BLOCKED_TACKLE_RELIEF` was deleted on
+the grounds that *"being blocked is now priced in `tackleOdds`, as an arm rather than a relief"*.
+Measured, that pricing is very nearly inert.
+
+### ⚠️ THE PRICING IS BACKWARDS — AND FIXING IT IS STILL INERT, WHICH IS THE REAL FINDING
+
+`tackleOdds` reads `tackler.armsOn`/`armsCommit`: **where the DEFENDER's own hands are**. But
+`armsOn` follows his own intent, and his intent is the ball — so a man working across his
+blocker's face reads as *hands free*, and he is precisely the man a block should be holding.
+Measured over 783 tackle attempts by an engaged defender: **55.3% hands on his blocker, 35.0% no
+hands committed at all, 9.7% hands on the CARRIER** — so on **44.7%** the block priced nothing.
+
+**Being blocked is something done TO you**, so it was rebuilt to read whoever has hands on HIM
+(same quantity, same slice, opposite direction; no constant). ⚠️ **Measured over three seeds a
+side, it is inert**: tackles for loss by a blocked man **92.2% → 91.0%**, defensive-line share of
+tackles 54.5% → 55.4%, with ypc drifting 4.42 → 4.73 and stuffs 35.4% → 37.3%. **Reverted.**
+
+### ⚠️ BECAUSE THE BLOCK IS NOT TOUCHING HIM: `engagedWith` AND `armsOn` DISAGREE
+
+Of the engaged defenders who make a tackle for loss, **64.6% have NOBODY'S HANDS ON THEM AT ALL**
+(`heldCommit == 0`). They are `engagedWith` a blocker who is not in contact with them —
+`_reformEngagements` pairs at a **4.8-yard acquisition radius** while hands need about **1.5
+yards**, so a pair is "engaged" while three yards apart and nothing is holding anybody.
+
+⚠️ **THAT IS STAGE 5b, AND IT IS NOW THE GATE ON EVERYTHING ELSE** — *"retire `engagedWith` as an
+ASSIGNMENT, or demote it to a derived observation"*. §38 already moved the SHED to geometry and
+said `engagedWith` was becoming an observation; it only ever did so at the release end. It is
+still **formed** by an assignment, and that is the half that matters here.
+
+⚠️ **The read-it-from-the-other-side fix will be needed AGAIN once 5b lands** — a defender's own
+intent still points at the ball whatever the pairing rule, so `armsOn` will still be the wrong
+question. It is inert today only because the block is not there to be felt. Rebuild it then, not
+before.
+
+### The order, corrected a third time
+
+§14.4 said traffic → … → step 7. §23 moved the tackle ahead of traffic. §42 moved step 7 ahead of
+traffic. **This moves 5b ahead of step 7.** The current chain is:
+
+> **5b (engagement is contact)** → block pricing reads the man being blocked → the front stops
+> making 54% of the tackles at the line → the second level gets the carries it already handles
+> correctly (p50 3.2) → the 4-6 band fills → *then* step 7's displacement/interposition `desire`,
+> and *then* traffic.
