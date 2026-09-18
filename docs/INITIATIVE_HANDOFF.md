@@ -4712,3 +4712,79 @@ Five mechanisms have now been tried against the run band by measurement and all 
 reverted or inert. **The only thing that has moved it was a defect somebody SAW** — the same
 result §0 records from the first session, where seven structural faults were found by watching
 and none by fitting. Watch the viewer before proposing the sixth mechanism.
+
+---
+
+## 46. MEET-THEN-DRIVE IS RIGHT, AND ONCE BLOCKERS BLOCK THE FRONT CANNOT MAKE A PLAY
+
+⚠️ **OWNER REFRAME, 2026-09-18**: *"on a run play (pass blocking is different), o-line should be
+going out to meet the defender they're blocking and driving them away from where the runner will
+go."* The code did neither. Its first step is a lateral slide **at the blocker's own depth** —
+`RunBlock.target` returns `(a.x, ...)` and the comment calls it *"a REPOSITION, NOT A PRESS"* — so
+he never goes out to meet anybody; and its second aims at a point `±GAP_WIDTH` (1.6 yards) to the
+SIDE of his man, which steers him around rather than through. Built as stated: approach at the
+DEFENDER'S depth, then drive along the line **from the hole, through him**.
+
+### It is the biggest movement on blocking this branch has produced
+
+| | current | **meet & drive** | real |
+|---|---|---|---|
+| defenders never touched by a blocker | 22% | **10%** | — |
+| defensive line's share of tackles | 50.4% | **36.2%** | — |
+| run p50 | 1.2 | **2.2** | 3.0 |
+| **stuffs** | 30.1% | **0.3%** | **18%** |
+| ypc | 4.78 | 5.59 | 4.26 |
+
+### ⚠️ AND THE FRONT THEN CANNOT WIN A REP AT ALL. THREE ESCAPES, ALL REFUTED.
+
+Measured under meet-and-drive: the line is engaged **80%** of ticks (was 71%), releases fall
+**2.06 → 1.34 per play**, and it is driven about **3 yards off the ball**. Stuffs 0.3-0.6%.
+
+⚠️ **1. A POSITIONAL SHED — REFUTED.** The shed asks `pressingInto(blocker → defender)`, i.e. *is
+the blocker still AIMING at him*, which under meet-and-drive is pinned near 1.0 forever — the same
+collapse §38 recorded on the pass (*"a shed that asks 'is he in my way' answers yes by
+construction"*). Rebuilt positionally on `dragOn`'s own geometry (his BODY ahead of me along my
+heading, within `2 * BODY_RADIUS` of my line): **stuffs 0.5%**, unchanged. The blocker genuinely
+*is* in the path, so a positional test agrees with the aim test.
+
+⚠️ **2. REAL HANDS — A GENUINE BUG, AND NEARLY INERT.** See below; stuffs 0.4% under meet.
+
+⚠️ **3. A SHOULDER TO WORK — REFUTED.** A blocked defender aims straight at the ball, so with the
+blocker directly between them his drive is **entirely normal** and Coulomb friction has no
+tangential force to resist: he cannot work across a face he never attacks. (`RushPasser` already
+bends around bodies on the pass; `FillGap` does not.) Given the ball-side shoulder to attack:
+**stuffs 0.3%**, unchanged.
+
+⚠️ **SO THE MISSING STUFFS ARE NOT A MISSING ESCAPE MECHANISM.** Three candidate answers to the
+owner's *"how do they get out of it — a power battle, or agility"* and none of them moves the
+number. Both mechanisms are in `resolveContact` already (the normal contest is overpowering; the
+Coulomb stick/slip is the swim), and with blockers actually blocking, neither fires.
+
+⚠️ **AND IT MAY BE CORRECT FOOTBALL, WHICH IS THE UNCOMFORTABLE PART.** A real tackle for loss is
+usually an UNBLOCKED man or one who penetrates before the block arrives, not a lineman beating a
+sustained block — real TFL is ~5-8%, and most of the 18% "stuffed" band is a no-gain run where the
+SECOND LEVEL met the back at the line. With five blockers on five linemen the front is accounted
+for; the stop has to come from the linebacker arriving on time. He is aligned at **4.5 yards** and
+his tackles land at p50 **3.2**.
+
+### What is landed: a defender's hands
+
+`blockRating` reads `blocking`, and **the run path has never written one** — measured over a live
+run, the defensive line came back **80.00 with a standard deviation of 0.000** against an
+offensive line spanning 73.7-89.0. Every defender in the league fought hands at exactly neutral.
+⚠️ **It is the identical fault this branch's head commit fixed for PASS rushers**, whose message
+says in terms: *"only the offence was ever repaired."* `initiative.py` writes `blocking` for a
+rusher and for a protector; nothing wrote it for the run, so the DEFAULT is where it has to live
+or the silence returns with the next harness.
+
+`(power + agility) / 2` is this function's own prior definition — its docstring records four sites
+carrying exactly that inline — and it is the owner's two mechanisms. ⚠️ **It buys SPREAD, NOT
+LEVEL**: compressed attributes centre on 80, so the average contest barely moves (stuffs 31.3% →
+30.0% over 3 seeds, pass untouched at sack 7.43 / completion 63.44) while a strong lineman now
+beats a weak one, which is the whole reason an attribute exists.
+
+### ⚠️ MEET-AND-DRIVE IS NOT LANDED, AND THAT IS A HOLD RATHER THAN A REJECTION
+
+It is the right model and it is measurably right on every blocking number. It cannot ship at 0.3%
+stuffs against a real 18%, and the thing that would make it shippable is **not** at the line — it
+is whether the second level arrives in time. Land it together with that, not before.

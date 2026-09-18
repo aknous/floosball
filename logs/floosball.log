@@ -25168,3 +25168,283 @@
 2026-09-10 11:32:58 - floosball.timingManager - INFO - TimingManager initialized in fast mode
 2026-09-10 11:32:58 - floosball.random_batch - INFO - Cleared all random batch caches
 2026-09-18 06:29:39 - floosball.stadiumManager - INFO - loaded 32 stadiums
+2026-09-18 16:03:17 - floosball.development - INFO - Player Johnny Goodensmith dev [rising, bias 2]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Patti Jee dev [rising, bias 4]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Trisha Starlight dev [rising, bias 4]: {'speed': {'from': 83, 'to': 87, 'change': 4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Sam Colt dev [rising, bias 3]: {'reach': {'from': 76, 'to': 78, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Trinity Pantsdown dev [rising, bias 2]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Thony Jacques dev [rising, bias 2]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Xander Bilson dev [rising, bias 4]: {'accuracy': {'from': 70, 'to': 76, 'change': 6}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Haley Anecdotal dev [rising, bias 3]: {'speed': {'from': 72, 'to': 74, 'change': 2}, 'agility': {'from': 77, 'to': 79, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Lara Dogstar dev [rising, bias 4]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Lanny Jans dev [rising, bias 4]: {'hands': {'from': 90, 'to': 94, 'change': 4}, 'agility': {'from': 88, 'to': 91, 'change': 3}, 'reach': {'from': 94, 'to': 98, 'change': 4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Ordinary Cornetto dev [rising, bias 3]: {'speed': {'from': 71, 'to': 73, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Aria Shoegazer dev [rising, bias 4]: {'accuracy': {'from': 74, 'to': 75, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Uber Whitcomb dev [rising, bias 2]: {'armStrength': {'from': 80, 'to': 86, 'change': 6}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Cookie Contessa dev [rising, bias 2]: {'power': {'from': 96, 'to': 100, 'change': 4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Cutaway Howitzer dev [rising, bias 2]: {'speed': {'from': 85, 'to': 90, 'change': 5}, 'agility': {'from': 90, 'to': 95, 'change': 5}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player John Starwars dev [rising, bias 1]: {'hands': {'from': 69, 'to': 72, 'change': 3}, 'reach': {'from': 69, 'to': 71, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Burl Ataloni dev [rising, bias 3]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Jomber Trammyn dev [rising, bias 3]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Minigun Belmonte dev [rising, bias 1]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Jollyroger Favicon dev [rising, bias 3]: {'speed': {'from': 77, 'to': 78, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Cutty Flam dev [rising, bias 2]: {'speed': {'from': 83, 'to': 86, 'change': 3}, 'hands': {'from': 74, 'to': 75, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Commodore Blackshaw dev [rising, bias 2]: {'speed': {'from': 80, 'to': 82, 'change': 2}, 'hands': {'from': 79, 'to': 80, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Wallet Jorns dev [rising, bias 2]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Velka, Seeker of Sins dev [rising, bias 3]: {'accuracy': {'from': 68, 'to': 70, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Boony Kohn dev [rising, bias 0]: {'accuracy': {'from': 73, 'to': 72, 'change': -1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Simmonds Teuteberg dev [rising, bias 3]: {'power': {'from': 87, 'to': 88, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Ocean Emerson dev [rising, bias 1]: {'reach': {'from': 89, 'to': 92, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Izzy Two-Step dev [rising, bias 2]: {'speed': {'from': 84, 'to': 88, 'change': 4}, 'reach': {'from': 80, 'to': 83, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Flash Bobby dev [rising, bias 1]: {'reach': {'from': 78, 'to': 81, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Laserdisc Gutpunch dev [rising, bias 3]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player August Jerrica dev [rising, bias 3]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Teodor McVideo dev [rising, bias 0]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Fast Sweetness dev [rising, bias 3]: {'reach': {'from': 81, 'to': 89, 'change': 8}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Sir Sturdy dev [rising, bias 3]: {'speed': {'from': 99, 'to': 100, 'change': 1}, 'hands': {'from': 92, 'to': 93, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Bitmap Forte dev [rising, bias 4]: {'speed': {'from': 72, 'to': 73, 'change': 1}, 'hands': {'from': 77, 'to': 80, 'change': 3}, 'reach': {'from': 64, 'to': 66, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Gootsy Porkins dev [rising, bias 4]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Troubador Mernandez dev [rising, bias 3]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Timpani Cottonblend dev [rising, bias 4]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Sonora Powercry dev [rising, bias 4]: {'speed': {'from': 75, 'to': 76, 'change': 1}, 'reach': {'from': 62, 'to': 65, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Zeta Falsies dev [rising, bias 3]: {'agility': {'from': 76, 'to': 84, 'change': 8}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Palm Fronds dev [rising, bias 3]: {'agility': {'from': 61, 'to': 64, 'change': 3}, 'reach': {'from': 69, 'to': 76, 'change': 7}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Crummy Kettlecorn dev [rising, bias 3]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Barth Eatfield dev [rising, bias 4]: {'accuracy': {'from': 84, 'to': 85, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Pillow Chamberlain dev [rising, bias 1]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Sarasota Speedrun dev [rising, bias 5]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Blurple Fletcher dev [rising, bias 3]: {'hands': {'from': 71, 'to': 76, 'change': 5}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Fred Gregg dev [rising, bias 4]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Quasi Nightshift dev [rising, bias 5]: {'legStrength': {'from': 73, 'to': 83, 'change': 10}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Opal Marston dev [rising, bias 3]: {'armStrength': {'from': 69, 'to': 71, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Cantina Fawcette dev [rising, bias 4]: {'agility': {'from': 59, 'to': 60, 'change': 1}, 'reach': {'from': 61, 'to': 62, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Yaps Rivka dev [rising, bias 3]: {'hands': {'from': 90, 'to': 92, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Davion Perper dev [rising, bias 3]: {'speed': {'from': 83, 'to': 86, 'change': 3}, 'agility': {'from': 89, 'to': 94, 'change': 5}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Trotter Neighjardins dev [rising, bias 2]: {'agility': {'from': 82, 'to': 84, 'change': 2}, 'reach': {'from': 83, 'to': 85, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Golden Prince dev [rising, bias 3]: {'legStrength': {'from': 97, 'to': 98, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Chainsaw Bradley dev [rising, bias 1]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Heavenly Sparrow dev [rising, bias 4]: {'power': {'from': 78, 'to': 84, 'change': 6}, 'agility': {'from': 79, 'to': 82, 'change': 3}, 'reach': {'from': 68, 'to': 72, 'change': 4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Dollie Sealion dev [rising, bias 4]: {'speed': {'from': 88, 'to': 93, 'change': 5}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Sister Lettuce dev [rising, bias 1]: {'speed': {'from': 79, 'to': 81, 'change': 2}, 'hands': {'from': 81, 'to': 82, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Kangaroo Drive-In dev [rising, bias 2]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Matilda Tigerseye dev [rising, bias 3]: {'accuracy': {'from': 59, 'to': 60, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Trixie Tectonic dev [rising, bias 4]: {'armStrength': {'from': 60, 'to': 63, 'change': 3}, 'accuracy': {'from': 60, 'to': 63, 'change': 3}, 'agility': {'from': 62, 'to': 66, 'change': 4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Gnatts Falcone dev [rising, bias 1]: {'reach': {'from': 70, 'to': 72, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Lizzie Havoc dev [rising, bias 3]: {'speed': {'from': 71, 'to': 75, 'change': 4}, 'hands': {'from': 68, 'to': 72, 'change': 4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player V-Neck Machismo dev [rising, bias 3]: {'speed': {'from': 67, 'to': 69, 'change': 2}, 'agility': {'from': 65, 'to': 68, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Cottan Jean dev [rising, bias 2]: {'agility': {'from': 91, 'to': 92, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Wolfgang Sykes dev [rising, bias 4]: {'accuracy': {'from': 78, 'to': 87, 'change': 9}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Jaems Cherrycola dev [rising, bias 4]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Boog Thackeray dev [rising, bias 3]: {'agility': {'from': 95, 'to': 99, 'change': 4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Carrie Chinos dev [rising, bias 3]: {'hands': {'from': 79, 'to': 83, 'change': 4}, 'agility': {'from': 85, 'to': 87, 'change': 2}, 'reach': {'from': 80, 'to': 85, 'change': 5}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Dialup McAvoy dev [rising, bias 5]: {'speed': {'from': 67, 'to': 68, 'change': 1}, 'hands': {'from': 75, 'to': 84, 'change': 9}, 'reach': {'from': 69, 'to': 70, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Lloyed Mastermind dev [rising, bias 4]: {'agility': {'from': 83, 'to': 84, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Hersh Pruitt dev [rising, bias 5]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Edgar Bongos dev [rising, bias 3]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Gimbal Pimente dev [rising, bias 3]: {'reach': {'from': 80, 'to': 86, 'change': 6}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Catcrumb Sparverius dev [rising, bias 4]: {'speed': {'from': 74, 'to': 77, 'change': 3}, 'reach': {'from': 70, 'to': 73, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Ottoman Americano dev [rising, bias 3]: {'speed': {'from': 65, 'to': 67, 'change': 2}, 'agility': {'from': 63, 'to': 67, 'change': 4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Tincan Ferguson dev [rising, bias 5]: {'agility': {'from': 94, 'to': 98, 'change': 4}, 'reach': {'from': 87, 'to': 95, 'change': 8}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Bromley LaCroix dev [rising, bias 4]: {'legStrength': {'from': 68, 'to': 73, 'change': 5}, 'accuracy': {'from': 66, 'to': 72, 'change': 6}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Caldwell Flavahan dev [rising, bias 4]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Swatches Absolute dev [rising, bias 0]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Dinosaur Pastel dev [rising, bias 3]: {'speed': {'from': 60, 'to': 62, 'change': 2}, 'hands': {'from': 67, 'to': 72, 'change': 5}, 'reach': {'from': 63, 'to': 64, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Prince Elms dev [rising, bias 2]: {'speed': {'from': 83, 'to': 89, 'change': 6}, 'reach': {'from': 82, 'to': 85, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Frau Pumpernick dev [rising, bias 5]: {'hands': {'from': 72, 'to': 78, 'change': 6}, 'agility': {'from': 75, 'to': 79, 'change': 4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Salt Pulaski dev [rising, bias 2]: {'accuracy': {'from': 90, 'to': 94, 'change': 4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Haroldo Sausage dev [rising, bias 3]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Oliver Brice dev [rising, bias 3]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Anubis Gemerald dev [rising, bias 2]: {'speed': {'from': 75, 'to': 78, 'change': 3}, 'reach': {'from': 71, 'to': 74, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Molly Dollarcoin dev [rising, bias 3]: {'speed': {'from': 86, 'to': 89, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Mints Bupree dev [rising, bias 3]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Ducks Fitzgerald dev [rising, bias 5]: {'accuracy': {'from': 79, 'to': 85, 'change': 6}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Musty Washington dev [rising, bias 2]: {'armStrength': {'from': 70, 'to': 71, 'change': 1}, 'accuracy': {'from': 73, 'to': 74, 'change': 1}, 'agility': {'from': 74, 'to': 77, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Rich Flavor dev [rising, bias 3]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Woof McNewberry dev [rising, bias 5]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Rebecca Backtalk dev [rising, bias 2]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Spider Waitress dev [rising, bias 0]: {'hands': {'from': 64, 'to': 65, 'change': 1}, 'reach': {'from': 68, 'to': 67, 'change': -1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Leggy Bogard dev [rising, bias 0]: {'legStrength': {'from': 83, 'to': 82, 'change': -1}, 'accuracy': {'from': 80, 'to': 82, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Cowpoke Tungle dev [rising, bias 2]: {'accuracy': {'from': 88, 'to': 90, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Brother Beowulf dev [rising, bias 5]: {'speed': {'from': 83, 'to': 87, 'change': 4}, 'power': {'from': 83, 'to': 86, 'change': 3}, 'agility': {'from': 83, 'to': 89, 'change': 6}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Fenwick Keetes dev [rising, bias 4]: {'speed': {'from': 84, 'to': 92, 'change': 8}, 'reach': {'from': 83, 'to': 85, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Julie Modsquad dev [rising, bias 2]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Vinny Halftone dev [rising, bias 1]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Kimora Barry dev [rising, bias 2]: {'accuracy': {'from': 75, 'to': 76, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Ora Newjersey dev [rising, bias 5]: {'accuracy': {'from': 77, 'to': 81, 'change': 4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Firstname Lastname dev [rising, bias 2]: {'agility': {'from': 87, 'to': 89, 'change': 2}, 'reach': {'from': 85, 'to': 86, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Spanch Furrier dev [rising, bias 3]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Somewhere Collins dev [rising, bias 3]: {'speed': {'from': 69, 'to': 72, 'change': 3}, 'agility': {'from': 79, 'to': 81, 'change': 2}, 'reach': {'from': 68, 'to': 70, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Tungsten Lampshade dev [rising, bias 3]: {'speed': {'from': 78, 'to': 79, 'change': 1}, 'hands': {'from': 75, 'to': 77, 'change': 2}, 'agility': {'from': 75, 'to': 76, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Chandler Kingfish dev [rising, bias 3]: {'accuracy': {'from': 84, 'to': 87, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Vuvuzela Slowjam dev [rising, bias 4]: {'armStrength': {'from': 98, 'to': 100, 'change': 2}, 'accuracy': {'from': 90, 'to': 91, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Thane Osric Varn dev [rising, bias 3]: {'speed': {'from': 95, 'to': 97, 'change': 2}, 'reach': {'from': 97, 'to': 99, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Daisy Creamsoda dev [rising, bias 2]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Chap Tabasco dev [rising, bias 2]: {'agility': {'from': 72, 'to': 73, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Wendel Boodle dev [rising, bias 1]: {'speed': {'from': 75, 'to': 76, 'change': 1}, 'hands': {'from': 76, 'to': 78, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Cannibal Dan dev [rising, bias 4]: {'accuracy': {'from': 77, 'to': 80, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Large Ant dev [rising, bias 4]: {'armStrength': {'from': 66, 'to': 68, 'change': 2}, 'accuracy': {'from': 64, 'to': 66, 'change': 2}, 'agility': {'from': 69, 'to': 71, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Hannibal Truth dev [rising, bias 3]: {'speed': {'from': 76, 'to': 82, 'change': 6}, 'reach': {'from': 79, 'to': 81, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Panko Mars dev [rising, bias 3]: {'speed': {'from': 80, 'to': 86, 'change': 6}, 'reach': {'from': 83, 'to': 89, 'change': 6}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Bylan Andersons dev [rising, bias 0]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Nyle Posette dev [rising, bias 4]: {'speed': {'from': 76, 'to': 77, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Scabbs Ortega dev [rising, bias 4]: {'legStrength': {'from': 80, 'to': 84, 'change': 4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Chubble Roon dev [rising, bias 0]: {'armStrength': {'from': 72, 'to': 76, 'change': 4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Fondue Messaround dev [rising, bias 3]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Jerry dev [rising, bias 2]: {'speed': {'from': 69, 'to': 71, 'change': 2}, 'hands': {'from': 72, 'to': 74, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Priscilla Bass dev [rising, bias 3]: {'speed': {'from': 91, 'to': 94, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Sassafras Mughandle dev [rising, bias 4]: {'reach': {'from': 82, 'to': 84, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Lussel Rambert dev [rising, bias 1]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Kraina Pearwiggler dev [rising, bias 4]: {'accuracy': {'from': 64, 'to': 70, 'change': 6}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Jonboy Montanya dev [rising, bias 5]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Garth Tater dev [rising, bias 3]: {'speed': {'from': 67, 'to': 69, 'change': 2}, 'hands': {'from': 70, 'to': 73, 'change': 3}, 'agility': {'from': 66, 'to': 68, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Omens Rupert dev [rising, bias 2]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Ellington Chadward dev [rising, bias 3]: {'speed': {'from': 64, 'to': 66, 'change': 2}, 'agility': {'from': 61, 'to': 64, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Scarlet Bitcrush dev [rising, bias 0]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Daytona Sid dev [rising, bias 2]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Maximum Golfball dev [rising, bias 4]: {'agility': {'from': 93, 'to': 94, 'change': 1}, 'reach': {'from': 90, 'to': 95, 'change': 5}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Frungy Lafayette dev [rising, bias 4]: {'agility': {'from': 81, 'to': 84, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Stickem Yonaga dev [rising, bias 3]: {'speed': {'from': 65, 'to': 71, 'change': 6}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Ricky Two Sinks dev [rising, bias 3]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Louie Bluejeans dev [rising, bias 2]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Viggy Burningman dev [rising, bias 3]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Tucker Trotter dev [rising, bias 4]: {'power': {'from': 78, 'to': 81, 'change': 3}, 'agility': {'from': 77, 'to': 80, 'change': 3}, 'reach': {'from': 73, 'to': 80, 'change': 7}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Bronk Hunknar dev [rising, bias 3]: {'speed': {'from': 82, 'to': 87, 'change': 5}, 'agility': {'from': 83, 'to': 84, 'change': 1}, 'reach': {'from': 86, 'to': 89, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Moop Eclaire dev [rising, bias 3]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Taya McBride dev [rising, bias 4]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Ira Germani dev [rising, bias 3]: {'accuracy': {'from': 80, 'to': 82, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Squids Johnson dev [rising, bias 4]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Icky Hillerston dev [rising, bias 1]: {'speed': {'from': 68, 'to': 73, 'change': 5}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Grandpa Rickland dev [rising, bias 0]: {'reach': {'from': 74, 'to': 77, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player The Pirate King dev [rising, bias 3]: {'speed': {'from': 81, 'to': 84, 'change': 3}, 'reach': {'from': 85, 'to': 90, 'change': 5}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Bevel Sanderson dev [rising, bias 3]: {'hands': {'from': 76, 'to': 80, 'change': 4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Mikey Lookalike dev [rising, bias 4]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Norman Hairdresser dev [rising, bias 3]: {'agility': {'from': 60, 'to': 68, 'change': 8}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Danielle Treasures dev [rising, bias 3]: {'speed': {'from': 70, 'to': 73, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Thomartin Kellsey dev [rising, bias 3]: {'hands': {'from': 69, 'to': 77, 'change': 8}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Griffin Star dev [rising, bias 4]: {'speed': {'from': 78, 'to': 81, 'change': 3}, 'agility': {'from': 77, 'to': 85, 'change': 8}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Patio Sadboy dev [rising, bias 3]: {'hands': {'from': 75, 'to': 80, 'change': 5}, 'agility': {'from': 70, 'to': 73, 'change': 3}, 'reach': {'from': 72, 'to': 78, 'change': 6}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Aruba Igglesden dev [rising, bias 3]: {'legStrength': {'from': 76, 'to': 82, 'change': 6}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Penguin Newsboy dev [rising, bias 3]: {'armStrength': {'from': 60, 'to': 67, 'change': 7}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Redfish Borstein dev [rising, bias 3]: {'reach': {'from': 94, 'to': 99, 'change': 5}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Luger Kyndell dev [rising, bias 2]: {'agility': {'from': 72, 'to': 76, 'change': 4}, 'reach': {'from': 70, 'to': 74, 'change': 4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Snooker Pound dev [rising, bias 4]: {'speed': {'from': 74, 'to': 80, 'change': 6}, 'agility': {'from': 73, 'to': 78, 'change': 5}, 'reach': {'from': 75, 'to': 77, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Johnny Steele dev [rising, bias 0]: {'hands': {'from': 68, 'to': 69, 'change': 1}, 'agility': {'from': 63, 'to': 62, 'change': -1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Subray Wizzbang dev [rising, bias 3]: {'accuracy': {'from': 90, 'to': 91, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Gutler LaCronks dev [rising, bias 2]: {'accuracy': {'from': 74, 'to': 78, 'change': 4}, 'agility': {'from': 74, 'to': 76, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Newt Bleeze dev [rising, bias 2]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Regulus Rockem dev [rising, bias 3]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Folksy Tallboy dev [rising, bias 2]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Crassus Boffin dev [rising, bias 5]: {'hands': {'from': 90, 'to': 94, 'change': 4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Chud Bumpington dev [rising, bias 3]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Kirt Vurr dev [rising, bias 3]: {'armStrength': {'from': 94, 'to': 97, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Grazie Ojos dev [rising, bias 1]: {'agility': {'from': 75, 'to': 76, 'change': 1}, 'reach': {'from': 76, 'to': 81, 'change': 5}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Moist Parables dev [rising, bias 4]: {'reach': {'from': 90, 'to': 96, 'change': 6}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Maggie Hotwheels dev [rising, bias 5]: {'agility': {'from': 94, 'to': 99, 'change': 5}, 'reach': {'from': 95, 'to': 100, 'change': 5}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Brerb Wheeler dev [rising, bias 4]: {'hands': {'from': 82, 'to': 90, 'change': 8}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Microbrew Hopkins dev [rising, bias 3]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Nelly Mensch dev [rising, bias 5]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Janitor Meatbrick dev [rising, bias 3]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Clammy Bromine dev [rising, bias 2]: {'speed': {'from': 78, 'to': 79, 'change': 1}, 'hands': {'from': 76, 'to': 83, 'change': 7}, 'reach': {'from': 77, 'to': 78, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Sylvester Howard-Howard dev [rising, bias 3]: {'agility': {'from': 76, 'to': 83, 'change': 7}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Johnald Dillinger dev [rising, bias 3]: {'hands': {'from': 76, 'to': 80, 'change': 4}, 'agility': {'from': 69, 'to': 71, 'change': 2}, 'reach': {'from': 81, 'to': 82, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Stelara Stepmom dev [rising, bias 3]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Chazz Bodyspray dev [rising, bias 1]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Tipsy Plaguedoctor dev [rising, bias 1]: {'speed': {'from': 66, 'to': 68, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Shinobu Kane dev [rising, bias 3]: {'hands': {'from': 77, 'to': 83, 'change': 6}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Tory Mezzoforte dev [rising, bias 3]: {'agility': {'from': 88, 'to': 91, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Nico The Fox dev [rising, bias 4]: {'hands': {'from': 73, 'to': 78, 'change': 5}, 'agility': {'from': 68, 'to': 73, 'change': 5}, 'reach': {'from': 74, 'to': 77, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Pretzel Windchime dev [rising, bias 3]: {'legStrength': {'from': 75, 'to': 79, 'change': 4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Boss Squirrel dev [rising, bias 3]: {'armStrength': {'from': 87, 'to': 95, 'change': 8}, 'accuracy': {'from': 84, 'to': 91, 'change': 7}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Catface Martins dev [rising, bias 3]: {'speed': {'from': 82, 'to': 84, 'change': 2}, 'power': {'from': 84, 'to': 89, 'change': 5}, 'reach': {'from': 83, 'to': 84, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Silix Theremin dev [rising, bias 4]: {'speed': {'from': 76, 'to': 79, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Baba Do-Crimes dev [rising, bias 3]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Grand Preacher Sighard dev [rising, bias 1]: {'speed': {'from': 68, 'to': 72, 'change': 4}, 'reach': {'from': 72, 'to': 74, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Alamo Jane dev [rising, bias 2]: {'legStrength': {'from': 88, 'to': 94, 'change': 6}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Prudy Duckman dev [rising/prospect, bias 3]: {'agility': {'from': 65, 'to': 72, 'change': 7}, 'reach': {'from': 60, 'to': 63, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Walter Cordon Bleu dev [rising/prospect, bias 3]: {'speed': {'from': 63, 'to': 67, 'change': 4}, 'agility': {'from': 65, 'to': 66, 'change': 1}, 'reach': {'from': 63, 'to': 68, 'change': 5}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Dominio Froglegs dev [rising/prospect, bias 1]: {'speed': {'from': 60, 'to': 58, 'change': -2}, 'hands': {'from': 64, 'to': 62, 'change': -2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Winslow Jormp dev [rising/prospect, bias 4]: {'armStrength': {'from': 69, 'to': 73, 'change': 4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Oozey Carter dev [rising/prospect, bias 3]: {'agility': {'from': 64, 'to': 62, 'change': -2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Yagi Federales dev [rising/prospect, bias 3]: {'speed': {'from': 90, 'to': 91, 'change': 1}, 'hands': {'from': 87, 'to': 91, 'change': 4}, 'agility': {'from': 92, 'to': 96, 'change': 4}, 'reach': {'from': 89, 'to': 91, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Cussy Volcano dev [rising/prospect, bias 1]: {'speed': {'from': 80, 'to': 86, 'change': 6}, 'power': {'from': 78, 'to': 81, 'change': 3}, 'agility': {'from': 82, 'to': 84, 'change': 2}, 'reach': {'from': 78, 'to': 74, 'change': -4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Grunt Deepfrier dev [rising/prospect, bias 3]: {'legStrength': {'from': 58, 'to': 66, 'change': 8}, 'accuracy': {'from': 58, 'to': 61, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player The Duchess dev [rising/prospect, bias 3]: {'speed': {'from': 62, 'to': 65, 'change': 3}, 'hands': {'from': 62, 'to': 71, 'change': 9}, 'agility': {'from': 64, 'to': 69, 'change': 5}, 'reach': {'from': 58, 'to': 65, 'change': 7}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Ginger Belcher dev [rising/prospect, bias 3]: {'speed': {'from': 82, 'to': 86, 'change': 4}, 'hands': {'from': 93, 'to': 92, 'change': -1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Lambert Puddlefoot dev [rising/prospect, bias 3]: {'agility': {'from': 93, 'to': 100, 'change': 7}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Pepper Juneberry dev [rising/prospect, bias 4]: {'speed': {'from': 98, 'to': 100, 'change': 2}, 'agility': {'from': 99, 'to': 100, 'change': 1}, 'reach': {'from': 91, 'to': 92, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Rod Guillotine dev [rising/prospect, bias 1]: {'hands': {'from': 74, 'to': 73, 'change': -1}, 'agility': {'from': 80, 'to': 77, 'change': -3}, 'reach': {'from': 79, 'to': 85, 'change': 6}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Atticus Bunkbed dev [rising/prospect, bias 3]: {'speed': {'from': 82, 'to': 93, 'change': 11}, 'agility': {'from': 85, 'to': 93, 'change': 8}, 'reach': {'from': 81, 'to': 90, 'change': 9}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Aelfun, Priest of the Fire dev [rising/prospect, bias 5]: {'power': {'from': 86, 'to': 92, 'change': 6}, 'agility': {'from': 86, 'to': 87, 'change': 1}, 'reach': {'from': 84, 'to': 87, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Aaron Bingus dev [rising/prospect, bias 4]: {'armStrength': {'from': 61, 'to': 60, 'change': -1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Fizzle Tubthumper dev [rising/prospect, bias 5]: {'legStrength': {'from': 64, 'to': 71, 'change': 7}, 'accuracy': {'from': 77, 'to': 84, 'change': 7}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Cries Cabrera dev [rising/prospect, bias 1]: {'speed': {'from': 74, 'to': 72, 'change': -2}, 'hands': {'from': 65, 'to': 61, 'change': -4}, 'agility': {'from': 62, 'to': 63, 'change': 1}, 'reach': {'from': 77, 'to': 81, 'change': 4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Sama Broston dev [rising/prospect, bias 4]: {'speed': {'from': 67, 'to': 66, 'change': -1}, 'reach': {'from': 66, 'to': 77, 'change': 11}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Spike Frenzy dev [rising/prospect, bias 2]: {'speed': {'from': 62, 'to': 63, 'change': 1}, 'power': {'from': 57, 'to': 68, 'change': 11}, 'agility': {'from': 66, 'to': 64, 'change': -2}, 'reach': {'from': 62, 'to': 61, 'change': -1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Freightrain Mackenzie dev [rising/prospect, bias 3]: {'legStrength': {'from': 82, 'to': 87, 'change': 5}, 'accuracy': {'from': 83, 'to': 84, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Chegg Everyman dev [rising/prospect, bias 2]: {'speed': {'from': 82, 'to': 91, 'change': 9}, 'hands': {'from': 87, 'to': 90, 'change': 3}, 'agility': {'from': 80, 'to': 91, 'change': 11}, 'reach': {'from': 83, 'to': 89, 'change': 6}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Honey Corey dev [rising/prospect, bias 2]: {'agility': {'from': 62, 'to': 64, 'change': 2}, 'reach': {'from': 60, 'to': 59, 'change': -1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Slippy Catlion dev [rising/prospect, bias 4]: {'armStrength': {'from': 84, 'to': 91, 'change': 7}, 'accuracy': {'from': 88, 'to': 89, 'change': 1}, 'agility': {'from': 82, 'to': 97, 'change': 15}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Hermundo Lowell dev [rising/prospect, bias 3]: {'armStrength': {'from': 78, 'to': 84, 'change': 6}, 'agility': {'from': 71, 'to': 79, 'change': 8}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Raine Grouse dev [rising/prospect, bias 3]: {'speed': {'from': 79, 'to': 81, 'change': 2}, 'power': {'from': 79, 'to': 86, 'change': 7}, 'agility': {'from': 71, 'to': 74, 'change': 3}, 'reach': {'from': 75, 'to': 73, 'change': -2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Panflute Goblin dev [rising/prospect, bias 4]: {'armStrength': {'from': 70, 'to': 77, 'change': 7}, 'accuracy': {'from': 76, 'to': 79, 'change': 3}, 'agility': {'from': 65, 'to': 74, 'change': 9}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Orville Duckey dev [rising/prospect, bias 3]: {'speed': {'from': 60, 'to': 58, 'change': -2}, 'reach': {'from': 57, 'to': 65, 'change': 8}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Antone Boyce dev [rising/prospect, bias 3]: {'speed': {'from': 85, 'to': 88, 'change': 3}, 'power': {'from': 73, 'to': 79, 'change': 6}, 'agility': {'from': 70, 'to': 84, 'change': 14}, 'reach': {'from': 82, 'to': 80, 'change': -2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Bobson Gearloose dev [rising/prospect, bias 3]: {'speed': {'from': 70, 'to': 75, 'change': 5}, 'hands': {'from': 80, 'to': 93, 'change': 13}, 'agility': {'from': 81, 'to': 82, 'change': 1}, 'reach': {'from': 77, 'to': 85, 'change': 8}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Justice Beaver dev [rising/prospect, bias 4]: {'legStrength': {'from': 83, 'to': 88, 'change': 5}, 'accuracy': {'from': 96, 'to': 97, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player J.J. Sidelines dev [rising/prospect, bias 3]: {'legStrength': {'from': 74, 'to': 73, 'change': -1}, 'accuracy': {'from': 86, 'to': 90, 'change': 4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Cecily Bangarang dev [rising/prospect, bias 4]: {'speed': {'from': 84, 'to': 86, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Mustang Hotfuss dev [rising/prospect, bias 2]: {'hands': {'from': 77, 'to': 85, 'change': 8}, 'agility': {'from': 75, 'to': 73, 'change': -2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Tina Toesies dev [rising/prospect, bias 3]: {'accuracy': {'from': 77, 'to': 91, 'change': 14}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Dottie Indifferent dev [rising/prospect, bias 3]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Discount Taxidermist dev [rising/prospect, bias 3]: {'armStrength': {'from': 91, 'to': 94, 'change': 3}, 'accuracy': {'from': 87, 'to': 96, 'change': 9}, 'agility': {'from': 84, 'to': 90, 'change': 6}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Garry Snorkle dev [rising/prospect, bias 1]: {'legStrength': {'from': 71, 'to': 76, 'change': 5}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Chani Rational dev [rising/prospect, bias 2]: {'armStrength': {'from': 80, 'to': 85, 'change': 5}, 'agility': {'from': 88, 'to': 89, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Ronna McDonna dev [rising/prospect, bias 1]: {'power': {'from': 62, 'to': 61, 'change': -1}, 'reach': {'from': 66, 'to': 67, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Clutch Hydrolic dev [rising/prospect, bias 2]: {'power': {'from': 61, 'to': 67, 'change': 6}, 'agility': {'from': 67, 'to': 70, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Patsy Manpower dev [rising/prospect, bias 4]: {'reach': {'from': 87, 'to': 95, 'change': 8}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Bigwig Sauceman dev [rising/prospect, bias 2]: {'speed': {'from': 60, 'to': 58, 'change': -2}, 'hands': {'from': 60, 'to': 59, 'change': -1}, 'reach': {'from': 60, 'to': 64, 'change': 4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Aggie Bleeper dev [rising/prospect, bias 2]: {'agility': {'from': 92, 'to': 93, 'change': 1}, 'reach': {'from': 97, 'to': 100, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Donnie Valentine dev [rising/prospect, bias 2]: {'speed': {'from': 85, 'to': 86, 'change': 1}, 'reach': {'from': 78, 'to': 83, 'change': 5}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Freestyle Chamomile dev [rising/prospect, bias 2]: {}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Traded dev [rising/prospect, bias 1]: {'agility': {'from': 73, 'to': 69, 'change': -4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Straycat Doughty dev [rising/prospect, bias 3]: {'legStrength': {'from': 64, 'to': 75, 'change': 11}, 'accuracy': {'from': 60, 'to': 61, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Boone Matters dev [rising/prospect, bias 4]: {'accuracy': {'from': 60, 'to': 65, 'change': 5}, 'agility': {'from': 60, 'to': 72, 'change': 12}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Shooter Ishmael dev [rising/prospect, bias 2]: {'speed': {'from': 69, 'to': 76, 'change': 7}, 'hands': {'from': 65, 'to': 72, 'change': 7}, 'agility': {'from': 67, 'to': 72, 'change': 5}, 'reach': {'from': 61, 'to': 72, 'change': 11}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Max Cocoa dev [rising/prospect, bias 4]: {'speed': {'from': 73, 'to': 72, 'change': -1}, 'agility': {'from': 75, 'to': 86, 'change': 11}, 'reach': {'from': 70, 'to': 81, 'change': 11}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Tobi Retro dev [rising/prospect, bias 3]: {'speed': {'from': 71, 'to': 70, 'change': -1}, 'hands': {'from': 67, 'to': 73, 'change': 6}, 'agility': {'from': 66, 'to': 69, 'change': 3}, 'reach': {'from': 67, 'to': 70, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Vinton Cattywampus dev [rising/prospect, bias 3]: {'speed': {'from': 60, 'to': 61, 'change': 1}, 'agility': {'from': 60, 'to': 64, 'change': 4}, 'reach': {'from': 60, 'to': 58, 'change': -2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Wizard Kickflip dev [rising/prospect, bias 3]: {'speed': {'from': 60, 'to': 58, 'change': -2}, 'hands': {'from': 60, 'to': 65, 'change': 5}, 'agility': {'from': 60, 'to': 65, 'change': 5}, 'reach': {'from': 60, 'to': 64, 'change': 4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Velvet Asploder dev [rising/prospect, bias 3]: {'speed': {'from': 80, 'to': 84, 'change': 4}, 'power': {'from': 77, 'to': 88, 'change': 11}, 'agility': {'from': 79, 'to': 85, 'change': 6}, 'reach': {'from': 77, 'to': 88, 'change': 11}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Riverdale Dreamcast dev [rising/prospect, bias 2]: {'speed': {'from': 61, 'to': 64, 'change': 3}, 'hands': {'from': 60, 'to': 57, 'change': -3}, 'agility': {'from': 62, 'to': 68, 'change': 6}, 'reach': {'from': 60, 'to': 66, 'change': 6}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Jommy Barvo dev [rising/prospect, bias 3]: {'legStrength': {'from': 76, 'to': 86, 'change': 10}, 'accuracy': {'from': 83, 'to': 90, 'change': 7}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Ferdinand Armandleg dev [rising/prospect, bias 3]: {'speed': {'from': 60, 'to': 69, 'change': 9}, 'hands': {'from': 60, 'to': 65, 'change': 5}, 'agility': {'from': 63, 'to': 65, 'change': 2}, 'reach': {'from': 60, 'to': 65, 'change': 5}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Finnegan Facepuncher dev [rising/prospect, bias 2]: {'speed': {'from': 60, 'to': 64, 'change': 4}, 'power': {'from': 60, 'to': 73, 'change': 13}, 'agility': {'from': 60, 'to': 71, 'change': 11}, 'reach': {'from': 60, 'to': 58, 'change': -2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Verni Bloodpact dev [rising/prospect, bias 3]: {'speed': {'from': 69, 'to': 74, 'change': 5}, 'hands': {'from': 78, 'to': 80, 'change': 2}, 'agility': {'from': 76, 'to': 84, 'change': 8}, 'reach': {'from': 83, 'to': 94, 'change': 11}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Stalae Warlock dev [rising/prospect, bias 3]: {'speed': {'from': 60, 'to': 61, 'change': 1}, 'hands': {'from': 60, 'to': 64, 'change': 4}, 'agility': {'from': 60, 'to': 61, 'change': 1}, 'reach': {'from': 60, 'to': 62, 'change': 2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Matador Muscles dev [rising/prospect, bias 4]: {'legStrength': {'from': 85, 'to': 96, 'change': 11}, 'accuracy': {'from': 85, 'to': 86, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Tamara Krampykins dev [rising/prospect, bias 3]: {'legStrength': {'from': 60, 'to': 66, 'change': 6}, 'accuracy': {'from': 60, 'to': 63, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Bobbo Montblanc dev [rising/prospect, bias 4]: {'armStrength': {'from': 62, 'to': 72, 'change': 10}, 'accuracy': {'from': 60, 'to': 77, 'change': 17}, 'agility': {'from': 60, 'to': 69, 'change': 9}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Elle Bogues dev [rising/prospect, bias 3]: {'speed': {'from': 71, 'to': 77, 'change': 6}, 'power': {'from': 71, 'to': 70, 'change': -1}, 'agility': {'from': 69, 'to': 75, 'change': 6}, 'reach': {'from': 70, 'to': 80, 'change': 10}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Harmonious Karl dev [rising/prospect, bias 4]: {'speed': {'from': 60, 'to': 62, 'change': 2}, 'hands': {'from': 62, 'to': 71, 'change': 9}, 'agility': {'from': 60, 'to': 59, 'change': -1}, 'reach': {'from': 66, 'to': 82, 'change': 16}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Fever Trebuchet dev [rising/prospect, bias 3]: {'speed': {'from': 83, 'to': 94, 'change': 11}, 'hands': {'from': 81, 'to': 92, 'change': 11}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Mr. Vanilla dev [rising/prospect, bias 2]: {'hands': {'from': 81, 'to': 83, 'change': 2}, 'agility': {'from': 82, 'to': 85, 'change': 3}, 'reach': {'from': 82, 'to': 87, 'change': 5}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Terry Dozen-Dimes dev [rising/prospect, bias 5]: {'speed': {'from': 60, 'to': 78, 'change': 18}, 'hands': {'from': 63, 'to': 69, 'change': 6}, 'agility': {'from': 66, 'to': 77, 'change': 11}, 'reach': {'from': 62, 'to': 66, 'change': 4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Dippy Tish dev [rising/prospect, bias 2]: {'legStrength': {'from': 60, 'to': 66, 'change': 6}, 'accuracy': {'from': 61, 'to': 64, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Winnie Infernal dev [rising/prospect, bias 3]: {'speed': {'from': 60, 'to': 59, 'change': -1}, 'hands': {'from': 60, 'to': 64, 'change': 4}, 'reach': {'from': 60, 'to': 64, 'change': 4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Petty Lord Aedilhun dev [rising/prospect, bias 1]: {'speed': {'from': 89, 'to': 97, 'change': 8}, 'agility': {'from': 86, 'to': 91, 'change': 5}, 'reach': {'from': 84, 'to': 95, 'change': 11}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Jacoby Jernall dev [rising/prospect, bias 4]: {'armStrength': {'from': 60, 'to': 72, 'change': 12}, 'accuracy': {'from': 60, 'to': 64, 'change': 4}, 'agility': {'from': 61, 'to': 69, 'change': 8}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Flexon Anchorarms dev [rising/prospect, bias 4]: {'speed': {'from': 76, 'to': 87, 'change': 11}, 'hands': {'from': 80, 'to': 87, 'change': 7}, 'agility': {'from': 72, 'to': 82, 'change': 10}, 'reach': {'from': 79, 'to': 90, 'change': 11}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Grifford Pardillac dev [rising/prospect, bias 3]: {'armStrength': {'from': 60, 'to': 61, 'change': 1}, 'accuracy': {'from': 60, 'to': 68, 'change': 8}, 'agility': {'from': 60, 'to': 68, 'change': 8}}
+2026-09-18 16:03:17 - floosball.development - INFO - LATE BLOOM: Screendoor Windup gains +22 on every trained attribute (dev bias 3); nobody scouted this
+2026-09-18 16:03:17 - floosball.development - INFO - Player Screendoor Windup dev [rising/prospect, bias 3]: {'hands': {'from': 61, 'to': 60, 'change': -1}, 'agility': {'from': 67, 'to': 69, 'change': 2}, 'reach': {'from': 61, 'to': 67, 'change': 6}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Hoagie Pendleton dev [rising/prospect, bias 3]: {'speed': {'from': 60, 'to': 64, 'change': 4}, 'hands': {'from': 60, 'to': 65, 'change': 5}, 'agility': {'from': 60, 'to': 59, 'change': -1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Rogan Juancarlos dev [rising/prospect, bias 2]: {'armStrength': {'from': 65, 'to': 69, 'change': 4}, 'accuracy': {'from': 62, 'to': 65, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Maisie Cliche dev [rising/prospect, bias 4]: {'speed': {'from': 62, 'to': 73, 'change': 11}, 'agility': {'from': 60, 'to': 69, 'change': 9}, 'reach': {'from': 61, 'to': 72, 'change': 11}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Slim Hyperlink dev [rising/prospect, bias 1]: {'agility': {'from': 84, 'to': 87, 'change': 3}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Brick Synthetic dev [rising/prospect, bias 3]: {'hands': {'from': 61, 'to': 59, 'change': -2}, 'agility': {'from': 65, 'to': 72, 'change': 7}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Burritobowl Baskinson dev [rising/prospect, bias 3]: {'power': {'from': 94, 'to': 100, 'change': 6}, 'reach': {'from': 89, 'to': 94, 'change': 5}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Klondike Fulltime dev [rising/prospect, bias 2]: {'speed': {'from': 71, 'to': 77, 'change': 6}, 'agility': {'from': 73, 'to': 77, 'change': 4}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Tom Tom Jurgendy dev [rising/prospect, bias 4]: {'speed': {'from': 84, 'to': 87, 'change': 3}, 'hands': {'from': 73, 'to': 75, 'change': 2}, 'reach': {'from': 85, 'to': 91, 'change': 6}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Denver Granite dev [rising/prospect, bias 2]: {'accuracy': {'from': 79, 'to': 80, 'change': 1}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Tuna Melt dev [rising/prospect, bias 2]: {'hands': {'from': 69, 'to': 67, 'change': -2}}
+2026-09-18 16:03:17 - floosball.development - INFO - Player Honor Carver dev [rising/prospect, bias 4]: {'agility': {'from': 71, 'to': 80, 'change': 9}}

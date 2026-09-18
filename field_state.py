@@ -6255,6 +6255,24 @@ class FieldState:
                                       poise=a.get('poise', a.get('focus', 80.0)),
                                       reaction=reactionOf(a.get('instinct', 80.0)))
         defAttrs = defAttrs or {}
+        # ⚠️ NO DEFENDER IN THE RUN GAME HAS EVER HAD A HAND-FIGHTING RATING. `blockRating` reads
+        # `blocking`, and the run path never writes one -- measured over a live run, the defensive
+        # line came back **80.00 with a standard deviation of 0.000** against an offensive line
+        # spanning 73.7-89.0. Every defender in the league fought hands at exactly neutral.
+        #
+        # ⚠️ IT IS THE IDENTICAL FAULT THIS BRANCH'S HEAD COMMIT FIXED FOR PASS RUSHERS, whose
+        # message says in terms: *"only the offence was ever repaired."* `initiative.py` writes
+        # `blocking` onto a rusher and onto a protector; nothing wrote it for the run, so the
+        # default is where it has to live or the silence simply returns with the next harness.
+        #
+        # ⚠️ `(power + agility) / 2` IS THIS FUNCTION'S OWN PRIOR DEFINITION -- `blockRating`'s
+        # docstring records four sites carrying exactly that inline before they were unified --
+        # and it is the owner's two mechanisms (2026-09-18: *"a power battle, or agility"*).
+        #
+        # ⚠️ IT BUYS SPREAD, NOT LEVEL. Compressed attributes centre on 80, so the average
+        # contest barely moves (measured, stuffs 31.1% -> 30.0%); what it buys is a strong
+        # lineman beating a weak one, which is the whole reason an attribute exists.
+        _hands = lambda a: (float(a.get('power', 80.0)) + float(a.get('agility', 80.0))) / 2.0
         for slot, (dx, dy) in DEFENSE_ALIGNMENT.items():
             if slot in techniques:
                 dx = CORNER_DEPTH_BY_TECHNIQUE.get(techniques[slot], dx)
@@ -6268,7 +6286,7 @@ class FieldState:
                                       tackling=a.get('tackling', a.get('power', 80.0)),
                                       discipline=a.get('discipline', 80.0),
                                       instinct=a.get('instinct', 80.0),
-                                      blocking=a.get('blocking', 80.0),
+                                      blocking=a.get('blocking', _hands(a)),
                                       vision=a.get('vision', a.get('instinct', 80.0)),
                                       hands=a.get('hands', 80.0),
                                       ballSkills=a.get('ballSkills', a.get('hands', 80.0)),
