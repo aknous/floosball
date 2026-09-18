@@ -4273,6 +4273,26 @@ ball), 3,000 plays a cell:
 **1.7x** and the rating discriminates at BOTH timesteps. A front with runway is a front whose
 answer means something at more than one sampling rate.
 
+### ⚠️ AND THE RUN NO LONGER DISAGREES — §39's CONFLICT WAS AN ARTIFACT OF THE 1/dt TERM
+
+§39 recorded that *"the run disagrees and it is not close"*, with x=1.3 the worst of the three
+alignments on every measure (ypc 3.51, stuffs 43.7%). **That was measured before the braking law
+and it does not survive it.** Re-measured on the fixed model, 2,000 carries x 3 seeds:
+
+| DL x | ypc | stuffs | 20+ | 4-6 band | p50 | p90 |
+|---|---|---|---|---|---|---|
+| 1.0 (shipped) | 4.54 | 37.9% | 4.2% | 7.1% | 0.6 | 7.3 |
+| **1.3** | **4.50** | **34.6%** | 4.2% | 7.0% | **0.9** | 6.8 |
+| 1.6 | 5.74 | 25.5% | 5.2% | 8.9% | 1.7 | 8.1 |
+| *real* | *4.26* | *18.0%* | *2.5%* | *17.0%* | *3.0* | *10.0* |
+
+⚠️ **1.3 IS NOW NEUTRAL-TO-BETTER ON THE RUN, NOT WORSE** — the same ypc as today and three points
+fewer stuffs — while being the alignment that puts the pass on target. The conflict was the
+divergent clamp, and it went with it. ⚠️ **1.6 remains the best SHAPE on the run** (stuffs 25.5%,
+p50 1.7, the widest middle) at the cost of a ypc running hot at 5.74, and it is **not derivable
+from anything** — a ball is 0.306 yards long, not 0.6. Taking 1.6 would be fitting; taking 1.3 is
+measuring a neutral zone.
+
 ### What is landed, and what is not
 
 **Landed: the braking law.** It is a correctness fix — a term with no continuum limit is a bug at
