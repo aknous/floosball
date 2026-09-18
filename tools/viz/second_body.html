@@ -1,0 +1,79 @@
+<!-- ⚠️ THIS PAGE'S OWN CSS LIVES HERE, NOT IN `head.html`. That file is shared with
+     `carry_frames.html`, and chart-axis selectors appended to it would ride along on a page
+     that has no chart -- including `.htrack i`, which the other page already styles. -->
+<style>
+/* ── The Second Level: a chart page, not a field page ──────────────────────── */
+text.ax{fill:var(--ink3);font-family:var(--mono);font-size:10px;text-anchor:end}
+text.axc{fill:var(--ink3);font-family:var(--mono);font-size:10px;text-anchor:middle}
+text.axl{fill:var(--ink2);font-family:var(--mono);font-size:10px;text-anchor:start;
+         letter-spacing:.08em;text-transform:uppercase}
+.htrack{position:relative}
+.htrack u{position:absolute;inset:0 auto 0 0;height:100%;background:var(--ink3);opacity:.35;
+          text-decoration:none;border-radius:2px}
+.htrack i{position:relative}
+</style>
+
+<div class="wrap">
+<header>
+  <p class="eyebrow">Initiative engine &middot; run defence</p>
+  <h1>The Second Level</h1>
+  <p class="sub">Not where the players are &mdash; how <b>deep</b> they are, against time. Each
+  line is one defender's distance past the line of scrimmage through a single carry; the amber
+  line is the ball. The question this page exists to answer is whether there is a band of depth
+  that nobody is standing in when the back gets there.</p>
+</header>
+
+<div class="cols">
+  <div class="panel">
+    <figure><svg id="chart" viewBox="0 0 640 460" role="img"
+      aria-label="defender depth against time"></svg></figure>
+    <div class="transport">
+      <button id="prev" class="btn" type="button">&larr;</button>
+      <span class="tlabel" id="carrylabel"></span>
+      <button id="next" class="btn" type="button">&rarr;</button>
+      <label class="tog"><input type="checkbox" id="togAll" checked> all defenders</label>
+      <label class="tog"><input type="checkbox" id="togAlign" checked> alignment depths</label>
+    </div>
+    <div class="legend">
+      <span><i style="background:var(--amber)"></i>the ball</span>
+      <span><i style="background:var(--clay)"></i>front</span>
+      <span><i style="background:#d9a441"></i>second level</span>
+      <span><i style="background:#5fb08a"></i>deep</span>
+      <span><i style="background:#65807a"></i>wide</span>
+      <span>&#10005; the tackle</span>
+    </div>
+    <div class="result" id="result"></div>
+  </div>
+
+  <div class="panel side">
+    <h2>Who is standing there</h2>
+    <p class="note">Defenders present at each depth, averaged over every frame of every
+    carry while the ball is live.</p>
+    <div class="hist" id="occ"></div>
+
+    <h2>Where the carry ends</h2>
+    <p class="note">The model against real football. A bar that falls short is a depth the
+    defence is not finishing plays at.</p>
+    <div class="hist" id="land"></div>
+
+    <h2>Who finishes it</h2>
+    <div class="hist" id="roles"></div>
+  </div>
+</div>
+
+<div class="finding">
+  <b>Three routes have arrived at this page.</b> The 4-6 yard band sits at 7% against a real 17%;
+  the missing tackles for loss survive every fix tried at the line; and meet-and-drive blocking
+  &mdash; which is right on every other measure &mdash; takes stuffs to 0.3% because once the
+  front is blocked properly there is nobody else in the backfield. All three say the same thing:
+  look behind the line, not at it.
+  <br><br>
+  <b>The front aligns at 1.3 yards, the second level at 4.5, the safety at 12.</b> That leaves
+  seven and a half yards of depth with nobody standing in it. Tackles land at roughly 0, 3 and 10
+  &mdash; and the distribution is missing exactly 4 through 9.
+  <br><br>
+  <b>What to look for:</b> when the linebacker starts moving after the snap, how far the ball has
+  travelled by then, and whether his line and the ball's ever cross in the 4-8 band. A defender
+  who is still at his alignment when the carrier passes it is not late by a little.
+</div>
+</div>

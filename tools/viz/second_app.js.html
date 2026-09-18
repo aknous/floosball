@@ -1,0 +1,113 @@
+<script>
+const DATA = __DATA__;
+const PLAYS = DATA.plays;
+let cur = 0, showAll = true, showAlign = true;
+
+const el = id => document.getElementById(id);
+const mk = (tag, attrs) => {
+  const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) if (v !== null && v !== undefined) n.setAttribute(k, v);
+  return n;
+};
+const ROLECOL = {line:'var(--clay)', second:'#d9a441', deep:'#5fb08a', wide:'#65807a'};
+const roleOf = s => s.startsWith('dl') ? 'line'
+                  : (s.startsWith('lb') || s.startsWith('de')) ? 'second'
+                  : s.startsWith('s') ? 'deep' : 'wide';
+
+// ⚠️ THE AXES ARE THE POINT, SO THEY ARE FIXED ACROSS CARRIES. Autoscaling per play would make
+// two carries with different depths look identical, which is the one comparison this page is for.
+const V = {x0:56, x1:614, y0:24, y1:398, tMax:3.2, dMin:-6, dMax:20};
+const sx = t => V.x0 + (Math.max(0, Math.min(V.tMax, t)) / V.tMax) * (V.x1 - V.x0);
+const sy = d => V.y1 - ((Math.max(V.dMin, Math.min(V.dMax, d)) - V.dMin) / (V.dMax - V.dMin)) * (V.y1 - V.y0);
+
+function grid(svg) {
+  svg.appendChild(mk('rect', {x:V.x0, y:V.y0, width:V.x1-V.x0, height:V.y1-V.y0,
+    fill:'var(--turf)', stroke:'var(--edge)'}));
+  // ⚠️ THE 4-8 BAND IS TINTED BECAUSE IT IS THE SUBJECT, not because it is pretty. It is the
+  // depth the model finishes almost no carries at.
+  svg.appendChild(mk('rect', {x:V.x0, y:sy(8), width:V.x1-V.x0, height:sy(4)-sy(8),
+    fill:'var(--amber)', opacity:0.07}));
+  const lab = (x, y, s, cls) => {
+    const t = mk('text', {x, y, class:cls||'ax'}); t.textContent = s; svg.appendChild(t); };
+  for (let d = V.dMin; d <= V.dMax; d += 2) {
+    const y = sy(d);
+    svg.appendChild(mk('line', {x1:V.x0, y1:y, x2:V.x1, y2:y,
+      stroke: d === 0 ? 'var(--bone)' : 'var(--line)', 'stroke-width': d === 0 ? 1.2 : .6,
+      opacity: d === 0 ? .55 : 1}));
+    lab(V.x0 - 8, y + 3.5, d === 0 ? 'LOS' : String(d));
+  }
+  for (let t = 0; t <= V.tMax; t += 0.5) {
+    svg.appendChild(mk('line', {x1:sx(t), y1:V.y0, x2:sx(t), y2:V.y1,
+      stroke:'var(--line)', 'stroke-width':.6}));
+    lab(sx(t), V.y1 + 15, t.toFixed(1) + 's', 'axc');
+  }
+  lab(V.x0 - 8, V.y0 - 8, 'yards past the line', 'axl');
+  if (!showAlign) return;
+  for (const [slot, d] of Object.entries(DATA.align)) {
+    if (d < V.dMin || d > V.dMax) continue;
+    svg.appendChild(mk('line', {x1:V.x0, y1:sy(d), x2:V.x1, y2:sy(d),
+      stroke:ROLECOL[roleOf(slot)], 'stroke-width':.8, opacity:.30, 'stroke-dasharray':'2 5'}));
+  }
+}
+
+function draw() {
+  const p = PLAYS[cur], svg = el('chart');
+  svg.textContent = '';
+  grid(svg);
+  const slots = Object.keys(p.rows[0].d);
+  for (const s of slots) {
+    const role = roleOf(s);
+    const isEnder = s === p.by;
+    if (!showAll && !isEnder && role === 'wide') continue;
+    const pts = p.rows.map(r => `${sx(r.t)},${sy(r.d[s])}`).join(' ');
+    svg.appendChild(mk('polyline', {points:pts, fill:'none', stroke:ROLECOL[role],
+      'stroke-width': isEnder ? 2.0 : 1.0, opacity: isEnder ? .95 : .45}));
+  }
+  const ball = p.rows.map(r => `${sx(r.t)},${sy(r.rb)}`).join(' ');
+  svg.appendChild(mk('polyline', {points:ball, fill:'none', stroke:'var(--amber)',
+    'stroke-width':2.6}));
+  const last = p.rows[p.rows.length - 1];
+  const g = mk('g');
+  g.appendChild(mk('line', {x1:sx(last.t)-5, y1:sy(last.rb)-5, x2:sx(last.t)+5, y2:sy(last.rb)+5,
+    stroke:'var(--bone)', 'stroke-width':1.6}));
+  g.appendChild(mk('line', {x1:sx(last.t)-5, y1:sy(last.rb)+5, x2:sx(last.t)+5, y2:sy(last.rb)-5,
+    stroke:'var(--bone)', 'stroke-width':1.6}));
+  svg.appendChild(g);
+
+  el('carrylabel').textContent = `carry ${cur+1} of ${PLAYS.length}`;
+  el('result').innerHTML =
+    `<span>gap <b>${p.gap}</b></span><span>gain <b class="big">${p.yards}</b></span>` +
+    `<span>ended by <b>${p.by}</b></span><span>at <b>${last.rb.toFixed(1)}</b> yards</span>` +
+    `<span>after <b>${last.t.toFixed(2)}s</b></span>`;
+}
+
+function bars(node, rows, key, label, cmp) {
+  node.innerHTML = '';
+  const max = Math.max(...rows.map(r => Math.max(r[key], cmp ? r[cmp] : 0)), 0.001);
+  for (const r of rows) {
+    const d = document.createElement('div');
+    d.className = 'hbar';
+    const name = r.band !== undefined ? (r.band < 0 ? 'loss' : `${r.band}–${r.band+1}`) : r.role;
+    const mine = 100 * r[key] / max, theirs = cmp ? 100 * r[cmp] / max : 0;
+    d.innerHTML = `<span class="hn">${name}</span>` +
+      `<span class="htrack">${cmp ? `<u style="width:${theirs}%"></u>` : ''}` +
+      `<i style="width:${mine}%"></i></span>` +
+      `<span class="hp">${r[key]}${label}</span>`;
+    node.appendChild(d);
+  }
+}
+
+bars(el('occ'), DATA.occ, 'men', '');
+bars(el('land'), DATA.land, 'pct', '%', 'real');
+bars(el('roles'), DATA.roles.map(r => ({role:`${r.role} (p50 ${r.p50})`, pct:r.pct})), 'pct', '%');
+
+el('prev').onclick = () => { cur = (cur - 1 + PLAYS.length) % PLAYS.length; draw(); };
+el('next').onclick = () => { cur = (cur + 1) % PLAYS.length; draw(); };
+el('togAll').onchange = e => { showAll = e.target.checked; draw(); };
+el('togAlign').onchange = e => { showAlign = e.target.checked; draw(); };
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft') el('prev').click();
+  if (e.key === 'ArrowRight') el('next').click();
+});
+draw();
+</script>
