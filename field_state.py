@@ -3563,6 +3563,13 @@ def reachBetween(a, b, nx=None, ny=None, intoB=None, intoA=None) -> float:
 # joining the contact system: "two ranges and two moments for one event". This makes them one
 # moment. The pair set is still staged (engaged pairs only) -- that is stage 5 and unchanged.
 SWEPT_CONTACT = True             # test contact along the slice, not at its boundary
+# ⚠️ STAGE 5's STAGING SWITCH -- which PAIRS are handed to the one contact law, never what the
+# law does. 'engaged' reproduces stage 4 exactly.
+#   engaged             just the blocks (stage 4)
+#   opposing-nocarrier  every cross-side pair except the ball carrier's
+#   opposing            ...including his
+#   all-nocarrier       every pair of bodies except the ball carrier's
+CONTACT_PAIRS = 'engaged'
 
 
 def contactEntry(a0, a1, b0, b1, radius: float) -> float:
@@ -6754,6 +6761,27 @@ class FieldState:
                 continue
             seen.add(slot)
             resolveContact(a, b)
+        # ⚠️ STAGE 5: THE PAIR SET WIDENS, AND ONLY THE PAIR SET. `resolveContact` still reads
+        # two bodies and nothing else (§14.1c), which is what makes this a staging flag rather
+        # than a second contact model. `'engaged'` is the stage-4 behaviour exactly.
+        #
+        # ⚠️ THE BALL CARRIER IS HANDLED SEPARATELY AND THAT IS THE WHOLE LESSON OF §23. A body
+        # in his path is a TACKLE, and the rigid constraint cannot express one: include him and
+        # every defender who touches him stops him dead before `contestCarrier` rolls at all
+        # (measured then: ypc 1.67, stuffs 31.6%). His contact is an IMPULSE plus a grip roll,
+        # which is what `collide` + `tackleOdds` already are.
+        if CONTACT_PAIRS != 'engaged':
+            carrier = self.ballCarrier
+            bods = [m for m in bodies
+                    if not (CONTACT_PAIRS.endswith('-nocarrier') and m.slot == carrier)]
+            opposing = CONTACT_PAIRS.startswith('opposing')
+            for i, m in enumerate(bods):
+                for other in bods[i + 1:]:
+                    if m.engagedWith == other.slot and other.engagedWith == m.slot:
+                        continue                      # already settled above, once
+                    if opposing and m.side == other.side:
+                        continue
+                    resolveContact(m, other)
 
     def _resolveJams(self):
         """A press corner puts hands on his man at the release. The defense's first verb.

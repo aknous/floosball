@@ -4399,3 +4399,74 @@ real hole; the bar is right and the model has not met it yet.
 ⚠️ And note the fixture is violently alignment-sensitive (elite sacks 0.383 → 0.157 → 0.000 →
 0.397 over six tenths of a yard, one seed), so it cannot arbitrate a rate. Its own docstring
 already says so: *"THIS FIXTURE IS NOT THE RATE AUTHORITY — `realroster_check.py` is."*
+
+---
+
+## 42. STAGE 5 RETRIED — THE TRAFFIC ITEM IS BLOCKED AGAIN, AND NOW BEHIND STEP 7
+
+§39 removed §24's stated blocker (the carrier's contest and the contact law no longer disagree
+about range or moment), so stage 5's traffic item was retried on the current model. `CONTACT_PAIRS`
+is the staging switch the plan asks for — it widens **only the pair set**, never the law — and its
+default `'engaged'` is proved inert (the deterministic pocket clock is identical to HEAD's).
+
+### ⚠️ §23's HEADLINE CLAIM DOES NOT REPRODUCE
+
+§23 measured the 4-6 band going **8.4% → ~14%** in every widened variant and concluded *"the
+hollow middle is traffic, not blocking"*. On today's model (1,500 carries a cell) it does not:
+
+| pair set | ypc | stuffs | **4-6 band** | p50 | p90 |
+|---|---|---|---|---|---|
+| **engaged** (control) | 4.06 | 36.7% | **6.4%** | 0.8 | 6.4 |
+| opposing, no carrier | 6.40 | 23.1% | **4.8%** | 1.8 | 9.8 |
+| opposing, no carrier, drag off | 8.18 | 13.8% | **6.9%** | 2.4 | 11.0 |
+| all pairs, no carrier | 5.89 | 24.0% | **5.2%** | 1.5 | 9.2 |
+| opposing, carrier included | 14.77 | 33.3% | 6.7% | 1.7 | **75.0** |
+| *real* | *4.26* | *18.0%* | *17.0%* | *3.0* | *10.0* |
+
+⚠️ **The band does not move, and ypc and the 20+ rate get much worse.** Stuffs and p50 do move
+toward real, but they move there by making everything longer, not by filling the middle. ⚠️ **And
+including the carrier now EXPLODES rather than walling him** — ypc 14.77 with a p90 of 75 against
+§23's ypc 1.67 — because the arrival-gated impulse hands him momentum where the old per-slice
+constraint parked him. Same experiment, opposite failure; §23's numbers are not a guide any more.
+
+### ⚠️ THE PASS COLLAPSE REPRODUCES, AND IS DISQUALIFYING ON ITS OWN
+
+| | engaged | opposing, no carrier | target |
+|---|---|---|---|
+| completion % | 64.74 | **40.88** | 65.0 |
+| INT % | 2.11 | **8.68** | 2.3 |
+| sack % | 8.20 | 5.32 | 7.0 |
+
+### ⚠️ AND THE CAUSE IS NOW EXACTLY LOCATED: COVERAGE IS BEING RESOLVED AS A BLOCK
+
+Of every contact the widened set resolves on a pass play, **corner-receiver pairs are 19.4%, at a
+mean `pressingInto` of 0.86.** That is a corner braced at near-full effort into his receiver on
+almost every coverage tick — a permanent legalised jam, which is precisely why receivers cannot
+separate and interceptions quadruple.
+
+⚠️ **`pressingInto` READS AIM, AND A COVERAGE DEFENDER'S AIM IS HIS MAN.** This is §23's lesson
+one layer out: there it was *a body in the carrier's path is a tackle*, here it is *a body you are
+chasing is not a body you are pressing*, and the intent test cannot tell either pair apart.
+
+### ⚠️ THE OBVIOUS GEOMETRIC FIX IS REFUTED — DO NOT REBUILD IT
+
+Require a press to have the man's TARGET beyond the body in front of him (a blocker aims through
+his man, a corner aims beside his). It costs no constant — `_pending` already carries the distance.
+**It does not rescue the widening** (completion 40.88% → 42.70%) and it **mis-classifies pass
+protection**, because a pass blocker's aiming point is a spot SHORT of the rusher: he is
+interposing, not displacing, so he reads as not pressing and the rusher walks through him.
+
+⚠️ **THAT IS STEP 7's DISTINCTION ARRIVING FROM THE OTHER SIDE** — *"run blocking is DISPLACEMENT,
+pass protection is INTERPOSITION. Do not collapse them"* — and it says the discriminator is the
+JOB, not the geometry. **So stage 5's traffic item is blocked behind step 7, not the reverse.**
+The §14.4 order has now been wrong twice in the same place: §23 moved `contestCarrier` ahead of
+traffic, and this moves step 7 ahead of both.
+
+### ⚠️ ONE LEAD WORTH KEEPING FROM THE REFUTED ARM
+
+On the **engaged** pair set that same change took pressure **16.84% → 29.04%** against a 35%
+target, with sacks holding at 7.08% against 7.0 — by far the closest this branch has come to the
+pressure number, and a direct hit on the "sacks are right but there are no hurries" gap from §41.
+It cost completions (64.74 → 62.24) and interceptions (2.11 → 3.28), so it is not shippable as
+written. ⚠️ But it says the hurry is hiding in **how long a pass blocker's brace should hold**,
+which is exactly what step 7 is about to define.
