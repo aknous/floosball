@@ -5515,17 +5515,59 @@ OFFENSE_ALIGNMENT = {
 # ⚠️ AND IT IS THE OWNER'S OWN MATCHUP GRID, arrived at from the other side -- S on the QB, the
 # corners on the receivers, the end and the linebacker on the tight end and the back, covering
 # them when they release and rushing when they stay in.
+# ⚠️ IT ONLY BECAME VISIBLE ONCE THE DRAWING WAS HONEST. Bodies used to be drawn at a fixed
+# pixel size that had nothing to do with the constant, so a wrong body size could not be seen;
+# it surfaced the moment the viewer started rendering them at their stated radius. An error
+# nothing displays is an error nothing catches.
+#
+# ⚠️ AND IT IS LOAD-BEARING, so this is not only cosmetic. `dragOn` floors its reach at
+# `2 * BODY_RADIUS` on the principle that a body impedes you until you are past it, and the
+# pocket's bend distances are multiples of it. At 1.1 the floor was 2.2 and governed; at a real
+# body it is 1.0 and `DRAG_REACH` governs instead, which is the right way round -- drag should
+# reach a little PAST contact rather than being defined by it.
+#
+# Shoulders with pads are about 2.5 feet; 0.5 yards of radius is a three-foot-wide man, which
+# is generous for arms and remains half what this used to claim.
+BODY_RADIUS = 0.5
+
+# ⚠️ THE FRONT DOES NOT START IN CONTACT, AND IT USED TO. Two bodies touch at `2 * BODY_RADIUS`
+# = 1.0 yards, and the five down linemen aligned at EXACTLY 1.0 -- so every rusher began the
+# play already inside his blocker, with no snap, no collision and no getting off the ball.
+# Measured on real rosters: the pair sat 0.56 yards inside reach for the whole rep, closing
+# speed p50 **-0.067 yd/s** (they drift APART), and a genuine collision happened on **0.7%** of
+# contacts. `passRush` could not express itself -- sack% by rusher tercile read 1.12 / 1.21 /
+# 1.08, which is no discrimination at all.
+#
+# ⚠️ THE NEUTRAL ZONE IS THE LENGTH OF THE BALL, and that is where this number comes from rather
+# than from a fit. Eleven inches is 0.306 yards; a lineman's body touches at 1.0; so he aligns at
+# **1.306**. ⚠️ Lateral alignment is INERT by comparison -- gap, edge and shaded fronts all landed
+# on the head-up number (sack 1.07 / 1.25 / 0.57 against 1.07) -- so it is RUNWAY that was
+# missing, not a better front.
+#
+# ⚠️ IT LANDS THREE TARGETS AT ONCE, WHICH IS CORROBORATION RATHER THAN A FIT: sack 8.70% against
+# 7.0, interceptions 2.47% against 2.3 and completions 63.31% against 65.0, from 1.47% / 2.50% /
+# 64.29% at the old alignment. The run is neutral-to-better (ypc 4.50 against 4.54, stuffs 34.6%
+# against 37.9%, over three seeds).
+#
+# ⚠️ 1.6 MEASURED BETTER ON RUN SHAPE AND IS DELIBERATELY NOT TAKEN (owner, 2026-09-18). It gives
+# stuffs 25.5% and p50 1.7 against a real 18% and 3.0 -- genuinely closer -- but a ball is 0.306
+# yards long, not 0.6, so there is nothing to derive it from. Taking it would be fitting the
+# alignment to the outcome, which is the practice this whole branch exists to remove.
+BALL_LENGTH = 0.306              # yards -- eleven inches of ball, the neutral zone between lines
+LINE_DEPTH = 2.0 * BODY_RADIUS + BALL_LENGTH     # where a down lineman aligns off the offence
+
+
 DEFENSE_ALIGNMENT = {
     'de':  (4.5, -5.0),        # off the ball now, over the tight end
     'lb':  (4.5, 2.0),
     'cb1': (6.0, -18.0),
     'cb2': (6.0, 16.0),
     's':   (12.0, 0.0),
-    'dl1': (1.0, -4.5),
-    'dl2': (1.0, -2.2),
-    'dl3': (1.0, 0.0),
-    'dl4': (1.0, 2.2),
-    'dl5': (1.0, 4.5),
+    'dl1': (LINE_DEPTH, -4.5),
+    'dl2': (LINE_DEPTH, -2.2),
+    'dl3': (LINE_DEPTH, 0.0),
+    'dl4': (LINE_DEPTH, 2.2),
+    'dl5': (LINE_DEPTH, 4.5),
 }
 
 
@@ -5727,20 +5769,9 @@ BLOCK_RATING = 75.156              # a nameless lineman, league average
 # the front drew as one fused mass -- reported from the viewer as the linemen looking too close
 # together, which they were not: the men were the wrong size, not the spacing.
 #
-# ⚠️ IT ONLY BECAME VISIBLE ONCE THE DRAWING WAS HONEST. Bodies used to be drawn at a fixed
-# pixel size that had nothing to do with the constant, so a wrong body size could not be seen;
-# it surfaced the moment the viewer started rendering them at their stated radius. An error
-# nothing displays is an error nothing catches.
-#
-# ⚠️ AND IT IS LOAD-BEARING, so this is not only cosmetic. `dragOn` floors its reach at
-# `2 * BODY_RADIUS` on the principle that a body impedes you until you are past it, and the
-# pocket's bend distances are multiples of it. At 1.1 the floor was 2.2 and governed; at a real
-# body it is 1.0 and `DRAG_REACH` governs instead, which is the right way round -- drag should
-# reach a little PAST contact rather than being defined by it.
-#
-# Shoulders with pads are about 2.5 feet; 0.5 yards of radius is a three-foot-wide man, which
-# is generous for arms and remains half what this used to claim.
-BODY_RADIUS = 0.5
+# ⚠️ `BODY_RADIUS` NOW LIVES ABOVE `DEFENSE_ALIGNMENT`, because the front's depth off the ball
+# is DERIVED from it (`LINE_DEPTH`) and a module-level dict needs it defined first. It is the
+# same constant and the same comment; only its position moved.
 # ⚠️ TWO ENGAGED MEN ARE NOT TORSO TO TORSO, THEY ARE HANDS ON EACH OTHER, and reading contact
 # at two body radii (1.0 yard, which the note above calls a three-foot-wide man) meant the
 # contact was simply NOT RUNNING for half the block: measured on the run, only **53% of engaged

@@ -4322,3 +4322,80 @@ around his man for the same reason.
 through here" as his goal; he has *intercept this man*, which is a DEADLINE, and `pace` is the
 mechanism that already expresses one. ⚠️ **Do not instead loosen the braking law** — that is the
 1/dt term returning by a side door.
+
+---
+
+## 41. THE NEUTRAL ZONE IS LANDED — 1.306, AND IT IS DERIVED
+
+Owner, 2026-09-18. `LINE_DEPTH = 2 * BODY_RADIUS + BALL_LENGTH` = **1.306**, replacing the five
+down linemen's hardcoded `1.0`. §39 and §40 are the working; this is the result.
+
+⚠️ **IT IS WRITTEN AS A DERIVATION, NOT A NUMBER.** Two bodies touch at `2 * BODY_RADIUS` and the
+neutral zone is the length of the ball (eleven inches, 0.306 yards). ⚠️ That required moving
+`BODY_RADIUS` above `DEFENSE_ALIGNMENT` — a module-level dict needs its inputs defined first —
+and the move is **proved inert**: forcing the alignment back to 1.0 reproduces the deterministic
+pocket clock exactly, `[3.0, 3.0, 3.0, 9.0, 4.5, 5.25, 6.75, 5.25, 6.0]` either side.
+
+### Both phases (4,000 plays; 2,000 carries x 3 seeds)
+
+| | x=1.0 | **x=1.306** | real / target |
+|---|---|---|---|
+| sack % | 1.47 | **8.35** | 7.0 |
+| pressure % | 8.23 | 17.50 | 35.0 |
+| **completion %** | 64.29 | **64.97** | **65.0** |
+| INT % | 2.50 | 2.13 | 2.3 |
+| run ypc | 4.54 | **4.45** | 4.26 |
+| run stuffs | 37.9% | **34.6%** | 18.0% |
+| run 20+ | 4.2% | 4.1% | 2.5% |
+| run 4-6 band | 7.1% | 7.5% | 17.0% |
+| run p50 | 0.6 | **0.9** | 3.0 |
+
+⚠️ **EVERY RUN MEASURE IMPROVES, which §39 predicted the opposite of** — that entry recorded the
+run preferring 1.6 and reading worst at 1.3, measured before the braking law. The conflict was the
+1/dt clamp and went with it. Nothing here is a trade.
+
+⚠️ **AND IT IS STILL STABLE UNDER REFINEMENT**, which is the property that makes the number mean
+anything: sack 8.35% at substeps 3 against **5.62%** at 12, a 1.5x spread, where x=1.0 moved 4.9x
+and the rush tercile read as pure noise at the fine end.
+
+### ⚠️ WHAT IS STILL WRONG, AND IT IS NOT THE ALIGNMENT
+
+**Pressure is 17.5% against a 35% target while sacks are ON target at 8.35%.** The rush gets home
+or it does nothing — there is no hurry in between, and `press → sack` sits near 48% against a real
+20%. That is the next pass-side question and it is a MODELLING one (a rusher who loses his rep
+should still be able to make the throw ugly), not an alignment or a timestep one.
+
+**The run's middle is still hollow**: the 4-6 band is 7.5% against a real 17.0% and p50 is 0.9
+against 3.0, with stuffs at 34.6% against 18%. Unchanged in character by any of this work —
+§23 is still right that it wants bodies in the way resolved as bodies, which is stage 5.
+
+### ⚠️ TWO PASS-RUSH FIXTURES NOW FAIL, AND BOTH WERE PASSING DEGENERATELY
+
+Unit suite 15 failed / 65 passed, unchanged in count: `testMostPressureNeverReachesHim` and
+`YardsAfterTheCatch::testTheGradientIsMonotonic` recover, `testPassRushQualityDiscriminates` and
+`testPressureRespondsToProtection` break. ⚠️ **Neither break is a regression — they were both
+passing on a division by zero.** Traced across alignments (the fixture's own single seed):
+
+| DL x | rush fixture: poor / elite sacks | protection fixture: weak / strong pressure |
+|---|---|---|
+| 1.0 (old) | **0.0000** / 0.3830 | 0.681 / **0.000** |
+| 1.15 | **0.0000** / 0.1573 | 0.475 / **0.000** |
+| **1.306** | 0.0000 / 0.0000 | 0.479 / 0.458 |
+| 1.6 | 0.0983 / 0.3970 | 0.712 / 0.690 |
+
+⚠️ **AT THE SHIPPING ALIGNMENT, ELITE PROTECTION ALLOWED EXACTLY ZERO PRESSURE OVER 1,500 PLAYS.**
+`assertGreater(weak, strong * 1.15)` against a `strong` of 0.000 is satisfied by any positive
+number at all — the measured ratio was **681,000,000** — so the test was not checking that
+protection responds, it was checking that protection is IMPENETRABLE. The rush fixture is the same
+shape from the other side: its `poor` arm reads 0.0000 at three of the four alignments, including
+the one that was shipping, so it only ever asserted that `elite` was non-zero.
+
+⚠️ **THEY FAIL NOW BECAUSE THE DEGENERACY IS GONE**, and what they report is real: protection
+moves pressure by only **5%** (0.479 against 0.458), which is the same "the rush gets home or does
+nothing" gap as the 17.5%-pressure-with-8.35%-sacks split above, seen from the protection side.
+⚠️ **DO NOT WEAKEN EITHER ASSERTION TO GET GREEN.** They are now honest failures pointing at a
+real hole; the bar is right and the model has not met it yet.
+
+⚠️ And note the fixture is violently alignment-sensitive (elite sacks 0.383 → 0.157 → 0.000 →
+0.397 over six tenths of a yard, one seed), so it cannot arbitrate a rate. Its own docstring
+already says so: *"THIS FIXTURE IS NOT THE RATE AUTHORITY — `realroster_check.py` is."*
