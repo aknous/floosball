@@ -4019,3 +4019,172 @@ formed at all. ⚠️ `engagedTicks >= 2`, not `>= 1`: the counter is incremente
 so `>= 1` is a no-op, and it measured **byte-identical**, which §37 says is the tell.
 
 Unit failures **8 → 7**, the lead-block test recovered.
+
+---
+
+## 39. THE SWEPT CONTACT TEST — BUILT, AND IT IS INERT ON THE PASS BY CONSTRUCTION
+
+§24's candidate direction 2 was *"give the contact system a swept test so the carrier can join it
+honestly"*, and the head commit before this one named the front's own version of the same
+problem: **every rusher starts the play already in contact, so `resolveContact`'s inelastic
+impulse can never fire.** Both are built here. The headline is a negative result, and the reason
+it is negative is structural rather than a tuning miss.
+
+### The diagnosis, quantified (5,700 contacts, real rosters)
+
+| | |
+|---|---|
+| gap between a rusher and his blocker | p50 **1.032** yards |
+| reach at which they are in contact | p50 **1.596** |
+| closing speed | p50 **−0.067 yd/s** — they drift APART |
+| the impulse fires | **8.7%** of in-reach contacts |
+| a real collision (closing > 1 yd/s) | **0.7%** |
+| deepest mean penetration past the line | **0.38 yards**, against a passer 4.2 deep |
+
+They are born 0.56 yards inside reach and never leave it. The whole rep is a static push, so
+`passRush` cannot express itself: measured on the 18,000-play harness, sack% by rusher tercile
+was **1.12 / 1.21 / 1.08**.
+
+### ⚠️ AND THE SWEEP DOES NOT FIX IT, BECAUSE THERE IS NOTHING TO SWEEP
+
+`_resolveContacts` iterates **engaged pairs only** (stage 4's staging, §14.1c), and an engaged
+pair is by construction already together. Measured over 13,699 contact calls:
+
+| | |
+|---|---|
+| in reach by the old BOUNDARY test | 13,536 (**98.8%**) |
+| in reach by the SWEPT test | 13,698 (100.0%) |
+| found ONLY by the sweep | 162 (**1.18%**) |
+| contact entry time | p50 **0.000**, p90 **0.000** |
+
+⚠️ **SO THE SWEPT TEST IS PLUMBING FOR STAGE 5, NOT A FIX FOR STAGE 4.** It becomes load-bearing
+the moment the pair set widens to traffic, the jam and the carrier — which is exactly what §24
+says it unlocks — and it buys nothing before then. Do not expect it to move the pass.
+
+### ⚠️ THREE ARTIFACTS ON THE WAY, EACH OF WHICH LOOKED LIKE A WIN
+
+1. **An unscaled contact force is a free strength multiplier.** A contact detected nine tenths of
+   the way through a slice was braced for the WHOLE slice, so a graze cost as much as a meeting.
+   With detection widened and nothing scaled, the pass read sack **1.12% → 3.92%** and pressure
+   4.96% → 13.60% — the best pass numbers on the branch, and entirely an over-application.
+2. **The momentum exchange is an ARRIVAL, not a state.** Predicted velocities make a rusher look
+   like he is closing on every sample, so the pair takes a fresh common velocity each slice and
+   ratchets into the pocket: sacks **19.88%**, pressure **57.24%** against a 35% target. Gated on
+   `when > 0` it is paid once per meeting, which is also what makes it sampling-invariant.
+3. **⚠️ AND SCALING BY `closestApproach` IS BACKWARDS.** For a pair already pressing, the nearest
+   they get is the END of the slice — so `held = 1 − when` handed two men leaning on each other a
+   `held` of ZERO and deleted the brace between them: sacks **44.12%**, pressure **98.32%**.
+   Closest approach answers *do they touch*; `contactEntry` answers *from when*. They are
+   different questions about the same swept pair and both are needed.
+
+### ⚠️ AND A BROKEN CONTROL ARM, WHICH IS THE ONE THAT NEARLY LANDED
+
+`arriving = when > 0.0`, and `when` is 0.0 on the unswept path — so **with the flag OFF the
+impulse never fired at all.** The control then measured a run of ypc 6.08 against the branch's
+5.09, and the change's effect would have been read with the sign of a bug in the baseline. The
+off arm now reproduces the old model exactly. This is the third time on this branch that a
+measurement was taken against an arm that was not the shipped code.
+
+### What it measures, with a true control (2,000 carries x 3 seeds; 2,500 plays)
+
+| | control | **swept** | real |
+|---|---|---|---|
+| pass sack % | 1.12 | 1.12 | 7.0 |
+| pass pressure % | 3.40 | 3.52 | 35.0 |
+| **run ypc** | 5.20 | **4.20** | **4.26** |
+| run 20+ | 5.2% | **3.7%** | 2.5% |
+| run 4-6 band | 6.4% | **8.2%** | 17.0% |
+| run stuffs | 38.7% | 38.5% | 18.0% |
+| run p90 | 8.1 | 6.9 | 10.0 |
+
+Run figures are the mean of three seeds a side and the arms do not overlap on ypc (control
+5.17 / 5.21 / 5.23 against 4.16 / 3.95 / 4.50), which matters because this file records a
+single-seed ypc spread of 0.21.
+
+Inert on the pass, four of five run shape measures better, p90 worse. Landed on that basis: it is
+the physically honest law (a contact is an event with a duration) and it is the prerequisite §24
+names for everything in stage 5.
+
+### ⚠️ THE ONE THING THAT DOES MOVE THE PASS IS RUNWAY, AND IT IS NOT AN ALIGNMENT PREFERENCE
+
+Lateral alignment is **inert**: gap, edge and shaded fronts all land on the head-up number
+(sack 1.07 / 1.25 / 0.57 against 1.07). What moves it is how far off the ball the front starts,
+because that is the only thing that gives a rusher a collision to have. Under the corrected
+contact law, at `MOVEMENT_SUBSTEPS` 3:
+
+| DL x | sack % | pressure % | completion % | INT % |
+|---|---|---|---|---|
+| 1.0 (shipped) | 1.12 | 3.88 | 68.31 | 1.27 |
+| **1.3** | **7.40** | 18.44 | **65.25** | **2.50** |
+| 1.6 | 13.28 | 25.40 | 67.83 | 1.76 |
+| 2.0 | 3.64 | 13.48 | 67.09 | 1.99 |
+| *target* | *7.0* | *35.0* | *65.0* | *2.3* |
+
+⚠️ **1.3 IS DERIVED, NOT FITTED**: two bodies touch at `2 x BODY_RADIUS` = 1.0, and the neutral
+zone is the length of the ball, 11 inches = **0.306 yards**. `1.306` is an actual neutral zone,
+and that it lands sacks, completions and interceptions on their targets simultaneously is
+corroboration rather than a fit. ⚠️ **THE RUN DISAGREES AND IT IS NOT CLOSE**: over three seeds
+the run prefers **1.6** on shape (stuffs 29.3% against 1.3's 43.7% and a real 18%, p50 1.4 against
+0.3) while 1.3 is the worst of the three on every measure. **Owner call, and it is a football
+question, not a tuning one.** Nothing here is landed — the alignment is left at 1.0.
+
+### ⚠️ SAMPLING INVARIANCE IS STILL BROKEN, AND IT IS PRE-EXISTING AND GLOBAL
+
+Pressure collapses as the timestep shrinks, in **both** arms — control sacks 1.12% / 0.96% /
+0.12% at `MOVEMENT_SUBSTEPS` 3 / 6 / 12, swept 1.12 / 0.72 / 0.08. So it is not contact detection. Two
+candidates were tested and **refuted**: per-slice re-pairing (forcing `_reformEngagements` to run
+once a round left sub=12 at 0.12%, unchanged) and the contact law itself. The remaining suspect
+is acceleration — c1441ae already measured that a rusher *"needs about one and a half
+uninterrupted rounds to get going, and he is 5.5 yards out with roughly one"* — and whatever in
+`moveToward`'s cap, turn debt or `arrive` clamp scales with the slice. **This is the next thing
+to chase, and until it is fixed every front-side number on this branch is quoted at substeps=3
+and means nothing at any other setting.**
+
+### Also fixed here
+
+`realroster_check.py` ran its whole 18,000-play measurement **at module level**, so `realrun_check`
+— which imports it purely for the roster pool — and every probe paid about fifteen minutes before
+asking a single question. Behind a `__main__` guard: import is now 0.08s. ⚠️ It costs the one
+convenience the earlier commit recorded (a single `realrun_check` invocation no longer prints both
+phases); run this file directly for the pass numbers.
+
+### Unit suite: 16 failed → 15, and the one apparent regression is pre-existing
+
+`testPressureRespondsToProtection` and `testProtectionMatters` both recover. `test_pocket::
+ThePocket::testTheMatchupIsMonotonic` newly fails — and it is **not a new defect**. Sampled
+across nine matchups rather than the test's five, the pocket clock is non-monotonic at the
+strong-line end in BOTH arms:
+
+```
+dl/ol   94/70  90/73  86/76  83/79  80/80  79/83  76/86  73/90  70/94
+swept    3.00   3.00   3.00   3.75   3.75   5.25   6.00   5.25   5.25
+control  3.75   4.50   5.25   5.25   5.25   6.00   6.75   8.25   7.50
+```
+
+⚠️ **The control inverts at 8.25 → 7.50 and the test does not sample that pair.** The change
+moves where the inversion lands, onto a point the test does look at. ⚠️ **A five-point monotonic
+assertion over a nine-point non-monotonic curve is a test that passes by sampling**, and it
+should be widened rather than the model bent to it.
+
+⚠️ Note also that in this fixture (no rng, deterministic) the swept arm is uniformly FASTER to
+the passer at every matchup, while on the full harness pressure is unchanged. The fixture's
+alignment is not the league's, which is the standing warning about synthetic pocket harnesses.
+
+### ⚠️ ONE MORE HYPOTHESIS TESTED AND REFUTED: THE `arrive` CLAMP
+
+`moveToward` caps a man who is arriving at `d / seconds` — "reach your landmark within THIS
+SLICE" — which is not sampling-invariant: a shorter slice permits a HIGHER speed, so a displaced
+blocker recovers his spot faster the finer you sample. That predicts the collapse exactly, and on
+the pass it delivers: making the deadline a ROUND took the substeps 3 → 12 sack ratio from **14x
+to 1.7x** (1.12% → 1.04% at 3, 0.08% → 0.60% at 12).
+
+⚠️ **AND THE RUN REFUSES IT FLATLY.** The same change takes ypc 4.26 → **7.94** over three seeds,
+20+ from 3.8% → 9.2% and p90 from 7.2 → 16 — because at substeps 3 a round-long deadline LOWERS
+the cap (`d/0.75` against `d/0.25`), so every defender closing on a gap or a landmark arrives
+late and the run breaks open. Reverted.
+
+⚠️ **THE UNCOMFORTABLE READING, AND IT IS THE OPEN QUESTION**: `d / seconds` is the correct
+no-overshoot speed FOR A SLICE. It is not obviously a bug — it may be that finer sampling is
+simply more accurate and the model's true pressure is nearer the substeps-12 figure of 0.1% than
+the substeps-3 figure of 1.1%. That would mean the front is far weaker than the headline numbers
+on this branch say. **Settle this before tuning anything else on the pass rush.**

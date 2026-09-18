@@ -3511,18 +3511,150 @@ def reachBetween(a, b, nx=None, ny=None, intoB=None, intoA=None) -> float:
             + armsOf(getattr(b, 'reach', 80.0)) * intoA)
 
 
+# ⚠️ CONTACT WAS A POSITION TEST AT A SLICE BOUNDARY, SO WHETHER TWO MEN COLLIDED DEPENDED ON
+# THE SAMPLING GRID RATHER THAN ON THEIR MOTION. A slice is 0.25s and the band between two
+# touching bodies (`2 * BODY_RADIUS`, 1.0 yards) and the far edge of reach (~1.6) is about SIX
+# TENTHS OF A YARD wide -- so anybody travelling faster than 2.4 yd/s steps clean over it
+# between one sample and the next and is never recorded as having hit anybody.
+#
+# ⚠️ MEASURED, AND IT WAS NOT A ROUNDING ERROR: backing the SAME head-up front off the ball
+# from x=1.0 to x=1.6 took sacks 1.07% -> 8.93%, and the response was not monotonic -- it
+# peaked near 1.5 and COLLAPSED BACK to ~1% at x=1.8-2.0, which no physical account of a
+# neutral zone predicts. Raising `MOVEMENT_SUBSTEPS` 3 -> 12 then moved the x=1.6 arm 8.93% ->
+# 4.28%, i.e. about half the apparent effect of the alignment was the timestep. A constant
+# chosen on that curve would have been fitted to the grid.
+#
+# ⚠️ IT IS THE SAME FIX `closestApproach` ALREADY IS FOR THE TACKLE, arrived at from the other
+# side: the carrier contest has swept its contact since it was written precisely because "a
+# tick is 0.75s and a carrier covers four to six yards in it". The front had the identical
+# problem at a quarter of the distance and nobody had asked.
+#
+# ⚠️ AND IT IS WHAT §24 NAMED AS THE PREREQUISITE for both the traffic work and the carrier
+# joining the contact system: "two ranges and two moments for one event". This makes them one
+# moment. The pair set is still staged (engaged pairs only) -- that is stage 5 and unchanged.
+SWEPT_CONTACT = True             # test contact along the slice, not at its boundary
+
+
+def contactEntry(a0, a1, b0, b1, radius: float) -> float:
+    """When during the slice these two first come within `radius`. 0.0 if they start inside it.
+
+    ⚠️ THIS IS NOT `closestApproach`, AND THE DIFFERENCE IS THE WHOLE OF THE TIME-SCALING. For a
+    pair that is ALREADY pressing, the nearest they get is at the END of the slice -- so sizing
+    the contact's duration off closest approach hands two men leaning on each other a `held` of
+    ZERO and deletes the brace holding them apart. Measured with that mistake in: sacks 1.12% ->
+    44.12% and pressure to 98.32%, the rusher walking through an unresisting blocker.
+
+    ⚠️ CLOSEST APPROACH ANSWERS "DO THEY TOUCH"; THIS ANSWERS "FROM WHEN". Both are needed and
+    they are different questions about the same swept pair.
+    """
+    px, py = a0[0] - b0[0], a0[1] - b0[1]
+    vx = (a1[0] - a0[0]) - (b1[0] - b0[0])
+    vy = (a1[1] - a0[1]) - (b1[1] - b0[1])
+    pp = px * px + py * py
+    rr = radius * radius
+    if pp <= rr:
+        return 0.0                               # already in contact when the slice opened
+    vv = vx * vx + vy * vy
+    if vv <= 1e-12:
+        return 1.0                               # not moving relative to each other, never meet
+    pv = px * vx + py * vy
+    disc = pv * pv - vv * (pp - rr)
+    if disc < 0.0:
+        return 1.0
+    t = (-pv - disc ** 0.5) / vv
+    return min(1.0, max(0.0, t))
+
+
+def unopposedStep(m):
+    """Where this man would END the slice, and how fast, if nobody touched him.
+
+    ⚠️ THE PREDICTION HAS TO INCLUDE THE FORCES HE HAS ALREADY BANKED, or it is last slice's
+    velocity and systematically under-reads a man accelerating off the ball -- which is exactly
+    the man this exists to catch. `_pending` is set by `moveToward(defer=True)` and consumed by
+    `stride()`, so between those two calls this reproduces what `stride` is about to do without
+    touching a thing.
+
+    ⚠️ IT IS UNOPPOSED ON PURPOSE. "Will these two collide" is a question about what each man is
+    TRYING to do; resolving the contact is what then stops him doing it. Predicting the already-
+    constrained path would ask whether two men who have stopped are about to meet, which is the
+    question the boundary test was failing at.
+    """
+    pend = getattr(m, '_pending', None)
+    if pend is None:
+        return m.pos, m.vxs, m.vys
+    seconds, cap, ux, uy, d, arrive = pend
+    mass = m.mass
+    vx = m.vxs + m.forceX / mass * seconds
+    vy = m.vys + m.forceY / mass * seconds
+    sp = (vx * vx + vy * vy) ** 0.5
+    if sp > cap and sp > 1e-9:
+        vx, vy = vx / sp * cap, vy / sp * cap
+        sp = cap
+    step = sp * seconds
+    if not (MOMENTUM_ENABLED and not arrive):
+        step = min(step, d)
+    if sp > 1e-9:
+        ux, uy = vx / sp, vy / sp
+    return (m.x + ux * step, m.y + uy * step), vx, vy
+
+
 def resolveContact(a, b) -> None:
     """Stop these two bodies driving through each other, along the line between them."""
-    dx, dy = b.x - a.x, b.y - a.y
-    d = (dx * dx + dy * dy) ** 0.5
+    if SWEPT_CONTACT:
+        aEnd, avx, avy = unopposedStep(a)
+        bEnd, bvx, bvy = unopposedStep(b)
+        d, near = closestApproach(a.pos, aEnd, b.pos, bEnd)
+        # ⚠️ THE NORMAL IS TAKEN WHERE THEY MEET, NOT WHERE THEY STARTED. Two men closing at an
+        # angle are square to a different line by the time they arrive, and using the start-of-
+        # slice line to size a press is the same boundary assumption one level down.
+        # ⚠️ THE RADIUS IS SIZED AT CLOSEST APPROACH AND THE MOMENT IS SOLVED AGAINST IT. Reach
+        # depends on the normal and the normal depends on where they are, so this is circular at
+        # the third decimal; it is broken by sizing once, at the instant the pair is nearest,
+        # which is the geometry the reach test is about to be judged on anyway.
+        ax = a.x + (aEnd[0] - a.x) * near
+        ay = a.y + (aEnd[1] - a.y) * near
+        bx = b.x + (bEnd[0] - b.x) * near
+        by = b.y + (bEnd[1] - b.y) * near
+        dx, dy = bx - ax, by - ay
+    else:
+        dx, dy = b.x - a.x, b.y - a.y
+        d = (dx * dx + dy * dy) ** 0.5
+        when = 0.0
+        avx, avy, bvx, bvy = a.vxs, a.vys, b.vxs, b.vys
     if d < 1e-9:
         return
     nx, ny = dx / d, dy / d
     intoB = pressingInto(a, nx, ny)              # a driving at b
     intoA = pressingInto(b, -nx, -ny)            # ...and b at a
-    if d > reachBetween(a, b, nx, ny, intoB, intoA):
+    reach = reachBetween(a, b, nx, ny, intoB, intoA)
+    if d > reach:
         return                                   # out of reach; there is nothing to resolve
     ma, mb = a.mass, b.mass
+    # ⚠️ AN ARRIVAL, NOT A STATE. A perfectly inelastic collision happens ONCE, when two men who
+    # were apart meet; from then on they are a constraint, and the brace below is what expresses
+    # it. Firing the exchange every slice instead is a RATCHET -- the rusher's legs make him
+    # look like he is closing on every single sample, so the pair takes a fresh common velocity
+    # toward the passer each time and the pocket folds for free. Measured with the swept test
+    # and no gate: sacks 1.04% -> 19.88% and pressure to 57.24% against a 35% target, with the
+    # collapse arriving faster the coarser the timestep.
+    #
+    # ⚠️ AND IT IS WHAT MAKES THE EXCHANGE SAMPLING-INVARIANT. A pair arrives once however finely
+    # the slice is cut, so the impulse is paid once; the sustained push is a FORCE and is already
+    # charged per second. That is this file's own rates-per-round / geometry-per-slice split,
+    # applied to the one quantity that is neither.
+    if SWEPT_CONTACT:
+        when = contactEntry(a.pos, aEnd, b.pos, bEnd, reach)
+        # the normal belongs at the moment they MEET, which is where the press is delivered
+        hx = (a.x + (aEnd[0] - a.x) * when) - (b.x + (bEnd[0] - b.x) * when)
+        hy = (a.y + (aEnd[1] - a.y) * when) - (b.y + (bEnd[1] - b.y) * when)
+        hd = (hx * hx + hy * hy) ** 0.5
+        if hd > 1e-9:
+            nx, ny = -hx / hd, -hy / hd
+    # ⚠️ THE OFF ARM MUST REPRODUCE THE OLD MODEL EXACTLY. `when` is 0.0 on the unswept path,
+    # so a bare `when > 0.0` silently DELETED the impulse whenever the flag was off -- the
+    # control arm then measured a run of ypc 6.08 against the real branch's 5.09 and would have
+    # been read as the change's own effect, backwards.
+    arriving = (when > 0.0) if SWEPT_CONTACT else True
     # ⚠️ A CONTACT KILLS THE CLOSING SPEED AS WELL AS THE CLOSING ACCELERATION, and without
     # this half the two men drift apart and the "contact" starts acting at a distance. The
     # constraint below removes only the relative normal ACCELERATION, so whatever relative
@@ -3536,10 +3668,19 @@ def resolveContact(a, b) -> None:
     # by a `dt` that is not the same for both men (a turn debt shortens one man's slice) and
     # would then be clamped by his top speed, which is the stage-4 landmine. It is the same law
     # at a different time scale, and it is the only other writer of a velocity.
+    # ⚠️ THE CLOSING SPEED IS THE ONE HE ARRIVES AT, NOT THE ONE HE SET OFF WITH. Under the
+    # swept test `avx/avy` already carry the forces this slice has banked, so a rusher
+    # accelerating out of his stance is closing even though his start-of-slice velocity was
+    # zero -- and it was that zero, read at the boundary, that made a bull rush unreachable.
+    # ⚠️ THE CORRECTION IS STILL APPLIED TO HIS CURRENT `vxs`, because the brace below removes
+    # the normal part of his force before `stride` integrates it: nothing re-adds normal drive
+    # after this, so setting the normal component here is what he finishes the slice with.
+    pan = avx * nx + avy * ny
+    pbn = bvx * nx + bvy * ny
     van = a.vxs * nx + a.vys * ny
     vbn = b.vxs * nx + b.vys * ny
-    if vbn < van:                                # closing on each other
-        common = (ma * van + mb * vbn) / (ma + mb)
+    if arriving and pbn < pan:                   # meeting, and closing on each other
+        common = (ma * pan + mb * pbn) / (ma + mb)
         a.vxs += (common - van) * nx
         a.vys += (common - van) * ny
         b.vxs += (common - vbn) * nx
@@ -3554,10 +3695,21 @@ def resolveContact(a, b) -> None:
     # brought his whole burst. Measured, the rusher then closed **1.23 yards a round** through a
     # man who was supposedly blocking him. A braced man is at FULL exertion and moving nowhere;
     # that is what bracing IS, and no steering model can express it.
+    # ⚠️ A CONTACT ONLY ACTS FOR THE PART OF THE SLICE THAT IS LEFT AFTER IT HAPPENS. The brace
+    # and the pair drive are FORCES, so a pair that meets nine tenths of the way through a slice
+    # must be braced for a tenth of it -- charging the whole slice is the boundary assumption
+    # again, this time at the other end, and it is what makes a graze cost as much as a meeting.
+    # The impulse above is deliberately NOT scaled: it is instantaneous, and it is paid once.
+    # ⚠️ AND IT IS WHAT LETS THE ANSWER CONVERGE. Without it a coarser slice both finds more
+    # contacts AND over-applies every one of them, so the two errors compound in the same
+    # direction rather than cancelling.
+    held = (1.0 - min(1.0, max(0.0, when))) if SWEPT_CONTACT else 1.0
+    if held <= 1e-9:
+        return
     fa = a.forceX * nx + a.forceY * ny
     fb = b.forceX * nx + b.forceY * ny
-    a.applyForce(-fa * nx, -fa * ny)
-    b.applyForce(-fb * nx, -fb * ny)
+    a.applyForce(-fa * nx * held, -fa * ny * held)
+    b.applyForce(-fb * nx * held, -fb * ny * held)
     # ⚠️ AND IT IS SYMMETRIC, WHICH IS WHAT KEEPS IT ONE LAW. Both men press into each other at
     # what their legs can put into the ground -- `F = m * a` off the burst they already own. No
     # branch on who is "the blocker": a body in contact pushes, and the stronger push decides
@@ -3579,8 +3731,8 @@ def resolveContact(a, b) -> None:
     # ⚠️ THE PAIR'S ACCELERATION IS NOT ZERO AND MUST NOT BE. These are LEG forces against the
     # ground, so they are external to the pair -- unlike the contact itself, which is internal
     # and cancels. Two men leaning on each other really can travel.
-    a.applyForce(ma * an * nx, ma * an * ny)
-    b.applyForce(mb * an * nx, mb * an * ny)
+    a.applyForce(ma * an * nx * held, ma * an * ny * held)
+    b.applyForce(mb * an * nx * held, mb * an * ny * held)
     # ⚠️ AND ACROSS THE CONTACT, HANDS STILL HOLD -- WEAKLY. §14.2 asked for resistance "strong
     # along the blocker's axis, weak laterally"; a bare normal constraint is strong along it and
     # **ZERO** laterally, which is not the same thing and is not football. Measured, it doubled
@@ -3616,8 +3768,8 @@ def resolveContact(a, b) -> None:
     # one man's hands on another, not either man's feet on the ground -- so it can redirect the
     # pair but never accelerate it. Getting that backwards would let two men in contact
     # manufacture speed sideways out of nothing.
-    a.applyForce(need * tx, need * ty)
-    b.applyForce(-need * tx, -need * ty)
+    a.applyForce(need * tx * held, need * ty * held)
+    b.applyForce(-need * tx * held, -need * ty * held)
 
 
 def dragOn(field, a, heading) -> float:

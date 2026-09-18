@@ -125,24 +125,39 @@ def run(n=16000, seed=90210):
     return o,pr,rows,rq,qbb,n
 
 
-import rush, coverage as _c
+# ⚠️ THE MEASUREMENT IS BEHIND A `__main__` GUARD, AND IT DID NOT USED TO BE. The whole pass
+# harness sat at module level, so `realrun_check.py` -- which imports this one purely for its
+# ROSTER POOL -- silently ran 18,000 pass plays first, about fifteen minutes, before printing a
+# single run number. A three-seed run baseline paid it three times, and any probe that wanted
+# the pool paid it to ask one question.
+#
+# ⚠️ IT COSTS ONE CONVENIENCE, DELIBERATELY: `realrun_check.py` no longer prints BOTH phases from
+# one invocation. Run this file directly for the pass numbers. That convenience is what made the
+# capture-by-grep rule necessary in the first place, and a harness that cannot be imported
+# without running is not a pool, it is a side effect.
+def main():
+    import rush, coverage as _c
+    global VERBOSE
+    VERBOSE=True
+    o,pr,rows,rq,qbb,n=run(n=18000,seed=777)
+    att=o['complete']+o['incomplete']+o['interception']
+    yac=[y for _s,y,_a in rows]
+    print(f"\n=== REAL ROSTERS, re-tuned, n={n}, fresh seed ===\n")
+    print(f"  {'':<17}{'REAL':>8}{'synth':>8}{'target':>8}{'sim':>8}")
+    for lbl,v,syn,real,sim in (
+      ('sack %',100*o['sack']/n,6.04,7.0,4.36),
+      ('pressure %',100*pr/n,32.27,35.0,None),
+      ('press->sack',100*o['sack']/pr,18.73,20.0,None),
+      ('completion %',100*o['complete']/att,64.50,65.0,73.5),
+      ('INT % of att',100*o['interception']/att,2.25,2.3,0.45),
+      ('YAC mean',st.mean(yac),3.62,4.7,None),
+      ('yds/completion',st.mean([a+y for _s,y,a in rows]),12.79,11.2,None)):
+        sm=f"{sim:>8.2f}" if sim else f"{'-':>8}"
+        print(f"  {lbl:<17}{v:>8.2f}{syn:>8.2f}{real:>8.1f}{sm}")
+    print("\n  sack% by PASS RUSH:  ", "  ".join(f"{b} {100*rq[b][1]/rq[b][0]:.2f}%" for b in ('poor','mid','elite') if rq[b][0]))
+    print("  sack% by QB PRESENCE:", "  ".join(f"{b} {100*qbb[b][1]/qbb[b][0]:.2f}%" for b in ('poor','mid','elite') if qbb[b][0]))
+    print("  synthetic claimed:    rush 3.25/6.78/9.97   presence 8.78/6.91/3.41")
 
-VERBOSE=True
-o,pr,rows,rq,qbb,n=run(n=18000,seed=777)
-att=o['complete']+o['incomplete']+o['interception']
-yac=[y for _s,y,_a in rows]
-print(f"\n=== REAL ROSTERS, re-tuned, n={n}, fresh seed ===\n")
-print(f"  {'':<17}{'REAL':>8}{'synth':>8}{'target':>8}{'sim':>8}")
-for lbl,v,syn,real,sim in (
-  ('sack %',100*o['sack']/n,6.04,7.0,4.36),
-  ('pressure %',100*pr/n,32.27,35.0,None),
-  ('press->sack',100*o['sack']/pr,18.73,20.0,None),
-  ('completion %',100*o['complete']/att,64.50,65.0,73.5),
-  ('INT % of att',100*o['interception']/att,2.25,2.3,0.45),
-  ('YAC mean',st.mean(yac),3.62,4.7,None),
-  ('yds/completion',st.mean([a+y for _s,y,a in rows]),12.79,11.2,None)):
-    sm=f"{sim:>8.2f}" if sim else f"{'-':>8}"
-    print(f"  {lbl:<17}{v:>8.2f}{syn:>8.2f}{real:>8.1f}{sm}")
-print("\n  sack% by PASS RUSH:  ", "  ".join(f"{b} {100*rq[b][1]/rq[b][0]:.2f}%" for b in ('poor','mid','elite') if rq[b][0]))
-print("  sack% by QB PRESENCE:", "  ".join(f"{b} {100*qbb[b][1]/qbb[b][0]:.2f}%" for b in ('poor','mid','elite') if qbb[b][0]))
-print("  synthetic claimed:    rush 3.25/6.78/9.97   presence 8.78/6.91/3.41")
+
+if __name__ == "__main__":
+    main()
