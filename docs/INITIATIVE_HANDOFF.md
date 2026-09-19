@@ -5119,3 +5119,42 @@ man squarely covered by a blocker. That is real football — a 0-technique nose 
 two-gaps — but a nose who contributes nothing is not, and `GAPS` has no A gap for him to be
 assigned to. **Either give him a gap or give him a two-gap job; do not leave him aimed at
 nothing.**
+
+### ⚠️ THE SHIFTED FRONT — BUILT AND MEASURED, DELIBERATELY NOT WIRED
+
+⚠️ **OWNER, 2026-09-18**: *"the d-line does usually line up offset from the offensive line, so all
+5 can just shift over so they're all in a gap"* and *"the direction that they shift can be a coach
+play call if they think the run is going a certain direction."*
+
+That is the answer to the nose, and to more than the nose. **Five men and six gaps cannot be
+balanced** — the current front keeps one head-up on the centre, and he is the only lineman with no
+forward velocity. A shifted front is five CONSECUTIVE gaps, every man in one, and the only
+question is which end it gives up.
+
+`shiftedFront(sign)` and `frontShiftRead(rng, instinct, towardPositiveY)` are built.
+⚠️ The read is handed the truth and then gets it **wrong** at a rate instinct sets — a read, not
+clairvoyance and not a guess. `skill = (instinct - 60) / 40` is this file's own convention, the
+same mapping `seesThrough` uses. ⚠️ `FRONT_READ_EDGE` (0.5) is a genuinely new constant and is
+named as one: at neutral the call is a coin flip, which is the only defensible anchor, and this is
+how far skill moves you off it (25-75% across the range).
+
+**Measured over 1,500 carries a side:**
+
+| front | ypc | stuffs | 4-6 | p50 | D-line tackles |
+|---|---|---|---|---|---|
+| reads the side **right** | **3.03** | 7.1% | 5.0% | 1.2 | 68.5% |
+| **coin flip** | **4.99** | **19.5%** | 6.3% | 1.3 | 55.8% |
+| reads it **wrong** | **6.17** | 34.2% | 8.0% | 1.3 | 50.5% |
+| balanced, nose head-up (shipped) | 6.10 | 31.0% | 7.3% | 0.7 | 55.2% |
+| *real* | *4.26* | *18.0%* | *17.0%* | *3.0* | — |
+
+⚠️ **THREE YARDS A CARRY BETWEEN A RIGHT READ AND A WRONG ONE** — the largest coaching lever this
+model has, and the first real job for a defensive read on a running play. ⚠️ **And a coin flip
+alone lands ypc 4.99 and stuffs 19.5% against a real 4.26 and 18.0%**, which no balanced front has
+managed.
+
+⚠️ **IT IS NOT WIRED, AND THE REASON IS THE PASS.** Slanting inside `assignRunObjectives` leaves
+pass plays on a statically slanted front and took **sacks to 13.56% against a 7.0 target**. The
+call has to be made once, pre-snap, for BOTH phases — a defensive formation chosen before the play
+is known, which is what a real slant is. Doing it inside the run's own assignment is the same
+mistake as a run-only fix to a two-phase model. **Wire it at the call, not at the assignment.**

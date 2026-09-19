@@ -5657,6 +5657,51 @@ LINE_DEPTH = (2.0 * BODY_RADIUS + 2.0 * armsOf(NEUTRAL_RATING)
               + BALL_LENGTH)     # where a down lineman aligns: out of reach, by a ball's length
 
 
+# ⚠️ WHICH WAY THE FRONT SHIFTS IS A CALL (owner, 2026-09-18: *"the direction that they shift
+# can be a coach play call if they think the run is going a certain direction"*), and it is worth
+# a great deal: measured over 1,500 carries a side, a front that guesses the run's side correctly
+# gives up **ypc 3.03**, a coin flip **4.99** and a front slanted the wrong way **6.17**. Three
+# yards a carry between a right read and a wrong one, which is the largest coaching lever this
+# model has. ⚠️ A coin flip also lands stuffs at **19.5% against a real 18%** and ypc within 0.7
+# of real, which no balanced front has managed.
+FRONT_READ_EDGE = 0.5            # how far a read can move the call off a coin flip
+
+
+def shiftedFront(sign: int) -> dict:
+    """The five down linemen, each in a gap, shifted toward `sign`.
+
+    ⚠️ FIVE MEN, SIX GAPS -- so a front is five CONSECUTIVE gaps and the only question is which
+    end it gives up. Shifting left abandons the offence's right edge and vice versa, which is
+    what makes the call a real bet rather than a free choice.
+
+    ⚠️ `sign == 0` IS NOT BALANCED, IT IS THE LEFT-SHIFTED FRONT. There is no balanced option
+    with an odd number of men and an even number of gaps; pretending otherwise is what put a
+    nose head-up on the centre with no gap to attack.
+    """
+    picks = [GAPS[g] for g in GAP_ORDER]
+    picks = picks[1:] if sign > 0 else picks[:5]
+    return {f'dl{i + 1}': (LINE_DEPTH, y) for i, y in enumerate(picks)}
+
+
+def frontShiftRead(rng, instinct: float, towardPositiveY: bool) -> int:
+    """Which way the front slants: a read, not a guess and not clairvoyance.
+
+    ⚠️ AT NEUTRAL IT IS A COIN FLIP, WHICH IS THE ONLY DEFENSIBLE ANCHOR -- with no information
+    you are right half the time. `FRONT_READ_EDGE` is how far skill moves you off that, and it
+    is a genuinely new constant rather than a derivation; it is named so, and at 0.5 it spans
+    25-75% across the attribute range.
+
+    ⚠️ `skill` USES THIS FILE'S OWN CONVENTION, `(instinct - 60) / 40` clamped, the same mapping
+    `seesThrough` uses to decide whether a man buys a fake -- which is the same question asked
+    about a different thing, so it should not get a second scale.
+    """
+    skill = max(0.0, min(1.0, (float(instinct) - 60.0) / 40.0))
+    odds = 0.5 + (skill - 0.5) * FRONT_READ_EDGE
+    good = (rng.random() < odds) if rng is not None else odds >= 0.5
+    toward = 1 if towardPositiveY else -1
+    return toward if good else -toward
+
+
 DEFENSE_ALIGNMENT = {
     'de':  (4.5, -5.0),        # off the ball now, over the tight end
     'lb':  (4.5, 2.0),
@@ -5690,6 +5735,18 @@ DEFENSE_ALIGNMENT = {
     # linemen at -3.5, -1.2, 1.2, 3.5 -- so the front is aligned IN the interior gaps by
     # construction". That was true of the FOUR-man front; the five-man head-up front broke it
     # in 2026-09-08 and the comment was left describing a front that no longer existed.
+    # ⚠️ FIVE MEN IN SIX GAPS CANNOT BE BALANCED, and this front is the compromise: four in
+    # gaps and a nose head-up on the centre. Measured, the nose is the one lineman with no
+    # forward velocity (dl1 +1.38, dl2 +1.24, **dl3 -0.03**, dl4 +0.64, dl5 +1.46) -- reported
+    # from the viewer as *"the center of the defensive line doesnt seem to move forward at all"*.
+    #
+    # ⚠️ `shiftedFront` AND `frontShiftRead` ABOVE ARE THE ANSWER AND ARE DELIBERATELY NOT WIRED
+    # YET (owner, 2026-09-18: *"the d-line does usually line up offset from the offensive line,
+    # so all 5 can just shift over so they're all in a gap"*, and *"the direction that they shift
+    # can be a coach play call"*). They are built and measured; what is missing is the PASS side.
+    # Wiring the slant into `assignRunObjectives` alone leaves the pass with a statically slanted
+    # front and took sacks to 13.56% against a 7.0 target. The call has to be made for both
+    # phases, once, before the snap -- not inside the run's own assignment.
     'dl1': (LINE_DEPTH, GAPS['C-left']),
     'dl2': (LINE_DEPTH, GAPS['B-left']),
     'dl3': (LINE_DEPTH, 0.0),
