@@ -5338,3 +5338,78 @@ defence has had one structural fix against the offence's six. ⚠️ **Do not an
 offence.** The defensive side now needs the same treatment: the shifted front (built, §51,
 unwired), a play-side combo's counter, and whatever a defensive lineman is supposed to do when two
 men have hold of him.
+
+## 53. THE FRONT GOES ON THE SNAP, AND THE REACTION IS THE BALL
+
+Owner, 2026-09-19: *"let's work on the defense then. seems like they need to be better at
+attacking and penetrating the line"*, then the ruling that settled it: *"the line shouldnt have a
+reaction delay, their goal is to penetrate the backfield on every play, they just shouldnt
+immediately know where the ball is going, that knowledge is the reaction delay."*
+
+### 1. One number was doing two opposite jobs, and had both backwards
+
+`SIMPLE_REACTION_SHARE` (0.5) delayed a down lineman's **movement**, while `FillGap.target`
+handed a free lineman **`carrier.x`** on the very first slice. So he was slow off the ball and
+omniscient once he moved — the exact inversion of football. Split in two:
+
+* **`FRONT_GETOFF_SHARE = 0.0`** — the snap is the cue and the intent was fixed before it, so
+  there is no diagnosis to wait for. (`SIMPLE_REACTION_SHARE` stays for the second level, where
+  diagnosing run-or-pass from flow genuinely is a choice reaction.)
+* **`frontHasReadTheBall(a, field)`** — finding the ball IS the choice reaction, so it gets the
+  FULL `reactionOf(instinct)`. Before the read he attacks a fixed spot `PENETRATION_DEPTH` into
+  the backfield in his own lane; `desire()` returns `'gap'` and cannot reach for the carrier.
+
+⚠️ The pre-read target is also what makes him drive. `carrier.x` **retreats toward the line** as
+the back approaches it, so the closer the ball got the less the front pushed; a fixed backfield
+spot is far enough away that the braking law never engages.
+
+| | before | after |
+|---|---|---|
+| p50 carry | 1.7 | **2.4** (3.0) |
+| 4–6 yard band | 4.9% | **7.0%** (17%) |
+| front's share of tackles | — | **30%**, the most of any unit |
+| penetration (deepest point) | −0.80 | −1.08 |
+
+Stuffs slipped 9.4% → 8.1%. ypc is unchanged, for the reason in §53.3.
+
+### 2. Two things measured and reverted — do not retry them blind
+
+**Tightening `LINE_DEPTH` to `2*BODY_RADIUS + BALL_LENGTH` (1.306).** The motivating argument was
+"nobody stands at the snap with his arms out, so the neutral zone is two bodies and a ball" — and
+it is wrong, because `x` is a man's **centre** and a lineman in a stance has his head half a yard
+in front of his centre. A realistic helmet-to-helmet yard of air IS ~2 yards centre to centre.
+Measured, the run barely notices (tackled-carry ypc 4.38 → 4.22, breakaways 6.8% → 6.6%) while
+the **pass moves a long way wrong**: sacks 8.36% → **10.71%** against a 7.0 target, pressure
+30.4% → **47.8%** against 35. One alignment serves both phases and is priced against both.
+
+**`arrive() → False` on the pursuit objectives.** "You run through a tackle, you do not
+decelerate to arrive at one" is a true sentence and it buys **nothing**: ypc 8.23/9.18 →
+8.56/9.02, inside noise. The safety's apparent brake (speed 4.91 → 3.08 exactly as the carrier
+arrives) is **not the clamp** — it is him reversing direction after being beaten, visible in his
+x: 12.0 → 9.8 → 11.9 → 21.2. Reverted rather than ship inert complexity into a hot path where
+turning this clamp off has a known-catastrophic history (completions 62.4 → 42.3).
+
+### 3. ⚠️ THE RUN GAME IS ALREADY RIGHT, AND ONE ARTIFACT IS EATING THE HEADLINE
+
+Splitting carries by whether anybody tackled the runner:
+
+* **tackled carries: ypc 4.38** against a real 4.26, **p90 9.1** against 10.
+* **6.8% of carries end with NOBODY having tackled him**, at a mean of **exactly 75 yards** —
+  the harness always spots the ball 75 out, so every escape is a length-of-field touchdown.
+
+That 6.8% is worth **~5.0 of the 8.6 ypc**, and **67–71% of all rushing yards come from runs over
+15**. So the ypc gap is not the line and not the distribution; it is a single tail.
+
+⚠️ **It is not a pursuit-angle failure either.** On those plays a defender got within **1.43
+yards (p50)** of the runner — and within contact reach at a tick boundary on **48%** of them —
+and did not bring him down. Normal carries close to 0.57. The remaining defensive gap is the
+**tackle contest at close range**, which is also where the stuffs deficit lives (8.1% vs 18%).
+That is §46's unfinished business, reached from a new direction.
+
+### 4. The hands-on report was a stale artifact, not a bug
+
+Owner, 2026-09-19: *"the visualization is still not showing defenders actually getting 'hands on
+them' for multiple ticks."* The `reachBetween` fix for exactly this had already landed; the
+published viewer predated it. Measured after: contact holds **2.20 ticks against 2.53 of
+engagement (87%)**, 1.69 on/off flips per lineman, **1.9%** never get hands on anybody and
+**0.5%** move less than a yard all play. Rebuild the viewer before trusting a look at it.

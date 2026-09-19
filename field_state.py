@@ -4631,6 +4631,26 @@ GAP_INTEGRITY_WIDTH = 3.4        # how far off his lane the ball can be before h
 GAP_INTEGRITY_SPENT = 1.5        # ...and how far past him it has to get before holding is moot
 
 
+def frontHasReadTheBall(a, field) -> bool:
+    """Has a down lineman found the ball yet?
+
+    ⚠️ THIS IS THE FRONT'S ONLY REACTION, AND IT USED TO BE THE WRONG ONE (owner, 2026-09-19:
+    *"the line shouldnt have a reaction delay, their goal is to penetrate the backfield on every
+    play, they just shouldnt immediately know where the ball is going, that knowledge is the
+    reaction delay"*). `SIMPLE_REACTION_SHARE` delayed a lineman's MOVEMENT and then handed him
+    `carrier.x` on the very first slice -- so he was slow off the ball and omniscient once he
+    moved, which is backwards on both halves. Getting off the ball needs no diagnosis; finding
+    the ball is the choice reaction, so it gets the FULL `reactionOf`, not half of it.
+
+    ⚠️ IT IS ALSO WHAT MAKES HIM PENETRATE. Before the read his aiming point is a fixed spot
+    `PENETRATION_DEPTH` into the backfield, which is far enough away that the braking law never
+    engages; aiming at `carrier.x` gave him a target that RETREATS toward the line as the back
+    approaches it, so the closer the ball got the less he drove. Measured, a blocker covered
+    ~3x the ground a lineman did before they met, at every alignment depth tried.
+    """
+    return float(getattr(field, 'clock', 0.0)) >= reactionOf(float(getattr(a, 'instinct', 80.0)))
+
+
 @dataclass
 class FillGap(Objective):
     """Attack the gap in front of you and hold it.
@@ -4672,8 +4692,9 @@ class FillGap(Objective):
             # what he WANTS -- the block is supposed to be the only thing stopping him, and
             # capping his intent hides whether the impediment is doing any work.
             carrier = field.get(field.ballCarrier) if field.ballCarrier else None
-            if carrier is None:
-                return (field.los + 1.5, a.y)
+            if carrier is None or not frontHasReadTheBall(a, field):
+                return (field.los - PENETRATION_DEPTH,
+                        self.laneY if self.laneY is not None else a.y)
             # ⚠️ HE HOLDS HIS GAP WHILE HE IS BLOCKED; HE DOES NOT LEAN AT THE BALL. Aiming at the
             # carrier's exact coordinates made every engaged lineman slide diagonally toward the
             # back from the first tick -- measured, the front's aiming point sat **0.43 yards**
@@ -4694,8 +4715,9 @@ class FillGap(Objective):
             # was clairvoyant.
             return (carrier.x, self.laneY if self.laneY is not None else a.y)
         carrier = field.get(field.ballCarrier) if field.ballCarrier else None
-        if carrier is None:
-            return (field.los - PENETRATION_DEPTH, a.y)
+        if carrier is None or not frontHasReadTheBall(a, field):
+            return (field.los - PENETRATION_DEPTH,
+                    self.laneY if self.laneY is not None else a.y)
         # ⚠️ THE CLASS SAID ONE THING AND DID ANOTHER. Its own docstring is "a down lineman's
         # job is the gap he lines up in; the ball comes to him" -- and a free lineman ran
         # straight at the carrier, which is the stampede the class exists to prevent. Whether
@@ -4715,7 +4737,7 @@ class FillGap(Objective):
         """
         d = max(0.0, min(1.0, (float(getattr(a, 'discipline', 80.0)) - 60.0) / 40.0))
         carrier = pic.carrier() if hasattr(pic, 'carrier') else None
-        if carrier is None:
+        if carrier is None or not frontHasReadTheBall(a, pic):
             return 'gap'
         # once the ball has clearly committed past him, gap integrity is spent and he chases
         if carrier.x > a.x + GAP_INTEGRITY_SPENT:
@@ -5653,7 +5675,15 @@ def armsOf(reach: float) -> float:
     t = max(0.0, min(1.0, (float(reach) - 60.0) / 40.0))
     return ARM_REACH_MIN + (ARM_REACH_MAX - ARM_REACH_MIN) * t
 
-SIMPLE_REACTION_SHARE = 0.5      # keying movement against diagnosing a play
+# ⚠️ THE FRONT HAS NO REACTION DELAY, AND THE DELAY IS ON THE BALL INSTEAD (owner,
+# 2026-09-19: *"the line shouldnt have a reaction delay, their goal is to penetrate the
+# backfield on every play, they just shouldnt immediately know where the ball is going, that
+# knowledge is the reaction delay"*). Two different things were being run through one number.
+# Firing off the ball needs no diagnosis -- the snap is the cue and the intent was fixed before
+# it -- so `FRONT_GETOFF_SHARE` is 0.0 and a down lineman re-decides every slice. Finding the
+# BALL is the choice reaction, and `frontHasReadTheBall` is what gates it.
+FRONT_GETOFF_SHARE = 0.0         # a down lineman goes on the snap, not on a diagnosis
+SIMPLE_REACTION_SHARE = 0.5      # kept for the second level: keying movement vs diagnosing a play
 BALL_LENGTH = 0.306              # yards -- eleven inches of ball, the neutral zone between lines
 # ⚠️ MEASURED TO WHERE CONTACT BEGINS, NOT TO WHERE BODIES TOUCH -- and the first version of this
 # got that wrong. It read `2 * BODY_RADIUS + BALL_LENGTH` = 1.306, reasoning from two touching
@@ -5671,6 +5701,15 @@ BALL_LENGTH = 0.306              # yards -- eleven inches of ball, the neutral z
 # ⚠️ AND IT IS STILL A DERIVATION RATHER THAN THE SWEEP'S BEST NUMBER. A sweep of the front's
 # depth read best around 2.2 (stuffs 15.5%, p50 2.1); this expression lands at 2.07 on its own,
 # and taking 2.2 because it scored better is the practice this branch exists to remove.
+# ⚠️ TIGHTENING THIS TO `2*BODY_RADIUS + BALL_LENGTH` (1.306) WAS TRIED AND REVERTED, and the
+# reasoning that motivated it was wrong in a way worth recording: "nobody stands at the snap with
+# his arms out, so the neutral zone is two bodies and a ball". But `x` is a man's CENTRE, and a
+# lineman in a stance has his head a good half-yard in front of his centre -- so a realistic
+# helmet-to-helmet yard of air IS about two yards centre to centre, which is what the arms term
+# happens to buy. Measured, the run barely notices (tackled-carry ypc 4.38 -> 4.22, breakaways
+# 6.8% -> 6.6%) because the front already penetrates either way, while the PASS moves a long way
+# in the wrong direction: sacks 8.36% -> 10.71% against a 7.0 target and pressure 30.4% -> 47.8%
+# against 35. One alignment serves both phases, so it is priced against both.
 LINE_DEPTH = (2.0 * BODY_RADIUS + 2.0 * armsOf(NEUTRAL_RATING)
               + BALL_LENGTH)     # where a down lineman aligns: out of reach, by a ball's length
 
@@ -6484,18 +6523,25 @@ class FieldState:
         # 2026-09-18): *"the defensive line looks flat footed, they seem to stay where they are
         # and let the o-line charge them. they should be attacking the LOS as well."*
         #
-        # ⚠️ IT CONFLATES TWO DIFFERENT READS. Diagnosing run-or-pass from flow is a CHOICE
-        # reaction; a lineman going on the movement of the body a yard away is a SIMPLE one, and
-        # simple reaction time is about half of choice reaction time. That is where the 0.5 comes
-        # from -- not from a sweep, and measured, anything at or below 0.5 gives the identical
-        # answer because the front's reaction is then inside one slice either way.
+        # ⚠️ IT CONFLATES TWO DIFFERENT READS, and halving the number did not separate them --
+        # it only made the wrong one smaller. The share went to **0.0** (owner, 2026-09-19: *"the
+        # line shouldnt have a reaction delay, their goal is to penetrate the backfield on every
+        # play"*), because firing off the ball requires no diagnosis at all: the snap is the cue
+        # and the intent was fixed before it. What a down lineman genuinely has to work out is
+        # where the BALL went, and that is a choice reaction carrying the FULL `reactionOf` --
+        # see `frontHasReadTheBall`, which gates his access to the carrier rather than his legs.
         #
-        # ⚠️ IT FIXES THE LOOK AND NOT THE OUTCOME, which is worth stating plainly: the front's
-        # speed at tick 1 goes **0.63 -> 1.15** and it stops drifting backwards (+2.14/+2.24/
-        # +2.31/+2.95 -> +2.05/+2.08/+2.04/+2.57), while stuffs move only 0.3% -> 1.8%. He gets
-        # off the ball and is still driven once the block lands. The defensive win condition
-        # (§46) is the gating item and this is not it.
-        _getOff = lambda slot: (SIMPLE_REACTION_SHARE if slot in DEFENSE_LINE else 1.0)
+        # ⚠️ NOTE WHAT `reaction` ACTUALLY DOES HERE: it throttles how often a man RE-DECIDES
+        # (`sinceDecision >= a.reaction`), not when he starts moving. So this was never a get-off
+        # delay in the first place -- it worked by making him hold his SNAP target longer, and
+        # that target happened to be deep because the carrier starts in the backfield. The
+        # stability it was accidentally providing is now stated on purpose by the read gate.
+        #
+        # ⚠️ AT 0.5 THIS FIXED THE LOOK AND NOT THE OUTCOME (front speed at tick 1 0.63 -> 1.15,
+        # stuffs 0.3% -> 1.8%). At 0.0 with the read gate the front's SHAPE moves properly:
+        # p50 carry 1.7 -> 2.4 against a real 3.0 and the 4-6 yard band 4.9% -> 7.0%, with the
+        # front taking **30% of all tackles**, more than any other unit.
+        _getOff = lambda slot: (FRONT_GETOFF_SHARE if slot in DEFENSE_LINE else 1.0)
         for slot, (dx, dy) in DEFENSE_ALIGNMENT.items():
             if slot in techniques:
                 dx = CORNER_DEPTH_BY_TECHNIQUE.get(techniques[slot], dx)
