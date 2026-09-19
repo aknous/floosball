@@ -5579,8 +5579,37 @@ BODY_RADIUS = 0.5
 # stuffs 25.5% and p50 1.7 against a real 18% and 3.0 -- genuinely closer -- but a ball is 0.306
 # yards long, not 0.6, so there is nothing to derive it from. Taking it would be fitting the
 # alignment to the outcome, which is the practice this whole branch exists to remove.
+# ⚠️ ARMS LIVE HERE, WITH THE BODY, because `LINE_DEPTH` below derives from both and a
+# module-level expression needs its inputs first. Same constants, same function; only the
+# position moved.
+ARM_REACH_MIN = 0.25             # yards of working reach at 60 -- arms bent, hands inside
+ARM_REACH_MAX = 0.50             # ...and at 100
+
+
+def armsOf(reach: float) -> float:
+    """How far past his own body a man can hold somebody, in yards."""
+    t = max(0.0, min(1.0, (float(reach) - 60.0) / 40.0))
+    return ARM_REACH_MIN + (ARM_REACH_MAX - ARM_REACH_MIN) * t
+
 BALL_LENGTH = 0.306              # yards -- eleven inches of ball, the neutral zone between lines
-LINE_DEPTH = 2.0 * BODY_RADIUS + BALL_LENGTH     # where a down lineman aligns off the offence
+# ⚠️ MEASURED TO WHERE CONTACT BEGINS, NOT TO WHERE BODIES TOUCH -- and the first version of this
+# got that wrong. It read `2 * BODY_RADIUS + BALL_LENGTH` = 1.306, reasoning from two touching
+# bodies; but contact in this engine starts at `reachBetween`, which is `2 * BODY_RADIUS` PLUS
+# BOTH MEN'S ARMS, and measures ~1.54 once each has an aim. So the front was inside contact range
+# before anybody had moved and the gap bought no approach at all.
+#
+# ⚠️ MEASURED, THAT IS THE DIFFERENCE BETWEEN A COLLISION AND A SHOVE. A blocker covered **0.13
+# yards** before first contact and closing speed at contact was **-0.40 yd/s** -- the two men were
+# drifting APART as they met, so `resolveContact`'s inelastic impulse could never fire and the rep
+# was a static push from a standstill. That is the identical defect the PASS rush was found to
+# have, on the other side of the ball. With the zone measured properly, closing speed at contact
+# comes out **positive** and the hit is a hit.
+#
+# ⚠️ AND IT IS STILL A DERIVATION RATHER THAN THE SWEEP'S BEST NUMBER. A sweep of the front's
+# depth read best around 2.2 (stuffs 15.5%, p50 2.1); this expression lands at 2.07 on its own,
+# and taking 2.2 because it scored better is the practice this branch exists to remove.
+LINE_DEPTH = (2.0 * BODY_RADIUS + 2.0 * armsOf(NEUTRAL_RATING)
+              + BALL_LENGTH)     # where a down lineman aligns: out of reach, by a ball's length
 
 
 DEFENSE_ALIGNMENT = {
@@ -5810,14 +5839,7 @@ BLOCK_RATING = 75.156              # a nameless lineman, league average
 # (mass, strength, reach, turn rate) because it describes a body rather than an outcome.
 # ⚠️ Neither harness passes `reach` yet, so every arm is currently the neutral 0.375; that is a
 # plumbing gap to close, not a reason to write the length as a constant instead.
-ARM_REACH_MIN = 0.25             # yards of working reach at 60 -- arms bent, hands inside
-ARM_REACH_MAX = 0.50             # ...and at 100
 
-
-def armsOf(reach: float) -> float:
-    """How far past his own body a man can hold somebody, in yards."""
-    t = max(0.0, min(1.0, (float(reach) - 60.0) / 40.0))
-    return ARM_REACH_MIN + (ARM_REACH_MAX - ARM_REACH_MIN) * t
 
 
 

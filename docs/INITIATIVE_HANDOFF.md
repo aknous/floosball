@@ -4864,3 +4864,44 @@ thresholds:
 
 None was findable by measuring bands, and all three were seen. ⚠️ **Check any new distance against
 the threshold it will be compared to**, rather than against the body that generated both.
+
+### The space, added — and it is the first real conflict between the two phases
+
+`LINE_DEPTH` is now `2 * BODY_RADIUS + 2 * armsOf(NEUTRAL_RATING) + BALL_LENGTH` = **2.056**,
+measured to where contact BEGINS rather than to where bodies touch. ⚠️ `armsOf` and the
+`ARM_REACH_*` constants moved up beside `BODY_RADIUS`, because a module-level expression needs its
+inputs first; same constants, same function, only the position.
+
+| | 1.306 | **2.056** | real / target |
+|---|---|---|---|
+| ground covered before first contact | 0.13 yd | **0.34** (p90 0.94) | — |
+| pairs in contact at tick 1 | 59% | **13%** | — |
+| first contact | tick 1 | **tick 2** | — |
+| run stuffs | 30.0% | **21.2%** | 18.0% |
+| run p50 | 1.23 | **1.67** | 3.0 |
+| run 4-6 band | 7.7% | **9.5%** | 17.0% |
+| line's share of tackles | 51.2% | **45.4%** | — |
+| ...at a mean depth of | −0.09 | **+0.21** | — |
+| linebacker's share | 22.0% | **28.0%** | — |
+| run ypc | 4.72 | 5.49 | 4.26 |
+| **pass sack %** | **7.43** | **1.97** | **7.0** |
+| pass pressure % | 16.57 | 15.30 | 35.0 |
+| pass completion % | 63.44 | 65.32 | 65.0 |
+
+⚠️ **THE RUN IMPROVES ON EVERY SHAPE MEASURE AND THE PASS RUSH COLLAPSES.** Sacks fall to a third
+of target while PRESSURE barely moves (16.6% → 15.3%), so the rusher still arrives and can no
+longer finish: press→sack goes from ~45% to ~13%. He has the same runway and three quarters of a
+yard further to travel, and the sack window does not survive it.
+
+⚠️ **AND THE BLOCK STILL LOSES GROUND**: movement −0.37 → −0.42, exactly as the depth sweep
+predicted. Room fixes the MEETING (closing speed at contact crosses from −0.40 to positive, so the
+inelastic impulse can fire at all) and does nothing about who wins the rep. Those are two separate
+faults and only one of them is addressed here.
+
+⚠️ **THIS IS THE FIRST CONFLICT BETWEEN THE PHASES THAT HAS NOT DISSOLVED ON INSPECTION.** §41's
+apparent run/pass disagreement turned out to be the `1/dt` clamp and went with it; this one is
+real, and it is a genuine statement about the model: **the run wants the front off the ball and
+the pass wants it near the quarterback.** Real football puts them in the same place, so something
+else is wrong — most likely that the rush's sack window is too tight, given pressure survives the
+move and conversion does not. **Owner call, and it should not be settled by splitting the
+difference.**
