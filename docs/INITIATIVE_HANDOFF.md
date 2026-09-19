@@ -4788,3 +4788,79 @@ beats a weak one, which is the whole reason an attribute exists.
 It is the right model and it is measurably right on every blocking number. It cannot ship at 0.3%
 stuffs against a real 18%, and the thing that would make it shippable is **not** at the line — it
 is whether the second level arrives in time. Land it together with that, not before.
+
+---
+
+## 47. THE OFFENSIVE LINE NEVER FIRES OFF THE BALL — SEEN, THEN MEASURED
+
+⚠️ **OWNER, 2026-09-18, FROM THE VIEWER**: *"the o-line doesnt move off the LOS at all, but it
+seems like on tick 1 they have hands on a defender. so they mostly stalemate right at the line and
+then by tick 2 on a stuff half of the d-line has shed the block and is in the backfield... I'm
+guessing the geometry of the players body is making it so that they're immediately touching when
+there should be some space between them so the blockers can travel to them."*
+
+Every clause of that is correct, measured over 700 carries:
+
+| | measured |
+|---|---|
+| ground a blocker covers **before first contact** | **0.13 yd** (p90 0.28) |
+| pairs in contact by tick 1 | 59% |
+| first shed | p50 tick 3, p90 4 |
+| **movement the block generates** | **−0.37 yd** (p10 −1.07) |
+| offensive line's x against the LOS, ticks 1-4 | +0.05, −0.10, −0.45, −0.65 |
+
+⚠️ **THE BLOCK PRODUCES NEGATIVE MOVEMENT.** The pair's centre goes BACKWARD. This is not a
+stalemate at the line, it is a slow loss, and the offensive line finishes behind where it started.
+
+### ⚠️ AND THE NEUTRAL ZONE WAS DERIVED AGAINST THE WRONG DISTANCE — MY ERROR, §41
+
+§41 set `LINE_DEPTH = 2 * BODY_RADIUS + BALL_LENGTH` = **1.306**, reasoning from where two BODIES
+touch. But contact in this engine begins at **arms-extended reach**, `reachBetween`, which measures
+**1.54** once both men have an aim. So the front is inside contact range before anybody moves, and
+the alignment gap never bought the approach it was supposed to. The same class of error as the one
+§41 fixed, one term further out.
+
+⚠️ **AND THE PAIR THEN LIVES ON THE BOUNDARY**: gap 1.48 against reach 1.54 at tick 1, 1.52 against
+1.52 at tick 2, 1.48 against 1.45 at tick 3. They are within six hundredths of a yard of the
+contact threshold for the whole rep, so the block **engages and disengages** — in contact on only
+51-61% of ticks. That is why it holds nothing.
+
+### Three candidate causes tested; two refuted, one partial
+
+⚠️ **NOT THE PRESS.** The blocker presses HARDER than the defender (`pressingInto` 0.85 against
+0.59) and the net drive on the pair is **+396 in the offence's favour**. Force one way, displacement
+the other — so the force model is not what is losing the rep.
+
+⚠️ **NOT THE `arrive` CAP, although it looked certain.** The clamp is below the blocker's top speed
+on **96%** of his engaged steps (p50 cap 5.63 against 8.40), and an engaged blocker moves at
+**1.04 yd/s**. But `RunBlock.arrive = False` — letting him run THROUGH his man, which is the
+owner's own description — measures **inert**: engaged speed 1.32 → 1.34, block movement −0.37 →
+−0.39, his position against the LOS unchanged. Recorded so it is not rebuilt. §40 had already
+refuted `arrive=False` for chasers; this refutes it for blockers.
+
+⚠️ **SPACE IS PARTIAL, AND IT DOES FIX THE COLLISION.** Sweeping the front's depth:
+
+| DL depth | travel before contact | closing speed at contact | block movement | stuffs | p50 |
+|---|---|---|---|---|---|
+| 1.306 (shipped) | 0.13 | **−0.40** | −0.37 | 28.3% | 1.2 |
+| 1.6 | 0.12 | −0.08 | −0.43 | 25.2% | 1.7 |
+| 1.9 | 0.32 | +0.09 | −0.38 | 22.8% | 1.9 |
+| 2.2 | 0.29 | **+0.25** | −0.37 | **15.5%** | **2.1** |
+
+Closing speed crosses from negative to positive — the contact becomes a real collision rather than
+a static push, which is the same defect the PASS rush had and the same fix — and the shape improves
+throughout. ⚠️ **But block movement does not move at all.** Room lets them meet properly; it does
+not make the block win.
+
+### ⚠️ THE PATTERN, AND IT IS NOW THREE FOR THREE
+
+Every structural fault found on this run game has been a quantity sitting **exactly on a
+threshold**, because the distances are derived from the same `BODY_RADIUS` that defines the
+thresholds:
+
+1. the front aligned at `2 * BODY_RADIUS` = **exactly** the at-rest contact distance (§41);
+2. the leverage shade at `2 * BODY_RADIUS` = **exactly** tangent, zero overlap (§45);
+3. the engaged pair at gap 1.48 against reach 1.54 — **within 0.06 yards** for the whole rep.
+
+None was findable by measuring bands, and all three were seen. ⚠️ **Check any new distance against
+the threshold it will be compared to**, rather than against the body that generated both.
