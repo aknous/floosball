@@ -5630,6 +5630,7 @@ def armsOf(reach: float) -> float:
     t = max(0.0, min(1.0, (float(reach) - 60.0) / 40.0))
     return ARM_REACH_MIN + (ARM_REACH_MAX - ARM_REACH_MIN) * t
 
+SIMPLE_REACTION_SHARE = 0.5      # keying movement against diagnosing a play
 BALL_LENGTH = 0.306              # yards -- eleven inches of ball, the neutral zone between lines
 # ⚠️ MEASURED TO WHERE CONTACT BEGINS, NOT TO WHERE BODIES TOUCH -- and the first version of this
 # got that wrong. It read `2 * BODY_RADIUS + BALL_LENGTH` = 1.306, reasoning from two touching
@@ -6334,6 +6335,25 @@ class FieldState:
         # contest barely moves (measured, stuffs 31.1% -> 30.0%); what it buys is a strong
         # lineman beating a weak one, which is the whole reason an attribute exists.
         _hands = lambda a: (float(a.get('power', 80.0)) + float(a.get('agility', 80.0))) / 2.0
+        # ⚠️ A DOWN LINEMAN KEYS THE MAN IN FRONT OF HIM; A LINEBACKER READS THE PLAY. §30 gave
+        # the offence a snap-count advantage -- correct, the offence knows the count -- by making
+        # the whole defence hold its ground for `reactionOf(instinct)`, which is 0.20s at instinct
+        # 100 and **0.45s at 60** against a 0.25s slice. Reported from the viewer (owner,
+        # 2026-09-18): *"the defensive line looks flat footed, they seem to stay where they are
+        # and let the o-line charge them. they should be attacking the LOS as well."*
+        #
+        # ⚠️ IT CONFLATES TWO DIFFERENT READS. Diagnosing run-or-pass from flow is a CHOICE
+        # reaction; a lineman going on the movement of the body a yard away is a SIMPLE one, and
+        # simple reaction time is about half of choice reaction time. That is where the 0.5 comes
+        # from -- not from a sweep, and measured, anything at or below 0.5 gives the identical
+        # answer because the front's reaction is then inside one slice either way.
+        #
+        # ⚠️ IT FIXES THE LOOK AND NOT THE OUTCOME, which is worth stating plainly: the front's
+        # speed at tick 1 goes **0.63 -> 1.15** and it stops drifting backwards (+2.14/+2.24/
+        # +2.31/+2.95 -> +2.05/+2.08/+2.04/+2.57), while stuffs move only 0.3% -> 1.8%. He gets
+        # off the ball and is still driven once the block lands. The defensive win condition
+        # (§46) is the gating item and this is not it.
+        _getOff = lambda slot: (SIMPLE_REACTION_SHARE if slot in DEFENSE_LINE else 1.0)
         for slot, (dx, dy) in DEFENSE_ALIGNMENT.items():
             if slot in techniques:
                 dx = CORNER_DEPTH_BY_TECHNIQUE.get(techniques[slot], dx)
@@ -6354,7 +6374,7 @@ class FieldState:
                                       reach=a.get('reach', 80.0),
                                       armStrength=a.get('armStrength', 80.0),
                                       poise=a.get('poise', a.get('focus', 80.0)),
-                                      reaction=reactionOf(a.get('instinct', 80.0)))
+                                      reaction=reactionOf(a.get('instinct', 80.0)) * _getOff(slot))
             # ⚠️ WHO IS IN THE FRONT IS AN ALIGNMENT FACT, decided once at the snap. Read
             # from live position instead, a blitzing linebacker becomes "on the line" the
             # moment he crosses into the band — and the line's lane pairing then absorbs

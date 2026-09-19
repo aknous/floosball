@@ -4968,3 +4968,31 @@ and it measures worse than either."* It is still true, it is unfixed, and it is 
 whole run game reads slow. ⚠️ **Do not simply delete his drag** — §23 measured that too, and with
 nothing obstructing him he runs a crowded box untouched (stuffs 8.6-11.2%). The job is to have
 ONE model of traffic, not none.
+
+### The front now gets off the ball — and it is a LOOK fix, not an outcome fix
+
+⚠️ **OWNER, FROM THE VIEWER**: *"the defensive line looks flat footed, they seem to stay where
+they are and let the o-line charge them. they should be attacking the LOS as well."*
+
+Measured, the front IS attacking — it aims at **x = −4.25**, deep in the backfield — and moves the
+other way: +2.14 → +2.25 → +2.32 → **+3.00**, five yards from where it wants to be. Drag is not
+holding it (stride 0.78-1.00). Two things are, and only one is fixable here.
+
+⚠️ **§30's SNAP-COUNT ADVANTAGE CONFLATES TWO DIFFERENT READS.** It holds the whole defence for
+`reactionOf(instinct)` — 0.20s at instinct 100, **0.45s at 60** against a 0.25s slice, so up to two
+frozen slices, which is exactly what reads as flat-footed. But diagnosing run-or-pass from flow is
+a **choice** reaction and a lineman going on the movement of a body a yard away is a **simple**
+one, and simple reaction time is about half of choice. `SIMPLE_REACTION_SHARE = 0.5` applies to
+`DEFENSE_LINE` only. ⚠️ Anything at or below 0.5 measures identically, because the front's reaction
+is then inside one slice either way — so 0.5 is the conservative end of a plateau, not a fitted
+point.
+
+| | before | **front keys movement** |
+|---|---|---|
+| DL speed at tick 1 | 0.63 | **1.15** |
+| DL x, ticks 1-4 | +2.14, +2.24, +2.31, +2.95 | **+2.05, +2.10, +2.06, +2.54** |
+| stuffs | 0.3% | 1.8% |
+
+⚠️ **IT FIXES THE LOOK AND NOT THE OUTCOME.** He gets off the ball, he stops drifting backwards,
+and he is still driven the moment the block lands. §46's defensive win condition remains the
+gating item and this is not it.
