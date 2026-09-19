@@ -5206,3 +5206,83 @@ not exist.
 2. ⚠️ **He therefore also keeps `SIMPLE_REACTION_SHARE`'s fast get-off**, which belongs to a man
    keying the body a yard in front of him and not to one reading a play from depth. Small, and
    named so it is not forgotten.
+
+---
+
+## 52. A BLOCKING SCHEME, DOUBLE TEAMS, AND TWO ALIGNMENT BUGS THE VIEWER FOUND
+
+⚠️ Four changes, all from the owner watching (2026-09-18).
+
+### 1. A blocked lineman was clairvoyant
+
+*"the d-line is always moving in the direction of the running back from tick 1. so instead of
+attacking the LOS, they are moving diagonally in the direction of the runner. this seems like
+omnipotence."* It was. `FillGap.target`'s engaged branch returned `(carrier.x, carrier.y)` — the
+back's **exact coordinates** — so every blocked lineman slid at the ball from the first tick.
+Measured: the front's aiming point sat **0.43 yards from the runner's y** and **1.95 yards off its
+own gap**. It now holds its lane (`(carrier.x, self.laneY)`); the x stays the carrier's, which is
+the half that was right — he penetrates to the ball's depth rather than stopping on the line.
+
+### 2. The I-formation back was offset
+
+*"its strange that the runner is aligned offset the QB as well."* `I_FORM` inherited
+`OFFENSE_ALIGNMENT`'s `rb` at y = +2.0 — right for a pro set, wrong for an I. ⚠️ **Between them
+these two were the whole left/right asymmetry** measured earlier (runs right gaining 3.5x runs
+left): the front's clairvoyant aim took left/right ypc from 3.24 / 5.04 to 3.70 / 3.41, and
+centring the back took it to 7.24 / 7.28.
+
+### 3. The scheme: every blocker takes the man on his BACKSIDE
+
+*"they should be trying to push or seal off defenders away from the direction the run is going. so
+if the run is going right, then the lineman on the left should be taking the defenders on their
+left, since those defenders are more likely to want to shoot to the right."*
+
+⚠️ **That rule means a blocker is ALREADY play-side of the man he takes** — between him and the
+hole, with the leverage won before contact rather than fought for after it, which §27 measured is
+the only way it can be won. And the spare falls out on the backside by construction.
+
+| | lane order | **seal backside** |
+|---|---|---|
+| **blocker is between his man and the hole** | **57%** | **90%** |
+| p90 | 6.0 | **10.5** (real 10.0) |
+| line's share of tackles | 45% | 36% |
+
+⚠️ **The old "is his man moving away" metric is retired** — it read 91% under every scheme, because
+every defender flows to the ball and is therefore leaving somebody.
+
+### 4. Double teams, and the one that could not work
+
+⚠️ **A DEFENDER CAN NOW BE BLOCKED BY TWO MEN.** `engagedWith` is a 1:1 assignment, so the helper
+points at a defender who is still pointed at his first blocker, and `_resolveContacts` used to
+require the pointing to be MUTUAL — the help was invisible. It resolves a one-sided offence →
+defence pair now, and that is the whole mechanism.
+
+⚠️ **THE FIRST ASSIGNMENT WAS GEOMETRICALLY IMPOSSIBLE AND MEASURED 0.00.** Sending the spare at
+the man nearest the HOLE cannot work: the seal rule puts him on the backside and the play-side man
+is about six yards away, outside the pairing radius. A backside tackle cannot double a play-side
+three-technique. He helps on the man nearest HIM, which is a cut-off double: **0.99 doubled
+defenders per frame**, idle blockers **1.40 → 0.37**.
+
+⚠️ **THAT IS NOT THE PLAY-SIDE COMBO**, and the difference should not be papered over: a real
+combo is two ADJACENT play-side blockers on one man with one climbing off to the linebacker. It
+needs the pairing to hand two blockers to one defender ON PURPOSE rather than placing a leftover,
+and a rule for when the second man comes off. The one-sided contact is the half that makes it
+possible.
+
+### Where this leaves both phases
+
+| | now | real / target |
+|---|---|---|
+| pass sack % | 8.36 | 7.0 |
+| pass pressure % | 30.24 | 35.0 |
+| pass completion % | 64.86 | 65.0 |
+| pass INT % | 2.80 | 2.3 |
+| run ypc | 7.2 | 4.26 |
+| run stuffs | 12.3% | 18.0% |
+| run p90 | 10.5 | 10.0 |
+| run 4-6 band | 3.4% | 17.0% |
+
+⚠️ **THE PASS IS ESSENTIALLY LANDED AND THE RUN IS NOW OFFENCE-DOMINANT.** Every change in this
+section made the offence better, because every one of them fixed something the offence was doing
+wrong. The defence has had one structural fix (the four-man front in gaps) against the offence's
+four. **The next work is on the defensive side, not more offence.**

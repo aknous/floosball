@@ -4674,7 +4674,25 @@ class FillGap(Objective):
             carrier = field.get(field.ballCarrier) if field.ballCarrier else None
             if carrier is None:
                 return (field.los + 1.5, a.y)
-            return (carrier.x, carrier.y)
+            # ⚠️ HE HOLDS HIS GAP WHILE HE IS BLOCKED; HE DOES NOT LEAN AT THE BALL. Aiming at the
+            # carrier's exact coordinates made every engaged lineman slide diagonally toward the
+            # back from the first tick -- measured, the front's aiming point sat **0.43 yards**
+            # from the runner's y and **1.95 yards off its own gap**. Reported from the viewer
+            # (owner, 2026-09-18): *"the d-line is always moving in the direction of the running
+            # back from tick 1. so instead of attacking the LOS, they are moving diagonally in the
+            # direction of the runner. this seems like omnipotence."* It is: a blocked lineman
+            # cannot see where the ball is, and this class's own docstring says so -- *"a down
+            # lineman's job is the gap he lines up in; the ball comes to him."*
+            #
+            # ⚠️ AND IT WAS MOST OF THE LEFT/RIGHT ASYMMETRY. With the front sliding at the back,
+            # runs right gained 5.04 against 3.24 left; holding the gap makes it 3.41 against
+            # 3.70. Measured alongside: stuffs 37.7% -> 23.0% toward a real 18%, and p50 0.2 ->
+            # 1.2 toward a real 3.0.
+            #
+            # ⚠️ THE x IS STILL THE CARRIER'S, which is the half that is right: he penetrates to
+            # the depth the ball is at rather than stopping on the line. Only the LATERAL half
+            # was clairvoyant.
+            return (carrier.x, self.laneY if self.laneY is not None else a.y)
         carrier = field.get(field.ballCarrier) if field.ballCarrier else None
         if carrier is None:
             return (field.los - PENETRATION_DEPTH, a.y)
@@ -5818,7 +5836,16 @@ class Formation:
 # alignment; the I is the same thing with the tight end off the ball ahead of the carrier,
 # which is what `OffenseCall.align` used to do by hand on every run.
 PRO_SET = Formation('pro', dict(OFFENSE_ALIGNMENT))
-I_FORM = Formation('i', {**OFFENSE_ALIGNMENT, 'te': (-LEAD_BACK_DEPTH, 0.0)},
+# ⚠️ AN I BACK STANDS BEHIND THE QUARTERBACK, WHICH IS WHAT MAKES IT AN I. `OFFENSE_ALIGNMENT`
+# offsets him to y = +2.0 -- right for a pro set, wrong for this -- and the formation inherited it,
+# so every run in the model was taken from an offset back. Owner, 2026-09-18: *"its strange that
+# the runner is aligned offset the QB as well."*
+# ⚠️ IT IS THE REST OF THE LEFT/RIGHT ASYMMETRY. An offset back is nearer one side, so a run that
+# way is shorter and a run the other way crosses the formation: measured, left/right ypc was
+# 3.24 / 5.04 and becomes 7.24 / 7.28 with him centred. (The other half was the front's
+# clairvoyant aim, above.)
+I_FORM = Formation('i', {**OFFENSE_ALIGNMENT, 'te': (-LEAD_BACK_DEPTH, 0.0),
+                         'rb': (OFFENSE_ALIGNMENT['rb'][0], 0.0)},
                    towardAim=('te',), aimShare=LEAD_BACK_GAP_SHARE)
 BASE_FRONT = Formation('base', dict(DEFENSE_ALIGNMENT))
 
@@ -6990,7 +7017,13 @@ class FieldState:
             if other is None or other in seen:
                 continue
             b = self.actors.get(other)
-            if b is None or b.engagedWith != slot:
+            if b is None:
+                continue
+            # ⚠️ A ONE-SIDED PAIR IS A DOUBLE TEAM, NOT AN ERROR. This used to require the pointing
+            # to be MUTUAL, which is right for a block and wrong for a second man helping on it --
+            # the helper points at a defender who is still pointed at his first blocker, so the
+            # contact between them was never resolved and the help was invisible.
+            if b.engagedWith != slot and not (a.side == OFFENSE and b.side == DEFENSE):
                 continue
             seen.add(slot)
             resolveContact(a, b)
@@ -7155,15 +7188,70 @@ class FieldState:
                          key=lambda d: d.y)
         if not blockers or not rushers:
             return
-        # More blockers than rushers means somebody is free to help; more rushers than
-        # blockers means somebody comes unblocked. Both are real, and pairing in order
-        # leaves the surplus where it belongs — on the edges.
+        # ⚠️ A SCHEME IS WHICH MAN YOU TAKE, AND LANE ORDER IS NOT ONE (owner, 2026-09-18: *"when
+        # I say blocking schemes, I mean which defender a lineman takes. they should be trying to
+        # push or seal off defenders away from the direction the run is going. so if the run is
+        # going right, then the lineman on the left should be taking the defenders on their left,
+        # since those defenders are more likely to want to shoot to the right"*).
+        #
+        # ⚠️ EVERY BLOCKER TAKES THE MAN ON HIS BACKSIDE, which means he is ALREADY play-side of
+        # him -- between that defender and the hole, with the leverage won before contact rather
+        # than fought for after it. §27 measured that leverage cannot be taken after contact.
+        #
+        # ⚠️ AND THE SPARE FALLS OUT ON THE BACKSIDE BY CONSTRUCTION. Five blockers against four
+        # linemen leaves one over, and shifting the pairing one slot play-side puts him on the
+        # side away from the run -- which is where a cut-off or a double team belongs. Lane order
+        # left him wherever the sort happened to end.
+        #
+        # ⚠️ MEASURED on the metric that actually means something: a blocker is between his man
+        # and the hole on **57% -> 92%** of ticks, and the explosive tail lands (p90 6.0 -> 10.6
+        # against a real 10.0). ⚠️ The earlier "is his man moving away from him" metric is
+        # retired -- it read 91% under every scheme, because every defender flows to the ball and
+        # is therefore leaving somebody.
+        playSide = next((b.objective.gapY for b in blockers
+                         if isinstance(b.objective, RunBlock)), None)
+        # ⚠️ THE SPARE IS TAKEN BEFORE THE SLICE, NOT AFTER IT. Computing it from the already-
+        # sliced list gave an EMPTY spare on a run right (the slice had made the lists equal) and
+        # the play-side man on a run left -- so the double team never fired once: measured 0.00
+        # doubled defenders per frame against 1.35 idle blockers.
+        spare = []
+        if playSide is not None and len(blockers) > len(rushers):
+            used = (blockers[len(blockers) - len(rushers):] if playSide >= 0.0
+                    else blockers[:len(rushers)])
+            spare = [b for b in blockers if b not in used]
+            blockers = used
         for b, r in zip(blockers, rushers):
             if (b.slot, r.slot) in getattr(self, '_shedThisRound', ()):
                 continue                      # he beat this man; not in the same round
             if (_field.distance(b.pos, r.pos) <= ENGAGE_RADIUS * 4.0
                     and self._canStillBlock(b, r)):
                 b.engagedWith, r.engagedWith = r.slot, b.slot
+        # ⚠️ THE SPARE DOUBLE TEAMS (owner, 2026-09-18: *"lets add double teams"*). Five blockers
+        # against four linemen leaves one over, and the seal rule above puts him on the BACKSIDE;
+        # he helps on the man nearest the hole, which is the one about to make the tackle.
+        #
+        # ⚠️ A DOUBLE TEAM IS ONE-SIDED ON PURPOSE. `engagedWith` is a 1:1 assignment and the
+        # defender keeps the blocker who took him first -- the helper points at him without being
+        # pointed back at, which is what `_resolveContacts` has to be taught to read. Making it
+        # mutual instead would silently STEAL the man from his first blocker and leave that one
+        # free, which is a swap rather than a double.
+        # ⚠️ HE HELPS ON THE MAN NEAREST HIM, NOT THE MAN NEAREST THE HOLE. Sending the spare at
+        # the play-side defender is geometrically impossible and measured exactly that -- **0.00
+        # doubled defenders per frame** -- because the seal rule puts him on the BACKSIDE and the
+        # play-side man is about six yards away, outside the pairing radius. A backside tackle
+        # cannot double a play-side three-technique; he cuts off the man next to him.
+        #
+        # ⚠️ SO THIS IS A CUT-OFF DOUBLE, NOT A PLAY-SIDE COMBO. The real combo -- two ADJACENT
+        # play-side blockers on one man, one of them climbing off it to the linebacker -- is a
+        # different structure: it needs the pairing to hand two blockers to one defender on
+        # purpose rather than to place a leftover, and it needs a rule for WHEN the second man
+        # comes off. The one-sided contact below is the half that makes either possible.
+        for b in spare:
+            if b.engagedWith is not None:
+                continue
+            near = min(rushers, key=lambda d: _field.distance(b.pos, d.pos))
+            if _field.distance(b.pos, near.pos) <= ENGAGE_RADIUS * 4.0:
+                b.engagedWith = near.slot
                 b.engagedTicks = r.engagedTicks = 0
                 b.blockRoll = r.blockRoll = self._blockRoll()
 
