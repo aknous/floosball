@@ -5286,3 +5286,55 @@ possible.
 section made the offence better, because every one of them fixed something the offence was doing
 wrong. The defence has had one structural fix (the four-man front in gaps) against the offence's
 four. **The next work is on the defensive side, not more offence.**
+
+### ⚠️ A DOUBLE TEAM IS NOT A VICE, AND `armsOn` HAD ITS OWN REACH
+
+Two more from the viewer (owner, 2026-09-19): *"some d lineman still seem tentative, some dont
+seem to move at all on some plays"* and *"the visualization is still not showing defenders
+actually getting 'hands on them' for multiple ticks."*
+
+**1. The frozen linemen were the doubled ones.** Of the linemen who travelled under a yard in a
+whole play, **99% were being double teamed** (against 18% of the ones who moved) — and **42.7% of
+doubles were SANDWICHES**, one blocker each side pressing inward, two normal forces straight at
+each other, cancelling. That pins a man rather than moving him. The helper now has to arrive on
+the **same side** as the man already on him, shoulder to shoulder, so the two drive him one way.
+Frozen linemen **5.0% → 0.0%**, path length p50 3.05 → 3.62.
+
+⚠️ **AND THAT ALL BUT TURNS THE DOUBLE TEAM OFF, WHICH IS HONEST RATHER THAN DISAPPOINTING.**
+Doubles fell from 1,137 instances to 13, because the seal rule puts the spare on the BACKSIDE and
+there is rarely a man he can help on from the correct side. He climbs instead — `RunBlock.target`
+sends an unengaged blocker to `unclaimedThreat`, which is the second level — and that is the other
+real job for a spare. A play-side combo still needs the pairing to hand two ADJACENT blockers one
+man on purpose.
+
+**2. `armsOn` AND `reachBetween` WERE TWO DEFINITIONS OF ONE DISTANCE.** `armsOn` used
+`2 * BODY_RADIUS + HIS OWN arms` (1.38 at neutral) while `reachBetween` counts BOTH men's (up to
+1.76), so an engaged pair sitting at ~1.5 was **inside contact range and outside hands range at
+the same time** — living permanently in the band between them.
+
+| | before | after |
+|---|---|---|
+| share of a lineman's play with hands on him | **14%** | **34%** |
+| longest unbroken hands-on stretch | **1 slice** | **3** (p90 6, max 12) |
+| hands on at 1.25s / 1.50s | — | 93% / 91% |
+
+⚠️ **This is also the mechanism behind §44's assignment-versus-contact gap** — the 64.6% of
+tackles for loss made by an "engaged" man with nobody's hands on him. Those two radii are where
+that gap came from.
+
+### Where both phases stand now
+
+| | now | real / target |
+|---|---|---|
+| pass sack / pressure / completion / INT | 8.36 / 30.4 / 64.9 / 2.80 | 7.0 / 35 / 65 / 2.3 |
+| run ypc | **7.7** | 4.26 |
+| run stuffs | 9.4% | 18.0% |
+| run p90 | 11.0 | 10.0 |
+| run 4-6 band | 4.0% | 17.0% |
+
+⚠️ **THE PASS IS LANDED AND THE RUN IS BADLY OFFENCE-DOMINANT.** Every fix in §52 and here made
+the offence better, because every one corrected something the offence was doing wrong — the
+defence has had one structural fix against the offence's six. ⚠️ **Do not answer this with more
+offence.** The defensive side now needs the same treatment: the shifted front (built, §51,
+unwired), a play-side combo's counter, and whatever a defensive lineman is supposed to do when two
+men have hold of him.

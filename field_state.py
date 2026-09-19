@@ -6987,15 +6987,26 @@ class FieldState:
         # about contact rather than a second `engagedWith`.
         for m in bodies:
             m.armsOn = ''
+        # ⚠️ ONE DEFINITION OF REACH. This used `2 * BODY_RADIUS + HIS OWN arms` (1.38 at neutral)
+        # while `reachBetween` counts BOTH men's (up to 1.76), so an engaged pair sitting at ~1.5
+        # was inside contact range and outside HANDS range at the same time -- living permanently
+        # in the band between two definitions of the same distance.
+        #
+        # ⚠️ MEASURED, THAT IS WHY NOBODY EVER HAD HOLD OF ANYBODY: hands were on a defensive
+        # lineman for **14% of his play**, in unbroken stretches of **one slice** at the median,
+        # and not at all for the first half second. Reported from the viewer (owner, 2026-09-19):
+        # *"the visualization is still not showing defenders actually getting 'hands on them' for
+        # multiple ticks."* ⚠️ It is also the mechanism behind §44's assignment-versus-contact
+        # gap, which measured 64.6% of tackles for loss being made by an "engaged" man with
+        # nobody's hands on him -- the two radii are where that gap came from.
         for m in bodies:
             best, bestInto = '', 0.0
-            arms = armsOf(getattr(m, 'reach', 80.0))
             for other in bodies:
                 if other is m:
                     continue
                 dx, dy = other.x - m.x, other.y - m.y
                 far = (dx * dx + dy * dy) ** 0.5
-                if far < 1e-9 or far > 2.0 * BODY_RADIUS + arms:
+                if far < 1e-9 or far > reachBetween(m, other):
                     continue
                 into = pressingInto(m, dx / far, dy / far)
                 if into > bestInto:
@@ -7246,10 +7257,31 @@ class FieldState:
         # different structure: it needs the pairing to hand two blockers to one defender on
         # purpose rather than to place a leftover, and it needs a rule for WHEN the second man
         # comes off. The one-sided contact below is the half that makes either possible.
+        # ⚠️ A DOUBLE TEAM IS SHOULDER TO SHOULDER, NOT A VICE. The helper has to arrive on the
+        # SAME side of the defender as the man already on him, so the two drive him one way.
+        # Joining from the far side puts two normal forces straight at each other, they cancel,
+        # and the defender is PINNED rather than moved -- measured, **42.7% of doubles were
+        # sandwiches**, and of the linemen who travelled under a yard in a whole play **99% were
+        # being doubled**. Reported from the viewer (owner, 2026-09-19): *"some d lineman still
+        # seem tentative, some dont seem to move at all on some plays."*
+        #
+        # ⚠️ IF THERE IS NO MAN HE CAN HELP ON FROM THE RIGHT SIDE HE TAKES NOBODY, and that is
+        # not a wasted blocker: `RunBlock.target` sends an unengaged man to `unclaimedThreat`,
+        # which is him climbing to the second level -- the other real job for a spare.
         for b in spare:
             if b.engagedWith is not None:
                 continue
-            near = min(rushers, key=lambda d: _field.distance(b.pos, d.pos))
+            sameSide = []
+            for d in rushers:
+                held = [o for o in self.actors.values()
+                        if o.side == OFFENSE and o.engagedWith == d.slot]
+                if not held:
+                    continue
+                if all((o.y > d.y) == (b.y > d.y) for o in held):
+                    sameSide.append(d)
+            if not sameSide:
+                continue
+            near = min(sameSide, key=lambda d: _field.distance(b.pos, d.pos))
             if _field.distance(b.pos, near.pos) <= ENGAGE_RADIUS * 4.0:
                 b.engagedWith = near.slot
                 b.engagedTicks = r.engagedTicks = 0
