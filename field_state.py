@@ -5735,23 +5735,42 @@ DEFENSE_ALIGNMENT = {
     # linemen at -3.5, -1.2, 1.2, 3.5 -- so the front is aligned IN the interior gaps by
     # construction". That was true of the FOUR-man front; the five-man head-up front broke it
     # in 2026-09-08 and the comment was left describing a front that no longer existed.
-    # ⚠️ FIVE MEN IN SIX GAPS CANNOT BE BALANCED, and this front is the compromise: four in
-    # gaps and a nose head-up on the centre. Measured, the nose is the one lineman with no
-    # forward velocity (dl1 +1.38, dl2 +1.24, **dl3 -0.03**, dl4 +0.64, dl5 +1.46) -- reported
-    # from the viewer as *"the center of the defensive line doesnt seem to move forward at all"*.
+    # ⚠️ FOUR DOWN LINEMEN, EACH IN AN INTERIOR GAP (owner, 2026-09-18: *"what if we went back
+    # to 4 down lineman in the gaps instead of 5? defenses typically have 4 at most anyway"*).
+    # Four men and four interior gaps is BALANCED and symmetric with nobody left over, which
+    # five never was: five in six gaps forced one man head-up on the centre, and measured he was
+    # the only lineman with no forward velocity at all (+1.40, +1.25, **-0.03**, +0.61).
     #
-    # ⚠️ `shiftedFront` AND `frontShiftRead` ABOVE ARE THE ANSWER AND ARE DELIBERATELY NOT WIRED
-    # YET (owner, 2026-09-18: *"the d-line does usually line up offset from the offensive line,
-    # so all 5 can just shift over so they're all in a gap"*, and *"the direction that they shift
-    # can be a coach play call"*). They are built and measured; what is missing is the PASS side.
-    # Wiring the slant into `assignRunObjectives` alone leaves the pass with a statically slanted
-    # front and took sacks to 13.56% against a 7.0 target. The call has to be made for both
-    # phases, once, before the snap -- not inside the run's own assignment.
+    # ⚠️ IT IS ALSO WHAT THE `GAPS` COMMENT DESCRIBED BEFORE 2026-09-08, when the front was four
+    # at -3.5, -1.2, +1.2, +3.5. The five-man front was added to fix a MAN COUNT (the offence
+    # fields ten and the defence fielded nine); the man is kept, he is simply not a lineman.
+    #
+    # ⚠️ MEASURED, IT MOVES BOTH PHASES TOWARD REAL AT ONCE, which nothing else on this branch
+    # has done: run ypc **6.30 -> 4.14** against a real 4.26 with every lineman now carrying
+    # forward velocity (+1.43, +1.62, +1.43, +0.56), and on the pass sack 10.28% -> **8.48%**
+    # (target 7.0), pressure 22.80% -> **29.72%** (35.0), completion 61.38% -> **64.47%** (65.0)
+    # and interceptions 3.00% -> **2.32%** (2.3).
+    #
+    # ⚠️ THE SHAPE IS THE COST AND IT IS NOT SMALL: stuffs 30.3% -> 37.7% against a real 18%,
+    # p50 0.7 -> 0.2, the 4-6 band 7.9% -> 4.8%. Four men who can all penetrate beat four who can
+    # plus one who cannot, so the front is now too effective rather than too passive. ⚠️ The
+    # counter is a BLOCKING SCHEME, which is the owner's own next item: five blockers against
+    # four linemen leaves a spare, and `_pairTheLine` simply leaves him unpaired instead of
+    # doubling or climbing.
     'dl1': (LINE_DEPTH, GAPS['C-left']),
     'dl2': (LINE_DEPTH, GAPS['B-left']),
-    'dl3': (LINE_DEPTH, 0.0),
-    'dl4': (LINE_DEPTH, GAPS['B-right']),
-    'dl5': (LINE_DEPTH, GAPS['C-right']),
+    'dl3': (LINE_DEPTH, GAPS['B-right']),
+    'dl4': (LINE_DEPTH, GAPS['C-right']),
+    # ⚠️ THE FIFTH MAN COMES OFF THE BALL RATHER THAN BEING DELETED. He was added in 2026-09-08
+    # to fix a man count (the offence fields ten and the defence fielded nine) and that count
+    # still has to hold; he is simply not a lineman. `onTheLine` is computed from alignment
+    # depth, so standing here gives him a second-level job on a run by itself.
+    # ⚠️ HE KEEPS THE SLOT NAME, and that is deliberate rather than untidy -- `initiative.resolve`
+    # maps the pass rush onto these slots, so renaming him out of `DEFENSE_LINE` silently removed
+    # a rusher and took sacks 8.48% -> 3.28%. ⚠️ The cost is that he also keeps
+    # `SIMPLE_REACTION_SHARE`'s fast get-off, which belongs to a man keying the body in front of
+    # him and not to one reading a play from depth. Small, and named so it is not forgotten.
+    'dl5': (4.5, -2.0),          # off the ball, beside the linebacker
 }
 
 
@@ -5806,6 +5825,13 @@ BASE_FRONT = Formation('base', dict(DEFENSE_ALIGNMENT))
 
 # Nameless by design — used to keep them out of anything that reports on players.
 OFFENSE_LINE = ('ol1', 'ol2', 'ol3', 'ol4', 'ol5')
+# ⚠️ FIVE SLOTS, FOUR OF THEM ON THE BALL. `dl5` aligns at second-level depth (see
+# `DEFENSE_ALIGNMENT`) and `onTheLine` is computed from that depth, so he takes a second-level
+# job on a run while staying in every downstream list -- the rush pool, the anonymity, the
+# get-off. ⚠️ SHRINKING THIS TUPLE INSTEAD TOOK A MAN OUT OF THE PASS RUSH: `initiative.resolve`
+# maps its own rushers onto these slots, so a four-slot line dropped a rusher and sacks fell
+# **8.48% -> 3.28%** against a 7.0 target. Where he ALIGNS and whether he RUSHES are different
+# questions; this tuple answers the second.
 DEFENSE_LINE = ('dl1', 'dl2', 'dl3', 'dl4', 'dl5')
 ANONYMOUS = frozenset(OFFENSE_LINE + DEFENSE_LINE)
 

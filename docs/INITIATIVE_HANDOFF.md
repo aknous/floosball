@@ -5158,3 +5158,51 @@ pass plays on a statically slanted front and took **sacks to 13.56% against a 7.
 call has to be made once, pre-snap, for BOTH phases — a defensive formation chosen before the play
 is known, which is what a real slant is. Doing it inside the run's own assignment is the same
 mistake as a run-only fix to a two-phase model. **Wire it at the call, not at the assignment.**
+
+---
+
+## 51. FOUR DOWN LINEMEN, EACH IN A GAP — AND BOTH PHASES MOVE TOWARD REAL AT ONCE
+
+⚠️ **OWNER, 2026-09-18**: *"what if we went back to 4 down lineman in the gaps instead of 5?
+defenses typically have 4 at most anyway."*
+
+It solves the arithmetic rather than working around it. **Five men in six gaps cannot be balanced**
+— §49 put four in gaps and left a nose head-up on the centre, and measured he was the only lineman
+with no forward velocity at all. **Four men and four interior gaps is balanced, symmetric and has
+nobody left over.** It is also exactly what the `GAPS` comment described before 2026-09-08.
+
+The fifth man is not deleted — he was added to fix a man count (the offence fields ten) and that
+count still has to hold. He aligns at second-level depth, and `onTheLine` is computed from depth,
+so he takes a second-level job on a run by himself.
+
+| | five (nose head-up) | **four in gaps** | real / target |
+|---|---|---|---|
+| **run ypc** | 6.30 | **4.66** | **4.26** |
+| forward velocity, the front | +1.40, +1.25, **−0.03**, +0.61 | **+1.43, +1.62, +1.43, +0.56** | — |
+| **pass sack %** | 10.28 | **8.48** | **7.0** |
+| **pass pressure %** | 22.80 | **29.72** | **35.0** |
+| **pass completion %** | 61.38 | **64.47** | **65.0** |
+| **pass INT %** | 3.00 | **2.32** | **2.3** |
+| run stuffs | 30.3% | 36.0% | 18.0% |
+| run p50 | 0.7 | 0.25 | 3.0 |
+| run 4-6 band | 7.9% | 5.0% | 17.0% |
+
+⚠️ **ALL FOUR PASS NUMBERS MOVE TOWARD TARGET AND THE RUN MEAN LANDS**, which nothing else on
+this branch has done in one change. ⚠️ **The run SHAPE is the cost and it is not small** — stuffs
+36% against 18%, p50 0.25 against 3.0. Four men who can all penetrate beat four who can plus one
+who cannot, so the front is now too effective rather than too passive.
+
+⚠️ **THE COUNTER IS A BLOCKING SCHEME, WHICH IS THE OWNER'S OWN NEXT ITEM.** Five blockers against
+four linemen leaves a SPARE, and `_pairTheLine` leaves him unpaired rather than doubling or
+climbing. A double team is the specific answer to "the front penetrates too easily", and it does
+not exist.
+
+### ⚠️ TWO TRAPS IN THE WIRING, BOTH HIT
+
+1. **Renaming him out of `DEFENSE_LINE` removed a pass rusher.** `initiative.resolve` maps the
+   pass rush onto those slots, so a four-slot line silently dropped a man and sacks fell **8.48%
+   → 3.28%** against a 7.0 target. He keeps the slot name; **where he ALIGNS and whether he
+   RUSHES are different questions** and that tuple answers the second.
+2. ⚠️ **He therefore also keeps `SIMPLE_REACTION_SHARE`'s fast get-off**, which belongs to a man
+   keying the body a yard in front of him and not to one reading a play from depth. Small, and
+   named so it is not forgotten.
