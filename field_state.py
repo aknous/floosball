@@ -4566,9 +4566,14 @@ def electMove(carrier, defender, rng):
 # win and a run-blocking failure.
 #
 # ⚠️ AND THE GAPS ARE WHERE THE LINEMEN ARE NOT. The offense aligns at y = -4.5, -2.2, 0,
-# 2.2, 4.5 and the four down linemen at -3.5, -1.2, 1.2, 3.5 -- so the front is aligned IN
-# the interior gaps by construction, and the free ground is outside the tackles. That is a
-# real four-man front and the run model does not have to invent one; it only has to read it.
+# 2.2, 4.5, so the free ground is between them and outside the tackles.
+#
+# ⚠️ THIS COMMENT DESCRIBED A FRONT THAT STOPPED EXISTING IN 2026-09-08 AND WAS RIGHT ANYWAY.
+# It read "the four down linemen at -3.5, -1.2, 1.2, 3.5 -- so the front is aligned IN the
+# interior gaps by construction". The five-man head-up front replaced that and put every
+# lineman on a BLOCKER instead of in a gap, so nobody started in the gap he was assigned to and
+# every one of them opened the play running sideways. `DEFENSE_ALIGNMENT` is built from these
+# gap centres now, so the claim is true again and cannot go stale: the alignment IS the gap.
 GAPS = {
     'D-left':  -7.5,
     'C-left':  -3.35,
@@ -5658,11 +5663,38 @@ DEFENSE_ALIGNMENT = {
     'cb1': (6.0, -18.0),
     'cb2': (6.0, 16.0),
     's':   (12.0, 0.0),
-    'dl1': (LINE_DEPTH, -4.5),
-    'dl2': (LINE_DEPTH, -2.2),
+    # ⚠️ ALIGNED IN THE GAPS THEY ARE RESPONSIBLE FOR, NOT HEAD-UP ON THE BLOCKERS. A down
+    # lineman's job is a GAP (`FillGap`), and the front used to align at the blockers' own
+    # y (-4.5, -2.2, 0, +2.2, +4.5) while the gaps sit at +/-1.10, +/-3.35, +/-7.5 -- so
+    # NOBODY started in the gap he was assigned to, and every lineman's first move was
+    # SIDEWAYS to reach it while the blocker charged him. Measured: 100% of down linemen want
+    # `gap`, and their aiming point was **2.11 yards off their own lane**.
+    #
+    # ⚠️ REPORTED FROM THE VIEWER (owner, 2026-09-18): *"the defensive line just seems to be
+    # getting pushed around too easily. and they are still just waiting for the o-lineman to
+    # come meet them. there's no clash in the space between them... most of them still kind of
+    # hover where they started."* They were not hovering, they were sliding: measured, forward
+    # velocity +0.11/-0.11/+0.02 over the first three ticks against a lateral 1.11/2.07/2.13.
+    #
+    # ⚠️ AND IT RESTORES THE DEFENSIVE WIN CONDITION THAT NOTHING ELSE COULD. §46 tried three
+    # physical escapes from a block (a positional shed, real hands, a shoulder to work) and all
+    # three measured inert; stuffs sat at 0.2-2.1% against a real 18%. Aligning the front in its
+    # gaps takes forward velocity to **-0.83/-1.29/-0.60** and stuffs to **31%**, with no change
+    # to the physics at all. The front could not win because it was never pointed at anything.
+    #
+    # ⚠️ IT NOW OVERSHOOTS -- 31% against a real 18%, p50 0.7 against 3.0 -- which is the same
+    # magnitude of wrongness as before in the opposite direction, and is a calibration question
+    # rather than a structural one. Both sides finally have a working mechanism.
+    #
+    # ⚠️ AND THE STALE COMMENT AT `GAPS` WAS RIGHT ALL ALONG: it still reads "the four down
+    # linemen at -3.5, -1.2, 1.2, 3.5 -- so the front is aligned IN the interior gaps by
+    # construction". That was true of the FOUR-man front; the five-man head-up front broke it
+    # in 2026-09-08 and the comment was left describing a front that no longer existed.
+    'dl1': (LINE_DEPTH, GAPS['C-left']),
+    'dl2': (LINE_DEPTH, GAPS['B-left']),
     'dl3': (LINE_DEPTH, 0.0),
-    'dl4': (LINE_DEPTH, 2.2),
-    'dl5': (LINE_DEPTH, 4.5),
+    'dl4': (LINE_DEPTH, GAPS['B-right']),
+    'dl5': (LINE_DEPTH, GAPS['C-right']),
 }
 
 

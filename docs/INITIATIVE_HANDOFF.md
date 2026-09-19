@@ -4996,3 +4996,66 @@ point.
 ⚠️ **IT FIXES THE LOOK AND NOT THE OUTCOME.** He gets off the ball, he stops drifting backwards,
 and he is still driven the moment the block lands. §46's defensive win condition remains the
 gating item and this is not it.
+
+---
+
+## 49. THE FRONT WAS NEVER POINTED AT ANYTHING — AND THAT IS THE DEFENSIVE WIN CONDITION
+
+⚠️ **OWNER, FROM THE VIEWER**: *"the defensive line just seems to be getting pushed around too
+easily. and they are still just waiting for the o-lineman to come meet them. there's no clash in
+the space between them. some d-lineman will move toward the LOS, but most of them still kind of
+hover where they started."*
+
+### They were not hovering. They were running SIDEWAYS.
+
+Per slice, the front's velocity: forward **+0.11 / −0.11 / +0.02** over the first three ticks
+against a lateral **1.11 / 2.07 / 2.13**. All of the motion was across, none of it was at the
+line. And 100% of down linemen want `gap` — with **their aiming point 2.11 yards off their own
+lane**.
+
+⚠️ **BECAUSE THE FRONT ALIGNED HEAD-UP ON THE BLOCKERS AND WAS ASSIGNED TO GAPS.** A down
+lineman's job is a GAP; the five aligned at the blockers' own y (−4.5, −2.2, 0, +2.2, +4.5) while
+the gaps sit at ±1.10, ±3.35, ±7.5. **Nobody started in the gap he was responsible for**, so every
+one of them opened the play travelling laterally to reach it while a blocker charged him.
+
+### ⚠️ AND IT IS THE DEFENSIVE WIN CONDITION §46 COULD NOT FIND
+
+§46 tried three physical escapes from a block — a positional shed, real hands, a shoulder to work
+— and **all three measured inert**, with stuffs stuck at 0.2-2.1% against a real 18%. The answer
+was not in the physics:
+
+| | head-up | **in-gap** |
+|---|---|---|
+| forward velocity, ticks 1-3 | +0.11, −0.11, +0.02 | **−0.83, −1.29, −0.60** |
+| **run stuffs** | 2.1% | **31.2%** |
+| line's share of tackles | 33.8% | 55.3% |
+| **pass sack %** | 1.97 | **10.32** (target 7.0) |
+| pass pressure % | 15.30 | **22.60** (target 35.0) |
+| **sack % by rusher quality** | flat | **6.26 / 10.27 / 14.42** |
+
+⚠️ **THE FRONT COULD NOT WIN BECAUSE IT WAS NEVER POINTED AT ANYTHING.** No change to the contact
+law, the shed, the hands or the block was needed; the men were simply aimed sideways. ⚠️ **And
+that rusher tercile is the sharpest discrimination this branch has produced** — the pass rush had
+the same defect, rushers head-up on blockers with nowhere to go but around.
+
+⚠️ **BOTH PHASES NOW OVERSHOOT** — stuffs 31% against 18%, p50 0.7 against 3.0, sacks 10.3 against
+7.0 — which is the same magnitude of wrongness as before in the opposite direction, and is
+calibration rather than structure. **For the first time on this branch both sides have a working
+mechanism.**
+
+⚠️ **THE STALE COMMENT WAS RIGHT ALL ALONG.** `GAPS` still carried *"the four down linemen at
+−3.5, −1.2, 1.2, 3.5 -- so the front is aligned IN the interior gaps by construction"*. True of
+the FOUR-man front; the five-man head-up front replaced it on 2026-09-08 and the comment was left
+describing a front that no longer existed. `DEFENSE_ALIGNMENT` is now built FROM the gap centres,
+so the claim cannot go stale again: the alignment IS the gap.
+
+### Also found here, and not fixed
+
+⚠️ **`_driveTheBlocks` TELEPORTS BODIES.** It writes `d.x += v[0] * mag` directly — no force, no
+mass, no contact test — for any pair where `engagedWith` is set, and engagement forms at **4.8
+yards**, so a blocker two yards away and touching nobody moves that defender by fiat every round.
+The amount is a rating difference plus a dice roll. Deleting it measures nearly inert now (ypc
+6.0 → 6.6), so it is a cleanliness item rather than a behaviour one — but it is the last
+unconverted mechanism and holds the final four dials. ⚠️ And the front is marked **engaged from
+the first slice with nobody's hands on it for a full second**, which is §44's assignment-versus-
+contact gap showing up where it does the most visible damage.
