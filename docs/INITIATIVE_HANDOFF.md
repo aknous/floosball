@@ -4905,3 +4905,66 @@ the pass wants it near the quarterback.** Real football puts them in the same pl
 else is wrong — most likely that the rush's sack window is too tight, given pressure survives the
 move and conversion does not. **Owner call, and it should not be settled by splitting the
 difference.**
+
+---
+
+## 48. THE BLOCKER GOES AND MEETS HIM — LANDED. AND THE CARRIER RUNS AT A THIRD OF HIS STRIDE.
+
+⚠️ **OWNER, FROM THE VIEWER, AFTER THE SPACE WAS ADDED**: *"it takes 6 ticks before any of the
+defenders are even engaged in blocks. they arent attacking defenders off the ball, they seem to
+just be hovering near them and slowly retreating. the lineman in the left just slides laterally
+leaving the defender lined up in front of them free to the backfield."* And separately: *"the
+runner on a run up the middle doesnt hit the LOS until 1.5s after the snap."*
+
+### The set aimed at his OWN depth, so he never advanced. Landed: he goes and meets him.
+
+The set branch returned `(a.x, dy + leverage)` — **his own x** — so a blocker did not move forward
+at all before contact, and the shade then walked him sideways off his man. ⚠️ **Widening the
+neutral zone made it plainer rather than better**: it bought him a whole extra round of sliding
+before he reached anybody, which is exactly what the owner watched. He now approaches at his MAN'S
+depth, with the shade only choosing a shoulder, and drives from the hole through him.
+
+| | set (was) | **meet & drive** |
+|---|---|---|
+| first contact | 1.50s | **0.75s** |
+| the line's x, ticks 1-4 | +0.21, +0.16, −0.26, −0.63 | **+0.55, +1.05, +1.47, +2.26** |
+| **movement the block generates** | **−0.41** | **+0.42** |
+| run p50 | 1.6 | 2.5 |
+| line's share of tackles | 46.3% | 32.9% |
+| **stuffs** | 21.8% | **0.2%** |
+| ypc | 5.66 | 6.55 |
+
+⚠️ **IT IS THE FIRST TIME ON THIS BRANCH A RUN BLOCK HAS DRIVEN ANYBODY**, and it is NOT shippable
+alone: once blockers block, the front has no way to win a rep, and §46 measured three candidate
+escapes all inert. **It is landed because what it replaces is a VISIBLY wrong objective, and
+keeping a wrong objective for a closer stuff rate is the fitting this branch exists to stop.** The
+defensive win condition is the next piece and the two ship together.
+
+### ⚠️ AND THE SECOND HALF OF THE REPORT IS A SEPARATE, LARGER FAULT: TRAFFIC EATS TWO THIRDS OF HIM
+
+The carrier crosses the line at **1.75s** (real 1.3-1.8, so the TIME is at the slow end of real and
+is not the story). What is the story is his speed:
+
+| time | share of his own top speed |
+|---|---|
+| 0.75s | 29% |
+| 1.50s | 60% |
+| **2.25s** | **23%** |
+| 3.00s | 33% |
+| 4.50s | 91% |
+
+He builds to 60%, **collapses to 23% as he reaches the line**, and only recovers once he is past
+everything. Real backs cross at 80-90%.
+
+⚠️ **MEASURED: `dragOn` LEAVES HIM 0.33 OF HIS STRIDE AT THE MEDIAN, ON 100% OF HIS STEPS**, p50
+and p90 both 0.33 — pinned near the bottom for the whole play, against a `DRAG_FLOOR` of 0.15. His
+own aiming cap binds on 36% of steps and a `pace` deadline on 27%, so drag is the dominant term by
+a distance.
+
+⚠️ **AND HE IS CARRYING TWO TRAFFIC MODELS AT ONCE** — `dragOn` (bodies in his path, floor
+`DRAG_FLOOR` 0.15) and `trafficFraction` (lane clearance, floor `TRAFFIC_SLOWEST` 0.456). §23
+already named this: *"Keep `dragOn` alive for the carrier alone and it is two models on one job,
+and it measures worse than either."* It is still true, it is unfixed, and it is most of why the
+whole run game reads slow. ⚠️ **Do not simply delete his drag** — §23 measured that too, and with
+nothing obstructing him he runs a crowded box untouched (stuffs 8.6-11.2%). The job is to have
+ONE model of traffic, not none.

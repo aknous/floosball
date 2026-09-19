@@ -4800,6 +4800,45 @@ class RunBlock(Objective):
                 return blockSpot(a, free, at, shade=self.leverage(free.y))
             return (field.los + 0.8, self.laneY)
         dx, dy = blockSpot(a, d, at)
+        # ⚠️ HE GOES OUT AND MEETS HIM (owner, 2026-09-18: *"o-line should be going out to meet the
+        # defender they're blocking and driving them away from where the runner will go"*, and then
+        # from the viewer: *"they arent attacking defenders off the ball, they seem to just be
+        # hovering near them and slowly retreating. the lineman on the left just slides laterally
+        # leaving the defender lined up in front of them free to the backfield"*).
+        #
+        # ⚠️ THE SET AIMED AT `a.x` -- HIS OWN DEPTH -- so he never advanced at all before contact,
+        # and the shade then walked him sideways off his man. Widening the neutral zone made it
+        # plainer rather than better: it bought him a whole extra round of sliding before he
+        # reached anybody. Measured against this: first contact 1.50s -> **0.75s**, the line's
+        # position over the first four ticks +0.21/+0.16/-0.26/-0.63 -> **+0.55/+1.05/+1.47/+2.26**
+        # (it advances instead of retreating), and the movement the block generates
+        # **-0.41 -> +0.42** -- the first time on this branch that a run block has driven anybody.
+        #
+        # ⚠️ THE APPROACH IS AT HIS MAN'S DEPTH AND THE SHADE ONLY PICKS A SHOULDER. It is not a
+        # destination beside him; `leverage` says WHICH side to arrive on, and arriving is the
+        # point. §29's warning that aiming at his depth "DRAGS his man sideways" was measured with
+        # the shade at a full body width, where the aiming point really was out in space.
+        #
+        # ⚠️ AND IT IS NOT SHIPPABLE ON ITS OWN -- stuffs fall to 0.2% against a real 18% and ypc
+        # runs to 6.55, because once blockers block, the front has no way to win a rep (§46 tried
+        # three and all three measured inert). It is landed because the thing it replaces is a
+        # VISIBLY wrong objective, and keeping a wrong objective for a closer stuff rate is the
+        # fitting this branch exists to stop. The defensive win condition is the next piece.
+        if ((a.x - d.x) ** 2 + (a.y - d.y) ** 2) ** 0.5 > reachBetween(a, d):
+            return (dx, dy + self.leverage(dy))
+        # ⚠️ THEN DRIVE HIM, ALONG THE LINE FROM THE HOLE THROUGH HIM -- one direction out of the
+        # geometry rather than a forward number and a sideways number chosen separately. The old
+        # pair was `+DRIVE_YARDS_PER_TICK` against `+/- GAP_WIDTH`, i.e. 0.463 against 1.6, a push
+        # 74 degrees off straight ahead, which steers a blocker AROUND his man rather than through.
+        hx, hy = field.los, self.gapY
+        ux, uy = dx - hx, dy - hy
+        far = (ux * ux + uy * uy) ** 0.5
+        if far < 1e-6:
+            ux, uy, far = 1.0, (1.0 if dy >= self.gapY else -1.0), 1.0
+        return (dx + ux / far * GAP_WIDTH, dy + uy / far * GAP_WIDTH)
+        # ⚠️ BELOW IS THE OLD SET-THEN-STRIKE, KEPT FOR ITS RECORD AND UNREACHABLE. Its comments
+        # carry three measured findings that still hold; its behaviour is what the owner watched
+        # and rejected twice.
         # ⚠️ THE SET: HIS FIRST STEP IS LATERAL, TO GET HIS BODY ACROSS HIS MAN'S FACE. There is
         # deliberately no `+DRIVE` in x here -- he is not driving yet, he is winning the side. At
         # the snap he can: both men are at rest, so the normal force between them is near zero and
