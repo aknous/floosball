@@ -5059,3 +5059,63 @@ The amount is a rating difference plus a dice roll. Deleting it measures nearly 
 unconverted mechanism and holds the final four dials. ⚠️ And the front is marked **engaged from
 the first slice with nobody's hands on it for a full second**, which is §44's assignment-versus-
 contact gap showing up where it does the most visible damage.
+
+---
+
+## 50. WHAT IS LEFT IS AN UNOPTIMISED OFFENCE — OWNER DIRECTION, AND ONE SCHEME IDEA ALREADY REFUTED
+
+⚠️ **OWNER, 2026-09-18, after the front was aligned in its gaps**: *"the shape and physics of what
+we have now is better and looks like real players behaving mostly right... what this mostly looks
+like now is an unoptimized offense. o-lineman are trying to block defenders who are moving away
+from them, so they're never able to contain them. this just calls for blocking schemes and
+changing who is assigned to who depending on the direction of the run. also, the running back and
+tight end can be in different positions. sometimes the TE can be lined up on the line on the side
+the run is going to help seal off the end, sometimes the TE can be in the backfield to be a lead
+blocker."*
+
+Measured, the observation holds: **a blocker's man is travelling away from him on 91% of ticks**,
+and the lateral separation between a blocker and his assigned man is **1.00 yard**.
+
+### ⚠️ BUT "MOVING AWAY" IS NOT A USABLE METRIC, AND THE OBVIOUS SCHEME IS REFUTED
+
+`_pairTheLine` sorts both sides by `y` and zips them — *block the man in your lane* — which is not
+a scheme at all. The obvious replacement is to pair by **threat to the hole**: the blocker nearest
+the gap takes the defender nearest the gap. Measured over 1,200 carries a side:
+
+| | lane order (shipped) | nearest-the-hole |
+|---|---|---|
+| stuffs | 31.3% | **35.0%** |
+| p50 | 0.75 | **0.5** |
+| 4-6 band | 7.2% | 5.4% |
+| line's share of tackles | 55.1% | **65.2%** |
+| his man is moving away | 91% | **91%** |
+
+⚠️ **It is worse on every measure**, because it stacks blockers around the hole and frees the
+backside. ⚠️ **And the 91% does not move at all**, which retires the metric: every defender is
+flowing to the ball, so from *somebody's* point of view he is always leaving. The question is not
+whether his man is moving away, it is **whether the blocker ends up between that man and the
+ball** — which is a leverage question, not a pairing one.
+
+### What a real scheme needs, none of which exists
+
+1. **Play-side and backside are different jobs.** Play-side linemen reach or down block — get
+   across the defender's face to the ball side. Backside linemen cut off pursuit. Today every
+   lineman does the same thing.
+2. **The assignment is a GAP, not a man** — each blocker is responsible for a gap relative to the
+   call, and takes whoever shows in it. That is how a defender who slants away stops being
+   "his man" at all.
+3. **Formation variety.** `I_FORM` puts the tight end at `(-LEAD_BACK_DEPTH, 0.0)` on EVERY run,
+   so he is always a backfield lead blocker. The owner wants him on the line, play-side, to seal
+   the edge on some calls — which is also the fix for the edge asymmetry §(gap measurement)
+   found, where the D-right gap has no defender within eight yards.
+4. **Somebody pulls.** No lineman ever leaves his lane to lead through the hole.
+
+### ⚠️ AND THE NOSE IS A SEPARATE, SMALLER THING
+
+Owner: *"the center of the defensive line doesnt seem to move forward at all."* Correct — measured
+forward velocity by lineman: dl1 **+1.38**, dl2 **+1.24**, dl3 **−0.03**, dl4 +0.64, dl5 **+1.46**.
+⚠️ He is the one man NOT aligned in a gap (y = 0.0, head-up on the centre) and therefore the one
+man squarely covered by a blocker. That is real football — a 0-technique nose is covered and
+two-gaps — but a nose who contributes nothing is not, and `GAPS` has no A gap for him to be
+assigned to. **Either give him a gap or give him a two-gap job; do not leave him aimed at
+nothing.**
