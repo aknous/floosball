@@ -61,7 +61,10 @@ def runs():
                                   a['engagedWith'] or '', a['job'] or '',
                                   a.get('catchR', 0), a.get('deflectR', 0),
                                   a.get('vx', 0), a.get('vy', 0),
-                                  a.get('heldBy') or '', a.get('handsOn') or '']
+                                  a.get('heldBy') or '', a.get('handsOn') or '',
+                                  (a.get('aim') or [None, None])[0],
+                                  (a.get('aim') or [None, None])[1],
+                                  a.get('phase') or '']
                               for s, a in f['actors'].items()}}
                        for f in p['frames']],
         })
@@ -101,7 +104,8 @@ def runs():
                                   a['engagedWith'] or '', a['job'] or '',
                                   a.get('catchR', 0), a.get('deflectR', 0),
                                   a.get('vx', 0), a.get('vy', 0),
-                                  a.get('heldBy') or '', a.get('handsOn') or '']
+                                  a.get('heldBy') or '', a.get('handsOn') or '',
+                                  None, None, '']
                               for s, a in f['actors'].items()}}
                        for f in p['frames']],
         })

@@ -126,13 +126,39 @@ def captureRunRecorded(name, offense, defense, gap, seed=3, concept='inside'):
     # draws only the first shows a front that is fully blocked; drawing both shows the gap.
     def _perActor(fn):
         return lambda f: {s: fn(a) for s, a in f.actors.items()}
+
+    def _intentOf(a):
+        o = getattr(a, 'objective', None)
+        if o is None or not hasattr(o, 'intent'):
+            return ''
+        try:
+            return o.intent(a, _fieldRef[0]) or ''
+        except Exception:
+            return ''
+    _fieldRef = [None]
     rec = Recorder(hz=fs.MOVEMENT_SUBSTEPS / F.ROUND_SECONDS, probes={
+        '_bind': lambda f: _fieldRef.__setitem__(0, f),
         'lane': lambda f: round(fs.laneClearance(f, f.get('rb'), f.get('rb').y), 2)
                           if f.get('rb') else None,
         'stride': lambda f: round(fs.trafficFraction(f, f.get('rb')), 3) if f.get('rb') else None,
         'eng': _perActor(lambda a: getattr(a, 'engagedWith', None) or ''),
         'arms': _perActor(lambda a: getattr(a, 'armsOn', '') or ''),
         'job': _perActor(lambda a: type(a.objective).__name__ if a.objective else ''),
+        # ⚠️ WHERE HE IS TRYING TO GO, WHICH IS THE THING POSITIONS CANNOT SHOW. Every defect
+        # found on this page in 2026-09 was an INTENT defect and none of them was visible from
+        # the bodies: the set aimed a full body-width to the SIDE of the man so the blocker
+        # parked exactly on the contact boundary; the strike aims `+/- GAP_WIDTH` (1.6 yards)
+        # wide, so a drive block steers AROUND its man; and the second level's first movement
+        # after the snap is BACKWARD. Drawn, each of those reads at a glance.
+        #
+        # ⚠️ `heldTarget` IS THE DECIDED POINT, NOT A RECOMPUTATION. He holds it between
+        # decisions -- that is what a reaction time IS -- so asking the objective again here
+        # would draw an intent he has not formed yet and hide the staleness that the whole
+        # `Picture` layer exists to model.
+        'aim': _perActor(lambda a: ([round(a.heldTarget[0], 2), round(a.heldTarget[1], 2)]
+                                    if getattr(a, 'heldTarget', None) else None)),
+        # what he is DOING, in his own words -- 'set' and 'drive' are the two halves of a block
+        'phase': _perActor(lambda a: _intentOf(a)),
         # ⚠️ HIS SPEED, BECAUSE A CARRY THAT DIES AT THE LINE AND ONE THAT IS NEVER GOING
         # ANYWHERE LOOK IDENTICAL IN POSITION. §32 found the handoff was costing 57% of it.
         'rbv': lambda f: (round((f.get('rb').vxs ** 2 + f.get('rb').vys ** 2) ** 0.5, 2)
@@ -157,13 +183,25 @@ def captureRunRecorded(name, offense, defense, gap, seed=3, concept='inside'):
             'lane': at('lane', i), 'stride': at('stride', i), 'rbv': at('rbv', i),
             'events': byFrame.get(i, []),
             'actors': {s: {'x': round(x - los, 2), 'y': round(y, 2),
+                           # ⚠️ SHIFTED INTO THE SAME FRAME AS THE BODIES. `heldTarget` is a
+                           # WORLD point while every actor here is drawn relative to the line of
+                           # scrimmage, so an unshifted aim shows up a full `los` downfield --
+                           # which on a mid-field snap is off the drawing entirely.
+                           'aim': (lambda v: [round(v[0] - los, 2), v[1]] if v else None)(
+                               (at('aim', i) or {}).get(s)),
+                           'phase': ((at('phase', i) or {}).get(s) or None),
                            'side': 'off' if s in fs.OFFENSE_ALIGNMENT else 'def',
                            'job': job.get(s) or None, 'assignment': None,
                            'engagedWith': eng.get(s) or None,
                            # whose hands are on HIM -- the contact, read from the other side
                            'handsOn': arms.get(s) or None,
+                           # ⚠️ AN OPPONENT'S HANDS. A team-mate brushing past is not blocking
+                           # you -- measured, this reported a tackle being "held by te" when the
+                           # tight end's hands were on his own left guard.
                            'heldBy': next((o for o, t in arms.items()
-                                           if t == s and o != s), None),
+                                           if t == s and o != s
+                                           and (o in fs.OFFENSE_ALIGNMENT)
+                                               != (s in fs.OFFENSE_ALIGNMENT)), None),
                            'anon': s in fs.ANONYMOUS, 'hasBall': s == 'rb'}
                        for s, (x, y) in row.items()},
         })

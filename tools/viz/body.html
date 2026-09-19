@@ -5,7 +5,9 @@
   <p class="sub">Every carry the model produces, drawn one turn at a time. Downfield is up.
   The amber band is the lane the back is reading. A <b>solid</b> hairline between two men is a
   block with hands actually on somebody; a <b>dashed</b> one is an assignment with nobody
-  touching. Press <b>Play</b>, or use the arrow keys.</p>
+  touching. The small ring on a leash is <b>where that man is trying to get to</b> &mdash; which
+  is the thing positions cannot show, and where every fault found on this page has turned out to
+  live. Press <b>Play</b>, or use the arrow keys.</p>
 </header>
 
 <div class="cols">
@@ -18,6 +20,8 @@
       <label class="tog"><input type="checkbox" id="togArc" checked> ball path</label>
       <label class="tog"><input type="checkbox" id="togReach"> reach volumes</label>
       <label class="tog"><input type="checkbox" id="togVec"> vectors</label>
+      <label class="tog"><input type="checkbox" id="togAim" checked> where he is aiming</label>
+      <label class="tog"><input type="checkbox" id="togAimAll"> defenders too</label>
     </div>
     <div class="legend">
       <span><i style="background:var(--amber)"></i>ball carrier</span>
@@ -29,6 +33,7 @@
       <span style="color:var(--clay)">&#8231;&#8231; assignment only</span>
       <span>&mdash; velocity (1s of travel)</span>
       <span style="color:var(--amber)">&#8231;&#8231; acceleration</span>
+      <span>&#9702; where he is aiming</span>
     </div>
     <div class="result" id="result"></div>
   </div>

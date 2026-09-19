@@ -48,9 +48,9 @@ let V=windowFor(RUNS[0]), SCALE=1, OX=0, OY=0;
 // 6 and 7 (`catchR`/`deflectR`, near-identical for everybody) and drew every player the same
 // arrow. Named once, here, beside the row that `build.py` emits.
 const A = {X:0, Y:1, SIDE:2, ANON:3, ENG:4, JOB:5, CATCH_R:6, DEFLECT_R:7, VX:8, VY:9,
-           HELD:10, HANDS:11};
+           HELD:10, HANDS:11, AIMX:12, AIMY:13, PHASE:14};
 
-const SHOW = {arc:true, reach:false, vec:false};
+const SHOW = {arc:true, reach:false, vec:false, aim:true, aimAll:false};
 function fitScale(){
   const wYd=V.YMAX-V.YMIN, hYd=V.XMAX-V.XMIN;
   SCALE=Math.min((W-2*PADX)/wYd, (H-2*PADY)/hYd);
@@ -104,6 +104,25 @@ function draw(){
       stroke: touching?'var(--ink3)':'var(--clay)','stroke-width':touching?1.4:1,
       opacity: touching?.8:.35,
       ...(touching?{}:{'stroke-dasharray':'3 3'})}));
+  }
+
+  // ⚠️ WHERE EACH MAN IS TRYING TO GO. Positions cannot show intent, and every defect found on
+  // this page in 2026-09 was an intent defect: the set aimed a full body-width to the SIDE of the
+  // man, so the blocker parked exactly on the contact boundary and defenders walked past
+  // untouched; the strike aims 1.6 yards wide, so a drive block steers AROUND its man; and the
+  // second level's first movement after the snap is BACKWARD. Each reads at a glance once drawn.
+  // ⚠️ UNDER THE BODIES, so a target marker can never hide a player.
+  if(SHOW.aim){
+    for(const [s,a] of Object.entries(fr.a)){
+      const tx=a[A.AIMX], ty=a[A.AIMY];
+      if(tx===null||tx===undefined) continue;
+      if(!SHOW.aimAll && a[A.SIDE]!=='o') continue;
+      const col = a[A.SIDE]==='d' ? 'var(--clay)' : 'var(--bone)';
+      svg.appendChild(mk('line',{x1:sx(a[1]),y1:sy(a[0]),x2:sx(ty),y2:sy(tx),
+        stroke:col,'stroke-width':.8,opacity:.40,'stroke-dasharray':'1 3'}));
+      svg.appendChild(mk('circle',{cx:sx(ty),cy:sy(tx),r:2.2,fill:'none',
+        stroke:col,'stroke-width':1,opacity:.7}));
+    }
   }
 
   const trail=[];
@@ -382,6 +401,8 @@ el('scrub').oninput=e=>{stop();turn=+e.target.value;draw();};
 el('togArc').onchange=e=>{SHOW.arc=e.target.checked;draw();};
 el('togReach').onchange=e=>{SHOW.reach=e.target.checked;draw();};
 el('togVec').onchange=e=>{SHOW.vec=e.target.checked;draw();};
+el('togAim').onchange=e=>{SHOW.aim=e.target.checked;draw();};
+el('togAimAll').onchange=e=>{SHOW.aimAll=e.target.checked;draw();};
 
 addEventListener('keydown',e=>{
   const n=RUNS[cur].frames.length;
