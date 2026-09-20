@@ -5725,19 +5725,26 @@ FRONT_READ_EDGE = 0.5            # how far a read can move the call off a coin f
 
 
 def shiftedFront(sign: int) -> dict:
-    """The five down linemen, each in a gap, shifted toward `sign`.
+    """The four down linemen, each in a gap, slanted toward `sign`.
 
-    ⚠️ FIVE MEN, SIX GAPS -- so a front is five CONSECUTIVE gaps and the only question is which
-    end it gives up. Shifting left abandons the offence's right edge and vice versa, which is
-    what makes the call a real bet rather than a free choice.
+    ⚠️ FOUR MEN, SIX GAPS -- so a front is four CONSECUTIVE gaps and the question is which edge
+    it gives up. Slanting toward the offence's right abandons its left edge and vice versa,
+    which is what makes the call a real bet rather than a free choice.
 
-    ⚠️ `sign == 0` IS NOT BALANCED, IT IS THE LEFT-SHIFTED FRONT. There is no balanced option
-    with an odd number of men and an even number of gaps; pretending otherwise is what put a
-    nose head-up on the centre with no gap to attack.
+    ⚠️ IT USED TO DEAL FIVE, AND WIRING IT WAS SILENTLY ADDING A PASS RUSHER. Written when the
+    front was five down linemen in gaps, it placed `dl5` at `LINE_DEPTH` -- but `dl5` has been
+    an OFF-BALL player since 2026-09-08, and he is the A-gap man the balance rests on. So an
+    earlier attempt to wire this measured sacks at **13.56%** against a 7.0 target, and the
+    cause was never the slant: it was a fifth body walking up onto the line every snap.
+
+    ⚠️ AND AT FOUR MEN `sign == 0` REALLY IS BALANCED, unlike the five-man case this replaces.
+    Six gaps minus four men leaves three windows, and the middle one is symmetric -- it is the
+    base alignment exactly, so a defence that does not slant is byte-identical to one that
+    cannot.
     """
     picks = [GAPS[g] for g in GAP_ORDER]
-    picks = picks[1:] if sign > 0 else picks[:5]
-    return {f'dl{i + 1}': (LINE_DEPTH, y) for i, y in enumerate(picks)}
+    start = 2 if sign > 0 else (0 if sign < 0 else 1)
+    return {f'dl{i + 1}': (LINE_DEPTH, y) for i, y in enumerate(picks[start:start + 4])}
 
 
 def frontShiftRead(rng, instinct: float, towardPositiveY: bool) -> int:
@@ -5761,7 +5768,27 @@ def frontShiftRead(rng, instinct: float, towardPositiveY: bool) -> int:
 
 DEFENSE_ALIGNMENT = {
     'de':  (4.5, -5.0),        # off the ball now, over the tight end
-    'lb':  (4.5, 2.0),
+    # ⚠️ THE SECOND LEVEL WAS ENTIRELY ON ONE SIDE, AND NOTHING JUSTIFIED IT. The three
+    # off-ball front players sat at `de` -5.0, `dl5` -2.0 and `lb` +2.0 -- a span of -5 to +2
+    # with NOTHING right of +2.0, while the gaps run out to +/-7.5. Measured over 3,000 carries
+    # that is visible straight down the gap table: C-LEFT stuffed **22.0%** of runs (the end is
+    # there) against C-RIGHT's **5.6%**, and C-right gave up **10.58 yards a carry** against
+    # C-left's 5.36. The interior was never the problem -- the B gaps already run 4.3-5.3 yards
+    # with 2.06 defenders at the hole, which is real football.
+    #
+    # ⚠️ `de` IS ANCHORED AND `lb` IS THE MIRROR. The end aligns at -5.0 because the tight end
+    # is at -6.0, which is a real alignment tied to the offence's formation; so the balance is
+    # struck by mirroring HIM rather than by choosing a width. `dl5` does NOT move -- see the
+    # note on his own line; there is no A gap to put him in and he is a pass rusher.
+    #
+    # ⚠️ MEASURED: ypc **8.85 -> 6.99**, p90 **11.5 -> 9.2** (real 10), 25+ runs 8.3% -> 6.3%,
+    # and C-right 9.46 -> 5.42, which now matches B-right. ⚠️ A wider spread (-7.5/0/+7.5) is
+    # gap-sound on paper and scores BETTER on shape (p50 3.1, 4-6 band 13.0%) but leaks the B
+    # gaps by three yards each, because the A-gap man is then the only interior help; and the
+    # classic stacked look (-3.35/0/+3.35) is the WORST of the lot (ypc 9.26) since no down
+    # lineman is outside +/-3.35 and the edge is left to nobody. How wide the front should sit
+    # is the front-SHIFT question, not the balance question.
+    'lb':  (4.5, 5.0),
     'cb1': (6.0, -18.0),
     'cb2': (6.0, 16.0),
     's':   (12.0, 0.0),
@@ -5827,7 +5854,15 @@ DEFENSE_ALIGNMENT = {
     # a rusher and took sacks 8.48% -> 3.28%. ⚠️ The cost is that he also keeps
     # `SIMPLE_REACTION_SHARE`'s fast get-off, which belongs to a man keying the body in front of
     # him and not to one reading a play from depth. Small, and named so it is not forgotten.
-    'dl5': (4.5, -2.0),          # off the ball, beside the linebacker
+    # ⚠️ NOT HEAD-UP ON THE CENTRE, AND THERE IS NO A GAP TO PUT HIM IN. A first version of the
+    # balance moved him to 0.0 reasoning that the four down linemen leave the middle open -- they
+    # do not: they sit at +/-1.10, which is either side of the centre already, so y=0.0 is a nose
+    # squared up on a blocker with no gap to attack. `shiftedFront`'s own docstring warns about
+    # exactly that. ⚠️ AND HE IS A PASS RUSHER (`DEFENSE_LINE`), so it cost the whole pass rush:
+    # measured over 4,000 dropbacks, sacks **8.20% -> 5.30%** and pressure 29.18% -> 24.68%,
+    # against a 7.0 target. Moving the LINEBACKER, which is the balance that was actually wanted,
+    # costs 8.70% -> 8.20% -- nothing. Keep him off-centre.
+    'dl5': (4.5, -2.0),          # off the ball, off the centre's outside shoulder
 }
 
 
@@ -6345,6 +6380,13 @@ class DefenseCall:
     # removing it for everybody is the expensive step the plan schedules, and this is the line
     # to delete when that happens.
     expects: str = 'pass'
+    # ⚠️ WHICH WAY THE FRONT SLANTS, AND IT LIVES ON THE DEFENSIVE CALL SO THE OFFENCE CANNOT
+    # SEE IT (owner, 2026-09-18: *"the direction that they shift can be a coach play call if
+    # they think the run is going a certain direction"*). 0 is the base alignment and
+    # `shiftedFront(0)` reproduces it exactly, so a call that does not slant is byte-identical
+    # to one that cannot -- which is what makes the PASS provably unaffected: the pass path
+    # never sets this.
+    shift: int = 0
     contain: bool = False
     # ⚠️ THE FRONT IS THE DEFENSE'S FORMATION and `front` was a string nothing read. `None`
     # keeps the base alignment, so an existing caller is unmoved.
@@ -6384,6 +6426,14 @@ class DefenseCall:
         which is exactly the sort of gap a formation change slides through.
         """
         self.set().place(field, DEFENSE)
+        # ⚠️ THE SLANT IS APPLIED AFTER THE FORMATION, NOT INSTEAD OF IT. Only the four down
+        # linemen move; `de`, `dl5` and `lb` keep the balanced second level they were placed at,
+        # because a slant is a front call and not a re-alignment of the whole defence.
+        if self.shift:
+            for slot, spot in shiftedFront(int(self.shift)).items():
+                a = field.get(slot)
+                if a is not None:
+                    a.x, a.y = field.los + spot[0], spot[1]
         called = self.technique or {}
         for a in field.side(DEFENSE):
             # the call wins over the technique he lined up carrying
@@ -6703,8 +6753,21 @@ class FieldState:
         """Call a run. ⚠️ A THIN CALLER NOW -- it builds the script and `callPlay` hands it out,
         so the per-position logic lives in `offenseJob`/`defenseJob` where each player reads it
         for himself."""
+        # ⚠️ THE SLANT IS A READ, AND THE READER IS THE LINEBACKER. He is the man who declares
+        # the front in real football, and he is the only off-ball defender whose instinct is not
+        # already spoken for. `frontShiftRead` takes the truth and gets it wrong in proportion to
+        # how dull he is -- a coin flip at neutral, which is the only defensible anchor -- so
+        # this is the same acknowledged level of cheating `expects` already carries, with error
+        # put back on top of it.
+        #
+        # ⚠️ RUNS ONLY. A slant is a bet about where the ball is going on the ground; there is
+        # no run to slant at on a dropback, and the pass path leaves `shift` at its default.
+        reader = self.get('lb')
+        toward = GAPS.get(gap, 0.0) > 0.0
+        shift = frontShiftRead(self.rng, getattr(reader, 'instinct', NEUTRAL_RATING)
+                               if reader is not None else NEUTRAL_RATING, toward)
         self.callPlay(offense=OffenseCall(kind='run', concept=concept, gap=gap, carrier=carrier),
-                      defense=DefenseCall(expects='run',
+                      defense=DefenseCall(expects='run', shift=shift,
                                           contain=(CONTAIN_ENABLED or concept == 'sweep')))
         return self
 
