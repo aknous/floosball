@@ -8,6 +8,8 @@ import datetime
 from enum import Enum
 from typing import Optional, Dict, Any
 from logger_config import get_logger
+from constants import (SEASON_FIRST_GAME_WEEKDAY, SEASON_FIRST_KICKOFF_HOUR_ET,
+                       CROSS_DAY_ROLLOVER_LEAD_MINUTES)
 
 logger = get_logger("floosball.timingManager")
 
@@ -54,6 +56,27 @@ class TimingMode(Enum):
     PLAYOFF_TEST = "playoff-test"      # FAST regular season + compressed scheduled playoffs (with broadcasting)
     TURBO_SILENT = "turbo-silent"      # Sequential delays between games/weeks, no in-game delays, no broadcasting
     FAST_WEEKLY = "fast-weekly"        # FAST games (no delays, no broadcast), 30s pause between weeks
+
+def firstGameDateFor(seasonStart) -> datetime.date:
+    """Day 0 of a season's schedule: the Monday on or after its anchor, in Eastern.
+
+    ⚠️ THE ONE DEFINITION. `seasonStart` is a naive UTC stamp, so `seasonStart.date()` asks
+    what day it is in LONDON — which made the anchor's hour load-bearing and DST-unstable.
+    That read happened to work while the anchor was 04:00 ET Monday (08:00/09:00 UTC, Monday
+    either way) and broke the moment it moved: **19:00 ET Sunday is 23:00 UTC Sunday in EDT
+    and 00:00 UTC Monday in EST.**
+
+    ⚠️ IT HAS ALREADY BITTEN TWICE. `seasonManager.getWeekStartTime` used the naive read and
+    was fixed; `cardManager._shopCycleStartDate` used it too and was NOT, so every shop cycle
+    landed a full day early — day 1's pack opens still counted on day 2 and the shop reported
+    "Cycle limit reached (5 of 5)" from the first hour of the second game day. It is a
+    SEASONAL fault: correct all winter, wrong from March to November, which is the worst
+    shape a bug can have. Anything converting a season anchor to a game day calls this.
+    """
+    offset = 4 if _isEdtDate(seasonStart.date()) else 5
+    etDate = (seasonStart - datetime.timedelta(hours=offset)).date()
+    return etDate + datetime.timedelta(days=(0 - etDate.weekday()) % 7)
+
 
 class TimingManager:
     """Manages timing and delays for different simulation modes"""
@@ -347,11 +370,34 @@ class TimingManager:
             logger.debug(f"{self.mode.value} mode: between games delay {self.delays['between_games']}s")
             await asyncio.sleep(self.delays['between_games'])
 
-    async def waitPostChampionship(self) -> None:
-        """Wait after Floos Bowl before starting offseason, so users can see results."""
+    async def waitPostChampionship(self, target=None) -> None:
+        """Wait after Floos Bowl before starting offseason, so users can see results.
+
+        ⚠️ HONOR THE PERSISTED TARGET WHEN THERE IS ONE. This was a bare
+        `asyncio.sleep(delay)` — a FIXED DURATION — while `_handleOffseason`'s own comment
+        described it as *"idempotent (it polls until target time), so re-entering during
+        the wait is also fine"*. It was not. A restart five minutes into the hour slept a
+        fresh full hour, and repeated restarts could push the offseason back indefinitely.
+        That comment describes `waitUntilNoonEt`, which really does poll.
+
+        ⚠️ The target was already being written down and never read: `_setOffseasonFlow`
+        persists `offseason_phase_target` at the moment the phase begins, precisely so the
+        UI can count down to it. Reading it here costs nothing and makes a restart resume
+        the REMAINING wait instead of restarting it.
+
+        A target already in the past means the wait is over — proceed, do not sleep. That
+        is the correct reading of "the hour has elapsed", not a skip.
+        """
         if self._isFastCatchingUp:
             return
         delay = self.delays.get('post_championship', 30.0)
+        if target is not None and self.mode in (TimingMode.SCHEDULED, TimingMode.CATCHUP):
+            pollInterval = min(self.delays.get('daily_check', 30.0), 30.0)
+            logger.info(f"{self.mode.value} mode: post-championship until {target.isoformat()} "
+                        f"(polling every {pollInterval}s)")
+            while datetime.datetime.utcnow() < target:
+                await asyncio.sleep(pollInterval)
+            return
         if self.mode in (TimingMode.SCHEDULED, TimingMode.SEQUENTIAL, TimingMode.TURBO, TimingMode.TURBO_SILENT, TimingMode.CATCHUP):
             logger.info(f"{self.mode.value} mode: post-championship delay {delay}s")
             await asyncio.sleep(delay)
@@ -369,7 +415,7 @@ class TimingManager:
             # Test-scheduled: shorter delay
             await asyncio.sleep(self.delays['offseason'] / 2)
 
-    async def waitUntilNoonEt(self) -> None:
+    async def waitUntilNoonEt(self, target=None) -> None:
         """Wait until the next noon Eastern — draft day.
 
         Holds the offseason so free agency lands the day AFTER the Floos Bowl
@@ -385,7 +431,17 @@ class TimingManager:
         if self._isFastCatchingUp:
             return
         if self.mode == TimingMode.SCHEDULED:
-            target = self._nextNoonEasternUtc()
+            # ⚠️ HONOR THE PERSISTED TARGET RATHER THAN RECOMPUTING ONE. This polled
+            # honestly — but always to `_nextNoonEasternUtc()`, recomputed at call time.
+            # A restart even a MINUTE after the scheduled moment finds that noon already
+            # gone, computes the NEXT one, and delays the draft a full DAY. A restart a
+            # minute earlier is fine. That is a 24-hour miss decided by deploy timing,
+            # and it is the sharpest of the offseason-restart faults.
+            #
+            # The stored target is the one the season actually scheduled and the one the
+            # countdown has been showing users. A target in the past means draft day has
+            # arrived, so proceed immediately — which is the correct answer, not a skip.
+            target = target or self._nextNoonEasternUtc()
             pollInterval = self.delays.get('daily_check', 30.0)
             logger.info(f"SCHEDULED mode: waiting for draft day at {target.isoformat()} ET-noon (polling every {pollInterval}s)")
             while datetime.datetime.utcnow() < target:
@@ -424,12 +480,13 @@ class TimingManager:
     async def waitBetweenSeasons(self) -> None:
         """Wait between seasons.
 
-        SCHEDULED mode: poll until next Monday at 04:00 Eastern.
-        This gives a maintenance window (Sunday) between offseason and new season.
+        SCHEDULED mode: poll until the season anchor -- 19:00 Eastern Sunday, the same
+        moment a new GAME DAY opens (derived from `SEASON_FIRST_GAME_WEEKDAY` and the
+        cross-day rollover lead -- see `_seasonAnchorFor`).
         SEQUENTIAL / TURBO: fixed delay from config.
         """
         if self.mode == TimingMode.SCHEDULED:
-            targetUtc = self._nextMondayUtc(hour=4)
+            targetUtc = self._nextSeasonAnchorUtc()
             pollInterval = self.delays.get('daily_check', 30.0)
             logger.info(f"SCHEDULED mode: waiting for next season start at {targetUtc.isoformat()} (polling every {pollInterval}s)")
             while datetime.datetime.utcnow() < targetUtc:
@@ -441,7 +498,7 @@ class TimingManager:
         elif self.mode == TimingMode.TEST_SCHEDULED:
             await asyncio.sleep(self.delays['season_transition'])
         elif self.mode in (TimingMode.CATCHUP, TimingMode.FAST_CATCHUP):
-            logger.info(f"{self.mode.value} mode: starting season immediately (backdated to last Monday)")
+            logger.info(f"{self.mode.value} mode: starting season immediately (backdated to the last season anchor)")
 
     @staticmethod
     def _nextNoonEasternUtc() -> datetime.datetime:
@@ -467,33 +524,46 @@ class TimingManager:
         return now + datetime.timedelta(hours=1)
 
     @staticmethod
-    def _nextMondayUtc(hour: int = 4) -> datetime.datetime:
-        """Compute the next Monday at the given Eastern hour, returned as naive UTC."""
-        nowEt = _nowEastern()
+    def _seasonAnchorFor(firstGameDate) -> datetime.datetime:
+        """The anchor for a season whose first game day is `firstGameDate` (an ET date).
 
-        # Find next Monday (weekday 0)
-        daysAhead = (7 - nowEt.weekday()) % 7  # 0=Monday
-        if daysAhead == 0:
-            # It's already Monday — if before target hour, use today; otherwise next week
-            if nowEt.hour >= hour:
-                daysAhead = 7
-        targetEt = nowEt.replace(hour=hour, minute=0, second=0, microsecond=0) + datetime.timedelta(days=daysAhead)
-        # Convert naive ET back to naive UTC
-        offset = 4 if _isEdtDate(targetEt) else 5
-        return targetEt + datetime.timedelta(hours=offset)
+        The league opens `CROSS_DAY_ROLLOVER_LEAD_MINUTES` before the day's first kickoff --
+        the same lead every other game day uses -- so at a 17h lead this is 19:00 ET the
+        evening before. Derived rather than written down, so the two cannot drift.
+        """
+        et = datetime.datetime(firstGameDate.year, firstGameDate.month, firstGameDate.day,
+                               SEASON_FIRST_KICKOFF_HOUR_ET)
+        offset = 4 if _isEdtDate(et) else 5
+        return et + datetime.timedelta(hours=offset) - datetime.timedelta(
+            minutes=CROSS_DAY_ROLLOVER_LEAD_MINUTES)
 
     @staticmethod
-    def _lastMondayUtc(hour: int = 4) -> datetime.datetime:
-        """Compute the most recent Monday at the given Eastern hour, returned as naive UTC."""
-        nowEt = _nowEastern()
+    def _nextSeasonAnchorUtc() -> datetime.datetime:
+        """When the next season opens, as naive UTC.
 
-        daysBack = nowEt.weekday()  # Monday=0, so 0 days back on Monday
-        if daysBack == 0 and nowEt.hour < hour:
-            daysBack = 7  # Before target hour on Monday — use previous Monday
-        targetEt = nowEt.replace(hour=hour, minute=0, second=0, microsecond=0) - datetime.timedelta(days=daysBack)
-        # Convert naive ET back to naive UTC
-        offset = 4 if _isEdtDate(targetEt) else 5
-        return targetEt + datetime.timedelta(hours=offset)
+        ⚠️ IT IS KEYED ON THE FIRST GAME DAY, NOT ON THE ANCHOR'S OWN WEEKDAY. Asked as "the
+        next Sunday 19:00 ET that has not passed", a deploy at 22:33 on a Sunday answered
+        SEVEN DAYS LATER and pushed a production season back a full week. The question is
+        really "which Monday do games start on", and the answer is the next one whose kickoff
+        is still ahead of us -- the anchor then follows from the lead and may sit in the past,
+        which is exactly right for a league that is ready to play tomorrow.
+        """
+        nowEt = _nowEastern()
+        ahead = (SEASON_FIRST_GAME_WEEKDAY - nowEt.weekday()) % 7
+        gameDay = (nowEt + datetime.timedelta(days=ahead)).date()
+        if ahead == 0 and nowEt.hour >= SEASON_FIRST_KICKOFF_HOUR_ET:
+            gameDay = gameDay + datetime.timedelta(days=7)   # today's kickoff has gone
+        return TimingManager._seasonAnchorFor(gameDay)
+
+    @staticmethod
+    def _lastSeasonAnchorUtc() -> datetime.datetime:
+        """The most recent season anchor, as naive UTC (CATCHUP backdating)."""
+        nowEt = _nowEastern()
+        back = (nowEt.weekday() - SEASON_FIRST_GAME_WEEKDAY) % 7
+        gameDay = (nowEt - datetime.timedelta(days=back)).date()
+        if back == 0 and nowEt.hour < SEASON_FIRST_KICKOFF_HOUR_ET:
+            gameDay = gameDay - datetime.timedelta(days=7)   # today's games have not started
+        return TimingManager._seasonAnchorFor(gameDay)
 
     async def waitForPlayoffRound(self, roundStartTime: 'datetime.datetime | None' = None, earlyMinutes: int = 15) -> None:
         """Wait between playoff rounds.

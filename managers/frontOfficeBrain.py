@@ -45,14 +45,20 @@ import os as _os
 # FLOOS_SOFT_APPEAL=1 lets any player sign anywhere, but a club below the player's
 # Appeal demand values them lower, so they go to a club that suits them when one
 # exists and still get signed when none does. Off by default.
-_SOFT_APPEAL = _os.environ.get('FLOOS_SOFT_APPEAL') == '1'
-_SOFT_APPEAL_PENALTY = float(_os.environ.get('FLOOS_SOFT_APPEAL_PENALTY', '0.75'))
+_SOFT_APPEAL = _os.environ.get('FLOOS_SOFT_APPEAL', '1') != '0'
+# ⚠️ 0.90, NOT THE 0.75 THIS SHIPPED WITH (owner, 2026-09-13). Measured, 0.75 is a 25%
+# discount and not a gentle tilt at all: a club a veteran does not suit would still take a
+# 71-rated rookie who does over that veteran until he reached **95**, 24 rating points
+# better. That is a veto wearing a preference's name. At 0.90 the crossover is **8 points**,
+# which is a club weighing fit against talent rather than refusing to look. 0.95 puts it at 4.
+_SOFT_APPEAL_PENALTY = float(_os.environ.get('FLOOS_SOFT_APPEAL_PENALTY', '0.90'))
 
+import math
 from constants import (
     POSITION_VALUE,
     VENUE_PHASE_POSITIONS,
     VENUE_POSITION_WEIGHT,
-    FO_SCOUT_VISION_FLOOR, FO_SCOUT_VISION_CEILING, FO_SCOUT_NOISE_MAX,
+    FO_SCOUT_VISION_FLOOR, FO_SCOUT_VISION_CEILING, FO_SCOUT_NOISE_MAX, FO_SCOUT_NOISE_FLOOR,
     FO_CEILING_CREDIT, FO_DEVELOPING_HEADROOM,
     FO_DECLINE_PER_YEAR_PAST, FO_DECLINE_MAX,
     FO_RESIGN_SURPLUS_MARGIN, FO_FA_CONTENTION,
@@ -60,8 +66,16 @@ from constants import (
     FO_CUT_MIN_CONFIDENCE,
     SENTIMENT_MAX_VALUE_SWING,
     FO_SCOUT_FACILITY_ENABLED, FO_SCOUT_WINNERS_CURSE_CORRECTION,
+    FO_SCOUT_INCUMBENT_NOISE_SCALE,
+    FO_PERF_ENABLED, FO_PERF_DEADBAND, FO_PERF_WEIGHT, FO_PERF_MAX_ADJUST,
+    FO_PERF_SINGLE_SEASON_TRUST, FO_PERF_HISTORY_SEASONS,
+    GM_ACTIVE_WEEK,
     FA_PREFERENCE_ENABLED, FA_PREF_MAX_DEMAND, FA_PREF_VET_FULL_SEASONS,
     FA_PREF_VET_WEIGHT, FA_PREF_JITTER,
+    CUT_FEE_RATE, REPLACEMENT_RATING,
+    FO_ATTITUDE_ENABLED, FO_ATTITUDE_NEUTRAL, FO_ATTITUDE_PENALTY_PER_POINT,
+    FO_ATTITUDE_ROOM_SENSITIVITY, FO_ATTITUDE_ROOM_MIN, FO_ATTITUDE_ROOM_MAX,
+    SENTIMENT_BAR_MAX_RAISE, SENTIMENT_BAR_MIN_SCALE,
 )
 
 logger = logging.getLogger(__name__)
@@ -102,6 +116,51 @@ def _atLeastOneSurvives(upgrades: int, trials: int, p: float) -> float:
         term *= (trials - k) / (k + 1) * (p / (1.0 - p))
         total += term
     return _clamp(total, 0.0, 1.0)
+
+
+def isScoutable(player) -> bool:
+    """Is this player a draft prospect — someone every club is GUESSING about?
+
+    An upcoming rookie (this season's draft class) and a pipeline prospect both
+    qualify: neither has played a professional snap for anybody, so his ceiling is a
+    scouted opinion rather than an observation. Everyone else has a record.
+    """
+    return bool(getattr(player, 'is_upcoming_rookie', False)
+                or getattr(player, 'is_prospect', False))
+
+
+def cutFeeFor(player) -> int:
+    """Floobits a club owes its own Treasury to cut this player.
+
+        cutFee = remainingSeasons x (rating - REPLACEMENT_RATING) x CUT_FEE_RATE
+
+    ⚠️ IT PRICES WHAT IS BEING THROWN AWAY, not the player. Both terms matter and
+    for different reasons. `remainingSeasons` is the control being discarded — a
+    club walking away from four years of an elite player is destroying far more
+    than one walking away from a filler's last season. Surplus over replacement is
+    there because a club cutting a 65 is not cutting anything a free agent cannot
+    replace, so it should cost nothing.
+
+    ⚠️ FLOORED AT ZERO. A player at or below replacement costs nothing to cut, and
+    the fee is never negative — it must not become a way to EARN Treasury.
+
+    ⚠️ `remainingSeasons` IS `termRemaining` WITH NO OFF-BY-ONE. A player in his final
+    season still has a season being thrown away. Checked against the plan's own priced
+    table: a 72 with 1 year left is 1 x 5 x 50 = 250F, an 84 with 2 is 1,700F, a 96
+    with 3 is 4,350F — all three reproduce exactly. (Whether to cut a walk-year player
+    at all is the CALLER's question, not the fee's: the prospect last-chance skips him
+    because he vacates on his own.)
+
+    One definition, shared by the prospect last-chance cut and (once it ships) the
+    in-season roster window, so the two cannot drift. See docs/TRADING_PLAN.md §3.7.
+    """
+    if player is None:
+        return 0
+    seasons = max(0, int(getattr(player, 'termRemaining', 0) or 0))
+    surplus = float(getattr(player, 'playerRating', 0) or 0) - REPLACEMENT_RATING
+    if seasons <= 0 or surplus <= 0:
+        return 0
+    return int(round(seasons * surplus * CUT_FEE_RATE))
 
 
 def positionValue(player, venueBias: float = 0.0) -> float:
@@ -148,7 +207,7 @@ class FrontOfficeBrain:
     """Per-league GM brain. Stateless between calls except for the injected
     playerManager, so it can be constructed cheaply wherever it's needed."""
 
-    def __init__(self, playerManager, sentimentMap=None):
+    def __init__(self, playerManager, sentimentMap=None, performanceMap=None):
         self.playerManager = playerManager
         # {playerId: -1.0..+1.0}, already rater-gated. Injected (not queried
         # per player) because the sweep values every roster on every team and
@@ -156,10 +215,26 @@ class FrontOfficeBrain:
         # or unknown players read neutral, so the brain works unchanged with no
         # sentiment layer at all.
         self.sentimentMap = sentimentMap or {}
+        # {playerId: [(season, ratingThatSeason, performanceThatSeason), ...]}, newest
+        # last. Injected like sentimentMap so the brain stays free of database access.
+        self.performanceMap = performanceMap or {}
         # {(gmKey, playerId): standard-normal draw} — this GM's SETTLED opinion
         # of a player, held for as long as the brain lives (one offseason; see
         # seasonManager._foBrainForOffseason). See _scoutError.
         self._scoutBeliefs: dict = {}
+        # {teamId: {'refused': {playerId}, 'poorFit': {playerId}}} — why a player is off (or
+        # discounted on) this club's board, written by buildDraftBoard. See the note there:
+        # without it, a player who declined a club is indistinguishable to a reader from a
+        # player the club simply did not rate.
+        self.preferenceNotes: dict = {}
+        # When in the league's calendar this brain is evaluating. Only the PROSPECT
+        # path reads them — a draft prospect's scouted band narrows as the season runs
+        # (prospect_scouting.bandWidth), so the brain has to know where it is standing.
+        # Defaults keep every existing caller working unchanged: season 0 and the
+        # deadline week, i.e. a fully-sharpened read, which is the right assumption in
+        # the offseason where the brain spends most of its life.
+        self.season: int = 0
+        self.week: int = int(GM_ACTIVE_WEEK)
 
     # ---------------------------------------------------------------- arc
 
@@ -207,19 +282,42 @@ class FrontOfficeBrain:
         except Exception:
             return int(getattr(player, 'playerRating', 0) or 0)
 
-    def _ceilingRating(self, player) -> int:
-        """Rating the player reaches only with good development (potential)."""
+    def _ceilingRating(self, player, team=None) -> int:
+        """Rating the player reaches only with good development (potential).
+
+        Ground truth for a player who has actually played — a club has watched him in
+        practice for years and his ceiling is a projection, not a mystery.
+
+        ⚠️ FOR A DRAFT PROSPECT IT IS A BELIEF, AND IT MUST BE **THE SAME BELIEF THE
+        FANS ARE SHOWN**. A prospect's ceiling is the scouted quantity: the club has
+        seen him play nothing. Left as ground truth here, the GM would price him off
+        the true number while the team page showed a band drawn from a different
+        random seed — so a club would visibly pay for a player its own supporters were
+        told it rated differently, and every draft pick would look irrational from the
+        outside. `prospect_scouting.believedPotential` is the one opinion; the band is
+        just how that opinion is DISPLAYED.
+        """
         fn = getattr(player, 'computeCeilingRating', None)
         if not callable(fn):
             return int(getattr(player, 'playerRating', 0) or 0)
         try:
-            return int(fn())
+            trueCeiling = int(fn())
         except Exception:
             return int(getattr(player, 'playerRating', 0) or 0)
+        if team is None or not isScoutable(player):
+            return trueCeiling
+        try:
+            from prospect_scouting import believedPotential
+            return int(round(believedPotential(
+                trueCeiling, getattr(team, 'id', None) or 0,
+                getattr(player, 'id', 0) or 0, self.season,
+                self.scoutingVision(getattr(team, 'coach', None), team), self.week)))
+        except Exception:
+            return trueCeiling
 
     # ---------------------------------------------------------- projection
 
-    def trueForwardRating(self, player, coach=None) -> float:
+    def trueForwardRating(self, player, coach=None, team=None) -> float:
         """What the player is ACTUALLY worth next season, before the GM's own
         scouting error is applied. This is ground truth — `perceivedValue` is
         what a given GM manages to see of it."""
@@ -235,7 +333,7 @@ class FrontOfficeBrain:
             return current * (1.0 - decline)
 
         if arc == ARC_DEVELOPING:
-            ceiling = float(self._ceilingRating(player))
+            ceiling = float(self._ceilingRating(player, team))
             # How much of the remaining ceiling gap this GM expects to realise.
             # Growth is coach-driven, so a strong developer rationally values
             # raw talent higher than a weak one does — the plan's second-order
@@ -292,20 +390,78 @@ class FrontOfficeBrain:
         if player is None:
             return 0.0
         current = float(getattr(player, 'playerRating', 0) or 0)
-        forward = self.trueForwardRating(player, coach)
+        forward = self.trueForwardRating(player, coach, team)
 
         vision = self.scoutingVision(coach, team)
         seen = current + (forward - current) * vision
 
         # Error shrinks to zero as vision approaches 1.
-        seen += self._scoutError(player, coach, self._noiseSigma(vision), rng)
+        # ⚠️ And it shrinks further for a player this club already has. A GM has watched
+        # its own starter in practice for years; it has watched a free agent on tape. The
+        # large noise exists to make per-team BOARDS differ, which is about strangers, and
+        # applying it to an incumbent is what let clubs release their best walk-year
+        # player and re-sign two lesser ones.
+        # ⚠️ A PROSPECT'S ERROR IS ALREADY IN HIS CEILING AND MUST NOT BE CHARGED
+        # TWICE. `_ceilingRating` returned this club's standing BELIEF about him
+        # (prospect_scouting), which is the uncertainty — layering the generic scout
+        # error on top would price him as doubly unknown and, worse, would reintroduce
+        # exactly the divergence between what the GM pays and what the fan is shown
+        # that reading the belief was meant to close.
+        if team is not None and isScoutable(player):
+            sigma = 0.0
+        else:
+            sigma = self._noiseSigma(vision, forward - current)
+            if self._isIncumbent(player, team):
+                sigma *= FO_SCOUT_INCUMBENT_NOISE_SCALE
+        seen += self._scoutError(player, coach, sigma, rng)
+
+        # ⚠️ Applied to the RATING, before position weighting, so a divergent kicker is
+        # still scaled by what a kicker is worth. Adding it after would let production
+        # smuggle a kicker past a quarterback.
+        seen += self.performanceAdjustment(player)
 
         return max(0.0, seen) * positionValue(player, venueBiasFor(team))
 
     @staticmethod
-    def _noiseSigma(vision: float) -> float:
-        """Spread of this GM's misjudgement, in rating points."""
-        return FO_SCOUT_NOISE_MAX * (1.0 - vision)
+    def _isIncumbent(player, team) -> bool:
+        """Is this player already on this club's roster?
+
+        ⚠️ Compared by NAME, not by object identity. `player.team` is sometimes the Team
+        and sometimes its name (a free agent carries the literal string 'Free Agent'),
+        so an identity test silently returns False for half the league and the discount
+        would apply to nobody.
+        """
+        if player is None or team is None:
+            return False
+        pt = getattr(player, 'team', None)
+        if pt is None:
+            return False
+        ptName = getattr(pt, 'name', pt)
+        if not isinstance(ptName, str):
+            return False
+        return ptName == getattr(team, 'name', None)
+
+    @staticmethod
+    def _noiseSigma(vision: float, arcGap: float = None) -> float:
+        """Spread of this GM's misjudgement, in rating points.
+
+        ⚠️ HE IS WRONG ABOUT THE PROJECTION, NOT ABOUT THE SHEET. `arcGap` is how far the
+        player's forward rating sits from today's number -- the only part of a valuation that
+        is actually a guess. A flat spread over the whole rating made a bad GM blind rather
+        than bad: measured, a scouting-60 front office ranked a 2-star WR above a 5-star RB
+        **28.5%** of the time, and an average one **11.4%**, because RB's 0.72 position
+        weight compresses a 22-point talent gap to 11.6 board points and a +-12 blanket
+        swamps it. `FO_SCOUT_NOISE_FLOOR` keeps a small irreducible read error so two boards
+        still differ, and it is deliberately far too small to cross a tier.
+
+        Called with no `arcGap` it keeps the old blanket, which is what
+        `bestReplacementValue`'s winner's-curse correction wants: that term prices the spread
+        of a whole POOL of candidates, not one player's arc.
+        """
+        if arcGap is None:
+            return FO_SCOUT_NOISE_MAX * (1.0 - vision)
+        return (1.0 - vision) * min(FO_SCOUT_NOISE_MAX,
+                                    FO_SCOUT_NOISE_FLOOR + abs(float(arcGap)))
 
     @staticmethod
     def _gmKey(coach):
@@ -370,10 +526,156 @@ class FrontOfficeBrain:
         trust = self._attrLean(coach, 'fanTrust')
         return sentiment * trust * SENTIMENT_MAX_VALUE_SWING
 
-    def decisionValue(self, player, coach=None, rng=None, team=None) -> float:
-        """perceivedValue plus the sentiment tilt — the number decisions use."""
+    def performanceAdjustment(self, player) -> float:
+        """Rating points to add or subtract because production disagrees with the sheet.
+
+        ⚠️ A DEADBAND, NOT A WEIGHT (owner). A 90 playing like an 85 tells you nothing;
+        inside FO_PERF_DEADBAND this returns exactly 0.0, so ordinary variation cannot
+        move a decision. Only a 90 playing like a 75 — or a 75 playing like a 90 — is
+        evidence, and then only the part PAST the band counts.
+
+        ⚠️ ONE SEASON IS AN OUTLIER, TWO IS A PATTERN. A lone divergent season is
+        discounted by FO_PERF_SINGLE_SEASON_TRUST. Seasons that disagree with each
+        other cancel, because the mean divergence is what is tested — a player who was
+        20 over one year and 20 under the next reads as noise, which is what he is.
+
+        Divergence is measured per season against the rating the player CARRIED THAT
+        SEASON, not against today's number. Judging a 27-year-old's rookie form against
+        his current sheet would score every developed player as a chronic underachiever.
+        """
+        if not FO_PERF_ENABLED:
+            return 0.0
+        pid = getattr(player, 'id', None)
+        if pid is None:
+            return 0.0
+        history = self.performanceMap.get(pid) or []
+        if not history:
+            return 0.0
+        recent = history[-int(FO_PERF_HISTORY_SEASONS):]
+        divergences = [float(perf) - float(rating)
+                       for _season, rating, perf in recent
+                       if rating and perf]
+        if not divergences:
+            return 0.0
+
+        mean = sum(divergences) / len(divergences)
+        if abs(mean) <= FO_PERF_DEADBAND:
+            return 0.0
+        # Only the excess past the band is evidence.
+        excess = mean - math.copysign(FO_PERF_DEADBAND, mean)
+
+        trust = 1.0 if len(divergences) > 1 else FO_PERF_SINGLE_SEASON_TRUST
+        adjust = excess * FO_PERF_WEIGHT * trust
+        return _clamp(adjust, -FO_PERF_MAX_ADJUST, FO_PERF_MAX_ADJUST)
+
+    def attitudeAdjustment(self, player, team=None) -> float:
+        """Value points a difficult player costs, because the damage is REAL and the
+        sim already models it.
+
+        `seasonManager._propagateAttitudeContagion` runs every week and drags each
+        starter's confidence and determination toward the room's average attitude. The
+        front office could not see any of that — it never read `attitude` once — so it
+        would happily sign an 85 who was quietly costing his teammates a rating point
+        each. Rostered attitude spans 35-100 (median 72) and team rooms span 20 points,
+        so this is a live spread, not a rounding term.
+
+        ⚠️ ONE-SIDED, PENALTY ONLY. A leader who lifts the room is a real effect too,
+        but only the penalty half has a measured anchor, and a symmetric bonus would
+        inflate the whole league's value scale for no evidence. The comparisons that
+        matter are differences (`replacement - incumbent`), where uniform deflation
+        cancels anyway.
+
+        ⚠️ IT IS NOT POSITION-WEIGHTED, AND THAT IS DELIBERATE — the opposite call to
+        `performanceAdjustment`, which is applied to the rating BEFORE the position
+        multiplier so a divergent kicker is still scaled by what a kicker is worth.
+        Production is position-scoped; LOCKER-ROOM DAMAGE IS NOT. A toxic kicker poisons
+        the room exactly as much as a toxic quarterback, so the hit is a flat number of
+        board points — which correctly looms larger against a low-value position.
+        """
+        if not FO_ATTITUDE_ENABLED or player is None:
+            return 0.0
+        attrs = getattr(player, 'attributes', None)
+        attitude = getattr(attrs, 'attitude', None) if attrs is not None else None
+        if attitude is None:
+            attitude = getattr(player, 'attitude', None)
+        if not attitude:
+            return 0.0              # unknown attitude reads as neutral, never as toxic
+        below = FO_ATTITUDE_NEUTRAL - float(attitude)
+        if below <= 0:
+            return 0.0
+        return -below * FO_ATTITUDE_PENALTY_PER_POINT * self._roomFactor(team)
+
+    @staticmethod
+    def _roomFactor(team) -> float:
+        """How much this locker room amplifies or absorbs a difficult player.
+
+        Mirrors the drift's own blend — `(avgAttitude x 3 + coachAttitude) / 4` — so the
+        pricing and the damage read the same room. ⚠️ A neutral room, or no team at all,
+        returns exactly 1.0, so the penalty's anchor table is reproduced unchanged and
+        the room can only ever scale a penalty that was already correct.
+        """
+        if team is None:
+            return 1.0
+        try:
+            starters = [p for p in (getattr(team, 'rosterDict', None) or {}).values()
+                        if p is not None]
+            if len(starters) < 4:
+                return 1.0
+            total = 0.0
+            for p in starters:
+                attrs = getattr(p, 'attributes', None)
+                total += float(getattr(attrs, 'attitude', 80) or 80)
+            avg = total / len(starters)
+            coach = getattr(team, 'coach', None)
+            coachAttitude = float(getattr(coach, 'attitude', 80) or 80) if coach else 80.0
+            room = (avg * 3 + coachAttitude) / 4
+        except Exception:
+            return 1.0
+        factor = 1.0 + (FO_ATTITUDE_NEUTRAL - room) * FO_ATTITUDE_ROOM_SENSITIVITY
+        return _clamp(factor, FO_ATTITUDE_ROOM_MIN, FO_ATTITUDE_ROOM_MAX)
+
+    def sentimentBarScale(self, player, coach=None) -> float:
+        """Multiplier on THE SURPLUS A DEPARTURE MUST CLEAR.
+
+        ⚠️ THE OBVIOUS WIRING MEASURABLY DOES NOTHING, which is the whole finding.
+        Letting a beloved player's `sentimentTilt` raise his own club's valuation leaves
+        every buyer's clearing price IDENTICAL across the full tilt range, because the
+        selling club's constraint never binds: it is losing him for nothing, so any
+        offer beats keeping him and only the counterparty can refuse. Raising the BAR is
+        the version that bites.
+
+        ⚠️ IT DOES NOT REPLACE `sentimentTilt`, and merging the two would be a
+        regression. Where a club chooses AMONG players — which walk-year men a scarce
+        re-sign slot goes to, whose name sits where on a draft board — the value is what
+        sets the ORDER and the order IS the decision; a bar there is nearly inert,
+        because `FO_RESIGN_SURPLUS_MARGIN` is 0.5 and essentially everything clears it.
+        Two questions, two places. Callers use exactly one.
+
+        Returned as a multiplier so it composes with any bar: a departure the fans hate
+        must clear more, one they want clears less, and it is floored well above zero so
+        an unpopular player is never free to move.
+        """
+        tilt = self.sentimentTilt(player, coach)
+        if not tilt or not SENTIMENT_MAX_VALUE_SWING:
+            return 1.0
+        # Back out the signed strength (sentiment x fanTrust) the tilt encodes, so the
+        # bar and the value scale off ONE sentiment reading rather than two.
+        strength = _clamp(tilt / SENTIMENT_MAX_VALUE_SWING, -1.0, 1.0)
+        return max(SENTIMENT_BAR_MIN_SCALE, 1.0 + strength * SENTIMENT_BAR_MAX_RAISE)
+
+    def decisionValue(self, player, coach=None, rng=None, team=None,
+                      includeSentiment: bool = True) -> float:
+        """perceivedValue, the attitude cost, and the sentiment tilt — the number
+        decisions use.
+
+        ⚠️ `includeSentiment=False` is for a caller that expresses sentiment on ITS BAR
+        instead (see `sentimentBarScale`). Counting it in both places would price one
+        fan opinion twice. Everything that ranks players against each other leaves it on.
+        """
         value = (self.perceivedValue(player, coach, rng=rng, team=team)
-                 + self.sentimentTilt(player, coach))
+                 + self.attitudeAdjustment(player, team))
+        if includeSentiment:
+            value += self.sentimentTilt(player, coach)
         if _SOFT_APPEAL and team is not None and player is not None:
             # Below the player's Appeal demand this club is a worse fit, so it ranks
             # them lower — it does NOT lose the right to sign them. Under the hard
@@ -546,9 +848,29 @@ class FrontOfficeBrain:
         cut-for-upgrade math.
         """
         board = {}
+        # ⚠️ WHY A PLAYER IS OFF THE BOARD HAS TO SURVIVE THE BOARD BUILD (owner, 2026-09-13:
+        # *"if a player does refuse a team, we need to make that known somehow so fans dont
+        # think their team just completely missed a player"*). This is the ONLY place the
+        # question is asked, and a filtered-out player is otherwise indistinguishable from a
+        # player the GM simply rated low -- which is exactly what a fan watching a 5-star go
+        # unpicked would assume.
+        #
+        # ⚠️ IT RECORDS THE POOR FIT IN BOTH MODES, not just refusals. Under `_SOFT_APPEAL`
+        # nobody is ever refused, so a refusal-only record would go permanently empty the day
+        # that flag is thrown and the feature would quietly die. `refused` is the hard gate
+        # turning a player away; `poorFit` is the soft one discounting him. A reader wants the
+        # same sentence either way: this club is not where he wants to be.
+        refused, poorFit = set(), set()
         for fa in pool or []:
             if fa is None or getattr(fa, 'willRetire', False):
                 continue
+            pid0 = getattr(fa, 'id', None)
+            if pid0 is not None and FA_PREFERENCE_ENABLED:
+                try:
+                    if self.teamAppeal(team) < self.appealDemand(fa):
+                        (poorFit if _SOFT_APPEAL else refused).add(pid0)
+                except Exception:
+                    pass
             if not self.willSignWith(fa, team):
                 continue
             pid = getattr(fa, 'id', None)
@@ -560,6 +882,10 @@ class FrontOfficeBrain:
             if p is None or pid is None:
                 continue
             board[pid] = self.decisionValue(p, coach, rng=rng, team=team)
+        # Hung on the brain rather than returned, so no caller signature changes and a caller
+        # that does not care is unaffected.
+        self.preferenceNotes[getattr(team, 'id', None)] = {'refused': refused,
+                                                           'poorFit': poorFit}
         return board
 
     def upgradeConfidence(self, player, coach=None, pool=None, rng=None,
@@ -649,7 +975,7 @@ class FrontOfficeBrain:
         return int(index * FO_FA_CONTENTION)
 
     def rankResignCandidates(self, expiring, coach=None, pool=None, rng=None,
-                             pickDepth=0, team=None):
+                             pickDepth=0, team=None, teamsAhead=0):
         """Rank walk-year incumbents by how much they beat the best replacement
         at their own position ("surplus").
 
@@ -665,16 +991,34 @@ class FrontOfficeBrain:
         ranked = []
         for player in expiring:
             incumbent = self.decisionValue(player, coach, rng=rng, team=team)
-            replacement = self.bestReplacementValue(player, coach, pool=pool, rng=rng,
-                                                    pickDepth=pickDepth, team=team)
-            surplus = incumbent - replacement
-            if surplus >= FO_RESIGN_SURPLUS_MARGIN:
-                ranked.append((player, surplus))
+            # ⚠️ WHAT WOULD I ACTUALLY LOSE, not "does one named free agent beat him".
+            # This used to price `bestReplacementValue` — the pickDepth-th best on the
+            # board — and let the incumbent walk whenever that one player won. It is the
+            # same flaw the CUT side carried before `upgradeConfidence` replaced it:
+            # measured, a club signs that specific man 8% of the time, so the decision
+            # rested on an outcome that almost never happened. Fans reported clubs
+            # letting their best walk-year player go and re-signing two lesser ones;
+            # measured, a walked player out-rated a kept one in 65% of team-seasons and
+            # a quarter of those were not explicable by position weighting.
+            replaceable = self.upgradeConfidence(
+                player, coach=coach, pool=pool, rng=rng,
+                teamsAhead=teamsAhead, team=team, margin=FO_RESIGN_SURPLUS_MARGIN)
+            # Expected loss from letting him go: what he is worth, times how likely it
+            # is that nobody better is actually there when this club picks.
+            # ⚠️ This is what stops a star walking on paper depth. A great player is
+            # beaten by very few free agents, and the top of any board goes first, so
+            # his replaceability is near zero and he ranks by his own value. A modest
+            # player is beaten by most of the pool, so some of it survives any run on
+            # the position and he is genuinely replaceable — which is the value-over-
+            # replacement logic the old code intended and did not implement.
+            priority = incumbent * (1.0 - replaceable)
+            if priority >= FO_RESIGN_SURPLUS_MARGIN:
+                ranked.append((player, priority))
         ranked.sort(key=lambda pair: -pair[1])
         return ranked
 
     def chooseResigns(self, expiring, limit, coach=None, pool=None, rng=None,
-                      pickDepth=0, team=None):
+                      pickDepth=0, team=None, teamsAhead=0):
         """The re-sign decision: at most `limit` keepers, best surplus first.
 
         `limit` is the caller's — RESIGN_LIMIT_PER_OFFSEASON is a parity
@@ -687,9 +1031,9 @@ class FrontOfficeBrain:
         """
         if limit <= 0:
             return []
-        return [p for p, _surplus in self.rankResignCandidates(
+        return [p for p, _priority in self.rankResignCandidates(
             expiring, coach=coach, pool=pool, rng=rng,
-            pickDepth=pickDepth, team=team)[:limit]]
+            pickDepth=pickDepth, team=team, teamsAhead=teamsAhead)[:limit]]
 
     # -------------------------------------------------------------- cuts
 
@@ -717,12 +1061,35 @@ class FrontOfficeBrain:
                 continue                      # vacates on its own
             if (getattr(player, 'termRemaining', 0) or 0) <= 1:
                 continue                      # walk-year: retention decides them
-            incumbent = self.decisionValue(player, coach, rng=rng, team=team)
+            # ⚠️ A prospect promoted in this same offseason has not played a down for the
+            # club that just committed to him. The sweep runs before promotions today, so
+            # this is a guard rather than a live fix — but "promoted, therefore not
+            # cuttable" has to hold at every decider that reaches a roster, or it gets
+            # re-broken the next time the step order moves (and it has moved).
+            # ⚠️ `self.season` IS THE BRAIN'S OWN CALENDAR, stamped by
+            # `_foBrainForOffseason` from `currentSeason.seasonNumber` — the same number
+            # the promotion stamps with. Reaching through `self.playerManager` for it
+            # instead would work and is worse: it couples the brain to a manager it
+            # otherwise only asks about players, and every partial mock of that manager
+            # in the tests would need a new method. The default of 0 matches no stamp,
+            # so an unstamped brain simply leaves the player cuttable.
+            from managers.playerManager import wasPromotedThisOffseason
+            if wasPromotedThisOffseason(player, self.season):
+                continue
+            # ⚠️ SENTIMENT IS ON THE BAR HERE, NOT IN THE VALUE. A cut is a DEPARTURE,
+            # and on a departure the club's own valuation is the side that does not
+            # bind — so a beloved player raises the upgrade the club must be confident
+            # of before it moves him, rather than pretending he is a better player than
+            # he is. `includeSentiment=False` is what stops one fan opinion being
+            # counted twice. (Re-signs and draft boards keep the value-side tilt: there
+            # the club is choosing AMONG players and the order is the decision.)
+            incumbent = self.decisionValue(player, coach, rng=rng, team=team,
+                                           includeSentiment=False)
             replacement = self.bestReplacementValue(player, coach, pool=pool,
                                                     rng=rng, pickDepth=pickDepth,
                                                     team=team)
             upgrade = replacement - incumbent
-            if upgrade < FO_CUT_UPGRADE_MARGIN:
+            if upgrade < FO_CUT_UPGRADE_MARGIN * self.sentimentBarScale(player, coach):
                 continue
             # ⚠️ AND the club must be CONFIDENT it can actually come away better
             # off. The size of the gap says the move is worth making; this says

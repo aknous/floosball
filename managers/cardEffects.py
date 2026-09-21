@@ -351,7 +351,22 @@ EFFECT_EDITION_TIER = {
     "captain": "diamond",
 
     # ── Prognostication cards ──
-    "nose_picker": "holographic", "medium": "holographic", "parlay": "holographic",
+    # ⚠️ `nose_picker` IS PRISMATIC BECAUSE EVERY OTHER STREAK CARD IS. It was the only
+    # streak effect in the game below prismatic, and edition IS the effect tier — so it
+    # drew `EDITION_POWER_SCALE` 1.70 against the 0.70 every card it competes with
+    # mechanically draws, a 2.43x dial. Minted at rating 80 that put it at 43.5 FP in
+    # week one against Metronome's 40.9 and Snowball Fight's 17.5, and 120 FP by week 17.
+    #
+    # ⚠️ AND IT IS THE ONE STREAK WHOSE CONDITION IS NOT A PERFORMANCE OUTCOME. Every
+    # prismatic peer asks the game for something — a kicker makes his kicks, the roster
+    # scores, a team wins. This one asks the user to submit picks by hand, which is free
+    # and can be guaranteed every week. A streak card's whole design is that value is
+    # built and can be lost; this had the highest floor in the class and no risk at all.
+    # Reported as too strong and trivial to max out.
+    #
+    # Moving the tier fixes the size BY CONSTRUCTION rather than by choosing a smaller
+    # number: the gate bar, the power scale and the mint pool all follow the tier.
+    "nose_picker": "prismatic", "medium": "holographic", "parlay": "holographic",
     # ── Roster-construction-driven (next-season additions) ──
     "synergy": "holographic", "vanguard": "holographic", "range": "holographic",
     "loyalty": "holographic",
@@ -6603,6 +6618,21 @@ def buildGateSpec(effectName: str, position: int, classification: str = None,
     if (not effectName or effectName in ('none', '')
             or effectName in _UNGATED_EFFECTS or effectName in _CHANCE_EFFECTS):
         return None
+    # ⚠️ A FLOOBIT CARD HAS NO BAR AT ALL (owner, 2026-09-13: *"the floobits cards just
+    # shouldnt have a bar, similar to those cards that are based on players performing
+    # poorly"*). The power bar asks whether the depicted player had a good fantasy WEEK and
+    # withholds his fantasy output when he did not -- that is the bargain. A card whose
+    # entire output is INCOME is not making that bargain, so gating it charged one bad week
+    # twice: no points AND no earnings. `_UNGATED_EFFECTS` already carries the same
+    # exemption for the cards whose trigger IS a poor week, for the same reason -- a bar
+    # that fights its own effect is not a gamble, it is a contradiction.
+    #
+    # ⚠️ THIS IS THE PURE CASE ONLY, and the mixed case is handled separately: a card paying
+    # BOTH fantasy and floobits keeps its bar for the fantasy half, while `_applyGateRatio`
+    # leaves its floobits alone. So the rule is one sentence in both places -- floobits are
+    # never gated -- rather than two different policies.
+    if getEffectOutputType(effectName) == 'floobits':
+        return None
     # Edition-scaled: higher rarity depicts a better player + has a higher ceiling, so it
     # needs a higher bar. Fall back to the metallic base row for an unknown/missing edition.
     threshold = (CARD_GATE_FP_THRESHOLDS_BY_EDITION.get(edition, {}).get(position)
@@ -6626,6 +6656,31 @@ def buildGateSpec(effectName: str, position: int, classification: str = None,
     else:
         text = f"Unlocks once this player reaches {threshold} FP{apNote}"
     return {'threshold': threshold, 'inverse': inverse, 'text': text, 'allPro': allPro}
+
+
+def formatGateScale() -> float:
+    """How far the live game format moves the power bar, 1.0 in a standard week.
+
+    ⚠️ THE BAR IS FROZEN AT MINT AND THE FORMAT IS VOTED EVERY WEEK, so this CANNOT be baked
+    into `gate.threshold` the way the edition and All-Pro adjustments are. A card minted in a
+    standard season would carry a standard bar into a Drive Clock week and be measurably
+    harder to unlock for reasons its owner never agreed to. It is applied at scoring time,
+    which is the only place that knows which format is actually being played.
+
+    ⚠️ IT READS THE FORMAT'S OWN `fpScale` rather than a table here, so a new format declares
+    its own supply and nothing in the card system needs editing. See `game_formats.GameFormat`
+    for the measurement.
+
+    Fails soft to 1.0: a missing table, an unknown format or a DB hiccup must leave the bar
+    exactly where it is, never at zero.
+    """
+    try:
+        from game_rules import loadRuleOverrides
+        from game_formats import getFormat
+        scale = float(getattr(getFormat(loadRuleOverrides().get('gameFormat')), 'fpScale', 1.0))
+        return scale if scale > 0 else 1.0
+    except Exception:
+        return 1.0
 
 
 def gateRatio(gate: dict, ctx, cardPlayerId: int) -> float:
@@ -6665,6 +6720,11 @@ def gateRatio(gate: dict, ctx, cardPlayerId: int) -> float:
     threshold = gate.get('threshold', 0) or 0
     if threshold <= 0:
         return 1.0
+    # ⚠️ THE LIVE FORMAT MOVES THE BAR, because it moves the FP supply the bar is measured
+    # against. See `formatGateScale`. Floored at 1 so no format can make a gate free.
+    scale = formatGateScale()
+    if scale != 1.0:
+        threshold = max(1, round(threshold * scale))
     inverse = bool(gate.get('inverse'))
     if getattr(ctx, 'isProjection', False):
         if getattr(ctx, 'projectionVariant', 'expected') == 'optimistic':
@@ -6687,17 +6747,26 @@ def _applyGateRatio(result: 'EffectResult', ratio: float) -> 'EffectResult':
     """Apply the power-bar switch. `ratio` >= 1.0 leaves the effect; 0.0 zeros it. A
     FRACTIONAL ratio (only produced by the expected-value projection) SCALES the output by
     the player's clear probability — live scoring never sees a fraction (gateRatio is pure
-    on/off there), so this is a projection-only path."""
+    on/off there), so this is a projection-only path.
+
+    ⚠️ FLOOBITS ARE NOT GATED (owner, 2026-09-13). The power bar asks whether the depicted
+    player had a good WEEK, and scaling his fantasy output by that is the bargain the gate
+    exists for. Floobits are not fantasy output -- they are the card's income, and several
+    cards pay both, so a quiet week zeroed a user's earnings as well as his points. Charging
+    one performance twice is what made a missed bar feel like a dead card rather than a
+    gamble that did not come in.
+
+    ⚠️ IT IS DONE HERE RATHER THAN PER EFFECT, because this is the only place the bar is
+    ever applied -- live and both projection variants -- so there is exactly one rule and no
+    effect can opt itself out of it or forget to. `floobits` is simply no longer touched."""
     if result is None or ratio >= 1.0:
         return result
     if ratio <= 0.0:
         result.fpBonus = 0.0
-        result.floobits = 0
         if result.multBonus and result.multBonus > 1.0:
             result.multBonus = 1.0
         return result
     result.fpBonus = round(result.fpBonus * ratio, 2)
-    result.floobits = int(round(result.floobits * ratio))
     if result.multBonus and result.multBonus > 1.0:
         result.multBonus = round(1.0 + (result.multBonus - 1.0) * ratio, 3)
     return result
@@ -6753,6 +6822,29 @@ def computeEffect(effectConfig: dict, ctx, cardPlayerId: int, equippedCardId: in
 
 
 # ─── Streak Condition Checking (for week-end reset logic) ────────────────────
+
+def picksWereSubmittedManually(picks) -> bool:
+    """Did the user make this week's Prognostications themselves?
+
+    ⚠️ THE SINGLE DEFINITION, because there were FOUR and they all had the same bug.
+    `seasonManager` (the week-end settle), `fantasyTracker` (the live display) and
+    `cardProjection` (twice, for the live week and for the historical average) each
+    wrote `any(not p.is_auto ...)` inline — which asks whether ONE pick was manual, not
+    whether auto-pick stayed out of it.
+
+    ⚠️ ONE HAND-MADE PICK ALONGSIDE FIFTEEN AUTO-FILLS KEPT THE STREAK ALIVE, against
+    the card's own tooltip ("submit picks yourself instead of letting auto-pick fill
+    them in") and its own code comment ("any auto-pick fill-in breaks the streak"). So
+    a user with auto-pick switched on held the streak for free, which is most of why it
+    was trivial to max out.
+
+    An empty week is NOT a manual week: no picks were submitted at all.
+    """
+    picks = list(picks or [])
+    if not picks:
+        return False
+    return not any(getattr(p, 'is_auto', False) for p in picks)
+
 
 def checkStreakCondition(effectName: str, ctx, cardPlayerId: int) -> bool:
     """Check if a streak card's condition was met this week.
@@ -6897,8 +6989,10 @@ def checkStreakCondition(effectName: str, ctx, cardPlayerId: int) -> bool:
         return _ladderStat(ctx, cardPlayerId, "kicking_stats", "puntsInside20") >= _streakBar("puntsIn20", 5, 2.03)
 
     if condition == "pickem_manual_submit":
-        # Streak grows when the user submitted Prognostications manually
-        # this week (any auto-pick fill-in breaks the streak).
+        # Streak grows when the user submitted Prognostications manually this week; ANY
+        # auto-pick fill-in breaks it. That was always the stated rule and never the
+        # implemented one — see `picksWereSubmittedManually`, which is now the single
+        # definition behind the four places that used to decide this inline.
         return bool(getattr(ctx, 'userManualPickSubmittedThisWeek', False))
 
     return True

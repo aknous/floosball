@@ -43,6 +43,54 @@ GEN_TRUESKILL_STD = 10
 # potential = trueSkill + randint(0, POTENTIAL_HEADROOM). Narrowed from the old
 # 30: true skill is the reliable target; potential is the occasional overshoot.
 POTENTIAL_HEADROOM = 15
+
+# ---- The late bloomer ----
+# ⚠️ WITHOUT THIS THE STORY IS IMPOSSIBLE, NOT MERELY RARE. Measured over 4,000 generated
+# prospects: `corr(draft rating, ceiling) = 0.918`, and ceiling minus draft rating is a
+# band of median +9 with a standard deviation of **3.0**. Of 1,275 prospects drafted at 66
+# or below, **not one** could ever reach 90; of 2,199 at 70 or below, none. The cause is
+# structural rather than a tuning miss: `potential = trueSkill + randint(0, HEADROOM)` is
+# drawn PER ATTRIBUTE, and the composite rating averages three or four of those independent
+# draws, so the central limit crushes the spread. A low pick is capped by arithmetic.
+#
+# ⚠️ THE BLOOM IS ONE DRAW SHARED BY EVERY ATTRIBUTE, which is the whole fix. Another
+# per-attribute roll would be averaged away exactly like the first one.
+#
+# ⚠️ AND IT IS LATENT: it does NOT touch `potentialX` at generation. `prospect_scouting`
+# derives its band from `computeCeilingRating()`, which reads `potentialX` — so a bloom
+# applied up front would show up in every team's scouted range and the player would go
+# first overall, which is the opposite of the story. It is held as a hidden number and
+# applied during a development season, after the draft, after teams have committed.
+LATE_BLOOM_ENABLED = True
+# Per prospect, at class generation. At a 32-player class this is ~0.6 a season.
+LATE_BLOOM_CHANCE = 0.02
+# Points added to trueSkill AND potential on every trained attribute when it fires.
+# ⚠️ TRUE SKILL AS WELL AS POTENTIAL. Raising potential alone would leave the player
+# reaching it only through the gated overshoot roll, which mostly does not happen — he
+# would carry a ceiling nobody ever sees.
+# ⚠️ SIZED AGAINST THE COMPOSITE, NOT THE ATTRIBUTES. A bloom of +14 on every trained
+# attribute moves the displayed rating only +8, because `playerRating` is
+# `(skillRating*3 + playMaking + xFactor)/5` and playMaking/xFactor are NOT trained — so
+# the bloom reaches three fifths of the number. At +14 the gain was indistinguishable from
+# the ordinary development band (median +9), which is to say invisible. Measured per
+# attribute -> composite: +20 -> ~12, +32 -> ~19.
+LATE_BLOOM_MIN, LATE_BLOOM_MAX = 20, 32
+# Chance per development season that a pending bloom fires, so it lands at an unpredictable
+# point in the window rather than always in year one.
+#
+# ⚠️ IT SCALES WITH THE DEVELOPMENT ENVIRONMENT (owner): a good coach and good facilities
+# make the bloom far likelier, a poor pair make it a long shot. `devBias` already carries
+# exactly that quantity — coach `playerDevelopment` (60 -> 0, 80 -> +2, 100 -> +4) plus the
+# Training Facility bonus — so the chance rides it rather than inventing a second reading of
+# the same thing.
+#
+# ⚠️ LESS PROBABLE, NEVER IMPOSSIBLE. A floor keeps a badly-run team from being a hard wall,
+# so the talent is squandered by the odds rather than by a rule. And because the bloom must
+# fire inside the development window or the prospect walks, a poorly-run team genuinely does
+# lose players it never knew it had: at devBias 0 the chance across a 3-season window is
+# about 27%, against about 87% at devBias 4.
+LATE_BLOOM_FIRE_BASE = 0.10
+LATE_BLOOM_FIRE_PER_BIAS = 0.10
 # Rookies/prospects DEBUT this many attribute points below their true skill and
 # develop up into it over their early seasons (~6-9 rating pts; calibrate). A
 # future 5-star looks like a solid 3-4-star as a rookie. Founding/FA-generated
@@ -136,6 +184,32 @@ INT_BAD_READ_K = 0.175   # QB throws into coverage (actual openness × coverage)
 INT_BAD_THROW_K = 0.20   # errant ball (throw quality), gated by defender proximity
 INT_DEF_PLAY_K = 0.065   # above-average DB jumps a contested throw
 
+# ⚠️ CONTINUOUS DECAY, REPLACING TWO HARD KNEES (Play.calculateCatchProbability, 2026-09-20).
+# `openGap` was `max(0, 50 - openness)/50` and `throwGap` `max(0, 55 - throwQuality)/55`, so
+# both switched risk off COMPLETELY past those points — and the thrown population sits past
+# them: the ball goes to the most open man 88% of the time at a mean openness of 65.4, on a
+# scale `calculateReceiverOpenness` centres at 50. So the openness gate opened on 23% of
+# short and 25% of medium throws, the throw gate on 2% and 8%, and interceptions ran
+# 0.7 / 0.8 / 2.1 / 6.1 by tier against the NFL's 1.2 / 2.5 / 4.2 / 5.5 — flat where real
+# football climbs, because for most throws the model had ruled a pick out entirely.
+# `exp(-x / decay)` never reaches zero: no receiver is so open, and no ball so well placed,
+# that a defender cannot make a play on it.
+# ⚠️ CHOSEN SO A BLANKETED RECEIVER KEEPS THE RISK HE ALREADY HAD — 25 x ln2 = 36 would
+# reproduce the old half-way point exactly; the tuned values sit tighter so the added tail
+# is thin. This lengthens the tail; it does not re-level the floor. Tune against the TIER
+# SPREAD (the ratio deep:short ran 8.7x against a real 4.6x), never the league mean.
+# ⚠️ RE-MEASURED ON LIVE ROSTERS (25/40 -> 22/42). Fitted first on the synthetic pool,
+# these gave 2.81% on the real league against a 2.27% target — the third constant to
+# need this treatment, after the contact curve and the YAC gate. Trading openness decay
+# DOWN for throw decay UP also steepens the depth gradient, since the openness channel
+# is nearly depth-flat while throw quality is not.
+# ⚠️ THE GRADIENT HAS A CEILING AROUND 4.3x SHORT-TO-DEEP AGAINST REAL FOOTBALL'S 4.6x,
+# and four (open, throw) pairs across a wide range all landed there. Short stays ~0.3
+# over and deep ~0.5 over while medium and long run under; that shape is structural,
+# not a tuning miss, and pushing these two constants cannot fix it.
+INT_OPEN_DECAY = float(_os.environ.get('FLOOS_INT_OPEN_DECAY', '22.0'))
+INT_THROW_DECAY = float(_os.environ.get('FLOOS_INT_THROW_DECAY', '42.0'))
+
 # League coverage baseline — the value in-game pass coverage centers on (the
 # LEAGUE_COMPRESSION_MEAN target). Absolute coverage terms anchor here so they
 # don't creep as the league ages: an evolved league's compressed coverage drifts
@@ -163,7 +237,7 @@ LEAGUE_COVERAGE_BASELINE = 80
 # coverage term is what keeps the offense-vs-defense balance league-relative here.
 # Tuned on paired young-league (fresh) + mature (prod S12 resume) sims to hold
 # completion ~66-67% at BOTH ends.
-PASS_COVERAGE_DISRUPTION_K = 15      # x tier x (1-openness) x (coverage/100) -> contact loss
+PASS_COVERAGE_DISRUPTION_K = float(_os.environ.get('FLOOS_COV_K', '55'))   # x tier x (1-openness) x (coverage/100) -> contact loss
 PASS_COVERAGE_BASELINE_SLOPE = 1.9   # symmetric contact loss/gain per coverage point off the mean
 
 # Desperation-deep INT dampener — a trailing team forced to chuck it deep in garbage
@@ -539,6 +613,66 @@ AUDIBLE_COACH_WEIGHT = 0.30
 # anyway. Measured, that takes the trap cell (bold + blind) from 6% of QBs to 26%.
 AUDIBLE_WILLINGNESS_BASE = 0.30   # a fully disciplined QB still checks sometimes
 AUDIBLE_WILLINGNESS_SWING = 0.55  # a gunslinger checks far more often
+# ⚠️ A CHECK HAS TO FIT THE SITUATION, NOT JUST THE BOX (2026-09-14). Willingness is scaled
+# down when the check lands on a call the caller's own weights argue against: a check into
+# a run on a down where the caller wanted 12% runs is taken at (0.12 / 0.5) ** exponent of
+# the usual rate. A check toward the situation's lean is never scaled. Measured against
+# NFL 2021-25: without it, audibles fired at a flat ~15% everywhere and ran 3rd & long a
+# quarter of the time.
+AUDIBLE_SITUATION_AWARE = True
+AUDIBLE_LEAN_EXPONENT = 1.0
+
+# ---- Protecting a Q4 lead (Game._protectLeadShift) ----
+# Log-odds of passing drop by SHIFT_MAX * exp(-secondsLeft / TAU) * leadScale * the
+# coach's clock-IQ scale (0.7-1.0, 0.85 for a neutral coach). Fitted to NFL 2021-25:
+# ~0.5 with 10-15 min left, ~1.3 at 5-10, ~2.5 at 2-5, 3.5-4.4 inside 2:00, on EVERY down.
+LEAD_PROTECT_SHIFT_MAX = 5.65
+LEAD_PROTECT_TAU_SECS = 330.0
+LEAD_PROTECT_LEAD_POINTS = [1, 3, 8, 16]
+LEAD_PROTECT_LEAD_SCALE = [0.8, 0.8, 0.95, 1.15]
+# ---- Chasing two scores in Q4 (the mirror) ----
+# Log-odds of passing RISE by TRAIL_SHIFT_MAX * ramp * clock-IQ band (0.7-1.0) when down
+# more than one score in Q4 outside the final 2:00; ramp runs from Q4_START at 15:00 to 1
+# at 0:00. Fitted so the league lands near the NFL's 80% pass rate there (was 63-67%).
+TRAIL_SHIFT_MAX = 1.75
+TRAIL_SHIFT_Q4_START = 0.4
+
+# ---- Normal-game 4th down (Game._fourthDownGoProbability / _fourthDownKickShare) ----
+# Go-for-it base rates from NFL 2021-25 (standard game, outside the last 5:00 of each half,
+# within two scores), smoothed: FOURTH_GO_TABLE[i][j] is the go rate at FOURTH_GO_YTG[i]
+# yards to go and FOURTH_GO_YTE[j] yards to the end zone, interpolated in both directions.
+# ⚠️ The peak for 4th & 2+ sits at the opponent's 30-45 (too far for an easy kick, too
+# close to punt) and it FALLS in the red zone, where the short field goal is the play.
+# The sim converts 4th & 1 more often than the NFL (76% vs 70%), so matching the NFL's
+# aggressiveness is, if anything, conservative for sim teams.
+FOURTH_GO_YTE = [5, 15, 25, 35, 42.5, 47.5, 53.5, 61, 68.5, 76, 85, 95]
+FOURTH_GO_YTG = [1, 2, 3, 4, 5.5, 8, 12, 18]
+FOURTH_GO_TABLE = [
+    # One fitting pass against the REALIZED go rate (the score and aggressiveness shifts
+    # inflate small base rates, since the NFL numbers already average over the score);
+    # three sparse own-end cells smoothed back in line with their neighbours.
+    [0.868, 0.851, 0.835, 0.937, 0.961, 0.926, 0.710, 0.478, 0.280, 0.170, 0.040, 0.030],  # 4th & 1
+    [0.480, 0.515, 0.441, 0.560, 0.787, 0.430, 0.195, 0.088, 0.026, 0.020, 0.005, 0.005],  # 4th & 2
+    [0.287, 0.188, 0.213, 0.483, 0.661, 0.247, 0.053, 0.033, 0.007, 0.003, 0.002, 0.000],  # 4th & 3
+    [0.139, 0.101, 0.137, 0.439, 0.506, 0.133, 0.052, 0.031, 0.014, 0.010, 0.002, 0.000],  # 4th & 4
+    [0.034, 0.006, 0.020, 0.202, 0.263, 0.063, 0.021, 0.004, 0.008, 0.006, 0.004, 0.000],  # 4th & 5-6
+    [0.012, 0.004, 0.020, 0.044, 0.092, 0.026, 0.020, 0.005, 0.005, 0.005, 0.003, 0.000],  # 4th & 7-9
+    [0.005, 0.004, 0.009, 0.030, 0.023, 0.009, 0.006, 0.005, 0.003, 0.003, 0.001, 0.002],  # 10-15
+    [0.005, 0.010, 0.010, 0.010, 0.005, 0.003, 0.002, 0.002, 0.002, 0.002, 0.002, 0.002],  # 16+
+]
+FOURTH_GO_SCORE_POINTS = [-16, -9, -4, 0, 4, 9, 16]
+FOURTH_GO_SCORE_SHIFT = [1.5, 1.2, 0.5, 0.0, -0.2, -0.6, -0.9]
+FOURTH_GO_AGGR_K = 0.8            # log-odds swing from a timid (-1) to a bold (+1) coach
+# Kick-vs-punt when not going: logistic in the kicker's make probability, centred on
+# FOURTH_KICK_MID (offset by the coach's FG threshold). Fitted through the sim's median
+# kicker to the NFL's 52-58 yard cliff.
+FOURTH_KICK_MID = 0.61
+FOURTH_KICK_SCALE = 0.043
+# The sim's median kicker's make curve (measured over the harness league), and the range
+# beyond which he cannot kick at all. Used to recover the kick share the NFL go table
+# implicitly assumes, so the go rate can be conditioned on THIS team's kicker.
+FOURTH_TYPICAL_FG_DIST = [20, 45, 50, 52, 54, 56, 58, 60]
+FOURTH_TYPICAL_FG_PROB = [0.99, 0.90, 0.79, 0.73, 0.66, 0.59, 0.50, 0.41]
 
 # ── Defensive disguise ────────────────────────────────────────────────────
 # ⚠️ THE PIECE THAT MAKES THE OTHERS A SYSTEM. Without it the QB reads an honest defense
@@ -1414,6 +1548,183 @@ FORCED_THROW_QUALITY_SKILL_K = 0.006     # per point of accuracy either side of 
 FORCED_THROW_QUALITY_PIVOT = 80.0
 FORCED_THROW_QUALITY_MIN = 0.05
 FORCED_THROW_QUALITY_MAX = 0.45
+# ---- Pass difficulty by depth (Play.calculateThrowQuality / calculateCatchProbability) ----
+# THROW: multiplier on the QB's throw quality for each tier (a deep ball is harder to
+# place). CATCH: how much tight coverage disrupts the catch for each tier (a deep ball
+# gives defenders longer to converge). Keyed by PassType name.
+# ⚠️ THE DEEP BALL WAS TOO GOOD, NOT JUST TOO RARE (2026-09-14). Against NFL 2021-25 by
+# air yards, sim deep throws completed 58% (NFL 33%) for 15.9 yards an attempt (NFL 11.9)
+# and long throws 66% (NFL 52%) for 12.4 (NFL 10.7), while coaches rarely called them —
+# two errors that cancelled for scoring. Calling deeper alone added 3-4 points a game, so
+# long 0.80 -> 0.65 and deep 0.65 -> 0.43 were fitted so each tier's yards per attempt
+# lands on the NFL's. PASS_TIER_DISRUPTION barely moves completion (coverage rarely binds
+# in that formula) and is left as it was.
+# ⚠️ THE LADDER IS NOT EVEN PER AIR YARD, AND MY ARGUMENT THAT IT SHOULD BE WAS WRONG.
+# `medium` was set to 0.875 on the reasoning that difficulty should fall at a constant rate
+# per air yard (the short->medium rung was running at half the slope of the two above it).
+# That is tidy and the DATA refuses it: real completion falls FASTEST in the first rung —
+# 73.9% to 59.3% over 4.9 air yards is 2.98 points a yard, against 0.77 for medium->long
+# and 1.80 for long->deep. Going from a flick to a throw the underneath defender can drive
+# on is the biggest single step in difficulty on the field; 17 to 27 yards is mostly arm.
+# So an even ladder UNDER-separates exactly where reality separates most, and medium sat at
+# 64.1% complete against 59.3 through three other levers. 0.82.
+# ⚠️ IT IS OVER-DETERMINED, WHICH IS WHY IT IS NOT JUST A FIT: the same move takes medium's
+# completion down, its yards per attempt from 7.45 to 7.14 against a 7.1 target, and its
+# interception rate UP toward 2.5 — three independent measurements, one constant.
+# ⚠️ IT COSTS ~2 POINTS OF SCORING (45.0 -> 43.5 against real football's 45.2), accepted as
+# a deliberate trade for per-tier fidelity (owner, 2026-09-20). The per-tier completion
+# error falls 1.75 -> 1.28. Medium still runs ~2.5 points high and is the one residual that
+# has resisted every lever tried.
+PASS_TYPE_DIFFICULTY = {'short': 1.00,
+                        'medium': float(_os.environ.get('FLOOS_MED_DIFF', '0.82')),
+                        'long': 0.65, 'deep': 0.43, 'hailMary': 0.42}
+# ⚠️ LEFT ALONE ON PURPOSE, AND THE ATTEMPT IS WORTH RECORDING. When
+# PASS_DEPTH_SEPARATION_K dropped 0.90 -> 0.70 (to keep deep's pick rate right under the
+# new continuous gates) long came out completing 55.0% against 52.6. Raising long here
+# fixes that number and was reverted for two reasons. First it inverts the ladder — long
+# 1.30 above deep 1.22 — and disruption rising with depth is the whole claim this table
+# makes; `test_catch_model.py` refuses it. Second, and the real objection: this ladder and
+# `PASS_DEPTH_SEPARATION_K` MODEL THE SAME PHYSICAL THING, defenders converging on a
+# longer throw. Now that the separation decay exists, steepening this on top of it charges
+# depth twice — the identical error that had deep balls scored as badly thrown in the YAC
+# multiplier. The long tier's residual (completion +2.4, interceptions 3.50 against 4.2)
+# belongs to its arrival gap or its throw quality, not here.
+# ⚠️ `short` 0.40 IS A FLOOR THE TESTS ENFORCE, and lowering it was tried and refused.
+# Short completes 71.5% against real football's 73.9 at matched depth, and dropping
+# this to 0.18 lands that exactly AND takes overall completion to 64.1 and scoring to
+# 44.0 — but it leaves coverage worth 7.1 contact points across the entire range from
+# blanketed to wide open, which `test_catch_model.py` refuses at a floor of 14. That
+# test exists because this model's recurring defect is exactly a dial going flat where
+# it is used most. The short residual stays until something other than a coverage dial
+# explains it — most likely the missing screen game, since real football's short bucket
+# includes throws at and behind the line that this sim cannot make.
+PASS_TIER_DISRUPTION = {'short': float(_os.environ.get('FLOOS_TD_SHORT', '0.40')), 'medium': 0.75,
+                        'long': float(_os.environ.get('FLOOS_TD_LONG', '1.00')),
+                        'deep': float(_os.environ.get('FLOOS_TD_DEEP', '1.15')),
+                        'hailMary': 1.30}
+
+# ---- Separation decays with route depth (Play.calculateReceiverOpenness) ----
+# ⚠️ A 3-YARD HITCH AND A 27-YARD POST DREW FROM THE SAME SEPARATION DISTRIBUTION.
+# `calculateReceiverOpenness` took only (receiver, coverage) and carried no depth term at
+# all, and `calculateCatchProbability`'s comment justified the omission — "No per-tier
+# multiplier: deep throws already pick more because their throw quality runs lower". That
+# assumption fails, because the bad-throw pick path is gated on `throwQuality < 55` and a
+# short or medium throw never reaches it: measured, interceptions ran 0.7 / 0.6 / 0.8 /
+# 2.7 by tier against the NFL's 1.0 / 2.3 / 4.0 / 6.5, i.e. essentially FLAT where real
+# football climbs steeply. The same omission sat under the other half — deep completions
+# 45.5% against 33.4% — because a receiver modelled as equally open is equally catchable.
+#
+# THE MECHANISM IS TIME, NOT TIER. A defender closes for as long as the ball is in the
+# air, and flight time scales with air yards, so separation at the catch point falls with
+# DEPTH. Hence a penalty linear in air yards over the short tier (0 at short by
+# construction, since short completions were already right at 76.5% against 74.8%) rather
+# than a per-tier table, which would assert four numbers where the mechanism gives one.
+#
+# ⚠️ IT CARRIES THE PICKS AND NOT THE COMPLETIONS, AND THAT WAS TESTED RATHER THAN ASSUMED.
+# Openness reaches interceptions through `openGap` (`max(0, 50 - openness) / 50`, steep)
+# and completions through `coverageDisruption`, which spans only `PASS_COVERAGE_DISRUPTION_K
+# x tierMult` — about 14 points of contact probability across the ENTIRE range from
+# blanketed to wide open on a deep ball. So a K sweep moves picks hard and completions
+# barely: measured over 500 games an arm, deep INT 2.0 -> 3.8 -> 6.4 across K 0 / 0.55 /
+# 1.00 while deep completion went 45.1 -> 45.3 -> 42.3 against a target of 34.6. One
+# constant was expected to land both (they ride separate expressions, so landing both would
+# have been over-determined and good evidence); it does not, so this is HALF the story and
+# the completion half is still open — the lever there is the weak coverage->catch channel,
+# not this. Do not raise K past the pick target to chase completions; it cannot get there.
+#
+# ⚠️ CALIBRATED AGAINST A MATCHED AIR-YARD BAND, NOT THE NFL'S `deep` BUCKET. This sim's
+# deep tier is a POINT at 27 air yards while the NFL's is an open-ended 22+ band whose
+# 41-yard bombs complete 27%, so the raw bucket (33.4% / 6.5%) flatters the gap. The
+# comparable NFL population is 24-30 air yards: 34.6% complete, 5.5% picked, 11.1 yards an
+# attempt. The sim already gains 12.2 an attempt there, so the deep ball's EXPECTED VALUE
+# was never the problem — its shape was.
+#
+# ⚠️ It also feeds `selectPassTarget`, which reads openness to pick the man, so making deep
+# routes less open makes the QB take the checkdown MORE often. The call -> throw transfer
+# matrix therefore MOVES when this moves, and any depth shape fitted against the old matrix
+# is stale. Re-measure the matrix before re-deriving PLAY_CALL_BASE_ROWS.
+# 0.90 puts deep interceptions on the matched band's 5.5%. The SHAPE (linear in air yards,
+# zero at short) comes from the mechanism; this one scale is calibrated, which is the same
+# footing as SACK_BASE_RATE — a curve parameter, not the realized rate.
+PASS_DEPTH_SEPARATION_K = float(_os.environ.get('FLOOS_DEPTH_SEP_K', '0.70'))
+
+# ---- Dead-ball administration (Game.playGame pre-snap block) ----
+# ⚠️ THE CLOCK THIS SIM HAS NO SYSTEM FOR. A real game spends time between snaps that no
+# play accounts for, and overwhelmingly that is PENALTIES: measured over 1,424 NFL games,
+# 11.9 flags a game at 24.8s each = 295s, 8% of the game clock. Floosball has no penalties,
+# so that time went into extra SNAPS instead — 74.5 a team-game against the NFL's 68.5,
+# and the surplus (6.0 snaps) matched what the penalty clock buys (6.1) to within 2%.
+# ⚠️ THIS IS A STAND-IN, NOT A MODEL — no flag, no yardage, no replayed down. It exists so
+# that completion, yards per attempt, interception rate and scoring are all measured
+# against a realistic number of snaps rather than 13% too many. DELETE IT the day penalties
+# are built, and re-measure everything downstream.
+# ⚠️ Charged only when the game clock is RUNNING (~56% of snaps), because time cannot come
+# off a stopped clock — which is also what real football does, since a stoppage holds until
+# the snap. Hence ~3.7s per charge to average the 2.1s per snap the measurement calls for.
+# ⚠️ Do NOT reach for the huddle (`_classifyTempoIntent`'s DEFAULT_BASE) instead. Snap-to-
+# snap on a running clock already matches the NFL at ~38s; inflating it would break a
+# correct number to compensate for a missing system.
+# ⚠️ WHOLE SECONDS — `gameClockSeconds` is an integer formatted with `:02d`, so a
+# fractional charge turns the game clock into a float and breaks every clock display.
+#
+# ⚠️ 2 IS DELIBERATELY SHORT OF THE MEASURED 4, AND THAT IS A JUDGEMENT, NOT AN
+# OVERSIGHT (owner call, 2026-09-20). The penalty clock asks for ~3.7s per
+# running-clock snap, i.e. 4 on the nearest tick. At 4 the snap count lands (63.8
+# scrimmage plays a team-game against the NFL's 61.7) and SCORING GETS WORSE, falling
+# to 42.7 against real football's 45.2 — further off than the 46.3 it started at.
+# TWO ERRORS HAD BEEN CANCELLING: this charge removes snaps and DRIVES together
+# (plays per drive holds at ~6.7 across the whole sweep), so at correct volume the sim
+# gets 10.5 drives against the NFL's 11.0 and scores less for want of possessions, not
+# for want of efficiency — points per drive measures 2.03 against 2.05.
+#   runoff  scrim plays   drives   points        (500 games an arm)
+#      0        69.4       11.3     46.3
+#      2        66.7       11.0     45.3     <- here: drives and points both land
+#      4        63.8       10.5     42.7     <- volume lands, scoring does not
+#    NFL        61.7       11.0     45.2
+# ⚠️ SO THE REAL RESIDUAL IS DRIVE LENGTH: 6.7 plays a drive against 6.2. Shorten
+# those (drives ending sooner — three-and-outs, turnovers) and drives return to 11.0,
+# which puts BOTH volume and scoring right and lets this go to its measured 4. Until
+# then 2 keeps the scoring honest at the cost of leaving volume ~8% high; do not read
+# it as the penalty clock, it is 57% of it.
+DEAD_BALL_ADMIN_SECONDS = int(_os.environ.get('FLOOS_DEAD_BALL_SECS', '2'))
+# ⚠️ RE-DERIVED 0.90 -> 0.70 when INT_OPEN_DECAY replaced the hard openness knee. The
+# SHAPE argument above is untouched — separation still decays linearly in air yards —
+# but this scale was calibrated against the deep pick rate THROUGH the old gate, and a
+# continuous gate reads the same arrival gap as far more risk. Left at 0.90 the deep
+# tier picked 6.85% against its matched-band 5.5%. Re-measure it whenever the gates move.
+
+# ---- Contact: can the receiver get his hands on it? (Play.calculateCatchProbability) ----
+# A logistic in throw quality, replacing a piecewise form whose slope fell from 1.6 to 0.45
+# at exactly tq 70 — where 76% of throws land, since short averages 79 and medium 70.6. The
+# corner flattened the model precisely where it was used most and left those two tiers 3.8
+# contact points apart against a real 14.6-point completion gap.
+# ⚠️ TUNE THE CENTRE AND STEEPNESS AGAINST THE TIER SPREAD, NOT THE LEAGUE MEAN — the same
+# trap `SACK_PROB_CAP` documents. Raising the ceiling or dropping the centre lifts every
+# tier together and says nothing about whether a medium throw is harder than a short one,
+# which is the thing that was wrong.
+PASS_CONTACT_CEILING = float(_os.environ.get('FLOOS_CONTACT_CEIL', '99.0'))
+# ⚠️ CALIBRATED ON THE LIVE LEAGUE, NOT THE SYNTHETIC POOL (36.0 -> 32.0, 2026-09-20).
+# Fitted first against `scenario._makeTeam`'s pool, where QB accuracy has a standard
+# deviation of 5.6 against the real league's 11.2 — half the spread at nearly the same
+# mean. `baseContact` is a LOGISTIC, so a wider input spread changes the AVERAGE output
+# and not merely its variance: measured, the same constants gave 65.7% completion on
+# the synthetic pool and 61.5% on the season-7 roster, overshooting the 64.2% target
+# instead of landing on it. Re-measure with `playcall_nfl_check.py --db <copy>`.
+PASS_CONTACT_CENTER = float(_os.environ.get('FLOOS_CONTACT_MID', '32.0'))
+PASS_CONTACT_STEEPNESS = float(_os.environ.get('FLOOS_CONTACT_K', '0.050'))
+# Reach helps most on a ball that is badly placed; these are the ends of the old 0.05 /
+# 0.4 / 0.7 band ladder, now ramped continuously by how errant the throw is.
+PASS_REACH_WEIGHT_SHARP = 0.05
+PASS_REACH_WEIGHT_ERRANT = 0.70
+
+# Share of a depth tier's weight that survives with NO field left at all
+# (Game._applyFieldDepthGate). Not zero, because a tier mean is the centre of a band and
+# the shallow end of `deep` still fits from the 20 — the NFL throws deep 3.3% of the time
+# inside 27 yards against 10.7% beyond it, and 0.0% inside the 20.
+FIELD_DEPTH_GATE_FLOOR = 0.15
+# Perception bonus the QB gives the route at the CALLED depth on a long or deep call (the
+# progression starts with the concept that was called). Perception only.
+PASS_CALLED_DEPTH_READ_BONUS = 15.0
 
 PASS_DEPTH_MEANS = {
     'short': float(_os.environ.get('FLOOS_DEPTH_SHORT', '3.35')),
@@ -1435,15 +1746,43 @@ PASS_DEPTH_MEANS = {
 # play could travel 10 yards through the air and still be the shorter gain. Big
 # plays should come from genuine downfield throws. Tightening the short tiers and
 # lengthening the deep air bands REDISTRIBUTES yardage rather than adding it.
+# ⚠️ `fallForward` IS ONLY RAISED FOR **DEEP**, AND A RISING LADDER WAS WRONG. It was first
+# set 1.0/1.5/2.2/4.2 on the reasoning that forward progress scales with how fast the
+# receiver is already moving. That reasoning is sound and the DATA is not monotonic: real
+# YAC runs 4.04 / 3.26 / 4.13 / 5.69, DIPPING at medium, because a short throw is caught in
+# space with blockers (screens, slants) while a 6-10 yard throw is caught in coverage. A
+# rising ladder therefore pushed medium and long OVER (3.97 and 4.84 against 3.26 and 4.13)
+# while only deep had ever been short. Narrowed to deep alone: per-tier error 0.59 -> 0.26,
+# and scoring recovered 43.0 -> 45.0.
+# ⚠️ `fallForward` IS THE STAGE THAT WAS NOT PER TIER, AND IT IS THE ONE THAT DOMINATES A
+# DEEP CATCH. Every other stage here has always been tier-scaled; gate A's FAIL branch — the
+# receiver tackled by the man covering him — drew `normal(1.0, 1.0)` against a flat cap for
+# every tier alike. But that branch is forward progress at contact, and progress scales with
+# how fast the receiver is already moving: a man catching a screen is nearly stationary,
+# while one catching a 27-yard go route is at full speed with the defender trailing him.
+# Measured on live rosters, 37% of deep completions gained NOTHING after the catch and deep
+# YAC came to 2.71 against real football's 5.69 — the largest single gap in the passing
+# model, and not a field-position artifact: those completions average 32.9 yards of room
+# against the NFL's 28.3, and only 10% are capped by the end zone.
 YAC_TIER_CAPS = {
     'short':  {'pass': int(_os.environ.get('FLOOS_YACC_S_P', '4')),
                'bFail': int(_os.environ.get('FLOOS_YACC_S_B', '5')),
-               'house': int(_os.environ.get('FLOOS_YACC_S_H', '7'))},
+               'house': int(_os.environ.get('FLOOS_YACC_S_H', '7')),
+               'fallForward': float(_os.environ.get('FLOOS_YACF_S', '1.0')), 'failCap': 3},
     'medium': {'pass': int(_os.environ.get('FLOOS_YACC_M_P', '6')),
                'bFail': int(_os.environ.get('FLOOS_YACC_M_B', '8')),
-               'house': int(_os.environ.get('FLOOS_YACC_M_H', '10'))},
-    'long':   {'pass': 6, 'bFail': 12, 'house': 14},
-    'deep':   {'pass': 6, 'bFail': 15, 'house': 14},
+               'house': int(_os.environ.get('FLOOS_YACC_M_H', '10')),
+               'fallForward': float(_os.environ.get('FLOOS_YACF_M', '1.0')), 'failCap': 4},
+    'long':   {'pass': 6, 'bFail': 12, 'house': 14,
+               'fallForward': float(_os.environ.get('FLOOS_YACF_L', '1.4')), 'failCap': 5},
+    # ⚠️ DEEP'S CEILINGS SHOULD EXCEED LONG'S, and they did not — `pass` and `house` were
+    # identical to the tier below. A receiver who catches at 17 yards and slips the tackler
+    # still has a safety in front of him; one who catches at 27 has broken through the
+    # coverage, which is why real YAC is HIGHEST on deep balls (5.69) rather than tapering.
+    'deep':   {'pass': int(_os.environ.get('FLOOS_YACC_D_P', '8')),
+               'bFail': int(_os.environ.get('FLOOS_YACC_D_B', '15')),
+               'house': int(_os.environ.get('FLOOS_YACC_D_H', '16')),
+               'fallForward': float(_os.environ.get('FLOOS_YACF_D', '3.8')), 'failCap': 7},
 }
 # ⚠️ RAISED, AND PAIRED WITH TIGHTER DOWNFIELD COVERAGE rather than with fewer attempts.
 # The note above is right that fixing YAC alone overshoots yards and scoring — measured
@@ -1465,10 +1804,94 @@ YAC_THROW_MULT = {
     'bad': float(_os.environ.get('FLOOS_YACM_BAD', '0.20')),      # < 40
 }
 # 1st-down run weight -- the single biggest lever on the league pass/run split
-# (most plays happen on 1st down). 50 = the balanced base; raising it cuts pass
+# (most plays happen on 1st down). 55 is fitted to the NFL's 46% 1st & 10 pass rate
+# (2026-09-14; was 50); raising it cuts pass
 # attempts, which is what makes room for longer completions without inflating
 # total yardage.
-FIRST_DOWN_RUN_WEIGHT = float(_os.environ.get('FLOOS_FD_RUN', '50'))
+FIRST_DOWN_RUN_WEIGHT = float(_os.environ.get('FLOOS_FD_RUN', '55'))
+
+# ---- Base play-call table (read by Game._getBasePlayWeights) ----
+# {row: [(maxYardsToGo, runWeight, (short, medium, long, deep)), ...]}, first matching
+# row wins. Row 1 is 1st down, row 3 is the LAST down before the final one (3rd of 4,
+# 2nd of 3, 4th of 5), row 2 is every down in between.
+#
+# ⚠️ TWO DIALS PER ROW, KEPT APART ON PURPOSE. `runWeight` (out of 100) sets run vs pass;
+# the tuple is only the SHAPE of the passing game and is rescaled to fill whatever the
+# run weight leaves. So retuning the run/pass split cannot move the depth mix and
+# vice versa — the depth rows are separately being reworked.
+#
+# ⚠️ THESE ARE WEIGHTS BEFORE EVERY MODIFIER LAYER, NOT TARGET RATES. The situational,
+# matchup, coach, gameplan and audible layers all act after this, so a row's realized
+# pass rate is not 100 - runWeight. Fit them against the REALIZED rate (see the harness
+# notes in the 2026-09-14 play-calling audit) or they will drift off the target.
+PLAY_CALL_BASE_ROWS = {
+    # ⚠️ DEPTH SHAPES ARE SOLVED, NOT FITTED (2026-09-20). Each row's tuple is the NFL's
+    # OPEN-FIELD throw mix for that same down and distance, run backwards through the
+    # measured call -> throw matrix: a called tier does not always get thrown, because
+    # `_selectPassPlay` draws a play and the QB then reads THAT PLAY'S routes, so a deep
+    # call comes out deep 73% of the time and the rest checks down. That transfer is a
+    # deliberate model, it is measurable, and it inverts (condition number 1.6), so the
+    # rows are `NFL_shape @ inv(M)` rather than a multiplier turned until the output
+    # matched. Re-measure M and re-solve if anything touches the read or the play pools.
+    #
+    # ⚠️ EVERY ROW'S PASS TOTAL IS PRESERVED TO THE DECIMAL, which is what makes this safe:
+    # pass rate is `sum(tuple) / (runWeight + sum(tuple))`, so redistributing INSIDE the
+    # tuple cannot move the down-and-distance fit those run weights were fitted for.
+    #
+    # ⚠️ WHAT THE OLD SHAPES GOT WRONG WAS THE CONCEPT, NOT THE CALIBRATION. They treated
+    # DEEP as the distance-chasing tier — 0.0 on 2nd & 1-3 and 3rd & 1-6, scaling up with
+    # yards needed. Real football is the opposite: deep is FLAT at 7-11% of throws in every
+    # bucket measured (2nd & 1 is 9.1%, 3rd & 1 is 8.5%), because a shot is a coverage
+    # question and a defense squatting on the sticks is when it is most available. LONG is
+    # the tier that chases distance (13.2% at 3rd & 1 to 21.1% at 3rd & 10) and SHORT is
+    # its mirror (61.5% down to 35.8%). Measured, the sim threw deep on 0.0% of 1-3 to go
+    # against the NFL's 7.6%, and 2.1% on 3rd down against 10.6%.
+    #
+    # ⚠️ AND A HARD ZERO IS WHY THE PREVIOUS PASS MISSED IT ENTIRELY: that correction was
+    # multiplicative (deep x2.8), and 2.8 x 0 is 0, so it was a no-op in exactly the five
+    # rows with the worst deficit. Long, never zero, landed on its target; deep stalled at
+    # 4.0% against 9.3%. Prefer absolute shapes here over multipliers for that reason.
+    #
+    # ⚠️ FIELD POSITION IS NOT IN THIS TABLE AND MUST NOT BE PUT BACK IN. These rows
+    # describe an OPEN FIELD; `Game._applyFieldDepthGate` applies the one geometric limit
+    # (a 27-yard route needs 27 yards) once, so the goal-to-go rows below carry the same
+    # shape as any other and are gated by where the ball is, not by what down it is.
+    # Fitted 2026-09-14: two passes of run-the-harness / move-each-row-by-the-log-odds-gap,
+    # after audibles learned the situation. Realized pass rate by down & distance now sits
+    # within ~1 point of NFL 2021-25 on average (was 15.5). Trailing comment = NFL target
+    # pass rate for that bucket (one-score games, not the last 2:00 of a half).
+    1: [
+        (1, 68.0, (24.5, 6.6, 13.1, 9.7)),    # 1st & goal from the 1       21%
+        (3, 66.0, (24.5, 6.6, 13.1, 9.7)),    # 1st & goal, 2-3             28%
+        (6, 64.5, (24.5, 6.6, 13.1, 9.7)),    # 1st & goal, 4-6             28%
+        (9, 64.0, (24.5, 6.6, 13.1, 9.7)),    # 1st & goal, 7-9             30%
+        (99, FIRST_DOWN_RUN_WEIGHT, (24.7, 6.7, 13.0, 9.5)),   #            46%
+    ],
+    2: [
+        (1, 78.0, (18.1, 5.0, 10.3, 8.5)),    # 2nd & 1                     22%
+        (2, 67.0, (19.6, 5.4, 10.2, 6.7)),    # 2nd & 2                     30%
+        (3, 64.0, (19.3, 6.2, 8.8, 7.6)),    # 2nd & 3                     36%
+        (6, 50.0, (26.8, 8.3, 12.6, 8.3)),    # 2nd & 4-6                   50%
+        (9, 27.0, (26.9, 9.1, 12.0, 8.0)),    # 2nd & 7-9                   70%
+        # ⚠️ 2nd & 10 runs MORE than 2nd & 7-9 in the NFL (63% vs 70% pass), and that is
+        # not a fitting artifact: it usually follows an incompletion on 1st down, and
+        # offenses balance back. Don't "smooth" it.
+        (10, 35.0, (43.1, 16.2, 20.3, 14.2)),  # 2nd & 10                    63%
+        (99, 15.0, (43.3, 15.5, 21.2, 13.8)),  # 2nd & 11+                   82%
+    ],
+    3: [
+        # ⚠️ 3rd & 1, 2 and 3 are THREE DIFFERENT PLAYS in the NFL (22% / 61% / 79% pass).
+        # The old table lumped them into one 60-run row, which made 3rd & 1 too pass-heavy
+        # and 3rd & 3 badly too run-heavy at the same time.
+        (1, 77.0, (18.5, 5.9, 9.0, 8.0)),     # 3rd & 1                     23%
+        (2, 35.0, (19.7, 7.4, 8.1, 6.2)),     # 3rd & 2                     61%
+        (3, 16.0, (18.8, 7.5, 7.6, 7.5)),     # 3rd & 3                     79%
+        (6, 6.0, (25.8, 16.2, 18.7, 14.5)),     # 3rd & 4-6                   93%
+        (9, 2.0, (25.2, 21.0, 26.2, 21.0)),    # 3rd & 7-9                   97%
+        (15, 3.0, (30.0, 11.7, 28.7, 23.0)),   # 3rd & 10-15                 96%
+        (99, 6.0, (70.8, 14.3, 29.0, 27.1)),   # 3rd & 16+ (too rare to fit) 86%
+    ],
+}
 
 # ---- Run Gate Model (three stages with carrier momentum) ----
 # A carry is three contests: the line, the second level, the open field. What
@@ -1637,7 +2060,84 @@ SCOUTING_BANDS = [
     (65, 10),   # 65-79: ±10
     (0, 15),    # <65: ±15
 ]
+# ⚠️ ACCURACY COMES FROM `frontOfficeBrain.scoutingVision`, NOT FROM THE LINE ABOVE.
+# The comment above this table says accuracy is "coach.scouting + funding tier bonus",
+# and FUNDING_SCOUTING_BONUS is the OLD MARKET-TIER SYSTEM, superseded by
+# facilityEffect('scouting_bonus'). `scoutingVision` already blends the GM's own
+# `scouting` with the Scouting Department behind FO_SCOUT_FACILITY_ENABLED, and is what
+# every other front-office judgement uses — so the band rides it and there is one
+# definition of how well a club sees. ✅ This is also what finally makes the Scouting
+# Department honest: its UI copy promises "clearer read on draft prospects" and until
+# now it only sharpened free-agent valuations.
 FUNDING_SCOUTING_BONUS = {'MEGA_MARKET': 5, 'LARGE_MARKET': 3, 'MID_MARKET': 0, 'SMALL_MARKET': -3}
+
+# ---- The band narrows as the season runs ----
+# Band width scales with BOTH scouting accuracy and how long the club has been
+# watching. A club on the ±10 tier, true potential 88, one fixed opinion:
+#
+#   week 1  band ±14  believes 96  shows  82-100
+#   week 8  band ±10  believes 94  shows  84-100
+#   week 15 band ±7   believes 92  shows  85-99
+#   week 22 band ±4   believes 90  shows  86-94
+#
+# ✅ THE BELIEF CONVERGES ON THE TRUTH AS WELL AS THE RANGE, because the error scales
+# with the band and the club's own draw is FIXED. Early it is confidently wrong-ish and
+# openly unsure; late it is close and knows it. Nothing ever jumps — the same opinion
+# simply sharpens, which is exactly what a fan should see after a facility upgrade too.
+#
+# ✅ A PERFECT SCOUT IS UNAFFECTED: SCOUTING_BANDS gives ±0 at accuracy ≥95, and zero
+# times any scale is still zero. An elite scouting operation sees the exact number in
+# week 1 and has nothing to gain from waiting — the Department's ceiling being worth
+# something.
+#
+# This is what gives the trade deadline a shape. Without it a pick is exactly as
+# knowable in week 3 as in week 22, and there is no reason to trade at one moment
+# rather than another.
+SCOUT_BAND_EARLY = 1.4
+SCOUT_BAND_LATE = 0.4
+
+# ⚠️ THE ERROR IS NARROWER THAN THE RANGE THAT IS SHOWN, and conflating them makes the
+# UI lie. If a club's misjudgement were drawn at the full band width, then `belief ± band`
+# contains the truth exactly when |draw| <= 1 — i.e. ONE CLUB IN THREE is shown a range
+# the real number falls outside. A page that says "82-100" about an 78 is not uncertainty,
+# it is a wrong answer with error bars on it.
+#
+# Drawing the error at half the band makes the stated range a ~2-sigma interval, so it
+# contains the truth ~95% of the time while the belief spread — which is what actually
+# makes two clubs disagree and trade — stays wide.
+SCOUT_ERROR_SIGMA_FRACTION = 0.5
+
+# ---- The cull ----
+# ⚠️ IT SHIPS WITH THE DRAFT, NOT AFTER IT. 192 roster spots are FIXED. Growing the
+# candidate population raises the bar with no change to how players are generated —
+# pure selection pressure. Resampling the current empirical rating distribution:
+#
+#     population   rostered mean   4-star-plus share
+#        224 (today)     80.5            35%
+#        300             83.0            48%
+#        400             85.0            63%
+#
+# Intake of one class a season against ~19 replacement need (192 spots / median
+# longevity 10) leaves a ~13/season surplus. Unchecked that reaches ~63% four-star by
+# season 20 — EVERY TEAM ENDS UP WITH FOUR-STAR PLAYERS, which is the one thing this
+# feature must not do. A cull at the surplus rate holds it flat at 34% indefinitely.
+# "After" means the pool grows 13 a season until it arrives.
+CULL_ENABLED = True
+
+# Seasons a never-rostered player sits in the pool before he is eligible. A grace
+# window, not a probation: one offseason of going unpicked says more about the draft
+# order than about the player.
+CULL_MIN_POOL_SEASONS = 2
+
+# ⚠️ THE BAR IS RELATIVE TO THE LEAGUE'S OWN MEAN, NOT AN ABSOLUTE NUMBER — the same
+# self-normalising argument as the anomaly threshold. An absolute bar written against
+# today's curve silently stops culling the moment the curve moves, which is precisely
+# what this exists to prevent it from doing.
+#
+# ⚠️ IT CANNOT BE CALIBRATED AGAINST CURRENT DATA: none of today's free agents have
+# seasonsPlayed == 0, so there is no population to fit against. The fraction is chosen
+# on judgement and MEASURED once a class has actually cycled through.
+CULL_RATING_FRACTION_OF_MEAN = 0.92
 
 # ============================================================================
 # FACILITIES  (Markets→Facilities system — see docs/MARKETS_FACILITIES_PLAN.md)
@@ -1651,8 +2151,16 @@ FUNDING_SCOUTING_BONUS = {'MEGA_MARKET': 5, 'LARGE_MARKET': 3, 'MID_MARKET': 0, 
 # The lone deliberate change: SMALL-market PENALTIES become neutral — a built
 # facility can't be a penalty, so the floor rises from "penalized" to "neutral,
 # just hasn't built much yet" (Lv0/Lv1 = 0). Lv5 is a new above-MEGA ceiling.
-# Curves are back-loaded (real effects at Lv3+) to hold migration parity; the
-# smoothing of low levels is a tuning task (see plan doc §14).
+# ⚠️ THE LOW LEVELS ARE NO LONGER DEAD (2026-08-31). The curves were back-loaded so
+# the one-time tier migration reproduced the old perks exactly, and the smoothing was
+# left as a pending tuning task — which it stayed, long past the migration that needed
+# it. Measured on the live league: 25 of 32 clubs held a Scouting Department at level 1
+# or 2, where the ladder read 0, so they had paid Floobits and upkeep for literally no
+# effect. Recovery was 30 of 32 and the Locker Room 29 of 32. Reported by fans as
+# pouring money into scouting and watching the team get worse anyway — they were right,
+# and it was worse than they thought: it was doing nothing at all.
+# Levels 3-5 are UNCHANGED, so anything the migration pinned is still pinned; only the
+# two levels that paid nothing now interpolate toward level 3.
 FACILITY_MAX_LEVEL = 5
 
 # facility_key -> {name, effect (which sim effect it drives), levels[0..5]}
@@ -1660,11 +2168,11 @@ FACILITY_CATALOG = {
     'training':    {'name': 'Training Facility',    'effect': 'dev_bonus',
                     'levels': [0, 0.4, 0.8, 1.2, 1.6, 2.0]},             # player-dev bias; every level a real step (resolved to int probabilistically in apply_offseason_training)
     'locker_room': {'name': 'Locker Room',          'effect': 'morale',
-                    'levels': [0.0, 0.0, 0.0, 0.0025, 0.0075, 0.01]},    # pregame morale nudge (cf FUNDING_MORALE_MODIFIER)
+                    'levels': [0.0, 0.001, 0.0018, 0.0025, 0.0075, 0.01]},    # pregame morale nudge (cf FUNDING_MORALE_MODIFIER)
     'recovery':    {'name': 'Recovery Center',       'effect': 'fatigue_reduction',
-                    'levels': [0.0, 0.0, 0.0, 0.15, 0.30, 0.35]},        # weekly fatigue-gain reduction (cf FUNDING_FATIGUE_REDUCTION)
+                    'levels': [0.0, 0.05, 0.10, 0.15, 0.30, 0.35]},        # weekly fatigue-gain reduction (cf FUNDING_FATIGUE_REDUCTION)
     'scouting':    {'name': 'Scouting Department',    'effect': 'scouting_bonus',
-                    'levels': [0, 0, 0, 3, 5, 7]},                       # rookie scouting accuracy (cf FUNDING_SCOUTING_BONUS)
+                    'levels': [0, 1, 2, 3, 5, 7]},                       # rookie scouting accuracy (cf FUNDING_SCOUTING_BONUS)
     'stadium':     {'name': 'Stadium',               'effect': 'home_morale',
                     'levels': [0.0, 0.001, 0.002, 0.003, 0.004, 0.005]}, # NEW — everyone starts Lv0; effect unwired until a later phase
 }
@@ -1821,8 +2329,34 @@ _RETENTION_OFF = _os.environ.get('FLOOS_RETENTION') == 'off'
 # The machinery is intact — `playerManager.hasReachedResignLimit` still reads
 # both of these and `players.team_resign_count` is still tracked and persisted —
 # so re-enabling is flipping this one flag, not a rebuild.
+# ⚠️ RE-ENABLED AT A LIMIT OF 2 (owner, 2026-08-31). The objection that switched it
+# off was the LIMIT, not the rule: at 1 a player was forced out after a single
+# re-sign, capping a club career at roughly two contracts. Measured on the season-4
+# league, a limit of 1 would force 99 of 192 rostered players to walk in one
+# offseason; a limit of 2 forces 14. Contract terms run 1-3 seasons (mean ~2.3), so
+# three contracts is a ~7-season club career and a career-long one-club player is
+# possible again.
+# ⚠️ THIS IS A CIRCULATION LEVER, NOT A PARITY ONE, and it is worth being clear about
+# because it looks like a dynasty-breaker. Measured: the 14 players it forces out sit
+# on 14 DIFFERENT teams, one each, and include the two worst clubs in the league. A 76
+# is a starter for a weak team and bench quality for a strong one, so the rule costs
+# the bottom at least as much as the top. What it buys is ~14 known-quality players
+# (avg rating 78) entering free agency each year against the 8.6 the generator makes.
+# ⚠️ TRIED AT 2 AND REVERTED ON MEASUREMENT (2026-08-31). The sizing fix was right —
+# at a limit of 1 it would have forced 99 of 192 rostered players to walk in one
+# offseason against 14 at a limit of 2, and `team_resign_count` confirmed the cap
+# binding in the sim (treatment topped out at 2, control ran to 5). But over three
+# 5-season arms it made the BOTTOM of the league worse, not the top: worst record fell
+# 6.3 -> 3.7 with non-overlapping run ranges ([7,6,6] against [2,4,5]) and the win
+# spread widened 4.2 -> 4.7.
+# That matches what the pre-build measurement said and I under-weighted: the 14 players
+# it forces out sit on 14 DIFFERENT teams, one each, including the two worst clubs. A 76
+# is a starter for a weak team and bench depth for a strong one, so a rule that circulates
+# players uniformly costs the bottom more than the top. It is not a parity lever.
+# The circulation it was meant to provide now comes from the free-agent injection below,
+# which adds players instead of moving them.
 RESIGN_ONCE_ENABLED = False
-RESIGN_ONCE_LIMIT = 1             # re-signs allowed with the SAME team before a forced walk
+RESIGN_ONCE_LIMIT = 2             # re-signs allowed with the SAME team before a forced walk
                                   # (only consulted while RESIGN_ONCE_ENABLED)
 RESIGN_LIMIT_ENABLED = not _RETENTION_OFF
 RESIGN_LIMIT_PER_OFFSEASON = 2    # max players a team may re-sign per offseason
@@ -2096,6 +2630,114 @@ FA_SELF_DEV_SCALE = 0.7       # damping vs a coached player — self-training is
                               # neutral coach's +2 and the worst coach's 0.
 FA_SELF_DEV_MIN = 0           # floor: unsigned never decays
 
+# ---- Blue chip: guarantee the intake class has a top end ----
+# ⚠️ THE PROBLEM IS THE TAIL, NOT THE COUNT. Rosters are fixed at 32x6, and
+# `ensurePositionSupply` generates only the DEFICIT, so the size of an intake class
+# is the retirement count and nothing else — measured at 8.6 players a season.
+# Raising ROSTER_SUPPLY_BUFFER_PER_POSITION does not make a bigger class, it makes a
+# deeper pool of players nobody signs.
+#
+# Measured on the generator's own seed (N(78,7) clipped to 60..100) over 2,000 draws:
+# rating mean 76.0, p90 84, p99 92, with 8.6% at 85+ and 2.4% at 90+. At 8.6 players a
+# season that is one 85+ every 1.4 seasons and one 90+ every FIVE. The founding class
+# held 47 players at 85+; five simulated seasons later that was 22, and only 4 of the
+# 42 generated replacements cleared it. To hold 47 the generator would need a 24% rate.
+#
+# So: guarantee the class HAS a top end rather than hoping for one. If nothing
+# generated this season clears the bar, the best of them is re-rolled until it does.
+# ⚠️ IT REPLACES, IT DOES NOT ADD. The class size is unchanged, which is what keeps
+# the free-agent pool at its target depth — an extra body would be a player nobody
+# signs, sitting in the pool until they retire.
+BLUE_CHIP_ENABLED = True
+BLUE_CHIP_RATING_FLOOR = 88   # what counts as a top-end arrival
+BLUE_CHIP_MAX_ATTEMPTS = 40   # re-roll budget; a miss leaves the class as generated
+# The seed the re-roll draws from. Deliberately high and NARROW: the point is to land
+# just over the bar, not to manufacture a 99. A 92 seed lands around a 88-91 rating.
+BLUE_CHIP_SEED_MEAN = 90
+BLUE_CHIP_SEED_SD = 4
+# ⚠️ Roll a few and keep the LOWEST that clears. Taking the first success samples the
+# seed distribution truncated at the floor, which lands well above it: measured, an 88
+# floor produced a 95. A guaranteed 95 every season is a different league from a
+# guaranteed 88 — the point is that the class has a top end, not that a generational
+# player arrives on a schedule.
+BLUE_CHIP_CANDIDATE_POOL = 6
+
+# ---- Aim the blue chip at where the bottom of the league is weakest ----
+# ⚠️ THE GATE WAS NEVER THE BLOCKER — POSITION MATCH WAS. `upgradeConfidence` returns
+# 1.00 for the team picking first, so the worst club is already certain nothing gets
+# sniped. What stops it acting is that the guaranteed star plays whatever position the
+# class's best player happened to play, and the worst club only cuts if that is a
+# position where ITS incumbent is worse by the margin. With five positions and one blue
+# chip a season those rarely line up, so the star goes to whichever club happens to have
+# a matching hole — measured at 44%, 40% and 46% landing in the bottom half across three
+# configurations, i.e. a coin flip every time.
+#
+# So the position is chosen rather than left to chance. Nothing else changes: the player
+# is still an ordinary free agent anyone may sign, and the existing worst-first draft and
+# cut-for-upgrade path do the delivering.
+BLUE_CHIP_TARGET_NEED = True
+BLUE_CHIP_NEED_TEAMS = 5      # how many clubs from the bottom to read need from
+# ⚠️ KICKER IS EXCLUDED OUTRIGHT (owner). `POSITION_VALUE` prices K at 0.35, so a
+# guaranteed 88 kicker is the least useful star the league could manufacture, and
+# targeting raw need would hand one over regularly — the bottom clubs are weak at K as
+# often as anywhere. TE is included but discounted for the same reason at 0.60.
+BLUE_CHIP_NEED_WEIGHTS = {'QB': 1.0, 'RB': 0.9, 'WR': 0.9, 'TE': 0.5, 'K': 0.0}
+
+# ---- New players arrive on a schedule, not only when someone retires ----
+# ⚠️ INTAKE USED TO BE PURELY A REPLACEMENT VALVE, and in a young league that means no
+# intake at all. `ensurePositionSupply` generates only the DEFICIT against fixed demand
+# (32 x slots + buffer = 207), and prod holds exactly 207 players: 192 rostered plus the
+# 15-player buffer, generated once when the floor first ran. Four seasons in, ZERO
+# players have been added since and zero have retired. The valve cannot open until
+# somebody ages out, which is season 6-7 at the earliest.
+#
+# ⚠️ THAT IS ALSO WHY THE BLUE CHIP MEASURED INERT. It fires when a class is generated,
+# and no deficit means no class, so the guarantee never ran in the seasons that mattered.
+# A scheduled injection is what makes "every draft has someone worth taking" true.
+#
+# Sized against the drain rather than guessed. `_processFreeAgentRetirements` is
+# tier-graded (D 65% / C 40% / B 25% / A 15% / S 5% at three unsigned years, +15% a year
+# after), so the pool self-cleans from the bottom and an injection cannot run away.
+# Modelled at 8 a season: pool settles ~31 in a league with no retirements yet, ~18
+# through the ramp, and is fully absorbed once retirements reach ~8.6 a season. Above
+# ~20 it bloats into the holding pen this is meant to avoid.
+FA_INJECTION_ENABLED = True
+# ⚠️ 12 WAS TRIED AND IS WORSE. The theory was that a deeper pool would put a SECOND
+# qualifying free agent at a position, which is what `upgradeConfidence` needs before
+# anyone past pick 2 can act. It did raise cutting (5.2 -> 7.8 a season) but bought
+# nothing that mattered: delivery stayed uniform (median club rank 13 -> 16 of 32,
+# against 16 for a coin flip), the 85+ population did not improve (28.0 -> 27.3), the
+# worst record fell back 5.7 -> 4.3, and the FREE-AGENT POOL BLOATED TO 37.7 against a
+# target of 15 — the holding pen this whole design is meant to avoid. My own model had
+# predicted ~23 and was wrong, because signings absorb less than it assumed and the
+# tier-graded drain does not start until three unsigned seasons.
+# ⚠️ AND THE REAL LESSON IS THAT DELIVERY IS NOT A SUPPLY PROBLEM. Across three
+# configurations the share of new stars landing in the bottom half of the table ran
+# 44%, 40%, 46% — a coin flip every time. Roster holes come overwhelmingly from
+# RETIREMENT, which is blind to the standings, and no pool depth makes it otherwise.
+# Getting a star to the worst team specifically needs a reservation rule, not a constant.
+FA_INJECTION_PER_SEASON = 8
+
+# ---- Free agency is not purgatory ----
+# ⚠️ A player who goes unsigned must have a road back, or the pool becomes a holding
+# pen that only empties through retirement. `selfDevelopmentBias` already floors an
+# unrostered player at stagnation rather than decay, but stagnation alone never
+# clears the bar a GM is comparing them against, so a player who misses once tends to
+# miss forever.
+# Each season unsigned adds to their own development bias, capped, on the reading that
+# a player with nothing else to do works at it. Self-limiting by construction: it only
+# accrues while unsigned, and signing resets `freeAgentYears` to 0.
+FA_SELF_DEV_YEARS_BONUS = 1   # extra devBias per season spent unsigned
+FA_SELF_DEV_YEARS_CAP = 2     # ... up to this much, so nobody trains into a superstar
+# ⚠️ AND A CAP ON THE TOTAL, not just on the years term. Caught by the regression: the
+# years bonus is added on top of the self-drive term, so a maximally self-driven player
+# left unsigned reached devBias 6 against an elite coach's 4 — going unsigned became the
+# better career move, which inverts the whole point of a development staff. This is the
+# coached formula's own ceiling, (100 - 60) / 10, so the two cannot drift apart: an
+# unsigned player can at best match the best coach in the league and never beat one who
+# also has a funded training facility.
+FA_SELF_DEV_TOTAL_CAP = 4
+
 # ---- Coach generation: specialists, not uniformly good/bad (AFO plan Part B) ----
 # Coaches used to draw every attribute from normal(center, 10) around ONE
 # per-coach center, so a coach was uniformly strong or weak and the aggregate
@@ -2130,11 +2772,32 @@ COACH_FANTRUST_INDEPENDENT_MAX = 70   # ignores them entirely
 # is the whole intake model — it produces nothing while the pool is above target
 # (so an inflated pool drains), then replaces retirees one-for-one once at
 # target. ROSTER_SUPPLY_BUFFER_PER_POSITION sets the steady-state pool depth.
-# OFF (plan Part F). No rookie class is generated and the draft has nothing to
-# draft: new players enter ONLY as the position-supply deficit fill — a trickle
-# into the FA pool that produces nothing while the pool is above target, so it
-# cannot inflate. Existing prospects drain through and are not replaced.
-ROOKIE_DRAFT_ENABLED = False
+# ⚠️ THIS FLAG HAD ZERO READERS FOR SIX WEEKS. `68e5608` excised the draft itself
+# and left the switch behind describing it in the present tense, so flipping it did
+# nothing at all — the same trap class as AUTONOMOUS_FO_ENABLED documented directly
+# beneath, polarity reversed. It is WIRED again as of the prospect-draft restoration
+# and is the real switch: `playerManager.assignPlayersToTeams` (whether a class is
+# held out of the FA pool or released into it), `seasonManager.startNewSeason`
+# (whether a class is generated) and the offseason draft phase all read it through
+# `rookieDraftEnabled()` below.
+#
+# ON: a class of one prospect per club is generated at SEASON START, visible and
+# scoutable all season, and drafted worst-first in the offseason. New players still
+# also arrive through `ensurePositionSupply`, which stays the per-position EMERGENCY
+# it already is (it generates only a deficit, so it produces nothing while a position
+# is above target and cannot double the faucet).
+#
+# OFF: no class is generated and the draft has nothing to draft. New players enter
+# ONLY as the position-supply deficit fill, and any class left in the database is
+# released into free agency on load rather than being stranded there forever.
+ROOKIE_DRAFT_ENABLED = True
+
+
+def rookieDraftEnabled() -> bool:
+    """THE single reading of whether the draft runs. Two call sites computed this
+    expression independently before, which is how a flag and an env override drift
+    apart. `NO_ROOKIE_DRAFT` is the sim/harness escape hatch."""
+    return bool(ROOKIE_DRAFT_ENABLED) and not _os.environ.get('NO_ROOKIE_DRAFT')
 
 # ---- Autonomous Front Office (docs/AUTONOMOUS_FRONT_OFFICE_PLAN.md) ----
 # The sim's GM brain makes roster decisions; fans express sentiment that tips
@@ -2153,10 +2816,27 @@ ROOKIE_DRAFT_ENABLED = False
 # perceivedValue = projectedRating x POSITION_VALUE, which is what stops
 # "best available" handing a team a great kicker while the QB slot rots.
 # Universal table for now; small per-GM biases are a later flavour option.
+# ⚠️ RB SITS ABOVE WR, AND IT USED TO BE THE OTHER WAY ROUND (owner, 2026-09-13: *"if a team
+# needs a RB, WR, and TE ... the priority should be RB-WR-TE"*). This table IS the league's
+# position priority -- with two players of equal rating the higher multiplier gets taken first
+# -- and at RB 0.72 / WR 0.78 it ordered them QB-WR-RB-TE-K, which is not what anyone reading
+# the league would expect.
+#
+# ⚠️ AND THE ENGINE'S OWN MEASUREMENT AGREED WITH THE OWNER, NOT WITH THE TABLE. `FLOOS_POS_FORCE`
+# prices a position's CAUSAL impact on winning by boosting one roster slot league-wide and
+# reading the win-rate gap: **QB +2.52, RB +1.25, WR +0.91, TE +0.54, K -0.93 wins a season**.
+# That is QB > RB > WR > TE > K, exactly the asked-for order, and the table had two of them
+# inverted against it.
+#
+# ⚠️ A STRAIGHT RESCALE ONTO THOSE NUMBERS WAS REJECTED. Normalised to QB = 1.00 they give
+# RB 0.50 / WR 0.36 / TE 0.21 and a NEGATIVE kicker, which would make quarterbacks
+# overwhelming, break the kicker's valuation outright, and move every contract in the league.
+# Swapping the two that are in the wrong order fixes the ordering, matches the measurement,
+# and leaves the spread -- and therefore the economy -- where it was.
 POSITION_VALUE = {
     'QB': 1.00,
-    'RB': 0.72,
-    'WR': 0.78,
+    'RB': 0.78,
+    'WR': 0.72,
     'TE': 0.60,
     'K':  0.35,
 }
@@ -2184,6 +2864,64 @@ FO_SCOUT_VISION_CEILING = 100     # scouting at this = near-perfect arc vision
 # 12.0 puts a club's own top target around the consensus #2-3, so one team's
 # man really is another's fifth choice, without making the whole league blind.
 FO_SCOUT_NOISE_MAX = 12.0
+# ⚠️ AND THE ERROR IS ON THE PROJECTION, NOT ON THE SHEET (owner, 2026-09-13: *"why would
+# any GM do that? even an incompetent GM should take the obvious pick of a 5 star RB"*).
+# `FO_SCOUT_NOISE_MAX` was applied as a flat blanket over a player's WHOLE rating, so a GM
+# was as likely to misread a 92 everyone can see as he was to misjudge a project's ceiling --
+# which is not scouting, it is blindness. Measured, a scouting-60 GM ranked a 2-star WR (70)
+# above a 5-star RB (92) **28.5%** of the time and an average scout did it **11.4%** of the
+# time, because RB's 0.72 position weight compresses a 22-point talent gap to 11.6 board
+# points and a +-12 blanket swamps it.
+#
+# ⚠️ THE COMMENT ABOVE ALREADY DESCRIBED THE RIGHT MODEL and the code did something else:
+# "a poor scout is genuinely WRONG (buys the fading vet, passes on the ascender)". Both of
+# those are errors about the ARC. So the spread is now bounded by how much arc there is to be
+# wrong about -- `abs(forward - current)` -- plus a small floor for the sheet itself. A prime
+# player has no arc to misjudge and is read nearly exactly; a developing player with a
+# 20-point ceiling gap is where boards genuinely diverge, which is what the per-team board
+# exists for in the first place.
+FO_SCOUT_NOISE_FLOOR = 2.0        # ...even a fool can read today's number to within this
+# ⚠️ A GM KNOWS ITS OWN PLAYERS. The noise above is deliberately large — it was raised
+# from 6.0 so that per-team boards actually differ, since at 6.0 every club named the
+# same top free agent — but it was applied to a club's OWN walk-year starter as heavily
+# as to a stranger it has never coached. A league-average GM (scouting 81) therefore
+# misjudged a player on its own roster by ±5.7 rating points, and a poor one by ±12.
+#
+# Measured on three 5-season runs: in 65% of team-seasons where somebody was kept and
+# somebody walked, a WALKED player out-rated a KEPT one. Position weighting justifies
+# three quarters of those — a 74 QB really is worth more than an 84 kicker — but a
+# quarter were not explicable that way, e.g. keeping a 74 TE while an 85 RB walked.
+# Reported by fans as teams letting their best player go and re-signing lesser ones.
+#
+# So evaluation error is scaled DOWN for a player already on the roster. This is
+# deliberately partial rather than perfect: GM skill should still show in retention,
+# and the owner's framing was that it needs tightening, not removing. Free-agent
+# evaluation is untouched, so boards stay diverse and that fix stays intact.
+FO_SCOUT_INCUMBENT_NOISE_SCALE = 0.30
+
+# ---- Production, when it clearly disagrees with the attribute sheet ----
+# ⚠️ THE GM USED TO IGNORE WHAT PLAYERS ACTUALLY DID. `perceivedValue` read attributes
+# and career arc and nothing else — `performance_rating` and `wpa` are computed, stored
+# and never consulted. Measured on the live league, attribute rating and season
+# performance correlate at only +0.50, and 13 of 184 rostered players sit 15+ points
+# apart on the two, so a monster season on modest attributes was invisible to the man
+# who employs him.
+#
+# ⚠️ BUT MOST OF THE GAP IS NOISE, WHICH IS WHY THIS IS A DEADBAND AND NOT A WEIGHT
+# (owner, 2026-08-31). A 90 playing like an 85 tells you nothing. A 90 playing like a
+# 75, or a 75 playing like a 90, is worth acting on. Inside the band the term is
+# exactly zero, so ordinary variation cannot move a decision at all.
+FO_PERF_ENABLED = True
+FO_PERF_DEADBAND = 10.0       # rating points of divergence treated as noise
+# How much of the divergence PAST the band reaches the valuation. Deliberately partial:
+# production is evidence about a player, not a replacement for what he can do.
+FO_PERF_WEIGHT = 0.5
+FO_PERF_MAX_ADJUST = 8.0      # cap, so one freak season cannot rewrite a player
+# ⚠️ ONE SEASON IS AN OUTLIER, TWO IS A PATTERN (owner). A single divergent season is
+# discounted to this fraction; a player with more seasons on record is trusted further,
+# and a player whose seasons DISAGREE with each other is discounted back toward noise.
+FO_PERF_SINGLE_SEASON_TRUST = 0.5
+FO_PERF_HISTORY_SEASONS = 3   # how far back the GM reads
 
 # The Scouting Department facility adds to the GM's EFFECTIVE scouting, in the
 # same attribute points the coach attribute uses. This is what finally consumes
@@ -2269,10 +3007,36 @@ FO_RESIGN_SURPLUS_MARGIN = 0.5
 # double-count it and, with a near-minimum pool, suppress cuts almost entirely.
 # So the threshold is flat and the dial lives in one place.
 FO_CUT_ENABLED = True
-FO_CUT_UPGRADE_MARGIN = 6.0   # value points the replacement must beat the
-                              # incumbent by. Raised from 4.0: at 4.0 a QB was
+# ⚠️ LOWERED 6.0 -> 3.0 (2026-08-31). The 6.0 comment below is superseded: it was
+# raised from 4.0 to guard against "the risk of a hole you may not refill", and
+# `upgradeConfidence` now does exactly that job properly, as a probability rather than
+# as a margin standing in for one.
+# ⚠️ AND THE MARGIN IS PROBABLY NOT THE BINDING CONSTRAINT. Measured on the season-4
+# pool, the number of teams holding at least ONE qualifying free agent barely moves with
+# the margin (20 at 6.0, 22 at 2.0) and the number holding TWO is ZERO at every margin.
+# With one qualifying free agent only picks 1-2 clear FO_CUT_MIN_CONFIDENCE, which
+# predicts ~2 cuts a season against the 3.3 measured. The real limit is pool depth per
+# position: ~17 free agents over 5 positions is ~3 each. If lowering this does not move
+# delivery, raise FA_INJECTION_PER_SEASON rather than dropping the margin further.
+FO_CUT_UPGRADE_MARGIN = 3.0   # value points the replacement must beat the
+                              # incumbent by. Was 4.0, then 6.0: at 4.0 a QB was
                               # cut for a 4-rating-point upgrade, which isn't
                               # worth the risk of a hole you may not refill.
+
+# ⚠️ AND A CLUB CAN CUT FOR AN UPGRADE DURING THE DRAFT ITSELF (owner, 2026-09-13). Until now
+# `_attemptRosterFill` only ever built candidates for positions with an EMPTY slot, so a club
+# with a filled position simply could not take a far better player at it -- the documented
+# "only upgrade path over a filled slot" was the pre-draft cut decider, which fires rarely and
+# is measured near-neutral. This is a MUCH higher bar than `FO_CUT_UPGRADE_MARGIN` on purpose:
+# that one is a considered offseason decision with a confidence gate in front of it, this one
+# happens with the player sitting right there on the board, so it has to be an obvious
+# upgrade rather than a marginal one. Expressed in BOARD currency (position-weighted
+# decisionValue), so 12 points at RB's 0.72 weight is roughly a 17-point raw rating gap.
+#
+# ⚠️ A SLOT FILLED DURING THIS DRAFT IS OFF LIMITS (owner), or a club would sign a man and
+# cut him again a round later as a better one surfaced -- churn that reads as incompetence
+# and costs the fan the player they just watched arrive.
+FO_DRAFT_CUT_UPGRADE_MARGIN = 12.0
 # Soft per-team cap. The plan left cuts uncapped and expected churn to
 # self-limit; a fresh-league sim produced 70 cuts in ONE offseason (half the
 # league), because a brand-new FA pool is fat and every roster has an upgrade
@@ -2319,6 +3083,718 @@ FO_FA_CONTENTION = 0.30
 # sits under a proven veteran's almost by definition, and the whole pipeline
 # would wash out to free agency instead of ever reaching a roster.
 FO_PROSPECT_PROMOTE_EDGE = 0.88
+
+# ---- Attitude: a toxic player damages the room, and the GM could not see it ----
+# ⚠️ THE SIM MODELS THE DAMAGE AND GAVE THE GM NO WAY TO PERCEIVE IT.
+# `seasonManager._propagateAttitudeContagion` runs EVERY WEEK, nudging each starter's
+# confidence and determination toward the room's average attitude — its own docstring
+# says "a toxic veteran genuinely poisons teammates' confidence". `frontOfficeBrain`
+# never read `attitude`. Not once.
+#
+# Points off a player's valuation per attitude point below neutral (80). Anchored on a
+# decision that should flip: Chud Bumpington (TE, rating 85, attitude 45) on a Melons
+# roster whose room averages 62.8 —
+#     0     -> effective 85.0, rank 2 of 6 on his own roster
+#     0.10  -> 81.5, still 2 of 6
+#     0.20  -> 78.0, rank 3 of 6      <- the point the decision actually changes
+#     0.30  -> 74.5, rank 4 of 6      <- overstates it; he drops under a clean 78
+# 0.20 is where a 45-attitude 85 first falls below a clean 79.
+#
+# ⚠️ SOFT, FOR THE REASON THE APPEAL GATE ALREADY TAUGHT. Discount difficult players
+# hard enough and they pool in free agency, never get signed, and the supply floor
+# generates replacements around them — the exact failure that made
+# FLOOS_SOFT_APPEAL_PENALTY a 0.90 multiplier rather than a veto.
+#
+# ✅ Not double-counting rating: corr(rating, attitude) = +0.293 across 192 rostered
+# players — 85+ attitude averages 84.2 rating against 79.3 for sub-55, nowhere near
+# enough that rating already carries it.
+FO_ATTITUDE_ENABLED = True
+FO_ATTITUDE_NEUTRAL = 80.0
+FO_ATTITUDE_PENALTY_PER_POINT = 0.20
+
+# ⚠️ THE TRADE COMES FROM THE ROOM, NOT FROM BLINDNESS. The naive version (seller
+# discounts, buyer does not) would have GMs palming headcases off on each other. But
+# the drift lands in whichever room he is IN, so every club prices it and a difficult
+# player is simply worth less to everybody. What differs is the ROOM: drift works off
+# `(avgAttitude x 3 + coachAttitude) / 4`, so a strong room with a leader coach absorbs
+# one bad apple while an already-toxic room compounds. Exoticos (room 82.8) can take a
+# headcase Grillmeisters (62.7) cannot, and pays less than his rating suggests — change
+# of scenery as arithmetic, and it makes a good locker room a tradeable asset in itself.
+#
+# ⚠️ A NEUTRAL ROOM (80) REPRODUCES THE ANCHOR TABLE ABOVE EXACTLY, and so does a
+# valuation with no team attached — the room only ever scales a penalty that is already
+# correct, it never invents one. Bounded so the room can never dominate the attribute.
+FO_ATTITUDE_ROOM_SENSITIVITY = 0.02     # per point the room sits away from neutral
+FO_ATTITUDE_ROOM_MIN = 0.60             # the best room in the league absorbs this much
+FO_ATTITUDE_ROOM_MAX = 1.40             # the worst compounds it this much
+
+# ---- Fan sentiment on a DEPARTURE clears a bar; on a CHOICE it tips the order ----
+# ⚠️ THESE ARE DIFFERENT QUESTIONS AND ONE TERM CANNOT SERVE BOTH.
+#
+# Where a club is choosing AMONG players — which walk-year men to keep with a scarce
+# re-sign slot, whose name sits where on a draft board — sentiment belongs on the VALUE,
+# because the value is what sets the ORDER and the order is the decision. That is
+# `SENTIMENT_MAX_VALUE_SWING` and it stays exactly where it is.
+#
+# Where a club is choosing WHETHER TO LET ONE GO, the value side measurably does
+# nothing, because the club's own constraint does not bind: measured on a trade, letting
+# a beloved player's tilt raise his club's valuation left every buyer's clearing price
+# IDENTICAL across the full tilt range — the seller was losing him for nothing, so any
+# offer beat keeping him and only the BUYER could refuse. So on a departure, sentiment
+# raises THE SURPLUS THE MOVE MUST CLEAR.
+#
+# Multiplier on that bar at full love and full fanTrust. At +30% a favourite costs a
+# contender about three extra picks of value; at +100% he is only movable to the
+# strongest buyer in the league. A disliked player lowers the bar by the same rule,
+# floored so it can never reach zero and make a departure free.
+# See docs/TRADING_PLAN.md §2 ("it must raise the BAR, not the seller's valuation").
+SENTIMENT_BAR_MAX_RAISE = 1.00
+SENTIMENT_BAR_MIN_SCALE = 0.40
+
+# ⚠️ ON A PROSPECT'S LAST WINDOW THE EDGE ABOVE IS THE WRONG COMPARISON ENTIRELY.
+# It prices the prospect against the free agent this club could sign instead —
+# correct in every earlier window, where declining to promote means "leave him in
+# the pipeline and revisit next year". On the FINAL window there is no next year:
+# `_advanceProspectWindow` releases him for nothing the moment it runs, so the club
+# is choosing between the prospect and NOTHING, not between the prospect and a free
+# agent. That is the third instance of one structural error (a decision written for
+# one context, reused where the alternative changed and the comparison did not) —
+# see docs/TRADING_PLAN.md §9.
+#
+# The consequence lands squarely on the prospect draft's own story: a bottom-feeder
+# drafts the headline prospect, develops him for three seasons and loses him free
+# because its slot at his position happened to be occupied.
+LAST_WINDOW_PROMOTE_ENABLED = True
+
+# ---- Cutting a player with term left costs Treasury ----
+# `cutFee = remainingSeasons x (rating - REPLACEMENT_RATING) x CUT_FEE_RATE` Floobits.
+#
+# ⚠️ THIS IS THE SAFE USE OF A CURRENCY WITH A 227x SPREAD. Treasury was rejected as a
+# trade ASSET precisely because that spread let the richest club fund the entire market;
+# as a COST the same spread constrains the poor instead of empowering the rich. A club
+# cannot buy a player with Treasury, only ROSTER SPACE, and a club that churns talent
+# pays for it — Treasury's other claim is facility upkeep (`resolveSeasonEnd` spends it
+# at season end), so cutting freely costs a facility level later. No extra rule needed.
+#
+# ⚠️ FLOORED AT ZERO, NEVER A DEBT: a club that cannot pay simply cannot cut. Letting the
+# fee go negative hands a broke club unlimited roster churn, the opposite of the intent.
+#
+# At 50 F per surplus-season, measured against the live Treasury spread: a filler with
+# 1 year left is 250F (25 of 32 clubs can pay), a good starter with 2 is 1,700F (16/32),
+# an elite player with 3 is 4,350F (15/32) — the median club affords roughly one cut of
+# a good starter a season. See docs/TRADING_PLAN.md §3.7.
+CUT_FEE_RATE = 50.0
+
+# ⚠️ THE FEE PRICES THE SAME LOSS THE VALUATION ALREADY CHARGES, so it must not enter a
+# trade decision at full weight. `cutFeeFor` is `termRemaining x surplus x CUT_FEE_RATE` and
+# `playerValue` is `surplus x seasonsOfControl x weights` — the same quantity in two
+# currencies. `bidFor` already subtracts the displaced man's VALUE, so converting his fee
+# 1:1 and subtracting that too charges one loss about three times over: measured, the
+# converted fee came to **2.1-2.8x the displaced value itself**, because the fee counts
+# WHOLE remaining seasons while `playerValue` discounts the part-season and weights later
+# years down.
+#
+# ⚠️ IT IS STILL A REAL COST AND MUST NOT BE DROPPED. Treasury pays facility upkeep, so
+# spending it has a genuine opportunity cost, and the fee is what stops a rich club churning
+# its roster. It enters as a minority term rather than a second full price.
+#
+# ⚠️ IT LANDS ALMOST ENTIRELY IN-SEASON, which is how the error surfaced. In the offseason a
+# buyer often has an open slot (holes left by earlier trades) and pays nothing; in-season
+# every roster is full, so a cut — and the fee — is unavoidable. At full weight in-season
+# trades fell to **1.9 a season across 32 clubs**, 14 of 27 of them bunched in week 15.
+TRADE_CUT_FEE_WEIGHT = 0.25
+
+# Replacement level: what a club can always have for free. NOT zero — a roster hole can
+# be filled from the free-agent pool, so an 80 is worth 13 of surplus and not 80. This is
+# the anchor every surplus-over-replacement number in the front office and the trade
+# market prices against, and it is measured off the pool rather than guessed.
+REPLACEMENT_RATING = 67.0
+
+# ============================================================================
+# IN-SEASON AND OFFSEASON TRADING  (docs/TRADING_PLAN.md)
+# ============================================================================
+# ⚠️ ON AS OF 2026-09-17 (owner), so the first offseason after production's week 22 runs
+# with a live market. It shipped False while the market was being measured, matching
+# RULE_VOTE_ENABLED / WEATHER_ENABLED / RUNNER_MOVE_ENABLED.
+TRADING_ENABLED = True
+
+
+def tradingEnabled(session=None) -> bool:
+    """THE single reading of whether the market runs — constant, overridden live by the
+    `trading_enabled` app_setting the Admin panel writes.
+
+    ⚠️ CALL IT; DO NOT READ THE CONSTANT. `from constants import TRADING_ENABLED` copies
+    the value at import time, so a module-level binding cannot be toggled and a kill switch
+    written that way silently does nothing. `TRADE_WINDOW_ENABLED` already paid for this
+    lesson — it is read lazily inside `_computeWindow` for exactly this reason.
+
+    ⚠️ IT EXISTS BECAUSE THE OFFSEASON IS DAYS AWAY AND A DEPLOY IS NOT INSTANT. The market
+    settles trades that move real players between real rosters; if it misbehaves mid-
+    offseason the owner needs to stop it now rather than after a redeploy.
+
+    ⚠️ FAILS OPEN TO THE CONSTANT. An unreachable or locked database must not silently
+    switch a live market off half way through an offseason — that would leave some clubs
+    having traded and others not, which is worse than either state.
+
+    `session` is the caller's, to avoid opening a second one against SQLite's single write
+    lock (the `getAnomalySetting` convention).
+    """
+    try:
+        from database.models import AppSetting
+        own = session is None
+        if own:
+            from database.connection import get_session
+            session = get_session()
+        try:
+            row = session.query(AppSetting).filter_by(key='trading_enabled').first()
+            if row is None or row.value is None:
+                return bool(TRADING_ENABLED)
+            return str(row.value).lower() == 'true'
+        finally:
+            if own:
+                session.close()
+    except Exception:
+        return bool(TRADING_ENABLED)
+
+# ---- Why trades happen ----
+# ⚠️ THE ENGINE IS CONTRACT CONGESTION, NOT GM DISAGREEMENT. The obvious model — two GMs
+# value a player differently, so they swap — is noise wearing a strategy's clothes: with
+# six position-locked slots there are no holes and no surpluses, every club has exactly
+# one of each, and nothing creates a NEED. `RESIGN_LIMIT_PER_OFFSEASON` is 2, and on the
+# live league 89 of 192 players (46%) are on walk years, 18 of 32 clubs have more than
+# two expiring, and 33 players — 2,420 rating points — walk for ZERO return at season
+# end. A club about to lose a player for nothing should sell him for something.
+
+# ---- Valuation: surplus over replacement x seasons of control ----
+# Value = how much better than freely available, multiplied by how long you keep it.
+# `termRemaining` already carries the time half: a walk-year player traded in week 10 is
+# 0.64 seasons of control against 2.64 for the same player with three years left — a 4x
+# spread on identical talent, which is what makes a contract an asset rather than a
+# detail. Replacement is REPLACEMENT_RATING above, not zero.
+
+# ⚠️ THE CONTENTION WEIGHT IS WHAT MAKES A MARKET EXIST AT ALL. On the raw scale picks
+# dominate rentals ~10x and nothing would ever clear. The missing term is that clubs do
+# not share a discount rate: a contender prices THIS season high and the future low, a
+# club going nowhere does the reverse, BOTH ARE RIGHT, and that gap is the trade.
+#
+#   nowWeight = (contention / leagueMean) ** TRADE_CONTENTION_EXPONENT
+#
+# Swept on a real rental at week 10 — the earliest pick each buyer would part with:
+#
+#   buyer                  e=1.0   e=1.25   e=1.5   e=2.0
+#   Pinecones (25.6W)        20      17       12       2
+#   Curd (21.0W)             24      22       20      15
+#   Waffles (15.8W)          26      26       26      25
+#
+# At 2.0 the best club in the league pays a top-two pick for a six-week rental, which no
+# real club does. Linear compresses the whole market into picks 20-26 — a 6-slot spread
+# with little separating a 25-win club from a 16-win one. 1.25 gives 9 slots and lands a
+# rental mid-round.
+TRADE_CONTENTION_EXPONENT = 1.25
+
+# ⚠️ CONTENTION IS UNCERTAIN EARLY, AND THAT PRODUCES THE DEADLINE FOR FREE. A club does
+# not know in week 2 whether it is a contender, so `nowWeight` reads off a blend of prior
+# expectation and this season's evidence — the same shape
+# `teamManager.applyRegularSeasonPressureBlend` already uses.
+#
+#   week  Pinecones  Bees   gap
+#     1     1.00     1.00   1.00     <- nobody can tell yet
+#     8     1.54     0.84   1.84
+#    12     1.87     0.75   2.50
+#    15+    2.12     0.68   3.12
+#
+# ⚠️ IN WEEK 1 EVERY CLUB SITS AT 1.00, so buyer and seller price the future identically,
+# there is no gap to trade across, and NOTHING FIRES. The market opens as the table
+# separates — a deadline without a deadline rule. Certainty arrives at week 15 and the
+# deadline is week 22, leaving a seven-week window where clubs KNOW and must act.
+TRADE_CONTENTION_RAMP_WEEKS = 14
+
+# ⚠️ AND A CLUB DOES NOT ACT ON A POSITION IT CANNOT YET READ (owner, 2026-09-15:
+# "ideally teams wait until closer to the deadline as thats when they would have more
+# clarity on their postseason position").
+#
+# The plan expected the market to open by itself as the table separated — "a deadline
+# without a deadline rule" — and it did not, for a reason the ramp cannot fix. Measured
+# over three seasons: **80% of trades were `horizon_mismatch` and 60% of in-season trades
+# landed in weeks 1-7.** The cause is that in week 1 `nowWeight` is EXACTLY 1.00 for every
+# club, so `isContending` (>= 1.0) is TRUE LEAGUE-WIDE — which correctly silences the
+# expiring-surplus trigger and simultaneously fires the horizon trigger for all 32 clubs
+# at once, on a confidence none of them has earned. The market's busiest week was the one
+# where nobody knew anything.
+#
+# So listing requires CLARITY, expressed as the same ramp: a club will not put a man on
+# the block until this much of the season's evidence is in. At 0.5 that is week 8, which
+# opens the market halfway to certainty (week 15) and leaves the whole run-in to the
+# week-22 deadline for the contention gradient to do the rest.
+#
+# ⚠️ IN-SEASON ONLY. In the offseason `contentionRamp` is 0.0 BY DEFINITION — contention
+# is unknown for a season that has not been played — so applying this there would shut the
+# offseason market completely, when the plan explicitly wants it running on the
+# blocked-prospect / locker-room / horizon triggers.
+#
+# ⚠️ 1.0, WHICH IS FULL CERTAINTY AT WEEK 15 — and the plan names that window itself:
+# "certainty arrives at week 15 while the deadline is week 22, leaving a SEVEN-WEEK WINDOW
+# WHERE CLUBS KNOW AND MUST ACT." Measured at 0.5 (week 8) the market opened the instant
+# it was allowed and emptied itself there — 5 of 6 in-season trades in weeks 8-10 — which
+# is the week-1 cluster moved rather than removed, because supply is exhausted by the
+# first pass that can see it. Anchoring on certainty rather than on a chosen week means
+# the gate moves with `TRADE_CONTENTION_RAMP_WEEKS` instead of drifting away from it.
+TRADE_MIN_CERTAINTY = 1.0
+
+# ---- Deadline desperation: the buyer's clock ----
+# ⚠️ ONLY THE SELLER HAD A CLOCK, AND THE MARKET RAN BACKWARDS BECAUSE OF IT. The ask
+# decays toward the deadline (`reserveDecay`, 0.48 at week 15 down to 0.22 at week 22)
+# while the buyer's `nowWeight` is FLAT from week 15 — the contention ramp completes there
+# and nothing pushes afterwards. Measured over six seasons, the price actually PAID fell
+# as the deadline approached: median bid-to-ask 3.17 in weeks 15-17 against 2.12 in weeks
+# 19-21. A club making a playoff push got its best bargains on the last day, which is the
+# reverse of every real deadline.
+#
+# Both sides are under the same force and it should act on both: the seller's asset is
+# expiring, and so is the BUYER'S OPPORTUNITY. Before the deadline a contender can decline
+# and wait for a better listing; at week 21 this is the last one there will be, so the
+# option it is giving up by refusing is worth less and less. That is what makes a deadline
+# deal expensive in reality, and it is the missing half of the model.
+#
+# How far above a player's plain value a maximally-contending club will go on the final
+# day. At 0.6 a club weighting the present 1.8x the league pays up to ~1.5x — a real
+# premium, not a blank cheque.
+#
+# ⚠️ SCALED BY CONTENTION, so it is DESPERATION rather than a date: a club going nowhere
+# has nothing to push for and pays exactly what the player is worth, on the deadline as on
+# any other day. And ⚠️ NOTHING in the offseason, where there is no closing window at all.
+TRADE_DEADLINE_PREMIUM = 0.6
+
+# ---- Clubs trade for what they NEED, not just for the biggest number ----
+# ⚠️ `playerRating` IS LITERALLY `(offensiveRating + defensiveRating) / 2`, so the two
+# halves are averaged away before the market ever sees them and a club with a defensive
+# hole gets no signal at all. Every player in the league is the same KIND of asset to
+# every club, which is why the market reads as "buy the best number available" rather than
+# as a front office addressing a weakness.
+#
+# The tilt is how far a club's defense lags its offense RELATIVE TO THE LEAGUE, so it says
+# "weak here compared to everyone else" rather than "weak in absolute terms" — a club that
+# is simply bad at both has no particular need and should just take talent.
+#
+# ⚠️ IT MUST BE NEUTRAL FOR A BALANCED CLUB. At tilt 0 a player is worth exactly his
+# `playerRating`, so this only ever redistributes value between clubs with genuine
+# imbalances and never inflates the whole market.
+TRADE_NEED_SENSITIVITY = 2.5
+
+# How far the tilt can move a player's effective rating, at maximum need. Half the gap
+# between his two halves: a player 20 points better defensively than offensively is worth
+# up to 10 points more to a club that badly needs defense, and 10 less to one that does not.
+TRADE_NEED_MAX_TILT = 1.0
+
+# ---- The core a club builds around is NOT a trade asset ----
+# ⚠️ BEING HIGHLY RATED IS NOT THE SAME AS BEING AVAILABLE (owner, 2026-09-15: "teams
+# should also be identifying star players to build around and not consider every highly
+# rated player as a trade asset"). Every trigger priced a star as an asset with a big
+# number on it, so a club's best man went on the block whenever the arithmetic said the
+# return cleared — which is how a rebuilder ends up selling the one player its rebuild is
+# supposed to be for.
+#
+# How many players a club treats as untouchable. Two, against a six-slot roster: enough to
+# be a core, small enough that the other two thirds of the roster is still a market.
+TRADE_CORE_SIZE = 2
+
+# ⚠️ AND A CORE PLAYER HAS TO ACTUALLY BE A STAR, or "the best two players on a 2-14 club"
+# become untouchable and the worst clubs stop trading altogether — the exact opposite of
+# what a rebuild does. Keyed to the game's own notion of one: 4-star (TierA, 84+) or
+# better.
+TRADE_CORE_MIN_RATING = 84.0
+
+# ⚠️ A DECLINING STAR IS A LEGITIMATE ASSET, AND EXEMPTING HIM WOULD BE THE WORSE ERROR.
+# Selling high on a fading veteran is one of the few genuinely smart things a front office
+# can do, and the arc is already classified (`frontOfficeBrain.classifyArc`). The core is
+# who you build around; a player on the way down is not that, however good he still looks.
+TRADE_CORE_EXCLUDES_DECLINING = True
+
+# ---- The ask decays toward the floor ----
+# Hold out early, take what you can get late. Both ends decay together, so a late seller
+# is never squeezed into a giveaway.
+#   week      1     10     15     20     22
+#   reserve  100%   67%    48%    30%    22%
+TRADE_RESERVE_DECAY_FLOOR = 0.20
+
+# ---- The four modifiers — all a PRICE, never a VETO ----
+# Matching how `sentimentTilt` is described everywhere else in the front office: it tips
+# close calls, it never dictates.
+
+# ⚠️ A DIVISION RIVAL IS FACED FOUR TIMES AS OFTEN AS ANYBODY ELSE, and the ratio is the
+# premium rather than a chosen number: 12 division games across 3 rivals is 4 apiece,
+# while the other 12 league games spread over 12 clubs and the 4 interleague over 4. They
+# are also the only clubs that can take a DIVISION TITLE, which at 8 divisions is what
+# most of the league is playing for.
+#
+# ⚠️ SCALED BY THE RIVAL'S THREAT, NOT FLAT. Selling a rental to a 3-9 rival costs
+# nothing; selling to the club you are chasing is self-harm.
+TRADE_DIVISION_PREMIUM = 0.35       # at a rival of average contention
+TRADE_LEAGUE_PREMIUM = 0.09         # same league, other division: 1 game a season
+# (cross-league is 1 game and no shared title — no premium at all)
+
+# ---- Rate limits ----
+# ⚠️ THE MARKET IS SUPPLY-CONSTRAINED, SO THESE ARE A SAFETY RAIL RATHER THAN A BALANCE
+# LEVER. Counted on the live league the triggers produce ~14 expiring-surplus listings
+# across 8 non-contending clubs and ~18 locker-room listings across 15 clubs, against 16
+# buyers — and each listing sells ONCE. The ceiling is departing players, not appetite.
+# So: ship with the weekly limits and NO per-season cap, then count. A per-season cap
+# constrains something that is not currently the binding constraint, and guessing its
+# value before a season has run is how it ends up wrong.
+TRADE_LISTINGS_PER_TEAM = 1         # else every congested club posts three in week 1
+TRADE_BIDS_PER_TEAM_PER_WEEK = 1    # stops a contender hoovering the block in one pass
+TRADE_CANDIDATES_PER_LISTING = 4    # approach the best few, not all 31
+
+# ---- The blockbuster: a buyer kicking the tires, in the offseason only ----
+# ⚠️ EVERY TRIGGER ABOVE IS SELLER-INITIATED, so a star under contract was unreachable
+# from BOTH ends: his club had no reason to post him, and no buyer could ask. Measured
+# over six seasons, all 44 in-season buyers were already contenders (win% .611 to .867,
+# median .733), 37 of their 44 acquisitions had exactly one season left, and not one club
+# below the playoff line bought anything mid-season. A middling club trying to get over
+# the hump had no path at all.
+#
+# ⚠️ OFFSEASON ONLY (owner, 2026-09-15: "it makes sense that these trades would only
+# happen in the offseason. but its definitely buyer initiated. a team would 'kick the
+# tires' on players theyre interested in"). In-season the market stays what it is — a
+# contender buying the present from clubs that cannot keep it.
+TRADE_INQUIRY_ENABLED = True
+TRADE_INQUIRIES_PER_TEAM = 2        # kick a couple of tires, not all 31
+
+# ⚠️ THE BUYER MUST HAVE BEEN CLOSE, or this is not "over the hump" — it is a bad club
+# mortgaging a future it needs. Missed the playoffs, and within this much win% of the
+# worst club that made them.
+#
+# ⚠️ MEASURED AT 0.18 THIS ADMITTED 9-19 CLUBS, because with 16 of 32 qualifying the cut
+# sits near .500 and five games is 0.179 of win% — so the band's whole width was spent on
+# teams nobody would call middling. The blockbusters it produced were all bought by clubs
+# five games adrift. At 0.09 the buyer is within about two and a half games of the field,
+# which is a club one player short rather than one rebuild short.
+TRADE_HUMP_BAND = 0.09              # ~2.5 games over a 28-game season
+
+# ⚠️ AN UNSOLICITED APPROACH COSTS MORE THAN A LISTING, and that is the whole difference
+# between the two paths. A club that posted a player has decided to move him; a club
+# answering the phone has decided nothing and is under no pressure, so it quotes over the
+# odds. ⚠️ THIS MUST LIFT THE FLOOR, NOT ONLY THE ASK — `settle` clears at the floor, so a
+# premium on the ask alone is decoration.
+TRADE_INQUIRY_PREMIUM = 1.35
+
+# ⚠️ A CORE PLAYER CAN BE PRISED AWAY, AND HAS TO BE, OR THERE IS NO BLOCKBUSTER. The core
+# rule stops a club SHOPPING its franchise player; it was never meant to make him
+# non-existent to the rest of the league, and the players worth a blockbuster are exactly
+# the ones it covers. So he has a price, and it is a punishing one — on top of the
+# unsolicited premium, so prising a core player runs ~3x a normal ask.
+TRADE_CORE_PREMIUM = 1.25
+
+# ⚠️ AND THE BUYER HAS TO BE WILLING TO OVERPAY, OR THE TWO RANGES NEVER OVERLAP AND NO
+# INQUIRY CAN CLEAR AT ANY PIECE CAP. `_assemble` refuses once the bundle costs the buyer
+# more than the player is worth TO IT, so the buyer's ceiling is exactly 1.0x linear value
+# while the seller is quoting 1.35x — the premium was unpayable by construction, and the
+# first two attempts at this (retargeting the hole, then raising the piece cap) each moved
+# the measured rate between 0 and 1 trade in six seasons because neither touched the
+# arithmetic.
+#
+# ⚠️ THE OVERPAY BELONGS ON THE BUYER, NOT AS A DISCOUNT ON THE SELLER. A franchise player
+# costs a franchise price and that valuation is correct; what a linear model cannot express
+# is why a club on the cusp wants him MORE than his parts are worth — the marginal win
+# converts a near-miss into a berth, which is what "getting over the hump" actually means.
+# `deadlineUrgency` is this same term in-season and returns parity in the offseason, which
+# is precisely the window this path runs in.
+TRADE_HUMP_APPETITE = 1.70
+
+# ⚠️ AND THE SEASON NEEDS ITS OWN, because an unsolicited quote is unpayable without one.
+# Owner, 2026-09-16: "in season trades should also be buyers kicking the tires on seller
+# teams, not just sellers posting players they want to sell." A contender approaching a
+# club that is going nowhere pays above the player's linear worth for the same reason a
+# hump club does — the man converts a contending season into a deeper run — but LESS than
+# a hump club, because the marginal win is worth most exactly at the cut line.
+#
+# ⚠️ `deadlineUrgency` CANNOT DO THIS JOB and it is worth recording why: it scales the bar
+# AND the ceiling together, so it changes the SIZE of the package and never whether the
+# buyer clears at all. It also peaks at 1.36 (week 22, a strong contender), which would put
+# in-season inquiries at "the final week, sometimes" rather than a market.
+TRADE_INQUIRY_APPETITE = 1.50
+
+# ---- Trading UP the draft ----
+# ⚠️ A PICK COULD ONLY EVER BE CHANGE, NEVER THE THING BEING BOUGHT. A `Listing` was always
+# a player, so there was no pick-for-pick trade in the system at all and the classic
+# draft-day move could not be expressed. Measured over 8 seasons before this: of 86 picks
+# that changed hands, **one** was a top-8 and 66% sat in the 17-24 band — because picks flow
+# FROM buyers, buyers are contenders (median win% .641), and a contender's own pick lands
+# late. The valuable picks belong to the clubs that never pay with them.
+#
+# ⚠️ AND THE PRICES ALREADY MAKE THE TRADE WORK. Slot 1 is worth 55.0 against slot 4's 40.2,
+# so moving down three spots costs 14.8 — while a 78-rated starter on two years is worth
+# 15.8. "Drop a few spots and take a real player" is close to break-even with a slight edge
+# to the club moving down, which is exactly why both sides do it in real drafts.
+#
+# ⚠️ OFFSEASON ONLY, because a pick's SLOT is only known once the season has finished, and
+# because the buyer is shopping for an upgrade (owner, 2026-09-16: "offseason is buyers
+# looking for ways to upgrade, which can include jumping up in the draft").
+# ---- Where a club is in its contention cycle ----
+# ⚠️ THE MARKET READ THIS SEASON'S RECORD AND NOTHING ELSE, so a club's window was invisible
+# to it. `_computeContention`, `isContending`, `nowWeight`/`laterWeight` and `isOverTheHump`
+# all key off wins and losses, and the only career arc in the system is per-PLAYER
+# (`frontOfficeBrain.classifyArc`) with nothing aggregating it.
+#
+# ⚠️ MEASURED OVER 224 CLUB-SEASONS (seasons 8+ of a 14-season run): **corr(win%,
+# regressing share) = +0.000**. The record carries literally zero information about where a
+# club is in its cycle. The pair that makes the case: Caddies at **.750 with 0% of their
+# weighted starters in decline**, and Cranes at **.893 with 60%** — the best team in the
+# league, two-thirds of it fading, priced identically to a young one.
+#
+# ⚠️ AND THE POPULATION ONLY EXISTS AFTER SEASON 6 (owner, 2026-09-16: "you'd need to let
+# the sim run for 10+ seasons to see it, thats when players start retiring, so there's a mix
+# of old vets and rookies"). Measured: 0% regressing through season 5, 8% at season 6,
+# settling at ~20% from season 10. A six-season sample says this feature is inert; it is not,
+# it is just younger than the question.
+TRADE_WINDOW_ENABLED = True
+
+# Position-weighted share of the starting six, so a fading quarterback counts for more than
+# a fading kicker. Bands chosen off the measured spread (median 17%, max 68%).
+# ⚠️ SIZED SO ONE FADING QUARTERBACK CLOSES A WINDOW AND ONE FADING KICKER DOES NOT, which
+# is the whole reason it is position-weighted. Against a starting six weighing 4.17, one
+# fading man is: QB 24%, RB 19%, WR 17%, TE 14%, K 8%. At 0.30 nothing short of two starters
+# qualified and an aging franchise quarterback — the textbook closing window — read as wide
+# open. The measured median regressing share is 17%, so this sits just above it.
+TRADE_WINDOW_DECLINE_HIGH = 0.22
+TRADE_WINDOW_ASCENT_HIGH = 0.70     # this much still climbing = the window is ahead
+
+# ⚠️ IT MOVES `nowWeight`, WHICH IS THE ONE DIAL THE WHOLE MARKET ALREADY TURNS ON. A
+# closing contender pays up because next season is worse — the alternative to winning now is
+# not winning later, it is not winning. A club whose window has not opened does the reverse.
+TRADE_WINDOW_NOW_CLOSING = 1.25
+TRADE_WINDOW_NOW_OPENING = 0.80
+
+TRADE_PICK_SWAP_ENABLED = True
+
+# How much better the target pick must be, as a share of the buyer's own best, before it is
+# worth a phone call. Below this the two slots are interchangeable and the move is churn.
+# Half-width, in rating points, of the blend either side of each rookie-term threshold.
+# ⚠️ For PICKS only — see `trading.expectedRookieTerm`. A real player's contract is a whole
+# number of years and keeps the step.
+ROOKIE_TERM_BLEND = 5.0
+TRADE_PICK_SWAP_MIN_GAIN = 1.6
+# ⚠️ AND AN ABSOLUTE FLOOR, BECAUSE A RATIO CANNOT SAY "MEANINGFUL" (owner: a team going
+# "from 14 to 20 or something like that" is churn). A relative bar asks whether the new slot
+# is 1.6x the old one, which mid-board is a handful of places and about four ceiling points
+# on a prospect who may never be promoted at all — measured, moving 20 -> 14 clears 1.6x
+# exactly. The floor says the jump has to be worth something in its own right, which is what
+# separates a trade-up from shuffling.
+TRADE_PICK_SWAP_MIN_ABS = 8.0
+
+# ⚠️ A TOP PICK IS A CENTERPIECE AND IS PRICED LIKE ONE. Slots 1-3 carry an extra premium on
+# top of the unsolicited one — a club does not give up the first selection in the draft at
+# the going rate (owner: "a pick in the 1-3 zone would be considered a centerpiece just
+# because of what kind of player comes with a pick that high").
+# ⚠️ AND IT MUST STAY UNDER THE BUYER'S APPETITE OR THE FEATURE CANNOT FIRE AT ALL. At 1.30
+# the top-3 quote came to 1.35 x 1.30 = 1.755 against a ceiling of 1.70, so the only picks
+# the feature exists for were the ones it could never move — the same arithmetic that
+# defeated the blockbuster twice, for the third time. `test_pick_swap.py` pins the
+# relationship rather than the number.
+TRADE_PICK_PREMIUM_TOP = 1.20
+TRADE_PICK_PREMIUM_TOP_SLOTS = 3
+
+# So an ordinary star (1.35) clears comfortably, and a CORE player (1.35 x 1.25 = 1.69)
+# sits a whisker under the ceiling — he moves only when the buyer's own scout rates him
+# above the league's read and its incumbent is genuinely poor. A club's franchise player
+# changing hands should need someone to be convinced, not just solvent.
+
+# ⚠️ AND THE BUYER MUST ACTUALLY BE FIXING SOMETHING. Without a real gap over the
+# incumbent every club inquires about every star every offseason, which is a carousel
+# rather than a blockbuster.
+TRADE_INQUIRY_MIN_UPGRADE = 5.0     # rating points over the man he would replace
+
+# ⚠️ A BLOCKBUSTER IS ALLOWED TO BE A PARAGRAPH. `TRADE_MAX_PIECES` is 3 so an ordinary
+# trade reads as a sentence, which is right for a walk-year rental and wrong for the one
+# trade type that is SUPPOSED to be a haul. Measured at three pieces, the typical inquiry
+# bundle reached only **0.78 of the bar** — so the piece cap, not the premium, was what
+# refused nearly every call, and lowering the price would have been the wrong fix to a
+# problem the price was not causing.
+TRADE_INQUIRY_MAX_PIECES = 5
+
+# ---- A club addresses its biggest problems, not whatever is on the block ----
+# ⚠️ `positionWeight` MULTIPLIES BOTH THE ASK AND THE BUYER'S WORTH, SO IT DIVIDES OUT OF
+# THE COMPARISON ENTIRELY — position value sets a trade's PRICE and had no effect at all on
+# WHETHER it happened. The same cancellation `nowWeight` had, one level up. Measured over
+# six seasons: kickers were 17% of all trades against 17% of the league's starters, i.e.
+# they traded at their HEADCOUNT while being worth 0.35 of a quarterback, and quarterbacks
+# were 1%. The market traded what was CHEAP rather than what mattered.
+#
+# ⚠️ A FLAT VALUE FLOOR DOES NOT FIX IT — tried and measured. The kicker trades that clear
+# have genuinely large upgrades (a 96 replacing a 70), so a floor removes marginal trades
+# at every position and leaves kickers alone: at a floor of 15 their share ROSE to 16%.
+#
+# ⚠️ NOR DOES GIVING THE BUYER THE FREE-AGENT ALTERNATIVE, which is the principled mirror
+# of `_backfillRating` and was also tried. The supply floor tops every position up equally,
+# so the pool is uniform (best free agent 79-86 at all five positions) and the alternative
+# suppresses every position alike: trades 71 -> 59, kickers 12 -> 12, and it took the
+# blockbuster path to zero.
+#
+# What a front office actually does is spend its attention and its picks on the problems
+# that cost it the most, and a kicker deficit is worth 0.35 of the same deficit at
+# quarterback. So a club bids only on positions among its biggest gaps against the league.
+# Three of five: wide enough that a club is not locked to one hole all season, narrow
+# enough that the least important position has to genuinely matter to make the list.
+TRADE_BUYER_NEEDS = 3
+
+# ---- A club will not spend assets at every position ----
+# ⚠️ THIS IS A FRONT-OFFICE CONVENTION, NOT A VALUATION, AND IT IS DELIBERATELY EXPLICIT.
+# Owner, 2026-09-15: "I dont think teams should be trying to trade for kickers that often
+# in the first place." Three mechanisms were tried first and none of them works, for a
+# reason worth recording:
+#
+#   * `positionWeight` MULTIPLIES THE ASK AND THE BUYER'S WORTH ALIKE, so it divides out of
+#     every comparison — position value sets a trade's PRICE and had no effect at all on
+#     whether it happened. Measured over six seasons, kickers were 17% of trades against
+#     17% of the league's starters, i.e. they traded at their headcount; quarterbacks 1%.
+#   * NEEDS-RANKING does not separate them. `_positionalGaps` weights the deficit linearly,
+#     so a 14-point kicker gap (x0.35 = 4.9) genuinely ties an 8-point tight end gap
+#     (x0.60 = 4.8). At three needs kickers were still 16% of trades, at two needs 14%, and
+#     every blockbuster in both arms was a kicker.
+#   * A MAGNITUDE BAR cannot either, because the sizes really are the same: the measured
+#     blockbusters came out at 21.6 (a 92 TE), 21.0 (a 90 K) and 20.2 (a 94 WR). A bar that
+#     excludes the kicker excludes the other two.
+#
+# ⚠️ AND THE SIM'S OWN NUMBERS SIDE WITH THE MARKET, WHICH IS WHY NOTHING EMERGENT WORKED.
+# `FLOOS_POS_FORCE` measures a better kicker at **+0.87 wins** against a quarterback's
+# +1.70 — about 51%, while `POSITION_VALUE` already prices him at 0.35. Under this
+# simulation a good kicker genuinely is worth trading for. That real football says
+# otherwise is a design call about how the league should FEEL, so it is written here as
+# one rather than disguised as a derivation.
+#
+# ⚠️ IT SCALES THE BUYER'S WILLINGNESS ONLY. A kicker's VALUE is untouched everywhere it
+# matters — cards, draft boards, re-sign decisions, the cut fee — because he is worth what
+# he is worth; clubs simply do not spend picks there.
+TRADE_POSITION_APPETITE = {'QB': 1.0, 'RB': 1.0, 'WR': 1.0, 'TE': 1.0, 'K': 0.35}
+
+# ⚠️ BUT A CLUB WHOSE KICKER IS ACTUALLY BLOWING GAMES SHOULD GO AND GET ONE (owner,
+# 2026-09-15: "if a team actually needs a K (their own K is underperforming, has blown
+# games) then it makes sense to look for one at the trade deadline. I just dont think it
+# makes sense for teams to unload mulitple assets for one in the offseason"). That is two
+# rules, not one, and they pull in opposite directions:
+#
+#   IN-SEASON the low appetite is LIFTED when the incumbent is genuinely missing kicks —
+#   read off what he has actually done this season, not his rating. A kicker can rate 82
+#   and be 9 for 17; the rating gap `_positionalGaps` measures cannot see that, and
+#   "has blown games" is precisely a performance claim.
+#
+#   IN THE OFFSEASON nothing is lifted and the bundle is capped at a single piece. There
+#   are no blown kicks to react to yet, and the objection is specifically to a club
+#   unloading several assets for one.
+#
+# League FG% runs ~80% (see the field-goal entry), so a kicker under 70 has cost his club
+# real games rather than been unlucky once.
+TRADE_KICKER_CRISIS_FG_PCT = 70.0
+TRADE_KICKER_CRISIS_MIN_ATT = 10    # enough kicks that it is a record, not a bad afternoon
+
+# ⚠️ AND IN THE OFFSEASON A LOW-APPETITE POSITION COSTS ONE PIECE, FULL STOP. Not a
+# discount — a hard cap, because the complaint is about the SHAPE of the deal ("unload
+# multiple assets") rather than its price, and a price rule can always be cleared by a
+# club that wants him enough.
+TRADE_LOW_APPETITE_MAX_PIECES = 1
+
+# ---- A forfeited draft slot is paid out, not simply lost ----
+# ⚠️ NO NEW EXCHANGE RATE. `cutFeeFor` already converts "seasons of control x surplus over
+# replacement" into Floobits at `CUT_FEE_RATE`, and that is the same quantity `playerValue`
+# is built from — so a slot can be paid at the rate the league already uses for destroying
+# control, with nothing invented.
+#
+# ⚠️ PRICED ON WHO IS ACTUALLY LEFT, NOT ON THE SLOT NUMBER — the same correction the buyer
+# needed. A forfeit only happens late, where `pickSlotSkill` expects a replacement-level
+# player and would pay **0F at slot 30**, making the compensation cosmetic exactly where it
+# is owed. The board empties unevenly and the man still sitting there is what the slot was
+# actually worth.
+#
+# ⚠️ THE FAUCET IS NEGLIGIBLE AND THAT IS WHAT MAKES THIS SAFE. Measured over twelve
+# seasons, FOUR slots went unsold league-wide — so even a generous payment is on the order
+# of **4F per club-season** against a production median Treasury of 1,896F. There is also
+# no exploit: forfeiting pays LESS than trading the slot, and a club cannot engineer one
+# anyway (it would have to be full at exactly the positions the board still holds, which
+# depends on picks other clubs have not made yet).
+FORFEIT_PAYOUT_ENABLED = True
+FORFEIT_PAYOUT_RATE = 0.5           # share of the sale it did not get; must stay < 1.0
+TRADE_MAX_PIECES = 3                # a trade should read as a sentence
+
+# ---- Rookie picks ----
+# Expected true skill of the player taken at each slot (order statistics of 32 draws from
+# the live generation constants, 4,000 classes):
+#   pick     1     3     8    12    16    24    32
+#   skill  98.6  92.0  85.2  81.6  78.4  71.8  57.2
+# Pick 1 is a future superstar, pick 16 league-average, pick 32 a token. That steepness
+# is what makes an early pick a real asset and gives the market denominations to settle a
+# gap with.
+TRADE_PICK_HORIZON_SEASONS = 2      # how far out a pick may be traded
+
+# ⚠️ A FUTURE PICK IS DISCOUNTED BY SLOT, NOT FLAT, and the measurement says why. Variance
+# by slot over 6,000 simulated classes, as a fraction of the surplus that slot delivers:
+#   pick      1     3     5    16    24     32
+#   sd/surp  0.15  0.13  0.13  0.19  0.49  50.3
+# A top-5 pick's class-to-class variation is a small fraction of what it delivers — the
+# worst class in 6,000 still gave pick 1 an 86. A late pick's variation is comparable to
+# its ENTIRE value. So not knowing the class costs a late pick most and a top pick least.
+#
+# ⚠️ And the discount is for TIME AND RISK, NOT EXPECTATION: every class is drawn from the
+# same distribution, so a future pick's expected class is identical to this year's. What
+# is worse is that it pays later and it pays less predictably.
+TRADE_FUTURE_PICK_DISCOUNT_TOP = 0.95      # near-nil in the top 5
+TRADE_FUTURE_PICK_DISCOUNT_LATE = 0.55     # steep in the back half
+
+# ⚠️ A FUTURE PICK'S SLOT IS NOT KNOWN, and reading it off TODAY'S table is what made a
+# contender's own picks worthless. The draft order is derived from the current standings;
+# applied to a pick two seasons out it priced an 11-4 club's own first-rounders as slot
+# 30 — below replacement level, therefore worth literally nothing — so it handed over
+# THREE OF THEM for a rental kicker. The plan says it plainly: with a future pick "you know
+# neither your slot NOR the class."
+#
+# Each season out regresses the slot toward the middle of the draft by this factor. This
+# season's pick is untouched: by the time the market opens at week 15 the table is settled.
+TRADE_PICK_SLOT_REGRESSION = 0.45
+
+# ---- A prospect's control is a DEADLINE, not a term ----
+# `seasonsOfControl` measures seasons of CONTRIBUTION off `termRemaining`. A prospect has
+# neither: he contributes nothing while in the pipeline, and PROSPECT_DEVELOPMENT_WINDOW
+# is the number of offseasons his club has to PROMOTE HIM OR LOSE HIM.
+#
+#   prospect_seasons  window left  p(promoted)  value
+#          0               3          0.83       52.5   fresh, full runway
+#          1               2          0.70       43.9   mid-window
+#          2               1          0.45       28.3   ⚠️ DISTRESSED
+#
+# ⚠️ A PROSPECT AT 2/3 IS A DISTRESSED ASSET — his holder must find him a slot this
+# offseason or lose him for nothing, which is the walk-year squeeze one level down.
+# ✅ AND THE DEADLINE TRAVELS. `prospect_seasons` moves with the player, so a buyer
+# inherits the same clock: a distressed prospect is worth buying only if you have the
+# slot the seller does not, which is exactly the trade that should happen — and it cannot
+# be gamed by passing him around, because each pass burns the same window.
+TRADE_PROSPECT_SLOT_OPENS_CHANCE = 0.45
+
+# ---- Mid-season free-agent signing, and the roster window ----
+# A club may sign a free agent to fill an EMPTY slot mid-season, which is the piece that
+# makes player-for-picks available to everybody rather than only to clubs with a pipeline.
+#
+# ⚠️ SCOPE IS FILLING A HOLE, NOT UPGRADING. A signing is available when a roster slot is
+# empty — after a trade, and nowhere else. Letting clubs sign over a filled slot would be
+# a second, continuous free-agency market and would undo the position-lock logic the rest
+# of the design rests on.
+#
+# ⚠️ THE TERM IS THIS SEASON OR ONE MORE, NEVER A FULL `_getPlayerTerm` DEAL. Anything
+# longer makes hole-filling a cheap way to ACQUIRE TERM: a club could trade a player away
+# in week 15 and sign a three-year replacement, converting a roster hole into an asset.
+#
+# ⚠️ AND THE THIN POOL IS THE REAL DETERRENT, BY DESIGN. Best available today is 68 at QB
+# and 70 at WR against a league median of 79 — so what a trade COSTS depends sharply on
+# position: a kicker is nearly free to move (the pool replaces him at -3) and a
+# quarterback is expensive (-12). The market will move kickers and hoard quarterbacks
+# without a rule saying so. Signing is what a club does when it has no prospect and no
+# better option, not a strategy.
+TRADE_MIDSEASON_SIGNING_TERM = 1
+
+# ⚠️ CUT / SIGN / TRADE ARE ALL LIVE UNTIL WEEK 22, THEN ROSTERS FREEZE until the
+# offseason. One window, one deadline, three verbs: a club can reshape its roster right up
+# to the final game day and then must play what it has through the run-in and the
+# playoffs. That the deadline is GM_ACTIVE_WEEK is convenient rather than coincidental —
+# the Front Office block already opens there, so the freeze and the offseason machinery
+# share a boundary.
 
 # ---- Cores rule-change vote (docs/RULE_CHANGES_PLAN.md) ----
 # A Core-driven, user-voted live rule mutation. Each game day (weeks 1/8/15/22) there's
@@ -2480,6 +3956,24 @@ CONVERSION_GO_AGGRESSION     = 1.3       # master multiplier on the whole chart 
 # Go-for-it is now considered in the whole SECOND HALF when trailing (was Q4 only); Q3 is
 # dampened since it's earlier and a miss has more time to hurt.
 CONVERSION_GO_Q3_DAMPEN      = 0.55
+
+# ── Conversion by win value (Game._chooseConversionByValue, standard games) ────
+# Per-possession outcome rates for the win model, [nothing, FG, TD, TD] — the two touchdown
+# entries are summed, because the conversion after a FUTURE touchdown is chosen by the
+# model itself. From the sim's own drives (~11 per team a game: ~24% end in a touchdown,
+# ~12% in a made field goal). Uses the sim's REAL two-point make rate (~70%, vs the NFL's ~48%), which is
+# why the chart comes out more aggressive than the NFL's (owner, 2026-09-14).
+CONVERSION_DRIVE_ODDS = (0.64, 0.12, 0.22, 0.02)
+CONVERSION_SECS_PER_DRIVE = 165.0     # regulation seconds per drive, both teams combined
+CONVERSION_TRAIL_SECS_PER_DRIVE = 150.0   # a trailing team's hurry-up drive, for counting the drives it can still get
+CONVERSION_CHASE_WIN_BELOW = 0.10     # below this win chance a trailing team weighs edges relative to its odds
+CONVERSION_VALUE_MIN_GAIN = 0.005     # win-chance edge below which the kick is automatic
+CONVERSION_VALUE_BASE = 0.35          # go probability at the smallest real edge ...
+CONVERSION_VALUE_GAIN_SCALE = 20.0    # ... rising 20 pts per point of win chance gained
+# Quarters where the value model decides; standard games kick before that. Q4 only
+# (owner, 2026-09-14): at a ~70% make rate the model would otherwise go for two on
+# nearly every touchdown whenever plenty of game is left.
+CONVERSION_VALUE_QUARTERS = (4,)
 
 # ── Innings: conversion-gated continuation (docs/INNINGS_REDESIGN_PLAN.md) ──────
 # In the innings format a TD whose TOP conversion (the max-value 'go' rung — the 2-pt
@@ -2688,7 +4182,13 @@ CARD_GATE_ENABLED = True
 # the amplifier fallback) that read a position bar without a frozen edition gate. Rebalanced
 # from the median-relative data: QB was the loosest (77% clear -> 8→9), RB the strictest
 # (60% -> 9→7); WR/TE/K were on target.
-CARD_GATE_FP_THRESHOLDS = {1: 9, 2: 7, 3: 8, 4: 4, 5: 6}
+# ⚠️ LOWERED BY 2 FP ACROSS EVERY ROW (owner, 2026-09-13). Measured on real player-games the
+# bars were clearing well under the ~70% metallic / ~55% diamond the rows below were calibrated
+# for -- QB 72%/31%, WR 57%/32%, TE 44%/17% -- so the gate was a coin flip at the top of the
+# ladder rather than a gamble. ⚠️ TE IS THE OUTLIER AND -2 DOES NOT FULLY FIX IT: its bar of 4
+# sat ABOVE its own median FP of 3.0, which is the one row that contradicts the "0.6-0.75 of
+# median" rule this comment claims, so TE is worth its own pass rather than another flat step.
+CARD_GATE_FP_THRESHOLDS = {1: 7, 2: 5, 3: 6, 4: 2, 5: 4}
 # Higher editions only mint on higher-rated players (holo ≥75, prismatic ≥80, diamond ≥90), who
 # score ABOVE the position median — so a flat bar gets EASIER at higher rarity. To keep the gate
 # a real gamble (and offset the higher ceilings), the threshold RISES with edition. Calibrated
@@ -2696,10 +4196,10 @@ CARD_GATE_FP_THRESHOLDS = {1: 9, 2: 7, 3: 8, 4: 4, 5: 6}
 # clear rate that falls with rarity (~70% metallic → ~55% diamond). buildGateSpec picks the row
 # for the card's edition; frozen into gate.threshold at mint. The floor 'base' is gate-exempt.
 CARD_GATE_FP_THRESHOLDS_BY_EDITION = {
-    'metallic':    {1: 9,  2: 7,  3: 8,  4: 4, 5: 6},
-    'holographic': {1: 11, 2: 9,  3: 10, 4: 5, 5: 7},
-    'prismatic':   {1: 13, 2: 11, 3: 12, 4: 6, 5: 8},
-    'diamond':     {1: 15, 2: 13, 3: 14, 4: 7, 5: 9},
+    'metallic':    {1: 7,  2: 5,  3: 6,  4: 2, 5: 4},
+    'holographic': {1: 9,  2: 7,  3: 8,  4: 3, 5: 5},
+    'prismatic':   {1: 11, 2: 9,  3: 10, 4: 4, 5: 6},
+    'diamond':     {1: 13, 2: 11, 3: 12, 4: 5, 5: 7},
 }
 # All-Pro classification (prior-season All-Pro selections, holo+ only) lowers ITS OWN card's
 # gate threshold — an individual accolade, so it buys individual reliability ("the best
@@ -3172,7 +4672,12 @@ RETURN_BREAKAWAY_MEAN = 18       # mean EXTRA yards a breakaway adds (exponentia
                                  # field — so a breakaway rarely reaches the end zone
                                  # unless the recovery was already deep (keeps TDs rare)
 RETURN_INT_SPOT_BY_DEPTH = {     # where an INT is caught (air yards), by pass depth
-    'short': (0, 6), 'medium': (4, 14), 'long': (10, 28), 'hailMary': (15, 45),
+    # ⚠️ 'deep' WAS MISSING, so every deep pick fell through to the caller's (0, 8) default
+    # and was spotted at the line rather than 27 yards downfield — the deepest throw in the
+    # game returned the WORST field position of any interception. Harmless only while deep
+    # picks were rare; it scales with the deep INT rate.
+    'short': (0, 6), 'medium': (4, 14), 'long': (10, 28), 'deep': (18, 38),
+    'hailMary': (15, 45),
 }
 
 # ── Blocked kicks (FG / punt) ───────────────────────────────────────────────
@@ -3309,7 +4814,13 @@ EDITION_ELIGIBILITY_PERF_BAR = 90
 # 84 F and Accession at 200 F (which buys a whole lineup slot for four weeks, where this
 # buys one card).
 SYNTH_COMPONENT_SLUG = 'synth_component'
-SYNTH_COMPONENT_NAME = 'Synth Component'
+# ⚠️ "SYNTHESIS", NOT "SYNTH" (owner). The family will hold Chrome Components too, so the
+# user-facing name has to say WHICH kind it is and say it in full — "Synth" reads as an
+# abbreviation of the card type ("a synth component" sounds like a part OF a synthetic)
+# rather than as the process it pays for. The SLUG stays `synth_component`: it is a
+# database key with rows already written against it, and renaming it would need a
+# migration to buy nothing.
+SYNTH_COMPONENT_NAME = 'Synthesis Component'
 SYNTH_COMPONENT_PRICE = 80
 SYNTH_COMPONENT_DAILY_LIMIT = 2
 # ⚠️ ACHIEVEMENT GRANTS BYPASS THE DAILY CAP — a burst of completions arrives at once and
@@ -3559,6 +5070,32 @@ SWAP_CYCLE_WEEKS = 7
 # ⚠️ DST-STABLE, unlike a fixed UTC hour: the lead is subtracted from an ET-anchored
 # kickoff, so 1020 is 19:00 ET in both EDT and EST.
 CROSS_DAY_ROLLOVER_LEAD_MINUTES = 1020
+
+# ⚠️ THE SEASON OPENS THE EVENING BEFORE IT PLAYS, like every other day boundary in the league
+# (owner, 2026-09-13). It used to open at 04:00 ET Monday -- four hours before nobody is awake
+# and eight before the first kickoff -- so the schedule, the shop's first day and the opening
+# rule ballot all appeared in the middle of the night. 19:00 ET Sunday is the SAME moment the
+# cross-day rollover already lands on (`CROSS_DAY_ROLLOVER_LEAD_MINUTES`, 17h back from a 12:00
+# ET kickoff), so a new season now opens exactly like a new game day.
+#
+# ⚠️ THIS IS THE ANCHOR, NOT THE FIRST KICKOFF. Week 1 still kicks at 12:00 ET Monday --
+# `seasonManager._firstGameDate` derives day 0 as the Monday on or after the anchor, so the
+# anchor's own weekday and hour cannot move the schedule.
+# ⚠️ THE ANCHOR IS DERIVED FROM THE FIRST GAME DAY, NOT STATED INDEPENDENTLY, and stating it
+# independently cost a week of production (2026-09-13). It was `SEASON_START_WEEKDAY = 6` /
+# `SEASON_START_HOUR_ET = 19` with the helper answering "the next Sunday 19:00 ET that has not
+# passed". At 22:33 on a Sunday that is SEVEN DAYS AWAY, so a deploy landing late on a Sunday
+# evening anchored season 6 to the FOLLOWING Sunday and pushed its first game day from Monday
+# the 14th to Monday the 21st. The old code could not do this: it asked for "this Monday
+# 04:00" and simply landed slightly in the past.
+#
+# ⚠️ THE ANCHOR MAY BE IN THE PAST AND THAT IS CORRECT. It is the moment the league OPENS --
+# 17 hours before the first kickoff -- so once the offseason finishes, the imminent Monday is
+# the first game day whether or not 19:00 the night before has already gone. Deriving it means
+# the 19:00 ET Sunday figure falls out of `CROSS_DAY_ROLLOVER_LEAD_MINUTES` instead of being a
+# second copy of it that can drift.
+SEASON_FIRST_GAME_WEEKDAY = 0    # Monday (Monday=0, matching datetime.weekday())
+SEASON_FIRST_KICKOFF_HOUR_ET = 12   # mirrors getWeekStartTime's startTimeHoursList[0]
 
 # ⚠️ THERE IS NO `DAILY_RESET_HOUR_UTC` ANY MORE, AND REINTRODUCING ONE REOPENS A BUG.
 # The shop's daily allowances (reroll costs, per-day buy limits) used to reset at a fixed
@@ -3945,6 +5482,46 @@ TD_DRAIN_MAX_YARDS = 5      # close enough that the score is near-certain, not h
 # save. This is a threat, not a bet.
 LEAD_THREAT_TD_YARDS = 10
 
+# ⚠️ A TIMEOUT DOES NOT ONLY BANK TIME FOR THE ANSWER — IT HANDS THE SAME TIME TO THE
+# DRIVE IT IS REACTING TO. That trade is only good when the extra seconds cannot improve
+# the offense's outcome. Inside LEAD_THREAT_TD_YARDS they cannot: the score is one snap
+# away either way. But limb 1 fired at the kicker's MAXIMUM range, which is a kick he
+# would often miss, and stopping the clock there buys him ~18 yards of field position —
+# measured against fgMakeProbability, that is worth +0.54 of a made kick at 0.42, +0.27
+# at 0.69, +0.12 at 0.84 and ~0.00 by 0.90. The defense was paying a timeout to turn a
+# coin-flip into a gimme. The bar sits where the curve flattens: at 0.75 and above the
+# 18 yards is worth under a fifth of a kick, so the clock is close to free to give back.
+LEAD_THREAT_FG_MIN_PROB = 0.75
+
+# ⚠️ AND THE SAVED TIME HAS TO BE USABLE. The whole justification for a LEADING defense
+# burning a timeout is that it "buys a possession to win in regulation instead of a
+# coin-flip overtime" — but nothing checked that a possession was still possible, and
+# measured over a 432-state sweep the rule fired at exactly the same 74% rate with 0:15
+# on the clock as with 1:50. Reported as the leader stopping the clock at 0:20 and then
+# getting the ball back nowhere near able to do anything with it.
+#
+# ⚠️ THE FLOOR IS READ AT THE TIMEOUT AND MUST GUARANTEE TIME ON THE *ANSWER*, WHICH IS
+# A LATER MOMENT. The first version budgeted the sequence as one snap for the offense to
+# score (~7s) plus a kickoff plus a minimal answering drive, and set 30. That underprices
+# the first term badly: the offense does not score on the very next snap, it plays out
+# the REST OF ITS DRIVE, and the timeout only stops the clock between snaps rather than
+# shortening it. Measured over a real season 7 on production rosters, across 28 drives
+# where a leading defense's timeout was followed by the offense scoring, the clock fell a
+# MEDIAN OF 15 SECONDS from the timeout to the leader's answering possession, worst case
+# 32. So a 30-second floor routinely delivered a 15-second answer — five of those 28
+# started under 0:25 and one at 0:02 — and every one traced back to a fire in the 0:31 to
+# 0:46 band, i.e. the cases that had only just cleared the gate. Every fire at 0:55 or
+# later produced an answer at 0:37 or later.
+#
+# 50 puts the guarantee where the rule's own justification needs it: past the measured
+# worst-case drop, the answering possession still opens with ~18s, and past the median it
+# opens with ~35s — a real two-snap-and-kick drill rather than a kneel-down.
+#
+# ⚠️ LEADING ONLY. A TRAILING defense at 0:15 is right to burn timeouts: it loses
+# otherwise, so a 2% chance beats none. The leader is trading a real asset — the clock
+# that is protecting its lead — for that 2%, which is why the gate is asymmetric.
+LEAD_ANSWER_MIN_SECONDS = 50
+
 GLITCH_CARDS_ENABLED = True
 
 # Trigger base, by the on-card player's position on the attention ladder. Chosen over an
@@ -4273,7 +5850,11 @@ VENUE_POSITION_WEIGHT = 0.10
 # +/-10% roster-wide multiplier is worth +/-4.5 wins a season. A weather layer that
 # looks like a few percent can be decisive. Measure with a forced-intensity arm
 # before tuning.
-WEATHER_ENABLED = True
+# ⚠️ OFF FOR THIS SEASON (owner, 2026-08-30). Weather and the venues it reads from are
+# built and tested but are not shipping yet. The flag returns from `_resolveWeather` BEFORE
+# any roll, so with it off the game consumes no extra randomness and plays exactly as it
+# does on main — it is a real no-op, not an approximate one.
+WEATHER_ENABLED = False
 
 # ⚠️ WEATHER IS SYMMETRIC (owner, 2026-08-19): a wet ball is wet for everyone. No
 # key is ever applied to one side only, so nothing below reads home/away. The venue

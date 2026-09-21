@@ -44,9 +44,56 @@ def _cleanNum(v):
     return int(n) if n == int(n) else n
 
 
+def framePoints(game):
+    """This frame's points for (home, away), at the precision the engine keeps its scores.
+
+    ⚠️ A TIED FRAME WAS BEING AWARDED TO ONE SIDE, AND THE BOX SCORE SHOWED THE TIE. Every
+    caller computed `game.homeScore - game._frameStartHome` inline and compared the raw
+    floats. Scores are FRACTIONAL under a chaos ruleset -- `_randomChaosValue` returns
+    `round(uniform(lo, hi), 1)`, so a touchdown can be worth 7.1 -- and subtracting two
+    accumulated floats leaves an ulp behind: `27.8 - 20.7` is **7.100000000000001** against
+    a home frame of exactly `7.1`. So `a > h`, the frame went to the away side, and
+    `_cleanNum` rounded both to 7.1 for display. Reported from a frames game on a Criticality
+    week as a frame that looked tied and was not halved.
+
+    ⚠️ AND THE BOX SCORE WAS THE SMALLER HALF. Five decision helpers ran the same
+    subtraction -- `_frameScoreDiff`, `_frameDecisionDiff`, `_framesMatchResultIfAdd`,
+    `_framesLeadingNow` and `_chooseFramesConversion` -- so "am I leading this frame" and
+    the whole `_framesFgWins` / `_framesFgFutile` family were answering off an ulp. A coach
+    kicking to win a match he had already drawn is the same bug, one layer in.
+
+    ⚠️ ROUNDING TO 2dp IS EXACT HERE, NOT A FUDGE. `_addScore` already keeps every running
+    total at `round(x, 2)` and chaos values carry ONE decimal, so a real frame margin is
+    always a multiple of 0.1 and can never hide under the rounding. One definition, because
+    six copies of a comparison is how the two halves came to disagree in the first place.
+    """
+    h = round(game.homeScore - getattr(game, '_frameStartHome', 0), 2)
+    a = round(game.awayScore - getattr(game, '_frameStartAway', 0), 2)
+    return h, a
+
+
 class GameFormat:
     """Standard football: cumulative score, higher wins at the end of regulation/OT.
     Every hook here is the identity/no-op the engine assumes by default."""
+
+    # ⚠️ HOW MUCH FANTASY THIS FORMAT PRODUCES, AGAINST STANDARD = 1.0. The card power bar is
+    # a fixed FP threshold frozen at mint, but the format is VOTED and changes week to week, so
+    # a format that yields less fantasy silently makes every card in the league harder to
+    # unlock -- and one that yields more makes every card easier. That is a difficulty swing
+    # nobody chose and no card can see.
+    #
+    # ⚠️ MEASURED, NOT ASSERTED, AND THE MEASUREMENT CONTRADICTED THE GUESS. Over 40 full games
+    # per format on matched rosters and seeds: darts (`bust`) was the suspected culprit and is
+    # not -- it runs **1.06x the plays and 1.08x the fantasy** of standard. The real outlier is
+    # Drive Clock (`play_limit`) at **0.78x plays / 0.80x FP**, and Innings runs HOT at 1.32x
+    # (46.0 points a game against standard's 33.2). A 6-game pilot ranked these differently and
+    # would have had darts at 0.82; the scales here come from the 40-game run.
+    #
+    # ⚠️ IT LIVES ON THE FORMAT, NOT IN A TABLE IN `constants.py`, because it is a fact about
+    # how this format plays -- the same reason `stateExtra` is here. A new format that forgets
+    # to set it gets 1.0, which is the honest default rather than a silent zero.
+    fpScale: float = 1.0
+
     key = 'standard'
     label = 'Standard'
 
@@ -312,6 +359,8 @@ class PlayLimitFormat(GameFormat):
     aggression translate because "plays remaining" is proportional to "seconds
     remaining"). Each play drains one slice so exactly `playsPerQuarter` plays end a
     quarter; the standard clock/OT end conditions then fire off the synthetic clock."""
+
+    fpScale = 0.8   # a hard play cap is a hard cap on fantasy: 0.78x the plays of a standard game
     key = 'play_limit'
     label = 'Play Limit'
 
@@ -503,6 +552,8 @@ class InningsFormat(GameFormat):
     final (or an extra) inning and HOME is ahead, HOME has won and doesn't need to bat.
     Extra innings on a tie. The engine's clock/quarter loop is left INERT (the clock
     never drains); the game is driven by the try/inning counters via the possession gate."""
+
+    fpScale = 1.32   # measured 46.0 points a game against standard's 33.2 -- the bar RISES so the gate stays the same gamble
     key = 'innings'
     label = 'Innings'
     EXTRA_INNINGS_CAP = 5   # accept a tie after this many extra innings (anti-stalemate)
@@ -569,6 +620,39 @@ class InningsFormat(GameFormat):
             game._inningsContinues = 0
 
     def possessionReceiver(self, game, giver, receiver):
+        # ⚠️ THE `giver` IS NOT ALWAYS THE BATTING TEAM, AND EVERYTHING BELOW ASSUMED IT WAS.
+        # `Game.turnover(offense, defense, ...)` means "this side is handing the ball over",
+        # and on a DEFENSIVE SCORE the engine correctly passes the SCORING team as the giver
+        # — in standard football the team that just scored kicks off, so the scorer gives and
+        # the scored-on team receives. Innings reinterprets `giver` as "whose at-bat this
+        # is", and on a pick-six those are OPPOSITE TEAMS.
+        #
+        # ⚠️ SO A PICK-SIX HANDED THE BALL BACK TO THE TEAM THAT JUST SCORED, inside the
+        # other team's half, and spent one of the BATTING team's tries doing it. Reported by
+        # a user; found in production game 1630 (Sand Dollars 81, Strangers 10), where the
+        # feed reads:
+        #     i2 bottom try1  NYS 20   Turnover! ... picked off ... Pick six!
+        #     i2 bottom try2  SND 20   Bernie Plackett takes the pitch ...
+        # Bottom of the second is the STRANGERS' at-bat and Sand Dollars are on offense in
+        # it. That is the 38-point inning on the line score.
+        #
+        # ⚠️ THE CONTROL IS IN THE SAME GAME: a plain interception one inning earlier
+        # (i1 bottom try2, no score) correctly left the batting team on offense at try3,
+        # because that path calls `turnover(offensiveTeam, defensiveTeam, ...)` with the
+        # giver genuinely batting. Only the defensive-SCORE path swaps the pair.
+        #
+        # The at-bat is a property of the INNING, not of who last touched the ball, so it is
+        # read from the half — the same rule `openingOffense` and the batting-change marker
+        # already use (top = away bats, bottom = home). Fixing it here rather than at the
+        # call site keeps the engine's argument order correct for every other format.
+        # ⚠️ BOTH SIDES COME FROM THE HALF, not from the arguments. Deriving the fielding
+        # team as "whichever of giver/receiver is not batting" degenerates the moment the
+        # batting team is neither of them, and a caller that nominates the wrong pair is
+        # exactly the bug being fixed -- so the gate must not depend on the pair at all.
+        _top = getattr(game, '_inningsHalf', 'top') == 'top'
+        batting = game.awayTeam if _top else game.homeTeam
+        notBatting = game.homeTeam if _top else game.awayTeam
+        giver = batting
         # One-shot: set when this resolution inserts an inning-style feed marker (a batting
         # change or an extended try), so the post-score "next try" marker knows to stay
         # quiet. A flag, not a peek at the feed head — an interleaved entry (a rally line,
@@ -648,7 +732,10 @@ class InningsFormat(GameFormat):
                 game._maybeReadjustGameplans('inning')
             except Exception:
                 pass
-        return receiver
+        # ⚠️ THE OTHER TEAM, not the caller's `receiver` — on a defensive score the caller's
+        # receiver IS the team that was batting, so returning it would flip the at-bat and
+        # then hand the ball straight back to the same side.
+        return notBatting
 
     def checkEarlyEnd(self, game):
         N = self._innings(game)
@@ -810,8 +897,7 @@ class FramesFormat(GameFormat):
         target = min(N, int(self._elapsed(game) / frameLen)) if frameLen else N
         awarded = False
         while getattr(game, '_frameIndex', 0) < target:
-            h = game.homeScore - getattr(game, '_frameStartHome', 0)
-            a = game.awayScore - getattr(game, '_frameStartAway', 0)
+            h, a = framePoints(game)
             if h > a:
                 game._framesWonHome = getattr(game, '_framesWonHome', 0.0) + 1
                 winner = 'home'
@@ -950,8 +1036,8 @@ class FramesFormat(GameFormat):
             'frameClock': game.formatTime(frameRem),
             'framesWonHome': _cleanNum(getattr(game, '_framesWonHome', 0.0)),
             'framesWonAway': _cleanNum(getattr(game, '_framesWonAway', 0.0)),
-            'frameHome': _cleanNum(game.homeScore - getattr(game, '_frameStartHome', 0)),
-            'frameAway': _cleanNum(game.awayScore - getattr(game, '_frameStartAway', 0)),
+            'frameHome': _cleanNum(framePoints(game)[0]),
+            'frameAway': _cleanNum(framePoints(game)[1]),
             # Per-frame line: completed frames (points + winner); the current frame's
             # in-progress points are frameHome/frameAway, future frames render blank.
             'frameResults': [{'home': _cleanNum(r.get('home')), 'away': _cleanNum(r.get('away')),
