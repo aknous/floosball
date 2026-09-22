@@ -50,14 +50,28 @@ for r in raw:
     d['passRush']  =0.4*d['power']+0.3*d['speed']+0.2*d['agility']+0.1*d['instinct']
     P[POS[r['position']]].append(d)
 
-CONCEPTS={
- 'flood':{'r':{'wr1':'go','wr2':'out','te':'flat'},'pat':3,'depth':5.0},
- 'mesh':{'r':{'wr1':'drag','wr2':'drag','te':'corner'},'pat':2,'depth':3.0},
- 'smash':{'r':{'wr1':'hitch','wr2':'corner'},'pat':2,'depth':5.0},
- 'slants':{'r':{'wr1':'slant','wr2':'slant'},'pat':2,'depth':1.5},
- 'deepshot':{'r':{'wr1':'post','wr2':'go'},'pat':3,'depth':7.0},
-}
+def _playbookConcepts():
+    """The concepts the GAME runs, built the way `initiative_resolver` builds them.
+
+    ⚠️ THIS HARNESS USED TO RUN FIVE CONCEPTS OF ITS OWN (flood, mesh, smash, slants, deepshot)
+    with no read order, so the quarterback surveyed the field while the live seam walked an
+    authored progression -- the harness and the game were measuring two different passers. The
+    playbook is the source of truth for routes, read order and drop; `patience` and the drop
+    depth come off it exactly as `InitiativeResolver` derives them.
+    """
+    import floosball_game as _G
+    depthBySteps = {0: 3.0, 2: 5.0, 4: 7.0, 6: 9.0}     # `InitiativeResolver._dropbackDepth`
+    out = {}
+    for name, book in _G.passPlayBook.items():
+        if name.startswith('HailMary'):
+            continue
+        routes = {s: r for s, r in (book.get('routes') or {}).items() if r and s in SLOTPOS}
+        prog = tuple(s for s in (book.get('progression') or ()) if s in routes)
+        out[name] = {'r': routes, 'order': prog, 'pat': len(book.get('progression') or ()) or 3,
+                     'depth': depthBySteps.get(getattr(book.get('dropback'), 'value', 2), 5.0)}
+    return out
 SLOTPOS={'wr1':'WR','wr2':'WR','te':'TE'}
+CONCEPTS=_playbookConcepts()
 
 VERBOSE=False
 def run(n=16000, seed=90210):
@@ -104,7 +118,7 @@ def run(n=16000, seed=90210):
                    'poise':qb['focus']*0.5+qb['discipline']*0.5,   # real poise proxy
                    'agility':qb['agility'],'accuracy':qb['accuracy']}},
             {'rushers':rushers,'coverage':covd},
-            {'receivers':recs,'patience':spec['pat']}, spec['depth'], rng)
+            {'receivers':recs,'order':spec['order'],'patience':spec['pat']}, spec['depth'], rng)
         o[r['outcome']]+=1
         if r['pressured']: pr+=1
         if r['outcome']=='complete': rows.append((r['sepAtCatch'],r['yac'],r['airYards']))

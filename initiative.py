@@ -941,17 +941,58 @@ WINDOW_DISCIPLINE_SWING = 8.0     # ...and how much his discipline moves it
 
 
 def _fieldOpenness(state, slot):
-    """How open this man is ON THE FIELD, in the units the rest of the model already speaks.
+    """How open the WINDOW is where the ball would meet him, in the model's shared units.
+
+    ⚠️ THE WINDOW, NOT THE MAN. This read the gap to the nearest defender at the moment of the
+    read, which answers "is anybody on him now" -- and a deep ball is not caught now. Measured on
+    real rosters once receivers ran their own routes: 144 of 170 interceptions were the SAFETY,
+    posts were picked 22.7% of the time, and picks ROSE with separation at release (0% at under a
+    yard, 19% at three). The quarterback saw a man three yards clear of his corner and threw it
+    into a safety who was twelve yards away when he let it go. A passer reads where the ball
+    will arrive: the receiver projected along his route for the flight, and every defender
+    closing on that spot for the same flight, less his reaction to the release.
 
     ⚠️ THROUGH `opennessFrom`, DELIBERATELY. The scale is shared with the catch model and with
     `separationFrom`, so re-sourcing the read does not silently re-scale everything downstream.
+    ⚠️ It is the TRUTH the read starts from; `_seenOpenness` is what the passer makes of it.
     """
     fld = getattr(state, 'field', None)
     r = fld.get(slot) if fld is not None else None
     if r is None:
         return None
-    gaps = [_math.hypot(d.x - r.x, d.y - r.y) for d in fld.side(_fs.DEFENSE)]
+    qb = fld.get('qb')
+    catch, secs = (r.x, r.y), 0.0
+    if qb is not None:
+        frm = (qb.x, qb.y)
+        for _ in range(2):          # the lead and the flight are one question; solve them together
+            secs = _fs.chooseFlight(qb, frm, catch, r, field=fld, skip=('qb', slot))
+            catch = _projectedCatch(fld, r, secs)
+    gaps = [_closestBy(d, catch, secs) for d in fld.side(_fs.DEFENSE)]
     return _cov.opennessFrom(min(gaps)) if gaps else _cov.OPENNESS_MAX   # nobody at all: wide open
+
+
+def _closestBy(d, spot, secs: float, dt: float = 0.05) -> float:
+    """How near this defender can be to `spot` after `secs`, as the passer judges it.
+
+    ⚠️ HE HAS A BODY. The first version let every defender sprint straight at the catch point at
+    top speed from a standing start, the most pessimistic reading there is, and the passer found
+    almost nothing he liked: 72% of throws forced, 13.7% thrown away against a real ~4%. So a copy
+    of the defender keeps doing what he is doing for his reaction time -- he has not seen the
+    throw yet -- and then runs at the spot through the same `moveToward` the field moves him
+    with: his current speed and heading, his acceleration, the cost of turning around.
+    """
+    import copy as _copy
+    ghost = _copy.copy(d)
+    ghost.clearForces()
+    heading = (ghost.x + ghost.vxs * 10.0, ghost.y + ghost.vys * 10.0)
+    t = 0.0
+    react = float(getattr(d, 'reaction', 0.0))
+    while t < secs - 1e-9:
+        h = min(dt, secs - t)
+        goal = heading if t < react else spot
+        ghost.moveToward(goal, fraction=h / _field.ROUND_SECONDS)
+        t += h
+    return _math.hypot(ghost.x - spot[0], ghost.y - spot[1])
 
 
 def _windowHeTakes(state):
