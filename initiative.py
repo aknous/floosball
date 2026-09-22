@@ -221,13 +221,13 @@ CONTESTED_OPENNESS = 40.0
 
 # ⚠️ HOW LONG SPINNING OUT OF A RUSHER TAKES, in rounds. About four tenths of a second, which
 # is the real cost of an escape and the reason he is not also throwing during it.
-ESCAPE_ROUNDS = 0.315
+ESCAPE_SECONDS = 0.315 * 0.75     # how long working off an arrival occupies him (0.315 of a 0.75s step)
 
 
 # ⚠️ `rollInitiative` IS DELETED. It rolled `instinct` and `focus` into an order for rushers,
 # receivers and the quarterback -- and by the time the field owned movement and the rush
 # resolved as a unit, two of those three kinds had no branch left to run. It was ordering one
-# actor against nobody. Actions carry durations now (`ESCAPE_ROUNDS`, `PlayState.busy`), so
+# actor against nobody. Actions carry durations now (`ESCAPE_SECONDS`, `PlayState.busy`), so
 # overlapping actions are arbitrated by the clock they already share.
 #
 # ⚠️ `INITIATIVE_SPREAD` IS KEPT AND IS NOW UNUSED. It is the only record of what the rolled
@@ -238,12 +238,12 @@ ESCAPE_ROUNDS = 0.315
 class PlayState:
     """Everything one snap needs to know, mutable across rounds."""
 
-    def busy(self, rnd) -> bool:
+    def busy(self, now: float) -> bool:
         """Is an action still running. ⚠️ This replaced `reactionSpent`, and the difference is
         that a duration is a fact about the clock rather than a bookkeeping rule -- it does not
         need resetting each round, it composes with any timestep, and it says WHY he cannot
         throw instead of merely that he may not."""
-        return rnd < self.busyUntil
+        return now < self.busyUntil
 
     def __init__(self, offense, defense, concept, dropbackDepth, rng,
                  yardsToEndzone=None):
@@ -277,7 +277,7 @@ class PlayState:
         self.yac = None
         self.sepAtCatch = None
         self.airYards = None
-        self.tackleTicks = None
+        self.tackleSeconds = None
         self.flight = None
         self.ballFlight = None
         self.throwQuality = None         # 0-100 at RELEASE, not by outcome
@@ -287,7 +287,8 @@ class PlayState:
         self.interceptedBy = None        # slot of the defender who picked it off
         self.pursuitSlots = []
         self.pressures = 0
-        self.busyUntil = 0.0            # round at which his current action completes
+        self.busyUntil = 0.0            # play-clock second at which his current action completes
+        self.now = 0.0                  # play-clock seconds at the end of the current step
 
         self.receivers = []
         for slot, spec in concept.get('receivers', {}).items():
@@ -618,7 +619,7 @@ def _resolveCoverage(state, receiver, checkpoint):
 def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
                concept: str = 'inside',
                yardsToEndzone: Optional[float] = None, observer=None,
-               maxTicks: int = 40, recorder=None) -> Dict:
+               maxSeconds: float = 30.0, recorder=None) -> Dict:
     """Run one carry, from the snap to the whistle, on one field.
 
     ⚠️ THERE IS NO LONGER A HANDOFF, and removing it is the point. A carry used to resolve
@@ -656,14 +657,14 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     if rb is None:
         return {'outcome': 'run', 'yards': 0.0, 'gap': gap, 'tackledBy': None}
 
-    out = carryUntilDown(field, 'rb', rng, maxTicks=maxTicks,
+    out = carryUntilDown(field, 'rb', rng, maxSeconds=maxSeconds,
                          recorder=recorder, observer=observer, gap=gap)
     out['outcome'] = 'run'
     out['concept'] = concept
     return out
 
 
-def carryUntilDown(field, carrier, rng, maxTicks=40, recorder=None, observer=None,
+def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer=None,
                    gap=None, startX=None, startEvent='snap'):
     """Run the ball until somebody brings him down. THE only carrier loop.
 
@@ -683,7 +684,7 @@ def carryUntilDown(field, carrier, rng, maxTicks=40, recorder=None, observer=Non
     rb = field.get(carrier)
     if rb is None:
         return {'outcome': 'carry', 'yards': 0.0, 'gap': gap, 'afterContact': 0.0,
-                'moves': [], 'atLine': 0.0, 'ticks': field.tick, 'tackledBy': None}
+                'moves': [], 'atLine': 0.0, 'seconds': field.elapsed, 'tackledBy': None}
 
     movesMade = []
     tackledBy = None
@@ -696,7 +697,7 @@ def carryUntilDown(field, carrier, rng, maxTicks=40, recorder=None, observer=Non
         recorder.bind(field)
         recorder.capture(field)
         recorder.mark(startEvent, carrier)
-    for _ in range(maxTicks):
+    for _ in range(int(round(maxSeconds / _field.ROUND_SECONDS))):
         # ⚠️ EVERY ACTOR'S PREVIOUS POSITION, NOT JUST THE DEFENSE'S. `contestCarrier`
         # resolves contact INSIDE the tick -- a tick is 0.75s and the back covers four to
         # six yards in it, so testing proximity at a boundary asks whether two men happened
@@ -777,7 +778,7 @@ def carryUntilDown(field, carrier, rng, maxTicks=40, recorder=None, observer=Non
         recorder.mark('whistle', carrier, yards=round(float(yards), 1))
     return {'outcome': 'carry', 'yards': float(yards), 'gap': gap,
             'afterContact': float(yards - atLine), 'moves': movesMade,
-            'atLine': float(atLine), 'ticks': field.tick, 'tackledBy': tackledBy}
+            'atLine': float(atLine), 'seconds': field.elapsed, 'tackledBy': tackledBy}
 
 
 def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
@@ -812,6 +813,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
     dropRounds = _rush.dropRounds(dropbackDepth)
     for rnd in range(1, maxRounds + 1):
         st.round = rnd
+        st.now = rnd * _field.ROUND_SECONDS
 
         # ── movement resolves for everyone, simultaneously, before any action ──
         # ⚠️ The field advances HERE, with movement, not on anyone's turn. That is the turn
@@ -874,7 +876,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
         # spent, but because escaping took him four tenths of a second and they have not
         # elapsed. `reactionSpent` was that rule as bookkeeping; `busy()` is the same rule as a
         # fact about the clock, and it is what the initiative order was standing in for.
-        if rnd > dropRounds and not st.busy(rnd):
+        if rnd > dropRounds and not st.busy(st.now):
             # ⚠️ HIS TURN IS HIS READ. The progression is not replaced by initiative, it
             # is what the quarterback DOES on his turn — which is why it folds in rather
             # than competing.
@@ -1059,8 +1061,8 @@ def _survivesPressure(state, rusher, rng) -> bool:
     # chance could reach.
     # ⚠️ ALREADY COMMITTED IS A PENALTY, NOT A BRICK WALL -- a quarterback mid-escape can
     # still spin out of a second man, just worse.
-    penalised = state.busy(state.round)
-    state.busyUntil = state.round + ESCAPE_ROUNDS
+    penalised = state.busy(state.now)
+    state.busyUntil = state.now + ESCAPE_SECONDS
     qb = state.qb
     # Pocket presence: feel it (instinct), stay calm (poise), get out of the way (agility).
     presence = (qb.get('instinct', 78) * 0.40 + qb.get('poise', 78) * 0.35
@@ -1305,7 +1307,7 @@ def _resolveThrow(state, receiver, openness, rng):
     # receiver means: a spot he can get to.
     aimX, aimY = lead
     if rcv is not None:
-        reach = (_field.yardsPerRound(rcv.speed) / _field.ROUND_SECONDS) * secs
+        reach = _field.yardsPerSecond(rcv.speed) * secs
         dx, dy = aimX - rcv.x, aimY - rcv.y
         n = _math.hypot(dx, dy)
         if n > reach and n > 1e-6:
@@ -1356,7 +1358,7 @@ def _resolveThrow(state, receiver, openness, rng):
             if reLead is None:
                 break
             rx, ry = reLead
-            span = (_field.yardsPerRound(rcv.speed) / _field.ROUND_SECONDS) * secs
+            span = _field.yardsPerSecond(rcv.speed) * secs
             dx2, dy2 = rx - rcv.x, ry - rcv.y
             n2 = _math.hypot(dx2, dy2)
             if n2 > span and n2 > 1e-6:
@@ -1452,12 +1454,12 @@ def _resolveThrow(state, receiver, openness, rng):
     # expecting a PlayState -- `tools/export_resolved.py` is the only caller that exercises it,
     # so it broke the viewer and nothing else, silently.
     _obs = getattr(state, '_observer', None)
-    carried = carryUntilDown(fld, receiver['slot'], rng, maxTicks=30,
+    carried = carryUntilDown(fld, receiver['slot'], rng, maxSeconds=22.5,
                              startX=caught.x if caught is not None else fld.los,
                              startEvent='catch',
                              observer=(lambda _f, label: _obs(state, label)) if _obs else None)
     state.yac = float(carried['yards'])
-    state.tackleTicks = int(carried.get('ticks', 0))
+    state.tackleSeconds = float(carried.get('seconds', 0.0))
     state.tackledBy = carried.get('tackledBy')
     state.carrierMoves = carried.get('moves', [])
     return _out(state)
@@ -1679,7 +1681,7 @@ def _out(st, observer=None):
            'target': (st.target or {}).get('slot'), 'openness': st.openness,
            'pressured': st.pressured, 'pressures': st.pressures,
            'yac': st.yac, 'airYards': st.airYards, 'forced': st.forced,
-           'sepAtCatch': st.sepAtCatch, 'tackleTicks': st.tackleTicks,
+           'sepAtCatch': st.sepAtCatch, 'tackleSeconds': st.tackleSeconds,
            'tackledBy': st.tackledBy, 'interceptedBy': st.interceptedBy,
            'throwQuality': st.throwQuality, 'overthrown': st.overthrown, 'contested': st.contested,
            'carrierMoves': list(st.carrierMoves)}

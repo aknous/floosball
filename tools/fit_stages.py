@@ -27,7 +27,7 @@ STAGES = [
     ('the line', [
         (FS, 'RUN_DRIVE_BIAS',           0.00, 1.40),
         (FS, 'BLOCKED_AT_EVEN',          0.85, 1.00),
-        (FS, 'RUN_BLOCK_DECAY_PER_TICK', 1.5, 9.0),
+        (FS, 'RUN_BLOCK_DECAY_PER_SECOND', 1.5 / 0.75, 9.0 / 0.75),
      ], lambda ys: _cond(ys, None, [('loss', -99.0, 0.0, 0.11), ('0-1', 0.0, 1.0, 0.09)])),
 
     ('through the front', [

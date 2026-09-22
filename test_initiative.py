@@ -84,7 +84,7 @@ class TheReactionIsPerRound(unittest.TestCase):
     with four rushers the first arrival used it and every later one was a free sack.
 
     ⚠️ THE MECHANISM CHANGED AND THE PROPERTY DID NOT. `reactionSpent` was a flag reset at the
-    top of every round; an escape now occupies `ESCAPE_ROUNDS` of the clock and `PlayState.busy`
+    top of every round; an escape now occupies `ESCAPE_SECONDS` of the clock and `PlayState.busy`
     reads it. The thing being protected is the same — a man who spun out of one rusher is not
     free game for the next one two beats later — so these assert the property rather than
     grepping for the old line, which is what let the previous version pass on a mechanism that
@@ -92,17 +92,18 @@ class TheReactionIsPerRound(unittest.TestCase):
 
     def testAnEscapeOccupiesRealTimeAndThenEnds(self):
         st = self._state()
-        st.round = 3
-        self.assertFalse(st.busy(3), 'he starts the round free')
-        st.busyUntil = st.round + initiative.ESCAPE_ROUNDS
-        self.assertTrue(st.busy(3), 'the escape has to occupy him now')
-        self.assertFalse(st.busy(4), 'and it has to release him later in the down')
+        R = initiative._field.ROUND_SECONDS
+        st.round, st.now = 3, 3 * R
+        self.assertFalse(st.busy(3 * R), 'he starts the round free')
+        st.busyUntil = st.now + initiative.ESCAPE_SECONDS
+        self.assertTrue(st.busy(3 * R), 'the escape has to occupy him now')
+        self.assertFalse(st.busy(4 * R), 'and it has to release him later in the down')
 
     def testTheEscapeIsShorterThanARound(self):
         """⚠️ Longer than a round and a second arrival in the SAME beat is a free sack, which
         is the 71% failure from the other direction."""
-        self.assertGreater(initiative.ESCAPE_ROUNDS, 0.0)
-        self.assertLess(initiative.ESCAPE_ROUNDS, 1.0)
+        self.assertGreater(initiative.ESCAPE_SECONDS, 0.0)
+        self.assertLess(initiative.ESCAPE_SECONDS, initiative._field.ROUND_SECONDS)
 
     def testInitiativeIsGone(self):
         """⚠️ It ordered rushers who `continue`d, receivers with no branch, and the passer —

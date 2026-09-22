@@ -51,7 +51,7 @@ class WhoeverHasItCarriesIt(unittest.TestCase):
         f = self._field()
         f.assignCarryObjectives('wr1')
         o = f.get('wr1').objective
-        self.assertEqual(o.meshTicks, 0)
+        self.assertEqual(o.meshSeconds, 0.0)
         self.assertTrue(o.committed)
         self.assertTrue(o.tookIt)
 
@@ -107,7 +107,7 @@ class ACatchIsRunFromWhereItWasCaught(unittest.TestCase):
         wr.x = f.los + 14.0
         f.assignCarryObjectives('wr1')
         startX = wr.x
-        out = I.carryUntilDown(f, 'wr1', random.Random(3), maxTicks=6, startX=startX)
+        out = I.carryUntilDown(f, 'wr1', random.Random(3), maxSeconds=4.5, startX=startX)
         self.assertAlmostEqual(out['yards'], f.get('wr1').x - startX, places=5,
                                msg='YAC is not measured from the catch point')
         self.assertNotAlmostEqual(out['yards'], f.get('wr1').x - f.los, places=1,

@@ -64,11 +64,17 @@ SPEED_FLOOR_YPS = 6.0       # yards per second at attribute 60
 SPEED_CEIL_YPS = 10.8       # ...and at 100, which is the fastest speed real tracking records
 
 
-def yardsPerRound(speed: float) -> float:
-    """How far this player moves in one round. Movement is FREE — everyone moves."""
+def yardsPerSecond(speed: float) -> float:
+    """His top speed, in yards per second. THE unit -- a round is not a physical quantity."""
     s = max(0.0, min(100.0, float(speed)))
     yps = SPEED_FLOOR_YPS + (s - 60.0) * (SPEED_CEIL_YPS - SPEED_FLOOR_YPS) / 40.0
-    return max(0.0, yps) * ROUND_SECONDS
+    return max(0.0, yps)
+
+
+def yardsPerRound(speed: float) -> float:
+    """How far this player moves in one round. ⚠️ LEGACY: only the retired `resolveCarrier`
+    and its tests still think in rounds. Everything live uses `yardsPerSecond`."""
+    return yardsPerSecond(speed) * ROUND_SECONDS
 
 
 # ── Pursuit ─────────────────────────────────────────────────────────────────
