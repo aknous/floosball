@@ -142,6 +142,9 @@ ARRIVAL_YARDS = 1.536
 # could only hit the rates by collapsing them onto the same number and breaking
 # `testMostPressureNeverReachesHim`, which asserts they are different events.
 DISRUPT_YARDS = 2.899
+# ⚠️ FREE RUSHERS ONLY. A held rusher's pressure is his blocker reaching the passer, and
+# that distance is body contact -- see `_fieldRush`.
+POCKET_COLLAPSE_YARDS = 2 * _fs.BODY_RADIUS
 
 # ⚠️ THE BAR IS IN CORRECTED UNITS. It was 52, which under the old separation model meant
 # 4.4 yards of space -- so the quarterback only ever threw to a man who was wide open, and
@@ -994,7 +997,21 @@ def _fieldRush(state):
         # collapsed onto arrival from the other side -- 13.4% of plays felt pressure against
         # 12.9% where somebody got home, a ratio of 1.04 where the design wants 1.3.
         gap, _ = _fs.closestApproach((d.x - d.vx, d.y - d.vy), d.pos, qbWas, qb.pos)
-        if gap <= DISRUPT_YARDS:
+        # ⚠️ A HELD RUSHER IS PRESSURE WHEN HIS BLOCKER HAS BEEN DRIVEN INTO THE PASSER, not
+        # when he is within `DISRUPT_YARDS`. That radius was sized when only FREE rushers
+        # counted, and a held rusher reaches it without collapsing anything: measured on real
+        # rosters his swept gap sits inside 2.9 on 10% of ticks while his block is holding
+        # (median 4.75), so pressure read 53.9% against a free-only 31.1%. The pocket has
+        # collapsed when the man protecting it is in the passer's body -- blocker and passer
+        # in contact, `2 * BODY_RADIUS` -- which is geometry, not a fitted distance.
+        if held:
+            blk = f.get(d.engagedWith)
+            if blk is not None:
+                blkGap, _ = _fs.closestApproach((blk.x - blk.vx, blk.y - blk.vy), blk.pos,
+                                                qbWas, qb.pos)
+                if blkGap <= POCKET_COLLAPSE_YARDS:
+                    disrupting = True
+        elif gap <= DISRUPT_YARDS:
             disrupting = True
         if not held and gap <= ARRIVAL_YARDS and (best is None or gap < best):
             arrived, best = d.slot, gap
