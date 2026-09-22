@@ -11,7 +11,6 @@ import unittest
 
 import initiative
 import coverage as cov
-import rush as R
 
 
 # ⚠️ THE REAL COMPRESSED DISTRIBUTION, NOT A WIDE SYNTHETIC ONE. Measured over every active
@@ -132,27 +131,10 @@ class TheReactionIsPerRound(unittest.TestCase):
         self.assertGreater(initiative.ESCAPE_CEILING, initiative.ESCAPE_AT_PIVOT)
 
 
-class EscapingEvadesTheRushNotOneMan(unittest.TestCase):
-    def testStepUpRelocatesAwayFromEveryRusher(self):
-        """⚠️ Pushing back only the arriving rusher left the others standing where they
-        were, so a second arrival in the same beat was an automatic sack."""
-        src = open('initiative.py').read()
-        self.assertIn('for r in state.rushers:', src)
-
-
-class TheRushPathIsAHypotenuse(unittest.TestCase):
-    """⚠️ THE DEPTH INVERSION CAME BACK WEARING A THIRD CAUSE. `depth + arc` as a SUM made a
-    deeper drop cost the rusher a full extra yard of travel per yard of depth, cancelling the
-    extra round the drop buys him — a seven-step drop measured SAFER than the quick game."""
-
-    def testDepthAndArcArePerpendicular(self):
-        self.assertIn('math.hypot', open('rush.py').read())
-
-    def testPathGrowsSublinearlyWithDepth(self):
-        r0 = R.Rusher('x', 80, 80, blocker=80); r0.start(0.0)
-        r7 = R.Rusher('x', 80, 80, blocker=80); r7.start(7.0)
-        self.assertLess(r7.distance - r0.distance, 4.0,
-                        'the path is growing with depth as if it were a sum')
+class TheDeepDropIsExposed(unittest.TestCase):
+    """⚠️ THE DEPTH INVERSION HAS COME BACK THREE TIMES, each with a different cause: a
+    deeper drop has to cost the passer something, or the whole dropback-depth dial reads
+    backwards."""
 
     def testADeepDropIsStillMoreDangerous(self):
         self.assertGreater(_rate(seed=5, depth=7.0, patience=3),
@@ -162,16 +144,16 @@ class TheRushPathIsAHypotenuse(unittest.TestCase):
 class TheDropIsDerivedNotHandSet(unittest.TestCase):
     """⚠️ A flat 0.5 rounds/yard put a seven-step drop at 3.0 seconds against a real ~2.0s,
     and that timing error was most of why deep concepts sacked at 52%. The spatial model
-    already knows how far a man moves in a round."""
+    already knows how fast a man moves."""
 
     def testItComesFromBackpedalSpeed(self):
-        src = open('rush.py').read()
+        src = open('initiative.py').read()
         self.assertIn('BACKPEDAL_FRACTION', src)
         self.assertNotIn('DROP_ROUNDS_PER_YARD', src)
 
     def testSevenStepReachesTheTopInAboutTwoSeconds(self):
         import field
-        self.assertAlmostEqual(R.dropRounds(7.0) * field.ROUND_SECONDS, 1.5, delta=0.8)
+        self.assertAlmostEqual(initiative.dropRoundsFor(7.0) * field.ROUND_SECONDS, 1.5, delta=0.8)
 
 
 class ItProducesFootball(unittest.TestCase):
@@ -350,11 +332,6 @@ class YardsAfterTheCatch(unittest.TestCase):
     # "wide open, full stride". Measured on a real deep ball: led ahead he keeps 8.4 yd/s and
     # gains 6.30 next tick; thrown behind him he is running at -179 degrees and his first
     # carrying tick goes BACKWARDS.
-
-    def testTheWholeDefencePursues(self):
-        """⚠️ One man per receiver meant a two-receiver concept was chased by two defenders
-        while five stood on the field."""
-        self.assertGreaterEqual(initiative.DEFENDERS_ON_FIELD, 5)
 
     def testTheTailIsKnownThin(self):
         """⚠️ 0.63% of catches gain 20+ against a real ~2.5%, and league YAC is 3.62 against

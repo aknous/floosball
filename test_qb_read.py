@@ -57,11 +57,10 @@ expect('and it names a quantity -- an openness he calls throwable',
        isinstance(I.WINDOW_AT_NEUTRAL, float))
 
 print("\n4. ⚠️ The progression is still a progression, not a survey")
-expect('SEQUENTIAL_READ is still on', I.SEQUENTIAL_READ is True)
 expect('he still takes the man his order puts him on',
        "at = min(max(0, readCheckpoint - 1), len(chain) - 1)" in src)
-expect('there is no max-of-N ranking in that branch',
-       'for r in seen:' not in src.split('if SEQUENTIAL_READ:')[1].split('return r, o,')[0])
+expect('there is no max-of-N ranking over the men he has passed',
+       'for r in seen:' not in src)
 
 print(f"\n{len(fails)} failed" if fails else "\nall good")
 sys.exit(1 if fails else 0)

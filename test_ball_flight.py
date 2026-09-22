@@ -128,7 +128,7 @@ class TheQuarterbackDecidesHowHardToThrowIt(unittest.TestCase):
     def _receiver(self, x, y, vx, vy, speed=85.0):
         import field as _f
         a = FS.Actor(slot='wr1', side=FS.OFFENSE, x=x, y=y, speed=speed, agility=80.0)
-        top = _f.yardsPerRound(speed) / _f.ROUND_SECONDS
+        top = _f.yardsPerSecond(speed)
         a.currentSpeed = top
         a.vxs, a.vys = vx * top, vy * top
         return a

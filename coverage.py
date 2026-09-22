@@ -210,27 +210,6 @@ def separationAtCatch(separationAtThrow: float, airYards: float,
 # ⚠️ NOTHING CONSUMES THIS YET, like `field.py` and `rush.py` before it.
 
 
-# ── the ball in the air ──────────────────────────────────────────────────────
-# ⚠️ EVERY THROW COSTS AT LEAST ONE TICK, AND THAT IS A RULING RATHER THAN THE PHYSICS
-# (owner, 2026-08-30). By the arithmetic a slant hangs 0.16s = 0.24 of a tick and a quick
-# out 0.58, so both would floor to ZERO reaction windows and no defender could ever break on
-# a short throw — which is exactly how an interception ends up as a flat roll bolted on
-# beside the model instead of something the model produces. The tick is what gives the
-# defence its turn, so the floor is load-bearing: the reaction is the point.
-FLIGHT_TICK_FLOOR = 1
-
-
-def flightTicks(airYards: float) -> int:
-    """Whole ticks the ball is airborne — the defence's window to react to the throw.
-
-    ⚠️ Rounded UP, not to nearest. A ball still in the air when a tick ends is still in the
-    air, and rounding 1.19 down to one tick silently hands a deep post the same reaction
-    window as a hitch.
-    """
-    return max(FLIGHT_TICK_FLOOR,
-               int(math.ceil(max(0.0, float(airYards)) / (BALL_YARDS_PER_SECOND * _field.ROUND_SECONDS))))
-
-
 # ⚠️ THE DEFENDER'S HELD REACTION IS "BREAK ON THE BALL", and it is the mirror of the
 # quarterback's reaction to pressure. Both sides now hold one action against a trigger, which
 # is what makes the turn economy a system rather than an offensive feature. It also gives
@@ -240,16 +219,6 @@ def flightTicks(airYards: float) -> int:
 BREAK_READ_PIVOT = 80.0
 BREAK_READ_AT_PIVOT = 0.34
 BREAK_READ_SWING = 0.011
-BREAK_CLOSE_YARDS = 1.5          # ground a good break buys, per tick of flight
-DRIFT_CLOSE_YARDS = 0.45         # ground he makes up anyway, just running with it
-PICK_SEPARATION = -0.6           # in front of the receiver: he can take it
-CONTEST_SEPARATION = 3.2       # close enough to play the ball
-CONTEST_SKILL_SWING = 0.012
-# ⚠️ Most balls a defender wins are BROKEN UP, not caught. Making every win a turnover put
-# the deep interception rate above 30%.
-PICK_GIVEN_WON = 0.50
-
-
 def breakChance(defenderInstinct: float, defenderFocus: float, disguisePenalty: float = 0.0) -> float:
     """Whether he reads the throw and breaks, rather than drifting with his man."""
     read = defenderInstinct * 0.6 + defenderFocus * 0.4
@@ -294,19 +263,6 @@ THROW_FORCED_PENALTY = 0.26    # letting it go to a covered man with a rusher on
 # would delete the distinction `forced` exists to draw.
 THROW_DURESS_PENALTY = 0.11    # ...and letting it go to an OPEN man with a rusher on him
 THROW_DEPTH_PENALTY = 0.006    # per air yard: a deep ball is harder to place
-# ⚠️ A ball off target is not automatically incomplete — a good receiver goes and gets it,
-# which is the bailout the receiver stat already tracks.
-BAILOUT_PIVOT = 80.0
-BAILOUT_AT_PIVOT = 0.30
-BAILOUT_SWING = 0.010
-# ⚠️ CALIBRATED TO REAL FOOTBALL, NOT TO THE SIM. Every other number in this build landed
-# on the sim's own rate so the change would read as a mechanism swap, and this one
-# deliberately does not: the sim throws 0.45% interceptions on 73.5% completions against a
-# real ~2.3% and ~65%, so preserving it would have meant reproducing a known defect. The
-# owner asked for this one to be fixed.
-OFFTARGET_PICK_CHANCE = 0.25   # a badly missed ball can land in the wrong hands
-
-
 def onTargetChance(accuracy, airYards, forced, duressSkill=None, pressured=False):
     """⚠️ THE DURESS PENALTY SCALES WITH SKILL. A composed, accurate passer loses far less
     off a forced throw than a poor one, so pressure punishes the weak rather than taxing
@@ -326,58 +282,6 @@ def onTargetChance(accuracy, airYards, forced, duressSkill=None, pressured=False
     return max(0.05, min(0.97, p))
 
 
-def resolveFlight(separationAtRelease, airYards, defender, receiver, rng,
-                  disguisePenalty=0.0, accuracy=80.0, forced=False, poise=None):
-    """Carry the ball to the catch point, one tick at a time.
-
-    Returns (outcome, separationAtCatch), outcome in 'complete'|'incomplete'|'intercepted'.
-
-    ⚠️ THE INTERCEPTION IS AN OUTPUT. It needs a read, a break, enough flight time to use
-    them, AND beating the receiver to the ball — today it is a flat roll standing beside the
-    model. A quick slant gets one tick and is nearly unpickable; a bomb gets four, which is
-    why long throws are risky without anyone having to say so.
-
-    ⚠️ CLOSING GOES AS THE SQUARE ROOT OF FLIGHT TIME, NOT LINEARLY. Per-tick closing made a
-    four-tick bomb collapse 6 yards of separation and picked at 33.9%; the receiver is also
-    running, also tracking it, and also adjusting to the ball, so extra hang time has
-    sharply diminishing returns for the defender.
-
-    ⚠️ AND ARRIVING IS NOT INTERCEPTING — the receiver contests. Without him the defender
-    took every ball he reached, which is the same "arrival equals outcome" mistake the pass
-    rush made one layer earlier.
-    """
-    # Was it put where it had to go?
-    onTarget = rng.random() < onTargetChance(accuracy, airYards, forced, poise)
-    ticks = flightTicks(airYards)
-    broke = rng.random() < breakChance(defender.get('instinct', 78),
-                                       defender.get('focus', 78), disguisePenalty)
-    close = (BREAK_CLOSE_YARDS if broke else DRIFT_CLOSE_YARDS) * math.sqrt(ticks)
-    sep = float(separationAtRelease) - close
-    if not onTarget:
-        # Off target. The receiver can still rescue it, or it can go the other way.
-        bail = BAILOUT_AT_PIVOT + (receiver.get('hands', 78) - BAILOUT_PIVOT) * BAILOUT_SWING
-        if rng.random() < max(0.05, min(0.85, bail)):
-            return 'complete', sep
-        if broke and sep <= CONTEST_SEPARATION and rng.random() < OFFTARGET_PICK_CHANCE:
-            return 'intercepted', sep
-        return 'incomplete', sep
-    if sep > CONTEST_SEPARATION:
-        return 'complete', sep                      # nobody there; it is a catch
-    # He is in position. Who comes down with it?
-    dSkill = defender.get('ballSkills', defender.get('coverage', 78))
-    rSkill = receiver.get('hands', 78) * 0.6 + receiver.get('physicality', 78) * 0.4
-    # Being IN FRONT is what turns a contest into a chance at the ball.
-    inFront = max(0.0, (CONTEST_SEPARATION - sep) / (CONTEST_SEPARATION - PICK_SEPARATION))
-    edge = 0.5 + (dSkill - rSkill) * CONTEST_SKILL_SWING
-    defenderWins = rng.random() < max(0.02, min(0.95, edge)) * inFront
-    if not defenderWins:
-        return 'complete', sep
-    # He won it. In front and breaking on it, he can take it; otherwise he knocks it down.
-    if broke and sep <= PICK_SEPARATION and rng.random() < PICK_GIVEN_WON:
-        return 'intercepted', sep
-    return 'incomplete', sep
-
-
 def separationFrom(openness: float) -> float:
     """Inverse of `opennessFrom` — the yards implied by an openness number.
 
@@ -387,140 +291,3 @@ def separationFrom(openness: float) -> float:
     """
     return max(0.0, (float(openness) - OPENNESS_AT_ZERO) / OPENNESS_PER_YARD)
 
-
-# ── the bridge to the engine's openness scale ────────────────────────────────
-# ⚠️ THE TWO SCALES DIVERGED DELIBERATELY and neither is wrong. This model's openness is
-# calibrated against REAL separation at the catch (~2.7 yards on average); the engine's
-# `calculateReceiverOpenness` is its own 0-100 construct. Measured over a live sim and a
-# matched model run on the same real rosters:
-#
-#                        p10   p50   p90   mean
-#   engine                 27    53    81   53.4
-#   model, AT THE THROW    11    42    65   38.4
-#   model, at the catch     6    34    59   32.9
-#
-# ⚠️ AGAINST THE THROW, NOT THE CATCH. `calculateReceiverOpenness` answers how open he is
-# AT THE READ; the first fit used the model's CATCH openness, which already has the
-# defender's ball-flight closing subtracted — so the wiring treated a throw-time number as
-# a catch-time one and never applied the closing at all. Measured in the engine, that put
-# the selected target at 4.24 yards of separation where the model gives ~2.6, and the
-# interception rate reached only 1.17% against a real ~2.3%.
-#
-# The offset against the throw is flat enough to be an offset rather than a curve fit
-# (16, 11, 16 across the deciles) and the slope is ~1.
-#
-# ⚠️ ANYTHING COMPARING THE TWO MUST GO THROUGH HERE, a throw bar above all. That
-# miscalibration already happened once inside this model: the bar stayed at 52 through a
-# separation recalibration and completions fell to 58% while sacks doubled.
-# ⚠️ The read this base describes — see `opennessForEngine`.
-BASE_CHECKPOINT = 2
-
-ENGINE_OPENNESS_OFFSET = 14.0
-
-
-def toEngineOpenness(modelOpenness: float) -> float:
-    """This model's openness, expressed on the engine's scale."""
-    return max(0.0, min(100.0, float(modelOpenness) + ENGINE_OPENNESS_OFFSET))
-
-
-def fromEngineOpenness(engineOpenness: float) -> float:
-    """The engine's openness, expressed on this model's scale."""
-    return max(0.0, float(engineOpenness) - ENGINE_OPENNESS_OFFSET)
-
-
-def separationFromEngineOpenness(engineOpenness: float, airYards: float = None) -> float:
-    """Yards of separation implied by an engine openness number.
-
-    ⚠️ PASS `airYards` AND GET SEPARATION AT THE CATCH; omit it and you get separation at
-    the THROW. The engine's number is a throw-time read, so anything asking what the
-    defender can do to the ball has to carry it forward through the flight — that is the
-    whole of why a deep ball is harder to complete than a hitch, and leaving it out made
-    every throw look 1.6 yards more open than it was.
-    """
-    sep = separationFrom(fromEngineOpenness(engineOpenness))
-    if airYards is None:
-        return sep
-    return separationAtCatch(sep / SEPARATION_SCALE, float(airYards))
-
-
-def interceptionChance(separationYards, airYards, defender, receiver,
-                       accuracy=80.0, forced=False, poise=None,
-                       disguisePenalty=0.0) -> float:
-    """The chance this throw is intercepted, as a percentage.
-
-    ⚠️ THE SAME MODEL AS `resolveFlight`, IN CLOSED FORM. The engine resolves a pass through
-    a `catchProbs` dictionary of competing percentages rather than by playing the ball out,
-    so the flight model has to be able to state its answer as a number to slot in beside
-    catch and drop. Both read the same constants; `test_coverage.py` pins them against each
-    other by Monte Carlo, so a change to one that forgets the other fails.
-
-    ⚠️ IT IS DRIVEN BY THE THROW, NOT BY THE COVERAGE, which is the whole finding. The
-    engine's three additive terms are led by openness against coverage, and it produces
-    0.45% interceptions against a real ~2.3% -- because a throw that is simply MISSED is
-    not represented. Accuracy, depth and being forced are what put the ball where it should
-    not be.
-    """
-    onTarget = onTargetChance(accuracy, airYards, forced, poise)
-    broke = breakChance(defender.get('instinct', 78), defender.get('focus', 78),
-                        disguisePenalty)
-    ticks = flightTicks(airYards)
-    close = (BREAK_CLOSE_YARDS if True else DRIFT_CLOSE_YARDS) * math.sqrt(ticks)
-    sepIfBroke = float(separationYards) - close
-    inRange = 1.0 if sepIfBroke <= CONTEST_SEPARATION else 0.0
-
-    # Off target: he can still be bailed out, otherwise it can go the other way.
-    bail = max(0.05, min(0.85, BAILOUT_AT_PIVOT
-                         + (receiver.get('hands', 78) - BAILOUT_PIVOT) * BAILOUT_SWING))
-    pOff = (1.0 - onTarget) * (1.0 - bail) * broke * inRange * OFFTARGET_PICK_CHANCE
-
-    # On target and contested: he has to beat the receiver to it AND be in front.
-    dSkill = defender.get('ballSkills', defender.get('coverage', 78))
-    rSkill = receiver.get('hands', 78) * 0.6 + receiver.get('physicality', 78) * 0.4
-    inFront = max(0.0, (CONTEST_SEPARATION - sepIfBroke)
-                  / (CONTEST_SEPARATION - PICK_SEPARATION)) if inRange else 0.0
-    edge = max(0.02, min(0.95, 0.5 + (dSkill - rSkill) * CONTEST_SKILL_SWING))
-    pOn = (onTarget * inRange * edge * min(1.0, inFront) * broke
-           * (1.0 if sepIfBroke <= PICK_SEPARATION else 0.0) * PICK_GIVEN_WON)
-    return 100.0 * max(0.0, min(0.35, pOff + pOn))
-
-
-def opennessForEngine(route, receiverAttrs, defenderRating, coverageType, rng,
-                      readOrder=None):
-    """Openness on the ENGINE's 0-100 scale, from this model's geometry.
-
-    ⚠️ IT RETURNS THE ENGINE SCALE, NOT THIS MODEL'S. Everything downstream — the throw bar,
-    the defer comparison, the catch probability, the interception model — is calibrated
-    against `calculateReceiverOpenness`'s construct, so handing back a raw model number
-    would silently re-price all four. `toEngineOpenness` is the one place that conversion
-    lives.
-
-    ⚠️ AT A NEUTRAL CHECKPOINT, NOT AT THE ROUTE'S BREAK, and this is the trap. Sampling at
-    `breaksAt` looks obviously right — a route is open when it breaks — but this function
-    returns the BASE that `routes.resolveDevelopment` then shapes per checkpoint downstream,
-    so handing it the peak counts the break TWICE. Measured, it put the median at 62 against
-    the engine's 53 and every receiver read more open than he was: completions rose to
-    73.2% (from 70.9%, against a real ~65%) and interceptions FELL to 0.79%.
-    At checkpoint 2 the model reproduces the engine's mean exactly (53.4) and its p10 (27).
-
-    ⚠️ ITS OWN RNG, PASSED IN. `pocket.py` records six games diverging completely because an
-    "observe-only" layer drew from the global stream; the caller seeds this per snap so the
-    flag stays an A/B arm rather than a second simulation.
-    """
-    import routes as _routes
-    _routes.routeSpec(route)                     # validates the route exists
-    cp = BASE_CHECKPOINT
-    technique = PRESS if rng.random() < 0.5 else OFF
-    lost, penalty = resolveJam(defenderRating,
-                               receiverAttrs.get('physicality', 78),
-                               technique, rng)
-    sep = manSeparation(route, cp,
-                        receiverAttrs.get('quickness', 78),
-                        defenderRating,
-                        technique=technique,
-                        jamRoundsLost=lost,
-                        cushionPenalty=penalty,
-                        readsTheBreak=rng.random() < 0.35)
-    # ⚠️ AT THE THROW, so no ball-flight closing here — that belongs to whoever carries the
-    # number forward to the catch, which is `separationFromEngineOpenness(…, airYards)`.
-    # Applying it twice is the bug this file already records once.
-    return toEngineOpenness(opennessFrom(sep * SEPARATION_SCALE))

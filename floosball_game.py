@@ -19313,25 +19313,10 @@ class Play():
                 # from the game and the play so it is still deterministic and still
                 # varies per snap.
                 _seed = (id(self.game) & 0xFFFF) * 100003 + self.game.totalPlays
-                # ⚠️ SAME SEED, SAME SHAPE, DIFFERENT MODEL. The turn-based rush emits the
-                # identical `Pocket` sequence, so everything downstream — the decision walk,
-                # who is credited with the sack, the fumble, the play text, the stats — is
-                # untouched by the swap. Seeded from its own stream for the reason the block
-                # above records: a layer drawing from the global `random` is a different
-                # simulation, not an observation of this one.
-                from constants import INITIATIVE_RUSH_ENABLED as _INIT_RUSH
-                if _INIT_RUSH:
-                    import rush as _rushMod
-                    self._pocketSequence = _rushMod.pocketSequenceFromTurns(
-                        dropbackDepth, effectivePassRush, qbMobility,
-                        self.blockingModifier, freeRushers=_free,
-                        rng=_random.Random(_seed))
-                    self.insights['pass']['rushModel'] = 'initiative'
-                else:
-                    self._pocketSequence = _pocketMod.pocketSequence(
-                        dropbackDepth, effectivePassRush, qbMobility,
-                        self.blockingModifier, freeRushers=_free,
-                        rng=_random.Random(_seed))
+                self._pocketSequence = _pocketMod.pocketSequence(
+                    dropbackDepth, effectivePassRush, qbMobility,
+                    self.blockingModifier, freeRushers=_free,
+                    rng=_random.Random(_seed))
                 self.insights['pass']['pocket'] = [p.name for p in self._pocketSequence]
                 self.insights['pass']['pocketWorst'] = max(self._pocketSequence).name
                 self.insights['pass']['freeRushers'] = _free
@@ -19430,25 +19415,6 @@ class Play():
                 openness, routeQuality = self.calculateReceiverOpenness(
                     receiver, rcvDefRating, route=(_routeName or targets[key]),
                     coverage=coverageType)
-                # ⚠️ ONLY THE OPENNESS. `routeQuality` stays the engine's — it feeds the
-                # route-running credit and the insight payload, and it is not what this
-                # model has anything to say about. Seeded per receiver per snap from its
-                # own stream, for the reason `pocket.py` records: a layer drawing from the
-                # global `random` is a different simulation, not an observation of one.
-                try:
-                    from constants import INITIATIVE_COVERAGE_ENABLED as _INIT_COV
-                    if _INIT_COV and _routeName:
-                        import coverage as _covMod
-                        _ra = receiver.gameAttributes
-                        openness = _covMod.opennessForEngine(
-                            _routeName,
-                            {'quickness': getattr(_ra, 'agility', 78),
-                             'physicality': getattr(_ra, 'power', 78)},
-                            rcvDefRating, coverageType,
-                            _random.Random((id(self.game) & 0xFFFF) * 3301
-                                           + self.game.totalPlays * 61 + hash(key) % 997))
-                except Exception:
-                    pass
                 # ⚠️ WHEN THE QUARTERBACK GETS TO HIM. The concept's read order says which
                 # receiver he is on at which beat; a man later in the progression is not
                 # rejected early, he is simply not the read yet.
@@ -20016,39 +19982,6 @@ class Play():
                     passType=self.passType,
                     receiverActualOpenness=self.selectedTarget.get('actualOpenness', self.selectedTarget['openness']),
                 )
-
-                # ── The initiative interception model ──
-                # ⚠️ REPLACES ONLY `intProb`. Catch and drop keep the engine's model, so
-                # this changes what puts the ball in the wrong hands and nothing else about
-                # how a pass resolves. Placed BEFORE the choke and gunslinger boosts so
-                # those still apply on top — they are situational modifiers on whatever the
-                # base rate is, and skipping them would silently delete two features.
-                try:
-                    from constants import INITIATIVE_INTERCEPTIONS_ENABLED as _INIT_INT
-                    if _INIT_INT:
-                        import coverage as _covMod
-                        _eo = self.selectedTarget.get(
-                            'actualOpenness', self.selectedTarget.get('openness', 50))
-                        from constants import PASS_DEPTH_MEANS as _PDM
-                        _air = float(_PDM.get(
-                            getattr(self.passType, 'name', 'medium'), 10.0))
-                        _sep = _covMod.separationFromEngineOpenness(_eo, _air)
-                        _rc = self.receiver.gameAttributes
-                        _pa = self.passer.gameAttributes
-                        catchProbs['intProb'] = _covMod.interceptionChance(
-                            _sep, _air,
-                            {'instinct': getattr(_rc, 'instinct', 78),
-                             'focus': getattr(_rc, 'focus', 78),
-                             'coverage': catchDefCoverage,
-                             'ballSkills': catchDefCoverage},
-                            {'hands': getattr(_rc, 'hands', 78),
-                             'physicality': getattr(_rc, 'power', 78)},
-                            accuracy=getattr(_pa, 'accuracy', 78),
-                            forced=bool((self.insights.get('pass') or {}).get('forced')),
-                            poise=getattr(_pa, 'discipline', 78))
-                        self.insights['pass']['intModel'] = 'initiative'
-                except Exception:
-                    pass
 
                 # Choke boosts only in high-pressure situations (Q4 close games, etc.)
                 if self.game.gamePressure >= CLUTCH_PRESSURE_THRESHOLD:

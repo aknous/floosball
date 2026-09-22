@@ -136,7 +136,7 @@ def run(n=16000, seed=90210):
 # capture-by-grep rule necessary in the first place, and a harness that cannot be imported
 # without running is not a pool, it is a side effect.
 def main():
-    import rush, coverage as _c
+    import coverage as _c
     global VERBOSE
     VERBOSE=True
     o,pr,rows,rq,qbb,n=run(n=18000,seed=777)

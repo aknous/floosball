@@ -24,7 +24,7 @@ def _runner(speed=85.0, agility=80.0, reach=80.0, ux=1.0, uy=0.0):
     """A receiver at full stride, moving and facing along (ux, uy)."""
     a = FS.Actor(slot='wr1', side=FS.OFFENSE, x=0.0, y=0.0, speed=speed, agility=agility,
                  vision=100.0, reach=reach, hands=80.0)
-    top = _f.yardsPerRound(speed) / _f.ROUND_SECONDS
+    top = _f.yardsPerSecond(speed)
     a.currentSpeed = top
     a.vxs, a.vys = ux * top, uy * top
     a.fx, a.fy = ux, uy
@@ -96,7 +96,7 @@ class TheMissDecomposesOnHisOwnAxes(unittest.TestCase):
         self.assertAlmostEqual(down, across, delta=0.5)
 
     def testAThrowOnTheMoneyCostsNothing(self):
-        top = _f.yardsPerRound(85.0) / _f.ROUND_SECONDS
+        top = _f.yardsPerSecond(85.0)
         _g, easy = _chase((top, 0.0))
         self.assertEqual(easy, 0.0)
 
@@ -166,7 +166,7 @@ class OutcomesComeFromGeometry(unittest.TestCase):
         and it falls out because both men share `playTheBall`, `catchStretch` and the same
         physics, so the corner is simply the man the ball was thrown toward. Per-role behaviour
         would have had to hard-code it."""
-        top = _f.yardsPerRound(85.0) / _f.ROUND_SECONDS
+        top = _f.yardsPerSecond(85.0)
         f = FS.FieldState(lineOfScrimmage=0.0)
         wr = FS.Actor(slot='wr1', side=FS.OFFENSE, x=12.0, y=0.0, speed=85.0, vision=100.0)
         cb = FS.Actor(slot='cb1', side=FS.DEFENSE, x=12.0, y=-2.5, speed=85.0, vision=100.0)
@@ -218,13 +218,13 @@ class HeCatchesItInStride(unittest.TestCase):
         return FS._field.distance(a.pos, f.ball.at), a.currentSpeed, top
 
     def testABallOnTheMoneyIsCaughtAtFullSpeed(self):
-        top = _f.yardsPerRound(85.0) / _f.ROUND_SECONDS
+        top = _f.yardsPerSecond(85.0)
         gap, speed, top = self._catch(top)
         self.assertLess(gap, 0.5, 'he did not get there')
         self.assertGreater(speed / top, 0.9, 'he braked into a catch he was running onto')
 
     def testHeThrottlesForAShortOneRatherThanOverrunIt(self):
-        _gap, fast, top = self._catch(_f.yardsPerRound(85.0) / _f.ROUND_SECONDS)
+        _gap, fast, top = self._catch(_f.yardsPerSecond(85.0))
         gap, slow, _top = self._catch(4.0)
         self.assertLess(slow, fast, 'he ran through a ball thrown short of him')
         self.assertLess(gap, 0.5, 'throttling cost him the ball')

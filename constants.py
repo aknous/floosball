@@ -1225,49 +1225,6 @@ POSITION_FORCE_SLOT = _os.environ.get('FLOOS_POS_SLOT', 'qb')
 POCKET_CHECKPOINTS_OBSERVE = True
 POCKET_CHECKPOINTS_ENABLED = True
 
-# ⚠️ THE INITIATIVE PASS RUSH, OFF BY DEFAULT. Replaces `pocket.pocketSequence`'s degrade
-# curve with the turn-based rush in `rush.py` — rushers and blockers taking reps round by
-# round — while emitting the SAME `Pocket` sequence, so the decision walk, the sack
-# crediting, the fumble, the play text and the stats all read it unchanged.
-# ⚠️ It must consume NO randomness while off, or the flag is not an A/B arm but a second
-# simulation; `pocket.py` records six games diverging completely from an "observe-only"
-# layer that drew from the global stream.
-INITIATIVE_RUSH_ENABLED = False
-
-# ⚠️ THE INITIATIVE INTERCEPTION MODEL, OFF BY DEFAULT. Replaces `catchProbs['intProb']`
-# with `coverage.interceptionChance` — a THROW-driven model rather than a coverage-driven
-# one. The engine's three additive terms are led by openness against coverage and produce
-# 0.45% interceptions against a real ~2.3%, because a ball that is simply MISSED is not
-# represented: accuracy, depth and being forced to throw are what put it where it should
-# not be. Catch and drop are left exactly as they are.
-INITIATIVE_INTERCEPTIONS_ENABLED = False
-
-# ⚠️ THE INITIATIVE COVERAGE MODEL, OFF BY DEFAULT. Replaces the openness half of
-# `calculateReceiverOpenness` with geometry — the jam, then man separation at the route's
-# own break — expressed back on the engine's 0-100 scale. `routeQuality` is left to the
-# engine, so only the number that says how open he is changes.
-# ⚠️ BUILT, WIRED, MEASURED AND LEFT OFF — it is a REGRESSION on its own, and the reason is
-# worth keeping. Measured over 80 games a config against the same seed:
-#
-#                            sack     ta   comp    INT     pts
-#   real football             7.0    4.0   65.0   2.30   36.0
-#   control                   5.07   4.58  71.13  0.41   35.80
-#   rush                      6.60   4.09  71.55  0.48   35.61
-#   rush + INT                6.78   4.68  72.01  1.25   35.75
-#   rush + INT + coverage     6.03   2.77  70.55  0.94   39.42
-#
-# It moves completions almost not at all (71.1 -> 70.6 against a real 65), takes
-# interceptions BACKWARDS (1.25 -> 0.94) and drops throwaways out of their band entirely
-# (4.68 -> 2.77). Sweeping `ENGINE_OPENNESS_OFFSET` across 2, 8 and 14 does not change that
-# — completions sat at 70-73% at every setting.
-#
-# ⚠️ THE REASON IS THAT OPENNESS IS NOT WHAT DECIDES A COMPLETION. `calculateCatchProbability`
-# owns that, with its own curve, and openness is one input to it. Replacing openness alone
-# changes WHICH receiver is selected and barely touches what happens to the ball — so the
-# coverage model and the catch model are one system and have to be wired together or not at
-# all. That is the interlocking this build kept running into, one level up.
-INITIATIVE_COVERAGE_ENABLED = False
-
 # ---- Kicking: field goals ----
 # FG success used to key off the kicker's OVERALL rating, which is
 # (legStrength+accuracy)/2 * 3/5 + playMaking/5 + xFactor/5 -- so leg strength was

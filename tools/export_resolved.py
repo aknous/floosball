@@ -23,7 +23,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import initiative as I
 import field as F
 import field_state as fs
-import rush as _rush
 
 
 def capture(name, concept, defense, offense, depth=5.0, seed=3):

@@ -82,9 +82,6 @@ class TheGradientComesFromFLIGHTNotCoverage(unittest.TestCase):
     wins on average. THERE IS NO DEPTH EFFECT IN COVERAGE ALONE. The asymmetry is the ball
     hanging."""
 
-    def testADeepBallHangsAndAScreenDoesNot(self):
-        self.assertGreater(C.flightRounds(PDM['deep']), C.flightRounds(PDM['short']) * 5)
-
     def testTheDefenderCLOSESWhileItIsInTheAir(self):
         held = C.separationAtCatch(4.0, PDM['deep'])
         quick = C.separationAtCatch(4.0, PDM['short'])
@@ -176,93 +173,6 @@ class TheThrowHasToBePutThere(unittest.TestCase):
         self.assertGreater(poorClean - poorForced, eliteClean - eliteForced,
                            'duress costs the elite passer as much as the poor one')
 
-
-class InterceptionsAreAnOutput(unittest.TestCase):
-    """Calibrated against REAL football rather than the sim, deliberately: the sim throws
-    0.45% interceptions on 73.5% completions against a real ~2.3% and ~65%, so preserving
-    its rate would have meant reproducing a known defect.
-
-    Measured over 9,000 composed dropbacks: completions 67.0%, interceptions 2.30% of
-    attempts, 8.56% on forced throws against 0.85% on clean ones.
-    """
-
-    def testAForcedThrowIsFarMoreDangerous(self):
-        rng = random.Random(4)
-        D = {'instinct': 80, 'focus': 80, 'coverage': 80, 'ballSkills': 80}
-        R = {'hands': 80, 'physicality': 80}
-        def rate(forced, n=20000):
-            picks = 0
-            for _ in range(n):
-                o, _s = C.resolveFlight(2.0, 12.0, D, R, rng, accuracy=78.0,
-                                        forced=forced, poise=78.0)
-                picks += (o == 'intercepted')
-            return picks / n
-        forced, clean = rate(True), rate(False)
-        # ⚠️ 1.4x AT EQUAL SEPARATION, not the 10x the composed play shows. Holding
-        # separation constant isolates the ACCURACY half of forcing; in a real play a
-        # forced throw is by definition into a window that did not clear the bar, so the
-        # tighter window supplies the rest. Measured 4.51 -> 7.50 at 4.0 yards of
-        # separation and 4.59 -> 7.38 at 1.5, so the accuracy penalty stands on its own.
-        self.assertGreater(forced, clean * 1.4,
-                           f'forcing it is no more dangerous: {forced:.4f} vs {clean:.4f}')
-
-    def testABadlyMissedBallCanGoTheOtherWay(self):
-        self.assertGreater(C.OFFTARGET_PICK_CHANCE, 0.0)
-
-
-
-class TheBridgeToTheEngineScale(unittest.TestCase):
-    """⚠️ THE TWO OPENNESS SCALES DIVERGED DELIBERATELY and neither is wrong: this model is
-    calibrated against real separation at the catch, the engine's `calculateReceiverOpenness`
-    is its own 0-100 construct. Measured live against a matched model run:
-
-                             p10   p50   p90   mean
-        engine                27    53    81   53.4
-        model, AT THE THROW   11    42    65   38.4
-        model, at the catch    6    34    59   32.9
-
-    ⚠️ FIT AGAINST THE THROW, NOT THE CATCH. The first fit used the model's CATCH openness,
-    which already has the defender's ball-flight closing subtracted, so the wiring treated a
-    throw-time number as a catch-time one and never applied the closing at all.
-    """
-
-    def testItIsAnOffsetNotACurveFit(self):
-        """The slope is ~1 across the deciles, which is what makes it safe both ways."""
-        for e in (30.0, 50.0, 70.0):
-            self.assertAlmostEqual(C.toEngineOpenness(C.fromEngineOpenness(e)), e, delta=0.01)
-
-    def testAirYardsCarryItForwardToTheCatch(self):
-        """⚠️ Omitting them made every throw look more open than it was."""
-        atThrow = C.separationFromEngineOpenness(60.0)
-        atCatch = C.separationFromEngineOpenness(60.0, 20.0)
-        self.assertLess(atCatch, atThrow)
-
-    def testADeepBallClosesMoreThanAHitch(self):
-        self.assertLess(C.separationFromEngineOpenness(60.0, 30.0),
-                        C.separationFromEngineOpenness(60.0, 5.0))
-
-
-class TheClosedFormMatchesTheSimulation(unittest.TestCase):
-    """⚠️ `interceptionChance` and `resolveFlight` are the SAME model in two forms — the
-    engine resolves a pass through competing percentages rather than by playing the ball
-    out, so the flight model has to be able to state its answer as a number. Pinned against
-    each other so a change to one that forgets the other fails."""
-
-    def testTheyAgree(self):
-        rng = random.Random(5)
-        D = {'instinct': 80, 'focus': 80, 'coverage': 80, 'ballSkills': 80}
-        R = {'hands': 78, 'physicality': 78}
-        for sep in (0.5, 2.0, 4.0):
-            for air in (5.0, 17.0):
-                for forced in (False, True):
-                    closed = C.interceptionChance(sep, air, D, R, accuracy=78,
-                                                  forced=forced, poise=78)
-                    hits = sum(C.resolveFlight(sep, air, D, R, rng, accuracy=78,
-                                               forced=forced, poise=78)[0] == 'intercepted'
-                               for _ in range(6000))
-                    mc = 100.0 * hits / 6000
-                    self.assertAlmostEqual(closed, mc, delta=2.0,
-                                           msg=f'sep={sep} air={air} forced={forced}')
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

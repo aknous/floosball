@@ -23,15 +23,7 @@ import field as _field
 import routes as _routes
 import coverage as _cov
 import field_state as _fs
-import rush as _rush
 
-
-# ⚠️ ACTING FIRST IS NOT SIMPLY BETTER, which is what makes the order interesting rather
-# than a second rating. Initiating (a rusher, a receiver off the line) wants to act early;
-# REACTING (coverage, a run/pass read) wants to act late, because acting early means
-# committing before the play has said anything. The held action is how an early player buys
-# his way out of that — so high initiative buys a CHOICE, not an outcome.
-INITIATIVE_SPREAD = 6.0
 
 # ── the quarterback's reaction to pressure ───────────────────────────────────
 # ⚠️ TUNED AGAINST pressure->sack, NOT against the sack rate. The sack rate is an OUTPUT of
@@ -44,20 +36,24 @@ ESCAPE_PIVOT = 80.0
 # 6.94% -> 3.69%. The temptation is to shorten the rusher's arc to buy them back; that runs
 # pressure to 57% and prices the whole rush off one number again. The escape is the right
 # dial because it is the term the forced throw actually competes with.
+# ⚠️ THE DROP IS DERIVED, NOT HAND-SET: a flat 0.5 rounds a yard put a seven-step drop at 3.0s
+# against a real ~2.0s, and that timing error was most of why deep concepts sacked at 52%. He
+# backpedals at a share of his own speed.
+BACKPEDAL_FRACTION = 0.60
+
+
+def dropRoundsFor(dropbackDepth: float, speed: float = 80.0) -> int:
+    """Steps spent getting to the top of the drop, before the first read. Zero at zero depth."""
+    perStep = _field.yardsPerSecond(speed) * _field.ROUND_SECONDS * BACKPEDAL_FRACTION
+    return int(_math.ceil(max(0.0, float(dropbackDepth)) / perStep))
+
+
 ESCAPE_AT_PIVOT = 0.719
 ESCAPE_SWING = 0.019
 ESCAPE_RUSHER_SWING = 0.005
 ESCAPE_FLOOR = 0.04
 ESCAPE_CEILING = 0.96
 ESCAPE_SECOND_EFFORT = 0.276
-ESCAPE_YARDS_BOUGHT = 5.0
-
-# ── the catch, and what kind of runner it leaves ─────────────────────────────
-# What a receiver keeps when the route asked him to stop and wait. Below the floor above,
-# because that floor is for a man who is moving and merely covered.
-HELP_SPREAD_BASE = 5.0
-HELP_SPREAD_PER_AIR_YARD = 0.42
-DEFENDERS_ON_FIELD = 5
 
 # ⚠️ A PLAY RUNS AT A REAL YARD LINE, NOT AT ZERO. `clampToField` holds everyone inside
 # the field and OWN_GOAL is 0, so a play aligned at the goal line has its whole backfield
@@ -88,7 +84,6 @@ PLAY_LOS = 25.0
 # charges the offense for protection twice and the sack rate went where you would expect
 # (70.5% of dropbacks at league-average ratings, against a real 7%).
 # The field owns arrival now, because it is the model that knows where anybody is.
-FIELD_RUSH = True
 # How close an unblocked rusher must get to count as having arrived.
 # ⚠️ RE-DERIVED AT THREE SLICES, AND IT WENT DOWN RATHER THAN UP. Under one sample a round a
 # rusher's approach was measured once, at the tick edge, and the radius had to be generous to
@@ -132,7 +127,6 @@ FIELD_RUSH = True
 # because it is the nicer model. Weighted error against football, same seeds, same harness:
 # the field arrival is **0.061**, the old separation-number path **0.157**. Completion 64.4
 # against a real 65, interceptions 2.54 against 2.3, sacks 6.38 against 7.0.
-FIELD_ARRIVAL = True
 
 ARRIVAL_YARDS = 1.536
 # And how close before the passer feels him. Wider, because pressure is about proximity
@@ -199,7 +193,6 @@ DEFAULT_THROW_BAR = 46.572
 # concept and reaches this model as `concept['order']`; the model was consuming only its
 # LENGTH, as `patience`. Two parts of the build describing the same fact, one of them
 # discarding it.
-PROGRESSION_READ = True
 SQUEEZE_FROM_YARDS = 20.0      # where the field starts to compress coverage
 SQUEEZE_AT_GOAL = 0.62         # separation left at the goal line, against midfield
 # ⚠️ RE-CENTRED FOR THE NEW CONTACT RATE, and it has to be. Once blocked defenders can
@@ -213,7 +206,6 @@ SQUEEZE_AT_GOAL = 0.62         # separation left at the goal line, against midfi
 # reintroduces exactly the max-of-N selection the progression exists to remove, just one
 # beat later. Measured, the primary read gets the ball 65.9% of the time either way, so
 # the difference lives entirely in what he does AFTER coming off it.
-SEQUENTIAL_READ = True
 # Openness below which a window counts as contested, matching the engine's own
 # `CONTESTED_OPENNESS_THRESHOLD` so the two stat tables mean the same thing.
 CONTESTED_OPENNESS = 40.0
@@ -299,11 +291,6 @@ class PlayState:
             r['jamResolved'] = False
             self.receivers.append(r)
 
-        self.rushers = [_rush.Rusher(d['name'], d['rating'], d.get('speed', 80.0),
-                                     blocker=d.get('blocker'))
-                        for d in defense.get('rushers', [])]
-        for r in self.rushers:
-            r.start(dropbackDepth)
         self.qb = offense['qb']
         self.defenders = defense.get('coverage', {})      # slot -> defender dict
 
@@ -810,7 +797,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
     # there is no clock; there is one here. Two actions that overlap in time both happen and
     # the earlier one resolves earlier -- position and a timestamp answer every question an
     # ordering table was invented for, and answer it more honestly.
-    dropRounds = _rush.dropRounds(dropbackDepth)
+    dropRounds = dropRoundsFor(dropbackDepth)
     for rnd in range(1, maxRounds + 1):
         st.round = rnd
         st.now = rnd * _field.ROUND_SECONDS
@@ -831,46 +818,33 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
         # initiative order was `rush.py`'s shape — each man rolled his own arrival — and
         # that is what compounded four independent arrivals into a sack rate several times
         # reality.
-        if FIELD_RUSH:
-            _arrived, _disrupting = _fieldRush(st)
-            # ⚠️ HE FEELS IT FOR HIMSELF RATHER THAN BEING TOLD. `_disrupting` is the world --
-            # somebody IS within the radius -- and it still decides what happens. Whether the
-            # passer has noticed is his own read, scaled by his vision, and the two are allowed
-            # to disagree: a passer who does not see it coming is what a blindside sack is.
-            _felt = _fs.pocketRead(st.field, st.field.get('qb'), rng)
-            st.pressuredNow = _felt is not None and _felt <= _fs.POCKET_PANIC_SECONDS
-            # ⚠️ HIS OBJECTIVE HAS TO KNOW HOW LONG HE HAS BEEN LOOKING, or `Passer` can never
-            # want 'away' -- it refuses to give up a down before he has had a real look, and
-            # `held` is the only thing that says he has.
-            _qb = st.field.get('qb')
-            _obj = _fs.liveObjective(_qb) if _qb is not None else None
-            if _obj is not None and hasattr(_obj, 'held'):
-                _obj.held = max(0, rnd - dropRounds) * _field.ROUND_SECONDS
-            if _disrupting:
-                st.pressured = True
-            if _arrived is not None:
-                st.pressures += 1
-                # ⚠️ THE MAN WHO GOT HOME IS THE MAN WHO GOT HOME. This built a stand-in
-                # `Rusher` at a flat 80.0 whatever his rating, and `_survivesPressure` reads
-                # `rusher.rating` -- so the one term in the escape roll that prices the RUSH
-                # was a constant, and an elite front converted its arrivals at exactly the
-                # rate a poor one did. Same fault as `passRush`, `coverage` and `elusiveness`
-                # before it: a silent default standing in for an attribute that is right there.
-                if not _survivesPressure(st, _rush.Rusher(_arrived, _rusherRating(st, _arrived),
-                                                          80.0), rng):
-                    st.outcome, st.sackedBy = 'sack', _arrived
-                    return _out(st)
-
-        if not FIELD_RUSH:
-            got = _rush.resolveRound(st.rushers, rng)
-            st.pressuredNow = _rush.disrupting(st.rushers)
-            if st.pressuredNow:
-                st.pressured = True
-            if got is not None:
-                st.pressures += 1
-                if not _survivesPressure(st, got, rng):
-                    st.outcome, st.sackedBy = 'sack', got.name
-                    return _out(st)
+        _arrived, _disrupting = _fieldRush(st)
+        # ⚠️ HE FEELS IT FOR HIMSELF RATHER THAN BEING TOLD. `_disrupting` is the world --
+        # somebody IS within the radius -- and it still decides what happens. Whether the
+        # passer has noticed is his own read, scaled by his vision, and the two are allowed
+        # to disagree: a passer who does not see it coming is what a blindside sack is.
+        _felt = _fs.pocketRead(st.field, st.field.get('qb'), rng)
+        st.pressuredNow = _felt is not None and _felt <= _fs.POCKET_PANIC_SECONDS
+        # ⚠️ HIS OBJECTIVE HAS TO KNOW HOW LONG HE HAS BEEN LOOKING, or `Passer` can never
+        # want 'away' -- it refuses to give up a down before he has had a real look, and
+        # `held` is the only thing that says he has.
+        _qb = st.field.get('qb')
+        _obj = _fs.liveObjective(_qb) if _qb is not None else None
+        if _obj is not None and hasattr(_obj, 'held'):
+            _obj.held = max(0, rnd - dropRounds) * _field.ROUND_SECONDS
+        if _disrupting:
+            st.pressured = True
+        if _arrived is not None:
+            st.pressures += 1
+            # ⚠️ THE MAN WHO GOT HOME IS THE MAN WHO GOT HOME. This built a stand-in
+            # `Rusher` at a flat 80.0 whatever his rating, and `_survivesPressure` reads
+            # `rusher.rating` -- so the one term in the escape roll that prices the RUSH
+            # was a constant, and an elite front converted its arrivals at exactly the
+            # rate a poor one did. Same fault as `passRush`, `coverage` and `elusiveness`
+            # before it: a silent default standing in for an attribute that is right there.
+            if not _survivesPressure(st, _rusherRating(st, _arrived), rng):
+                st.outcome, st.sackedBy = 'sack', _arrived
+                return _out(st)
         # ⚠️ AN ACTION TAKES TIME, AND THAT IS THE ECONOMY. A quarterback who has just spun
         # out of a rusher is not also throwing -- not because a flag says his reaction is
         # spent, but because escaping took him four tenths of a second and they have not
@@ -1038,7 +1012,7 @@ def _passerWant(state) -> str:
         return 'hold'
 
 
-def _survivesPressure(state, rusher, rng) -> bool:
+def _survivesPressure(state, rusherRating: float, rng) -> bool:
     """The quarterback's held reaction to a rusher arriving.
 
     ⚠️ THIS IS THE ONE ACTION HE DID NOT SPEND ON HIS READ. Movement is free, he gets one
@@ -1069,7 +1043,7 @@ def _survivesPressure(state, rusher, rng) -> bool:
                 + qb.get('agility', 78) * 0.25)
     chance = ESCAPE_AT_PIVOT + (presence - ESCAPE_PIVOT) * ESCAPE_SWING
     # A rusher who beat his man cleanly is harder to slip than one who ground his way there.
-    chance -= (rusher.rating - ESCAPE_PIVOT) * ESCAPE_RUSHER_SWING
+    chance -= (rusherRating - ESCAPE_PIVOT) * ESCAPE_RUSHER_SWING
     if penalised:
         chance *= ESCAPE_SECOND_EFFORT
     # ⚠️ The ceiling has to sit ABOVE the pivot or the whole top half of the league clamps to
@@ -1077,15 +1051,6 @@ def _survivesPressure(state, rusher, rng) -> bool:
     # constant this model exists to remove, reintroduced at the top end.
     if rng.random() >= max(ESCAPE_FLOOR, min(ESCAPE_CEILING, chance)):
         return False
-    # ⚠️ HE MOVED, SO HE MOVED AWAY FROM EVERYONE — stepping up evades the RUSH, not the
-    # one man who arrived. Pushing back only the arriving rusher left every other rusher
-    # standing exactly where he was, so a second arrival in the same beat was an automatic
-    # sack and pressure->sack floored at ~44% against a real ~20%. Raising the escape
-    # chance cannot reach it (0.80 -> 0.90 moved it 50.6% -> 43.7%) because the floor is
-    # the odds of two rushers arriving together, not the odds of beating one.
-    for r in state.rushers:
-        r.distance = max(r.distance, ESCAPE_YARDS_BOUGHT)
-    rusher.engaged = False
     return True
 
 
@@ -1122,7 +1087,6 @@ def _seenOpenness(state, actual):
 # here second, here third"*). This does NOT reintroduce the survey `SEQUENTIAL_READ`'s comment
 # warns about -- he still works his reads in the authored order, one per beat, answering "is my
 # guy there?" What changes is where the ANSWER comes from.
-FIELD_READ = True                 # the read looks at the field; set False for the old model
 # ⚠️ SWEPT, AND IT GOVERNS THE THROWAWAY RATE AND NOTHING ELSE. 26/32/38/44/50 gave
 # throwaways .011/.031/.043/.057/.108 against a real ~.035, so this is set where a
 # league-average passer gives up on the down about as often as one really does. ⚠️ It does NOT
@@ -1179,7 +1143,7 @@ def _read(state, concept, readCheckpoint):
     single current read makes a late throw a coin flip on one man.
     """
     order = [s for s in (concept.get('order') or ()) if s]
-    if not PROGRESSION_READ or not order:
+    if not order:
         best, bestOpen, bestSeen = None, -1.0, -1e9
         for r in state.receivers:
             o = _resolveCoverage(state, r, readCheckpoint)
@@ -1198,34 +1162,16 @@ def _read(state, concept, readCheckpoint):
         return None, -1.0, -1e9
 
     bar = concept.get('throwBar', DEFAULT_THROW_BAR)
-    if SEQUENTIAL_READ:
-        # One read per beat, and the question is yes or no. He is on exactly one man.
-        at = min(max(0, readCheckpoint - 1), len(chain) - 1)
-        r = chain[at]
-        o = None
-        if FIELD_READ:
-            o = _fieldOpenness(state, r['slot'])
-        if o is None:
-            o = _resolveCoverage(state, r, readCheckpoint)
-        # ⚠️ AND HE ANSWERS ON WHAT HE SEES. `_seenOpenness` existed, was vision-scaled, and was
-        # called ZERO times on the live path -- both of its call sites sat in branches
-        # production never reaches, so no quarterback in the league had vision at all.
-        return r, o, _seenOpenness(state, o)
-
-    seen = chain[:max(1, readCheckpoint)]
-    best, bestOpen, bestSeen = None, -1.0, -1e9
-    for r in seen:
+    # One read per beat, and the question is yes or no. He is on exactly one man.
+    at = min(max(0, readCheckpoint - 1), len(chain) - 1)
+    r = chain[at]
+    o = _fieldOpenness(state, r['slot'])
+    if o is None:
         o = _resolveCoverage(state, r, readCheckpoint)
-        # ⚠️ THE BAR IS READ AGAINST WHAT HE SEES, NOT AGAINST THE TRUTH. A quarterback lets
-        # it go because the man LOOKS open; whether he was is the defence's business. Testing
-        # the real openness here would leave the error decorative -- he would still only ever
-        # throw to men who genuinely were open, which is the whole defect.
-        look = _seenOpenness(state, o)
-        if look > bestSeen:
-            best, bestOpen, bestSeen = r, o, look
-        if look >= bar:
-            return r, o, look
-    return best, bestOpen, bestSeen
+    # ⚠️ AND HE ANSWERS ON WHAT HE SEES. `_seenOpenness` existed, was vision-scaled, and was
+    # called ZERO times on the live path -- both of its call sites sat in branches
+    # production never reaches, so no quarterback in the league had vision at all.
+    return r, o, _seenOpenness(state, o)
 
 
 def _resolveThrow(state, receiver, openness, rng):
@@ -1391,20 +1337,10 @@ def _resolveThrow(state, receiver, openness, rng):
             state.ballFlight = max(0.0, 1.0 - fld.ball.seconds / max(1e-6, secs))
             obs(state, 'ball in the air')
     state.ballFlight = None
-    if FIELD_ARRIVAL:
-        outcome, byWho, dR, dD = _fs.resolveArrival(fld, rng)
-        sepAtCatch = max(0.0, dD - dR)
-        if outcome == 'intercepted':
-            state.interceptedBy = byWho
-    else:
-        # ⚠️ THE OLD PATH, AND IT IS STILL THE ONE THAT PRODUCES FOOTBALL. It decides the
-        # outcome from a separation NUMBER rather than from where anybody got to, which is
-        # exactly what the field model exists to replace -- but it lands the rates, and the
-        # field model does not yet.
-        outcome, sepAtCatch = _cov.resolveFlight(
-            sep, air, d, receiver, rng,
-            accuracy=qb.get('accuracy', 80.0), forced=state.forced,
-            poise=qb.get('poise', 80.0))
+    outcome, byWho, dR, dD = _fs.resolveArrival(fld, rng)
+    sepAtCatch = max(0.0, dD - dR)
+    if outcome == 'intercepted':
+        state.interceptedBy = byWho
     fld.ball = None
 
     if outcome != 'complete':
@@ -1561,86 +1497,9 @@ def _routeTarget(field, receiver, rnd):
     # matchup where the receiver is supposed to be pulling away. Past the break he carries
     # on downfield at whatever the route's shape allows.
     beyond = max(0, rnd - breaksAt)
-    carry = depth + beyond * _field.yardsPerRound(a.speed) * _POST_BREAK_CARRY.get(
+    carry = depth + beyond * _field.yardsPerSecond(a.speed) * _field.ROUND_SECONDS * _POST_BREAK_CARRY.get(
         spec.get('break'), 0.35)
     return (field.los + carry, breakY)
-
-
-def _pursuitFrom(state, target, air, sepAtCatch, rng):
-    """Where everyone is when the ball comes down.
-
-    ⚠️ THE COVERING DEFENDER STANDS WHERE THE SEPARATION PUTS HIM. He was planted at a flat
-    2.2 yards whatever the throw was, so `resolveFlight` computed the separation at the catch
-    and the pursuit threw it away -- a wide-open catch and a contested one produced an
-    IDENTICAL chase. Measured directly, the pursuit model separates them cleanly (11.2 yards
-    against 2.6); it was never being told which one had happened.
-
-    ⚠️ HELP THINS OUT DOWNFIELD. Scattering the other four at a fixed distance from the
-    catch point puts the same crowd around a 3-yard hitch and a 40-yard bomb, which is
-    exactly backwards: the deeper the catch, the fewer defenders are still in front of it.
-    """
-    out = []
-    field = getattr(state, 'field', None)
-
-    # ⚠️ THE COVERING DEFENDER IS PLACED BY THE SEPARATION, NOT BY THE FIELD. The field
-    # tracks where a route WOULD have carried him; `sepAtCatch` is what coverage actually
-    # resolved after the jam, the break and the throw. Reading his position off the field
-    # here would silently discard that whole chain and re-open the bug this function's
-    # docstring records — a wide-open catch and a contested one chasing identically.
-    # ⚠️ THE PURSUIT LIST HAS TO CARRY NAMES, or the tackler cannot be attributed. It was
-    # positions and speeds only, so `resolveCarrier` returned an INDEX into a list nobody
-    # kept — the defensive half of WPA, which feeds MVP and All-Pro, had nobody to credit.
-    # `state.pursuitSlots` is the parallel list, in the same order.
-    state.pursuitSlots = []
-    coveringSlot = _COVER_BY_RECEIVER.get(target['slot'])
-    # ⚠️ `air` IS LOS-RELATIVE AND THE FIELD IS ABSOLUTE. They coincided only while the
-    # field ran at zero; at a real yard line, mixing them puts the pursuit twenty-five
-    # yards from the catch. Everything below is converted into the LOS-relative frame the
-    # carrier model already uses.
-    los = field.los if field is not None else 0.0
-    covering = state.defenders.get(target['slot'], {})
-    a = field.get(target['slot']) if field is not None else None
-    coverY = a.y if a is not None else 0.0
-    out.append(((air - max(0.3, sepAtCatch), coverY), covering.get('speed', 84.0),
-                {'tackling': covering.get('physicality', 80.0),
-                 'discipline': covering.get('focus', 80.0),
-                 'speed': covering.get('speed', 84.0),
-                 'instinct': covering.get('instinct', 80.0)}))
-    state.pursuitSlots.append(coveringSlot)
-
-    # Everyone else comes from where they actually are. `field_state` aligns the same five
-    # defenders this function used to fabricate, and its coordinates are LOS-relative with
-    # x downfield, which is the frame `air` is already in.
-    if field is not None:
-        for a in field.side(_fs.DEFENSE):
-            if a.slot == coveringSlot:
-                continue
-            out.append(((a.x - los, a.y), a.speed))
-            state.pursuitSlots.append(a.slot)
-        return out
-
-    # No field (a bare PlayState in a unit test): fall back to the old scatter rather than
-    # fielding one defender, which would make a receiver in space uncatchable.
-    spread = HELP_SPREAD_BASE + air * HELP_SPREAD_PER_AIR_YARD
-    for _ in range(max(0, DEFENDERS_ON_FIELD - 1)):
-        out.append(((air + rng.gauss(spread * 1.4, spread * 0.8),
-                     rng.gauss(0.0, 11.0)), 84.0))
-        state.pursuitSlots.append(None)
-    return out
-
-
-def _blockersFrom(state, target, air, rng):
-    """The other receivers, who are downfield and now blocking."""
-    los = state.field.los if getattr(state, 'field', None) is not None else 0.0
-    out = []
-    for r in state.receivers:
-        if r['slot'] == target['slot']:
-            continue
-        a = state.field.get(r['slot']) if getattr(state, 'field', None) else None
-        pos = ((a.x - los, a.y) if a is not None
-               else (air + rng.gauss(2.0, 4.0), rng.gauss(0.0, 8.0)))
-        out.append((pos, r.get('physicality', 78.0), r.get('speed', 84.0)))
-    return out
 
 
 import os as _os
