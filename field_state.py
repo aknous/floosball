@@ -3209,7 +3209,23 @@ def pocketRead(field, qb, rng=None):
     import math as _m
     best = None
     for d in field.side(DEFENSE):
-        if d.engagedWith is not None or not isJob(d, 'RushPasser'):
+        # ⚠️ HE FEELS A COLLAPSING POCKET, NOT ONLY A FREE MAN (owner, 2026-09-22: *"what is the
+        # win condition of pass rushers - pressure. pushing their blocker back, collapsing the
+        # pocket, forcing the QB to make a decision"*). This skipped anybody with a blocker on
+        # him, so a rusher who had driven his man to within a yard of the passer produced no
+        # clock at all -- and `best is None` means "he feels clean", so the quarterback stood
+        # calmly in a pocket that had already caved in.
+        #
+        # ⚠️ THIS IS THE HALF THAT REACHES HIM. The same exclusion in `_fieldRush` only decides
+        # whether a PRESSURE is recorded, which is a reported stat; removing it there measured
+        # byte-identical on every outcome. The decision is made here, off `t = gap / closing`,
+        # so this is where a blocked rusher has to show up or the pressure means nothing.
+        #
+        # ⚠️ AND BEING BLOCKED STILL MATTERS, because the geometry carries it: a blocker doing
+        # his job holds his man out at 4.6 yards (measured p50) and the clock stays long, while
+        # one being driven back brings him to 2.2 by the sixth round and the clock runs down.
+        # The block is priced by where it puts the rusher, which is what a block IS.
+        if not isJob(d, 'RushPasser'):
             continue
         dx, dy = qb.x - d.x, qb.y - d.y
         gap = _m.hypot(dx, dy)

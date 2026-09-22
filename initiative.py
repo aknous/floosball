@@ -946,9 +946,36 @@ def _fieldRush(state):
     arrived, disrupting = None, False
     best = None
     qbWas = (qb.x - qb.vx, qb.y - qb.vy)
+    # ⚠️ A BLOCKED RUSHER IS NOT A NEUTRALISED ONE (owner, 2026-09-22: *"what is the win
+    # condition of pass rushers - pressure. pushing their blocker back, collapsing the pocket,
+    # forcing the QB to make a decision"*). This skipped anybody with `engagedWith` set, so the
+    # ONLY way to generate pressure was to be unblocked -- which made the sack rate a measure of
+    # how many men the assignment rules had left over rather than of anything anybody did.
+    #
+    # ⚠️ IT IS WHY BOTH BLOCKING MODELS PRODUCED INCOHERENT NUMBERS. Under man-blocking the
+    # leftovers came from the `onTheLine` and `unblocked` filters; under the barrier they came
+    # from having more rushers than blockers -- so six rushers against five linemen and a back
+    # left NOBODY free and sacks read 0.00%, while a rusher who had driven his blocker to within
+    # half a yard of the passer counted for nothing. Measured alongside: a rusher gets goalside
+    # of his blocker **0.2%** of the time, so "beat your man and come free" is not a win
+    # condition this engine can express at all.
+    #
+    # ⚠️ AND IT NEEDS NO NEW MECHANISM, WHICH IS THE POINT. A block's whole job is to keep the
+    # rusher AWAY from the passer; the contact law already drives a losing blocker backwards, so
+    # the distance below carries the whole thing. A held rusher sits a blocker's width plus arms
+    # off the passer and reads as disruption; a rusher whose man has been driven into the
+    # passer's lap crosses `ARRIVAL_YARDS` and gets his shot. The geometry distinguishes them
+    # without anybody being flagged.
     for d in f.side(_fs.DEFENSE):
-        if not isinstance(d.objective, _fs.RushPasser) or d.engagedWith is not None:
+        if not isinstance(d.objective, _fs.RushPasser):
             continue
+        # ⚠️ PRESSURE IS ANY RUSHER; A SACK IS A FREE ONE. Dropping the engagement test for BOTH
+        # bands was tried and is far too blunt: a blocked rusher is inside `ARRIVAL_YARDS` on
+        # 6.1% of his ticks, and over ~24 rusher-ticks a play that is a sack roll on 78% of
+        # dropbacks. The distinction is in the owner's own sentence -- collapsing the pocket
+        # FORCES A DECISION, it does not itself put the passer on the ground. A man with a
+        # blocker still on him is bearing down; he has not got there.
+        held = d.engagedWith is not None
         # ⚠️ HE PASSES THE PASSER, HE DOES NOT STOP BESIDE HIM. This read the gap at the tick
         # BOUNDARY, which asks whether a rusher and a quarterback happened to come to rest
         # next to each other -- and a rusher covers six yards in a 0.75s round, so a man who
@@ -969,7 +996,7 @@ def _fieldRush(state):
         gap, _ = _fs.closestApproach((d.x - d.vx, d.y - d.vy), d.pos, qbWas, qb.pos)
         if gap <= DISRUPT_YARDS:
             disrupting = True
-        if gap <= ARRIVAL_YARDS and (best is None or gap < best):
+        if not held and gap <= ARRIVAL_YARDS and (best is None or gap < best):
             arrived, best = d.slot, gap
     return arrived, disrupting
 
