@@ -74,7 +74,9 @@ def yardsPerSecond(speed: float) -> float:
 # ── Pursuit ─────────────────────────────────────────────────────────────────
 def interceptTime(chaser, chaserSpeed: float,
                   carrier, carrierVelocity, carrierSpeed: float) -> Optional[float]:
-    """Rounds until the chaser can reach a point the carrier will also reach, or None.
+    """Seconds until the chaser can reach a point the carrier will also reach, or None.
+
+    `carrierVelocity` is in yards per SECOND -- `Actor.vxs`/`vys` -- and so is the answer.
 
     Solves |C + V*t - P| = s*t for the earliest positive t — the classic interception
     problem. ⚠️ THIS IS THE WHOLE POINT OF THE MODULE. Running at where he IS closes at the
@@ -82,7 +84,7 @@ def interceptTime(chaser, chaserSpeed: float,
     WILL BE closes at a rate that depends on the ANGLE, and a defender with position on the
     carrier catches him without being faster.
     """
-    sc = yardsPerSecond(chaserSpeed) * ROUND_SECONDS   # ⚠️ still per ROUND; see the units note
+    sc = yardsPerSecond(chaserSpeed)
     if sc <= 0:
         return None
     vx, vy = carrierVelocity
@@ -105,6 +107,8 @@ def interceptTime(chaser, chaserSpeed: float,
 
 
 
+
+# The pursuit tests' oracle for where an angle meets the carrier.
 def interceptPoint(chaser, chaserSpeed, carrier, carrierVelocity, carrierSpeed):
     """Where to run. None when no angle exists and the chase is genuinely lost."""
     t = interceptTime(chaser, chaserSpeed, carrier, carrierVelocity, carrierSpeed)

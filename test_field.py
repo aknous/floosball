@@ -54,7 +54,7 @@ class PursuitIsInterceptionNotAFootrace(unittest.TestCase):
     """The whole point of the module."""
 
     def _straight(self, speed):
-        return (F.yardsPerSecond(speed) * F.ROUND_SECONDS, 0.0)   # per ROUND, as interceptTime reads it
+        return (F.yardsPerSecond(speed), 0.0)
 
     def testAFootraceFromDirectlyBEHINDIsHopeless(self):
         """⚠️ The measurement that motivated all of this: closing at the DIFFERENCE of speeds

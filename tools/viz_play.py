@@ -41,8 +41,7 @@ def run(concept, rounds=5):
             d.assignment = rs
     draw(f, "SNAP")
     for rnd in range(1, rounds+1):
-        f.advance(targets={r['slot']: t for r in concept
-                           for t in [I._routeTarget(f, r, rnd)] if t})
+        f.advance()
         draw(f, f"after round {rnd}")
     return f
 

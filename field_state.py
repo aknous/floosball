@@ -451,12 +451,24 @@ class RunRoute(Objective):
         spec = _routes.ROUTE_TREE.get(self.route or '')
         if self.stemY is None:
             self.stemY = a.y
-        if spec is None:
-            return (field.los + _routes.DEFAULT_TIER_YARDS, self.stemY)
-        depth = _routes.tierYards(spec['tier'])
-        breaksAt = max(1, int(spec.get('breaksAt', 2)))
         # Stamped at the END of the step he is in, as a 1-based round count once was.
         now = field.elapsed + _field.ROUND_SECONDS
+        return self.aim(a.x, a.speed, field.los, now)
+
+    def aim(self, x: float, speed: float, los: float, now: float):
+        """Where the route wants him at play-clock `now`, given how deep he has got.
+
+        ⚠️ PURE GEOMETRY OF THE ROUTE, SHARED. `target` asks it for the receiver running the
+        route and `project` asks it for the QUARTERBACK imagining him running it, so the ball
+        is led along the route the receiver actually runs. Two copies of this -- the old
+        round-paced `_routeTarget` in `initiative.py` -- is how the passer came to be leading a
+        route nobody was running. Mutates `brokeOn` the moment he reaches his break.
+        """
+        spec = _routes.ROUTE_TREE.get(self.route or '')
+        if spec is None:
+            return (los + _routes.DEFAULT_TIER_YARDS, self.stemY)
+        depth = _routes.tierYards(spec['tier'])
+        breaksAt = max(1, int(spec.get('breaksAt', 2)))
         # ⚠️ HE RUNS THE STEM AT HIS OWN SPEED, NOT AT THE ROUTE'S. The target used to be
         # `depth * (rnd / breaksAt)` -- a point paced so he arrives exactly on the authored
         # break round -- which throttles him to a speed the route chose and never mentions
@@ -476,8 +488,8 @@ class RunRoute(Objective):
         # and it is a fair approximation of the same geometry (depth divided by a typical
         # pace lands within a round of every authored value), so the two do not diverge.
         if self.brokeOn is None:
-            if a.x - field.los < depth - 0.25:
-                return (field.los + depth, self.stemY)
+            if x - los < depth - 0.25:
+                return (los + depth, self.stemY)
             self.brokeOn = now
         inside = -1.0 if self.stemY > 0 else 1.0
         brk = spec.get('break')
@@ -510,7 +522,7 @@ class RunRoute(Objective):
         # Scaled by depth so a hitch does not retreat as far as a deep comeback does.
         if brk == 'back':
             room = min(ROUTE_BACK_YARDS, depth * ROUTE_BACK_DEPTH_SHARE)
-            carry = depth - min(room, beyond * _field.yardsPerSecond(a.speed) * ROUTE_BACK_RATE)
+            carry = depth - min(room, beyond * _field.yardsPerSecond(speed) * ROUTE_BACK_RATE)
         else:
             # ⚠️ A ROUTE THAT WORKS ACROSS MUST STOP CLIMBING, AND THIS ONE CLIMBED FOR EVER
             # (owner, 2026-09-09: *"even the check down passes, the RB is catching the ball 10
@@ -527,11 +539,37 @@ class RunRoute(Objective):
             # ⚠️ `straight` IS DELIBERATELY EXEMPT. A go route genuinely does keep running, and
             # capping it would make a receiver stop at 27 yards and wait to be caught.
             rate = {'straight': 0.55, 'in': 0.16, 'out': 0.11, 'across': 0.11}.get(brk, 0.15)
-            gained = beyond * _field.yardsPerSecond(a.speed) * rate
+            gained = beyond * _field.yardsPerSecond(speed) * rate
             if brk != 'straight':
                 gained = min(gained, depth * ROUTE_CARRY_SHARE)
             carry = depth + gained
-        return (field.los + carry, breakY)
+        return (los + carry, breakY)
+
+    def project(self, a, field, seconds: float, dt: float = 0.05):
+        """Where the passer expects this receiver to be `seconds` from now.
+
+        ⚠️ HE KNOWS THE ROUTE AND HIS MAN, AND NOTHING ELSE. So a copy of the receiver runs the
+        route's own `aim` through the SAME `moveToward` the field moves him with -- acceleration,
+        braking, facing, the cost of a cut -- with no defenders and no contact. Re-implementing
+        that motion here was tried twice and missed a piece each time: a point mass at top speed
+        overshot every early drag and hitch, and adding acceleration still sent a hitch back to
+        its landmark in a second when the real receiver has to brake and turn around first (53%
+        of hitches landed a yard or more off). One movement model means the passer's picture and
+        the receiver's run cannot disagree about physics, only about the defence.
+        """
+        import copy as _copy
+        ghost = _copy.copy(a)
+        ghost.clearForces()
+        route = RunRoute(route=self.route, stemY=a.y if self.stemY is None else self.stemY,
+                         breakYards=self.breakYards, brokeOn=self.brokeOn)
+        now = field.elapsed + _field.ROUND_SECONDS
+        t = 0.0
+        while t < seconds - 1e-9:
+            h = min(dt, seconds - t)
+            ghost.moveToward(route.aim(ghost.x, ghost.speed, field.los, now + t),
+                             fraction=h / _field.ROUND_SECONDS)
+            t += h
+        return (ghost.x, ghost.y)
 
 
 @dataclass
@@ -1013,7 +1051,7 @@ PURSUIT_TRAIL_YARDS = 2.2        # ...and how far behind it the cutback man play
 DESIRE_LEVERAGE_BASE = 0.35        # how much he wants to trust the structure with nobody in sight
 DESIRE_LEVERAGE_PER_HELPER = 0.22  # ...and per team-mate he can actually SEE chasing
 
-PURSUIT_OWNER_MARGIN = 0.85      # you own a side if your angle beats the next man by this much
+PURSUIT_OWNER_MARGIN_SECONDS = 0.1125   # you own a side if you get there this much sooner than the next man
 
 
 def interceptWhen(a, mark, horizon=6.0):
@@ -1196,14 +1234,14 @@ def pursuitLeverage(field, a, mark, p):
         # him to a spot, which needs how fast that team-mate is -- known, not perceived.
         sp = field.rating(d.slot, 'speed') if hasattr(field, 'rating') else d.speed
         t = _field.interceptTime((d.x, d.y), sp, (mx, my), (hx * n, hy * n), markSpeed)
-        return t if t is not None else _field.distance(d.pos, (mx, my)) / max(1.0, sp * 0.1)
+        return t if t is not None else _field.distance(d.pos, (mx, my)) / max(1.0, _field.yardsPerSecond(sp))
 
     mine, mineWhen = side(a), when(a)
     others = _pursuers(field, a)
     # ⚠️ HE OWNS HIS SIDE ONLY IF HE IS GENUINELY FIRST TO IT. A near-tie is two men doubling
     # the same lane, which is the pile this exists to break up.
     rivals = [d for d in others
-              if (side(d) >= 0) == (mine >= 0) and when(d) < mineWhen - (1.0 - PURSUIT_OWNER_MARGIN)]
+              if (side(d) >= 0) == (mine >= 0) and when(d) < mineWhen - PURSUIT_OWNER_MARGIN_SECONDS]
     if not rivals:
         return p                                  # the lane is his; take the direct line
     far = [d for d in others if (side(d) >= 0) != (mine >= 0)]
@@ -1281,8 +1319,8 @@ class PursueBall(Objective):
         mx, my = mark.x, mark.y
         p = interceptSpot(a, mark)
         if p is None:
-            p = (mx + mark.vxs * _field.ROUND_SECONDS * ANTICIPATION_FRACTION,
-                 my + mark.vys * _field.ROUND_SECONDS * ANTICIPATION_FRACTION)
+            p = (mx + mark.vxs * leadSeconds(a, field),
+                 my + mark.vys * leadSeconds(a, field))
         # ⚠️ HE DOES NOT RUN HIMSELF INTO THE BACKFIELD, and that is a coaching rule before
         # it is a model. A second-level defender flows to the ball and meets it AT the line;
         # crossing before the ball does is how a linebacker takes himself out of the play,
@@ -1449,8 +1487,8 @@ class LastLine(Objective):
         if (a.x - mx) <= self.trigger(a, field):
             p = interceptSpot(a, mark)
             if p is None:
-                p = (mx + mark.vxs * _field.ROUND_SECONDS * ANTICIPATION_FRACTION,
-                     my + mark.vys * _field.ROUND_SECONDS * ANTICIPATION_FRACTION)
+                p = (mx + mark.vxs * leadSeconds(a, field),
+                     my + mark.vys * leadSeconds(a, field))
             return p
         # Until then he mirrors the ball laterally and gives up no ground.
         return (self.holdAt(a, field), my)
@@ -1532,8 +1570,8 @@ class Contain(Objective):
             self.beaten = True
             p = interceptSpot(a, mark)
             if p is None:
-                p = (mx + mark.vxs * _field.ROUND_SECONDS * ANTICIPATION_FRACTION,
-                     my + mark.vys * _field.ROUND_SECONDS * ANTICIPATION_FRACTION)
+                p = (mx + mark.vxs * leadSeconds(a, field),
+                     my + mark.vys * leadSeconds(a, field))
             return p
         y = my + sgn * self.leverage
         y = max(-FIELD_HALF_WIDTH + 1.0, min(FIELD_HALF_WIDTH - 1.0, y))
@@ -2381,6 +2419,10 @@ class Picture:
         return self.field.elapsed
 
     @property
+    def sliceSeconds(self):
+        return self.field.sliceSeconds
+
+    @property
     def clock(self):
         return self.field.clock
 
@@ -2469,7 +2511,25 @@ MAN_CUSHION_YARDS = 1.5
 # ⚠️ It is also what lets AGILITY matter. At full anticipation the over-run dominated
 # everything and a 92-agility receiver beat a 74 corner by 1 yard more than an even
 # matchup; the recovery is where quickness shows.
-ANTICIPATION_FRACTION = 0.45
+#
+# ⚠️ THE LEAD IS HIS OWN REACTION TIME, AND `ANTICIPATION_FRACTION` IS DELETED (2026-09-22).
+# He re-decides every `a.reaction` seconds and runs at a stale point in between, so the honest
+# lead is where his man will be when he next looks: velocity x reaction. One constant had
+# been producing three leads -- 0.34s (x ROUND_SECONDS), 0.45s (a per-second velocity times a
+# bare fraction) and ~0.11s (a per-SLICE displacement, which also shrank with the step). This
+# is one rule, in seconds, and it makes anticipation an attribute: a sharp reader commits
+# tighter than a slow one. It keeps the hedge -- 0.20-0.45s is well short of a full lead.
+#
+# ⚠️ BUT NEVER SHORTER THAN THE STEP. A decision holds until his NEXT one, which is his reaction
+# time or the next slice, whichever is later. The front re-decides every slice (reaction 0, the
+# owner's no-delay ruling), so reaction alone gave a down lineman NO lead at all: he chased the
+# carrier's current spot, and measured on real rosters that made line blocking irrelevant to the
+# run game -- ypc 5.84 / 5.59 / 5.60 behind a 60 / 80 / 100 line.
+
+
+def leadSeconds(a, field) -> float:
+    """How far ahead he leads a moving man: until he next decides."""
+    return max(float(getattr(a, 'reaction', 0.0)), float(getattr(field, 'sliceSeconds', 0.0)))
 
 
 ROUTE_BACK_YARDS = 4.0           # how far a comeback works back toward the passer
@@ -5216,8 +5276,8 @@ class LeadBlock(Objective):
         # already anticipates for exactly this reason; a blocker needs it more, because he
         # has to get THERE rather than merely near.
         dx, dy = at(d.slot)
-        dx += d.vx * ANTICIPATION_FRACTION
-        dy += d.vy * ANTICIPATION_FRACTION
+        dx += d.vxs * leadSeconds(a, field)
+        dy += d.vys * leadSeconds(a, field)
         # ⚠️ HE GETS BETWEEN HIS MAN AND THE BALL. Aiming a body PAST him and away from the
         # hole is a DRIVE aim, and it only works on a man who is coming at the hole: on a sweep
         # the corner runs downhill INSIDE while this sent the receiver outside and four yards
@@ -6417,6 +6477,7 @@ class FieldState:
         self.rng = rng
         self.los = float(lineOfScrimmage)
         self.tick = 0
+        self.sliceSeconds = _field.ROUND_SECONDS / MOVEMENT_SUBSTEPS
         # (blockerSlot, rusherSlot) -> seconds this blocker is still recovering from being beaten
         self._beaten: Dict[Tuple[str, str], float] = {}
         self._pictures: Dict[str, 'Picture'] = {}
@@ -6868,6 +6929,7 @@ class FieldState:
 
     def _advanceOnce(self, targets, fractions, slice_, onStep):
         """One slice: DECIDE from what each man can see, DO, then REACT to what happened."""
+        self.sliceSeconds = _field.ROUND_SECONDS * max(1e-6, slice_)
         # ⚠️ EVERY TARGET IS READ OFF A FROZEN SNAPSHOT, then everyone moves. Mutating in
         # place inside the loop means an actor late in the dict chases where his man ENDED
         # UP this tick rather than where he was — he reads the future. Measured directly on
@@ -7692,7 +7754,7 @@ class FieldState:
             # a stationary receiver and he sailed straight by; the old "late read" happened to
             # drag him back, so the bug lived behind it and surfaced the moment reaction became
             # a decision clock. Anticipate what he is ACTUALLY doing.
-            wantX = mx + mark.vxs * ANTICIPATION_FRACTION + MAN_CUSHION_YARDS
+            wantX = mx + mark.vxs * leadSeconds(a, self) + MAN_CUSHION_YARDS
             # ⚠️ HOLD DEPTH ONLY WHILE HIS MAN IS RUNNING AWAY. "Never surrender depth" is
             # correct against a vertical release and exactly wrong against a comeback: the
             # receiver reverses and the defender, forbidden from following, stands there.
@@ -7700,8 +7762,8 @@ class FieldState:
             # identical numbers across a 96-v-70 mismatch, which is the tell that a rule and
             # not a matchup was deciding it.
             if mark.vx < -0.05:
-                return (wantX, my + mark.vys * ANTICIPATION_FRACTION)
-            return (max(a.x, wantX), my + mark.vys * ANTICIPATION_FRACTION)
+                return (wantX, my + mark.vys * leadSeconds(a, self))
+            return (max(a.x, wantX), my + mark.vys * leadSeconds(a, self))
         if a.hasBall and a.side == OFFENSE:
             return (GOAL_LINE, a.y)          # a carrier runs for the line
         return None

@@ -179,22 +179,6 @@ ANTICIPATION_PULL_MIN = 0.50     # ...and the bounds, so a miss stays a throw
 ANTICIPATION_PULL_MAX = 1.35
 
 DEFAULT_THROW_BAR = 46.572
-# ⚠️ THE QUARTERBACK WORKS A PROGRESSION, HE DOES NOT SURVEY THE FIELD. Reading every
-# receiver and throwing to the most open one is the maximum of N draws, and the maximum of
-# three is open almost always -- which is why the model threw long or deep on 29.8% of
-# attempts against the production engine's 10.5%, on a playbook whose route slots are
-# 39.7% long-or-deep. A downfield route is the one most likely to come open, so scanning
-# selects for depth. Measured, that alone carried the air on completions to 10.6 yards
-# against a real ~6.5, and it is why `PASS_DEPTH_MEANS` -- calibrated against production's
-# own tier mix -- does not transfer: the constants are a fit to a distribution this model
-# does not reproduce.
-#
-# ⚠️ AND THE ENGINE ALREADY AUTHORS THE READ ORDER. `PASS_PROGRESSIONS` names it per
-# concept and reaches this model as `concept['order']`; the model was consuming only its
-# LENGTH, as `patience`. Two parts of the build describing the same fact, one of them
-# discarding it.
-SQUEEZE_FROM_YARDS = 20.0      # where the field starts to compress coverage
-SQUEEZE_AT_GOAL = 0.62         # separation left at the goal line, against midfield
 # ⚠️ RE-CENTRED FOR THE NEW CONTACT RATE, and it has to be. Once blocked defenders can
 # tackle at all and traffic slows the carrier, a carry meets far more contact than it used
 # to, so the same per-contact break chance produces a much lower mean: ypc fell 4.37 -> 2.66
@@ -446,148 +430,6 @@ class PlayState:
         return jobs
 
 
-def _fieldSqueeze(state):
-    """How much the shrinking field tightens coverage.
-
-    ⚠️ THE RED ZONE IS NOT MIDFIELD WITH A CLOSER GOAL LINE. A defense inside the twenty
-    does not have to respect a route it has no room to run, so it squeezes -- which is the
-    whole reason red-zone completion rates fall while everything else improves. The model
-    had no such term: `manSeparation` is a ladder that never hears where the ball is, so
-    coverage at the opponent's eight was identical to coverage at your own thirty, and every
-    long red-zone completion truncated at the goal line into a touchdown.
-
-    ⚠️ MEASURED, THAT IS THE ENTIRE SCORING EXCESS AND THE ONLY BOX-SCORE LINE OUT OF PLACE.
-    Against the legacy resolver on the same league the initiative model is closer to real
-    football on attempts, completions, plays, first downs, third-down attempts,
-    interceptions and turnovers -- and passing touchdowns read 2.56 a team-game against
-    legacy's 0.82 and a real 1.60. Yards per point 16.1 against 19.2.
-
-    ⚠️ AND IT IS NOT A REPAIR FOR THE GOAL-LINE TRUNCATION, which is correct: a gain that
-    reaches the end zone IS a touchdown. What was wrong is how often a receiver was that
-    open that close in.
-    """
-    space = _fs.GOAL_LINE - state.los
-    if space >= SQUEEZE_FROM_YARDS:
-        return 1.0
-    t = max(0.0, space) / SQUEEZE_FROM_YARDS
-    return SQUEEZE_AT_GOAL + (1.0 - SQUEEZE_AT_GOAL) * t
-
-
-def _zoneClaims(state):
-    """Pair every zone defender with at most ONE receiver, for this beat.
-
-    ⚠️ A DEFENDER COVERS ONE MAN AT A TIME, and asking each receiver for his nearest zone
-    independently does not say that -- it lets a single well-placed defender cover all four
-    receivers at once, which is four defenders doing sixteen defenders' work. Measured, zone
-    completed about 33% and the league fell to 54.5% on 3.5 interceptions a game, and moving
-    the zone landmarks around did not shift it a point because placement was never the
-    problem. This is the same global-pairing lesson the offensive line already paid for:
-    greedy per-actor choice leaves somebody unblocked, or in this case covers somebody
-    twice.
-
-    ⚠️ THE RECEIVER NOBODY CLAIMED IS OPEN, and that is what a zone hole IS. Four underneath
-    defenders cannot account for four receivers and the whole field; the man in the soft
-    spot is the one the coverage gave up on.
-    """
-    tick = state.field.tick
-    if getattr(state, '_zoneTick', None) == tick:
-        return state._zoneClaimCache
-    pairs = []
-    for slot, a in state.field.actors.items():
-        job = getattr(a, 'assignment', None)
-        if not isinstance(job, _fs.Zone):
-            continue
-        for r in state.receivers:
-            pos = state.field.get(r['slot'])
-            if pos is None:
-                continue
-            pairs.append((_cov.zoneSeparation((pos.x, pos.y), job.landmark, job.radius),
-                          slot, r['slot']))
-    pairs.sort(key=lambda t: t[0])
-    claims, takenD, takenR = {}, set(), set()
-    for sep, d, rslot in pairs:
-        if d in takenD or rslot in takenR:
-            continue
-        claims[rslot] = (sep, d)
-        takenD.add(d)
-        takenR.add(rslot)
-    state._zoneTick = tick
-    state._zoneClaimCache = claims
-    return claims
-
-
-def _zoneOpenness(state, receiver):
-    """How open a receiver is against an area, measured on the field.
-
-    ⚠️ THE RECEIVER'S QUICKNESS BUYS HIM NOTHING HERE. Man separation is a contest he can
-    win; a zone is a place, so what decides it is WHERE HE IS -- which is why this cannot be
-    expressed as a technique on the man ladder, and why standing in for zone with `OFF`
-    coverage ran completions to 71%.
-    """
-    if state.field.get(receiver['slot']) is None:
-        return None
-    claim = _zoneClaims(state).get(receiver['slot'])
-    if claim is None:
-        return 90.0                                       # nobody in the league has him
-    sep, _who = claim
-    # ⚠️ MATCH CONVERTS. Once he is INSIDE the area the defender plays him as a man, which
-    # is the one thing separating match from spot-drop zone -- so a receiver who settles in
-    # a zone stops being open just because he ran there.
-    if state.coverageCall == 'match' and sep <= 0.0:
-        return None                                       # fall through to the man ladder
-    d = state.defenders.get(receiver['slot'], {})
-    air = _routes.tierYards(_routes.routeSpec(receiver['route'])['tier'])
-    sep = _cov.separationAtCatch(sep, air, defenderClosing=d.get('closing', 1.0))
-    return _cov.opennessFrom(sep * _fieldSqueeze(state))
-
-
-def _resolveCoverage(state, receiver, checkpoint):
-    """Where this receiver is and how open, from geometry alone."""
-    d = state.defenders.get(receiver['slot'])
-    if d is None:
-        # ⚠️ THE FIELD KNOWS WHO IS COVERING HIM, AND IT OUTRANKS A MISSING ENTRY. A
-        # receiver absent from `defense['coverage']` used to read as wide open at 90 —
-        # which is right when nobody is on him and catastrophic when somebody is. Measured
-        # on a checkdown: the field had the linebacker in man on the back while the
-        # coverage model called him uncovered, so he caught it 7.5 yards clear and that one
-        # route averaged 29.8 yards after the catch against 2.0 for the identical route run
-        # by a tight end. Two models disagreeing about the same assignment, for the third
-        # time in this build.
-        covering = _COVER_BY_RECEIVER.get(receiver['slot'])
-        actor = state.field.get(covering) if covering else None
-        if actor is None or actor.assignment != receiver['slot']:
-            return 90.0                                   # genuinely uncovered
-        # ⚠️ A FLOOR, NOT A SUBSTITUTE. Callers should pass real coverage attributes; this
-        # only stops a missing entry reading as nobody there. Deliberately league-average,
-        # so a caller who forgets gets an ordinary defender rather than a good or bad one.
-        d = {'coverage': 78.0, 'physicality': 78.0, 'speed': actor.speed,
-             'instinct': 78.0, 'technique': _cov.PRESS, 'readChance': 0.35, 'closing': 1.0}
-        state.defenders[receiver['slot']] = d
-    if state.zoneCall:
-        o = _zoneOpenness(state, receiver)
-        if o is not None:
-            return o
-    # ⚠️ THE JAM IS RESOLVED ONCE, ON THE FIRST ROUND, and it is the receiver's release —
-    # not something re-rolled every beat.
-    if not receiver['jamResolved']:
-        lost, pen = _cov.resolveJam(d.get('physicality', 78), receiver.get('physicality', 78),
-                                    d.get('technique', _cov.PRESS), state.rng)
-        receiver['jamRoundsLost'] = lost
-        receiver['cushionPenalty'] = pen
-        receiver['jamResolved'] = True
-    sep = _cov.manSeparation(
-        receiver['route'], checkpoint + receiver['jamRoundsLost'],
-        receiver.get('quickness', 80), d.get('coverage', 80),
-        technique=d.get('technique', _cov.PRESS),
-        jamRoundsLost=receiver['jamRoundsLost'],
-        cushionPenalty=receiver['cushionPenalty'],
-        readsTheBreak=state.rng.random() < d.get('readChance', 0.35))
-    air = _routes.tierYards(_routes.routeSpec(receiver['route'])['tier'])
-    sep = _cov.separationAtCatch(sep, air, defenderClosing=d.get('closing', 1.0))
-    return _cov.opennessFrom(sep * _fieldSqueeze(state))
-
-
-
 # ⚠️ THE RUN'S OWN CONTACT MODEL LIVED HERE AND IS GONE. `_runContact`, `_closestApproach`,
 # `_carrierAttrs` and `_defenderMeta` were the line phase's half of a play that finished
 # somewhere else, and with `field_state.contestCarrier` owning the carry from the snap there
@@ -807,8 +649,10 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
         # economy's own rule and `FieldState.advance` states it: movement is free and
         # simultaneous, only actions interleave. Ticking it inside the action loop would
         # let whoever acts first also move first.
-        st.field.advance(targets={r['slot']: t for r in st.receivers
-                                  for t in [_routeTarget(st.field, r, rnd)] if t})
+        # ⚠️ NO TARGETS PASSED IN. This used to override every receiver with the round-paced
+        # `_routeTarget`, so on a pass play nobody ran his own `RunRoute` -- speed on the stem,
+        # which that objective exists to express, never reached the field.
+        st.field.advance()
         if observer is not None:
             observer(st, f'round {rnd}')
         readCheckpoint = max(1, rnd - dropRounds)
@@ -1106,12 +950,8 @@ def _fieldOpenness(state, slot):
     r = fld.get(slot) if fld is not None else None
     if r is None:
         return None
-    best = None
-    for d in fld.side(_fs.DEFENSE):
-        g = _math.hypot(d.x - r.x, d.y - r.y)
-        if best is None or g < best:
-            best = g
-    return None if best is None else _cov.opennessFrom(best)
+    gaps = [_math.hypot(d.x - r.x, d.y - r.y) for d in fld.side(_fs.DEFENSE)]
+    return _cov.opennessFrom(min(gaps)) if gaps else _cov.OPENNESS_MAX   # nobody at all: wide open
 
 
 def _windowHeTakes(state):
@@ -1142,15 +982,12 @@ def _read(state, concept, readCheckpoint):
     and the ones ahead of him are the ones he has not seen yet. Restricting him to the
     single current read makes a late throw a coin flip on one man.
     """
-    order = [s for s in (concept.get('order') or ()) if s]
-    if not order:
-        best, bestOpen, bestSeen = None, -1.0, -1e9
-        for r in state.receivers:
-            o = _resolveCoverage(state, r, readCheckpoint)
-            seen = _seenOpenness(state, o)
-            if seen > bestSeen:
-                best, bestOpen, bestSeen = r, o, seen
-        return best, bestOpen, bestSeen
+    # ⚠️ EVERY PLAY HAS A PROGRESSION. A concept with no authored order used to fall back to
+    # scanning every receiver through the abstract separation model (`_resolveCoverage`), so
+    # the fixture and `realroster_check` -- neither passes an order -- measured the pass read
+    # on the old model rather than the field. The receivers in the order they are listed ARE
+    # an order.
+    order = [s for s in (concept.get('order') or ()) if s] or [r['slot'] for r in state.receivers]
 
     bySlot = {r['slot']: r for r in state.receivers}
     # ⚠️ A slot the progression never names is still a live receiver -- the back leaking
@@ -1166,8 +1003,6 @@ def _read(state, concept, readCheckpoint):
     at = min(max(0, readCheckpoint - 1), len(chain) - 1)
     r = chain[at]
     o = _fieldOpenness(state, r['slot'])
-    if o is None:
-        o = _resolveCoverage(state, r, readCheckpoint)
     # ⚠️ AND HE ANSWERS ON WHAT HE SEES. `_seenOpenness` existed, was vision-scaled, and was
     # called ZERO times on the live path -- both of its call sites sat in branches
     # production never reaches, so no quarterback in the league had vision at all.
@@ -1241,23 +1076,14 @@ def _resolveThrow(state, receiver, openness, rng):
     # ⚠️ THE LEAD IS WHERE HIS ROUTE TAKES HIM, NOT A STRAIGHT LINE FROM HIS VELOCITY. A
     # linear extrapolation throws to where he would be if he kept going the way he is pointed,
     # and a route CURVES -- so the ball landed where he was not and completions fell to 7.4%.
-    flightRounds = max(1, int(round(secs / _field.ROUND_SECONDS)))
-    lead = _routeTarget(fld, receiver, state.round + flightRounds)
+    lead = _projectedCatch(fld, rcv, secs)
     if lead is None:
         lead = ((rcv.x + rcv.vxs * secs) if rcv is not None else fld.los + air,
                 (rcv.y + rcv.vys * secs) if rcv is not None else 0.0)
-    # ⚠️ A ROUTE TARGET IS AN AIMING POINT, NOT A POSITION. Routes aim THROUGH their break --
-    # `CarryTheBall` documents the same trap -- so throwing to the route's target puts the ball
-    # well past where the man will actually be: measured, completions fell to 4.0%. The lead is
-    # clamped to how far he can genuinely travel in the flight, which is what leading a
-    # receiver means: a spot he can get to.
+    # The projection is a POSITION he can reach in the flight, not an aiming point past his
+    # break -- the round-paced target it replaced had to be clamped to his reach for that reason.
     aimX, aimY = lead
     if rcv is not None:
-        reach = _field.yardsPerSecond(rcv.speed) * secs
-        dx, dy = aimX - rcv.x, aimY - rcv.y
-        n = _math.hypot(dx, dy)
-        if n > reach and n > 1e-6:
-            aimX, aimY = rcv.x + dx / n * reach, rcv.y + dy / n * reach
         # ⚠️ `accuracy` IS ANTICIPATION, NOT A SCATTER CIRCLE (owner, 2026-09-06: *"arm
         # strength and accuracy mean something. how hard to throw it, and where to throw it
         # at -- anticipation of the receiver's route"*). It used to be a coin that either left
@@ -1299,16 +1125,10 @@ def _resolveThrow(state, receiver, openness, rng):
             # not throwing over himself, and the receiver is who the ball is FOR.
             secs = _fs.chooseFlight(passer, frm, (aimX, aimY), rcv,
                                     field=fld, skip=('qb', receiver['slot']))
-            reFlight = max(1, int(round(secs / _field.ROUND_SECONDS)))
-            reLead = _routeTarget(fld, receiver, state.round + reFlight)
+            reLead = _projectedCatch(fld, rcv, secs)
             if reLead is None:
                 break
             rx, ry = reLead
-            span = _field.yardsPerSecond(rcv.speed) * secs
-            dx2, dy2 = rx - rcv.x, ry - rcv.y
-            n2 = _math.hypot(dx2, dy2)
-            if n2 > span and n2 > 1e-6:
-                rx, ry = rcv.x + dx2 / n2 * span, rcv.y + dy2 / n2 * span
             aimX, aimY = rcv.x + (rx - rcv.x) * pull, rcv.y + (ry - rcv.y) * pull
     fld.throw('qb', receiver['slot'],
               (aimX + miss * _math.cos(ang), aimY + miss * _math.sin(ang)), secs, z=ballZ)
@@ -1317,9 +1137,7 @@ def _resolveThrow(state, receiver, openness, rng):
     while fld.ball is not None and fld.ball.seconds > 0 and guard < 20:
         guard += 1
         state.round += 1
-        flightTargets = {r['slot']: t for r in state.receivers
-                         if r['slot'] != receiver['slot']
-                         for t in [_routeTarget(state.field, r, state.round)] if t}
+
         # ⚠️ HE TRACKS THE BALL, AND PREDICTING WHERE HE WILL BE INSTEAD DOES NOT WORK.
         # Two aim points were measured against where he actually ended up -- the route's own
         # target at the arrival round, and a straight extrapolation of his velocity -- and BOTH
@@ -1331,7 +1149,7 @@ def _resolveThrow(state, receiver, openness, rng):
         # phase, the same shape `CoverMan` already had -- a target pushed in from the caller
         # would be the corner's and the receiver's identical behaviour built twice, and it
         # would give the feed no `intent` to narrate.
-        fld.advance(targets=flightTargets)
+        fld.advance()
         obs = getattr(state, '_observer', None)
         if obs is not None:
             state.ballFlight = max(0.0, 1.0 - fld.ball.seconds / max(1e-6, secs))
@@ -1446,60 +1264,18 @@ ZONE_RADIUS = 6.0
 
 _COVER_BY_RECEIVER = {'wr1': 'cb1', 'wr2': 'cb2', 'te': 'de', 'rb': 'lb'}
 
-# Which way a break carries a receiver laterally, as a share of a stride. 'straight' and
-# 'back' are zero here because they are DEPTH decisions, which the x term already carries.
-_BREAK_LATERAL = {'out': 1.0, 'in': -1.0, 'across': -1.4, 'back': 0.0, 'straight': 0.0}
-# How far the cut carries him sideways, once. A break is a change of direction, not a
-# sustained drift, so this is a distance and not a per-tick rate.
-_BREAK_YARDS = 4.0
-# How much of his speed still goes DOWNFIELD after the cut. A go route is unaffected by its
-# break and keeps running; a comeback is coming back and gains no depth at all.
-_POST_BREAK_CARRY = {'straight': 1.0, 'in': 0.45, 'out': 0.30, 'across': 0.30, 'back': 0.0}
+def _projectedCatch(field, rcv, secs):
+    """Where the passer expects the receiver to be when a ball of `secs` flight arrives.
 
-
-def _routeTarget(field, receiver, rnd):
-    """Where this receiver is trying to be, in the field's frame.
-
-    ⚠️ A RECEIVER WITH NO TARGET STANDS STILL, AND A STATIC RECEIVER FREEZES THE WHOLE
-    FIELD. `FieldState._defaultTarget` returns None for an actor with no assignment and no
-    ball, so aligning a field and ticking it moves nobody: measured, all five defenders sat
-    on their snap coordinates through six rounds. That is worse than the `rng.gauss` scatter
-    it replaced, because the help ends up ACCIDENTALLY IN FRONT of a deep catch — which is
-    how an open receiver started gaining less than a covered one.
-
-    ⚠️ Depth comes from the route's own tier, not from the tick count: `TIER_YARDS` is what
-    the rest of the model already means by how far a route goes, and deriving it from speed
-    here would let two models disagree about the same route.
+    His own route, walked forward (`RunRoute.project`) -- or, for a man not running one, his
+    current velocity carried on.
     """
-    spec = _routes.ROUTE_TREE.get(receiver.get('route') or '', None)
-    a = field.get(receiver['slot'])
-    if a is None:
+    if rcv is None:
         return None
-    if spec is None:
-        return (field.los + _routes.DEFAULT_TIER_YARDS, a.y)
-    depth = _routes.tierYards(spec['tier'])
-    breaksAt = max(1, int(spec.get('breaksAt', 2)))
-    # Before the break he is selling depth, straight up the field on his alignment.
-    if rnd < breaksAt:
-        return (field.los + depth * (rnd / breaksAt), receiver.get('_stemY', a.y))
-
-    # ⚠️ THE BREAK IS ONE CUT, TAKEN FROM A FIXED POINT. Offsetting from the receiver's
-    # LIVE position re-cuts him every tick: the target is then always "one stride sideways
-    # from wherever you are", he never arrives, and he slides forever. Measured on a slant
-    # (breaksAt 1, stride 6.1 yards) he ran y=16 to y=-16 — clean across the formation, on
-    # a route that gains about three yards inside.
-    stemY = receiver.setdefault('_stemY', a.y)
-    lateral = _BREAK_LATERAL.get(spec.get('break'), 0.0)
-    breakY = stemY + lateral * _BREAK_YARDS
-
-    # ⚠️ AND HE KEEPS RUNNING AFTER IT. Pinning x at the route's depth parks him there,
-    # so a `go` stalls at 27 yards while the corner covering him runs past — the one
-    # matchup where the receiver is supposed to be pulling away. Past the break he carries
-    # on downfield at whatever the route's shape allows.
-    beyond = max(0, rnd - breaksAt)
-    carry = depth + beyond * _field.yardsPerSecond(a.speed) * _field.ROUND_SECONDS * _POST_BREAK_CARRY.get(
-        spec.get('break'), 0.35)
-    return (field.los + carry, breakY)
+    obj = _fs.liveObjective(rcv)
+    if isinstance(obj, _fs.RunRoute):
+        return obj.project(rcv, field, secs)
+    return (rcv.x + rcv.vxs * secs, rcv.y + rcv.vys * secs)
 
 
 import os as _os

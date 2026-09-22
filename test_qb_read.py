@@ -20,6 +20,7 @@ Run: .venv/bin/python test_qb_read.py
 """
 import sys, random
 sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import inspect
 import initiative as I
 
 fails = []
@@ -36,7 +37,7 @@ src = open(I.__file__).read()
 expect('`_fieldOpenness` exists and reads the field', 'def _fieldOpenness(state, slot)' in src)
 expect('the sequential branch consults it', 'o = _fieldOpenness(state, r' in src)
 expect('it goes through the SHARED scale, so nothing downstream is re-scaled',
-       '_cov.opennessFrom(best)' in src)
+       '_cov.opennessFrom(' in inspect.getsource(I._fieldOpenness))
 
 print("\n2. He decides on what he SEES; the throw resolves against what IS")
 expect('the read returns both', 'return r, o, _seenOpenness(state, o)' in src)

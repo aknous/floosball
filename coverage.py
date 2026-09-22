@@ -27,28 +27,8 @@ PRESS = 'press'      # contest the release. Win and his timing breaks; lose and 
 OFF = 'off'          # concede the quick throw, keep everything in front.
 ZONE = 'zone'        # an area, not a man — the held action.
 
-# Where a defender starts, in yards of cushion.
-PRESS_CUSHION = 1.0
-OFF_CUSHION = 6.0
-OFF_CUSHION_CLOSE_PER_ROUND = 0.35
-ZONE_BREAK_REACH = 2.6         # ground a zone defender covers breaking on the ball  # how fast an off corner eats his own head start
-
-# ⚠️ THE JAM'S CURRENCY IS TIME, NOT SPEED. A won jam does not slow the receiver — it costs
-# him a ROUND, so his break arrives late and the quarterback's progression reaches that read
-# before he does. That is how coverage actually works, and it is the unit the whole
-# initiative system already trades in, so it needs no velocity model.
-JAM_BASE = 0.45
 JAM_SWING = 0.014          # per point of (defender physicality - receiver's)
 JAM_MIN, JAM_MAX = 0.05, 0.85
-
-# ⚠️ AND LOSING THE JAM COSTS THE DEFENDER, or press is free and everyone presses. A beaten
-# press is a defender with no cushion and a receiver already past him.
-JAM_LOSS_CUSHION_PENALTY = 2.5
-
-# The mirror: how separation moves per round in man coverage.
-MIRROR_SWING = 0.055       # yards per point of (receiver quickness - defender coverage)
-BREAK_SEPARATION = 1.9     # yards a clean break buys, before the defender's read
-BREAK_READ_RECOVERY = 0.75 # ...of which a defender who reads it takes back
 
 # ── Openness from distance ──────────────────────────────────────────────────
 # ⚠️ CALIBRATED TO THE ENGINE'S OWN SCALE so this is a like-for-like swap: `openness` is a
@@ -63,125 +43,6 @@ def opennessFrom(separationYards: float) -> float:
     """Turn distance into the number the catch model already speaks."""
     o = OPENNESS_AT_ZERO + OPENNESS_PER_YARD * max(0.0, separationYards)
     return max(0.0, min(OPENNESS_MAX, o))
-
-
-def jamChance(defenderPhysicality: float, receiverPhysicality: float) -> float:
-    c = JAM_BASE + JAM_SWING * (float(defenderPhysicality) - float(receiverPhysicality))
-    return max(JAM_MIN, min(JAM_MAX, c))
-
-
-def resolveJam(defenderPhysicality, receiverPhysicality, technique, rng):
-    """Returns (roundsLost, cushionPenalty). Only press contests the release.
-
-    ⚠️ A ZONE DEFENDER DOES NOT JAM — he has an area, not a man — which is a third real
-    difference between the coverages rather than a fourth multiplier on top of
-    `routes.coverageEdge`.
-    """
-    if technique != PRESS:
-        return (0, 0.0)
-    if rng.random() < jamChance(defenderPhysicality, receiverPhysicality):
-        return (1, 0.0)                                   # his timing is broken
-    return (0, JAM_LOSS_CUSHION_PENALTY)                  # ...and now he is behind
-
-
-def manSeparation(route, checkpoint, receiverQuickness, defenderCoverage,
-                  technique=PRESS, jamRoundsLost=0, cushionPenalty=0.0,
-                  readsTheBreak=False):
-    """Yards between a receiver and the man covering him, at the top of `checkpoint`.
-
-    ⚠️ SEPARATION ACCUMULATES OVER ROUNDS, which is the whole point — it is not one roll at
-    the snap that later checkpoints merely reveal. A quicker receiver pulls away a little
-    every round, a better defender claws it back, and the BREAK is where most of it is won.
-    """
-    # ⚠️ AN OFF CORNER IS CLOSING THE CUSHION, NOT DONATING IT. The alignment is a head
-    # start measured at the SNAP, and it was being added to separation at every checkpoint
-    # as a flat term that never decayed -- so a corner who lined up six yards off was still
-    # six yards off when the ball arrived, on a three-yard slant. Measured in-engine once
-    # the press rate became realistic (26%, from a hardcoded 100%), completions ran to 71.0%
-    # against a real 65.0%: the old calibration was resting on half the league jamming.
-    # He closes toward press alignment as the route develops, and can never do better than
-    # a man who jammed at the line.
-    cushion = (PRESS_CUSHION if technique == PRESS else OFF_CUSHION) + cushionPenalty
-    live = max(0, checkpoint - jamRoundsLost)
-    if live <= 0:
-        return max(0.0, cushion - 0.5)                    # still fighting hands at the line
-
-    if technique != PRESS:
-        cushion = max(PRESS_CUSHION + cushionPenalty,
-                      cushion - OFF_CUSHION_CLOSE_PER_ROUND * live)
-    sep = cushion + MIRROR_SWING * (receiverQuickness - defenderCoverage) * live
-    peak = _routes.routeSpec(route)['breaksAt']
-    if live >= peak:
-        gained = BREAK_SEPARATION - (BREAK_READ_RECOVERY if readsTheBreak else 0.0)
-        sep += gained
-        # ⚠️ AND HE CLOSES IT BACK AFTER THE BREAK — the defender is still taking turns, so
-        # separation won at the break decays if the ball does not come out. This is where
-        # the depth gradient comes from: a deep route breaks LATE and there is less time
-        # left to be open in, while a slant breaks at once and the corner recovers.
-        sep -= 0.45 * (live - peak)
-    return max(0.0, sep)
-
-
-def zoneSeparation(receiverPos, zoneCenter, zoneRadius=6.0):
-    """A zone defender's separation is where the receiver is RELATIVE TO HIS AREA.
-
-    ⚠️ THE HELD ACTION, ENTIRELY. He does not cover a man — he waits, and reacts when
-    somebody enters. Deep in his zone he is on top of the throw; in the seam between zones
-    nobody is.
-
-    ⚠️ THE SCALE WAS NEVER MEASURED, because until zone coverage was wired this function
-    had NO CALLERS -- it was authored alongside `field_state.Zone` and left speculative. Live
-    on the 41% of snaps the engine calls as zone, the original 0.35 put a receiver standing
-    on a landmark under a yard from cover and one at the edge of the area under three, so
-    zone completed about 30% against man coverage's 70% and dragged the league to 53.6%.
-    Real zone concedes the underneath catch and rallies; it does not erase the throw.
-
-    ⚠️ IT IS A REAL DISTANCE, NOT A COMPRESSED ONE. Scaling by 0.80 inside the area and
-    capping the soft spot at 7.5 yards were both arbitrary squeezes of a measurement the
-    field already makes exactly, and they put zone separation at 1.35 yards against man
-    coverage's 3.3 -- so zone completed 46% against man's 69.5% and picked at 5.33%. Real
-    zone concedes MORE space underneath than man, not less: the defender is standing on a
-    spot, not attached to a receiver. What he gets back is the break on the ball, which is
-    what `ZONE_BREAK_REACH` is -- ground he covers once it is thrown, and the only reason a
-    receiver near a landmark is covered at all.
-    """
-    d = _field.distance(receiverPos, zoneCenter)
-    return max(0.0, d - ZONE_BREAK_REACH)
-
-
-# ── The ball is in the air for rounds too ───────────────────────────────────
-# ⚠️ THIS IS WHERE THE DEPTH GRADIENT ACTUALLY COMES FROM, and leaving it out reproduced the
-# exact defect this module exists to fix. A first version measured openness at each route's
-# own break and came out FLAT — 88.4 / 88.3 / 87.0 / 87.9 across the four bands — because the
-# mirror is symmetric: a quicker receiver pulls away, a better defender claws back, and on
-# average neither wins. There is no systematic depth effect in coverage ALONE.
-#
-# The asymmetry is the FLIGHT. A deep ball hangs; a screen does not. The defender is still
-# taking turns while it is in the air, so a deep throw is contested by a defender who has had
-# time to arrive and a quick throw is not. That is a fact about distance and time, and it is
-# what `routes.SEPARATION_BY_TIER` was a hand-tuned stand-in for.
-BALL_YARDS_PER_SECOND = 19.0
-CLOSE_PER_FLIGHT_ROUND = 1.05      # yards a defender takes back while the ball travels
-
-
-def flightRounds(airYards: float) -> float:
-    return max(0.0, float(airYards)) / BALL_YARDS_PER_SECOND / _field.ROUND_SECONDS
-
-
-# ⚠️ CALIBRATED TO REAL SEPARATION AT THE CATCH, which is ~2.7 yards on average. The model
-# produced 4.05 and that single number was distorting everything downstream: 73% of catches
-# came with 4+ yards of space, and since a receiver 5 yards clear of a defender running the
-# same speed is never caught from behind, YAC came out at a mean of 22 against a real ~4.7.
-# The gradient was already right (2.25 yards contested against 34.5 wide open) -- the whole
-# distribution was simply shifted open.
-SEPARATION_SCALE = 0.65
-
-
-def separationAtCatch(separationAtThrow: float, airYards: float,
-                      defenderClosing: float = 1.0) -> float:
-    """What is left of his separation by the time the ball gets there."""
-    closed = CLOSE_PER_FLIGHT_ROUND * flightRounds(airYards) * max(0.0, defenderClosing)
-    return max(0.0, (separationAtThrow - closed) * SEPARATION_SCALE)
 
 
 # ── ⚠️ THE CLAIM THIS MODULE HAD TO EARN, AND WHAT IT MEASURED ───────────────
