@@ -2193,6 +2193,32 @@ def readError(viewer, target, at: float, hidden: float = 0.0) -> Tuple[float, fl
     return _errorDraw(viewer, target, at, size, salt='p')
 
 
+_SLOT_IDS: Dict[str, int] = {}
+
+
+def _slotId(name: str) -> int:
+    """A stable integer for a slot or salt -- crc32, cached, so it is the same in every process."""
+    got = _SLOT_IDS.get(name)
+    if got is None:
+        got = _SLOT_IDS[name] = _crc32(name.encode())
+    return got
+
+
+def _mixSeed(*parts: int) -> int:
+    """Fold integers into one well-mixed 64-bit value (splitmix64's finaliser, applied per part).
+
+    ⚠️ DETERMINISTIC ACROSS PROCESSES, like the crc32 of a formatted string it replaces -- and
+    about five times cheaper. The string version was the single most expensive function in the
+    engine: 4.7M draws per 600 plays, each formatting eight numbers.
+    """
+    h = 0x9E3779B97F4A7C15
+    for p in parts:
+        h = (h ^ (p & 0xFFFFFFFFFFFFFFFF)) * 0xBF58476D1CE4E5B9 & 0xFFFFFFFFFFFFFFFF
+        h = (h ^ (h >> 27)) * 0x94D049BB133111EB & 0xFFFFFFFFFFFFFFFF
+        h ^= h >> 31
+    return h
+
+
 def _errorDraw(viewer, target, at: float, size: float, salt: str):
     """One deterministic wrong vector, of this magnitude, for this pair at this moment.
 
@@ -2201,9 +2227,9 @@ def _errorDraw(viewer, target, at: float, size: float, salt: str):
     would tie a defender's velocity error to his position error in direction AND make the two
     cancel or compound together for the whole play.
     """
-    seed = (f'{salt}|{viewer.slot}|{target.slot}|{at:.3f}'
-            f'|{viewer.x:.1f},{viewer.y:.1f}|{target.x:.1f},{target.y:.1f}').encode()
-    h = _crc32(seed)
+    h = _mixSeed(_slotId(salt), _slotId(viewer.slot), _slotId(target.slot),
+                 int(round(at * 1000.0)), int(round(viewer.x * 10.0)), int(round(viewer.y * 10.0)),
+                 int(round(target.x * 10.0)), int(round(target.y * 10.0)))
     ang = (h % 3600) / 3600.0 * 6.28318530718
     mag = ((h >> 12) % 1000) / 1000.0 * size
     return (_m.cos(ang) * mag, _m.sin(ang) * mag)
@@ -2251,7 +2277,8 @@ def glimpses(viewer, target, at: float, hidden: float) -> bool:
     return (_crc32(seed) % 1000) / 1000.0 >= covered
 
 
-def readMotionError(viewer, target, at: float, hidden: float = 0.0) -> Tuple[float, float]:
+def readMotionError(viewer, target, at: float, hidden: float = 0.0,
+                    positionError: Optional[Tuple[float, float]] = None) -> Tuple[float, float]:
     """How wrong this man is about where that man is GOING, in yards per second.
 
     ⚠️ §1 ASKS FOR A PICTURE THAT IS "WRONG ABOUT POSITION AND VELOCITY" AND ONLY POSITION WAS
@@ -2270,8 +2297,13 @@ def readMotionError(viewer, target, at: float, hidden: float = 0.0) -> Tuple[flo
     """
     if not PICTURE_ERROR_ENABLED:
         return (0.0, 0.0)
-    ex, ey = readError(viewer, target, at, hidden)
-    look = max(1e-3, float(getattr(viewer, 'reaction', 0.325)))
+    ex, ey = positionError if positionError is not None else readError(viewer, target, at, hidden)
+    # ⚠️ HOW OFTEN HE LOOKS IS HIS INSTINCT, NOT HIS `reaction` FIELD. The front's `reaction` is
+    # zeroed by the owner's no-delay ruling -- a rule about getting OFF THE BALL -- and dividing by
+    # it (floored at a millisecond) handed every down lineman a velocity read wrong by a median
+    # 50 yards a SECOND (p90 180) while everyone else was wrong by 0.2. Perception comes from the
+    # same instinct curve for everybody; only when a lineman MOVES is exempt from it.
+    look = reactionOf(float(getattr(viewer, 'instinct', 80.0)))
     return _errorDraw(viewer, target, at, _m.hypot(ex, ey) / look, salt='v')
 
 
@@ -2319,32 +2351,52 @@ class Picture:
     bought nothing.
     """
 
-    __slots__ = ('field', 'viewer', 'at', '_seen')
+    __slots__ = ('field', 'viewer', 'at', '_seen', '_all')
+
+    _UNSEEN = object()
 
     def __init__(self, field, viewer):
         self.field = field
         self.viewer = viewer
         self.at = field.clock
-        # ⚠️ ONE MOMENT, NOT A MIX. Looking men up lazily meant a picture HELD between decisions
-        # served frozen data for anybody already looked at and FRESH data for anybody asked
-        # about later -- the same player believing two different instants at once. He looks
-        # once, and what he has is what he saw.
-        carrier = field.ballCarrier
-        self._seen: Dict[str, Optional[Seen]] = {}
-        for k, v in field.actors.items():
-            # ⚠️ THE BALL IS ALWAYS IN IT, traffic or not -- `canSee` gives the reason and it
-            # is the same one here: a man who has lost the carrier is not playing football.
-            if k == carrier or v is viewer:
-                self._seen[k] = self._look(v, 0.0)
-                continue
-            if not canSee(viewer, v):
-                continue
-            hid = hiddenBy(field, viewer, v)
+        # ⚠️ LAZY: a man is perceived the first time a decision asks about him, then held for
+        # the rest of this look. Building every man up front was half the engine's time, and a
+        # picture is rebuilt every time its owner re-decides -- the front does that every step.
+        # The answers are the same ones the eager build gave: perception is deterministic per
+        # (viewer, target, moment), so WHEN it is computed cannot change WHAT it is.
+        self._seen: Dict[str, object] = {}
+        self._all = False
+
+    def _perceive(self, k: str):
+        got = self._seen.get(k, None)
+        if got is not None:
+            return None if got is Picture._UNSEEN else got
+        v = self.field.actors.get(k)
+        if v is None:
+            return None
+        viewer = self.viewer
+        if k == self.field.ballCarrier or v is viewer:
+            out = self._look(v, 0.0)
+        elif not canSee(viewer, v):
+            out = None
+        else:
+            hid = hiddenBy(self.field, viewer, v)
             if SIGHT_OCCLUSION == '2':
                 if not glimpses(viewer, v, self.at, hid):
-                    continue
-                hid = 0.0          # visibility is the whole charge in this arm
-            self._seen[k] = self._look(v, hid)
+                    out = None
+                else:
+                    out = self._look(v, 0.0)       # visibility is the whole charge in this arm
+            else:
+                out = self._look(v, hid)
+        self._seen[k] = Picture._UNSEEN if out is None else out
+        return out
+
+    def _everyone(self):
+        if not self._all:
+            for k in self.field.actors:
+                self._perceive(k)
+            self._all = True
+        return [v for v in self._seen.values() if v is not Picture._UNSEEN]
 
     def _look(self, a, hid: float = 0.0) -> Seen:
         # ⚠️ HE IS NOT WRONG ABOUT HIMSELF. A man knows where his own feet are; putting error on
@@ -2356,7 +2408,8 @@ class Picture:
         ex, ey = (0.0, 0.0) if mine else readError(self.viewer, a, self.at, hid)
         # ⚠️ HE IS NOT WRONG ABOUT HIS OWN MOTION EITHER, for the same reason he is not wrong
         # about his own feet -- that would be vertigo, not perception.
-        dvx, dvy = (0.0, 0.0) if mine else readMotionError(self.viewer, a, self.at, hid)
+        dvx, dvy = (0.0, 0.0) if mine else readMotionError(self.viewer, a, self.at, hid,
+                                                            positionError=(ex, ey))
         return Seen(slot=a.slot, side=a.side, x=a.x + ex, y=a.y + ey,
                     vxs=a.vxs + dvx, vys=a.vys + dvy,
                     vx=a.vx, vy=a.vy,
@@ -2389,13 +2442,13 @@ class Picture:
         return real if seesThrough(self.viewer, a, self.at) else sold
 
     def get(self, slot: str) -> Optional[Seen]:
-        return self._seen.get(slot)
+        return self._perceive(slot)
 
     def side(self, which: str) -> List[Seen]:
-        return [s for s in self._seen.values() if s and s.side == which]
+        return [s for s in self._everyone() if s.side == which]
 
     def everyone(self) -> List[Seen]:
-        return [s for s in self._seen.values() if s]
+        return self._everyone()
 
     def carrier(self) -> Optional[Seen]:
         who = self.field.ballCarrier
@@ -2434,7 +2487,8 @@ class Picture:
         # ⚠️ ONLY WHO HE CAN SEE. Built from every slot on the field this handed back `None` for
         # anybody outside his view, so a caller iterating it met a man who was not there -- and
         # `.slot` on nothing is the crash that found it. His picture contains what is in it.
-        return dict(self._seen)
+        self._everyone()
+        return {k: v for k, v in self._seen.items() if v is not Picture._UNSEEN}
 
     def rating(self, slot: str, name: str, default: float = 80.0) -> float:
         """A number off the scouting report.
@@ -5637,6 +5691,7 @@ BODY_RADIUS = 0.5
 # position moved.
 ARM_REACH_MIN = 0.25             # yards of working reach at 60 -- arms bent, hands inside
 ARM_REACH_MAX = 0.50             # ...and at 100
+MAX_REACH_SQ = (2.0 * BODY_RADIUS + 2.0 * ARM_REACH_MAX) ** 2   # the furthest any contact reaches
 
 
 def armsOf(reach: float) -> float:
@@ -7084,8 +7139,14 @@ class FieldState:
                 if other is m:
                     continue
                 dx, dy = other.x - m.x, other.y - m.y
-                far = (dx * dx + dy * dy) ** 0.5
-                if far < 1e-9 or far > reachBetween(m, other):
+                d2 = dx * dx + dy * dy
+                # ⚠️ NOBODY REACHES FURTHER THAN TWO BODIES AND TWO FULL ARMS, so a pair beyond it
+                # is skipped before `reachBetween` is asked. Exact, not an approximation -- it was
+                # a third of the whole engine's time, checking every pair on the field every step.
+                if d2 > MAX_REACH_SQ or d2 < 1e-18:
+                    continue
+                far = d2 ** 0.5
+                if far > reachBetween(m, other):
                     continue
                 into = pressingInto(m, dx / far, dy / far)
                 if into > bestInto:
