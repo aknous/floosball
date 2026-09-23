@@ -5125,7 +5125,7 @@ CUTBACK_LANE_WIDTH = 5.0         # how wide a side is when he asks who is in it
 STEER_GAP_PULL = 0.55            # how much the called hole pulls, before he has cleared the line
 
 
-def steerCarrier(field, carrier, calledGapY=None):
+def steerCarrier(field, carrier, calledGapY=None, prefer=None):
     """The direction he actually runs: most downfield of the ways that are not shut.
 
     Returns a unit heading. ⚠️ `vision` scales HOW FAR AHEAD he reads, not how well he runs --
@@ -5212,6 +5212,22 @@ def steerCarrier(field, carrier, calledGapY=None):
     lo = min(b[2] for b in bins)
     hi = max(b[2] for b in bins)
     span = max(1e-6, hi - lo)
+    if prefer is not None:
+        # ⚠️ HE HOLDS HIS LANE WHILE IT IS OPEN (owner, 2026-09-23). Choosing the best of the
+        # bins at every decision re-weaved him every reaction time -- measured, his heading and
+        # his velocity were 10-30 degrees apart from the handoff on, and the acceleration went
+        # into turning: he reached the line at ~50% of top speed against a real ~70%. So the way
+        # he has chosen wins whenever it is not SHUT, judged by the same danger scale as every
+        # other way; only a shut lane sends him looking.
+        px, py = prefer
+        ex, ey = cx + px * mine, cy + py * mine
+        dP = 0.0
+        for tx, ty, reach in threats:
+            slack = reach - ((ex - tx) ** 2 + (ey - ty) ** 2) ** 0.5
+            dP = max(dP, 1.0 / (1.0 + _m.exp(-slack / STEER_DANGER_MARGIN)))
+        relP = 0.5 + ((dP - lo) / span - 0.5) * sight
+        if relP < STEER_DANGER_CUTOFF and abs(ey) <= FIELD_HALF_WIDTH - 1.0:
+            return prefer
     best, bestScore = None, -1e9
     safest, leastDanger = None, 1e9
     for ux, uy, danger, interest in bins:
@@ -5618,9 +5634,12 @@ class CarryTheBall(Objective):
             # ⚠️ HIS OWN PATIENCE WITH THE CALL. Following the play is discipline; knowing
             # when it is dead is instinct, and instinct is already in the counting because the
             # congestion comes out of HIS picture.
-            disc = max(0.0, min(1.0, (float(getattr(a, 'discipline', 80.0)) - 60.0) / 40.0))
-            self.gap = bestGap(field, self.gap, 1.0 + GAP_CHANGE_DISCIPLINE * disc)
+            self.gap = chooseLane(field, a, self.gap)
             self.committed = True
+        if not self.committed:
+            # ⚠️ HE PRESSES THE CALLED HOLE. Before the read he runs straight through his gap --
+            # that is what pressing is, and it is what brings him to the line at speed.
+            return (field.los + RUN_THROUGH_YARDS, GAPS.get(self.gap, a.y))
         # ⚠️ AIM THROUGH THE HOLE, NOT AT IT. A target ON the gap is a point he arrives at
         # and stops on -- `moveToward` zeroes his velocity there -- so the back pulled up in
         # the hole every carry and the line phase ended with him standing still. He runs
@@ -5643,8 +5662,18 @@ class CarryTheBall(Objective):
         # play off his hands there. With one model from the snap to the whistle he keeps
         # running at daylight ahead of HIMSELF, and the hole he is reading is simply the
         # next one.
-        ux, uy = steerCarrier(field, a, GAPS.get(self.gap))
+        ux, uy = steerCarrier(field, a, GAPS.get(self.gap), prefer=self._lane(a, field))
         return (a.x + ux * RUN_AIM_DEPTH, a.y + uy * RUN_AIM_DEPTH)
+
+    def _lane(self, a, field):
+        """The way he has chosen: at his lane until he is through the line, then straight on
+        the way he is going."""
+        if a.x < field.los + RUN_THROUGH_YARDS:
+            dx, dy = field.los + RUN_THROUGH_YARDS - a.x, GAPS.get(self.gap, a.y) - a.y
+        else:
+            dx, dy = a.vxs, a.vys
+        n = _m.hypot(dx, dy)
+        return (dx / n, dy / n) if n > 1e-6 else None
 
 
 def _isRunPlay(field) -> bool:
@@ -5682,6 +5711,39 @@ def gapCongestion(field, gapName) -> float:
 
 GAP_CHANGE_MARGIN = 0.25         # defenders of daylight a neighbour must be better by
 GAP_CHANGE_DISCIPLINE = 1.4      # how much a disciplined back raises that bar
+
+
+def chooseLane(field, carrier, called: str) -> str:
+    """The lane he takes at the read: his called gap, or a bounce to a freer one.
+
+    ⚠️ THE MIND DECIDES THE BOUNCE (owner, 2026-09-23: *"bouncing to a free lane if their
+    assigned gap is closed, gated by the runners mental attributes"*). Three attributes, three
+    jobs:
+      * DISCIPLINE sets the bar -- how much cleaner another lane must look before he leaves the
+        call (`GAP_CHANGE_MARGIN`, raised by `GAP_CHANGE_DISCIPLINE`, as `bestGap` had it).
+      * FLAIR (creativity + xFactor) sets how FAR he will go: a low-flair back slides one gap,
+        a high-flair one will bounce to the edge or take it all the way back (1-3 gaps).
+      * INSTINCT and VISION decide whether he is RIGHT, because the congestion he counts comes
+        out of his own picture -- a poor reader bounces into a closed lane.
+    ⚠️ EACH GAP FURTHER COSTS ANOTHER BAR OF DAYLIGHT. Getting there takes time the defense
+    uses, so a lane two gaps away has to be twice as much better as one next door. That is the
+    bar applied per gap travelled, not a second constant.
+    """
+    i = GAP_ORDER.index(called) if called in GAP_ORDER else 3
+    disc = max(0.0, min(1.0, (float(getattr(carrier, 'discipline', 80.0)) - 60.0) / 40.0))
+    bar = GAP_CHANGE_MARGIN * (1.0 + GAP_CHANGE_DISCIPLINE * disc)
+    reach = 1 + int(round(2.0 * flairOf(carrier)))
+    score = lambda g: (gapCongestion(field, g)
+                       - leadBlockBonus(field, carrier, GAPS.get(g, 0.0), 1.0))
+    base = score(called)
+    best, bestGain = called, 0.0
+    for j in range(max(0, i - reach), min(len(GAP_ORDER), i + reach + 1)):
+        if j == i:
+            continue
+        gain = base - score(GAP_ORDER[j]) - bar * abs(j - i)
+        if gain > bestGain:
+            best, bestGain = GAP_ORDER[j], gain
+    return best
 
 
 def bestGap(field, called, patience: float = 1.0, trust: float = 1.0):
