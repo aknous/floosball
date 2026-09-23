@@ -6032,7 +6032,10 @@ DEEP_HELP = ('s',)
 # every distance constant at once -- measured, it broke the pocket clock, man coverage, zone
 # discipline and the disrupt/arrival split simultaneously. This approaches the same answer
 # gradually, which is tunable.
-MOVEMENT_SUBSTEPS = 3
+# ⚠️ 0.0625s, SET BY MEASUREMENT (stage 4, owner 2026-09-22). `tools/step_invariance.py` showed
+# the run game, completion, throwaways and YAC converged by here and still moving at 0.25s, the
+# old default, where a reaction was quantised up to the next quarter second. ~73ms a pass play.
+MOVEMENT_SUBSTEPS = 12
 STEP_SECONDS = 0.75 / MOVEMENT_SUBSTEPS   # the physics step, in seconds
 
 ENGAGE_RADIUS = 1.2
