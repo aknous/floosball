@@ -1629,7 +1629,6 @@ class Actor:
     objective: Optional[object] = None       # an Objective; outranks `assignment`
     engagedWith: Optional[str] = None        # slot of whoever has him blocked/held
     engagedSeconds: float = 0.0              # how long this block has been held
-    blockRoll: float = 0.0                   # this engagement's own luck, drawn once
     # ⚠️ AN ACTOR CARRIED SPEED, AGILITY AND POWER AND NOTHING ELSE, which is why a run's
     # break-tackle contest was flair-blind and its defenders had no way to bring a man
     # down but their forty time. `creativity` and `xFactor` decide whether a carrier TRIES
@@ -4712,8 +4711,6 @@ GAPS = {
 }
 GAP_ORDER = ('D-left', 'C-left', 'B-left', 'B-right', 'C-right', 'D-right')
 GAP_WIDTH = 1.6                  # how close a defender has to be to be IN the gap
-DRIVE_YARDS_PER_SECOND = 0.463 / 0.75   # ground a winning run blocker takes (0.463 a 0.75s step)
-RUN_DRIVE_BIAS = 0.172              # the offence is the side coming off the ball on a run
 GAP_READ_SECONDS = 0.75          # how long the back reads the line after the mesh before he commits
 RUN_AIM_DEPTH = 12.0             # he runs THROUGH the hole, not to it
 MESH_DEPTH = 2.2                 # how far behind the line the handoff happens
@@ -4726,7 +4723,6 @@ MESH_DEPTH = 2.2                 # how far behind the line the handoff happens
 # reach the mesh before the quarterback does), and that constraint is a DEADLINE: it belongs in
 # `CarryTheBall.pace`, not in a multiplier applied after the fact. ⚠️ The fitter wanted 0.949 for
 # it -- essentially no loss -- against a 0.433 chosen by hand. That disagreement was the tell.
-BLOCK_PAIR_SHARE = 0.7           # how much of the push the blocker gives up too
 RUN_THROUGH_YARDS = 3.0          # past the line of scrimmage counts as through it
 
 # ⚠️ THE OFFENSE HAD ONE ALIGNMENT FOR EVERY PLAY IN FOOTBALL (owner, 2026-09-03: "maybe we
@@ -5016,14 +5012,12 @@ class RunBlock(Objective):
         # the snap he can: both men are at rest, so the normal force between them is near zero and
         # Coulomb friction (`mu x N`) has almost nothing to resist a lateral step with. That window
         # IS the first step, and it closes as soon as the contest loads up.
-        if not self.hasLeverage(a, dy):
             # ⚠️ THE SET IS A REPOSITION, NOT A PRESS, AND AIMING AT HIS MAN'S DEPTH MAKES IT ONE.
             # `dx` is where the defender will BE, so a target there points the blocker's drive
             # straight into him -- and while the defence is still reacting to the snap it is not
             # pressing back, so the blocker simply DRAGS his man sideways. Toward the gap side,
             # which is the hole. Measured, that took `[0,2)` to 65.4%. He slides across at his own
             # depth instead, so `pressingInto` reads him as going PAST rather than through.
-            return (a.x, dy + self.leverage(dy))
         # ⚠️ THE STRIKE: HE DRIVES HIS MAN OUT OF THE WAY (owner, 2026-09-11: *"a blockers intent
         # is to MOVE the person they are blocking, they want to move them out of the way"*). This
         # used to aim past the defender TOWARD THE CARRIER -- it drove his man AT the ball, which
@@ -5034,8 +5028,6 @@ class RunBlock(Objective):
         # 56% of ticks under the freeze and 33% once the defender could move"* -- so TARGETING was
         # being used to hold two men together because the physics could not. `resolveContact`
         # holds them now; measured with this aim restored, blocks hold **78%** of ticks.
-        away = 1.0 if dy >= self.gapY else -1.0
-        return (dx + DRIVE_YARDS_PER_SECOND * _field.ROUND_SECONDS, dy + away * GAP_WIDTH)
 
 
 
@@ -5914,6 +5906,25 @@ LINE_DEPTH = (2.0 * BODY_RADIUS + 2.0 * armsOf(NEUTRAL_RATING)
 FRONT_READ_EDGE = 0.5            # how far a read can move the call off a coin flip
 
 
+def techniqueY(gapName: str) -> float:
+    """Where the down lineman responsible for this gap lines up: SHADED, not in it.
+
+    ⚠️ A FRONT ALIGNS ON BLOCKERS' SHOULDERS BY TECHNIQUE, NOT IN THE HOLES (owner, 2026-09-23).
+    He sits on the OUTSIDE shoulder of the innermost blocker bordering his gap -- the 1-technique
+    on the centre, the 3 on the guard, the 5 on the tackle -- one body radius off that man's
+    centre, so his shoulder is on the blocker's shoulder. His gap is still his to fill; he attacks
+    it from there. Lining him up at the gap's centre put every down lineman IN a running lane at
+    the snap: measured, 1.6 blocked defenders stood in the back's lane when he reached the line,
+    on 86% of carries.
+    """
+    gy = GAPS[gapName]
+    sgn = 1.0 if gy >= 0.0 else -1.0
+    inside = [OFFENSE_ALIGNMENT[s][1] for s in ('ol1', 'ol2', 'ol3', 'ol4', 'ol5')
+              if OFFENSE_ALIGNMENT[s][1] * sgn >= 0.0 and abs(OFFENSE_ALIGNMENT[s][1]) < abs(gy)]
+    anchor = max(inside, key=abs) if inside else 0.0
+    return anchor + sgn * BODY_RADIUS
+
+
 def shiftedFront(sign: int) -> dict:
     """The four down linemen, each in a gap, slanted toward `sign`.
 
@@ -5932,7 +5943,7 @@ def shiftedFront(sign: int) -> dict:
     base alignment exactly, so a defence that does not slant is byte-identical to one that
     cannot.
     """
-    picks = [GAPS[g] for g in GAP_ORDER]
+    picks = [techniqueY(g) for g in GAP_ORDER]
     start = 2 if sign > 0 else (0 if sign < 0 else 1)
     return {f'dl{i + 1}': (LINE_DEPTH, y) for i, y in enumerate(picks[start:start + 4])}
 
@@ -6031,10 +6042,10 @@ DEFENSE_ALIGNMENT = {
     # counter is a BLOCKING SCHEME, which is the owner's own next item: five blockers against
     # four linemen leaves a spare, and `_pairTheLine` simply leaves him unpaired instead of
     # doubling or climbing.
-    'dl1': (LINE_DEPTH, GAPS['C-left']),
-    'dl2': (LINE_DEPTH, GAPS['B-left']),
-    'dl3': (LINE_DEPTH, GAPS['B-right']),
-    'dl4': (LINE_DEPTH, GAPS['C-right']),
+    'dl1': (LINE_DEPTH, techniqueY('C-left')),     # 3-technique
+    'dl2': (LINE_DEPTH, techniqueY('B-left')),     # 1-technique
+    'dl3': (LINE_DEPTH, techniqueY('B-right')),    # 1-technique
+    'dl4': (LINE_DEPTH, techniqueY('C-right')),    # 3-technique
     # ⚠️ THE FIFTH MAN COMES OFF THE BALL RATHER THAN BEING DELETED. He was added in 2026-09-08
     # to fix a man count (the offence fields ten and the defence fielded nine) and that count
     # still has to hold; he is simply not a lineman. `onTheLine` is computed from alignment
@@ -6221,7 +6232,6 @@ PENETRATION_DEPTH = 5.0
 # so this number IS the even-strength pressure clock: 40 put it at 3.75s and produced
 # pressure on 0% of dropbacks inside the ~3s a quarterback has. 33 lands the even matchup
 # at 3.00s, which is where real football sits.
-SHED_ADVANTAGE = 38.0            # rating points of edge that break a block outright
 # ⚠️ AND NO BLOCK HOLDS FOREVER. With a real line there are six blockers for six rushers,
 # so at even strength every rusher is held and the passer is NEVER touched — measured, not
 # one arm got home in ten ticks at any strength setting. Protection breaks down with time,
@@ -6259,7 +6269,6 @@ SHED_ADVANTAGE = 38.0            # rating points of edge that break a block outr
 # 7-15 yard band reaches **5.2% against a real 18%** — so the low ypc and the hollow middle
 # are SEPARATE problems, not one fact seen twice as this file previously claimed. Blocking
 # holds the mean; something else is missing from the shape.
-RUN_BLOCK_DECAY_PER_SECOND = 1.644   # rating points a held block gives up per second (1.233 a 0.75s step)
 # ⚠️ 11 BROKE EVERY BLOCK INSIDE THREE TICKS, so somebody was always free before the ball
 # came out and the passer was pressured on essentially every dropback — 98-100% at every
 # protection level, which made protection look inert when it was simply always losing.
@@ -6447,7 +6456,6 @@ if BLOCK_AS_IMPEDIMENT:
     # zeroed the sack rate once already in this project (6.18% -> 0.21%).
     # (the fitted `BLOCK_ENGAGED_DRAG` 7.036 / `BLOCK_ENGAGED_FLOOR` 0.072 went with the dials)
     DRAG_MAX = 0.249
-    SHED_ADVANTAGE = 37.372
     SHED_STRIDE = 0.729
 
 # Past this far off the ball a rusher is second level, and the line does not account for
@@ -6481,7 +6489,6 @@ BEATEN_TOLERANCE = 0.6
 # from 68 to 88. Real protection slips, stunts and blows assignments. The roll is per
 # engagement, drawn once when the block forms, so a pair does not shimmer between winning
 # and losing tick to tick.
-BLOCK_ROLL_SD = 9.0
 
 # ⚠️ THE SAFETY PLAYS DEEP HELP (owner, 2026-09-01), which is why he aligns twelve yards
 # off and why he must not be handed a man. He is the last line: a zone deep enough that
@@ -7044,7 +7051,7 @@ class FieldState:
         ⚠️ EVERY CONTEST FIRES EVERY STEP, AS A RATE OVER THE STEP. Shedding, the block clock and
         the drive are charged for the time that actually passed, so the step can shrink without
         the rates changing; events -- a block forming, a jam landing -- happen once, whenever
-        they happen. ⚠️ ORDER IS LOAD-BEARING: pair up, age the blocks, drive them, move. Pairing
+        they happen. ⚠️ ORDER IS LOAD-BEARING: pair up, age the blocks, move -- run blocks are moved by the contact law like every other contact. Pairing
         after the drive delays every block by a step -- measured once as the run's front not
         penetrating at all while the pass rush ran to a 25% sack rate.
         """
@@ -7052,7 +7059,6 @@ class FieldState:
         self._resolveJams()
         self._reformEngagements()
         self._resolveEngagements(dt)
-        self._driveTheBlocks(dt)
         self._advanceOnce(targets or {}, fractions or {}, dt / _field.ROUND_SECONDS, onStep)
         self._advanceClock(dt)
         self.tick += 1
@@ -7609,7 +7615,6 @@ class FieldState:
             if _field.distance(b.pos, near.pos) <= ENGAGE_RADIUS * 4.0:
                 b.engagedWith = near.slot
                 b.engagedSeconds = r.engagedSeconds = 0.0
-                b.blockRoll = r.blockRoll = self._blockRoll()
 
     def _engageLeadBlocks(self):
         """A climbing blocker takes hold of his man, tested AFTER everyone has moved.
@@ -7649,112 +7654,11 @@ class FieldState:
             if near <= ENGAGE_RADIUS * 2.0:
                 b.engagedWith, d.engagedWith = d.slot, b.slot
                 b.engagedSeconds = d.engagedSeconds = 0.0
-                b.blockRoll = d.blockRoll = self._blockRoll()
-
-    def _blockRoll(self) -> float:
-        """This engagement's luck, in rating points. Zero without an rng."""
-        return self.rng.gauss(0.0, BLOCK_ROLL_SD) if self.rng is not None else 0.0
 
     def _unit(self, fromPos, toPos):
         dx, dy = toPos[0] - fromPos[0], toPos[1] - fromPos[1]
         n = (dx * dx + dy * dy) ** 0.5
         return (dx / n, dy / n) if n > 1e-6 else None
-
-    def _towardBall(self, defender):
-        """Where a defender who has won his rep is going: at the ball."""
-        c = self.actors.get(self.ballCarrier) if self.ballCarrier else None
-        if c is None or c is defender:
-            return None
-        return self._unit(defender.pos, c.pos)
-
-    def _aimingPoint(self, blocker):
-        """Where a blocker who is winning is taking his man.
-
-        ⚠️ THIS IS `RunBlock.target` FINALLY BEING CONSULTED. It aims THROUGH the defender
-        and away from the gap, which is what a drive block is; it was computed on every
-        snap and never used, because an engaged actor is skipped by `advance`.
-        """
-        obj = getattr(blocker, 'objective', None)
-        if obj is None:
-            return None
-        try:
-            t = obj.target(blocker, self, lambda s: self.actors[s].pos)
-        except Exception:
-            return None
-        return self._unit(blocker.pos, t) if t else None
-
-    def _driveTheBlocks(self, dt: float):
-        """An engaged pair on a running play MOVES. The winner takes the loser with him.
-
-        ⚠️ AN ENGAGEMENT IS NOT A FREEZE ON A RUN, AND FREEZING IT MEANS NOBODY CAN LOSE.
-        `advance` holds an engaged pair where they met, which is exactly right for pass
-        protection -- the pocket gives through its own mechanism and a held block is a
-        stalemate by design. On a run it is fatal: measured over 300 carries, ZERO front
-        defenders ever came free and penetration was +1.00 yards on every single snap, so a
-        dominant line and a beaten one produced the identical hole and no carry could lose
-        yardage. Stuffs sat at exactly 0.0%.
-
-        ⚠️ IT IS THE SAME EDGE THE POCKET ALREADY COMPUTES, read in both directions. Pass
-        protection only cares when the RUSHER is winning, because a blocker who wins has
-        merely done his job; run blocking cares about both, because the yards are the
-        ground he took. So the sign is kept rather than clamped at zero.
-        """
-        for slot, b in self.actors.items():
-            if b.side != OFFENSE or b.engagedWith is None:
-                continue
-            if not isinstance(b.objective, (RunBlock, LeadBlock)):
-                continue
-            d = self.actors.get(b.engagedWith)
-            if d is None:
-                continue
-            edge = ((d.power + d.speed) / 2.0 - blockRating(b)
-                    + d.engagedSeconds * RUN_BLOCK_DECAY_PER_SECOND + d.blockRoll)
-            # ⚠️ A BLOCK IS A CONTEST WITH A DIRECTION, NOT A PUSH ALONG ONE AXIS. Moving
-            # the pair on X alone means a won block can only shove a man BACKWARDS, never
-            # off the play-side -- so the hole a run is aimed at can never widen or close,
-            # and its geometry is settled at alignment. Measured across 2,962 ticks where a
-            # defender was blocked from one end to the other, his lateral movement was
-            # 0.000 yards, largest case included. That is why a carry has only two outcomes
-            # (caught crossing the line at ~2 yards, or clean away at ~7) and nothing in the
-            # league gains 4, 5 or 6: a binary input cannot give a graded result, and no
-            # amount of finer timing on the OUTPUT can fix an input with two states.
-            #
-            # ⚠️ AND IT IS WHY `RunBlock.target` WAS DEAD CODE. `advance` skips engaged
-            # actors, so once a block forms the blocker never receives a target again --
-            # the whole aiming point that drives a man AWAY from the gap was computed and
-            # thrown away on every snap.
-            #
-            # The winner decides where the pair goes. A defender who is beating his man is
-            # going to the BALL; a blocker who is winning is taking him where the aiming
-            # point says, which is through him and off the hole. Both move together,
-            # because they are in contact -- the loser just gives more ground.
-            # ⚠️ THE CONSTANT WAS BEING SQUARED. `edge / SHED_ADVANTAGE` is a RATIO -- clamp it
-            # to +/-1 and scale by the drive rate. Clamping it to the RATE and then multiplying
-            # by the rate again capped a winning blocker at **0.214 yards a tick instead of
-            # 0.463**, and a typical one at 0.05. Measured over four ticks of blocking, the
-            # front moved **0.06 to 0.09 yards** -- under four inches. There was no tug of war;
-            # the line was a statue, which is why driving it "from 0.27 to 1.18 yards a tick"
-            # once measured BYTE-IDENTICAL: the number never reached the field.
-            #
-            # ⚠️ AND AN EVEN BLOCK HAS TO GO FORWARD (owner, 2026-09-06: *"offensive linemen
-            # should be actively trying to push the defenders back ... a real tug of war. on a
-            # perfect play, the defenders are pushed back beyond the line and there's a hole"*).
-            # `edge` is the DEFENDER's advantage, so at a dead heat it is 0 and nothing moved at
-            # all -- a stalemate, when the offence is the side firing off the ball with a
-            # running start. `RUN_DRIVE_BIAS` is that head start, and it is what makes a hole
-            # something the line CREATES rather than something the alignment happens to leave.
-            ratio = edge / SHED_ADVANTAGE - (RUN_DRIVE_BIAS if _isRunPlay(self) else 0.0)
-            push = max(-1.0, min(1.0, ratio)) * DRIVE_YARDS_PER_SECOND * dt
-            if push >= 0.0:
-                v = self._towardBall(d) or (-1.0, 0.0)
-                mag = push
-            else:
-                v = self._aimingPoint(b) or (1.0, 0.0)
-                mag = -push
-            d.x += v[0] * mag
-            d.y += v[1] * mag
-            b.x += v[0] * mag * BLOCK_PAIR_SHARE
-            b.y += v[1] * mag * BLOCK_PAIR_SHARE
 
     def _resolveEngagements(self, dt: float):
         """Blockers pick up rushers they have reached, and let go of ones they have lost.
@@ -7903,7 +7807,6 @@ class FieldState:
             near = min(free, key=lambda d: _field.distance(d.pos, qb.pos))
             a.engagedWith, near.engagedWith = near.slot, a.slot
             a.engagedSeconds = near.engagedSeconds = 0.0
-            a.blockRoll = near.blockRoll = self._blockRoll()
 
     def _defaultTarget(self, a: Actor, before=None) -> Optional[Tuple[float, float]]:
         """Where he goes if nobody said otherwise."""

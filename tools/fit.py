@@ -150,7 +150,6 @@ RUN_PARAMS = [
     # the same silent-default family as a dataclass default, and exactly what `_checkSettable`
     # exists to catch. It cannot see this one, because the constant IS read, just not by
     # anything that matters.
-    (FS, 'DRIVE_YARDS_PER_SECOND',  0.40 / 0.75, 2.20 / 0.75),
     # the steering model -- how hard he trades straight-line progress for a cleaner way
     (FS, 'STEER_DANGER_CUTOFF',     0.40, 0.99),
     (FS, 'STEER_DANGER_WEIGHT',     0.10, 1.10),
