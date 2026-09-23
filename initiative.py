@@ -494,26 +494,22 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     return out
 
 
-TACKLE_REATTEMPT_SECONDS = 0.75     # attempts re-arm on this cadence of the play clock
+ARRIVAL_WINDOW_SECONDS = 0.75       # a rusher's arrival re-arms on this cadence of the play clock
 
 
 class _PerWindow:
-    """Who has had his go this window -- a tackle attempt, a rusher's arrival.
+    """Which rushers have already arrived this window.
 
-    ⚠️ TRANSITIONAL, AND DELIBERATELY THE OLD RULE. The carry loop used to reset this set every
-    0.75s round, so the window is aligned to the PLAY CLOCK rather than to each man's own
-    attempt: a defender who tried late in one window gets another go at the start of the next.
-    Re-arming per defender instead is the cleaner rule and measured +1.9 ypc on its own
-    (7.18 -> 9.09) -- a behaviour change that belongs to the tackle rework, which replaces the
-    single roll with a contact that plays out over time. Until then this keeps carries exactly
-    as they were, in seconds.
+    ⚠️ TRANSITIONAL: the old per-round rule for a rusher getting home, kept in seconds. Tackles no
+    longer use it -- a tackle is now contact over time (`holdCarrier`) and a defender tries again
+    once he is back on his feet and reaches the carrier.
     """
 
     def __init__(self, field):
         self.field, self.seen, self.window = field, set(), None
 
     def _roll(self):
-        w = int((self.field.clock + 1e-9) // TACKLE_REATTEMPT_SECONDS)
+        w = int((self.field.clock + 1e-9) // ARRIVAL_WINDOW_SECONDS)
         if w != self.window:
             self.window, self.seen = w, set()
 
@@ -563,12 +559,12 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
         recorder.bind(field)
         recorder.capture(field)
         recorder.mark(startEvent, carrier)
-    # ⚠️ ONE ATTEMPT PER ENCOUNTER, RE-ARMED AFTER `TACKLE_REATTEMPT_SECONDS` OF CONTACT. This
+    # ⚠️ ONE ATTEMPT PER ENCOUNTER, RE-ARMED AFTER `ARRIVAL_WINDOW_SECONDS` OF CONTACT. This
     # was a set reset every 0.75s ROUND, so a defender who stayed on the carrier got a fresh
     # attempt each round -- a rule written in rounds. It is now the same rule in seconds, so it
     # does not change when the step does. The tackle rework replaces the single roll; until
     # then this keeps today's behaviour.
-    attempted = _PerWindow(field)
+    attempted = set()
     got = {}
     start = field.clock
     while field.clock - start < maxSeconds - 1e-9:
@@ -589,6 +585,8 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
                     _r.intents(field)
                 return                       # the play is already over; later slices are moot
             who_, move_, _when_ = _fs.contestCarrier(field, rng, before, carrierSlot=carrier, attempted=_a)
+            if who_ is None:
+                who_ = _fs.holdCarrier(field, rng, carrier, before, field.sliceSeconds)
             # ⚠️ CAPTURE AFTER THE CONTEST, NOT BEFORE IT. `contestCarrier` rolls the carrier
             # BACK to the fraction of the slice where contact happened, and does it after the
             # frame would already have been recorded -- so the frame marked "tackle" drew him
