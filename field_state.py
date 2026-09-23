@@ -3380,7 +3380,6 @@ def unclaimedThreat(field, blocker):
 
 
 BLOCK_RELEASE_PAST_YARDS = 1.0   # how far the ball must be past a blocked man to free him
-SHED_MIN_HELD_SECONDS = 1.5      # the beat it takes to get past a man you were engaged with
 SHED_REENGAGE_SECONDS = 0.75     # a man who just beat his blocker cannot be picked straight back up by him
 SHED_RECOVERY_SECONDS = 0.35     # how long getting off a block keeps costing him
 SHED_STRIDE = 0.55               # share of his stride while he is still coming off it
@@ -4323,6 +4322,18 @@ def blockingScale(slot: str) -> float:
         if slot.startswith(key):
             return val
     return 1.0
+
+
+def blockHold(a) -> float:
+    """How hard a blocker's hands hold a man trying to get past him: mass x burst x blocking."""
+    return a.mass * accelerationOf(a.agility, a.power) * blockRating(a) / NEUTRAL_RATING
+
+
+def escapeDrive(a) -> float:
+    """What a defender drives with to get off a block: mass x burst x (power + agility) / 2.
+    ⚠️ Both halves, deliberately: strength to rip the hands off, quickness to get round them."""
+    return (a.mass * accelerationOf(a.agility, a.power)
+            * (float(a.power) + float(a.agility)) / 2.0 / NEUTRAL_RATING)
 
 
 def blockRating(a) -> float:
@@ -7288,6 +7299,7 @@ class FieldState:
             else:
                 continue
             a.x, a.y = clampToField(a.pos)
+        self._holdBlocks()
         self._engageLeadBlocks()
         if onStep is not None:
             onStep(before, slice_)
@@ -7535,6 +7547,40 @@ class FieldState:
                 b.engagedWith, d.engagedWith = d.slot, b.slot
                 taken.add(d.slot)
         return spare
+
+    def _gripFails(self, blocker, defender, dt: float) -> bool:
+        """Does the blocker's grip fail this step while his man works to get past him."""
+        rate = GRIP_BREAK_RATE * escapeDrive(defender) / max(1e-6, blockHold(blocker))
+        if self.rng is None:
+            return rate > GRIP_BREAK_RATE    # no luck without an rng: the stronger side wins
+        return self.rng.random() < 1.0 - _m.exp(-rate * dt)
+
+    def _holdBlocks(self):
+        """Hands on him: an engaged pair cannot come apart while the grip holds.
+
+        ⚠️ AN ENGAGEMENT WAS A FLAG, NOT A HOLD. The contact law only stops two bodies driving
+        THROUGH each other, so a "blocked" man could simply walk round his blocker while still
+        flagged as blocked. After everyone has moved, a pair that has drifted beyond reach is
+        drawn back to it, the correction shared by mass. The only way out is `_gripFails`.
+        """
+        for b in self.actors.values():
+            if b.side != OFFENSE or not b.engagedWith:
+                continue
+            d = self.actors.get(b.engagedWith)
+            if d is None or d.engagedWith != b.slot:
+                continue
+            dx, dy = d.x - b.x, d.y - b.y
+            far = _m.hypot(dx, dy)
+            reach = reachBetween(b, d)
+            if far <= reach or far < 1e-9:
+                continue
+            excess = far - reach
+            share = b.mass / (b.mass + d.mass)
+            ux, uy = dx / far, dy / far
+            d.x -= ux * excess * share
+            d.y -= uy * excess * share
+            b.x += ux * excess * (1.0 - share)
+            b.y += uy * excess * (1.0 - share)
 
     def _pairTheLine(self):
         """Match free linemen to free rushers across the whole front at once.
@@ -7821,7 +7867,16 @@ class FieldState:
                     # ⚠️ `>= 2`, NOT `>= 1`: the counter is incremented a few lines above, so it
                     # already reads 1 on the tick the block forms and a `>= 1` guard is a no-op.
                     # Measured as byte-identical, which is the tell (§37).
-                    if inTheWay <= 0.0 and a.engagedSeconds >= SHED_MIN_HELD_SECONDS:
+                    # ⚠️ A SHED IS HIS HANDS FAILING, NOT A CLOCK AND A GEOMETRY (owner,
+                    # 2026-09-23). This released him the moment he had been engaged 1.5s and
+                    # stopped pressing into his man -- which happens whenever the ball is off to
+                    # one side -- so a 60 blocker and a 100 blocker lost the man at the same
+                    # instant and blocking skill could not move a yard (3.77 / 3.88 / 3.84). Now,
+                    # while he is trying to get PAST (not pressing into him), the blocker's grip
+                    # fails at the same rate law as a tackler's: `GRIP_BREAK_RATE` x his drive /
+                    # the blocker's hold, per second. A bull rush is not an escape; the contact
+                    # law decides who gives ground there.
+                    if inTheWay <= 0.0 and self._gripFails(a, other, dt):
                         other.engagedWith = None
                         a.engagedWith = None
                         other.engagedSeconds = a.engagedSeconds = 0.0
