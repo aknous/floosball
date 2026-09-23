@@ -1,0 +1,300 @@
+"""Record plays from the spatial engine for the Field Viewer.
+
+    .venv/bin/python tools/viewer/export.py [outfile.json] [--pool N] [--per K]
+
+Simulates a pool of seeded real-roster runs and passes, sorts them by outcome, then re-runs
+the chosen seeds with a tape recorder on and writes them as JSON for `tools/viewer/build.py`.
+
+⚠️ IT OBSERVES; IT DOES NOT STEER. The tape hooks `FieldState.step` -- the one call every play
+loop now goes through -- and reads the field after each step. Nothing it records is fed back,
+and perception (the one thing it computes rather than reads) is deterministic per (viewer,
+target, moment) and consumes no randomness, so recording it cannot change the play. A viewer
+that changed what it watched would be showing its own plays.
+
+⚠️ PLAYS ARE DETERMINISTIC FROM THEIR SEED, which is why the pool is cheap: the classification
+pass records nothing, and only the plays kept are replayed with the tape on. `test` the claim
+with `--check`, which replays every kept play and asserts the outcome matches.
+
+Frame format (per step, per slot in `slots` order), ints:
+    x, y            tenths of a yard
+    face            facing, whole degrees
+    spd             tenths of a yard per second
+    aimX, aimY      where he is steering, tenths of a yard (or the sentinel 32767)
+    flags           1 engaged, 2 wrapping, 4 on the ground, 8 regathering, 16 has the ball
+    with            slot index he is engaged with or wrapping, -1 for none
+"""
+import json
+import math
+import os
+import random
+import sys
+import logging
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, ROOT)
+logging.disable(logging.CRITICAL)
+
+import field_state as FS          # noqa: E402
+import initiative as I            # noqa: E402
+import realroster_check as RC     # noqa: E402
+import realrun_check as RR        # noqa: E402
+
+RC.VERBOSE = False
+NONE = 32767
+PERCEPTION_EVERY = 4              # steps between perception samples (0.25s at 0.0625s)
+
+RUN_BANDS = (('stuff', lambda y: y <= 0.0), ('short', lambda y: y < 5.0),
+             ('medium', lambda y: y < 10.0), ('long', lambda y: y < 20.0),
+             ('breakaway', lambda y: True))
+
+
+def passBand(r):
+    o = r['outcome']
+    if o == 'complete':
+        gain = (r.get('airYards') or 0.0) + (r.get('yac') or 0.0)
+        return 'complete 10+' if gain >= 10.0 else 'complete <10'
+    return o
+
+
+def runBand(y):
+    for name, test in RUN_BANDS:
+        if test(y):
+            return name
+
+
+# ── the plays ─────────────────────────────────────────────────────────────────
+def runPlay(seed):
+    rng = random.Random(seed)
+    off, dfn = RR.carry(rng)
+    gap = FS.GAP_ORDER[seed % len(FS.GAP_ORDER)]
+    return I.resolveRun(off, dfn, gap=gap, rng=rng), {'gap': gap}
+
+
+def passPlay(seed):
+    rng = random.Random(seed)
+    offense, defense, concept, depth, _rushers, _qb = RC.buildPass(rng)
+    return I.resolve(offense, defense, concept, depth, rng), {
+        'routes': {s: r.get('route') for s, r in concept['receivers'].items()},
+        'order': list(concept.get('order') or ()), 'depth': depth,
+        'concept': concept.get('name')}
+
+
+# ── the tape ──────────────────────────────────────────────────────────────────
+class Tape:
+    """Everything that happened on one field, step by step."""
+
+    def __init__(self):
+        self.field = None
+        self.slots = None
+        self.frames = []
+        self.ball = []
+        self.clock = []
+        self.events = []
+        self.perception = {}          # frame index -> {viewer: [slot idx, x, y, ...]}
+        self._prev = None
+        self._intent = {}
+        self._thrown = False
+
+    def _idx(self, slot):
+        return self.slots.index(slot) if slot in self.slots else -1
+
+    def attach(self, field):
+        if self.field is not None:
+            return
+        self.field = field
+        self.slots = sorted(field.actors)
+        self.los = field.los
+        self.info = {s: _profile(a) for s, a in field.actors.items()}
+        self.capture()
+
+    def capture(self):
+        f = self.field
+        row = []
+        now = {}
+        for slot in self.slots:
+            a = f.actors[slot]
+            aim = a.heldTarget
+            flags = ((1 if a.engagedWith else 0) | (2 if a.wrapping else 0)
+                     | (4 if a.downFor > 0.0 else 0) | (8 if a.shedding > 0.0 else 0)
+                     | (16 if f.ballCarrier == slot else 0))
+            other = a.wrapping or a.engagedWith
+            row.extend((round(a.x * 10), round(a.y * 10),
+                        round(math.degrees(math.atan2(a.fy, a.fx))),
+                        round(a.currentSpeed * 10),
+                        round(aim[0] * 10) if aim else NONE, round(aim[1] * 10) if aim else NONE,
+                        flags, self._idx(other) if other else -1))
+            now[slot] = (a.engagedWith, a.wrapping, a.downFor > 0.0, a.shedding > 0.0)
+        self.frames.append(row)
+        self.clock.append(round(f.clock, 4))
+        b = f.ball
+        if b is None:
+            self.ball.append(None)
+        else:
+            pos = b.posAt(b.flown())
+            self.ball.append([round(pos[0] * 10), round(pos[1] * 10), round(pos[2] * 10),
+                              round(b.at[0] * 10), round(b.at[1] * 10)])
+        self._events(now)
+        if (len(self.frames) - 1) % PERCEPTION_EVERY == 0:
+            self._perceive()
+
+    def mark(self, kind, who=None, **extra):
+        e = {'t': len(self.frames) - 1, 'kind': kind}
+        if who is not None:
+            e['who'] = who
+        e.update(extra)
+        self.events.append(e)
+
+    def _events(self, now):
+        f = self.field
+        prev = self._prev or {s: (None, None, False, False) for s in now}
+        prevBall = self.ball[-2] if len(self.ball) > 1 else None
+        for s, (eng, wrap, down, regather) in now.items():
+            pe, pw, pd, pr = prev.get(s, (None, None, False, False))
+            if eng and eng != pe and f.actors[s].side == FS.DEFENSE:
+                self.mark('block', eng, on=s)
+            if pe and not eng and f.actors[s].side == FS.DEFENSE:
+                self.mark('shed', s, off=pe)
+            if wrap and not pw:
+                self.mark('wrap', s, on=wrap)
+            if pw and not wrap and not down:
+                self.mark('grip broken', s, off=pw)
+            if down and not pd:
+                self.mark('on the ground', s)
+            try:
+                it = f.actors[s].objective.intent(f.actors[s], f)
+            except Exception:
+                it = None
+            if it is not None and self._intent.get(s) != it:
+                self._intent[s] = it
+                self.mark('intent', s, to=it)
+        if self._prev is not None and getattr(self, '_carrier', None) != f.ballCarrier:
+            if f.ballCarrier:
+                self.mark('catch' if self._thrown else 'handoff', f.ballCarrier)
+        self._carrier = f.ballCarrier
+        if prevBall is None and self.ball[-1] is not None:
+            self._thrown = True
+            self.mark('throw', 'qb')
+        self._prev = now
+
+    def _perceive(self):
+        """What each man believes about everyone else, at this moment. Deterministic, no RNG."""
+        f = self.field
+        out = {}
+        for s, a in f.actors.items():
+            # ⚠️ BUILT HERE, NOT READ OFF `a.picture`: the field clears that the moment a decision
+            # is made. A Picture is deterministic per (viewer, target, moment) and touches no
+            # state, so building one to look at is the same picture he would have been handed.
+            pic = FS.Picture(f, a)
+            seen = []
+            for o in pic.everyone():
+                if o.slot == s:
+                    continue
+                seen.extend((self._idx(o.slot), round(o.x * 10), round(o.y * 10)))
+            out[s] = seen
+        self.perception[len(self.frames) - 1] = out
+
+    def payload(self, meta):
+        return dict(meta, slots=self.slots, los=round(self.los * 10), info=self.info,
+                    clock=self.clock, frames=self.frames, ball=self.ball,
+                    events=self.events,
+                    perception={str(k): v for k, v in self.perception.items()})
+
+
+def _profile(a):
+    keys = ('speed', 'agility', 'power', 'instinct', 'vision', 'discipline', 'creativity',
+            'xFactor', 'tackling', 'blocking', 'hands', 'reach')
+    return {'side': a.side, 'mass': round(a.mass),
+            'job': type(FS.liveObjective(a)).__name__ if a.objective else '',
+            **{k: round(float(getattr(a, k, 80.0)), 1) for k in keys}}
+
+
+_TAPE = [None]
+_origStep = FS.FieldState.step
+
+
+def _step(self, *args, **kw):
+    tape = _TAPE[0]
+    if tape is not None:
+        tape.attach(self)
+    out = _origStep(self, *args, **kw)
+    if tape is not None and tape.field is self:
+        tape.capture()
+    return out
+
+
+FS.FieldState.step = _step
+
+
+def record(kind, seed):
+    tape = Tape()
+    _TAPE[0] = tape
+    try:
+        result, extra = (runPlay if kind == 'run' else passPlay)(seed)
+    finally:
+        _TAPE[0] = None
+    clean = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in result.items()
+             if isinstance(v, (int, float, str, bool, type(None), list))}
+    # the whistle: these are decided inside the resolver, so they are read off its answer
+    for key, what in (('interceptedBy', 'interception'), ('sackedBy', 'sack'),
+                      ('tackledBy', 'tackle')):
+        if result.get(key):
+            tape.mark(what, result[key])
+    return tape, clean, extra
+
+
+# ── selection ─────────────────────────────────────────────────────────────────
+def choose(pool, per, base):
+    """Run `pool` plays of each kind untaped, bucket them, keep up to `per` of each bucket."""
+    picked = []
+    counts = {}
+    for kind, play, band in (('run', runPlay, lambda r: runBand(r['yards'])),
+                             ('pass', passPlay, passBand)):
+        buckets = {}
+        for i in range(pool):
+            seed = base + i
+            r, _x = play(seed)
+            b = band(r)
+            counts[(kind, b)] = counts.get((kind, b), 0) + 1
+            if len(buckets.setdefault(b, [])) < per:
+                buckets[b].append(seed)
+        for b, seeds in buckets.items():
+            picked.extend((kind, b, s) for s in seeds)
+    return picked, counts
+
+
+def export(pool=400, per=4, base=1000, check=False):
+    """The viewer's whole document: the kept plays, taped, plus how often each outcome came up."""
+    picked, counts = choose(pool, per, base)
+    plays = []
+    for kind, band, seed in picked:
+        tape, result, extra = record(kind, seed)
+        if check:
+            again, _x = (runPlay if kind == 'run' else passPlay)(seed)
+            same = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in again.items()
+                    if k in result}
+            assert same == result, (kind, seed, 'replay diverged')
+        plays.append(tape.payload({'kind': kind, 'band': band, 'seed': seed,
+                                   'result': result, **extra}))
+    return {'v': 1, 'step': FS.STEP_SECONDS, 'pool': pool,
+            'counts': [{'kind': k, 'band': b, 'n': n} for (k, b), n in sorted(counts.items())],
+            'plays': plays}
+
+
+def options(args):
+    get = lambda flag, d: int(args[args.index(flag) + 1]) if flag in args else d
+    return dict(pool=get('--pool', 400), per=get('--per', 4), base=get('--seed', 1000),
+                check='--check' in args)
+
+
+def main():
+    args = sys.argv[1:]
+    out = next((a for a in args if a.endswith('.json')), os.path.join(HERE, 'plays.json'))
+    doc = export(**options(args))
+    with open(out, 'w') as fh:
+        json.dump(doc, fh, separators=(',', ':'))
+    print(f"{len(doc['plays'])} plays -> {out} ({os.path.getsize(out) / 1e6:.1f} MB)")
+
+
+if __name__ == '__main__':
+    main()

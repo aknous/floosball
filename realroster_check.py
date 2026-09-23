@@ -74,51 +74,59 @@ SLOTPOS={'wr1':'WR','wr2':'WR','te':'TE'}
 CONCEPTS=_playbookConcepts()
 
 VERBOSE=False
+def buildPass(rng):
+    """One real-roster pass play's inputs, drawn from `rng`: (offense, defense, concept, depth,
+    rushers, qb). ⚠️ THE ONE DEFINITION: `run` and `tools/viewer/export.py` both build plays here,
+    with the draws in the same order, so the viewer shows the plays the harness measures."""
+    nm=rng.choice(list(CONCEPTS)); spec=CONCEPTS[nm]
+    qb=rng.choice(P['QB'])
+    recs={}
+    for slot,route in spec['r'].items():
+        pl=rng.choice(P[SLOTPOS[slot]])
+        recs[slot]={'route':route,'quickness':pl['agility'],'physicality':pl['power'],
+                    'instinct':pl['instinct'],'focus':pl['focus'],'hands':pl['hands'],
+                    'speed':pl['speed']}
+    rushers=[]
+    for j in range(4):
+        d=rng.choice(P['TE'] if j<2 else P['RB'])         # DE<-TE, LB<-RB
+        b=rng.choice(P['RB'])
+        rushers.append({'name':f'r{j}','rating':d['passRush'],'speed':d['speed'],
+                        'blocker':b['blocking']})
+    if rng.random()<0.25:
+        d=rng.choice(P['RB'])
+        rushers.append({'name':'b','rating':d['passRush'],'speed':d['speed'],'blocker':None})
+    covd={}
+    for slot in recs:
+        d=rng.choice(P['WR'] if slot!='te' else P['QB'])   # CB<-WR, S<-QB
+        covd[slot]={'coverage':d['cbCoverage'] if slot!='te' else d['sCoverage'],
+                    'physicality':d['power'],'instinct':d['instinct'],'focus':d['focus'],
+                    'speed':d['speed'],'ballSkills':d['hands'],
+                    'technique':rng.choice([cov.PRESS,cov.OFF]),'readChance':0.35,'closing':1.0,
+                    # ⚠️ A CORNER'S TEMPERAMENT NEVER REACHED THE FIELD. `covd` is handed
+                    # straight to `align(defAttrs=...)`, which reads `creativity`,
+                    # `xFactor` and `discipline` off it -- and none of the three were here,
+                    # so every corner in the measured league defaulted to 80 and
+                    # `CoverMan.desire` returned the same want for all of them. Same
+                    # silence that hid the tight end's blocking and the run harnesses'
+                    # defensive flair; third time in this file's family.
+                    'creativity':d['creativity'],'xFactor':d['x_factor'],
+                    'discipline':d['discipline'],'vision':d.get('vision', d['instinct']),
+                    'hands':d['hands']}
+    return (
+        {'qb':{'instinct':qb['instinct'],'focus':qb['focus'],
+               'poise':qb['focus']*0.5+qb['discipline']*0.5,   # real poise proxy
+               'agility':qb['agility'],'accuracy':qb['accuracy']}},
+        {'rushers':rushers,'coverage':covd},
+        {'receivers':recs,'order':spec['order'],'patience':spec['pat'],'name':nm}, spec['depth'], rushers, qb)
+
+
 def run(n=16000, seed=90210):
     rng=random.Random(seed)
     o=collections.Counter(); pr=0; rows=[]
     rq=collections.defaultdict(lambda:[0,0]); qbb=collections.defaultdict(lambda:[0,0]); samples=[]
     for _ in range(n):
-        nm=rng.choice(list(CONCEPTS)); spec=CONCEPTS[nm]
-        qb=rng.choice(P['QB'])
-        recs={}
-        for slot,route in spec['r'].items():
-            pl=rng.choice(P[SLOTPOS[slot]])
-            recs[slot]={'route':route,'quickness':pl['agility'],'physicality':pl['power'],
-                        'instinct':pl['instinct'],'focus':pl['focus'],'hands':pl['hands'],
-                        'speed':pl['speed']}
-        rushers=[]
-        for j in range(4):
-            d=rng.choice(P['TE'] if j<2 else P['RB'])         # DE<-TE, LB<-RB
-            b=rng.choice(P['RB'])
-            rushers.append({'name':f'r{j}','rating':d['passRush'],'speed':d['speed'],
-                            'blocker':b['blocking']})
-        if rng.random()<0.25:
-            d=rng.choice(P['RB'])
-            rushers.append({'name':'b','rating':d['passRush'],'speed':d['speed'],'blocker':None})
-        covd={}
-        for slot in recs:
-            d=rng.choice(P['WR'] if slot!='te' else P['QB'])   # CB<-WR, S<-QB
-            covd[slot]={'coverage':d['cbCoverage'] if slot!='te' else d['sCoverage'],
-                        'physicality':d['power'],'instinct':d['instinct'],'focus':d['focus'],
-                        'speed':d['speed'],'ballSkills':d['hands'],
-                        'technique':rng.choice([cov.PRESS,cov.OFF]),'readChance':0.35,'closing':1.0,
-                        # ⚠️ A CORNER'S TEMPERAMENT NEVER REACHED THE FIELD. `covd` is handed
-                        # straight to `align(defAttrs=...)`, which reads `creativity`,
-                        # `xFactor` and `discipline` off it -- and none of the three were here,
-                        # so every corner in the measured league defaulted to 80 and
-                        # `CoverMan.desire` returned the same want for all of them. Same
-                        # silence that hid the tight end's blocking and the run harnesses'
-                        # defensive flair; third time in this file's family.
-                        'creativity':d['creativity'],'xFactor':d['x_factor'],
-                        'discipline':d['discipline'],'vision':d.get('vision', d['instinct']),
-                        'hands':d['hands']}
-        r=initiative.resolve(
-            {'qb':{'instinct':qb['instinct'],'focus':qb['focus'],
-                   'poise':qb['focus']*0.5+qb['discipline']*0.5,   # real poise proxy
-                   'agility':qb['agility'],'accuracy':qb['accuracy']}},
-            {'rushers':rushers,'coverage':covd},
-            {'receivers':recs,'order':spec['order'],'patience':spec['pat']}, spec['depth'], rng)
+        offense, defense, concept, depth, rushers, qb = buildPass(rng)
+        r=initiative.resolve(offense, defense, concept, depth, rng)
         o[r['outcome']]+=1
         if r['pressured']: pr+=1
         if r['outcome']=='complete': rows.append((r['sepAtCatch'],r['yac'],r['airYards']))
