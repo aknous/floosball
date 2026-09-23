@@ -143,17 +143,36 @@ class TheDeepDropIsExposed(unittest.TestCase):
 
 class TheDropIsDerivedNotHandSet(unittest.TestCase):
     """⚠️ A flat 0.5 rounds/yard put a seven-step drop at 3.0 seconds against a real ~2.0s,
-    and that timing error was most of why deep concepts sacked at 52%. The spatial model
-    already knows how fast a man moves."""
+    and that timing error was most of why deep concepts sacked at 52%. The drop is now the
+    quarterback's own movement on the field: his first read starts when `Passer` says he is
+    set, not after a number of rounds."""
 
-    def testItComesFromBackpedalSpeed(self):
+    def testThereIsNoDropFormula(self):
         src = open('initiative.py').read()
-        self.assertIn('BACKPEDAL_FRACTION', src)
+        self.assertNotIn('def dropRoundsFor', src)
         self.assertNotIn('DROP_ROUNDS_PER_YARD', src)
 
     def testSevenStepReachesTheTopInAboutTwoSeconds(self):
-        import field
-        self.assertAlmostEqual(initiative.dropRoundsFor(7.0) * field.ROUND_SECONDS, 1.5, delta=0.8)
+        import field_state as FS
+        setAt = []
+
+        def obs(st, label):
+            qb = st.field.get('qb') if st.field is not None else None
+            o = FS.liveObjective(qb) if qb is not None else None
+            if not setAt and isinstance(o, FS.Passer) and o._set(qb, st.field):
+                setAt.append(st.field.clock)
+        rng = random.Random(8)
+        times = []
+        for _ in range(20):
+            setAt.clear()
+            receivers = {'wr1': {'route': 'go'}, 'wr2': {'route': 'out'}, 'te': {'route': 'flat'}}
+            initiative.resolve({'qb': {'instinct': 80, 'focus': 80, 'poise': 80, 'agility': 80}},
+                               {'rushers': [], 'coverage': {}}, {'receivers': receivers},
+                               7.0, rng, observer=obs)
+            if setAt:
+                times.append(setAt[0])
+        self.assertTrue(times, 'the passer never reached the top of his drop')
+        self.assertAlmostEqual(sum(times) / len(times), 1.5, delta=0.8)
 
 
 class ItProducesFootball(unittest.TestCase):
@@ -235,14 +254,14 @@ class ItProducesFootball(unittest.TestCase):
         self.assertGreater(_rate(seed=17, prot=REAL_ATTR_MIN), _rate(seed=17, prot=REAL_ATTR_MAX))
 
 
-class RoundsAreUnbounded(unittest.TestCase):
-    """⚠️ Owner: rounds end when the play does. The cap is a runaway guard far above any
-    real play, the free-agency draft's 100-round valve being the precedent."""
+class ThePlayIsUnbounded(unittest.TestCase):
+    """⚠️ Owner: the play ends when it does. The cap is a runaway guard far above any real
+    play, the free-agency draft's 100-round valve being the precedent."""
 
     def testTheCapIsAGuardNotADesignLimit(self):
         rng = random.Random(2)
-        longest = max(_play(rng, depth=7.0, patience=4)['round'] for _ in range(2000))
-        self.assertLess(longest, 40, 'plays are reaching the runaway guard')
+        longest = max(_play(rng, depth=7.0, patience=4)['seconds'] for _ in range(2000))
+        self.assertLess(longest, 30.0, 'plays are reaching the runaway guard')
 
 
 

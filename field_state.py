@@ -5976,6 +5976,7 @@ DEEP_HELP = ('s',)
 # discipline and the disrupt/arrival split simultaneously. This approaches the same answer
 # gradually, which is tunable.
 MOVEMENT_SUBSTEPS = 3
+STEP_SECONDS = 0.75 / MOVEMENT_SUBSTEPS   # the physics step, in seconds
 
 ENGAGE_RADIUS = 1.2
 
@@ -6808,41 +6809,39 @@ class FieldState:
         a = self.actors.get(slot)
         return (a.x - self.los) if a else 0.0
 
-    # ── the tick ──
+    # ── the clock ──
+    def step(self, dt: float = None, targets: Dict[str, Tuple[float, float]] = None,
+             fractions: Dict[str, float] = None, onStep=None):
+        """Advance the whole field by one physics step of `dt` seconds (default `STEP_SECONDS`).
+
+        ⚠️ SIMULTANEOUS: movement is free and resolves together, so acting first never also means
+        moving first. ⚠️ AN ENGAGED PLAYER DOES NOT MOVE FREELY -- the engagement holds him.
+
+        ⚠️ EVERY CONTEST FIRES EVERY STEP, AS A RATE OVER THE STEP. Shedding, the block clock and
+        the drive are charged for the time that actually passed, so the step can shrink without
+        the rates changing; events -- a block forming, a jam landing -- happen once, whenever
+        they happen. ⚠️ ORDER IS LOAD-BEARING: pair up, age the blocks, drive them, move. Pairing
+        after the drive delays every block by a step -- measured once as the run's front not
+        penetrating at all while the pass rush ran to a 25% sack rate.
+        """
+        dt = STEP_SECONDS if dt is None else float(dt)
+        self._resolveJams()
+        self._reformEngagements()
+        self._resolveEngagements(dt)
+        self._driveTheBlocks(dt)
+        self._advanceOnce(targets or {}, fractions or {}, dt / _field.ROUND_SECONDS, onStep)
+        self._advanceClock(dt)
+        self.tick += 1
+        return self
+
     def advance(self, targets: Dict[str, Tuple[float, float]] = None,
                 fractions: Dict[str, float] = None,
                 subSteps: int = None, onStep=None):
-        """Move everyone one tick toward wherever they are going.
-
-        ⚠️ SIMULTANEOUS, and this is the turn economy's own rule: movement is free and
-        resolves together, only ACTIONS interleave. If movement were taken on a player's
-        turn then acting first would also mean MOVING first, so initiative and speed would
-        compound and the field would be incoherent.
-
-        ⚠️ AN ENGAGED PLAYER DOES NOT MOVE FREELY. A blocked rusher, a jammed receiver — the
-        engagement is what holds him, and letting him drift toward his target anyway is how
-        blocking silently stops mattering.
-        """
-        targets = targets or {}
-        fractions = fractions or {}
-        # ⚠️ EVERY CONTEST FIRES EVERY STEP, AS A RATE OVER THE STEP (stage 2 of retiring the
-        # turn economy). Shedding, the block clock and the drive used to fire once a ROUND and
-        # movement was sub-sampled underneath them; now each is charged for the time that
-        # actually passed, so the step can shrink without the rates changing. Events -- a block
-        # forming, a jam landing -- happen once, whenever they happen.
-        # ⚠️ ORDER IS LOAD-BEARING: pair up, age the blocks, drive them, move. Pairing after
-        # the drive delays every block by a step -- measured once as the run's front not
-        # penetrating at all while the pass rush ran to a 25% sack rate.
+        """Advance 0.75 seconds as a run of `step`s. ⚠️ A CONVENIENCE FOR FIXTURES, not the clock:
+        the play loops step the field themselves, on seconds."""
         n = max(1, int(MOVEMENT_SUBSTEPS if subSteps is None else subSteps))
-        dt = _field.ROUND_SECONDS / n
-        for _step in range(n):
-            self._resolveJams()
-            self._reformEngagements()
-            self._resolveEngagements(dt)
-            self._driveTheBlocks(dt)
-            self._advanceOnce(targets, fractions, 1.0 / n, onStep)
-            self._advanceClock(dt)
-        self.tick += 1
+        for _ in range(n):
+            self.step(_field.ROUND_SECONDS / n, targets, fractions, onStep)
         return self
 
     def _advanceClock(self, dt: float) -> List[Action]:

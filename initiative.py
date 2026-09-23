@@ -36,16 +36,17 @@ ESCAPE_PIVOT = 80.0
 # 6.94% -> 3.69%. The temptation is to shorten the rusher's arc to buy them back; that runs
 # pressure to 57% and prices the whole rush off one number again. The escape is the right
 # dial because it is the term the forced throw actually competes with.
-# ⚠️ THE DROP IS DERIVED, NOT HAND-SET: a flat 0.5 rounds a yard put a seven-step drop at 3.0s
-# against a real ~2.0s, and that timing error was most of why deep concepts sacked at 52%. He
-# backpedals at a share of his own speed.
-BACKPEDAL_FRACTION = 0.60
+# ⚠️ A READ TAKES TIME, AND HOW MUCH IS THE PASSER'S. `READ_SECONDS` is a neutral passer's
+# beat -- the 0.75s every passer used to be given -- and it scales on the SAME instinct curve as
+# his reaction time (`reactionOf`), so the quarterback who sees the field faster also works
+# through it faster, with no second dial saying how much.
+READ_SECONDS = 0.75
 
 
-def dropRoundsFor(dropbackDepth: float, speed: float = 80.0) -> int:
-    """Steps spent getting to the top of the drop, before the first read. Zero at zero depth."""
-    perStep = _field.yardsPerSecond(speed) * _field.ROUND_SECONDS * BACKPEDAL_FRACTION
-    return int(_math.ceil(max(0.0, float(dropbackDepth)) / perStep))
+def readSecondsFor(qb) -> float:
+    """How long one read in his progression takes him."""
+    instinct = float((qb or {}).get('instinct', 80.0))
+    return READ_SECONDS * _fs.reactionOf(instinct) / _fs.reactionOf(80.0)
 
 
 ESCAPE_AT_PIVOT = 0.719
@@ -493,6 +494,42 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     return out
 
 
+TACKLE_REATTEMPT_SECONDS = 0.75     # attempts re-arm on this cadence of the play clock
+
+
+class _PerWindow:
+    """Who has had his go this window -- a tackle attempt, a rusher's arrival.
+
+    ⚠️ TRANSITIONAL, AND DELIBERATELY THE OLD RULE. The carry loop used to reset this set every
+    0.75s round, so the window is aligned to the PLAY CLOCK rather than to each man's own
+    attempt: a defender who tried late in one window gets another go at the start of the next.
+    Re-arming per defender instead is the cleaner rule and measured +1.9 ypc on its own
+    (7.18 -> 9.09) -- a behaviour change that belongs to the tackle rework, which replaces the
+    single roll with a contact that plays out over time. Until then this keeps carries exactly
+    as they were, in seconds.
+    """
+
+    def __init__(self, field):
+        self.field, self.seen, self.window = field, set(), None
+
+    def _roll(self):
+        w = int((self.field.clock + 1e-9) // TACKLE_REATTEMPT_SECONDS)
+        if w != self.window:
+            self.window, self.seen = w, set()
+
+    def __contains__(self, slot):
+        self._roll()
+        return slot in self.seen
+
+    def add(self, slot):
+        self._roll()
+        self.seen.add(slot)
+
+    def discard(self, slot):
+        self._roll()
+        self.seen.discard(slot)
+
+
 def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer=None,
                    gap=None, startX=None, startEvent='snap'):
     """Run the ball until somebody brings him down. THE only carrier loop.
@@ -526,7 +563,15 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
         recorder.bind(field)
         recorder.capture(field)
         recorder.mark(startEvent, carrier)
-    for _ in range(int(round(maxSeconds / _field.ROUND_SECONDS))):
+    # ⚠️ ONE ATTEMPT PER ENCOUNTER, RE-ARMED AFTER `TACKLE_REATTEMPT_SECONDS` OF CONTACT. This
+    # was a set reset every 0.75s ROUND, so a defender who stayed on the carrier got a fresh
+    # attempt each round -- a rule written in rounds. It is now the same rule in seconds, so it
+    # does not change when the step does. The tackle rework replaces the single roll; until
+    # then this keeps today's behaviour.
+    attempted = _PerWindow(field)
+    got = {}
+    start = field.clock
+    while field.clock - start < maxSeconds - 1e-9:
         # ⚠️ EVERY ACTOR'S PREVIOUS POSITION, NOT JUST THE DEFENSE'S. `contestCarrier`
         # resolves contact INSIDE the tick -- a tick is 0.75s and the back covers four to
         # six yards in it, so testing proximity at a boundary asks whether two men happened
@@ -537,9 +582,6 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
         # linebacker AND the corner between looks -- two of the three levels of the defense
         # were never a moment they could contest. `onStep` puts the contest on the same clock
         # as the movement, whatever `MOVEMENT_SUBSTEPS` is set to.
-        got = {}
-        attempted = set()
-
         def _contest(before, slice_, _g=got, _a=attempted, _r=recorder):
             if _g:
                 if _r is not None:
@@ -575,7 +617,7 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
         # the one player excluded from the general one, and the two were measuring different
         # things about the same crowd. `fractions` remains an override for a caller that really
         # does want to pin a single player; nothing in the live path does.
-        field.advance(onStep=_contest)
+        field.step(onStep=_contest)
         if observer is not None:
             observer(field, 'tick')
         # The depth he reached under his own steam, banked the moment he clears the front so
@@ -611,11 +653,11 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
 
 
 def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
-            rng=None, maxRounds: int = 40, observer=None,
+            rng=None, maxSeconds: float = 30.0, observer=None,
             yardsToEndzone: Optional[float] = None) -> Dict:
     """Run one dropback until the play ends.
 
-    ⚠️ ROUNDS ARE UNBOUNDED AND END WHEN THE PLAY DOES (owner) — `maxRounds` is a runaway
+    ⚠️ THE PLAY IS UNBOUNDED AND ENDS WHEN IT DOES (owner) — `maxSeconds` is a runaway
     GUARD far above any real play, not a design cap. The free-agency draft's 100-round valve
     is the precedent: it exists to stop a spin, not to limit the draft.
 
@@ -639,112 +681,98 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
     # there is no clock; there is one here. Two actions that overlap in time both happen and
     # the earlier one resolves earlier -- position and a timestamp answer every question an
     # ordering table was invented for, and answer it more honestly.
-    dropRounds = dropRoundsFor(dropbackDepth)
-    for rnd in range(1, maxRounds + 1):
-        st.round = rnd
-        st.now = rnd * _field.ROUND_SECONDS
-
-        # ── movement resolves for everyone, simultaneously, before any action ──
-        # ⚠️ The field advances HERE, with movement, not on anyone's turn. That is the turn
-        # economy's own rule and `FieldState.advance` states it: movement is free and
-        # simultaneous, only actions interleave. Ticking it inside the action loop would
-        # let whoever acts first also move first.
-        # ⚠️ NO TARGETS PASSED IN. This used to override every receiver with the round-paced
-        # `_routeTarget`, so on a pass play nobody ran his own `RunRoute` -- speed on the stem,
-        # which that objective exists to express, never reached the field.
-        st.field.advance()
+    # ⚠️ THE PLAY RUNS ON THE CLOCK, NOT IN ROUNDS (stage 3 of retiring the turn economy). The
+    # field advances one physics step at a time; the quarterback reads on HIS clock -- from the
+    # moment his own objective says he is set at depth, one read every `readSecondsFor(qb)`.
+    # It used to be one read per 0.75s round after `ceil` rounds of drop, so every passer in the
+    # league read at one tempo and the drop was rounded up to the next beat.
+    readSecs = readSecondsFor(st.qb)
+    arrivals = _PerWindow(st.field)
+    setAt, decided = None, 0
+    start = st.field.clock
+    while st.field.clock - start < maxSeconds - 1e-9:
+        st.field.step()
+        st.now = st.field.clock
         if observer is not None:
-            observer(st, f'round {rnd}')
-        readCheckpoint = max(1, rnd - dropRounds)
+            observer(st, f'{st.now:.2f}s')
 
-        # ⚠️ THE RUSH IS RESOLVED ONCE PER ROUND, FOR THE WHOLE FRONT, because the field
-        # already moved everyone simultaneously. Walking it per-rusher inside the
-        # initiative order was `rush.py`'s shape — each man rolled his own arrival — and
-        # that is what compounded four independent arrivals into a sack rate several times
-        # reality.
         _arrived, _disrupting = _fieldRush(st)
-        # ⚠️ HE FEELS IT FOR HIMSELF RATHER THAN BEING TOLD. `_disrupting` is the world --
-        # somebody IS within the radius -- and it still decides what happens. Whether the
-        # passer has noticed is his own read, scaled by his vision, and the two are allowed
-        # to disagree: a passer who does not see it coming is what a blindside sack is.
-        _felt = _fs.pocketRead(st.field, st.field.get('qb'), rng)
-        st.pressuredNow = _felt is not None and _felt <= _fs.POCKET_PANIC_SECONDS
-        # ⚠️ HIS OBJECTIVE HAS TO KNOW HOW LONG HE HAS BEEN LOOKING, or `Passer` can never
-        # want 'away' -- it refuses to give up a down before he has had a real look, and
-        # `held` is the only thing that says he has.
-        _qb = st.field.get('qb')
-        _obj = _fs.liveObjective(_qb) if _qb is not None else None
-        if _obj is not None and hasattr(_obj, 'held'):
-            _obj.held = max(0, rnd - dropRounds) * _field.ROUND_SECONDS
         if _disrupting:
             st.pressured = True
-        if _arrived is not None:
+        if _arrived is not None and _arrived not in arrivals:
+            arrivals.add(_arrived)
             st.pressures += 1
-            # ⚠️ THE MAN WHO GOT HOME IS THE MAN WHO GOT HOME. This built a stand-in
-            # `Rusher` at a flat 80.0 whatever his rating, and `_survivesPressure` reads
-            # `rusher.rating` -- so the one term in the escape roll that prices the RUSH
-            # was a constant, and an elite front converted its arrivals at exactly the
-            # rate a poor one did. Same fault as `passRush`, `coverage` and `elusiveness`
-            # before it: a silent default standing in for an attribute that is right there.
             if not _survivesPressure(st, _rusherRating(st, _arrived), rng):
                 st.outcome, st.sackedBy = 'sack', _arrived
                 return _out(st)
-        # ⚠️ AN ACTION TAKES TIME, AND THAT IS THE ECONOMY. A quarterback who has just spun
-        # out of a rusher is not also throwing -- not because a flag says his reaction is
-        # spent, but because escaping took him four tenths of a second and they have not
-        # elapsed. `reactionSpent` was that rule as bookkeeping; `busy()` is the same rule as a
-        # fact about the clock, and it is what the initiative order was standing in for.
-        if rnd > dropRounds and not st.busy(st.now):
-            # ⚠️ HIS TURN IS HIS READ. The progression is not replaced by initiative, it
-            # is what the quarterback DOES on his turn — which is why it folds in rather
-            # than competing.
-            best, bestOpen, bestSeen = _read(st, concept, readCheckpoint)
-            # ⚠️ HE DOES NOT ALWAYS GET TO WAIT FOR AN OPEN MAN, and while he did,
-            # EVERY throw was to one by construction — completions came out at 96-99%
-            # and interceptions at 0.00% no matter where the bar, the contest range or
-            # the pick rate were set, because a covered receiver was simply never
-            # thrown to. Lowering the bar cannot fix that: he takes the BEST of two or
-            # three reads, and the maximum of three draws is open almost every time.
-            # The forced throw is the missing decision, and it is where interceptions
-            # come from — a quarterback with a rusher on him lets it go into a window
-            # that is not there.
-            # ⚠️ THE FORCED THROW SIPHONS OFF SACKS, and that is a real interaction
-            # rather than a bug: giving the quarterback a way to get rid of it took
-            # sacks 6.94% -> 3.69% at an unchanged arc, because plays that used to end
-            # with him on the ground now end with a bad throw. Pressure (33.9%) and
-            # completions (67.5%) both stayed right, so the arc was NOT re-shortened to
-            # buy the sack rate back -- doing that runs pressure to 57% and prices the
-            # whole rush off one number again. What it really needs is a rusher who has
-            # ARRIVED to deny the throw, which the escape roll already models one layer
-            # down; wiring the two together is the open item.
-            forced = (st.pressuredNow or readCheckpoint >= concept.get('patience', 3)) \
-                and best is not None
-            # ⚠️ UNDER PRESSURE WITH NOBODY OPEN THERE ARE TWO ANSWERS, AND HE PICKS. Forcing it
-            # into coverage and giving up on the down are both real quarterbacking, and which
-            # one he does was decided here by a rule about the situation rather than by him.
-            # `Passer.desire` weighs his poise and his nerve; wanting 'away' is wanting to eat
-            # the down rather than throw it to somebody who is covered.
-            #
-            # ⚠️ AN OPEN MAN STILL GETS THE BALL. The want only arbitrates the pressured case
-            # where the read is NOT there -- a quarterback who throws one away with a receiver
-            # running free is not decisive, he is broken.
-            # ⚠️ THE BAR IS READ AGAINST WHAT HE SEES, AND THE CALLER USED TO TEST THE TRUTH.
-            # `_read`'s own docstring says testing the real openness here "would leave the error
-            # decorative -- he would still only ever throw to men who genuinely were open, which
-            # is the whole defect" -- and that is exactly what this did.
-            _bar = concept.get('throwBar') or _windowHeTakes(st)
-            if _passerWant(st) == 'away' and bestSeen < _bar:
-                st.outcome, st.openness = 'throwaway', bestOpen
-                return _out(st)
-            if bestSeen >= _bar or forced:
-                # ⚠️ THE THROW IS NOT THE END OF THE PLAY. Ball flight is its own ticks,
-                # the defence reacts during them, and a catch hands off into pursuit.
-                st.target, st.openness = best, bestOpen
-                st.forced = bestSeen < _bar
-                return _resolveThrow(st, best, bestOpen, rng)
-            if readCheckpoint >= concept.get('patience', 3) + 1:
-                st.outcome, st.openness = 'throwaway', bestOpen
-                return _out(st)
+
+        _qb = st.field.get('qb')
+        _obj = _fs.liveObjective(_qb) if _qb is not None else None
+        if setAt is None and (not isinstance(_obj, _fs.Passer) or _obj._set(_qb, st.field)):
+            setAt = st.now
+        held = 0.0 if setAt is None else st.now - setAt
+        if _obj is not None and hasattr(_obj, 'held'):
+            _obj.held = held
+        if setAt is None:
+            continue
+        # ⚠️ A READ TAKES TIME: the answer to his first read arrives one read AFTER he sets,
+        # not the instant he does. Deciding at the set point had him letting it go about a
+        # second early -- sacks fell 12.5% -> 1.8% and pressure 51% -> 24% on that alone. The
+        # old loop got this right by accident, reading "the round after the drop".
+        readCheckpoint = int((held + 1e-9) // readSecs)
+        if readCheckpoint < 1 or readCheckpoint == decided or st.busy(st.now):
+            continue
+        decided = readCheckpoint
+        st.round = readCheckpoint
+        _felt = _fs.pocketRead(st.field, _qb, rng)
+        st.pressuredNow = _felt is not None and _felt <= _fs.POCKET_PANIC_SECONDS
+        best, bestOpen, bestSeen = _read(st, concept, readCheckpoint)
+        # ⚠️ HE DOES NOT ALWAYS GET TO WAIT FOR AN OPEN MAN, and while he did,
+        # EVERY throw was to one by construction — completions came out at 96-99%
+        # and interceptions at 0.00% no matter where the bar, the contest range or
+        # the pick rate were set, because a covered receiver was simply never
+        # thrown to. Lowering the bar cannot fix that: he takes the BEST of two or
+        # three reads, and the maximum of three draws is open almost every time.
+        # The forced throw is the missing decision, and it is where interceptions
+        # come from — a quarterback with a rusher on him lets it go into a window
+        # that is not there.
+        # ⚠️ THE FORCED THROW SIPHONS OFF SACKS, and that is a real interaction
+        # rather than a bug: giving the quarterback a way to get rid of it took
+        # sacks 6.94% -> 3.69% at an unchanged arc, because plays that used to end
+        # with him on the ground now end with a bad throw. Pressure (33.9%) and
+        # completions (67.5%) both stayed right, so the arc was NOT re-shortened to
+        # buy the sack rate back -- doing that runs pressure to 57% and prices the
+        # whole rush off one number again. What it really needs is a rusher who has
+        # ARRIVED to deny the throw, which the escape roll already models one layer
+        # down; wiring the two together is the open item.
+        forced = (st.pressuredNow or readCheckpoint >= concept.get('patience', 3)) \
+            and best is not None
+        # ⚠️ UNDER PRESSURE WITH NOBODY OPEN THERE ARE TWO ANSWERS, AND HE PICKS. Forcing it
+        # into coverage and giving up on the down are both real quarterbacking, and which
+        # one he does was decided here by a rule about the situation rather than by him.
+        # `Passer.desire` weighs his poise and his nerve; wanting 'away' is wanting to eat
+        # the down rather than throw it to somebody who is covered.
+        #
+        # ⚠️ AN OPEN MAN STILL GETS THE BALL. The want only arbitrates the pressured case
+        # where the read is NOT there -- a quarterback who throws one away with a receiver
+        # running free is not decisive, he is broken.
+        # ⚠️ THE BAR IS READ AGAINST WHAT HE SEES, AND THE CALLER USED TO TEST THE TRUTH.
+        # `_read`'s own docstring says testing the real openness here "would leave the error
+        # decorative -- he would still only ever throw to men who genuinely were open, which
+        # is the whole defect" -- and that is exactly what this did.
+        _bar = concept.get('throwBar') or _windowHeTakes(st)
+        if _passerWant(st) == 'away' and bestSeen < _bar:
+            st.outcome, st.openness = 'throwaway', bestOpen
+            return _out(st)
+        if bestSeen >= _bar or forced:
+            # ⚠️ THE THROW IS NOT THE END OF THE PLAY. Ball flight is its own ticks,
+            # the defence reacts during them, and a catch hands off into pursuit.
+            st.target, st.openness = best, bestOpen
+            st.forced = bestSeen < _bar
+            return _resolveThrow(st, best, bestOpen, rng)
+        if readCheckpoint >= concept.get('patience', 3) + 1:
+            st.outcome, st.openness = 'throwaway', bestOpen
+            return _out(st)
     st.outcome = 'throwaway'
     return _out(st)
 
@@ -1173,11 +1201,11 @@ def _resolveThrow(state, receiver, openness, rng):
             aimX, aimY = rcv.x + (rx - rcv.x) * pull, rcv.y + (ry - rcv.y) * pull
     fld.throw('qb', receiver['slot'],
               (aimX + miss * _math.cos(ang), aimY + miss * _math.sin(ang)), secs, z=ballZ)
-    state.flight = max(1, int(round(secs / _field.ROUND_SECONDS)))
-    guard = 0
-    while fld.ball is not None and fld.ball.seconds > 0 and guard < 20:
-        guard += 1
-        state.round += 1
+    state.flight = secs
+    # ⚠️ STEP TO THE CATCH, NOT PAST IT. Advancing whole rounds let the ball land mid-round and
+    # everyone keep moving to the round's end before the arrival was judged; the last step is
+    # trimmed so the catch is read where the ball actually comes down.
+    while fld.ball is not None and fld.ball.seconds > 1e-9:
 
         # ⚠️ HE TRACKS THE BALL, AND PREDICTING WHERE HE WILL BE INSTEAD DOES NOT WORK.
         # Two aim points were measured against where he actually ended up -- the route's own
@@ -1190,7 +1218,8 @@ def _resolveThrow(state, receiver, openness, rng):
         # phase, the same shape `CoverMan` already had -- a target pushed in from the caller
         # would be the corner's and the receiver's identical behaviour built twice, and it
         # would give the feed no `intent` to narrate.
-        fld.advance()
+        fld.step(min(_fs.STEP_SECONDS, fld.ball.seconds))
+        state.now = fld.clock
         obs = getattr(state, '_observer', None)
         if obs is not None:
             state.ballFlight = max(0.0, 1.0 - fld.ball.seconds / max(1e-6, secs))
@@ -1205,10 +1234,10 @@ def _resolveThrow(state, receiver, openness, rng):
     if outcome != 'complete':
         if outcome == 'intercepted':
             state.outcome = 'interception'
-            # ⚠️ The man covering him is the man who picks it off. The coverage model
-            # decides THAT it was intercepted and never says by whom, and an interception
-            # with no defender named is a turnover nobody is credited with.
-            state.interceptedBy = _COVER_BY_RECEIVER.get(receiver['slot'])
+            # ⚠️ THE MAN WHO CAUGHT IT, set from the arrival above. This used to overwrite it
+            # with whoever was ASSIGNED to the receiver -- written when the coverage model said
+            # THAT a pass was picked but never by whom. The field says who got there, and
+            # measured, safeties made 144 of 170 picks that went in the book as a corner's.
         else:
             state.outcome = 'incomplete'
         return _out(state)
@@ -1353,7 +1382,7 @@ def _out(st, observer=None):
     obs = observer or getattr(st, '_observer', None)
     if obs is not None:
         obs(st, 'end')
-    out = {'outcome': st.outcome, 'round': st.round, 'sackedBy': st.sackedBy,
+    out = {'outcome': st.outcome, 'seconds': st.now, 'reads': st.round, 'sackedBy': st.sackedBy,
            'target': (st.target or {}).get('slot'), 'openness': st.openness,
            'pressured': st.pressured, 'pressures': st.pressures,
            'yac': st.yac, 'airYards': st.airYards, 'forced': st.forced,
