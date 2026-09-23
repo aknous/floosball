@@ -437,7 +437,7 @@ class RunRoute(Objective):
             return 'track'
         if self.brokeOn is None:
             return 'stem'
-        return 'break' if field.elapsed - self.brokeOn <= ROUTE_BREAK_SECONDS else 'route'
+        return 'break' if field.clock - self.brokeOn <= ROUTE_BREAK_SECONDS else 'route'
 
     def target(self, a, field, at):
         # ⚠️ ONCE IT IS THROWN TO HIM, CATCHING IT IS THE JOB. His objective changes -- it is
@@ -451,8 +451,7 @@ class RunRoute(Objective):
         spec = _routes.ROUTE_TREE.get(self.route or '')
         if self.stemY is None:
             self.stemY = a.y
-        # Stamped at the END of the step he is in, as a 1-based round count once was.
-        now = field.elapsed + _field.ROUND_SECONDS
+        now = field.clock
         return self.aim(a.x, a.speed, field.los, now)
 
     def aim(self, x: float, speed: float, los: float, now: float):
@@ -562,7 +561,7 @@ class RunRoute(Objective):
         ghost.clearForces()
         route = RunRoute(route=self.route, stemY=a.y if self.stemY is None else self.stemY,
                          breakYards=self.breakYards, brokeOn=self.brokeOn)
-        now = field.elapsed + _field.ROUND_SECONDS
+        now = field.clock
         t = 0.0
         while t < seconds - 1e-9:
             h = min(dt, seconds - t)
@@ -2415,10 +2414,6 @@ class Picture:
         return self.field.tick
 
     @property
-    def elapsed(self):
-        return self.field.elapsed
-
-    @property
     def sliceSeconds(self):
         return self.field.sliceSeconds
 
@@ -3272,6 +3267,7 @@ def unclaimedThreat(field, blocker):
 
 BLOCK_RELEASE_PAST_YARDS = 1.0   # how far the ball must be past a blocked man to free him
 SHED_MIN_HELD_SECONDS = 1.5      # the beat it takes to get past a man you were engaged with
+SHED_REENGAGE_SECONDS = 0.75     # a man who just beat his blocker cannot be picked straight back up by him
 SHED_RECOVERY_SECONDS = 0.35     # how long getting off a block keeps costing him
 SHED_STRIDE = 0.55               # share of his stride while he is still coming off it
 
@@ -4560,7 +4556,7 @@ GAP_ORDER = ('D-left', 'C-left', 'B-left', 'B-right', 'C-right', 'D-right')
 GAP_WIDTH = 1.6                  # how close a defender has to be to be IN the gap
 DRIVE_YARDS_PER_SECOND = 0.463 / 0.75   # ground a winning run blocker takes (0.463 a 0.75s step)
 RUN_DRIVE_BIAS = 0.172              # the offence is the side coming off the ball on a run
-GAP_READ_SECONDS = 1.5           # how long the back spends reading, counting the mesh step, before he commits
+GAP_READ_SECONDS = 0.75          # how long the back reads the line after the mesh before he commits
 RUN_AIM_DEPTH = 12.0             # he runs THROUGH the hole, not to it
 MESH_DEPTH = 2.2                 # how far behind the line the handoff happens
 # ⚠️ RE-DERIVED AT THREE SLICES. The multiplier is not "how gathered is he" but "how gathered
@@ -5343,7 +5339,7 @@ class CarryTheBall(Objective):
     turnedUp: bool = False           # the sweep has stopped stretching
 
     def intent(self, a, field) -> str:
-        if field.elapsed < self.meshSeconds:
+        if field.clock < self.meshSeconds:
             return 'mesh'
         if self.concept == 'sweep' and not self.turnedUp:
             return 'stretch'
@@ -5396,7 +5392,7 @@ class CarryTheBall(Objective):
         It is here because it is true, not because it moves a number -- and saying so stops it
         being rediscovered a fourth time.
         """
-        return field.elapsed < self.meshSeconds
+        return field.clock < self.meshSeconds
 
     def pace(self, a, field):
         """How long he has to reach the mesh. He cannot get there before the ball does.
@@ -5413,9 +5409,9 @@ class CarryTheBall(Objective):
         receiver "braked to a stop and caught the ball standing still". This is that failure one
         position over, and it had a constant bolted on instead of the hook.
         """
-        if field.elapsed >= self.meshSeconds:
+        if field.clock >= self.meshSeconds:
             return None
-        return max(1e-3, self.meshSeconds - field.elapsed)
+        return max(1e-3, self.meshSeconds - field.clock)
 
     def target(self, a, field, at):
         # ⚠️ THE HANDOFF COSTS A BEAT, AND WITHOUT IT THE BACK TELEPORTS THROUGH THE FRONT.
@@ -5431,7 +5427,7 @@ class CarryTheBall(Objective):
         # so the run at the hole is an ACCELERATION from the mesh: about three yards in the
         # next tick, which puts him AT the front instead of past it, where the men blocking
         # for him are the ones deciding whether he gets through.
-        if field.elapsed < self.meshSeconds:
+        if field.clock < self.meshSeconds:
             return (field.los - MESH_DEPTH, a.y + (GAPS.get(self.gap, 0.0) - a.y) * 0.25)
         self.tookIt = True
         # ⚠️ HE READS ONCE AND COMMITS. Re-reading every tick is not a read, it is a drift:
@@ -5460,7 +5456,7 @@ class CarryTheBall(Objective):
                 self.turnedUp = True          # won the corner, or ran out of field
             else:
                 return (field.los + SWEEP_AIM_DEPTH, sgn * SWEEP_AIM_WIDTH)
-        if not self.committed and field.elapsed >= self.meshSeconds + GAP_READ_SECONDS - _field.ROUND_SECONDS:
+        if not self.committed and field.clock >= self.meshSeconds + GAP_READ_SECONDS:
             # ⚠️ HIS OWN PATIENCE WITH THE CALL. Following the play is discipline; knowing
             # when it is dead is instinct, and instinct is already in the counting because the
             # congestion comes out of HIS picture.
@@ -6480,6 +6476,8 @@ class FieldState:
         self.sliceSeconds = _field.ROUND_SECONDS / MOVEMENT_SUBSTEPS
         # (blockerSlot, rusherSlot) -> seconds this blocker is still recovering from being beaten
         self._beaten: Dict[Tuple[str, str], float] = {}
+        self._jams: Dict[Tuple[str, str], bool] = {}
+        self._reengage: Dict[Tuple[str, str], float] = {}
         self._pictures: Dict[str, 'Picture'] = {}
         self.actors: Dict[str, Actor] = {}
         self.ballCarrier: Optional[str] = None
@@ -6827,36 +6825,25 @@ class FieldState:
         """
         targets = targets or {}
         fractions = fractions or {}
-        # ⚠️ RATES ARE PER ROUND, GEOMETRY IS PER SUB-STEP. Shedding, the pocket give and the
-        # block drive are all expressed as "per tick" and must fire ONCE however finely the
-        # movement is sampled, or a finer timestep silently triples the pressure clock.
-        # ⚠️ ORDER IS LOAD-BEARING AND AT ONE SLICE THIS IS THE OLD SEQUENCE EXACTLY:
-        # pair up, age the blocks, drive them, move. Pairing after the drive delays every
-        # block by a round -- measured, the run's front stopped penetrating at all (losses
-        # 0.1%) while the pass rush ran to a 25% sack rate.
-        self._shedThisRound = set()
-        self._resolveJams()
-        self._reformEngagements()
-        self._resolveEngagements()
-        self._driveTheBlocks()
+        # ⚠️ EVERY CONTEST FIRES EVERY STEP, AS A RATE OVER THE STEP (stage 2 of retiring the
+        # turn economy). Shedding, the block clock and the drive used to fire once a ROUND and
+        # movement was sub-sampled underneath them; now each is charged for the time that
+        # actually passed, so the step can shrink without the rates changing. Events -- a block
+        # forming, a jam landing -- happen once, whenever they happen.
+        # ⚠️ ORDER IS LOAD-BEARING: pair up, age the blocks, drive them, move. Pairing after
+        # the drive delays every block by a step -- measured once as the run's front not
+        # penetrating at all while the pass rush ran to a 25% sack rate.
         n = max(1, int(MOVEMENT_SUBSTEPS if subSteps is None else subSteps))
+        dt = _field.ROUND_SECONDS / n
         for _step in range(n):
-            if _step:
-                self._reformEngagements()      # geometry again; the rates already fired
+            self._resolveJams()
+            self._reformEngagements()
+            self._resolveEngagements(dt)
+            self._driveTheBlocks(dt)
             self._advanceOnce(targets, fractions, 1.0 / n, onStep)
-            self._advanceClock(_field.ROUND_SECONDS / n)
+            self._advanceClock(dt)
         self.tick += 1
         return self
-
-    @property
-    def elapsed(self) -> float:
-        """Play-clock seconds at the START of the current step.
-
-        ⚠️ THE STEP-START CLOCK, NOT `clock`. `clock` advances every slice; anything that used
-        to read `tick` asked what step it was, and this answers that in seconds. Stage 2 of
-        retiring the turn economy moves these readers onto the continuous `clock`.
-        """
-        return self.tick * _field.ROUND_SECONDS
 
     def _advanceClock(self, dt: float) -> List[Action]:
         """Spend `dt` on the clock, the ball and every action in flight.
@@ -7056,7 +7043,6 @@ class FieldState:
         if onStep is not None:
             onStep(before, slice_)
 
-    _shedThisRound = frozenset()
 
     def _resolveContacts(self):
         """Settle every pair of bodies in sustained contact, with the one contact law.
@@ -7163,7 +7149,7 @@ class FieldState:
         """
         for a in self.actors.values():
             a.jamShare = 1.0
-        if not JAM_ENABLED or self.elapsed >= JAM_WINDOW_SECONDS:
+        if not JAM_ENABLED or self.clock >= JAM_WINDOW_SECONDS:
             return
         for slot, d in self.actors.items():
             if d.side != DEFENSE or d.technique != 'press':
@@ -7179,7 +7165,14 @@ class FieldState:
             # deterministic. Rolling module `random` here made every man-coverage test
             # non-reproducible and press read looser than off on some runs and tighter on
             # others. Without an rng the stronger man simply wins.
-            landed = (rng.random() < odds) if (rng := self.rng) is not None else odds >= 0.5
+            # ⚠️ ONE ROLL PER MATCHUP, NOT PER STEP. The jam is an EVENT -- hands go on at the
+            # release or they do not -- and once contests fire every step, rolling here each
+            # time would give a press corner three tries a round, and more the finer the step.
+            key = (d.slot, mark.slot)
+            landed = self._jams.get(key)
+            if landed is None:
+                landed = (rng.random() < odds) if (rng := self.rng) is not None else odds >= 0.5
+                self._jams[key] = landed
             if landed:
                 mark.jamShare = 1.0 - JAM_STRIDE_TAKEN
             else:
@@ -7326,8 +7319,8 @@ class FieldState:
             spare = [b for b in blockers if b not in used]
             blockers = used
         for b, r in zip(blockers, rushers):
-            if (b.slot, r.slot) in getattr(self, '_shedThisRound', ()):
-                continue                      # he beat this man; not in the same round
+            if self.clock < self._reengage.get((b.slot, r.slot), -1.0):
+                continue                      # he just beat this man; not straight back on him
             if (_field.distance(b.pos, r.pos) <= ENGAGE_RADIUS * 4.0
                     and self._canStillBlock(b, r)):
                 b.engagedWith, r.engagedWith = r.slot, b.slot
@@ -7453,7 +7446,7 @@ class FieldState:
             return None
         return self._unit(blocker.pos, t) if t else None
 
-    def _driveTheBlocks(self):
+    def _driveTheBlocks(self, dt: float):
         """An engaged pair on a running play MOVES. The winner takes the loser with him.
 
         ⚠️ AN ENGAGEMENT IS NOT A FREEZE ON A RUN, AND FREEZING IT MEANS NOBODY CAN LOSE.
@@ -7514,7 +7507,7 @@ class FieldState:
             # running start. `RUN_DRIVE_BIAS` is that head start, and it is what makes a hole
             # something the line CREATES rather than something the alignment happens to leave.
             ratio = edge / SHED_ADVANTAGE - (RUN_DRIVE_BIAS if _isRunPlay(self) else 0.0)
-            push = max(-1.0, min(1.0, ratio)) * DRIVE_YARDS_PER_SECOND * _field.ROUND_SECONDS
+            push = max(-1.0, min(1.0, ratio)) * DRIVE_YARDS_PER_SECOND * dt
             if push >= 0.0:
                 v = self._towardBall(d) or (-1.0, 0.0)
                 mag = push
@@ -7526,7 +7519,7 @@ class FieldState:
             b.x += v[0] * mag * BLOCK_PAIR_SHARE
             b.y += v[1] * mag * BLOCK_PAIR_SHARE
 
-    def _resolveEngagements(self):
+    def _resolveEngagements(self, dt: float):
         """Blockers pick up rushers they have reached, and let go of ones they have lost.
 
         ⚠️ WITHOUT THIS EVERY RUSHER ENDS THE PLAY STANDING ON THE QUARTERBACK. Players
@@ -7577,7 +7570,7 @@ class FieldState:
                     # shipping model. ⚠️ It does change the frozen `FLOOS_BLOCK_IMPEDIMENT=0`
                     # control, which loses its pocket collapse; that control is explicitly not
                     # maintained and its constants were fitted against physics that is gone.
-                    a.engagedSeconds += _field.ROUND_SECONDS
+                    a.engagedSeconds += dt
                     other.engagedSeconds = a.engagedSeconds
                     # ⚠️ THE SHED IS GEOMETRY NOW, NOT A DIE. It was a rating difference against
                     # `SHED_ADVANTAGE` with a per-tick decay and a gaussian roll -- so getting off
@@ -7640,7 +7633,7 @@ class FieldState:
                         other.engagedWith = None
                         a.engagedWith = None
                         other.engagedSeconds = a.engagedSeconds = 0.0
-                        self._shedThisRound.add((a.slot, other.slot))
+                        self._reengage[(a.slot, other.slot)] = self.clock + SHED_REENGAGE_SECONDS
                     continue
             # ⚠️ A LINE BLOCKS BY LANE — you take the man over you. Taking the rusher
             # nearest the PASSER instead left the EDGE unblocked on every single snap,

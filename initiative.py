@@ -513,7 +513,7 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
     rb = field.get(carrier)
     if rb is None:
         return {'outcome': 'carry', 'yards': 0.0, 'gap': gap, 'afterContact': 0.0,
-                'moves': [], 'atLine': 0.0, 'seconds': field.elapsed, 'tackledBy': None}
+                'moves': [], 'atLine': 0.0, 'seconds': field.clock, 'tackledBy': None}
 
     movesMade = []
     tackledBy = None
@@ -607,7 +607,7 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
         recorder.mark('whistle', carrier, yards=round(float(yards), 1))
     return {'outcome': 'carry', 'yards': float(yards), 'gap': gap,
             'afterContact': float(yards - atLine), 'moves': movesMade,
-            'atLine': float(atLine), 'seconds': field.elapsed, 'tackledBy': tackledBy}
+            'atLine': float(atLine), 'seconds': field.clock, 'tackledBy': tackledBy}
 
 
 def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
