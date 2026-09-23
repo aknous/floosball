@@ -2569,8 +2569,10 @@ MAN_CUSHION_YARDS = 1.5
 # is one rule, in seconds, and it makes anticipation an attribute: a sharp reader commits
 # tighter than a slow one. It keeps the hedge -- 0.20-0.45s is well short of a full lead.
 #
-# ⚠️ BUT NEVER SHORTER THAN THE STEP. A decision holds until his NEXT one, which is his reaction
-# time or the next slice, whichever is later. The front re-decides every slice (reaction 0, the
+# ⚠️ BUT NEVER SHORTER THAN THE FASTEST REACTION THERE IS (`REACTION_FAST`). A decision takes that
+# long to act on even for a man who re-decides constantly. It was floored at the STEP, which is
+# step-dependent by construction; measured, swapping the one for the other moved nothing at 0.25s,
+# so this is the same football with a floor that does not move when the clock does. The front re-decides every slice (reaction 0, the
 # owner's no-delay ruling), so reaction alone gave a down lineman NO lead at all: he chased the
 # carrier's current spot, and measured on real rosters that made line blocking irrelevant to the
 # run game -- ypc 5.84 / 5.59 / 5.60 behind a 60 / 80 / 100 line.
@@ -2578,7 +2580,7 @@ MAN_CUSHION_YARDS = 1.5
 
 def leadSeconds(a, field) -> float:
     """How far ahead he leads a moving man: until he next decides."""
-    return max(float(getattr(a, 'reaction', 0.0)), float(getattr(field, 'sliceSeconds', 0.0)))
+    return max(float(getattr(a, 'reaction', 0.0)), REACTION_FAST)
 
 
 ROUTE_BACK_YARDS = 4.0           # how far a comeback works back toward the passer
