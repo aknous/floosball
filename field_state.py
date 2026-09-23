@@ -4760,6 +4760,17 @@ GAP_WIDTH = 1.6                  # how close a defender has to be to be IN the g
 GAP_READ_SECONDS = 0.75          # how long the back reads the line after the mesh before he commits
 RUN_AIM_DEPTH = 12.0             # he runs THROUGH the hole, not to it
 MESH_DEPTH = 2.2                 # how far behind the line the handoff happens
+MESH_SECONDS = 0.75              # play clock at which the back reaches the mesh
+# ⚠️ THE BALL STARTS IN THE QUARTERBACK'S HANDS ON A RUN TOO (owner, 2026-09-23, from the viewer:
+# *"the RB starts with the ball. the QB doesnt drop back to hand the ball off"*). The back was
+# handed possession at the play call, so for the whole mesh the quarterback was a spectator and
+# the back ran to the mesh point already holding it. The exchange is now a physical event: the
+# quarterback steps to the back's mesh point, and the ball changes hands when the two are within
+# arm's reach (`FieldState._exchange`).
+HANDOFF_REACH = 1.0              # yards: close enough to put the ball in his gut
+HANDOFF_SIDE = 0.7               # the QB stands this far off the back's path, away from the hole
+HANDOFF_ABORT_SECONDS = 1.0      # past the mesh with the ball still his, the QB keeps it and runs
+HANDOFF_FAKE_DEPTH = 5.0         # after the exchange he carries out the fake, retreating to here
 # ⚠️ RE-DERIVED AT THREE SLICES. The multiplier is not "how gathered is he" but "how gathered
 # given how fast he can get going again", and finer sampling costs him ground while
 # re-accelerating -- so the same number is a stiffer penalty than it was tuned to be.
@@ -5565,7 +5576,7 @@ class CarryTheBall(Objective):
     """
     gap: str = 'B-right'
     committed: bool = False
-    meshSeconds: float = 0.75        # play clock at which the exchange happens
+    meshSeconds: float = MESH_SECONDS  # play clock at which he reaches the mesh
     tookIt: bool = False
     concept: str = 'inside'          # 'inside' or 'sweep'
     turnedUp: bool = False           # the sweep has stopped stretching
@@ -5612,6 +5623,9 @@ class CarryTheBall(Objective):
             return ''
         bold = max(0.0, min(1.0, (float(getattr(a, 'creativity', 80.0)) - 60.0) / 40.0))
         return 'cutback' if gain >= CUTBACK_DAYLIGHT_EDGE * (1.6 - 0.6 * bold) else ''
+
+    def meshPoint(self, a, field):
+        return meshPoint(field.los, a.y, self.gap)
 
     def arrive(self, a, field) -> bool:
         """He TIMES the mesh point and RUNS THROUGH everything after it.
@@ -5660,7 +5674,7 @@ class CarryTheBall(Objective):
         # next tick, which puts him AT the front instead of past it, where the men blocking
         # for him are the ones deciding whether he gets through.
         if field.clock < self.meshSeconds:
-            return (field.los - MESH_DEPTH, a.y + (GAPS.get(self.gap, 0.0) - a.y) * 0.25)
+            return self.meshPoint(a, field)
         self.tookIt = True
         # ⚠️ HE READS ONCE AND COMMITS. Re-reading every tick is not a read, it is a drift:
         # each tick moved him one gap, so over two read ticks a called B-right run came out
@@ -6146,6 +6160,55 @@ DEFENSE_ALIGNMENT = {
     'dl5': (4.5, -2.0),          # off the ball, off the centre's outside shoulder
 }
 
+
+
+def meshPoint(los, backY, gap):
+    """Where the back takes the ball: behind the line, a quarter of the way toward his hole.
+
+    ⚠️ ONE DEFINITION, READ BY BOTH MEN. The back runs to it and the quarterback stands beside it,
+    and each works it out from the call and where he sees the back -- so they meet by construction
+    rather than by two copies of the geometry agreeing.
+    """
+    return (los - MESH_DEPTH, backY + (GAPS.get(gap, 0.0) - backY) * 0.25)
+
+
+@dataclass
+class HandOff(Objective):
+    """The quarterback's job on a run: meet the back at the mesh, give him the ball, sell the fake.
+
+    ⚠️ HE STANDS BESIDE THE BACK'S PATH, NOT ON IT. The back reads the same mesh point
+    (`CarryTheBall.meshPoint`) and runs through it toward his hole, so a quarterback standing ON
+    the point is standing in the way. He takes it from the far side of the hole, which is where a
+    handoff is made from.
+
+    ⚠️ THE EXCHANGE IS NOT HIS DECISION, it is a fact about where the two men are, so it lives on
+    the field (`FieldState._exchange`) rather than here.
+    """
+    carrier: str = 'rb'
+    gap: str = 'B-right'
+    meshSeconds: float = MESH_SECONDS
+
+    def spot(self, field):
+        b = field.get(self.carrier)        # as he SEES his back: `field` may be his picture
+        if b is None:
+            return None
+        mx, my = meshPoint(field.los, b.y, self.gap)
+        sgn = 1.0 if GAPS.get(self.gap, 0.0) >= 0.0 else -1.0
+        return (mx + 0.2, my - HANDOFF_SIDE * sgn)
+
+    def intent(self, a, field) -> str:
+        return 'mesh' if field.ballCarrier == a.slot else 'fake'
+
+    def arrive(self, a, field) -> bool:
+        return field.ballCarrier == a.slot
+
+    def target(self, a, field, at):
+        if field.ballCarrier == a.slot:
+            return self.spot(field)
+        # ⚠️ THE FAKE ONLY EVER RETREATS, for the same reason `Dropback` does: returning the spot
+        # unconditionally walks him back into the pile he just handed off in front of.
+        want = field.los - HANDOFF_FAKE_DEPTH
+        return (want, a.y) if a.x > want + 0.15 else None
 
 @dataclass
 class Formation:
@@ -6739,7 +6802,7 @@ def offenseJob(a, call, field):
         if a.slot == call.carrier:
             return CarryTheBall(gap=call.gap, concept=call.concept)
         if a.slot == 'qb':
-            return Dropback(depth=1.0)
+            return HandOff(carrier=call.carrier, gap=call.gap)
         if a.slot in OFFENSE_LINE:
             return RunBlock(gapY=GAPS.get(call.gap, 0.0), laneY=a.y)
         return LeadBlock(gapY=call.aimY(), stalk=(call.stalk or {}).get(a.slot))
@@ -6932,9 +6995,57 @@ class FieldState:
             if a.side == DEFENSE:
                 a.sinceDecision = 0.0
                 a.heldTarget = a.pos
-        self.ballCarrier = 'qb'
-        self.actors['qb'].hasBall = True
+        self.giveBall('qb')
         return self
+
+    def giveBall(self, slot):
+        """THE one change of possession: the carrier, both `hasBall` flags, and a fresh look.
+
+        ⚠️ THE NEW CARRIER RE-DECIDES AT ONCE (owner, 2026-09-23, from the viewer: a tight end
+        *"caught it and stopped briefly before continuing"*). Between decisions a man steers at the
+        point he last chose, and a receiver's last choice was where the ball would land -- which
+        he has run through by the time he catches it. So for the rest of his reaction time he
+        steered BACKWARDS, and the backwards speed cap in `moveToward` took him from 6.8 to 3.5
+        yd/s in one step. Reaction time is for reading what somebody ELSE did; nobody has to
+        react to the ball arriving in his own hands.
+
+        ⚠️ `hasBall` WAS SET ON THE QUARTERBACK AT THE SNAP AND NEVER CLEARED, so after any catch
+        or throw the flag said the passer still had it. Every possession change goes through here
+        so the two cannot disagree.
+        """
+        old = self.actors.get(self.ballCarrier) if self.ballCarrier else None
+        if old is not None:
+            old.hasBall = False
+        self.ballCarrier = slot
+        new = self.actors.get(slot) if slot else None
+        if new is not None:
+            new.hasBall = True
+            new.heldTarget = None
+
+    def _exchange(self):
+        """The handoff, when the quarterback and his back are close enough to make it.
+
+        ⚠️ NOT WHILE HE IS BEING TACKLED. A defender wrapping the quarterback holds the man with
+        the ball, and passing it on would leave the tackler hanging on somebody who no longer has
+        it. He either goes down with it -- a loss at the mesh, which is what penetration there is
+        -- or the grip breaks and the exchange happens a step later.
+        """
+        q = self.actors.get(self.ballCarrier) if self.ballCarrier else None
+        job = liveObjective(q) if q is not None else None
+        if not isinstance(job, HandOff) or q.downFor > 0.0:
+            return
+        if any(d.wrapping == q.slot for d in self.actors.values()):
+            return
+        b = self.actors.get(job.carrier)
+        if (b is not None and b.downFor <= 0.0
+                and _field.distance(q.pos, b.pos) <= HANDOFF_REACH):
+            self.giveBall(job.carrier)
+            return
+        # ⚠️ A MESH THAT NEVER HAPPENS IS A QUARTERBACK WITH THE BALL. Holding it at the mesh
+        # point until somebody arrives is not a play; he keeps it and runs.
+        if self.clock >= job.meshSeconds + HANDOFF_ABORT_SECONDS:
+            q.objective = CarryTheBall(gap=job.gap, meshSeconds=0.0, committed=True, tookIt=True)
+            q.heldTarget = None
 
     def assignCarryObjectives(self, carrier, gap=None):
         """Whoever has the ball runs with it, and everybody else reacts to that.
@@ -6970,7 +7081,7 @@ class FieldState:
             else:
                 a.assignment = None
                 a.objective = LastLine() if slot in DEEP_HELP else PursueBall()
-        self.ballCarrier = carrier
+        self.giveBall(carrier)
         return self
 
     # ── the play call, and each man reading it for himself ──────────────────
@@ -7029,8 +7140,6 @@ class FieldState:
                 else:
                     cover = ReadStance(depth=d.x - self.los)
                 d.objective = ReadRun(cover=cover, run=d.objective, ballY=ballY)
-        if offense is not None and offense.kind == 'run':
-            self.ballCarrier = offense.carrier
         return self
 
     def assignRunObjectives(self, gap='B-right', carrier='rb', concept='inside'):
@@ -7207,7 +7316,7 @@ class FieldState:
             if a.engagedWith is not None:
                 a.engagedWith = None
                 a.engagedSeconds = 0.0
-        self.ballCarrier = None
+        self.giveBall(None)
 
     def pictureFor(self, a) -> 'Picture':
         """What this player believes, for this tick.
@@ -7358,6 +7467,7 @@ class FieldState:
             a.x, a.y = clampToField(a.pos)
         self._holdBlocks()
         self._engageLeadBlocks()
+        self._exchange()
         if onStep is not None:
             onStep(before, slice_)
 

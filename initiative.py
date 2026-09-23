@@ -584,9 +584,11 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
                     _r.capture(field)
                     _r.intents(field)
                 return                       # the play is already over; later slices are moot
-            who_, move_, _when_ = _fs.contestCarrier(field, rng, before, carrierSlot=carrier, attempted=_a)
+            # ⚠️ WHOEVER HAS IT NOW. On a run that is the quarterback until the exchange.
+            has = field.ballCarrier or carrier
+            who_, move_, _when_ = _fs.contestCarrier(field, rng, before, carrierSlot=has, attempted=_a)
             if who_ is None:
-                who_ = _fs.holdCarrier(field, rng, carrier, before, field.sliceSeconds)
+                who_ = _fs.holdCarrier(field, rng, has, before, field.sliceSeconds)
             # ⚠️ CAPTURE AFTER THE CONTEST, NOT BEFORE IT. `contestCarrier` rolls the carrier
             # BACK to the fraction of the slice where contact happened, and does it after the
             # frame would already have been recorded -- so the frame marked "tackle" drew him
@@ -620,6 +622,9 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
             observer(field, 'tick')
         # The depth he reached under his own steam, banked the moment he clears the front so
         # the box score can still separate the line from what came after it.
+        # ⚠️ THE MAN WITH THE BALL, not the man it was meant for: on a run the quarterback holds
+        # it until the exchange, and a loss at the mesh is his yardage.
+        rb = field.get(field.ballCarrier) or rb
         if atLine is None and rb.x - los >= _fs.RUN_THROUGH_YARDS:
             atLine = rb.x - los
         if got:

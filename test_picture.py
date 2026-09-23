@@ -38,9 +38,13 @@ class ThePictureIsCloseButNotExact(unittest.TestCase):
         rb = f.get('rb')
         seen = pic.get('rb')
         self.assertEqual(seen.slot, 'rb')
-        self.assertTrue(seen.hasBall)
+        # ⚠️ AT THE SNAP OF A RUN THE QUARTERBACK HAS IT; the back takes it at the mesh.
+        self.assertTrue(pic.get('qb').hasBall)
+        self.assertFalse(seen.hasBall)
         self.assertLess(FS._field.distance(seen.pos, rb.pos), 2.0,
                         'he has lost the man entirely, not misread him')
+        f.giveBall('rb')
+        self.assertTrue(FS.Picture(f, f.get('lb')).get('rb').hasBall)
 
     def testHeIsNeverWrongAboutHimself(self):
         """A man knows where his own feet are; error there would be vertigo."""
@@ -143,9 +147,11 @@ class ItCanBeWrong(unittest.TestCase):
         honest = lb.objective.target(lb, f, lambda s: f.actors[s].pos)
 
         # he believes the carrier is ten yards the other side of the field
+        # ⚠️ WHOEVER HAS IT: at the snap of a run that is the quarterback, not the back.
+        carrier = f.ballCarrier
         liar = f.pictureFor(lb)
-        wrong = liar.get('rb')
-        liar._seen['rb'] = FS.Seen(slot='rb', side=wrong.side, x=wrong.x, y=wrong.y - 10.0,
+        wrong = liar.get(carrier)
+        liar._seen[carrier] = FS.Seen(slot=carrier, side=wrong.side, x=wrong.x, y=wrong.y - 10.0,
                                    vxs=wrong.vxs, vys=wrong.vys, engagedWith=None,
                                    onTheLine=False, unblocked=False, job=wrong.job, hasBall=True)
         lb.picture = liar
