@@ -4457,12 +4457,17 @@ def carrierFight(carrier) -> float:
             * (float(carrier.power) / NEUTRAL_RATING))
 
 
+def carrierBalance(carrier) -> float:
+    """What keeps him on his feet under a tackler: mass x burst x agility."""
+    return (carrier.mass * accelerationOf(carrier.agility, carrier.power)
+            * (float(carrier.agility) / NEUTRAL_RATING))
+
+
 def tripOdds(tackler, carrier, leverage: float) -> float:
     """A dive at the legs: his whole body against the carrier's balance. The same ratio form as the
     grip -- bounded 0..1, even at parity, no constant saying where parity is."""
     hold = gripHold(tackler, carrier, leverage)
-    balance = (carrier.mass * accelerationOf(carrier.agility, carrier.power)
-               * (float(carrier.agility) / NEUTRAL_RATING))
+    balance = carrierBalance(carrier)
     return hold / max(1e-9, hold + balance)
 
 def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
@@ -4502,6 +4507,17 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             continue
         if slot in attempted:
             continue                          # same encounter, already had his go
+        if a.engagedWith is not None and near <= upright:
+            # ⚠️ A BLOCKED MAN HAS TO GET A HAND FREE BEFORE HE CAN MAKE A PLAY (owner, 2026-09-23).
+            # The hold kept his body where it was but never his hands, so a defender still engaged
+            # arm-tackled any back passing within reach and the block was never consulted --
+            # measured, engaged defenders were most of the tacklers and blocking skill moved no
+            # yards (60/80/100 line: 4.80 / 4.01 / 4.46). It is the shed's contest, at the moment it
+            # matters: every step the back is in reach he tries, at `GRIP_BREAK_RATE` x his drive
+            # / his blocker's hold per second, so a longer pass-by gives him longer.
+            blocker = field.get(a.engagedWith)
+            if blocker is not None and not _handFree(field, rng, a, blocker):
+                continue                      # tied up this step; he tries again while in reach
         if near > upright:
             # ⚠️ A DIVE IS THE LAST RESORT, NOT THE FIRST REACH. Dive range is his arms plus a yard,
             # so a man closing on the carrier enters it a step BEFORE he gets his hands on him --
@@ -4562,6 +4578,14 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             _bringDown(field, a, rb)          # the hit alone stopped him: head on
             return (slot, None, when)
     return (None, None, 0.0)
+
+
+def _handFree(field, rng, defender, blocker) -> bool:
+    """Does a blocked man get a hand free this step to reach for a passing carrier."""
+    rate = GRIP_BREAK_RATE * escapeDrive(defender) / max(1e-6, blockHold(blocker))
+    if rng is None:
+        return rate > GRIP_BREAK_RATE
+    return rng.random() < 1.0 - _m.exp(-rate * field.sliceSeconds)
 
 
 def _bringDown(field, tackler, carrier):
@@ -4633,6 +4657,17 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
         a.x, a.y = rb.x + a.gripOffset[0], rb.y + a.gripOffset[1]
         a.vxs, a.vys, a.currentSpeed = vx, vy, rb.currentSpeed
     if rb.currentSpeed < TACKLE_DOWN_SPEED:
+        first = holders[0]
+        _bringDown(field, first, rb)
+        return first.slot
+    # ⚠️ HE HAS TO KEEP HIS FEET, NOT ONLY HIS SPEED. A held man goes down when his momentum is
+    # spent OR when the weight on him takes his legs -- and the second is how most tackles end.
+    # Speed alone let a back whose legs matched a weak grip run on at 6.6 yd/s with a corner
+    # hanging off him until the grip gave out, and a quarter of all wraps neither broke nor
+    # finished. It is the grip contest's other face, at the same rate: the grip fails at
+    # `fight / hold`, he falls at `hold / balance`, so at parity either is as likely.
+    lam = GRIP_BREAK_RATE * sum(a.gripHold for a in holders) / max(1e-6, carrierBalance(rb))
+    if rng is not None and rng.random() < 1.0 - _m.exp(-lam * dt):
         first = holders[0]
         _bringDown(field, first, rb)
         return first.slot
