@@ -2165,6 +2165,21 @@ def hiddenBy(field, viewer, target) -> float:
     return hid
 
 
+def inHands(viewer, target) -> bool:
+    """Is he touching that man -- engaged with him, or has an arm on him.
+
+    ⚠️ A MAN IN YOUR HANDS IS FELT, NOT SEEN. Every perception error here is VISUAL, and a
+    blocker does not need eyes to know where the rusher he is holding is. Charging him the same
+    visual floor as a man twenty yards away collapsed pass protection the moment that error
+    stopped being fresh noise every step: with the error persistent for a reaction time, errors
+    on the OFFENSE alone took pressure 49% -> 98% and interceptions 2.6% -> 6.7% -- blocks
+    decided by a misjudgment of a tenth of a yard about a man he had his hands on.
+    """
+    ts = getattr(target, 'slot', None)
+    return ts is not None and (getattr(viewer, 'engagedWith', None) == ts
+                               or getattr(viewer, 'armsOn', '') == ts)
+
+
 def readError(viewer, target, at: float, hidden: float = 0.0) -> Tuple[float, float]:
     """How wrong this man is about that man, right now.
 
@@ -2176,7 +2191,7 @@ def readError(viewer, target, at: float, hidden: float = 0.0) -> Tuple[float, fl
     ⚠️ AND IT USES `crc32`, NOT `hash`. Python salts `hash` per process, so a replay would not
     reproduce -- this engine has already shipped that bug once.
     """
-    if not PICTURE_ERROR_ENABLED:
+    if not PICTURE_ERROR_ENABLED or inHands(viewer, target):
         return (0.0, 0.0)
     skill = max(0.0, min(1.0, (float(getattr(viewer, 'instinct', 80.0)) - 60.0) / 40.0))
     # ⚠️ BODIES IN THE WAY COUNT AS DISTANCE. See `hiddenBy` -- this is where occlusion is
@@ -2219,20 +2234,53 @@ def _mixSeed(*parts: int) -> int:
     return h
 
 
-def _errorDraw(viewer, target, at: float, size: float, salt: str):
-    """One deterministic wrong vector, of this magnitude, for this pair at this moment.
+def _knot(viewer, at: float) -> Tuple[int, float]:
+    """Which look this moment belongs to, and how far into it: (index, 0..1).
 
-    ⚠️ `salt` IS WHAT KEEPS TWO READS INDEPENDENT. Position and motion are misjudged separately
-    -- a man can have you in the right place going the wrong way -- so reusing one draw for both
-    would tie a defender's velocity error to his position error in direction AND make the two
-    cancel or compound together for the whole play.
+    A look lasts the viewer's own reaction time -- how long his picture of the field is held
+    before he refreshes it -- so a misjudgment persists for exactly as long as he is not looking.
     """
-    h = _mixSeed(_slotId(salt), _slotId(viewer.slot), _slotId(target.slot),
-                 int(round(at * 1000.0)), int(round(viewer.x * 10.0)), int(round(viewer.y * 10.0)),
-                 int(round(target.x * 10.0)), int(round(target.y * 10.0)))
-    ang = (h % 3600) / 3600.0 * 6.28318530718
-    mag = ((h >> 12) % 1000) / 1000.0 * size
-    return (_m.cos(ang) * mag, _m.sin(ang) * mag)
+    tau = reactionOf(float(getattr(viewer, 'instinct', 80.0)))
+    u = max(0.0, at) / tau
+    k = int(u)
+    return k, u - k
+
+
+def _gauss2(*parts: int) -> Tuple[float, float]:
+    """Two independent standard normals from one hash (Box-Muller)."""
+    h = _mixSeed(*parts)
+    u1 = ((h & 0xFFFFFFFF) + 1.0) / 4294967297.0
+    u2 = ((h >> 32) & 0xFFFFFFFF) / 4294967296.0
+    r = _m.sqrt(-2.0 * _m.log(u1))
+    return r * _m.cos(6.28318530718 * u2), r * _m.sin(6.28318530718 * u2)
+
+
+# Mean length of a 2-D normal vector with unit sigma: sqrt(pi/2). Scaling by 1/this makes the
+# mean error `size / 2`, the mean of the uniform-magnitude draw this replaced.
+_RAYLEIGH_MEAN = 1.2533141373155
+
+
+def _errorDraw(viewer, target, at: float, size: float, salt: str):
+    """How wrong this viewer is about that target at this moment, as a vector of this scale.
+
+    ⚠️ THE ERROR DRIFTS; IT IS NOT RE-ROLLED EVERY LOOK. It used to be a fresh independent draw
+    per (viewer, target, MOMENT), so a man who looked more often averaged more of it away -- and
+    the front re-decides every physics step, so shrinking the step quietly made linemen more
+    accurate (stage 4 measured sacks and picks still moving between 0.0625s and 0.03125s). Now
+    each pair has one random vector per LOOK (`_knot`, the viewer's reaction time) and the error
+    blends smoothly from one to the next with cos/sin weights, which keep its spread constant at
+    every moment. How often the field is sampled no longer changes how wrong anybody is.
+
+    ⚠️ `salt` KEEPS TWO READS INDEPENDENT -- position and motion are misjudged separately.
+    ⚠️ Still deterministic across processes: integers through `_mixSeed`, never `hash()`.
+    """
+    k, f = _knot(viewer, at)
+    ids = (_slotId(salt), _slotId(viewer.slot), _slotId(target.slot))
+    a0, b0 = _gauss2(*ids, k)
+    a1, b1 = _gauss2(*ids, k + 1)
+    w0, w1 = _m.cos(1.5707963268 * f), _m.sin(1.5707963268 * f)
+    sigma = 0.5 * size / _RAYLEIGH_MEAN
+    return ((w0 * a0 + w1 * a1) * sigma, (w0 * b0 + w1 * b1) * sigma)
 
 
 def seesThrough(viewer, target, at: float) -> bool:
@@ -2254,8 +2302,12 @@ def seesThrough(viewer, target, at: float) -> bool:
     # (P(all six fooled) = 0.54^6 ~ 2.5% at instinct 80) and a fake could never work; it also
     # made him believe two men selling the same story were selling different ones. He re-rolls
     # each moment, which is how a fake wears off rather than lasting the down.
-    seed = f's|{viewer.slot}|{getattr(target, "shows", "")}|{at:.3f}'.encode()
-    return (_crc32(seed) % 1000) / 1000.0 < odds
+    # ⚠️ ONE VERDICT PER LOOK, not per moment: re-rolled every step, a defender who re-decides
+    # every step got a fresh chance to see through the fake each time, so a finer clock made
+    # fakes weaker. He buys it or reads it for as long as his picture is held.
+    k, _f = _knot(viewer, at)
+    h = _mixSeed(_slotId('s'), _slotId(viewer.slot), _slotId(getattr(target, 'shows', '') or ''), k)
+    return (h % 1000) / 1000.0 < odds
 
 
 def glimpses(viewer, target, at: float, hidden: float) -> bool:
@@ -2266,15 +2318,16 @@ def glimpses(viewer, target, at: float, hidden: float) -> bool:
     "seen badly", it is not seen -- which is the same claim `canSee` already makes about a man
     outside the field of view, applied to a man behind one.
 
-    ⚠️ RE-ROLLED EACH MOMENT, like `seesThrough` and for the same reason: a screened man is
+    ⚠️ RE-ROLLED EACH LOOK (`_knot`), like `seesThrough` and for the same reason: a screened man is
     GLIMPSED between bodies rather than either tracked or invisible for the down. A frozen roll
     would make one lineman permanently blind to one receiver.
     """
     covered = min(1.0, hidden / (2.0 * BODY_RADIUS))
     if covered <= 0.0:
         return True
-    seed = f'g|{viewer.slot}|{target.slot}|{at:.3f}'.encode()
-    return (_crc32(seed) % 1000) / 1000.0 >= covered
+    k, _f = _knot(viewer, at)
+    h = _mixSeed(_slotId('g'), _slotId(viewer.slot), _slotId(target.slot), k)
+    return (h % 1000) / 1000.0 >= covered
 
 
 def readMotionError(viewer, target, at: float, hidden: float = 0.0,
@@ -2295,7 +2348,7 @@ def readMotionError(viewer, target, at: float, hidden: float = 0.0,
     `reaction`) and makes a man who is both inexact and slow badly wrong about motion, while
     costing no new number.
     """
-    if not PICTURE_ERROR_ENABLED:
+    if not PICTURE_ERROR_ENABLED or inHands(viewer, target):
         return (0.0, 0.0)
     ex, ey = positionError if positionError is not None else readError(viewer, target, at, hidden)
     # ⚠️ HOW OFTEN HE LOOKS IS HIS INSTINCT, NOT HIS `reaction` FIELD. The front's `reaction` is
