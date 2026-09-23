@@ -4927,7 +4927,15 @@ class RunBlock(Objective):
         measured it moves the YARDAGE (p50 1.0 -> 1.8 at zero) while leaving never-touch at 27%.
         Two faults, one symptom; this fixes the one that costs the contact.
         """
-        return (-BODY_RADIUS) if y >= self.gapY else BODY_RADIUS
+        # ⚠️ ZONE: THE PLAY-SIDE SHOULDER, WHEREVER THE HOLE IS (owner, 2026-09-23: *"lets go with
+        # zone first"*). He takes the man in his area and works to the side the play is going; the
+        # back reads where the defender ends up and cuts off it. Shading relative to the called
+        # gap was gap-scheme logic wearing a zone assignment.
+        return self.playSign() * BODY_RADIUS
+
+    def playSign(self) -> float:
+        """+1 when the play goes to positive y, -1 when it goes the other way."""
+        return 1.0 if self.gapY >= 0.0 else -1.0
 
     def hasLeverage(self, a, y: float) -> bool:
         """Is he already between his man and the hole.
@@ -4939,7 +4947,7 @@ class RunBlock(Objective):
         line at all. And shading him for the whole rep measured worse still: he slides sideways
         forever and never drives. He works to the side until he HAS it, then he strikes.
         """
-        return (y - a.y) * (1.0 if y >= self.gapY else -1.0) > 0.0
+        return (a.y - y) * self.playSign() > 0.0
 
     def target(self, a, field, at):
         if self.laneY is None:
@@ -4998,11 +5006,15 @@ class RunBlock(Objective):
         # geometry rather than a forward number and a sideways number chosen separately. The old
         # pair was `+DRIVE_YARDS_PER_TICK` against `+/- GAP_WIDTH`, i.e. 0.463 against 1.6, a push
         # 74 degrees off straight ahead, which steers a blocker AROUND his man rather than through.
-        hx, hy = field.los, self.gapY
-        ux, uy = dx - hx, dy - hy
+        # ⚠️ ZONE: PRESS STRAIGHT THROUGH HIM FROM WHERE YOU ARE. No direction is prescribed: with
+        # the play-side shoulder won, the line between them points to the back side and the contact
+        # law carries him away from the play; without it he goes where he wants, and the back
+        # reads that and cuts off it -- "take him where he wants to go". Driving along a line from
+        # a fixed hole point was gap-scheme logic.
+        ux, uy = dx - a.x, dy - a.y
         far = (ux * ux + uy * uy) ** 0.5
         if far < 1e-6:
-            ux, uy, far = 1.0, (1.0 if dy >= self.gapY else -1.0), 1.0
+            ux, uy, far = 1.0, -self.playSign(), 2.0 ** 0.5
         return (dx + ux / far * GAP_WIDTH, dy + uy / far * GAP_WIDTH)
         # ⚠️ BELOW IS THE OLD SET-THEN-STRIKE, KEPT FOR ITS RECORD AND UNREACHABLE. Its comments
         # carry three measured findings that still hold; its behaviour is what the owner watched
@@ -7491,6 +7503,39 @@ class FieldState:
         # deeper into the backfield.
         return rusher.x >= blocker.x - BEATEN_TOLERANCE
 
+    def _zoneAreas(self, rushers, playSide: float):
+        """Inside-zone assignments: each lineman takes the down lineman in his AREA -- his own
+        body and the gap on his play side -- working from the play side back. Returns the
+        uncovered men, who double the covered man beside them and climb.
+
+        ⚠️ WHY AREAS, NOT LATERAL ORDER. Pairing both lines in lateral order ignores where the play
+        is going, so a blocker could draw a man on the far side of the hole from him; measured, two
+        thirds of the blocked defenders standing in the back's lane had their blocker on the wrong
+        side, where a press can only push them INTO the hole.
+        """
+        sgn = 1.0 if playSide >= 0.0 else -1.0
+        line = sorted((a for a in self.actors.values() if a.slot in OFFENSE_LINE),
+                      key=lambda a: -sgn * a.y)
+        taken = {a.engagedWith for a in line if a.engagedWith}
+        spare = []
+        for k, b in enumerate(line):
+            if b.engagedWith is not None:
+                continue
+            nxt = line[k - 1].y if k > 0 else b.y + sgn * 2.0 * GAP_WIDTH
+            lo, hi = sorted((b.y - sgn * BODY_RADIUS, nxt))
+            mine = [d for d in rushers if d.slot not in taken and lo <= d.y <= hi]
+            if not mine:
+                spare.append(b)
+                continue
+            d = min(mine, key=lambda d: abs(d.y - b.y))
+            if self.clock < self._reengage.get((b.slot, d.slot), -1.0):
+                continue                      # he just beat this man; not straight back on him
+            if (_field.distance(b.pos, d.pos) <= ENGAGE_RADIUS * 4.0
+                    and self._canStillBlock(b, d)):
+                b.engagedWith, d.engagedWith = d.slot, b.slot
+                taken.add(d.slot)
+        return spare
+
     def _pairTheLine(self):
         """Match free linemen to free rushers across the whole front at once.
 
@@ -7556,6 +7601,9 @@ class FieldState:
         # the play-side man on a run left -- so the double team never fired once: measured 0.00
         # doubled defenders per frame against 1.35 idle blockers.
         spare = []
+        if playSide is not None:
+            spare = self._zoneAreas(rushers, playSide)
+            blockers = []
         if playSide is not None and len(blockers) > len(rushers):
             used = (blockers[len(blockers) - len(rushers):] if playSide >= 0.0
                     else blockers[:len(rushers)])
@@ -7613,8 +7661,11 @@ class FieldState:
                 continue
             near = min(sameSide, key=lambda d: _field.distance(b.pos, d.pos))
             if _field.distance(b.pos, near.pos) <= ENGAGE_RADIUS * 4.0:
+                # ⚠️ ONLY HIS OWN CLOCK. This reset `r.engagedSeconds` too -- `r` being whichever
+                # defender the pairing loop above happened to end on, so joining a double quietly
+                # restarted an unrelated block's clock.
                 b.engagedWith = near.slot
-                b.engagedSeconds = r.engagedSeconds = 0.0
+                b.engagedSeconds = 0.0
 
     def _engageLeadBlocks(self):
         """A climbing blocker takes hold of his man, tested AFTER everyone has moved.
