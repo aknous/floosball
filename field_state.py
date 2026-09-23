@@ -4971,6 +4971,8 @@ class RunBlock(Objective):
         if d is None:
             # ⚠️ HE LOOKS FOR WORK RATHER THAN STANDING IN HIS LANE.
             free = unclaimedThreat(field, a)
+            # ⚠️ HE COMMITS TO THE MAN HE CLIMBS TO, so the block can form (`_engageLeadBlocks`).
+            self.committed = free.slot if free is not None else None
             if free is not None:
                 # ⚠️ THROUGH HIM AND AWAY FROM THE HOLE, exactly as an engaged block aims. A
                 # target ON the man is a stalemate by construction -- `moveToward` stops on
@@ -5154,6 +5156,12 @@ def steerCarrier(field, carrier, calledGapY=None, prefer=None):
     threats = []
     for d in field.side(DEFENSE):
         if d.engagedWith is not None:
+            # ⚠️ A BLOCKED MAN IS NOT A PURSUER, BUT HE IS NOT ABSENT EITHER. He was skipped here
+            # outright, so the back steered straight into blocked pairs he could not see -- and
+            # measured, blocked down linemen were the largest single group of tacklers, met
+            # head on or with an arm by a back who never tried to go round them. He cannot
+            # close on the back, so his reach is his body and his arms, not his speed.
+            threats.append((d.x, d.y, 2.0 * BODY_RADIUS + armsOf(getattr(d, 'reach', 80.0))))
             continue
         # ⚠️ HOW FAST THAT MAN IS COMES OFF THE SCOUTING REPORT, not off his body. `Seen`
         # carries no ratings, so the carrier ASKS -- which is a back who knows the corner
@@ -5705,12 +5713,26 @@ def nearestGap(a) -> str:
 
 
 def gapCongestion(field, gapName) -> float:
-    """How many unblocked defenders are standing in this gap."""
+    """How shut this gap is, in defenders: the unblocked men who will fill it, plus the blocked
+    pairs standing in it.
+
+    ⚠️ A BLOCKED MAN IS STILL A BODY IN THE HOLE. He was skipped as "not in the hole", so a lane
+    with a blocked pair standing in it read as open and the back ran into them. A pair counts by
+    how much of the lane its bodies actually occupy: a whole defender where one of them is square
+    in it, fading to nothing once both are a body and an arm clear of its centre. Unblocked men
+    keep their old weighting -- they are mobile and will fill.
+    """
     y = GAPS.get(gapName, 0.0)
     n = 0.0
+    clear = 2.0 * BODY_RADIUS + 2.0 * armsOf(NEUTRAL_RATING)
     for r in field.side(DEFENSE):
         if r.engagedWith is not None:
-            continue                              # a blocked man is not in the hole
+            if abs(r.x - field.los) > 3.0:
+                continue                          # not at the line he is running through
+            mate = field.get(r.engagedWith)
+            nearest = min(abs(m.y - y) for m in (r, mate) if m is not None)
+            n += max(0.0, min(1.0, (clear - nearest) / clear))
+            continue
         if r.x > field.los + 6.0:
             continue                              # he is playing the pass, not the gap
         # ⚠️ THE WIDE RING WAS WIDER THAN THE GAPS ARE APART. Interior gaps sit 2.25 yards
@@ -7648,7 +7670,9 @@ class FieldState:
         # doubled defenders per frame against 1.35 idle blockers.
         spare = []
         if playSide is not None:
-            spare = self._zoneAreas(rushers, playSide)
+            # ⚠️ AN UNCOVERED ZONE LINEMAN CLIMBS; he does not park on a double team. The spare list
+            # stays empty on a run, so `RunBlock.target` sends him to the second level.
+            self._zoneAreas(rushers, playSide)
             blockers = []
         if playSide is not None and len(blockers) > len(rushers):
             used = (blockers[len(blockers) - len(rushers):] if playSide >= 0.0
@@ -7741,7 +7765,11 @@ class FieldState:
         if self.ball is not None:
             return
         for b in list(self.actors.values()):
-            if not isinstance(b.objective, LeadBlock) or b.engagedWith is not None:
+            # ⚠️ A CLIMBING LINEMAN ENGAGES THE SAME WAY THE LEAD BLOCKER DOES. Only `LeadBlock` could
+            # engage an off-ball man, so a zone lineman sent to the second level steered to his
+            # linebacker and ran alongside him: measured, the three second-level defenders made
+            # ~60% of all tackles without ever being blocked, `dl5` alone 30%.
+            if not isinstance(b.objective, (LeadBlock, RunBlock)) or b.engagedWith is not None:
                 continue
             d = self.actors.get(b.objective.committed or '')
             if d is None or d.engagedWith is not None:
