@@ -8691,6 +8691,23 @@ class FieldState:
             return False
         return _field.distance(blocker.pos, qb.pos) <= 2.0 * BODY_RADIUS * PASSER_CONTACT_SLACK
 
+    def _seesToBlock(self, blocker, man, closest: Optional[float] = None) -> bool:
+        """Can he see (or feel) the man he is about to take hold of.
+
+        ⚠️ A BLOCK FORMED ON TRUE POSITIONS, WHICHEVER WAY HE WAS LOOKING (owner, 2026-09-24:
+        *"make pick-up require seeing him"*). Every pairing tested distance on the real field, so a
+        protector facing his own backfield still picked up a rusher he had no way to see. It is
+        the same field of view his picture is built from (`canSee`): inside `SIGHT_NEAR` he feels
+        a man whichever way he faces, beyond it the man has to be in front of him.
+        ⚠️ AND IT IS ASKED AT CONTACT, NOT AT THE END OF THE STEP. A climber who passes through
+        his man inside one step ends it yards past him and facing away; if they touched, he felt
+        him. Where the caller has the closest approach it is used, for the same reason the
+        engagement itself is swept.
+        """
+        if closest is not None and closest <= SIGHT_NEAR:
+            return True
+        return canSee(blocker, man)
+
     def _canStillBlock(self, blocker, rusher):
         """True while the blocker is still between this rusher and the passer.
 
@@ -8749,7 +8766,7 @@ class FieldState:
             if self.clock < self._reengage.get((b.slot, d.slot), -1.0):
                 continue                      # he just beat this man; not straight back on him
             if (_field.distance(b.pos, d.pos) <= ENGAGE_RADIUS * 4.0
-                    and self._canStillBlock(b, d)):
+                    and self._canStillBlock(b, d) and self._seesToBlock(b, d)):
                 b.engagedWith, d.engagedWith = d.slot, b.slot
                 taken.add(d.slot)
         return spare
@@ -8867,7 +8884,7 @@ class FieldState:
             if self.clock < self._reengage.get((b.slot, r.slot), -1.0):
                 continue                      # he just beat this man; not straight back on him
             if (_field.distance(b.pos, r.pos) <= ENGAGE_RADIUS * 4.0
-                    and self._canStillBlock(b, r)):
+                    and self._canStillBlock(b, r) and self._seesToBlock(b, r)):
                 b.engagedWith, r.engagedWith = r.slot, b.slot
         # ⚠️ THE SPARE DOUBLE TEAMS (owner, 2026-09-18: *"lets add double teams"*). Five blockers
         # against four linemen leaves one over, and the seal rule above puts him on the BACKSIDE;
@@ -8914,7 +8931,8 @@ class FieldState:
             if not sameSide:
                 continue
             near = min(sameSide, key=lambda d: _field.distance(b.pos, d.pos))
-            if _field.distance(b.pos, near.pos) <= ENGAGE_RADIUS * 4.0:
+            if (_field.distance(b.pos, near.pos) <= ENGAGE_RADIUS * 4.0
+                    and self._seesToBlock(b, near)):
                 # ⚠️ ONLY HIS OWN CLOCK. This reset `r.engagedSeconds` too -- `r` being whichever
                 # defender the pairing loop above happened to end on, so joining a double quietly
                 # restarted an unrelated block's clock.
@@ -8966,7 +8984,7 @@ class FieldState:
                 continue
             near, _when = closestApproach((b.x - b.vx, b.y - b.vy), b.pos,
                                           (d.x - d.vx, d.y - d.vy), d.pos)
-            if near <= ENGAGE_RADIUS * 2.0:
+            if near <= ENGAGE_RADIUS * 2.0 and self._seesToBlock(b, d, near):
                 b.engagedWith, d.engagedWith = d.slot, b.slot
                 b.engagedSeconds = d.engagedSeconds = 0.0
 
@@ -9125,7 +9143,7 @@ class FieldState:
                     if d.engagedWith is None and isinstance(d.objective, RushPasser)
                     and not d.unblocked
                     and _field.distance(a.pos, d.pos) <= ENGAGE_RADIUS * 3.0
-                    and self._canStillBlock(a, d)]
+                    and self._canStillBlock(a, d) and self._seesToBlock(a, d)]
             if not free or qb is None:
                 continue
             near = min(free, key=lambda d: _field.distance(d.pos, qb.pos))
