@@ -1378,11 +1378,48 @@ class DeepHelp(Objective):
     # threat anywhere; with two, each owns the half he aligned over (+1 / -1) and slides within
     # it, so the pair do not both chase the same post and leave the other half empty.
     half: Optional[float] = None
+    turned: bool = False
 
     def intent(self, a, field) -> str:
         if playTheBall(a, field) is not None:
             return 'break'
-        return 'deep'
+        return 'run' if self.turned else 'deep'
+
+    def facing(self, a, field, at):
+        """⚠️ EYES ON THE PASSER, AND WITHOUT IT THE LAST LINE TURNED HIS BACK ON THE FIELD (owner,
+        2026-09-24: *"seems like a training thing, player are too undisciplined"*). No facing was
+        ever given to deep help, so his hips followed his feet: dropping to his landmark he turned
+        and ran at his own end zone, the receivers climbing behind him fell out of his field of
+        view, his half read as empty and he parked on the landmark -- stopped, 16 deep, while a
+        post ran past him at full speed. Measured: 23% of completions went 40+ after the catch
+        with no defender in front, the nearest safety two to six yards SHALLOWER than the catch.
+        A deep safety backpedals with his eyes on the quarterback and keeps everything in front of
+        him; once he breaks on the ball, his hips follow his feet.
+        """
+        if self.turned or playTheBall(a, field) is not None or chaseBall(a, field) is not None:
+            return None
+        # ⚠️ AND HE FLIPS WHEN A ROUTE THREATENS HIS DEPTH, the same decision a man-coverage corner
+        # makes. Backpedalling holds him to `FACING_BACKWARD` of his speed, so a receiver at full
+        # stride simply runs past a safety who keeps his eyes in: measured after the eyes were
+        # fixed, the 40+ catches still found him level with the catch and losing the race. Once
+        # the deepest man in his half is inside his cushion and running faster than he can
+        # backpedal, he opens his hips and runs, and that is latched like the corner's.
+        for t in field.side(OFFENSE):
+            if not isJob(t, 'RunRoute'):
+                continue
+            tx, ty = at(t.slot)
+            if self.half is not None and ty * self.half < 0.0:
+                continue
+            if (a.x - tx) <= DEEP_FLIP_CUSHION and getattr(t, 'vxs', 0.0) > (
+                    a.topSpeed * FACING_BACKWARD * COVER_FLIP_MARGIN):
+                self.turned = True
+                return None
+        qb = field.get('qb')
+        if qb is None:
+            return None
+        dx, dy = qb.x - a.x, qb.y - a.y
+        n = (dx * dx + dy * dy) ** 0.5
+        return (dx / n, dy / n) if n > 1e-6 else None
 
     def target(self, a, field, at):
         onBall = playTheBall(a, field)
@@ -1422,6 +1459,7 @@ class DeepHelp(Objective):
 # out who owns a side from their own geometry, and takes what is left. It degrades honestly: at
 # the snap nobody is moving and everybody reads the same thing, which is exactly when a defence
 # really is undifferentiated.
+DEEP_FLIP_CUSHION = 7.0         # a route this close to a safety's depth makes him open and run
 PURSUIT_LEVERAGE_ENABLED = True
 PURSUIT_LEVERAGE_YARDS = 2.6     # how far off the ball's line a leverage angle sits
 PURSUIT_TRAIL_YARDS = 2.2        # ...and how far behind it the cutback man plays
