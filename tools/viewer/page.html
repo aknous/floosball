@@ -214,10 +214,10 @@ const C = { offense: css('--offense'), defense: css('--defense'), contact: css('
             turf: css('--turf'), text: css('--text'), muted: css('--muted') };
 const BANDS = {
   run: ['stuff', 'short', 'medium', 'long', 'breakaway'],
-  pass: ['sack', 'throwaway', 'incomplete', 'complete <10', 'complete 10+', 'interception'],
+  pass: ['sack', 'throwaway', 'scramble', 'incomplete', 'complete <10', 'complete 10+', 'interception'],
 };
 const BAND_COLOR = { stuff: C.grip, short: '#c9a15b', medium: C.offense, long: '#bfe07a', breakaway: C.good,
-  sack: C.grip, throwaway: '#8e9c94', incomplete: '#c9a15b', 'complete <10': C.offense, 'complete 10+': C.good, interception: C.see };
+  sack: C.grip, throwaway: '#8e9c94', scramble: '#e8a3f0', incomplete: '#c9a15b', 'complete <10': C.offense, 'complete 10+': C.good, interception: C.see };
 const EVENT = {
   block:          { c: C.contact, s: e => `${U(e.who)} engages ${U(e.on)}` },
   shed:           { c: '#d7c27a', s: e => `${U(e.who)} sheds ${U(e.off)}` },
@@ -303,7 +303,8 @@ function playLine(p) {
   }
   const name = (p.concept || 'pass').replace(/([a-z])([A-Z0-9])/g, '$1 $2');
   const bits = { complete: `${f1(r.airYards)} air + ${f1(r.yac)} to ${U(r.target)}`, sack: `by ${U(r.sackedBy)}`,
-                 interception: `picked by ${U(r.interceptedBy)}`, incomplete: `for ${U(r.target)}`, throwaway: 'thrown away' };
+                 interception: `picked by ${U(r.interceptedBy)}`, incomplete: `for ${U(r.target)}`, throwaway: 'thrown away',
+                 scramble: `QB runs ${r.rushYards >= 0 ? '+' : ''}${f1(r.rushYards)} yds` };
   return [`${form(p)} · ${name}`, bits[r.outcome] || r.outcome];
 }
 function renderList() {
@@ -640,7 +641,9 @@ function chyron(p) {
   } else {
     const name = (p.concept || 'pass').replace(/([a-z])([A-Z0-9])/g, '$1 $2');
     const thrown = p.throwAt != null ? `thrown at ${(p.clock[p.throwAt]).toFixed(2)} s` : '';
-    head = `${r.outcome}${r.target && r.outcome !== 'sack' ? ' · ' + U(r.target) : ''} · ${form(p)} ${name}`;
+    head = r.outcome === 'scramble'
+      ? `QB scramble · ${r.rushYards >= 0 ? '+' : ''}${f1(r.rushYards)} yards · ${form(p)} ${name}`
+      : `${r.outcome}${r.target && r.outcome !== 'sack' ? ' · ' + U(r.target) : ''} · ${form(p)} ${name}`;
     sub = [r.airYards != null ? `${f1(r.airYards)} air yards` : '', r.yac != null ? `${f1(r.yac)} after the catch` : '',
            thrown, r.pressured ? 'under pressure' : '', r.contested ? 'contested' : '',
            r.sackedBy ? `sacked by ${U(r.sackedBy)}` : '', r.interceptedBy ? `picked by ${U(r.interceptedBy)}` : '',

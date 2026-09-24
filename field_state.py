@@ -326,13 +326,15 @@ PASSER_AWAY_MIN_HELD = 1.20      # he will not throw one away before he has had 
 # routes and now their new objective is to just get open ... throwing the ball away or tucking and
 # running are also viable options, based on the QBs attributes"*). Once he leaves the pocket he
 # does not go back to it; he extends the play, and what he does with it is his.
-# ⚠️ HE RUNS WHEN HE BEATS THEM TO THE LINE, not when there is room around him. Room around a
-# passer seven yards deep is not a path anywhere: measured with a yards-of-daylight rule, every
-# scramble run lost yardage (-6.3 per carry, the 90th percentile -3.1). The question is a race to
-# the line of scrimmage against every free defender, and the head start he wants is his.
-SCRAMBLE_RUN_MARGIN_MIN = 0.0    # seconds of head start a fast, bold quarterback needs
-SCRAMBLE_RUN_MARGIN_MAX = 0.75   # ...and a slow, careful one
-SCRAMBLE_RUN_PAST = 2.0          # yards past the line the race is run to
+# ⚠️ HE RUNS FROM OUTSIDE THE POCKET, NEVER AS IT COLLAPSES (owner, 2026-09-23: *"its usually
+# never a decision made as the pocket collapses. its usually made after the QB has scrambled out
+# of the pocket to buy time. if they dont see anyone to throw to and there's daylight in front,
+# then running from where they are after scrambling is an option"*). Two gates: he is outside the
+# tackle box, and the nearest defender IN FRONT of him is far enough off. The men chasing him from
+# the pocket are behind him and do not count; how much room he wants is his speed, agility, nerve.
+SCRAMBLE_DAYLIGHT_MIN = 5.0      # yards of room a fast, bold quarterback wants in front of him
+SCRAMBLE_DAYLIGHT_MAX = 10.0     # ...and a slow, careful one
+SCRAMBLE_DAYLIGHT_CONE = 0.7     # how wide "in front" is: cosine off straight upfield (~45 deg)
 SCRAMBLE_PATIENCE_MIN = 1.0      # seconds a disciplined quarterback extends it before throwing away
 SCRAMBLE_PATIENCE_MAX = 3.0      # ...and a reckless one, who would rather keep looking
 SCRAMBLE_STEP = 5.0              # how far ahead of him the point he runs THROUGH is

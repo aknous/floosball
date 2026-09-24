@@ -863,7 +863,7 @@ def _scrambleDecision(st, qb, passer, concept, rng):
         st.target, st.openness, st.forced = best, bestOpen, False
         st.pressuredNow = True             # he is throwing on the run
         return _resolveThrow(st, best, bestOpen, rng)
-    if _runLane(st.field, qb) >= _runBar(qb):
+    if _outsideTheBox(st.field, qb) and _daylight(st.field, qb) >= _runBar(qb):
         return _tuckAndRun(st, rng)
     disc = max(0.0, min(1.0, (float(getattr(qb, 'discipline', 80.0)) - 60.0) / 40.0))
     patience = (_fs.SCRAMBLE_PATIENCE_MIN
@@ -874,66 +874,37 @@ def _scrambleDecision(st, qb, passer, concept, rng):
     return None
 
 
-def _runLane(fld, qb) -> float:
-    """His best head start, in seconds, in a race to a spot just past the line.
+def _outsideTheBox(fld, qb) -> bool:
+    """Has he scrambled out of the pocket -- outside the tackles' outside shoulders."""
+    box = max(abs(_fs.OFFENSE_ALIGNMENT[s][1]) for s in _fs.OFFENSE_LINE) + _fs.BODY_RADIUS
+    return abs(qb.y) > box
 
-    ⚠️ THEY HAVE TO SEE HIM TUCK IT. A defender in coverage is playing a receiver, often with his
-    back to the passer, and starts for him only once he has read it -- one reaction. Without that
-    every man on the field was already running at the line when the quarterback decided, and no
-    scramble ever won the race (measured: zero runs in 2,000 dropbacks). ⚠️ AND HE PICKS HIS
-    LANE: straight upfield or angled either way, whichever he gets to first by the most.
+
+def _daylight(fld, qb) -> float:
+    """Yards to the nearest free defender in front of him -- the room he would be running into.
+
+    ⚠️ IN FRONT, NOT AROUND. A rusher chasing him out of the pocket is behind him, and he is
+    running away from that man; what decides a run is whether anybody is waiting upfield.
     """
-    free = [d for d in fld.side(_fs.DEFENSE) if d.engagedWith is None]
-    depth = fld.los + _fs.SCRAMBLE_RUN_PAST - qb.x
-    best = -99.0
-    for lean in (0.0, 1.0, -1.0):
-        spot = (fld.los + _fs.SCRAMBLE_RUN_PAST,
-                max(-_fs.FIELD_HALF_WIDTH + 2.0, min(_fs.FIELD_HALF_WIDTH - 2.0, qb.y + lean * depth)))
-        mine = _timeToReach(qb, spot)
-        # ⚠️ A MAN IN COVERAGE DOES NOT START UNTIL HE CROSSES THE LINE (`Plaster`), so his
-        # clock starts then -- the race is the same one the field will actually run.
-        toLine = _fs.timeToCover(qb, max(0.0, fld.los - qb.x) * (_fs._field.distance(qb.pos, spot)
-                                                                 / max(1e-6, depth)))
-        theirs = 99.0
-        for d in free:
-            job = _fs.liveObjective(d)
-            # ⚠️ A MAN ALREADY CHASING HIM HAS NOTHING TO READ: a rusher or a pursuer is after the
-            # passer whether he throws or runs, so only somebody doing something else pays the
-            # reaction to seeing him tuck it.
-            start = (0.0 if isinstance(job, (_fs.RushPasser, _fs.PursueBall))
-                     else _fs.reactionOf(getattr(d, 'instinct', 80.0)))
-            if isinstance(job, (_fs.CoverMan, _fs.CoverZone, _fs.DeepHelp)):
-                start += toLine
-            theirs = min(theirs, start + _fs.timeToCover(d, _fs._field.distance(d.pos, spot)))
-        best = max(best, theirs - mine)
+    best = 99.0
+    for d in fld.side(_fs.DEFENSE):
+        if d.engagedWith is not None:
+            continue
+        dx, dy = d.x - qb.x, d.y - qb.y
+        n = _fs._field.distance(qb.pos, d.pos)
+        if n < 1e-6 or dx / n < _fs.SCRAMBLE_DAYLIGHT_CONE:
+            continue
+        best = min(best, n)
     return best
 
 
-def _timeToReach(a, spot, cap: float = 4.0, dt: float = 0.05) -> float:
-    """How long he takes to get to `spot` from how he is moving NOW -- turn and all.
-
-    ⚠️ A STRAIGHT-LINE TIME AT HIS CURRENT SPEED IS OPTIMISTIC FOR A MAN GOING THE OTHER WAY. A
-    scrambler running sideways has to plant and turn upfield, and the estimate that ignored it
-    sent him into races he had already lost. A copy of him runs there through the same
-    `moveToward` the field moves him with, as `RunRoute.project` does for a receiver.
-    """
-    import copy as _copy
-    ghost = _copy.copy(a)
-    ghost.clearForces()
-    t = 0.0
-    while t < cap and _fs._field.distance(ghost.pos, spot) > 0.5:
-        ghost.moveToward(spot, fraction=dt / _fs._field.ROUND_SECONDS, arrive=False)
-        t += dt
-    return t
-
-
 def _runBar(qb) -> float:
-    """The head start he wants before he tucks it: less the faster and bolder he is."""
+    """The room he wants in front of him before he tucks it: less the faster and bolder he is."""
     mobility = max(0.0, min(1.0, ((float(getattr(qb, 'speed', 80.0))
                                    + float(getattr(qb, 'agility', 80.0))) / 2.0 - 60.0) / 40.0))
     will = 0.6 * mobility + 0.4 * _fs.flairOf(qb)
-    return (_fs.SCRAMBLE_RUN_MARGIN_MAX
-            - (_fs.SCRAMBLE_RUN_MARGIN_MAX - _fs.SCRAMBLE_RUN_MARGIN_MIN) * will)
+    return (_fs.SCRAMBLE_DAYLIGHT_MAX
+            - (_fs.SCRAMBLE_DAYLIGHT_MAX - _fs.SCRAMBLE_DAYLIGHT_MIN) * will)
 
 
 def _tuckAndRun(st, rng):

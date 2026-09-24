@@ -77,6 +77,45 @@ class HeLeavesThePocketForGood(unittest.TestCase):
         self.assertFalse(FS.liveObjective(qb).arrive(qb, f), 'a scramble is run through, not to')
 
 
+class HeRunsFromOutsideThePocket(unittest.TestCase):
+    """Owner: *"its usually never a decision made as the pocket collapses. its usually made after
+    the QB has scrambled out of the pocket to buy time. if they dont see anyone to throw to and
+    there's daylight in front, then running from where they are after scrambling is an option"*."""
+
+    def _field(self):
+        import initiative as I
+        f = _pass({'wr1': 'go'})
+        for d in f.side(FS.DEFENSE):          # nobody anywhere near him to start
+            d.x, d.y, d.engagedWith = f.los + 25.0, d.y, None
+        return I, f, f.get('qb')
+
+    def testNotFromInsideTheBox(self):
+        I, f, qb = self._field()
+        qb.y = 2.0
+        self.assertFalse(I._outsideTheBox(f, qb))
+        qb.y = -7.0
+        self.assertTrue(I._outsideTheBox(f, qb))
+
+    def testOnlyWhoIsInFrontCounts(self):
+        I, f, qb = self._field()
+        qb.y = 8.0
+        chaser = f.get('dl3')
+        chaser.x, chaser.y = qb.x - 1.0, qb.y        # right behind him, chasing
+        self.assertGreater(I._daylight(f, qb), 20.0)
+        waiting = f.get('lb')
+        waiting.x, waiting.y = qb.x + 4.0, qb.y + 0.5  # waiting upfield
+        self.assertLess(I._daylight(f, qb), 4.5)
+
+    def testAQuickerBolderQuarterbackWantsLessRoom(self):
+        import initiative as I
+        fast, slow = FS.Actor('qb', FS.OFFENSE, 0, 0), FS.Actor('qb', FS.OFFENSE, 0, 0)
+        for k in ('speed', 'agility', 'creativity', 'xFactor'):
+            setattr(fast, k, 100.0)
+            setattr(slow, k, 60.0)
+        self.assertAlmostEqual(I._runBar(fast), FS.SCRAMBLE_DAYLIGHT_MIN)
+        self.assertAlmostEqual(I._runBar(slow), FS.SCRAMBLE_DAYLIGHT_MAX)
+
+
 class TheReceiversGetOpen(unittest.TestCase):
     def testOnlyOnceHeHasSeenIt(self):
         f = _pass({'wr1': 'curl'})
