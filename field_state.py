@@ -2180,9 +2180,12 @@ class Actor:
     wrapping: Optional[str] = None           # the carrier he has hold of
     gripHold: float = 0.0                    # the braking force of that hold (`gripHold`)
     gripMass: float = 0.0                    # how much of his body hangs on the carrier
+    gripDrive: float = 0.0                   # his legs driving the pile back, without the hit
     gripOffset: Optional[Tuple[float, float]] = None   # where on the carrier he is hanging
     downFor: float = 0.0                     # seconds still on the ground
     heldV: Optional[Tuple[float, float]] = None        # a held carrier's velocity, step to step
+    pileBest: Optional[float] = None                   # farthest downfield he got while held (forward progress)
+    pileStall: float = 0.0                             # seconds the pile has not moved forward
     faceWant: Optional[Tuple[float, float]] = None   # a facing his objective asked for
     fx: float = 1.0                          # the way his hips are pointed, a unit vector
     fy: float = 0.0
@@ -5240,6 +5243,11 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         hitShare = 0.0 if (impulse + slip) <= 0.0 else impulse / (impulse + slip)
         a.wrapping = rb.slot
         a.gripHold = gripHold(a, rb, lev, hitShare)
+        # ⚠️ THE HIT IS PAID ONCE. The collision already took the carrier's momentum; what a tackler
+        # drives the pile back with afterwards is his legs, not the impact again. Counting the hit in
+        # the sustained push drove nearly every pile backward at once. The hit stays in `gripHold`,
+        # which is what takes the runner's legs -- a big hit knocks a man off his feet sooner.
+        a.gripDrive = gripHold(a, rb, lev, 0.0)
         # ⚠️ ONLY THE PART OF HIM THAT IS ON THE CARRIER LOADS HIM. A man a blocker still has gets an
         # arm out -- his grip was already scaled for it, but his whole body was being hung on the
         # back, so blocked linemen made 61% of all tackles by dragging runners down. An arm tackle
@@ -5250,7 +5258,7 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         a.gripOffset = (dx / dd * TACKLE_CONTACT_YARDS, dy / dd * TACKLE_CONTACT_YARDS)
         a.x, a.y = rb.x + a.gripOffset[0], rb.y + a.gripOffset[1]
         rb.heldV = (rb.vxs, rb.vys)
-        if _m.hypot(rb.vxs, rb.vys) < TACKLE_DOWN_SPEED:
+        if not PILE_ENABLED and _m.hypot(rb.vxs, rb.vys) < TACKLE_DOWN_SPEED:
             _bringDown(field, a, rb)          # the hit alone stopped him: head on
             return (slot, None, when)
     return (None, None, 0.0)
@@ -5271,6 +5279,73 @@ def _bringDown(field, tackler, carrier):
     carrier.x += push
     for m in (tackler, carrier):
         m.setSpeed(0.0)
+
+
+# ⚠️ THE TACKLE IS A STRUGGLE, NOT A MOMENT (owner, 2026-09-24: *"lets work on the tackle as a real
+# contest"*). Measured before this: a wrap ended in a median 0.06s -- one step -- and the runner
+# dragged his tackler 0.0 yards at the median, 0.75 at p90. The hit alone stopped him (23% of
+# downs), a speed below a walk counted as down (19%), and tacklers could only SLOW a runner,
+# never drive him back, so the part of a run that happens after contact -- more than half of a
+# real back's yards -- did not exist.
+# ⚠️ SO THE PILE IS FORCES. His legs drive forward along the way he is going; every man on him
+# drives back with his hold, which is already graded by angle, tackling, grip and whether a
+# blocker still has him (`gripHold`). The pile accelerates on the difference, against everybody's
+# mass: a strong back carries an arm tackle, a square hit drives him backward.
+# ⚠️ BEING STOPPED IS NOT BEING DOWN. He is down when his legs are taken (the balance hazard below,
+# unchanged) or when his FORWARD PROGRESS is stopped: the pile stalled or going backward for as long
+# as an official takes to see it. And the ball is spotted at his forward progress -- the farthest
+# point he reached -- which is the rule, so being driven back after contact costs him nothing.
+PILE_ENABLED = True
+PILE_STALL_SECONDS = 0.35        # how long a stalled pile lasts before the whistle (an official's look)
+
+
+def _drivePile(field, rng, rb, holders, before, dt):
+    """One step of a runner being tackled: legs against holds, until he is down."""
+    prev = before.get(rb.slot, rb.pos)
+    if rb.pileBest is None:
+        rb.pileBest = prev[0]
+    vPrev = rb.heldV if rb.heldV is not None else (rb.vxs, rb.vys)
+    # the way he is driving: where his legs were taking him, else the way he was going, else upfield
+    hx, hy = getattr(rb, 'aimx', 0.0), getattr(rb, 'aimy', 0.0)
+    hn = _m.hypot(hx, hy)
+    if hn < 1e-6:
+        hx, hy, hn = vPrev[0], vPrev[1], _m.hypot(*vPrev)
+    if hn < 1e-6:
+        hx, hy, hn = 1.0, 0.0, 1.0
+    hx, hy = hx / hn, hy / hn
+    total = rb.mass + sum(a.gripMass for a in holders)
+    drive = carrierFight(rb) - sum(a.gripDrive for a in holders)
+    along = vPrev[0] * hx + vPrev[1] * hy + drive / total * dt
+    # across his heading nobody is driving; the pile's weight kills it
+    side = (-vPrev[0] * hy + vPrev[1] * hx) * max(0.0, 1.0 - dt * total / rb.mass)
+    vx, vy = along * hx - side * hy, along * hy + side * hx
+    rb.x, rb.y = prev[0] + vx * dt, prev[1] + vy * dt
+    rb.vxs, rb.vys = vx, vy
+    rb.vx, rb.vy = vx * dt, vy * dt
+    rb.currentSpeed = _m.hypot(vx, vy)
+    rb.heldV = (vx, vy)
+    for a in holders:
+        a.x, a.y = rb.x + a.gripOffset[0], rb.y + a.gripOffset[1]
+        a.vxs, a.vys, a.currentSpeed = vx, vy, rb.currentSpeed
+    if rb.x > rb.pileBest:
+        rb.pileBest = rb.x
+    rb.pileStall = rb.pileStall + dt if vx <= 0.0 else 0.0
+    first = holders[0]
+    if rb.pileStall >= PILE_STALL_SECONDS:
+        rb.x = rb.pileBest                    # forward progress: the spot is the farthest he got
+        for m in [rb] + holders:
+            m.setSpeed(0.0)
+        return first.slot
+    # ⚠️ HIS LEGS GO TO THE SUSTAINED HOLD, NOT THE HIT AGAIN. Reading `gripHold` here charged the
+    # impact on every step the tackle lasted: the hold ran 2.5x his balance at the median and a
+    # wrap ended in 0.12s. The hit took his momentum once, in the collision; what keeps working on
+    # his legs afterwards is the tackler's drive and grip.
+    lam = GRIP_BREAK_RATE * sum(a.gripDrive for a in holders) / max(1e-6, carrierBalance(rb))
+    if rng is not None and rng.random() < 1.0 - _m.exp(-lam * dt):
+        rb.x = max(rb.x, rb.pileBest)
+        _bringDown(field, first, rb)
+        return first.slot
+    return None
 
 
 def holdCarrier(field, rng, carrierSlot, before, dt):
@@ -5294,6 +5369,7 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
     holders = [a for a in field.side(DEFENSE) if a.wrapping == carrierSlot]
     if not holders:
         rb.heldV = None
+        rb.pileBest, rb.pileStall = None, 0.0
         return None
     fight = carrierFight(rb)
     for a in list(holders):
@@ -5311,7 +5387,10 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
             holders.remove(a)
     if not holders:
         rb.heldV = None
+        rb.pileBest, rb.pileStall = None, 0.0
         return None
+    if PILE_ENABLED:
+        return _drivePile(field, rng, rb, holders, before, dt)
     prev = before.get(carrierSlot, rb.pos)
     vPrev = rb.heldV if rb.heldV is not None else (rb.vxs, rb.vys)
     vStride = ((rb.x - prev[0]) / dt, (rb.y - prev[1]) / dt)
