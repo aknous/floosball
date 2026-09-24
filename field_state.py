@@ -1754,15 +1754,25 @@ class LastLine(Objective):
         # ⚠️ HE ATTACKS WHEN THE BALL IS HIS PROBLEM, NOT BEFORE. Holding depth for the whole
         # play is not a defender, it is a spectator -- and holding it RELATIVE to a carrier
         # who keeps coming means he retreats forever and never makes a tackle.
-        if (a.x - mx) <= self.trigger(a, field):
+        # ⚠️ COMING DOWNHILL IS A COMMITMENT (owner, 2026-09-24, pursuit). The trigger reads how
+        # many teammates are in front of the ball, and that count flickers as blocks form -- so
+        # the last man attacked, retreated to his cushion and attacked again, turning his hips
+        # each time. Traced on a 75-yard run he never got above 4.6 yd/s in the two seconds that
+        # mattered. Once he has come, he keeps coming.
+        if self.attacking or (a.x - mx) <= self.trigger(a, field):
             self.attacking = True
             p = interceptSpot(a, mark)
             if p is None:
                 p = (mx + mark.vxs * leadSeconds(a, field),
                      my + mark.vys * leadSeconds(a, field))
+            # ⚠️ AND HE DOES NOT CHASE INTO THE BACKFIELD. While the ball is behind the line the
+            # carrier is pressing, cutting and meshing, and his velocity projected six seconds on
+            # put the aim eighteen yards deep in the offense's backfield one moment and at the
+            # sideline the next. The last man fills the lane the ball will come through.
+            if mx < field.los:
+                p = (max(p[0], field.los), p[1])
             return p
         # Until then he mirrors the ball laterally and gives up no ground.
-        self.attacking = False
         return (self.holdAt(a, field), my)
 
 

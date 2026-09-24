@@ -66,5 +66,39 @@ class HeRunsThroughIt(unittest.TestCase):
         self.assertFalse(rr.arrive(a, f))
 
 
+class TheLastManCommits(unittest.TestCase):
+    def _field(self):
+        f = FS.FieldState(lineOfScrimmage=25.0)
+        f.align()
+        f.assignRunObjectives(gap='B-right')
+        f.giveBall('rb')
+        return f
+
+    def testOnceHeComesHeKeepsComing(self):
+        f = self._field()
+        s = f.get('s')
+        ll = FS.LastLine()
+        ll.attacking = True
+        rb = f.get('rb')
+        rb.x = f.los + 3.0
+        s.x = rb.x + 40.0                      # far outside any cushion
+        tgt = ll.target(s, f, lambda slot: f.actors[slot].pos)
+        self.assertTrue(ll.attacking)
+        self.assertLess(tgt[0], s.x, 'he comes downhill, he does not go back to holding depth')
+
+    def testHeDoesNotChaseIntoTheBackfield(self):
+        f = self._field()
+        s = f.get('s')
+        ll = FS.LastLine()
+        ll.attacking = True
+        rb = f.get('rb')
+        rb.x, rb.y = f.los - 5.0, 0.0
+        rb.vxs, rb.vys = -3.0, 2.0              # drifting back and wide at the mesh
+        s.x, s.y = f.los + 4.0, 0.0             # inside his cushion: he is coming
+        s.setSpeed(0.0)
+        tgt = ll.target(s, f, lambda slot: f.actors[slot].pos)
+        self.assertGreaterEqual(tgt[0], f.los - 1e-9)
+
+
 if __name__ == '__main__':
     unittest.main()
