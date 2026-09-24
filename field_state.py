@@ -913,6 +913,60 @@ class ProtectPocket(Objective):
         return (min(want[0], field.los - 0.3), want[1])
 
 
+def routeAround(a, field, at, goal, blockingJobs=('PassBlock', 'ProtectPocket', 'RunBlock',
+                                                  'LeadBlock')):
+    """Where to aim so the man in front of him is gone round, not run into. The one route.
+
+    ⚠️ IN THE WAY IS NOT UNBEATABLE, AND THIS IS WHAT MAKES THAT TRUE (owner, 2026-09-13: *"in
+    the way shouldnt mean unbeatable. the defender needs to find a route around. thats where
+    steering and pathing comes into play"*). A block breaks only once he stops pressing INTO his
+    blocker (`_shedEngagements`), and he stops only by working round him -- which the pass rush
+    could do and nobody else could. A pursuing corner aimed straight through the receiver
+    stalking him at the ball, so he pressed into him for the whole play: measured over 800 runs
+    the corner was still blocked when the back went past him **321 times out of 324** (owner,
+    2026-09-24, *"corner block length"*). Now every defender going for somebody bends round
+    whoever stands on his line.
+
+    ⚠️ BEND THE APPROACH, DO NOT AIM BESIDE THE BODY. Steering at a point offset from the blocker
+    sends him sideways and sometimes backwards -- measured, the end ran from x=+2.2 to x=-1.8
+    while the passer sat at -5.0, going wider and further away every tick because each new tick
+    re-offset from a body he had already passed. Offsetting the GOAL keeps every step a step
+    toward it, and the bend straightens out on its own as he clears traffic.
+    """
+    gx, gy = goal
+    ax, ay = a.pos
+    blockers = [b for b in field.actors.values()
+                if b.slot != a.slot and b.side == OFFENSE
+                and (isJob(b, *blockingJobs) or b.engagedWith is not None)]
+    if not blockers:
+        return goal
+    dx, dy = gx - ax, gy - ay
+    dist = max(1e-6, (dx * dx + dy * dy) ** 0.5)
+    ux, uy = dx / dist, dy / dist
+    inTheWay = []
+    for b in blockers:
+        bx, by = at(b.slot)
+        along = (bx - ax) * ux + (by - ay) * uy
+        if along <= 0 or along > dist:
+            continue
+        lateral = abs(-(bx - ax) * uy + (by - ay) * ux)
+        if lateral < BODY_RADIUS * 2:
+            inTheWay.append((along, bx, by))
+    if not inTheWay:
+        return goal
+    inTheWay.sort()
+    _along, bx, by = inTheWay[0]
+    lateralOf = lambda pt: -(pt[0] - ax) * uy + (pt[1] - ay) * ux
+    here = lateralOf((bx, by))
+    room = {}
+    for sign in (-1.0, 1.0):
+        want = here + sign * BODY_RADIUS * 2.4
+        room[sign] = min(abs(lateralOf(at(b.slot)) - want) for b in blockers)
+    side = max(room, key=room.get)
+    bend = (here + side * BODY_RADIUS * 2.4)
+    return (gx - uy * bend * 0.9, gy + ux * bend * 0.9)
+
+
 @dataclass
 class RushPasser(Objective):
     """Get to the passer, around whatever is in the way.
@@ -984,50 +1038,7 @@ class RushPasser(Objective):
         if qb is None:
             return None
         qx, qy = at(self.at_)
-        ax, ay = a.pos
-
-        # Bodies that can obstruct: anyone blocking, and anyone already tied up in a block.
-        blockers = [b for b in field.actors.values()
-                    if b.slot != a.slot and b.side == OFFENSE
-                    and (isJob(b, 'PassBlock', 'ProtectPocket')
-                         or b.engagedWith is not None)]
-        if not blockers:
-            return (qx, qy)
-
-        dx, dy = qx - ax, qy - ay
-        dist = max(1e-6, (dx * dx + dy * dy) ** 0.5)
-        ux, uy = dx / dist, dy / dist
-
-        # Who sits on the line I want to run, between me and him.
-        inTheWay = []
-        for b in blockers:
-            bx, by = at(b.slot)
-            along = (bx - ax) * ux + (by - ay) * uy
-            if along <= 0 or along > dist:
-                continue
-            lateral = abs(-(bx - ax) * uy + (by - ay) * ux)
-            if lateral < BODY_RADIUS * 2:
-                inTheWay.append((along, bx, by))
-        if not inTheWay:
-            return (qx, qy)
-
-        # ⚠️ BEND THE APPROACH, DO NOT AIM BESIDE THE BODY. Steering at a point offset
-        # from the blocker sends him sideways and sometimes backwards — measured, the end
-        # ran from x=+2.2 to x=-1.8 while the passer sat at -5.0, going wider and further
-        # away every tick because each new tick re-offset from a body he had already
-        # passed. Offsetting the PASSER keeps every step a step toward the passer, and the
-        # bend straightens out on its own as he clears traffic.
-        inTheWay.sort()
-        _along, bx, by = inTheWay[0]
-        lateralOf = lambda pt: -(pt[0] - ax) * uy + (pt[1] - ay) * ux
-        here = lateralOf((bx, by))
-        room = {}
-        for sign in (-1.0, 1.0):
-            want = here + sign * BODY_RADIUS * 2.4
-            room[sign] = min(abs(lateralOf(at(b.slot)) - want) for b in blockers)
-        side = max(room, key=room.get)
-        bend = (here + side * BODY_RADIUS * 2.4)
-        return (qx - uy * bend * 0.9, qy + ux * bend * 0.9)
+        return routeAround(a, field, at, (qx, qy), ('PassBlock', 'ProtectPocket'))
 
 
 TRACK_ERROR = 0.87               # yards of misread per second of flight still to come
@@ -1607,8 +1618,8 @@ class PursueBall(Objective):
         # deferred -- which is why building sight made `vision` come out backwards: seeing more
         # team-mates could only ever make him hang back. Wanting the ball is a want now.
         if not PURSUIT_LEVERAGE_ENABLED or self.desire(a, field) == 'ball':
-            return p
-        return pursuitLeverage(field, a, mark, p)
+            return routeAround(a, field, at, p)
+        return routeAround(a, field, at, pursuitLeverage(field, a, mark, p))
 
     def desire(self, a, pic) -> str:
         """Trust the structure, or go and get him.
@@ -1783,7 +1794,7 @@ class LastLine(Objective):
             # sideline the next. The last man fills the lane the ball will come through.
             if mx < field.los:
                 p = (max(p[0], field.los + (LAST_LINE_FIT_DEPTH if self.onRead else 0.0)), p[1])
-            return p
+            return routeAround(a, field, at, p)
         # Until then he mirrors the ball laterally and gives up no ground.
         return (self.holdAt(a, field), my)
 
@@ -3645,6 +3656,23 @@ BLOCK_CLAIM_COS = 0.30           # how squarely a teammate must be heading at a 
 BLOCK_CLAIM_CLOSER = 0.60        # ...or simply be this much nearer, moving or not
 
 
+def inTheBox(field, d) -> bool:
+    """Is he a second-level reader a climbing lineman can get to: a linebacker, not the deep man.
+
+    ⚠️ THE LINEBACKER WAS UNBLOCKABLE BY CONSTRUCTION. `unclaimedThreat` offered a climber only
+    the front's jobs, and the second level's is `LastLine`, so a guard who had finished his man
+    and climbed walked past the one defender a climb exists for.
+    ⚠️ BY THE DEPTH HE IS PLAYING AT, NOT BY HIS CALL. The lineman sees a man reading the run;
+    whether that man is the linebacker or the deep safety is not written on him, it is where he
+    stands. The line is halfway between the two holds (`SECOND_LEVEL_HOLD`, `LAST_LINE_HOLD`).
+    The deep man sits out of every lineman's reach until he comes down, and letting a lineman
+    chase him there measured a run game of 14.7 yards a carry.
+    """
+    if not isJob(d, 'LastLine'):
+        return False
+    return (d.x - field.los) < BOX_DEPTH
+
+
 def unclaimedThreat(field, blocker):
     """The man this blocker picks up, decided by looking rather than by being told."""
     import math as _m
@@ -3655,7 +3683,7 @@ def unclaimedThreat(field, blocker):
     for d in field.side(DEFENSE):
         if d.engagedWith is not None:
             continue
-        if not isJob(d, 'RushPasser', 'FillGap', 'PursueBall', 'Contain'):
+        if not (isJob(d, 'RushPasser', 'FillGap', 'PursueBall', 'Contain') or inTheBox(field, d)):
             continue
         dist = _field.distance(blocker.pos, d.pos)
         if dist > BLOCK_SEARCH_YARDS:
@@ -4026,6 +4054,83 @@ def unopposedStep(m):
     if sp > 1e-9:
         ux, uy = vx / sp, vy / sp
     return (m.x + ux * step, m.y + uy * step), vx, vy
+
+
+# ⚠️ EVERY MAN TAKES UP SPACE (owner, 2026-09-24: *"there's also the issue of players being able
+# to phase through teammates. every player should take up space and collide with every other
+# player regardless of team"*). The contact law settled ENGAGED pairs only, so a back ran through
+# his own guard, a pass-protecting back walked through his quarterback, and a rusher who had
+# beaten his block passed through the next blocker he met. `True` gives every unengaged pair a
+# body; `False` is the old field exactly.
+BODY_COLLISIONS = True
+AVOID_LOOKAHEAD = 3.0     # yards ahead a man looks for a body in his way, at least...
+AVOID_LOOKAHEAD_SECONDS = 1.5   # ...or this long at the speed he is going, whichever is further
+AVOID_GOAL_YARDS = 1.5    # a body this near his goal IS his goal, and is not gone round
+AVOID_CLEARANCE = 1.1     # how wide of the body's centre he aims, in body widths
+AVOID_LEAD = 2.0          # how hard he asks for the sideways move, against the time he has to make it
+AVOID_EASE_YARDS = 3.0    # he aims round a body no closer than this, so he eases past rather than cuts
+
+
+def resolveBodies(a, b, yields=None) -> None:
+    """Two bodies that are not blocking each other still cannot occupy the same ground.
+
+    ⚠️ NOT THE CONTACT LAW, AND THAT IS THE POINT. `resolveContact` is a braced press: legs driven
+    into the other man at full exertion, hands holding him laterally, reach out to the arms. Handed
+    every pair it was measured and reverted (pressure 15% -> 7%, sacks to zero) because receivers
+    and corners, rushers and unengaged blockers all started SHOVING each other. A man running past
+    a teammate is not trying to move him. So this is the part of a collision that is geometry and
+    nothing else: the closing speed along the line between the two dies (mass-weighted, no bounce),
+    and neither may drive further into the other. Nobody gains a push, nobody loses one.
+
+    ⚠️ ACROSS THE CONTACT HE IS FREE, which is what lets a man slide off a body rather than stick
+    to it. A back running into his guard's back stops going THROUGH him and keeps whatever part of
+    his run goes around him.
+
+    ⚠️ SWEPT, like the contact law. A man at speed covers half a yard a slice against a one-yard
+    body, so a boundary test lets him step clean through.
+    """
+    aEnd, avx, avy = unopposedStep(a)
+    bEnd, bvx, bvy = unopposedStep(b)
+    touch = 2.0 * BODY_RADIUS
+    d, near = closestApproach(a.pos, aEnd, b.pos, bEnd)
+    if d > touch:
+        return
+    when = contactEntry(a.pos, aEnd, b.pos, bEnd, touch)
+    hx = (b.x + (bEnd[0] - b.x) * when) - (a.x + (aEnd[0] - a.x) * when)
+    hy = (b.y + (bEnd[1] - b.y) * when) - (a.y + (aEnd[1] - a.y) * when)
+    hd = (hx * hx + hy * hy) ** 0.5
+    if hd < 1e-9:
+        hx, hy = b.x - a.x, b.y - a.y
+        hd = (hx * hx + hy * hy) ** 0.5
+        if hd < 1e-9:
+            return
+    nx, ny = hx / hd, hy / hd
+    ma, mb = a.mass, b.mass
+    # ⚠️ A MAN WHO MUST GIVE WAY TAKES THE WHOLE COLLISION: the other is, to him, immovable.
+    if yields is a:
+        mb = ma * 1e6
+    elif yields is b:
+        ma = mb * 1e6
+    pan = avx * nx + avy * ny
+    pbn = bvx * nx + bvy * ny
+    if pbn < pan:                                # closing on each other
+        common = (ma * pan + mb * pbn) / (ma + mb)
+        van = a.vxs * nx + a.vys * ny
+        vbn = b.vxs * nx + b.vys * ny
+        a.vxs += (common - van) * nx
+        a.vys += (common - van) * ny
+        b.vxs += (common - vbn) * nx
+        b.vys += (common - vbn) * ny
+    held = 1.0 - min(1.0, max(0.0, when))
+    if held <= 1e-9:
+        return
+    # only the part of each man's drive that goes INTO the other; walking away is his own business
+    fa = a.forceX * nx + a.forceY * ny
+    if fa > 0.0 and yields is not b:
+        a.applyForce(-fa * nx * held, -fa * ny * held)
+    fb = b.forceX * nx + b.forceY * ny
+    if fb < 0.0 and yields is not a:
+        b.applyForce(-fb * nx * held, -fb * ny * held)
 
 
 def resolveContact(a, b) -> None:
@@ -6878,6 +6983,7 @@ SECOND_LEVEL_CUSHION = 5.14       # how much ball he keeps in front before he at
 # he attacks from the snap -- 4.5, 3.5 and 2.0 all measure byte-identical at 68.4. The useful
 # range is narrow and it is between his alignment and a step behind it.
 SECOND_LEVEL_HOLD = 5.47          # ...and the depth he holds while he reads
+BOX_DEPTH = (SECOND_LEVEL_HOLD + LAST_LINE_HOLD) / 2.0   # deeper than this he is the deep man, out of a climber's reach
 
 # ⚠️ A CORNER DOES NOT KNOW IT IS A RUN (owner, 2026-09-08: *"corners are supposed to cover
 # their receivers because they have to assume its a pass play every play... so what's happening
@@ -7842,7 +7948,7 @@ class FieldState:
                 a.sinceDecision = 0.0
             t = targets.get(slot) or a.heldTarget
             if t is not None:
-                plan[slot] = t
+                plan[slot] = self._steerAround(a, t) if BODY_COLLISIONS else t
         # ⚠️ EVERY PLAYER RE-DECIDES ON HIS OWN CLOCK, AND BETWEEN DECISIONS HE RUNS AT A
         # STALE POINT. That is what reaction time IS -- not a discount on his speed, but how
         # old his picture was when he committed to it. A quick player re-reads most slices; a
@@ -8015,6 +8121,157 @@ class FieldState:
                     if opposing and m.side == other.side:
                         continue
                     resolveContact(m, other)
+        if BODY_COLLISIONS and CONTACT_PAIRS == 'engaged':
+            self._resolveBodies(bodies, carrier)
+
+    def _steerAround(self, a, goal):
+        """Aim him round the body in front of him instead of into it.
+
+        ⚠️ A BODY WITHOUT AVOIDANCE IS A WALL NOBODY SEES. Given bodies alone, every route, drop
+        and pursuit angle still aimed straight through whoever stood on it, so men ran into each
+        other and stopped: sacks 4.4% -> 16.1% (a quarterback backing into his own pocket),
+        completions 49% -> 26%, throwaways tripled (receivers pinned on defenders' bodies). Real
+        players go round people; the body is what catches the ones who do not.
+
+        ⚠️ A REFLEX, NOT A READ, so it runs every slice against where bodies ARE rather than at
+        his reaction clock -- but only against bodies AHEAD of him, which is what he can see.
+        ⚠️ NOT THE MAN HE IS GOING FOR. A body within a couple of yards of his goal is his goal:
+        the tackler's carrier, the blocker's man, the corner's receiver. Going round those is the
+        opposite of the job. Nor the man he is locked up with, nor a man on the ground.
+        ⚠️ ONLY AN OPPONENT CAN BE HIS GOAL. The protecting back sets a step in front of his
+        quarterback, so reading "near my goal" for teammates too sent him straight through the
+        passer on every drop -- 0.8 collisions a play, 0.5 yards off the drop at 1.5s.
+        ⚠️ NOR A DEFENDER ROUND A BLOCKER. Getting past a block is the block contest (the shed,
+        `routeAround` for the men whose jobs already bend round the line), and it is attribute-
+        gated; a free reflex dodge let the front slip every block before it formed (run game
+        4.61 -> 3.74 yards, stuffs 26% -> 32%).
+        ⚠️ THE RUNNER DOES NOT STEER HERE AT ALL (a passer in his pocket still does; he is
+        not reading lanes, and without it he backed into his own line: sacks 5% -> 10%). Round defenders is his running (`CarryTheBall`,
+        the moves, the tackle contest); round his own blockers is reading them, and a reflex that
+        takes the short way round his guard takes him into the man his guard is holding. Measured,
+        it alone cost the run 4.87 -> 3.46 yards a carry. The body still stops him going THROUGH a
+        blocker; which side he takes is his lane read.
+        ⚠️ HEADING, NOT A WAYPOINT. He aims past the body's shoulder at the same distance as his
+        goal, so every step still closes on it and `arrive` still slows him where it did.
+        """
+        if a.engagedWith or a.wrapping or isinstance(liveObjective(a), CarryTheBall):
+            return goal
+        gx, gy = goal
+        dx, dy = gx - a.x, gy - a.y
+        dist = (dx * dx + dy * dy) ** 0.5
+        if dist < 0.5:
+            return goal
+        ux, uy = dx / dist, dy / dist
+        # ⚠️ HE LOOKS A TIME AHEAD, NOT A DISTANCE. At a sprint four yards is under a second,
+        # which is not long enough to get a body's width across -- measured, a receiver steering
+        # round a standing corner still ran into him at 5.7 yards a second.
+        look = min(dist, max(AVOID_LOOKAHEAD, a.currentSpeed * AVOID_LOOKAHEAD_SECONDS))
+        best = None
+        for b in self.actors.values():
+            if b is a or b.downFor > 0.0:
+                continue
+            if (a.side == DEFENSE and b.side == OFFENSE
+                    and isJob(b, 'RunBlock', 'LeadBlock', 'PassBlock', 'ProtectPocket')):
+                continue
+            if b.slot == a.engagedWith or self._meshPair(a, b):
+                continue
+            bx, by = b.x - a.x, b.y - a.y
+            along = bx * ux + by * uy
+            if along <= 0.0 or along > look:
+                continue
+            if b.side != a.side and (b.x - gx) ** 2 + (b.y - gy) ** 2 < AVOID_GOAL_YARDS ** 2:
+                continue
+            lateral = -bx * uy + by * ux
+            if abs(lateral) >= 2.0 * BODY_RADIUS:
+                continue
+            if best is None or along < best[0]:
+                best = (along, lateral)
+        if best is None:
+            return goal
+        along, lateral = best
+        # the short way round: the side of the path he is already off to
+        side = -1.0 if lateral > 0.0 else 1.0
+        off = lateral + side * 2.0 * BODY_RADIUS * AVOID_CLEARANCE
+        # ⚠️ HE EASES ROUND, HE DOES NOT CUT ROUND. Aiming at the body's shoulder makes the turn
+        # sharper the closer he gets (48 degrees at a yard), and a man turning that hard at speed
+        # swings two or three yards wide and bleeds his stride: measured, a receiver sprinting
+        # past a standing corner lost 4 yards in five ticks. He aims beside it no closer than
+        # `AVOID_EASE_YARDS` ahead; if that does not quite clear it, the body takes the graze.
+        reachAt = max(along, AVOID_EASE_YARDS)
+        # ⚠️ AND HE ASKS FOR THE MOVE EARLY. A man at speed cannot shift sideways quickly, so a
+        # heading aimed exactly at the shoulder always arrives late: measured, he was turned only
+        # ten degrees by the time he reached the corner and ran into him anyway. Asking for the
+        # lateral move `AVOID_LEAD` times over gets it done in the time he has; as he clears the
+        # body it leaves the lane and the ask goes with it.
+        lead = off * AVOID_LEAD
+        wx, wy = reachAt * ux - lead * uy, reachAt * uy + lead * ux
+        n = (wx * wx + wy * wy) ** 0.5
+        return (a.x + wx / n * dist, a.y + wy / n * dist)
+
+    @staticmethod
+    def _meshPair(m, other) -> bool:
+        """Is this the quarterback and the back he is handing to.
+
+        ⚠️ THE MESH IS A BRUSH BY DESIGN. He stands `HANDOFF_SIDE` (0.7) off the back's path
+        against a one-yard body, because a handoff is made hip to hip. Given bodies, the back
+        ran into him at the exchange and the run game fell to 0.85 yards a carry with 63% behind
+        the line; with this pair alone exempted it measured exactly the no-bodies league.
+        """
+        for q, b in ((m, other), (other, m)):
+            job = liveObjective(q)
+            if isinstance(job, HandOff) and job.carrier == b.slot:
+                return True
+        return False
+
+    def _givesWay(self, m, other):
+        """Which of these two must not impede the other, if either.
+
+        ⚠️ PAST FIVE YARDS A DEFENDER MAY NOT IMPEDE A RECEIVER, and that is a rule of the game,
+        not a tuning choice. Given bodies, a man-coverage corner steering at his receiver ran into
+        him every step and the collision dragged the receiver: wideouts were **9.6 -> 6.3 yards**
+        downfield at 2.5s and throwaways tripled. A real corner who did that would draw a flag on
+        every snap. ⚠️ INSIDE FIVE YARDS TOO, because the legal contact there already has an owner:
+        the jam (`_resolveJams`), which is a contest the receiver can win on his release. An even
+        body at the line was a second jam with no attributes in it -- measured, it held wideouts
+        0.3 yards shallower at 1.0s with the rule applied only past five. Once the ball is in the
+        air both men may play it, and the bodies are even again.
+        """
+        if self.ball is not None:
+            return None
+        for r, d in ((m, other), (other, m)):
+            if r.side == OFFENSE and d.side == DEFENSE and isJob(r, 'RunRoute'):
+                return d
+        return None
+
+    def _resolveBodies(self, bodies, carrier):
+        """Every pair not already in a block gets a body (`resolveBodies`).
+
+        ⚠️ THE CARRIER AGAINST A DEFENDER IS THE TACKLE, NOT A BODY. His contact with the man
+        trying to bring him down is an impulse and a grip roll (`collide`, `tackleOdds`), and a
+        rigid body in his path stops him dead before that roll is asked (section 23: ypc 1.67).
+        Against his own blockers he is an ordinary body -- he can run up a guard's back.
+        ⚠️ A MAN ON THE GROUND IS STILL THERE, but he is not in anybody's way at shoulder height;
+        players step over a pile rather than stopping at it, so he is left out.
+        """
+        reach = (2.0 * BODY_RADIUS + 1.0) ** 2
+        for i, m in enumerate(bodies):
+            if m.downFor > 0.0:
+                continue
+            for other in bodies[i + 1:]:
+                if other.downFor > 0.0:
+                    continue
+                if m.engagedWith == other.slot or other.engagedWith == m.slot:
+                    continue
+                if m.wrapping == other.slot or other.wrapping == m.slot:
+                    continue
+                if m.side != other.side and carrier in (m.slot, other.slot):
+                    continue
+                if self._meshPair(m, other):
+                    continue
+                dx, dy = other.x - m.x, other.y - m.y
+                if dx * dx + dy * dy > reach:
+                    continue
+                resolveBodies(m, other, self._givesWay(m, other))
 
     def _resolveJams(self):
         """A press corner puts hands on his man at the release. The defense's first verb.
@@ -8360,6 +8617,12 @@ class FieldState:
                 continue
             d = self.actors.get(b.objective.committed or '')
             if d is None or d.engagedWith is not None:
+                continue
+            # ⚠️ A SHED MAN IS NOT RE-GRABBED ON THE NEXT TICK. The line pairing honors
+            # `_reengage` and this did not, so a corner who beat his stalk block was handed
+            # straight back to the same receiver: 445 sheds measured inside the resolver, 35
+            # that survived to the end of a step. Having got off, he gets his window.
+            if self.clock < self._reengage.get((b.slot, d.slot), -1.0):
                 continue
             near, _when = closestApproach((b.x - b.vx, b.y - b.vy), b.pos,
                                           (d.x - d.vx, d.y - d.vy), d.pos)
