@@ -910,6 +910,11 @@ class PassBlock(Objective):
         return (min(bx, field.los + 0.5), by)
 
 
+EDGE_SET_DEPTH = 1.5      # how far an edge protector kick-slides off the line before he holds
+POCKET_HIP_YARDS = 1.5    # how far to his side of the passer a back sets
+POCKET_EDGE_OUTSIDE = 1.6 # how far outside his tackle an edge protector sets (a gap's width)
+
+
 @dataclass
 class ProtectPocket(Objective):
     """Stay in front of the passer and block whoever arrives.
@@ -927,9 +932,55 @@ class ProtectPocket(Objective):
     depth: float = 1.6
     lean: float = 0.45
     maxDrift: float = 3.2
+    # ⚠️ EACH PROTECTOR HAS HIS OWN GROUND (owner, 2026-09-24: *"all the pass protection blockers
+    # that are not lineman seem to immediately rush to the QB and crowd around the QBs position
+    # instead of posting up near the QB to block rushers"*). They all aimed at ONE point -- 1.6
+    # yards in front of the passer, on his line -- so the back, the H-back and a tight end kept in
+    # converged on it: by 2.0s they stood 0.34 yards off the passer's line and 1.07 from each
+    # other, engaged on 4% of looks. Where he lined up says where he protects: a man ON THE LINE
+    # sets on his edge like an extra tackle; a back sets on the passer's hip, to his own side.
+    laneY: Optional[float] = None
+    edge: Optional[bool] = None
+    side: Optional[float] = None
 
     def intent(self, a, field) -> str:
         return 'anchor' if a.engagedWith else 'protect'
+
+    def _home(self, a, field, qx, qy, at):
+        """The ground he holds: his edge if he lined up on the line, the passer's hip if not."""
+        if self.laneY is None:
+            self.laneY = a.y
+            self.edge = abs(a.x - field.los) < INLINE_DEPTH
+        if self.edge:
+            # ⚠️ HE SETS WITH HIS TACKLE, NOT ON A SPOT. The pocket gives ground as the line does,
+            # and a man holding a fixed yard off the line is soon six yards wide and four in
+            # front of a passer who has dropped -- out of the pocket entirely (measured: sacks
+            # 1.8% -> 7.8% when edge protectors stood there). He takes the tackle's depth and
+            # the corner just outside him, so the edge of the pocket moves with the pocket.
+            line = [m for m in field.side(OFFENSE) if m.slot in OFFENSE_LINE]
+            if line:
+                t = min(line, key=lambda m: abs(m.y - self.laneY))
+                tx, ty = at(t.slot)
+                out = 1.0 if self.laneY >= ty else -1.0
+                return (min(tx, field.los - EDGE_SET_DEPTH), ty + out * POCKET_EDGE_OUTSIDE)
+            return (field.los - EDGE_SET_DEPTH, self.laneY)
+        if self.side is None:
+            # ⚠️ A BACK CHECKS THE SIDE WITHOUT HELP. Set to the side he aligned on, he stood on
+            # the same hip as the H-back's edge, the other side of the pocket had nobody, and the
+            # sacks came from there (the left three-technique 21 of 37, the free linebacker 7).
+            # The protection call sends him to the side the extra blocker is not on; his
+            # alignment only breaks a tie.
+            mine = self.laneY - qy
+            count = {1.0: 0, -1.0: 0}
+            for m in field.side(OFFENSE):
+                if m.slot == a.slot or m.slot in OFFENSE_LINE or not isJob(m, 'ProtectPocket'):
+                    continue
+                count[1.0 if at(m.slot)[1] >= qy else -1.0] += 1
+            if count[1.0] != count[-1.0]:
+                self.side = 1.0 if count[1.0] < count[-1.0] else -1.0
+            else:
+                self.side = (1.0 if mine >= 0.0 else -1.0) if abs(mine) >= 0.5 else 1.0
+        return (min(qx + self.depth, field.los - 0.3), qy + self.side * POCKET_HIP_YARDS)
 
     def target(self, a, field, at):
         qb = field.get(self.protect)
@@ -948,7 +999,7 @@ class ProtectPocket(Objective):
         drop = getattr(getattr(a, 'playCall', None), 'dropDepth', None)
         if drop is not None:
             qx = min(qx, field.los - float(drop))
-        spot = (min(qx + self.depth, field.los - 0.3), qy)
+        spot = self._home(a, field, qx, qy, at)
         # ⚠️ ONCE HE HAS A MAN, HE BLOCKS THAT MAN. Holding a SPOT is what protection looks
         # like while contact pins a pair in place; with the pair free to move it is a back
         # standing on his landmark while the rusher he is engaged with walks around him,
@@ -972,7 +1023,9 @@ class ProtectPocket(Objective):
                 and r.x <= field.los + PENETRATION_DEPTH]
         if not free:
             return spot
-        near = min(free, key=lambda r: _field.distance(at(r.slot), (qx, qy)))
+        # ⚠️ THE THREAT NEAREST HIS OWN GROUND, NOT NEAREST THE PASSER. Measured from the passer,
+        # every protector picked the same man and went for him together.
+        near = min(free, key=lambda r: _field.distance(at(r.slot), spot))
         tx, ty = at(near.slot)
         # ⚠️ HE LEANS, HE DOES NOT LEAVE. Leaning in DEPTH as hard as laterally put him
         # 3.7 yards in front of the passer when his spot is 1.6 — reported as the back
@@ -987,11 +1040,12 @@ class ProtectPocket(Objective):
         # ⚠️ AND HE STAYS IN THE POCKET. A cap on how far the lean can carry him from the
         # passer is what makes "protect the pocket" mean a place rather than a preference:
         # without it a threat wide of the formation drags him out of the picture entirely.
-        dx, dy = want[0] - qx, want[1] - qy
+        # the lean is capped from HIS ground, so he meets a man near his post rather than leaving it
+        dx, dy = want[0] - spot[0], want[1] - spot[1]
         gap = (dx * dx + dy * dy) ** 0.5
         if gap > self.maxDrift:
             k = self.maxDrift / gap
-            want = (qx + dx * k, qy + dy * k)
+            want = (spot[0] + dx * k, spot[1] + dy * k)
         return (min(want[0], field.los - 0.3), want[1])
 
 
