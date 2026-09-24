@@ -98,7 +98,28 @@ def burstRating(agility: float, power: float) -> float:
 # (~6 yd/s^2 against ~4), which is why the rate is asymmetric rather than one number. Without
 # the split a reversal costs twice what it should and every cut in the sim goes soft.
 MOMENTUM_ENABLED = True
-MOMENTUM_DECEL_MULT = 1.60       # braking, as a multiple of his acceleration
+MOMENTUM_DECEL_MULT = 1.60       # braking, as a multiple of his acceleration (GRIP_ENABLED off only)
+
+# ⚠️ A RUNNER PLANTS A FOOT; A BALL ROLLS (owner, 2026-09-24: *"once they get some speed, they have
+# to take a long turn to actually change direction"*, *"they seem to act more like rolling balls
+# than bipedal movement"*). Every change of velocity was capped at his LAUNCH rate -- 3.9 yd/s^2
+# for an average man -- so a 90-degree cut at 8.4 yd/s took 1.56s and swung him 4.1 yards past
+# the turn, and the 5-10-5 shuttle took 6.56s against the combine's ~4.3.
+# ⚠️ SPEEDING UP AND REDIRECTING ARE DIFFERENT LIMITS. Gaining speed is limited by power output,
+# and that rate is anchored to in-game tracking and is NOT touched here. Braking and turning are
+# limited by what a planted cleat can hold -- traction and technique -- which is far higher and is
+# exactly what agility is. Measured horizontal deceleration in elite team-sport athletes runs
+# roughly 6-9 m/s^2; in yards, 6.5 to 9.5, placed on agility. One grip budget covers all three
+# (the friction circle): he cannot brake and cut at full force at once, and his launch is inside it.
+GRIP_ENABLED = True
+GRIP_FLOOR_YPSS = 6.5            # yards/sec^2 of braking-and-turning at agility 60
+GRIP_CEIL_YPSS = 9.5             # ...and at 100
+
+
+def gripOf(agility: float) -> float:
+    """Yards per second squared his planted foot can redirect him by: braking and cutting."""
+    t = max(0.0, min(1.0, (float(agility) - 60.0) / 40.0))
+    return GRIP_FLOOR_YPSS + (GRIP_CEIL_YPSS - GRIP_FLOOR_YPSS) * t
 
 
 def accelerationOf(agility: float, power: float) -> float:
@@ -2260,14 +2281,22 @@ class Actor:
                 if pace:
                     cap = min(cap, d / max(seconds, pace))
                 else:
-                    cap = min(cap, (2.0 * accel * MOMENTUM_DECEL_MULT * d) ** 0.5)
+                    brake = gripOf(self.agility) if GRIP_ENABLED else accel * MOMENTUM_DECEL_MULT
+                    cap = min(cap, (2.0 * brake * d) ** 0.5)
             dvx, dvy = ux * cap - self.vxs, uy * cap - self.vys
             n = _m.hypot(dvx, dvy)
             if n > 1e-9:
-                fighting = (dvx * self.vxs + dvy * self.vys) < 0.0
-                room = (accel * MOMENTUM_DECEL_MULT if fighting else accel) * seconds
-                if n > room:
-                    dvx, dvy = dvx / n * room, dvy / n * room
+                # ⚠️ ONLY WITH HIS FEET FREE. A man hand-fighting a block is already spending his
+                # legs on the press (`resolveContact` charges it), so a planted-foot cut on top of
+                # that is the same feet twice: given grip while engaged, the front slid along its
+                # blockers to the ball and tackles for loss by ENGAGED men doubled (46 -> 100).
+                if GRIP_ENABLED and not self.engagedWith and not self.wrapping:
+                    dvx, dvy = self._withinGrip(dvx, dvy, accel, seconds)
+                else:
+                    fighting = (dvx * self.vxs + dvy * self.vys) < 0.0
+                    room = (accel * MOMENTUM_DECEL_MULT if fighting else accel) * seconds
+                    if n > room:
+                        dvx, dvy = dvx / n * room, dvy / n * room
                 # ⚠️ HIS LEGS ARE A FORCE, AND `room` IS WHAT THEY CAN GENERATE. `accel` is his
                 # burst -- an acceleration, so `F = m * a` -- and the clamp above is that limit
                 # spelt in velocity. Pushing off the ground is not a privileged mechanism; it
@@ -2289,6 +2318,32 @@ class Actor:
         self._pending = None
         step, self.currentSpeed = advance(self.currentSpeed, accel, cap, seconds)
         return self._place(step, ux, uy, d, arrive, seconds, fraction)
+
+    def _withinGrip(self, dvx, dvy, accel, seconds):
+        """The change of velocity his legs can make this step: launch along, grip for the rest.
+
+        Split against the way he is already going: the part that adds speed is limited by his
+        launch (`accelerationOf`), the part that sheds it and the part that turns him by his grip
+        (`gripOf`), and the whole by the grip -- a foot in the ground has one budget.
+        """
+        sp = _m.hypot(self.vxs, self.vys)
+        grip = gripOf(self.agility) * seconds
+        if sp < 1e-6:
+            n = _m.hypot(dvx, dvy)
+            room = accel * seconds
+            return (dvx / n * room, dvy / n * room) if n > room else (dvx, dvy)
+        ex, ey = self.vxs / sp, self.vys / sp
+        along = dvx * ex + dvy * ey
+        px, py = dvx - along * ex, dvy - along * ey
+        along = min(along, accel * seconds) if along > 0.0 else max(along, -grip)
+        pn = _m.hypot(px, py)
+        if pn > grip:
+            px, py = px / pn * grip, py / pn * grip
+        rx, ry = along * ex + px, along * ey + py
+        n = _m.hypot(rx, ry)
+        if n > grip:
+            rx, ry = rx / n * grip, ry / n * grip
+        return rx, ry
 
     def stride(self) -> float:
         """Finish a deferred step: integrate every force on him, then move.
