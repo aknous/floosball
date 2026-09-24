@@ -3626,7 +3626,14 @@ def pocketRead(field, qb, rng=None):
         gap = _m.hypot(dx, dy)
         if gap < 1e-6:
             return 0.0
-        closing = (d.vxs * dx + d.vys * dy) / gap        # yards per second toward him
+        # ⚠️ CLOSING IS RELATIVE: HOW FAST THE GAP SHRINKS, NOT HOW FAST HE RUNS AT ME. This read
+        # the rusher's velocity alone, so a quarterback dropping away from a rush that was only
+        # keeping pace felt it coming at full speed. Measured once bodies stopped men passing
+        # through each other: the throwaway came, overwhelmingly, from rushers held a blocker's
+        # body off him -- median 2.3 yards, engaged or walled -- read as closing at 3.2 yards a
+        # second. A man the same distance away and moving with him is not getting any closer.
+        qvx, qvy = getattr(qb, 'vxs', 0.0), getattr(qb, 'vys', 0.0)
+        closing = ((d.vxs - qvx) * dx + (d.vys - qvy) * dy) / gap   # yards per second of gap lost
         if closing <= 0.2:
             continue                                     # not actually coming
         t = gap / closing
@@ -4076,6 +4083,7 @@ AVOID_LOOKAHEAD_SECONDS = 1.5   # ...or this long at the speed he is going, whic
 AVOID_GOAL_YARDS = 1.5    # a body this near his goal IS his goal, and is not gone round
 AVOID_CLEARANCE = 1.1     # how wide of the body's centre he aims, in body widths
 AVOID_LEAD = 2.0          # how hard he asks for the sideways move, against the time he has to make it
+PASSER_CONTACT_SLACK = 1.05  # a blocker this close (in body widths) is up against his passer
 AVOID_EASE_YARDS = 3.0    # he aims round a body no closer than this, so he eases past rather than cuts
 
 
@@ -8391,10 +8399,29 @@ class FieldState:
                 # ⚠️ TURNING AND CHASING COSTS A BEAT, or being blocked becomes FREE once the ball
                 # is by, which is the mirror of the bug being fixed.
                 a.shedding = max(a.shedding, SHED_RECOVERY_SECONDS)
+            # ⚠️ A BLOCK DRIVEN INTO THE PASSER IS A BEATEN BLOCK. The blocker has given up all the
+            # ground there is and is anchored on his own quarterback. Before bodies this happened by
+            # accident -- the blocker was shoved THROUGH the passer, the rusher stopped pressing into
+            # him and the grip roll let him go on top of the quarterback. With bodies the blocker
+            # stops against the passer, the rusher keeps pressing into a man who cannot give, and
+            # the pair stalled a yard short for as long as the passer held it: the collapse he
+            # felt (blocker driven back at 2.6 yards a second, median 3.5s into the play) ended
+            # in a throwaway every time and a sack never.
+            if (not gone and BODY_COLLISIONS and a.side == DEFENSE and other is not None
+                    and isJob(a, 'RushPasser') and self._intoHisPasser(other)):
+                gone = True
+                self._reengage[(other.slot, a.slot)] = self.clock + SHED_REENGAGE_SECONDS
             if gone:
                 if other is not None and other.engagedWith == a.slot:
                     other.engagedWith = None
                 a.engagedWith = None
+
+    def _intoHisPasser(self, blocker) -> bool:
+        """Is this blocker pressed up against the quarterback he is protecting."""
+        qb = self.actors.get(self.ballCarrier) if self.ballCarrier else None
+        if qb is None or qb.side != blocker.side or not isinstance(liveObjective(qb), Passer):
+            return False
+        return _field.distance(blocker.pos, qb.pos) <= 2.0 * BODY_RADIUS * PASSER_CONTACT_SLACK
 
     def _canStillBlock(self, blocker, rusher):
         """True while the blocker is still between this rusher and the passer.
