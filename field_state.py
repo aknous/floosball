@@ -1646,6 +1646,10 @@ class PursueBall(Objective):
 # true is the `= 99.0` off-switch returning under a plausible-looking number. Anything past ~17
 # stops being a cushion and becomes "always attack".
 LAST_LINE_CUSHION = 14.04    # yards of ball he keeps in front of him before he attacks
+# ⚠️ A SAFETY WHO COMES ON HIS READ FILLS THE ALLEY, NOT THE LINE. Coming on the read with his aim
+# allowed down to the line of scrimmage, he overran the play: measured, 40+ yard runs rose 8.0%
+# -> 10.0%, because the last man met the back at the line and there was no one behind him.
+LAST_LINE_FIT_DEPTH = 5.0
 LAST_LINE_HOLD = 15.80       # ...and the depth the last man holds while he reads
 
 # ⚠️ THE TRIGGER IS A WANT, NOT A DISTANCE. A pure cushion test makes every deep man in the
@@ -1697,6 +1701,14 @@ class LastLine(Objective):
     # passing game, so giving the run a second level would have meant moving a pass rusher.
     depth: Optional[float] = None
     attacking: bool = False          # the ball is inside his cushion and he has come for it
+    # ⚠️ THE DEEP MAN COMES ON HIS READ, NOT ON A DISTANCE (owner, 2026-09-24, pursuit: *"lets
+    # try triggering the safety on his read"*). Holding until the ball was inside a 14-20 yard
+    # cushion made him wait about a second past the read he had already made, and then start
+    # from a standstill: measured, 3.6 yd/s as the ball crossed the line on the 40+ runs, with
+    # nobody else in front of the back. This job only goes live once `ReadRun` hands it over --
+    # which IS the read -- so `onRead` attacks from the first moment he has it. The second
+    # level keeps its cushion; it is the man filling a gap, not the last one.
+    onRead: bool = False
 
     def arrive(self, a, field) -> bool:
         """He holds his cushion as a spot, and attacks THROUGH the ball (see `PursueBall.arrive`)."""
@@ -1759,7 +1771,7 @@ class LastLine(Objective):
         # the last man attacked, retreated to his cushion and attacked again, turning his hips
         # each time. Traced on a 75-yard run he never got above 4.6 yd/s in the two seconds that
         # mattered. Once he has come, he keeps coming.
-        if self.attacking or (a.x - mx) <= self.trigger(a, field):
+        if self.onRead or self.attacking or (a.x - mx) <= self.trigger(a, field):
             self.attacking = True
             p = interceptSpot(a, mark)
             if p is None:
@@ -1770,7 +1782,7 @@ class LastLine(Objective):
             # put the aim eighteen yards deep in the offense's backfield one moment and at the
             # sideline the next. The last man fills the lane the ball will come through.
             if mx < field.los:
-                p = (max(p[0], field.los), p[1])
+                p = (max(p[0], field.los + (LAST_LINE_FIT_DEPTH if self.onRead else 0.0)), p[1])
             return p
         # Until then he mirrors the ball laterally and gives up no ground.
         return (self.holdAt(a, field), my)
@@ -7221,7 +7233,7 @@ def defenseJob(a, call, field):
     what he works out for himself after the snap."""
     if call.expects == 'run':
         if a.slot in call.deepHelp():
-            return LastLine(depth=LAST_LINE_HOLD)
+            return LastLine(depth=LAST_LINE_HOLD, onRead=True)
         if a.slot in call.secondLevel():
             return LastLine(cushion=SECOND_LEVEL_CUSHION, depth=SECOND_LEVEL_HOLD)
         return FillGap(laneY=a.y) if a.onTheLine else PursueBall()
@@ -7478,7 +7490,7 @@ class FieldState:
                 else:
                     a.objective = LeadBlock(gapY=a.y)
             else:
-                after = LastLine() if slot in DEEP_HELP else PursueBall()
+                after = LastLine(onRead=True) if slot in DEEP_HELP else PursueBall()
                 job = liveObjective(a)
                 if plaster and isinstance(job, (CoverMan, CoverZone, DeepHelp)):
                     # ⚠️ A QUARTERBACK BEHIND THE LINE CAN STILL THROW IT, so coverage holds.
