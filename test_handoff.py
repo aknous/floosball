@@ -99,19 +99,34 @@ class ANewCarrierKeepsRunning(unittest.TestCase):
         f.giveBall('te')
         self.assertIsNone(te.heldTarget, 'he must not keep steering at a point he has run past')
 
-    def testTheCatcherDoesNotSlowDown(self):
-        """Seed 1010 is the reported play: a tight end on a crosser, caught in stride."""
+    def testACatchInStrideStaysInStride(self):
+        """Every fast catch over a run of seeds (the reported one was seed 1010, a tight end on a
+        crosser; seeds moved when the harness began drawing formations, so this sweeps instead of
+        pinning one). A catch followed within six frames by the whistle is a tackle, not a stall.
+
+        ⚠️ SHOWN TO FAIL: with the new carrier's old aim restored, 11 of 27 fast catches stalled.
+        """
         import sys, os
-        sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'tools', 'viewer'))
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tools', 'viewer'))
         import export
-        tape, res, _x = export.record('pass', 1010)
-        self.assertEqual(res['outcome'], 'complete')
-        k = tape.slots.index(res['target'])
-        c = [e['t'] for e in tape.events if e['kind'] == 'catch'][0]
-        before = tape.frames[c - 1][k * 8 + 3]
-        after = min(tape.frames[i][k * 8 + 3] for i in range(c, c + 6))
-        self.assertGreaterEqual(after, before * 0.9,
-                                f'speed {before / 10} -> {after / 10} yd/s through the catch')
+        fast, stalled = 0, []
+        for seed in range(1000, 1150):
+            tape, res, _x = export.record('pass', seed)
+            if res['outcome'] != 'complete':
+                continue
+            caught = [e['t'] for e in tape.events if e['kind'] == 'catch']
+            if not caught:
+                continue
+            k, c, F = tape.slots.index(res['target']), caught[0], tape.frames
+            before = F[c - 1][k * 8 + 3]
+            if before < 50 or len(F) - c <= 6:
+                continue                      # not running at the catch, or tackled on it
+            fast += 1
+            after = min(F[i][k * 8 + 3] for i in range(c, c + 6))
+            if after < 0.6 * before:
+                stalled.append((seed, before / 10, after / 10))
+        self.assertGreater(fast, 10, 'not enough catches in stride to judge')
+        self.assertEqual(stalled, [], 'speed collapsed through the catch (seed, before, after)')
 
 
 if __name__ == '__main__':

@@ -242,6 +242,8 @@ const OVERLAYS = [
 ];
 const U = s => (s || '').toUpperCase();
 const f1 = v => (v == null ? '–' : (+v).toFixed(1));
+const FORM = { i: 'I-form', singleback: 'Singleback', pistol: 'Pistol', shotgun: 'Shotgun', pro: 'Pro set' };
+const form = p => FORM[p.formation] || '';
 
 // ── derive per-play indexes once ──────────────────────────────────────────
 for (const p of PLAYS) {
@@ -297,12 +299,12 @@ chipsFor('pass', $('passGroup'), 'Passes');
 function playLine(p) {
   const r = p.result;
   if (p.kind === 'run') {
-    return [`${p.gap} ${r.concept || ''}`, `${r.yards >= 0 ? '+' : ''}${f1(r.yards)} yds${r.tackledBy ? ' · ' + U(r.tackledBy) : ''}`];
+    return [`${form(p)} · ${p.gap}`, `${r.yards >= 0 ? '+' : ''}${f1(r.yards)} yds${r.tackledBy ? ' · ' + U(r.tackledBy) : ''}`];
   }
   const name = (p.concept || 'pass').replace(/([a-z])([A-Z0-9])/g, '$1 $2');
   const bits = { complete: `${f1(r.airYards)} air + ${f1(r.yac)} to ${U(r.target)}`, sack: `by ${U(r.sackedBy)}`,
                  interception: `picked by ${U(r.interceptedBy)}`, incomplete: `for ${U(r.target)}`, throwaway: 'thrown away' };
-  return [name, bits[r.outcome] || r.outcome];
+  return [`${form(p)} · ${name}`, bits[r.outcome] || r.outcome];
 }
 function renderList() {
   const box = $('plays');
@@ -631,14 +633,14 @@ function chyron(p) {
   const r = p.result, color = BAND_COLOR[p.band];
   let head, sub;
   if (p.kind === 'run') {
-    head = `${r.yards >= 0 ? '+' : ''}${f1(r.yards)} yards · ${p.gap} ${r.concept || ''}`;
+    head = `${r.yards >= 0 ? '+' : ''}${f1(r.yards)} yards · ${form(p)} ${p.gap}`;
     sub = [`${f1(r.atLine)} at the line`, `${f1(r.afterContact)} after contact`,
            r.tackledBy ? `tackled by ${U(r.tackledBy)}` : 'not tackled', `${f1(r.seconds)} s`,
            (r.moves && r.moves.length) ? `moves: ${r.moves.join(', ')}` : ''].filter(Boolean).join(' · ');
   } else {
     const name = (p.concept || 'pass').replace(/([a-z])([A-Z0-9])/g, '$1 $2');
     const thrown = p.throwAt != null ? `thrown at ${(p.clock[p.throwAt]).toFixed(2)} s` : '';
-    head = `${r.outcome}${r.target && r.outcome !== 'sack' ? ' · ' + U(r.target) : ''} · ${name}`;
+    head = `${r.outcome}${r.target && r.outcome !== 'sack' ? ' · ' + U(r.target) : ''} · ${form(p)} ${name}`;
     sub = [r.airYards != null ? `${f1(r.airYards)} air yards` : '', r.yac != null ? `${f1(r.yac)} after the catch` : '',
            thrown, r.pressured ? 'under pressure' : '', r.contested ? 'contested' : '',
            r.sackedBy ? `sacked by ${U(r.sackedBy)}` : '', r.interceptedBy ? `picked by ${U(r.interceptedBy)}` : '',

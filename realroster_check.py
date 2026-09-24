@@ -25,7 +25,7 @@ Defensive attributes are DERIVED (floosball_player.py:1167+), not stored.
 """
 import sqlite3, statistics as st, random, collections, sys
 sys.path.insert(0,'/Users/andrew/Projects/floosball')
-import initiative, coverage as cov
+import initiative, coverage as cov, field_state as FS
 from constants import LEAGUE_COMPRESSION_MEAN, LEAGUE_COMPRESSION_FACTOR
 
 POS={1:'QB',2:'RB',3:'WR',4:'TE',5:'K'}
@@ -117,7 +117,10 @@ def buildPass(rng):
                'poise':qb['focus']*0.5+qb['discipline']*0.5,   # real poise proxy
                'agility':qb['agility'],'accuracy':qb['accuracy']}},
         {'rushers':rushers,'coverage':covd},
-        {'receivers':recs,'order':spec['order'],'patience':spec['pat'],'name':nm}, spec['depth'], rushers, qb)
+        {'receivers':recs,'order':spec['order'],'patience':spec['pat'],'name':nm,
+         # ⚠️ THE HARNESS IS THE PLAY CALLER, so it picks the set. Uniform on purpose: there is
+         # no play caller in this engine to have a tendency, and a flat draw shows every set.
+         'formation':rng.choice(FS.PASS_FORMATIONS)}, spec['depth'], rushers, qb)
 
 
 def run(n=16000, seed=90210):

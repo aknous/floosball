@@ -68,7 +68,9 @@ def runPlay(seed):
     rng = random.Random(seed)
     off, dfn = RR.carry(rng)
     gap = FS.GAP_ORDER[seed % len(FS.GAP_ORDER)]
-    return I.resolveRun(off, dfn, gap=gap, rng=rng), {'gap': gap}
+    formation = rng.choice(FS.RUN_FORMATIONS)
+    return (I.resolveRun(off, dfn, gap=gap, rng=rng, formation=formation),
+            {'gap': gap, 'formation': formation})
 
 
 def passPlay(seed):
@@ -77,7 +79,7 @@ def passPlay(seed):
     return I.resolve(offense, defense, concept, depth, rng), {
         'routes': {s: r.get('route') for s, r in concept['receivers'].items()},
         'order': list(concept.get('order') or ()), 'depth': depth,
-        'concept': concept.get('name')}
+        'concept': concept.get('name'), 'formation': concept.get('formation')}
 
 
 # ── the tape ──────────────────────────────────────────────────────────────────

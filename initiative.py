@@ -412,7 +412,8 @@ class PlayState:
                       if r['slot'] in _COVER_BY_RECEIVER
                       and _COVER_BY_RECEIVER[r['slot']] not in self.blitzers
                       and self.field.get(_COVER_BY_RECEIVER[r['slot']]) is not None},
-            dropDepth=dropbackDepth)
+            dropDepth=dropbackDepth,
+            formation=concept.get('formation'))
 
 
     def _coverageJobs(self):
@@ -449,7 +450,7 @@ class PlayState:
 def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
                concept: str = 'inside',
                yardsToEndzone: Optional[float] = None, observer=None,
-               maxSeconds: float = 30.0, recorder=None) -> Dict:
+               maxSeconds: float = 30.0, recorder=None, formation=None) -> Dict:
     """Run one carry, from the snap to the whistle, on one field.
 
     ⚠️ THERE IS NO LONGER A HANDOFF, and removing it is the point. A carry used to resolve
@@ -481,7 +482,7 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     field = _fs.FieldState(lineOfScrimmage=los, rng=rng).align(
         offenseSpeeds=offense.get('speeds'), defenseSpeeds=defense.get('speeds'),
         attrs=offense.get('attrs'), defAttrs=defense.get('attrs'))
-    field.assignRunObjectives(gap=gap, carrier='rb', concept=concept)
+    field.assignRunObjectives(gap=gap, carrier='rb', concept=concept, formation=formation)
 
     rb = field.get('rb')
     if rb is None:
@@ -491,6 +492,7 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
                          recorder=recorder, observer=observer, gap=gap)
     out['outcome'] = 'run'
     out['concept'] = concept
+    out['formation'] = _fs.formationNamed(formation).name if formation else 'i'
     return out
 
 

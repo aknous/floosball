@@ -4759,7 +4759,7 @@ GAP_ORDER = ('D-left', 'C-left', 'B-left', 'B-right', 'C-right', 'D-right')
 GAP_WIDTH = 1.6                  # how close a defender has to be to be IN the gap
 GAP_READ_SECONDS = 0.75          # how long the back reads the line after the mesh before he commits
 RUN_AIM_DEPTH = 12.0             # he runs THROUGH the hole, not to it
-MESH_DEPTH = 2.2                 # how far behind the line the handoff happens
+MESH_DEPTH = 4.0                 # how far behind the line the handoff happens
 MESH_SECONDS = 0.75              # play clock at which the back reaches the mesh
 # ⚠️ THE BALL STARTS IN THE QUARTERBACK'S HANDS ON A RUN TOO (owner, 2026-09-23, from the viewer:
 # *"the RB starts with the ball. the QB doesnt drop back to hand the ball off"*). The back was
@@ -4803,6 +4803,18 @@ RUN_THROUGH_YARDS = 3.0          # past the line of scrimmage counts as through 
 # simplification, not an oversight -- if the defense ever reads formation, this is the first
 # thing it should read.
 LEAD_BACK_DEPTH = 2.2            # how far behind the line he sets, ahead of the carrier
+# ⚠️ AN I TAILBACK STANDS DEEP SO THE MESH CAN BE (owner, 2026-09-23: *"lets see what it looks
+# like with a deeper handoff"*). At 4.5 the back was barely behind a mesh 2.2 off the ball, which
+# left the quarterback a half-yard step to make the exchange.
+I_BACK_DEPTH = 6.5
+# ⚠️ WHERE THE QUARTERBACK AND THE BACK START IS THE FORMATION (owner, 2026-09-23: *"there should be
+# multiple formations where the RB lines up, including shotgun"*). The mesh is derived from these
+# two spots (`meshFor`), so a new backfield needs spots, not a new handoff.
+PISTOL_QB_DEPTH = 4.0            # the pistol: QB short of shotgun depth, back straight behind him
+PISTOL_BACK_DEPTH = 7.0
+GUN_QB_DEPTH = 5.0               # shotgun: the QB takes the snap at depth
+GUN_BACK_OFFSET = 1.5            # ...with the back BESIDE him, not behind
+GUN_MESH_AHEAD = 0.6             # the back crosses the QB's face this far in front of him
 LEAD_BACK_GAP_SHARE = 0.5        # how far toward the hole he offsets before the snap
 
 
@@ -5580,6 +5592,7 @@ class CarryTheBall(Objective):
     tookIt: bool = False
     concept: str = 'inside'          # 'inside' or 'sweep'
     turnedUp: bool = False           # the sweep has stopped stretching
+    mesh: Optional[Tuple[float, float]] = None   # the called landmark, fixed at the snap
 
     def intent(self, a, field) -> str:
         if field.clock < self.meshSeconds:
@@ -5625,7 +5638,7 @@ class CarryTheBall(Objective):
         return 'cutback' if gain >= CUTBACK_DAYLIGHT_EDGE * (1.6 - 0.6 * bold) else ''
 
     def meshPoint(self, a, field):
-        return meshPoint(field.los, a.y, self.gap)
+        return self.mesh if self.mesh is not None else meshPoint(field.los, a.y, self.gap)
 
     def arrive(self, a, field) -> bool:
         """He TIMES the mesh point and RUNS THROUGH everything after it.
@@ -6162,6 +6175,26 @@ DEFENSE_ALIGNMENT = {
 
 
 
+def meshFor(los, qb, back, gap):
+    """(mesh, stand): where the back takes the ball and where the quarterback gives it from.
+
+    ⚠️ DERIVED FROM WHERE THE TWO MEN LINE UP, so every formation gets a handoff for free.
+    A back BEHIND the quarterback (I, singleback, pistol) meets him on the line to the hole, at
+    least `MESH_DEPTH` off the ball -- an under-centre quarterback has to drop to get there, a
+    pistol one is nearly on it. A back BESIDE him (shotgun) crosses the quarterback's face, and
+    the quarterback, already at depth, only has to extend the ball.
+    """
+    gapY = GAPS.get(gap, 0.0)
+    sgn = 1.0 if gapY >= 0.0 else -1.0
+    beside = abs(back[1] - qb[1]) > abs(back[0] - qb[0])
+    if beside:
+        mesh = (qb[0] + GUN_MESH_AHEAD, qb[1] + (gapY - qb[1]) * 0.25)
+        return mesh, (qb[0], mesh[1] - HANDOFF_SIDE * sgn)
+    depth = max(MESH_DEPTH, los - qb[0] + GUN_MESH_AHEAD)
+    mesh = (los - depth, back[1] + (gapY - back[1]) * 0.25)
+    return mesh, (mesh[0] + 0.2, mesh[1] - HANDOFF_SIDE * sgn)
+
+
 def meshPoint(los, backY, gap):
     """Where the back takes the ball: behind the line, a quarter of the way toward his hole.
 
@@ -6187,12 +6220,19 @@ class HandOff(Objective):
     carrier: str = 'rb'
     gap: str = 'B-right'
     meshSeconds: float = MESH_SECONDS
+    mesh: Optional[Tuple[float, float]] = None
+    stand: Optional[Tuple[float, float]] = None     # where he gives it from (`meshFor`)
 
     def spot(self, field):
-        b = field.get(self.carrier)        # as he SEES his back: `field` may be his picture
-        if b is None:
+        if self.stand is not None:
+            return self.stand
+        # ⚠️ A LANDMARK FROM THE CALL, NOT A READ OF THE BACK. He cannot see a back seven yards
+        # behind him, and working the mesh out from where he SAW him left him standing still
+        # until the back came into view -- measured, no first step until 0.94s, and two runs in
+        # three never exchanged at all. A quarterback goes to the spot the play puts him on.
+        if self.mesh is None:
             return None
-        mx, my = meshPoint(field.los, b.y, self.gap)
+        mx, my = self.mesh
         sgn = 1.0 if GAPS.get(self.gap, 0.0) >= 0.0 else -1.0
         return (mx + 0.2, my - HANDOFF_SIDE * sgn)
 
@@ -6229,6 +6269,10 @@ class Formation:
     spots: Dict[str, Tuple[float, float]] = _dcField(default_factory=dict)
     towardAim: Tuple[str, ...] = ()        # slots that slide toward the play's aiming point
     aimShare: float = 0.0                  # ...and how far, as a share of it
+    # ⚠️ A SHOTGUN BACK SETS ON THE SIDE AWAY FROM THE PLAY, so he crosses the quarterback's face
+    # to take the ball -- the mesh a zone read is built on. His spot's width is the formation;
+    # which side is the play.
+    awayFromAim: Tuple[str, ...] = ()
 
     def place(self, field, side: str, aimY: float = 0.0) -> None:
         """Stand this side up. Only slots the formation names are moved."""
@@ -6238,6 +6282,8 @@ class Formation:
                 continue
             a.x = field.los + dx
             a.y = dy + (aimY * self.aimShare if slot in self.towardAim else 0.0)
+            if slot in self.awayFromAim:
+                a.y = -_m.copysign(abs(dy), aimY) if aimY else abs(dy)
             # ⚠️ THE FRONT IS AN ALIGNMENT FACT, SO A FORMATION THAT MOVES A MAN RESTAMPS IT --
             # BUT ONLY ON THE DEFENSIVE SIDE, WHICH IS THE ONLY SIDE THAT HAS EVER CARRIED IT.
             # `FieldState.align` stamps `onTheLine` inside its DEFENCE loop alone, so every
@@ -6263,8 +6309,23 @@ PRO_SET = Formation('pro', dict(OFFENSE_ALIGNMENT))
 # 3.24 / 5.04 and becomes 7.24 / 7.28 with him centred. (The other half was the front's
 # clairvoyant aim, above.)
 I_FORM = Formation('i', {**OFFENSE_ALIGNMENT, 'te': (-LEAD_BACK_DEPTH, 0.0),
-                         'rb': (OFFENSE_ALIGNMENT['rb'][0], 0.0)},
+                         'rb': (-I_BACK_DEPTH, 0.0)},
                    towardAim=('te',), aimShare=LEAD_BACK_GAP_SHARE)
+# The I without a lead back: the tight end stays on the line and blocks there.
+SINGLEBACK = Formation('singleback', {**OFFENSE_ALIGNMENT, 'rb': (-I_BACK_DEPTH, 0.0)})
+PISTOL = Formation('pistol', {**OFFENSE_ALIGNMENT, 'qb': (-PISTOL_QB_DEPTH, 0.0),
+                              'rb': (-PISTOL_BACK_DEPTH, 0.0)})
+SHOTGUN = Formation('shotgun', {**OFFENSE_ALIGNMENT, 'qb': (-GUN_QB_DEPTH, 0.0),
+                                'rb': (-GUN_QB_DEPTH, GUN_BACK_OFFSET)},
+                    awayFromAim=('rb',))
+FORMATIONS = {f.name: f for f in (PRO_SET, I_FORM, SINGLEBACK, PISTOL, SHOTGUN)}
+RUN_FORMATIONS = ('i', 'singleback', 'pistol', 'shotgun')
+PASS_FORMATIONS = ('pro', 'singleback', 'pistol', 'shotgun')
+
+
+def formationNamed(f):
+    """A Formation, or its name, or None for the call's default."""
+    return FORMATIONS[f] if isinstance(f, str) else f
 BASE_FRONT = Formation('base', dict(DEFENSE_ALIGNMENT))
 
 
@@ -6799,10 +6860,15 @@ class DefenseCall:
 def offenseJob(a, call, field):
     """What this player takes his job to be. ⚠️ HE READS THE CALL; NOBODY TELLS HIM."""
     if call.kind == 'run':
+        back = field.get(call.carrier) if field is not None else None
+        qb = field.get('qb') if field is not None else None
+        mesh = stand = None
+        if back is not None and qb is not None:
+            mesh, stand = meshFor(field.los, qb.pos, back.pos, call.gap)
         if a.slot == call.carrier:
-            return CarryTheBall(gap=call.gap, concept=call.concept)
+            return CarryTheBall(gap=call.gap, concept=call.concept, mesh=mesh)
         if a.slot == 'qb':
-            return HandOff(carrier=call.carrier, gap=call.gap)
+            return HandOff(carrier=call.carrier, gap=call.gap, mesh=mesh, stand=stand)
         if a.slot in OFFENSE_LINE:
             return RunBlock(gapY=GAPS.get(call.gap, 0.0), laneY=a.y)
         return LeadBlock(gapY=call.aimY(), stalk=(call.stalk or {}).get(a.slot))
@@ -7142,7 +7208,7 @@ class FieldState:
                 d.objective = ReadRun(cover=cover, run=d.objective, ballY=ballY)
         return self
 
-    def assignRunObjectives(self, gap='B-right', carrier='rb', concept='inside'):
+    def assignRunObjectives(self, gap='B-right', carrier='rb', concept='inside', formation=None):
         """Call a run. ⚠️ A THIN CALLER NOW -- it builds the script and `callPlay` hands it out,
         so the per-position logic lives in `offenseJob`/`defenseJob` where each player reads it
         for himself."""
@@ -7159,7 +7225,8 @@ class FieldState:
         toward = GAPS.get(gap, 0.0) > 0.0
         shift = frontShiftRead(self.rng, getattr(reader, 'instinct', NEUTRAL_RATING)
                                if reader is not None else NEUTRAL_RATING, toward)
-        self.callPlay(offense=OffenseCall(kind='run', concept=concept, gap=gap, carrier=carrier),
+        self.callPlay(offense=OffenseCall(kind='run', concept=concept, gap=gap, carrier=carrier,
+                                          formation=formationNamed(formation)),
                       defense=DefenseCall(expects='run', shift=shift,
                                           contain=(CONTAIN_ENABLED or concept == 'sweep')))
         return self
@@ -7180,7 +7247,8 @@ class FieldState:
                 out.append(max(wide, key=lambda a: abs(a.y)).slot)
         return out
 
-    def assignObjectives(self, routes=None, coverage=None, dropDepth=5.0, rush=None):
+    def assignObjectives(self, routes=None, coverage=None, dropDepth=5.0, rush=None,
+                         formation=None):
         """Call a pass. ⚠️ A THIN CALLER NOW, like its running counterpart -- `callPlay` hands
         out the script and each man reads his own job from it.
 
@@ -7196,7 +7264,7 @@ class FieldState:
         # quality diluted by a third before any contest was run. Same fault as `passRush` and
         # `coverage`: the caller states a fact and nothing downstream reads it.
         self.callPlay(offense=OffenseCall(kind='pass', routes=dict(routes or {}),
-                                          dropDepth=dropDepth),
+                                          dropDepth=dropDepth, formation=formationNamed(formation)),
                       defense=DefenseCall(coverage=dict(coverage or {}),
                                           rush=(tuple(rush) if rush is not None else None)))
         return self

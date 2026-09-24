@@ -86,7 +86,8 @@ if __name__ == "__main__":
         off, dfn = carry(rng)
         def obs(field, phase, _d=depth):
             _d[field.tick].append(field.get('rb').x - field.los)
-        r = I.resolveRun(off, dfn, gap=FS.GAP_ORDER[i % 6], rng=rng, observer=obs)
+        r = I.resolveRun(off, dfn, gap=FS.GAP_ORDER[i % 6], rng=rng, observer=obs,
+                         formation=rng.choice(FS.RUN_FORMATIONS))
         ys.append(r['yards'])
     ys.sort(); n=len(ys)
     print(f"  REAL ROSTERS, {n} carries")
