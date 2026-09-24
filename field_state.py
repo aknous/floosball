@@ -5284,6 +5284,12 @@ class RunBlock(Objective):
     gapY: float = 0.0
     committed: Optional[str] = None
     laneY: Optional[float] = None
+    # ⚠️ AN INLINE TIGHT END HAS A MAN, AND IT IS THE END. The line's zone areas pair linemen with
+    # the down front, and the end sets off the ball as a second-level reader -- so a tight end
+    # left to find somebody himself found nobody on 256 of 453 runs. The league's own position
+    # mapping already names his man (`_MARK_BY_DEFENDER`: the end covers the tight end), the
+    # same way each receiver stalks his corner (`BASE_STALK`).
+    man: Optional[str] = None
 
     def intent(self, a, field) -> str:
         if a.engagedWith:
@@ -5351,6 +5357,11 @@ class RunBlock(Objective):
         # blockers on one defender and left the edge free. He drives whoever he is engaged
         # with, and if nobody has him he sets in his lane.
         d = field.get(a.engagedWith) if a.engagedWith else None
+        if d is None and self.man is not None:
+            mine = field.get(self.man)
+            if mine is not None and getattr(mine, 'engagedWith', None) is None:
+                self.committed = self.man
+                return blockSpot(a, mine, at, shade=self.leverage(mine.y))
         if d is None:
             # ⚠️ HE LOOKS FOR WORK RATHER THAN STANDING IN HIS LANE.
             free = unclaimedThreat(field, a)
@@ -5752,6 +5763,7 @@ def inTheWay(field, carrier, r, call=None):
 
 # Who a receiver walls off on a run: the man covering him, which is the coverage map's pairing.
 BASE_STALK = {'wr1': 'cb1', 'wr2': 'cb2'}   # the base set's own crack/stalk rules
+INLINE_DEPTH = 1.0               # a blocker set within this of the ball is on the line, not behind it
 # The other half of the same pairing: who each named defender is responsible for until he reads
 # otherwise. The safety is deliberately absent -- his man is the quarterback, who never releases,
 # which is what makes him the free one.
@@ -7216,7 +7228,18 @@ def offenseJob(a, call, field):
             return HandOff(carrier=call.carrier, gap=call.gap, mesh=mesh, stand=stand)
         if a.slot in OFFENSE_LINE:
             return RunBlock(gapY=GAPS.get(call.gap, 0.0), laneY=a.y)
-        return LeadBlock(gapY=call.aimY(), stalk=(call.stalk or {}).get(a.slot))
+        # ⚠️ A BLOCKER ON THE BALL BLOCKS FROM WHERE HE STANDS (owner, 2026-09-24, from the viewer:
+        # *"it looks like the TE is always assigned to lead block, even when they are lined up on
+        # the line. this seems to cause them to try a pull block, but they never seem to get
+        # there"*). Every non-lineman got `LeadBlock`, which runs in front of the ball to the hole
+        # -- right for the I's tight end, who sets in the backfield, and a pull across the whole
+        # formation for one lined up beside the tackle. On the line he is a lineman: he drives
+        # the man in front of him. Receivers are on the line too, but they have their own job.
+        stalk = (call.stalk or {}).get(a.slot)
+        if stalk is None and field is not None and abs(a.x - field.los) < INLINE_DEPTH:
+            man = next((d for d, o in _MARK_BY_DEFENDER.items() if o == a.slot), None)
+            return RunBlock(gapY=GAPS.get(call.gap, 0.0), laneY=a.y, man=man)
+        return LeadBlock(gapY=call.aimY(), stalk=stalk)
     if a.slot == 'qb':
         # ⚠️ HE GETS A WANT NOW. `Dropback` survives for the RUN, where his job really is to
         # carry out a fake and get out of the way; on a pass he is `Passer`, which decides
