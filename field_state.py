@@ -122,6 +122,40 @@ def gripOf(agility: float) -> float:
     return GRIP_FLOOR_YPSS + (GRIP_CEIL_YPSS - GRIP_FLOOR_YPSS) * t
 
 
+# ⚠️ A RUNNER LAUNCHES HARD AND FADES; A CONSTANT RATE CANNOT (owner, 2026-09-24: *"look at the
+# launch rate from a standstill too"*). Sprint acceleration falls as speed rises -- the standard
+# model is `a = a0 * (1 - v / top)` -- so the rate above had to sit below the measured peak
+# EVERYWHERE, which put an average man's best one-second gain at 3.9 yd/s: under even a real
+# back's MEDIAN best (4.19). He started too slowly and then kept accelerating too hard near top
+# speed, and the 5-10-5 took 6.3s.
+# ⚠️ SAME ANCHOR, RIGHT SHAPE. From rest at the league's neutral top speed (8.4 yd/s), the best
+# one-second gain `top * (1 - exp(-a0 / top))` lands on the tracking distribution the constant was
+# fitted to: ~4.6 yd/s (pooled back/receiver median) at burst 80 and ~5.6 (p90) at burst 100,
+# which is a0 = 6.95 and 9.2; the floor extends the same line to burst 60. Grip still caps it.
+# ⚠️ `accelerationOf` STAYS for what it was also doing -- a man's leg DRIVE into a contact (the
+# block, the tackle) -- where no speed is being gained and the fade does not apply.
+LAUNCH_ENABLED = True
+LAUNCH_FLOOR_YPSS = 4.7          # launch from a standstill at burst 60
+LAUNCH_CEIL_YPSS = 9.2           # ...and at 100
+
+
+def launchOf(agility: float, power: float) -> float:
+    """Yards per second squared off a standstill (a0); it fades to nothing at top speed."""
+    t = max(0.0, min(1.0, (burstRating(agility, power) - 60.0) / 40.0))
+    return LAUNCH_FLOOR_YPSS + (LAUNCH_CEIL_YPSS - LAUNCH_FLOOR_YPSS) * t
+
+
+def launchAdvance(v0: float, a0: float, top: float, seconds: float):
+    """Distance covered and speed reached over `seconds` under `a = a0 * (1 - v / top)`."""
+    top = max(0.1, top)
+    v0 = max(0.0, min(top, v0))
+    if seconds <= 0.0:
+        return 0.0, v0
+    k = max(1e-9, a0) / top
+    e = _m.exp(-k * seconds)
+    return top * seconds - (top - v0) * (1.0 - e) / k, top - (top - v0) * e
+
+
 def accelerationOf(agility: float, power: float) -> float:
     """Yards per second squared."""
     b = burstRating(agility, power)
@@ -1329,8 +1363,12 @@ def interceptWhen(a, mark, horizon=6.0):
     v0 = max(0.0, min(top, a.currentSpeed))
     vx, vy = mark.vxs, mark.vys
 
+    a0 = launchOf(a.agility, a.power)
+
     def gap(t):
-        return advance(v0, accel, top, t)[0] - _field.distance(
+        run = (launchAdvance(v0, a0, top, t)[0] if LAUNCH_ENABLED
+               else advance(v0, accel, top, t)[0])
+        return run - _field.distance(
             a.pos, (mark.x + vx * t, mark.y + vy * t))
 
     # ⚠️ THE EARLIEST CROSSING, FOUND BY SCANNING FORWARD -- NOT BY ASKING THE END OF THE WINDOW.
@@ -2328,9 +2366,12 @@ class Actor:
         """
         sp = _m.hypot(self.vxs, self.vys)
         grip = gripOf(self.agility) * seconds
+        if LAUNCH_ENABLED:
+            # launch fades with speed: hard off the mark, nothing left at top gear
+            accel = launchOf(self.agility, self.power) * max(0.0, 1.0 - sp / max(0.1, self.topSpeed))
         if sp < 1e-6:
             n = _m.hypot(dvx, dvy)
-            room = accel * seconds
+            room = min(accel, gripOf(self.agility)) * seconds
             return (dvx / n * room, dvy / n * room) if n > room else (dvx, dvy)
         ex, ey = self.vxs / sp, self.vys / sp
         along = dvx * ex + dvy * ey
@@ -3117,6 +3158,16 @@ def timeToCover(a, d: float) -> float:
         return 0.0
     v0 = max(0.0, float(getattr(a, 'currentSpeed', 0.0)))
     top = max(0.1, a.topSpeed)
+    if LAUNCH_ENABLED:
+        a0 = launchOf(a.agility, a.power)
+        lo, hi = 0.0, d / max(0.1, v0 if v0 > 0.5 else 0.5) + 5.0
+        for _ in range(40):
+            mid = 0.5 * (lo + hi)
+            if launchAdvance(v0, a0, top, mid)[0] >= d:
+                hi = mid
+            else:
+                lo = mid
+        return hi
     acc = accelerationOf(a.agility, a.power)
     if v0 >= top or acc <= 0.0:
         return d / top

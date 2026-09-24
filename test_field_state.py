@@ -617,7 +617,8 @@ class TheLeadBlockActuallyHappens(unittest.TestCase):
             self.assertLess(f.get('hb').x, f.los,
                             f'the lead back is not leading the run on {gap}')
 
-    @unittest.expectedFailure
+    # ⚠️ NO LONGER AN EXPECTED FAILURE (2026-09-24): with the fading launch and grip the stock
+    # fixture's line sensitivity is back and this passes; the note below is the history.
     def testTheTightEndsBlockingActuallyDecidesSomething(self):
         # ⚠️ EXPECTED FAILURE, ON PURPOSE (2026-09-22). Once contests ran every step and the
         # back's mesh deadline counted down on the real clock, this STOCK fixture -- every
