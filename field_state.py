@@ -135,8 +135,16 @@ def gripOf(agility: float) -> float:
 # ⚠️ `accelerationOf` STAYS for what it was also doing -- a man's leg DRIVE into a contact (the
 # block, the tackle) -- where no speed is being gained and the fade does not apply.
 LAUNCH_ENABLED = True
-LAUNCH_FLOOR_YPSS = 4.7          # launch from a standstill at burst 60
-LAUNCH_CEIL_YPSS = 9.2           # ...and at 100
+# ⚠️ RAISED TO THE BACK'S SPEED PROFILE (owner, 2026-09-24: *"raise it to match the back's speed
+# profile"*). The one-second-gain anchor above is murky about how a play starts -- a player's best
+# second in a game rarely begins from a set stance at full effort -- while real tracking of the
+# back's launch from his stance is direct: 63% of top speed at the mesh. For the league's median
+# back (burst 80.4, top 8.56 yd/s) starting 2.5 yards short of an I-formation mesh, the fading
+# model reaches that at a0 = 10.67, 1.525x the line above, so the whole line scales by that
+# (floor 4.7 -> 7.2, ceiling 9.2 -> 14.0). The combine agrees in direction: its 10-yard splits
+# need a launch this hard or harder.
+LAUNCH_FLOOR_YPSS = 7.2          # launch from a standstill at burst 60
+LAUNCH_CEIL_YPSS = 14.0          # ...and at 100
 
 
 def launchOf(agility: float, power: float) -> float:
@@ -2371,7 +2379,7 @@ class Actor:
             accel = launchOf(self.agility, self.power) * max(0.0, 1.0 - sp / max(0.1, self.topSpeed))
         if sp < 1e-6:
             n = _m.hypot(dvx, dvy)
-            room = min(accel, gripOf(self.agility)) * seconds
+            room = accel * seconds
             return (dvx / n * room, dvy / n * room) if n > room else (dvx, dvy)
         ex, ey = self.vxs / sp, self.vys / sp
         along = dvx * ex + dvy * ey
@@ -2382,8 +2390,12 @@ class Actor:
             px, py = px / pn * grip, py / pn * grip
         rx, ry = along * ex + px, along * ey + py
         n = _m.hypot(rx, ry)
-        if n > grip:
-            rx, ry = rx / n * grip, ry / n * grip
+        # ⚠️ ONE FOOT, ONE BUDGET -- AND IT IS THE BIGGER OF THE TWO. Off a standstill the launch
+        # can exceed the grip (a sprint start drives harder than a cut can redirect), and clipping
+        # it to the grip would undo the launch; turning and braking stay inside the grip above.
+        budget = max(grip, accel * seconds)
+        if n > budget:
+            rx, ry = rx / n * budget, ry / n * budget
         return rx, ry
 
     def stride(self) -> float:
@@ -6239,7 +6251,31 @@ class CarryTheBall(Objective):
         It is here because it is true, not because it moves a number -- and saying so stops it
         being rediscovered a fourth time.
         """
-        return field.clock < self.meshSeconds
+        return field.clock < self.meshAt(field)
+
+    def meshAt(self, field) -> float:
+        """When the exchange can happen: the called moment, or when his quarterback gets there.
+
+        ⚠️ HE IS WAITING FOR THE QUARTERBACK, AND THE DEADLINE WAS A CONSTANT (owner, 2026-09-24,
+        found raising the launch to the back's speed profile). With a real launch the back reached
+        the mesh at ~0.8s while the quarterback, dropping with his hips still coming round, needed
+        ~1.05s to reach his spot -- so the back ran past his hands and one real run in forty was
+        never handed off. A handoff is rehearsed between the two of them: he times it to his
+        quarterback, not to a clock. That is his TEAMMATE'S timing, known from practice, which is
+        why it reads the real field rather than a picture of the defense.
+        """
+        real = getattr(field, 'field', field)
+        qb = real.get('qb') if hasattr(real, 'get') else None
+        job = liveObjective(qb) if qb is not None else None
+        if not isinstance(job, HandOff) or real.ballCarrier != 'qb':
+            return self.meshSeconds
+        spot = job.spot(real)
+        if spot is None:
+            return self.meshSeconds
+        gap = _field.distance(qb.pos, spot)
+        if gap <= HANDOFF_REACH * 0.5:
+            return self.meshSeconds
+        return max(self.meshSeconds, real.clock + timeToCover(qb, gap))
 
     def pace(self, a, field):
         """How long he has to reach the mesh. He cannot get there before the ball does.
@@ -6256,9 +6292,10 @@ class CarryTheBall(Objective):
         receiver "braked to a stop and caught the ball standing still". This is that failure one
         position over, and it had a constant bolted on instead of the hook.
         """
-        if field.clock >= self.meshSeconds:
+        at = self.meshAt(field)
+        if field.clock >= at:
             return None
-        return max(1e-3, self.meshSeconds - field.clock)
+        return max(1e-3, at - field.clock)
 
     def target(self, a, field, at):
         # ⚠️ THE HANDOFF COSTS A BEAT, AND WITHOUT IT THE BACK TELEPORTS THROUGH THE FRONT.
@@ -6274,7 +6311,7 @@ class CarryTheBall(Objective):
         # so the run at the hole is an ACCELERATION from the mesh: about three yards in the
         # next tick, which puts him AT the front instead of past it, where the men blocking
         # for him are the ones deciding whether he gets through.
-        if field.clock < self.meshSeconds:
+        if field.clock < self.meshAt(field):
             return self.meshPoint(a, field)
         self.tookIt = True
         # ⚠️ HE READS ONCE AND COMMITS. Re-reading every tick is not a read, it is a drift:
@@ -8336,8 +8373,13 @@ class FieldState:
         ⚠️ HEADING, NOT A WAYPOINT. He aims past the body's shoulder at the same distance as his
         goal, so every step still closes on it and `arrive` still slows him where it did.
         """
-        if a.engagedWith or a.wrapping or isinstance(liveObjective(a), CarryTheBall):
+        if a.engagedWith or a.wrapping:
             return goal
+        # ⚠️ THE RUNNER GOES ROUND HIS OWN MEN, AND READS WHICH SIDE (owner, 2026-09-24, while
+        # matching the back's speed profile). Left out of this reflex he ran up his fullback's back
+        # and his linemen's -- the largest speed loss between the handoff and the line, 160 contacts
+        # with the fullback in 300 carries. Defenders stay his lane read and the tackle contest.
+        runner = isinstance(liveObjective(a), CarryTheBall)
         gx, gy = goal
         dx, dy = gx - a.x, gy - a.y
         dist = (dx * dx + dy * dy) ** 0.5
@@ -8351,6 +8393,8 @@ class FieldState:
         best = None
         for b in self.actors.values():
             if b is a or b.downFor > 0.0:
+                continue
+            if runner and b.side != a.side:
                 continue
             if (a.side == DEFENSE and b.side == OFFENSE
                     and isJob(b, 'RunBlock', 'LeadBlock', 'PassBlock', 'ProtectPocket')):
@@ -8367,12 +8411,19 @@ class FieldState:
             if abs(lateral) >= 2.0 * BODY_RADIUS:
                 continue
             if best is None or along < best[0]:
-                best = (along, lateral)
+                best = (along, lateral, b)
         if best is None:
             return goal
-        along, lateral = best
+        along, lateral, body = best
         # the short way round: the side of the path he is already off to
         side = -1.0 if lateral > 0.0 else 1.0
+        # ⚠️ A RUNNER CUTS OFF THE BLOCK: round his blocker on the side AWAY from the man he is
+        # blocking. The short way round took the back straight into that defender, which is why
+        # an earlier version of this reflex cost the run game 1.4 yards a carry.
+        held = self.actors.get(body.engagedWith) if (runner and body.engagedWith) else None
+        if held is not None:
+            heldLat = -(held.x - a.x) * uy + (held.y - a.y) * ux
+            side = -1.0 if heldLat > lateral else 1.0
         off = lateral + side * 2.0 * BODY_RADIUS * AVOID_CLEARANCE
         # ⚠️ HE EASES ROUND, HE DOES NOT CUT ROUND. Aiming at the body's shoulder makes the turn
         # sharper the closer he gets (48 degrees at a yard), and a man turning that hard at speed
