@@ -1275,9 +1275,21 @@ def interceptWhen(a, mark, horizon=6.0):
         return advance(v0, accel, top, t)[0] - _field.distance(
             a.pos, (mark.x + vx * t, mark.y + vy * t))
 
-    if gap(horizon) < 0.0:
-        return None                      # ⚠️ he cannot get there at any angle in this window
-    lo, hi = 0.0, horizon
+    # ⚠️ THE EARLIEST CROSSING, FOUND BY SCANNING FORWARD -- NOT BY ASKING THE END OF THE WINDOW.
+    # This returned None whenever `gap(horizon)` was negative, which is exactly the case of a
+    # defender IN FRONT of a faster carrier: he can meet him in the next second, and by the end of
+    # the window the carrier is long gone. So the one man with position on a breakaway was told
+    # there was no angle, fell back to leading the carrier by a beat, and the back ran past him.
+    # Measured on 40+ yard runs (owner, 2026-09-24, pursuit): the safety was 5.7 yards ahead and
+    # 2.8 off the line of the ball when the back cleared five yards, and never touched him on
+    # 64 of 133. Reachable distance is monotonic but the gap is not, so bracket it first.
+    step = 0.1
+    t = step
+    while t <= horizon + 1e-9 and gap(t) < 0.0:
+        t += step
+    if t > horizon + 1e-9:
+        return None                      # he cannot get there at any angle in this window
+    lo, hi = t - step, t
     for _ in range(22):
         mid = 0.5 * (lo + hi)
         if gap(mid) < 0.0:
@@ -1365,6 +1377,14 @@ class Plaster(Objective):
     def facing(self, a, field, at):
         live = self._live(a, field)
         return live.facing(a, field, at) if live is not None else None
+
+    def arrive(self, a, field) -> bool:
+        """⚠️ A WRAPPER PASSES `arrive` THROUGH, or the job inside it never gets asked. The step
+        reads `arrive` off the OUTER objective, so a pursuer wrapped in a read braked onto his
+        angle whatever `PursueBall.arrive` said -- that change measured exactly nothing until
+        this was added."""
+        live = self._live(a, field)
+        return live.arrive(a, field) if live is not None and hasattr(live, 'arrive') else True
 
 
 def liveObjective(a):
@@ -1532,9 +1552,20 @@ class PursueBall(Objective):
     `field.pursuitAngleQuality` records the same distinction one layer down.
     """
     crossed: bool = False            # has the ball reached the line yet
+    holding: bool = False            # waiting on the line for the ball, rather than chasing it
 
     def intent(self, a, field) -> str:
         return 'pursue' if self.crossed else 'flow'
+
+    def arrive(self, a, field) -> bool:
+        """⚠️ A PURSUER RUNS THROUGH HIS ANGLE, HE DOES NOT STOP ON IT (owner, 2026-09-24:
+        pursuit). The intercept point is where he and the carrier meet, a place he wants to be
+        going flat out through -- and braking onto it meant the closer he got the slower he ran.
+        Traced on a 75-yard run, a corner 3 yards off the ball ran 6.6 yd/s against his 8.4 top
+        speed for a second and a half while the back pulled away at 8.3. The carrier's own
+        objective paid this lesson once already (`CarryTheBall.arrive`). Waiting on the line
+        for a ball that has not reached it is a spot to hold, and there he does brake."""
+        return self.holding
 
     def target(self, a, field, at):
         # ⚠️ THE FIRST OBJECTIVE TO DECIDE FROM A PICTURE RATHER THAN FROM THE FIELD. It is
@@ -1565,8 +1596,10 @@ class PursueBall(Objective):
         # the line on 60% of every carry in the league, at p25, p50 and p75 all within a tenth
         # of a yard of each other. A spike that tight is a collision that happens the same way
         # every time, which is a geometry, not a distribution.
+        self.holding = False
         if not self.crossed:
             if a.x >= field.los and mark.x < field.los:
+                self.holding = True
                 return (max(field.los, p[0]), p[1])
             self.crossed = mark.x >= field.los
         # ⚠️ HE CHOOSES BETWEEN THE BALL AND HIS LEVERAGE, and it is a choice rather than a
@@ -1663,6 +1696,11 @@ class LastLine(Objective):
     # `a.x`, so a defender's discipline is decided by his ALIGNMENT -- which is shared with the
     # passing game, so giving the run a second level would have meant moving a pass rusher.
     depth: Optional[float] = None
+    attacking: bool = False          # the ball is inside his cushion and he has come for it
+
+    def arrive(self, a, field) -> bool:
+        """He holds his cushion as a spot, and attacks THROUGH the ball (see `PursueBall.arrive`)."""
+        return not self.attacking
 
     def reach(self) -> float:
         return LAST_LINE_CUSHION if self.cushion is None else self.cushion
@@ -1717,12 +1755,14 @@ class LastLine(Objective):
         # play is not a defender, it is a spectator -- and holding it RELATIVE to a carrier
         # who keeps coming means he retreats forever and never makes a tackle.
         if (a.x - mx) <= self.trigger(a, field):
+            self.attacking = True
             p = interceptSpot(a, mark)
             if p is None:
                 p = (mx + mark.vxs * leadSeconds(a, field),
                      my + mark.vys * leadSeconds(a, field))
             return p
         # Until then he mirrors the ball laterally and gives up no ground.
+        self.attacking = False
         return (self.holdAt(a, field), my)
 
 
@@ -6913,6 +6953,14 @@ class ReadRun(Objective):
     def facing(self, a, field, at):
         live = self._live(a, field)
         return live.facing(a, field, at) if live is not None else None
+
+    def arrive(self, a, field) -> bool:
+        """⚠️ A WRAPPER PASSES `arrive` THROUGH, or the job inside it never gets asked. The step
+        reads `arrive` off the OUTER objective, so a pursuer wrapped in a read braked onto his
+        angle whatever `PursueBall.arrive` said -- that change measured exactly nothing until
+        this was added."""
+        live = self._live(a, field)
+        return live.arrive(a, field) if live is not None and hasattr(live, 'arrive') else True
 
 # ⚠️ THE HONEST BLOCKING MODEL CARRIES ITS OWN TUNING, because most of these constants are
 # SHARED with the frozen model and the frozen model is what ships. Writing the fitted values in
