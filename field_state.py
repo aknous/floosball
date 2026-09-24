@@ -843,6 +843,34 @@ class RunRoute(Objective):
         return look + reactionOf(getattr(a, 'instinct', 80.0))
 
 
+def protectorFacing(a, field, at):
+    """A pass blocker's eyes: on the man he has, else the nearest free rusher, else downfield.
+
+    ⚠️ HE DOES NOT TURN HIS BACK ON THE RUSH TO GET TO HIS SET (owner, 2026-09-24: *"I often see
+    the RB drop back in pass protection but looking away from the LOS where rushers are coming
+    from"*). No blocking job said where to look, so his hips followed his feet: a back whose set
+    is behind where he aligned turned round and ran to it, facing his own end zone. A protector
+    shuffles back square to the line and pays for it in speed (`facingFactor`), which is the real
+    cost of a pass set.
+    """
+    def toward(p):
+        dx, dy = p[0] - a.x, p[1] - a.y
+        n = (dx * dx + dy * dy) ** 0.5
+        return (dx / n, dy / n) if n > 1e-6 else None
+    mine = field.get(a.engagedWith) if a.engagedWith else None
+    if mine is not None:
+        return toward(at(mine.slot))
+    free = [r for r in field.side(DEFENSE)
+            if isJob(r, 'RushPasser') and r.engagedWith is None]
+    if free:
+        near = min(free, key=lambda r: _field.distance(at(r.slot), a.pos))
+        want = toward(at(near.slot))
+        # never square to his own backfield: a rusher already past him is not who he sets against
+        if want is not None and want[0] > -0.2:
+            return want
+    return (1.0, 0.0)
+
+
 @dataclass
 class PassBlock(Objective):
     """Pick a rusher and stay between him and the passer.
@@ -862,6 +890,9 @@ class PassBlock(Objective):
 
     def intent(self, a, field) -> str:
         return 'anchor' if a.engagedWith else 'set'
+
+    def facing(self, a, field, at):
+        return protectorFacing(a, field, at)
 
     def target(self, a, field, at):
         qb = field.get(self.protect)
@@ -945,6 +976,9 @@ class ProtectPocket(Objective):
 
     def intent(self, a, field) -> str:
         return 'anchor' if a.engagedWith else 'protect'
+
+    def facing(self, a, field, at):
+        return protectorFacing(a, field, at)
 
     def _home(self, a, field, qx, qy, at):
         """The ground he holds: his edge if he lined up on the line, the passer's hip if not."""
