@@ -317,6 +317,15 @@ class PlayState:
             techniques={slot: d.get('technique') for slot, d in byDefender.items()
                         if d.get('technique')},
             defAttrs=dict(byDefender))
+        # ⚠️ THE QUARTERBACK'S BODY GETS HIS ATTRIBUTES. They lived only on `self.qb`, a dict the
+        # read consults, so the passer ON THE FIELD -- whose pocket feel, escape, scramble and arm
+        # all read the actor -- had an 80 in every one, for every quarterback in the league.
+        _qbA = self.field.get('qb')
+        if _qbA is not None:
+            for key in ('speed', 'agility', 'power', 'instinct', 'focus', 'poise', 'discipline',
+                        'creativity', 'xFactor', 'vision', 'armStrength', 'accuracy'):
+                if self.qb.get(key) is not None:
+                    setattr(_qbA, key, float(self.qb[key]))
         # ⚠️ THE RUSH'S OWN RATINGS HAVE TO REACH THE FIELD, or the front the caller
         # described is not the front that plays. The field aligned its line at a default
         # 80 whatever `defense['rushers']` said, so a great pass rush and a poor one
@@ -695,6 +704,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
     arrivals = _PerWindow(st.field)
     setAt, decided = None, 0
     hold = None          # (receiver, openness, forced, release time) -- he has picked his man
+    scrambleBeat = 0     # decisions he has made on the move
     start = st.field.clock
     while st.field.clock - start < maxSeconds - 1e-9:
         st.field.step()
@@ -717,21 +727,28 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
         # rush keeps coming while he holds it -- that is the price of the timing -- and a pocket
         # that caves in makes him let it go early, on a ball the receiver may never see.
         if hold is not None:
-            _qb = st.field.get('qb')
-            _felt = _fs.pocketRead(st.field, _qb, rng) if _qb is not None else None
-            panic = _felt is not None and _felt <= _fs.POCKET_PANIC_SECONDS
-            # ⚠️ HE WATCHES THE ROUTE WHILE HE WAITS. A receiver the coverage slows breaks late,
-            # and a release fixed at the read would leave on the original schedule and beat him
-            # to the turn -- measured, one square-out's turn slid 0.34s during the hold. He
-            # throws on the break he sees, so the release is re-timed every step.
-            again = _onTimeRelease(st, hold[0])
-            if again is not None:
-                hold = hold[:3] + (again,)
-            if st.now + 1e-9 >= hold[3] or panic:
-                st.target, st.openness, st.forced = hold[0], hold[1], hold[2]
-                st.pressuredNow = st.pressuredNow or panic
-                return _resolveThrow(st, hold[0], hold[1], rng)
-            continue
+            # ⚠️ WHAT HE DOES WHEN THE POCKET CAVES IN WHILE HE WAITS IS HIS CALL, not a rule
+            # that lets it go early (owner, 2026-09-23). He escapes if he backs himself to --
+            # and then the timing is gone, the receivers are off their routes, and it is a
+            # scramble -- throws it away if he will not, or stands in and takes the hit.
+            want = _passerWant(st)
+            if want == 'escape':
+                hold = None
+            elif want == 'away':
+                st.outcome, st.openness = 'throwaway', hold[1]
+                return _out(st)
+            else:
+                # ⚠️ HE WATCHES THE ROUTE WHILE HE WAITS. A receiver the coverage slows breaks
+                # late, and a release fixed at the read would leave on the original schedule and
+                # beat him to the turn -- measured, one square-out's turn slid 0.34s during the
+                # hold. He throws on the break he sees, so the release is re-timed every step.
+                again = _onTimeRelease(st, hold[0])
+                if again is not None:
+                    hold = hold[:3] + (again,)
+                if st.now + 1e-9 >= hold[3]:
+                    st.target, st.openness, st.forced = hold[0], hold[1], hold[2]
+                    return _resolveThrow(st, hold[0], hold[1], rng)
+                continue
 
         _qb = st.field.get('qb')
         _obj = _fs.liveObjective(_qb) if _qb is not None else None
@@ -740,6 +757,16 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
         held = 0.0 if setAt is None else st.now - setAt
         if _obj is not None and hasattr(_obj, 'held'):
             _obj.held = held
+        if isinstance(_obj, _fs.Passer) and _obj.scrambling:
+            # ⚠️ ON THE MOVE HE DECIDES ON HIS OWN CLOCK, from the moment he left the pocket.
+            beat = int((st.now - _obj.scrambleAt + 1e-9) // readSecs)
+            if beat < 1 or beat == scrambleBeat or st.busy(st.now):
+                continue
+            scrambleBeat = beat
+            done = _scrambleDecision(st, _qb, _obj, concept, rng)
+            if done is not None:
+                return done
+            continue
         if setAt is None:
             continue
         # ⚠️ A READ TAKES TIME: the answer to his first read arrives one read AFTER he sets,
@@ -788,9 +815,14 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
         # decorative -- he would still only ever throw to men who genuinely were open, which
         # is the whole defect" -- and that is exactly what this did.
         _bar = concept.get('throwBar') or _windowHeTakes(st)
-        if _passerWant(st) == 'away' and bestSeen < _bar:
+        _want = _passerWant(st)
+        if _want == 'away' and bestSeen < _bar:
             st.outcome, st.openness = 'throwaway', bestOpen
             return _out(st)
+        # ⚠️ HE HAS JUST DECIDED TO LEAVE THE POCKET: nothing is thrown from it this beat, forced
+        # or not. The scramble takes it from here.
+        if _want == 'escape' and bestSeen < _bar:
+            continue
         if bestSeen >= _bar or forced:
             # ⚠️ THE THROW IS NOT THE END OF THE PLAY. Ball flight is its own ticks,
             # the defence reacts during them, and a catch hands off into pursuit.
@@ -805,6 +837,118 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
             st.outcome, st.openness = 'throwaway', bestOpen
             return _out(st)
     st.outcome = 'throwaway'
+    return _out(st)
+
+
+def _scrambleDecision(st, qb, passer, concept, rng):
+    """One decision on the move: throw to whoever has come open, tuck it, or give up the down.
+
+    ⚠️ ALL THREE ARE HIS ATTRIBUTES (owner, 2026-09-23). He throws only to a man he sees open --
+    he is scanning the whole field now, not a progression, because the progression was built on
+    routes that are over. He runs when there is room in front of him, and how much room he needs
+    is his speed, his agility and his nerve. He throws it away when he has extended it as long as
+    he is willing to, and a disciplined passer is willing for less time than a reckless one.
+    Returns the play's result, or None to keep scrambling.
+    """
+    best, bestOpen, bestSeen = None, -1.0, -1e9
+    for r in st.receivers:
+        o = _fieldOpenness(st, r['slot'])
+        if o is None:
+            continue
+        seen = _seenOpenness(st, o)
+        if seen > bestSeen:
+            best, bestOpen, bestSeen = r, o, seen
+    bar = concept.get('throwBar') or _windowHeTakes(st)
+    if best is not None and bestSeen >= bar:
+        st.target, st.openness, st.forced = best, bestOpen, False
+        st.pressuredNow = True             # he is throwing on the run
+        return _resolveThrow(st, best, bestOpen, rng)
+    if _runLane(st.field, qb) >= _runBar(qb):
+        return _tuckAndRun(st, rng)
+    disc = max(0.0, min(1.0, (float(getattr(qb, 'discipline', 80.0)) - 60.0) / 40.0))
+    patience = (_fs.SCRAMBLE_PATIENCE_MIN
+                + (_fs.SCRAMBLE_PATIENCE_MAX - _fs.SCRAMBLE_PATIENCE_MIN) * (1.0 - disc))
+    if st.now - passer.scrambleAt >= patience:
+        st.outcome, st.openness = 'throwaway', bestOpen
+        return _out(st)
+    return None
+
+
+def _runLane(fld, qb) -> float:
+    """His best head start, in seconds, in a race to a spot just past the line.
+
+    ⚠️ THEY HAVE TO SEE HIM TUCK IT. A defender in coverage is playing a receiver, often with his
+    back to the passer, and starts for him only once he has read it -- one reaction. Without that
+    every man on the field was already running at the line when the quarterback decided, and no
+    scramble ever won the race (measured: zero runs in 2,000 dropbacks). ⚠️ AND HE PICKS HIS
+    LANE: straight upfield or angled either way, whichever he gets to first by the most.
+    """
+    free = [d for d in fld.side(_fs.DEFENSE) if d.engagedWith is None]
+    depth = fld.los + _fs.SCRAMBLE_RUN_PAST - qb.x
+    best = -99.0
+    for lean in (0.0, 1.0, -1.0):
+        spot = (fld.los + _fs.SCRAMBLE_RUN_PAST,
+                max(-_fs.FIELD_HALF_WIDTH + 2.0, min(_fs.FIELD_HALF_WIDTH - 2.0, qb.y + lean * depth)))
+        mine = _timeToReach(qb, spot)
+        # ⚠️ A MAN IN COVERAGE DOES NOT START UNTIL HE CROSSES THE LINE (`Plaster`), so his
+        # clock starts then -- the race is the same one the field will actually run.
+        toLine = _fs.timeToCover(qb, max(0.0, fld.los - qb.x) * (_fs._field.distance(qb.pos, spot)
+                                                                 / max(1e-6, depth)))
+        theirs = 99.0
+        for d in free:
+            job = _fs.liveObjective(d)
+            # ⚠️ A MAN ALREADY CHASING HIM HAS NOTHING TO READ: a rusher or a pursuer is after the
+            # passer whether he throws or runs, so only somebody doing something else pays the
+            # reaction to seeing him tuck it.
+            start = (0.0 if isinstance(job, (_fs.RushPasser, _fs.PursueBall))
+                     else _fs.reactionOf(getattr(d, 'instinct', 80.0)))
+            if isinstance(job, (_fs.CoverMan, _fs.CoverZone, _fs.DeepHelp)):
+                start += toLine
+            theirs = min(theirs, start + _fs.timeToCover(d, _fs._field.distance(d.pos, spot)))
+        best = max(best, theirs - mine)
+    return best
+
+
+def _timeToReach(a, spot, cap: float = 4.0, dt: float = 0.05) -> float:
+    """How long he takes to get to `spot` from how he is moving NOW -- turn and all.
+
+    ⚠️ A STRAIGHT-LINE TIME AT HIS CURRENT SPEED IS OPTIMISTIC FOR A MAN GOING THE OTHER WAY. A
+    scrambler running sideways has to plant and turn upfield, and the estimate that ignored it
+    sent him into races he had already lost. A copy of him runs there through the same
+    `moveToward` the field moves him with, as `RunRoute.project` does for a receiver.
+    """
+    import copy as _copy
+    ghost = _copy.copy(a)
+    ghost.clearForces()
+    t = 0.0
+    while t < cap and _fs._field.distance(ghost.pos, spot) > 0.5:
+        ghost.moveToward(spot, fraction=dt / _fs._field.ROUND_SECONDS, arrive=False)
+        t += dt
+    return t
+
+
+def _runBar(qb) -> float:
+    """The head start he wants before he tucks it: less the faster and bolder he is."""
+    mobility = max(0.0, min(1.0, ((float(getattr(qb, 'speed', 80.0))
+                                   + float(getattr(qb, 'agility', 80.0))) / 2.0 - 60.0) / 40.0))
+    will = 0.6 * mobility + 0.4 * _fs.flairOf(qb)
+    return (_fs.SCRAMBLE_RUN_MARGIN_MAX
+            - (_fs.SCRAMBLE_RUN_MARGIN_MAX - _fs.SCRAMBLE_RUN_MARGIN_MIN) * will)
+
+
+def _tuckAndRun(st, rng):
+    """He tucks it and runs: a carrier like any other, on the same field and the same loop."""
+    fld = st.field
+    fld.assignCarryObjectives('qb', plaster=True)
+    _obs = getattr(st, '_observer', None)
+    carried = carryUntilDown(fld, 'qb', rng, maxSeconds=22.5, startX=fld.los,
+                             startEvent='scramble',
+                             observer=(lambda _f, label: _obs(st, label)) if _obs else None)
+    st.outcome = 'scramble'
+    st.rushYards = float(carried['yards'])
+    st.tackleSeconds = float(carried.get('seconds', 0.0))
+    st.tackledBy = carried.get('tackledBy')
+    st.carrierMoves = carried.get('moves', [])
     return _out(st)
 
 
@@ -955,7 +1099,7 @@ def _passerWant(state) -> str:
     if obj is None or not hasattr(obj, 'desire'):
         return 'hold'
     try:
-        return obj.desire(qb, state.field) or 'hold'
+        return obj.desire(qb, state.field, commit=True) or 'hold'
     except Exception:
         return 'hold'
 
@@ -1418,7 +1562,7 @@ def _projectedCatch(field, rcv, secs):
     if rcv is None:
         return None
     obj = _fs.liveObjective(rcv)
-    if isinstance(obj, _fs.RunRoute):
+    if isinstance(obj, _fs.RunRoute) and not obj.drilling:
         return obj.project(rcv, field, secs)
     return (rcv.x + rcv.vxs * secs, rcv.y + rcv.vys * secs)
 
@@ -1464,6 +1608,7 @@ def _out(st, observer=None):
            'sepAtCatch': st.sepAtCatch, 'tackleSeconds': st.tackleSeconds,
            'tackledBy': st.tackledBy, 'interceptedBy': st.interceptedBy,
            'throwQuality': st.throwQuality, 'overthrown': st.overthrown, 'contested': st.contested,
-           'carrierMoves': list(st.carrierMoves)}
+           'carrierMoves': list(st.carrierMoves),
+           'rushYards': getattr(st, 'rushYards', None)}
     _record(st, out)
     return out

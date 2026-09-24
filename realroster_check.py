@@ -115,7 +115,12 @@ def buildPass(rng):
     return (
         {'qb':{'instinct':qb['instinct'],'focus':qb['focus'],
                'poise':qb['focus']*0.5+qb['discipline']*0.5,   # real poise proxy
-               'agility':qb['agility'],'accuracy':qb['accuracy']}},
+               'agility':qb['agility'],'accuracy':qb['accuracy'],
+               # ⚠️ THE REST OF HIM. The passer's body on the field got none of these, so every
+               # quarterback in the league scrambled, ran and threw with an 80 in each.
+               'speed':qb['speed'],'armStrength':qb['arm_strength'],'power':qb['power'],
+               'discipline':qb['discipline'],'creativity':qb['creativity'],
+               'xFactor':qb['x_factor'],'vision':qb['vision']}},
         {'rushers':rushers,'coverage':covd},
         {'receivers':recs,'order':spec['order'],'patience':spec['pat'],'name':nm,
          # ⚠️ THE HARNESS IS THE PLAY CALLER, so it picks the set. Uniform on purpose: there is

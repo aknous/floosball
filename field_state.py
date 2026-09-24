@@ -321,6 +321,24 @@ PASSER_POISE_SECONDS = 0.55      # ...moved this much by poise, either way
 PASSER_ESCAPE_AGILITY = 0.55     # agility at which he backs himself to run rather than eat it
 PASSER_ESCAPE_NERVE = 0.30       # ...and how much self-belief tilts that
 PASSER_AWAY_MIN_HELD = 1.20      # he will not throw one away before he has had a real look
+# ⚠️ A SCRAMBLE IS A STATE, NOT A STEP (owner, 2026-09-23: *"QBs should be able to scramble ...
+# if the QB is needing to scramble and misses the timing window, the receivers are done with their
+# routes and now their new objective is to just get open ... throwing the ball away or tucking and
+# running are also viable options, based on the QBs attributes"*). Once he leaves the pocket he
+# does not go back to it; he extends the play, and what he does with it is his.
+# ⚠️ HE RUNS WHEN HE BEATS THEM TO THE LINE, not when there is room around him. Room around a
+# passer seven yards deep is not a path anywhere: measured with a yards-of-daylight rule, every
+# scramble run lost yardage (-6.3 per carry, the 90th percentile -3.1). The question is a race to
+# the line of scrimmage against every free defender, and the head start he wants is his.
+SCRAMBLE_RUN_MARGIN_MIN = 0.0    # seconds of head start a fast, bold quarterback needs
+SCRAMBLE_RUN_MARGIN_MAX = 0.75   # ...and a slow, careful one
+SCRAMBLE_RUN_PAST = 2.0          # yards past the line the race is run to
+SCRAMBLE_PATIENCE_MIN = 1.0      # seconds a disciplined quarterback extends it before throwing away
+SCRAMBLE_PATIENCE_MAX = 3.0      # ...and a reckless one, who would rather keep looking
+SCRAMBLE_STEP = 5.0              # how far ahead of him the point he runs THROUGH is
+SCRAMBLE_DRILL_STEP = 3.0        # yards around him a receiver looks for open grass
+SCRAMBLE_DRILL_DEPTH = 15.0      # past this depth he works back toward the passer
+SCRAMBLE_DRILL_WIDTH_PULL = 0.10 # how much he drifts toward the side the passer is on
 
 
 @dataclass
@@ -339,9 +357,18 @@ class Passer(Objective):
     """
     depth: float = 5.0
     held: float = 0.0                        # seconds since he reached the top of the drop
+    scrambling: bool = False                 # he has left the pocket, and will not go back
+    scrambleAt: Optional[float] = None       # play-clock time he did
+    scrambleSide: float = 0.0                # the way he rolled, once chosen
 
     def _set(self, a, field) -> bool:
         return a.x <= field.los - self.depth + 0.5
+
+    def arrive(self, a, field) -> bool:
+        """⚠️ A SCRAMBLE IS RUN THROUGH, NOT TO. He braked onto a point two yards off at every
+        decision, so the median scrambling quarterback was moving at 2.9 yd/s -- a jog -- with a
+        free rusher 1.9 yards away, and no scramble ever outran anybody."""
+        return not self.scrambling
 
     def intent(self, a, field) -> str:
         if not self._set(a, field):
@@ -349,8 +376,14 @@ class Passer(Objective):
         want = self.desire(a, field)
         return {'hold': 'set', 'escape': 'escape', 'away': 'away'}.get(want, 'set')
 
-    def desire(self, a, pic) -> str:
-        """Hold the pocket, leave it, or get rid of the ball."""
+    def desire(self, a, pic, commit: bool = False) -> str:
+        """Hold the pocket, leave it, or get rid of the ball.
+
+        `commit` is set only by his own decisions (`target`, the read loop): leaving the pocket is
+        a choice he makes, and a caller merely asking what he wants must not make it for him.
+        """
+        if self.scrambling:
+            return 'escape'
         felt = pocketRead(pic, a)
         if felt is None:
             return 'hold'                    # he feels clean, so he works the read
@@ -363,13 +396,16 @@ class Passer(Objective):
         agile = max(0.0, min(1.0, (float(getattr(a, 'agility', 80.0)) - 60.0) / 40.0))
         nerve = flairOf(a)
         if agile + PASSER_ESCAPE_NERVE * (nerve - 0.5) >= PASSER_ESCAPE_AGILITY:
+            if commit:
+                self.scrambling, self.scrambleAt = True, float(pic.clock)
             return 'escape'
         # ⚠️ AND HE WILL NOT THROW ONE AWAY BEFORE HE HAS LOOKED. Panicking into a throwaway on
         # the first beat is not a quarterback, it is a man who did not want the ball.
         return 'away' if self.held >= PASSER_AWAY_MIN_HELD else 'hold'
 
     def target(self, a, field, at):
-        want = self.desire(a, field) if self._set(a, field) else 'hold'
+        want = (self.desire(a, field, commit=True)
+                if (self.scrambling or self._set(a, field)) else 'hold')
         if want == 'escape':
             # ⚠️ AWAY FROM THE NEAREST THREAT, NOT TO A SCRIPTED SPOT. Where the pocket is
             # collapsing from is a fact about the field, so the escape lane falls out of it.
@@ -381,9 +417,27 @@ class Passer(Objective):
                 if g < gap:
                     worst, gap = d, g
             if worst is not None:
-                dx, dy = a.x - worst.x, a.y - worst.y
-                n = _m.hypot(dx, dy) or 1.0
-                return (a.x + dx / n * 2.0, a.y + dy / n * 2.0)
+                # ⚠️ HE ROLLS OUT, HE DOES NOT RETREAT. Fleeing straight away from the nearest
+                # threat -- usually the man coming through the middle -- ran him backwards: measured,
+                # a heading of ~165 degrees and 9-13 yards deep when he tucked it, so every run had to
+                # stop, turn round and go back through the man chasing him. He escapes SIDEWAYS, to
+                # the side the threat is not on, or the side with more field when it is dead ahead.
+                # ⚠️ ONCE HE HAS CHOSEN A WAY HE KEEPS GOING. Re-choosing off whoever is nearest at
+                # each decision had him dithering left and right as the nearest man changed --
+                # measured, a median 1.8 yd/s nearly a second into the scramble.
+                if not self.scrambleSide:
+                    dy = a.y - worst.y
+                    if abs(dy) < 0.5:
+                        dy = -a.y if abs(a.y) > 0.5 else 1.0
+                    self.scrambleSide = 1.0 if dy >= 0.0 else -1.0
+                side = self.scrambleSide
+                # ⚠️ BEHIND THE LINE AND IN BOUNDS, and never deeper than he already is. He is
+                # extending the play to throw; tucking it and running is a separate decision
+                # (`initiative._scrambleDecision`), not somewhere his feet drift to.
+                tx = min(a.x, field.los - 1.0)
+                ty = max(-FIELD_HALF_WIDTH + 2.0,
+                         min(FIELD_HALF_WIDTH - 2.0, a.y + side * SCRAMBLE_STEP))
+                return (tx, ty)
         want_x = field.los - self.depth
         return (want_x, a.y) if a.x > want_x + 0.15 else None
 
@@ -423,11 +477,61 @@ class RunRoute(Objective):
     breakYards: float = 4.0
     brokeOn: Optional[float] = None          # play-clock seconds when he broke
     tracking: bool = False
+    drilling: bool = False                   # the passer is scrambling and he has seen it
 
     def isTiming(self) -> bool:
-        """A timing route: run with his back to the ball, which is thrown to meet him as he turns."""
+        """A timing route: run with his back to the ball, which is thrown to meet him as he turns.
+        A receiver on the scramble drill is off his route, so nothing about him is timed."""
+        if self.drilling:
+            return False
         spec = _routes.ROUTE_TREE.get(self.route or '') or {}
         return spec.get('eyes') != 'flight'
+
+    def _drillDue(self, a, field) -> bool:
+        """Has he seen the passer leave the pocket.
+
+        ⚠️ ONLY IF HE IS LOOKING. A timing receiver still running his stem has his back to the
+        quarterback and finishes the route before he can know -- which is exactly why a scramble
+        costs the timing. Once his head is round he needs one reaction to take it in.
+        """
+        if self.drilling:
+            return True
+        if getattr(field, 'ball', None) is not None:
+            return False                      # the ball is already out; the scramble is over
+        sa = scrambleAt(field)
+        look = self.lookingSince()
+        if sa is None or look is None:
+            return False
+        if field.clock + 1e-9 >= max(look, sa) + reactionOf(getattr(a, 'instinct', 80.0)):
+            self.drilling = True
+        return self.drilling
+
+    def drillSpot(self, a, field):
+        """The open grass near him: as far from any defender as he can get, in throwing range.
+
+        ⚠️ HE WORKS TOWARD THE PASSER'S SIDE AND BACK TOWARD HIM IF HE IS DEEP -- the scramble
+        rules every receiver is taught -- because a quarterback on the move throws short and to
+        the side he is rolling to. The spot is re-chosen each decision, so he keeps moving as the
+        coverage does.
+        """
+        qb = field.get('qb')
+        qy = qb.y if qb is not None else a.y
+        foes = [d for d in field.side(DEFENSE) if getattr(d, 'engagedWith', None) is None]
+
+        def score(x, y):
+            sep = min((_m.hypot(d.x - x, d.y - y) for d in foes), default=20.0)
+            deep = max(0.0, x - (field.los + SCRAMBLE_DRILL_DEPTH))
+            return sep - SCRAMBLE_DRILL_WIDTH_PULL * abs(y - qy) - deep
+        best, bestScore = (a.x, a.y), score(a.x, a.y)
+        for k in range(8):
+            ang = k * _m.pi / 4.0
+            x = max(field.los + 1.0, a.x + SCRAMBLE_DRILL_STEP * _m.cos(ang))
+            y = max(-FIELD_HALF_WIDTH + 1.5,
+                    min(FIELD_HALF_WIDTH - 1.5, a.y + SCRAMBLE_DRILL_STEP * _m.sin(ang)))
+            sc = score(x, y)
+            if sc > bestScore:
+                best, bestScore = (x, y), sc
+        return best
 
     def lookingSince(self):
         """Play-clock time his head comes round to the passer, or None if it has not yet.
@@ -459,7 +563,16 @@ class RunRoute(Objective):
         if look is None:
             return False
         released = field.clock - b.flown()
-        if field.clock + 1e-9 >= max(look, released) + reactionOf(getattr(a, 'instinct', 80.0)):
+        # ⚠️ TWO DIFFERENT CLOCKS. A ball released after he has turned is one he watches leave the
+        # hand, and he reacts to the throw. A ball already on its way when he turns is one he was
+        # expecting: he only has to pick it up, which a good pair of hands does in a tenth of a
+        # second -- and a ball that gets there sooner than that is one nobody could have caught.
+        if released >= look:
+            found = released + reactionOf(getattr(a, 'instinct', 80.0))
+        else:
+            found = look + (pickupSeconds(a) if self.isTiming()
+                            else reactionOf(getattr(a, 'instinct', 80.0)))
+        if field.clock + 1e-9 >= found:
             self.tracking = True
         return self.tracking
 
@@ -473,6 +586,8 @@ class RunRoute(Objective):
     def intent(self, a, field) -> str:
         if self.eyesOnBall(a, field):
             return 'track'
+        if self._drillDue(a, field):
+            return 'scramble'
         if self.brokeOn is None:
             return 'stem'
         return 'break' if field.clock - self.brokeOn <= ROUTE_BREAK_SECONDS else 'route'
@@ -487,6 +602,8 @@ class RunRoute(Objective):
         # its way.
         if self.eyesOnBall(a, field):
             return playTheBall(a, field, mine=True)
+        if self._drillDue(a, field):
+            return self.drillSpot(a, field)
         spec = _routes.ROUTE_TREE.get(self.route or '')
         if self.stemY is None:
             self.stemY = a.y
@@ -1207,6 +1324,47 @@ def blockSpot(a, d, at, shade: float = 0.0):
     return (spot[0], spot[1] + shade)
 
 
+@dataclass
+class Plaster(Objective):
+    """Stay on your man while the quarterback is still behind the line; pursue once he crosses it.
+
+    ⚠️ THE RULE THAT MAKES A SCRAMBLE WORK. A defender in coverage who comes up the moment the
+    quarterback starts running has left a receiver open for the throw he can still make -- so he
+    stays on his man until the passer is past the line and the throw is gone. Without it every
+    man on the field broke for the line the instant the quarterback tucked it, and a passer
+    seven yards deep never once outran them (measured: a corner eleven yards away won the race
+    83 times in 176).
+    """
+    cover: Optional[Objective] = None
+    after: Optional[Objective] = None
+    current: Optional[Objective] = None
+    released: bool = False
+
+    def __post_init__(self):
+        self.current = self.cover
+
+    def _live(self, a, field):
+        if not self.released:
+            who = getattr(field, 'ballCarrier', None)
+            c = field.get(who) if who else None
+            if c is None or c.x >= field.los:
+                self.released = True
+        self.current = self.after if self.released else self.cover
+        return self.current
+
+    def intent(self, a, field) -> str:
+        live = self._live(a, field)
+        return live.intent(a, field) if live is not None else 'cover'
+
+    def target(self, a, field, at):
+        live = self._live(a, field)
+        return live.target(a, field, at) if live is not None else None
+
+    def facing(self, a, field, at):
+        live = self._live(a, field)
+        return live.facing(a, field, at) if live is not None else None
+
+
 def liveObjective(a):
     """What he is ACTUALLY doing, looking through the run/pass read.
 
@@ -1217,6 +1375,8 @@ def liveObjective(a):
     Anything asking what a player is doing must ask through here.
     """
     o = a.objective
+    if isinstance(o, Plaster):
+        return o.current
     return getattr(o, 'run', None) or o if isinstance(o, ReadRun) else o
 
 
@@ -4274,6 +4434,21 @@ COVER_GAMBLE_PER_YARD = 0.20      # ...and per yard he believes he has on his ma
 # another. A sharp defender reads a field 0.16s old and a poor one 0.32s.
 REACTION_FAST = 0.20             # at instinct 100
 REACTION_SLOW = 0.45             # at instinct 60
+# ⚠️ A TIMING RECEIVER DOES NOT REACT TO THE THROW, HE TURNS INTO IT (owner, 2026-09-23: *"they
+# should be anticipating that the ball will be there on those timing routes. there is a point where
+# they cant react in time, but that should be attribute gated"*). He needs only enough of the ball's
+# last flight to put his hands on it: the visual-motor floor of a trained catch, about a tenth of a
+# second for the best hands in the league and three tenths for the worst. Gated on `hands` and
+# `instinct` together -- one is catching, the other is expecting it.
+PICKUP_FAST = 0.10               # at hands + instinct 100
+PICKUP_SLOW = 0.30               # at 60
+
+
+def pickupSeconds(a) -> float:
+    """How much of a ball he must see after turning to get his hands to it, in seconds."""
+    q = (float(getattr(a, 'hands', 80.0)) + float(getattr(a, 'instinct', 80.0))) / 2.0
+    t = max(0.0, min(1.0, (q - 60.0) / 40.0))
+    return PICKUP_SLOW + (PICKUP_FAST - PICKUP_SLOW) * t
 
 
 def flairOf(a) -> float:
@@ -6261,6 +6436,18 @@ DEFENSE_ALIGNMENT = {
 
 
 
+def scrambleAt(field) -> Optional[float]:
+    """Play-clock time the quarterback left the pocket, or None.
+
+    A picture carries the field it was taken from; whether he has SEEN it is the caller's
+    business (`RunRoute._drillDue` gates it on the receiver looking).
+    """
+    real = getattr(field, 'field', field)
+    qb = real.get('qb') if hasattr(real, 'get') else None
+    job = liveObjective(qb) if qb is not None else None
+    return job.scrambleAt if isinstance(job, Passer) and job.scrambling else None
+
+
 def meshFor(los, qb, back, gap):
     """(mesh, stand): where the back takes the ball and where the quarterback gives it from.
 
@@ -7199,7 +7386,7 @@ class FieldState:
             q.objective = CarryTheBall(gap=job.gap, meshSeconds=0.0, committed=True, tookIt=True)
             q.heldTarget = None
 
-    def assignCarryObjectives(self, carrier, gap=None):
+    def assignCarryObjectives(self, carrier, gap=None, plaster=False):
         """Whoever has the ball runs with it, and everybody else reacts to that.
 
         ⚠️ THERE IS NO "RUN MODEL" AND NO "PASS MODEL" (owner, 2026-09-06): *"the receiver
@@ -7231,8 +7418,14 @@ class FieldState:
                 else:
                     a.objective = LeadBlock(gapY=a.y)
             else:
+                after = LastLine() if slot in DEEP_HELP else PursueBall()
+                job = liveObjective(a)
+                if plaster and isinstance(job, (CoverMan, CoverZone, DeepHelp)):
+                    # ⚠️ A QUARTERBACK BEHIND THE LINE CAN STILL THROW IT, so coverage holds.
+                    a.objective = Plaster(cover=a.objective, after=after)
+                    continue
                 a.assignment = None
-                a.objective = LastLine() if slot in DEEP_HELP else PursueBall()
+                a.objective = after
         self.giveBall(carrier)
         return self
 
