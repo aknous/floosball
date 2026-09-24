@@ -76,6 +76,20 @@ def carry(rng):
                           'discipline': g(d,'discipline'),
                           'creativity': g(d,'creativity'), 'xFactor': g(d,'x_factor')}
         defSpeeds[slot] = g(d,'speed')
+    # ⚠️ THE ELEVENTH A SIDE, DRAWN LAST so every draw above lands on the same player it always
+    # did. The blocking back is a tight end's body that only blocks; the second safety is drawn
+    # from the same pool the first one is (S<-QB).
+    h = rng.choice(P['TE'])
+    offAttrs['hb'] = {'agility': g(h,'agility'), 'power': g(h,'power'),
+                      'blocking': g(h,'blocking'), 'discipline': g(h,'discipline')}
+    offSpeeds['hb'] = g(h,'speed')
+    d = rng.choice(P['QB'])
+    defAttrs['s2'] = {'agility': g(d,'agility'), 'power': g(d,'power'),
+                      'tackling': 0.5*g(d,'power')+0.3*g(d,'speed')+0.2*g(d,'discipline'),
+                      'discipline': g(d,'discipline'), 'instinct': g(d,'instinct'),
+                      'creativity': g(d,'creativity'), 'xFactor': g(d,'x_factor'),
+                      'vision': g(d,'vision')}
+    defSpeeds['s2'] = g(d,'speed')
     return ({'attrs': offAttrs, 'speeds': offSpeeds},
             {'attrs': defAttrs, 'speeds': defSpeeds})
 

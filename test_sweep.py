@@ -26,8 +26,8 @@ class ItIsACalledPlay(unittest.TestCase):
     def testLeadBlockersPullToThePerimeter(self):
         """Blocking the called gap while the ball runs fifteen yards wide is the offence
         solving a problem it no longer has."""
-        wide = _field().get('te').objective.gapY
-        tight = _field(concept='inside').get('te').objective.gapY
+        wide = _field().get('hb').objective.gapY
+        tight = _field(concept='inside').get('hb').objective.gapY
         self.assertGreater(abs(wide), abs(tight))
 
     def testSomebodySetsTheEdge(self):

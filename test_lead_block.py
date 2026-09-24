@@ -22,7 +22,7 @@ class TheLeadBlockerAlignsToHisWork(unittest.TestCase):
         f = FS.FieldState(lineOfScrimmage=25.0)
         f.align()
         f.assignRunObjectives(gap=gap, concept=concept)
-        return f, f.get('te')
+        return f, f.get('hb')   # the I's lead blocker: the blocking back since eleven a side
 
     def testInsideRunSetsHimOnTheCalledGap(self):
         _f, te = self._te('inside')
@@ -89,7 +89,7 @@ class TheBlockerGetsBetweenHisManAndTheBall(unittest.TestCase):
 
     def testHeAimsBetweenHisManAndTheCarrier(self):
         f = self._sweep()
-        te = f.get('te')
+        te = f.get('hb')
         te.objective.committed = 'cb2'
         d, rb = f.get('cb2'), f.get('rb')
         aim = te.objective.target(te, f, lambda s: f.actors[s].pos)
@@ -123,7 +123,7 @@ class TheBlockerGetsBetweenHisManAndTheBall(unittest.TestCase):
         nothing, and every defender correctly reads as not-in-the-way."""
         f = self._sweep()
         rb = f.get('rb')
-        call = f.get('te').playCall
+        call = f.get('hb').playCall
         # the corner the sweep is running at is on the path; the backside corner is not
         self.assertIsNotNone(FS.inTheWay(f, rb, f.get('cb2'), call))
         self.assertIsNone(FS.inTheWay(f, rb, f.get('cb1'), call),

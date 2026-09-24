@@ -1518,7 +1518,10 @@ ZONE_SPOTS = {
     # zone separation became a real uncapped distance, a receiver running past the
     # underneath areas had nobody within twenty yards and read as wide open. Deep middle IS
     # a zone; it is the one the whole coverage is built around.
-    's': (17.0, 0.0),
+    # ⚠️ TWO DEEP IS COVER 2: each safety owns a deep half, and the seam between them is the
+    # zone's known soft spot rather than an accident (owner, 2026-09-24: eleven a side).
+    's': (17.0, -10.0),
+    's2': (17.0, 10.0),
 }
 ZONE_RADIUS = 6.0
 

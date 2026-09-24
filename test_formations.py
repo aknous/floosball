@@ -41,11 +41,14 @@ def run(**kw):
 print("\n1. The defaults reproduce the constants they replaced")
 f = run(offense=FS.OffenseCall(kind='run', gap='B-right', carrier='rb'),
         defense=FS.DefenseCall(expects='run'))
-te = f.get('te')
-expect('a run still puts the tight end in the backfield',
+# ⚠️ ELEVEN A SIDE (2026-09-24): the I's lead blocker is the blocking back; the tight end stays
+# on the line.
+te = f.get('hb')
+expect('a run puts the lead back in the backfield',
        abs((te.x - f.los) + FS.LEAD_BACK_DEPTH) < 1e-9)
 expect('and still slides him toward the hole',
        abs(te.y - FS.GAPS['B-right'] * FS.LEAD_BACK_GAP_SHARE) < 1e-9)
+expect('and the tight end stays on the line', abs(f.get('te').x - f.los) < 1e-9)
 f = run(offense=FS.OffenseCall(kind='pass'), defense=FS.DefenseCall())
 expect('a pass leaves him on the line', abs(f.get('te').x - f.los) < 1e-9)
 

@@ -596,10 +596,12 @@ class TheLeadBlockActuallyHappens(unittest.TestCase):
         carry is decided 1.5s after the snap, so he could not arrive whatever he was assigned
         to do. Measured, moving him into the backfield took the share of the backer's tackles
         made while BLOCKED from 0.3% to 32%."""
+        # ⚠️ ELEVEN A SIDE (2026-09-24): the lead blocker is the blocking back, and the tight end
+        # stays on the line blocking the end. The measurement below is the same lead block.
         f = self._field('B-right')
-        te = f.get('te')
+        te = f.get('hb')
         self.assertLess(abs(te.x - (f.los - FS.LEAD_BACK_DEPTH)), 1e-6,
-                        'the tight end is not in the backfield on an inside run')
+                        'the lead back is not in the backfield on an inside run')
         self.assertLess(abs(te.y), abs(FS.GAPS['B-right']) + 0.01,
                         'he is not offset toward the hole')
 
@@ -612,8 +614,8 @@ class TheLeadBlockActuallyHappens(unittest.TestCase):
         the sim has been making -- inventing a second answer is how two engines diverge."""
         for gap in FS.GAP_ORDER:
             f = self._field(gap)
-            self.assertLess(f.get('te').x, f.los,
-                            f'the tight end is not leading the run on {gap}')
+            self.assertLess(f.get('hb').x, f.los,
+                            f'the lead back is not leading the run on {gap}')
 
     @unittest.expectedFailure
     def testTheTightEndsBlockingActuallyDecidesSomething(self):

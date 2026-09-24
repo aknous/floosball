@@ -167,6 +167,7 @@ MASS_BY_SLOT = {
     'ol': 315.0,    # the five nameless linemen
     'dl': 295.0,
     'te': 250.0,
+    'hb': 245.0,    # the nameless blocking back -- a fullback or H-back, never a ball handler
     'de': 250.0,    # off the ball over the tight end -- an edge body, not an interior one
     'lb': 240.0,
     'qb': 225.0,
@@ -1204,6 +1205,10 @@ class DeepHelp(Objective):
     """
     depth: float = 16.0
     lean: float = 0.55
+    # ⚠️ TWO DEEP SPLIT THE FIELD. `None` is the single-high safety, who slides to the deepest
+    # threat anywhere; with two, each owns the half he aligned over (+1 / -1) and slides within
+    # it, so the pair do not both chase the same post and leave the other half empty.
+    half: Optional[float] = None
 
     def intent(self, a, field) -> str:
         if playTheBall(a, field) is not None:
@@ -1220,13 +1225,16 @@ class DeepHelp(Objective):
         threats = [t for t in field.side(OFFENSE)
                    if isJob(t, 'RunRoute')]
         want = field.los + self.depth
+        home = 0.0 if self.half is None else self.half * TWO_HIGH_WIDTH
+        if self.half is not None:
+            threats = [t for t in threats if at(t.slot)[1] * self.half >= 0.0]
         if not threats:
-            return (want, 0.0)
+            return (want, home)
         # The deepest man is the one who can hurt you; ties go to whoever is widest of him,
         # since that is the throw the middle cannot reach.
         deepest = max(threats, key=lambda t: at(t.slot)[0])
         dx, dy = at(deepest.slot)
-        return (max(want, dx + self.depth * 0.25), dy * self.lean)
+        return (max(want, dx + self.depth * 0.25), home + (dy - home) * self.lean)
 
 
 # ⚠️ NINE MEN CONVERGING IS NOT A DEFENCE (owner's Part 3.2). Every pursuer solved the same
@@ -4734,6 +4742,7 @@ ARM_ONLY_TACKLE = 0.25           # share of a full tackle a man reduced to one a
 BLOCKING_POSITION_SCALE = {
     'ol': 1.00,      # the nameless line, and the reference every other rung is read against
     'te': 0.93,      # blocks for a living, but in space rather than in a phone booth
+    'hb': 0.93,      # the blocking back: the tight end's body doing the tight end's blocking
     'rb': 0.85,      # asked to do it, not built for it
     'wr': 0.70,      # a real receiver blocking a real safety loses, and should
     'qb': 0.62,
@@ -6339,6 +6348,12 @@ OFFENSE_ALIGNMENT = {
     'ol3': (0.0, 0.0),
     'ol4': (0.0, 2.2),
     'ol5': (0.0, 4.5),
+    # ⚠️ THE ELEVENTH MAN IS A BLOCKER AND NOTHING ELSE (owner, 2026-09-24: *"for adding a player
+    # to offense, it should always only be a blocker, never a skill player that can catch passes
+    # or run the ball"*). Nameless like the line, for the same reason: no name, no stats, no card.
+    # In the base set he is a second tight end on the line, mirroring `te` -- a balanced front,
+    # and the linebacker over him (+5) is his man the way the end over `te` (-5) is `te`'s.
+    'hb': (0.0, 6.0),
 }
 # ⚠️ FIVE NAMELESS LINEMEN, AND THE END PLAYS OFF THE BALL (owner, 2026-09-08: *"what if
 # instead of a defensive end on the line, we move that player to the linebacker level and just
@@ -6516,6 +6531,7 @@ def frontShiftRead(rng, instinct: float, towardPositiveY: bool) -> int:
     return toward if good else -toward
 
 
+TWO_HIGH_WIDTH = 8.0     # yards off the middle each of two deep safeties aligns
 DEFENSE_ALIGNMENT = {
     'de':  (4.5, -5.0),        # off the ball now, over the tight end
     # ⚠️ THE SECOND LEVEL WAS ENTIRELY ON ONE SIDE, AND NOTHING JUSTIFIED IT. The three
@@ -6541,7 +6557,11 @@ DEFENSE_ALIGNMENT = {
     'lb':  (4.5, 5.0),
     'cb1': (6.0, -18.0),
     'cb2': (6.0, 16.0),
-    's':   (12.0, 0.0),
+    # ⚠️ TWO DEEP NOW (owner, 2026-09-24: eleven a side). The second safety is nameless, like the
+    # front: the named defenders are still the five the roster maps onto, and he is scenery with
+    # physics. Two-high puts each over a half, between the hash and the numbers.
+    's':   (12.0, -TWO_HIGH_WIDTH),
+    's2':  (12.0, TWO_HIGH_WIDTH),
     # ⚠️ ALIGNED IN THE GAPS THEY ARE RESPONSIBLE FOR, NOT HEAD-UP ON THE BLOCKERS. A down
     # lineman's job is a GAP (`FillGap`), and the front used to align at the blockers' own
     # y (-4.5, -2.2, 0, +2.2, +4.5) while the gaps sit at +/-1.10, +/-3.35, +/-7.5 -- so
@@ -6762,9 +6782,12 @@ PRO_SET = Formation('pro', dict(OFFENSE_ALIGNMENT))
 # way is shorter and a run the other way crosses the formation: measured, left/right ypc was
 # 3.24 / 5.04 and becomes 7.24 / 7.28 with him centred. (The other half was the front's
 # clairvoyant aim, above.)
-I_FORM = Formation('i', {**OFFENSE_ALIGNMENT, 'te': (-LEAD_BACK_DEPTH, 0.0),
+# ⚠️ THE FULLBACK IS THE BLOCKING BACK NOW, AND THE TIGHT END GOES BACK ON THE LINE. With ten a
+# side the I had to borrow the tight end to have a lead blocker at all, which took him off the
+# end he blocks; the eleventh man is exactly that lead blocker.
+I_FORM = Formation('i', {**OFFENSE_ALIGNMENT, 'hb': (-LEAD_BACK_DEPTH, 0.0),
                          'rb': (-I_BACK_DEPTH, 0.0)},
-                   towardAim=('te',), aimShare=LEAD_BACK_GAP_SHARE)
+                   towardAim=('hb',), aimShare=LEAD_BACK_GAP_SHARE)
 # The I without a lead back: the tight end stays on the line and blocks there.
 SINGLEBACK = Formation('singleback', {**OFFENSE_ALIGNMENT, 'rb': (-I_BACK_DEPTH, 0.0)})
 PISTOL = Formation('pistol', {**OFFENSE_ALIGNMENT, 'qb': (-PISTOL_QB_DEPTH, 0.0),
@@ -6793,7 +6816,11 @@ OFFENSE_LINE = ('ol1', 'ol2', 'ol3', 'ol4', 'ol5')
 # **8.48% -> 3.28%** against a 7.0 target. Where he ALIGNS and whether he RUSHES are different
 # questions; this tuple answers the second.
 DEFENSE_LINE = ('dl1', 'dl2', 'dl3', 'dl4', 'dl5')
-ANONYMOUS = frozenset(OFFENSE_LINE + DEFENSE_LINE)
+# ⚠️ THE ELEVENTH ON EACH SIDE IS NAMELESS TOO: a blocking back who never touches the ball, and
+# a second safety. Nothing that reports on players may count either.
+BLOCKING_BACKS = ('hb',)
+EXTRA_DEEP = ('s2',)
+ANONYMOUS = frozenset(OFFENSE_LINE + DEFENSE_LINE + BLOCKING_BACKS + EXTRA_DEEP)
 
 # ⚠️ TECHNIQUE IS WHERE HE STANDS, and it was the missing half of the alignment. Every
 # corner started six yards off, so an EVEN matchup held 4.5 yards of separation for the
@@ -6841,7 +6868,7 @@ JAM_WHIFF_COST = 0.30            # share the corner loses when he reaches and mi
 # unassigned CORNER is a coverage bust, not a blitzer, and defaults to pursuit.
 RUSHERS = ('de', 'lb') + DEFENSE_LINE
 # Who drops into deep help when the scheme does not say otherwise.
-DEEP_HELP = ('s',)
+DEEP_HELP = ('s', 's2')
 
 # How close a blocker has to get before he has hold of a rusher. Players are still POINTS
 # — two can stand on the same coordinate — so contact needs a radius to mean anything.
@@ -6968,7 +6995,14 @@ BLOCK_RATING = 75.156              # a nameless lineman, league average
 # the 7-15 and 15-25 bands rather than a fix: whichever band he stood in was the band that
 # existed. Measured, of carries reaching 15 yards, **zero defenders were in front of the ball on
 # 100% of them.**
-SECOND_LEVEL = ('lb', 'de')      # who fills at depth, reads, then closes
+# ⚠️ `dl5` READS TOO. He aligns at the same depth as the end and the linebacker, and the alignment
+# comment says that depth gives him "a second-level job on a run by itself" -- but `defenseJob`
+# hands the read only to this tuple, so he fell through to `PursueBall` and fired at the ball from
+# the snap: a run blitz on every down from the one man built to read. Measured at eleven a side,
+# with the blocking back taking the linebacker, he was the league's leading tackler (21.5%, at a
+# median -0.2 yards) and runs toward him died (B-left 0.64 yards a carry, C-left 0.98). Reading,
+# the I runs 2.84 -> 4.58 with stuffs 19% -> 9%.
+SECOND_LEVEL = ('lb', 'de', 'dl5')   # who fills at depth, reads, then closes
 SECOND_LEVEL_CUSHION = 5.14       # how much ball he keeps in front before he attacks
 # ⚠️ A LINEBACKER DOES NOT RETREAT, AND THIS MADE HIM (owner, 2026-09-08: *"the DE and LB
 # retreat 4-5 yards and kind of hover around 7-8 yards from the LOS"*, and *"the runs feel very
@@ -7320,6 +7354,12 @@ class DefenseCall:
                 a.onTheLine = abs(depth) <= SECOND_LEVEL_DEPTH
 
 
+# ⚠️ AN INLINE BLOCKER'S MAN IS THE SECOND-LEVEL DEFENDER ALIGNED OVER HIM. For the tight end
+# that is the end (the league's position mapping says the same: the end covers the tight end);
+# for the blocking back on the other side it is the linebacker.
+INLINE_MAN = {'te': 'de', 'hb': 'lb'}
+
+
 def offenseJob(a, call, field):
     """What this player takes his job to be. ⚠️ HE READS THE CALL; NOBODY TELLS HIM."""
     if call.kind == 'run':
@@ -7342,8 +7382,11 @@ def offenseJob(a, call, field):
         # formation for one lined up beside the tackle. On the line he is a lineman: he drives
         # the man in front of him. Receivers are on the line too, but they have their own job.
         stalk = (call.stalk or {}).get(a.slot)
-        if stalk is None and field is not None and abs(a.x - field.los) < INLINE_DEPTH:
-            man = next((d for d, o in _MARK_BY_DEFENDER.items() if o == a.slot), None)
+        # ⚠️ ONLY THE MEN WITH AN INLINE MAN. A receiver is on the line too, and the first version
+        # of this rule turned an unnamed receiver into a drive blocker; he leads the ball instead.
+        if (stalk is None and a.slot in INLINE_MAN and field is not None
+                and abs(a.x - field.los) < INLINE_DEPTH):
+            man = INLINE_MAN.get(a.slot)
             return RunBlock(gapY=GAPS.get(call.gap, 0.0), laneY=a.y, man=man)
         return LeadBlock(gapY=call.aimY(), stalk=stalk)
     if a.slot == 'qb':
@@ -7351,7 +7394,7 @@ def offenseJob(a, call, field):
         # carry out a fake and get out of the way; on a pass he is `Passer`, which decides
         # between holding the pocket, leaving it and giving up on the down.
         return Passer(depth=call.dropDepth)
-    if a.slot in call.routes:
+    if a.slot in call.routes and a.slot not in BLOCKING_BACKS:
         return RunRoute(route=call.routes[a.slot], stemY=a.y)
     return PassBlock() if a.slot in OFFENSE_LINE else ProtectPocket()
 
@@ -7372,7 +7415,9 @@ def defenseJob(a, call, field):
     if isinstance(job, str):
         return CoverMan(mark=job)
     if a.slot in call.deepHelp():
-        return DeepHelp(depth=DEEP_HELP_DEPTH)
+        deep = call.deepHelp()
+        half = (_m.copysign(1.0, a.y) if a.y else 1.0) if len(deep) > 1 else None
+        return DeepHelp(depth=DEEP_HELP_DEPTH, half=half)
     return RushPasser() if a.slot in call.rushers() else PursueBall()
 
 

@@ -20,12 +20,14 @@ def _run(formation):
 
 
 class HisJobFollowsWhereHeLinesUp(unittest.TestCase):
-    def testInTheBackfieldHeLeads(self):
-        te = _run('i').get('te')
-        self.assertIsInstance(FS.liveObjective(te), FS.LeadBlock)
+    def testInTheBackfieldTheBlockingBackLeads(self):
+        # ⚠️ ELEVEN A SIDE (2026-09-24): the I's lead blocker is the blocking back, so the tight
+        # end no longer leaves the line in any set.
+        hb = _run('i').get('hb')
+        self.assertIsInstance(FS.liveObjective(hb), FS.LeadBlock)
 
     def testOnTheLineHeBlocksTheEnd(self):
-        for form in ('singleback', 'pistol', 'shotgun'):
+        for form in ('i', 'singleback', 'pistol', 'shotgun'):
             f = _run(form)
             job = FS.liveObjective(f.get('te'))
             self.assertIsInstance(job, FS.RunBlock, form)

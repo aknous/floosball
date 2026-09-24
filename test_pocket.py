@@ -70,11 +70,12 @@ class TheLine(unittest.TestCase):
         where, measured over 300 carries, he was ENGAGED on 75% of ticks and made 2 tackles
         out of 278. A named player with real attributes was scenery. Five against five frees
         him to play the second level, over the tight end who is his man anyway."""
+        # ⚠️ ELEVEN A SIDE since 2026-09-24: a blocking back and a second safety, both nameless.
         f = fs.FieldState(25.0).align()
         self.assertEqual(5, len(fs.OFFENSE_LINE))
         self.assertEqual(5, len(fs.DEFENSE_LINE))
-        self.assertEqual(10, len(f.side(fs.OFFENSE)))
-        self.assertEqual(10, len(f.side(fs.DEFENSE)))
+        self.assertEqual(11, len(f.side(fs.OFFENSE)))
+        self.assertEqual(11, len(f.side(fs.DEFENSE)))
 
     def testTheLineIsNameless(self):
         """They produce no fantasy points, so nothing that reports on players may pick
