@@ -424,30 +424,69 @@ class RunRoute(Objective):
     brokeOn: Optional[float] = None          # play-clock seconds when he broke
     tracking: bool = False
 
-    def pace(self, a, field):
-        """How long he has to get there -- the ball's own flight, while it is his."""
+    def isTiming(self) -> bool:
+        """A timing route: run with his back to the ball, which is thrown to meet him as he turns."""
+        spec = _routes.ROUTE_TREE.get(self.route or '') or {}
+        return spec.get('eyes') != 'flight'
+
+    def lookingSince(self):
+        """Play-clock time his head comes round to the passer, or None if it has not yet.
+
+        ⚠️ A TIMING ROUTE IS RUN WITH HIS BACK TO THE BALL. He looks for it coming out of the
+        break, not before -- a ball thrown on time is already in the air when he turns, and that
+        is the point of the route. A route run AWAY from the passer is tracked in flight
+        (`routes.TRACKED_IN_FLIGHT`), so he is looking from the snap.
+        """
+        spec = _routes.ROUTE_TREE.get(self.route or '') or {}
+        if spec.get('eyes') == 'flight':
+            return 0.0
+        return self.brokeOn
+
+    def eyesOnBall(self, a, field) -> bool:
+        """Has he found the ball thrown to him.
+
+        ⚠️ ONE REACTION AFTER HE IS BOTH LOOKING AND THE BALL IS UP (owner, 2026-09-23). Until then
+        he runs the route, because he does not know it is coming -- and the passer led him along
+        that route (`project`), so an on-time ball is where he is going anyway. What finding it
+        buys is the CORRECTION: a ball off the mark can only be adjusted to once he has seen it.
+        """
         b = field.ball
-        if b is not None and b.to == a.slot and b.seconds > 0.0:
+        if b is None or b.to != a.slot:
+            return False
+        if self.tracking:
+            return True
+        look = self.lookingSince()
+        if look is None:
+            return False
+        released = field.clock - b.flown()
+        if field.clock + 1e-9 >= max(look, released) + reactionOf(getattr(a, 'instinct', 80.0)):
+            self.tracking = True
+        return self.tracking
+
+    def pace(self, a, field):
+        """How long he has to get there -- the ball's own flight, once he has seen it."""
+        b = field.ball
+        if b is not None and b.to == a.slot and b.seconds > 0.0 and self.eyesOnBall(a, field):
             return b.seconds
         return None
 
     def intent(self, a, field) -> str:
-        b = field.ball
-        if b is not None and b.to == a.slot:
+        if self.eyesOnBall(a, field):
             return 'track'
         if self.brokeOn is None:
             return 'stem'
         return 'break' if field.clock - self.brokeOn <= ROUTE_BREAK_SECONDS else 'route'
 
     def target(self, a, field, at):
-        # ⚠️ ONCE IT IS THROWN TO HIM, CATCHING IT IS THE JOB. His objective changes -- it is
-        # not a target the caller pushes in from outside, which is how this was first built and
-        # is why the receiver and the corner ended up with two mechanisms for one behaviour.
-        b = field.ball
-        if b is not None and b.to == a.slot:
-            self.tracking = True
+        # ⚠️ ONCE HE HAS SEEN IT, CATCHING IT IS THE JOB. His objective changes -- it is not a
+        # target the caller pushes in from outside, which is how this was first built and is why
+        # the receiver and the corner ended up with two mechanisms for one behaviour.
+        # ⚠️ AND NOT BEFORE HE HAS SEEN IT. He used to switch the instant the ball left the hand,
+        # so every receiver ran a bee-line to the landing spot from the release -- which is right
+        # for a go route and wrong for a hitch, where he is turning around to a ball already on
+        # its way.
+        if self.eyesOnBall(a, field):
             return playTheBall(a, field, mine=True)
-        self.tracking = False
         spec = _routes.ROUTE_TREE.get(self.route or '')
         if self.stemY is None:
             self.stemY = a.y
@@ -556,19 +595,51 @@ class RunRoute(Objective):
         of hitches landed a yard or more off). One movement model means the passer's picture and
         the receiver's run cannot disagree about physics, only about the defence.
         """
+        return self._ghost(a, field, seconds, dt)[0]
+
+    def _ghost(self, a, field, seconds: float, dt: float = 0.05, untilBreak: bool = False):
+        """Run a copy of him along the route: ((x, y) after `seconds`, play-clock time he broke)."""
         import copy as _copy
         ghost = _copy.copy(a)
         ghost.clearForces()
         route = RunRoute(route=self.route, stemY=a.y if self.stemY is None else self.stemY,
                          breakYards=self.breakYards, brokeOn=self.brokeOn)
         now = field.clock
+        # ⚠️ THE COPY RE-AIMS WHEN THE MAN DOES. A real receiver steers at his held point until his
+        # next decision, one reaction apart; a copy re-aiming every 50ms turned the corner up to a
+        # reaction EARLY, so the passer timed his release to a break that had not happened yet --
+        # measured, 43 timing balls in 1,000 landed before the receiver turned, all of them late
+        # by 0.22-0.31s, which is one reaction.
+        cadence = max(dt, float(getattr(a, 'reaction', 0.0) or 0.0))
+        aimAt = a.heldTarget
+        nextLook = max(0.0, cadence - float(getattr(a, 'sinceDecision', cadence)))
+        if aimAt is None:
+            nextLook = 0.0
         t = 0.0
         while t < seconds - 1e-9:
+            if untilBreak and route.brokeOn is not None:
+                break
+            if t + 1e-9 >= nextLook:
+                aimAt = route.aim(ghost.x, ghost.speed, field.los, now + t)
+                nextLook += cadence
             h = min(dt, seconds - t)
-            ghost.moveToward(route.aim(ghost.x, ghost.speed, field.los, now + t),
-                             fraction=h / _field.ROUND_SECONDS)
+            ghost.moveToward(aimAt, fraction=h / _field.ROUND_SECONDS)
             t += h
-        return (ghost.x, ghost.y)
+        return (ghost.x, ghost.y), route.brokeOn
+
+    def readyAt(self, a, field, horizon: float = 4.0) -> float:
+        """Play-clock time he will have turned to the ball: head round, plus his reaction.
+
+        ⚠️ THE PASSER KNOWS HIS ROUTE, SO HE KNOWS THIS. It is the same projection he leads the
+        receiver with (`project`), run to the break instead of for a flight, and it is what lets
+        him throw on time: release so the ball arrives as the receiver comes round, not before.
+        """
+        look = self.lookingSince()
+        if look is None:
+            _pos, look = self._ghost(a, field, horizon, untilBreak=True)
+            if look is None:
+                look = field.clock + horizon
+        return look + reactionOf(getattr(a, 'instinct', 80.0))
 
 
 @dataclass
@@ -2712,6 +2783,13 @@ THROW_Z_CHEST = 1.2              # where a ball on the numbers arrives, in yards
 # ⚠️ HE DOES NOT RELEASE IT AT CHEST HEIGHT. A throw leaves above the shoulder, and the
 # difference is the whole reason a ball can be high at the line and catchable at the numbers.
 THROW_Z_RELEASE = 1.9            # where the ball leaves his hand
+# ⚠️ A BLOCKER DOES NOT PUT HIS HANDS UP. Teammates in the lane were charged the same RAISED reach
+# as a rusher trying to bat the ball (2.8 yards at the median), and the one most often in the way
+# was his own back, standing 1.2 yards in front of him in protection -- so the flattest ball that
+# cleared him left at 37 degrees and a curl hung for 2.0s against a real 0.6-0.8 (owner,
+# 2026-09-23, from the viewer). A man in a pass set is bent at the knee with his hands on
+# somebody: the ball has to clear the top of his helmet, about 5'8".
+BLOCKER_HEIGHT = 1.9
 THROW_Z_MISS = 1.35              # how far off in height a miss goes, before the draw
 
 
@@ -2845,6 +2923,8 @@ def laneObstacles(field, frm, aim, skip=()) -> List[Tuple[float, float]]:
     if d < 1e-6:
         return []
     ux, uy = dx / d, dy / d
+    passer = field.get(skip[0]) if skip else None
+    mine = passer.side if passer is not None else OFFENSE
     out = []
     for a in field.actors.values():
         if a.slot in skip:
@@ -2855,7 +2935,8 @@ def laneObstacles(field, frm, aim, skip=()) -> List[Tuple[float, float]]:
             continue                          # behind him, or past the target
         if abs(-ox * uy + oy * ux) > THROW_LANE_HALF_WIDTH:
             continue                          # not on the line
-        out.append((along, reachCeiling(a) + THROW_CLEARANCE))
+        top = BLOCKER_HEIGHT if a.side == mine else reachCeiling(a)
+        out.append((along, top + THROW_CLEARANCE))
     return out
 
 
@@ -3116,7 +3197,12 @@ def resolveArrival(field, rng):
     # and neither can touch, which is exactly the play a fan sees as sailing over everyone.
     stretchR = catchStretch(r, z, dR)
     stretchD = catchStretch(best, z, dD) if best is not None else 99.0
-    canR = dR <= catchRadius(r) and stretchR < 1.0
+    # ⚠️ AND HE HAS TO HAVE SEEN IT. A timing ball that arrives before he has turned to it hits
+    # him in the back, however well it was thrown; only the man a ball is thrown to can be
+    # unaware of it, since every other player's objective plays it only once he has seen it.
+    job = liveObjective(r)
+    seen = job.eyesOnBall(r, field) if isinstance(job, RunRoute) else True
+    canR = seen and dR <= catchRadius(r) and stretchR < 1.0
     canD = best is not None and dD <= catchRadius(best) and stretchD < 1.0
     if not canR and not canD:
         return ('incomplete', None, dR, dD)     # nobody could play it; the ball hits the grass

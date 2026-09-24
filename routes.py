@@ -281,6 +281,17 @@ ROUTE_TREE = {
     'postCorner':  {'tier': 'deep',   'breaksAt': 4, 'decay': 0.88, 'break': 'out', 'label': 'post-corner'},
 }
 
+# ⚠️ WHEN HE LOOKS FOR THE BALL IS PART OF THE ROUTE (owner, 2026-09-23: *"for shorter routes,
+# these are supposed to be more timing routes where the receiver is not looking at the QB the
+# whole time and they are just running their route, and then the ball is thrown to them and the
+# receiver has to turn to the ball and anticipate it being there"*). A route that runs AWAY from
+# the passer is thrown over his shoulder and he tracks it in flight; every other route is a
+# timing route, and he gets his head around coming out of the break. Anything not listed here
+# is a timing route.
+TRACKED_IN_FLIGHT = ('post', 'corner', 'seam', 'go', 'wheel', 'postCorner')
+for _name in TRACKED_IN_FLIGHT:
+    ROUTE_TREE[_name]['eyes'] = 'flight'
+
 ROUTES_BY_TIER = {}
 for _name, _spec in ROUTE_TREE.items():
     ROUTES_BY_TIER.setdefault(_spec['tier'], []).append(_name)

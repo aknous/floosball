@@ -694,6 +694,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
     readSecs = readSecondsFor(st.qb)
     arrivals = _PerWindow(st.field)
     setAt, decided = None, 0
+    hold = None          # (receiver, openness, forced, release time) -- he has picked his man
     start = st.field.clock
     while st.field.clock - start < maxSeconds - 1e-9:
         st.field.step()
@@ -710,6 +711,27 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
             if not _survivesPressure(st, _rusherRating(st, _arrived), rng):
                 st.outcome, st.sackedBy = 'sack', _arrived
                 return _out(st)
+
+        # ⚠️ HE HAS DECIDED, AND HE IS WAITING ON THE ROUTE (owner, 2026-09-23: timing routes are
+        # run with the receiver's back to the ball, and it is thrown to arrive as he turns). The
+        # rush keeps coming while he holds it -- that is the price of the timing -- and a pocket
+        # that caves in makes him let it go early, on a ball the receiver may never see.
+        if hold is not None:
+            _qb = st.field.get('qb')
+            _felt = _fs.pocketRead(st.field, _qb, rng) if _qb is not None else None
+            panic = _felt is not None and _felt <= _fs.POCKET_PANIC_SECONDS
+            # ⚠️ HE WATCHES THE ROUTE WHILE HE WAITS. A receiver the coverage slows breaks late,
+            # and a release fixed at the read would leave on the original schedule and beat him
+            # to the turn -- measured, one square-out's turn slid 0.34s during the hold. He
+            # throws on the break he sees, so the release is re-timed every step.
+            again = _onTimeRelease(st, hold[0])
+            if again is not None:
+                hold = hold[:3] + (again,)
+            if st.now + 1e-9 >= hold[3] or panic:
+                st.target, st.openness, st.forced = hold[0], hold[1], hold[2]
+                st.pressuredNow = st.pressuredNow or panic
+                return _resolveThrow(st, hold[0], hold[1], rng)
+            continue
 
         _qb = st.field.get('qb')
         _obj = _fs.liveObjective(_qb) if _qb is not None else None
@@ -772,6 +794,10 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
         if bestSeen >= _bar or forced:
             # ⚠️ THE THROW IS NOT THE END OF THE PLAY. Ball flight is its own ticks,
             # the defence reacts during them, and a catch hands off into pursuit.
+            release = _onTimeRelease(st, best)
+            if release is not None and release > st.now + 1e-9:
+                hold = (best, bestOpen, bestSeen < _bar, release)
+                continue
             st.target, st.openness = best, bestOpen
             st.forced = bestSeen < _bar
             return _resolveThrow(st, best, bestOpen, rng)
@@ -780,6 +806,51 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
             return _out(st)
     st.outcome = 'throwaway'
     return _out(st)
+
+
+def _onTimeRelease(state, receiver):
+    """When to let it go so it arrives as a timing receiver turns to it, or None to throw now.
+
+    ⚠️ THE RELEASE IS TIMED TO THE ROUTE, NOT TO THE READ. Deciding who gets the ball and when it
+    leaves the hand are two different moments on a timing route: a quarterback who has made his
+    read before the break waits for it, so the ball lands just after the receiver has come out
+    of it and got his head round. Measured before this existed, 18% of timing throws landed
+    before the receiver could have seen them.
+    """
+    fld = getattr(state, 'field', None)
+    r = fld.get(receiver['slot']) if fld is not None else None
+    job = _fs.liveObjective(r) if r is not None else None
+    qb = fld.get('qb') if fld is not None else None
+    if not isinstance(job, _fs.RunRoute) or qb is None:
+        return None
+    _catch, arrive, flight = _timedCatch(fld, r, qb, receiver['slot'])
+    return fld.clock + arrive - flight
+
+
+def _timedCatch(fld, r, qb, slot):
+    """(catch point, seconds until the ball arrives, seconds of flight) for a throw to `r`.
+
+    ⚠️ ONE ANSWER FOR THE READ AND THE RELEASE. A tracked ball is thrown now and led so he runs
+    under it: the lead and the flight are solved together. A timing ball arrives as he turns
+    (`RunRoute.readyAt`), so it may leave the hand after the read -- and the read has to judge
+    the window at that arrival, not at the moment it was made.
+    """
+    frm = (qb.x, qb.y)
+    job = _fs.liveObjective(r)
+    if isinstance(job, _fs.RunRoute) and job.isTiming():
+        wait = max(0.0, job.readyAt(r, fld) - fld.clock)
+        arrive, flight = wait, 0.0
+        catch = _projectedCatch(fld, r, wait)
+        for _ in range(2):
+            flight = _fs.chooseFlight(qb, frm, catch, r, field=fld, skip=('qb', slot))
+            arrive = max(flight, wait)
+            catch = _projectedCatch(fld, r, arrive)
+        return catch, arrive, flight
+    catch, secs = (r.x, r.y), 0.0
+    for _ in range(2):          # the lead and the flight are one question; solve them together
+        secs = _fs.chooseFlight(qb, frm, catch, r, field=fld, skip=('qb', slot))
+        catch = _projectedCatch(fld, r, secs)
+    return catch, secs, secs
 
 
 def _fieldRush(state):
@@ -996,10 +1067,9 @@ def _fieldOpenness(state, slot):
     qb = fld.get('qb')
     catch, secs = (r.x, r.y), 0.0
     if qb is not None:
-        frm = (qb.x, qb.y)
-        for _ in range(2):          # the lead and the flight are one question; solve them together
-            secs = _fs.chooseFlight(qb, frm, catch, r, field=fld, skip=('qb', slot))
-            catch = _projectedCatch(fld, r, secs)
+        # ⚠️ THE WINDOW WHERE THE BALL WILL ACTUALLY ARRIVE, which on a timing route is after he
+        # turns -- the passer holds it until then, and every defender gets that time to close.
+        catch, secs, _flight = _timedCatch(fld, r, qb, slot)
     gaps = [_closestBy(d, catch, secs) for d in fld.side(_fs.DEFENSE)]
     return _cov.opennessFrom(min(gaps)) if gaps else _cov.OPENNESS_MAX   # nobody at all: wide open
 
