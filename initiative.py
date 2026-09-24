@@ -1055,7 +1055,7 @@ def _rusherRating(state, slot) -> float:
 
 
 def _passerWant(state) -> str:
-    """What the quarterback wants to do about the rush: 'hold' | 'escape' | 'away'.
+    """What the quarterback wants to do about the rush: 'hold' | 'stand' | 'escape' | 'away'.
 
     ⚠️ IT IS HIS OBJECTIVE'S ANSWER, NOT THIS FILE'S. `Passer.desire` reads `pocketRead` --
     vision-scaled, and allowed to be wrong -- and weighs it against his poise, his agility and

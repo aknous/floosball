@@ -377,7 +377,8 @@ class Passer(Objective):
         if not self._set(a, field):
             return 'drop'
         want = self.desire(a, field)
-        return {'hold': 'set', 'escape': 'escape', 'away': 'away'}.get(want, 'set')
+        return {'hold': 'set', 'escape': 'escape', 'away': 'away',
+                'stand': 'stand in'}.get(want, 'set')
 
     def desire(self, a, pic, commit: bool = False) -> str:
         """Hold the pocket, leave it, or get rid of the ball.
@@ -404,7 +405,24 @@ class Passer(Objective):
             return 'escape'
         # ⚠️ AND HE WILL NOT THROW ONE AWAY BEFORE HE HAS LOOKED. Panicking into a throwaway on
         # the first beat is not a quarterback, it is a man who did not want the ball.
-        return 'away' if self.held >= PASSER_AWAY_MIN_HELD else 'hold'
+        # ⚠️ GIVING UP THE DOWN IS DISCIPLINE; HOLDING ON FOR A PLAY IS THE LACK OF IT (owner,
+        # 2026-09-24: *"yes to the attributes deciding throwaway or holding too long"*). He used to
+        # throw it away the instant the pocket said act, so NO passer ever held it too long and
+        # throwaways ran three to one over sacks. Now he spends part of his warning hoping
+        # something opens -- a disciplined passer none of it, a reckless one all of it -- and in
+        # that window he either forces it into coverage or wears the sack, whichever the rush and
+        # the read decide.
+        # ⚠️ DISCIPLINE ALONE, NOT MIXED WITH FLAIR. Over the league's quarterbacks the two
+        # correlate +0.86 (good players are good at everything), so "flair and low discipline"
+        # cancels to a spread of 0.43-0.56 and every passer behaves alike. Discipline alone runs
+        # 0.33-0.71 (p10-p90) and is the attribute that actually names restraint.
+        # ⚠️ 'stand', NOT 'hold'. Holding is working a clean pocket; standing in is a decision made
+        # under pressure, and the two were one word, so nothing could tell a calm passer from one
+        # who had chosen to take the hit. Callers that only branch on 'escape' and 'away' treat it
+        # as holding, which is exactly what it is on the field.
+        if felt > bar * (1.0 - recklessOf(a)):
+            return 'stand'
+        return 'away' if self.held >= PASSER_AWAY_MIN_HELD else 'stand'
 
     def target(self, a, field, at):
         want = (self.desire(a, field, commit=True)
@@ -4646,6 +4664,11 @@ def flairOf(a) -> float:
     """
     return max(0.0, min(1.0, ((float(getattr(a, 'creativity', 80.0))
                                + float(getattr(a, 'xFactor', 80.0))) / 2.0 - 60.0) / 40.0))
+
+
+def recklessOf(a) -> float:
+    """How far past sense he will push a play, 0..1 -- the want side of discipline."""
+    return 1.0 - max(0.0, min(1.0, (float(getattr(a, 'discipline', 80.0)) - 60.0) / 40.0))
 
 
 def reactionOf(instinct: float) -> float:
