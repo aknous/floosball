@@ -4030,6 +4030,21 @@ def inTheBox(field, d) -> bool:
     return (d.x - field.los) < BOX_DEPTH
 
 
+def assignedMen(field, blocker) -> set:
+    """The defenders a teammate of this blocker is assigned to by the call: a man or a stalk."""
+    real = getattr(field, 'field', field)
+    out = set()
+    for m in (real.side(blocker.side) if hasattr(real, 'side') else ()):
+        if m.slot == blocker.slot:
+            continue
+        job = liveObjective(m)
+        for key in ('man', 'stalk'):
+            v = getattr(job, key, None) if isinstance(job, (RunBlock, LeadBlock)) else None
+            if v:
+                out.add(v)
+    return out
+
+
 def unclaimedThreat(field, blocker):
     """The man this blocker picks up, decided by looking rather than by being told."""
     import math as _m
@@ -4043,15 +4058,7 @@ def unclaimedThreat(field, blocker):
     # linebacker the climb exists for went free: measured, he made the first contact unblocked on
     # 203 of 941 runs that died short. Who has whom is the call, known to every blocker in the
     # huddle (the same source `INLINE_MAN` is).
-    real = getattr(field, 'field', field)
-    assigned = set()
-    for m in (real.side(blocker.side) if hasattr(real, 'side') else ()):
-        if m.slot == blocker.slot:
-            continue
-        job = liveObjective(m)
-        man = getattr(job, 'man', None) if isinstance(job, RunBlock) else None
-        if man:
-            assigned.add(man)
+    assigned = assignedMen(field, blocker)
     for d in field.side(DEFENSE):
         if d.engagedWith is not None or d.slot in assigned:
             continue
@@ -4090,6 +4097,15 @@ def unclaimedThreat(field, blocker):
 
 
 BLOCK_RELEASE_PAST_YARDS = 1.0   # how far the ball must be past a blocked man to free him
+BLOCK_MIRROR_BY_FEEL = True      # an engaged blocker re-aims every slice (he feels his man move)
+RUN_BLOCK_BALLSIDE = True        # an engaged run blocker drives his man away from the ball
+# ⚠️ OFF, AND THE REASON IS A FINDING ABOUT THE BLOCKERS, NOT THE TEST (2026-09-24). Measured over
+# 1,600 carries each: the positional shed test alone took the run game 3.33 -> 3.09 ypc and stuffs
+# 20.7% -> 26.8%, because blockers mostly are NOT between their man and the ball -- they arrive from
+# the side and cannot get across a man's face fast enough. Scoring coverage by position just charges
+# them for it. The drive toward the ball side (`RUN_BLOCK_BALLSIDE`) is what helped (3.45 ypc,
+# 10-20 2.4% -> 3.2%); turn this back on once blockers can take and hold the ball side.
+SHED_BY_POSITION = False         # a block sheds only once the blocker is off his man's path (`_stillCovers`)
 SHED_REENGAGE_SECONDS = 0.75     # a man who just beat his blocker cannot be picked straight back up by him
 SHED_RECOVERY_SECONDS = 0.35     # how long getting off a block keeps costing him
 SHED_STRIDE = 0.55               # share of his stride while he is still coming off it
@@ -6039,6 +6055,18 @@ class RunBlock(Objective):
         # reads that and cuts off it -- "take him where he wants to go". Driving along a line from
         # a fixed hole point was gap-scheme logic.
         ux, uy = dx - a.x, dy - a.y
+        # ⚠️ HE DRIVES HIS MAN AWAY FROM THE BALL, AND THAT KEEPS HIM IN FRONT OF HIM (owner,
+        # 2026-09-24: *"work on the blocker positioning"*). Driving along whatever line he happened
+        # to be on let a man slide along his face toward the ball while the push went somewhere
+        # else. Aimed through the man from the ball's side, the drive walks the blocker round to
+        # that side as the contact holds his body, and a defender going for the ball is then going
+        # straight into him.
+        c = field.get(field.ballCarrier) if field.ballCarrier else None
+        if RUN_BLOCK_BALLSIDE and c is not None and c.slot != a.slot:
+            cx, cy = at(c.slot)
+            bx, by = dx - cx, dy - cy
+            if bx * bx + by * by > 1e-6:
+                ux, uy = bx, by
         far = (ux * ux + uy * uy) ** 0.5
         if far < 1e-6:
             ux, uy, far = 1.0, -self.playSign(), 2.0 ** 0.5
@@ -6471,8 +6499,10 @@ class LeadBlock(Objective):
             near = None
             bestD = (LEAD_HUNT_RADIUS if self.desire(a, field) == 'hunt'
                      else LEAD_TAKE_RADIUS)
+            # a man a teammate is assigned to (the receiver stalking his corner) is not his to hunt
+            taken = assignedMen(field, a)
             for r in field.side(DEFENSE):
-                if r.engagedWith not in (None, a.slot) or r is carrier:
+                if r.engagedWith not in (None, a.slot) or r is carrier or r.slot in taken:
                     continue
                 gap = _field.distance(r.pos, spot)
                 if gap < bestD:
@@ -8570,6 +8600,17 @@ class FieldState:
                 a.picture = Picture(self, a)
                 a.heldTarget = self._defaultTarget(a, before)
                 a.sinceDecision = 0.0
+            elif BLOCK_MIRROR_BY_FEEL and a.engagedWith and isinstance(
+                    liveObjective(a), (RunBlock, LeadBlock)):
+                # (run blocks only: a pass blocker already aims at his man's PREDICTED spot, and
+                # re-aiming every slice made him chase -- sacks 7.2% -> 8.7%.)
+                # ⚠️ A BLOCKER WITH HIS HANDS ON A MAN FEELS HIM MOVE (owner, 2026-09-24: *"work on
+                # the blocker positioning"*). Re-aiming only at his reaction time -- a decision made
+                # by SEEING -- let a linebacker slide to the blocker's edge between two looks: the
+                # second-level blocks broke 0.56s in whatever the shed rule said. Mirroring through
+                # the contact is a reflex, like going round a body, so his aim follows his man every
+                # slice; the picture he decides everything else from is still the one he last took.
+                a.heldTarget = self._defaultTarget(a, before)
             t = targets.get(slot) or a.heldTarget
             if t is not None:
                 plan[slot] = self._steerAround(a, t) if BODY_COLLISIONS else t
@@ -9090,6 +9131,38 @@ class FieldState:
                 taken.add(d.slot)
         return spare
 
+    def _stillCovers(self, blocker, defender) -> bool:
+        """Is the blocker still between his man and where his man is going.
+
+        ⚠️ A MAN WORKING ALONG A BLOCKER'S FACE HAS NOT BEATEN HIM (owner, 2026-09-24: *"work on the
+        blocker positioning"*). The grip roll started whenever the defender stopped driving INTO
+        his blocker -- and a linebacker sliding sideways toward the ball is not driving into
+        anybody, so every step he spent sliding counted as an escape attempt while the blocker was
+        still square in his path. Second-level blocks broke in 0.62s at the median (corners 0.5s)
+        against 1.94s for the down linemen. What earns the hand fight is getting to the blocker's
+        EDGE -- the half-man position -- so the test is where the blocker is, not which way the
+        defender is leaning: still in front of him, and close enough to the line to the ball that
+        the man's straight path would run into his body.
+        """
+        # ⚠️ THE BALL, NOT HIS AIM. Measured against where the defender was aiming, a zone blocker
+        # who correctly took the playside shoulder read as beaten every time his man aimed at the
+        # backside gap -- the down line shed 3.85 times a carry instead of 1.42. A man escaping to
+        # where the ball is not has escaped nothing; what matters is the line to the ball.
+        c = self.actors.get(self.ballCarrier) if self.ballCarrier else None
+        goal = c.pos if c is not None else defender.heldTarget
+        if goal is None:
+            return False
+        gx, gy = goal[0] - defender.x, goal[1] - defender.y
+        gn = _m.hypot(gx, gy)
+        if gn < 1e-6:
+            return False
+        ux, uy = gx / gn, gy / gn
+        bx, by = blocker.x - defender.x, blocker.y - defender.y
+        along = bx * ux + by * uy
+        across = abs(-bx * uy + by * ux)
+        # in the way = his straight path to the ball would run into the blocker's body
+        return along > 0.0 and across < 2.0 * BODY_RADIUS
+
     def _gripFails(self, blocker, defender, dt: float) -> bool:
         """Does the blocker's grip fail this step while his man works to get past him."""
         rate = GRIP_BREAK_RATE * escapeDrive(defender) / max(1e-6, blockHold(blocker))
@@ -9407,6 +9480,8 @@ class FieldState:
                     dx, dy = a.x - other.x, a.y - other.y
                     far = (dx * dx + dy * dy) ** 0.5
                     inTheWay = (pressingInto(other, dx / far, dy / far) if far > 1e-9 else 1.0)
+                    if SHED_BY_POSITION and _isRunPlay(self):
+                        inTheWay = 1.0 if self._stillCovers(a, other) else 0.0
                     # ⚠️ NO DISTANCE TEST HERE: `_reformEngagements` already releases a pair
                     # that has come apart, and adding a second, tighter one made two rules own
                     # one release -- the exact duplication this work keeps deleting. Measured, it
