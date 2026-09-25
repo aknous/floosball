@@ -618,11 +618,9 @@ class TheLeadBlockActuallyHappens(unittest.TestCase):
             self.assertLess(f.get('hb').x, f.los,
                             f'the lead back is not leading the run on {gap}')
 
-    # ⚠️ EXPECTED FAILURE AGAIN (2026-09-24). It passed briefly with the fading launch, and the
-    # gradient is real -- at 921b65b+ a 40 tight end gives 2.66 yards a carry and a 100 gives 4.63
-    # -- but on this stock fixture it hovers around the bar, flipping with unrelated changes. The
-    # note below is the history; the real-roster measurement is the one to trust.
-    @unittest.expectedFailure
+    # ⚠️ PASSING AGAIN (2026-09-25) since blockers climb to the BALL SIDE of their man -- the tight
+    # end's own block is the one that changed. It had hovered at the bar (2.66 -> 4.63 across a
+    # 40-100 tight end) and flipped with unrelated changes; the note below is the history.
     def testTheTightEndsBlockingActuallyDecidesSomething(self):
         # ⚠️ EXPECTED FAILURE, ON PURPOSE (2026-09-22). Once contests ran every step and the
         # back's mesh deadline counted down on the real clock, this STOCK fixture -- every

@@ -5973,6 +5973,31 @@ class RunBlock(Objective):
         """+1 when the play goes to positive y, -1 when it goes the other way."""
         return 1.0 if self.gapY >= 0.0 else -1.0
 
+    def _ballSideOf(self, a, d, field, at):
+        """Where a blocker going to a man aims: the ball side of him, at the point they touch.
+
+        ⚠️ TAKE AWAY HIS PATH TO THE BALL (owner, 2026-09-24: *"lets keep going"*, the climb). The
+        approach shaded a fixed half-body toward the called gap, whichever side of the man the ball
+        would actually be, so a tight end or H-back arriving from outside met his linebacker on
+        the far side of the ball -- and nothing afterwards can get a man across another's face:
+        second-level blocks broke 0.6s in, and a shed rule keyed on position measured WORSE because
+        the blockers were never there. He aims at the spot on the man's line to the ball, a body's
+        width short of him, so the block forms with him already in the way. The ball is the called
+        hole at the line until the back is through it, then the back.
+        """
+        spot = blockSpot(a, d, at)
+        c = field.get(field.ballCarrier) if field.ballCarrier else None
+        if c is not None and c.slot != a.slot and at(c.slot)[0] >= field.los:
+            bx, by = at(c.slot)
+        else:
+            bx, by = field.los, self.gapY
+        vx, vy = bx - spot[0], by - spot[1]
+        n = _m.hypot(vx, vy)
+        if n < 1e-6:
+            return spot
+        reach = min(n, 2.0 * BODY_RADIUS)
+        return (spot[0] + vx / n * reach, spot[1] + vy / n * reach)
+
     def hasLeverage(self, a, y: float) -> bool:
         """Is he already between his man and the hole.
 
@@ -5997,7 +6022,7 @@ class RunBlock(Objective):
             mine = field.get(self.man)
             if mine is not None and getattr(mine, 'engagedWith', None) is None:
                 self.committed = self.man
-                return blockSpot(a, mine, at, shade=self.leverage(mine.y))
+                return self._ballSideOf(a, mine, field, at)
         if d is None:
             # ⚠️ HE LOOKS FOR WORK RATHER THAN STANDING IN HIS LANE.
             free = unclaimedThreat(field, a)
@@ -6016,7 +6041,7 @@ class RunBlock(Objective):
                 # shade grew -- because crossing his man's face is exactly the lateral motion the
                 # normal constraint and friction exist to resist. He is held square by the thing
                 # that makes the block work, so the set happens while nobody is touching him.
-                return blockSpot(a, free, at, shade=self.leverage(free.y))
+                return self._ballSideOf(a, free, field, at)
             return (field.los + 0.8, self.laneY)
         dx, dy = blockSpot(a, d, at)
         # ⚠️ HE GOES OUT AND MEETS HIM (owner, 2026-09-18: *"o-line should be going out to meet the
