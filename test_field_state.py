@@ -205,8 +205,9 @@ class TheFieldHasEdges(unittest.TestCase):
         for _ in range(12):
             f.advance(targets={'wr1': (200.0, -90.0)})
         wr = f.get('wr1')
-        self.assertTrue(FS.inBounds(wr.pos), f'{wr.pos} is off the field')
-        self.assertLessEqual(abs(wr.y), FS.FIELD_HALF_WIDTH + 1e-6)
+        # ⚠️ THERE IS GROUND PAST THE SIDELINE (2026-09-24): a man may run out of bounds onto the
+        # apron -- that is how anybody goes out -- but no further.
+        self.assertLessEqual(abs(wr.y), FS.FIELD_HALF_WIDTH + FS.SIDELINE_APRON + 1e-6)
 
     def testABlockIsAForceBalanceRatherThanAPinOrATax(self):
         """A block is a push, not a pin (owner, 2026-09-07).

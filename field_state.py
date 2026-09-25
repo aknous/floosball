@@ -3160,13 +3160,23 @@ class Zone:
 
 def inBounds(pos: Tuple[float, float]) -> bool:
     """⚠️ Nothing went out of bounds before this layer — `FIELD_HALF_WIDTH` was defined and
-    barely used, so a receiver could run the sideline at y = 40."""
-    return abs(pos[1]) <= FIELD_HALF_WIDTH and OWN_GOAL <= pos[0] <= GOAL_LINE
+    barely used, so a receiver could run the sideline at y = 40.
+    ⚠️ THE SIDELINE ITSELF IS OUT OF BOUNDS, as in the rulebook: touching it ends the play."""
+    return abs(pos[1]) < FIELD_HALF_WIDTH and OWN_GOAL <= pos[0] <= GOAL_LINE
 
 
-def clampToField(pos: Tuple[float, float]) -> Tuple[float, float]:
-    return (max(OWN_GOAL, min(GOAL_LINE, pos[0])),
-            max(-FIELD_HALF_WIDTH, min(FIELD_HALF_WIDTH, pos[1])))
+# ⚠️ THERE IS GROUND PAST THE SIDELINE, AND WITHOUT IT NOBODY COULD GO OUT OF BOUNDS (owner,
+# 2026-09-24). Every body was clamped to the field on every step, so a man's distance from the
+# middle stopped at exactly the sideline -- which `inBounds` counted as in -- and a carrier who
+# chose to get out simply ran along the line: of 61 who decided to step out, about 10 were ruled
+# out. Bodies may now stand on the apron; the play still ends the moment the carrier touches it,
+# and the ball is spotted at the sideline.
+SIDELINE_APRON = 4.0             # yards of ground beyond the sideline a body can run onto
+
+
+def clampToField(pos: Tuple[float, float], apron: float = 0.0) -> Tuple[float, float]:
+    w = FIELD_HALF_WIDTH + apron
+    return (max(OWN_GOAL, min(GOAL_LINE, pos[0])), max(-w, min(w, pos[1])))
 
 
 # ── alignment ────────────────────────────────────────────────────────────────
@@ -5319,6 +5329,44 @@ def _bringDown(field, tackler, carrier):
         m.setSpeed(0.0)
 
 
+# ⚠️ THE SIDELINE IS A DECISION, AND A DEFENDER'S LEVERAGE FORCES IT (owner, 2026-09-24: *"one
+# thing that isnt really modeled is going out of bounds"*, *"theres also defenders forcing receivers
+# out of bounds"*). The carrier's steering refuses any way within a yard of the sideline, so a man
+# pinned there had no choice to make: measured, NO run and 3 of 518 catches ended out of bounds
+# while 12% of catches finished within three yards of it. Near the sideline, with a defender who
+# has the inside of him closing, a carrier either gets out or lowers his shoulder -- and which is
+# the size of the collision he is looking at: his leg drive against the tackle coming.
+SIDELINE_ZONE = 3.0              # this close to the sideline, stepping out is on the table
+SIDELINE_THREAT_YARDS = 3.5      # ...when a defender with the inside of him is this close
+
+
+def stepOutOfBounds(field, a):
+    """Where he goes if he takes the sideline rather than the hit, or None to keep running."""
+    edge = FIELD_HALF_WIDTH - abs(a.y)
+    if edge > SIDELINE_ZONE:
+        return None
+    side = 1.0 if a.y >= 0.0 else -1.0
+    real = getattr(field, 'field', field)
+    threat = None
+    for d in field.side(DEFENSE):
+        if getattr(d, 'downFor', 0.0) > 0.0 or getattr(d, 'engagedWith', None):
+            continue
+        if abs(d.y) > abs(a.y) + 0.5 or d.x < a.x - 1.0:
+            continue                          # no inside leverage, or already beaten
+        dist = _m.hypot(d.x - a.x, d.y - a.y)
+        if dist <= SIDELINE_THREAT_YARDS and (threat is None or dist < threat[0]):
+            threat = (dist, d)
+    if threat is None:
+        return None
+    them = real.get(threat[1].slot) if hasattr(real, 'get') else None
+    if them is not None:
+        # he fights if his legs beat the tackle squared up at him; otherwise he gets out
+        coming = gripHold(them, a, 1.0)
+        if carrierFight(a) >= coming:
+            return None
+    return (a.x + 1.0, side * (FIELD_HALF_WIDTH + 2.0))
+
+
 # ⚠️ THE TACKLE IS A STRUGGLE, NOT A MOMENT (owner, 2026-09-24: *"lets work on the tackle as a real
 # contest"*). Measured before this: a wrap ended in a median 0.06s -- one step -- and the runner
 # dragged his tackler 0.0 yards at the median, 0.75 at p90. The hit alone stopped him (23% of
@@ -5354,8 +5402,29 @@ def _drivePile(field, rng, rb, holders, before, dt):
     total = rb.mass + sum(a.gripMass for a in holders)
     drive = carrierFight(rb) - sum(a.gripDrive for a in holders)
     along = vPrev[0] * hx + vPrev[1] * hy + drive / total * dt
-    # across his heading nobody is driving; the pile's weight kills it
-    side = (-vPrev[0] * hy + vPrev[1] * hx) * max(0.0, 1.0 - dt * total / rb.mass)
+    # ⚠️ A TACKLER PUSHES THE WAY HE HIT (owner, 2026-09-24: *"theres also defenders forcing
+    # receivers out of bounds"*). Only the part of his drive against the runner's heading was ever
+    # applied, so a man hit from the inside at the sideline could not be driven out -- measured, NO
+    # run and 3 of 518 catches ended out of bounds. His legs drive from where he hit: from in front
+    # that is back, from the inside it is also sideways. A man on his back is dragging, not pushing,
+    # and adds nothing across him.
+    across = 0.0
+    for a in holders:
+        if a.gripOffset is None:
+            continue
+        gx, gy = a.gripOffset
+        gn = _m.hypot(gx, gy)
+        if gn < 1e-9 or (gx * hx + gy * hy) < -0.25 * gn:
+            continue                          # behind him: he drags, he does not shove
+        across += a.gripDrive * (-(-gx * hy + gy * hx) / gn)
+    # ⚠️ ACROSS HIS HEADING THE PILE KEEPS ITS MOMENTUM. This damped the sideways velocity away as
+    # "the pile's weight", which is not physics -- the tacklers move with him, so the pile carries
+    # what the hit gave it. The shove adds to it; his footwork (`carrierBalance`) fights it, and can
+    # stop the drift but never reverse it.
+    side = -vPrev[0] * hy + vPrev[1] * hx
+    side += across / total * dt
+    hold = carrierBalance(rb) / total * dt
+    side = (side - hold) if side > hold else ((side + hold) if side < -hold else 0.0)
     vx, vy = along * hx - side * hy, along * hy + side * hx
     rb.x, rb.y = prev[0] + vx * dt, prev[1] + vy * dt
     rb.vxs, rb.vys = vx, vy
@@ -6577,6 +6646,9 @@ class CarryTheBall(Objective):
         # play off his hands there. With one model from the snap to the whistle he keeps
         # running at daylight ahead of HIMSELF, and the hole he is reading is simply the
         # next one.
+        out = stepOutOfBounds(field, a)
+        if out is not None:
+            return out
         ux, uy = steerCarrier(field, a, GAPS.get(self.gap), prefer=self._lane(a, field))
         return (a.x + ux * RUN_AIM_DEPTH, a.y + uy * RUN_AIM_DEPTH)
 
@@ -8436,7 +8508,7 @@ class FieldState:
                 a._driftOnForce(sliceSeconds)
             else:
                 continue
-            a.x, a.y = clampToField(a.pos)
+            a.x, a.y = clampToField(a.pos, SIDELINE_APRON)
         self._holdBlocks()
         self._engageLeadBlocks()
         self._exchange()
