@@ -519,8 +519,8 @@ class Passer(Objective):
                 # extending the play to throw; tucking it and running is a separate decision
                 # (`initiative._scrambleDecision`), not somewhere his feet drift to.
                 tx = min(a.x, field.los - 1.0)
-                ty = max(-FIELD_HALF_WIDTH + 2.0,
-                         min(FIELD_HALF_WIDTH - 2.0, a.y + side * SCRAMBLE_STEP))
+                lo, hi = sidelines(field)
+                ty = max(lo + 2.0, min(hi - 2.0, a.y + side * SCRAMBLE_STEP))
                 return (tx, ty)
         want_x = field.los - self.depth
         return (want_x, a.y) if a.x > want_x + 0.15 else None
@@ -610,8 +610,8 @@ class RunRoute(Objective):
         for k in range(8):
             ang = k * _m.pi / 4.0
             x = max(field.los + 1.0, a.x + SCRAMBLE_DRILL_STEP * _m.cos(ang))
-            y = max(-FIELD_HALF_WIDTH + 1.5,
-                    min(FIELD_HALF_WIDTH - 1.5, a.y + SCRAMBLE_DRILL_STEP * _m.sin(ang)))
+            lo, hi = sidelines(field)
+            y = max(lo + 1.5, min(hi - 1.5, a.y + SCRAMBLE_DRILL_STEP * _m.sin(ang)))
             sc = score(x, y)
             if sc > bestScore:
                 best, bestScore = (x, y), sc
@@ -2098,7 +2098,8 @@ class Contain(Objective):
                      my + mark.vys * leadSeconds(a, field))
             return p
         y = my + sgn * self.leverage
-        y = max(-FIELD_HALF_WIDTH + 1.0, min(FIELD_HALF_WIDTH - 1.0, y))
+        lo, hi = sidelines(field)
+        y = max(lo + 1.0, min(hi - 1.0, y))
         return (mx + self.cushion, y)
 
 
@@ -3158,11 +3159,33 @@ class Zone:
         return (self.x, self.y)
 
 
-def inBounds(pos: Tuple[float, float]) -> bool:
+HASH_Y = 3.08                    # an NFL hash, yards off the middle of the field
+ENDZONE_DEPTH = 10.0             # goal line to end line
+
+
+def sidelines(field=None) -> Tuple[float, float]:
+    """The two sidelines in the engine's frame, where the ball is always at y = 0.
+
+    ⚠️ A HASH SNAP MOVES THE SIDELINES, NOT THE PLAY (owner, 2026-09-24: *"add situation sampling
+    to the harness"*). Every formation, gap and mesh is laid out around the ball, so shifting the
+    ball would mean shifting all of them; the sidelines are two numbers. On the left hash the near
+    (boundary) sideline is three yards closer and the far one three yards further.
+    """
+    real = getattr(field, 'field', field)
+    h = float(getattr(real, 'hashY', 0.0) or 0.0)
+    return (-FIELD_HALF_WIDTH - h, FIELD_HALF_WIDTH - h)
+
+
+def inBounds(pos: Tuple[float, float], field=None) -> bool:
     """⚠️ Nothing went out of bounds before this layer — `FIELD_HALF_WIDTH` was defined and
     barely used, so a receiver could run the sideline at y = 40.
-    ⚠️ THE SIDELINE ITSELF IS OUT OF BOUNDS, as in the rulebook: touching it ends the play."""
-    return abs(pos[1]) < FIELD_HALF_WIDTH and OWN_GOAL <= pos[0] <= GOAL_LINE
+    ⚠️ THE SIDELINE ITSELF IS OUT OF BOUNDS, as in the rulebook: touching it ends the play.
+    ⚠️ THE END ZONES ARE IN BOUNDS. Bounded by the goal lines, nobody could stand in one -- a
+    red-zone route was clamped to the goal line -- which only never showed because every
+    measured snap came from midfield."""
+    lo, hi = sidelines(field)
+    return (lo < pos[1] < hi
+            and OWN_GOAL - ENDZONE_DEPTH <= pos[0] <= GOAL_LINE + ENDZONE_DEPTH)
 
 
 # ⚠️ THERE IS GROUND PAST THE SIDELINE, AND WITHOUT IT NOBODY COULD GO OUT OF BOUNDS (owner,
@@ -3174,9 +3197,12 @@ def inBounds(pos: Tuple[float, float]) -> bool:
 SIDELINE_APRON = 4.0             # yards of ground beyond the sideline a body can run onto
 
 
-def clampToField(pos: Tuple[float, float], apron: float = 0.0) -> Tuple[float, float]:
-    w = FIELD_HALF_WIDTH + apron
-    return (max(OWN_GOAL, min(GOAL_LINE, pos[0])), max(-w, min(w, pos[1])))
+def clampToField(pos: Tuple[float, float], apron: float = 0.0, field=None,
+                 endzones: bool = False) -> Tuple[float, float]:
+    lo, hi = sidelines(field)
+    back, front = ((OWN_GOAL - ENDZONE_DEPTH, GOAL_LINE + ENDZONE_DEPTH) if endzones
+                   else (OWN_GOAL, GOAL_LINE))
+    return (max(back, min(front, pos[0])), max(lo - apron, min(hi + apron, pos[1])))
 
 
 # ── alignment ────────────────────────────────────────────────────────────────
@@ -5342,16 +5368,17 @@ SIDELINE_THREAT_YARDS = 3.5      # ...when a defender with the inside of him is 
 
 def stepOutOfBounds(field, a):
     """Where he goes if he takes the sideline rather than the hit, or None to keep running."""
-    edge = FIELD_HALF_WIDTH - abs(a.y)
+    lo, hi = sidelines(field)
+    side = 1.0 if (hi - a.y) <= (a.y - lo) else -1.0
+    edge = (hi - a.y) if side > 0 else (a.y - lo)
     if edge > SIDELINE_ZONE:
         return None
-    side = 1.0 if a.y >= 0.0 else -1.0
     real = getattr(field, 'field', field)
     threat = None
     for d in field.side(DEFENSE):
         if getattr(d, 'downFor', 0.0) > 0.0 or getattr(d, 'engagedWith', None):
             continue
-        if abs(d.y) > abs(a.y) + 0.5 or d.x < a.x - 1.0:
+        if side * (d.y - a.y) > 0.5 or d.x < a.x - 1.0:
             continue                          # no inside leverage, or already beaten
         dist = _m.hypot(d.x - a.x, d.y - a.y)
         if dist <= SIDELINE_THREAT_YARDS and (threat is None or dist < threat[0]):
@@ -5364,7 +5391,7 @@ def stepOutOfBounds(field, a):
         coming = gripHold(them, a, 1.0)
         if carrierFight(a) >= coming:
             return None
-    return (a.x + 1.0, side * (FIELD_HALF_WIDTH + 2.0))
+    return (a.x + 1.0, (hi + 2.0) if side > 0 else (lo - 2.0))
 
 
 # ⚠️ THE TACKLE IS A STRUGGLE, NOT A MOMENT (owner, 2026-09-24: *"lets work on the tackle as a real
@@ -6083,6 +6110,7 @@ def steerCarrier(field, carrier, calledGapY=None, prefer=None):
     sight = max(0.0, min(1.0, (float(getattr(carrier, 'vision', 80.0)) - 60.0) / 40.0))
     horizon = STEER_LOOKAHEAD * (0.55 + 0.45 * sight)
     mine = max(0.5, carrier.currentSpeed) * horizon
+    sideLo, sideHi = sidelines(field)
 
     threats = []
     for d in field.side(DEFENSE):
@@ -6126,7 +6154,7 @@ def steerCarrier(field, carrier, calledGapY=None, prefer=None):
         if ux < (STEER_CUTBACK_MIN_FORWARD if want == 'cutback' else STEER_MIN_FORWARD):
             continue
         ex, ey = cx + ux * mine, cy + uy * mine
-        if abs(ey) > FIELD_HALF_WIDTH - 1.0:
+        if not (sideLo + 1.0 <= ey <= sideHi - 1.0):
             continue
         # ⚠️ MAX, NOT SUM. Adding every defender's danger makes a crowded field uniformly
         # dangerous and the mask stops discriminating; the worst man in a direction is what
@@ -6180,7 +6208,7 @@ def steerCarrier(field, carrier, calledGapY=None, prefer=None):
             slack = reach - ((ex - tx) ** 2 + (ey - ty) ** 2) ** 0.5
             dP = max(dP, 1.0 / (1.0 + _m.exp(-slack / STEER_DANGER_MARGIN)))
         relP = 0.5 + ((dP - lo) / span - 0.5) * sight
-        if relP < STEER_DANGER_CUTOFF and abs(ey) <= FIELD_HALF_WIDTH - 1.0:
+        if relP < STEER_DANGER_CUTOFF and sideLo + 1.0 <= ey <= sideHi - 1.0:
             return prefer
     best, bestScore = None, -1e9
     safest, leastDanger = None, 1e9
@@ -7878,7 +7906,7 @@ class FieldState:
 
     _hits: Dict[str, Tuple[float, float]] = {}
 
-    def __init__(self, lineOfScrimmage: float = 25.0, rng=None):
+    def __init__(self, lineOfScrimmage: float = 25.0, rng=None, hashY: float = 0.0):
         # Optional: without one the field is fully deterministic, which is what the unit
         # suites rely on. A play passes its own so protection can break early or hold.
         self.rng = rng
@@ -7898,6 +7926,10 @@ class FieldState:
         self.clock = 0.0
         self.actions: List[Action] = []
         self.ball: Optional[BallInAir] = None
+        # ⚠️ WHERE THE BALL SITS ACROSS THE FIELD, as the real field's y of the snap (a hash is
+        # +/-HASH_Y). The engine keeps the ball at y=0 -- formations, gaps and the mesh are all laid
+        # out around it -- so a hash snap moves the SIDELINES instead (`sidelines`).
+        self.hashY = float(hashY)
 
     # ── setup ──
     def align(self, offenseSpeeds=None, defenseSpeeds=None, techniques=None, attrs=None,
@@ -8508,7 +8540,7 @@ class FieldState:
                 a._driftOnForce(sliceSeconds)
             else:
                 continue
-            a.x, a.y = clampToField(a.pos, SIDELINE_APRON)
+            a.x, a.y = clampToField(a.pos, SIDELINE_APRON, field=self, endzones=True)
         self._holdBlocks()
         self._engageLeadBlocks()
         self._exchange()

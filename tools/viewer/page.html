@@ -207,6 +207,8 @@ const DOC = JSON.parse(document.getElementById('plays-data').textContent);
 const PLAYS = DOC.plays;
 const F = 8;                         // ints per player per frame
 const HALF = 160 / 6;                // half the field's width, yards
+// the engine keeps the ball at y = 0; on a hash snap the real field's middle sits at -hash
+const mid = p => -((p && p.hash) || 0);
 const NONE = 32767;
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const C = { offense: css('--offense'), defense: css('--defense'), contact: css('--contact'), grip: css('--grip'),
@@ -377,7 +379,7 @@ function camera(p, i, a, snap) {
   if (S.cam === 'all') {
     const [lo, hi] = p.xRange;
     scale = Math.min(W / (hi - lo + 8), H / (2 * HALF + 4));
-    S.camX = (lo + hi) / 2; S.camY = 0; return;
+    S.camX = (lo + hi) / 2; S.camY = mid(p); return;
   }
   scale = H / 26;
   const ball = ballAt(p, i, a);
@@ -389,14 +391,15 @@ function camera(p, i, a, snap) {
   }
   tx += 4;                                  // lead the play: more field ahead than behind
   const lim = HALF + 2 - H / 2 / scale;
-  ty = Math.max(-Math.max(0, lim), Math.min(Math.max(0, lim), ty));
+  ty = mid(p) + Math.max(-Math.max(0, lim), Math.min(Math.max(0, lim), ty - mid(p)));
   if (snap) { S.camX = tx; S.camY = ty; }
   else { S.camX += (tx - S.camX) * 0.12; S.camY += (ty - S.camY) * 0.12; }
 }
 
 function drawField(p) {
   ctx.fillStyle = '#13281b'; ctx.fillRect(0, 0, W, H);
-  const x0 = sx(0), x1 = sx(100), yT = sy(HALF), yB = sy(-HALF);
+  const m = mid(p);
+  const x0 = sx(0), x1 = sx(100), yT = sy(m + HALF), yB = sy(m - HALF);
   for (let yd = -10; yd < 110; yd += 5) {
     ctx.fillStyle = (yd < 0 || yd >= 100) ? '#1a3322' : ((yd / 5) % 2 ? '#1f4029' : '#1c3a25');
     ctx.fillRect(sx(yd), yT, 5 * scale + 1, yB - yT);
@@ -408,7 +411,7 @@ function drawField(p) {
   ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(238,242,234,0.42)';
   for (let yd = 1; yd < 100; yd++) {
     if (yd % 5 === 0) continue;
-    for (const hy of [HALF - 23.58, -(HALF - 23.58), HALF - 0.3, -(HALF - 0.3)]) {
+    for (const hy of [m + HALF - 23.58, m - (HALF - 23.58), m + HALF - 0.3, m - (HALF - 0.3)]) {
       ctx.beginPath(); ctx.moveTo(sx(yd), sy(hy) - 0.35 * scale); ctx.lineTo(sx(yd), sy(hy) + 0.35 * scale); ctx.stroke();
     }
   }
@@ -419,7 +422,7 @@ function drawField(p) {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (let yd = 10; yd <= 90; yd += 10) {
       const n = String(yd <= 50 ? yd : 100 - yd);
-      ctx.fillText(n, sx(yd), sy(HALF - 12)); ctx.fillText(n, sx(yd), sy(-(HALF - 12)));
+      ctx.fillText(n, sx(yd), sy(m + HALF - 12)); ctx.fillText(n, sx(yd), sy(m - (HALF - 12)));
     }
   }
   const los = p.los / 10;

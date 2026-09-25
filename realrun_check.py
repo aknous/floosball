@@ -90,7 +90,8 @@ def carry(rng):
                       'creativity': g(d,'creativity'), 'xFactor': g(d,'x_factor'),
                       'vision': g(d,'vision')}
     defSpeeds['s2'] = g(d,'speed')
-    return ({'attrs': offAttrs, 'speeds': offSpeeds},
+    sit = RR.situation(rng) if RR.SITUATIONS else None
+    return ({'attrs': offAttrs, 'speeds': offSpeeds, 'situation': sit},
             {'attrs': defAttrs, 'speeds': defSpeeds})
 
 if __name__ == "__main__":

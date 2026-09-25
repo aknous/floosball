@@ -74,6 +74,43 @@ SLOTPOS={'wr1':'WR','wr2':'WR','te':'TE'}
 CONCEPTS=_playbookConcepts()
 
 VERBOSE=False
+
+# ⚠️ A PLAY HAPPENS SOMEWHERE (owner, 2026-09-24: *"we're testing all plays from one spot on the
+# field when the NFL data is from all spots on the field"*). Every harness play snapped from one
+# yard line at the middle of the field, so any rate that depends on space -- out of bounds, the
+# red zone, being backed up -- was not comparable to football's. The field position is drawn from
+# the NFL's own: nflverse 2024, 35,050 runs and passes (kneels and spikes removed), share of snaps
+# by yards to the end zone in 5-yard bins. ⚠️ The hash is NOT in play-by-play data, so it is an
+# assumption, stated: a ball spotted where the last play ended if that was between the hashes,
+# otherwise on the nearer hash -- and most plays end outside them -- taken as 35% / 35% / 30%.
+SITUATIONS = True
+NFL_TO_ENDZONE_BINS = (          # (from, share) -- each bin covers [from, from + 5)
+    (1, 3.65), (5, 3.52), (10, 3.83), (15, 3.87), (20, 4.24), (25, 4.52), (30, 5.09),
+    (35, 5.37), (40, 6.09), (45, 6.09), (50, 6.48), (55, 7.29), (60, 7.57), (65, 7.69),
+    (70, 11.10), (75, 4.74), (80, 3.86), (85, 2.32), (90, 1.81), (95, 0.87))
+HASH_SHARES = (('left', 0.35), ('right', 0.35), ('between', 0.30))
+
+
+def situation(rng):
+    """Where this snap is: yards to the end zone (NFL-distributed) and the ball's hash."""
+    total = sum(w for _f, w in NFL_TO_ENDZONE_BINS)
+    pick = rng.random() * total
+    for lo, w in NFL_TO_ENDZONE_BINS:
+        if pick < w:
+            break
+        pick -= w
+    top = 99.0 if lo >= 95 else lo + 5.0
+    toEndzone = lo + (top - lo) * rng.random()
+    r = rng.random()
+    if r < HASH_SHARES[0][1]:
+        hashY = -FS.HASH_Y
+    elif r < HASH_SHARES[0][1] + HASH_SHARES[1][1]:
+        hashY = FS.HASH_Y
+    else:
+        hashY = (2.0 * rng.random() - 1.0) * FS.HASH_Y
+    return {'toEndzone': round(toEndzone, 2), 'hashY': round(hashY, 2)}
+
+
 def buildPass(rng):
     """One real-roster pass play's inputs, drawn from `rng`: (offense, defense, concept, depth,
     rushers, qb). ⚠️ THE ONE DEFINITION: `run` and `tools/viewer/export.py` both build plays here,
@@ -125,7 +162,9 @@ def buildPass(rng):
         {'receivers':recs,'order':spec['order'],'patience':spec['pat'],'name':nm,
          # ⚠️ THE HARNESS IS THE PLAY CALLER, so it picks the set. Uniform on purpose: there is
          # no play caller in this engine to have a tendency, and a flat draw shows every set.
-         'formation':rng.choice(FS.PASS_FORMATIONS)}, spec['depth'], rushers, qb)
+         'formation':rng.choice(FS.PASS_FORMATIONS),
+         # drawn LAST, so every draw above lands on the same player it always did
+         'situation': situation(rng) if SITUATIONS else None}, spec['depth'], rushers, qb)
 
 
 def run(n=16000, seed=90210):

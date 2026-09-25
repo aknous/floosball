@@ -198,6 +198,7 @@ class Tape:
 
     def payload(self, meta):
         return dict(meta, slots=self.slots, los=round(self.los * 10), info=self.info,
+                    hash=round(float(getattr(self.field, 'hashY', 0.0) or 0.0), 2),
                     clock=self.clock, frames=self.frames, ball=self.ball,
                     events=self.events,
                     perception={str(k): v for k, v in self.perception.items()})

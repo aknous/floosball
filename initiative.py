@@ -223,7 +223,7 @@ class PlayState:
         return now < self.busyUntil
 
     def __init__(self, offense, defense, concept, dropbackDepth, rng,
-                 yardsToEndzone=None):
+                 yardsToEndzone=None, hashY=None):
         self.rng = rng
         self.concept = concept
         self.depth = dropbackDepth
@@ -304,7 +304,8 @@ class PlayState:
         # values went into a dict nothing read.
         byDefender = {_COVER_BY_RECEIVER[slot]: d for slot, d in self.defenders.items()
                       if slot in _COVER_BY_RECEIVER}
-        self.field = _fs.FieldState(lineOfScrimmage=self.los, rng=rng).align(
+        self.field = _fs.FieldState(lineOfScrimmage=self.los, rng=rng,
+                                    hashY=hashY or 0.0).align(
             offenseSpeeds={r['slot']: r.get('speed', 84.0) for r in self.receivers},
             defenseSpeeds={slot: d.get('speed', 84.0)
                            for slot, d in byDefender.items()},
@@ -459,7 +460,8 @@ class PlayState:
 def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
                concept: str = 'inside',
                yardsToEndzone: Optional[float] = None, observer=None,
-               maxSeconds: float = 30.0, recorder=None, formation=None) -> Dict:
+               maxSeconds: float = 30.0, recorder=None, formation=None,
+               hashY: Optional[float] = None) -> Dict:
     """Run one carry, from the snap to the whistle, on one field.
 
     ⚠️ THERE IS NO LONGER A HANDOFF, and removing it is the point. A carry used to resolve
@@ -480,6 +482,13 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     at it. What used to be a phase is now just where on the field the tick happened.
     """
     rng = rng or _random.Random()
+    # ⚠️ A SITUATION RIDES ON THE PLAY when the caller drew one (`realroster_check.situation`),
+    # so every harness that builds plays gets the field position and the hash without being told.
+    sit = offense.get('situation') or {}
+    if yardsToEndzone is None:
+        yardsToEndzone = sit.get('toEndzone')
+    if hashY is None:
+        hashY = sit.get('hashY', 0.0)
     los = (_fs.GOAL_LINE - float(yardsToEndzone)) if yardsToEndzone is not None else PLAY_LOS
     # ⚠️ THE DEFENCE'S ATTRIBUTES WERE NEVER REACHING THE FIELD. `align` takes `defAttrs` and
     # this call never passed it, so every defender in every carry ran at the default 80 --
@@ -488,7 +497,7 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     # rating has decided anything in the run game, and any measurement of one came back inert
     # BY CONSTRUCTION. Found while checking whether `instinct` did any work: sharp and dull
     # defences measured identical to two decimals because they were the same players.
-    field = _fs.FieldState(lineOfScrimmage=los, rng=rng).align(
+    field = _fs.FieldState(lineOfScrimmage=los, rng=rng, hashY=hashY or 0.0).align(
         offenseSpeeds=offense.get('speeds'), defenseSpeeds=defense.get('speeds'),
         attrs=offense.get('attrs'), defAttrs=defense.get('attrs'))
     field.assignRunObjectives(gap=gap, carrier='rb', concept=concept, formation=formation)
@@ -647,15 +656,16 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
         # *"in real football, most runs in the 15-25 band seem to be where the runner bounces
         # out to the sideline and gets pushed out of bounds"*). A carrier who beat the front
         # had no third way for the play to stop, so every escape ran to the end zone.
-        if not _fs.inBounds(rb.pos):
-            rb.x, rb.y = _fs.clampToField(rb.pos)
+        # ⚠️ THE GOAL LINE FIRST: a man who crosses it has scored, whatever happens to his feet after.
+        if rb.x >= _fs.GOAL_LINE:
+            break
+        if not _fs.inBounds(rb.pos, field):
+            rb.x, rb.y = _fs.clampToField(rb.pos, field=field)
             if recorder is not None:
                 recorder.mark('outOfBounds', carrier)
             break
-        if rb.x >= _fs.GOAL_LINE:
-            break
 
-    yards = rb.x - los
+    yards = min(rb.x, _fs.GOAL_LINE) - los
     if atLine is None:
         atLine = yards
     if recorder is not None:
@@ -668,7 +678,7 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
 
 def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
             rng=None, maxSeconds: float = 30.0, observer=None,
-            yardsToEndzone: Optional[float] = None) -> Dict:
+            yardsToEndzone: Optional[float] = None, hashY: Optional[float] = None) -> Dict:
     """Run one dropback until the play ends.
 
     ⚠️ THE PLAY IS UNBOUNDED AND ENDS WHEN IT DOES (owner) — `maxSeconds` is a runaway
@@ -681,8 +691,13 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
     the contract is read-only.
     """
     rng = rng or _random
+    sit = concept.get('situation') or {}
+    if yardsToEndzone is None:
+        yardsToEndzone = sit.get('toEndzone')
+    if hashY is None:
+        hashY = sit.get('hashY', 0.0)
     st = PlayState(offense, defense, concept, dropbackDepth, rng,
-                   yardsToEndzone=yardsToEndzone)
+                   yardsToEndzone=yardsToEndzone, hashY=hashY)
     st._observer = observer
     if observer is not None:
         observer(st, 'snap')
@@ -1445,7 +1460,8 @@ def _resolveThrow(state, receiver, openness, rng):
     # against the 2.0 the same route gains from a tight end.
     _caught = state.field.get(receiver['slot'])
     if _caught is not None:
-        air = _caught.x - state.field.los
+        # a ball caught in the end zone is a touchdown from the line of scrimmage, no further
+        air = min(_caught.x, _fs.GOAL_LINE) - state.field.los
         state.airYards = air
     # ⚠️ THE CATCH HAPPENS WHERE HE IS, NOT ON THE MIDDLE OF THE FIELD. Catching at
     # (air, 0.0) while the help comes from real alignment mixes two coordinate frames: a
