@@ -5357,9 +5357,12 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         attempted.add(slot)
         # He tries something before contact -- a move that only rescues an already-lost rep is a
         # consolation prize.
-        move, burst = electMove(rb, a, rng)
+        move, burst = electMove(rb, a, rng, lev=tackleLeverage(a, rb), dive=(near > upright))
         if move is not None:
             rb.setSpeed(min(rb.topSpeed, rb.currentSpeed * burst))
+            if move == 'juke':
+                # he bit on it: the cut left him lunging at air, and he has to gather himself
+                a.shedding = max(a.shedding, SHED_RECOVERY_SECONDS)
             return (None, move, when)
         # Both men back to the moment of contact: the tackle happens where they met, not where the
         # rest of the step would have carried them (the viewer showed the tackler past his man).
@@ -5654,6 +5657,22 @@ CARRIER_MOVES = {
     'stiff arm': {'attrs': ('power',),            'burst': (1.10, 1.25), 'risk': 0.6},
     'spin':      {'attrs': ('agility',),          'burst': (1.10, 1.35), 'risk': 0.9},
     'hurdle':    {'attrs': ('agility', 'speed'),  'burst': (1.20, 1.50), 'risk': 1.5},
+    # ⚠️ A JUKE COSTS SPEED; IT BUYS A MISS. The others keep his feet through contact; a juke is a
+    # hard cut at the last moment that leaves the tackler lunging at air -- so he comes out of it
+    # slower, and the tackler has to gather himself (`contestCarrier`).
+    'juke':      {'attrs': ('agility', 'vision'), 'burst': (0.75, 0.92), 'risk': 1.0},
+}
+# ⚠️ WHICH MOVE IS THE TACKLE HE IS LOOKING AT (owner, 2026-09-24: *"are runners using any moves
+# like stiff arms, spin moves, cut backs, hurdles"*). A runner always used the move his best
+# attribute suited, whatever the tackler was doing -- a given back threw the same move every time.
+# The situation picks the candidates and his attributes pick among them: a man diving at his legs
+# is hurdled; one arriving from the side is stiff-armed; one meeting him front-on is spun off or,
+# squared up in space, juked.
+MOVE_FITS = {
+    'hurdle':    lambda lev, dive: dive,
+    'stiff arm': lambda lev, dive: not dive and 0.25 <= lev <= 0.75,
+    'spin':      lambda lev, dive: not dive and lev >= 0.5,
+    'juke':      lambda lev, dive: not dive and lev >= 0.75,
 }
 MOVE_BASE_CHANCE = 0.05
 MOVE_FLAIR_K = 0.18
@@ -5664,7 +5683,7 @@ MOVE_DEF_DISCIPLINE_W = 0.4
 MOVE_DISCIPLINE_RISK_K = 0.06
 
 
-def electMove(carrier, defender, rng):
+def electMove(carrier, defender, rng, lev=None, dive=False):
     """Which move he tries and whether it lands, or `(None, 0.0)`.
 
     ⚠️ WILLINGNESS, ABILITY AND RISK ARE THREE DIFFERENT THINGS. Flair (creativity plus
@@ -5677,9 +5696,13 @@ def electMove(carrier, defender, rng):
         return (None, 0.0)
     best, bestVal = None, -1e9
     for name, spec in CARRIER_MOVES.items():
+        if lev is not None and not MOVE_FITS[name](lev, dive):
+            continue                          # not a move for the tackle he is looking at
         val = sum(float(getattr(carrier, at, 80.0)) for at in spec['attrs']) / len(spec['attrs'])
         if val > bestVal:
             best, bestVal = name, val
+    if best is None:
+        return (None, 0.0)                    # from behind: there is nothing to do but run
     spec = CARRIER_MOVES[best]
     resist = defender.tackling * MOVE_DEF_TACKLING_W + defender.discipline * MOVE_DEF_DISCIPLINE_W
     extra = ((defender.discipline - 80.0) / 20.0) * MOVE_DISCIPLINE_RISK_K * spec['risk']
