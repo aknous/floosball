@@ -43,6 +43,9 @@ ESCAPE_PIVOT = 80.0
 READ_SECONDS = 0.75
 
 
+RUSH_ORDER = ('dl1', 'dl4', 'dl2', 'dl3', 'dl5')   # who takes the 1st, 2nd... rating the caller lists
+
+
 def readSecondsFor(qb) -> float:
     """How long one read in his progression takes him."""
     instinct = float((qb or {}).get('instinct', 80.0))
@@ -251,6 +254,7 @@ class PlayState:
         # that would have ended on the ground ends in a bad throw instead.
         self.pressuredNow = False      # what he FEELS, not what is true
         self.forced = False
+        self.looks = {}          # slot -> what he made of that man when he read him
         self.yac = None
         self.sepAtCatch = None
         self.airYards = None
@@ -345,7 +349,14 @@ class PlayState:
         # so a blitz changed nothing on the field and measured no more dangerous than a
         # four-man rush (9.2% sacks against 9.6%). Anyone past the four down linemen is
         # pulled OUT of coverage, which is what a blitz costs and why it is a gamble.
-        frontSlots = list(_fs.DEFENSE_LINE)
+        # ⚠️ THE ENDS RUSH FROM THE OUTSIDE. Every caller lists its rushers ends-first -- the
+        # harness draws two DE-rated men then two linebacker-rated ones, `initiative_resolver`
+        # passes (te, te, rb, rb) -- and they were handed out in `DEFENSE_LINE` order, which put
+        # BOTH ends on the left (dl1 at -2.7, dl2 at -0.5). Measured on real rosters, 2026-09-25:
+        # the left tackle beaten by 2.5s on 24% of reps against 2-5% for the right side and the
+        # interior, and the back's protection side -- chosen away from the H-back, i.e. left --
+        # was quietly covering for it. The outermost two slots take the first two ratings.
+        frontSlots = [s for s in RUSH_ORDER if s in _fs.DEFENSE_LINE]
         self.blitzers = []
         for extra in ('lb', 'de'):
             if len(frontSlots) >= len(rushRatings):
@@ -430,7 +441,9 @@ class PlayState:
                       and _COVER_BY_RECEIVER[r['slot']] not in self.blitzers
                       and self.field.get(_COVER_BY_RECEIVER[r['slot']]) is not None},
             dropDepth=dropbackDepth,
-            formation=concept.get('formation'))
+            formation=concept.get('formation'),
+            checkRelease=tuple(s for s in (concept.get('checkRelease') or ())
+                               if s in concept.get('receivers', {})))
 
 
     def _coverageJobs(self):
@@ -757,6 +770,15 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
             if want == 'escape':
                 hold = None
             elif want == 'away':
+                # ⚠️ HE DOES NOT LET THE HELD BALL GO EARLY (owner, 2026-09-23) -- the man he is
+                # waiting on has his back turned. But an OUTLET who is out and open is a dump,
+                # not a throwaway; only with nobody there does it go out of bounds.
+                alt = _bestLookSoFar(st, concept, max(1, st.round))
+                _bar = concept.get('throwBar') or _windowHeTakes(st)
+                if (alt[0] is not None and alt[2] >= _bar and alt[0] is not hold[0]
+                        and alt[0]['slot'] in (concept.get('checkRelease') or ())):
+                    st.target, st.openness, st.forced = alt[0], alt[1], False
+                    return _resolveThrow(st, alt[0], alt[1], rng)
                 st.outcome, st.openness = 'throwaway', hold[1]
                 return _out(st)
             else:
@@ -821,8 +843,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
         # whole rush off one number again. What it really needs is a rusher who has
         # ARRIVED to deny the throw, which the escape roll already models one layer
         # down; wiring the two together is the open item.
-        forced = (st.pressuredNow or readCheckpoint >= concept.get('patience', 3)) \
-            and best is not None
+        forced = st.pressuredNow or readCheckpoint >= _patience(concept)
         # ⚠️ UNDER PRESSURE WITH NOBODY OPEN THERE ARE TWO ANSWERS, AND HE PICKS. Forcing it
         # into coverage and giving up on the down are both real quarterbacking, and which
         # one he does was decided here by a rule about the situation rather than by him.
@@ -839,13 +860,24 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
         _bar = concept.get('throwBar') or _windowHeTakes(st)
         _want = _passerWant(st)
         if _want == 'away' and bestSeen < _bar:
+            # ⚠️ GETTING RID OF IT IS NOT THE SAME AS THROWING IT AWAY. A passer who has to
+            # unload it dumps it to whoever he has seen open -- the outlet above all -- and only
+            # throws it out of bounds when there is nobody. This tested only the man he happened
+            # to be on at that beat, so the throwaway came first on 155 of 160 of them (measured
+            # 2026-09-25, real rosters) with a released back sitting open underneath.
+            alt = _bestLookSoFar(st, concept, readCheckpoint)
+            if alt[0] is not None and alt[2] >= _bar:
+                best, bestOpen, bestSeen = alt
+        if _want == 'away' and bestSeen < _bar:
             st.outcome, st.openness = 'throwaway', bestOpen
             return _out(st)
         # ⚠️ HE HAS JUST DECIDED TO LEAVE THE POCKET: nothing is thrown from it this beat, forced
         # or not. The scramble takes it from here.
         if _want == 'escape' and bestSeen < _bar:
             continue
-        if bestSeen >= _bar or forced:
+        if bestSeen < _bar and forced:
+            best, bestOpen, bestSeen = _bestLookSoFar(st, concept, readCheckpoint)
+        if best is not None and (bestSeen >= _bar or forced):
             # ⚠️ THE THROW IS NOT THE END OF THE PLAY. Ball flight is its own ticks,
             # the defence reacts during them, and a catch hands off into pursuit.
             release = _onTimeRelease(st, best)
@@ -855,7 +887,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
             st.target, st.openness = best, bestOpen
             st.forced = bestSeen < _bar
             return _resolveThrow(st, best, bestOpen, rng)
-        if readCheckpoint >= concept.get('patience', 3) + 1:
+        if readCheckpoint >= _patience(concept) + 1:
             st.outcome, st.openness = 'throwaway', bestOpen
             return _out(st)
     st.outcome = 'throwaway'
@@ -1230,6 +1262,10 @@ def _fieldOpenness(state, slot):
     r = fld.get(slot) if fld is not None else None
     if r is None:
         return None
+    # ⚠️ A BACK STILL IN PROTECTION IS NOT A READ. He is a receiver only once he has released
+    # (`CheckRelease`); until then there is no window, because nobody is going to be in it.
+    if isinstance(r.objective, _fs.CheckRelease) and not r.objective.released:
+        return None
     qb = fld.get('qb')
     catch, secs = (r.x, r.y), 0.0
     if qb is not None:
@@ -1278,6 +1314,74 @@ def _windowHeTakes(state):
     return WINDOW_AT_NEUTRAL + WINDOW_DISCIPLINE_SWING * (disc - 0.5) * 2.0
 
 
+def _patience(concept) -> int:
+    """How many reads he works before he must let it go.
+
+    ⚠️ THE CHECKDOWN IS NOT AN EXTRA BEAT. Counting the back as one more read gave every passer a
+    beat longer in the pocket before he had to let it go -- measured, sacks on four-man rushes
+    tripled (33 -> 105 of 1,200), every one of them a rusher shedding his block at ~2.4s and
+    arriving at ~3.0s while the passer was still reading. The outlet is what he goes to WHEN he
+    is out of time (`_bestLookSoFar`), not a read the clock waits for.
+    """
+    return int(concept.get('patience', 3))
+
+
+def _progression(state, concept):
+    """The receivers in the order he reads them."""
+    order = [s for s in (concept.get('order') or ()) if s] or [r['slot'] for r in state.receivers]
+    bySlot = {r['slot']: r for r in state.receivers}
+    # ⚠️ A slot the progression never names is still a live receiver -- the back leaking
+    # out of protection is not in the authored read order and is exactly who a quarterback
+    # dumps it to. He is the LAST read, by design, which is what a checkdown is.
+    chain = [bySlot[s] for s in order if s in bySlot]
+    chain += [r for r in state.receivers if r['slot'] not in order]
+    return chain
+
+
+def _bestLookSoFar(state, concept, readCheckpoint):
+    """When he has to let it go: the best man among the reads he has made.
+
+    ⚠️ THE FORCED THROW WENT TO WHOEVER HE HAPPENED TO BE LOOKING AT. `_read`'s docstring has
+    always said he still sees the men he has passed, and the code returned only the current
+    read -- so a passer made to throw at his second read threw to the second read however
+    covered, with the first read running free in his memory. Measured on real rosters,
+    2026-09-25: **63% of forced throws went to someone other than the most open receiver**, and
+    48% of them into a window under 10 of 100 (27% completed, 14% intercepted). A quarterback
+    forced to throw throws to the best thing he has seen, which is still his read and still
+    what he SEES, never the truth.
+
+    ⚠️ ON THE IMPRESSION HE FORMED WHEN HE READ HIM, NOT A FRESH LOOK AT EACH. Re-reading every
+    man and keeping the best is a maximum over noisy draws, which selects for whichever look he
+    happened to misjudge upward -- the winner's curse the front office already paid for. His
+    choice is his memory of each read; the ball is still thrown into what is there now.
+    """
+    chain = _progression(state, concept)
+    if not chain:
+        return None, -1.0, -1e9
+    upTo = min(max(0, readCheckpoint - 1), len(chain) - 1)
+    looks = getattr(state, 'looks', None) or {}
+    best = (None, -1.0, -1e9)
+    outlets = set(concept.get('checkRelease') or ())
+    for i, r in enumerate(chain):
+        seen = looks.get(r['slot'])
+        # ⚠️ THE OUTLET IS ALWAYS IN HIS PICTURE ONCE HE IS OUT. A checkdown is the one man a
+        # passer never has to find -- he knows where the back releases to, which is the point of
+        # having him -- so under pressure he is a candidate before the progression reaches him.
+        if seen is None and r['slot'] in outlets and i > upTo:
+            o = _fieldOpenness(state, r['slot'])
+            if o is not None:
+                seen = _seenOpenness(state, o)
+                looks[r['slot']] = seen
+        if seen is None or (i > upTo and r['slot'] not in outlets):
+            continue
+        o = _fieldOpenness(state, r['slot'])
+        if o is None:
+            continue
+        if seen > best[2]:
+            best = (r, o, seen)
+    return best
+
+
 def _read(state, concept, readCheckpoint):
     """Who the quarterback is looking at on this beat, and how open he is.
 
@@ -1297,14 +1401,7 @@ def _read(state, concept, readCheckpoint):
     # the fixture and `realroster_check` -- neither passes an order -- measured the pass read
     # on the old model rather than the field. The receivers in the order they are listed ARE
     # an order.
-    order = [s for s in (concept.get('order') or ()) if s] or [r['slot'] for r in state.receivers]
-
-    bySlot = {r['slot']: r for r in state.receivers}
-    # ⚠️ A slot the progression never names is still a live receiver -- the back leaking
-    # out of protection is not in the authored read order and is exactly who a quarterback
-    # dumps it to. He is the LAST read, by design, which is what a checkdown is.
-    chain = [bySlot[s] for s in order if s in bySlot]
-    chain += [r for r in state.receivers if r['slot'] not in order]
+    chain = _progression(state, concept)
     if not chain:
         return None, -1.0, -1e9
 
@@ -1316,7 +1413,12 @@ def _read(state, concept, readCheckpoint):
     # ⚠️ AND HE ANSWERS ON WHAT HE SEES. `_seenOpenness` existed, was vision-scaled, and was
     # called ZERO times on the live path -- both of its call sites sat in branches
     # production never reaches, so no quarterback in the league had vision at all.
-    return r, o, _seenOpenness(state, o)
+    if o is None:
+        return None, -1.0, -1e9               # he is on a man who is not out yet
+    seen = _seenOpenness(state, o)
+    if hasattr(state, 'looks'):
+        state.looks[r['slot']] = seen
+    return r, o, seen
 
 
 def _resolveThrow(state, receiver, openness, rng):

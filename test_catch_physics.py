@@ -44,7 +44,9 @@ class Body:
 
 
 AHEAD, BEHIND = (5.0, 0.0), (-5.0, 0.0)
-SOFT, HARD = 15.0, 22.0
+# ⚠️ RELATIVE TO THE CLEAN SPEED, which is the league's average fastball (2026-09-25). These were
+# 15 and 22 against a 17 yd/s bar; at the new bar 22 is a routine ball and 'hard' would test nothing.
+SOFT, HARD = FS.CATCH_CLEAN_SPEED - 8.0, FS.CATCH_CLEAN_SPEED + 5.0
 
 print("\n1. A ball behind him is harder BECAUSE HE IS MOVING")
 still = FS.catchDifficulty(Body(0.0), BEHIND, SOFT, 80.0)
@@ -75,8 +77,8 @@ expect('elite hands are very nearly immune to it', good < poor * 0.25)
 expect('a soft ball troubles nobody',
        abs(FS.catchDifficulty(Body(), AHEAD, SOFT, 62.0)) < 1e-9)
 expect('the penalty grows with ball speed',
-       FS.catchDifficulty(Body(), AHEAD, 24.0, 62.0)
-       > FS.catchDifficulty(Body(), AHEAD, 19.0, 62.0) > 0.0)
+       FS.catchDifficulty(Body(), AHEAD, FS.CATCH_CLEAN_SPEED + 5.0, 62.0)
+       > FS.catchDifficulty(Body(), AHEAD, FS.CATCH_CLEAN_SPEED + 1.0, 62.0) > 0.0)
 
 print("\n5. ⚠️ IT IS AN INTERACTION, NOT AN ADDITIVE TERM")
 # If it were additive, the hard-ball cost would be the same whatever the hands.
@@ -85,6 +87,13 @@ gapPoor = (FS.catchDifficulty(Body(), AHEAD, HARD, 62.0)
 gapGood = (FS.catchDifficulty(Body(), AHEAD, HARD, 95.0)
            - FS.catchDifficulty(Body(), AHEAD, SOFT, 95.0))
 expect('the hard-ball cost DEPENDS on the hands catching it', gapPoor > gapGood * 3.0)
+
+print("\n5b. A ball at his body is caught in stride, whatever side of centre it is on")
+expect('a ball a few inches behind his centre costs nothing',
+       abs(FS.catchDifficulty(Body(8.0), (-0.2, 0.0), SOFT, 80.0)) < 1e-9)
+expect('...and one a full body past him costs the momentum',
+       FS.catchDifficulty(Body(8.0), (-2.0 * FS.BODY_RADIUS, 0.0), SOFT, 80.0)
+       >= FS.catchDifficulty(Body(8.0), BEHIND, SOFT, 80.0) - 1e-9)
 
 print("\n6. One function, both men -- only the BODY differs")
 src = open(FS.__file__).read()

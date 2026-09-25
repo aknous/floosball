@@ -262,6 +262,11 @@ ROUTE_TREE = {
     'whip':        {'tier': 'short',  'breaksAt': 1, 'decay': 0.78, 'break': 'out', 'label': 'whip'},
     'shallowCross':{'tier': 'short',  'breaksAt': 1, 'decay': 0.90, 'break': 'across', 'label': 'shallow cross'},
     'slant':       {'tier': 'short',  'breaksAt': 1, 'decay': 0.74, 'break': 'in', 'label': 'slant'},
+    # ⚠️ THE BACK'S OUTLET (2026-09-25, `field_state.CheckRelease`). A flat, run from the
+    # backfield after he has checked his protection, with his eyes on the passer the whole way --
+    # the one route that exists to be found when everything else is covered.
+    'checkdown':   {'tier': 'short',  'breaksAt': 1, 'decay': 0.80, 'break': 'out', 'label': 'checkdown',
+                    'eyes': 'flight'},
     # ── intermediate quick: still quick-hitting, a little further out ──
     'quickOut':    {'tier': 'medium', 'breaksAt': 1, 'decay': 0.82, 'break': 'out', 'label': 'quick out'},
     'stick':       {'tier': 'medium', 'breaksAt': 1, 'decay': 0.85, 'break': 'in', 'label': 'stick'},
@@ -345,11 +350,11 @@ SEPARATION_BY_TIER = {'short': 1.00, 'medium': 0.92, 'long': 0.74, 'deep': 0.55}
 _MAN = {
     'drag': 1.18, 'shallowCross': 1.18, 'whip': 1.12, 'slant': 1.10, 'screen': 1.12,
     'comeback': 1.15, 'postCorner': 1.18, 'wheel': 1.15,
-    'curl': 0.88, 'hitch': 0.88, 'stick': 0.90, 'squareOut': 0.95, 'flat': 0.95,
+    'curl': 0.88, 'hitch': 0.88, 'stick': 0.90, 'squareOut': 0.95, 'flat': 0.95, 'checkdown': 0.95,
     'dig': 1.05, 'post': 1.06, 'corner': 1.05, 'seam': 1.02, 'go': 1.00, 'quickOut': 1.00,
 }
 _ZONE = {
-    'curl': 1.18, 'hitch': 1.16, 'stick': 1.14, 'dig': 1.12, 'flat': 1.10,
+    'curl': 1.18, 'hitch': 1.16, 'stick': 1.14, 'dig': 1.12, 'flat': 1.10, 'checkdown': 1.10,
     'seam': 1.08, 'go': 1.04, 'quickOut': 1.02,
     'drag': 0.88, 'shallowCross': 0.86, 'slant': 0.95, 'squareOut': 0.90,
     'whip': 0.90, 'postCorner': 0.90, 'wheel': 0.92, 'comeback': 1.00,

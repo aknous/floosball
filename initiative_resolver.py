@@ -338,9 +338,28 @@ class InitiativeResolver(_seam.PlayResolver):
         # Filtered to men actually running a route, since a slot that stayed in to block
         # is not a read.
         order = tuple(s for s in (book.get('progression') or ()) if s in recs)
+        # ⚠️ THE BACK CHECK-RELEASES (2026-09-25, `field_state.CheckRelease`). Every play in the
+        # book sets `rb: None`, which left the passer no outlet at all; a back the play keeps in
+        # now blocks first and runs a checkdown if nobody comes. He is the last read, after the
+        # authored progression, which is what a checkdown is.
+        checkRelease = ()
+        back = play.offense.rosterDict.get('rb')
+        if 'rb' not in recs and back is not None and 'rb' in (book.get('routes') or {}):
+            a = _live(back)
+            recs['rb'] = {'route': 'checkdown',
+                          'quickness': getattr(a, 'agility', 78.0),
+                          'physicality': getattr(a, 'power', 78.0),
+                          'instinct': getattr(a, 'instinct', 78.0),
+                          'focus': getattr(a, 'focus', 78.0),
+                          'hands': getattr(a, 'hands', 78.0),
+                          'speed': getattr(a, 'speed', 78.0),
+                          'creativity': getattr(a, 'creativity', 78.0),
+                          'xFactor': getattr(a, 'xFactor', 78.0)}
+            checkRelease = ('rb',)
         return {'receivers': recs,
                 'order': order,
-                'patience': len(book.get('progression') or ()) or 3}
+                'patience': len(book.get('progression') or ()) or 3,
+                'checkRelease': checkRelease}
 
     def _dropbackDepth(self, book):
         """⚠️ `QbDropback` IS AN ENUM OF STEPS, NOT YARDS. Its value is 0/2/4/6 and the
@@ -590,6 +609,11 @@ class InitiativeResolver(_seam.PlayResolver):
 
         target = result.get('target')
         play.passType = book['targets'].get(target) if target else None
+        if target and play.passType is None:
+            # a checkdown to a back the book kept in: his route is the checkdown's
+            import floosball_game as _fgm
+            import routes as _rts
+            play.passType = _fgm._TIER_TO_PASSTYPE[_rts.ROUTE_TREE['checkdown']['tier']]
 
     # ⚠️ NOT WRITTEN, WITH REASONS.
     #   `isCraftPlay` / `craftSkill` / `craftPlayerName` / `craftPerformers` come from the

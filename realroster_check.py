@@ -74,6 +74,7 @@ SLOTPOS={'wr1':'WR','wr2':'WR','te':'TE'}
 CONCEPTS=_playbookConcepts()
 
 VERBOSE=False
+CHECK_RELEASE=True     # the back blocks first and runs a flat if nobody comes
 
 # ⚠️ A PLAY HAPPENS SOMEWHERE (owner, 2026-09-24: *"we're testing all plays from one spot on the
 # field when the NFL data is from all spots on the field"*). Every harness play snapped from one
@@ -185,6 +186,16 @@ def buildPass(rng):
     sit = situation(rng) if SITUATIONS else None
     # drawn after everything above, so every earlier draw lands on the same player it always did
     profAttrs, profSpeeds = defenseProfiles(rng)
+    # ⚠️ THE BACK CHECK-RELEASES (2026-09-25). The playbook never sent him out, so the passer had
+    # no outlet; he blocks first and runs a flat as the checkdown if nobody comes. Drawn after
+    # everything above, so every earlier draw lands on the same player it always did.
+    checkRelease = ()
+    if CHECK_RELEASE:
+        pl = rng.choice(P['RB'])
+        recs['rb'] = {'route': 'checkdown', 'quickness': pl['agility'], 'physicality': pl['power'],
+                      'instinct': pl['instinct'], 'focus': pl['focus'], 'hands': pl['hands'],
+                      'speed': pl['speed']}
+        checkRelease = ('rb',)
     return (
         {'qb':{'instinct':qb['instinct'],'focus':qb['focus'],
                'poise':qb['focus']*0.5+qb['discipline']*0.5,   # real poise proxy
@@ -200,7 +211,7 @@ def buildPass(rng):
          # no play caller in this engine to have a tendency, and a flat draw shows every set.
          'formation':form,
          # drawn LAST, so every draw above lands on the same player it always did
-         'situation': sit}, spec['depth'], rushers, qb)
+         'situation': sit, 'checkRelease': checkRelease}, spec['depth'], rushers, qb)
 
 
 def run(n=16000, seed=90210):

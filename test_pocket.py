@@ -41,14 +41,21 @@ def timeToPasser(f, ticks=16):
     INVERTED the matchup this file exists to protect: at an even front the pocket measured
     6.75s against 6.00s for a front with a BETTER line in front of it. It reads the live
     `ARRIVAL_YARDS` too, so the fixture cannot drift from the constant it is measuring."""
+    # ⚠️ ON THE ENGINE'S CLOCK, NOT IN ROUNDS. The play has run on physics steps since the turn
+    # economy was retired; probing every 0.75s rounded two different pockets to the same answer
+    # (a strong front and a strong line both read 3.75s once the protection call changed who
+    # blocked whom) while the harness measured sacks 14.6% / 9.8% / 7.5% behind a 70 / 80 / 90
+    # line (2026-09-25).
     qb = f.get('qb')
-    for t in range(1, ticks + 1):
-        f.advance()
-        qbWas = (qb.x - qb.vx, qb.y - qb.vy)
+    steps = int(round(ticks * F.ROUND_SECONDS / fs.STEP_SECONDS))
+    for t in range(1, steps + 1):
+        qbWas = qb.pos
+        was = {d.slot: d.pos for d in f.side(fs.DEFENSE)}
+        f.step()
         for d in f.side(fs.DEFENSE):
             if not isinstance(d.objective, fs.RushPasser) or d.engagedWith is not None:
                 continue
-            gap, _ = fs.closestApproach((d.x - d.vx, d.y - d.vy), d.pos, qbWas, qb.pos)
+            gap, _ = fs.closestApproach(was[d.slot], d.pos, qbWas, qb.pos)
             # ⚠️ PRESSURE, NOT CONTACT. Contact is rare -- sacks are ~6%% of dropbacks -- so
             # "how long until a rusher physically reaches him with nobody throwing" has no
             # real-world counterpart and is dominated by whatever ARRIVAL_YARDS was last
@@ -58,7 +65,7 @@ def timeToPasser(f, ticks=16):
             # 6.0 / 7.5 -- monotonic, and anchored, since the real-roster harness measures a
             # league median time-to-pressure of 3.00s against a real 2.5-3.0.
             if gap < I.DISRUPT_YARDS:
-                return t * F.ROUND_SECONDS
+                return t * fs.STEP_SECONDS
     return None
 
 
@@ -97,8 +104,11 @@ class TheLine(unittest.TestCase):
         f = snap(coverage={'cb1': 'wr1', 'cb2': 'wr2', 'lb': 'rb'})
         f.advance()
         edge = min(fs.DEFENSE_LINE, key=lambda s_: f.get(s_).y)
-        self.assertEqual(edge, f.get('ol1').engagedWith,
-                         "the backside tackle must take the edge rusher")
+        # ⚠️ WHO takes him is the protection call's business (`passProtection` slides the line
+        # away from the extra blockers, so the guard can have him and the tackle be the free man
+        # outside); THAT he is blocked is the failure this test exists for.
+        blockers = {a.engagedWith for a in f.side(fs.OFFENSE) if a.engagedWith}
+        self.assertIn(edge, blockers, "the widest rusher must not come free off the snap")
 
     def testABlitzerDoesNotDisplaceADownLineman(self):
         """⚠️ Front membership is an ALIGNMENT fact. Read from live position, a blitzing
