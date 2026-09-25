@@ -111,6 +111,38 @@ def situation(rng):
     return {'toEndzone': round(toEndzone, 2), 'hashY': round(hashY, 2)}
 
 
+# ⚠️ EVERY DEFENDER IS A REAL PLAYER (owner, 2026-09-24: *"give every defender real attributes in
+# the harness"*). The pass harness handed real attributes to the three men in coverage only -- and
+# only their coverage fields, so a corner tackled with a default 80 -- while the linebacker, both
+# safeties and the whole front played at 80 in everything except the rush rating. A safety at 80
+# speed chasing real receivers is a matchup no roster produces. ONE builder, used by both harnesses,
+# so the run and pass fields cannot describe the same defender two ways.
+DEFENDER_POOLS = (('de', 'TE'), ('lb', 'RB'), ('cb1', 'WR'), ('cb2', 'WR'), ('s', 'QB'),
+                  ('dl1', 'TE'), ('dl2', 'TE'), ('dl3', 'TE'), ('dl4', 'TE'), ('dl5', 'TE'),
+                  ('s2', 'QB'))   # the league's own mapping: DE<-TE, LB<-RB, CB<-WR, S<-QB
+
+
+def defenderAttrs(d):
+    """A real player's attributes as the field reads them, for a man playing defense."""
+    g = lambda n, dflt=80.0: float(d.get(n, dflt) or dflt)
+    return {'agility': g('agility'), 'power': g('power'),
+            'tackling': 0.5 * g('power') + 0.3 * g('speed') + 0.2 * g('discipline'),
+            'discipline': g('discipline'), 'instinct': g('instinct'),
+            'creativity': g('creativity'), 'xFactor': g('x_factor'),
+            'vision': g('vision', g('instinct')), 'hands': g('hands'),
+            'focus': g('focus')}
+
+
+def defenseProfiles(rng):
+    """Every defender drawn from the real pool his position maps to: ({slot: attrs}, {slot: speed})."""
+    attrs, speeds = {}, {}
+    for slot, pool in DEFENDER_POOLS:
+        d = rng.choice(P[pool])
+        attrs[slot] = defenderAttrs(d)
+        speeds[slot] = float(d.get('speed', 80.0) or 80.0)
+    return attrs, speeds
+
+
 def buildPass(rng):
     """One real-roster pass play's inputs, drawn from `rng`: (offense, defense, concept, depth,
     rushers, qb). ⚠️ THE ONE DEFINITION: `run` and `tools/viewer/export.py` both build plays here,
@@ -149,6 +181,10 @@ def buildPass(rng):
                     'creativity':d['creativity'],'xFactor':d['x_factor'],
                     'discipline':d['discipline'],'vision':d.get('vision', d['instinct']),
                     'hands':d['hands']}
+    form = rng.choice(FS.PASS_FORMATIONS)
+    sit = situation(rng) if SITUATIONS else None
+    # drawn after everything above, so every earlier draw lands on the same player it always did
+    profAttrs, profSpeeds = defenseProfiles(rng)
     return (
         {'qb':{'instinct':qb['instinct'],'focus':qb['focus'],
                'poise':qb['focus']*0.5+qb['discipline']*0.5,   # real poise proxy
@@ -158,13 +194,13 @@ def buildPass(rng):
                'speed':qb['speed'],'armStrength':qb['arm_strength'],'power':qb['power'],
                'discipline':qb['discipline'],'creativity':qb['creativity'],
                'xFactor':qb['x_factor'],'vision':qb['vision']}},
-        {'rushers':rushers,'coverage':covd},
+        {'rushers':rushers,'coverage':covd,'attrs':profAttrs,'speeds':profSpeeds},
         {'receivers':recs,'order':spec['order'],'patience':spec['pat'],'name':nm,
          # ⚠️ THE HARNESS IS THE PLAY CALLER, so it picks the set. Uniform on purpose: there is
          # no play caller in this engine to have a tendency, and a flat draw shows every set.
-         'formation':rng.choice(FS.PASS_FORMATIONS),
+         'formation':form,
          # drawn LAST, so every draw above lands on the same player it always did
-         'situation': situation(rng) if SITUATIONS else None}, spec['depth'], rushers, qb)
+         'situation': sit}, spec['depth'], rushers, qb)
 
 
 def run(n=16000, seed=90210):

@@ -55,26 +55,16 @@ def carry(rng):
         b = rng.choice(P['RB'])
         offAttrs[slot] = {'blocking': g(b,'blocking')}
         offSpeeds[slot] = 80.0
+    # ⚠️ ONE BUILDER FOR EVERY DEFENDER (`realroster_check.defenderAttrs`), in the same draw order
+    # as before, so the pass and run fields cannot describe the same defender two ways.
     defAttrs, defSpeeds = {}, {}
     for slot, pool in (('de','TE'), ('lb','RB'), ('cb1','WR'), ('cb2','WR'), ('s','QB')):
         d = rng.choice(P[pool])
-        defAttrs[slot] = {'agility': g(d,'agility'), 'power': g(d,'power'),
-                          'tackling': 0.5*g(d,'power')+0.3*g(d,'speed')+0.2*g(d,'discipline'),
-                          'discipline': g(d,'discipline'), 'instinct': g(d,'instinct'),
-                          # ⚠️ A DEFENDER GAMBLES WITH THESE AND THE HARNESS NEVER SENT THEM.
-                          # `CoverMan.desire` decides whether he goes for the ball or the man
-                          # off flair, so with these defaulted every corner in the measured
-                          # league had the identical temperament -- the same silence that hid
-                          # the tight end's blocking for the life of this file.
-                          'creativity': g(d,'creativity'), 'xFactor': g(d,'x_factor'),
-                          'vision': g(d,'vision')}
+        defAttrs[slot] = RR.defenderAttrs(d)
         defSpeeds[slot] = g(d,'speed')
     for slot in FS.DEFENSE_LINE:
         d = rng.choice(P['TE'])
-        defAttrs[slot] = {'agility': g(d,'agility'), 'power': g(d,'power'),
-                          'tackling': 0.5*g(d,'power')+0.3*g(d,'speed')+0.2*g(d,'discipline'),
-                          'discipline': g(d,'discipline'),
-                          'creativity': g(d,'creativity'), 'xFactor': g(d,'x_factor')}
+        defAttrs[slot] = RR.defenderAttrs(d)
         defSpeeds[slot] = g(d,'speed')
     # ⚠️ THE ELEVENTH A SIDE, DRAWN LAST so every draw above lands on the same player it always
     # did. The blocking back is a tight end's body that only blocks; the second safety is drawn
@@ -84,11 +74,7 @@ def carry(rng):
                       'blocking': g(h,'blocking'), 'discipline': g(h,'discipline')}
     offSpeeds['hb'] = g(h,'speed')
     d = rng.choice(P['QB'])
-    defAttrs['s2'] = {'agility': g(d,'agility'), 'power': g(d,'power'),
-                      'tackling': 0.5*g(d,'power')+0.3*g(d,'speed')+0.2*g(d,'discipline'),
-                      'discipline': g(d,'discipline'), 'instinct': g(d,'instinct'),
-                      'creativity': g(d,'creativity'), 'xFactor': g(d,'x_factor'),
-                      'vision': g(d,'vision')}
+    defAttrs['s2'] = RR.defenderAttrs(d)
     defSpeeds['s2'] = g(d,'speed')
     sit = RR.situation(rng) if RR.SITUATIONS else None
     return ({'attrs': offAttrs, 'speeds': offSpeeds, 'situation': sit},

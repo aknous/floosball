@@ -304,11 +304,18 @@ class PlayState:
         # values went into a dict nothing read.
         byDefender = {_COVER_BY_RECEIVER[slot]: d for slot, d in self.defenders.items()
                       if slot in _COVER_BY_RECEIVER}
+        # ⚠️ A FULL PROFILE UNDERNEATH THE COVERAGE ONE. The coverage entry describes how a man
+        # covers; `defense['attrs']` (when the caller has one) is the rest of him -- agility, power,
+        # tackling -- and every defender the coverage entry does not name.
+        _prof = defense.get('attrs') or {}
+        _profSpeeds = defense.get('speeds') or {}
+        _allDef = {slot: {**_prof.get(slot, {}), **byDefender.get(slot, {})}
+                   for slot in set(_prof) | set(byDefender)}
         self.field = _fs.FieldState(lineOfScrimmage=self.los, rng=rng,
                                     hashY=hashY or 0.0).align(
             offenseSpeeds={r['slot']: r.get('speed', 84.0) for r in self.receivers},
-            defenseSpeeds={slot: d.get('speed', 84.0)
-                           for slot, d in byDefender.items()},
+            defenseSpeeds={**_profSpeeds,
+                           **{slot: d.get('speed', 84.0) for slot, d in byDefender.items()}},
             attrs={r['slot']: r for r in self.receivers},
             # ⚠️ THE FIELD NEVER KNEW PRESS FROM OFF. `CORNER_DEPTH_BY_TECHNIQUE` and the
             # `techniques` parameter were built and never passed from the live path, so the
@@ -317,7 +324,7 @@ class PlayState:
             # `coverage` before it: a decision the scheme makes, with nobody listening.
             techniques={slot: d.get('technique') for slot, d in byDefender.items()
                         if d.get('technique')},
-            defAttrs=dict(byDefender))
+            defAttrs=_allDef)
         # ⚠️ THE QUARTERBACK'S BODY GETS HIS ATTRIBUTES. They lived only on `self.qb`, a dict the
         # read consults, so the passer ON THE FIELD -- whose pocket feel, escape, scramble and arm
         # all read the actor -- had an 80 in every one, for every quarterback in the league.
