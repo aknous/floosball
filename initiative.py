@@ -855,6 +855,33 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
     return _out(st)
 
 
+SCRAMBLE_ACROSS_YARDS = 5.0      # how far back across his own line of travel a passer on the run will throw
+
+
+def _throwableOnTheRun(st, qb, slot) -> bool:
+    """Is this a throw a passer on the move makes at all.
+
+    ⚠️ NOT BACK ACROSS THE FIELD, AND NOT BEHIND THE LINE (owner, 2026-09-24, viewer play 1012:
+    *"running towards the sideline and then throwing across the field to a receiver behind the
+    LOS"*). Measured on that play: the passer rolling right at 7.4 yards a second threw 19 yards
+    back across the field to a catch point 2.6 yards behind the line. On the run a quarterback
+    throws to the side he is rolling to or downfield of him -- a ball thrown back against his
+    momentum floats, and one caught behind the line gains nothing a scramble would not. Both are
+    the first things a quarterback is coached out of.
+    """
+    fld = st.field
+    r = fld.get(slot)
+    if r is None:
+        return False
+    catch, _secs, _flight = _timedCatch(fld, r, qb, slot)
+    if catch[0] < fld.los:
+        return False
+    vy = getattr(qb, 'vys', 0.0)
+    if abs(vy) > 1.0 and (catch[1] - qb.y) * (1.0 if vy > 0 else -1.0) < -SCRAMBLE_ACROSS_YARDS:
+        return False
+    return True
+
+
 def _scrambleDecision(st, qb, passer, concept, rng):
     """One decision on the move: throw to whoever has come open, tuck it, or give up the down.
 
@@ -867,6 +894,8 @@ def _scrambleDecision(st, qb, passer, concept, rng):
     """
     best, bestOpen, bestSeen = None, -1.0, -1e9
     for r in st.receivers:
+        if not _throwableOnTheRun(st, qb, r['slot']):
+            continue
         o = _fieldOpenness(st, r['slot'])
         if o is None:
             continue

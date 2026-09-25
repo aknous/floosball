@@ -405,6 +405,12 @@ SCRAMBLE_STEP = 5.0              # how far ahead of him the point he runs THROUG
 SCRAMBLE_DRILL_STEP = 3.0        # yards around him a receiver looks for open grass
 SCRAMBLE_DRILL_DEPTH = 15.0      # past this depth he works back toward the passer
 SCRAMBLE_DRILL_WIDTH_PULL = 0.10 # how much he drifts toward the side the passer is on
+# ⚠️ HE KEEPS HIS DEPTH (owner, 2026-09-24: *"when receivers are trying to get open, they should
+# maintain a certain amount of depth past the LOS"*). The floor was a yard past the line, so a man
+# working back toward his passer could settle on the line and be thrown to behind it. The drill
+# works the underneath layer and deeper: nothing closer than the depth of the shallow zones,
+# where a throw on the run is worth making.
+SCRAMBLE_DRILL_MIN_DEPTH = 5.0
 
 
 @dataclass
@@ -606,10 +612,12 @@ class RunRoute(Objective):
             sep = min((_m.hypot(d.x - x, d.y - y) for d in foes), default=20.0)
             deep = max(0.0, x - (field.los + SCRAMBLE_DRILL_DEPTH))
             return sep - SCRAMBLE_DRILL_WIDTH_PULL * abs(y - qy) - deep
-        best, bestScore = (a.x, a.y), score(a.x, a.y)
+        # staying put is a candidate too, but not below the depth floor
+        hold = (max(a.x, field.los + SCRAMBLE_DRILL_MIN_DEPTH), a.y)
+        best, bestScore = hold, score(*hold)
         for k in range(8):
             ang = k * _m.pi / 4.0
-            x = max(field.los + 1.0, a.x + SCRAMBLE_DRILL_STEP * _m.cos(ang))
+            x = max(field.los + SCRAMBLE_DRILL_MIN_DEPTH, a.x + SCRAMBLE_DRILL_STEP * _m.cos(ang))
             lo, hi = sidelines(field)
             y = max(lo + 1.5, min(hi - 1.5, a.y + SCRAMBLE_DRILL_STEP * _m.sin(ang)))
             sc = score(x, y)
