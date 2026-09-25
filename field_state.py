@@ -1947,6 +1947,7 @@ class LastLine(Objective):
     # which IS the read -- so `onRead` attacks from the first moment he has it. The second
     # level keeps its cushion; it is the man filling a gap, not the last one.
     onRead: bool = False
+    role: Optional[str] = None       # 'alley' or 'post' once two deep men have split the run
 
     def arrive(self, a, field) -> bool:
         """He holds his cushion as a spot, and attacks THROUGH the ball (see `PursueBall.arrive`)."""
@@ -1990,6 +1991,28 @@ class LastLine(Objective):
     def holdAt(self, a, field) -> float:
         return a.x if self.depth is None else max(a.x, field.los + self.depth)
 
+    def _alley(self, a, field, my) -> bool:
+        """Is he the one who fills, or the one who stays deep.
+
+        ⚠️ ONE ALLEY, ONE POST (owner, 2026-09-24, the missing middle). Both deep men filled on the
+        read, to five yards off the line, so a run through the front was met at five to ten yards
+        and a miss there had nobody behind it: the 5-10 band was fat, 20+ was fat, and 10-20 was
+        empty. Run defense splits them -- the safety on the ball's side fills the alley, the other
+        keeps his depth and is the last line, where the touchdown-saving tackle ten to twenty
+        yards downfield comes from. Latched once decided, and both men decide off the same
+        positions, so they cannot both take the same job.
+        """
+        if self.role is None:
+            real = getattr(field, 'field', field)
+            mates = [m for m in real.side(DEFENSE)
+                     if m.slot != a.slot and isinstance(liveObjective(m), LastLine)
+                     and liveObjective(m).onRead]
+            mine = abs(a.y - my)
+            self.role = 'alley' if all(mine < abs(m.y - my) or
+                                       (mine == abs(m.y - my) and a.slot < m.slot)
+                                       for m in mates) else 'post'
+        return self.role == 'alley'
+
     def intent(self, a, field) -> str:
         who = field.ballCarrier
         m = field.actors.get(who) if who else None
@@ -2009,7 +2032,8 @@ class LastLine(Objective):
         # the last man attacked, retreated to his cushion and attacked again, turning his hips
         # each time. Traced on a 75-yard run he never got above 4.6 yd/s in the two seconds that
         # mattered. Once he has come, he keeps coming.
-        if self.onRead or self.attacking or (a.x - mx) <= self.trigger(a, field):
+        onRead = self.onRead and self._alley(a, field, my)
+        if onRead or self.attacking or (a.x - mx) <= self.trigger(a, field):
             self.attacking = True
             p = interceptSpot(a, mark)
             if p is None:
@@ -2020,7 +2044,7 @@ class LastLine(Objective):
             # put the aim eighteen yards deep in the offense's backfield one moment and at the
             # sideline the next. The last man fills the lane the ball will come through.
             if mx < field.los:
-                p = (max(p[0], field.los + (LAST_LINE_FIT_DEPTH if self.onRead else 0.0)), p[1])
+                p = (max(p[0], field.los + (LAST_LINE_FIT_DEPTH if onRead else 0.0)), p[1])
             return routeAround(a, field, at, p)
         # Until then he mirrors the ball laterally and gives up no ground.
         return (self.holdAt(a, field), my)
@@ -4004,8 +4028,23 @@ def unclaimedThreat(field, blocker):
     mates = [m for m in field.side(blocker.side)
              if m is not blocker and m.engagedWith is None
              and isJob(m, 'RunBlock', 'PassBlock', 'LeadBlock', 'ProtectPocket')]
+    # ⚠️ A MAN A TEAMMATE IS ASSIGNED TO IS CLAIMED (owner, 2026-09-24, the missing middle). The
+    # claim test only asked who was already heading at a man, so the climbing tackle beat the
+    # blocking back to the linebacker over him -- two blockers on one man -- and the off-ball
+    # linebacker the climb exists for went free: measured, he made the first contact unblocked on
+    # 203 of 941 runs that died short. Who has whom is the call, known to every blocker in the
+    # huddle (the same source `INLINE_MAN` is).
+    real = getattr(field, 'field', field)
+    assigned = set()
+    for m in (real.side(blocker.side) if hasattr(real, 'side') else ()):
+        if m.slot == blocker.slot:
+            continue
+        job = liveObjective(m)
+        man = getattr(job, 'man', None) if isinstance(job, RunBlock) else None
+        if man:
+            assigned.add(man)
     for d in field.side(DEFENSE):
-        if d.engagedWith is not None:
+        if d.engagedWith is not None or d.slot in assigned:
             continue
         if not (isJob(d, 'RushPasser', 'FillGap', 'PursueBall', 'Contain') or inTheBox(field, d)):
             continue
@@ -7850,6 +7889,8 @@ class DefenseCall:
                 a.onTheLine = abs(depth) <= SECOND_LEVEL_DEPTH
 
 
+LINE_SLIDE_ENABLED = True       # the line identifies the linebacker and slides to him (`_slideTheLine`)
+
 # ⚠️ AN INLINE BLOCKER'S MAN IS THE SECOND-LEVEL DEFENDER ALIGNED OVER HIM. For the tight end
 # that is the end (the league's position mapping says the same: the end covers the tight end);
 # for the blocking back on the other side it is the linebacker.
@@ -8254,7 +8295,36 @@ class FieldState:
                                           formation=formationNamed(formation)),
                       defense=DefenseCall(expects='run', shift=shift,
                                           contain=(CONTAIN_ENABLED or concept == 'sweep')))
+        if LINE_SLIDE_ENABLED:
+            self._slideTheLine()
         return self
+
+    def _slideTheLine(self):
+        """The line identifies the linebacker and slides to him: a man for every lineman.
+
+        ⚠️ THE CLIMB COULD NOT GET THERE (owner, 2026-09-24, the missing middle). The four down
+        linemen sit in the interior gaps, so area pairing always left an END tackle uncovered, and
+        the off-ball linebacker who is nobody's man lines up inside -- six and a half yards from
+        that tackle. He read, filled and made the first contact UNBLOCKED on 184 of 919 runs that
+        died short even after assignments were respected. A real line settles this before the snap:
+        it identifies the linebacker and every man slides one over, so the guard nearest him climbs
+        and each lineman takes the next man along -- nobody moves more than a position.
+        ⚠️ ONLY WHEN THE COUNT FITS: five linemen against the down front plus exactly one
+        linebacker who is nobody else's man (the end and the backer over the H-back belong to the
+        tight end and the H-back). Any other front keeps the area pairing.
+        """
+        line = sorted((a for a in self.side(OFFENSE) if a.slot in OFFENSE_LINE), key=lambda a: a.y)
+        taken = set(INLINE_MAN.values())
+        front = [d for d in self.side(DEFENSE) if isJob(d, 'FillGap')]
+        loose = [d for d in self.side(DEFENSE)
+                 if isJob(d, 'LastLine') and not liveObjective(d).onRead and d.slot not in taken]
+        if len(loose) != 1 or len(front) + 1 != len(line):
+            return
+        targets = sorted(front + loose, key=lambda d: d.y)
+        for o, d in zip(line, targets):
+            job = liveObjective(o)
+            if isinstance(job, RunBlock):
+                job.man = d.slot
 
     def edgeSetters(self):
         """The widest off-ball defender to each side of the ball -- the force players.
@@ -8992,6 +9062,8 @@ class FieldState:
         taken = {a.engagedWith for a in line if a.engagedWith}
         spare = []
         for k, b in enumerate(line):
+            if getattr(liveObjective(b), 'man', None):
+                continue                      # the slide gave him his man before the snap
             if b.engagedWith is not None:
                 continue
             nxt = line[k - 1].y if k > 0 else b.y + sgn * 2.0 * GAP_WIDTH
