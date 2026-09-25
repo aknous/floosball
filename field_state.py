@@ -1959,7 +1959,16 @@ class LastLine(Objective):
     def trigger(self, a, pic) -> float:
         """The cushion he is actually keeping, once he has decided what he wants to do."""
         r = self.reach()
-        return r + LAST_LINE_TRIGGER_EARLY if self.desire(a, pic) == 'attack' else r
+        if self.desire(a, pic) == 'attack':
+            return r + LAST_LINE_TRIGGER_EARLY
+        # ⚠️ THE POST DOES NOT SPEND HIS DEPTH WHILE HELP IS STILL IN FRONT (owner, 2026-09-24,
+        # the missing middle). His cushion was fitted when one safety did both jobs, and from his
+        # hold it fired the moment a runner crossed the line -- so the post met him at five to ten
+        # yards alongside the alley player and the 10-20 band stayed empty. Until his own read says
+        # he is the last man, he gives ground to the fit depth and no further.
+        if self.role == 'post':
+            return LAST_LINE_FIT_DEPTH
+        return r
 
     def desire(self, a, pic) -> str:
         """Come downhill, or keep the cushion.
