@@ -6193,6 +6193,15 @@ def steerCarrier(field, carrier, calledGapY=None, prefer=None):
         return (1.0, 0.0)
     lo = min(b[2] for b in bins)
     hi = max(b[2] for b in bins)
+    # ⚠️ WHEN EVERY WAY IS SHUT HE GETS VERTICAL (owner, 2026-09-24, from the viewer: *"the TE
+    # catches the ball but just keeps running laterally towards the sideline instead of turning up
+    # field"*). Danger is scored RELATIVE to the other directions, so with a defender closing from
+    # the front the least-bad way still read as clean -- and the least-bad way was sideways, so he
+    # ran from contact across the field instead of taking the yards that were there. A runner with
+    # no escape lowers his pads and gains what he can.
+    if lo >= STEER_DANGER_CUTOFF:
+        ux, uy, _d, _i = max(bins, key=lambda b: b[3])
+        return (ux, uy)
     span = max(1e-6, hi - lo)
     if prefer is not None:
         # ⚠️ HE HOLDS HIS LANE WHILE IT IS OPEN (owner, 2026-09-23). Choosing the best of the
