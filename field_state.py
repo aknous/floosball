@@ -929,7 +929,8 @@ class PassBlock(Objective):
         owner = next((o for o, m in call.items() if m == r.slot), None)
         if owner is None or owner == a.slot:
             return False
-        o = field.get(owner)
+        # a teammate is known where he is: read him off the field, not out of this man's picture
+        o = getattr(field, 'field', field).get(owner)
         if o is None or getattr(o, 'engagedWith', None) not in (None, r.slot):
             return False
         return _field.distance(at(r.slot), qbPos) >= _field.distance(at(owner), qbPos)
@@ -1032,8 +1033,22 @@ def _protectionCallFor(field) -> Dict[str, str]:
         extra = sum(_m.copysign(1.0, m.y) for m in field.side(OFFENSE)
                     if m.slot not in OFFENSE_LINE and abs(m.y) > 0.5
                     and isJob(m, 'ProtectPocket', 'PassBlock'))
-        # extra protectors on the right -> the uncovered linemen are the leftmost
-        line = line[spare:] if extra > 0 else line[:len(line) - spare]
+        # ⚠️ THE UNCOVERED MAN IS WHOEVER LEAVES THE TIGHTEST PAIRING (2026-09-26). "The side the
+        # extra blockers are not on" was the whole rule while all four rushers sat inside the
+        # tackles, when every choice cost the same. With ends outside the tackles it slid the line
+        # so a GUARD took the end lined up outside his own tackle. Each way of leaving `spare` men
+        # out is paired in order and scored by lateral distance; the extra blockers' side only
+        # breaks a tie, which is the case the old rule was written for.
+        import itertools
+        best = None
+        for out in itertools.combinations(range(len(line)), spare):
+            kept = [m for i, m in enumerate(line) if i not in out]
+            cost = sum(abs(m.y - d.y) for m, d in zip(kept, front))
+            lean = sum(line[i].y for i in out) * (1.0 if extra > 0 else -1.0 if extra < 0 else 0.0)
+            key = (round(cost, 3), lean)
+            if best is None or key < best[0]:
+                best = (key, kept)
+        line = best[1]
     return {m.slot: d.slot for m, d in zip(line, front)}
 
 
@@ -1271,7 +1286,7 @@ class CheckRelease(Objective):
 
 
 def routeAround(a, field, at, goal, blockingJobs=('PassBlock', 'ProtectPocket', 'RunBlock',
-                                                  'LeadBlock')):
+                                                  'LeadBlock'), lane=None):
     """Where to aim so the man in front of him is gone round, not run into. The one route.
 
     ⚠️ IN THE WAY IS NOT UNBEATABLE, AND THIS IS WHAT MAKES THAT TRUE (owner, 2026-09-13: *"in
@@ -1320,6 +1335,14 @@ def routeAround(a, field, at, goal, blockingJobs=('PassBlock', 'ProtectPocket', 
         want = here + sign * BODY_RADIUS * 2.4
         room[sign] = min(abs(lateralOf(at(b.slot)) - want) for b in blockers)
     side = max(room, key=room.get)
+    if lane is not None:
+        # ⚠️ A MAN WITH A GAP GOES ROUND ON HIS GAP'S SIDE (2026-09-26). By room alone an end in the
+        # C gap went round his tackle's INSIDE whenever an H-back stood outside -- the extra
+        # blocker is there precisely to wall off the edge, so the lane was given up to the one
+        # man it exists to beat.
+        toLane = lateralOf((ax, lane)) - here
+        if abs(toLane) > 1e-6:
+            side = 1.0 if toLane > 0 else -1.0
     bend = (here + side * BODY_RADIUS * 2.4)
     return (gx - uy * bend * 0.9, gy + ux * bend * 0.9)
 
@@ -1341,6 +1364,7 @@ class RushPasser(Objective):
     level has to run much further around. Nobody scripts either case.
     """
     at_: str = 'qb'
+    laneY: Optional[float] = None            # the gap he rushes through, when he owns one
     def desire(self, a, pic) -> str:
         """Keep working the block, or give up on the sack and get a hand in the throw.
 
@@ -1395,7 +1419,15 @@ class RushPasser(Objective):
         if qb is None:
             return None
         qx, qy = at(self.at_)
-        return routeAround(a, field, at, (qx, qy), ('PassBlock', 'ProtectPocket'))
+        # ⚠️ HE RUSHES HIS LANE, NOT THE MAN (owner, 2026-09-26). Every rusher aimed at the passer
+        # from the snap, so four men converged on one spot and the outside was nobody's -- which is
+        # also how a quarterback gets out. He works up his gap to the passer's depth and closes on
+        # him as he gets there; an end in a C gap therefore keeps contain by construction.
+        if self.laneY is not None:
+            span = max(1.0, field.los - qx)
+            w = max(0.0, min(1.0, 1.0 - (a.x - qx) / span))
+            qy = self.laneY + (qy - self.laneY) * w
+        return routeAround(a, field, at, (qx, qy), ('PassBlock', 'ProtectPocket'), lane=self.laneY)
 
 
 TRACK_ERROR = 0.87               # yards of misread per second of flight still to come
@@ -2467,6 +2499,7 @@ class Actor:
     # by construction and a fake is one assignment. It is the slot `Seen.job`'s own comment has
     # been reserving ("where a lie will live") since the Picture was written.
     shows: str = ''
+    frontGap: str = ''                       # the gap a down lineman owns this snap ('C-left')
     # ⚠️ WHOSE BODY HIS HANDS ARE ON, AND HOW HARD. One pair of arms and one body: a man already
     # driving into somebody has neither free for anybody else. Derived fresh every slice from the
     # geometry, never assigned, so it is an observation about contact rather than an input to it
@@ -7354,6 +7387,47 @@ def techniqueY(gapName: str) -> float:
     return anchor + sgn * BODY_RADIUS
 
 
+# ⚠️ THE FRONT OWNS GAPS IN FOOTBALL'S NAMES, AND EACH LINEMAN'S GAP IS HIS JOB (owner, 2026-09-26:
+# *"make the linemen line up depending on their gap"*, and *"d linemen should have paths they are
+# trying to take to the backfield instead of all aiming at the ball carrier"*). The base front put
+# all four down linemen in the four INTERIOR gaps -- two 3-techniques on the guards and two
+# 1-techniques on the centre -- so nobody on the line owned anything outside the tackles, every
+# lane a lineman held was in the middle, and on a pass all four rushed at one man. This is a real
+# 4-3 over: the ends in the C gaps outside the tackles (5-technique), a 3-technique in one B gap and
+# a 1-technique in the other side's A gap. The second level owns what is left. ⚠️ `GAPS` is the
+# OFFENCE's table and its names run one off football's ('B' is the A gap), so the front keeps its
+# own and the offence's is untouched.
+FRONT_GAP_LADDER = ('D-left', 'C-left', 'B-left', 'A-left', 'A-right', 'B-right', 'C-right', 'D-right')
+FRONT_GAP_Y = {'A': 1.1, 'B': 3.35, 'C': 5.25, 'D': 7.5}
+BASE_FRONT_GAPS = {'dl1': 'C-left', 'dl2': 'B-left', 'dl3': 'A-right', 'dl4': 'C-right'}
+# who a lineman in each gap shades: the inside blocker bordering it (centre, guard, tackle, end)
+_FRONT_SHADE_ON = {'A': 'ol3', 'B': 'ol4', 'C': 'ol5', 'D': 'hb'}
+
+
+def frontGapY(gap: str) -> float:
+    """Where a front gap is, by football's name ('C-left')."""
+    letter, side = gap.split('-')
+    return FRONT_GAP_Y[letter] * (-1.0 if side == 'left' else 1.0)
+
+
+def frontTechniqueY(gap: str) -> float:
+    """Where the lineman who owns this gap lines up: on the outside shoulder of the blocker inside
+    it -- the same rule as `techniqueY`, for the front's own gaps."""
+    letter, side = gap.split('-')
+    sgn = -1.0 if side == 'left' else 1.0
+    anchor = abs(OFFENSE_ALIGNMENT[_FRONT_SHADE_ON[letter]][1])
+    return sgn * anchor + sgn * BODY_RADIUS
+
+
+def shiftedFrontGaps(sign: int) -> dict:
+    """Each down lineman's gap, slanted `sign` gaps along the ladder (0 is the base front)."""
+    out = {}
+    for slot, gap in BASE_FRONT_GAPS.items():
+        i = FRONT_GAP_LADDER.index(gap) + int(sign)
+        out[slot] = FRONT_GAP_LADDER[max(0, min(len(FRONT_GAP_LADDER) - 1, i))]
+    return out
+
+
 def shiftedFront(sign: int) -> dict:
     """The four down linemen, each in a gap, slanted toward `sign`.
 
@@ -7372,9 +7446,9 @@ def shiftedFront(sign: int) -> dict:
     base alignment exactly, so a defence that does not slant is byte-identical to one that
     cannot.
     """
-    picks = [techniqueY(g) for g in GAP_ORDER]
-    start = 2 if sign > 0 else (0 if sign < 0 else 1)
-    return {f'dl{i + 1}': (LINE_DEPTH, y) for i, y in enumerate(picks[start:start + 4])}
+    # ⚠️ NOW ALONG THE FRONT'S OWN GAP LADDER (2026-09-26): a slant moves every man one gap toward
+    # `sign`, and the base front is `sign == 0` exactly.
+    return {slot: (LINE_DEPTH, frontTechniqueY(g)) for slot, g in shiftedFrontGaps(sign).items()}
 
 
 def frontShiftRead(rng, instinct: float, towardPositiveY: bool) -> int:
@@ -7476,10 +7550,12 @@ DEFENSE_ALIGNMENT = {
     # counter is a BLOCKING SCHEME, which is the owner's own next item: five blockers against
     # four linemen leaves a spare, and `_pairTheLine` simply leaves him unpaired instead of
     # doubling or climbing.
-    'dl1': (LINE_DEPTH, techniqueY('C-left')),     # 3-technique
-    'dl2': (LINE_DEPTH, techniqueY('B-left')),     # 1-technique
-    'dl3': (LINE_DEPTH, techniqueY('B-right')),    # 1-technique
-    'dl4': (LINE_DEPTH, techniqueY('C-right')),    # 3-technique
+    # ⚠️ BY GAP NOW (2026-09-26, `BASE_FRONT_GAPS`): the ends outside the tackles, a 3-technique
+    # and a 1-technique inside. The history above is of the all-interior front this replaces.
+    'dl1': (LINE_DEPTH, frontTechniqueY(BASE_FRONT_GAPS['dl1'])),   # 5-technique, C gap
+    'dl2': (LINE_DEPTH, frontTechniqueY(BASE_FRONT_GAPS['dl2'])),   # 3-technique, B gap
+    'dl3': (LINE_DEPTH, frontTechniqueY(BASE_FRONT_GAPS['dl3'])),   # 1-technique, A gap
+    'dl4': (LINE_DEPTH, frontTechniqueY(BASE_FRONT_GAPS['dl4'])),   # 5-technique, C gap
     # ⚠️ THE FIFTH MAN COMES OFF THE BALL RATHER THAN BEING DELETED. He was added in 2026-09-08
     # to fix a man count (the offence fields ten and the defence fielded nine) and that count
     # still has to hold; he is simply not a lineman. `onTheLine` is computed from alignment
@@ -8204,6 +8280,10 @@ class DefenseCall:
                 a = field.get(slot)
                 if a is not None:
                     a.x, a.y = field.los + spot[0], spot[1]
+        for slot, gap in shiftedFrontGaps(int(self.shift)).items():
+            a = field.get(slot)
+            if a is not None:
+                a.frontGap = gap
         called = self.technique or {}
         for a in field.side(DEFENSE):
             # the call wins over the technique he lined up carrying
@@ -8280,7 +8360,9 @@ def defenseJob(a, call, field):
             return LastLine(depth=LAST_LINE_HOLD, onRead=True)
         if a.slot in call.secondLevel():
             return LastLine(cushion=SECOND_LEVEL_CUSHION, depth=SECOND_LEVEL_HOLD)
-        return FillGap(laneY=a.y) if a.onTheLine else PursueBall()
+        if a.onTheLine:
+            return FillGap(laneY=frontGapY(a.frontGap) if a.frontGap else a.y)
+        return PursueBall()
     job = call.coverage.get(a.slot)
     if isinstance(job, Zone):
         return CoverZone(zone=job)
@@ -8290,7 +8372,9 @@ def defenseJob(a, call, field):
         deep = call.deepHelp()
         half = (_m.copysign(1.0, a.y) if a.y else 1.0) if len(deep) > 1 else None
         return DeepHelp(depth=DEEP_HELP_DEPTH, half=half)
-    return RushPasser() if a.slot in call.rushers() else PursueBall()
+    if a.slot in call.rushers():
+        return RushPasser(laneY=frontGapY(a.frontGap) if a.frontGap else None)
+    return PursueBall()
 
 
 

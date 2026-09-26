@@ -114,15 +114,27 @@ class HeThrowsToTheBestManHeHasSeen(unittest.TestCase):
 
 
 class TheLineSlidesAwayFromTheExtraBlocker(unittest.TestCase):
-    def testTheSpareIsOnTheSideNobodyElseIsHelping(self):
+    def testTheCallIsTheTightestPairing(self):
+        """Against the gap front (ends outside the tackles) each tackle takes his end and nobody
+        crosses anybody: the uncovered man is whoever leaves the least lateral distance."""
         f = _passField(checkRelease=(), routes={'wr1': 'go', 'wr2': 'slant', 'te': 'dig'})
-        # the H-back is on the right edge; the back at the snap is moved to the middle so he
-        # does not count to either side
-        f.get('rb').y = 0.0
         call = FS.passProtection(f)
-        covered = set(call)
-        self.assertNotIn('ol1', covered, 'the left tackle is the free man, on the side with no help')
-        self.assertEqual(len(covered), 4)
+        self.assertEqual(len(call), 4)
+        pairs = sorted(((f.get(o).y, f.get(d).y) for o, d in call.items()))
+        self.assertEqual([p[1] for p in pairs], sorted(p[1] for p in pairs), 'two blockers cross')
+        self.assertEqual(call.get('ol1'), 'dl1', 'the left tackle takes the end outside him')
+        self.assertEqual(call.get('ol5'), 'dl4', 'the right tackle takes the end outside him')
+
+    def testATieGoesAwayFromTheExtraBlocker(self):
+        """With four rushers inside the tackles every choice costs the same, and the spare is on the
+        side the extra blockers are not on (the H-back is right, so the left tackle is free)."""
+        f = _passField(checkRelease=(), routes={'wr1': 'go', 'wr2': 'slant', 'te': 'dig'})
+        for slot, y in (('dl1', -2.7), ('dl2', -0.5), ('dl3', 0.5), ('dl4', 2.7)):
+            f.get(slot).y = y
+        f.get('rb').y = 0.0
+        f._protectionCall = None
+        call = FS.passProtection(f)
+        self.assertNotIn('ol1', call)
         self.assertEqual(sorted(call.values()), ['dl1', 'dl2', 'dl3', 'dl4'])
 
     def testOneCallForTheWholeLine(self):

@@ -12,9 +12,18 @@ import field_state as FS
 
 
 def _field(gap='D-right', concept='sweep'):
-    f = FS.FieldState(lineOfScrimmage=25.0)
-    f.align()
-    f.assignRunObjectives(gap=gap, concept=concept)
+    # ⚠️ AGAINST THE BASE FRONT, NOT A SLANT (2026-09-26). These pin the SWEEP's mechanics; with no
+    # rng the linebacker's slant read is always right, and since the front owns gaps outside the
+    # tackles a correct slant puts the end in the very D gap the fixture runs at -- the back then
+    # bounces off a filled hole, which is right, and says nothing about stretching or turning up.
+    real = FS.frontShiftRead
+    FS.frontShiftRead = lambda rng, instinct, toward: 0
+    try:
+        f = FS.FieldState(lineOfScrimmage=25.0)
+        f.align()
+        f.assignRunObjectives(gap=gap, concept=concept)
+    finally:
+        FS.frontShiftRead = real
     return f
 
 
