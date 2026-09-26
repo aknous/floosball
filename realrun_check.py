@@ -32,6 +32,78 @@ sys.path.insert(0,'/Users/andrew/Projects/floosball')
 import realroster_check as RR, initiative as I, field_state as FS
 P = RR.P
 
+# ⚠️ A RUN IS CALLED FOR A SITUATION TOO (owner, 2026-09-26, after the same fix for passes). The
+# harness cycled the six gaps evenly -- a run outside the tackle as often as one up the middle --
+# ran every carry as the default `inside` concept, and knew field position but no down or
+# distance. A carry now draws a real NFL designed-run situation (nflverse 2023-24,
+# data/nfl_run_situations.json) and the game's own concept weights call it (`RUN_CONCEPTS`, with
+# the short-yardage tilt to power from `Game._selectRunConcept`), then a gap type from that
+# concept's own mix. Mapped onto the field's gaps BY POSITION: the game's A gap (center-guard) is
+# the field's 'B' at +/-1.1, its B gap (guard-tackle) the field's 'C' at +/-3.35, its C gap the
+# field's 'D' outside the tackle -- the field's names run one off football's. ⚠️ ONLY TWO CONCEPTS
+# EXIST ON THE FIELD, `inside` and `sweep`: power, draw and counter carry their gap mixes over and
+# run as `inside`, because the draw's delay and the counter's misdirection step are not built.
+# The sneak is left out (the field always hands to the back). Left out as in the pass harness:
+# score, clock, coach and gameplan.
+_RUN_SITUATIONS = None
+_GAP_ON_FIELD = {'A-gap': 'B', 'B-gap': 'C', 'C-gap': 'D'}
+_CONCEPT_ON_FIELD = {'sweep': 'sweep', 'power': 'inside', 'draw': 'inside', 'counter': 'inside'}
+
+
+def runSituation(rng):
+    """A real NFL designed-run situation: down, distance, yards to the end zone, and the hash."""
+    global _RUN_SITUATIONS
+    import bisect, json, os
+    if _RUN_SITUATIONS is None:
+        rows = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                           'data', 'nfl_run_situations.json')))['rows']
+        total, cum = 0, []
+        for down, ytg, yl, k in rows:
+            total += k
+            cum.append((total, down, ytg, yl))
+        _RUN_SITUATIONS = (total, [c[0] for c in cum], cum)
+    total, keys, cum = _RUN_SITUATIONS
+    _, down, ytg, yl = cum[min(bisect.bisect_right(keys, rng.random() * total), len(cum) - 1)]
+    r = rng.random()
+    if r < RR.HASH_SHARES[0][1]:
+        hashY = -FS.HASH_Y
+    elif r < RR.HASH_SHARES[0][1] + RR.HASH_SHARES[1][1]:
+        hashY = FS.HASH_Y
+    else:
+        hashY = (2.0 * rng.random() - 1.0) * FS.HASH_Y
+    return {'down': down, 'ytg': min(ytg, yl), 'toEndzone': float(yl) - 0.5 + rng.random(),
+            'hashY': round(hashY, 2)}
+
+
+def callRun(sit, rng):
+    """The game's run call on this situation: (field gap, field concept, the game's concept)."""
+    from constants import RUN_CONCEPTS
+    shortYardage = sit['ytg'] <= 2 or sit['toEndzone'] <= 5
+    weights = {}
+    for name, c in RUN_CONCEPTS.items():
+        if name == 'sneak':
+            continue
+        w = c['base']
+        if shortYardage:
+            w *= 2.4 if name == 'power' else 0.35
+        weights[name] = w
+    pick = rng.random() * sum(weights.values())
+    for name, w in weights.items():
+        pick -= w
+        if pick <= 0:
+            break
+    gaps = RUN_CONCEPTS[name]['gaps']
+    if shortYardage and name == 'power':
+        gaps = {'A-gap': 0.60, 'B-gap': 0.30, 'C-gap': 0.10}   # the game's short-yardage power mix
+    pick = rng.random() * sum(gaps.values())
+    for gapType, w in gaps.items():
+        pick -= w
+        if pick <= 0:
+            break
+    side = 'left' if rng.random() < 0.5 else 'right'
+    return f"{_GAP_ON_FIELD[gapType]}-{side}", _CONCEPT_ON_FIELD[name], name
+
+
 def carry(rng):
     rb = rng.choice(P['RB']); te = rng.choice(P['TE'])
     wr1, wr2 = rng.choice(P['WR']), rng.choice(P['WR'])
@@ -76,8 +148,13 @@ def carry(rng):
     d = rng.choice(P['QB'])
     defAttrs['s2'] = RR.defenderAttrs(d)
     defSpeeds['s2'] = g(d,'speed')
-    sit = RR.situation(rng) if RR.SITUATIONS else None
-    return ({'attrs': offAttrs, 'speeds': offSpeeds, 'situation': sit},
+    call = None
+    if RR.SITUATIONS:
+        sit = runSituation(rng)
+        call = callRun(sit, rng)
+    else:
+        sit = None
+    return ({'attrs': offAttrs, 'speeds': offSpeeds, 'situation': sit, 'call': call},
             {'attrs': defAttrs, 'speeds': defSpeeds})
 
 if __name__ == "__main__":
@@ -87,7 +164,8 @@ if __name__ == "__main__":
         off, dfn = carry(rng)
         def obs(field, phase, _d=depth):
             _d[field.tick].append(field.get('rb').x - field.los)
-        r = I.resolveRun(off, dfn, gap=FS.GAP_ORDER[i % 6], rng=rng, observer=obs,
+        gap, concept = (off['call'][0], off['call'][1]) if off.get('call') else (FS.GAP_ORDER[i % 6], 'inside')
+        r = I.resolveRun(off, dfn, gap=gap, concept=concept, rng=rng, observer=obs,
                          formation=rng.choice(FS.RUN_FORMATIONS))
         ys.append(r['yards'])
     ys.sort(); n=len(ys)

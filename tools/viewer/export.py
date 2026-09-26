@@ -67,10 +67,11 @@ def runBand(y):
 def runPlay(seed):
     rng = random.Random(seed)
     off, dfn = RR.carry(rng)
-    gap = FS.GAP_ORDER[seed % len(FS.GAP_ORDER)]
+    gap, concept = ((off['call'][0], off['call'][1]) if off.get('call')
+                    else (FS.GAP_ORDER[seed % len(FS.GAP_ORDER)], 'inside'))
     formation = rng.choice(FS.RUN_FORMATIONS)
-    return (I.resolveRun(off, dfn, gap=gap, rng=rng, formation=formation),
-            {'gap': gap, 'formation': formation})
+    return (I.resolveRun(off, dfn, gap=gap, concept=concept, rng=rng, formation=formation),
+            {'gap': gap, 'formation': formation, 'concept': (off['call'][2] if off.get('call') else concept)})
 
 
 def passPlay(seed):
