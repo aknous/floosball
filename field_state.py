@@ -1846,7 +1846,7 @@ def liveObjective(a):
     Anything asking what a player is doing must ask through here.
     """
     o = a.objective
-    if isinstance(o, (Plaster, CheckRelease)):
+    if isinstance(o, (Plaster, CheckRelease, ReadPlay)):
         return o.current
     return getattr(o, 'run', None) or o if isinstance(o, ReadRun) else o
 
@@ -7943,6 +7943,8 @@ BLOCK_RATING = 75.156              # a nameless lineman, league average
 # with the blocking back taking the linebacker, he was the league's leading tackler (21.5%, at a
 # median -0.2 yards) and runs toward him died (B-left 0.64 yards a carry, C-left 0.98). Reading,
 # the I runs 2.84 -> 4.58 with stuffs 19% -> 9%.
+PASS_HOOK_DEPTH = 8.0      # a hook/curl drop sits 8-10 yards deep; the near edge of that
+PASS_HOOK_RADIUS = 6.0     # the pass harness's own zone radius (`initiative.ZONE_RADIUS`)
 SECOND_LEVEL = ('lb', 'de', 'dl5')   # who fills at depth, reads, then closes
 SECOND_LEVEL_CUSHION = 5.14       # how much ball he keeps in front before he attacks
 # ⚠️ A LINEBACKER DOES NOT RETREAT, AND THIS MADE HIM (owner, 2026-09-08: *"the DE and LB
@@ -8186,6 +8188,96 @@ class OffenseCall:
         self.set().place(field, OFFENSE, self.aimY())
 
 
+
+def playTell(a, field) -> Optional[str]:
+    """What the play looks like from where he stands: 'run', 'pass', or nothing yet.
+
+    ⚠️ HE READS WHAT HE CAN SEE, AND A FAKE IS WHAT HE SEES. The blockers are read through his
+    picture, so a line SHOWING pass protection on a draw reads as pass (`shows`, `seesThrough`);
+    the handoff itself is the one thing nobody can disguise once it has happened.
+    """
+    c = getattr(field, 'ballCarrier', None)
+    if c and c != 'qb':
+        car = field.get(c)
+        if car is not None and getattr(car, 'side', OFFENSE) == OFFENSE:
+            return 'run'
+    try:
+        front = [m for m in field.side(OFFENSE)
+                 if isJob(m, 'RunBlock', 'LeadBlock', 'PassBlock', 'ProtectPocket')]
+    except Exception:
+        return None
+    if not front:
+        return None
+    run = sum(1 for m in front if isJob(m, 'RunBlock', 'LeadBlock'))
+    if run * 2 > len(front):
+        return 'run'
+    if (len(front) - run) * 2 > len(front):
+        return 'pass'
+    return None
+
+
+@dataclass
+class ReadPlay(Objective):
+    """Play the call until you read the play, then play the play -- and change your mind if it lies.
+
+    ⚠️ THE DEFENSE WAS TOLD THE PLAY (owner, 2026-09-26: *"misdirection and fooling the defense may
+    help"*). `DefenseCall(expects='run')` was written by the function that builds the OFFENCE's run
+    call, on every run, so no defender on a run ever had anything to read and a draw or a counter
+    had nobody to fool. The defense now makes its own call (`expects`, a guess from the situation)
+    and every defender carries a pass job and a run job: he starts in the POSTURE his call gives him,
+    reads the play (`playTell`), and after his reaction plays the job that matches -- and if the
+    play changes what it shows (a draw's handoff after a pass set) he re-reads it one reaction later.
+    """
+    passJob: Optional[Objective] = None
+    runJob: Optional[Objective] = None
+    posture: Optional[Objective] = None
+    fast: bool = False                       # a down lineman keys the man in front of him
+    readAs: Optional[str] = None
+    pending: Optional[Tuple[str, float]] = None
+    current: Optional[Objective] = None
+
+    def __post_init__(self):
+        self.current = self.posture
+
+    def _live(self, a, field):
+        tell = playTell(a, field)
+        if tell is not None and tell != self.readAs:
+            if self.pending is None or self.pending[0] != tell:
+                c = getattr(field, 'ballCarrier', None)
+                car = field.get(c) if c else None
+                ballY = car.y if car is not None else 0.0
+                wait = (float(getattr(a, 'reaction', REACTION_SECONDS)) if self.fast
+                        else runReadSeconds(a, ballY))
+                self.pending = (tell, field.clock + wait)
+        elif tell == self.readAs:
+            self.pending = None
+        if self.pending is not None and field.clock + 1e-9 >= self.pending[1]:
+            self.readAs, self.pending = self.pending[0], None
+        self.current = (self.runJob if self.readAs == 'run' else
+                        self.passJob if self.readAs == 'pass' else self.posture)
+        return self.current
+
+    def intent(self, a, field) -> str:
+        live = self._live(a, field)
+        return live.intent(a, field) if live is not None else 'read'
+
+    def target(self, a, field, at):
+        live = self._live(a, field)
+        return live.target(a, field, at) if live is not None else None
+
+    def facing(self, a, field, at):
+        live = self._live(a, field)
+        return live.facing(a, field, at) if live is not None else None
+
+    def arrive(self, a, field) -> bool:
+        live = self._live(a, field)
+        return live.arrive(a, field) if live is not None and hasattr(live, 'arrive') else True
+
+    def desire(self, a, pic) -> str:
+        live = self.current
+        return live.desire(a, pic) if live is not None and hasattr(live, 'desire') else 'read'
+
+
 @dataclass
 class ReadStance(Objective):
     """What a second-level defender does while he is still working out what the play is.
@@ -8226,6 +8318,9 @@ class DefenseCall:
     # removing it for everybody is the expensive step the plan schedules, and this is the line
     # to delete when that happens.
     expects: str = 'pass'
+    # ⚠️ WHEN TRUE, `expects` IS THE DEFENSE'S OWN GUESS AND EVERY DEFENDER READS (`ReadPlay`). The
+    # harness sets it; a fixture that leaves it off keeps the old told-the-play behaviour.
+    reads: bool = False
     # ⚠️ WHICH WAY THE FRONT SLANTS, AND IT LIVES ON THE DEFENSIVE CALL SO THE OFFENCE CANNOT
     # SEE IT (owner, 2026-09-18: *"the direction that they shift can be a coach play call if
     # they think the run is going a certain direction"*). 0 is the base alignment and
@@ -8667,7 +8762,9 @@ class FieldState:
         if defense is not None and defense.contain:
             for slot in self.edgeSetters():
                 self.actors[slot].objective = Contain()
-        if defense is not None and defense.expects == 'run' and RUN_READ_ENABLED:
+        if defense is not None and defense.reads:
+            self._wrapReads(offense, defense)
+        elif defense is not None and defense.expects == 'run' and RUN_READ_ENABLED:
             # ⚠️ THE LINE DOES NOT READ, AND THE NAMED PLAYERS DO (owner, 2026-09-09: *"the line
             # is always trying to get to the backfield regardless of the play, but the named
             # players have to make reads and react"*). A down lineman is a yard from the ball --
@@ -8694,7 +8791,57 @@ class FieldState:
                 d.objective = ReadRun(cover=cover, run=d.objective, ballY=ballY)
         return self
 
-    def assignRunObjectives(self, gap='B-right', carrier='rb', concept='inside', formation=None):
+    def _wrapReads(self, offense, defense):
+        """Every defender gets a pass job, a run job and the posture of his call (`ReadPlay`).
+
+        Both jobs come from `defenseJob` itself, reading the defense's call once as a pass call
+        and once as a run call, so everything it already decides -- lanes, coverage, deep help,
+        contain -- carries over unchanged; only WHICH of them he is doing is left to his read.
+        """
+        import dataclasses as _dc
+        passCall = _dc.replace(defense, expects='pass')
+        runCall = _dc.replace(defense, expects='run')
+        edges = set(self.edgeSetters()) if defense.contain else set()
+        for d in self.side(DEFENSE):
+            passJob = defenseJob(d, passCall, self)
+            runJob = Contain() if d.slot in edges else defenseJob(d, runCall, self)
+            if isinstance(passJob, PursueBall) and not (d.slot in DEFENSE_LINE and d.onTheLine):
+                # ⚠️ A MAN WITH NO PASS ASSIGNMENT DROPS, HE DOES NOT CHASE THE BALL. `defenseJob`
+                # falls back to `PursueBall`, so on a pass call the off-ball lineman had no zone and
+                # ran at the ball from the snap -- on a run, an unblocked free tackler the offence
+                # never saw coming, which made a pass-expecting defense stop the run BETTER than a
+                # run-expecting one (measured 2.77 against 3.12 ypc). He drops to a hook.
+                passJob = CoverZone(zone=Zone(x=self.los + PASS_HOOK_DEPTH, y=d.y,
+                                              radius=PASS_HOOK_RADIUS, label='hook'))
+            mark = _MARK_BY_DEFENDER.get(d.slot)
+            if d.slot in DEFENSE_LINE and d.onTheLine and d.frontGap:
+                # a down lineman attacks his gap on every snap and turns it into a rush or a fit
+                d.objective = ReadPlay(passJob=passJob, runJob=runJob,
+                                       posture=FillGap(laneY=frontGapY(d.frontGap)), fast=True)
+                continue
+            if defense.expects == 'pass':
+                posture = passJob
+                # ⚠️ A MAN ON A BACK READS THE BACK. He cannot cover a man who has not declared, and
+                # mirroring him meant a linebacker in man on the back ran straight at the carrier
+                # the instant his man took the handoff -- the trap `ReadStance` was written for
+                # (ypc 5.37 -> 3.34 once before). He holds and reads: out, he covers; in, he holds;
+                # the ball, he fills.
+                if isinstance(passJob, CoverMan) and passJob.mark in ('rb', 'hb'):
+                    posture = ReadStance(depth=d.x - self.los)
+            elif d.slot in defense.secondLevel():
+                posture = ReadStance(depth=d.x - self.los)     # hold and read, as before
+            elif d.slot in defense.deepHelp():
+                posture = runJob
+            elif mark is not None and self.get(mark) is not None:
+                posture = CoverMan(mark=mark)
+            else:
+                posture = ReadStance(depth=d.x - self.los)
+            if mark is not None:
+                d.assignment = mark
+            d.objective = ReadPlay(passJob=passJob, runJob=runJob, posture=posture)
+
+    def assignRunObjectives(self, gap='B-right', carrier='rb', concept='inside', formation=None,
+                            expects=None, coverage=None, rush=None):
         """Call a run. ⚠️ A THIN CALLER NOW -- it builds the script and `callPlay` hands it out,
         so the per-position logic lives in `offenseJob`/`defenseJob` where each player reads it
         for himself."""
@@ -8713,7 +8860,10 @@ class FieldState:
                                if reader is not None else NEUTRAL_RATING, toward)
         self.callPlay(offense=OffenseCall(kind='run', concept=concept, gap=gap, carrier=carrier,
                                           formation=formationNamed(formation)),
-                      defense=DefenseCall(expects='run', shift=shift,
+                      defense=DefenseCall(expects=expects or 'run', reads=expects is not None,
+                                          shift=shift,
+                                          coverage=dict(coverage or {}),
+                                          rush=(tuple(rush) if rush is not None else None),
                                           contain=(CONTAIN_ENABLED or concept == 'sweep')))
         if LINE_SLIDE_ENABLED:
             self._slideTheLine()
@@ -8735,9 +8885,12 @@ class FieldState:
         """
         line = sorted((a for a in self.side(OFFENSE) if a.slot in OFFENSE_LINE), key=lambda a: a.y)
         taken = set(INLINE_MAN.values())
-        front = [d for d in self.side(DEFENSE) if isJob(d, 'FillGap')]
+        # ⚠️ BY ALIGNMENT, NOT BY JOB (2026-09-26): the line identifies the front before the snap
+        # from where men STAND. Reading their jobs worked while the defense was told the play; once
+        # it reads (`ReadPlay`) a linebacker's live job is his posture, and the count broke.
+        front = [d for d in self.side(DEFENSE) if d.slot in DEFENSE_LINE and d.onTheLine]
         loose = [d for d in self.side(DEFENSE)
-                 if isJob(d, 'LastLine') and not liveObjective(d).onRead and d.slot not in taken]
+                 if d.slot in SECOND_LEVEL and d.slot not in taken]
         if len(loose) != 1 or len(front) + 1 != len(line):
             return
         targets = sorted(front + loose, key=lambda d: d.y)
@@ -8763,7 +8916,7 @@ class FieldState:
         return out
 
     def assignObjectives(self, routes=None, coverage=None, dropDepth=5.0, rush=None,
-                         formation=None, checkRelease=()):
+                         formation=None, checkRelease=(), expects=None):
         """Call a pass. ⚠️ A THIN CALLER NOW, like its running counterpart -- `callPlay` hands
         out the script and each man reads his own job from it.
 
@@ -8782,7 +8935,8 @@ class FieldState:
                                           dropDepth=dropDepth, formation=formationNamed(formation),
                                           checkRelease=tuple(checkRelease or ())),
                       defense=DefenseCall(coverage=dict(coverage or {}),
-                                          rush=(tuple(rush) if rush is not None else None)))
+                                          rush=(tuple(rush) if rush is not None else None),
+                                          expects=expects or 'pass', reads=expects is not None))
         return self
 
     # ── queries ──
@@ -9649,7 +9803,7 @@ class FieldState:
             return
         rushers = sorted((d for d in self.side(DEFENSE)
                           if d.engagedWith is None
-                          and isinstance(d.objective, (RushPasser, FillGap))
+                          and isinstance(liveObjective(d), (RushPasser, FillGap))
                           and d.onTheLine and not d.unblocked),
                          key=lambda d: d.y)
         if not blockers or not rushers:
@@ -9955,7 +10109,7 @@ class FieldState:
             if self.ball is not None:
                 continue
             free = [d for d in self.side(DEFENSE)
-                    if d.engagedWith is None and isinstance(d.objective, RushPasser)
+                    if d.engagedWith is None and isinstance(liveObjective(d), RushPasser)
                     and not d.unblocked
                     and _field.distance(a.pos, d.pos) <= ENGAGE_RADIUS * 3.0
                     and self._canStillBlock(a, d) and self._seesToBlock(a, d)]

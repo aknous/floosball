@@ -441,6 +441,7 @@ class PlayState:
                       and _COVER_BY_RECEIVER[r['slot']] not in self.blitzers
                       and self.field.get(_COVER_BY_RECEIVER[r['slot']]) is not None},
             dropDepth=dropbackDepth,
+            expects=defense.get('expects'),
             formation=concept.get('formation'),
             checkRelease=tuple(s for s in (concept.get('checkRelease') or ())
                                if s in concept.get('receivers', {})))
@@ -520,7 +521,15 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     field = _fs.FieldState(lineOfScrimmage=los, rng=rng, hashY=hashY or 0.0).align(
         offenseSpeeds=offense.get('speeds'), defenseSpeeds=defense.get('speeds'),
         attrs=offense.get('attrs'), defAttrs=defense.get('attrs'))
-    field.assignRunObjectives(gap=gap, carrier='rb', concept=concept, formation=formation)
+    # ⚠️ THE DEFENSE'S OWN CALL WHEN THE CALLER HAS ONE (`defense['expects']`, a guess from the
+    # situation): then every defender reads the play instead of being told it, and the base call
+    # is the same one a dropback gets -- man on the eligibles, four rushing. Without it the old
+    # told-the-play run defense stands, for the fixtures written against it.
+    _exp = defense.get('expects')
+    field.assignRunObjectives(gap=gap, carrier='rb', concept=concept, formation=formation,
+                              expects=_exp,
+                              coverage=(dict(_BASE_RUN_COVERAGE) if _exp else None),
+                              rush=(tuple(_fs.DEFENSE_LINE[:4]) if _exp else None))
 
     rb = field.get('rb')
     if rb is None:
@@ -1161,7 +1170,7 @@ def _fieldRush(state):
     # passer's lap crosses `ARRIVAL_YARDS` and gets his shot. The geometry distinguishes them
     # without anybody being flagged.
     for d in f.side(_fs.DEFENSE):
-        if not isinstance(d.objective, _fs.RushPasser):
+        if not isinstance(_fs.liveObjective(d), _fs.RushPasser):   # the live job, through any read
             continue
         # ⚠️ PRESSURE IS ANY RUSHER; A SACK IS A FREE ONE. Dropping the engagement test for BOTH
         # bands was tried and is far too blunt: a blocked rusher is inside `ARRIVAL_YARDS` on
@@ -1884,6 +1893,7 @@ ZONE_SPOTS = {
 ZONE_RADIUS = 6.0
 
 _COVER_BY_RECEIVER = {'wr1': 'cb1', 'wr2': 'cb2', 'te': 'de', 'rb': 'lb'}
+_BASE_RUN_COVERAGE = {d: r for r, d in _COVER_BY_RECEIVER.items()}
 
 def _projectedCatch(field, rcv, secs):
     """Where the passer expects the receiver to be when a ball of `secs` flight arrives.

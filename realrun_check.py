@@ -154,8 +154,9 @@ def carry(rng):
         call = callRun(sit, rng)
     else:
         sit = None
+    expects = RR.defenseExpects(sit, rng) if (sit is not None and RR.DEFENSE_READS) else None
     return ({'attrs': offAttrs, 'speeds': offSpeeds, 'situation': sit, 'call': call},
-            {'attrs': defAttrs, 'speeds': defSpeeds})
+            {'attrs': defAttrs, 'speeds': defSpeeds, 'expects': expects})
 
 if __name__ == "__main__":
     rng = random.Random(int(sys.argv[1]) if len(sys.argv)>1 else 7)

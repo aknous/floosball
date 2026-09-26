@@ -75,6 +75,7 @@ CONCEPTS=_playbookConcepts()
 
 VERBOSE=False
 CHECK_RELEASE=True     # the back blocks first and runs a flat if nobody comes
+DEFENSE_READS=True     # the defense guesses from the situation and reads the play (2026-09-26)
 
 # ⚠️ A PLAY HAPPENS SOMEWHERE (owner, 2026-09-24: *"we're testing all plays from one spot on the
 # field when the NFL data is from all spots on the field"*). Every harness play snapped from one
@@ -155,6 +156,43 @@ def passSituation(rng):
         hashY = (2.0 * rng.random() - 1.0) * FS.HASH_Y
     return {'down': down, 'ytg': min(ytg, yl), 'toEndzone': float(yl) - 0.5 + rng.random(),
             'hashY': round(hashY, 2)}
+
+
+# ⚠️ THE DEFENSE CALLS ITS OWN PLAY (owner, 2026-09-26: *"I think the cheat was coming in as a
+# defensive play call, anticipating what they think the offense would do"*). It was not -- the run
+# call handed the defense the answer -- and this is what it should have been: the defense guesses
+# from the situation, with the real NFL run rate for that down, distance and field zone (the two
+# nflverse tables together), and is wrong exactly as often as that rate says it will be.
+_RUN_RATE = None
+
+
+def _zone(yl):
+    return 'goal' if yl <= 5 else 'red' if yl <= 20 else 'field'
+
+
+def _ytgBucket(ytg):
+    return 1 if ytg <= 1 else 2 if ytg <= 2 else 3 if ytg <= 3 else 6 if ytg <= 6 else 10 if ytg <= 10 else 99
+
+
+def runRate(down, ytg, yl):
+    """P(run) in the NFL for this down, distance bucket and field zone."""
+    global _RUN_RATE
+    if _RUN_RATE is None:
+        import json as _json, os as _os, collections as _col
+        here = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'data')
+        runs, passes = _col.Counter(), _col.Counter()
+        for name, into in (('nfl_run_situations.json', runs), ('nfl_dropback_situations.json', passes)):
+            for d, t, y, k in _json.load(open(_os.path.join(here, name)))['rows']:
+                into[(d, _ytgBucket(t), _zone(y))] += k
+        _RUN_RATE = {key: runs[key] / (runs[key] + passes[key])
+                     for key in set(runs) | set(passes) if runs[key] + passes[key] >= 20}
+    return _RUN_RATE.get((down, _ytgBucket(ytg), _zone(yl)), 0.42)
+
+
+def defenseExpects(sit, rng) -> str:
+    """The defense's call: 'run' or 'pass', guessed from the situation alone."""
+    p = runRate(sit['down'], sit['ytg'], sit['toEndzone']) if sit else 0.42
+    return 'run' if rng.random() < p else 'pass'
 
 
 def callPass(sit, rng):
@@ -265,6 +303,8 @@ def buildPass(rng):
                       'instinct': pl['instinct'], 'focus': pl['focus'], 'hands': pl['hands'],
                       'speed': pl['speed']}
         checkRelease = ('rb',)
+    # the defense's own call, drawn last so every earlier draw lands where it always did
+    expects = defenseExpects(sit, rng) if (sit is not None and DEFENSE_READS) else None
     return (
         {'qb':{'instinct':qb['instinct'],'focus':qb['focus'],
                'poise':qb['focus']*0.5+qb['discipline']*0.5,   # real poise proxy
@@ -274,7 +314,8 @@ def buildPass(rng):
                'speed':qb['speed'],'armStrength':qb['arm_strength'],'power':qb['power'],
                'discipline':qb['discipline'],'creativity':qb['creativity'],
                'xFactor':qb['x_factor'],'vision':qb['vision']}},
-        {'rushers':rushers,'coverage':covd,'attrs':profAttrs,'speeds':profSpeeds},
+        {'rushers':rushers,'coverage':covd,'attrs':profAttrs,'speeds':profSpeeds,
+         'expects': expects},
         {'receivers':recs,'order':spec['order'],'patience':spec['pat'],'name':nm,
          # ⚠️ THE HARNESS IS THE PLAY CALLER, so it picks the set. Uniform on purpose: there is
          # no play caller in this engine to have a tendency, and a flat draw shows every set.
