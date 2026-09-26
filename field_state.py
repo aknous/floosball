@@ -1872,7 +1872,7 @@ def isJob(seen, *names) -> bool:
     job = getattr(seen, 'job', None)
     if job is None:
         obj = liveObjective(seen)
-        job = type(obj).__name__ if obj is not None else ''
+        job = (getattr(obj, 'looksLike', None) or type(obj).__name__) if obj is not None else ''
     return job in names
 
 
@@ -3320,7 +3320,10 @@ class Picture:
         """
         if a.objective is None:
             return ''
-        real = type(liveObjective(a)).__name__
+        # ⚠️ `looksLike`: a job whose kind a watcher reads as another's (a retreating set is pass
+        # protection to anybody looking, whatever it is for) -- not a disguise, so no `seesThrough`
+        live = liveObjective(a)
+        real = getattr(live, 'looksLike', None) or type(live).__name__
         sold = getattr(a, 'shows', '')
         if not sold or sold == real or a is self.viewer:
             return real
@@ -7758,7 +7761,8 @@ class DrawBlock(Objective):
         self.current = self.first
 
     def _live(self, a, field):
-        self.current = self.then if getattr(field, 'ballCarrier', None) == self.carrier else self.first
+        handed = getattr(field, 'ballCarrier', None) == self.carrier
+        self.current = self.then if handed else self.first
         return self.current
 
     def intent(self, a, field) -> str:
