@@ -112,6 +112,69 @@ def situation(rng):
     return {'toEndzone': round(toEndzone, 2), 'hashY': round(hashY, 2)}
 
 
+# ⚠️ A PASS IS CALLED FOR A SITUATION (owner, 2026-09-26: *"they need to be attempting to play real
+# football situations that call for different passing plays. not every play has someone going
+# deep"*). The harness drew one of the book's concepts uniformly at random, with no down or
+# distance at all -- a four-verticals shot as likely on 3rd and 1 as on 1st and 10 -- so every
+# rate it measured was the pass game averaged over situations no offense ever puts it in. A pass
+# snap now draws a real NFL dropback situation (down, distance and field position together,
+# nflverse 2023-24) and the game's OWN play caller calls it: the down-and-distance depth mix
+# (`Game._getBasePlayWeights`, fitted to NFL play-by-play) through the field-depth gate, then a
+# concept from that depth's pool. What it leaves out needs a game to exist -- score, clock, the
+# coach and the gameplan -- and a neutral coach picks uniformly within the depth, as the game does.
+_PASS_SITUATIONS = None
+
+
+def _passSituations():
+    global _PASS_SITUATIONS
+    if _PASS_SITUATIONS is None:
+        import json as _json, os as _os
+        path = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'data',
+                             'nfl_dropback_situations.json')
+        rows = _json.load(open(path))['rows']
+        total, cum = 0, []
+        for down, ytg, yl, k in rows:
+            total += k
+            cum.append((total, down, ytg, yl))
+        _PASS_SITUATIONS = (total, cum)
+    return _PASS_SITUATIONS
+
+
+def passSituation(rng):
+    """A real NFL dropback situation: down, distance and yards to the end zone, plus the hash."""
+    import bisect
+    total, cum = _passSituations()
+    i = bisect.bisect_right([c[0] for c in cum], rng.random() * total)
+    _, down, ytg, yl = cum[min(i, len(cum) - 1)]
+    r = rng.random()
+    if r < HASH_SHARES[0][1]:
+        hashY = -FS.HASH_Y
+    elif r < HASH_SHARES[0][1] + HASH_SHARES[1][1]:
+        hashY = FS.HASH_Y
+    else:
+        hashY = (2.0 * rng.random() - 1.0) * FS.HASH_Y
+    return {'down': down, 'ytg': min(ytg, yl), 'toEndzone': float(yl) - 0.5 + rng.random(),
+            'hashY': round(hashY, 2)}
+
+
+def callPass(sit, rng):
+    """The game's play caller on this situation, pass calls only: (concept name, depth called)."""
+    import types
+    import floosball_game as _G
+    stub = types.SimpleNamespace(down=sit['down'], yardsToFirstDown=sit['ytg'],
+                                 gameRules=types.SimpleNamespace(downsPerSeries=4),
+                                 yardsToEndzone=sit['toEndzone'])
+    w = _G.Game._applyFieldDepthGate(stub, _G.Game._getBasePlayWeights(stub))
+    tiers = ('short', 'medium', 'long', 'deep')
+    pick = rng.random() * sum(w[t] for t in tiers)
+    for tier in tiers:
+        pick -= w[tier]
+        if pick <= 0:
+            break
+    pool = [n for n in _G.PASS_POOLS_BY_TIER[tier] if n in CONCEPTS] or list(CONCEPTS)
+    return rng.choice(pool), tier
+
+
 # ⚠️ EVERY DEFENDER IS A REAL PLAYER (owner, 2026-09-24: *"give every defender real attributes in
 # the harness"*). The pass harness handed real attributes to the three men in coverage only -- and
 # only their coverage fields, so a corner tackled with a default 80 -- while the linebacker, both
@@ -148,7 +211,14 @@ def buildPass(rng):
     """One real-roster pass play's inputs, drawn from `rng`: (offense, defense, concept, depth,
     rushers, qb). ⚠️ THE ONE DEFINITION: `run` and `tools/viewer/export.py` both build plays here,
     with the draws in the same order, so the viewer shows the plays the harness measures."""
-    nm=rng.choice(list(CONCEPTS)); spec=CONCEPTS[nm]
+    # ⚠️ THE SITUATION COMES FIRST NOW, because the call depends on it (2026-09-26); this moved
+    # every later draw, so viewer seeds from before today show different plays.
+    sit = passSituation(rng) if SITUATIONS else None
+    if sit is not None:
+        nm, calledTier = callPass(sit, rng)
+    else:
+        nm, calledTier = rng.choice(list(CONCEPTS)), None
+    spec=CONCEPTS[nm]
     qb=rng.choice(P['QB'])
     recs={}
     for slot,route in spec['r'].items():
@@ -183,7 +253,6 @@ def buildPass(rng):
                     'discipline':d['discipline'],'vision':d.get('vision', d['instinct']),
                     'hands':d['hands']}
     form = rng.choice(FS.PASS_FORMATIONS)
-    sit = situation(rng) if SITUATIONS else None
     # drawn after everything above, so every earlier draw lands on the same player it always did
     profAttrs, profSpeeds = defenseProfiles(rng)
     # ⚠️ THE BACK CHECK-RELEASES (2026-09-25). The playbook never sent him out, so the passer had
@@ -211,7 +280,7 @@ def buildPass(rng):
          # no play caller in this engine to have a tendency, and a flat draw shows every set.
          'formation':form,
          # drawn LAST, so every draw above lands on the same player it always did
-         'situation': sit, 'checkRelease': checkRelease}, spec['depth'], rushers, qb)
+         'situation': sit, 'checkRelease': checkRelease, 'calledTier': calledTier}, spec['depth'], rushers, qb)
 
 
 def run(n=16000, seed=90210):
