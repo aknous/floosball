@@ -3847,7 +3847,7 @@ DROP_AT_EVEN = 0.06              # a clean catch he still puts on the floor
 CONTEST_DROP = 0.220              # ...and one with a body on him
 
 
-def squareToBall(a, at) -> float:
+def squareToBall(a, at, incoming=None) -> float:
     """How square he is to the ball, 0 (back turned) to 1 (looking right at it).
 
     ⚠️ WHETHER A DEFENDER PICKS IT OR BATS IT IS A FACT ABOUT HIS HIPS, NOT A CONSTANT (owner,
@@ -3860,6 +3860,16 @@ def squareToBall(a, at) -> float:
     hand to it; catching it needs him turned. That is the break-up / interception split falling
     out of the same geometry that decided he was there.
     """
+    # ⚠️ SQUARE TO THE BALL, NOT TO THE SPOT (2026-09-25). This measured his facing toward the
+    # ARRIVAL POINT, so a corner sprinting downfield to where a deep ball comes down read as fully
+    # square to it -- with the throw arriving over his back, the exact case this docstring says
+    # scores zero. Measured on deep interceptions: a median squareness of 0.94, including 16 of
+    # 49 by corners who had turned and run. Given the direction the ball is coming FROM, he is
+    # square when he faces up its flight path, which is what seeing it means.
+    if incoming is not None:
+        n = _m.hypot(incoming[0], incoming[1])
+        if n > 1e-6:
+            return max(0.0, min(1.0, (a.fx * incoming[0] + a.fy * incoming[1]) / n * 0.5 + 0.5))
     dx, dy = at[0] - a.x, at[1] - a.y
     n = _m.hypot(dx, dy)
     if n < 1e-6:
@@ -3980,7 +3990,7 @@ def resolveArrival(field, rng):
         edge += (dR - dD) * 0.06 - stretchD * 0.30
         # ...and whether he is looking at it. A man running with his back to the throw gets a
         # hand to it; he does not come down with it.
-        chance = (PICK_AT_EVEN + edge) * squareToBall(best, b.at) ** PICK_FACING_EXP
+        chance = (PICK_AT_EVEN + edge) * squareToBall(best, b.at, (-_bv[0], -_bv[1])) ** PICK_FACING_EXP
         # ⚠️ THE SAME PHYSICS AS THE RECEIVER'S. A defender running away from the ball, or one
         # meeting a bullet with poor ball skills, does not come down with it either.
         chance -= catchDifficulty(best, b.at, ballSpeed, best.ballSkills)

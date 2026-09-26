@@ -160,6 +160,18 @@ class OutcomesComeFromGeometry(unittest.TestCase):
         self.assertEqual(FS.squareToBall(d, (-5.0, 0.0)), 0.0)
         self.assertAlmostEqual(FS.squareToBall(d, (0.0, 5.0)), 0.5, places=6)
 
+    def testSquareMeansFacingTheBallNotTheSpot(self):
+        """⚠️ A CORNER RUNNING TO WHERE A DEEP BALL LANDS IS NOT SQUARE TO IT (2026-09-25). Facing
+        the arrival point read a man sprinting downfield under a throw coming over his back as
+        fully square -- deep picks had a median squareness of 0.94, turned corners included."""
+        d = FS.Actor(slot='cb', side=FS.DEFENSE, x=0.0, y=0.0)
+        d.fx, d.fy = 1.0, 0.0                       # running downfield
+        spotAhead = (5.0, 0.0)                      # the ball comes down in front of him...
+        overHisBack = (-1.0, 0.0)                   # ...thrown from behind him
+        self.assertEqual(FS.squareToBall(d, spotAhead, overHisBack), 0.0)
+        d.fx, d.fy = -1.0, 0.0                      # a safety facing the quarterback
+        self.assertEqual(FS.squareToBall(d, (-5.0, 0.0), overHisBack), 1.0)
+
     def testTheTrailingDefenderIsClosestToABallThrownBehind(self):
         """⚠️ NOTHING IS WRITTEN FOR THIS. Owner's prediction -- *"a ball thrown behind a
         receiver on a crossing route might end up in the hands of the trailing defender"* --
