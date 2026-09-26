@@ -6043,7 +6043,9 @@ HANDOFF_ABORT_SECONDS = 1.0      # past the mesh with the ball still his, the QB
 # apart: 2.75 ypc shadowing the ball (`LastLine`), ~5.0 with gap fits, against a real ~4.3. The
 # shedding and scraping over the top that real backers do is the missing half; until it exists,
 # `LastLine` stays the run job.
-LB_GAP_FITS = False
+LB_GAP_FITS = True
+LB_SHED_ENABLED = True           # a backer works round his blocker on the ball side (FitGap)
+COUNTER_TACKLE_PULLS = False      # the counter trey: the backside tackle pulls and wraps too
 COUNTER_FULLBACK_FLOWS = False    # see offenseJob: measured, it cost the counter its lead blocker
 FIT_TACKLE_RANGE = 3.0           # yards: close enough that he stops holding his gap and goes for the ball
 FLOW_READ_SPEED = 1.0            # yd/s of backfield lateral motion that reads as flow
@@ -6279,19 +6281,25 @@ class FitGap(FillGap):
         takes.
         """
         self._fit(a, field)
-        if a.engagedWith is not None:
-            return FillGap.target(self, a, field, at)
         c = field.ballCarrier
         carrier = field.get(c) if c else None
         if carrier is None:
             return (field.los + 0.5, self.laneY)
         if self.desire(a, field) == 'gap':
-            return (max(field.los - 0.5, carrier.x), self.laneY)
-        p = interceptSpot(a, carrier)
-        if p is None:
-            lead = leadSeconds(a, field)
-            p = (carrier.x + carrier.vxs * lead, carrier.y + carrier.vys * lead)
-        return p
+            goal = (max(field.los - 0.5, carrier.x), self.laneY)
+        else:
+            goal = interceptSpot(a, carrier)
+            if goal is None:
+                lead = leadSeconds(a, field)
+                goal = (carrier.x + carrier.vxs * lead, carrier.y + carrier.vys * lead)
+        # ⚠️ HE GOES ROUND A BLOCKER ON THE BALL SIDE, AND THAT IS HOW HE SHEDS (2026-09-26). Aimed
+        # straight at his gap, an engaged backer pressed INTO the man standing in it for the rest of
+        # the play -- a block breaks only while the defender is working past his blocker
+        # (`pressingInto`), so he never even got the chance. Unengaged, the same bend is scraping
+        # over the top of a climbing lineman instead of running into him.
+        if not LB_SHED_ENABLED:
+            return FillGap.target(self, a, field, at) if a.engagedWith is not None else goal
+        return routeAround(a, field, at, goal, ('RunBlock', 'LeadBlock'), lane=carrier.y)
 
 
 @dataclass
@@ -7712,6 +7720,13 @@ def counterPuller(gap: str) -> str:
     return 'ol2' if GAPS.get(gap, 0.0) >= 0.0 else 'ol4'
 
 
+def counterPullers(gap: str) -> Tuple[str, ...]:
+    """Who pulls on a counter to `gap`: the backside guard, and the backside tackle if
+    `COUNTER_TACKLE_PULLS` (the counter trey)."""
+    right = GAPS.get(gap, 0.0) >= 0.0
+    return (('ol2', 'ol1') if right else ('ol4', 'ol5')) if COUNTER_TACKLE_PULLS else (counterPuller(gap),)
+
+
 def meshFor(los, qb, back, gap):
     """(mesh, stand): where the back takes the ball and where the quarterback gives it from.
 
@@ -8609,8 +8624,11 @@ def offenseJob(a, call, field):
             return HandOff(carrier=call.carrier, gap=call.gap, mesh=mesh, stand=stand,
                            meshSeconds=meshSecs)
         if a.slot in OFFENSE_LINE:
-            if counter and a.slot == counterPuller(call.gap):
-                # ⚠️ THE BACKSIDE GUARD PULLS to the play side to kick out whoever is there
+            if counter and a.slot in counterPullers(call.gap):
+                # ⚠️ THE BACKSIDE GUARD AND TACKLE PULL (counter trey): the guard kicks out, the
+                # tackle wraps up through the hole to the linebacker. With only the guard, the backers
+                # bit on the fake and were still free beside the back when he got to the line --
+                # `de` 177, `dl5` 148, `lb` 124 of 813 counters (2026-09-26).
                 return LeadBlock(gapY=GAPS.get(call.gap, 0.0), pull=True)
             run = RunBlock(gapY=GAPS.get(call.gap, 0.0), laneY=a.y,
                            scheme='gap' if counter else 'zone')

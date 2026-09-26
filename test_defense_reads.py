@@ -175,5 +175,31 @@ class ACounterShowsTheOtherWay(unittest.TestCase):
         self.assertIn(man, FS.DEFENSE_LINE, 'the backside tight end climbed instead of hinging')
 
 
+class ABackerFitsAndSheds(unittest.TestCase):
+    def testHisRunJobIsAGapFit(self):
+        f = _run('run')
+        job = f.get('dl5').objective.runJob
+        self.assertIsInstance(job, FS.FitGap)
+        self.assertAlmostEqual(job.laneY, FS.frontGapY(f.get('dl5').frontGap))
+
+    def testEngagedHeWorksRoundTheBlockerNotIntoHim(self):
+        """A block breaks only while he is working PAST his blocker (`pressingInto`); aimed straight
+        at a gap the blocker stands in, a backer never got the chance."""
+        f = _run('run')
+        lb, ol = f.get('dl5'), f.get('ol2')
+        job = FS.FitGap(laneY=lb.y, home=lb.frontGap)
+        lb.objective = job
+        ol.x, ol.y = lb.x - 1.0, lb.y                    # the blocker squarely between him and the line
+        lb.engagedWith, ol.engagedWith = ol.slot, lb.slot
+        f.get('rb').x, f.get('rb').y = f.los - 1.0, lb.y + 4.0
+        f.ballCarrier = 'rb'
+        at = lambda s: f.get(s).pos
+        tx, ty = job.target(lb, f, at)
+        away = ((tx - lb.x) * (ol.x - lb.x) + (ty - lb.y) * (ol.y - lb.y))
+        straight = (FS.GAPS['B-right'], None)
+        self.assertGreater(abs(ty - lb.y), 0.5, 'he aimed straight through the man on him')
+        self.assertGreater(ty - lb.y, 0.0, 'he went round on the wrong side of the ball')
+
+
 if __name__ == '__main__':
     unittest.main()
