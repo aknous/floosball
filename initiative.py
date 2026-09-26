@@ -774,8 +774,9 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                 # waiting on has his back turned. But an OUTLET who is out and open is a dump,
                 # not a throwaway; only with nobody there does it go out of bounds.
                 alt = _bestLookSoFar(st, concept, max(1, st.round))
-                _bar = concept.get('throwBar') or _windowHeTakes(st)
-                if (alt[0] is not None and alt[2] >= _bar and alt[0] is not hold[0]
+                _ok = (alt[0] is not None and (alt[2] >= (concept.get('throwBar') or _windowHeTakes(st)) if _byWindow(concept)
+                                               else _worthThrowing(st, alt[0], alt[2], False)))
+                if (_ok and alt[0] is not hold[0]
                         and alt[0]['slot'] in (concept.get('checkRelease') or ())):
                     st.target, st.openness, st.forced = alt[0], alt[1], False
                     return _resolveThrow(st, alt[0], alt[1], rng)
@@ -843,53 +844,87 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
         # whole rush off one number again. What it really needs is a rusher who has
         # ARRIVED to deny the throw, which the escape roll already models one layer
         # down; wiring the two together is the open item.
-        forced = st.pressuredNow or readCheckpoint >= _patience(concept)
-        # ⚠️ UNDER PRESSURE WITH NOBODY OPEN THERE ARE TWO ANSWERS, AND HE PICKS. Forcing it
-        # into coverage and giving up on the down are both real quarterbacking, and which
-        # one he does was decided here by a rule about the situation rather than by him.
-        # `Passer.desire` weighs his poise and his nerve; wanting 'away' is wanting to eat
-        # the down rather than throw it to somebody who is covered.
-        #
-        # ⚠️ AN OPEN MAN STILL GETS THE BALL. The want only arbitrates the pressured case
-        # where the read is NOT there -- a quarterback who throws one away with a receiver
-        # running free is not decisive, he is broken.
-        # ⚠️ THE BAR IS READ AGAINST WHAT HE SEES, AND THE CALLER USED TO TEST THE TRUTH.
-        # `_read`'s own docstring says testing the real openness here "would leave the error
-        # decorative -- he would still only ever throw to men who genuinely were open, which
-        # is the whole defect" -- and that is exactly what this did.
-        _bar = concept.get('throwBar') or _windowHeTakes(st)
-        _want = _passerWant(st)
-        if _want == 'away' and bestSeen < _bar:
-            # ⚠️ GETTING RID OF IT IS NOT THE SAME AS THROWING IT AWAY. A passer who has to
-            # unload it dumps it to whoever he has seen open -- the outlet above all -- and only
-            # throws it out of bounds when there is nobody. This tested only the man he happened
-            # to be on at that beat, so the throwaway came first on 155 of 160 of them (measured
-            # 2026-09-25, real rosters) with a released back sitting open underneath.
-            alt = _bestLookSoFar(st, concept, readCheckpoint)
-            if alt[0] is not None and alt[2] >= _bar:
-                best, bestOpen, bestSeen = alt
-        if _want == 'away' and bestSeen < _bar:
-            st.outcome, st.openness = 'throwaway', bestOpen
-            return _out(st)
-        # ⚠️ HE HAS JUST DECIDED TO LEAVE THE POCKET: nothing is thrown from it this beat, forced
-        # or not. The scramble takes it from here.
-        if _want == 'escape' and bestSeen < _bar:
-            continue
-        if bestSeen < _bar and forced:
-            best, bestOpen, bestSeen = _bestLookSoFar(st, concept, readCheckpoint)
-        if best is not None and (bestSeen >= _bar or forced):
-            # ⚠️ THE THROW IS NOT THE END OF THE PLAY. Ball flight is its own ticks,
-            # the defence reacts during them, and a catch hands off into pursuit.
-            release = _onTimeRelease(st, best)
-            if release is not None and release > st.now + 1e-9:
-                hold = (best, bestOpen, bestSeen < _bar, release)
+        if _byWindow(concept):
+            # ⚠️ THE WINDOW BAR -- the live rule while `THROW_BY_VALUE` is off, and always for a
+            # fixture that names its own bar, so the suites written against it still test it.
+            forced = st.pressuredNow or readCheckpoint >= _patience(concept)
+            # ⚠️ UNDER PRESSURE WITH NOBODY OPEN THERE ARE TWO ANSWERS, AND HE PICKS. Forcing it
+            # into coverage and giving up on the down are both real quarterbacking, and which
+            # one he does was decided here by a rule about the situation rather than by him.
+            # `Passer.desire` weighs his poise and his nerve; wanting 'away' is wanting to eat
+            # the down rather than throw it to somebody who is covered.
+            #
+            # ⚠️ AN OPEN MAN STILL GETS THE BALL. The want only arbitrates the pressured case
+            # where the read is NOT there -- a quarterback who throws one away with a receiver
+            # running free is not decisive, he is broken.
+            # ⚠️ THE BAR IS READ AGAINST WHAT HE SEES, AND THE CALLER USED TO TEST THE TRUTH.
+            # `_read`'s own docstring says testing the real openness here "would leave the error
+            # decorative -- he would still only ever throw to men who genuinely were open, which
+            # is the whole defect" -- and that is exactly what this did.
+            _bar = concept.get('throwBar') or _windowHeTakes(st)
+            _want = _passerWant(st)
+            if _want == 'away' and bestSeen < _bar:
+                # ⚠️ GETTING RID OF IT IS NOT THE SAME AS THROWING IT AWAY. A passer who has to
+                # unload it dumps it to whoever he has seen open -- the outlet above all -- and only
+                # throws it out of bounds when there is nobody. This tested only the man he happened
+                # to be on at that beat, so the throwaway came first on 155 of 160 of them (measured
+                # 2026-09-25, real rosters) with a released back sitting open underneath.
+                alt = _bestLookSoFar(st, concept, readCheckpoint)
+                if alt[0] is not None and alt[2] >= _bar:
+                    best, bestOpen, bestSeen = alt
+            if _want == 'away' and bestSeen < _bar:
+                st.outcome, st.openness = 'throwaway', bestOpen
+                return _out(st)
+            # ⚠️ HE HAS JUST DECIDED TO LEAVE THE POCKET: nothing is thrown from it this beat, forced
+            # or not. The scramble takes it from here.
+            if _want == 'escape' and bestSeen < _bar:
                 continue
-            st.target, st.openness = best, bestOpen
-            st.forced = bestSeen < _bar
-            return _resolveThrow(st, best, bestOpen, rng)
-        if readCheckpoint >= _patience(concept) + 1:
-            st.outcome, st.openness = 'throwaway', bestOpen
-            return _out(st)
+            if bestSeen < _bar and forced:
+                best, bestOpen, bestSeen = _bestLookSoFar(st, concept, readCheckpoint)
+            if best is not None and (bestSeen >= _bar or forced):
+                # ⚠️ THE THROW IS NOT THE END OF THE PLAY. Ball flight is its own ticks,
+                # the defence reacts during them, and a catch hands off into pursuit.
+                release = _onTimeRelease(st, best)
+                if release is not None and release > st.now + 1e-9:
+                    hold = (best, bestOpen, bestSeen < _bar, release)
+                    continue
+                st.target, st.openness = best, bestOpen
+                st.forced = bestSeen < _bar
+                return _resolveThrow(st, best, bestOpen, rng)
+            if readCheckpoint >= _patience(concept) + 1:
+                st.outcome, st.openness = 'throwaway', bestOpen
+                return _out(st)
+            continue
+        # ⚠️ THE THROW IS A VALUE DECISION (2026-09-25). The bar he used to compare a window
+        # against (`WINDOW_AT_NEUTRAL`) was a number swept until the throwaway rate looked
+        # right, against a read that turned out to be optimistic by 0.8 yards -- so correcting
+        # the read made every passer in the league hold the ball too long. A throw is now worth
+        # what it is worth (`_throwValue`): he takes the man in front of him if that beats an
+        # ordinary read while he still has reads and a clean pocket, and otherwise takes the
+        # best look he has had if it beats giving up the down.
+        holding = not st.pressuredNow and readCheckpoint < _patience(concept)
+        _want = _passerWant(st)
+        if best is not None and _worthThrowing(st, best, bestSeen, holding):
+            choice = (best, bestOpen, False)
+        else:
+            if _want == 'escape':
+                continue                     # he backs himself to leave the pocket
+            if holding and _want != 'away':
+                continue                     # another read is worth more than this one
+            alt = _bestLookSoFar(st, concept, readCheckpoint)
+            if alt[0] is None or not _worthThrowing(st, alt[0], alt[2], False):
+                if _want == 'stand':
+                    continue                 # a reckless passer stands in and takes it
+                st.outcome, st.openness = 'throwaway', bestOpen
+                return _out(st)
+            choice = (alt[0], alt[1], True)
+        rcv, op, wasForced = choice
+        release = _onTimeRelease(st, rcv)
+        if release is not None and release > st.now + 1e-9:
+            hold = (rcv, op, wasForced, release)
+            continue
+        st.target, st.openness, st.forced = rcv, op, wasForced
+        return _resolveThrow(st, rcv, op, rng)
     st.outcome = 'throwaway'
     return _out(st)
 
@@ -931,7 +966,7 @@ def _scrambleDecision(st, qb, passer, concept, rng):
     he is willing to, and a disciplined passer is willing for less time than a reckless one.
     Returns the play's result, or None to keep scrambling.
     """
-    best, bestOpen, bestSeen = None, -1.0, -1e9
+    best, bestOpen, bestSeen, bestScore = None, -1.0, -1e9, -1e9
     for r in st.receivers:
         if not _throwableOnTheRun(st, qb, r['slot']):
             continue
@@ -939,10 +974,16 @@ def _scrambleDecision(st, qb, passer, concept, rng):
         if o is None:
             continue
         seen = _seenOpenness(st, o)
-        if seen > bestSeen:
-            best, bestOpen, bestSeen = r, o, seen
-    bar = concept.get('throwBar') or _windowHeTakes(st)
-    if best is not None and bestSeen >= bar:
+        score = seen if _byWindow(concept) else _throwValue(st, r, seen)
+        if best is None or score > bestScore:
+            best, bestOpen, bestSeen, bestScore = r, o, seen, score
+    # ⚠️ ON THE MOVE, THROWING BEATS EXTENDING ONLY IF IT BEATS AN ORDINARY LOOK -- the same value
+    # decision as the pocket. A fixture with its own bar keeps the window rule.
+    if _byWindow(concept):
+        clears = best is not None and bestSeen >= (concept.get('throwBar') or _windowHeTakes(st))
+    else:
+        clears = best is not None and bestScore >= THROW_HOLD_VALUE
+    if clears:
         st.target, st.openness, st.forced = best, bestOpen, False
         st.pressuredNow = True             # he is throwing on the run
         return _resolveThrow(st, best, bestOpen, rng)
@@ -952,6 +993,11 @@ def _scrambleDecision(st, qb, passer, concept, rng):
     patience = (_fs.SCRAMBLE_PATIENCE_MIN
                 + (_fs.SCRAMBLE_PATIENCE_MAX - _fs.SCRAMBLE_PATIENCE_MIN) * (1.0 - disc))
     if st.now - passer.scrambleAt >= patience:
+        # out of patience: the best man if he beats giving up the down, otherwise out of bounds
+        if (best is not None and not _byWindow(concept) and bestScore >= 0.0):
+            st.target, st.openness, st.forced = best, bestOpen, True
+            st.pressuredNow = True
+            return _resolveThrow(st, best, bestOpen, rng)
         st.outcome, st.openness = 'throwaway', bestOpen
         return _out(st)
     return None
@@ -1238,6 +1284,42 @@ def _seenOpenness(state, actual):
 # league-average passer gives up on the down about as often as one really does. ⚠️ It does NOT
 # control sacks: those sat at .002-.009 across the WHOLE sweep because the pass rush is the
 # collapsed one from §11-§12 of the handoff, and no read setting can put them back.
+# ⚠️ THE THROW IS A VALUE DECISION NOW (`_throwValue`, 2026-09-25) and these are its bins: the
+# window he reads (openness) crossed with the depth of the catch point. See `pass_value_check.py`.
+# ⚠️ OFF, AND WHY (2026-09-26). Built and measured: with the table regenerated on the corrected
+# coverage physics, a passer maximising YARDS throws deep on nearly every snap (air yards 12.9,
+# aimed completion 44.8%, the checkdown never thrown) -- correctly, because a yard is all he can
+# see. Football prices a throw by expected points at a down and distance, where a sure five yards
+# on 3rd and 4 beats a 30% shot at thirty; the engine carries no down yet, so the value it needs
+# does not exist. Turn this on once the play knows its down and distance and `_throwValue` reads
+# expected points instead of yards; until then the window bar decides.
+THROW_BY_VALUE = False
+THROW_WINDOW_EDGES = (0.0, 10.0, 20.0, 30.0, 40.0, 55.0, 75.0, 97.0)
+THROW_DEPTH_BANDS = (('short', -99.0, 6.0), ('mid', 6.0, 15.0), ('deep', 15.0, 999.0))
+# What a throw produces in THIS engine, by the window he reads and the depth of the catch point:
+# (completion rate, interception rate, yards gained when complete) per `THROW_WINDOW_EDGES` bin,
+# per `THROW_DEPTH_BANDS` band. ⚠️ MEASURED, NOT CHOSEN: `pass_value_check.py` over 6,000 real-
+# roster dropbacks under the plain window bar (2026-09-26, after the cushion and squareness
+# fixes; cells under 30 throws take the cell below them). It is the passer
+# knowing the game he plays in -- regenerate it when the catch, coverage or read physics moves.
+THROW_OUTCOMES = {
+    'short': ((0.489, 0.062, 6.0), (0.555, 0.076, 7.4), (0.618, 0.018, 8.0), (0.724, 0.021, 8.2), (0.783, 0.008, 8.1), (0.783, 0.006, 8.2), (0.719, 0.0, 10.5)),
+    'mid': ((0.36, 0.062, 14.7), (0.464, 0.077, 12.6), (0.546, 0.031, 11.3), (0.615, 0.015, 18.1), (0.649, 0.013, 9.1), (0.7, 0.033, 8.7), (0.7, 0.033, 8.7)),
+    'deep': ((0.325, 0.062, 27.4), (0.489, 0.026, 31.1), (0.643, 0.016, 38.3), (0.716, 0.007, 39.9), (0.716, 0.0, 47.5), (0.716, 0.0, 47.5), (0.716, 0.0, 47.5)),
+}
+# ⚠️ WHAT AN INTERCEPTION COSTS, IN YARDS, OVER THE INCOMPLETION HE WOULD OTHERWISE HAVE THROWN. An
+# expected-points model prices a pick about 3.5 points worse than an incompletion, and a yard of
+# field position at about 0.075 points (Burke): 3.5 / 0.075 = ~47 yards. From football, not from
+# this engine's interception rate -- it is the price, not a dial.
+TURNOVER_YARDS = 47.0
+# ⚠️ WHAT HOLDING FOR THE NEXT READ IS WORTH: the value of an ordinary read, every read a passer
+# makes whether he throws or not, measured alongside `THROW_OUTCOMES` (mean 6.4 yards over 10,346
+# reads). He takes a better-than-ordinary look while he can afford to wait and passes on a worse one.
+THROW_HOLD_VALUE = 6.4
+# ⚠️ WHAT A WINDOW USUALLY IS, so he can discount what he sees by how far he trusts his eyes. The
+# true window at a read, measured with `THROW_OUTCOMES`: mean 16.1, spread 14.3 (openness units).
+THROW_WINDOW_PRIOR = (16.1, 14.3)
+
 WINDOW_AT_NEUTRAL = 34.0          # openness a league-average passer calls throwable
 WINDOW_DISCIPLINE_SWING = 8.0     # ...and how much his discipline moves it
 
@@ -1272,11 +1354,35 @@ def _fieldOpenness(state, slot):
         # ⚠️ THE WINDOW WHERE THE BALL WILL ACTUALLY ARRIVE, which on a timing route is after he
         # turns -- the passer holds it until then, and every defender gets that time to close.
         catch, secs, _flight = _timedCatch(fld, r, qb, slot)
-    gaps = [_closestBy(d, catch, secs) for d in fld.side(_fs.DEFENSE)]
+    gaps = [_closestBy(d, catch, secs, field=fld) for d in fld.side(_fs.DEFENSE)]
     return _cov.opennessFrom(min(gaps)) if gaps else _cov.OPENNESS_MAX   # nobody at all: wide open
 
 
-def _closestBy(d, spot, secs: float, dt: float = 0.05) -> float:
+def _manGoal(d, field, react: float):
+    """Where a man-coverage defender is heading while he has not yet seen the throw: his man.
+
+    ⚠️ HE IS NOT RUNNING A STRAIGHT LINE, HE IS FOLLOWING A RECEIVER. The copy used to carry on at
+    its current velocity for the reaction window, so a corner trailing a receiver toward the very
+    spot the ball is going drifted AWAY from it in the passer's picture. Measured 2026-09-25 on
+    on-target throws: the defender who actually got to the ball finished a median 0.83 yards
+    nearer than projected (p90 2.5 yards) -- corners 0.88, the end 1.04, safeties about zero --
+    so every read was optimistic about exactly the man most likely to make the play. The passer
+    knows the man is covering, and knows the route (`RunRoute.project`), so he projects the one
+    by the other: the same rule the receiver's own projection already follows.
+    """
+    job = _fs.liveObjective(d)
+    if field is None or not isinstance(job, _fs.CoverMan) or not job.mark:
+        return None
+    m = field.get(job.mark)
+    if m is None:
+        return None
+    mj = _fs.liveObjective(m)
+    if isinstance(mj, _fs.RunRoute) and not mj.drilling:
+        return mj.project(m, field, react)
+    return (m.x + m.vxs * react, m.y + m.vys * react)
+
+
+def _closestBy(d, spot, secs: float, dt: float = 0.05, field=None) -> float:
     """How near this defender can be to `spot` after `secs`, as the passer judges it.
 
     ⚠️ HE HAS A BODY. The first version let every defender sprint straight at the catch point at
@@ -1292,6 +1398,9 @@ def _closestBy(d, spot, secs: float, dt: float = 0.05) -> float:
     heading = (ghost.x + ghost.vxs * 10.0, ghost.y + ghost.vys * 10.0)
     t = 0.0
     react = float(getattr(d, 'reaction', 0.0))
+    man = _manGoal(d, field, min(react, secs))
+    if man is not None:
+        heading = man
     while t < secs - 1e-9:
         h = min(dt, secs - t)
         goal = heading if t < react else spot
@@ -1312,6 +1421,60 @@ def _windowHeTakes(state):
     qb = getattr(state, 'qb', None) or {}
     disc = max(0.0, min(1.0, (float(qb.get('discipline', 80.0)) - 60.0) / 40.0))
     return WINDOW_AT_NEUTRAL + WINDOW_DISCIPLINE_SWING * (disc - 0.5) * 2.0
+
+
+def _byWindow(concept) -> bool:
+    """Is this throw decided by the window bar rather than by what the throw is worth."""
+    return (not THROW_BY_VALUE) or ('throwBar' in concept)
+
+
+def _catchAir(state, slot) -> float:
+    """Air yards to where the ball would meet this man, as the passer times it."""
+    fld = state.field
+    r, qb = fld.get(slot), fld.get('qb')
+    if r is None or qb is None:
+        return 0.0
+    catch, _secs, _flight = _timedCatch(fld, r, qb, slot)
+    return catch[0] - fld.los
+
+
+def _throwValue(state, rec, seen: float) -> float:
+    """What he believes a throw to this man is worth, in yards over throwing it away.
+
+    Completion times gain, less interception times what a turnover costs -- read off
+    `THROW_OUTCOMES` at the window he SEES, so his vision still decides what he believes. ⚠️ HIS
+    DISCIPLINE IS THE PRICE HE PUTS ON THE TURNOVER: a reckless passer counts a pick at as little as
+    half its cost (`recklessOf`, the same want that decides standing in against throwing it away),
+    which is what a gunslinger is -- he sees the same window and likes it more.
+    """
+    air = _catchAir(state, rec['slot'])
+    band = next((b for b in THROW_DEPTH_BANDS if b[1] <= air < b[2]), THROW_DEPTH_BANDS[-1])[0]
+    edges = THROW_WINDOW_EDGES
+    # ⚠️ HE BELIEVES WHAT HE SAW ONLY AS FAR AS HIS EYES DESERVE. Reading the table at the window he
+    # SEES treats a noisy look as the truth, and choosing among several such looks then finds
+    # whichever he happened to overrate -- the winner's curse `frontOfficeBrain._deWinnersCurse`
+    # already corrects for scouting. Measured the first time this ran: picks 6.9% -> 11.8% of aimed
+    # throws. Standard shrink to the prior, with his own read error (`_seenOpenness`) as the noise,
+    # so a sharp reader keeps nearly all of it and a poor one leans on what windows usually are.
+    mu, sdTrue = THROW_WINDOW_PRIOR
+    v = float(state.qb.get('vision', state.qb.get('instinct', 78)))
+    noise = READ_BLINDNESS * (1.0 - max(0.0, min(1.0, (v - 60.0) / 40.0)))
+    trust = sdTrue * sdTrue / (sdTrue * sdTrue + noise * noise)
+    believed = mu + trust * (float(seen) - mu)
+    o = max(edges[0], min(edges[-1] - 1e-6, believed))
+    i = next(j for j in range(len(edges) - 1) if edges[j] <= o < edges[j + 1])
+    pC, pI, gain = THROW_OUTCOMES[band][i]
+    qb = state.field.get('qb')
+    cost = TURNOVER_YARDS * (1.0 - 0.5 * (_fs.recklessOf(qb) if qb is not None else 0.5))
+    return pC * gain - pI * cost
+
+
+def _worthThrowing(state, rec, seen: float, holding: bool) -> bool:
+    """Does this throw beat what else he could do: another read while he can wait, a throwaway
+    when he cannot."""
+    if seen is None or seen <= -1e8:
+        return False
+    return _throwValue(state, rec, seen) >= (THROW_HOLD_VALUE if holding else 0.0)
 
 
 def _patience(concept) -> int:
@@ -1360,7 +1523,7 @@ def _bestLookSoFar(state, concept, readCheckpoint):
         return None, -1.0, -1e9
     upTo = min(max(0, readCheckpoint - 1), len(chain) - 1)
     looks = getattr(state, 'looks', None) or {}
-    best = (None, -1.0, -1e9)
+    best, bestScore = (None, -1.0, -1e9), -1e9
     outlets = set(concept.get('checkRelease') or ())
     for i, r in enumerate(chain):
         seen = looks.get(r['slot'])
@@ -1377,8 +1540,11 @@ def _bestLookSoFar(state, concept, readCheckpoint):
         o = _fieldOpenness(state, r['slot'])
         if o is None:
             continue
-        if seen > best[2]:
-            best = (r, o, seen)
+        # ⚠️ RANKED BY WHAT THE THROW IS WORTH, not by the window alone: a deep man in a tight
+        # window can beat a checkdown in a wide one. A fixture with its own bar keeps the window.
+        score = seen if _byWindow(concept) else _throwValue(state, r, seen)
+        if best[0] is None or score > bestScore:
+            best, bestScore = (r, o, seen), score
     return best
 
 
