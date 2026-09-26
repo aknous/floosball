@@ -1071,6 +1071,10 @@ def _onTimeRelease(state, receiver):
     return fld.clock + arrive - flight
 
 
+LEAD_SOLVE_PASSES = 8             # a runaway guard; it settles in three or four
+LEAD_SOLVE_YARDS = 0.1            # the catch point has stopped moving
+
+
 def _timedCatch(fld, r, qb, slot):
     """(catch point, seconds until the ball arrives, seconds of flight) for a throw to `r`.
 
@@ -1085,15 +1089,37 @@ def _timedCatch(fld, r, qb, slot):
         wait = max(0.0, job.readyAt(r, fld) - fld.clock)
         arrive, flight = wait, 0.0
         catch = _projectedCatch(fld, r, wait)
-        for _ in range(2):
-            flight = _fs.chooseFlight(qb, frm, catch, r, field=fld, skip=('qb', slot))
+        for _ in range(LEAD_SOLVE_PASSES):
+            flight = _fs.chooseFlight(qb, frm, catch, None, field=fld, skip=('qb', slot))
             arrive = max(flight, wait)
-            catch = _projectedCatch(fld, r, arrive)
+            nxt = _projectedCatch(fld, r, arrive)
+            done = _math.hypot(nxt[0] - catch[0], nxt[1] - catch[1]) < LEAD_SOLVE_YARDS
+            catch = nxt
+            if done:
+                break
         return catch, arrive, flight
+    # ⚠️ SOLVED TO AGREEMENT, NOT FOR TWO PASSES (2026-09-26). A longer lead needs a longer flight
+    # which needs a longer lead; the fixed point closes by the receiver's speed over the ball's
+    # (~0.35) per pass, so two passes left a 20-yard go led ~1.3 yards short -- and once receivers
+    # ran their routes at full speed, the man braked from 8.6 to 1.1 yd/s to wait for the ball
+    # and the coverage caught him. Iterated until the catch point stops moving.
+    # ⚠️ AND THE FLIGHT IS THE FASTEST BALL HE CAN GET THERE, NOT "HOWEVER LONG THE MAN NEEDS".
+    # `chooseFlight` with a receiver takes the longer of the two -- but the aiming point is
+    # itself where the man will BE after that flight, so for a receiver running a line every
+    # flight time is self-consistent (longer flight, further lead, longer need) and the solve
+    # drifted up to the maximum hang: a 15-yard lead thrown with 3.0s of air, the coverage given
+    # three seconds to close and the receiver braking under it. Leading a runner is the intercept
+    # problem -- the earliest ball that clears the traffic -- which is `chooseFlight` with no
+    # receiver. "How long he needs" belongs only to a FIXED spot, which is the timing branch above.
     catch, secs = (r.x, r.y), 0.0
-    for _ in range(2):          # the lead and the flight are one question; solve them together
-        secs = _fs.chooseFlight(qb, frm, catch, r, field=fld, skip=('qb', slot))
-        catch = _projectedCatch(fld, r, secs)
+    for _ in range(LEAD_SOLVE_PASSES):
+        secs = _fs.chooseFlight(qb, frm, catch, None, field=fld, skip=('qb', slot))
+        nxt = _projectedCatch(fld, r, secs)
+        done = _math.hypot(nxt[0] - catch[0], nxt[1] - catch[1]) < LEAD_SOLVE_YARDS
+        catch = nxt
+        if done:
+            break
+    secs = _fs.chooseFlight(qb, frm, catch, None, field=fld, skip=('qb', slot))
     return catch, secs, secs
 
 
@@ -1696,18 +1722,30 @@ def _resolveThrow(state, receiver, openness, rng):
         # refinement pass closes it: re-lead him for the flight actually chosen.
         passer = fld.get('qb')
         frm = (passer.x, passer.y) if passer is not None else (fld.los, 0.0)
-        for _ in range(2):
+        # a timing ball may not arrive before he turns to it (`RunRoute.readyAt`)
+        _job = _fs.liveObjective(rcv)
+        timingWait = (max(0.0, _job.readyAt(rcv, fld) - fld.clock)
+                      if isinstance(_job, _fs.RunRoute) and _job.isTiming() else None)
+        for _ in range(LEAD_SOLVE_PASSES):
             # ⚠️ HE THROWS OVER THE TRAFFIC, AND THAT INCLUDES HIS OWN LINE. The field and the
             # men to ignore go in, so the arc is decided by what is actually standing in the
             # lane rather than by a per-yard constant. `qb` and the target are skipped: he is
             # not throwing over himself, and the receiver is who the ball is FOR.
-            secs = _fs.chooseFlight(passer, frm, (aimX, aimY), rcv,
+            # ⚠️ The earliest ball that clears it (no receiver: see `_timedCatch`), solved until
+            # the lead and the flight agree rather than for two passes.
+            secs = _fs.chooseFlight(passer, frm, (aimX, aimY), None,
                                     field=fld, skip=('qb', receiver['slot']))
+            if timingWait is not None:
+                secs = max(secs, timingWait)
             reLead = _projectedCatch(fld, rcv, secs)
             if reLead is None:
                 break
             rx, ry = reLead
-            aimX, aimY = rcv.x + (rx - rcv.x) * pull, rcv.y + (ry - rcv.y) * pull
+            nx, ny = rcv.x + (rx - rcv.x) * pull, rcv.y + (ry - rcv.y) * pull
+            settled = _math.hypot(nx - aimX, ny - aimY) < LEAD_SOLVE_YARDS
+            aimX, aimY = nx, ny
+            if settled:
+                break
     fld.throw('qb', receiver['slot'],
               (aimX + miss * _math.cos(ang), aimY + miss * _math.sin(ang)), secs, z=ballZ)
     state.flight = secs

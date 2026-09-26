@@ -297,6 +297,26 @@ TRACKED_IN_FLIGHT = ('post', 'corner', 'seam', 'go', 'wheel', 'postCorner')
 for _name in TRACKED_IN_FLIGHT:
     ROUTE_TREE[_name]['eyes'] = 'flight'
 
+# ⚠️ WHERE A ROUTE GOES AFTER THE BREAK, AND THAT IT KEEPS GOING (2026-09-26). The break used to
+# aim at a point four yards to the side and a capped few yards deeper, and the aiming point after
+# it crept on at 11-55% of the receiver's own speed -- so on a post, a dig, an out or a go he
+# arrived and jogged. Measured with the ball in the air: a post moved at 2.7 yd/s, a dig 3.3, a
+# corner 5.2, a go 5.4, against defenders at 3.0-5.5 -- the receiver was caught from behind by
+# the coverage he had just beaten. `after` is the direction he runs once he has broken, as
+# (across, downfield); he runs it at his own speed, and how deep the ball is caught is decided by
+# when it is thrown, not by him slowing down. Across is toward the middle for 'in'/'across'
+# breaks and toward the sideline for 'out'. `settle` routes sit down in a window instead.
+_AFTER = {
+    'flat': (1.0, 0.15), 'whip': (1.0, 0.0), 'shallowCross': (1.0, 0.1), 'slant': (1.0, 1.0),
+    'quickOut': (1.0, 0.0), 'drag': (1.0, 0.0), 'squareOut': (1.0, 0.0), 'dig': (1.0, 0.0),
+    'corner': (0.8, 1.0), 'post': (0.6, 1.0), 'seam': (0.0, 1.0), 'go': (0.0, 1.0),
+    'wheel': (0.3, 1.0), 'postCorner': (0.8, 1.0),
+}
+for _name, _vec in _AFTER.items():
+    ROUTE_TREE[_name]['after'] = _vec
+for _name in ('stick', 'checkdown'):
+    ROUTE_TREE[_name]['settle'] = True
+
 ROUTES_BY_TIER = {}
 for _name, _spec in ROUTE_TREE.items():
     ROUTES_BY_TIER.setdefault(_spec['tier'], []).append(_name)

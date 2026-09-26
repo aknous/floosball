@@ -700,9 +700,9 @@ class RunRoute(Objective):
         if self.stemY is None:
             self.stemY = a.y
         now = field.clock
-        return self.aim(a.x, a.speed, field.los, now)
+        return self.aim(a.x, a.speed, field.los, now, bounds=sidelines(field))
 
-    def aim(self, x: float, speed: float, los: float, now: float):
+    def aim(self, x: float, speed: float, los: float, now: float, bounds=None):
         """Where the route wants him at play-clock `now`, given how deep he has got.
 
         ⚠️ PURE GEOMETRY OF THE ROUTE, SHARED. `target` asks it for the receiver running the
@@ -740,6 +740,18 @@ class RunRoute(Objective):
             self.brokeOn = now
         inside = -1.0 if self.stemY > 0 else 1.0
         brk = spec.get('break')
+        after = spec.get('after')
+        if after is not None and not spec.get('settle'):
+            # ⚠️ PAST THE BREAK HE RUNS THE ROUTE AT HIS OWN SPEED (routes._AFTER): the aiming
+            # point sits far down the route's direction, so nothing but his legs sets his pace.
+            across, down = after
+            side = -inside if brk == 'out' else inside
+            n = max(1e-6, (across * across + down * down) ** 0.5)
+            tx = los + depth + ROUTE_RUN_ON_YARDS * down / n
+            ty = self.stemY + ROUTE_RUN_ON_YARDS * side * across / n
+            if bounds is not None:
+                ty = max(bounds[0] + ROUTE_SIDELINE_ROOM, min(bounds[1] - ROUTE_SIDELINE_ROOM, ty))
+            return (tx, ty)
         lateral = {'out': -inside, 'in': inside, 'across': inside * 1.4,
                    'back': -inside * ROUTE_BACK_LATERAL, 'straight': 0.0}.get(brk, 0.0)
         breakY = self.stemY + lateral * self.breakYards
@@ -829,7 +841,7 @@ class RunRoute(Objective):
             if untilBreak and route.brokeOn is not None:
                 break
             if t + 1e-9 >= nextLook:
-                aimAt = route.aim(ghost.x, ghost.speed, field.los, now + t)
+                aimAt = route.aim(ghost.x, ghost.speed, field.los, now + t, bounds=sidelines(field))
                 nextLook += cadence
             h = min(dt, seconds - t)
             ghost.moveToward(aimAt, fraction=h / _field.ROUND_SECONDS)
@@ -3465,6 +3477,8 @@ ROUTE_BACK_RATE = 0.55           # how quickly he covers that ground once he has
 # keeps climbing, and both used to. Scaled by depth rather than fixed, so it means the same
 # thing to a screen and to a comeback.
 ROUTE_CARRY_SHARE = 0.45
+ROUTE_RUN_ON_YARDS = 40.0       # how far down a running route's direction he aims -- far enough never to arrive
+ROUTE_SIDELINE_ROOM = 1.5       # and he stays this far inside the sideline
 ROUTE_BACK_LATERAL = 0.40        # and he works back toward the boundary, not straight down it
 # ⚠️ RAW DISTANCE IS THE WRONG METRIC FOR COVERAGE, AND IT DISTORTED EVERY REACTION
 # MEASUREMENT IN THIS BUILD. A corner sitting at exactly `MAN_CUSHION_YARDS` is covering
