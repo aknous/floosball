@@ -6034,6 +6034,8 @@ MESH_SECONDS = 0.75              # play clock at which the back reaches the mesh
 HANDOFF_REACH = 1.0              # yards: close enough to put the ball in his gut
 HANDOFF_SIDE = 0.7               # the QB stands this far off the back's path, away from the hole
 HANDOFF_ABORT_SECONDS = 1.0      # past the mesh with the ball still his, the QB keeps it and runs
+PULL_DEPTH = 1.5                 # a pulling lineman runs this far behind the line, clear of his own men's heels
+PULL_TURN_WIDTH = 1.0            # ...until he is this close to the hole, then turns up
 HANDOFF_FAKE_DEPTH = 5.0         # after the exchange he carries out the fake, retreating to here
 # ⚠️ RE-DERIVED AT THREE SLICES. The multiplier is not "how gathered is he" but "how gathered
 # given how fast he can get going again", and finer sampling costs him ground while
@@ -6229,6 +6231,9 @@ class RunBlock(Objective):
     # mapping already names his man (`_MARK_BY_DEFENDER`: the end covers the tight end), the
     # same way each receiver stalks his corner (`BASE_STALK`).
     man: Optional[str] = None
+    # ⚠️ 'gap' IS A DOWN-BLOCKING SCHEME (the counter): the line blocks toward the BACKSIDE so the
+    # man over a pulling guard is somebody's. 'zone' is the default and blocks the play-side area.
+    scheme: str = 'zone'
 
     def intent(self, a, field) -> str:
         if a.engagedWith:
@@ -6784,8 +6789,16 @@ class LeadBlock(Objective):
     # and a corner NEVER. `stalk` pins him to his own man, which is the same WR-CB pairing the
     # coverage map already uses.
     stalk: Optional[str] = None
+    # ⚠️ A PULLING LINEMAN RUNS FLAT BEHIND THE LINE FIRST (2026-09-26, the counter). Sent straight
+    # at the hole like a back, a guard pulling across went FORWARD into the defense from where he
+    # stood and stalled a yard and a half past the line. He opens, runs behind his own line's
+    # heels to the hole, and only then turns up and leads.
+    pull: bool = False
+    pulled: bool = False
 
     def intent(self, a, field) -> str:
+        if self.pull and not self.pulled and not a.engagedWith:
+            return 'pull'
         return 'seal' if a.engagedWith else ('stalk' if self.stalk else 'lead')
 
     def desire(self, a, pic) -> str:
@@ -6809,6 +6822,10 @@ class LeadBlock(Objective):
         # the linebacker aligns at y=+2.0 whichever way the play goes and was the only candidate
         # inside the corridor. A lead blocker is not solving an assignment problem; he is running
         # in front of the ball, and the man he blocks is whoever turns up there.
+        if self.pull and not self.pulled and not a.engagedWith:
+            if abs(a.y - self.gapY) > PULL_TURN_WIDTH:
+                return (field.los - PULL_DEPTH, self.gapY)
+            self.pulled = True
         carrier = field.get(field.ballCarrier) if field.ballCarrier else None
         if self.stalk:
             d = field.get(self.stalk)
@@ -7592,6 +7609,17 @@ def scrambleAt(field) -> Optional[float]:
     qb = real.get('qb') if hasattr(real, 'get') else None
     job = liveObjective(qb) if qb is not None else None
     return job.scrambleAt if isinstance(job, Passer) and job.scrambling else None
+
+
+def mirrorGap(gap: str) -> str:
+    """The same gap on the other side of the ball."""
+    name, side = gap.split('-')
+    return f"{name}-{'left' if side == 'right' else 'right'}"
+
+
+def counterPuller(gap: str) -> str:
+    """The guard on the BACKSIDE of a counter to `gap` -- the one who pulls across."""
+    return 'ol2' if GAPS.get(gap, 0.0) >= 0.0 else 'ol4'
 
 
 def meshFor(los, qb, back, gap):
@@ -8457,8 +8485,13 @@ def offenseJob(a, call, field):
         mesh = stand = None
         draw = call.concept == 'draw'
         meshSecs = MESH_SECONDS
+        counter = call.concept == 'counter'
         if back is not None and qb is not None:
-            mesh, stand = meshFor(field.los, qb.pos, back.pos, call.gap)
+            # ⚠️ A COUNTER MESHES ON THE WRONG SIDE (owner, 2026-09-26, misdirection): the back's
+            # first steps and the exchange go toward the mirror of his hole, so the backfield SHOWS
+            # the other way, and he cuts back to the real gap once he has it.
+            mesh, stand = meshFor(field.los, qb.pos, back.pos,
+                                  mirrorGap(call.gap) if counter else call.gap)
             if draw:
                 # the exchange happens where a pass drop would have taken him, and as late
                 depth = max(float(call.dropDepth), field.los - qb.x)
@@ -8474,7 +8507,11 @@ def offenseJob(a, call, field):
             return HandOff(carrier=call.carrier, gap=call.gap, mesh=mesh, stand=stand,
                            meshSeconds=meshSecs)
         if a.slot in OFFENSE_LINE:
-            run = RunBlock(gapY=GAPS.get(call.gap, 0.0), laneY=a.y)
+            if counter and a.slot == counterPuller(call.gap):
+                # ⚠️ THE BACKSIDE GUARD PULLS to the play side to kick out whoever is there
+                return LeadBlock(gapY=GAPS.get(call.gap, 0.0), pull=True)
+            run = RunBlock(gapY=GAPS.get(call.gap, 0.0), laneY=a.y,
+                           scheme='gap' if counter else 'zone')
             return DrawBlock(first=PassBlock(), then=run, carrier=call.carrier) if draw else run
         # ⚠️ A BLOCKER ON THE BALL BLOCKS FROM WHERE HE STANDS (owner, 2026-09-24, from the viewer:
         # *"it looks like the TE is always assigned to lead block, even when they are lined up on
@@ -8915,7 +8952,8 @@ class FieldState:
         # ⚠️ RUNS ONLY. A slant is a bet about where the ball is going on the ground; there is
         # no run to slant at on a dropback, and the pass path leaves `shift` at its default.
         reader = self.get('lb')
-        toward = GAPS.get(gap, 0.0) > 0.0
+        # ⚠️ HE READS THE BACKFIELD'S FLOW, WHICH IS WHAT A COUNTER LIES ABOUT (2026-09-26)
+        toward = GAPS.get(mirrorGap(gap) if concept == 'counter' else gap, 0.0) > 0.0
         shift = frontShiftRead(self.rng, getattr(reader, 'instinct', NEUTRAL_RATING)
                                if reader is not None else NEUTRAL_RATING, toward)
         self.callPlay(offense=OffenseCall(kind='run', concept=concept, gap=gap, carrier=carrier,
@@ -8943,7 +8981,8 @@ class FieldState:
         linebacker who is nobody else's man (the end and the backer over the H-back belong to the
         tight end and the H-back). Any other front keeps the area pairing.
         """
-        line = sorted((a for a in self.side(OFFENSE) if a.slot in OFFENSE_LINE), key=lambda a: a.y)
+        line = sorted((a for a in self.side(OFFENSE) if a.slot in OFFENSE_LINE
+                       and isinstance(liveObjective(a), RunBlock)), key=lambda a: a.y)
         taken = set(INLINE_MAN.values())
         # ⚠️ BY ALIGNMENT, NOT BY JOB (2026-09-26): the line identifies the front before the snap
         # from where men STAND. Reading their jobs worked while the defense was told the play; once
@@ -9740,7 +9779,9 @@ class FieldState:
         side, where a press can only push them INTO the hole.
         """
         sgn = 1.0 if playSide >= 0.0 else -1.0
-        line = sorted((a for a in self.actors.values() if a.slot in OFFENSE_LINE),
+        # a lineman who is pulling is not in the area scheme -- he is on his way somewhere else
+        line = sorted((a for a in self.actors.values() if a.slot in OFFENSE_LINE
+                       and isinstance(liveObjective(a), RunBlock)),
                       key=lambda a: -sgn * a.y)
         taken = {a.engagedWith for a in line if a.engagedWith}
         spare = []
@@ -9898,8 +9939,23 @@ class FieldState:
         if playSide is not None:
             # ⚠️ AN UNCOVERED ZONE LINEMAN CLIMBS; he does not park on a double team. The spare list
             # stays empty on a run, so `RunBlock.target` sends him to the second level.
-            self._zoneAreas(rushers, playSide)
-            blockers = []
+            # ⚠️ A GAP SCHEME BLOCKS DOWN (2026-09-26, the counter). Zone areas give each lineman
+            # the man on his PLAY side; with a guard pulling, the man over him was nobody's and ran
+            # the play down from behind -- measured, backside linemen made 196 counter tackles
+            # against 91 for the same play run as an inside zone, and 32% were stuffed.
+            downBlock = any(getattr(liveObjective(b), 'scheme', 'zone') == 'gap' for b in blockers)
+            if downBlock:
+                # ⚠️ IN ORDER ACROSS THE LINE, so every man takes the next one along and the man
+                # over a pulling guard is his neighbour's; a defender left over is at the far
+                # BACKSIDE, which is the end a counter leaves on purpose (the fake holds him).
+                blockers = sorted((b for b in blockers if isinstance(liveObjective(b), RunBlock)),
+                                  key=lambda b: b.y)
+                extra = max(0, len(rushers) - len(blockers))
+                if extra:
+                    rushers = rushers[extra:] if playSide >= 0.0 else rushers[:len(rushers) - extra]
+            else:
+                self._zoneAreas(rushers, playSide)
+                blockers = []
         if playSide is not None and len(blockers) > len(rushers):
             used = (blockers[len(blockers) - len(rushers):] if playSide >= 0.0
                     else blockers[:len(rushers)])

@@ -131,5 +131,39 @@ class ADrawIsAPassUntilTheHandoff(unittest.TestCase):
         self.assertEqual(FS.playTell(f.get('dl5'), f), 'pass')
 
 
+class ACounterShowsTheOtherWay(unittest.TestCase):
+    def _counter(self, gap='C-right'):
+        f = FS.FieldState(25.0).align()
+        f.assignRunObjectives(gap=gap, concept='counter', expects='run',
+                              coverage=dict(COVER), rush=FS.DEFENSE_LINE[:4])
+        return f
+
+    def testTheBacksFirstStepsGoTheWrongWay(self):
+        f = self._counter('C-right')
+        rb = f.get('rb')
+        y0 = rb.y
+        for _ in range(10):
+            f.step()
+        self.assertLess(rb.y, y0, 'the back never showed the other side')
+
+    def testTheBacksideGuardPullsBehindTheLine(self):
+        f = self._counter('C-right')
+        g = f.get(FS.counterPuller('C-right'))
+        self.assertIsInstance(g.objective, FS.LeadBlock)
+        self.assertTrue(g.objective.pull)
+        deepest = 0.0
+        for _ in range(20):                              # 1.25s: a pull takes about a second
+            f.step()
+            deepest = min(deepest, g.x - f.los)
+        self.assertLess(deepest, -0.5, 'he went forward instead of pulling behind his line')
+        self.assertGreater(g.y, 0.0, 'he never got across to the play side')
+
+    def testTheSlantReadKeysTheFlow(self):
+        """The linebacker reads the backfield's flow, which is what a counter lies about: with no
+        rng his read is always right about what he sees, so he slants to the FAKE side."""
+        f = self._counter('C-right')
+        self.assertLess(f.get('lb').playCall.shift, 0)
+
+
 if __name__ == '__main__':
     unittest.main()

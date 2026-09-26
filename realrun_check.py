@@ -47,7 +47,7 @@ P = RR.P
 # score, clock, coach and gameplan.
 _RUN_SITUATIONS = None
 _GAP_ON_FIELD = {'A-gap': 'B', 'B-gap': 'C', 'C-gap': 'D'}
-_CONCEPT_ON_FIELD = {'sweep': 'sweep', 'power': 'inside', 'draw': 'draw', 'counter': 'inside'}
+_CONCEPT_ON_FIELD = {'sweep': 'sweep', 'power': 'inside', 'draw': 'draw', 'counter': 'counter'}
 
 
 def runSituation(rng):
