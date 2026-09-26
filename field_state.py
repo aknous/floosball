@@ -1023,8 +1023,12 @@ def passProtection(field) -> Dict[str, str]:
 def _protectionCallFor(field) -> Dict[str, str]:
     line = sorted((field.get(s) for s in OFFENSE_LINE if field.get(s) is not None),
                   key=lambda m: m.y)
+    # ⚠️ THE FRONT BY WHERE IT STANDS, NOT WHAT IT IS DOING (2026-09-26). A reading lineman is
+    # attacking his gap at the snap, not yet a `RushPasser`, so reading jobs made the call empty --
+    # and cached -- on every snap the defense read.
     front = sorted((d for d in field.side(DEFENSE) if getattr(d, 'onTheLine', False)
-                    and isJob(d, 'RushPasser') and not getattr(d, 'unblocked', False)),
+                    and (d.slot in DEFENSE_LINE or isJob(d, 'RushPasser'))
+                    and not getattr(d, 'unblocked', False)),
                    key=lambda d: d.y)
     if not line or not front:
         return {}
@@ -1846,7 +1850,7 @@ def liveObjective(a):
     Anything asking what a player is doing must ask through here.
     """
     o = a.objective
-    if isinstance(o, (Plaster, CheckRelease, ReadPlay)):
+    if isinstance(o, (Plaster, CheckRelease, ReadPlay, DrawBlock)):
         return o.current
     return getattr(o, 'run', None) or o if isinstance(o, ReadRun) else o
 
@@ -7620,6 +7624,46 @@ def meshPoint(los, backY, gap):
     return (los - MESH_DEPTH, backY + (GAPS.get(gap, 0.0) - backY) * 0.25)
 
 
+# ⚠️ A DRAW IS A PASS UNTIL THE HANDOFF, AND THAT IS WHAT FOOLS ANYONE (owner, 2026-09-26: *"the
+# draws and counters need to be worked on. misdirection and fooling the defense may help"*). The
+# field had no draw at all -- the concept carried its gap mix and ran as `inside`, a run from the
+# snap that no defender could mistake. Now the quarterback drops as deep as a pass would take him,
+# the back sets beside him SHOWING pass protection, and the line really does pass-set (`DrawBlock`)
+# -- so a defender reading the blockers reads pass, rushes and drops, and has to re-read the
+# handoff one reaction later with the rush already upfield of the ball.
+@dataclass
+class DrawBlock(Objective):
+    """Pass-set until the ball is handed off, then block the run from wherever that leaves you."""
+    first: Optional[Objective] = None
+    then: Optional[Objective] = None
+    carrier: str = 'rb'
+    current: Optional[Objective] = None
+
+    def __post_init__(self):
+        self.current = self.first
+
+    def _live(self, a, field):
+        self.current = self.then if getattr(field, 'ballCarrier', None) == self.carrier else self.first
+        return self.current
+
+    def intent(self, a, field) -> str:
+        return self._live(a, field).intent(a, field)
+
+    def target(self, a, field, at):
+        return self._live(a, field).target(a, field, at)
+
+    def facing(self, a, field, at):
+        return self._live(a, field).facing(a, field, at)
+
+    def arrive(self, a, field) -> bool:
+        live = self._live(a, field)
+        return live.arrive(a, field) if hasattr(live, 'arrive') else True
+
+    def desire(self, a, pic) -> str:
+        live = self.current
+        return live.desire(a, pic) if live is not None and hasattr(live, 'desire') else ''
+
+
 @dataclass
 class HandOff(Objective):
     """The quarterback's job on a run: meet the back at the mesh, give him the ball, sell the fake.
@@ -8411,14 +8455,27 @@ def offenseJob(a, call, field):
         back = field.get(call.carrier) if field is not None else None
         qb = field.get('qb') if field is not None else None
         mesh = stand = None
+        draw = call.concept == 'draw'
+        meshSecs = MESH_SECONDS
         if back is not None and qb is not None:
             mesh, stand = meshFor(field.los, qb.pos, back.pos, call.gap)
+            if draw:
+                # the exchange happens where a pass drop would have taken him, and as late
+                depth = max(float(call.dropDepth), field.los - qb.x)
+                sgn = 1.0 if GAPS.get(call.gap, 0.0) >= 0.0 else -1.0
+                mesh = (field.los - depth, qb.y + sgn * HANDOFF_SIDE)
+                stand = (mesh[0] + 0.2, qb.y)
+                meshSecs = MESH_SECONDS * depth / MESH_DEPTH
         if a.slot == call.carrier:
-            return CarryTheBall(gap=call.gap, concept=call.concept, mesh=mesh)
+            if draw:
+                a.shows = 'ProtectPocket'          # he sets like a protector until he has it
+            return CarryTheBall(gap=call.gap, concept=call.concept, mesh=mesh, meshSeconds=meshSecs)
         if a.slot == 'qb':
-            return HandOff(carrier=call.carrier, gap=call.gap, mesh=mesh, stand=stand)
+            return HandOff(carrier=call.carrier, gap=call.gap, mesh=mesh, stand=stand,
+                           meshSeconds=meshSecs)
         if a.slot in OFFENSE_LINE:
-            return RunBlock(gapY=GAPS.get(call.gap, 0.0), laneY=a.y)
+            run = RunBlock(gapY=GAPS.get(call.gap, 0.0), laneY=a.y)
+            return DrawBlock(first=PassBlock(), then=run, carrier=call.carrier) if draw else run
         # ⚠️ A BLOCKER ON THE BALL BLOCKS FROM WHERE HE STANDS (owner, 2026-09-24, from the viewer:
         # *"it looks like the TE is always assigned to lead block, even when they are lined up on
         # the line. this seems to cause them to try a pull block, but they never seem to get
@@ -8432,7 +8489,8 @@ def offenseJob(a, call, field):
         if (stalk is None and a.slot in INLINE_MAN and field is not None
                 and abs(a.x - field.los) < INLINE_DEPTH):
             man = INLINE_MAN.get(a.slot)
-            return RunBlock(gapY=GAPS.get(call.gap, 0.0), laneY=a.y, man=man)
+            run = RunBlock(gapY=GAPS.get(call.gap, 0.0), laneY=a.y, man=man)
+            return DrawBlock(first=ProtectPocket(), then=run, carrier=call.carrier) if draw else run
         return LeadBlock(gapY=call.aimY(), stalk=stalk)
     if a.slot == 'qb':
         # ⚠️ HE GETS A WANT NOW. `Dropback` survives for the RUN, where his job really is to
@@ -8661,6 +8719,8 @@ class FieldState:
         if new is not None:
             new.hasBall = True
             new.heldTarget = None
+            # nobody can disguise having the ball: whatever he was showing ends when he takes it
+            new.shows = ''
 
     def _exchange(self):
         """The handoff, when the quarterback and his back are close enough to make it.

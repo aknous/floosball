@@ -96,5 +96,40 @@ class HeReadsThePlayAndChangesHisMind(unittest.TestCase):
             FS.seesThrough = real
 
 
+
+class ADrawIsAPassUntilTheHandoff(unittest.TestCase):
+    def _draw(self):
+        real = FS.frontShiftRead
+        FS.frontShiftRead = lambda rng, instinct, toward: 0
+        try:
+            f = FS.FieldState(25.0).align()
+            f.assignRunObjectives(gap='B-right', concept='draw', expects='run',
+                                  coverage=dict(COVER), rush=FS.DEFENSE_LINE[:4])
+        finally:
+            FS.frontShiftRead = real
+        return f
+
+    def testTheLinePassSetsUntilTheHandoff(self):
+        f = self._draw()
+        ol = f.get('ol3')
+        self.assertIsInstance(ol.objective, FS.DrawBlock)
+        self.assertIsInstance(FS.liveObjective(ol), FS.PassBlock)
+        f.ballCarrier = 'rb'
+        ol.objective._live(ol, f)
+        self.assertIsInstance(FS.liveObjective(ol), FS.RunBlock)
+
+    def testTheBackShowsProtectionAndTheExchangeIsAtThePassDrop(self):
+        f = self._draw()
+        rb, qb = f.get('rb'), f.get('qb')
+        self.assertEqual(rb.shows, 'ProtectPocket')
+        self.assertLessEqual(qb.objective.stand[0], f.los - rb.playCall.dropDepth + 0.3)
+        f.giveBall('rb')
+        self.assertEqual(rb.shows, '', 'having the ball ends the disguise')
+
+    def testTheDefenseReadsPassOffIt(self):
+        f = self._draw()
+        self.assertEqual(FS.playTell(f.get('dl5'), f), 'pass')
+
+
 if __name__ == '__main__':
     unittest.main()
