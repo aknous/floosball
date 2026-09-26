@@ -3421,6 +3421,8 @@ def clampToField(pos: Tuple[float, float], apron: float = 0.0, field=None,
 # ⚠️ How far off his man a defender plays, DOWNFIELD of him. Not zero: separation is
 # measured from this gap, so merging the two bodies makes every throw look uncontested.
 MAN_CUSHION_YARDS = 1.5
+MAN_CUSHION_REMEMBERED = True     # A/B switch for the remembered cushion (2026-09-25)
+MAN_BREAK_COS = 0.5               # a change of direction sharper than 60 degrees is a break
 
 # ⚠️ HE HEDGES, HE DOES NOT COMMIT. Extrapolating his man's velocity in full made the
 # defender over-run every break: a comeback route gained +9.19 yards of separation where
@@ -4995,6 +4997,8 @@ class CoverMan(Objective):
     phase: str = 'cover'
     heading: Tuple[float, float] = (1.0, 0.0)
     turned: bool = False             # has he given up his eyes and turned to run
+    hold: Optional[float] = None     # the cushion he is playing -- remembered, not re-read
+    holdHeading: Optional[Tuple[float, float]] = None
 
     def intent(self, a, field) -> str:
         if self._playingBall(a, field) is not None:
@@ -5046,10 +5050,27 @@ class CoverMan(Objective):
         mx, my = at(self.mark)
         dx, dy = mx - a.x, my - a.y
         n = (dx * dx + dy * dy) ** 0.5
-        # He can only stay square while his man is not outrunning a backpedal.
-        if getattr(r, 'vxs', 0.0) > a.topSpeed * FACING_BACKWARD * COVER_FLIP_MARGIN:
-            self.turned = True
-            return None
+        # ⚠️ HE OPENS HIS HIPS WHEN THE MAN IS ABOUT TO GET ON TOP OF HIM, NOT AT THE RELEASE.
+        # He used to turn the moment his man's downfield speed beat a backpedal -- a few tenths
+        # into any route -- so backpedal technique never existed. He turns once the ground the
+        # receiver gains while he reacts and accelerates to match would eat the rest of his
+        # cushion: derived from his reaction and his burst, with no yardage chosen for it.
+        if not MAN_CUSHION_REMEMBERED:
+            if getattr(r, 'vxs', 0.0) > a.topSpeed * FACING_BACKWARD * COVER_FLIP_MARGIN:
+                self.turned = True
+                return None
+            return (dx / n, dy / n) if n > 1e-6 else None
+        ux, uy = self.heading
+        have = (a.x - mx) * ux + (a.y - my) * uy
+        vR = getattr(r, 'vxs', 0.0) * ux + getattr(r, 'vys', 0.0) * uy
+        closing = vR - a.topSpeed * FACING_BACKWARD
+        if have > 0.0 and closing > 0.0:
+            react = float(getattr(a, 'reaction', REACTION_SECONDS))
+            gain = closing * react + 0.5 * closing * closing / accelerationOf(a.agility, a.power)
+            if have - self.cushion <= gain:
+                self.turned = True
+                self.hold = max(self.cushion, have)     # he runs with what he has left
+                return None
         return (dx / n, dy / n) if n > 1e-6 else None
 
     def desire(self, a, pic) -> str:
@@ -5125,7 +5146,24 @@ class CoverMan(Objective):
         # restore it. That is the whole difference between press and off, and it is why the
         # two techniques stopped being distinguishable when this was absolute.
         have = (a.x - mx) * ux + (a.y - my) * uy
-        keep = max(self.cushion, have)
+        # ⚠️ THE CUSHION IS REMEMBERED, NOT RE-READ EVERY STEP (2026-09-25). `keep` used to be
+        # `max(cushion, have)` with `have` his CURRENT gap -- so every step's aiming point was the
+        # spot he already stood on, he gave no ground at all, and the receiver simply ran at him
+        # until the 1.5-yard floor. Measured on real rosters against off coverage: every short
+        # route went 4.7 -> 2.0 -> 1.4 -> 1.1 yards of separation by 2.0s, so a hitch or a quick
+        # out broke with the corner already on top of it. He now keeps the cushion he ALIGNED
+        # with; what stops that being perfect coverage is his legs -- a backpedal runs at
+        # `FACING_BACKWARD` of his speed, so the receiver eats into it until he opens his hips
+        # (`facing`), and from then on he runs with whatever he has left.
+        if not MAN_CUSHION_REMEMBERED:
+            self.hold = have
+        elif self.hold is None:
+            self.hold, self.holdHeading = max(self.cushion, have), (ux, uy)
+        elif self.holdHeading is not None and (ux * self.holdHeading[0]
+                                               + uy * self.holdHeading[1]) < MAN_BREAK_COS:
+            # he broke: the cushion was against the old line, and on the new one he drives
+            self.hold, self.holdHeading = self.cushion, (ux, uy)
+        keep = max(self.cushion, self.hold)
         tx = mx + ux * keep + px * lev
         ty = my + uy * keep + py * lev
         # ⚠️ A `max(a.x, tx)` DEPTH FLOOR WAS TRIED HERE AND IS WRONG. The legacy lookup
