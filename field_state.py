@@ -9824,6 +9824,17 @@ class FieldState:
         extra = max(0, len(front) - len(line))
         if extra:
             front = front[extra:] if playSide >= 0.0 else front[:len(front) - extra]
+        # ⚠️ AND THE SPARE LINEMAN IS WHOEVER LEAVES THE TIGHTEST PAIRING, not whoever `zip` drops
+        # off the end: that sent the playside guard at an end 2.8 yards outside him while the tackle
+        # lined up over that end stood idle. The spare climbs to the second level.
+        if len(line) > len(front):
+            import itertools
+            best = None
+            for kept in itertools.combinations(line, len(front)):
+                cost = sum(abs(m.y - d.y) for m, d in zip(kept, front))
+                if best is None or cost < best[0]:
+                    best = (cost, list(kept))
+            line = best[1]
         return line, front
 
     def _protectionPairs(self, blockers, rushers):
@@ -10100,6 +10111,15 @@ class FieldState:
                 blockers, rushers = self._gapSchemePairs(
                     sorted((b for b in blockers if isinstance(liveObjective(b), RunBlock)),
                            key=lambda b: b.y), rushers, playSide)
+                # ⚠️ A GAP SCHEME IS AN ASSIGNMENT, SO EACH MAN KNOWS HIS MAN FROM THE CALL
+                # (2026-09-26). Paired only when already within reach, a centre blocking BACK on a
+                # 3-technique 2.7 yards away never got to him -- he climbed instead -- and with two
+                # linemen pulling that man made 136 of the counter's tackles. The first pairing names
+                # the man; `RunBlock` goes to a named man (`man`) the way an inline end does.
+                for b, r in zip(blockers, rushers):
+                    job = liveObjective(b)
+                    if getattr(job, 'man', None) is None:
+                        job.man = r.slot
             else:
                 self._zoneAreas(rushers, playSide)
                 blockers = []
