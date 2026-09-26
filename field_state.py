@@ -6034,6 +6034,17 @@ MESH_SECONDS = 0.75              # play clock at which the back reaches the mesh
 HANDOFF_REACH = 1.0              # yards: close enough to put the ball in his gut
 HANDOFF_SIDE = 0.7               # the QB stands this far off the back's path, away from the hole
 HANDOFF_ABORT_SECONDS = 1.0      # past the mesh with the ball still his, the QB keeps it and runs
+# ⚠️ OFF (2026-09-26). Gap fits are what make a counter's fake bite -- with them a backer's fit moves
+# toward the fake flow on 0.96 of every counter against zero on power -- but in this engine a backer
+# who fills at the line is blocked by the climbing linemen and never sheds, so the run defense falls
+# apart: 2.75 ypc shadowing the ball (`LastLine`), ~5.0 with gap fits, against a real ~4.3. The
+# shedding and scraping over the top that real backers do is the missing half; until it exists,
+# `LastLine` stays the run job.
+LB_GAP_FITS = False
+COUNTER_FULLBACK_FLOWS = False    # see offenseJob: measured, it cost the counter its lead blocker
+FIT_TACKLE_RANGE = 3.0           # yards: close enough that he stops holding his gap and goes for the ball
+FLOW_READ_SPEED = 1.0            # yd/s of backfield lateral motion that reads as flow
+HINGE_REACH = 2.5                # how far along the line a backside end can hinge on a man
 PULL_DEPTH = 1.5                 # a pulling lineman runs this far behind the line, clear of his own men's heels
 PULL_TURN_WIDTH = 1.0            # ...until he is this close to the hole, then turns up
 HANDOFF_FAKE_DEPTH = 5.0         # after the exchange he carries out the fake, retreating to here
@@ -6202,6 +6213,82 @@ class FillGap(Objective):
             return 'ball'
         wide = abs(carrier.y - (self.laneY if self.laneY is not None else a.y))
         return 'gap' if wide <= GAP_INTEGRITY_WIDTH * (0.4 + 1.2 * d) else 'ball'
+
+
+@dataclass
+class FitGap(FillGap):
+    """A linebacker's run fit: his gap, adjusted once by the backfield's flow, filled downhill.
+
+    ⚠️ THE SECOND LEVEL SHADOWED THE BALL, SO THERE WAS NOTHING FOR A FAKE TO MOVE (2026-09-26).
+    `LastLine` held a depth, tracked the carrier laterally and attacked when he came close -- it never
+    committed to anything, which is why a counter's jab bought nothing: measured, counters reached
+    the line 0.3s later than the same play run straight and met the linebackers unblocked and
+    waiting (the `lb` free beside him on 156 of 813). A real backer READS FLOW: flow to his gap, he
+    fills it; flow away, he scrapes one gap toward it. On a normal run that is the playside backer in
+    the hole and the backside one on the cutback; on a counter it is the whole trick.
+    """
+    home: str = ''
+    fitted: bool = False
+
+    def _fit(self, a, field):
+        if self.fitted or not self.home:
+            return
+        self.fitted = True
+        # the backfield's flow as he sees it: the ball if the back has it, else the back himself
+        c = getattr(field, 'ballCarrier', None)
+        who = c if c and c != 'qb' else 'rb'
+        back = field.get(who)
+        if back is None:
+            return
+        vy = getattr(back, 'vys', 0.0)
+        if abs(vy) < FLOW_READ_SPEED:
+            return
+        flow = 1.0 if vy > 0 else -1.0
+        mine = frontGapY(self.home)
+        if (mine - back.y) * flow < 0.0:                  # his gap is behind the flow: scrape
+            i = FRONT_GAP_LADDER.index(self.home) + (1 if flow > 0 else -1)
+            if 0 <= i < len(FRONT_GAP_LADDER):
+                self.laneY = frontGapY(FRONT_GAP_LADDER[i])
+
+    def desire(self, a, pic) -> str:
+        """Hold the gap while the ball is in the backfield; once it has chosen a hole, go get it.
+
+        ⚠️ `FillGap`'s rule held a lineman in his lane whenever the ball was within ~3.4 yards of it
+        -- right for a man in a block, and for a free linebacker it meant standing three yards from
+        the carrier waiting for him to pass (measured 5.0 ypc and sweeps at 5.7). His gap matters
+        while the ball could still go anywhere; at the line the back has picked his hole.
+        """
+        c = pic.carrier() if hasattr(pic, 'carrier') else None
+        if c is None:
+            return 'gap'
+        if c.x >= pic.los - 0.5 or _field.distance(a.pos, c.pos) <= FIT_TACKLE_RANGE:
+            return 'ball'
+        return FillGap.desire(self, a, pic)
+
+    def target(self, a, field, at):
+        """Fill the gap AT THE LINE and chase with an angle.
+
+        ⚠️ NOT FILLGAP'S TARGETS, WHICH ARE A LINEMAN'S (measured: runs 2.75 -> 5.58 ypc when a
+        backer used them). A down lineman penetrates -- before his read he aims five yards into the
+        backfield -- and once he chases, he runs at the carrier's current spot. A linebacker who does
+        that overruns the play through his gap and then trails a back he cannot catch. He meets the
+        ball at the line of scrimmage in his gap, and pursues with the same intercept `LastLine`
+        takes.
+        """
+        self._fit(a, field)
+        if a.engagedWith is not None:
+            return FillGap.target(self, a, field, at)
+        c = field.ballCarrier
+        carrier = field.get(c) if c else None
+        if carrier is None:
+            return (field.los + 0.5, self.laneY)
+        if self.desire(a, field) == 'gap':
+            return (max(field.los - 0.5, carrier.x), self.laneY)
+        p = interceptSpot(a, carrier)
+        if p is None:
+            lead = leadSeconds(a, field)
+            p = (carrier.x + carrier.vxs * lead, carrier.y + carrier.vys * lead)
+        return p
 
 
 @dataclass
@@ -8447,10 +8534,21 @@ class DefenseCall:
                 a = field.get(slot)
                 if a is not None:
                     a.x, a.y = field.los + spot[0], spot[1]
-        for slot, gap in shiftedFrontGaps(int(self.shift)).items():
+        fronts = shiftedFrontGaps(int(self.shift))
+        for slot, gap in fronts.items():
             a = field.get(slot)
             if a is not None:
                 a.frontGap = gap
+        # ⚠️ THE SECOND LEVEL OWNS WHAT THE FRONT LEAVES (2026-09-26): each off-ball backer takes the
+        # nearest gap no down lineman owns, so a run has a man for every gap and a slant moves both.
+        open_ = [g for g in FRONT_GAP_LADDER if g not in fronts.values()]
+        for slot in sorted(self.secondLevel(), key=lambda s: abs(field.get(s).y) if field.get(s) else 99):
+            a = field.get(slot)
+            if a is None or not open_:
+                continue
+            g = min(open_, key=lambda g: abs(frontGapY(g) - a.y))
+            a.frontGap = g
+            open_.remove(g)
         called = self.technique or {}
         for a in field.side(DEFENSE):
             # the call wins over the technique he lined up carrying
@@ -8526,8 +8624,21 @@ def offenseJob(a, call, field):
         if (stalk is None and a.slot in INLINE_MAN and field is not None
                 and abs(a.x - field.los) < INLINE_DEPTH):
             man = INLINE_MAN.get(a.slot)
+            if counter and field is not None and a.y * GAPS.get(call.gap, 0.0) < 0.0:
+                # ⚠️ THE BACKSIDE END IS HIS ON A COUNTER (2026-09-26): he hinges on the man over him
+                # instead of climbing, because the line's gap scheme leaves that end to him -- left
+                # to nobody, the end read run and chased the cutback down (counter 1.99 ypc).
+                ends = [d for d in field.side(DEFENSE) if d.slot in DEFENSE_LINE and d.onTheLine
+                        and abs(d.y - a.y) <= HINGE_REACH]
+                if ends:
+                    man = min(ends, key=lambda d: abs(d.y - a.y)).slot
             run = RunBlock(gapY=GAPS.get(call.gap, 0.0), laneY=a.y, man=man)
             return DrawBlock(first=ProtectPocket(), then=run, carrier=call.carrier) if draw else run
+        if counter and stalk is None and COUNTER_FULLBACK_FLOWS:
+            # ⚠️ THE FULLBACK FLOWS WITH THE FAKE AND TAKES THE BACKSIDE END (2026-09-26): the
+            # classic counter's backfield action, two men showing the wrong way, and the man it
+            # blocks is the one the line's gap scheme leaves.
+            return LeadBlock(gapY=GAPS.get(mirrorGap(call.gap), 0.0))
         return LeadBlock(gapY=call.aimY(), stalk=stalk)
     if a.slot == 'qb':
         # ⚠️ HE GETS A WANT NOW. `Dropback` survives for the RUN, where his job really is to
@@ -8549,6 +8660,8 @@ def defenseJob(a, call, field):
         if a.slot in call.deepHelp():
             return LastLine(depth=LAST_LINE_HOLD, onRead=True)
         if a.slot in call.secondLevel():
+            if LB_GAP_FITS and call.reads and a.frontGap:
+                return FitGap(laneY=frontGapY(a.frontGap), home=a.frontGap)
             return LastLine(cushion=SECOND_LEVEL_CUSHION, depth=SECOND_LEVEL_HOLD)
         if a.onTheLine:
             return FillGap(laneY=frontGapY(a.frontGap) if a.frontGap else a.y)
@@ -9677,6 +9790,20 @@ class FieldState:
                     other.engagedWith = None
                 a.engagedWith = None
 
+    def _gapSchemePairs(self, line, front, playSide):
+        """(blockers, rushers) for a gap scheme: in order across the line, any leftover defender at
+        the far BACKSIDE, which the backside tight end hinges on (`offenseJob`).
+
+        ⚠️ MEASURED AGAINST A "TIGHTEST PAIRING" AND KEPT (2026-09-26): on the same 813 counters the
+        tightest pairing gave 2.95 ypc and plain order 3.27 once the backside end was hinged; without
+        the hinge the tightest pairing fell to 1.99, because the end it chose to leave read run and ran
+        the cutback down.
+        """
+        extra = max(0, len(front) - len(line))
+        if extra:
+            front = front[extra:] if playSide >= 0.0 else front[:len(front) - extra]
+        return line, front
+
     def _protectionPairs(self, blockers, rushers):
         """Pass protection's pairing: each lineman on the man the call gave him, then the rest.
 
@@ -9948,11 +10075,9 @@ class FieldState:
                 # ⚠️ IN ORDER ACROSS THE LINE, so every man takes the next one along and the man
                 # over a pulling guard is his neighbour's; a defender left over is at the far
                 # BACKSIDE, which is the end a counter leaves on purpose (the fake holds him).
-                blockers = sorted((b for b in blockers if isinstance(liveObjective(b), RunBlock)),
-                                  key=lambda b: b.y)
-                extra = max(0, len(rushers) - len(blockers))
-                if extra:
-                    rushers = rushers[extra:] if playSide >= 0.0 else rushers[:len(rushers) - extra]
+                blockers, rushers = self._gapSchemePairs(
+                    sorted((b for b in blockers if isinstance(liveObjective(b), RunBlock)),
+                           key=lambda b: b.y), rushers, playSide)
             else:
                 self._zoneAreas(rushers, playSide)
                 blockers = []

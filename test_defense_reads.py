@@ -164,6 +164,16 @@ class ACounterShowsTheOtherWay(unittest.TestCase):
         f = self._counter('C-right')
         self.assertLess(f.get('lb').playCall.shift, 0)
 
+    def testTheBacksideEndIsHingedNotLeft(self):
+        """The backside tight end takes the end over him: left to nobody, that end read run and
+        ran the cutback down (1.99 ypc against 3.27 with the hinge, same plays)."""
+        f = FS.FieldState(25.0).align()
+        f.assignRunObjectives(gap='C-right', concept='counter', expects='run',
+                              coverage=dict(COVER), rush=FS.DEFENSE_LINE[:4], formation='pro')
+        te = f.get('te')                     # the pro set's tight end is on the left: the backside
+        man = FS.liveObjective(te).man
+        self.assertIn(man, FS.DEFENSE_LINE, 'the backside tight end climbed instead of hinging')
+
 
 if __name__ == '__main__':
     unittest.main()
