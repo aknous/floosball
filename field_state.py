@@ -568,6 +568,7 @@ class RunRoute(Objective):
     brokeOn: Optional[float] = None          # play-clock seconds when he broke
     tracking: bool = False
     drilling: bool = False                   # the passer is scrambling and he has seen it
+    window: Optional[Tuple[float, float]] = None   # where a settle route has sat down (`_settleWindow`)
 
     def isTiming(self) -> bool:
         """A timing route: run with his back to the ball, which is thrown to meet him as he turns.
@@ -674,6 +675,39 @@ class RunRoute(Objective):
             self.tracking = True
         return self.tracking
 
+    def _settleWindow(self, a, field, landmark):
+        """Where a settle route sits down: open grass the passer can throw a firm ball into.
+
+        ⚠️ HE SAT DOWN BEHIND THE PILE (owner, 2026-09-26: *"numerous 'check down' throws where the QB
+        seems to lob the ball to the RB over a couple defenders"*). A checkdown settled at a fixed
+        spot three or four yards past the line and eight to ten wide -- and the line from the
+        quarterback to it crosses the line of scrimmage at the edge, where the end and the tackle
+        are locked up. A firm ball there goes through them, so every one was floated (measured:
+        the binding body on 1363 of 2433 lofted throws to the back was an engaged end, three yards
+        short of the catch). Finding the passer's window IS the settle route: he works to where the
+        lane is clear, and among those to the grass furthest from a free defender. Only if no spot
+        near his landmark is clean does he take the least lofted one.
+        """
+        qb = field.get('qb')
+        if qb is None:
+            return landmark
+        lo, hi = sidelines(field)
+        foes = [d for d in field.side(DEFENSE) if getattr(d, 'engagedWith', None) is None]
+        best = None
+        for ddx in SETTLE_WINDOW_DEPTHS:
+            for ddy in SETTLE_WINDOW_WIDTHS:
+                x = max(field.los + SETTLE_MIN_DEPTH, landmark[0] + ddx)
+                y = max(lo + 1.5, min(hi - 1.5, landmark[1] + ddy))
+                thrown, _t = solveThrow(qb, qb.pos, (x, y), field=field, skip=('qb', a.slot))
+                flat, _f = solveThrow(qb, qb.pos, (x, y))
+                lift = max(0.0, thrown - flat)
+                sep = min((_m.hypot(d.x - x, d.y - y) for d in foes), default=SETTLE_SEP_CAP)
+                key = (lift <= SETTLE_FIRM_SLACK, min(sep, SETTLE_SEP_CAP), -lift,
+                       -_m.hypot(ddx, ddy))
+                if best is None or key > best[0]:
+                    best = (key, (x, y))
+        return best[1]
+
     def look(self, a, field, at):
         """His head: on the passer once it has come round (`lookingSince`), on the ball once it is
         in the air, and on the passer while he drills a scramble. Before that, down his path."""
@@ -732,7 +766,13 @@ class RunRoute(Objective):
         if self.stemY is None:
             self.stemY = a.y
         now = field.clock
-        return self.aim(a.x, a.speed, field.los, now, bounds=sidelines(field))
+        spot = self.aim(a.x, a.speed, field.los, now, bounds=sidelines(field))
+        # ⚠️ FROM THE RELEASE, NOT THE BREAK: a checkdown is usually thrown before he gets to his
+        # landmark (he leaves the backfield late), so a window chosen at the break was never used.
+        if SETTLE_IN_WINDOW and (spec or {}).get('settle'):
+            self.window = self._settleWindow(a, field, spot)
+            return self.window
+        return spot
 
     def aim(self, x: float, speed: float, los: float, now: float, bounds=None):
         """Where the route wants him at play-clock `now`, given how deep he has got.
@@ -746,6 +786,10 @@ class RunRoute(Objective):
         spec = _routes.ROUTE_TREE.get(self.route or '')
         if spec is None:
             return (los + _routes.DEFAULT_TIER_YARDS, self.stemY)
+        if self.window is not None and spec.get('settle'):
+            if self.brokeOn is None and x - los >= _routes.tierYards(spec['tier']) - 0.25:
+                self.brokeOn = now
+            return self.window
         depth = _routes.tierYards(spec['tier'])
         breaksAt = max(1, int(spec.get('breaksAt', 2)))
         # ⚠️ HE RUNS THE STEM AT HIS OWN SPEED, NOT AT THE ROUTE'S. The target used to be
@@ -856,7 +900,7 @@ class RunRoute(Objective):
         ghost = _copy.copy(a)
         ghost.clearForces()
         route = RunRoute(route=self.route, stemY=a.y if self.stemY is None else self.stemY,
-                         breakYards=self.breakYards, brokeOn=self.brokeOn)
+                         breakYards=self.breakYards, brokeOn=self.brokeOn, window=self.window)
         now = field.clock
         # ⚠️ THE COPY RE-AIMS WHEN THE MAN DOES. A real receiver steers at his held point until his
         # next decision, one reaction apart; a copy re-aiming every 50ms turned the corner up to a
@@ -2957,6 +3001,12 @@ FAKE_SEEN_THROUGH_SHARP = 0.75   # ...and at 100
 # his view -- and a blindside block is not a small error in a position, it is a man who was
 # never in the picture. `vision` decides how wide he is aware.
 SIGHT_ENABLED = True
+SETTLE_IN_WINDOW = True          # a settle route sits down in the passer's window (`RunRoute._settleWindow`)
+SETTLE_WINDOW_DEPTHS = (-1.5, 0.0, 1.5, 3.0)        # spots he considers around his landmark, yards
+SETTLE_WINDOW_WIDTHS = (-4.0, -2.0, 0.0, 2.0, 4.0)
+SETTLE_MIN_DEPTH = 1.0           # never behind the line: a ball caught there is a loss
+SETTLE_FIRM_SLACK = 0.05         # seconds of loft that still reads as a firm throw
+SETTLE_SEP_CAP = 6.0             # beyond this, more room from a defender is not worth walking for
 HEAD_TURN_DEGREES = 110.0        # how far his eyes can get from his hips: the neck's ~80 and the eyes' ~30
 SIGHT_NEAR = 3.2                 # this close and you feel him, whichever way you are facing
 SIGHT_HALF_NARROW = 62.0         # half-angle of awareness at vision 60, in degrees
@@ -3673,7 +3723,11 @@ CATCH_RADIUS_CEIL = 2.45         # ...and at reach 100
 THROW_Z_CHEST = 1.2              # where a ball on the numbers arrives, in yards
 # ⚠️ HE DOES NOT RELEASE IT AT CHEST HEIGHT. A throw leaves above the shoulder, and the
 # difference is the whole reason a ball can be high at the line and catchable at the numbers.
-THROW_Z_RELEASE = 1.9            # where the ball leaves his hand
+# ⚠️ AND NOT AT THE SHOULDER EITHER: 1.9 yards is 5'8", about a 6'3" passer's shoulder, which put
+# the release below his own linemen's helmets plus clearance. An overhand throw leaves above the
+# head, around seven feet (2026-09-27). Measured alone it barely moves the pass game (INT 3.0% ->
+# 2.6%); the checkdown lob it was suspected of was the settle spot (`RunRoute._settleWindow`).
+THROW_Z_RELEASE = 2.3            # where the ball leaves his hand
 # ⚠️ A BLOCKER DOES NOT PUT HIS HANDS UP. Teammates in the lane were charged the same RAISED reach
 # as a rusher trying to bat the ball (2.8 yards at the median), and the one most often in the way
 # was his own back, standing 1.2 yards in front of him in protection -- so the flattest ball that
