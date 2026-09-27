@@ -4111,6 +4111,15 @@ def laneObstacles(field, frm, aim, skip=()) -> List[Tuple[float, float]]:
             continue                          # behind him, or past the target
         if abs(-ox * uy + oy * ux) > THROW_LANE_HALF_WIDTH:
             continue                          # not on the line
+        # ⚠️ A DEFENDER ON THE CATCH POINT IS COVERAGE, NOT TRAFFIC (owner, 2026-09-27, play 1003: a
+        # screen *"hangs in the air for so long"*). The corner standing a yard in front of the catch
+        # was charged his raised reach like a lineman at the line of scrimmage -- a hand at three
+        # yards a yard short of a ball arriving at the chest cannot be cleared, so the solver ran to
+        # 45 degrees and threw a two-second lob to a man two yards downfield. The ball is lifted over
+        # the men in front of the passer; one at the receiver is in the catch, which
+        # `resolveArrival` decides.
+        if a.side != mine and along >= d - catchRadius(a):
+            continue
         # ⚠️ AN ENGAGED RUSHER'S HANDS ARE ON HIS BLOCKER, TOO (owner, 2026-09-26: *"numerous check
         # down throws where the QB seems to lob the ball to the RB over a couple defenders"*). Every
         # defender in the lane was charged his full raised reach -- ~2.8 yards -- whether or not a

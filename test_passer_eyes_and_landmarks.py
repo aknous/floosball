@@ -74,3 +74,20 @@ class AReadWaitsForTheBreak(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ACornerOnTheCatchIsNotThrownOver(unittest.TestCase):
+    def testNoLobOverTheManCoveringTheCatch(self):
+        f = FS.FieldState(30.0).align()
+        qb = f.get('qb')
+        qb.x, qb.y = f.los - 3.0, 0.0
+        aim = (f.los + 3.6, -18.5)
+        cb = f.get('cb1')
+        d = FS._field.distance(qb.pos, aim)
+        t = (d - 0.4) / d                                   # standing just short of the catch
+        cb.x, cb.y = qb.x + (aim[0] - qb.x) * t, qb.y + (aim[1] - qb.y) * t
+        for s in FS.OFFENSE_LINE + FS.DEFENSE_LINE:          # nobody else in the lane
+            f.get(s).x = f.los - 30.0
+        thrown, theta = FS.solveThrow(qb, qb.pos, aim, field=f, skip=('qb', 'wr1'))
+        flat, _t = FS.solveThrow(qb, qb.pos, aim)
+        self.assertAlmostEqual(thrown, flat, places=6, msg='the passer lobbed over the man covering the catch')
