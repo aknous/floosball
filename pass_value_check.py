@@ -40,7 +40,8 @@ def measure(n=2000, seed=21):
             f = st.field
             r = f.get(out[0]['slot'])
             catch, _s, _f = I._timedCatch(f, r, f.get('qb'), out[0]['slot'])
-            reads.append((out[1], catch[0] - f.los))
+            sit = (st.concept.get('situation') if hasattr(st, 'concept') else None) or {}
+            reads.append((out[1], catch[0] - f.los, sit.get('down'), sit.get('ytg'), sit.get('toEndzone')))
         return out
 
     I._resolveThrow, I._read = throw, read
@@ -58,7 +59,8 @@ def measure(n=2000, seed=21):
             if 'op' in cur and r['outcome'] in ('complete', 'incomplete', 'interception'):
                 gain = ((r.get('airYards') or 0.0) + (r.get('yac') or 0.0)
                         if r['outcome'] == 'complete' else 0.0)
-                rows.append((cur['op'], cur['air'], r['outcome'], gain))
+                yac = (r.get('yac') or 0.0) if r['outcome'] == 'complete' else 0.0
+                rows.append((cur['op'], cur['air'], r['outcome'], gain, yac))
     finally:
         I._resolveThrow, I._read = realThrow, realRead
     return rows, reads
@@ -76,7 +78,7 @@ def table(rows):
                 continue
             c = sum(x[2] == 'complete' for x in s) / len(s)
             it = sum(x[2] == 'interception' for x in s) / len(s)
-            g = [x[3] for x in s if x[2] == 'complete']
+            g = [x[4] for x in s if x[2] == 'complete']      # yards AFTER the catch: the catch point is known
             cells.append((round(c, 3), round(it, 3), round(sum(g) / len(g), 1) if g else 0.0, len(s)))
         out[name] = cells
     return out

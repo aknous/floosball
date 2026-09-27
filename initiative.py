@@ -1353,18 +1353,22 @@ def _seenOpenness(state, actual):
 # does not exist. Turn this on once the play knows its down and distance and `_throwValue` reads
 # expected points instead of yards; until then the window bar decides.
 THROW_BY_VALUE = False
+THROW_MISS_UNDERTHROWN = True    # a miss near the limit of his arm comes up short (share = throw / his max range)
+THROW_MISS_BY_DISTANCE = True    # an off-target throw misses by an angle, so by more the further it goes
+THROW_MISS_REF_YARDS = 19.5      # ...and by the old fixed amount at the median throw (measured over 707 throws)
 THROW_WINDOW_EDGES = (0.0, 10.0, 20.0, 30.0, 40.0, 55.0, 75.0, 97.0)
 THROW_DEPTH_BANDS = (('short', -99.0, 6.0), ('mid', 6.0, 15.0), ('deep', 15.0, 999.0))
 # What a throw produces in THIS engine, by the window he reads and the depth of the catch point:
-# (completion rate, interception rate, yards gained when complete) per `THROW_WINDOW_EDGES` bin,
-# per `THROW_DEPTH_BANDS` band. ⚠️ MEASURED, NOT CHOSEN: `pass_value_check.py` over 6,000 real-
-# roster dropbacks under the plain window bar (2026-09-26, after the cushion and squareness
-# fixes; cells under 30 throws take the cell below them). It is the passer
+# (completion rate, interception rate, yards AFTER the catch when complete) per `THROW_WINDOW_EDGES`
+# bin, per `THROW_DEPTH_BANDS` band -- the catch point is known when he decides, so what he adds to
+# it is the run after. ⚠️ MEASURED, NOT CHOSEN: `pass_value_check.py` over 6,000 real-roster
+# dropbacks under the plain window bar (re-measured 2026-09-27 with the passer's eyes, the settle
+# window, landmarks and the defense reading his eyes; cells under 30 throws take the cell below). It is the passer
 # knowing the game he plays in -- regenerate it when the catch, coverage or read physics moves.
 THROW_OUTCOMES = {
-    'short': ((0.489, 0.062, 6.0), (0.555, 0.076, 7.4), (0.618, 0.018, 8.0), (0.724, 0.021, 8.2), (0.783, 0.008, 8.1), (0.783, 0.006, 8.2), (0.719, 0.0, 10.5)),
-    'mid': ((0.36, 0.062, 14.7), (0.464, 0.077, 12.6), (0.546, 0.031, 11.3), (0.615, 0.015, 18.1), (0.649, 0.013, 9.1), (0.7, 0.033, 8.7), (0.7, 0.033, 8.7)),
-    'deep': ((0.325, 0.062, 27.4), (0.489, 0.026, 31.1), (0.643, 0.016, 38.3), (0.716, 0.007, 39.9), (0.716, 0.0, 47.5), (0.716, 0.0, 47.5), (0.716, 0.0, 47.5)),
+    'short': ((0.459, 0.052, 2.0), (0.466, 0.034, 3.1), (0.581, 0.023, 4.6), (0.662, 0.021, 4.4), (0.724, 0.005, 3.8), (0.79, 0.0, 3.3), (0.562, 0.0, 9.5)),
+    'mid': ((0.491, 0.138, 2.6), (0.525, 0.056, 3.4), (0.6, 0.053, 5.7), (0.748, 0.03, 6.8), (0.828, 0.013, 9.0), (0.761, 0.0, 10.6), (0.761, 0.0, 10.6)),
+    'deep': ((0.425, 0.032, 6.4), (0.53, 0.06, 11.5), (0.609, 0.039, 11.4), (0.743, 0.026, 13.2), (0.763, 0.014, 17.6), (0.839, 0.0, 26.0), (0.839, 0.0, 26.0)),
 }
 # ⚠️ WHAT AN INTERCEPTION COSTS, IN YARDS, OVER THE INCOMPLETION HE WOULD OTHERWISE HAVE THROWN. An
 # expected-points model prices a pick about 3.5 points worse than an incompletion, and a yard of
@@ -1375,9 +1379,13 @@ TURNOVER_YARDS = 47.0
 # makes whether he throws or not, measured alongside `THROW_OUTCOMES` (mean 6.4 yards over 10,346
 # reads). He takes a better-than-ordinary look while he can afford to wait and passes on a worse one.
 THROW_HOLD_VALUE = 6.4
+# ...and in points, measured the same way with `THROW_VALUE_IN_POINTS`: mean 1.22 points over a
+# throwaway across 9,362 reads, each priced at its own down, distance and field position
+# (`pass_value_check.py`, 2026-09-27).
+THROW_HOLD_POINTS = 1.22
 # ⚠️ WHAT A WINDOW USUALLY IS, so he can discount what he sees by how far he trusts his eyes. The
-# true window at a read, measured with `THROW_OUTCOMES`: mean 16.1, spread 14.3 (openness units).
-THROW_WINDOW_PRIOR = (16.1, 14.3)
+# true window at a read, measured with `THROW_OUTCOMES`: mean 23.7, spread 15.0 (openness units; re-measured 2026-09-27).
+THROW_WINDOW_PRIOR = (23.7, 15.0)
 
 WINDOW_AT_NEUTRAL = 34.0          # openness a league-average passer calls throwable
 WINDOW_DISCIPLINE_SWING = 8.0     # ...and how much his discipline moves it
@@ -1522,10 +1530,22 @@ def _throwValue(state, rec, seen: float) -> float:
     believed = mu + trust * (float(seen) - mu)
     o = max(edges[0], min(edges[-1] - 1e-6, believed))
     i = next(j for j in range(len(edges) - 1) if edges[j] <= o < edges[j + 1])
-    pC, pI, gain = THROW_OUTCOMES[band][i]
+    pC, pI, yac = THROW_OUTCOMES[band][i]
     qb = state.field.get('qb')
-    cost = TURNOVER_YARDS * (1.0 - 0.5 * (_fs.recklessOf(qb) if qb is not None else 0.5))
-    return pC * gain - pI * cost
+    careless = 1.0 - 0.5 * (_fs.recklessOf(qb) if qb is not None else 0.5)
+    sit = (getattr(state, 'concept', None) or {}).get('situation') or {}
+    if THROW_VALUE_IN_POINTS and sit.get('ytg') is not None:
+        # ⚠️ IN POINTS, AT THIS DOWN AND DISTANCE (owner, 2026-09-27: *"try the throw value model
+        # again"*; play 1001: *"a caught ball in the endzone scores, there can't be any YAC"*). A
+        # yard is not a yard: five of them on 3rd and 4 are a first down and on 3rd and 12 are a
+        # punt, and a ball caught past the goal line is seven points whatever happens after it.
+        down, ytg, yl = int(sit.get('down') or 1), float(sit['ytg']), float(sit['toEndzone'])
+        inc = _epAfter(down, ytg, yl, 0.0)
+        comp = TOUCHDOWN_POINTS if air >= yl else _epAfter(down, ytg, yl, air + yac)
+        pick = -expectedPoints(1, 10.0, 100.0 - max(1.0, yl - air))
+        return pC * (comp - inc) + pI * (pick - inc) * careless
+    cost = TURNOVER_YARDS * careless
+    return pC * (air + yac) - pI * cost
 
 
 def _worthThrowing(state, rec, seen: float, holding: bool) -> bool:
@@ -1533,7 +1553,60 @@ def _worthThrowing(state, rec, seen: float, holding: bool) -> bool:
     when he cannot."""
     if seen is None or seen <= -1e8:
         return False
-    return _throwValue(state, rec, seen) >= (THROW_HOLD_VALUE if holding else 0.0)
+    sit = (getattr(state, 'concept', None) or {}).get('situation') or {}
+    hold = THROW_HOLD_POINTS if (THROW_VALUE_IN_POINTS and sit.get('ytg') is not None) else THROW_HOLD_VALUE
+    return _throwValue(state, rec, seen) >= (hold if holding else 0.0)
+
+
+# ── expected points ───────────────────────────────────────────────────────────
+# ⚠️ MEASURED, NOT CHOSEN: nflverse 2024 play-by-play, nflfastR's `ep`, mean by down, distance
+# bucket and five-yard field-position bucket, garbage time excluded (`data/nfl_ep_table.json`). The
+# passer prices a throw by what the field is worth after it, which is a fact about football.
+THROW_VALUE_IN_POINTS = True
+TOUCHDOWN_POINTS = 6.95          # six and the extra point at its real make rate
+_EP = None
+
+
+def _epTable():
+    global _EP
+    if _EP is None:
+        import json as _json, os as _os
+        doc = _json.load(open(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)),
+                                            'data', 'nfl_ep_table.json')))
+        cells = {tuple(int(v) for v in k.split('|')): ep for k, (ep, _n) in doc['ep'].items()}
+        _EP = (doc['ytgBuckets'], cells)
+    return _EP
+
+
+def expectedPoints(down: int, ytg: float, yardsToEndzone: float) -> float:
+    """What a snap at this down, distance and field position is worth, in points."""
+    buckets, cells = _epTable()
+    yl = max(1.0, min(99.0, float(yardsToEndzone)))
+    t = max(1, int(round(min(float(ytg), yl))))
+    yb = min(19, (int(round(yl)) - 1) // 5)
+    tb = next((i for i, (a, b) in enumerate(buckets) if a <= t <= b), len(buckets) - 1)
+    d = max(1, min(4, int(down)))
+    # the nearest cell that exists: the same down, near in distance first, then in field position
+    best = None
+    for (cd, ct, cy), ep in cells.items():
+        if cd != d:
+            continue
+        cost = abs(ct - tb) * 1.0 + abs(cy - yb) * 1.5
+        if best is None or cost < best[0]:
+            best = (cost, ep)
+    return best[1] if best else 0.0
+
+
+def _epAfter(down: int, ytg: float, yardsToEndzone: float, gain: float) -> float:
+    """Expected points after a play that gains `gain` yards from here, for the side with the ball."""
+    left = yardsToEndzone - gain
+    if left <= 0.0:
+        return TOUCHDOWN_POINTS
+    if gain >= ytg:
+        return expectedPoints(1, min(10.0, left), left)
+    if down >= 4:
+        return -expectedPoints(1, 10.0, 100.0 - left)      # turnover on downs
+    return expectedPoints(down + 1, ytg - gain, left)
 
 
 def _patience(concept) -> int:
@@ -1611,6 +1684,38 @@ READ_WAITS_FOR_BREAK = True      # the progression holds on a man until he has b
 READ_WAIT_MAX = 1.0              # ...but no longer than this: a route that never breaks is read anyway
 
 
+def _lookOff(state, qb, read, readCheckpoint):
+    """A decoy for his eyes while he works `read`, or None: a skilled passer looks off.
+
+    ⚠️ THE BETTER PASSER HIDES WHERE HE IS GOING (owner, 2026-09-27: *"more skilled QBs can be better
+    at disguising their reads and not telegraphing where they will throw"*). With defenders reading
+    his eyes (`field_state.readsTheEyes`), a passer who stares his man down tells the coverage where
+    the ball is going. On a share of his reads set by his instinct and vision he shows the receiver
+    furthest across the field from the one he is really reading. `QB_LOOKOFF_MAX` is a new constant
+    with no measurement behind it: the share for the best passer in the league. The choice comes off
+    the private stream (`sideRandom`), so it cannot re-deal the play.
+    """
+    q = state.qb
+    skill = max(0.0, min(1.0, ((float(q.get('instinct', 80.0)) + float(q.get('vision', q.get('instinct', 80.0)))) / 2.0
+                               - 60.0) / 40.0))
+    rng = _fs.sideRandom(state.field, 'qb', 'lookoff', read, readCheckpoint)
+    if rng is None or rng.random() >= _fs.QB_LOOKOFF_MAX * skill:
+        return None
+    target = state.field.get(read)
+    if target is None:
+        return None
+    base = _math.atan2(target.y - qb.y, target.x - qb.x)
+    best, far = None, 0.0
+    for r in state.receivers:
+        a = state.field.get(r['slot'])
+        if a is None or r['slot'] == read:
+            continue
+        off = abs((_math.atan2(a.y - qb.y, a.x - qb.x) - base + _math.pi) % (2 * _math.pi) - _math.pi)
+        if off > far:
+            best, far = r['slot'], off
+    return best
+
+
 def _hasShownRoute(state, concept, readCheckpoint) -> bool:
     """Has the man he is about to read shown his route -- reached his break, or is he a route that
     is read in flight (a go, a post) and so is showing it from the snap."""
@@ -1658,8 +1763,11 @@ def _read(state, concept, readCheckpoint):
     r = chain[at]
     # his eyes follow the progression (`Passer.look`)
     qb = state.field.get('qb') if getattr(state, 'field', None) is not None else None
-    if qb is not None and hasattr(qb.objective, 'eyes'):
-        qb.objective.eyes = r['slot']
+    if qb is not None and hasattr(qb.objective, 'eyes') and qb.objective.eyes != r['slot']:
+        job = qb.objective
+        job.eyes = r['slot']
+        job.shownEyes = _lookOff(state, qb, r['slot'], readCheckpoint) or r['slot']
+        job.shownSince = state.field.clock
     o = _fieldOpenness(state, r['slot'])
     # ⚠️ AND HE ANSWERS ON WHAT HE SEES. `_seenOpenness` existed, was vision-scaled, and was
     # called ZERO times on the live path -- both of its call sites sat in branches
@@ -1722,6 +1830,18 @@ def _resolveThrow(state, receiver, openness, rng):
         pressured=bool(state.pressuredNow))
     miss = 0.0 if onTarget else (1.2 + rng.random() * 2.2)
     ang = rng.random() * 6.283185
+    # ⚠️ A RELEASE ERROR IS AN ANGLE, SO THE MISS GROWS WITH THE DISTANCE (owner, 2026-09-27: *"fix the
+    # deep ball being too easy"*). The miss was a fixed 1.2-3.4 yards however far the ball went, so a
+    # deep ball hanging 1.7s gave the receiver all the time he needed to run a small error down:
+    # measured beyond 20 air yards, 54 of 98 OFF-target throws were caught and only 5 were out of his
+    # reach -- off target was nearly as good as on it (65%). The size is unchanged at the median throw
+    # (`THROW_MISS_REF_YARDS`, measured), and only its shape across distance moves.
+    _q = state.field.get('qb')
+    _dist = (_math.hypot(state.field.get(receiver['slot']).x - _q.x, state.field.get(receiver['slot']).y - _q.y)
+             if _q is not None and state.field.get(receiver['slot']) is not None else THROW_MISS_REF_YARDS)
+    _dist = max(_dist, air)
+    missScale = (_dist / THROW_MISS_REF_YARDS) if THROW_MISS_BY_DISTANCE else 1.0
+    miss *= missScale
     # ⚠️ AN ERRANT THROW MISSES IN THREE DIMENSIONS, AND ONLY THE VERTICAL ONE STICKS. A ball
     # thrown wide is a ball the receiver can run to -- that is what tracking is, and it is
     # correct football -- so putting the whole error in the plane meant `accuracy` cost the
@@ -1733,7 +1853,7 @@ def _resolveThrow(state, receiver, openness, rng):
     ballZ = _fs.THROW_Z_CHEST
     if not onTarget:
         high = 0.35 + min(0.45, air * 0.012)
-        swing = _fs.THROW_Z_MISS * (0.5 + rng.random())
+        swing = _fs.THROW_Z_MISS * (0.5 + rng.random()) * missScale
         ballZ += swing if rng.random() < high else -swing * 0.8
         ballZ = max(0.0, ballZ)
     # ⚠️ THE LEAD IS WHERE HIS ROUTE TAKES HIM, NOT A STRAIGHT LINE FROM HIS VELOCITY. A
@@ -1805,6 +1925,26 @@ def _resolveThrow(state, receiver, openness, rng):
             aimX, aimY = nx, ny
             if settled:
                 break
+    state.intendedAir = aimX - fld.los           # where he MEANT it, before any miss (for measurement)
+    if miss > 0.0 and THROW_MISS_UNDERTHROWN:
+        # ⚠️ A DEEP MISS COMES UP SHORT, AND HOW OFTEN IS THE ARM'S (owner, 2026-09-27: *"these are the
+        # most difficult throws to be on target, and I'd expect most to be underthrown and at risk of
+        # interception"*). The miss went in a random direction, so of the off-target throws beyond 20
+        # air yards NOT ONE landed short of the receiver -- and the underthrow, the ball he has to come
+        # back for while the man trailing him and the safety close, is where deep interceptions come
+        # from. A throw near the limit of his arm errs short: the share that does is how much of his
+        # range the throw uses (`releaseSpeed`, flat out at 45 degrees), so a cannon rarely comes up
+        # short and a weak arm does on most deep misses. Drawn off the private stream (`sideRandom`).
+        _pq = fld.get('qb')
+        _frm = (_pq.x, _pq.y) if _pq is not None else (fld.los, 0.0)
+        _v = _fs.releaseSpeed(arm)
+        _range = _v * _v / _fs.GRAVITY_YPSS
+        _d = _math.hypot(aimX - _frm[0], aimY - _frm[1])
+        _side = _fs.sideRandom(fld, 'qb', 'underthrow', round(fld.clock, 3))
+        if _side is not None and _side.random() < max(0.0, min(1.0, _d / _range)):
+            ang = _math.atan2(_frm[1] - aimY, _frm[0] - aimX)       # back along the throw
+            ballZ = _fs.THROW_Z_CHEST                                 # short, not high: who gets there first
+            state.underthrown = True
     fld.throw('qb', receiver['slot'],
               (aimX + miss * _math.cos(ang), aimY + miss * _math.sin(ang)), secs, z=ballZ)
     state.flight = secs

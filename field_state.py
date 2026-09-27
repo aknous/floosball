@@ -433,13 +433,18 @@ class Passer(Objective):
     scrambleAt: Optional[float] = None       # play-clock time he did
     scrambleSide: float = 0.0                # the way he rolled, once chosen
     eyes: Optional[str] = None               # the receiver he is reading this beat (the read loop sets it)
+    shownEyes: Optional[str] = None          # ...and the one his eyes SHOW, which a look-off makes a decoy
+    shownSince: float = 0.0                  # play-clock time his eyes settled where they are
 
     def _set(self, a, field) -> bool:
         return a.x <= field.los - self.depth + 0.5
 
     def _toward(self, a, field):
-        """Where his eyes want to be: on the man he is reading, else straight downfield."""
-        r = field.get(self.eyes) if self.eyes else None
+        """Where his eyes want to be: on the ball once it is out, else on the man his eyes show --
+        his read, or a decoy he is looking off -- else straight downfield."""
+        b = getattr(field, 'ball', None)
+        who = b.to if b is not None else (self.shownEyes or self.eyes)
+        r = field.get(who) if who else None
         tx, ty = (r.x, r.y) if r is not None else (field.los + 15.0, a.y)
         dx, dy = tx - a.x, ty - a.y
         n = _m.hypot(dx, dy)
@@ -1758,6 +1763,15 @@ class CoverZone(Objective):
         z = self.zone
         if z is None:
             return None
+        # ⚠️ HE BREAKS ON THE PASSER'S EYES: a stare he reads at a man near his area is where the ball
+        # is going, so he jumps him instead of waiting for the throw (`readsTheEyes`).
+        eyed = readsTheEyes(a, field)
+        if eyed is not None:
+            e = field.get(eyed)
+            if e is not None and _field.distance(at(eyed), (z.x, z.y)) <= z.radius * EYES_ZONE_REACH:
+                self.entered = eyed
+                ex, ey = at(eyed)
+                return (ex + e.vx, ey + e.vy)
         threats = [t for t in field.side(OFFENSE) if z.contains(at(t.slot))]
         if not threats:
             self.entered = None
@@ -1851,8 +1865,14 @@ class DeepHelp(Objective):
         # The deepest man is the one who can hurt you; ties go to whoever is widest of him,
         # since that is the throw the middle cannot reach.
         deepest = max(threats, key=lambda t: at(t.slot)[0])
+        eyed = readsTheEyes(a, field)
+        lean = self.lean
+        if eyed is not None and any(t.slot == eyed for t in threats):
+            # he reads the stare and breaks on it: the man being stared at, and all the way over
+            deepest = next(t for t in threats if t.slot == eyed)
+            lean = 1.0
         dx, dy = at(deepest.slot)
-        return (max(want, dx + self.depth * 0.25), home + (dy - home) * self.lean)
+        return (max(want, dx + self.depth * 0.25), home + (dy - home) * lean)
 
 
 # ⚠️ NINE MEN CONVERGING IS NOT A DEFENCE (owner's Part 3.2). Every pursuer solved the same
@@ -3210,6 +3230,12 @@ SETTLE_WINDOW_WIDTHS = (-4.0, -2.0, 0.0, 2.0, 4.0)
 SETTLE_MIN_DEPTH = 1.0           # never behind the line: a ball caught there is a loss
 SETTLE_FIRM_SLACK = 0.05         # seconds of loft that still reads as a firm throw
 SETTLE_SEP_CAP = 6.0             # beyond this, more room from a defender is not worth walking for
+QB_EYES_READ = True              # defenders read the passer's eyes (`readsTheEyes`)
+# ⚠️ A CORNER IN MAN DOES NOT READ THE PASSER (owner, 2026-09-27: *"corners who are covering receivers
+# cant spy the QB, but safeties can"*). His eyes are on his man; the eyes are read by the men who
+# are not on a man -- the safeties and the zone defenders (`readsTheEyes`).
+EYES_ZONE_REACH = 1.5            # a zone defender breaks on a stare at a man within this many zone radii
+QB_LOOKOFF_MAX = 0.5             # the most skilled passer looks off on this share of his reads (`Passer`)
 HEAD_TURN_DEGREES = 110.0        # how far his eyes can get from his hips: the neck's ~80 and the eyes' ~30
 SIGHT_NEAR = 3.2                 # this close and you feel him, whichever way you are facing
 SIGHT_HALF_NARROW = 62.0         # half-angle of awareness at vision 60, in degrees
@@ -3459,6 +3485,40 @@ def _errorDraw(viewer, target, at: float, size: float, salt: str):
     w0, w1 = _m.cos(1.5707963268 * f), _m.sin(1.5707963268 * f)
     sigma = 0.5 * size / _RAYLEIGH_MEAN
     return ((w0 * a0 + w1 * a1) * sigma, (w0 * b0 + w1 * b1) * sigma)
+
+
+def readsTheEyes(a, field) -> Optional[str]:
+    """The receiver a defender believes the passer is about to throw to, off his eyes -- or None.
+
+    ⚠️ THE PASSER'S EYES ARE REAL NOW, SO THEY CAN BE READ (owner, 2026-09-27: *"if the QB is now
+    actually looking at their targets, corners should be able to read where they are looking and
+    anticipate throws better, still gated by player attributes. maybe also more skilled QBs can be
+    better at disguising their reads"*). His head points at a receiver (`Passer.shownEyes`); a man
+    who can see him and has watched the same stare for his own reaction time reads it, on the scale
+    that decides whether he buys a fake (`seesThrough`, instinct). A stare he reads is where he
+    breaks. A LOOK-OFF is a fake: a man who reads the eyes goes to the decoy unless he sees through
+    it, and then he reads nothing -- he knows the eyes are lying, not where the ball is going.
+    """
+    if not QB_EYES_READ:
+        return None
+    real = getattr(field, 'field', field)
+    qb = real.get('qb') if hasattr(real, 'get') else None
+    job = getattr(qb, 'objective', None)
+    if qb is None or not isinstance(job, Passer) or getattr(real, 'ball', None) is not None:
+        return None
+    shown = job.shownEyes or job.eyes
+    if not shown or not canSee(a, qb):
+        return None
+    if real.clock - job.shownSince < float(getattr(a, 'reaction', REACTION_SECONDS)):
+        return None
+    skill = max(0.0, min(1.0, (float(getattr(a, 'instinct', 80.0)) - 60.0) / 40.0))
+    odds = FAKE_SEEN_THROUGH_SLOW + (FAKE_SEEN_THROUGH_SHARP - FAKE_SEEN_THROUGH_SLOW) * skill
+    k, _f = _knot(a, real.clock)
+    roll = (_mixSeed(_slotId('eyes'), _slotId(a.slot), _slotId(shown), k) % 1000) / 1000.0
+    lookingOff = job.eyes is not None and shown != job.eyes
+    if lookingOff:
+        return None if roll < odds else shown           # sees through the look-off, or bites on it
+    return shown if roll < odds else None
 
 
 def seesThrough(viewer, target, at: float) -> bool:
