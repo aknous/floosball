@@ -1846,6 +1846,53 @@ def interceptSpot(a, mark, horizon=6.0):
     return (mark.x + mark.vxs * t, mark.y + mark.vys * t)
 
 
+def closestApproachWhen(a, mark, horizon=6.0) -> float:
+    """When he can get CLOSEST to the man he is chasing: the moment his reach falls shortest by the
+    least. Same kinematics as `interceptWhen`."""
+    top = max(0.1, a.topSpeed)
+    v0 = max(0.0, min(top, a.currentSpeed))
+    a0 = launchOf(a.agility, a.power)
+    accel = accelerationOf(a.agility, a.power)
+    best, bestGap = 0.0, -1e9
+    t = 0.1
+    while t <= horizon + 1e-9:
+        run = (launchAdvance(v0, a0, top, t)[0] if LAUNCH_ENABLED else advance(v0, accel, top, t)[0])
+        g = run - _field.distance(a.pos, (mark.x + mark.vxs * t, mark.y + mark.vys * t))
+        if g > bestGap:
+            best, bestGap = t, g
+        t += 0.1
+    return best
+
+
+def pursuitSpot(a, mark, field=None, horizon=6.0):
+    """Where a pursuer runs: the earliest intercept, or with none, the point of closest approach.
+
+    ⚠️ THE FALLBACK WAS A DIFFERENT PLACE, SO THE AIM JUMPED (2026-09-27, the catch-and-run tail).
+    With no intercept a pursuer led the carrier by a fixed beat (`leadSeconds`), which has nothing
+    to do with the intercept point it replaces -- and in the near-tangent case, a defender about as
+    fast as the carrier coming from the side, a small change in the carrier's seen velocity flips
+    the answer between "I can meet him" and "I cannot", so the aim swapped between two unrelated
+    spots and he braked and turned at every swap. Traced on a 48-yard catch-and-run: a safety five
+    yards ahead of the catch went 16.5 -> 25.1 -> 18.9 yards downfield in aim and fell to 4.5 yd/s
+    while the tight end ran away at 8. Of 205 catches going 20+ after the catch, 149 had a defender
+    who could have cut the receiver off within two seconds. The closest approach IS the earliest
+    intercept at the moment one barely exists, so the aim is continuous across the boundary.
+    Measured on the same 3000 plays: runs 4.30 -> 3.89 ypc (20+ 2.7% -> 2.2%); catch-and-runs
+    barely move (YAC 7.86 -> 7.60), because their tail is where the deep man STARTS, not how he
+    aims. ⚠️ Projecting the carrier at his full speed instead of his current one (the coached
+    "deeper angle") was tried and is WORSE: runs 3.89 -> 5.71 -- a back slowed by traffic is not
+    about to be at top speed, and pursuers aimed past him.
+    """
+    p = interceptSpot(a, mark, horizon)
+    if p is not None:
+        return p
+    if PURSUIT_CLOSEST_APPROACH or field is None:
+        t = closestApproachWhen(a, mark, horizon)
+    else:
+        t = leadSeconds(a, field)
+    return (mark.x + mark.vxs * t, mark.y + mark.vys * t)
+
+
 def blockSpot(a, d, at, shade: float = 0.0):
     """Where a blocker aims: where his man WILL be, not where he was, shaded by `shade`.
 
@@ -2125,10 +2172,7 @@ class PursueBall(Objective):
         if mark is None:
             return None
         mx, my = mark.x, mark.y
-        p = interceptSpot(a, mark)
-        if p is None:
-            p = (mx + mark.vxs * leadSeconds(a, field),
-                 my + mark.vys * leadSeconds(a, field))
+        p = pursuitSpot(a, mark, field)
         # ⚠️ HE DOES NOT RUN HIMSELF INTO THE BACKFIELD, and that is a coaching rule before
         # it is a model. A second-level defender flows to the ball and meets it AT the line;
         # crossing before the ball does is how a linebacker takes himself out of the play,
@@ -2351,10 +2395,7 @@ class LastLine(Objective):
         onRead = self.onRead and self._alley(a, field, my)
         if onRead or self.attacking or (a.x - mx) <= self.trigger(a, field):
             self.attacking = True
-            p = interceptSpot(a, mark)
-            if p is None:
-                p = (mx + mark.vxs * leadSeconds(a, field),
-                     my + mark.vys * leadSeconds(a, field))
+            p = pursuitSpot(a, mark, field)
             # ⚠️ AND HE DOES NOT CHASE INTO THE BACKFIELD. While the ball is behind the line the
             # carrier is pressing, cutting and meshing, and his velocity projected six seconds on
             # put the aim eighteen yards deep in the offense's backfield one moment and at the
@@ -2440,10 +2481,7 @@ class Contain(Objective):
         sgn = 1.0 if a.y >= 0.0 else -1.0
         if self.beaten or (my - a.y) * sgn > 0.0:
             self.beaten = True
-            p = interceptSpot(a, mark)
-            if p is None:
-                p = (mx + mark.vxs * leadSeconds(a, field),
-                     my + mark.vys * leadSeconds(a, field))
+            p = pursuitSpot(a, mark, field)
             return p
         y = my + sgn * self.leverage
         lo, hi = sidelines(field)
@@ -3644,6 +3682,9 @@ MAN_BREAK_COS = 0.5               # a change of direction sharper than 60 degree
 # owner's no-delay ruling), so reaction alone gave a down lineman NO lead at all: he chased the
 # carrier's current spot, and measured on real rosters that made line blocking irrelevant to the
 # run game -- ypc 5.84 / 5.59 / 5.60 behind a 60 / 80 / 100 line.
+
+
+PURSUIT_CLOSEST_APPROACH = True  # with no intercept a pursuer runs to his closest approach (`pursuitSpot`)
 
 
 def leadSeconds(a, field) -> float:
@@ -6486,10 +6527,7 @@ class FitGap(FillGap):
         if self.desire(a, field) == 'gap':
             goal = (max(field.los - 0.5, carrier.x), self.laneY)
         else:
-            goal = interceptSpot(a, carrier)
-            if goal is None:
-                lead = leadSeconds(a, field)
-                goal = (carrier.x + carrier.vxs * lead, carrier.y + carrier.vys * lead)
+            goal = pursuitSpot(a, carrier, field)
         # ⚠️ HE GOES ROUND A BLOCKER ON THE BALL SIDE, AND THAT IS HOW HE SHEDS (2026-09-26). Aimed
         # straight at his gap, an engaged backer pressed INTO the man standing in it for the rest of
         # the play -- a block breaks only while the defender is working past his blocker
