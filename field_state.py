@@ -8651,6 +8651,16 @@ def offenseJob(a, call, field):
             # ⚠️ A COUNTER MESHES ON THE WRONG SIDE (owner, 2026-09-26, misdirection): the back's
             # first steps and the exchange go toward the mirror of his hole, so the backfield SHOWS
             # the other way, and he cuts back to the real gap once he has it.
+            # ⚠️ THE TIMING IS KNOWN WRONG AND TWO FIXES FAILED (2026-09-26, same 6000 plays). The
+            # back drifts on to the fake side after the exchange (19% of counters die behind the
+            # line there, 1% of power) and the pulling guard's first contact is at 2.5s against the
+            # back at the line at 2.1s. (1) A 45-degree jab step then an exchange on the play side
+            # 0.3s later: fake-side deaths 19% -> 0%, but the jab sells nothing (backers read the
+            # back as standing still) and counters fell 3.17 -> 2.60. (2) The back riding the
+            # puller's hip until he turns up: the guard reaches his man no sooner, the wait only
+            # gives the defense time, 2.14 (1.77 with the jab). A ~9 yard pull at lineman speed is
+            # about two seconds; the counter needs a shorter pull or a different scheme, not a
+            # later back.
             mesh, stand = meshFor(field.los, qb.pos, back.pos,
                                   mirrorGap(call.gap) if counter else call.gap)
             if draw:
