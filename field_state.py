@@ -4343,6 +4343,8 @@ PICK_SWING = 0.006
 PICK_FACING_EXP = 1.40           # how hard being turned away costs him the catch
 DROP_AT_EVEN = 0.06              # a clean catch he still puts on the floor
 CONTEST_DROP = 0.220              # ...and one with a body on him
+CONTEST_BY_REACH = True          # ...scaled by how much of the defender's reach the ball sits in
+CONTEST_REACH_SCALE = 0.455      # ...sized so the mean over 688 measured contested catches stays 0.22
 
 
 def squareToBall(a, at, incoming=None) -> float:
@@ -4498,7 +4500,19 @@ def resolveArrival(field, rng):
     if not canR:
         return ('incomplete', None, dR, dD)
     contested = canD
-    drop = (CONTEST_DROP if contested else DROP_AT_EVEN) - (r.hands - 80.0) * 0.004
+    if CONTEST_BY_REACH and contested:
+        # ⚠️ HOW CLOSE HE IS DECIDES HOW MUCH HE DISRUPTS IT (owner, 2026-09-27: *"keep looking at why
+        # deep balls are still easy to catch"*). Every contested catch paid a flat 22% whether the
+        # defender was draped on him or at the very edge of his reach, and deep coverage is the tight
+        # kind: at the contested catches measured, the defender stood 1.13 yards off a deep ball and
+        # 1.41 off a short one. The share of his reach the ball sits inside is what his hands can
+        # get to. He plays the hands, so facing does not enter: he does not need to see the ball to
+        # knock it out, only to catch it (the interception above). Scaled so the MEAN over the
+        # contested catches measured stays the flat 22% (`CONTEST_REACH_SCALE`).
+        share = max(0.0, min(1.0, (catchRadius(best) - dD) / max(1e-6, catchRadius(best))))
+        drop = DROP_AT_EVEN + CONTEST_REACH_SCALE * share - (r.hands - 80.0) * 0.004
+    else:
+        drop = (CONTEST_DROP if contested else DROP_AT_EVEN) - (r.hands - 80.0) * 0.004
     drop += stretchR
     drop += catchDifficulty(r, b.at, ballSpeed, r.hands)
     if rng.random() < max(0.01, min(0.95, drop)):

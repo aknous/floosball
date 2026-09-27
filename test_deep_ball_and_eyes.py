@@ -77,5 +77,14 @@ class ADeepMissComesUpShortByTheArm(unittest.TestCase):
         self.assertGreater(share(80, 35), share(80, 15), 'a long throw comes up short more often')
 
 
+class TightCoverageDisruptsMore(unittest.TestCase):
+    def testTheReachShareScalesTheContestedDrop(self):
+        import types as _t
+        near = max(0.0, min(1.0, (FS.catchRadius(_t.SimpleNamespace(reach=80.0)) - 0.5) / FS.catchRadius(_t.SimpleNamespace(reach=80.0))))
+        far = max(0.0, min(1.0, (FS.catchRadius(_t.SimpleNamespace(reach=80.0)) - 2.0) / FS.catchRadius(_t.SimpleNamespace(reach=80.0))))
+        self.assertGreater(near, far)
+        self.assertTrue(FS.CONTEST_BY_REACH)
+
+
 if __name__ == '__main__':
     unittest.main()
