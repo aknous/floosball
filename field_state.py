@@ -1577,7 +1577,43 @@ def chaseBall(a, field):
     if b is None or b.seconds <= 0.0:
         return None
     sight = max(0.0, min(1.0, (float(getattr(a, 'vision', 80.0)) - 60.0) / 40.0))
-    return perceivedArrival(a, b, sight)
+    at = perceivedArrival(a, b, sight)
+    if CONVERGE_ON_THE_PATH:
+        cut = cutOffAfterCatch(a, field, b, at)
+        if cut is not None:
+            return cut
+    return at
+
+
+def cutOffAfterCatch(a, field, b, at):
+    """Where a defender converging on a throw should run: his angle on the receiver's path AFTER the
+    catch -- the receiver reaches the landing spot and keeps going the way he is going.
+
+    ⚠️ THE LANDING SPOT IS WHERE THE RECEIVER WAS (owner, 2026-09-27, play 1009: *"the safety's aim
+    point is directly at the receivers current position, when they should be trying to contain and
+    aiming to a point in front of the receiver to cut them off"*). `chaseBall` ran every man who
+    could not play the ball at the spot it was coming down, so a safety five yards in front of the
+    catch came back downhill at 7 yd/s onto it, arrived where the catch had been, and turned to
+    chase a receiver already past him. A receiver settled on a hitch or a curl has no path beyond
+    the spot, so for him this IS the spot.
+    """
+    r = field.get(b.to) if hasattr(field, 'get') else None
+    if r is None:
+        return None
+    # ⚠️ THE DECISION IS MADE IN FLIGHT (owner, 2026-09-27: *"can I make this tackle at the point of
+    # catch, or am I too far and need to point myself at a cut off point more upfield"*). If he can
+    # be at the landing spot when the ball is, he goes there and meets the catch.
+    if timeToCover(judgedSelf(a), _field.distance(a.pos, at)) <= b.seconds:
+        return at
+    import types as _types
+    # a stand-in who is at the landing spot when the ball is, running on at the receiver's velocity
+    ghost = _types.SimpleNamespace(slot=r.slot, x=at[0] - r.vxs * b.seconds,
+                                   y=at[1] - r.vys * b.seconds, vxs=r.vxs, vys=r.vys)
+    spot = pursuitSpot(a, ghost, field)
+    # ...and a cut-off is never short of the catch: nobody tackles him before he has the ball
+    if (spot[0] - at[0]) * r.vxs + (spot[1] - at[1]) * r.vys < 0.0:
+        return at
+    return spot
 
 
 def playTheBall(a, field, mine=False):
@@ -1608,7 +1644,18 @@ def playTheBall(a, field, mine=False):
     reach = _field.yardsPerSecond(a.speed) * b.seconds * BALL_BREAK_REACH
     if _field.distance(a.pos, at) > reach:
         return None
-    return at if sight >= BALL_BREAK_SIGHT else None
+    if sight < BALL_BREAK_SIGHT:
+        return None
+    # ⚠️ ARRIVING AFTER THE BALL IS ARRIVING WHERE THE RECEIVER WAS (owner, 2026-09-27, play 1009).
+    # He broke on the landing spot whenever it was roughly within reach, so a safety five yards in
+    # front of the catch came back downhill at 7 yd/s onto the spot -- and the receiver caught it
+    # and ran past the place he was aiming. A man who can beat the ball there contests it; one who
+    # cannot plays the man, and takes his angle to cut him off after the catch.
+    if PLAY_MAN_WHEN_LATE and timeToCover(judgedSelf(a), _field.distance(a.pos, at)) > b.seconds:
+        cut = cutOffAfterCatch(a, field, b, at)
+        if cut is not None:
+            return cut
+    return at
 
 
 @dataclass
@@ -1778,7 +1825,32 @@ DESIRE_LEVERAGE_PER_HELPER = 0.22  # ...and per team-mate he can actually SEE ch
 PURSUIT_OWNER_MARGIN_SECONDS = 0.1125   # you own a side if you get there this much sooner than the next man
 
 
-def interceptWhen(a, mark, horizon=6.0):
+def markAt(mark, t, bounds=None):
+    """Where the man being chased will be in `t` seconds, running on as he is going.
+
+    ⚠️ HE CANNOT RUN OFF THE FIELD (2026-09-27, owner, play 1009: the safety should be *"aiming to a
+    point in front of the receiver to cut them off"*). Projected straight on, a receiver angling to
+    the sideline put every cut-off point past it -- one safety aimed at y 24.6 and the other at 41.6
+    with the sideline at 23.4 -- and when he turned up the boundary every aim was wrong. With
+    `bounds` he runs his line until a yard inside the sideline, then straight up it at his speed.
+    """
+    x = mark.x + mark.vxs * t
+    y = mark.y + mark.vys * t
+    if bounds is None or abs(mark.vys) < 1e-6:
+        return (x, y)
+    lo, hi = bounds[0] + 1.0, bounds[1] - 1.0
+    edge = hi if mark.vys > 0.0 else lo
+    if (edge - mark.y) * mark.vys <= 0.0:          # already at or past it: straight up the line
+        ts = 0.0
+    else:
+        ts = (edge - mark.y) / mark.vys
+    if ts >= t:
+        return (x, y)
+    sp = _m.hypot(mark.vxs, mark.vys)
+    return (mark.x + mark.vxs * ts + sp * (t - ts), edge)
+
+
+def interceptWhen(a, mark, horizon=6.0, bounds=None):
     """Seconds until `a` can be at a point `mark` will also be at — or None.
 
     ⚠️ THE SOLVER AND THE LEGS WERE TWO DIFFERENT MOVEMENT MODELS (owner, 2026-09-06: *"are we
@@ -1811,8 +1883,7 @@ def interceptWhen(a, mark, horizon=6.0):
     def gap(t):
         run = (launchAdvance(v0, a0, top, t)[0] if LAUNCH_ENABLED
                else advance(v0, accel, top, t)[0])
-        return run - _field.distance(
-            a.pos, (mark.x + vx * t, mark.y + vy * t))
+        return run - _field.distance(a.pos, markAt(mark, t, bounds))
 
     # ⚠️ THE EARLIEST CROSSING, FOUND BY SCANNING FORWARD -- NOT BY ASKING THE END OF THE WINDOW.
     # This returned None whenever `gap(horizon)` was negative, which is exactly the case of a
@@ -1838,15 +1909,15 @@ def interceptWhen(a, mark, horizon=6.0):
     return hi
 
 
-def interceptSpot(a, mark, horizon=6.0):
+def interceptSpot(a, mark, horizon=6.0, bounds=None):
     """Where to run — the earliest point he can actually get to. None when there is none."""
-    t = interceptWhen(a, mark, horizon)
+    t = interceptWhen(a, mark, horizon, bounds)
     if t is None:
         return None
-    return (mark.x + mark.vxs * t, mark.y + mark.vys * t)
+    return markAt(mark, t, bounds)
 
 
-def closestApproachWhen(a, mark, horizon=6.0) -> float:
+def closestApproachWhen(a, mark, horizon=6.0, bounds=None) -> float:
     """When he can get CLOSEST to the man he is chasing: the moment his reach falls shortest by the
     least. Same kinematics as `interceptWhen`."""
     top = max(0.1, a.topSpeed)
@@ -1857,11 +1928,33 @@ def closestApproachWhen(a, mark, horizon=6.0) -> float:
     t = 0.1
     while t <= horizon + 1e-9:
         run = (launchAdvance(v0, a0, top, t)[0] if LAUNCH_ENABLED else advance(v0, accel, top, t)[0])
-        g = run - _field.distance(a.pos, (mark.x + mark.vxs * t, mark.y + mark.vys * t))
+        g = run - _field.distance(a.pos, markAt(mark, t, bounds))
         if g > bestGap:
             best, bestGap = t, g
         t += 0.1
     return best
+
+
+def judgedSelf(a):
+    """Him as he believes he is: a reckless man rates his own speed higher than it is.
+
+    ⚠️ A PURSUIT ANGLE IS A JUDGMENT, AND JUDGMENT IS AN ATTRIBUTE (owner, 2026-09-27: *"maybe they
+    do take too sharp of a pursuit angle and miss entirely, that is a viable outcome"*). Every
+    pursuer solved his angle with his true speed, so every one took the ideal line and only speed
+    decided the race. `recklessOf` -- the want side of discipline, the trait that already decides
+    whether a passer stands in and whether a backer chases flow -- sets how much he overrates
+    himself: he believes he can make the catch spot, or takes the cut-off a faster man would, and
+    arrives a step late and misses. `PURSUIT_OVERCONFIDENCE` is a NEW constant with no measurement
+    behind it, named as one: how much faster than he is a man with no discipline believes he is.
+    Deterministic, no rng: it is who he is.
+    """
+    k = 1.0 + PURSUIT_OVERCONFIDENCE * recklessOf(a)
+    if k <= 1.0 + 1e-9:
+        return a
+    import types as _types
+    return _types.SimpleNamespace(pos=a.pos, x=a.x, y=a.y, topSpeed=a.topSpeed * k,
+                                  currentSpeed=a.currentSpeed, agility=a.agility, power=a.power,
+                                  speed=getattr(a, 'speed', 80.0), discipline=getattr(a, 'discipline', 80.0))
 
 
 def pursuitSpot(a, mark, field=None, horizon=6.0):
@@ -1883,14 +1976,16 @@ def pursuitSpot(a, mark, field=None, horizon=6.0):
     "deeper angle") was tried and is WORSE: runs 3.89 -> 5.71 -- a back slowed by traffic is not
     about to be at top speed, and pursuers aimed past him.
     """
-    p = interceptSpot(a, mark, horizon)
+    bounds = sidelines(field) if (field is not None and PURSUIT_IN_BOUNDS) else None
+    a = judgedSelf(a)
+    p = interceptSpot(a, mark, horizon, bounds)
     if p is not None:
         return p
     if PURSUIT_CLOSEST_APPROACH or field is None:
-        t = closestApproachWhen(a, mark, horizon)
+        t = closestApproachWhen(a, mark, horizon, bounds)
     else:
         t = leadSeconds(a, field)
-    return (mark.x + mark.vxs * t, mark.y + mark.vys * t)
+    return markAt(mark, t, bounds)
 
 
 def blockSpot(a, d, at, shade: float = 0.0):
@@ -3685,6 +3780,10 @@ MAN_BREAK_COS = 0.5               # a change of direction sharper than 60 degree
 
 
 PURSUIT_CLOSEST_APPROACH = True  # with no intercept a pursuer runs to his closest approach (`pursuitSpot`)
+PURSUIT_IN_BOUNDS = True         # ...and projects the carrier inside the sidelines (`markAt`)
+PURSUIT_OVERCONFIDENCE = 0.15    # how much faster than he is a man with no discipline believes he is (`judgedSelf`)
+CONVERGE_ON_THE_PATH = True      # a man converging on a throw takes his angle on the receiver's path after the catch
+PLAY_MAN_WHEN_LATE = True        # a defender who cannot beat the ball there takes his angle on the man (`playTheBall`)
 
 
 def leadSeconds(a, field) -> float:
