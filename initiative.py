@@ -478,6 +478,15 @@ class PlayState:
 # paper over. Do not reintroduce it to move the mean; it moves the mean by moving that spike.
 
 
+def _stampSituation(field, sit):
+    """Put the down and the first-down line on the field, for the players who run to them
+    (`field_state.fieldMarks`). A play with no situation has neither."""
+    if not sit or sit.get('ytg') is None:
+        return
+    field.down = int(sit.get('down') or 1)
+    field.firstDownX = field.los + float(sit['ytg'])
+
+
 def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
                concept: str = 'inside',
                yardsToEndzone: Optional[float] = None, observer=None,
@@ -521,6 +530,7 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     field = _fs.FieldState(lineOfScrimmage=los, rng=rng, hashY=hashY or 0.0).align(
         offenseSpeeds=offense.get('speeds'), defenseSpeeds=defense.get('speeds'),
         attrs=offense.get('attrs'), defAttrs=defense.get('attrs'))
+    _stampSituation(field, sit)
     # ⚠️ THE DEFENSE'S OWN CALL WHEN THE CALLER HAS ONE (`defense['expects']`, a guess from the
     # situation): then every defender reads the play instead of being told it, and the base call
     # is the same one a dropback gets -- man on the eligibles, four rushing. Without it the old
@@ -727,6 +737,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
         hashY = sit.get('hashY', 0.0)
     st = PlayState(offense, defense, concept, dropbackDepth, rng,
                    yardsToEndzone=yardsToEndzone, hashY=hashY)
+    _stampSituation(st.field, sit)
     st._observer = observer
     if observer is not None:
         observer(st, 'snap')
@@ -747,6 +758,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
     readSecs = readSecondsFor(st.qb)
     arrivals = _PerWindow(st.field)
     setAt, decided = None, 0
+    waited, lastNow = 0.0, None
     hold = None          # (receiver, openness, forced, release time) -- he has picked his man
     scrambleBeat = 0     # decisions he has made on the move
     start = st.field.clock
@@ -827,7 +839,19 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
         # not the instant he does. Deciding at the set point had him letting it go about a
         # second early -- sacks fell 12.5% -> 1.8% and pressure 51% -> 24% on that alone. The
         # old loop got this right by accident, reading "the round after the drop".
-        readCheckpoint = int((held + 1e-9) // readSecs)
+        # ⚠️ A READ WAITS FOR THE ROUTE (owner, 2026-09-27, play 1005: the tight end *"running up the
+        # seam and pretty open"* and the passer dumping it off). On a quick drop he set almost at
+        # once, so his first read landed at 0.81s on a stick route 2.5 yards off the ball -- judged
+        # "not open" before he had broken -- and the read was spent by the time he came open. A read
+        # is a question about a man who has shown his route: while the man he is on has not reached
+        # his break, the clock toward his next read does not run.
+        step = 0.0 if lastNow is None else st.now - lastNow
+        lastNow = st.now
+        if READ_WAITS_FOR_BREAK and not st.pressuredNow:
+            nxt = int((held - waited + 1e-9) // readSecs)
+            if nxt >= 1 and nxt != decided and not _hasShownRoute(st, concept, nxt):
+                waited += step
+        readCheckpoint = int((held - waited + 1e-9) // readSecs)
         if readCheckpoint < 1 or readCheckpoint == decided or st.busy(st.now):
             continue
         decided = readCheckpoint
@@ -1583,6 +1607,28 @@ def _bestLookSoFar(state, concept, readCheckpoint):
     return best
 
 
+READ_WAITS_FOR_BREAK = True      # the progression holds on a man until he has broken (`_hasShownRoute`)
+READ_WAIT_MAX = 1.0              # ...but no longer than this: a route that never breaks is read anyway
+
+
+def _hasShownRoute(state, concept, readCheckpoint) -> bool:
+    """Has the man he is about to read shown his route -- reached his break, or is he a route that
+    is read in flight (a go, a post) and so is showing it from the snap."""
+    chain = _progression(state, concept)
+    if not chain:
+        return True
+    r = chain[min(max(0, readCheckpoint - 1), len(chain) - 1)]
+    a = state.field.get(r['slot'])
+    job = _fs.liveObjective(a) if a is not None else None
+    if not isinstance(job, _fs.RunRoute):
+        return True
+    if job.brokeOn is not None or job.lookingSince() == 0.0:
+        return True
+    if not hasattr(state, '_readWaitStart'):
+        state._readWaitStart = {}
+    return state.now - state._readWaitStart.setdefault(r['slot'], state.now) >= READ_WAIT_MAX
+
+
 def _read(state, concept, readCheckpoint):
     """Who the quarterback is looking at on this beat, and how open he is.
 
@@ -1610,6 +1656,10 @@ def _read(state, concept, readCheckpoint):
     # One read per beat, and the question is yes or no. He is on exactly one man.
     at = min(max(0, readCheckpoint - 1), len(chain) - 1)
     r = chain[at]
+    # his eyes follow the progression (`Passer.look`)
+    qb = state.field.get('qb') if getattr(state, 'field', None) is not None else None
+    if qb is not None and hasattr(qb.objective, 'eyes'):
+        qb.objective.eyes = r['slot']
     o = _fieldOpenness(state, r['slot'])
     # ⚠️ AND HE ANSWERS ON WHAT HE SEES. `_seenOpenness` existed, was vision-scaled, and was
     # called ZERO times on the live path -- both of its call sites sat in branches

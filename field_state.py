@@ -432,9 +432,33 @@ class Passer(Objective):
     scrambling: bool = False                 # he has left the pocket, and will not go back
     scrambleAt: Optional[float] = None       # play-clock time he did
     scrambleSide: float = 0.0                # the way he rolled, once chosen
+    eyes: Optional[str] = None               # the receiver he is reading this beat (the read loop sets it)
 
     def _set(self, a, field) -> bool:
         return a.x <= field.los - self.depth + 0.5
+
+    def _toward(self, a, field):
+        """Where his eyes want to be: on the man he is reading, else straight downfield."""
+        r = field.get(self.eyes) if self.eyes else None
+        tx, ty = (r.x, r.y) if r is not None else (field.los + 15.0, a.y)
+        dx, dy = tx - a.x, ty - a.y
+        n = _m.hypot(dx, dy)
+        return (dx / n, dy / n) if n > 1e-6 else (1.0, 0.0)
+
+    def look(self, a, field, at):
+        """⚠️ HE LOOKED AT HIS OWN BACKFIELD FOR THE WHOLE PLAY (owner, 2026-09-27: *"the QB cannot see
+        anyone ... it looks like the QB is looking away from the LOS at all times"*). Facing followed
+        his feet, so the drop turned him round and, standing still at the top of it, nothing ever
+        turned him back: from 0.75s on his picture held 0 or 1 of 21 players. His eyes are on his
+        read -- or downfield before he has one -- as far as his head turns from his hips."""
+        return self._toward(a, field)
+
+    def facing(self, a, field, at):
+        """His hips follow his feet on the drop and on a scramble; once he is set they square up to
+        the man he is reading, which is where a throw comes from."""
+        if self.scrambling or not self._set(a, field):
+            return None
+        return self._toward(a, field)
 
     def arrive(self, a, field) -> bool:
         """⚠️ A SCRAMBLE IS RUN THROUGH, NOT TO. He braked onto a point two yards off at every
@@ -766,7 +790,7 @@ class RunRoute(Objective):
         if self.stemY is None:
             self.stemY = a.y
         now = field.clock
-        spot = self.aim(a.x, a.speed, field.los, now, bounds=sidelines(field))
+        spot = self.aim(a.x, a.speed, field.los, now, bounds=sidelines(field), marks=fieldMarks(field))
         # ⚠️ FROM THE RELEASE, NOT THE BREAK: a checkdown is usually thrown before he gets to his
         # landmark (he leaves the backfield late), so a window chosen at the break was never used.
         if SETTLE_IN_WINDOW and (spec or {}).get('settle'):
@@ -774,7 +798,38 @@ class RunRoute(Objective):
             return self.window
         return spot
 
-    def aim(self, x: float, speed: float, los: float, now: float, bounds=None):
+    def aim(self, x: float, speed: float, los: float, now: float, bounds=None, marks=None):
+        """The route's aiming point, kept short of the end line (`marks`, see `_routeDepth`)."""
+        self._marks = marks
+        tx, ty = self._aimRaw(x, speed, los, now, bounds)
+        end = (marks or {}).get('endLine')
+        if end is not None:
+            tx = min(tx, end - ROUTE_ENDLINE_ROOM)
+        return (tx, ty)
+
+    def _routeDepth(self, spec, los) -> float:
+        """How deep this route breaks, with the field's landmarks in it.
+
+        ⚠️ ROUTES DID NOT KNOW WHERE THE FIELD WAS (owner, 2026-09-27, play 1001: *"the receivers are
+        pinned to the back of the endzone, because I assume they dont realize they're in the endzone.
+        we need to have players be aware of landmarks on the field. first down lines, endzone goal
+        lines, back of the endzone"*). A curl is a 17-yard route, so from the 5 both curls ran to the
+        end line and stood there with a man on each -- openness 6 of 100, two reads dead before the
+        passer looked. The break comes a yard and a half short of the end line; and on 3rd or 4th down
+        a route that stops (curl, hitch, stick, comeback) sits past the sticks, not short of them.
+        """
+        depth = _routes.tierYards(spec['tier'])
+        marks = getattr(self, '_marks', None) or {}
+        sticks, down = marks.get('sticks'), marks.get('down')
+        stops = spec.get('after') is None and spec.get('eyes') != 'flight'
+        if sticks is not None and down is not None and down >= 3 and stops:
+            depth = max(depth, sticks - los + ROUTE_STICKS_PAST)
+        end = marks.get('endLine')
+        if end is not None:
+            depth = min(depth, max(0.5, end - ROUTE_ENDLINE_ROOM - los))
+        return depth
+
+    def _aimRaw(self, x: float, speed: float, los: float, now: float, bounds=None):
         """Where the route wants him at play-clock `now`, given how deep he has got.
 
         ⚠️ PURE GEOMETRY OF THE ROUTE, SHARED. `target` asks it for the receiver running the
@@ -787,10 +842,10 @@ class RunRoute(Objective):
         if spec is None:
             return (los + _routes.DEFAULT_TIER_YARDS, self.stemY)
         if self.window is not None and spec.get('settle'):
-            if self.brokeOn is None and x - los >= _routes.tierYards(spec['tier']) - 0.25:
+            if self.brokeOn is None and x - los >= self._routeDepth(spec, los) - 0.25:
                 self.brokeOn = now
             return self.window
-        depth = _routes.tierYards(spec['tier'])
+        depth = self._routeDepth(spec, los)
         breaksAt = max(1, int(spec.get('breaksAt', 2)))
         # ⚠️ HE RUNS THE STEM AT HIS OWN SPEED, NOT AT THE ROUTE'S. The target used to be
         # `depth * (rnd / breaksAt)` -- a point paced so he arrives exactly on the authored
@@ -917,7 +972,8 @@ class RunRoute(Objective):
             if untilBreak and route.brokeOn is not None:
                 break
             if t + 1e-9 >= nextLook:
-                aimAt = route.aim(ghost.x, ghost.speed, field.los, now + t, bounds=sidelines(field))
+                aimAt = route.aim(ghost.x, ghost.speed, field.los, now + t, bounds=sidelines(field),
+                                  marks=fieldMarks(field))
                 nextLook += cadence
             h = min(dt, seconds - t)
             ghost.moveToward(aimAt, fraction=h / _field.ROUND_SECONDS)
@@ -2847,6 +2903,7 @@ class Actor:
             # whose objective is the spot he occupies can never be pushed off it -- which is
             # the pin the frozen block model was rejected for, arriving by a new route.
             self.vx = self.vy = 0.0
+            self.turnInPlace(_field.ROUND_SECONDS * max(0.0, fraction))
             if defer:
                 self._pending = None
                 return 0.0
@@ -3058,6 +3115,19 @@ class Actor:
         self.y += self.vys / sp * move
         self.vx, self.vy = self.x - ox, self.y - oy
         return move
+
+    def turnInPlace(self, seconds: float) -> None:
+        """A man standing still still turns: his hips toward what his job wants, at his agility's
+        rate, and his head with them. ⚠️ Facing only ever turned while he moved, so a quarterback
+        who stopped at the top of his drop faced his own backfield for the rest of the play."""
+        if self.faceWant is not None:
+            fa = _m.atan2(self.fy, self.fx)
+            wa = _m.atan2(self.faceWant[1], self.faceWant[0])
+            diff = (wa - fa + _m.pi) % (2 * _m.pi) - _m.pi
+            allowed = turnRateOf(self.agility) * seconds
+            fa += max(-allowed, min(allowed, diff))
+            self.fx, self.fy = _m.cos(fa), _m.sin(fa)
+        self.lx, self.ly = headToward(self.fx, self.fy, self.lookWant)
 
     def _place(self, step, ux, uy, d, arrive, seconds, fraction=None) -> float:
         """Hips round, then the displacement. Shared by both movers."""
@@ -3697,6 +3767,17 @@ class Zone:
 
 HASH_Y = 3.08                    # an NFL hash, yards off the middle of the field
 ENDZONE_DEPTH = 10.0             # goal line to end line
+
+
+ROUTE_ENDLINE_ROOM = 1.5         # a route breaks this far short of the end line: a foot and a stretch in bounds
+ROUTE_STICKS_PAST = 1.0          # ...and on 3rd/4th down a route that stops sits this far past the sticks
+
+
+def fieldMarks(field) -> Dict[str, Optional[float]]:
+    """The landmarks a player runs to: the end line, the first-down line, and the down."""
+    real = getattr(field, 'field', field)
+    return {'endLine': GOAL_LINE + ENDZONE_DEPTH,
+            'sticks': getattr(real, 'firstDownX', None), 'down': getattr(real, 'down', None)}
 
 
 def sidelines(field=None) -> Tuple[float, float]:
@@ -9969,6 +10050,14 @@ class FieldState:
         # all of the latency has to live in how OFTEN he reads it, not in what he reads.
         sliceSeconds = _field.ROUND_SECONDS * max(1e-6, slice_)
         atBefore = lambda sl: before.get(sl, self.actors[sl].pos)
+        for slot, a in self.actors.items():
+            if slot in plan or a.objective is None or a.downFor > 0.0:
+                continue
+            # ⚠️ NO TARGET IS NOT NO JOB: a man told to stay where he is still decides where to face
+            a.faceWant = a.objective.facing(a, a.picture or self, atBefore)
+            look = getattr(a.objective, 'look', None)
+            a.lookWant = look(a, a.picture or self, atBefore) if look is not None else None
+            a.turnInPlace(_field.ROUND_SECONDS * max(1e-6, slice_))
         for slot, t in plan.items():
             a = self.actors[slot]
             # ⚠️ `facing` WAS HANDED THE REAL FIELD WHILE `target` GOT THE PICTURE, and that is
