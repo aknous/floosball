@@ -664,9 +664,41 @@ class RunRoute(Objective):
         else:
             found = look + (pickupSeconds(a) if self.isTiming()
                             else reactionOf(getattr(a, 'instinct', 80.0)))
-        if field.clock + 1e-9 >= found:
+        # ⚠️ AND THE BALL HAS TO BE WHERE HE IS LOOKING (owner, 2026-09-26: *"they need to be seeing
+        # the ball to catch it, unless its a timing/anticipation route where they turn towards the
+        # QB and the ball is there"*). The clock above says when he COULD have found it; this says
+        # whether it is in front of his eyes at all -- his head turned toward it as far as it goes
+        # (`HEAD_TURN_DEGREES`) and his field of view around that. A timing ball is there when he
+        # turns because the turn brings his head round to it.
+        if field.clock + 1e-9 >= found and seesPoint(a, b.posAt(b.flown())[:2]):
             self.tracking = True
         return self.tracking
+
+    def look(self, a, field, at):
+        """His head: on the passer once it has come round (`lookingSince`), on the ball once it is
+        in the air, and on the passer while he drills a scramble. Before that, down his path."""
+        since = self.lookingSince()
+        if not self.drilling and (since is None or field.clock + 1e-9 < since):
+            return None
+        b = getattr(field, 'ball', None)
+        if b is not None:
+            bx, by = b.posAt(b.flown())[:2]
+        else:
+            qb = field.get('qb')
+            if qb is None:
+                return None
+            bx, by = qb.x, qb.y
+        dx, dy = bx - a.x, by - a.y
+        n = _m.hypot(dx, dy)
+        return (dx / n, dy / n) if n > 1e-6 else None
+
+    def facing(self, a, field, at):
+        """His hips: down his path, except on a route that stops at the break (hitch, curl,
+        comeback, stick, checkdown, screen), where he turns and squares up to the passer."""
+        spec = _routes.ROUTE_TREE.get(self.route or '') or {}
+        if self.brokeOn is None or self.drilling or spec.get('after') is not None:
+            return None
+        return self.look(a, field, at)
 
     def pace(self, a, field):
         """How long he has to get there -- the ball's own flight, once he has seen it."""
@@ -1284,6 +1316,12 @@ class CheckRelease(Objective):
     def facing(self, a, field, at):
         return self._live(a, field).facing(a, field, at)
 
+    def look(self, a, field, at):
+        """Where the job he is actually doing wants his eyes (`Actor.lookWant`)."""
+        live = self.current if hasattr(self, 'current') and self.current is not None else liveObjective(a)
+        f = getattr(live, 'look', None) if live is not None and live is not self else None
+        return f(a, field, at) if f is not None else None
+
     def arrive(self, a, field) -> bool:
         live = self._live(a, field)
         return live.arrive(a, field) if hasattr(live, 'arrive') else True
@@ -1834,6 +1872,12 @@ class Plaster(Objective):
     def facing(self, a, field, at):
         live = self._live(a, field)
         return live.facing(a, field, at) if live is not None else None
+
+    def look(self, a, field, at):
+        """Where the job he is actually doing wants his eyes (`Actor.lookWant`)."""
+        live = self.current if hasattr(self, 'current') and self.current is not None else liveObjective(a)
+        f = getattr(live, 'look', None) if live is not None and live is not self else None
+        return f(a, field, at) if f is not None else None
 
     def arrive(self, a, field) -> bool:
         """⚠️ A WRAPPER PASSES `arrive` THROUGH, or the job inside it never gets asked. The step
@@ -2486,6 +2530,14 @@ class Actor:
     pileBest: Optional[float] = None                   # farthest downfield he got while held (forward progress)
     pileStall: float = 0.0                             # seconds the pile has not moved forward
     faceWant: Optional[Tuple[float, float]] = None   # a facing his objective asked for
+    # ⚠️ WHERE HE IS LOOKING IS NOT WHERE HIS HIPS POINT (owner, 2026-09-26: *"the receivers arent
+    # looking towards the QB when they make their catch"*). One direction did both jobs, so a
+    # receiver running a go route faced downfield with the ball dropping over his shoulder. The hips
+    # stay on his path -- turning them costs speed (`facingFactor`) -- and the head turns within
+    # `HEAD_TURN_DEGREES` of them to find the passer and track the ball. `None` is "with the hips".
+    lookWant: Optional[Tuple[float, float]] = None
+    lx: Optional[float] = None
+    ly: Optional[float] = None
     fx: float = 1.0                          # the way his hips are pointed, a unit vector
     fy: float = 0.0
     vxs: float = 0.0                         # velocity in yards per SECOND (see `moveToward`)
@@ -2841,6 +2893,7 @@ class Actor:
         allowed = turnRateOf(self.agility) * seconds
         fa += max(-allowed, min(allowed, diff))
         self.fx, self.fy = _m.cos(fa), _m.sin(fa)
+        self.lx, self.ly = headToward(self.fx, self.fy, self.lookWant)
         move = step if (MOMENTUM_ENABLED and not arrive) else min(step, d)
         ox, oy = self.x, self.y
         self.x += ux * move
@@ -2904,6 +2957,7 @@ FAKE_SEEN_THROUGH_SHARP = 0.75   # ...and at 100
 # his view -- and a blindside block is not a small error in a position, it is a man who was
 # never in the picture. `vision` decides how wide he is aware.
 SIGHT_ENABLED = True
+HEAD_TURN_DEGREES = 110.0        # how far his eyes can get from his hips: the neck's ~80 and the eyes' ~30
 SIGHT_NEAR = 3.2                 # this close and you feel him, whichever way you are facing
 SIGHT_HALF_NARROW = 62.0         # half-angle of awareness at vision 60, in degrees
 SIGHT_HALF_WIDE = 105.0          # ...and at vision 100
@@ -2932,6 +2986,41 @@ SIGHT_OCCLUSION = _os.environ.get('FLOOS_SIGHT_OCCLUSION', '0')
 SIGHT_OCCLUSION_ENABLED = SIGHT_OCCLUSION != '0'
 
 
+def lookOf(a) -> Tuple[float, float]:
+    """Where his eyes are pointed: his head if he has turned it, else his hips."""
+    lx, ly = getattr(a, 'lx', None), getattr(a, 'ly', None)
+    if lx is not None and ly is not None:
+        return lx, ly
+    return getattr(a, 'fx', 1.0), getattr(a, 'fy', 0.0)
+
+
+def headToward(fx, fy, want) -> Tuple[float, float]:
+    """His head turned toward `want`, as far as it goes from hips pointed (fx, fy)."""
+    if want is None:
+        return fx, fy
+    fa, wa = _m.atan2(fy, fx), _m.atan2(want[1], want[0])
+    diff = (wa - fa + _m.pi) % (2 * _m.pi) - _m.pi
+    lim = _m.radians(HEAD_TURN_DEGREES)
+    a = fa + max(-lim, min(lim, diff))
+    return _m.cos(a), _m.sin(a)
+
+
+def seesPoint(viewer, point) -> bool:
+    """Is this spot inside his field of view, from where his head is pointed. No 'feel' radius: a
+    ball is not a body brushing past him."""
+    if not SIGHT_ENABLED:
+        return True
+    dx, dy = point[0] - viewer.x, point[1] - viewer.y
+    far = _m.hypot(dx, dy)
+    fx, fy = lookOf(viewer)
+    n = _m.hypot(fx, fy)
+    if far < 1e-6 or n < 1e-6:
+        return True
+    skill = max(0.0, min(1.0, (float(getattr(viewer, 'vision', 80.0)) - 60.0) / 40.0))
+    half = SIGHT_HALF_NARROW + (SIGHT_HALF_WIDE - SIGHT_HALF_NARROW) * skill
+    return (dx * fx + dy * fy) / (far * n) >= _m.cos(_m.radians(half))
+
+
 def canSee(viewer, target) -> bool:
     """Is this man in that man's picture at all.
 
@@ -2944,7 +3033,7 @@ def canSee(viewer, target) -> bool:
     far = _field.distance((viewer.x, viewer.y), (target.x, target.y))
     if far <= SIGHT_NEAR:
         return True
-    fx, fy = getattr(viewer, 'fx', 1.0), getattr(viewer, 'fy', 0.0)
+    fx, fy = lookOf(viewer)
     n = _m.hypot(fx, fy)
     if n < 1e-6 or far < 1e-6:
         return True
@@ -3747,7 +3836,14 @@ def laneObstacles(field, frm, aim, skip=()) -> List[Tuple[float, float]]:
             continue                          # behind him, or past the target
         if abs(-ox * uy + oy * ux) > THROW_LANE_HALF_WIDTH:
             continue                          # not on the line
-        top = BLOCKER_HEIGHT if a.side == mine else reachCeiling(a)
+        # ⚠️ AN ENGAGED RUSHER'S HANDS ARE ON HIS BLOCKER, TOO (owner, 2026-09-26: *"numerous check
+        # down throws where the QB seems to lob the ball to the RB over a couple defenders"*). Every
+        # defender in the lane was charged his full raised reach -- ~2.8 yards -- whether or not a
+        # man was holding him, and the pass-protection pile is exactly what a checkdown's lane runs
+        # through: measured, 72% of throws to the back were lifted over it and the flight doubled
+        # (0.49s flat out, 0.99s thrown). A free rusher can get his hands up and bat it; a blocked
+        # one is the same bent-over body as the man blocking him.
+        top = BLOCKER_HEIGHT if (a.side == mine or getattr(a, 'engagedWith', None)) else reachCeiling(a)
         out.append((along, top + THROW_CLEARANCE))
     return out
 
@@ -7948,6 +8044,12 @@ class DrawBlock(Objective):
     def facing(self, a, field, at):
         return self._live(a, field).facing(a, field, at)
 
+    def look(self, a, field, at):
+        """Where the job he is actually doing wants his eyes (`Actor.lookWant`)."""
+        live = self.current if hasattr(self, 'current') and self.current is not None else liveObjective(a)
+        f = getattr(live, 'look', None) if live is not None and live is not self else None
+        return f(a, field, at) if f is not None else None
+
     def arrive(self, a, field) -> bool:
         live = self._live(a, field)
         return live.arrive(a, field) if hasattr(live, 'arrive') else True
@@ -8489,6 +8591,12 @@ class ReadRun(Objective):
         live = self._live(a, field)
         return live.facing(a, field, at) if live is not None else None
 
+    def look(self, a, field, at):
+        """Where the job he is actually doing wants his eyes (`Actor.lookWant`)."""
+        live = self.current if hasattr(self, 'current') and self.current is not None else liveObjective(a)
+        f = getattr(live, 'look', None) if live is not None and live is not self else None
+        return f(a, field, at) if f is not None else None
+
     def arrive(self, a, field) -> bool:
         """⚠️ A WRAPPER PASSES `arrive` THROUGH, or the job inside it never gets asked. The step
         reads `arrive` off the OUTER objective, so a pursuer wrapped in a read braked onto his
@@ -8686,6 +8794,12 @@ class ReadPlay(Objective):
     def facing(self, a, field, at):
         live = self._live(a, field)
         return live.facing(a, field, at) if live is not None else None
+
+    def look(self, a, field, at):
+        """Where the job he is actually doing wants his eyes (`Actor.lookWant`)."""
+        live = self.current if hasattr(self, 'current') and self.current is not None else liveObjective(a)
+        f = getattr(live, 'look', None) if live is not None and live is not self else None
+        return f(a, field, at) if f is not None else None
 
     def arrive(self, a, field) -> bool:
         live = self._live(a, field)
@@ -9674,6 +9788,8 @@ class FieldState:
             # Measured, a draw was byte-identical with the lie sitting on the field.
             a.faceWant = (a.objective.facing(a, a.picture or self, atBefore)
                           if a.objective is not None else None)
+            look = getattr(a.objective, 'look', None) if a.objective is not None else None
+            a.lookWant = look(a, a.picture or self, atBefore) if look is not None else None
             # ⚠️ DRAG IS A PROPERTY OF MOVING, NOT A FAVOUR GRANTED TO ONE SLOT. `fractions`
             # stays as an explicit override so a caller can still pin a single player, but
             # nobody has to opt in to being obstructed by the other twenty-one.
