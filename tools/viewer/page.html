@@ -207,7 +207,7 @@ input[type=range] { width: 100%; accent-color: var(--offense); margin: 0; }
 (() => {
 const DOC = JSON.parse(document.getElementById('plays-data').textContent);
 const PLAYS = DOC.plays;
-const F = 8;                         // ints per player per frame
+const F = 9;                         // ints per player per frame
 const HALF = 160 / 6;                // half the field's width, yards
 // the engine keeps the ball at y = 0; on a hash snap the real field's middle sits at -hash
 const mid = p => -((p && p.hash) || 0);
@@ -599,6 +599,17 @@ function draw() {
       ctx.beginPath(); ctx.moveTo(Math.cos(ang) * (r + 3), Math.sin(ang) * (r + 3));
       ctx.lineTo(Math.cos(ang + 0.45) * (r - 1), Math.sin(ang + 0.45) * (r - 1)); ctx.lineTo(Math.cos(ang - 0.45) * (r - 1), Math.sin(ang - 0.45) * (r - 1)); ctx.fill();
       if (fl & 8) { ctx.setLineDash([3, 3]); ctx.strokeStyle = C.chalk; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(0, 0, r + 3, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
+    }
+    // where his eyes are, when his head has turned off his hips: a short sight line from his helmet
+    if (!(fl & 4)) {
+      const lookDeg = fr[k * F + 8], off = Math.abs(((lookDeg - faceDeg + 540) % 360) - 180);
+      if (off > 12) {
+        const la = -lookDeg * Math.PI / 180, len = r + Math.max(8, 0.9 * scale);
+        ctx.strokeStyle = 'rgba(246,238,200,0.9)'; ctx.lineWidth = 1.6; ctx.setLineDash([2, 2]);
+        ctx.beginPath(); ctx.moveTo(Math.cos(la) * r * 0.6, Math.sin(la) * r * 0.6); ctx.lineTo(Math.cos(la) * len, Math.sin(la) * len); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = 'rgba(246,238,200,0.95)'; ctx.beginPath(); ctx.arc(Math.cos(la) * len, Math.sin(la) * len, 2.2, 0, Math.PI * 2); ctx.fill();
+      }
     }
     if (slot === S.selected) { ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, r + 5, 0, Math.PI * 2); ctx.stroke(); }
     const label = slot.replace(/^(ol|dl)(\d)$/, '$1$2');

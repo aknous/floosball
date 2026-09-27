@@ -22,6 +22,7 @@ Frame format (per step, per slot in `slots` order), ints:
     aimX, aimY      where he is steering, tenths of a yard (or the sentinel 32767)
     flags           1 engaged, 2 wrapping, 4 on the ground, 8 regathering, 16 has the ball
     with            slot index he is engaged with or wrapping, -1 for none
+    look            where his eyes point, whole degrees (his head, which can turn off his hips)
 """
 import json
 import math
@@ -146,7 +147,8 @@ class Tape:
                         round(math.degrees(math.atan2(a.fy, a.fx))),
                         round(a.currentSpeed * 10),
                         round(aim[0] * 10) if aim else NONE, round(aim[1] * 10) if aim else NONE,
-                        flags, self._idx(other) if other else -1))
+                        flags, self._idx(other) if other else -1,
+                        round(math.degrees(math.atan2(*FS.lookOf(a)[::-1])))))
             now[slot] = (a.engagedWith, a.wrapping, a.downFor > 0.0, a.shedding > 0.0)
         self.frames.append(row)
         self.clock.append(round(f.clock, 4))
