@@ -159,7 +159,8 @@ def carry(rng):
         sit = None
     expects = RR.defenseExpects(sit, rng) if (sit is not None and RR.DEFENSE_READS) else None
     return ({'attrs': offAttrs, 'speeds': offSpeeds, 'situation': sit, 'call': call},
-            {'attrs': defAttrs, 'speeds': defSpeeds, 'expects': expects})
+            {'attrs': defAttrs, 'speeds': defSpeeds, 'expects': expects,
+             'front': RR.defenseFront(sit, expects) if expects else None})
 
 if __name__ == "__main__":
     rng = random.Random(int(sys.argv[1]) if len(sys.argv)>1 else 7)

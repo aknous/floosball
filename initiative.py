@@ -441,7 +441,7 @@ class PlayState:
                       and _COVER_BY_RECEIVER[r['slot']] not in self.blitzers
                       and self.field.get(_COVER_BY_RECEIVER[r['slot']]) is not None},
             dropDepth=dropbackDepth,
-            expects=defense.get('expects'),
+            expects=defense.get('expects'), front=defense.get('front'),
             formation=concept.get('formation'),
             checkRelease=tuple(s for s in (concept.get('checkRelease') or ())
                                if s in concept.get('receivers', {})))
@@ -527,7 +527,7 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     # told-the-play run defense stands, for the fixtures written against it.
     _exp = defense.get('expects')
     field.assignRunObjectives(gap=gap, carrier='rb', concept=concept, formation=formation,
-                              expects=_exp,
+                              expects=_exp, front=defense.get('front'),
                               coverage=(dict(_BASE_RUN_COVERAGE) if _exp else None),
                               rush=(tuple(_fs.DEFENSE_LINE[:4]) if _exp else None))
 

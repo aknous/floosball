@@ -6660,6 +6660,8 @@ CUTBACK_DAYLIGHT_EDGE = 2.5      # yards of extra room the backside needs before
 STEER_CUTBACK_PULL = 0.55        # how hard the open side pulls once he has decided
 CUTBACK_LOOK_AHEAD = 9.0         # how far up each side he compares
 CUTBACK_LANE_WIDTH = 5.0         # how wide a side is when he asks who is in it
+STEER_BY_CONTACT = True          # at and past the line he takes the most ground before contact (`_steerForGround`)
+STEER_KEEP_SHARE = 0.9           # ...and keeps his heading while it is worth this share of the best
 STEER_GAP_PULL = 0.55            # how much the called hole pulls, before he has cleared the line
 
 
@@ -6692,6 +6694,8 @@ def steerCarrier(field, carrier, calledGapY=None, prefer=None):
         threats.append((d.x, d.y, _field.yardsPerSecond(sp) * horizon))
 
     cx, cy = carrier.x, carrier.y
+    if STEER_BY_CONTACT and cx >= field.los:
+        return _steerForGround(field, carrier, horizon, sideLo, sideHi, prefer)
     # ⚠️ WANTING TO CUT BACK IS A DECISION, NOT A FALLBACK. It comes off the carrier's own
     # objective so `vision` decides whether he SEES the backside and `creativity` whether he
     # will take it -- two backs behind the same blocking should not run the same play.
@@ -6811,6 +6815,92 @@ def steerCarrier(field, carrier, calledGapY=None, prefer=None):
         if rel < STEER_DANGER_CUTOFF and interest - weight * rel > bestScore:
             best, bestScore = (ux, uy), interest - weight * rel
     return best or safest or (1.0, 0.0)
+
+
+def _contactTime(wx, wy, ux, uy, vc, vd, r):
+    """When a defender can first meet a carrier running straight along (ux, uy) at vc, or None.
+
+    (wx, wy) is carrier minus defender. He meets him where the carrier's position after t seconds
+    is within the defender's reach `r` plus the ground he covers, vd * t: solve
+    |w + u*vc*t| = r + vd*t for the smallest t >= 0.
+    """
+    ww = wx * wx + wy * wy
+    if ww <= r * r:
+        return 0.0
+    wu = wx * ux + wy * uy
+    a = vc * vc - vd * vd
+    b = 2.0 * (vc * wu - r * vd)
+    c = ww - r * r
+    if abs(a) < 1e-9:
+        return (-c / b) if b < 0.0 else None
+    disc = b * b - 4.0 * a * c
+    if disc < 0.0:
+        return None
+    sq = disc ** 0.5
+    roots = sorted(((-b - sq) / (2.0 * a), (-b + sq) / (2.0 * a)))
+    for t in roots:
+        if t >= 0.0:
+            return t
+    return None
+
+
+def _steerForGround(field, carrier, horizon, sideLo, sideHi, prefer):
+    """Past the line he runs the way that gains the most ground before anybody can meet him.
+
+    ⚠️ THE SAFEST WAY IS NOT THE BEST WAY (owner, 2026-09-26, play 1034: *"the runner gets to the
+    second level and runs towards the sideline when they could have cut upfield way sooner"*). The
+    danger mask scored a direction by whether a defender could reach its ENDPOINT, and credited
+    progress only as "how forward is it" -- so a clean path along the sideline beat a contested one
+    up the field, and holding his lane kept him on it, because running away from everybody is
+    rarely shut. Measured on that play: 3 yards downfield for 14 across over 1.75 seconds, aiming
+    at points past the sideline. What a back wants is GROUND: straight at a closing safety buys
+    little before the hit, a flat line to the sideline buys little because it is mostly sideways,
+    and the best way is usually an angle up the field between them.
+
+    Every direction is scored as the yards downfield he makes before the first contact on it: an
+    unblocked defender closes at his speed, a blocked one is a body and arms in the way, and the
+    sideline ends the path. Looking no further than his horizon, which is what `vision` sets.
+    """
+    import math as _m
+    cx, cy = carrier.x, carrier.y
+    top = carrier.speed if not hasattr(field, 'rating') else field.rating(carrier.slot, 'speed')
+    vc = max(1.0, _field.yardsPerSecond(top if top is not None else 80.0))
+    men = []
+    for d in field.side(DEFENSE):
+        if d.engagedWith is not None:
+            men.append((d.x, d.y, 0.0, 2.0 * BODY_RADIUS + armsOf(getattr(d, 'reach', 80.0))))
+            continue
+        sp = field.rating(d.slot, 'speed') if hasattr(field, 'rating') else d.speed
+        men.append((d.x, d.y, _field.yardsPerSecond(sp), BODY_RADIUS + armsOf(getattr(d, 'reach', 80.0))))
+
+    def ground(ux, uy):
+        t = horizon
+        if uy > 1e-9:
+            t = min(t, max(0.0, (sideHi - 1.0 - cy)) / (vc * uy))
+        elif uy < -1e-9:
+            t = min(t, max(0.0, (cy - (sideLo + 1.0))) / (vc * -uy))
+        for tx, ty, vd, r in men:
+            tc = _contactTime(cx - tx, cy - ty, ux, uy, vc, vd, r)
+            if tc is not None and tc < t:
+                t = tc
+        return ux * vc * t
+
+    best, bestG = (1.0, 0.0), -1e9
+    for i in range(STEER_BINS):
+        th = 2.0 * _m.pi * i / STEER_BINS
+        ux, uy = _m.cos(th), _m.sin(th)
+        if ux < STEER_MIN_FORWARD:
+            continue
+        g = ground(ux, uy)
+        if g > bestG:
+            best, bestG = (ux, uy), g
+    # he holds the way he has chosen while it is nearly as good -- choosing afresh every reaction
+    # re-weaves him and spends his acceleration on turning (`steerCarrier`'s own note on `prefer`)
+    if prefer is not None and bestG > 0.0:
+        px, py = prefer
+        if px >= STEER_MIN_FORWARD and ground(px, py) >= STEER_KEEP_SHARE * bestG:
+            return prefer
+    return best
 
 
 def trafficFraction(field, carrier) -> float:
@@ -7084,7 +7174,7 @@ class CarryTheBall(Objective):
 
     def intent(self, a, field) -> str:
         if field.clock < self.meshSeconds:
-            return 'mesh'
+            return 'set' if self._drawSet(a, field) else 'mesh'
         if self.concept == 'sweep' and not self.turnedUp:
             return 'stretch'
         if not self.committed:
@@ -7124,6 +7214,25 @@ class CarryTheBall(Objective):
             return ''
         bold = max(0.0, min(1.0, (float(getattr(a, 'creativity', 80.0)) - 60.0) / 40.0))
         return 'cutback' if gain >= CUTBACK_DAYLIGHT_EDGE * (1.6 - 0.6 * bold) else ''
+
+    def _drawSet(self, a, field) -> bool:
+        """On a draw, is he still in his protection set? He holds it until the last moment he can
+        leave and still reach the exchange on time at full effort.
+
+        ⚠️ HE CREPT TO THE BALL AND TOOK IT STANDING (owner, 2026-09-26: *"the QB gives the ball to the
+        RB immediately and the RB just stands there for almost a second before running"*). The draw's
+        exchange sits about a yard and a half from where he lines up, and `pace` spread that over the
+        whole drop -- under 2 yd/s for a second -- so he took the ball barely moving and needed most
+        of another second to get going. A draw back sets like a protector, which is the lie, and
+        leaves late enough to hit the exchange at speed. `timeToCover` is the engine's own inverse of
+        how he moves, so the moment he goes is his, not a constant.
+        """
+        if self.concept != 'draw' or self.tookIt:
+            return False
+        at = self.meshAt(field)
+        mx, my = self.meshPoint(a, field)
+        need = timeToCover(a, _field.distance(a.pos, (mx, my)))
+        return at - field.clock > need + getattr(field, 'sliceSeconds', 0.0)
 
     def meshPoint(self, a, field):
         return self.mesh if self.mesh is not None else meshPoint(field.los, a.y, self.gap)
@@ -7200,6 +7309,8 @@ class CarryTheBall(Objective):
         # next tick, which puts him AT the front instead of past it, where the men blocking
         # for him are the ones deciding whether he gets through.
         if field.clock < self.meshAt(field):
+            if self._drawSet(a, field):
+                return (a.x, a.y)
             return self.meshPoint(a, field)
         self.tookIt = True
         # ⚠️ HE READS ONCE AND COMMITS. Re-reading every tick is not a read, it is a drift:
@@ -7586,10 +7697,10 @@ def frontTechniqueY(gap: str) -> float:
     return sgn * anchor + sgn * BODY_RADIUS
 
 
-def shiftedFrontGaps(sign: int) -> dict:
-    """Each down lineman's gap, slanted `sign` gaps along the ladder (0 is the base front)."""
+def shiftedFrontGaps(sign: int, base: Optional[dict] = None) -> dict:
+    """Each down lineman's gap, slanted `sign` gaps along the ladder (0 is the front as called)."""
     out = {}
-    for slot, gap in BASE_FRONT_GAPS.items():
+    for slot, gap in (BASE_FRONT_GAPS if base is None else base).items():
         i = FRONT_GAP_LADDER.index(gap) + int(sign)
         out[slot] = FRONT_GAP_LADDER[max(0, min(len(FRONT_GAP_LADDER) - 1, i))]
     return out
@@ -7971,6 +8082,86 @@ def formationNamed(f):
     """A Formation, or its name, or None for the call's default."""
     return FORMATIONS[f] if isinstance(f, str) else f
 BASE_FRONT = Formation('base', dict(DEFENSE_ALIGNMENT))
+
+
+# ── the defense's fronts ─────────────────────────────────────────────────────
+# ⚠️ ONE FRONT FOR EVERY DOWN IN FOOTBALL (owner, 2026-09-26: *"different defensive formations.
+# like goal line and short distance to 1st line stacking, or crowding the box to stop the run vs
+# spreading out to defend the pass"*). Every snap was the same 4-3 with two deep safeties: seven in
+# the box on 3rd and 1 and on 3rd and 15 alike. A front is WHO stands where and what each man is
+# for -- the line's gaps, the second level's fits, who plays deep -- and the defense picks it from
+# the situation, never from the offense's call.
+@dataclass
+class Front:
+    name: str
+    line: Dict[str, str]                       # men on the line -> the gap each owns
+    spots: Dict[str, Tuple[float, float]]      # everyone else, (depth, y)
+    deep: Tuple[str, ...] = ('s', 's2')
+    second: Tuple[str, ...] = ('lb', 'de', 'dl5')
+    fits: Dict[str, str] = _dcField(default_factory=dict)   # a second-level man's gap, when the front names it
+    technique: Dict[str, str] = _dcField(default_factory=dict)
+    # ⚠️ A STACKED FRONT DOES NOT SLANT. Six men on the line and every gap spoken for: moving them
+    # all one over hands the edge away and leaves a named fit with nothing to fit (measured on the
+    # first build -- a safety's D gap slid onto a lineman and he had no job).
+    slants: bool = True
+
+    def formation(self) -> Formation:
+        spots = dict(self.spots)
+        for slot, gap in self.line.items():
+            spots[slot] = (LINE_DEPTH, frontTechniqueY(gap))
+        return Formation(self.name, spots)
+
+
+_OFF_BALL = {k: v for k, v in DEFENSE_ALIGNMENT.items() if k not in BASE_FRONT_GAPS}
+FRONTS = {
+    # the 4-3 with two deep: seven in the box
+    'base': Front('base', dict(BASE_FRONT_GAPS), dict(_OFF_BALL)),
+    # ⚠️ EIGHT IN THE BOX: one safety walks down into the open B gap and the other plays the middle
+    # alone. He fits a gap like a backer on a run and drops to a hook on a pass -- a robber -- which
+    # is what leaves one man deep over the whole field.
+    'box': Front('box', dict(BASE_FRONT_GAPS),
+                 {**_OFF_BALL, 's': (13.0, 0.0), 's2': (6.0, frontGapY('B-right'))},
+                 deep=('s',), second=('lb', 'de', 'dl5', 's2')),
+    # ⚠️ GOAL LINE: six on the line, the four down men pinched into the A and B gaps and the two
+    # outside backers walked up into the C gaps; one backer behind them and both safeties down on
+    # the D gaps; the corners pressed. Nobody deep -- the end zone is the back of the defense.
+    'goalLine': Front('goalLine',
+                      {'dl1': 'B-left', 'dl2': 'A-left', 'dl3': 'A-right', 'dl4': 'B-right',
+                       'de': 'C-left', 'lb': 'C-right'},
+                      {'dl5': (3.0, 0.0), 's': (4.0, -6.5), 's2': (4.0, 6.5),
+                       'cb1': DEFENSE_ALIGNMENT['cb1'], 'cb2': DEFENSE_ALIGNMENT['cb2']},
+                      deep=(), second=('dl5', 's', 's2'),
+                      fits={'s': 'D-left', 's2': 'D-right'},
+                      technique={'cb1': 'press', 'cb2': 'press'}, slants=False),
+    # ⚠️ SHORT YARDAGE: the goal-line front away from the goal line, so one safety stays deep in the
+    # middle -- the ball can still go over the top of eight men here, and cannot at the one.
+    'shortYardage': Front('shortYardage',
+                          {'dl1': 'B-left', 'dl2': 'A-left', 'dl3': 'A-right', 'dl4': 'B-right',
+                           'de': 'C-left', 'lb': 'C-right'},
+                          {'dl5': (3.5, 0.0), 's': (11.0, 0.0), 's2': (5.0, 6.5),
+                           'cb1': DEFENSE_ALIGNMENT['cb1'], 'cb2': DEFENSE_ALIGNMENT['cb2']},
+                          deep=('s',), second=('dl5', 's2'),
+                          fits={'s2': 'D-right'},
+                          technique={'cb1': 'press', 'cb2': 'press'}, slants=False),
+    # ⚠️ SPREAD: a passing down. The outside backers widen and deepen toward the flats, the middle
+    # backer sits deeper and the safeties deeper still. Five in the box -- the run is there to take,
+    # which is the price of having everyone in position to cover.
+    'spread': Front('spread', dict(BASE_FRONT_GAPS),
+                    {**_OFF_BALL, 'de': (6.5, -8.0), 'lb': (6.5, 8.0), 'dl5': (6.0, 0.0),
+                     's': (15.0, -10.0), 's2': (15.0, 10.0)}),
+}
+
+
+def defenseCallFor(front: Optional[str], **kw) -> 'DefenseCall':
+    """The defensive call with its front's alignment and roles stamped in. `None` is the old call."""
+    f = FRONTS.get(front) if front else None
+    if f is None:
+        return DefenseCall(**kw)
+    if not f.slants:
+        kw['shift'] = 0
+    return DefenseCall(front=f.name, formation=f.formation(), deep=f.deep, second=f.second,
+                       lineGaps=dict(f.line), fits=dict(f.fits),
+                       technique={**f.technique, **kw.pop('technique', {})}, **kw)
 
 
 # Nameless by design — used to keep them out of anything that reports on players.
@@ -8570,6 +8761,9 @@ class DefenseCall:
     rush: Optional[Tuple[str, ...]] = None
     deep: Optional[Tuple[str, ...]] = None
     second: Optional[Tuple[str, ...]] = None
+    # the front's gaps for the men on the line, and any second-level fits it names (`FRONTS`)
+    lineGaps: Optional[Dict[str, str]] = None
+    fits: Dict[str, str] = _dcField(default_factory=dict)
 
     def rushers(self) -> Tuple[str, ...]:
         return RUSHERS if self.rush is None else self.rush
@@ -8594,25 +8788,29 @@ class DefenseCall:
         which is exactly the sort of gap a formation change slides through.
         """
         self.set().place(field, DEFENSE)
-        # ⚠️ THE SLANT IS APPLIED AFTER THE FORMATION, NOT INSTEAD OF IT. Only the four down
-        # linemen move; `de`, `dl5` and `lb` keep the balanced second level they were placed at,
-        # because a slant is a front call and not a re-alignment of the whole defence.
-        if self.shift:
-            for slot, spot in shiftedFront(int(self.shift)).items():
-                a = field.get(slot)
-                if a is not None:
-                    a.x, a.y = field.los + spot[0], spot[1]
-        fronts = shiftedFrontGaps(int(self.shift))
+        # ⚠️ THE SLANT IS APPLIED AFTER THE FORMATION, NOT INSTEAD OF IT. Only the men on the line
+        # move; the second level keeps where it was placed, because a slant is a front call and not
+        # a re-alignment of the whole defence. For the base front the line's gap spots ARE its
+        # formation spots, so this is byte-identical there.
+        fronts = shiftedFrontGaps(int(self.shift), self.lineGaps)
         for slot, gap in fronts.items():
             a = field.get(slot)
             if a is not None:
+                if self.shift:
+                    a.x, a.y = field.los + LINE_DEPTH, frontTechniqueY(gap)
                 a.frontGap = gap
         # ⚠️ THE SECOND LEVEL OWNS WHAT THE FRONT LEAVES (2026-09-26): each off-ball backer takes the
         # nearest gap no down lineman owns, so a run has a man for every gap and a slant moves both.
+        # A front that names a man's fit (`Front.fits`) gives him that gap, slanted with the line.
         open_ = [g for g in FRONT_GAP_LADDER if g not in fronts.values()]
+        for slot, gap in shiftedFrontGaps(int(self.shift), self.fits).items():
+            a = field.get(slot)
+            if a is not None and gap in open_:
+                a.frontGap = gap
+                open_.remove(gap)
         for slot in sorted(self.secondLevel(), key=lambda s: abs(field.get(s).y) if field.get(s) else 99):
             a = field.get(slot)
-            if a is None or not open_:
+            if a is None or not open_ or slot in self.fits:
                 continue
             g = min(open_, key=lambda g: abs(frontGapY(g) - a.y))
             a.frontGap = g
@@ -9110,8 +9308,9 @@ class FieldState:
                 passJob = CoverZone(zone=Zone(x=self.los + PASS_HOOK_DEPTH, y=d.y,
                                               radius=PASS_HOOK_RADIUS, label='hook'))
             mark = _MARK_BY_DEFENDER.get(d.slot)
-            if d.slot in DEFENSE_LINE and d.onTheLine and d.frontGap:
-                # a down lineman attacks his gap on every snap and turns it into a rush or a fit
+            if d.onTheLine and d.frontGap and (d.slot in DEFENSE_LINE or d.slot in (defense.lineGaps or {})):
+                # a down lineman attacks his gap on every snap and turns it into a rush or a fit --
+                # and so does a backer the front walked up onto the line (goal line)
                 d.objective = ReadPlay(passJob=passJob, runJob=runJob,
                                        posture=FillGap(laneY=frontGapY(d.frontGap)), fast=True)
                 continue
@@ -9137,7 +9336,7 @@ class FieldState:
             d.objective = ReadPlay(passJob=passJob, runJob=runJob, posture=posture)
 
     def assignRunObjectives(self, gap='B-right', carrier='rb', concept='inside', formation=None,
-                            expects=None, coverage=None, rush=None):
+                            expects=None, coverage=None, rush=None, front=None):
         """Call a run. ⚠️ A THIN CALLER NOW -- it builds the script and `callPlay` hands it out,
         so the per-position logic lives in `offenseJob`/`defenseJob` where each player reads it
         for himself."""
@@ -9157,7 +9356,7 @@ class FieldState:
                                if reader is not None else NEUTRAL_RATING, toward)
         self.callPlay(offense=OffenseCall(kind='run', concept=concept, gap=gap, carrier=carrier,
                                           formation=formationNamed(formation)),
-                      defense=DefenseCall(expects=expects or 'run', reads=expects is not None,
+                      defense=defenseCallFor(front, expects=expects or 'run', reads=expects is not None,
                                           shift=shift,
                                           coverage=dict(coverage or {}),
                                           rush=(tuple(rush) if rush is not None else None),
@@ -9214,7 +9413,7 @@ class FieldState:
         return out
 
     def assignObjectives(self, routes=None, coverage=None, dropDepth=5.0, rush=None,
-                         formation=None, checkRelease=(), expects=None):
+                         formation=None, checkRelease=(), expects=None, front=None):
         """Call a pass. ⚠️ A THIN CALLER NOW, like its running counterpart -- `callPlay` hands
         out the script and each man reads his own job from it.
 
@@ -9232,9 +9431,9 @@ class FieldState:
         self.callPlay(offense=OffenseCall(kind='pass', routes=dict(routes or {}),
                                           dropDepth=dropDepth, formation=formationNamed(formation),
                                           checkRelease=tuple(checkRelease or ())),
-                      defense=DefenseCall(coverage=dict(coverage or {}),
-                                          rush=(tuple(rush) if rush is not None else None),
-                                          expects=expects or 'pass', reads=expects is not None))
+                      defense=defenseCallFor(front, coverage=dict(coverage or {}),
+                                             rush=(tuple(rush) if rush is not None else None),
+                                             expects=expects or 'pass', reads=expects is not None))
         return self
 
     # ── queries ──

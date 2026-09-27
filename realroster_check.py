@@ -189,6 +189,41 @@ def runRate(down, ytg, yl):
     return _RUN_RATE.get((down, _ytgBucket(ytg), _zone(yl)), 0.42)
 
 
+DEFENSE_FRONTS = True     # the defense picks its front from the situation (`defenseFront`)
+# ⚠️ THE STACKED FRONTS ARE BUILT AND OFF (2026-09-26). Walking backers up onto the line makes them
+# down linemen -- fire into a gap, take on a blocker, get moved -- and in this engine that is the
+# weakest job on the field, while the same man reading and filling from off the ball is its most
+# effective. So stacking converts free hitters into blocked men: measured on the same 194 short-
+# yardage carries, 4.28 ypc in the base front against 7.30 stacked (8.81 with the backer playing
+# the ball from the middle), stuffs 21% -> 14%, runs of 20+ 8 -> 18, the safeties becoming the
+# leading tacklers. They wait for line play that can win at the point of attack; until then those
+# situations get eight in the box.
+STACKED_FRONTS = False
+
+
+def defenseFront(sit, expects):
+    """The defense's front, from the situation and its own guess -- never the offense's call.
+
+    ⚠️ A DECISION, NOT A DRAW: the guess (`defenseExpects`) is already the random part, and a front
+    follows from it the way a coordinator's does. Inside the 3 there is no room to defend a pass
+    deep, so it is goal line whatever the guess; 3rd or 4th and 1 or 2 is short yardage; a run
+    guess on a down short of long puts eight in the box; a pass guess on 2nd, 3rd or 4th and long
+    spreads out. ⚠️ NOT 1ST AND 10: it is long by distance and is not a passing down -- the first
+    build spread out against 39% of runs because every pass guess on a fresh set qualified.
+    """
+    if not DEFENSE_FRONTS or not sit:
+        return None
+    if sit['toEndzone'] <= 3.0:
+        return 'goalLine' if STACKED_FRONTS else 'box'
+    if sit['down'] >= 3 and sit['ytg'] <= 2:
+        return 'shortYardage' if STACKED_FRONTS else 'box'
+    if expects == 'run' and sit['ytg'] <= 6:
+        return 'box'
+    if expects == 'pass' and sit['down'] >= 2 and sit['ytg'] >= 7:
+        return 'spread'
+    return 'base'
+
+
 def defenseExpects(sit, rng) -> str:
     """The defense's call: 'run' or 'pass', guessed from the situation alone."""
     p = runRate(sit['down'], sit['ytg'], sit['toEndzone']) if sit else 0.42
@@ -315,7 +350,7 @@ def buildPass(rng):
                'discipline':qb['discipline'],'creativity':qb['creativity'],
                'xFactor':qb['x_factor'],'vision':qb['vision']}},
         {'rushers':rushers,'coverage':covd,'attrs':profAttrs,'speeds':profSpeeds,
-         'expects': expects},
+         'expects': expects, 'front': defenseFront(sit, expects) if expects else None},
         {'receivers':recs,'order':spec['order'],'patience':spec['pat'],'name':nm,
          # ⚠️ THE HARNESS IS THE PLAY CALLER, so it picks the set. Uniform on purpose: there is
          # no play caller in this engine to have a tendency, and a flat draw shows every set.

@@ -73,7 +73,7 @@ def runPlay(seed):
     return (I.resolveRun(off, dfn, gap=gap, concept=concept, rng=rng, formation=formation),
             {'gap': gap, 'formation': formation, 'concept': (off['call'][2] if off.get('call') else concept),
              'fieldConcept': concept, 'situation': _situation(off.get('situation')),
-             'expects': dfn.get('expects')})
+             'expects': dfn.get('expects'), 'front': dfn.get('front')})
 
 
 def passPlay(seed):
@@ -84,6 +84,7 @@ def passPlay(seed):
         'order': list(concept.get('order') or ()), 'depth': depth,
         'concept': concept.get('name'), 'formation': concept.get('formation'),
         'situation': _situation(concept.get('situation')), 'expects': defense.get('expects'),
+        'front': defense.get('front'),
         'calledTier': concept.get('calledTier')}
 
 

@@ -254,7 +254,8 @@ function situationLine(p) {
   const dist = s.ytg >= te - 0.5 ? 'goal' : s.ytg;
   return `${ORD[s.down] || s.down} & ${dist} · ${spot}`;
 }
-const expectsLine = p => p.expects ? `defense guessed ${p.expects}` : '';
+const FRONT = { base: '4-3, two deep', box: 'eight in the box', spread: 'spread', goalLine: 'goal line', shortYardage: 'short yardage' };
+const expectsLine = p => [p.expects ? `defense guessed ${p.expects}` : '', p.front ? FRONT[p.front] || p.front : ''].filter(Boolean).join(' · ');
 const OVERLAYS = [
   ['blocks', 'Blocks', C.contact, true],
   ['grips', 'Grips', C.grip, true],
