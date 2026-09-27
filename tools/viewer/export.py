@@ -71,7 +71,9 @@ def runPlay(seed):
                     else (FS.GAP_ORDER[seed % len(FS.GAP_ORDER)], 'inside'))
     formation = rng.choice(FS.RUN_FORMATIONS)
     return (I.resolveRun(off, dfn, gap=gap, concept=concept, rng=rng, formation=formation),
-            {'gap': gap, 'formation': formation, 'concept': (off['call'][2] if off.get('call') else concept)})
+            {'gap': gap, 'formation': formation, 'concept': (off['call'][2] if off.get('call') else concept),
+             'fieldConcept': concept, 'situation': _situation(off.get('situation')),
+             'expects': dfn.get('expects')})
 
 
 def passPlay(seed):
@@ -80,7 +82,17 @@ def passPlay(seed):
     return I.resolve(offense, defense, concept, depth, rng), {
         'routes': {s: r.get('route') for s, r in concept['receivers'].items()},
         'order': list(concept.get('order') or ()), 'depth': depth,
-        'concept': concept.get('name'), 'formation': concept.get('formation')}
+        'concept': concept.get('name'), 'formation': concept.get('formation'),
+        'situation': _situation(concept.get('situation')), 'expects': defense.get('expects'),
+        'calledTier': concept.get('calledTier')}
+
+
+def _situation(sit):
+    """Down, distance and field position, for the chyron. None on a play with no situation."""
+    if not sit:
+        return None
+    return {'down': sit.get('down'), 'ytg': sit.get('ytg'),
+            'toEndzone': round(float(sit.get('toEndzone', 0.0)), 1)}
 
 
 # ── the tape ──────────────────────────────────────────────────────────────────
@@ -97,6 +109,9 @@ class Tape:
         self.perception = {}          # frame index -> {viewer: [slot idx, x, y, ...]}
         self._prev = None
         self._intent = {}
+        self._job = {}
+        self._shows = {}
+        self._lane = {}
         self._thrown = False
 
     def _idx(self, slot):
@@ -109,6 +124,10 @@ class Tape:
         self.slots = sorted(field.actors)
         self.los = field.los
         self.info = {s: _profile(a) for s, a in field.actors.items()}
+        call = next((a.playCall for a in field.actors.values()
+                     if a.side == FS.DEFENSE and getattr(a, 'playCall', None) is not None), None)
+        self.defenseCall = ({'expects': getattr(call, 'expects', None), 'reads': bool(getattr(call, 'reads', False)),
+                             'shift': getattr(call, 'shift', 0)} if call is not None else None)
         self.capture()
 
     def capture(self):
@@ -171,6 +190,7 @@ class Tape:
             if it is not None and self._intent.get(s) != it:
                 self._intent[s] = it
                 self.mark('intent', s, to=it)
+            self._watchJob(s, f.actors[s])
         if self._prev is not None and getattr(self, '_carrier', None) != f.ballCarrier:
             if f.ballCarrier:
                 self.mark('catch' if self._thrown else 'handoff', f.ballCarrier)
@@ -179,6 +199,28 @@ class Tape:
             self._thrown = True
             self.mark('throw', 'qb')
         self._prev = now
+
+    def _watchJob(self, s, a):
+        """The job he is doing NOW, which a read, a handoff or a release can change mid-play: a
+        backer who reads run leaves his hook, a draw's line stops pass-setting, a back releases."""
+        live = FS.liveObjective(a) if a.objective else None
+        name = type(live).__name__ if live is not None else ''
+        read = getattr(a.objective, 'readAs', None)
+        key = (name, read)
+        first = s not in self._job
+        if self._job.get(s) != key:
+            self._job[s] = key
+            if not first:
+                self.mark('job', s, to=name, read=read)
+        shows = getattr(a, 'shows', '') or ''
+        if self._shows.get(s, shows) and not shows:
+            self.mark('disguise off', s, was=self._shows[s])
+        self._shows[s] = shows
+        lane = getattr(live, 'laneY', None) if isinstance(live, FS.FitGap) and live.fitted else None
+        if lane is not None and self._lane.get(s) is None:
+            self._lane[s] = lane
+            if abs(lane - FS.frontGapY(live.home)) > 0.1:
+                self.mark('fit', s, frm=live.home, to=_gapName(lane))
 
     def _perceive(self):
         """What each man believes about everyone else, at this moment. Deterministic, no RNG."""
@@ -198,19 +240,38 @@ class Tape:
         self.perception[len(self.frames) - 1] = out
 
     def payload(self, meta):
+        prot = getattr(self.field, '_protectionCall', None)
         return dict(meta, slots=self.slots, los=round(self.los * 10), info=self.info,
+                    defenseCall=self.defenseCall, protection=dict(prot) if prot else None,
                     hash=round(float(getattr(self.field, 'hashY', 0.0) or 0.0), 2),
                     clock=self.clock, frames=self.frames, ball=self.ball,
                     events=self.events,
                     perception={str(k): v for k, v in self.perception.items()})
 
 
+def _gapName(y):
+    return min(FS.FRONT_GAP_LADDER, key=lambda g: abs(FS.frontGapY(g) - y))
+
+
 def _profile(a):
+    """Who he is and what he was given at the snap."""
     keys = ('speed', 'agility', 'power', 'instinct', 'vision', 'discipline', 'creativity',
             'xFactor', 'tackling', 'blocking', 'hands', 'reach')
-    return {'side': a.side, 'mass': round(a.mass),
-            'job': type(FS.liveObjective(a)).__name__ if a.objective else '',
-            **{k: round(float(getattr(a, k, 80.0)), 1) for k in keys}}
+    live = FS.liveObjective(a) if a.objective else None
+    outer = a.objective
+    out = {'side': a.side, 'mass': round(a.mass),
+           'job': type(live).__name__ if live is not None else '',
+           # the wrapper he reads through (ReadPlay, DrawBlock, CheckRelease), when there is one
+           'wrap': type(outer).__name__ if outer is not None and outer is not live else '',
+           'shows': getattr(a, 'shows', '') or '',
+           'gap': getattr(a, 'frontGap', '') or '',
+           'man': getattr(live, 'man', None) or None,
+           **{k: round(float(getattr(a, k, 80.0)), 1) for k in keys}}
+    rp = outer if isinstance(outer, FS.ReadPlay) else None
+    if rp is not None:
+        out['passJob'] = type(rp.passJob).__name__
+        out['runJob'] = type(rp.runJob).__name__
+    return out
 
 
 _TAPE = [None]
@@ -280,7 +341,8 @@ def export(pool=400, per=4, base=1000, check=False):
             assert same == result, (kind, seed, 'replay diverged')
         plays.append(tape.payload({'kind': kind, 'band': band, 'seed': seed,
                                    'result': result, **extra}))
-    return {'v': 1, 'step': FS.STEP_SECONDS, 'pool': pool,
+    return {'v': 2, 'step': FS.STEP_SECONDS, 'pool': pool,
+            'gaps': [[g, FS.frontGapY(g)] for g in FS.FRONT_GAP_LADDER],
             'counts': [{'kind': k, 'band': b, 'n': n} for (k, b), n in sorted(counts.items())],
             'plays': plays}
 

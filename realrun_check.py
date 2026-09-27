@@ -40,14 +40,17 @@ P = RR.P
 # the short-yardage tilt to power from `Game._selectRunConcept`), then a gap type from that
 # concept's own mix. Mapped onto the field's gaps BY POSITION: the game's A gap (center-guard) is
 # the field's 'B' at +/-1.1, its B gap (guard-tackle) the field's 'C' at +/-3.35, its C gap the
-# field's 'D' outside the tackle -- the field's names run one off football's. ⚠️ ONLY TWO CONCEPTS
-# EXIST ON THE FIELD, `inside` and `sweep`: power, draw and counter carry their gap mixes over and
-# run as `inside`, because the draw's delay and the counter's misdirection step are not built.
-# The sneak is left out (the field always hands to the back). Left out as in the pass harness:
-# score, clock, coach and gameplan.
+# field's 'D' outside the tackle -- the field's names run one off football's. Power runs as the
+# field's `inside`; sweep, draw and counter are their own concepts. ⚠️ THE COUNTER IS NOT CALLED
+# (owner, 2026-09-26: *"stop calling counters for now"*): its pull is too long for the back's
+# timing and it measured 3.17 ypc against 3.89 for the same carries run straight (see the note in
+# `field_state.offenseJob`). Its share goes to the other concepts in proportion. The sneak is left
+# out (the field always hands to the back). Left out as in the pass harness: score, clock, coach
+# and gameplan.
 _RUN_SITUATIONS = None
 _GAP_ON_FIELD = {'A-gap': 'B', 'B-gap': 'C', 'C-gap': 'D'}
 _CONCEPT_ON_FIELD = {'sweep': 'sweep', 'power': 'inside', 'draw': 'draw', 'counter': 'counter'}
+_NOT_CALLED = {'sneak', 'counter'}
 
 
 def runSituation(rng):
@@ -81,7 +84,7 @@ def callRun(sit, rng):
     shortYardage = sit['ytg'] <= 2 or sit['toEndzone'] <= 5
     weights = {}
     for name, c in RUN_CONCEPTS.items():
-        if name == 'sneak':
+        if name in _NOT_CALLED:
             continue
         w = c['base']
         if shortYardage:

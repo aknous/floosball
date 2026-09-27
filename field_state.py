@@ -1272,7 +1272,11 @@ class CheckRelease(Objective):
         return self.current
 
     def intent(self, a, field) -> str:
-        return self._live(a, field).intent(a, field)
+        # ⚠️ A REPORT, NOT A READ: asking what he is doing must not advance his read. This called
+        # `_live` against whatever field it was handed, so the viewer's tape -- asking every step,
+        # on the REAL field -- made recorded defenders read the true play on its schedule, and a
+        # taped play came out different from the same seed untaped (run 1008: 4.48 against 5.52).
+        return (self.current or self.protect).intent(a, field)
 
     def target(self, a, field, at):
         return self._live(a, field).target(a, field, at)
@@ -1820,7 +1824,7 @@ class Plaster(Objective):
         return self.current
 
     def intent(self, a, field) -> str:
-        live = self._live(a, field)
+        live = self.current or self.cover     # a report, not a read (see `CheckRelease.intent`)
         return live.intent(a, field) if live is not None else 'cover'
 
     def target(self, a, field, at):
@@ -7825,7 +7829,7 @@ class DrawBlock(Objective):
         return self.current
 
     def intent(self, a, field) -> str:
-        return self._live(a, field).intent(a, field)
+        return (self.current or self.first).intent(a, field)   # a report, not a read (`CheckRelease.intent`)
 
     def target(self, a, field, at):
         return self._live(a, field).target(a, field, at)
@@ -8282,7 +8286,8 @@ class ReadRun(Objective):
         return run * 2 > len(front)
 
     def intent(self, a, field) -> str:
-        live = self._live(a, field)
+        # a report, not a read (see `CheckRelease.intent`)
+        live = self.run if self.readAt is not None and field.clock >= self.readAt else self.cover
         return live.intent(a, field) if live is not None else 'read'
 
     def target(self, a, field, at):
@@ -8480,7 +8485,7 @@ class ReadPlay(Objective):
         return self.current
 
     def intent(self, a, field) -> str:
-        live = self._live(a, field)
+        live = self.current                   # a report, not a read (see `CheckRelease.intent`)
         return live.intent(a, field) if live is not None else 'read'
 
     def target(self, a, field, at):

@@ -1,3 +1,4 @@
+<meta charset="utf-8">
 <title>Film Room</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -142,6 +143,7 @@ input[type=range] { width: 100%; accent-color: var(--offense); margin: 0; }
 .intents { display: flex; flex-direction: column; gap: 1px; max-height: 150px; overflow-y: auto; font-size: 12px; }
 .intents div { display: grid; grid-template-columns: 44px 1fr; gap: 6px; color: var(--muted); }
 .intents div.now { color: var(--text); }
+.intents div.future { opacity: 0.45; }
 .hint { color: var(--faint); font-size: 12px; margin: 0; }
 .see { border-left: 2px solid var(--see); padding-left: 8px; display: flex; flex-direction: column; gap: 6px; }
 .log { display: flex; flex-direction: column; gap: 1px; max-height: 300px; overflow-y: auto; }
@@ -232,7 +234,27 @@ const EVENT = {
   tackle:         { c: '#ff5a47', s: e => `${U(e.who)} makes the tackle` },
   sack:           { c: '#ff5a47', s: e => `${U(e.who)} sacks the quarterback` },
   interception:   { c: C.see,     s: e => `${U(e.who)} intercepts it` },
+  job:            { c: '#9fc3e8', s: e => `${U(e.who)} ${e.read ? 'reads ' + e.read + ', ' : ''}now ${job(e.to)}` },
+  'disguise off': { c: '#e8c39f', s: e => `${U(e.who)} drops the disguise (was showing ${job(e.was)})` },
+  fit:            { c: '#9fc3e8', s: e => `${U(e.who)} reads the flow: ${gapLabel(e.frm)} to ${gapLabel(e.to)}` },
 };
+// what each job is, in words
+const JOB = { Passer: 'passing', Dropback: 'dropping back', RunRoute: 'running his route', PassBlock: 'pass blocking',
+  ProtectPocket: 'protecting the passer', CheckRelease: 'check-releasing', RushPasser: 'rushing his lane', CoverZone: 'in zone coverage',
+  DeepHelp: 'playing deep', Plaster: 'plastering his man', PursueBall: 'chasing the ball', LastLine: 'the last line',
+  Contain: 'keeping contain', CoverMan: 'in man coverage', FillGap: 'filling his gap', FitGap: 'fitting his gap',
+  RunBlock: 'run blocking', LeadBlock: 'lead blocking', CarryTheBall: 'carrying the ball', DrawBlock: 'draw blocking',
+  HandOff: 'handing off', ReadRun: 'reading the run', ReadPlay: 'reading the play', ReadStance: 'reading the play' };
+const job = n => JOB[n] || n || 'no job';
+const gapLabel = g => (g || '').replace(/^([A-D])-(left|right)$/, '$1 gap $2');
+const ORD = ['', '1st', '2nd', '3rd', '4th'];
+function situationLine(p) {
+  const s = p.situation; if (!s) return '';
+  const te = s.toEndzone, spot = te > 50 ? `own ${Math.round(100 - te)}` : te === 50 ? 'midfield' : `opp ${Math.round(te)}`;
+  const dist = s.ytg >= te - 0.5 ? 'goal' : s.ytg;
+  return `${ORD[s.down] || s.down} & ${dist} · ${spot}`;
+}
+const expectsLine = p => p.expects ? `defense guessed ${p.expects}` : '';
 const OVERLAYS = [
   ['blocks', 'Blocks', C.contact, true],
   ['grips', 'Grips', C.grip, true],
@@ -241,6 +263,8 @@ const OVERLAYS = [
   ['velocity', 'Velocity', C.chalk, false],
   ['trail', 'Ball path', '#a8683a', true],
   ['perception', 'What he sees', C.see, true],
+  ['gaps', 'Front gaps', '#9fc3e8', false],
+  ['assign', 'Assignments', '#e8c39f', false],
 ];
 const U = s => (s || '').toUpperCase();
 const f1 = v => (v == null ? '–' : (+v).toFixed(1));
@@ -253,10 +277,16 @@ for (const p of PLAYS) {
   p.idx = Object.fromEntries(p.slots.map((s, i) => [s, i]));
   p.intents = {};
   p.log = [];
+  p.jobs = {};
   for (const e of p.events) {
     if (e.kind === 'intent') (p.intents[e.who] ||= []).push([e.t, e.to]);
+    else if (e.kind === 'job') (p.jobs[e.who] ||= []).push([e.t, e.to, e.read]);   // on the player card, not the log
     else if (EVENT[e.kind]) p.log.push(e);
   }
+  // who each blocker was given: the pass-protection call, or the run scheme's named man
+  p.assign = {};
+  if (p.protection) Object.assign(p.assign, p.protection);
+  for (const s of p.slots) if (p.info[s].man && p.info[s].side === 'offense') p.assign[s] ||= p.info[s].man;
   p.seeKeys = Object.keys(p.perception).map(Number).sort((a, b) => a - b);
   let lo = Infinity, hi = -Infinity;
   for (const fr of p.frames) for (let k = 0; k < p.slots.length; k++) { const x = fr[k * F] / 10; if (x < lo) lo = x; if (x > hi) hi = x; }
@@ -301,13 +331,13 @@ chipsFor('pass', $('passGroup'), 'Passes');
 function playLine(p) {
   const r = p.result;
   if (p.kind === 'run') {
-    return [`${form(p)} · ${p.gap}`, `${r.yards >= 0 ? '+' : ''}${f1(r.yards)} yds${r.tackledBy ? ' · ' + U(r.tackledBy) : ''}`];
+    return [`${p.concept || 'run'} · ${gapLabel(p.gap)}`, `${r.yards >= 0 ? '+' : ''}${f1(r.yards)} yds${r.tackledBy ? ' · ' + U(r.tackledBy) : ''}${p.situation ? ' · ' + situationLine(p) : ''}`];
   }
   const name = (p.concept || 'pass').replace(/([a-z])([A-Z0-9])/g, '$1 $2');
   const bits = { complete: `${f1(r.airYards)} air + ${f1(r.yac)} to ${U(r.target)}`, sack: `by ${U(r.sackedBy)}`,
                  interception: `picked by ${U(r.interceptedBy)}`, incomplete: `for ${U(r.target)}`, throwaway: 'thrown away',
                  scramble: `QB runs ${r.rushYards >= 0 ? '+' : ''}${f1(r.rushYards)} yds` };
-  return [`${form(p)} · ${name}`, bits[r.outcome] || r.outcome];
+  return [`${form(p)} · ${name}`, `${bits[r.outcome] || r.outcome}${p.situation ? ' · ' + situationLine(p) : ''}`];
 }
 function renderList() {
   const box = $('plays');
@@ -358,6 +388,21 @@ function ballAt(p, i, a) {
   const m = b1 || b0;
   return { x: (b0[0] + (m[0] - b0[0]) * a) / 10, y: (b0[1] + (m[1] - b0[1]) * a) / 10,
            z: (b0[2] + (m[2] - b0[2]) * a) / 10, ax: b0[3] / 10, ay: b0[4] / 10 };
+}
+function jobAt(p, slot, i) {
+  const list = p.jobs[slot]; if (!list) return null;
+  let cur = null; for (const [t, to] of list) { if (t <= i) cur = to; else break; } return cur;
+}
+// what he was given at the snap: his gap, his man, the job behind a read, a disguise
+function given(p, slot, info) {
+  const bits = [];
+  if (info.gap) bits.push(`lines up for the ${gapLabel(info.gap)}`);
+  if (p.assign[slot]) bits.push(`assigned ${U(p.assign[slot])}`);
+  if (info.wrap === 'ReadPlay') bits.push(`reads the play: ${job(info.passJob)} on a pass, ${job(info.runJob)} on a run`);
+  else if (info.wrap === 'DrawBlock') bits.push('pass-sets until the handoff, then run blocks');
+  else if (info.wrap === 'CheckRelease') bits.push('blocks first, releases if nobody comes');
+  if (info.shows) bits.push(`disguised: shows ${job(info.shows)}`);
+  return bits.length ? `<p class="hint">${bits.join(' · ')}</p>` : '';
 }
 function intentAt(p, slot, i) {
   const list = p.intents[slot]; if (!list) return null;
@@ -428,7 +473,8 @@ function drawField(p) {
   const los = p.los / 10;
   ctx.lineWidth = 2.5;
   ctx.strokeStyle = C.los; ctx.beginPath(); ctx.moveTo(sx(los), yT); ctx.lineTo(sx(los), yB); ctx.stroke();
-  ctx.strokeStyle = C.first; ctx.beginPath(); ctx.moveTo(sx(los + 10), yT); ctx.lineTo(sx(los + 10), yB); ctx.stroke();
+  const s = p.situation, togo = s ? s.ytg : 10;
+  if (!s || togo < s.toEndzone - 0.5) { ctx.strokeStyle = C.first; ctx.beginPath(); ctx.moveTo(sx(los + togo), yT); ctx.lineTo(sx(los + togo), yB); ctx.stroke(); }
 }
 
 function arrow(x0, y0, x1, y1, color, w) {
@@ -504,6 +550,26 @@ function draw() {
     if (S.show.velocity) {
       const [vx, vy] = velocity(p, k, i);
       if (Math.hypot(vx, vy) > 0.4) arrow(X, Y, sx(pos[k][0] + vx * 0.5), sy(pos[k][1] + vy * 0.5), 'rgba(238,242,234,0.8)', 1.5);
+    }
+  }
+
+  // the front's gaps, named from the ball
+  if (S.show.gaps && DOC.gaps) {
+    const los = p.los / 10;
+    ctx.font = `600 11px ${css('--display')}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const [g, y] of DOC.gaps) {
+      const Y = sy(y);
+      ctx.strokeStyle = 'rgba(159,195,232,0.45)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(sx(los - 1.5), Y); ctx.lineTo(sx(los + 3), Y); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(159,195,232,0.9)'; ctx.fillText(g[0], sx(los + 4), Y);
+    }
+  }
+  // who each blocker was given at the snap
+  if (S.show.assign) {
+    for (const [o, d] of Object.entries(p.assign)) {
+      const ko = p.idx[o], kd = p.idx[d]; if (ko == null || kd == null) continue;
+      ctx.setLineDash([5, 4]); ctx.strokeStyle = 'rgba(232,195,159,0.8)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(sx(pos[ko][0]), sy(pos[ko][1])); ctx.lineTo(sx(pos[kd][0]), sy(pos[kd][1])); ctx.stroke(); ctx.setLineDash([]);
     }
   }
 
@@ -620,7 +686,8 @@ function inspect() {
   }
   el.innerHTML = `
     <div class="who"><span class="disc" style="background:${color}">${U(slot)}</span>
-      <div><h3>${U(slot)}</h3><p>${info.side} · ${info.job || 'no job'} · ${info.mass} lb</p></div></div>
+      <div><h3>${U(slot)}</h3><p>${info.side} · ${job(jobAt(p, slot, i) || info.job)} · ${info.mass} lb</p></div></div>
+    ${given(p, slot, info)}
     <div class="states">${states.map(s => `<span class="state">${s}</span>`).join('')}</div>
     <div class="kv"><div><span class="label">Speed now</span><span>${(fr[k * F + 3] / 10).toFixed(1)} yd/s</span></div>
       <div><span class="label">Intent</span><span style="font-family:var(--body)">${intentAt(p, slot, i) || '–'}</span></div>
@@ -628,6 +695,8 @@ function inspect() {
     ${see}
     <div class="label">Attributes</div>
     <div class="kv">${ATTRS.map(a => `<div><span class="label">${a}</span><span>${Math.round(info[a])}</span></div>`).join('')}</div>
+    <div class="label">Job over the play</div>
+    <div class="intents">${[[0, info.job, null], ...(p.jobs[slot] || [])].map(([t, to, rd]) => `<div class="${t <= i ? '' : 'future'}"><span class="num">${(p.clock[t] || 0).toFixed(2)}</span><span>${rd ? 'reads ' + rd + ': ' : ''}${job(to)}</span></div>`).join('')}</div>
     <div class="label">Intent over the play</div>
     <div class="intents">${intents.map(([t, to], n) => `<div class="${n === cur ? 'now' : ''}"><span class="num">${(p.clock[t] || 0).toFixed(2)}</span><span>${to}</span></div>`).join('') || '<div><span></span><span>none recorded</span></div>'}</div>`;
 }
@@ -637,8 +706,8 @@ function chyron(p) {
   const r = p.result, color = BAND_COLOR[p.band];
   let head, sub;
   if (p.kind === 'run') {
-    head = `${r.yards >= 0 ? '+' : ''}${f1(r.yards)} yards · ${form(p)} ${p.gap}`;
-    sub = [`${f1(r.atLine)} at the line`, `${f1(r.afterContact)} after contact`,
+    head = `${r.yards >= 0 ? '+' : ''}${f1(r.yards)} yards · ${form(p)} ${p.concept || ''} ${gapLabel(p.gap)}`;
+    sub = [situationLine(p), expectsLine(p), `${f1(r.atLine)} at the line`, `${f1(r.afterContact)} after contact`,
            r.tackledBy ? `tackled by ${U(r.tackledBy)}` : 'not tackled', `${f1(r.seconds)} s`,
            (r.moves && r.moves.length) ? `moves: ${r.moves.join(', ')}` : ''].filter(Boolean).join(' · ');
   } else {
@@ -647,7 +716,7 @@ function chyron(p) {
     head = r.outcome === 'scramble'
       ? `QB scramble · ${r.rushYards >= 0 ? '+' : ''}${f1(r.rushYards)} yards · ${form(p)} ${name}`
       : `${r.outcome}${r.target && r.outcome !== 'sack' ? ' · ' + U(r.target) : ''} · ${form(p)} ${name}`;
-    sub = [r.airYards != null ? `${f1(r.airYards)} air yards` : '', r.yac != null ? `${f1(r.yac)} after the catch` : '',
+    sub = [situationLine(p), expectsLine(p), p.calledTier ? `called ${p.calledTier}` : '', r.airYards != null ? `${f1(r.airYards)} air yards` : '', r.yac != null ? `${f1(r.yac)} after the catch` : '',
            thrown, r.pressured ? 'under pressure' : '', r.contested ? 'contested' : '',
            r.sackedBy ? `sacked by ${U(r.sackedBy)}` : '', r.interceptedBy ? `picked by ${U(r.interceptedBy)}` : '',
            r.tackledBy ? `tackled by ${U(r.tackledBy)}` : '', `read ${r.reads ?? '–'}`].filter(Boolean).join(' · ');
