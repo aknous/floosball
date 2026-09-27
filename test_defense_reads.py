@@ -201,5 +201,44 @@ class ABackerFitsAndSheds(unittest.TestCase):
         self.assertGreater(ty - lb.y, 0.0, 'he went round on the wrong side of the ball')
 
 
+class HowFarHeChasesTheFlow(unittest.TestCase):
+    def _fit(self, home, backY, vy, discipline):
+        f = _run('run')
+        lb = f.get('dl5')
+        lb.discipline = discipline
+        job = FS.FitGap(laneY=FS.frontGapY(home), home=home)
+        back = f.get('rb')
+        back.y, back.vys = backY, vy
+        real = FS.FLOW_COMMIT_BY_TRAIT
+        FS.FLOW_COMMIT_BY_TRAIT = True
+        try:
+            job._fit(lb, f)
+        finally:
+            FS.FLOW_COMMIT_BY_TRAIT = real
+        return job.laneY
+
+    def testADisciplinedBackerScrapesOneGap(self):
+        self.assertAlmostEqual(self._fit('C-left', 1.0, 3.0, 100.0), FS.frontGapY('B-left'))
+
+    def testARecklessOneGoesOverTheTopOfTheBall(self):
+        """Not one more gap: two gaps toward the flow from the play side is still between the back
+        and the hole, which is where a counter goes."""
+        y = self._fit('C-left', 1.0, 3.0, 60.0)
+        self.assertGreater(y, 1.0, 'he stopped short of the ball')
+
+    def testTheDecisionNeverDrawsFromThePlaysRng(self):
+        """One extra draw from the play's rng re-deals the rest of the play (measured: counter ypc
+        3.34 -> 1.99 with nothing else changed), so a personal decision has its own stream."""
+        import random
+        rng = random.Random(7)
+        f = FS.FieldState(25.0, rng=rng)
+        before = rng.getstate()
+        a = FS.sideRandom(f, 'dl5', 'flow').random()
+        b = FS.sideRandom(f, 'dl5', 'flow').random()
+        self.assertEqual(rng.getstate(), before)
+        self.assertEqual(a, b, 'the same decision is the same draw')
+        self.assertNotEqual(a, FS.sideRandom(f, 'lb', 'flow').random())
+
+
 if __name__ == '__main__':
     unittest.main()

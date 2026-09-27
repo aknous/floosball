@@ -5309,6 +5309,21 @@ def recklessOf(a) -> float:
     return 1.0 - max(0.0, min(1.0, (float(getattr(a, 'discipline', 80.0)) - 60.0) / 40.0))
 
 
+def sideRandom(field, *key):
+    """A private stream for one decision, stable per play and per key, that never touches the play's
+    own rng (see `FieldState._sideSeed`). None on a field with no rng: the caller's deterministic
+    fallback applies, as everywhere else."""
+    seed = getattr(field, '_sideSeed', None)
+    if seed is None:
+        return None
+    import random as _r
+    h = seed
+    for k in key:
+        for ch in str(k):
+            h = (h * 1000003) ^ ord(ch)
+    return _r.Random(h & 0xFFFFFFFFFFFF)
+
+
 def reactionOf(instinct: float) -> float:
     """How stale this player's picture of the field is, in seconds."""
     t = max(0.0, min(1.0, (float(instinct) - 60.0) / 40.0))
@@ -6045,6 +6060,8 @@ HANDOFF_ABORT_SECONDS = 1.0      # past the mesh with the ball still his, the QB
 # `LastLine` stays the run job.
 LB_GAP_FITS = True
 LB_SHED_ENABLED = True           # a backer works round his blocker on the ball side (FitGap)
+FLOW_OVERRUN = True              # with the trait: a reckless backer the flow comes at overruns his gap
+FLOW_COMMIT_BY_TRAIT = False     # how far a backer chases the flow is his own discipline (FitGap._fit; OFF, see there)
 COUNTER_TACKLE_PULLS = False      # the counter trey: the backside tackle pulls and wraps too
 COUNTER_FULLBACK_FLOWS = False    # see offenseJob: measured, it cost the counter its lead blocker
 FIT_TACKLE_RANGE = 3.0           # yards: close enough that he stops holding his gap and goes for the ball
@@ -6250,10 +6267,37 @@ class FitGap(FillGap):
             return
         flow = 1.0 if vy > 0 else -1.0
         mine = frontGapY(self.home)
+        # ⚠️ HOW HARD HE COMMITS TO THE FLOW IS HIS OWN CALL, AND IT IS OFF (owner, 2026-09-26:
+        # *"linebackers commit harder to flow"*; `FLOW_COMMIT_BY_TRAIT`). A reckless backer
+        # (`recklessOf`) facing flow away goes OVER THE TOP -- to the first gap past the ball -- and
+        # facing flow toward him overruns one gap (`FLOW_OVERRUN`). ⚠️ NOT "ONE MORE GAP": on a
+        # counter a play-side backer stepping two gaps toward the fake is still on the play side of
+        # the ball, i.e. deeper in the lane the counter crosses, so the harder he "bit" the better he
+        # defended it (measured counters 3.17 -> 2.38). ⚠️ OVER THE TOP DOES NOT PAY EITHER, and the
+        # reason is the counter, not the backer: the back drifts on to the fake side after the
+        # handoff (19% of counters die behind the line there, 1% of power) and the pulling guard
+        # blocks nobody on 67% of them, first contact 2.47s against the back at the line at 2.1s. So
+        # a backer who bites meets the ball where it actually is. Measured on 6000 paired carries:
+        # counter 3.17 -> 2.76, draw 3.50 -> 3.61, sweep 3.08 -> 3.59, power flat. Revisit once the
+        # counter gets its lead blocker to the hole first.
+        chase = recklessOf(a)
+        extra = 0
+        if FLOW_COMMIT_BY_TRAIT:
+            real = getattr(field, 'field', field)
+            rng = sideRandom(real, a.slot, 'flow')
+            extra = 1 if (rng.random() < chase if rng is not None else chase > 0.5) else 0
+        step = 1 if flow > 0 else -1
+        i = FRONT_GAP_LADDER.index(self.home)
+        last = len(FRONT_GAP_LADDER) - 1
         if (mine - back.y) * flow < 0.0:                  # his gap is behind the flow: scrape
-            i = FRONT_GAP_LADDER.index(self.home) + (1 if flow > 0 else -1)
-            if 0 <= i < len(FRONT_GAP_LADDER):
-                self.laneY = frontGapY(FRONT_GAP_LADDER[i])
+            i += step
+            if extra:                                     # over the top: the first gap past the ball
+                while 0 <= i <= last and (frontGapY(FRONT_GAP_LADDER[i]) - back.y) * flow <= 0.0:
+                    i += step
+        elif FLOW_OVERRUN:                                # the flow is coming to him
+            i += step * extra
+        i = max(0, min(last, i))
+        self.laneY = frontGapY(FRONT_GAP_LADDER[i])
 
     def desire(self, a, pic) -> str:
         """Hold the gap while the ball is in the backfield; once it has chosen a hole, go get it.
@@ -8712,6 +8756,11 @@ class FieldState:
         # Optional: without one the field is fully deterministic, which is what the unit
         # suites rely on. A play passes its own so protection can break early or hold.
         self.rng = rng
+        # A second stream for one-off personal decisions, seeded off the play's rng WITHOUT drawing
+        # from it: a decision added here must not re-deal the rest of the play. ⚠️ Measured, one
+        # extra draw from `rng` mid-play moved counter ypc 3.34 -> 1.99 and sweeps 3.53 -> 4.01 over
+        # the same 3000 plays with nothing else changed -- the re-deal swamps the effect.
+        self._sideSeed = hash(tuple(rng.getstate()[1][:8])) if rng is not None and hasattr(rng, 'getstate') else None
         self.los = float(lineOfScrimmage)
         self.tick = 0
         self.sliceSeconds = _field.ROUND_SECONDS / MOVEMENT_SUBSTEPS
