@@ -198,6 +198,13 @@ class Tape:
             if f.ballCarrier:
                 self.mark('catch' if self._thrown else 'handoff', f.ballCarrier)
         self._carrier = f.ballCarrier
+        moves = getattr(f, 'moveLog', [])
+        for carrier, tackler, move in moves[getattr(self, '_moves', 0):]:
+            if move == 'missed dive':
+                self.mark('missed dive', tackler, on=carrier)
+            else:
+                self.mark('move', carrier, move=move, on=tackler)
+        self._moves = len(moves)
         if prevBall is None and self.ball[-1] is not None:
             self._thrown = True
             self.mark('throw', 'qb')
@@ -331,9 +338,17 @@ def choose(pool, per, base):
     return picked, counts
 
 
-def export(pool=400, per=4, base=1000, check=False):
-    """The viewer's whole document: the kept plays, taped, plus how often each outcome came up."""
+def export(pool=400, per=4, base=1000, check=False, also=()):
+    """The viewer's whole document: the kept plays, taped, plus how often each outcome came up.
+
+    `also` is `(kind, seed)` pairs taped whatever band they land in -- the plays someone asked about,
+    which a change to the engine can move out of the bucket that first showed them."""
     picked, counts = choose(pool, per, base)
+    have = {(k, sd) for k, _b, sd in picked}
+    for kind, seed in also:
+        if (kind, seed) not in have:
+            r, _x = (runPlay if kind == 'run' else passPlay)(seed)
+            picked.append((kind, runBand(r['yards']) if kind == 'run' else passBand(r), seed))
     plays = []
     for kind, band, seed in picked:
         tape, result, extra = record(kind, seed)
@@ -352,8 +367,13 @@ def export(pool=400, per=4, base=1000, check=False):
 
 def options(args):
     get = lambda flag, d: int(args[args.index(flag) + 1]) if flag in args else d
+    also = []
+    if '--also' in args:                     # --also run:1127,run:1178
+        for tok in args[args.index('--also') + 1].split(','):
+            kind, seed = tok.split(':')
+            also.append((kind, int(seed)))
     return dict(pool=get('--pool', 400), per=get('--per', 4), base=get('--seed', 1000),
-                check='--check' in args)
+                check='--check' in args, also=also)
 
 
 def main():

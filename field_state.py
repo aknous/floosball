@@ -2183,6 +2183,40 @@ class Plaster(Objective):
         return live.arrive(a, field) if live is not None and hasattr(live, 'arrive') else True
 
 
+def breakingDown(a, field) -> bool:
+    """Is the ball carrier coming straight at him, close enough that he should gather rather than
+    run through?
+
+    ⚠️ RUNNING THROUGH IS RIGHT FROM THE SIDE AND WRONG HEAD ON (owner, 2026-09-27, play 1225: *"the
+    safety is in a prime position to close in on the runner and make the tackle. but they drift ...
+    before starting to pursue"*). A pursuer runs through his angle (`PursueBall.arrive`) because
+    braking onto it slowed him the closer he got -- true of a man chasing from the side or behind.
+    Facing an oncoming back, a safety running flat out through the meeting point is still going
+    sideways when the back cuts, and reversing at speed costs him everything: traced, 9 yards in
+    front of the back, he fell from 6.6 to 0.8 yd/s turning back and the back ran by. A tackler
+    breaks down: he gathers under control while the carrier closes, stays square, and mirrors the
+    cut. When the carrier is coming at him (within 45 degrees) and they meet inside
+    `BREAKDOWN_REACTIONS` of his own reaction time, he arrives on his spot instead.
+    """
+    if not BREAKDOWN_ENABLED:
+        return False
+    c = field.get(field.ballCarrier) if getattr(field, 'ballCarrier', None) else None
+    if c is None or c is a:
+        return False
+    rx, ry = a.x - c.x, a.y - c.y
+    d = _m.hypot(rx, ry)
+    if d < 1e-6:
+        return False
+    cvx, cvy = getattr(c, 'vxs', 0.0), getattr(c, 'vys', 0.0)
+    cs = _m.hypot(cvx, cvy)
+    if cs < 1.0 or (cvx * rx + cvy * ry) / (cs * d) < _m.cos(_m.radians(45.0)):
+        return False                                   # not coming at him
+    closing = ((cvx - getattr(a, 'vxs', 0.0)) * rx + (cvy - getattr(a, 'vys', 0.0)) * ry) / d
+    if closing <= 0.0:
+        return False
+    return d / closing <= BREAKDOWN_REACTIONS * float(getattr(a, 'reaction', REACTION_SECONDS))
+
+
 def liveObjective(a):
     """What he is ACTUALLY doing, looking through the run/pass read.
 
@@ -2360,8 +2394,9 @@ class PursueBall(Objective):
         Traced on a 75-yard run, a corner 3 yards off the ball ran 6.6 yd/s against his 8.4 top
         speed for a second and a half while the back pulled away at 8.3. The carrier's own
         objective paid this lesson once already (`CarryTheBall.arrive`). Waiting on the line
-        for a ball that has not reached it is a spot to hold, and there he does brake."""
-        return self.holding
+        for a ball that has not reached it is a spot to hold, and there he does brake -- and so he
+        does when the carrier is coming straight at him (`breakingDown`)."""
+        return self.holding or breakingDown(a, field)
 
     def target(self, a, field, at):
         # ⚠️ THE FIRST OBJECTIVE TO DECIDE FROM A PICTURE RATHER THAN FROM THE FIELD. It is
@@ -2505,8 +2540,9 @@ class LastLine(Objective):
     role: Optional[str] = None       # 'alley' or 'post' once two deep men have split the run
 
     def arrive(self, a, field) -> bool:
-        """He holds his cushion as a spot, and attacks THROUGH the ball (see `PursueBall.arrive`)."""
-        return not self.attacking
+        """He holds his cushion as a spot, and attacks THROUGH the ball (see `PursueBall.arrive`) --
+        unless the ball is coming straight at him, when he breaks down (`breakingDown`)."""
+        return not self.attacking or breakingDown(a, field)
 
     def reach(self) -> float:
         return LAST_LINE_CUSHION if self.cushion is None else self.cushion
@@ -2606,8 +2642,22 @@ class LastLine(Objective):
             # sideline the next. The last man fills the lane the ball will come through.
             if mx < field.los:
                 p = (max(p[0], field.los + (LAST_LINE_FIT_DEPTH if onRead else 0.0)), p[1])
+            # ⚠️ HE KEEPS THE BALL ON HIS OUTSIDE SHOULDER (owner, 2026-09-27, play 1225: the safety
+            # *"drift[s] towards the sideline for far too long"*). Aimed at the meeting point itself, he
+            # ran along the back's early line toward the boundary -- to y +3.8 when the back was at
+            # +3.4 -- and the back cut back inside to +1 and then -3 with the safety still going the
+            # other way at 8 yd/s. A last man fitting the run attacks from the inside out, so a
+            # cutback runs into him and an outside run is still in front of him: while the carrier is
+            # coming at him, his point sits the leverage distance inside the ball's line.
+            if LAST_LINE_INSIDE_OUT and mx < a.x:
+                inside = -1.0 if my > 1.0 else (1.0 if my < -1.0 else (-1.0 if mark.vys > 0.0 else 1.0))
+                p = (p[0], p[1] + inside * PURSUIT_LEVERAGE_YARDS)
             return routeAround(a, field, at, p)
-        # Until then he mirrors the ball laterally and gives up no ground.
+        # Until then he mirrors the ball laterally and gives up no ground -- from the inside, like his
+        # attack, so he is not already outside the ball when it cuts back (see above).
+        if LAST_LINE_INSIDE_OUT and mx < a.x:
+            inside = -1.0 if my > 1.0 else (1.0 if my < -1.0 else (-1.0 if mark.vys > 0.0 else 1.0))
+            return (self.holdAt(a, field), my + inside * PURSUIT_LEVERAGE_YARDS)
         return (self.holdAt(a, field), my)
 
 
@@ -3269,6 +3319,20 @@ QB_EYES_READ = True              # defenders read the passer's eyes (`readsTheEy
 # are not on a man -- the safeties and the zone defenders (`readsTheEyes`).
 EYES_ZONE_REACH = 1.5            # a zone defender breaks on a stare at a man within this many zone radii
 QB_LOOKOFF_MAX = 0.5             # the most skilled passer looks off on this share of his reads (`Passer`)
+# The pile rules (plays 1127, 1178), stacked over 2,000 paired runs: 3.92 -> 3.95 -> 3.73 -> 3.54 ypc,
+# 40+ runs 1.5% -> 1.1%. Each is argued on its own mechanics, not chosen for the number.
+PILE_STALL_BELOW_WALK = True     # forward progress is stopped when the pile is held under a walk
+PILE_SHARES_FIGHT = True         # a carrier held by several men fights each grip with what the others leave him
+PILE_JOIN_WRAPS = True           # a tackler reaching a carrier someone already holds wraps rather than dives
+# ⚠️ BOTH OFF, MEASURED (2026-09-27, 2,000 paired runs, base 3.92 ypc / 20+ 2.0%). Written for play
+# 1225, where a safety mirrored the back's early lateral line and could not recover when he cut back.
+# INSIDE-OUT gives the runner the EDGE: 5.69 ypc, 20+ runs 6.0% -- the last man has no contain outside
+# him, so conceding the outside is conceding the play. BREAKDOWN costs a little and buys nothing
+# (4.09 / 2.2%): the tackle model has no term for arriving under control, so gathering is pure lost
+# closing speed. It would earn its place once contact rewards a square, balanced tackler.
+LAST_LINE_INSIDE_OUT = False     # the last man attacks the ball from inside out (`LastLine.target`)
+BREAKDOWN_ENABLED = False        # a tackler facing an oncoming carrier gathers instead of running through (`breakingDown`)
+BREAKDOWN_REACTIONS = 2.0        # ...once they would meet within this many of his reaction times
 HEAD_TURN_DEGREES = 110.0        # how far his eyes can get from his hips: the neck's ~80 and the eyes' ~30
 SIGHT_NEAR = 3.2                 # this close and you feel him, whichever way you are facing
 SIGHT_HALF_NARROW = 62.0         # half-angle of awareness at vision 60, in degrees
@@ -6144,14 +6208,20 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             if not opening or a.engagedWith is not None:
                 continue
         attempted.add(slot)
+        held = PILE_JOIN_WRAPS and any(d is not a and d.wrapping == rb.slot for d in field.side(DEFENSE))
         # He tries something before contact -- a move that only rescues an already-lost rep is a
-        # consolation prize.
-        move, burst = electMove(rb, a, rng, lev=tackleLeverage(a, rb), dive=(near > upright))
+        # consolation prize. ⚠️ NOT WHILE SOMEBODY HAS HIM: a man being held cannot cut, spin or
+        # hurdle, and the jukes that let a wrapped runner shake the next tackler were free escapes.
+        move, burst = (None, 0.0) if held else electMove(rb, a, rng, lev=tackleLeverage(a, rb),
+                                                          dive=(near > upright))
         if move is not None:
             rb.setSpeed(min(rb.topSpeed, rb.currentSpeed * burst))
             if move == 'juke':
                 # he bit on it: the cut left him lunging at air, and he has to gather himself
                 a.shedding = max(a.shedding, SHED_RECOVERY_SECONDS)
+            # the viewer's log reads this: a move was invisible on the tape, so a runner who beat
+            # a tackler looked like a man the tackler simply let go (owner, 2026-09-27)
+            field.moveLog = getattr(field, 'moveLog', []) + [(rb.slot, a.slot, move)]
             return (None, move, when)
         # Both men back to the moment of contact: the tackle happens where they met, not where the
         # rest of the step would have carried them (the viewer showed the tackler past his man).
@@ -6161,7 +6231,13 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         a.x = aWas[0] + (a.x - aWas[0]) * when
         a.y = aWas[1] + (a.y - aWas[1]) * when
         lev = tackleLeverage(a, rb)
-        if near > upright or (lev < 0.5 and a.engagedWith is None):
+        # ⚠️ A MAN ALREADY HELD IS WRAPPED FROM ANY SIDE (owner, 2026-09-27, play 1178: *"the other safety
+        # attempts a tackle while the first safety and the runner are tangled up. seems like the runner
+        # should be easier to take down in that situation"*). From behind his line a tackler dives for
+        # the legs -- right against a runner in the open field, who is getting away -- and a miss leaves
+        # him on the ground: traced, both safeties arriving at a pile dove, missed and lay there beside
+        # it. A carrier someone is holding is not evading anybody, so a man reaching him joins the wrap.
+        if (near > upright and not held) or (lev < 0.5 and a.engagedWith is None and not held):
             # ⚠️ HE GOES FOR THE LEGS WHEN HE CANNOT SQUARE UP (owner, 2026-09-23: *"trip up tackles
             # as well where the tackler dives for the legs"*): from behind the carrier's line
             # (leverage under a half IS "behind him"), or when only a laid-out body reaches him.
@@ -6171,6 +6247,7 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
                 return (slot, None, when)
             a.downFor = GET_UP_SECONDS
             a.setSpeed(0.0)
+            field.moveLog = getattr(field, 'moveLog', []) + [(rb.slot, a.slot, 'missed dive')]
             continue
         # ⚠️ A WRAP IS NOT A TACKLE YET. The collision takes what it takes -- head on, most of his
         # speed; from the side, little of it -- and then the tackler hangs on, and `holdCarrier`
@@ -6327,7 +6404,13 @@ def _drivePile(field, rng, rb, holders, before, dt):
         a.vxs, a.vys, a.currentSpeed = vx, vy, rb.currentSpeed
     if rb.x > rb.pileBest:
         rb.pileBest = rb.x
-    rb.pileStall = rb.pileStall + dt if vx <= 0.0 else 0.0
+    # ⚠️ STOPPED MEANS HELD TO LESS THAN A WALK, NOT PUSHED BACKWARDS (owner, 2026-09-27, play 1127:
+    # four men on the runner and he still got out). The stall only counted while the pile went
+    # BACKWARDS, so a man inching forward at a third of a yard a second under four tacklers was
+    # "making progress" every step and the whistle never came -- the pile lasted until enough grips
+    # had failed to let him go. `TACKLE_DOWN_SPEED` is already this engine's line for a held runner.
+    stalled = vx < TACKLE_DOWN_SPEED if PILE_STALL_BELOW_WALK else vx <= 0.0
+    rb.pileStall = rb.pileStall + dt if stalled else 0.0
     first = holders[0]
     if rb.pileStall >= PILE_STALL_SECONDS:
         rb.x = rb.pileBest                    # forward progress: the spot is the farthest he got
@@ -6344,6 +6427,21 @@ def _drivePile(field, rng, rb, holders, before, dt):
         _bringDown(field, first, rb)
         return first.slot
     return None
+
+
+def gripBreakRate(rb, a, holders) -> float:
+    """Per second, how fast the carrier tears out of `a`'s arms while `holders` all have him.
+
+    ⚠️ HE HAS ONE PAIR OF LEGS (owner, 2026-09-27, plays 1127 and 1178: a second and third tackler
+    wrapped a back already held and they all lost him). Each grip was fought with his WHOLE strength,
+    as though the others were not on him, so a second tackler added a second chance to lose him and
+    almost nothing to holding him. What he can put into this man's arms is what the others leave
+    him -- the same ratio form as the trip, no constant saying where parity is: alone, full strength.
+    """
+    fight = carrierFight(rb)
+    others = sum(h.gripDrive for h in holders if h is not a) if PILE_SHARES_FIGHT else 0.0
+    mine = fight * fight / (fight + others) if others > 0.0 else fight
+    return GRIP_BREAK_RATE * mine / max(1e-6, a.gripHold)
 
 
 def holdCarrier(field, rng, carrierSlot, before, dt):
@@ -6369,9 +6467,9 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
         rb.heldV = None
         rb.pileBest, rb.pileStall = None, 0.0
         return None
-    fight = carrierFight(rb)
+    rates = {a.slot: gripBreakRate(rb, a, holders) for a in holders}
     for a in list(holders):
-        lam = GRIP_BREAK_RATE * fight / max(1e-6, a.gripHold)
+        lam = rates[a.slot]
         if rng is not None and rng.random() < 1.0 - _m.exp(-lam * dt):
             ahead = 1.0
             if a.gripOffset is not None and rb.heldV is not None:

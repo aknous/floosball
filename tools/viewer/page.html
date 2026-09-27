@@ -222,12 +222,15 @@ const BANDS = {
 };
 const BAND_COLOR = { stuff: C.grip, short: '#c9a15b', medium: C.offense, long: '#bfe07a', breakaway: C.good,
   sack: C.grip, throwaway: '#8e9c94', scramble: '#e8a3f0', incomplete: '#c9a15b', 'complete <10': C.offense, 'complete 10+': C.good, interception: C.see };
+const MOVE_NAME = { stiffArm: 'stiff arm', stiff_arm: 'stiff arm' };
 const EVENT = {
   block:          { c: C.contact, s: e => `${U(e.who)} engages ${U(e.on)}` },
   shed:           { c: '#d7c27a', s: e => `${U(e.who)} sheds ${U(e.off)}` },
   wrap:           { c: C.grip,    s: e => `${U(e.who)} wraps up ${U(e.on)}` },
   'grip broken':  { c: '#ffa27f', s: e => `${U(e.who)} loses his grip on ${U(e.off)}` },
   'on the ground':{ c: '#93a39a', s: e => `${U(e.who)} goes down` },
+  move:           { c: '#f0d060', s: e => `${U(e.who)} beats ${U(e.on)} with a ${MOVE_NAME[e.move] || e.move}` },
+  'missed dive':  { c: '#93a39a', s: e => `${U(e.who)} dives at ${U(e.on)}'s legs and misses` },
   throw:          { c: C.chalk,   s: e => `${U(e.who)} throws` },
   catch:          { c: C.good,    s: e => `${U(e.who)} makes the catch` },
   handoff:        { c: C.good,    s: e => `${U(e.who)} takes the ball` },

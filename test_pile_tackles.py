@@ -1,0 +1,124 @@
+"""A runner already held is easier to take down, not a fresh escape for each tackler (2026-09-27,
+the owner's film room plays 1127 and 1178: tacklers reaching a held back dove at his legs and lay
+beside the pile; several men wrapping him each lost him to his full strength; a pile inching
+forward under four men never got its whistle)."""
+import logging
+import random
+import types
+import unittest
+
+logging.disable(logging.CRITICAL)
+
+import field_state as FS
+
+
+class _Rng:
+    """Every roll the same number: 0.99 misses anything that is not near-certain."""
+    def __init__(self, v):
+        self.v = v
+
+    def random(self):
+        return self.v
+
+
+def _heldCarrier():
+    """The back on the 40 running upfield, the backer already wrapped on him, a safety arriving
+    from BEHIND his line -- where, unheld, a tackler dives for the legs."""
+    f = FS.FieldState(30.0).align()
+    rb = f.get('rb')
+    rb.x, rb.y = 40.0, 0.0
+    rb.vxs, rb.vys, rb.currentSpeed = 3.0, 0.0, 3.0
+    f.ballCarrier = 'rb'
+    for a in f.side(FS.DEFENSE):                  # everyone else well away
+        a.x, a.y = 10.0, 25.0
+    lb = f.get('lb')
+    lb.x, lb.y = 40.6, 0.0
+    lb.wrapping, lb.gripHold, lb.gripDrive, lb.gripMass = 'rb', 800.0, 800.0, 240.0
+    lb.gripOffset = (0.6, 0.0)
+    s = f.get('s')
+    s.x, s.y = 39.4, 0.2                          # right behind him, closing
+    s.vxs, s.vys, s.currentSpeed = 5.0, 0.0, 5.0
+    before = {'rb': (39.8, 0.0), 'lb': (40.4, 0.0), 's': (38.9, 0.2)}
+    return f, rb, lb, s, before
+
+
+class ASecondTacklerJoinsTheWrap(unittest.TestCase):
+    def _contest(self, join):
+        old = FS.PILE_JOIN_WRAPS
+        FS.PILE_JOIN_WRAPS = join
+        try:
+            f, rb, lb, s, before = _heldCarrier()
+            FS.contestCarrier(f, _Rng(0.99), before, carrierSlot='rb')
+            return s
+        finally:
+            FS.PILE_JOIN_WRAPS = old
+
+    def testHeWrapsAHeldManInsteadOfDivingAtHisLegs(self):
+        s = self._contest(True)
+        self.assertEqual(s.wrapping, 'rb')
+        self.assertEqual(s.downFor, 0.0)
+
+    def testWithoutTheRuleTheSameArrivalDivesAndMisses(self):
+        s = self._contest(False)                  # the fixture really is the dive case
+        self.assertIsNone(s.wrapping)
+        self.assertGreater(s.downFor, 0.0)
+
+
+class AHeldManCannotMakeAMove(unittest.TestCase):
+    def testNoJukeWhileSomebodyHasHim(self):
+        f, rb, lb, s, before = _heldCarrier()
+        rb.creativity = rb.xFactor = 100.0
+        calls = []
+        orig = FS.electMove
+        FS.electMove = lambda *a, **k: (calls.append(1), ('juke', 1.2))[1]
+        try:
+            _, move, _ = FS.contestCarrier(f, _Rng(0.0), before, carrierSlot='rb')
+        finally:
+            FS.electMove = orig
+        self.assertIsNone(move)
+        self.assertFalse(calls, 'a held runner was offered a move')
+
+
+class HeFightsEveryGripWithOnePairOfLegs(unittest.TestCase):
+    def _grips(self, n):
+        rb = types.SimpleNamespace(mass=215.0, agility=80.0, power=80.0)
+        return rb, [types.SimpleNamespace(gripHold=800.0, gripDrive=800.0) for _ in range(n)]
+
+    def testASecondManHoldsTheFirstOnMoreTightly(self):
+        rb, one = self._grips(1)
+        _, two = self._grips(2)
+        self.assertLess(FS.gripBreakRate(rb, two[0], two), FS.gripBreakRate(rb, one[0], one))
+
+    def testAloneHeFightsAtFullStrength(self):
+        rb, one = self._grips(1)
+        self.assertAlmostEqual(FS.gripBreakRate(rb, one[0], one),
+                               FS.GRIP_BREAK_RATE * FS.carrierFight(rb) / 800.0)
+
+    def testMoreMenOnHimMeansHeLosesThemLessOftenInTotal(self):
+        rb, _ = self._grips(1)
+        totals = []
+        for n in (1, 2, 4):
+            _, hs = self._grips(n)
+            totals.append(sum(FS.gripBreakRate(rb, h, hs) for h in hs) / n)
+        self.assertEqual(totals, sorted(totals, reverse=True))
+
+
+class ACrawlingPileIsAStoppedPile(unittest.TestCase):
+    def testInchingForwardUnderTacklersGetsTheWhistle(self):
+        f, rb, lb, s, before = _heldCarrier()
+        rb.aimx, rb.aimy = 1.0, 0.0
+        rb.heldV = (0.3, 0.0)                     # a third of a yard a second: held up
+        rb.pileBest, rb.pileStall = None, 0.0
+        lb.gripDrive = FS.carrierFight(rb)        # his legs and the grip even: the pile creeps
+        downed, t = None, 0.0
+        dt = 1.0 / 16.0
+        while downed is None and t < 2.0:
+            before = {'rb': rb.pos}
+            downed = FS._drivePile(f, None, rb, [lb], before, dt)   # no rolls: only the whistle
+            t += dt
+        self.assertIsNotNone(downed, 'a pile held under a walk never ended')
+        self.assertLessEqual(t, FS.PILE_STALL_SECONDS + 2 * dt)
+
+
+if __name__ == '__main__':
+    unittest.main()
