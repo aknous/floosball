@@ -86,5 +86,35 @@ class TightCoverageDisruptsMore(unittest.TestCase):
         self.assertTrue(FS.CONTEST_BY_REACH)
 
 
+class TheSafetyCarriesTheVertical(unittest.TestCase):
+    def testOutOfSightIsNotOutOfHisHalf(self):
+        """Turned and running, the receiver beside him left his view and he went back to his landmark
+        and stopped while the go route ran by (traced: 16 deep and still at the release of a ball
+        caught at 24). He carries the man he had."""
+        f = FS.FieldState(30.0).align()
+        f.assignObjectives(routes={'wr1': 'go', 'wr2': 'slant'}, coverage={'cb1': 'wr1', 'cb2': 'wr2'})
+        s = f.get('s')
+        job = FS.DeepHelp(depth=16.0, half=-1.0)
+        job.turned, job.carrying = True, 'wr1'
+        s.objective = job
+        wr = f.get('wr1')
+        wr.x, wr.y = f.los + 20.0, -16.0
+        wr.vxs, wr.vys = 8.0, 0.0
+        s.x, s.y = f.los + 20.0, -12.0
+        f.field = f
+        empty = types.SimpleNamespace(side=lambda which: [], get=f.get, los=f.los, ball=None,
+                                      clock=f.clock, actors=f.actors)
+        tx, ty = job.target(s, empty, lambda sl: f.get(sl).pos)
+        self.assertGreater(tx, f.los + 16.0 + 1.0, 'he went back to his landmark')
+
+    def testHisHeadTurnsBackToTheManHeCarries(self):
+        f = FS.FieldState(30.0).align()
+        s = f.get('s')
+        job = FS.DeepHelp(depth=16.0, half=-1.0)
+        job.turned, job.carrying = True, 'wr1'
+        look = job.look(s, f, None)
+        self.assertIsNotNone(look)
+
+
 if __name__ == '__main__':
     unittest.main()

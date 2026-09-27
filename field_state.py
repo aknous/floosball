@@ -1805,11 +1805,28 @@ class DeepHelp(Objective):
     # it, so the pair do not both chase the same post and leave the other half empty.
     half: Optional[float] = None
     turned: bool = False
+    carrying: Optional[str] = None           # the deepest man in his half, remembered once he has him
 
     def intent(self, a, field) -> str:
         if playTheBall(a, field) is not None:
             return 'break'
         return 'run' if self.turned else 'deep'
+
+    def look(self, a, field, at):
+        """⚠️ HE LOOKS BACK OVER HIS SHOULDER AT THE MAN HE IS CARRYING (owner, 2026-09-27, the deep
+        ball). Turned and running with a vertical, his hips point at his own end zone and the receiver
+        beside and behind him fell out of his field of view -- his half then read as EMPTY and he went
+        back to his landmark and stopped, while the go route ran past him: traced, 16 deep and standing
+        still at the release of a ball caught at 24. His head turns back to the man he has, as far as
+        it goes (`HEAD_TURN_DEGREES`); before that, his eyes are on the passer (`facing`)."""
+        if not self.turned or not self.carrying:
+            return None
+        t = field.get(self.carrying)
+        if t is None:
+            return None
+        dx, dy = t.x - a.x, t.y - a.y
+        n = _m.hypot(dx, dy)
+        return (dx / n, dy / n) if n > 1e-6 else None
 
     def facing(self, a, field, at):
         """⚠️ EYES ON THE PASSER, AND WITHOUT IT THE LAST LINE TURNED HIS BACK ON THE FIELD (owner,
@@ -1860,11 +1877,14 @@ class DeepHelp(Objective):
         home = 0.0 if self.half is None else self.half * TWO_HIGH_WIDTH
         if self.half is not None:
             threats = [t for t in threats if at(t.slot)[1] * self.half >= 0.0]
+        if not threats and self.carrying and field.get(self.carrying) is not None:
+            threats = [field.get(self.carrying)]     # out of sight is not out of his half
         if not threats:
             return (want, home)
         # The deepest man is the one who can hurt you; ties go to whoever is widest of him,
         # since that is the throw the middle cannot reach.
         deepest = max(threats, key=lambda t: at(t.slot)[0])
+        self.carrying = deepest.slot
         eyed = readsTheEyes(a, field)
         lean = self.lean
         if eyed is not None and any(t.slot == eyed for t in threats):
@@ -1872,6 +1892,18 @@ class DeepHelp(Objective):
             deepest = next(t for t in threats if t.slot == eyed)
             lean = 1.0
         dx, dy = at(deepest.slot)
+        if DEEP_HELP_LEADS:
+            # ⚠️ HE STAYS DEEPER THAN WHERE THE BALL COULD MEET HIM, NOT WHERE HE IS (owner, 2026-09-27:
+            # *"keep looking at why deep balls are still easy to catch"*). Four yards over the deepest
+            # man's CURRENT spot is under the throw: a vertical receiver at 8 yd/s is ten yards on by
+            # the time a deep ball lands. Measured on deep completions, the nearer safety stood 16 deep
+            # and flat-footed at the release with the ball headed to 23-28, ten yards from the spot;
+            # he broke on it at once and still arrived a median 3.5 yards late. His cushion is over
+            # the man's position one throw from now -- the flight of a ball to him, the engine's own
+            # `flightSeconds` -- which is also what turns him and runs him (`facing`) in time.
+            t = flightSeconds(max(0.5, dx - field.los))
+            dx += getattr(deepest, 'vxs', 0.0) * t
+            dy += getattr(deepest, 'vys', 0.0) * t
         return (max(want, dx + self.depth * 0.25), home + (dy - home) * lean)
 
 
@@ -1891,6 +1923,7 @@ class DeepHelp(Objective):
 # out who owns a side from their own geometry, and takes what is left. It degrades honestly: at
 # the snap nobody is moving and everybody reads the same thing, which is exactly when a defence
 # really is undifferentiated.
+DEEP_HELP_LEADS = True           # a deep safety keeps his cushion over where a throw could meet the man
 DEEP_FLIP_CUSHION = 7.0         # a route this close to a safety's depth makes him open and run
 PURSUIT_LEVERAGE_ENABLED = True
 PURSUIT_LEVERAGE_YARDS = 2.6     # how far off the ball's line a leverage angle sits
