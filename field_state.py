@@ -2183,6 +2183,42 @@ class Plaster(Objective):
         return live.arrive(a, field) if live is not None and hasattr(live, 'arrive') else True
 
 
+def _canHelp(pic, t, carrier, horizon) -> bool:
+    """Can teammate `t` (as this viewer sees him) get to the carrier inside `horizon` seconds. His
+    speed and burst are off the scouting report (`Picture.rating`); where he is, off the picture."""
+    import types as _types
+    if horizon <= 0.0:
+        return False
+    rate = (pic.rating if hasattr(pic, 'rating')
+            else (lambda sl, n, d=80.0: float(getattr(pic.get(sl), n, d))))
+    body = _types.SimpleNamespace(
+        x=t.x, y=t.y, pos=(t.x, t.y), slot=t.slot,
+        topSpeed=rate(t.slot, 'topSpeed', 8.0), currentSpeed=_m.hypot(t.vxs, t.vys),
+        agility=rate(t.slot, 'agility'), power=rate(t.slot, 'power'))
+    return interceptWhen(body, carrier, horizon) is not None
+
+
+def eyesOnTheBall(a, field):
+    """Where a man playing the ball carrier has his eyes: on the carrier, as far as his head turns.
+
+    ⚠️ A RUN DEFENDER RAN WITH HIS HEAD ON HIS HIPS (owner, 2026-09-27, play 1225: *"the safety isnt
+    looking at the runner at all, they're looking right at the sideline"*). No run job said where to
+    look, so a safety crossing the field to fill the alley stared at the sideline for two seconds
+    with the back 60-115 degrees off his line of sight. See ball, get ball.
+    """
+    if not EYES_ON_THE_BALL:
+        return None
+    who = getattr(field, 'ballCarrier', None)
+    if not who or who == a.slot:
+        return None
+    c = field.get(who)
+    if c is None:
+        return None
+    dx, dy = c.x - a.x, c.y - a.y
+    n = _m.hypot(dx, dy)
+    return (dx / n, dy / n) if n > 1e-6 else None
+
+
 def breakingDown(a, field) -> bool:
     """Is the ball carrier coming straight at him, close enough that he should gather rather than
     run through?
@@ -2384,6 +2420,9 @@ class PursueBall(Objective):
     crossed: bool = False            # has the ball reached the line yet
     holding: bool = False            # waiting on the line for the ball, rather than chasing it
 
+    def look(self, a, field, at):
+        return eyesOnTheBall(a, field)
+
     def intent(self, a, field) -> str:
         return 'pursue' if self.crossed else 'flow'
 
@@ -2539,6 +2578,70 @@ class LastLine(Objective):
     onRead: bool = False
     role: Optional[str] = None       # 'alley' or 'post' once two deep men have split the run
 
+    def look(self, a, field, at):
+        return eyesOnTheBall(a, field)
+
+    def facing(self, a, field, at):
+        """Square to the ball while he can get where he is going on a shuffle; open up and run when
+        he cannot.
+
+        ⚠️ HIS HIPS FOLLOWED HIS FEET (owner, 2026-09-27, play 1225: the back *"changes direction
+        (barely) and it takes almost a full second for the safety to redirect"*). With no facing the
+        last man opened to the sideline and sprinted across at 8 yd/s to a spot in the back's lane
+        with the back still twelve yards off -- so a small cut left him braking from a sprint AND
+        swinging his hips round. A safety fills the alley square, shuffling, and opens only when the
+        shuffle will not get him there in time: the corner's flip (`CoverMan.facing`), on the run
+        side, with the same margin.
+        """
+        # ⚠️ MIRRORING TOO, NOT ONLY ATTACKING: in 1225 the sprint to the sideline was the cushion
+        # phase, matching the back's lateral position at his depth -- which is shuffling in front
+        # of the ball, the thing a square stance is for.
+        if not LAST_LINE_SQUARE:
+            return None
+        who = getattr(field, 'ballCarrier', None)
+        c = field.get(who) if who else None
+        aim = getattr(a, 'heldTarget', None)
+        if c is None or aim is None:
+            return None
+        dx, dy = c.x - a.x, c.y - a.y
+        n = _m.hypot(dx, dy)
+        if n < 1e-6:
+            return None
+        react = float(getattr(a, 'reaction', REACTION_SECONDS))
+        # how long before the ball is on him: the back's downfield speed against the ground between them
+        t = max(react, (a.x - c.x) / max(1.0, getattr(c, 'vxs', 0.0))) if a.x > c.x else react
+        need = _m.hypot(aim[0] - a.x, aim[1] - a.y) / t
+        if need > a.topSpeed * FACING_LATERAL * COVER_FLIP_MARGIN:
+            return None                           # the shuffle will not get him there: he runs
+        return (dx / n, dy / n)
+
+    def pace(self, a, field):
+        """While he mirrors, how long he has: until the ball reaches his depth.
+
+        ⚠️ HE MIRRORED AT A SPRINT (owner, 2026-09-27, play 1225). Holding his depth he matched the
+        back's lateral position at full speed, 8 yd/s across the field to stay level with a back
+        twelve yards away who had not picked a lane -- so the back's first cut left him braking
+        from a sprint. The mirror is a deadline, like the back's own mesh (`CarryTheBall.pace`):
+        be in the lane when the ball gets here, and keep the legs to go either way until then.
+        """
+        if not LAST_LINE_PACED or self.attacking:
+            return None
+        who = getattr(field, 'ballCarrier', None)
+        c = field.get(who) if who else None
+        if c is None:
+            return None
+        gap = self.holdAt(a, field) - c.x
+        if gap <= 0.0:
+            return None
+        react = float(getattr(a, 'reaction', REACTION_SECONDS))
+        # ⚠️ THE SOONEST THE BALL COULD GET HERE, NOT WHEN IT WOULD AT ITS PRESENT SPEED: a back
+        # accelerates out of the line, and a deadline read off his current speed made the mirror
+        # late (measured: 40+ runs 0.9% -> 1.5%). He knows how fast the man is off the report.
+        rate = (field.rating if hasattr(field, 'rating')
+                else (lambda sl, n, d=8.0: float(getattr(field.get(sl), n, d))))
+        fastest = max(1.0, getattr(c, 'vxs', 0.0), rate(who, 'topSpeed', 8.0))
+        return max(react, gap / fastest)
+
     def arrive(self, a, field) -> bool:
         """He holds his cushion as a spot, and attacks THROUGH the ball (see `PursueBall.arrive`) --
         unless the ball is coming straight at him, when he breaks down (`breakingDown`)."""
@@ -2580,10 +2683,18 @@ class LastLine(Objective):
         if carrier is None:
             return 'cushion'
         front = 0
+        # ⚠️ HELP IS A MAN WHO CAN GET TO THE BALL BEFORE THE BALL GETS TO YOU (2026-09-27). Every
+        # unblocked teammate between the ball and him counted, a corner fifteen yards across the
+        # field included -- which mattered once his eyes were on the ball (`eyesOnTheBall`): he
+        # finally saw that corner, counted him, and held his cushion (measured: 19% fewer safeties
+        # came, and 10+ runs went 4.0% -> 6.0%). The rule had been living off his blindness.
+        horizon = (a.x - carrier.x) / max(1.0, getattr(carrier, 'vxs', 0.0)) if a.x > carrier.x else 0.0
         for t in (pic.side(a.side) if hasattr(pic, 'side') else ()):
             if t.slot == a.slot or t.engagedWith is not None:
                 continue
             if carrier.x < t.x < a.x:
+                if LAST_LINE_REAL_HELP and not _canHelp(pic, t, carrier, horizon):
+                    continue
                 front += 1
         want = LAST_LINE_TRIGGER_BASE - LAST_LINE_TRIGGER_PER_BODY * min(3, front)
         return 'attack' if d <= want else 'cushion'
@@ -3321,6 +3432,18 @@ EYES_ZONE_REACH = 1.5            # a zone defender breaks on a stare at a man wi
 QB_LOOKOFF_MAX = 0.5             # the most skilled passer looks off on this share of his reads (`Passer`)
 # The pile rules (plays 1127, 1178), stacked over 2,000 paired runs: 3.92 -> 3.95 -> 3.73 -> 3.54 ypc,
 # 40+ runs 1.5% -> 1.1%. Each is argued on its own mechanics, not chosen for the number.
+# ⚠️ OFF, MEASURED (2026-09-27, 2,000 paired runs): play 1225 becomes a 10-12 yard tackle by the safety
+# who used to be beaten, but league-wide 3.45 -> 3.91 ypc and 40+ runs 0.9% -> 1.6%, with the deadline
+# read off the back's current speed or his top speed alike. A mirror at a sprint takes away the straight
+# run and loses to a cut; a paced one handles the cut and gets outrun. Something else has to decide which.
+LAST_LINE_PACED = False          # the last man mirrors the ball at the pace it sets, not at a sprint
+LAST_LINE_REAL_HELP = True       # the last man counts as help only teammates who can reach the ball first
+# ⚠️ OFF, MEASURED (2026-09-27, 2,000 paired runs with eyes + real help): 20+ runs 1.6% -> 1.9%, 40+
+# 0.9% -> 1.1%. Square is right for redirecting on a cut (play 1225) and wrong for the lateral chase that
+# takes away the outside -- the shuffle caps him near 70% of top speed across the field. The rule for
+# when to open is the corner's; the run side may need its own.
+LAST_LINE_SQUARE = False         # the last man stays square to the ball while a shuffle gets him there
+EYES_ON_THE_BALL = True          # run defenders look at the ball carrier (`eyesOnTheBall`)
 PILE_STALL_BELOW_WALK = True     # forward progress is stopped when the pile is held under a walk
 PILE_SHARES_FIGHT = True         # a carrier held by several men fights each grip with what the others leave him
 PILE_JOIN_WRAPS = True           # a tackler reaching a carrier someone already holds wraps rather than dives
@@ -9077,6 +9200,10 @@ class ReadRun(Objective):
         live = self._live(a, field)
         return live.facing(a, field, at) if live is not None else None
 
+    def pace(self, a, field):
+        live = self._live(a, field)
+        return live.pace(a, field) if live is not None and hasattr(live, 'pace') else None
+
     def look(self, a, field, at):
         """Where the job he is actually doing wants his eyes (`Actor.lookWant`)."""
         live = self.current if hasattr(self, 'current') and self.current is not None else liveObjective(a)
@@ -9280,6 +9407,10 @@ class ReadPlay(Objective):
     def facing(self, a, field, at):
         live = self._live(a, field)
         return live.facing(a, field, at) if live is not None else None
+
+    def pace(self, a, field):
+        live = self._live(a, field)
+        return live.pace(a, field) if live is not None and hasattr(live, 'pace') else None
 
     def look(self, a, field, at):
         """Where the job he is actually doing wants his eyes (`Actor.lookWant`)."""
