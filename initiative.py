@@ -480,7 +480,13 @@ class PlayState:
 
 def _stampSituation(field, sit):
     """Put the down and the first-down line on the field, for the players who run to them
-    (`field_state.fieldMarks`). A play with no situation has neither."""
+    (`field_state.fieldMarks`). A play with no situation has neither.
+
+    ⚠️ AND WHETHER THE CLOCK MATTERS (2026-09-27, light games): `clockOut` is the game's own
+    judgment that the offense wants the clock stopped (`Game._isHurryUp` or a sideline call), and a
+    carrier who has it gets out of bounds rather than fighting for yards in the middle
+    (`field_state.clockOutAim`). The field cannot know the score or the clock; the game can."""
+    field.clockOut = bool((sit or {}).get('clockOut'))
     if not sit or sit.get('ytg') is None:
         return
     field.down = int(sit.get('down') or 1)
@@ -625,6 +631,7 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
     # then this keeps today's behaviour.
     attempted = set()
     got = {}
+    wentOut = False
     start = field.clock
     while field.clock - start < maxSeconds - 1e-9:
         # ⚠️ EVERY ACTOR'S PREVIOUS POSITION, NOT JUST THE DEFENSE'S. `contestCarrier`
@@ -700,6 +707,7 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
             break
         if not _fs.inBounds(rb.pos, field):
             rb.x, rb.y = _fs.clampToField(rb.pos, field=field)
+            wentOut = True
             if recorder is not None:
                 recorder.mark('outOfBounds', carrier)
             break
@@ -710,9 +718,12 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
     if recorder is not None:
         recorder.capture(field)
         recorder.mark('whistle', carrier, yards=round(float(yards), 1))
+    # ⚠️ WHETHER HE WENT OUT IS PART OF THE RESULT (2026-09-27, light games): the game stops the
+    # clock on it, and the carry knew and never said -- every run and catch read as in bounds.
     return {'outcome': 'carry', 'yards': float(yards), 'gap': gap,
             'afterContact': float(yards - atLine), 'moves': movesMade,
-            'atLine': float(atLine), 'seconds': field.clock, 'tackledBy': tackledBy}
+            'atLine': float(atLine), 'seconds': field.clock, 'tackledBy': tackledBy,
+            'outOfBounds': wentOut}
 
 
 def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
@@ -1078,6 +1089,7 @@ def _tuckAndRun(st, rng):
                              startEvent='scramble',
                              observer=(lambda _f, label: _obs(st, label)) if _obs else None)
     st.outcome = 'scramble'
+    st.outOfBounds = bool(carried.get('outOfBounds'))
     st.rushYards = float(carried['yards'])
     st.tackleSeconds = float(carried.get('seconds', 0.0))
     st.tackledBy = carried.get('tackledBy')
@@ -1630,6 +1642,15 @@ def _progression(state, concept):
     # dumps it to. He is the LAST read, by design, which is what a checkdown is.
     chain = [bySlot[s] for s in order if s in bySlot]
     chain += [r for r in state.receivers if r['slot'] not in order]
+    # ⚠️ A SIDELINE CALL READS THE OUTSIDE BREAKS FIRST (2026-09-27, light games). The game's play
+    # caller decides the offense wants a ball it can take out of bounds (`Game._shouldTargetSideline`)
+    # and the legacy resolver honored it; the physical passer read his authored order regardless.
+    # The routes that break toward the boundary come first, each group in its authored order.
+    sit = (concept or {}).get('situation') or {}
+    if sit.get('sideline'):
+        import routes as _routes
+        out = lambda r: (_routes.ROUTE_TREE.get(r.get('route') or '') or {}).get('break') == 'out'
+        chain = [r for r in chain if out(r)] + [r for r in chain if not out(r)]
     return chain
 
 
@@ -2030,6 +2051,7 @@ def _resolveThrow(state, receiver, openness, rng):
                              startEvent='catch',
                              observer=(lambda _f, label: _obs(state, label)) if _obs else None)
     state.yac = float(carried['yards'])
+    state.outOfBounds = bool(carried.get('outOfBounds'))
     state.tackleSeconds = float(carried.get('seconds', 0.0))
     state.tackledBy = carried.get('tackledBy')
     state.carrierMoves = carried.get('moves', [])
@@ -2141,6 +2163,11 @@ def _out(st, observer=None):
            'tackledBy': st.tackledBy, 'interceptedBy': st.interceptedBy,
            'throwQuality': st.throwQuality, 'overthrown': st.overthrown, 'contested': st.contested,
            'carrierMoves': list(st.carrierMoves),
-           'rushYards': getattr(st, 'rushYards', None)}
+           'rushYards': getattr(st, 'rushYards', None),
+           'outOfBounds': bool(getattr(st, 'outOfBounds', False))}
+    # where the quarterback went down, from the line (2026-09-27, light games: the game needs the loss)
+    if st.outcome == 'sack':
+        q = st.field.get('qb') if getattr(st, 'field', None) is not None else None
+        out['sackYards'] = min(0.0, q.x - st.field.los) if q is not None else None
     _record(st, out)
     return out

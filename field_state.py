@@ -3454,6 +3454,7 @@ QB_LOOKOFF_MAX = 0.5             # the most skilled passer looks off on this sha
 # capped at 20 yards, and 17 plays became 40+ against 9 that stopped being -- a handful of long runs
 # decided in the tackle contest with the safety within a yard of the back either way. 1225 is a
 # 12-yard tackle by the safety who used to be beaten.
+CLOCK_OUT_ENABLED = True         # a carrier gets out of bounds when the game wants the clock stopped (`clockOutAim`)
 LAST_LINE_PACED = True           # the last man mirrors the ball at the pace it sets, not at a sprint
 LAST_LINE_PACE_WHILE_HELPED = True   # ...and only while the back still has help in front of him to beat
 LAST_LINE_REAL_HELP = True       # the last man counts as help only teammates who can reach the ball first
@@ -6449,6 +6450,79 @@ SIDELINE_ZONE = 3.0              # this close to the sideline, stepping out is o
 SIDELINE_THREAT_YARDS = 3.5      # ...when a defender with the inside of him is this close
 
 
+def _clockMatters(field) -> bool:
+    return CLOCK_OUT_ENABLED and bool(getattr(getattr(field, 'field', field), 'clockOut', False))
+
+
+def _cutOffBefore(field, a, aim, horizon) -> bool:
+    """Could an unblocked defender get to him within `horizon` seconds while he runs toward `aim`.
+
+    ⚠️ AT THE SPEED HE HAS, NOT HIS TOP SPEED: a man who turns for the boundary does not arrive on
+    the new line at a sprint, and pricing him there sent carriers for sidelines they never reached
+    (measured: an 82-yard run turned, predicted clear, tackled 5 yards past the line)."""
+    import types as _types
+    top = max(1.0, min(float(getattr(a, 'topSpeed', 8.0)), float(getattr(a, 'currentSpeed', 0.0))))
+    dx, dy = aim[0] - a.x, aim[1] - a.y
+    n = _m.hypot(dx, dy) or 1.0
+    mark = _types.SimpleNamespace(x=a.x, y=a.y, pos=(a.x, a.y), vxs=dx / n * top, vys=dy / n * top,
+                                  slot=a.slot)
+    real = getattr(field, 'field', field)
+    for d in field.side(DEFENSE):
+        if getattr(d, 'downFor', 0.0) > 0.0 or getattr(d, 'engagedWith', None):
+            continue
+        them = real.get(d.slot) if hasattr(real, 'get') else None
+        if them is None:
+            continue
+        body = _types.SimpleNamespace(x=d.x, y=d.y, pos=(d.x, d.y), slot=d.slot,
+                                      topSpeed=them.topSpeed, currentSpeed=_m.hypot(d.vxs, d.vys),
+                                      agility=them.agility, power=them.power)
+        if interceptWhen(body, mark, horizon) is not None:
+            return True
+    return False
+
+
+def _canBeRunDown(field, a) -> bool:
+    """Could an unblocked defender get to him before he reaches the goal line."""
+    top = max(1.0, float(getattr(a, 'topSpeed', 8.0)))
+    return _cutOffBefore(field, a, (GOAL_LINE, a.y), max(0.1, (GOAL_LINE - a.x) / top))
+
+
+def clockOutAim(field, a, committed=False):
+    """Where a carrier goes when the clock matters: to the boundary while still gaining, or None.
+
+    ⚠️ ONLY WHEN HE CAN GET THERE (2026-09-27, light games). Measured first as "angle for the
+    sideline whenever you can be caught": half the carries turned for it from the middle of the
+    field, fifteen to twenty-six yards away, and ran sideways into a tackle four to eight yards
+    later -- one in fifty reached the boundary, and the run game lost a yard and a half a carry.
+    A back between the tackles in a two-minute drill takes what is in front of him; he goes for
+    the sideline when nobody can cut him off on the way. And a man nobody can catch before the
+    goal line scores rather than stepping out -- a touchdown stops the clock too.
+
+    The path is as much ground forward as across: he wants the yard AND the stoppage, and it is
+    the steepest cut that does not give up forward progress to get there.
+    """
+    if not _clockMatters(field) or a.x < field.los + RUN_THROUGH_YARDS:
+        return None
+    lo, hi = sidelines(field)
+    side = 1.0 if (hi - a.y) <= (a.y - lo) else -1.0
+    edge = (hi - a.y) if side > 0 else (a.y - lo)
+    aim = (a.x + max(1.0, edge), hi if side > 0 else lo)
+    top = max(1.0, float(getattr(a, 'topSpeed', 8.0)))
+    toSideline = _m.hypot(aim[0] - a.x, aim[1] - a.y) / top
+    if committed:
+        return (aim[0], (hi + 2.0) if side > 0 else (lo - 2.0))
+    # ⚠️ NOT WHILE HE IS STILL CLEAR (measured: breakaways of 82, 70 and 47 yards turned for the
+    # boundary the moment anybody could catch him somewhere downfield, and were tackled for 5, 6
+    # and 25). He takes the ground while it is free and turns for the sideline when running
+    # straight on would get him caught before he could still get there.
+    toGoal = max(0.1, (GOAL_LINE - a.x) / top)
+    if not _cutOffBefore(field, a, (GOAL_LINE, a.y), min(toGoal, toSideline)):
+        return None
+    if _cutOffBefore(field, a, aim, toSideline):
+        return None                           # he would not make it: take what is in front of him
+    return (aim[0], (hi + 2.0) if side > 0 else (lo - 2.0))
+
+
 def stepOutOfBounds(field, a):
     """Where he goes if he takes the sideline rather than the hit, or None to keep running."""
     lo, hi = sidelines(field)
@@ -6456,6 +6530,10 @@ def stepOutOfBounds(field, a):
     edge = (hi - a.y) if side > 0 else (a.y - lo)
     if edge > SIDELINE_ZONE:
         return None
+    # ⚠️ WHEN THE CLOCK MATTERS HE TAKES IT WHETHER OR NOT THE HIT WOULD WIN (2026-09-27): the
+    # stoppage is worth more to his team than the yard or two he might fight for.
+    if _clockMatters(field) and _canBeRunDown(field, a):
+        return (a.x + 1.0, (hi + 2.0) if side > 0 else (lo - 2.0))
     real = getattr(field, 'field', field)
     threat = None
     for d in field.side(DEFENSE):
@@ -7895,6 +7973,7 @@ class CarryTheBall(Objective):
     concept: str = 'inside'          # 'inside' or 'sweep'
     turnedUp: bool = False           # the sweep has stopped stretching
     mesh: Optional[Tuple[float, float]] = None   # the called landmark, fixed at the snap
+    goingOut: bool = False           # the clock matters and he has turned for the boundary
 
     def intent(self, a, field) -> str:
         if field.clock < self.meshSeconds:
@@ -8097,6 +8176,12 @@ class CarryTheBall(Objective):
         # next one.
         out = stepOutOfBounds(field, a)
         if out is not None:
+            return out
+        # ⚠️ ONCE HE HAS TURNED FOR THE BOUNDARY HE GOES: deciding again every beat let him turn
+        # and turn back, paying for both cuts and reaching neither the sideline nor the yards.
+        out = clockOutAim(field, a, committed=self.goingOut)
+        if out is not None:
+            self.goingOut = True
             return out
         ux, uy = steerCarrier(field, a, GAPS.get(self.gap), prefer=self._lane(a, field))
         return (a.x + ux * RUN_AIM_DEPTH, a.y + uy * RUN_AIM_DEPTH)
