@@ -733,7 +733,8 @@ function chyron(p) {
     head = r.outcome === 'scramble'
       ? `QB scramble · ${r.rushYards >= 0 ? '+' : ''}${f1(r.rushYards)} yards · ${form(p)} ${name}`
       : `${r.outcome}${r.target && r.outcome !== 'sack' ? ' · ' + U(r.target) : ''} · ${form(p)} ${name}`;
-    sub = [situationLine(p), expectsLine(p), p.calledTier ? `called ${p.calledTier}` : '', r.airYards != null ? `${f1(r.airYards)} air yards` : '', r.yac != null ? `${f1(r.yac)} after the catch` : '',
+    const COV = { cover1: 'Cover 1', cover2: 'Cover 2', cover2man: '2-man', cover3: 'Cover 3', cover4: 'Cover 4 (quarters)', man: 'man', zone: 'zone' };
+    sub = [situationLine(p), expectsLine(p), r.coverage ? `defense in ${COV[r.coverage] || r.coverage}` : '', p.calledTier ? `called ${p.calledTier}` : '', r.airYards != null ? `${f1(r.airYards)} air yards` : '', r.yac != null ? `${f1(r.yac)} after the catch` : '',
            thrown, r.pressured ? 'under pressure' : '', r.contested ? 'contested' : '',
            r.sackedBy ? `sacked by ${U(r.sackedBy)}` : '', r.interceptedBy ? `picked by ${U(r.interceptedBy)}` : '',
            r.tackledBy ? `tackled by ${U(r.tackledBy)}` : '', `read ${r.reads ?? '–'}`].filter(Boolean).join(' · ');

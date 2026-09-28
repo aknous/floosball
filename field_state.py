@@ -1811,8 +1811,23 @@ class DeepHelp(Objective):
     # threat anywhere; with two, each owns the half he aligned over (+1 / -1) and slides within
     # it, so the pair do not both chase the same post and leave the other half empty.
     half: Optional[float] = None
+    # ⚠️ A DEEP ZONE IS A LANE, NOT ALWAYS A HALF (2026-09-28, NFL coverages): Cover 3 splits the deep
+    # field in thirds and quarters in four, so a corner can play deep help too. `laneY` is the centre
+    # of the lane he owns across the field and `laneWidth` how wide it is; set, they replace `half`.
+    laneY: Optional[float] = None
+    laneWidth: Optional[float] = None
     turned: bool = False
     carrying: Optional[str] = None           # the deepest man in his half, remembered once he has him
+
+    def _inLane(self, y) -> bool:
+        if self.laneY is not None:
+            return abs(y - self.laneY) <= (self.laneWidth or 53.3) / 2.0
+        return self.half is None or y * self.half >= 0.0
+
+    def _home(self) -> float:
+        if self.laneY is not None:
+            return self.laneY
+        return 0.0 if self.half is None else self.half * TWO_HIGH_WIDTH
 
     def intent(self, a, field) -> str:
         if playTheBall(a, field) is not None:
@@ -1858,7 +1873,7 @@ class DeepHelp(Objective):
             if not isJob(t, 'RunRoute'):
                 continue
             tx, ty = at(t.slot)
-            if self.half is not None and ty * self.half < 0.0:
+            if not self._inLane(ty):
                 continue
             if (a.x - tx) <= DEEP_FLIP_CUSHION and getattr(t, 'vxs', 0.0) > (
                     a.topSpeed * FACING_BACKWARD * COVER_FLIP_MARGIN):
@@ -1881,9 +1896,9 @@ class DeepHelp(Objective):
         threats = [t for t in field.side(OFFENSE)
                    if isJob(t, 'RunRoute')]
         want = field.los + self.depth
-        home = 0.0 if self.half is None else self.half * TWO_HIGH_WIDTH
-        if self.half is not None:
-            threats = [t for t in threats if at(t.slot)[1] * self.half >= 0.0]
+        home = self._home()
+        if self.half is not None or self.laneY is not None:
+            threats = [t for t in threats if self._inLane(at(t.slot)[1])]
         if not threats and self.carrying and field.get(self.carrying) is not None:
             threats = [field.get(self.carrying)]     # out of sight is not out of his half
         if not threats:
@@ -9771,6 +9786,11 @@ class DefenseCall:
     # the front's gaps for the men on the line, and any second-level fits it names (`FRONTS`)
     lineGaps: Optional[Dict[str, str]] = None
     fits: Dict[str, str] = _dcField(default_factory=dict)
+    # ⚠️ A NAMED COVERAGE'S DEEP LANES (2026-09-28): {slot: (laneY, laneWidth)}. On a pass a man
+    # here plays `DeepHelp` over that lane -- a deep third, a quarter, the single-high middle --
+    # whoever he is, a corner included. The RUN jobs never read it: a Cover 3 corner still plays
+    # the run from where he stands.
+    deepLanes: Dict[str, Tuple[float, float]] = _dcField(default_factory=dict)
 
     def rushers(self) -> Tuple[str, ...]:
         return RUSHERS if self.rush is None else self.rush
@@ -9957,6 +9977,9 @@ def defenseJob(a, call, field):
         return CoverZone(zone=job)
     if isinstance(job, str):
         return CoverMan(mark=job)
+    lane = (call.deepLanes or {}).get(a.slot)
+    if lane is not None:
+        return DeepHelp(depth=DEEP_HELP_DEPTH, laneY=lane[0], laneWidth=lane[1])
     if a.slot in call.deepHelp():
         deep = call.deepHelp()
         half = (_m.copysign(1.0, a.y) if a.y else 1.0) if len(deep) > 1 else None
@@ -10443,7 +10466,7 @@ class FieldState:
         return out
 
     def assignObjectives(self, routes=None, coverage=None, dropDepth=5.0, rush=None,
-                         formation=None, checkRelease=(), expects=None, front=None):
+                         formation=None, checkRelease=(), expects=None, front=None, deepLanes=None):
         """Call a pass. ⚠️ A THIN CALLER NOW, like its running counterpart -- `callPlay` hands
         out the script and each man reads his own job from it.
 
@@ -10463,7 +10486,8 @@ class FieldState:
                                           checkRelease=tuple(checkRelease or ())),
                       defense=defenseCallFor(front, coverage=dict(coverage or {}),
                                              rush=(tuple(rush) if rush is not None else None),
-                                             expects=expects or 'pass', reads=expects is not None))
+                                             expects=expects or 'pass', reads=expects is not None,
+                                             deepLanes=dict(deepLanes or {})))
         return self
 
     # ── queries ──

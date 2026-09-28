@@ -431,21 +431,64 @@ class PlayState:
         # unit fixture: 6.00 rushers on every snap. The men who get the ratings are exactly the
         # men who rush.
         rushSlots = tuple(frontSlots[:len(rushRatings)]) if rushRatings else None
+        manMap = {_COVER_BY_RECEIVER[r['slot']]: r['slot']
+                  for r in self.receivers
+                  if r['slot'] in _COVER_BY_RECEIVER
+                  and _COVER_BY_RECEIVER[r['slot']] not in self.blitzers
+                  and self.field.get(_COVER_BY_RECEIVER[r['slot']]) is not None}
+        deepLanes = {}
+        # ⚠️ THE DEFENSE CALLS A REAL COVERAGE (owner, 2026-09-28: *"lets try incorporating actual NFL
+        # defensive schemes"*). Every pass was one call -- man under, two deep halves -- so a caught
+        # slant or seam had only the man who was beaten near it and the tail after the catch ran five
+        # times the NFL's. A caller that names its coverage keeps it; otherwise the defense calls one
+        # at the league's rates, drawn from the play's side stream so the choice re-deals nothing.
+        if COVERAGE_CALLS_ENABLED and not defense.get('coverageType'):
+            self.coverageCall = pickCoverage(_fs.sideRandom(self.field, 'coverage'))
+            self.zoneCall = False
+        if self.coverageCall in NAMED_COVERAGES:
+            coverage, deepLanes = self._namedCoverage(self.coverageCall, set(rushSlots or ()), manMap)
+        elif self.zoneCall:
+            coverage = self._coverageJobs()
+        else:
+            coverage = manMap
         self.field.assignObjectives(
             rush=rushSlots,
             routes={r['slot']: r.get('route', '') for r in self.receivers},
-            coverage=self._coverageJobs() if self.zoneCall else
-                     {_COVER_BY_RECEIVER[r['slot']]: r['slot']
-                      for r in self.receivers
-                      if r['slot'] in _COVER_BY_RECEIVER
-                      and _COVER_BY_RECEIVER[r['slot']] not in self.blitzers
-                      and self.field.get(_COVER_BY_RECEIVER[r['slot']]) is not None},
+            coverage=coverage, deepLanes=deepLanes,
             dropDepth=dropbackDepth,
             expects=defense.get('expects'), front=defense.get('front'),
             formation=concept.get('formation'),
             checkRelease=tuple(s for s in (concept.get('checkRelease') or ())
                                if s in concept.get('receivers', {})))
 
+
+    def _namedCoverage(self, name, rushing, manMap):
+        """({defender: receiver slot | Zone}, {defender: (laneY, laneWidth)}) for an NFL coverage.
+
+        ⚠️ MEASURED FROM THE MIDDLE OF THE FIELD, NOT THE BALL. The engine keeps the ball at y=0 and
+        moves the sidelines on a hash snap, so a flat landmark hung off the ball would put the
+        boundary flat defender out of bounds; the field's middle is at -hashY.
+        Whoever the call names who is rushing (a blitzer, the fifth lineman on a five-man rush) is
+        simply not in coverage -- a rush costs a zone, which is why it is a gamble.
+        """
+        f = self.field
+        mid = -float(getattr(f, 'hashY', 0.0) or 0.0)
+        coverage, lanes = {}, {}
+        for slot, job in NAMED_COVERAGES[name].items():
+            if slot in rushing or slot in self.blitzers or f.get(slot) is None:
+                continue
+            kind = job[0]
+            if kind == 'man':
+                if slot in manMap:
+                    coverage[slot] = manMap[slot]
+            elif kind == 'zone':
+                _k, depth, y = job
+                coverage[slot] = _fs.Zone(x=f.los + depth, y=mid + y, radius=ZONE_RADIUS,
+                                          label=f'{name}:{slot}')
+            elif kind == 'deep':
+                _k, y, width = job
+                lanes[slot] = (mid + y, width)
+        return coverage, lanes
 
     def _coverageJobs(self):
         """Zone landmarks for whoever is not rushing.
@@ -2118,6 +2161,52 @@ ZONE_SPOTS = {
 }
 ZONE_RADIUS = 6.0
 
+# ⚠️ NFL COVERAGES, IN THIS LEAGUE'S PERSONNEL (2026-09-28). Four rush from the line; the droppers
+# are the end (aligned left, over the tight end), the linebacker (right), the fifth lineman (the
+# middle, at linebacker depth), two corners and two safeties. Each job is ('man',) -- his man from
+# the base pairing -- or ('zone', depth off the line, y off the field's middle), or ('deep', lane
+# centre y, lane width). Landmarks are the standard drops: flats ~6 yards deep at the numbers,
+# curls and hooks 9-11, the deep field split into halves (26.7 wide), thirds (17.8) or quarters (13.3).
+_FIELD_WIDTH = 53.3
+NAMED_COVERAGES = {
+    # three deep, four under: the league's most common call
+    'cover3': {'cb1': ('deep', -17.8, 17.8), 'cb2': ('deep', 17.8, 17.8), 's': ('deep', 0.0, 17.8),
+               'de': ('zone', 8.0, -13.0), 's2': ('zone', 8.0, 13.0),
+               'dl5': ('zone', 10.0, -5.0), 'lb': ('zone', 10.0, 5.0)},
+    # man-free: man on every eligible, one deep in the middle, a robber in the short hole
+    'cover1': {'cb1': ('man',), 'cb2': ('man',), 'de': ('man',), 'lb': ('man',),
+               's': ('deep', 0.0, _FIELD_WIDTH), 's2': ('zone', 11.0, 0.0), 'dl5': ('zone', 6.0, 0.0)},
+    # quarters: four deep, three under
+    'cover4': {'cb1': ('deep', -20.0, 13.3), 's': ('deep', -6.7, 13.3), 's2': ('deep', 6.7, 13.3),
+               'cb2': ('deep', 20.0, 13.3),
+               'de': ('zone', 9.0, -12.0), 'lb': ('zone', 9.0, 12.0), 'dl5': ('zone', 10.0, 0.0)},
+    # two deep halves, five under: corners squat in the flats
+    'cover2': {'s': ('deep', -13.3, 26.7), 's2': ('deep', 13.3, 26.7),
+               'cb1': ('zone', 6.0, -16.0), 'cb2': ('zone', 6.0, 16.0),
+               'de': ('zone', 10.0, -7.0), 'lb': ('zone', 10.0, 7.0), 'dl5': ('zone', 10.0, 0.0)},
+    # two deep halves, man under (the call every pass used before)
+    'cover2man': {'cb1': ('man',), 'cb2': ('man',), 'de': ('man',), 'lb': ('man',),
+                  's': ('deep', -13.3, 26.7), 's2': ('deep', 13.3, 26.7), 'dl5': ('zone', 10.0, 0.0)},
+}
+# How often the league calls each (NFL charting, 2023-24, approximately: Cover 6 folded into quarters,
+# Cover 0 not modelled). The shares ARE the design input -- how often a defense calls something --
+# not an outcome anybody tuned toward.
+COVERAGE_SHARES = (('cover3', 0.35), ('cover1', 0.24), ('cover4', 0.18), ('cover2', 0.13), ('cover2man', 0.05))
+COVERAGE_CALLS_ENABLED = True
+
+
+def pickCoverage(rng) -> str:
+    """The call for this snap, at the league's rates. No stream means the old call."""
+    if rng is None:
+        return 'cover2man'
+    total = sum(w for _n, w in COVERAGE_SHARES)
+    pick = rng.random() * total
+    for name, w in COVERAGE_SHARES:
+        pick -= w
+        if pick <= 0.0:
+            return name
+    return COVERAGE_SHARES[-1][0]
+
 _COVER_BY_RECEIVER = {'wr1': 'cb1', 'wr2': 'cb2', 'te': 'de', 'rb': 'lb'}
 _BASE_RUN_COVERAGE = {d: r for r, d in _COVER_BY_RECEIVER.items()}
 
@@ -2179,7 +2268,8 @@ def _out(st, observer=None):
            'carrierMoves': list(st.carrierMoves),
            'rushYards': getattr(st, 'rushYards', None),
            'outOfBounds': bool(getattr(st, 'outOfBounds', False)),
-           'slid': bool(getattr(st, 'slid', False))}
+           'slid': bool(getattr(st, 'slid', False)),
+           'coverage': getattr(st, 'coverageCall', None)}
     # where the quarterback went down, from the line (2026-09-27, light games: the game needs the loss)
     if st.outcome == 'sack':
         q = st.field.get('qb') if getattr(st, 'field', None) is not None else None
