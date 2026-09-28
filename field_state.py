@@ -2208,6 +2208,72 @@ def _squeezeToSideline(me, judged, mark, field, p, t, horizon):
     return (p[0], p[1] - sgn * BODY_RADIUS)
 
 
+# ⚠️ A BLOCKER IN SPACE BREAKS DOWN; HE DOES NOT RUN THROUGH HIS MAN (owner, 2026-09-28). Both
+# `LeadBlock` branches aimed a body-width PAST the near edge of the defender, so a receiver stalking
+# a corner arrived at a full sprint (6-7 yd/s at the moment the block formed) and at whatever angle
+# he came in from: 0-3% of receiver-on-corner blocks began square in the corner's path, and the
+# corner ran on past his face. A stalk is set up, not run into -- square on the man's path, on the
+# ball side, at body contact, arriving under control (`moveToward`'s braking law does that once the
+# spot is short of the man rather than inside him), and then held there as the man moves.
+#
+# ⚠️ WITH `HOLD_SHARES_MOMENTUM` IT IS PHYSICS THAT DOES NOT MOVE THE BOX SCORE, and that is measured,
+# not hoped: 1,000 carries 4.87 -> 5.01 ypc (inside the noise), blocks 1,753 -> 1,904 per 400, median
+# length unchanged at 0.62s, passes unchanged (sacks 4.9% -> 5.0%). The blocks that still break are
+# mostly not breaking on technique -- see `NO_BLOCK_FROM_BEHIND`.
+BLOCK_BREAKDOWN = True
+# ⚠️ OFF UNTIL CORNERS TAKE RUN FITS. With it on, the blocks that form last longer (0.62s -> 0.81s
+# median, 38% -> 43% to the whistle) but HALF of them never form: measured by the defender's hips, 80%
+# of receiver-on-corner blocks were taken at the corner's back. A corner head-up at six yards ran a
+# straight diagonal to an inside run and beat his receiver to the crossing point, and the receiver's
+# clip from behind was holding up part of the run game (4.87 -> 3.73 ypc without it).
+NO_BLOCK_FROM_BEHIND = False      # a second-level block is not taken from behind the man (`_behindHim`)
+# ⚠️ TRIED AND OFF: engaging a breaking-down blocker at arm's length instead of 2.4 yards formed
+# fewer blocks and cost yards (3.80 ypc) with no gain in how long they held.
+ENGAGE_AT_REACH = False           # ...and takes hold at arm's length, not from 2.4 yards
+HOLD_SHARES_MOMENTUM = True       # a held man carries his blocker along the grip (`_holdBlocks`)
+
+
+def pathOf(d, towardX: float, towardY: float, blocker=None):
+    """The direction this defender is going: his own run if it is toward the ball, else his line to it.
+
+    ⚠️ HIS VELOCITY, BUT NOT WHEN IT POINTS AWAY FROM THE BALL. A man dropping in coverage is moving
+    somewhere he is not trying to go on a run.
+    ⚠️ AND NOT THE PART OF IT HIS BLOCKER PUT THERE. Read raw, a corner shoved downfield by his
+    receiver "was going" downfield, so the receiver aimed further downfield, shoved him further and
+    ran past him -- a feedback loop, traced. The contact law pushes only along the line between the
+    two bodies, so the part of his velocity carrying him straight away from the man on him is the
+    push; what is left is his own run.
+    """
+    bx, by = towardX - d.x, towardY - d.y
+    bn = _m.hypot(bx, by)
+    ball = (bx / bn, by / bn) if bn > 1e-6 else (-1.0, 0.0)
+    vx, vy = getattr(d, 'vxs', 0.0), getattr(d, 'vys', 0.0)
+    # (only while they are ENGAGED: before contact nobody is pushing him, and a man running straight
+    # away from a blocker who has not reached him is simply running away)
+    if blocker is not None and getattr(d, 'engagedWith', None) == blocker.slot:
+        nx, ny = d.x - blocker.x, d.y - blocker.y
+        nn = _m.hypot(nx, ny)
+        if nn > 1e-6:
+            nx, ny = nx / nn, ny / nn
+            away = vx * nx + vy * ny
+            if away > 0.0:
+                vx, vy = vx - away * nx, vy - away * ny
+    vn = _m.hypot(vx, vy)
+    if vn < BLOCK_PATH_MIN_SPEED or (vx * ball[0] + vy * ball[1]) <= 0.0:
+        return ball
+    return (vx / vn, vy / vn)
+
+
+BLOCK_PATH_MIN_SPEED = 1.0       # yd/s: slower than this a man's run says nothing, so the ball line decides
+
+
+def breakDownSpot(a, d, towardX: float, towardY: float, lead: float = 0.0):
+    """Square in his man's path, on the ball side, at body contact -- where a stalk is set up."""
+    mx, my = d.x + d.vxs * lead, d.y + d.vys * lead
+    ux, uy = pathOf(d, towardX, towardY, blocker=a)
+    return (mx + ux * 2.0 * BODY_RADIUS, my + uy * 2.0 * BODY_RADIUS)
+
+
 def blockSpot(a, d, at, shade: float = 0.0):
     """Where a blocker aims: where his man WILL be, not where he was, shaded by `shade`.
 
@@ -8314,6 +8380,9 @@ class LeadBlock(Objective):
                 self.committed = self.stalk
                 if carrier is None or carrier is a:
                     return (d.x, d.y)
+                if BLOCK_BREAKDOWN:
+                    lead = 0.0 if a.engagedWith == d.slot else leadSeconds(a, field)
+                    return breakDownSpot(a, d, carrier.x, carrier.y, lead)
                 # get between him and the ball, which is what walling a corner off IS
                 vx, vy = carrier.x - d.x, carrier.y - d.y
                 n = _m.hypot(vx, vy)
@@ -8360,6 +8429,9 @@ class LeadBlock(Objective):
         # while making 91% of the tackles. A block is standing in his path, which is a point
         # BETWEEN him and the ball, not a point behind him.
         carrier = field.get(field.ballCarrier) if field.ballCarrier else None
+        if carrier is not None and carrier is not a and BLOCK_AS_IMPEDIMENT and BLOCK_BREAKDOWN:
+            lead = 0.0 if a.engagedWith == d.slot else leadSeconds(a, field)
+            return breakDownSpot(a, d, carrier.x, carrier.y, lead)
         if carrier is not None and carrier is not a and BLOCK_AS_IMPEDIMENT:
             vx, vy = carrier.x - dx, carrier.y - dy
             n = _m.hypot(vx, vy)
@@ -11967,6 +12039,21 @@ class FieldState:
         # in the way = his straight path to the ball would run into the blocker's body
         return along > 0.0 and across < 2.0 * BODY_RADIUS
 
+    def _behindHim(self, blocker, defender) -> bool:
+        """Is the blocker at his man's back -- where a block is a clip.
+
+        ⚠️ A BLOCK FORMED FROM WHEREVER THE BLOCKER HAPPENED TO BE (2026-09-28). The pairing radius is
+        2.4 yards and asked nothing about side, so a receiver who had been run past took hold of the
+        corner from behind and was towed along until the grip went. That is a clip, not a block: from
+        behind he has nothing to block with, so he keeps chasing, and picks the man up only once he
+        has got round to his side or front.
+        ⚠️ HIS BACK IS WHERE HIS HIPS SAY, NOT WHERE HE IS RUNNING. Judged against his direction of
+        travel this refused HALF of every second-level block, because a linebacker scraping across is
+        travelling sideways and a lead back meeting him from the inside is "behind" that -- while he
+        is square to the back and being blocked from the front, legally.
+        """
+        return (blocker.x - defender.x) * defender.fx + (blocker.y - defender.y) * defender.fy < 0.0
+
     def _gripFails(self, blocker, defender, dt: float) -> bool:
         """Does the blocker's grip fail this step while his man works to get past him."""
         rate = GRIP_BREAK_RATE * escapeDrive(defender) / max(1e-6, blockHold(blocker))
@@ -12000,6 +12087,22 @@ class FieldState:
             d.y -= uy * excess * share
             b.x += ux * excess * (1.0 - share)
             b.y += uy * excess * (1.0 - share)
+            # ⚠️ THE GRIP MOVED THEM AND LEFT THEIR MOMENTUM ALONE (2026-09-28). Drawn back to reach
+            # every slice, a held corner kept his own velocity, so his legs went on accelerating him
+            # as a free man and the correction merely towed the blocker along: traced, a "blocked"
+            # corner reached 7.8 yd/s while his receiver hung on at 3.5. A grip is a contact, and a
+            # contact shares momentum: along the line between them the two leave it at one speed,
+            # the momentum-weighted one, so running away from a man who has hold of you means
+            # carrying him. Across that line nothing changes -- going round him is still his feet.
+            if HOLD_SHARES_MOMENTUM:
+                rel = (d.vxs - b.vxs) * ux + (d.vys - b.vys) * uy
+                if rel > 0.0:
+                    d.vxs -= ux * rel * share
+                    d.vys -= uy * rel * share
+                    b.vxs += ux * rel * (1.0 - share)
+                    b.vys += uy * rel * (1.0 - share)
+                    d.currentSpeed = _m.hypot(d.vxs, d.vys)
+                    b.currentSpeed = _m.hypot(b.vxs, b.vys)
 
     def _pairTheLine(self):
         """Match free linemen to free rushers across the whole front at once.
@@ -12208,7 +12311,16 @@ class FieldState:
                 continue
             near, _when = closestApproach((b.x - b.vx, b.y - b.vy), b.pos,
                                           (d.x - d.vx, d.y - d.vy), d.pos)
-            if near <= ENGAGE_RADIUS * 2.0 and self._seesToBlock(b, d, near):
+            if NO_BLOCK_FROM_BEHIND and _isRunPlay(self) and self._behindHim(b, d):
+                continue
+            # ⚠️ A BLOCKER WHO BREAKS DOWN TAKES HOLD AT ARM'S LENGTH (2026-09-28). The 2.4-yard radius
+            # was sized for 0.75s ticks that jumped a climber past his man; the swept closest approach
+            # already catches that, and a block taken from 2.4 yards snapped the pair a yard together
+            # before the blocker had set his feet -- he was still at a sprint when it formed.
+            reach = (reachBetween(b, d) if BLOCK_BREAKDOWN and ENGAGE_AT_REACH
+                     and isinstance(b.objective, LeadBlock) and _isRunPlay(self)
+                     else ENGAGE_RADIUS * 2.0)
+            if near <= reach and self._seesToBlock(b, d, near):
                 b.engagedWith, d.engagedWith = d.slot, b.slot
                 b.engagedSeconds = d.engagedSeconds = 0.0
 
