@@ -553,7 +553,14 @@ class Passer(Objective):
                 # ⚠️ BEHIND THE LINE AND IN BOUNDS, and never deeper than he already is. He is
                 # extending the play to throw; tucking it and running is a separate decision
                 # (`initiative._scrambleDecision`), not somewhere his feet drift to.
-                tx = min(a.x, field.los - 1.0)
+                # ⚠️ AND HE BENDS TOWARD THE LINE AS HE GOES (2026-09-28): held at his depth he
+                # rolled purely sideways, three to five yards deep, so a quarterback who tucked it
+                # had to turn a lateral run into a forward one with the rusher who flushed him on his
+                # hip -- measured, scrambles that ended in a tackle gained 0.8 yards after 2.4
+                # seconds of running. A rollout climbs as it widens, as much ground toward the line
+                # as across, which shortens the throw and leaves him moving forward if he runs.
+                tx = (min(field.los - 1.0, a.x + SCRAMBLE_STEP) if SCRAMBLE_CLIMBS
+                      else min(a.x, field.los - 1.0))
                 lo, hi = sidelines(field)
                 ty = max(lo + 2.0, min(hi - 2.0, a.y + side * SCRAMBLE_STEP))
                 return (tx, ty)
@@ -3504,6 +3511,10 @@ QB_LOOKOFF_MAX = 0.5             # the most skilled passer looks off on this sha
 # so there is no sideline near enough for leverage to use -- what keeps runs off the sideline is
 # upstream of the pursuit (see the note on `_squeezeToSideline`).
 STICKS_FIRST = True              # a carrier reaches the first-down marker before going out or sliding, if he can
+# ⚠️ OFF, MEASURED (2026-09-28, 75 scrambles): tackled scrambles -1.1 yards against 0.8 with the
+# stretch; a lateral run turned upfield at the tuck is caught from behind (25 of 42 tackles).
+QB_TUCK_TURNS_UP = False         # ...and turns upfield at the tuck rather than stretching wider first
+SCRAMBLE_CLIMBS = True           # a rolling-out passer bends toward the line as he widens (`Passer.target`)
 QB_SCRAMBLE_TO_EDGE = True       # a scrambling quarterback breaks for the edge with the most room
 QB_PROTECTS_HIMSELF = True       # a scrambling quarterback takes the boundary or slides (`slideNow`)
 SIDELINE_SQUEEZE = False         # a pursuer inside the runner takes away the cutback when the boundary can finish it
@@ -10199,7 +10210,8 @@ class FieldState:
                         # farthest from him -- and turns up once the edge is his or he runs out of
                         # width: the sweep's own movement, entered from the pocket.
                         a.objective = CarryTheBall(gap=self._scrambleSide(a), concept='sweep',
-                                                   meshSeconds=0.0, committed=True, tookIt=True)
+                                                   meshSeconds=0.0, committed=True, tookIt=True,
+                                                   turnedUp=QB_TUCK_TURNS_UP)
                     else:
                         a.objective = CarryTheBall(gap=called, meshSeconds=0.0,
                                                    committed=True, tookIt=True)

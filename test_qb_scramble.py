@@ -63,3 +63,16 @@ class HeBreaksAwayFromThePressure(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TheRolloutClimbs(unittest.TestCase):
+    def testHeWidensAndComesTowardTheLine(self):
+        f, q = _field((23.0, 0.0), (0.0, 0.0))
+        d = f.get('de')
+        d.x, d.y, d.engagedWith = 23.5, -2.0, None     # the threat on his left: he rolls right
+        job = FS.Passer()
+        job.scrambling, job.scrambleAt = True, 0.0
+        tx, ty = job.target(q, f, lambda s: f.actors[s].pos)
+        self.assertGreater(ty, q.y)
+        self.assertGreater(tx, q.x, 'he climbs toward the line as he widens')
+        self.assertLessEqual(tx, f.los - 1.0, 'and stays behind it to keep the throw legal')
