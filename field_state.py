@@ -5541,6 +5541,40 @@ AVOID_CLEARANCE = 1.1     # how wide of the body's centre he aims, in body width
 AVOID_LEAD = 2.0          # how hard he asks for the sideways move, against the time he has to make it
 PASSER_CONTACT_SLACK = 1.05  # a blocker this close (in body widths) is up against his passer
 AVOID_EASE_YARDS = 3.0    # he aims round a body no closer than this, so he eases past rather than cuts
+# ⚠️ A MAN WHO IS NOT TRYING TO HIT YOU DOES NOT CARRY YOU (owner, 2026-09-28: *"I see that alot where
+# players sort of bulldoze other players in their way even if they arent trying to. player bodies
+# seem to enforce the full radius, whereas real player bodies are able to slip by in small gaps"*).
+# Two parts, both about the BODY, not about any rate. (1) SLIP, DON'T CARRY: in incidental contact
+# each man loses only his own speed into the other; the old law shared the closing speed mass-weighted,
+# so a lineman walking into a rusher who was not bracing carried him along, and a back leaking out
+# carried whoever he met. (2) A BODY IS NOT A DISC (`bodyExtent`): wide across the shoulders, shallow
+# chest to back, and the HIPS say which is which (owner: *"it should probably depend on the players
+# hips as well, real players are usually able to orient their body sort of parallel to their movement
+# to squeeze through"*). Blocks and tackles are not incidental and keep the full body
+# (`resolveContact`, the tackle contest). `False` is the old law exactly.
+BODIES_SLIP = True
+BODY_DEPTH = 0.25         # half a man's depth chest to back, in pads (`BODY_RADIUS` is half his shoulders)
+SQUEEZE_MIN_SPEED = 1.0   # yards a second: moving at least this fast, a man free to turn can squeeze
+
+
+def bodyExtent(m, nx: float, ny: float) -> float:
+    """How far his body reaches toward unit direction (nx, ny): an ellipse, `BODY_RADIUS` across the
+    shoulders and `BODY_DEPTH` chest to back.
+
+    ⚠️ HIS HIPS SET HIS SHOULDERS, UNLESS HE CAN TURN THEM. A man whose job holds his hips -- a pass
+    blocker squared to his rusher, a backpedalling corner, a receiver turned to the ball -- presents
+    what his hips give him (`faceWant`, the same test `FACING_ONLY_WHEN_HELD` uses for speed). A man
+    moving and free of that squeezes: he turns a shoulder into his path, so beside his path he is only
+    as wide as he is deep, and he slips a gap a squared man could not.
+    """
+    speed = (m.vxs * m.vxs + m.vys * m.vys) ** 0.5
+    if getattr(m, 'faceWant', None) is None and speed >= SQUEEZE_MIN_SPEED:
+        sx, sy = m.vxs / speed, m.vys / speed          # shoulders turned into line with his path
+    else:
+        sx, sy = -m.fy, m.fx                           # shoulders square to his hips
+    c = nx * sx + ny * sy
+    c2 = min(1.0, c * c)
+    return (BODY_RADIUS * BODY_RADIUS * c2 + BODY_DEPTH * BODY_DEPTH * (1.0 - c2)) ** 0.5
 
 
 def resolveBodies(a, b, yields=None) -> None:
@@ -5567,6 +5601,15 @@ def resolveBodies(a, b, yields=None) -> None:
     d, near = closestApproach(a.pos, aEnd, b.pos, bEnd)
     if d > touch:
         return
+    if BODIES_SLIP:
+        # the two bodies measured along the line between them at their nearest, each by his hips
+        cx = (b.x + (bEnd[0] - b.x) * near) - (a.x + (aEnd[0] - a.x) * near)
+        cy = (b.y + (bEnd[1] - b.y) * near) - (a.y + (aEnd[1] - a.y) * near)
+        cd = (cx * cx + cy * cy) ** 0.5
+        if cd > 1e-9:
+            touch = bodyExtent(a, cx / cd, cy / cd) + bodyExtent(b, cx / cd, cy / cd)
+            if d > touch:
+                return
     when = contactEntry(a.pos, aEnd, b.pos, bEnd, touch)
     hx = (b.x + (bEnd[0] - b.x) * when) - (a.x + (aEnd[0] - a.x) * when)
     hy = (b.y + (bEnd[1] - b.y) * when) - (a.y + (aEnd[1] - a.y) * when)
@@ -5585,7 +5628,18 @@ def resolveBodies(a, b, yields=None) -> None:
         ma = mb * 1e6
     pan = avx * nx + avy * ny
     pbn = bvx * nx + bvy * ny
-    if pbn < pan:                                # closing on each other
+    if BODIES_SLIP and pbn < pan:
+        # each man stops going INTO the other and keeps everything else; nobody is carried. A man
+        # with the right of way (`yields`) is not stopped at all -- the other gives way to him.
+        van = a.vxs * nx + a.vys * ny
+        vbn = b.vxs * nx + b.vys * ny
+        if van > 0.0 and yields is not b:
+            a.vxs -= van * nx
+            a.vys -= van * ny
+        if vbn < 0.0 and yields is not a:
+            b.vxs -= vbn * nx
+            b.vys -= vbn * ny
+    elif pbn < pan:                              # closing on each other
         common = (ma * pan + mb * pbn) / (ma + mb)
         van = a.vxs * nx + a.vys * ny
         vbn = b.vxs * nx + b.vys * ny
@@ -8973,6 +9027,7 @@ SCREEN_RB_DEPTH = -3.5            # where a back screen is caught, yards from th
 SCREEN_ARRIVE_YARDS = 1.0         # a screen man has reached his spot within this, depth and width
 SCREEN_QB_DRIFT = 3.0             # yards a passer retreats past his drop on a back screen
 SCREEN_WING = True                # the tight end lines up beside the receiver on a receiver screen
+BACKFIELD_DEPTH = 1.0             # a man this far behind the line is in the backfield (`_givesWay`)
 SCREEN_WING_WIDTH = 2.0           # ...this far inside him
 SCREEN_WING_DEPTH = 1.0           # ...and this far off the ball
 
@@ -11372,9 +11427,29 @@ class FieldState:
         if self.ball is not None:
             return None
         for r, d in ((m, other), (other, m)):
-            if r.side == OFFENSE and d.side == DEFENSE and isJob(r, 'RunRoute'):
+            # ⚠️ A RULE ABOUT COVERAGE, SO NOT IN THE BACKFIELD (2026-09-28). A back leaking out on
+            # a screen was running a route too, so every rusher crossing his path gave way to him
+            # and he carried them with him -- reported from the Film Room as the back pushing
+            # defenders by running into them. Behind the line nobody gives way.
+            if (r.side == OFFENSE and d.side == DEFENSE and isJob(r, 'RunRoute')
+                    and r.x >= self.los - BACKFIELD_DEPTH):
                 return d
         return None
+
+    @staticmethod
+    def _screenLetGo(m, other, clock) -> bool:
+        """A screen blocker who has released, and a rusher: a brush by design, like the mesh.
+
+        ⚠️ LETTING A MAN GO IS STEPPING OUT OF HIS WAY (owner, 2026-09-28: *"it seems like the
+        offensive line pushes the dline laterally"*). At the release the lineman and the rusher he
+        was holding are still body to body; the rusher does not steer round blockers (that is the
+        block contest's job) and the lineman is running sideways behind the line, so the contact law
+        had them shove each other along it -- the rush the play invites crawled at 1.5 yards a
+        second, pushed toward the catch. They are two men both trying not to touch."""
+        for a, b in ((m, other), (other, m)):
+            if a.side == OFFENSE and screenReleased(a, clock) and isJob(b, 'RushPasser'):
+                return True
+        return False
 
     def _resolveBodies(self, bodies, carrier):
         """Every pair not already in a block gets a body (`resolveBodies`).
@@ -11399,7 +11474,7 @@ class FieldState:
                     continue
                 if m.side != other.side and carrier in (m.slot, other.slot):
                     continue
-                if self._meshPair(m, other):
+                if self._meshPair(m, other) or self._screenLetGo(m, other, self.clock):
                     continue
                 dx, dy = other.x - m.x, other.y - m.y
                 if dx * dx + dy * dy > reach:
