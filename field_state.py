@@ -1834,6 +1834,15 @@ class DeepHelp(Objective):
             return 'break'
         return 'run' if self.turned else 'deep'
 
+    def arrive(self, a, field) -> bool:
+        """⚠️ HE DOES NOT STOP ON A POINT THAT IS RUNNING AWAY FROM HIM (2026-09-28, the deep ball).
+        His aiming point with a threat in his lane is a cushion over where that man will be, and it
+        moves deeper as the man speeds up -- so braking to arrive on it had a single-high safety creep
+        at 0-3 yd/s for the first second and a half while the receiver reached 8, and the cushion he
+        was meant to keep was gone at the flip (12 -> 5.8 yards, 0.4 at the catch). With nobody in
+        his lane his landmark is a place, and he holds it."""
+        return not (DEEP_RUNS_THROUGH and self.carrying)
+
     def look(self, a, field, at):
         """⚠️ HE LOOKS BACK OVER HIS SHOULDER AT THE MAN HE IS CARRYING (owner, 2026-09-27, the deep
         ball). Turned and running with a vertical, his hips point at his own end zone and the receiver
@@ -1874,6 +1883,23 @@ class DeepHelp(Objective):
                 continue
             tx, ty = at(t.slot)
             if not self._inLane(ty):
+                continue
+            if DEEP_FLIP_BY_CLOSING:
+                # ⚠️ HE OPENS WHEN WAITING WOULD COST HIM HIS CUSHION, NOT AT A FIXED SEVEN YARDS
+                # (2026-09-28, the deep ball). A receiver at 8 yd/s closing on a man pedalling at 3 eats
+                # seven yards while the safety reacts and gets up to speed -- traced, the cushion went
+                # 12 -> 5.8 at the flip and to 0.4 at the catch, a median 2.4 at the throw. This is the
+                # man-coverage corner's own rule (`CoverMan.facing`): the ground the receiver gains while
+                # he reacts and accelerates to match, against the cushion his job keeps over the deepest
+                # man (a quarter of his depth, `target`). No yardage chosen for it.
+                have = a.x - tx
+                closing = getattr(t, 'vxs', 0.0) - a.topSpeed * FACING_BACKWARD
+                if have > 0.0 and closing > 0.0:
+                    react = float(getattr(a, 'reaction', REACTION_SECONDS))
+                    gain = closing * react + 0.5 * closing * closing / accelerationOf(a.agility, a.power)
+                    if have - self.depth * 0.25 <= gain:
+                        self.turned = True
+                        return None
                 continue
             if (a.x - tx) <= DEEP_FLIP_CUSHION and getattr(t, 'vxs', 0.0) > (
                     a.topSpeed * FACING_BACKWARD * COVER_FLIP_MARGIN):
@@ -1947,6 +1973,14 @@ class DeepHelp(Objective):
 # really is undifferentiated.
 DEEP_HELP_LEADS = True           # a deep safety keeps his cushion over where a throw could meet the man
 DEEP_FLIP_CUSHION = 7.0         # a route this close to a safety's depth makes him open and run
+# ⚠️ OFF, MEASURED (2026-09-28): the corner's closing rule fires at about the same seven yards at
+# typical speeds, and deep catches went 40 -> 49 with the cushion at the catch 0.4 -> -0.2.
+DEEP_FLIP_BY_CLOSING = False    # ...or rather: when waiting would cost him his cushion (`DeepHelp.facing`)
+# ⚠️ OFF, MEASURED (2026-09-28, 3,000 paired dropbacks): the deep man kept more cushion (0.4 -> 1.6
+# yards at the catch) and everything under him opened -- completion 67.3% -> 70.6%, Y/A 9.01 -> 10.30,
+# INT 2.6% -> 1.9%.
+DEEP_RUNS_THROUGH = False       # a deep man carrying a threat does not brake onto his aiming point (`DeepHelp.arrive`)
+GRAB_FROM_BEHIND = True         # a tackler within arm's reach from behind wraps rather than dives (`contestCarrier`)
 PURSUIT_LEVERAGE_ENABLED = True
 PURSUIT_LEVERAGE_YARDS = 2.6     # how far off the ball's line a leverage angle sits
 PURSUIT_TRAIL_YARDS = 2.2        # ...and how far behind it the cutback man plays
@@ -6473,7 +6507,17 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         # the legs -- right against a runner in the open field, who is getting away -- and a miss leaves
         # him on the ground: traced, both safeties arriving at a pile dove, missed and lay there beside
         # it. A carrier someone is holding is not evading anybody, so a man reaching him joins the wrap.
-        if (near > upright and not held) or (lev < 0.5 and a.engagedWith is None and not held):
+        # ⚠️ WITHIN ARM'S REACH FROM BEHIND, HE GRABS (2026-09-28, yards after the catch). Every man
+        # arriving from behind the carrier dove at the legs, however close he got -- which is the
+        # trailing coverage man on nearly every catch. Measured on catches thrown 5-14 yards: the first
+        # defender reached the receiver 0.56 s and 1.1 yards after the catch, and 36% of those first
+        # contacts were a missed dive that left him on the ground; the catches that went 10+ gained 14
+        # yards AFTER that first contact. A man who has caught his runner takes hold of him -- a wrap
+        # from behind, which `gripHold` already grades weaker by angle and the runner can break or drag
+        # -- and the dive stays what the owner asked it to be, the laid-out lunge at a man he cannot
+        # otherwise reach.
+        behindDive = lev < 0.5 and a.engagedWith is None and not (GRAB_FROM_BEHIND and near <= upright)
+        if (near > upright and not held) or (behindDive and not held):
             # ⚠️ HE GOES FOR THE LEGS WHEN HE CANNOT SQUARE UP (owner, 2026-09-23: *"trip up tackles
             # as well where the tackler dives for the legs"*): from behind the carrier's line
             # (leverage under a half IS "behind him"), or when only a laid-out body reaches him.

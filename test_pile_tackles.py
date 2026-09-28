@@ -44,14 +44,17 @@ def _heldCarrier():
 
 class ASecondTacklerJoinsTheWrap(unittest.TestCase):
     def _contest(self, join):
-        old = FS.PILE_JOIN_WRAPS
+        # the grab from behind (`GRAB_FROM_BEHIND`) would also have him wrap here, since he is in
+        # reach; with neither rule he dives, which is the case this pins
+        old = (FS.PILE_JOIN_WRAPS, FS.GRAB_FROM_BEHIND)
         FS.PILE_JOIN_WRAPS = join
+        FS.GRAB_FROM_BEHIND = join
         try:
             f, rb, lb, s, before = _heldCarrier()
             FS.contestCarrier(f, _Rng(0.99), before, carrierSlot='rb')
             return s
         finally:
-            FS.PILE_JOIN_WRAPS = old
+            FS.PILE_JOIN_WRAPS, FS.GRAB_FROM_BEHIND = old
 
     def testHeWrapsAHeldManInsteadOfDivingAtHisLegs(self):
         s = self._contest(True)
@@ -118,6 +121,37 @@ class ACrawlingPileIsAStoppedPile(unittest.TestCase):
             t += dt
         self.assertIsNotNone(downed, 'a pile held under a walk never ended')
         self.assertLessEqual(t, FS.PILE_STALL_SECONDS + 2 * dt)
+
+
+class AManWhoCatchesHimGrabsHim(unittest.TestCase):
+    """Within arm's reach from behind he wraps; the dive is for a man he cannot otherwise reach
+    (2026-09-28: 36% of first contacts on 5-14 yard catches were missed dives from behind)."""
+    def _behind(self, grab):
+        old = FS.GRAB_FROM_BEHIND
+        FS.GRAB_FROM_BEHIND = grab
+        try:
+            f = FS.FieldState(30.0).align()
+            rb = f.get('rb')
+            rb.x, rb.y, rb.vxs, rb.vys, rb.currentSpeed = 40.0, 0.0, 6.0, 0.0, 6.0
+            f.ballCarrier = 'rb'
+            for a in f.side(FS.DEFENSE):
+                a.x, a.y = 10.0, 25.0
+            s = f.get('s')
+            s.x, s.y, s.vxs, s.vys, s.currentSpeed = 39.3, 0.1, 7.0, 0.0, 7.0   # on his back, in reach
+            FS.contestCarrier(f, _Rng(0.99), {'rb': (39.6, 0.0), 's': (38.9, 0.1)}, carrierSlot='rb')
+            return s
+        finally:
+            FS.GRAB_FROM_BEHIND = old
+
+    def testInReachHeWraps(self):
+        s = self._behind(True)
+        self.assertEqual(s.wrapping, 'rb')
+        self.assertEqual(s.downFor, 0.0)
+
+    def testTheOldRuleDoveAndMissed(self):
+        s = self._behind(False)
+        self.assertIsNone(s.wrapping)
+        self.assertGreater(s.downFor, 0.0)
 
 
 if __name__ == '__main__':

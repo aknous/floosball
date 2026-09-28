@@ -2269,7 +2269,8 @@ def _out(st, observer=None):
            'rushYards': getattr(st, 'rushYards', None),
            'outOfBounds': bool(getattr(st, 'outOfBounds', False)),
            'slid': bool(getattr(st, 'slid', False)),
-           'coverage': getattr(st, 'coverageCall', None)}
+           'coverage': getattr(st, 'coverageCall', None),
+           'intendedAir': getattr(st, 'intendedAir', None)}
     # where the quarterback went down, from the line (2026-09-27, light games: the game needs the loss)
     if st.outcome == 'sack':
         q = st.field.get('qb') if getattr(st, 'field', None) is not None else None
