@@ -3503,6 +3503,7 @@ QB_LOOKOFF_MAX = 0.5             # the most skilled passer looks off on this sha
 # ypc and out of bounds 0.3% -> 0.4%, i.e. nothing. Runs are caught 10-15 yards from the boundary,
 # so there is no sideline near enough for leverage to use -- what keeps runs off the sideline is
 # upstream of the pursuit (see the note on `_squeezeToSideline`).
+STICKS_FIRST = True              # a carrier reaches the first-down marker before going out or sliding, if he can
 QB_SCRAMBLE_TO_EDGE = True       # a scrambling quarterback breaks for the edge with the most room
 QB_PROTECTS_HIMSELF = True       # a scrambling quarterback takes the boundary or slides (`slideNow`)
 SIDELINE_SQUEEZE = False         # a pursuer inside the runner takes away the cutback when the boundary can finish it
@@ -6523,6 +6524,8 @@ def slideNow(field, a) -> bool:
     """
     if not QB_PROTECTS_HIMSELF or getattr(a, 'slot', None) != 'qb' or a.x <= field.los:
         return False
+    if sticksFirst(field, a) is not None:
+        return False                          # the marker is closer than the hit: get there first
     # ⚠️ WHEN EVERY WAY FORWARD IS SHUT, NOT WHEN ONE IS (measured: triggered on the line he was
     # running, he slid on half his scrambles a median 0.3 yards past the line and scramble yards fell
     # 4.0 -> 1.0 -- somebody is always about to meet the way he happens to be heading). He runs away
@@ -6590,6 +6593,30 @@ def _canBeRunDown(field, a) -> bool:
     return _cutOffBefore(field, a, (GOAL_LINE, a.y), max(0.1, (GOAL_LINE - a.x) / top))
 
 
+def sticksFirst(field, a, toward=None):
+    """Where he goes to move the chains before he gives the play up, or None.
+
+    ⚠️ HE MOVES THE CHAINS BEFORE HE GOES OUT (owner, 2026-09-27: *"do QB's try to reach the first
+    down marker before going out? or any other ball carrier"*). Every exit ignored the marker: a
+    carrier stepping out, angling out for the clock, or a quarterback sliding did it two yards short
+    of the sticks as readily as past them -- and short of them it costs the down, on fourth down the
+    ball. Short of the marker, he gets there first if he can do it before anybody reaches him: to the
+    point just past it on the line he is taking (`toward`, a sideline or straight on), priced by the
+    same pursuit test the exits use. Past it, or out of reach, nothing changes.
+    """
+    if not STICKS_FIRST:
+        return None
+    mark = getattr(getattr(field, 'field', field), 'firstDownX', None)
+    if mark is None or a.x >= mark:
+        return None
+    x = mark + 0.5
+    y = a.y if toward is None else toward
+    top = max(1.0, min(float(getattr(a, 'topSpeed', 8.0)), float(getattr(a, 'currentSpeed', 0.0))))
+    if _cutOffBefore(field, a, (x, y), _m.hypot(x - a.x, y - a.y) / top):
+        return None
+    return (x, y)
+
+
 def clockOutAim(field, a, committed=False):
     """Where a carrier goes when the clock matters: to the boundary while still gaining, or None.
 
@@ -6610,10 +6637,18 @@ def clockOutAim(field, a, committed=False):
     side = 1.0 if (hi - a.y) <= (a.y - lo) else -1.0
     edge = (hi - a.y) if side > 0 else (a.y - lo)
     aim = (a.x + max(1.0, edge), hi if side > 0 else lo)
+    # to the boundary at or past the marker when he can get there uncut (`sticksFirst`)
+    mark = getattr(getattr(field, 'field', field), 'firstDownX', None)
+    reachesChains = False
+    if mark is not None and aim[0] < mark:
+        chains = sticksFirst(field, a, toward=aim[1] - side * 0.5)
+        if chains is not None:
+            aim, reachesChains = chains, True
     top = max(1.0, float(getattr(a, 'topSpeed', 8.0)))
     toSideline = _m.hypot(aim[0] - a.x, aim[1] - a.y) / top
+    exitY = aim[1] if reachesChains else ((hi + 2.0) if side > 0 else (lo - 2.0))
     if committed:
-        return (aim[0], (hi + 2.0) if side > 0 else (lo - 2.0))
+        return (aim[0], exitY)
     # ⚠️ NOT WHILE HE IS STILL CLEAR (measured: breakaways of 82, 70 and 47 yards turned for the
     # boundary the moment anybody could catch him somewhere downfield, and were tackled for 5, 6
     # and 25). He takes the ground while it is free and turns for the sideline when running
@@ -6623,7 +6658,7 @@ def clockOutAim(field, a, committed=False):
         return None
     if _cutOffBefore(field, a, aim, toSideline):
         return None                           # he would not make it: take what is in front of him
-    return (aim[0], (hi + 2.0) if side > 0 else (lo - 2.0))
+    return (aim[0], exitY)
 
 
 def stepOutOfBounds(field, a):
@@ -6635,8 +6670,16 @@ def stepOutOfBounds(field, a):
         return None
     # ⚠️ WHEN THE CLOCK MATTERS HE TAKES IT WHETHER OR NOT THE HIT WOULD WIN (2026-09-27): the
     # stoppage is worth more to his team than the yard or two he might fight for.
+    line = hi if side > 0 else lo
+    past = (hi + 2.0) if side > 0 else (lo - 2.0)
+    # ⚠️ TO THE MARKER INSIDE THE LINE, THEN OUT: aimed at the point past the marker BEYOND the
+    # sideline, his path crossed the line before it reached the marker and he went out short anyway
+    # (measured: seven of the 25 exits that stopped within three yards of the sticks). Once he is
+    # past the marker `sticksFirst` stops answering and the ordinary exit takes him out.
+    inside = line - side * 0.5
     if _clockMatters(field, a) and _canBeRunDown(field, a):
-        return (a.x + 1.0, (hi + 2.0) if side > 0 else (lo - 2.0))
+        chains = sticksFirst(field, a, toward=inside)
+        return chains if chains is not None else (a.x + 1.0, past)
     real = getattr(field, 'field', field)
     threat = None
     for d in field.side(DEFENSE):
@@ -6655,7 +6698,8 @@ def stepOutOfBounds(field, a):
         coming = gripHold(them, a, 1.0)
         if carrierFight(a) >= coming:
             return None
-    return (a.x + 1.0, (hi + 2.0) if side > 0 else (lo - 2.0))
+    chains = sticksFirst(field, a, toward=inside)
+    return chains if chains is not None else (a.x + 1.0, past)
 
 
 # ⚠️ THE TACKLE IS A STRUGGLE, NOT A MOMENT (owner, 2026-09-24: *"lets work on the tackle as a real

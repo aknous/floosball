@@ -65,3 +65,32 @@ class ACarrierTakesTheBoundaryOnlyWhenItMatters(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class HeMovesTheChainsBeforeHeGoesOut(unittest.TestCase):
+    def _field(self, marker, defenderAt=None):
+        f = FS.FieldState(30.0).align()
+        for d in f.side(FS.DEFENSE):
+            d.x, d.y, d.vxs, d.vys, d.engagedWith = 90.0, -20.0, 0.0, 0.0, None
+        rb = f.get('rb')
+        rb.x, rb.y, rb.vxs, rb.vys, rb.currentSpeed = 38.0, 0.0, 7.0, 0.0, 7.0
+        f.ballCarrier = 'rb'
+        f.firstDownX = marker
+        if defenderAt is not None:
+            d = f.get('lb')
+            d.x, d.y = defenderAt
+        return f, rb
+
+    def testShortOfAReachableMarkerHeGoesToIt(self):
+        f, rb = self._field(40.0)
+        got = FS.sticksFirst(f, rb)
+        self.assertIsNotNone(got)
+        self.assertGreater(got[0], 40.0)
+
+    def testPastTheMarkerNothingChanges(self):
+        f, rb = self._field(36.0)
+        self.assertIsNone(FS.sticksFirst(f, rb))
+
+    def testAManInTheWayMeansHeTakesWhatHeHas(self):
+        f, rb = self._field(40.0, defenderAt=(39.5, 0.0))
+        self.assertIsNone(FS.sticksFirst(f, rb))
