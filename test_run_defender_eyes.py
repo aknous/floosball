@@ -89,21 +89,33 @@ class HelpIsAManWhoCanGetThere(unittest.TestCase):
 
 
 class ThePacedMirrorIsADeadline(unittest.TestCase):
-    """OFF by default (see LAST_LINE_PACED); pinned so the rule stays what it says."""
-    def testHeHasUntilTheFastestTheBallCouldArrive(self):
+    """While the back still has help in front of him, the last man mirrors on a deadline; once
+    nobody is left to make him cut, he sprints (owner, 2026-09-27: *"make it depend on situation"*)."""
+    def _field(self, helpInFront):
         f, s, rb = _field((48.0, -4.0), (48.0, 0.0), carrierAt=(30.0, 0.0), carrierV=(3.0, 0.0))
+        for d in f.side(FS.DEFENSE):
+            if d.slot != 's':
+                d.x, d.y, d.vxs, d.vys = 10.0, 25.0, 0.0, 0.0      # behind the ball, out of it
+        if helpInFront:
+            lb = f.get('lb')
+            lb.x, lb.y = 36.0, 0.5                                # square in the back's path
+        return f, s, rb
+
+    def testWithHelpInFrontHeHasUntilTheFastestTheBallCouldArrive(self):
+        f, s, rb = self._field(True)
         job = FS.LastLine()
-        with _Flag('LAST_LINE_PACED'):
-            t = job.pace(s, f)
+        t = job.pace(s, f)
         self.assertIsNotNone(t)
         self.assertAlmostEqual(t, max(float(s.reaction), (job.holdAt(s, f) - rb.x) / max(3.0, rb.topSpeed)),
                                places=6)
 
+    def testWithNobodyLeftToBeatHeSprints(self):
+        f, s, rb = self._field(False)
+        self.assertIsNone(FS.LastLine().pace(s, f))
+
     def testAttackingHeRunsFlatOut(self):
-        f, s, rb = _field((48.0, -4.0), (48.0, 0.0))
-        job = FS.LastLine(attacking=True)
-        with _Flag('LAST_LINE_PACED'):
-            self.assertIsNone(job.pace(s, f))
+        f, s, rb = self._field(True)
+        self.assertIsNone(FS.LastLine(attacking=True).pace(s, f))
 
 
 if __name__ == '__main__':

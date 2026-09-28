@@ -2630,6 +2630,14 @@ class LastLine(Objective):
         c = field.get(who) if who else None
         if c is None:
             return None
+        # ⚠️ ONLY WHILE THE BACK STILL HAS SOMEBODY TO GET AROUND (owner, 2026-09-27: *"make it
+        # depend on situation"*). Paced everywhere, the mirror lost the straight run (40+ runs 0.9%
+        # -> 1.6%); at a sprint everywhere, it lost the cut. What makes a back change lanes is a
+        # defender he has to beat first -- so while one is in front of him his lane is still open
+        # and the last man stays balanced, and once nobody is, the back runs his line and the last
+        # man sprints to meet it.
+        if LAST_LINE_PACE_WHILE_HELPED and self.helpInFront(a, field, c) == 0:
+            return None
         gap = self.holdAt(a, field) - c.x
         if gap <= 0.0:
             return None
@@ -2682,12 +2690,20 @@ class LastLine(Objective):
         carrier = pic.carrier() if hasattr(pic, 'carrier') else None
         if carrier is None:
             return 'cushion'
+        front = self.helpInFront(a, pic, carrier)
+        want = LAST_LINE_TRIGGER_BASE - LAST_LINE_TRIGGER_PER_BODY * min(3, front)
+        return 'attack' if d <= want else 'cushion'
+
+    def helpInFront(self, a, pic, carrier) -> int:
+        """How many teammates are between the ball and him who could make the play first.
+
+        ⚠️ HELP IS A MAN WHO CAN GET TO THE BALL BEFORE THE BALL GETS TO YOU (2026-09-27). Every
+        unblocked teammate between the ball and him counted, a corner fifteen yards across the
+        field included -- which mattered once his eyes were on the ball (`eyesOnTheBall`): he
+        finally saw that corner, counted him, and held his cushion (measured: 19% fewer safeties
+        came, and 10+ runs went 4.0% -> 6.0%). The rule had been living off his blindness.
+        """
         front = 0
-        # ⚠️ HELP IS A MAN WHO CAN GET TO THE BALL BEFORE THE BALL GETS TO YOU (2026-09-27). Every
-        # unblocked teammate between the ball and him counted, a corner fifteen yards across the
-        # field included -- which mattered once his eyes were on the ball (`eyesOnTheBall`): he
-        # finally saw that corner, counted him, and held his cushion (measured: 19% fewer safeties
-        # came, and 10+ runs went 4.0% -> 6.0%). The rule had been living off his blindness.
         horizon = (a.x - carrier.x) / max(1.0, getattr(carrier, 'vxs', 0.0)) if a.x > carrier.x else 0.0
         for t in (pic.side(a.side) if hasattr(pic, 'side') else ()):
             if t.slot == a.slot or t.engagedWith is not None:
@@ -2696,8 +2712,7 @@ class LastLine(Objective):
                 if LAST_LINE_REAL_HELP and not _canHelp(pic, t, carrier, horizon):
                     continue
                 front += 1
-        want = LAST_LINE_TRIGGER_BASE - LAST_LINE_TRIGGER_PER_BODY * min(3, front)
-        return 'attack' if d <= want else 'cushion'
+        return front
 
     def holdAt(self, a, field) -> float:
         return a.x if self.depth is None else max(a.x, field.los + self.depth)
@@ -3432,11 +3447,15 @@ EYES_ZONE_REACH = 1.5            # a zone defender breaks on a stare at a man wi
 QB_LOOKOFF_MAX = 0.5             # the most skilled passer looks off on this share of his reads (`Passer`)
 # The pile rules (plays 1127, 1178), stacked over 2,000 paired runs: 3.92 -> 3.95 -> 3.73 -> 3.54 ypc,
 # 40+ runs 1.5% -> 1.1%. Each is argued on its own mechanics, not chosen for the number.
-# ⚠️ OFF, MEASURED (2026-09-27, 2,000 paired runs): play 1225 becomes a 10-12 yard tackle by the safety
-# who used to be beaten, but league-wide 3.45 -> 3.91 ypc and 40+ runs 0.9% -> 1.6%, with the deadline
-# read off the back's current speed or his top speed alike. A mirror at a sprint takes away the straight
-# run and loses to a cut; a paced one handles the cut and gets outrun. Something else has to decide which.
-LAST_LINE_PACED = False          # the last man mirrors the ball at the pace it sets, not at a sprint
+# ⚠️ ON, SITUATIONAL (owner, 2026-09-27: *"make it depend on situation"*). Paced everywhere it lost the
+# straight run -- 2,000 paired runs, 3.45 -> 3.91 ypc and 40+ runs 0.9% -> 1.6% -- and at a sprint
+# everywhere it loses the cut (play 1225, 66 yards). It paces only while the back still has help in
+# front of him to beat: 3.45 -> 3.74 ypc, but paired that is +0.30 +/- 0.16 (t 1.8), +0.07 +/- 0.05
+# capped at 20 yards, and 17 plays became 40+ against 9 that stopped being -- a handful of long runs
+# decided in the tackle contest with the safety within a yard of the back either way. 1225 is a
+# 12-yard tackle by the safety who used to be beaten.
+LAST_LINE_PACED = True           # the last man mirrors the ball at the pace it sets, not at a sprint
+LAST_LINE_PACE_WHILE_HELPED = True   # ...and only while the back still has help in front of him to beat
 LAST_LINE_REAL_HELP = True       # the last man counts as help only teammates who can reach the ball first
 # ⚠️ OFF, MEASURED (2026-09-27, 2,000 paired runs with eyes + real help): 20+ runs 1.6% -> 1.9%, 40+
 # 0.9% -> 1.1%. Square is right for redirecting on a cut (play 1225) and wrong for the lateral chase that
