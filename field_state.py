@@ -7789,6 +7789,93 @@ STEER_KEEP_SHARE = 0.9           # ...and keeps his heading while it is worth th
 STEER_GAP_PULL = 0.55            # how much the called hole pulls, before he has cleared the line
 
 
+# ⚠️ HE FOLLOWS HIS BLOCKERS (owner, 2026-09-28: *"receivers should turn upfield looking for daylight
+# and avoiding defenders, ideally also trying to follow the blockers in front of them"*). The steering
+# already treated a man IN a block as a body rather than a pursuer, but a block ABOUT to happen was
+# invisible: the defender a lead blocker is running at still read as a free man closing at full speed,
+# so the lane the blocker was clearing read as shut and the carrier ran away from his own help. A
+# block that will land first is one he can run behind -- trusting it is what following a blocker IS.
+FOLLOW_BLOCKERS = True
+
+
+# ⚠️ OFF (2026-09-28): tucked a step behind a convoy man who was himself running AT the defender
+# coming for the ball, the back ran into both -- back-screen gain per completion 1.6 -> 0.8. Real
+# following is holding the wake until the blocker commits, then setting up the cut; this held it
+# into the collision. Trusting the block (`aboutToBeBlocked`) is the half that works.
+FOLLOW_WAKE = False
+FOLLOW_WAKE_GAP = 1.5          # how far behind his lead blocker a carrier runs: a step off his heels
+FOLLOW_WAKE_RANGE = 6.0        # a blocker further ahead than this is not leading him yet
+FOLLOW_WAKE_WIDTH = 3.0        # ...nor one this far across
+
+
+def leadWake(field, carrier):
+    """The way to his lead blocker's heels, a unit direction, or None if nobody is leading him.
+
+    ⚠️ HE PRESSES HIS BLOCKER'S HEELS UNTIL THE BLOCK IS MADE. A lead blocker who has not found his
+    man yet is still clearing the way, and the carrier's lane is the one he is clearing; once the
+    blocker is engaged the carrier comes off his hip on the side away from the man he holds, which
+    the body reflex already does (`_steerAround`). The nearest such blocker in front of him leads.
+    """
+    if not (FOLLOW_BLOCKERS and FOLLOW_WAKE):
+        return None
+    real = getattr(field, 'field', field)
+    best = None
+    for m in (real.side(OFFENSE) if hasattr(real, 'side') else ()):
+        if m.slot == carrier.slot or m.engagedWith is not None:
+            continue
+        if not isinstance(liveObjective(m), LeadBlock):
+            continue
+        b = field.get(m.slot)
+        if b is None:
+            continue
+        ahead = b.x - carrier.x
+        if not (FOLLOW_WAKE_GAP + 0.5 <= ahead <= FOLLOW_WAKE_RANGE) or abs(b.y - carrier.y) > FOLLOW_WAKE_WIDTH:
+            continue
+        if best is None or ahead < best[0]:
+            best = (ahead, b)
+    if best is None:
+        return None
+    b = best[1]
+    dx, dy = b.x - FOLLOW_WAKE_GAP - carrier.x, b.y - carrier.y
+    n = _m.hypot(dx, dy)
+    return (dx / n, dy / n) if n > 1e-6 else None
+
+
+def aboutToBeBlocked(field, carrier) -> dict:
+    """{defender slot: trust} for the men a teammate will reach before they can reach the carrier.
+
+    ⚠️ THE BLOCKER'S MAN, NOT ANY MAN NEAR HIM: whom a blocker is going for is his assignment
+    (`committed`, a stalk, a man), the same reading `assignedMen` uses to keep two blockers off one
+    defender. ⚠️ AND ONLY IF HE GETS THERE FIRST: a blocker chasing a man already past him is not a
+    block anybody can run behind. ⚠️ `trust` IS THE CARRIER'S VISION: a back who reads blocks sees the
+    lane coming; a poor reader still sees a free man closing on him.
+    """
+    if not FOLLOW_BLOCKERS:
+        return {}
+    real = getattr(field, 'field', field)
+    sight = max(0.0, min(1.0, (float(getattr(carrier, 'vision', 80.0)) - 60.0) / 40.0))
+    out = {}
+    for m in (real.side(OFFENSE) if hasattr(real, 'side') else ()):
+        if m.slot == carrier.slot or m.engagedWith is not None:
+            continue
+        job = liveObjective(m)
+        if not isinstance(job, (LeadBlock, RunBlock)):
+            continue
+        man = getattr(job, 'committed', None) or getattr(job, 'stalk', None) or getattr(job, 'man', None)
+        d = field.get(man) if man else None
+        b = field.get(m.slot)
+        if d is None or b is None or getattr(d, 'engagedWith', None) is not None:
+            continue
+        rate = (lambda slot, key, dflt: field.rating(slot, key) if hasattr(field, 'rating') else dflt)
+        vb = max(1.0, _field.yardsPerSecond(rate(m.slot, 'speed', getattr(m, 'speed', 80.0))))
+        vd = max(1.0, _field.yardsPerSecond(rate(d.slot, 'speed', getattr(d, 'speed', 80.0))))
+        toMan = max(0.0, _field.distance(b.pos, d.pos) - ENGAGE_RADIUS)
+        toBall = max(0.0, _field.distance(d.pos, carrier.pos) - 2.0 * BODY_RADIUS)
+        if toMan / vb < toBall / vd:
+            out[d.slot] = max(out.get(d.slot, 0.0), sight)
+    return out
+
+
 def steerCarrier(field, carrier, calledGapY=None, prefer=None):
     """The direction he actually runs: most downfield of the ways that are not shut.
 
@@ -7802,7 +7889,15 @@ def steerCarrier(field, carrier, calledGapY=None, prefer=None):
     sideLo, sideHi = sidelines(field)
 
     threats = []
+    blockedSoon = aboutToBeBlocked(field, carrier)
     for d in field.side(DEFENSE):
+        if d.slot in blockedSoon:
+            # a block he trusts to land: that man is the body in front of his blocker, not a pursuer
+            held = 2.0 * BODY_RADIUS + armsOf(getattr(d, 'reach', 80.0))
+            sp = field.rating(d.slot, 'speed') if hasattr(field, 'rating') else d.speed
+            free = _field.yardsPerSecond(sp) * horizon
+            threats.append((d.x, d.y, held + (free - held) * (1.0 - blockedSoon[d.slot])))
+            continue
         if d.engagedWith is not None:
             # ⚠️ A BLOCKED MAN IS NOT A PURSUER, BUT HE IS NOT ABSENT EITHER. He was skipped here
             # outright, so the back steered straight into blocked pairs he could not see -- and
@@ -7818,6 +7913,11 @@ def steerCarrier(field, carrier, calledGapY=None, prefer=None):
         threats.append((d.x, d.y, _field.yardsPerSecond(sp) * horizon))
 
     cx, cy = carrier.x, carrier.y
+    # ⚠️ HIS BLOCKER'S WAKE IS THE LANE HE HOLDS while it is open (`leadWake`): the same holding rule
+    # that stops him re-weaving, pointed at the man clearing the way instead of at a spot.
+    wake = leadWake(field, carrier)
+    if wake is not None:
+        prefer = wake
     if STEER_BY_CONTACT and cx >= field.los:
         return _steerForGround(field, carrier, horizon, sideLo, sideHi, prefer)
     # ⚠️ WANTING TO CUT BACK IS A DECISION, NOT A FALLBACK. It comes off the carrier's own
@@ -7990,11 +8090,18 @@ def _steerForGround(field, carrier, horizon, sideLo, sideHi, prefer):
     top = carrier.speed if not hasattr(field, 'rating') else field.rating(carrier.slot, 'speed')
     vc = max(1.0, _field.yardsPerSecond(top if top is not None else 80.0))
     men = []
+    blockedSoon = aboutToBeBlocked(field, carrier)
     for d in field.side(DEFENSE):
         if d.engagedWith is not None:
             men.append((d.x, d.y, 0.0, 2.0 * BODY_RADIUS + armsOf(getattr(d, 'reach', 80.0))))
             continue
         sp = field.rating(d.slot, 'speed') if hasattr(field, 'rating') else d.speed
+        if d.slot in blockedSoon:
+            # a block he trusts to land closes that man down: his speed goes, his body stays
+            trust = blockedSoon[d.slot]
+            men.append((d.x, d.y, _field.yardsPerSecond(sp) * (1.0 - trust),
+                        BODY_RADIUS + armsOf(getattr(d, 'reach', 80.0)) + BODY_RADIUS * trust))
+            continue
         men.append((d.x, d.y, _field.yardsPerSecond(sp), BODY_RADIUS + armsOf(getattr(d, 'reach', 80.0))))
 
     def ground(ux, uy):
