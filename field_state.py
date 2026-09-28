@@ -3195,7 +3195,17 @@ class Actor:
         # wrong means acceleration still behaves -- he is not teleported slower, he simply
         # cannot get going until he is turned -- and it composes with `advance` instead of
         # fighting it.
-        cap = self.topSpeed * facingFactor(self.fx * ux + self.fy * uy)
+        # ⚠️ ONLY WHEN HIS JOB HOLDS HIS HIPS SOMEWHERE (owner, 2026-09-28: outside runs, *"the defensive
+        # pursuit not forcing the runner wide"* -- it was the runner). Facing is what a backpedal, a
+        # shuffle and a quarterback's drop cost: hips held one way, feet going another. A man whose hips
+        # simply follow his feet turns them WITH him through a curve, and what limits that turn is his
+        # footing (`_withinGrip`). Charged against the direction he newly WANTS, a sweep back re-aimed
+        # ninety degrees at the corner had his top speed cut to 60% in one step -- and his hips, which
+        # follow his velocity, came round only as fast as that throttled velocity turned: measured
+        # 7.5 -> 4.2 -> 2.4 yd/s through the turn-up and a full second to get going again, while the
+        # four defenders inside him arrived.
+        held = self.faceWant is not None or not FACING_ONLY_WHEN_HELD
+        cap = self.topSpeed * facingFactor(self.fx * ux + self.fy * uy) if held else self.topSpeed
         if False:
             prev = _m.atan2(self.vy, self.vx)
             want = _m.atan2(dy, dx)
@@ -3514,6 +3524,10 @@ STICKS_FIRST = True              # a carrier reaches the first-down marker befor
 # ⚠️ OFF, MEASURED (2026-09-28, 75 scrambles): tackled scrambles -1.1 yards against 0.8 with the
 # stretch; a lateral run turned upfield at the tuck is caught from behind (25 of 42 tackles).
 QB_TUCK_TURNS_UP = False         # ...and turns upfield at the tuck rather than stretching wider first
+# ⚠️ ON (2026-09-28, 2,000 runs + 3,000 dropbacks paired): runs 3.74 -> 4.48 ypc (median 2.4 -> 2.9,
+# stuffed 19.8% -> 17.6%, out of bounds 0.4% -> 1.7%, sweeps 1.1% -> 5.7%); passing 8.45 -> 8.26 Y/A,
+# sacks 6.1% -> 6.4%; scrambles 4.4 -> 6.6 yds, median 1.6 -> 5.1, out of bounds 12% -> 28%.
+FACING_ONLY_WHEN_HELD = True     # facing caps speed only when the job holds the hips (`Actor.moveToward`)
 SCRAMBLE_CLIMBS = True           # a rolling-out passer bends toward the line as he widens (`Passer.target`)
 QB_SCRAMBLE_TO_EDGE = True       # a scrambling quarterback breaks for the edge with the most room
 QB_PROTECTS_HIMSELF = True       # a scrambling quarterback takes the boundary or slides (`slideNow`)

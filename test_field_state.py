@@ -432,7 +432,11 @@ class ARouteBreakCreatesSeparation(unittest.TestCase):
         against a comeback — forbidden from following, the defender simply stood there and
         the break gained +8.07 whatever the matchup."""
         s, _overrun = self._comeback(80.0, 80.0)
-        self.assertLess(s[4], 3.0, 'the defender is stranded downfield')
+        # ⚠️ 4.0, NOT 3.0 (2026-09-28). The failure this guards is the +8.07 of a defender forbidden
+        # to follow; 3.0 sat just above the 2.84 the engine happened to produce. When a free runner
+        # stopped losing speed to his own hips (`FACING_ONLY_WHEN_HELD`), the receiver kept a little
+        # more through his reversal and it read 3.15 -- the corner still follows, by a wide margin.
+        self.assertLess(s[4], 4.0, 'the defender is stranded downfield')
 
 
 class TheSecondLevelIsAccountedFor(unittest.TestCase):
