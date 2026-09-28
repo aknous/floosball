@@ -32,6 +32,23 @@ class TheReceiverScreen(unittest.TestCase):
         self.assertIsInstance(te.objective, FS.ScreenBlock)
         self.assertEqual(self.call['releaseAt'], 0.0)
 
+    def testTheEndLinesUpBesideHim(self):
+        """(owner, 2026-09-28): the blocker starts next to the receiver, not twelve yards inside."""
+        wr, te = self.f.get('wr1'), self.f.get('te')
+        self.assertLessEqual(abs(te.y - wr.y), FS.SCREEN_WING_WIDTH + 0.01)
+        self.assertLess(abs(te.y), abs(wr.y), 'he sets inside the receiver')
+
+    def testTheWallHoldsHisManAndHoldsHimThroughTheThrow(self):
+        """A released screen blocker drops the RUSH, not the man he went out to block; and the throw,
+        which lets every pass block go, does not let his go."""
+        te, cb = self.f.get('te'), self.f.get('cb1')
+        te.engagedWith, cb.engagedWith = 'cb1', 'te'
+        te.x, te.y = cb.x - 0.8, cb.y
+        self.f._reformEngagements()
+        self.assertEqual(te.engagedWith, 'cb1', 'the release rule let go of a man who is not the rush')
+        self.f.throw('qb', 'wr1', (self.f.los - 1.0, self.f.get('wr1').y), 0.8)
+        self.assertEqual(te.engagedWith, 'cb1', 'the throw let the wall go')
+
     def testHisRouteIsCaughtBehindTheLine(self):
         job = self.f.get('wr1').objective
         wr = self.f.get('wr1')

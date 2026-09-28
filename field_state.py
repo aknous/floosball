@@ -8972,6 +8972,9 @@ SCREEN_RELEASE_SECONDS = 1.0      # the one-count the line and the back hold the
 SCREEN_RB_DEPTH = -3.5            # where a back screen is caught, yards from the line: behind the scrum
 SCREEN_ARRIVE_YARDS = 1.0         # a screen man has reached his spot within this, depth and width
 SCREEN_QB_DRIFT = 3.0             # yards a passer retreats past his drop on a back screen
+SCREEN_WING = True                # the tight end lines up beside the receiver on a receiver screen
+SCREEN_WING_WIDTH = 2.0           # ...this far inside him
+SCREEN_WING_DEPTH = 1.0           # ...and this far off the ball
 
 
 SCREEN_POST_DEPTH = 1.0           # where a back screen's convoy sets up, yards past the line
@@ -9070,7 +9073,14 @@ class ScreenBlock(LeadBlock):
         return near[min(self.rank, len(near) - 1)].slot if near else None
 
     def target(self, a, field, at):
-        if field.ballCarrier != self.catcher and not a.engagedWith:
+        # ⚠️ ENGAGED OR NOT, BEFORE THE CATCH HE WALLS HIS MAN OFF FROM THE CATCHER. This held only
+        # while he was free; once his hands were on the corner it fell through to `LeadBlock`, which
+        # walls a man off from the ball, and before the throw the ball is the passer's -- so he
+        # stepped inside toward the quarterback and a man-coverage corner slid outside him after the
+        # receiver: engaged at 0.31s, lost at 0.56s, the corner making the tackle at the catch.
+        if field.ballCarrier != self.catcher and a.engagedWith:
+            self.stalk = self.committed = a.engagedWith
+        if field.ballCarrier != self.catcher:
             if self.post is not None and not self.stalk:
                 man = self._threat(a, field)
                 if man is None:
@@ -9906,6 +9916,15 @@ def screenCall(field, kind, routes):
         target = next((sl for sl in ('wr1', 'wr2', 'te') if (routes or {}).get(sl) == 'nowScreen'), 'wr1')
         t = field.get(target)
         side = 1.0 if t is None or t.y >= qy else -1.0
+        # ⚠️ THE BLOCKER LINES UP BESIDE HIM (owner, 2026-09-28: *"have another player, maybe the TE
+        # line up right next to the receiver who the screen is going to to act as a blocker"*). From
+        # the formation's own spot the tight end was twelve yards inside and still crossing when the
+        # ball arrived; a screen is called with its blocker already there. He sets as a wing just
+        # inside the receiver and a step off the ball, which puts him in front of the corner at the snap.
+        te = field.get('te')
+        if SCREEN_WING and t is not None and te is not None and 'te' not in running and target != 'te':
+            te.x = field.los - SCREEN_WING_DEPTH
+            te.y = t.y - side * SCREEN_WING_WIDTH
         blockers = [sl for sl in ('te', 'wr1', 'wr2') if sl != target and sl not in running
                     and field.get(sl) is not None and (field.get(sl).y - qy) * side > 0.0]
         if not blockers and 'te' not in running and field.get('te') is not None:
@@ -10935,8 +10954,12 @@ class FieldState:
         # ⚠️ AND THE BLOCKS ALREADY HOLDING LET GO. Refusing to form NEW ones is only half of
         # it -- a block struck at the snap would otherwise hold through the entire flight,
         # which is the case that was actually pinning the front.
+        # ⚠️ EXCEPT A SCREEN'S WALL (2026-09-28). That block is not protecting the throw, it is what
+        # the throw is for: released at the ball's release, the corner the end had walled off got the
+        # whole flight to run the receiver down.
+        wall = {a.slot for a in self.actors.values() if isinstance(a.objective, ScreenBlock)}
         for a in self.actors.values():
-            if a.engagedWith is not None:
+            if a.engagedWith is not None and a.slot not in wall and a.engagedWith not in wall:
                 a.engagedWith = None
                 a.engagedSeconds = 0.0
         self.giveBall(None)
@@ -11470,7 +11493,11 @@ class FieldState:
                 self._reengage[(other.slot, a.slot)] = self.clock + SHED_REENGAGE_SECONDS
             # ⚠️ A SCREEN BLOCKER LETS HIS MAN GO (`ScreenBlock`): the rush is meant to come through,
             # and he may not pick that man up again on his way out to the second level.
-            if not gone and a.side == OFFENSE and screenReleased(a, self.clock):
+            # ⚠️ THE RUSH ONLY. This first ended EVERY engagement a released man had, every step, so the
+            # wall could never hold the man it went out to block: measured, the end formed his block on
+            # the corner and lost it on the very next step, and the corner made the tackle at the catch.
+            if (not gone and a.side == OFFENSE and other is not None
+                    and screenReleased(a, self.clock) and isJob(other, 'RushPasser')):
                 gone = True
                 if other is not None:
                     self._reengage[(a.slot, other.slot)] = self.clock + 99.0

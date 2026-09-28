@@ -1492,7 +1492,11 @@ def _fieldOpenness(state, slot):
         # ⚠️ THE WINDOW WHERE THE BALL WILL ACTUALLY ARRIVE, which on a timing route is after he
         # turns -- the passer holds it until then, and every defender gets that time to close.
         catch, secs, _flight = _timedCatch(fld, r, qb, slot)
-    gaps = [_closestBy(d, catch, secs, field=fld) for d in fld.side(_fs.DEFENSE)]
+    # ⚠️ A MAN WITH A SCREEN BLOCKER ON HIM IS NOT IN THE WINDOW (2026-09-28). The wall's block holds
+    # through the throw (`FieldState.throw`), so ghosting the corner to the catch as if he were free
+    # read a walled-off screen as covered, and the passer dumped it to the back instead on 27% of calls.
+    walled = {d.engagedWith for d in fld.side(_fs.OFFENSE) if isinstance(d.objective, _fs.ScreenBlock)}
+    gaps = [_closestBy(d, catch, secs, field=fld) for d in fld.side(_fs.DEFENSE) if d.slot not in walled]
     return _cov.opennessFrom(min(gaps)) if gaps else _cov.OPENNESS_MAX   # nobody at all: wide open
 
 
