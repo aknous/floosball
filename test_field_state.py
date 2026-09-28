@@ -10,7 +10,10 @@ import field as F
 import field_state as FS
 
 
-def _run(ticks=6, wrSpeed=80.0, cbSpeed=80.0, technique='press',
+# ⚠️ OFF COVERAGE BY DEFAULT (2026-09-28): these measure man coverage -- the mirror, the break, speed
+# -- and with the jam live a press release decides the rep before any of that happens. Press is asked
+# for by name where press is the thing under test.
+def _run(ticks=6, wrSpeed=80.0, cbSpeed=80.0, technique='off',
          target=(70.0, -19.0), los=30.0):
     f = FS.FieldState(los).align(offenseSpeeds={'wr1': wrSpeed},
                                  defenseSpeeds={'cb1': cbSpeed},
@@ -383,7 +386,7 @@ class ARouteBreakCreatesSeparation(unittest.TestCase):
     @staticmethod
     def _comeback(wrAgi, cbAgi):
         f = FS.FieldState(30.0).align(
-            techniques={'cb1': 'press'},
+            techniques={'cb1': 'off'},          # the break is under test, not the release
             attrs={'wr1': {'agility': wrAgi, 'power': 80.0},
                    'cb1': {'agility': cbAgi, 'power': 80.0}})
         cb = f.get('cb1')

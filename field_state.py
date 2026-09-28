@@ -5915,6 +5915,9 @@ COVER_BREAK_SIGHT = 0.55         # a turned corner needs this much sight to find
 COVER_FLIP_MARGIN = 0.70         # how close to outrunning his backpedal before he turns
 MAN_LEVERAGE_YARDS = 1.0         # how far to one side he shades when he has leverage
 MAN_DECLARED_SPEED = 1.5         # yd/s below which a receiver has not told him anything yet
+PRESS_OPENS_ON_RELEASE = True    # a press corner opens on a vertical release (`CoverMan.facing`)
+PRESS_KEY_SHARE = 0.5            # a press corner's first read, as a share of his reaction (simple vs choice)
+MAN_LEADS_WHEN_TURNED = True     # a turned man-coverage defender aims where his man will be (`CoverMan.target`)
 
 
 @dataclass
@@ -6017,6 +6020,20 @@ class CoverMan(Objective):
         ux, uy = self.heading
         have = (a.x - mx) * ux + (a.y - my) * uy
         vR = getattr(r, 'vxs', 0.0) * ux + getattr(r, 'vys', 0.0) * uy
+        # ⚠️ A PRESS CORNER HAS NO CUSHION TO BACKPEDAL FOR (2026-09-28). The rule below turns a man
+        # once his receiver outruns his backpedal, which is right for an OFF corner protecting his
+        # depth. Lined up inside his cushion, it made the press corner backpedal facing the
+        # quarterback until the receiver was level and at five yards a second, and then chase from a
+        # standstill: four yards lost on a straight go against an equal athlete. Hidden until bodies
+        # stopped carrying each other -- the receiver used to run into him and push him downfield
+        # for two seconds. A press corner opens and runs as soon as the release is vertical; he
+        # mirrors an inside or outside release rather than open on a slant.
+        rvx, rvy = getattr(r, 'vxs', 0.0), getattr(r, 'vys', 0.0)
+        if (PRESS_OPENS_ON_RELEASE and have < self.cushion - 1e-6
+                and rvx >= MAN_DECLARED_SPEED and rvx > abs(rvy)):
+            self.turned = True
+            self.hold = self.cushion
+            return None
         closing = vR - a.topSpeed * FACING_BACKWARD
         if have > 0.0 and closing > 0.0:
             react = float(getattr(a, 'reaction', REACTION_SECONDS))
@@ -6118,6 +6135,15 @@ class CoverMan(Objective):
             # he broke: the cushion was against the old line, and on the new one he drives
             self.hold, self.holdHeading = self.cushion, (ux, uy)
         keep = max(self.cushion, self.hold)
+        # ⚠️ RUNNING WITH HIM, HE AIMS WHERE HIS MAN WILL BE WHEN HE NEXT LOOKS (2026-09-28). The
+        # point sat a cushion ahead of where the receiver WAS, and he re-aims only once a reaction:
+        # at eight yards a second that point is two and a half yards behind the receiver by the next
+        # look, so the corner closed on it and braked, and a turned press corner accelerated at half
+        # the rate of the man he was covering. A blocker already leads his man for the same reason
+        # (`leadSeconds`). Square and mirroring he does not: leading there pulls him off every break.
+        if MAN_LEADS_WHEN_TURNED and self.turned:
+            lead = leadSeconds(a, field)
+            mx, my = mx + vx * lead, my + vy * lead
         tx = mx + ux * keep + px * lev
         ty = my + uy * keep + py * lev
         # ⚠️ A `max(a.x, tx)` DEPTH FLOOR WAS TRIED HERE AND IS WRONG. The legacy lookup
@@ -9535,7 +9561,12 @@ CORNER_DEPTH_BY_TECHNIQUE = {'press': 1.0, 'off': 6.0}
 # ⚠️ IT HAS TO COST HIM SOMETHING OR EVERY CORNER PRESSES EVERY SNAP. A jam that lands takes
 # the receiver's release; one that misses leaves the corner flat-footed with his man past him,
 # which is the trade that makes press a CALL instead of a free option.
-# ⚠️ OFF BY DEFAULT, AND THE REASON IS THE FIXTURES RATHER THAN THE FOOTBALL. Measured over a
+# ⚠️ ON SINCE 2026-09-28. It was off for the fixtures below, and while it was off the ONLY thing a
+# press corner did at the line was stand in the receiver's way: the old body law had the receiver run
+# into him and push him downfield for two seconds, which read as tight coverage. Once bodies slipped
+# past each other instead of carrying one another, press cost the receiver nothing at all and an
+# equal corner trailed a straight go by four yards. The fixtures were re-scoped onto off coverage.
+# ⚠️ (history) OFF BY DEFAULT, AND THE REASON IS THE FIXTURES RATHER THAN THE FOOTBALL. Measured over a
 # six-tick release the jam behaves: press takes **2.02 yards** from a fast receiver against a
 # slow corner, **0.50** on an even matchup, and is **0.26 WORSE** against a slow receiver -- an
 # elite corner does not need to reach, and reaching costs him. That last row is the point: press
@@ -9548,7 +9579,7 @@ CORNER_DEPTH_BY_TECHNIQUE = {'press': 1.0, 'off': 6.0}
 # and whether speed buys separation. They need re-scoping onto off coverage, where the release
 # is unimpeded and the thing under test is the thing being measured. That is a fixture pass, and
 # doing it under time pressure is how a suite gets quietly weakened to fit a feature.
-JAM_ENABLED = False
+JAM_ENABLED = True
 
 JAM_RANGE = 2.0                  # how close he has to be to get hands on
 JAM_WINDOW_SECONDS = 1.5         # the release is over quickly
@@ -10584,6 +10615,14 @@ class FieldState:
             if a.side == DEFENSE:
                 a.sinceDecision = 0.0
                 a.heldTarget = a.pos
+                # ⚠️ A PRESS CORNER KEYS HIS MAN, HE DOES NOT READ THE PLAY (2026-09-28). His first
+                # move is to mirror the receiver at arm's length -- one cue, one response, a SIMPLE
+                # reaction -- where `reaction` is the choice reaction of reading a play. A simple
+                # reaction runs about half a choice one, so he gets off at half his reaction time:
+                # instinct still decides it (0.10s at 100, 0.23s at 60). Without it an equal corner
+                # gave a receiver who knew the snap count a two-and-a-half-yard head start.
+                if PRESS_KEY_SHARE < 1.0 and a.technique == 'press':
+                    a.sinceDecision = a.reaction * (1.0 - PRESS_KEY_SHARE)
         self.giveBall('qb')
         return self
 
