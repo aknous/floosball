@@ -200,7 +200,9 @@ class Tape:
         self._carrier = f.ballCarrier
         moves = getattr(f, 'moveLog', [])
         for carrier, tackler, move in moves[getattr(self, '_moves', 0):]:
-            if move == 'missed dive':
+            if move in ('slide', 'outOfBounds'):
+                self.mark(move, carrier)
+            elif move == 'missed dive':
                 self.mark('missed dive', tackler, on=carrier)
             else:
                 self.mark('move', carrier, move=move, on=tackler)

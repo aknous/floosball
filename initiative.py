@@ -632,6 +632,7 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
     attempted = set()
     got = {}
     wentOut = False
+    slid = False
     start = field.clock
     while field.clock - start < maxSeconds - 1e-9:
         # ⚠️ EVERY ACTOR'S PREVIOUS POSITION, NOT JUST THE DEFENSE'S. `contestCarrier`
@@ -652,6 +653,16 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
                 return                       # the play is already over; later slices are moot
             # ⚠️ WHOEVER HAS IT NOW. On a run that is the quarterback until the exchange.
             has = field.ballCarrier or carrier
+            # a quarterback about to take a hit gives himself up first (`field_state.slideNow`)
+            _c = field.get(has)
+            if _c is not None and not any(d.wrapping == has for d in field.side(_fs.DEFENSE)) \
+                    and _fs.slideNow(field, _c):
+                _g['slide'] = has
+                field.moveLog = getattr(field, 'moveLog', []) + [(has, None, 'slide')]
+                if _r is not None:
+                    _r.capture(field)
+                    _r.mark('slide', has)
+                return
             who_, move_, _when_ = _fs.contestCarrier(field, rng, before, carrierSlot=has, attempted=_a)
             if who_ is None:
                 who_ = _fs.holdCarrier(field, rng, has, before, field.sliceSeconds)
@@ -694,7 +705,8 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
         if atLine is None and rb.x - los >= _fs.RUN_THROUGH_YARDS:
             atLine = rb.x - los
         if got:
-            tackledBy = got['by']
+            tackledBy = got.get('by')
+            slid = 'slide' in got
             break
         # ⚠️ THERE WAS NO SIDELINE. `field_state.inBounds` was DEFINED AND CALLED BY NOBODY,
         # so a run could only ever end two ways -- tackled, or a touchdown -- and that is the
@@ -708,6 +720,7 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
         if not _fs.inBounds(rb.pos, field):
             rb.x, rb.y = _fs.clampToField(rb.pos, field=field)
             wentOut = True
+            field.moveLog = getattr(field, 'moveLog', []) + [(rb.slot, None, 'outOfBounds')]
             if recorder is not None:
                 recorder.mark('outOfBounds', carrier)
             break
@@ -723,7 +736,7 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
     return {'outcome': 'carry', 'yards': float(yards), 'gap': gap,
             'afterContact': float(yards - atLine), 'moves': movesMade,
             'atLine': float(atLine), 'seconds': field.clock, 'tackledBy': tackledBy,
-            'outOfBounds': wentOut}
+            'outOfBounds': wentOut, 'slid': slid}
 
 
 def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
@@ -1090,6 +1103,7 @@ def _tuckAndRun(st, rng):
                              observer=(lambda _f, label: _obs(st, label)) if _obs else None)
     st.outcome = 'scramble'
     st.outOfBounds = bool(carried.get('outOfBounds'))
+    st.slid = bool(carried.get('slid'))
     st.rushYards = float(carried['yards'])
     st.tackleSeconds = float(carried.get('seconds', 0.0))
     st.tackledBy = carried.get('tackledBy')
@@ -2164,7 +2178,8 @@ def _out(st, observer=None):
            'throwQuality': st.throwQuality, 'overthrown': st.overthrown, 'contested': st.contested,
            'carrierMoves': list(st.carrierMoves),
            'rushYards': getattr(st, 'rushYards', None),
-           'outOfBounds': bool(getattr(st, 'outOfBounds', False))}
+           'outOfBounds': bool(getattr(st, 'outOfBounds', False)),
+           'slid': bool(getattr(st, 'slid', False))}
     # where the quarterback went down, from the line (2026-09-27, light games: the game needs the loss)
     if st.outcome == 'sack':
         q = st.field.get('qb') if getattr(st, 'field', None) is not None else None

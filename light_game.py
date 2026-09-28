@@ -294,6 +294,12 @@ def report(rows, games):
                          ('yards after catch', st.mean(r['yac'] for r in comp if r['yac'] is not None) if comp else 0, 4.7),
                          ('catches out of bounds', pct(sum(bool(r['oob']) for r in comp), len(comp)), 20.1)):
         print(f"  {lbl:<22}{v:7.2f}{'' if real is None else f'{real:8.1f}'}")
+    sc = [r for r in passes if r['outcome'] == 'scramble']
+    if sc:
+        sy = sorted(r['yards'] for r in sc)
+        print(f"  SCRAMBLES {len(sc)}: {st.mean(sy):.2f} yds (median {sy[len(sy) // 2]}), "
+              f"10+ {pct(sum(y >= 10 for y in sy), len(sy)):.1f}%, out of bounds "
+              f"{pct(sum(bool(r['oob']) for r in sc), len(sc)):.1f}%   NFL 7.9 (6), 29%, 35%")
     # by down
     print("  BY DOWN          plays  pass%   ypc  comp%   Y/A")
     for d in (1, 2, 3, 4):
@@ -322,7 +328,11 @@ def main():
     ap.add_argument('--out')
     ap.add_argument('--seed', type=int, default=20260927)
     ap.add_argument('--report', nargs='*', help='report saved row files instead of playing')
+    ap.add_argument('--set', nargs='*', default=[], help='engine flags, e.g. QB_PROTECTS_HIMSELF=0')
     a = ap.parse_args()
+    for kv in a.set:
+        k, v = kv.split('=')
+        setattr(FS, k, v not in ('0', 'False', 'false'))
     if a.report:
         rows = [r for f in a.report for r in json.load(open(f))]
         report(rows, len({(f, r['game']) for f in a.report for r in json.load(open(f))}))

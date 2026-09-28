@@ -3503,6 +3503,8 @@ QB_LOOKOFF_MAX = 0.5             # the most skilled passer looks off on this sha
 # ypc and out of bounds 0.3% -> 0.4%, i.e. nothing. Runs are caught 10-15 yards from the boundary,
 # so there is no sideline near enough for leverage to use -- what keeps runs off the sideline is
 # upstream of the pursuit (see the note on `_squeezeToSideline`).
+QB_SCRAMBLE_TO_EDGE = True       # a scrambling quarterback breaks for the edge with the most room
+QB_PROTECTS_HIMSELF = True       # a scrambling quarterback takes the boundary or slides (`slideNow`)
 SIDELINE_SQUEEZE = False         # a pursuer inside the runner takes away the cutback when the boundary can finish it
 CLOCK_OUT_ENABLED = True         # a carrier gets out of bounds when the game wants the clock stopped (`clockOutAim`)
 LAST_LINE_PACED = True           # the last man mirrors the ball at the pace it sets, not at a sprint
@@ -6500,8 +6502,59 @@ SIDELINE_ZONE = 3.0              # this close to the sideline, stepping out is o
 SIDELINE_THREAT_YARDS = 3.5      # ...when a defender with the inside of him is this close
 
 
-def _clockMatters(field) -> bool:
+def _clockMatters(field, a=None) -> bool:
+    """Does this carrier want the play over rather than the extra yard: the clock (the game's
+    judgment) or a quarterback protecting himself (`slideNow`)."""
+    if a is not None and QB_PROTECTS_HIMSELF and getattr(a, 'slot', None) == 'qb':
+        return True
     return CLOCK_OUT_ENABLED and bool(getattr(getattr(field, 'field', field), 'clockOut', False))
+
+
+def slideNow(field, a) -> bool:
+    """A quarterback gives himself up: past the line, with an unblocked man about to hit him.
+
+    ⚠️ A QUARTERBACK DOES NOT FIGHT FOR THE YARD (owner, 2026-09-27; NFL 2024: scrambles end out of
+    bounds 35.2% of the time, ours 1.6%). Ours carried the ball exactly like a back, into every hit.
+    A quarterback who tucks it takes the boundary if he can get there (`clockOutAim`, always on for
+    him) and otherwise slides before the hit lands: the ball is dead where he goes down, and nobody
+    gets to tackle, strip or drive him. He slides when the first man who can reach him on the line
+    he is running would do so within his reaction time -- later than that he still has a choice,
+    sooner he no longer does. Behind the line he is still trying to get back to it.
+    """
+    if not QB_PROTECTS_HIMSELF or getattr(a, 'slot', None) != 'qb' or a.x <= field.los:
+        return False
+    # ⚠️ WHEN EVERY WAY FORWARD IS SHUT, NOT WHEN ONE IS (measured: triggered on the line he was
+    # running, he slid on half his scrambles a median 0.3 yards past the line and scramble yards fell
+    # 4.0 -> 1.0 -- somebody is always about to meet the way he happens to be heading). He runs away
+    # from the man first; he gives himself up when no direction forward buys him more than a reaction
+    # of free running, and a direction that reaches the sideline first is a way out, not a hit.
+    import math as _mm
+    vc = max(1.0, _field.yardsPerSecond(float(getattr(a, 'speed', 80.0))))
+    react = float(getattr(a, 'reaction', REACTION_SECONDS))
+    lo, hi = sidelines(field)
+    men = []
+    for d in field.side(DEFENSE):
+        if d.engagedWith is not None or d.downFor > 0.0 or d.wrapping:
+            continue
+        men.append((d.x, d.y, _field.yardsPerSecond(float(getattr(d, 'speed', 80.0))),
+                    BODY_RADIUS + armsOf(getattr(d, 'reach', 80.0))))
+    if not men:
+        return False
+    for i in range(STEER_BINS):
+        th = 2.0 * _mm.pi * i / STEER_BINS
+        ux, uy = _mm.cos(th), _mm.sin(th)
+        if ux < STEER_MIN_FORWARD:
+            continue
+        out = None
+        if uy > 1e-9:
+            out = (hi - a.y) / (vc * uy)
+        elif uy < -1e-9:
+            out = (a.y - lo) / (vc * -uy)
+        free = min((tc for tc in (_contactTime(a.x - x, a.y - y, ux, uy, vc, vd, r)
+                                  for x, y, vd, r in men) if tc is not None), default=None)
+        if free is None or free > react or (out is not None and out < free):
+            return False                      # this way is open, or leaves the field first
+    return True
 
 
 def _cutOffBefore(field, a, aim, horizon) -> bool:
@@ -6551,7 +6604,7 @@ def clockOutAim(field, a, committed=False):
     The path is as much ground forward as across: he wants the yard AND the stoppage, and it is
     the steepest cut that does not give up forward progress to get there.
     """
-    if not _clockMatters(field) or a.x < field.los + RUN_THROUGH_YARDS:
+    if not _clockMatters(field, a) or a.x < field.los + RUN_THROUGH_YARDS:
         return None
     lo, hi = sidelines(field)
     side = 1.0 if (hi - a.y) <= (a.y - lo) else -1.0
@@ -6582,7 +6635,7 @@ def stepOutOfBounds(field, a):
         return None
     # ⚠️ WHEN THE CLOCK MATTERS HE TAKES IT WHETHER OR NOT THE HIT WOULD WIN (2026-09-27): the
     # stoppage is worth more to his team than the yard or two he might fight for.
-    if _clockMatters(field) and _canBeRunDown(field, a):
+    if _clockMatters(field, a) and _canBeRunDown(field, a):
         return (a.x + 1.0, (hi + 2.0) if side > 0 else (lo - 2.0))
     real = getattr(field, 'field', field)
     threat = None
@@ -10093,8 +10146,19 @@ class FieldState:
                     # caught it has neither a mesh point nor a called hole. Same objective,
                     # entered at the daylight phase -- which is the shared behaviour and the
                     # whole reason this is one action rather than two.
-                    a.objective = CarryTheBall(gap=called, meshSeconds=0.0,
-                                               committed=True, tookIt=True)
+                    if plaster and QB_SCRAMBLE_TO_EDGE and a.x < self.los:
+                        # ⚠️ A SCRAMBLE ESCAPES TO THE OUTSIDE FIRST (owner, 2026-09-27; NFL 2024
+                        # scrambles end out of bounds 35% of the time, ours 1.6%, gaining a median
+                        # 2.2 yards). Handed the nearest gap, the quarterback ran from seven yards
+                        # deep straight up the middle into the rush. He gets outside the tackles on
+                        # the side with the most room -- the side whose nearest free defender is
+                        # farthest from him -- and turns up once the edge is his or he runs out of
+                        # width: the sweep's own movement, entered from the pocket.
+                        a.objective = CarryTheBall(gap=self._scrambleSide(a), concept='sweep',
+                                                   meshSeconds=0.0, committed=True, tookIt=True)
+                    else:
+                        a.objective = CarryTheBall(gap=called, meshSeconds=0.0,
+                                                   committed=True, tookIt=True)
                 else:
                     a.objective = LeadBlock(gapY=a.y)
             else:
@@ -10108,6 +10172,17 @@ class FieldState:
                 a.objective = after
         self.giveBall(carrier)
         return self
+
+    def _scrambleSide(self, q) -> str:
+        """The edge a flushed quarterback breaks for: away from the nearest free man."""
+        room = {}
+        for sgn in (1.0, -1.0):
+            near = min((_m.hypot(d.x - q.x, d.y - q.y) for d in self.side(DEFENSE)
+                        if d.engagedWith is None and d.downFor <= 0.0 and (d.y - q.y) * sgn >= 0.0),
+                       default=99.0)
+            room[sgn] = near
+        sgn = 1.0 if (room[1.0], q.y) >= (room[-1.0], -q.y) else -1.0
+        return 'D-right' if sgn > 0 else 'D-left'
 
     # ── the play call, and each man reading it for himself ──────────────────
     def callPlay(self, offense=None, defense=None):
