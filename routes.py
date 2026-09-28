@@ -258,6 +258,17 @@ def bestThrowableAt(targets: List[dict], checkpoint: int, bar: float) -> Optiona
 ROUTE_TREE = {
     # ── quick game: there at the snap, and gone as fast ──
     'screen':      {'tier': 'short',  'breaksAt': 1, 'decay': 0.70, 'break': 'back', 'label': 'screen'},
+    # ⚠️ SCREENS ARE CAUGHT BEHIND THE LINE (owner, 2026-09-28: *"a lot of the screens dont seem like
+    # normal screens, they are always in front of the line"*). `screen` above is a short route that
+    # comes back to the ball from three yards downfield. These two go BACKWARDS to their depth (a
+    # negative `depth`, which `RunRoute._routeDepth` honors over the tier) and drift outside; the stem
+    # is getting to the spot, wherever he started (`RunRoute._aimRaw`).
+    'nowScreen':   {'tier': 'short',  'breaksAt': 1, 'decay': 0.70, 'break': 'out', 'label': 'screen',
+                    'eyes': 'flight', 'depth': -1.0},
+    # the back runs to his spot with his hips down his path and turns at it, so the ball is timed to
+    # arrive as he turns -- not tracked from the snap like the receiver's step back
+    'rbScreen':    {'tier': 'short',  'breaksAt': 1, 'decay': 0.70, 'break': 'out', 'label': 'screen',
+                    'depth': -3.5},     # = field_state.SCREEN_RB_DEPTH
     'flat':        {'tier': 'short',  'breaksAt': 1, 'decay': 0.80, 'break': 'out', 'label': 'flat'},
     'whip':        {'tier': 'short',  'breaksAt': 1, 'decay': 0.78, 'break': 'out', 'label': 'whip'},
     'shallowCross':{'tier': 'short',  'breaksAt': 1, 'decay': 0.90, 'break': 'across', 'label': 'shallow cross'},

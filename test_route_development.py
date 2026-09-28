@@ -341,6 +341,11 @@ class EveryConceptGivesItsRoutesTimeToBreak(unittest.TestCase):
         for name, entry in FG.passPlayBook.items():
             if name.startswith('HailMary'):
                 continue
+            # ⚠️ A SCREEN IS EXEMPT BY DESIGN (2026-09-28): its other receivers clear out on routes
+            # nobody means to throw on time, and the drop is set for the screen, not for them
+            # (`floosball_game._buildPassPlayBook`, `test_screens.py`).
+            if entry.get('screen'):
+                continue
             cps = CHECKPOINTS_BY_DEPTH.get(entry['dropback'].value, 1)
             latest = max((routes.peakFor(r) for r in (entry.get('routes') or {}).values()
                           if r in routes.ROUTE_TREE), default=1)

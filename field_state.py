@@ -802,7 +802,7 @@ class RunRoute(Objective):
         if self.stemY is None:
             self.stemY = a.y
         now = field.clock
-        spot = self.aim(a.x, a.speed, field.los, now, bounds=sidelines(field), marks=fieldMarks(field))
+        spot = self.aim(a.x, a.speed, field.los, now, bounds=sidelines(field), marks=fieldMarks(field), y=a.y)
         # ⚠️ FROM THE RELEASE, NOT THE BREAK: a checkdown is usually thrown before he gets to his
         # landmark (he leaves the backfield late), so a window chosen at the break was never used.
         if SETTLE_IN_WINDOW and (spec or {}).get('settle'):
@@ -810,10 +810,10 @@ class RunRoute(Objective):
             return self.window
         return spot
 
-    def aim(self, x: float, speed: float, los: float, now: float, bounds=None, marks=None):
+    def aim(self, x: float, speed: float, los: float, now: float, bounds=None, marks=None, y=None):
         """The route's aiming point, kept short of the end line (`marks`, see `_routeDepth`)."""
         self._marks = marks
-        tx, ty = self._aimRaw(x, speed, los, now, bounds)
+        tx, ty = self._aimRaw(x, speed, los, now, bounds, y=y)
         end = (marks or {}).get('endLine')
         if end is not None:
             tx = min(tx, end - ROUTE_ENDLINE_ROOM)
@@ -830,6 +830,8 @@ class RunRoute(Objective):
         passer looked. The break comes a yard and a half short of the end line; and on 3rd or 4th down
         a route that stops (curl, hitch, stick, comeback) sits past the sticks, not short of them.
         """
+        if 'depth' in spec:
+            return float(spec['depth'])       # a screen is caught behind the line, wherever the sticks are
         depth = _routes.tierYards(spec['tier'])
         marks = getattr(self, '_marks', None) or {}
         sticks, down = marks.get('sticks'), marks.get('down')
@@ -841,7 +843,7 @@ class RunRoute(Objective):
             depth = min(depth, max(0.5, end - ROUTE_ENDLINE_ROOM - los))
         return depth
 
-    def _aimRaw(self, x: float, speed: float, los: float, now: float, bounds=None):
+    def _aimRaw(self, x: float, speed: float, los: float, now: float, bounds=None, y=None):
         """Where the route wants him at play-clock `now`, given how deep he has got.
 
         ⚠️ PURE GEOMETRY OF THE ROUTE, SHARED. `target` asks it for the receiver running the
@@ -878,7 +880,16 @@ class RunRoute(Objective):
         # and it is a fair approximation of the same geometry (depth divided by a typical
         # pace lands within a round of every authored value), so the two do not diverge.
         if self.brokeOn is None:
-            if x - los < depth - 0.25:
+            if 'depth' in spec:
+                # ⚠️ A SCREEN'S STEM IS GETTING TO THE SPOT, WHEREVER HE STARTED. Its spot is BEHIND
+                # the line and often behind him, so "deep enough" is true at the snap: a back
+                # releasing from the line broke at once, turned to the passer and ran nine yards
+                # sideways facing backwards (2026-09-28). He breaks on arriving, width and depth.
+                far = abs(x - (los + depth)) > SCREEN_ARRIVE_YARDS or (
+                    y is not None and abs(y - self.stemY) > SCREEN_ARRIVE_YARDS)
+                if far:
+                    return (los + depth, self.stemY)
+            elif x - los < depth - 0.25:
                 return (los + depth, self.stemY)
             self.brokeOn = now
         inside = -1.0 if self.stemY > 0 else 1.0
@@ -985,7 +996,7 @@ class RunRoute(Objective):
                 break
             if t + 1e-9 >= nextLook:
                 aimAt = route.aim(ghost.x, ghost.speed, field.los, now + t, bounds=sidelines(field),
-                                  marks=fieldMarks(field))
+                                  marks=fieldMarks(field), y=ghost.y)
                 nextLook += cadence
             h = min(dt, seconds - t)
             ghost.moveToward(aimAt, fraction=h / _field.ROUND_SECONDS)
@@ -8956,6 +8967,199 @@ def meshPoint(los, backY, gap):
     return (los - MESH_DEPTH, backY + (GAPS.get(gap, 0.0) - backY) * 0.25)
 
 
+SCREEN_DRIFT_YARDS = 1.5          # how far a screen target drifts outside after stepping back
+SCREEN_RELEASE_SECONDS = 1.0      # the one-count the line and the back hold the rush on a back screen
+SCREEN_RB_DEPTH = -3.5            # where a back screen is caught, yards from the line: behind the scrum
+SCREEN_ARRIVE_YARDS = 1.0         # a screen man has reached his spot within this, depth and width
+SCREEN_QB_DRIFT = 3.0             # yards a passer retreats past his drop on a back screen
+
+
+SCREEN_POST_DEPTH = 1.0           # where a back screen's convoy sets up, yards past the line
+SCREEN_POST_SPACING = 2.5         # yards between the men in that convoy
+SCREEN_WALL_REACH = 8.0           # a defender this near the catch is coming at it (`ScreenBlock._threat`)
+SCREEN_RELEASE_DEPTH = 1.5        # how far behind the line a screen blocker gets out, clear of the rush
+
+
+def screenReleased(a, clock: Optional[float] = None) -> bool:
+    """Has he let his man go for the screen. The field reads this to end his block
+    (`FieldState._reformEngagements`) and to keep him out of the pairings (`_pairTheLine`, the back's
+    pickup in `_resolveEngagements`).
+
+    ⚠️ THE COUNT RELEASES HIM, NOT HIS NEXT DECISION (2026-09-28). A set-then-release blocker turns
+    into his wall job when he next decides, and an engaged man does not decide -- so a tight end still
+    in protection at the count picked up the rusher his tackle had just let go and held him for 1.3s,
+    the rush the play invites stopped dead on the man who was meant to be leading the back. Once the
+    clock is past his count the field treats him as gone, whether or not he has turned yet."""
+    o = getattr(a, 'objective', None)
+    if isinstance(o, ScreenBlock) or (isinstance(o, ScreenRelease) and o.released):
+        return True
+    return isinstance(o, _ScreenHold) and clock is not None and clock + 1e-9 >= o.releaseAt
+
+
+def screenPost(spot, side, rank, n):
+    """Where the `rank`th man of a back screen's convoy sets up: in front of the catch, the nearest
+    blocker outermost, the rest spaced back toward the ball."""
+    sx, sy = spot
+    return (SCREEN_POST_DEPTH, sy + side * (1.0 - SCREEN_POST_SPACING * rank))
+
+
+@dataclass
+class ScreenBlock(LeadBlock):
+    """Wall off the screen.
+
+    ⚠️ THE TIMING IS THE PLAY (owner, 2026-09-28: *"RB screens where some lineman and the TE pull off
+    the line letting the rush come through and then dumping the ball off to the RB"*). On a back
+    screen the line pass-sets for a beat (`ScreenSetLine`) so the rush believes it has beaten a pass
+    protection, then lets its men GO and gets out in front of the catch -- the convoy, one post each
+    (`screenPost`) -- and leads the back once he has it. On a receiver screen there is no hold: the
+    blocker goes at the snap to the man over the catch and walls him off.
+
+    ⚠️ HIS MAN IS LET GO BY THE FIELD, NOT BY HIM. An objective decides off a `Picture` and must not
+    change anybody else (`LeadBlock`), so being a `ScreenBlock` IS the release (`screenReleased`) and
+    `_reformEngagements` ends the block and keeps the line from pairing him again.
+
+    ⚠️ A LEADBLOCK, NOT A WRAPPER ROUND ONE. The engine asks `isinstance(a.objective, LeadBlock)` in
+    the places that matter -- who may engage a man at the second level, whose block sheds and ages --
+    and a wrapper answers no to all of them, so a wall built as one could not block anybody.
+
+    ⚠️ ON A RECEIVER SCREEN HIS MAN IS HIS RANK IN THE CALL, NOT A READ OF HIS TEAMMATES. Screen
+    blocking is a rule learned before the snap -- the first man out takes the nearest threat to the
+    catch, the second the next -- so he counts the defenders nearest the catch and takes number
+    `rank`. The rush is nobody's: those are the men the play is letting in.
+
+    ⚠️ BEFORE THE CATCH THE WALL GOES UP BETWEEN HIS MAN AND THE CATCHER, NOT THE PASSER. `LeadBlock`
+    walls a man off from whoever has the ball, and until the throw that is the quarterback -- so a
+    tight end sent to wall the corner off a now screen ran straight upfield between the corner and
+    the backfield, eleven yards inside the play.
+    """
+    catcher: str = 'wr1'                           # who the screen is thrown to
+    spot: Optional[Tuple[float, float]] = None     # (yards from the line, y) where the ball is caught
+    post: Optional[Tuple[float, float]] = None     # (yards from the line, y) his convoy post, back screen
+    rank: int = 0
+    looksLike: str = 'LeadBlock'
+    chosen: bool = False
+
+    def _catchPoint(self, a, field):
+        if self.spot is not None:
+            return (field.los + self.spot[0], self.spot[1])
+        t = field.get(self.catcher)
+        return t.pos if t is not None else a.pos
+
+    def _choose(self, a, field):
+        self.chosen = True
+        where = self._catchPoint(a, field)
+        free = sorted((d for d in field.side(DEFENSE)
+                       if d.x >= field.los - 0.5 and not getattr(d, 'engagedWith', None)
+                       and not isJob(d, 'RushPasser')),
+                      key=lambda d: _field.distance(d.pos, where))
+        if free:
+            self.stalk = free[min(self.rank, len(free) - 1)].slot
+
+    def _threat(self, a, field):
+        """On a back screen: the man coming at the catch that is his to take, if anybody is yet.
+
+        ⚠️ THE CONVOY BLOCKS WHOEVER COMES, NOT A SPOT. Standing on his post until the catch, the
+        wall watched a linebacker in man coverage follow the back underneath it into the backfield,
+        and the passer, seeing the back covered, held the ball. Anybody but the rush (the rush is the
+        play) inside `SCREEN_WALL_REACH` of the catch is a threat, and he takes the one at his rank."""
+        where = self._catchPoint(a, field)
+        near = sorted((d for d in field.side(DEFENSE)
+                       if not getattr(d, 'engagedWith', None) and not isJob(d, 'RushPasser')
+                       and _field.distance(d.pos, where) <= SCREEN_WALL_REACH),
+                      key=lambda d: _field.distance(d.pos, where))
+        return near[min(self.rank, len(near) - 1)].slot if near else None
+
+    def target(self, a, field, at):
+        if field.ballCarrier != self.catcher and not a.engagedWith:
+            if self.post is not None and not self.stalk:
+                man = self._threat(a, field)
+                if man is None:
+                    # ⚠️ HE GETS OUT BEHIND THE LINE, THEN CLIMBS (2026-09-28). Walking straight to his
+                    # post took the lineman upfield across the face of the rusher he had just let go:
+                    # the two bodies met and the rusher crawled at 1.5 yards a second for a second, so
+                    # the rush the play invites was still at the line when the back caught it and ran
+                    # him down from the front. Like a pull (`LeadBlock.pull`), he goes flat behind his
+                    # own line until he is level with his post, which opens the inside for the rush.
+                    py = self.post[1]
+                    if not self.pulled and abs(a.y - py) > PULL_TURN_WIDTH:
+                        return (field.los - SCREEN_RELEASE_DEPTH, py)
+                    self.pulled = True
+                    return (field.los + self.post[0], py)
+                self.stalk = man
+            if not self.chosen and self.post is None:
+                self._choose(a, field)
+            d = field.get(self.stalk) if self.stalk else None
+            if d is not None:
+                self.committed = self.stalk
+                cx, cy = self._catchPoint(a, field)
+                vx, vy = cx - d.x, cy - d.y
+                n = _m.hypot(vx, vy)
+                if n <= 1e-6:
+                    return (d.x, d.y)
+                step = min(n * 0.5, BODY_RADIUS * 1.3)
+                return (d.x + vx / n * step, d.y + vy / n * step)
+        return LeadBlock.target(self, a, field, at)
+
+
+class _ScreenHold:
+    """Hold the base job until `releaseAt`, then become `block`. ⚠️ HE CHANGES ONLY HIMSELF, and a
+    real `PassBlock`/`ProtectPocket` until then, so every protection rule applies to the set."""
+
+    def target(self, a, field, at):
+        if field.clock + 1e-9 >= self.releaseAt and self.block is not None \
+                and getattr(a, 'objective', None) is self:
+            a.objective = self.block
+            return self.block.target(a, field, at)
+        return super().target(a, field, at)
+
+
+@dataclass
+class ScreenSetLine(_ScreenHold, PassBlock):
+    """A lineman on a back screen: a real pass set, then out in front (`ScreenBlock`)."""
+    releaseAt: float = SCREEN_RELEASE_SECONDS
+    block: Optional[Objective] = None
+    looksLike: str = 'PassBlock'
+
+
+@dataclass
+class ScreenSetBack(_ScreenHold, ProtectPocket):
+    """A tight end or back on a back screen: in protection, then out in front (`ScreenBlock`)."""
+    releaseAt: float = SCREEN_RELEASE_SECONDS
+    block: Optional[Objective] = None
+    looksLike: str = 'ProtectPocket'
+
+
+@dataclass
+class ScreenRelease(CheckRelease):
+    """The back on a screen: block for a count whatever comes, then slip out to his spot behind
+    the line on the screen side and turn to the passer.
+
+    ⚠️ HE GOES WHETHER OR NOT THE RUSH IS PICKED UP, which is the one thing a check-release never
+    does. The rush coming through is the point of the play: the passer lets it come and puts the
+    ball over it."""
+    at: float = SCREEN_RELEASE_SECONDS
+    side: float = -1.0
+
+    def _live(self, a, field):
+        # ⚠️ A BLITZER IN HIS HANDS KEEPS HIM IN (2026-09-28). The rush the screen invites is the
+        # line's; a free man coming at the passer is still his, and letting go of him to run the
+        # screen measured as a sack on 11% of back screens, 16 of 19 by that one man. With his
+        # hands on him at the count he stays in, as a check-release does, and the play goes elsewhere.
+        # ⚠️ NOT A BLITZ READ. Reading a blitzer before the count and staying in was tried: he stayed in
+        # on 28% of back screens and the sacks did not move, because the man sacking is the free runner
+        # the protection never accounted for (`Actor.unblocked`), whom nobody can pick up. Against him
+        # the screen is the answer -- the ball goes over him -- so the back goes.
+        if not self.released and not self.committed and a.engagedWith:
+            self.committed = True
+        if not self.released and not self.committed and field.clock + 1e-9 >= self.at:
+            self.released = True
+            box = max(abs(OFFENSE_ALIGNMENT[s][1]) for s in OFFENSE_LINE)
+            self.runner = RunRoute(route=self.route, breakYards=SCREEN_DRIFT_YARDS,
+                                   stemY=self.side * (box + BODY_RADIUS + CHECK_RELEASE_WIDTH))
+        self.current = self.runner if self.released else self.protect
+        return self.current
+
+
 # ⚠️ A DRAW IS A PASS UNTIL THE HANDOFF, AND THAT IS WHAT FOOLS ANYONE (owner, 2026-09-26: *"the
 # draws and counters need to be worked on. misdirection and fooling the defense may help"*). The
 # field had no draw at all -- the concept carried its gap mix and ran as `inside`, a run from the
@@ -9645,6 +9849,10 @@ class OffenseCall:
     # ⚠️ A BACK WHO CHECK-RELEASES (`CheckRelease`) blocks first and runs `routes[slot]` only if
     # nobody comes. Empty means every back stays in, which is what every existing caller had.
     checkRelease: Tuple[str, ...] = ()
+    # ⚠️ A SCREEN IS A CALL, NOT A ROUTE (2026-09-28): who catches it, who blocks for him and when
+    # the blockers let their men go. The caller names the kind ('wr' | 'rb'); `align` works out the
+    # rest from where the formation put everybody (`screenCall`). None is every other pass.
+    screen: Optional[object] = None
 
     def aimY(self) -> float:
         gapY = GAPS.get(self.gap, 0.0)
@@ -9660,6 +9868,58 @@ class OffenseCall:
     def align(self, field):
         """Formation is part of the call -- where a man STARTS is the script talking."""
         self.set().place(field, OFFENSE, self.aimY())
+        if isinstance(self.screen, str):
+            self.screen = screenCall(field, self.screen, self.routes)
+
+
+def screenCall(field, kind, routes):
+    """Who catches the screen, which side it goes to, who walls it off and when they let go.
+
+    ⚠️ TWO SCREENS, BOTH CAUGHT BEHIND THE LINE (owner, 2026-09-28: *"the wide receiver steps back and
+    the QB immediately throws to them. they need another receiver on that side to block for them,
+    maybe the TE"* and *"RB screens where some lineman and the TE pull off the line letting the rush
+    come through and then dumping the ball off to the RB"*).
+
+    ⚠️ THE SIDE AND THE BLOCKERS COME OFF THE ALIGNMENT, not a fixed list, because the formation is
+    part of the call and moves the tight end: a wall on the wrong side of the ball is a man running
+    across the formation. A receiver screen goes to whoever runs `nowScreen` and is walled by the men
+    on his side who are not running a route (the tight end, if nobody is); a back screen goes toward
+    the tight end, and the guard, the tackle and the end on that side release. The nearest blocker
+    to the catch takes the nearest threat (`ScreenBlock.rank`).
+    """
+    qb = field.get('qb')
+    qy = qb.y if qb is not None else 0.0
+    running = {sl for sl, r in (routes or {}).items() if r}
+    box = max(abs(OFFENSE_ALIGNMENT[sl][1]) for sl in OFFENSE_LINE)
+    if kind == 'rb':
+        te = field.get('te')
+        side = -1.0 if te is None or te.y <= qy else 1.0
+        line = [sl for sl in OFFENSE_LINE
+                if field.get(sl) is not None and (field.get(sl).y - qy) * side > 1.0]
+        blockers = list(line)
+        if te is not None and 'te' not in running and (te.y - qy) * side > 0.0:
+            blockers.append('te')
+        spot = (SCREEN_RB_DEPTH, side * (box + BODY_RADIUS + CHECK_RELEASE_WIDTH + SCREEN_DRIFT_YARDS))
+        target, releaseAt = 'rb', SCREEN_RELEASE_SECONDS
+        where = (field.los + spot[0], spot[1])
+    else:
+        target = next((sl for sl in ('wr1', 'wr2', 'te') if (routes or {}).get(sl) == 'nowScreen'), 'wr1')
+        t = field.get(target)
+        side = 1.0 if t is None or t.y >= qy else -1.0
+        blockers = [sl for sl in ('te', 'wr1', 'wr2') if sl != target and sl not in running
+                    and field.get(sl) is not None and (field.get(sl).y - qy) * side > 0.0]
+        if not blockers and 'te' not in running and field.get('te') is not None:
+            blockers = ['te']
+        # ⚠️ THE CATCH IS A SPOT IN THE CALL, NOT A MAN THE BLOCKER HAS TO FIND. A tight end facing
+        # downfield cannot see a receiver twelve yards to his side, and working the catch out from
+        # his picture sent him after the end in front of him instead of the corner over the screen.
+        # He knows where his receiver lined up and where the screen is caught: that is the play.
+        ty = t.y if t is not None else qy + side * 18.0
+        spot, releaseAt = (-1.0, ty + side * SCREEN_DRIFT_YARDS), 0.0
+        where = (field.los + spot[0], spot[1])
+    blockers.sort(key=lambda sl: _field.distance(field.get(sl).pos, where))
+    return {'kind': kind, 'target': target, 'side': side, 'blockers': tuple(blockers),
+            'releaseAt': releaseAt, 'spot': spot}
 
 
 
@@ -9994,7 +10254,36 @@ def offenseJob(a, call, field):
         # ⚠️ HE GETS A WANT NOW. `Dropback` survives for the RUN, where his job really is to
         # carry out a fake and get out of the way; on a pass he is `Passer`, which decides
         # between holding the pocket, leaving it and giving up on the down.
-        return Passer(depth=call.dropDepth)
+        # ⚠️ ON A BACK SCREEN HE KEEPS RETREATING after the drop (2026-09-28), which is the other
+        # half of letting the rush in: it pulls the rush upfield past the back before the ball goes
+        # over it. From the drop alone he stood four yards behind the catch, the rush the line let
+        # go arrived at the catch as the ball did, and he threw it to the back on 30% of calls.
+        drift = SCREEN_QB_DRIFT if isinstance(call.screen, dict) and call.screen.get('kind') == 'rb' else 0.0
+        return Passer(depth=call.dropDepth + drift)
+    scr = call.screen
+    if isinstance(scr, dict):
+        target, side = scr['target'], float(scr.get('side', 1.0))
+        at = float(scr.get('releaseAt', 0.0))
+        if a.slot == target:
+            if scr['kind'] == 'rb':
+                # he sets on the passer's hip to the screen side, and meets a blitzer like any back
+                return ScreenRelease(route='rbScreen', at=at, side=side,
+                                     protect=ProtectPocket(side=side))
+            return RunRoute(route=call.routes.get(a.slot) or 'nowScreen', stemY=a.y,
+                            breakYards=SCREEN_DRIFT_YARDS)
+        blockers = tuple(scr.get('blockers', ()))
+        if a.slot in blockers:
+            rank = blockers.index(a.slot)
+            spot = scr.get('spot')
+            post = (screenPost(spot, side, rank, len(blockers))
+                    if scr['kind'] == 'rb' and spot is not None else None)
+            block = ScreenBlock(gapY=(spot[1] if spot else a.y), catcher=target, spot=spot,
+                                post=post, rank=rank)
+            if at <= 0.0:
+                return block
+            if a.slot in OFFENSE_LINE:
+                return ScreenSetLine(releaseAt=at, block=block)
+            return ScreenSetBack(releaseAt=at, block=block)
     if a.slot in call.checkRelease and a.slot not in BLOCKING_BACKS:
         return CheckRelease(route=call.routes.get(a.slot) or 'checkdown')
     if a.slot in call.routes and a.slot not in BLOCKING_BACKS:
@@ -10510,7 +10799,8 @@ class FieldState:
         return out
 
     def assignObjectives(self, routes=None, coverage=None, dropDepth=5.0, rush=None,
-                         formation=None, checkRelease=(), expects=None, front=None, deepLanes=None):
+                         formation=None, checkRelease=(), expects=None, front=None, deepLanes=None,
+                         screen=None):
         """Call a pass. ⚠️ A THIN CALLER NOW, like its running counterpart -- `callPlay` hands
         out the script and each man reads his own job from it.
 
@@ -10527,7 +10817,7 @@ class FieldState:
         # `coverage`: the caller states a fact and nothing downstream reads it.
         self.callPlay(offense=OffenseCall(kind='pass', routes=dict(routes or {}),
                                           dropDepth=dropDepth, formation=formationNamed(formation),
-                                          checkRelease=tuple(checkRelease or ())),
+                                          checkRelease=tuple(checkRelease or ()), screen=screen),
                       defense=defenseCallFor(front, coverage=dict(coverage or {}),
                                              rush=(tuple(rush) if rush is not None else None),
                                              expects=expects or 'pass', reads=expects is not None,
@@ -11178,6 +11468,12 @@ class FieldState:
                     and isJob(a, 'RushPasser') and self._intoHisPasser(other)):
                 gone = True
                 self._reengage[(other.slot, a.slot)] = self.clock + SHED_REENGAGE_SECONDS
+            # ⚠️ A SCREEN BLOCKER LETS HIS MAN GO (`ScreenBlock`): the rush is meant to come through,
+            # and he may not pick that man up again on his way out to the second level.
+            if not gone and a.side == OFFENSE and screenReleased(a, self.clock):
+                gone = True
+                if other is not None:
+                    self._reengage[(a.slot, other.slot)] = self.clock + 99.0
             if gone:
                 if other is not None and other.engagedWith == a.slot:
                     other.engagedWith = None
@@ -11414,7 +11710,8 @@ class FieldState:
         the edge rusher, which is what a protection call actually does.
         """
         blockers = sorted((a for a in self.actors.values()
-                           if a.slot in OFFENSE_LINE and a.engagedWith is None),
+                           if a.slot in OFFENSE_LINE and a.engagedWith is None
+                           and not screenReleased(a, self.clock)),
                           key=lambda a: a.y)
         # ⚠️ ONLY THE MEN ON THE LINE. A blitzing linebacker starts several yards deep, so
         # including him in the lane sort slots him between two down linemen and displaces
@@ -11760,7 +12057,7 @@ class FieldState:
             # ⚠️ THE THIRD ENGAGEMENT SITE, and the one that kept the linebacker pinned
             # after the other two were gated. Freeing the front is not enough while a back
             # can still pick a rusher up on the very next tick.
-            if self.ball is not None:
+            if self.ball is not None or screenReleased(a, self.clock):
                 continue
             free = [d for d in self.side(DEFENSE)
                     if d.engagedWith is None and isinstance(liveObjective(d), RushPasser)

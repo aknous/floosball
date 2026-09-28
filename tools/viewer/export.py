@@ -77,9 +77,17 @@ def runPlay(seed):
              'expects': dfn.get('expects'), 'front': dfn.get('front')})
 
 
-def passPlay(seed):
+def passPlay(seed, forced=None):
+    """`forced` names the concept, for a play someone asked to see (`--also pass@RBScreen:3`); the
+    call then draws no randomness, so a forced play is its own seed, not the unforced one's."""
     rng = random.Random(seed)
-    offense, defense, concept, depth, _rushers, _qb = RC.buildPass(rng)
+    call = RC.callPass
+    if forced:
+        RC.callPass = lambda sit, _r: (forced, 'short')
+    try:
+        offense, defense, concept, depth, _rushers, _qb = RC.buildPass(rng)
+    finally:
+        RC.callPass = call
     return I.resolve(offense, defense, concept, depth, rng), {
         'routes': {s: r.get('route') for s, r in concept['receivers'].items()},
         'order': list(concept.get('order') or ()), 'depth': depth,
@@ -303,11 +311,18 @@ def _step(self, *args, **kw):
 FS.FieldState.step = _step
 
 
+def _play(kind, seed):
+    """A run, a pass, or a pass with its concept forced (`pass@Name`)."""
+    if kind == 'run':
+        return runPlay(seed)
+    return passPlay(seed, kind.split('@', 1)[1] if '@' in kind else None)
+
+
 def record(kind, seed):
     tape = Tape()
     _TAPE[0] = tape
     try:
-        result, extra = (runPlay if kind == 'run' else passPlay)(seed)
+        result, extra = _play(kind, seed)
     finally:
         _TAPE[0] = None
     clean = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in result.items()
@@ -349,18 +364,20 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
     have = {(k, sd) for k, _b, sd in picked}
     for kind, seed in also:
         if (kind, seed) not in have:
-            r, _x = (runPlay if kind == 'run' else passPlay)(seed)
+            r, _x = _play(kind, seed)
             picked.append((kind, runBand(r['yards']) if kind == 'run' else passBand(r), seed))
     plays = []
     for kind, band, seed in picked:
         tape, result, extra = record(kind, seed)
         if check:
-            again, _x = (runPlay if kind == 'run' else passPlay)(seed)
+            again, _x = _play(kind, seed)
             same = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in again.items()
                     if k in result}
             assert same == result, (kind, seed, 'replay diverged')
-        plays.append(tape.payload({'kind': kind, 'band': band, 'seed': seed,
-                                   'result': result, **extra}))
+        plays.append(tape.payload({'kind': 'run' if kind == 'run' else 'pass', 'band': band,
+                                   'seed': seed, 'result': result,
+                                   **({'forced': kind.split('@', 1)[1]} if '@' in kind else {}),
+                                   **extra}))
     return {'v': 2, 'step': FS.STEP_SECONDS, 'pool': pool,
             'gaps': [[g, FS.frontGapY(g)] for g in FS.FRONT_GAP_LADDER],
             'counts': [{'kind': k, 'band': b, 'n': n} for (k, b), n in sorted(counts.items())],
@@ -370,9 +387,9 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
 def options(args):
     get = lambda flag, d: int(args[args.index(flag) + 1]) if flag in args else d
     also = []
-    if '--also' in args:                     # --also run:1127,run:1178
+    if '--also' in args:                     # --also run:1127,run:1178,pass@RBScreen:3
         for tok in args[args.index('--also') + 1].split(','):
-            kind, seed = tok.split(':')
+            kind, seed = tok.rsplit(':', 1)
             also.append((kind, int(seed)))
     return dict(pool=get('--pool', 400), per=get('--per', 4), base=get('--seed', 1000),
                 check='--check' in args, also=also)

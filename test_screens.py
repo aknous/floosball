@@ -1,0 +1,109 @@
+"""Two real screens, both caught behind the line (owner, 2026-09-28: *"a lot of the screens dont seem
+like normal screens, they are always in front of the line"*).
+
+The receiver screen: the wide receiver steps back, the ball comes out now, and the tight end on his
+side walls off the man over him. The back screen: the line and the tight end on one side pass-set
+for a count, let the rush go and get out in front, and the ball goes over the rush to the back."""
+import logging
+import unittest
+
+logging.disable(logging.CRITICAL)
+
+import field_state as FS
+import floosball_game as G
+
+
+def _pass(routes, screen):
+    f = FS.FieldState(30.0).align()
+    f.assignObjectives(routes=routes, coverage={'cb1': 'wr1', 'cb2': 'wr2'},
+                       rush=('dl1', 'dl2', 'dl3', 'dl4'), dropDepth=7.0, screen=screen)
+    return f, f.get('qb').playCall.screen
+
+
+class TheReceiverScreen(unittest.TestCase):
+    def setUp(self):
+        self.f, self.call = _pass({'wr1': 'nowScreen', 'wr2': 'go'}, 'wr')
+
+    def testTheTightEndOnHisSideBlocksForHim(self):
+        wr, te = self.f.get('wr1'), self.f.get('te')
+        self.assertEqual(self.call['target'], 'wr1')
+        self.assertGreater(wr.y * te.y, 0.0, 'the fixture has the end on the receiver\'s side')
+        self.assertEqual(self.call['blockers'], ('te',))
+        self.assertIsInstance(te.objective, FS.ScreenBlock)
+        self.assertEqual(self.call['releaseAt'], 0.0)
+
+    def testHisRouteIsCaughtBehindTheLine(self):
+        job = self.f.get('wr1').objective
+        wr = self.f.get('wr1')
+        tx, _ty = job.aim(wr.x, wr.speed, self.f.los, 0.0, y=wr.y)
+        self.assertLess(tx, self.f.los, 'a screen is caught behind the line')
+
+    def testTheEndGoesToTheManOverTheReceiverNotTheOneInFrontOfHim(self):
+        """He walls off the corner, not the end he lined up across from (2026-09-28: he cannot SEE
+        the receiver twelve yards to his side, so the catch is the call's spot, not a read)."""
+        te = self.f.get('te')
+        te.objective.target(te, FS.Picture(self.f, te), lambda s: self.f.get(s).pos)
+        self.assertEqual(te.objective.stalk, 'cb1')
+
+
+class TheBackScreen(unittest.TestCase):
+    def setUp(self):
+        self.f, self.call = _pass({'wr1': 'go', 'wr2': 'go', 'rb': 'rbScreen'}, 'rb')
+
+    def testTheLineAndTheEndOnOneSideAreTheWall(self):
+        side = self.call['side']
+        te = self.f.get('te')
+        self.assertGreater(te.y * side, 0.0, 'the screen goes toward the tight end')
+        line = [s for s in self.call['blockers'] if s in FS.OFFENSE_LINE]
+        self.assertEqual(len(line), 2)
+        for s in line:
+            self.assertGreater(self.f.get(s).y * side, 0.0, f'{s} is on the other side')
+        self.assertIn('te', self.call['blockers'])
+        self.assertGreater(self.call['releaseAt'], 0.0, 'the line sells the pass set first')
+
+    def testTheLineSetsThenLetsItsManGo(self):
+        ol = [self.f.get(s) for s in self.call['blockers'] if s in FS.OFFENSE_LINE]
+        self.assertTrue(all(isinstance(a.objective, FS.PassBlock) for a in ol))
+        while self.f.clock < self.call['releaseAt'] + 0.6:
+            self.f.step()
+        for a in ol:
+            self.assertIsInstance(a.objective, FS.ScreenBlock)
+            self.assertTrue(FS.screenReleased(a))
+            if a.engagedWith is not None:
+                self.assertNotIn(self.f.get(a.engagedWith).slot, ('dl1', 'dl2', 'dl3', 'dl4', 'dl5'),
+                                 f'{a.slot} was paired back onto the rush')
+
+    def testTheFarSideStillProtects(self):
+        far = [s for s in FS.OFFENSE_LINE if s not in self.call['blockers']]
+        while self.f.clock < self.call['releaseAt'] + 0.6:
+            self.f.step()
+        for s in far:
+            self.assertFalse(FS.screenReleased(self.f.get(s)))
+
+    def testTheBackReleasesAfterTheCountToASpotBehindTheLine(self):
+        rb = self.f.get('rb')
+        self.assertIsInstance(rb.objective, FS.ScreenRelease)
+        self.assertFalse(rb.objective.released)
+        while self.f.clock < self.call['releaseAt'] + 1e-6:
+            self.f.step()
+        while not rb.objective.released and self.f.clock < 3.0:
+            self.f.step()
+        self.assertTrue(rb.objective.released)
+        tx, ty = FS.liveObjective(rb).aim(rb.x, rb.speed, self.f.los, self.f.clock, y=rb.y)
+        self.assertLess(tx, self.f.los - 2.0)
+        self.assertGreater(ty * self.call['side'], 0.0)
+
+
+class TheBookCarriesThem(unittest.TestCase):
+    def testScreensAreShortThrowsOnTheirOwnDrop(self):
+        for name in ('Screen', 'Bubble', 'RBScreen'):
+            self.assertIn(name, G.PASS_POOLS_BY_TIER['short'], name)
+            for tier in ('medium', 'long', 'deep'):
+                self.assertNotIn(name, G.PASS_POOLS_BY_TIER[tier], f'{name} in the {tier} pool')
+        self.assertEqual(G.passPlayBook['Screen']['dropback'], G.QbDropback.short)
+        self.assertEqual(G.passPlayBook['RBScreen']['screen'], 'rb')
+        self.assertEqual(G.passPlayBook['RBScreen']['progression'][0], 'rb')
+
+
+if __name__ == '__main__':
+    unittest.main()

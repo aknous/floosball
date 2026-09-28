@@ -359,7 +359,8 @@ class InitiativeResolver(_seam.PlayResolver):
         return {'receivers': recs,
                 'order': order,
                 'patience': len(book.get('progression') or ()) or 3,
-                'checkRelease': checkRelease}
+                'checkRelease': checkRelease,
+                'screen': book.get('screen')}
 
     def _dropbackDepth(self, book):
         """⚠️ `QbDropback` IS AN ENUM OF STEPS, NOT YARDS. Its value is 0/2/4/6 and the

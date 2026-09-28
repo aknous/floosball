@@ -459,7 +459,9 @@ class PlayState:
             expects=defense.get('expects'), front=defense.get('front'),
             formation=concept.get('formation'),
             checkRelease=tuple(s for s in (concept.get('checkRelease') or ())
-                               if s in concept.get('receivers', {})))
+                               if s in concept.get('receivers', {})),
+            # ⚠️ A SCREEN IS NAMED BY THE PLAY (`field_state.screenCall`), 2026-09-28
+            screen=concept.get('screen') if SCREEN_CALLS_ENABLED else None)
 
 
     def _namedCoverage(self, name, rushing, manMap):
@@ -1802,6 +1804,14 @@ def _hasShownRoute(state, concept, readCheckpoint) -> bool:
         return True
     r = chain[min(max(0, readCheckpoint - 1), len(chain) - 1)]
     a = state.field.get(r['slot'])
+    # ⚠️ A SCREEN BACK STILL BLOCKING IS NOT A READ YET (2026-09-28): the play is to let the rush in
+    # and wait for him to get out, and a passer who looked at him in protection threw it into the
+    # scrum before he had left.
+    # ⚠️ AND ONCE HE HAS LEFT, HE IS SHOWN. His spot is the play, so the passer does not wait to see
+    # him get there: he throws a timing ball to meet him as he turns (`_timedCatch`). Waiting for the
+    # break put the ball out at a median 3.5s against a rush already on the passer at 2.1s.
+    if a is not None and isinstance(a.objective, _fs.ScreenRelease):
+        return a.objective.released or a.objective.committed
     job = _fs.liveObjective(a) if a is not None else None
     if not isinstance(job, _fs.RunRoute):
         return True
@@ -2193,6 +2203,7 @@ NAMED_COVERAGES = {
 # not an outcome anybody tuned toward.
 COVERAGE_SHARES = (('cover3', 0.35), ('cover1', 0.24), ('cover4', 0.18), ('cover2', 0.13), ('cover2man', 0.05))
 COVERAGE_CALLS_ENABLED = True
+SCREEN_CALLS_ENABLED = True     # a screen is walled off and caught behind the line (`field_state.screenCall`)
 
 
 def pickCoverage(rng) -> str:

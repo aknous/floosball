@@ -72,9 +72,13 @@ def _playbookConcepts():
         if name.startswith('HailMary'):
             continue
         routes = {s: r for s, r in (book.get('routes') or {}).items() if r and s in SLOTPOS}
-        prog = tuple(s for s in (book.get('progression') or ()) if s in routes)
+        # ⚠️ A BACK WITH A ROUTE OF HIS OWN RUNS IT (the back screen, 2026-09-28) instead of the
+        # check-release every other play gives him.
+        back = (book.get('routes') or {}).get('rb')
+        prog = tuple(s for s in (book.get('progression') or ()) if s in routes or (s == 'rb' and back))
         out[name] = {'r': routes, 'order': prog, 'pat': len(book.get('progression') or ()) or 3,
-                     'depth': depthBySteps.get(getattr(book.get('dropback'), 'value', 2), 5.0)}
+                     'depth': depthBySteps.get(getattr(book.get('dropback'), 'value', 2), 5.0),
+                     'rb': back, 'screen': book.get('screen')}
     return out
 SLOTPOS={'wr1':'WR','wr2':'WR','te':'TE'}
 CONCEPTS=_playbookConcepts()
@@ -338,12 +342,12 @@ def buildPass(rng):
     # no outlet; he blocks first and runs a flat as the checkdown if nobody comes. Drawn after
     # everything above, so every earlier draw lands on the same player it always did.
     checkRelease = ()
-    if CHECK_RELEASE:
+    if CHECK_RELEASE or spec.get('rb'):
         pl = rng.choice(P['RB'])
-        recs['rb'] = {'route': 'checkdown', 'quickness': pl['agility'], 'physicality': pl['power'],
-                      'instinct': pl['instinct'], 'focus': pl['focus'], 'hands': pl['hands'],
-                      'speed': pl['speed']}
-        checkRelease = ('rb',)
+        recs['rb'] = {'route': spec.get('rb') or 'checkdown', 'quickness': pl['agility'],
+                      'physicality': pl['power'], 'instinct': pl['instinct'], 'focus': pl['focus'],
+                      'hands': pl['hands'], 'speed': pl['speed']}
+        checkRelease = () if spec.get('rb') else ('rb',)
     # the defense's own call, drawn last so every earlier draw lands where it always did
     expects = defenseExpects(sit, rng) if (sit is not None and DEFENSE_READS) else None
     return (
@@ -362,7 +366,8 @@ def buildPass(rng):
          # no play caller in this engine to have a tendency, and a flat draw shows every set.
          'formation':form,
          # drawn LAST, so every draw above lands on the same player it always did
-         'situation': sit, 'checkRelease': checkRelease, 'calledTier': calledTier}, spec['depth'], rushers, qb)
+         'situation': sit, 'checkRelease': checkRelease, 'calledTier': calledTier,
+         'screen': spec.get('screen')}, spec['depth'], rushers, qb)
 
 
 def run(n=16000, seed=90210):

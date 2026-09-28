@@ -699,7 +699,9 @@ PASS_CONCEPTS = {
     'Spacing':     {'drop': 'short',  'wr1': 'hitch',        'wr2': 'quickOut',     'te': 'stick',   'rb': None},
     'Stick':       {'drop': 'short',  'wr1': 'stick',        'wr2': 'flat',         'te': 'stick',   'rb': None},
     'DoubleSlant': {'drop': 'medium', 'wr1': 'slant',        'wr2': 'quickOut',     'te': 'slant',   'rb': None},
-    'Screen':      {'drop': 'short',  'wr1': 'screen',       'wr2': 'flat',         'te': None,      'rb': None},
+    # ⚠️ A REAL SCREEN (owner, 2026-09-28): the receiver steps back behind the line and the tight end
+    # blocks for him (`field_state.screenCall`); the far receiver clears his man out.
+    'Screen':      {'drop': 'short',  'wr1': 'nowScreen',    'wr2': 'go',           'te': None,      'rb': None, 'screen': 'wr'},
     'Whip':        {'drop': 'medium', 'wr1': 'whip',         'wr2': 'slant',        'te': None,      'rb': None},
     # ⚠️ THE BOOK HAS TO BE WEIGHTED TOWARD THE QUICK GAME, and a first pass was not.
     # Because the drop must cover the concept's LATEST-BREAKING route, a book full of
@@ -709,7 +711,9 @@ PASS_CONCEPTS = {
     # make that true, and they are added rather than the intermediate concepts being
     # distorted into something they are not.
     'Snag':        {'drop': 'short',  'wr1': 'slant',        'wr2': 'flat',         'te': 'stick',   'rb': None},
-    'Bubble':      {'drop': 'short',  'wr1': 'screen',       'wr2': 'quickOut',     'te': None,      'rb': None},
+    'Bubble':      {'drop': 'short',  'wr1': 'nowScreen',    'wr2': 'quickOut',     'te': None,      'rb': None, 'screen': 'wr'},
+    # the back slips out behind a line that lets the rush through, and the ball goes over it
+    'RBScreen':    {'drop': 'long',   'wr1': 'go',           'wr2': 'go',           'te': None,      'rb': 'rbScreen', 'screen': 'rb'},
     'Hitches':     {'drop': 'medium', 'wr1': 'hitch',        'wr2': 'hitch',        'te': 'quickOut','rb': None},
     'Crossers':    {'drop': 'medium', 'wr1': 'shallowCross', 'wr2': 'drag',         'te': 'flat',    'rb': None},
     # ── intermediate ──
@@ -772,10 +776,14 @@ PASS_PROGRESSIONS = {
     'Spacing':     ('te', 'wr1', 'wr2'),
     'Stick':       ('te', 'wr2', 'wr1'),
     'DoubleSlant': ('wr1', 'te', 'wr2'),
-    'Screen':      ('wr1', 'wr2', None),
+    # ⚠️ A SCREEN IS ONE READ (2026-09-28). The far receivers are clearing their men out, not
+    # running routes to throw to; read as a progression, a dead screen turned into a 30-65 yard
+    # shot thrown six seconds after the snap. A dead screen is thrown away or checked down.
+    'Screen':      ('wr1',),
     'Whip':        ('wr1', 'wr2', None),
     'Snag':        ('te', 'wr1', 'wr2'),
-    'Bubble':      ('wr1', 'wr2', None),
+    'Bubble':      ('wr1', 'wr2', None),     # the quick out is a real second read, not a clear-out
+    'RBScreen':    ('rb',),
     'Hitches':     ('wr1', 'wr2', 'te'),
     'Crossers':    ('wr2', 'wr1', 'te'),
     'Drive':       ('wr1', 'wr2', 'te'),      # the dig, then the shallow underneath
@@ -806,7 +814,7 @@ def _buildPassPlayBook():
             continue
         targets, routes_ = {}, {}
         for slot, route in slots.items():
-            if slot == 'drop':
+            if slot in ('drop', 'screen'):
                 continue
             routes_[slot] = route
             if route is None:
@@ -836,8 +844,16 @@ def _buildPassPlayBook():
         authored = _TIER_TO_DROPBACK[slots.get('drop', 'medium')]
         prog = tuple(x for x in PASS_PROGRESSIONS.get(name, ('wr1', 'wr2', 'te'))
                      if x and routes_.get(x))
-        book[name] = {'dropback': max(authored, required, key=lambda d: d.value),
+        # ⚠️ A SCREEN IS A SHORT THROW WHATEVER ELSE IS RUNNING (2026-09-28). Its receivers clear out
+        # on go routes, which by the rules above would put it in the deep pool on the deepest drop in
+        # the book; the ball is caught behind the line, so it is short, and the drop is the authored
+        # one -- a quick set to throw it now, or a deep one to draw the rush in.
+        screen = slots.get('screen')
+        book[name] = {'dropback': authored if screen else max(authored, required, key=lambda d: d.value),
                       'targets': targets, 'routes': routes_, 'progression': prog}
+        if screen:
+            book[name]['screen'] = screen
+            book[name]['tier'] = 'short'
     return book
 
 
@@ -859,7 +875,7 @@ def _poolsByTier():
         tiers = [t.name for t in entry['targets'].values() if t is not None]
         if not tiers:
             continue
-        deepest = max(tiers, key=lambda x: _TIER_ORDER.index(x) if x in _TIER_ORDER else 0)
+        deepest = entry.get('tier') or max(tiers, key=lambda x: _TIER_ORDER.index(x) if x in _TIER_ORDER else 0)
         if deepest in pools:
             pools[deepest].append(name)
     # ⚠️ Never hand back an empty pool — `choice([])` raises, and a tier can legitimately
