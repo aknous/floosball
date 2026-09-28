@@ -7798,23 +7798,32 @@ STEER_GAP_PULL = 0.55            # how much the called hole pulls, before he has
 FOLLOW_BLOCKERS = True
 
 
-# ⚠️ OFF (2026-09-28): tucked a step behind a convoy man who was himself running AT the defender
-# coming for the ball, the back ran into both -- back-screen gain per completion 1.6 -> 0.8. Real
-# following is holding the wake until the blocker commits, then setting up the cut; this held it
-# into the collision. Trusting the block (`aboutToBeBlocked`) is the half that works.
-FOLLOW_WAKE = False
+# ⚠️ OFF (2026-09-28): following happens as intended (the back in his lead blocker's wake on 43% of
+# the steps before the block, from 21%) and it COSTS yards -- 800 runs, ypc 5.05 -> 4.37 paced and
+# 4.45 unpaced, stuffs 18.0 -> 21.5%; screens unchanged. Following pays only while the block holds, and
+# second-level blocks here break ~0.6s after they form, so a back led by his blocker is led to a man
+# about to come free. Re-measure once blocks hold.
+FOLLOW_WAKE = False            # a carrier follows a lead blocker who has not made his block yet (`followPoint`)
+FOLLOW_PACES = True            # ...and settles behind him rather than running at his own speed
 FOLLOW_WAKE_GAP = 1.5          # how far behind his lead blocker a carrier runs: a step off his heels
 FOLLOW_WAKE_RANGE = 6.0        # a blocker further ahead than this is not leading him yet
 FOLLOW_WAKE_WIDTH = 3.0        # ...nor one this far across
 
 
-def leadWake(field, carrier):
-    """The way to his lead blocker's heels, a unit direction, or None if nobody is leading him.
+def followPoint(field, carrier):
+    """Where he runs while a lead blocker is still clearing the way for him, or None.
 
-    ⚠️ HE PRESSES HIS BLOCKER'S HEELS UNTIL THE BLOCK IS MADE. A lead blocker who has not found his
-    man yet is still clearing the way, and the carrier's lane is the one he is clearing; once the
-    blocker is engaged the carrier comes off his hip on the side away from the man he holds, which
-    the body reflex already does (`_steerAround`). The nearest such blocker in front of him leads.
+    ⚠️ PRESS HIS HEELS, THEN SET UP THE CUT (owner, 2026-09-28: *"ideally also trying to follow the
+    blockers in front of them"*). While the blocker in front of him is still looking for his man, he
+    sits a step off the blocker's heels -- where the blocker WILL be when he next looks -- and paces
+    there (`CarryTheBall.arrive`), rather than running up his back. Once the blocker has picked his man
+    and before he hits him, he moves to the blocker's hip on the side AWAY from that man, so the cut
+    is there the moment the block lands. Once the block is made this returns None and the ordinary
+    steering takes him past it; the body reflex goes round the blocker away from his man
+    (`_steerAround`).
+    ⚠️ THE FIRST VERSION HELD THE HEELS INTO THE COLLISION: a screen's wall runs AT the man coming for
+    the ball, and a back a step behind it ran into both (gain per completion 1.6 -> 0.8). The hand-off
+    at the commit is the whole difference.
     """
     if not (FOLLOW_BLOCKERS and FOLLOW_WAKE):
         return None
@@ -7823,22 +7832,32 @@ def leadWake(field, carrier):
     for m in (real.side(OFFENSE) if hasattr(real, 'side') else ()):
         if m.slot == carrier.slot or m.engagedWith is not None:
             continue
-        if not isinstance(liveObjective(m), LeadBlock):
+        job = liveObjective(m)
+        if not isinstance(job, LeadBlock):
             continue
         b = field.get(m.slot)
         if b is None:
             continue
         ahead = b.x - carrier.x
-        if not (FOLLOW_WAKE_GAP + 0.5 <= ahead <= FOLLOW_WAKE_RANGE) or abs(b.y - carrier.y) > FOLLOW_WAKE_WIDTH:
+        if not (0.5 <= ahead <= FOLLOW_WAKE_RANGE) or abs(b.y - carrier.y) > FOLLOW_WAKE_WIDTH:
             continue
         if best is None or ahead < best[0]:
-            best = (ahead, b)
+            best = (ahead, b, job)
     if best is None:
         return None
-    b = best[1]
-    dx, dy = b.x - FOLLOW_WAKE_GAP - carrier.x, b.y - carrier.y
-    n = _m.hypot(dx, dy)
-    return (dx / n, dy / n) if n > 1e-6 else None
+    _ahead, b, job = best
+    lead = leadSeconds(carrier, field)
+    bx = b.x + getattr(b, 'vxs', 0.0) * lead
+    by = b.y + getattr(b, 'vys', 0.0) * lead
+    man = getattr(job, 'committed', None) or getattr(job, 'stalk', None)
+    d = field.get(man) if man else None
+    if d is not None and getattr(d, 'engagedWith', None) is None:
+        side = 1.0 if by >= d.y else -1.0
+        tx, ty = bx - 0.5, by + side * 2.0 * BODY_RADIUS
+    else:
+        tx, ty = bx - FOLLOW_WAKE_GAP, by
+    # never behind himself: on his blocker's heels already, he waits rather than backs up
+    return (max(tx, carrier.x + 0.1), ty)
 
 
 def aboutToBeBlocked(field, carrier) -> dict:
@@ -7913,11 +7932,6 @@ def steerCarrier(field, carrier, calledGapY=None, prefer=None):
         threats.append((d.x, d.y, _field.yardsPerSecond(sp) * horizon))
 
     cx, cy = carrier.x, carrier.y
-    # ⚠️ HIS BLOCKER'S WAKE IS THE LANE HE HOLDS while it is open (`leadWake`): the same holding rule
-    # that stops him re-weaving, pointed at the man clearing the way instead of at a spot.
-    wake = leadWake(field, carrier)
-    if wake is not None:
-        prefer = wake
     if STEER_BY_CONTACT and cx >= field.los:
         return _steerForGround(field, carrier, horizon, sideLo, sideHi, prefer)
     # ⚠️ WANTING TO CUT BACK IS A DECISION, NOT A FALLBACK. It comes off the carrier's own
@@ -8403,6 +8417,7 @@ class CarryTheBall(Objective):
     turnedUp: bool = False           # the sweep has stopped stretching
     mesh: Optional[Tuple[float, float]] = None   # the called landmark, fixed at the snap
     goingOut: bool = False           # the clock matters and he has turned for the boundary
+    following: bool = False          # he is running behind a lead blocker (`followPoint`)
     # ⚠️ A MAN WHO CAUGHT IT HAS NO CALLED HOLE; HIS LANE IS WHERE HE IS (2026-09-28, Film Room play
     # 1003). Handed the formation's nearest gap, a receiver who caught a screen nineteen yards wide was
     # given `D-left` eleven yards inside him and ran laterally into the defensive end. The gaps span
@@ -8485,7 +8500,9 @@ class CarryTheBall(Objective):
         It is here because it is true, not because it moves a number -- and saying so stops it
         being rediscovered a fourth time.
         """
-        return field.clock < self.meshAt(field)
+        # ⚠️ AND BEHIND A LEAD BLOCKER HE ARRIVES, he does not run through: pacing a step off the
+        # blocker's heels is the point, and running through that spot is running up his back.
+        return field.clock < self.meshAt(field) or (self.following and FOLLOW_PACES)
 
     def meshAt(self, field) -> float:
         """When the exchange can happen: the called moment, or when his quarterback gets there.
@@ -8582,6 +8599,10 @@ class CarryTheBall(Objective):
             # congestion comes out of HIS picture.
             self.gap = chooseLane(field, a, self.gap)
             self.committed = True
+        spot = followPoint(field, a)
+        self.following = spot is not None
+        if spot is not None:
+            return spot
         if not self.committed:
             # ⚠️ HE PRESSES THE CALLED HOLE. Before the read he runs straight through his gap --
             # that is what pressing is, and it is what brings him to the line at speed.
