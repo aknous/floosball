@@ -90,6 +90,30 @@ class TheBackScreen(unittest.TestCase):
                 self.assertNotIn(self.f.get(a.engagedWith).slot, ('dl1', 'dl2', 'dl3', 'dl4', 'dl5'),
                                  f'{a.slot} was paired back onto the rush')
 
+    def testTheConvoyKeepsItsJobAndItsManThroughTheCatch(self):
+        """(owner, 2026-09-28: *"as soon as the RB catches it, the blockers immediately turn around
+        and run towards the RB instead of hunting for defenders to block"*)."""
+        while self.f.clock < self.call['releaseAt'] + 0.6:
+            self.f.step()
+        wall = [self.f.get(s) for s in self.call['blockers']]
+        wall[0].objective.stalk = 'lb'
+        self.f.assignCarryObjectives('rb')
+        for a in wall:
+            self.assertIsInstance(a.objective, FS.ScreenBlock, f'{a.slot} was re-aimed as a fresh lead blocker')
+        self.assertEqual(wall[0].objective.stalk, 'lb', 'the catch made him forget his man')
+
+    def testAConvoyManAheadOfTheBallDoesNotRunBackToIt(self):
+        while self.f.clock < self.call['releaseAt'] + 0.6:
+            self.f.step()
+        rb = self.f.get('rb')
+        rb.x, rb.y = self.f.los - 3.5, self.call['spot'][1]
+        self.f.assignCarryObjectives('rb')
+        a = self.f.get(self.call['blockers'][0])
+        a.x, a.y, a.engagedWith = self.f.los + 1.0, rb.y, None
+        a.objective.stalk = None
+        tx, _ty = a.objective.target(a, FS.Picture(self.f, a), lambda s: self.f.get(s).pos)
+        self.assertGreater(tx, rb.x + 1.0, 'he turned back to the ball instead of blocking in front of it')
+
     def testTheFarSideStillProtects(self):
         far = [s for s in FS.OFFENSE_LINE if s not in self.call['blockers']]
         while self.f.clock < self.call['releaseAt'] + 0.6:

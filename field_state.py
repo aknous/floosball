@@ -9036,6 +9036,7 @@ SCREEN_POST_DEPTH = 1.0           # where a back screen's convoy sets up, yards 
 SCREEN_POST_SPACING = 2.5         # yards between the men in that convoy
 SCREEN_WALL_REACH = 8.0           # a defender this near the catch is coming at it (`ScreenBlock._threat`)
 SCREEN_RELEASE_DEPTH = 1.5        # how far behind the line a screen blocker gets out, clear of the rush
+SCREEN_CLIMB_YARDS = 3.0          # a convoy man with nobody to block keeps this far upfield of himself
 
 
 def screenReleased(a, clock: Optional[float] = None) -> bool:
@@ -9125,7 +9126,9 @@ class ScreenBlock(LeadBlock):
                        if not getattr(d, 'engagedWith', None) and not isJob(d, 'RushPasser')
                        and _field.distance(d.pos, where) <= SCREEN_WALL_REACH),
                       key=lambda d: _field.distance(d.pos, where))
-        return near[min(self.rank, len(near) - 1)].slot if near else None
+        # fewer threats than blockers: the spare man holds his post for the next one through, rather
+        # than doubling a teammate's man (which put two linemen on one backer)
+        return near[self.rank].slot if self.rank < len(near) else None
 
     def target(self, a, field, at):
         # ⚠️ ENGAGED OR NOT, BEFORE THE CATCH HE WALLS HIS MAN OFF FROM THE CATCHER. This held only
@@ -9163,6 +9166,23 @@ class ScreenBlock(LeadBlock):
                     return (d.x, d.y)
                 step = min(n * 0.5, BODY_RADIUS * 1.3)
                 return (d.x + vx / n * step, d.y + vy / n * step)
+        # ⚠️ AFTER THE CATCH THE CONVOY BLOCKS FROM WHERE IT IS (owner, 2026-09-28: *"as soon as the RB
+        # catches it, the blockers immediately turn around and run towards the RB instead of hunting
+        # for defenders to block"*). A wall man with no man yet fell to `LeadBlock`'s lead-the-ball
+        # branch, which aims just ahead of the carrier -- right for a lead blocker who starts beside
+        # the back, and on a screen, where the wall is already five yards in front of the catch, a
+        # run straight back to him. A man in front of the ball takes the nearest free defender in
+        # front of it (not one a teammate has, `assignedMen`) and walls him off; with nobody there
+        # he keeps climbing ahead of the ball.
+        c = field.get(self.catcher) if field.ballCarrier == self.catcher else None
+        if c is not None and not self.stalk and not a.engagedWith and a.x > c.x:
+            taken = assignedMen(field, a)
+            ahead = [d for d in field.side(DEFENSE)
+                     if not getattr(d, 'engagedWith', None) and d.slot not in taken
+                     and d.x >= c.x - 0.5]
+            if not ahead:
+                return (a.x + SCREEN_CLIMB_YARDS, a.y)
+            self.stalk = self.committed = min(ahead, key=lambda d: _field.distance(d.pos, a.pos)).slot
         return LeadBlock.target(self, a, field, at)
 
 
@@ -10659,7 +10679,10 @@ class FieldState:
                     else:
                         a.objective = CarryTheBall(gap=called, meshSeconds=0.0,
                                                    committed=True, tookIt=True)
-                else:
+                elif not isinstance(a.objective, ScreenBlock):
+                    # ⚠️ A SCREEN'S WALL KEEPS ITS JOB, AND ITS MAN, THROUGH THE CATCH (2026-09-28):
+                    # re-aimed here as a fresh lead blocker it forgot whom it was blocking and ran
+                    # back to the ball (`ScreenBlock.target` knows what to do once it is caught)
                     a.objective = LeadBlock(gapY=a.y)
             else:
                 after = LastLine(onRead=True) if slot in DEEP_HELP else PursueBall()
@@ -11984,9 +12007,12 @@ class FieldState:
         # ⚠️ THE SAME RULE AT THE SECOND LEVEL. A back picking up the blitz is protecting the
         # throw; once it is gone he has nothing to protect, and leaving this ungated pinned
         # the linebacker for the whole flight after the front had already been freed.
-        if self.ball is not None:
-            return
+        # ⚠️ EXCEPT A SCREEN'S WALL (2026-09-28): the throw is what it is blocking for, and a backer in
+        # man on the back ran straight through the convoy during the flight and made the tackle.
+        inFlight = self.ball is not None
         for b in list(self.actors.values()):
+            if inFlight and not isinstance(b.objective, ScreenBlock):
+                continue
             # ⚠️ A CLIMBING LINEMAN ENGAGES THE SAME WAY THE LEAD BLOCKER DOES. Only `LeadBlock` could
             # engage an off-ball man, so a zone lineman sent to the second level steered to his
             # linebacker and ran alongside him: measured, the three second-level defenders made
