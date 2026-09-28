@@ -2086,15 +2086,59 @@ def pursuitSpot(a, mark, field=None, horizon=6.0):
     about to be at top speed, and pursuers aimed past him.
     """
     bounds = sidelines(field) if (field is not None and PURSUIT_IN_BOUNDS) else None
+    me = a
     a = judgedSelf(a)
-    p = interceptSpot(a, mark, horizon, bounds)
-    if p is not None:
+    t = interceptWhen(a, mark, horizon, bounds)
+    if t is None:
+        if PURSUIT_CLOSEST_APPROACH or field is None:
+            t = closestApproachWhen(a, mark, horizon, bounds)
+        else:
+            t = leadSeconds(a, field)
+    p = markAt(mark, t, bounds)
+    if SIDELINE_SQUEEZE and field is not None:
+        p = _squeezeToSideline(me, a, mark, field, p, t, horizon)
+    return p
+
+
+def _squeezeToSideline(me, judged, mark, field, p, t, horizon):
+    """The sideline as the twelfth defender: take away the inside and let the boundary do the rest.
+
+    ⚠️ RUNS NEVER WENT OUT OF BOUNDS (owner, 2026-09-27; measured 0.5% against the NFL's 7.9%).
+    Carriers were caught around the numbers -- sweeps turned up a median 14.5 yards from the
+    sideline and drifted 1.3 more -- because every pursuer aimed straight at where he would meet
+    the runner, and the runner treats the boundary as a wall. In football pursuit comes from the
+    inside out: it takes away the cutback, so the runner's only room is the short side, and that
+    ends at the sideline.
+
+    ⚠️ ONLY WHEN THE BOUNDARY CAN FINISH IT. Shading inside everywhere was tried (play 1225) and gave
+    up the straight line in the middle of the field -- 40+ runs 0.9% -> 3.5%. So he shades only if
+    he is inside the runner AND could still catch him if the runner broke for the sideline instead:
+    then taking away the inside costs nothing, because the outside is covered by his own pursuit
+    and the line. And only while the meeting is more than a reaction away -- inside that he could
+    not answer a cut anyway, so he plays the man, or a leverage offset held all the way in would
+    never let him reach the runner.
+    """
+    if t <= float(getattr(me, 'reaction', REACTION_SECONDS)):
         return p
-    if PURSUIT_CLOSEST_APPROACH or field is None:
-        t = closestApproachWhen(a, mark, horizon, bounds)
-    else:
-        t = leadSeconds(a, field)
-    return markAt(mark, t, bounds)
+    lo, hi = sidelines(field)
+    sgn = 1.0 if (hi - mark.y) <= (mark.y - lo) else -1.0
+    if (mark.y - me.y) * sgn <= 0.0:
+        return p                              # he is not inside the runner: he is the contain
+    room = (hi - mark.y) if sgn > 0 else (mark.y - lo)
+    speed = max(1.0, _m.hypot(getattr(mark, 'vxs', 0.0), getattr(mark, 'vys', 0.0)))
+    fwd = max(1.0, room)
+    n = _m.hypot(fwd, room) or 1.0
+    import types as _types
+    bolt = _types.SimpleNamespace(x=mark.x, y=mark.y, pos=(mark.x, mark.y), slot=getattr(mark, 'slot', ''),
+                                  vxs=speed * fwd / n, vys=sgn * speed * room / n)
+    toGoal = max(0.1, (GOAL_LINE - mark.x) / speed + room / speed)
+    if interceptWhen(judged, bolt, min(horizon, toGoal), (lo, hi)) is None:
+        return p                              # a bounce outside would beat him: play him straight
+    # ⚠️ THE INSIDE SHOULDER, NOT A LANE INSIDE HIM. Leverage is which shoulder the runner lands on,
+    # and it has to keep him in reach: shaded by the 2.6-yard leverage angle, a pursuer met a runner
+    # who simply kept going straight a stride to the side of him, and runs went 3.74 -> 6.71 ypc.
+    # One body radius puts the runner on his outside shoulder and still in his arms.
+    return (p[0], p[1] - sgn * BODY_RADIUS)
 
 
 def blockSpot(a, d, at, shade: float = 0.0):
@@ -3454,6 +3498,12 @@ QB_LOOKOFF_MAX = 0.5             # the most skilled passer looks off on this sha
 # capped at 20 yards, and 17 plays became 40+ against 9 that stopped being -- a handful of long runs
 # decided in the tackle contest with the safety within a yard of the back either way. 1225 is a
 # 12-yard tackle by the safety who used to be beaten.
+# ⚠️ OFF, MEASURED (2026-09-27, 1,000 paired runs): at the 2.6-yard leverage angle 3.74 -> 6.71 ypc
+# (a runner going straight met a pursuer a stride to his side); at the inside shoulder 3.74 -> 3.90
+# ypc and out of bounds 0.3% -> 0.4%, i.e. nothing. Runs are caught 10-15 yards from the boundary,
+# so there is no sideline near enough for leverage to use -- what keeps runs off the sideline is
+# upstream of the pursuit (see the note on `_squeezeToSideline`).
+SIDELINE_SQUEEZE = False         # a pursuer inside the runner takes away the cutback when the boundary can finish it
 CLOCK_OUT_ENABLED = True         # a carrier gets out of bounds when the game wants the clock stopped (`clockOutAim`)
 LAST_LINE_PACED = True           # the last man mirrors the ball at the pace it sets, not at a sprint
 LAST_LINE_PACE_WHILE_HELPED = True   # ...and only while the back still has help in front of him to beat
