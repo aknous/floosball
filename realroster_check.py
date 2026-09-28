@@ -33,7 +33,12 @@ def compress(v):
     """The engine plays at compressed attributes, not profile ones."""
     return LEAGUE_COMPRESSION_MEAN + (v - LEAGUE_COMPRESSION_MEAN) * LEAGUE_COMPRESSION_FACTOR
 
-c=sqlite3.connect('/Users/andrew/Projects/floosball/data/floosball.db')
+# ⚠️ THIS CHECKOUT'S OWN DATABASE, NOT THE MAIN ONE (2026-09-28). The engine work lives in its own
+# worktree (floosball-engine) so the main checkout is free for bug fixes and weekly updates, and an
+# absolute path here meant running the league there silently changed the players every harness here
+# measures.
+import os as _os
+c=sqlite3.connect(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'data', 'floosball.db'))
 c.row_factory=sqlite3.Row
 raw=[dict(r) for r in c.execute("""select p.position, p.team_id, a.* from players p
   join player_attributes a on a.player_id=p.id where p.service_time!='Retired'""")]
