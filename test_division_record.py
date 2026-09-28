@@ -11,7 +11,8 @@ the 28 games are intra-league.
 Run: .venv/bin/python test_division_record.py   (exits non-zero on any failure)
 """
 import sys
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.CRITICAL)
 from seeding import orderTeams, _divisionWinPerc, _leagueWinPerc, _sharedDivision
 
@@ -94,7 +95,7 @@ expect("equal division records fall through to score differential",
 
 # ── recorded only for genuine division games ────────────────────────────────
 # Read as text rather than importing — floosball_game has a circular import with managers.
-src = open('/Users/andrew/Projects/floosball/floosball_game.py').read()
+src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'floosball_game.py')).read()
 expect("a game counts as divisional only when both clubs share a stamped division",
        "isDivisionGame = bool(hDiv) and hDiv == aDiv" in src)
 # None == None must not read as a match, or every game in a flat league counts.
@@ -109,7 +110,7 @@ expect("league identity is read as a string, not an object",
 expect("a division game always counts as a league game too",
        "isLeagueGame = isDivisionGame or" in src)
 
-sm = open('/Users/andrew/Projects/floosball/managers/seasonManager.py').read()
+sm = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'managers/seasonManager.py')).read()
 expect("the crash-recovery path records division record too",
        "_w['divWins'] = _w.get('divWins', 0) + 1" in sm)
 expect("...and league record", "_w['lgWins'] = _w.get('lgWins', 0) + 1" in sm)

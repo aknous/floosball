@@ -14,7 +14,8 @@ recovery honest: it uses the SCHEDULE, and it returns nothing rather than a gues
 Run: .venv/bin/python test_season_finish.py   (exits non-zero on any failure)
 """
 import sys
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.CRITICAL)
 
 fails = []

@@ -16,7 +16,8 @@ The error scales with the rung: invisible on a 2-pt from the 2, obvious on the
 Run: .venv/bin/python test_conversion_yardline.py
 """
 import sys, types
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 _stub = types.ModuleType('floosball_game'); _stub.Game = type('G', (), {})
 sys.modules['floosball_game'] = _stub
 import managers.timingManager  # noqa: F401

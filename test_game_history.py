@@ -16,7 +16,8 @@ Three things this locks down, each of which was broken or absent:
 Run: .venv/bin/python test_game_history.py   (exits non-zero on any failure)
 """
 import sys
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.CRITICAL)
 
 import playoff_history

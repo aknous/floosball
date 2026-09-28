@@ -13,7 +13,8 @@ while the team BEHIND in the frame still gets the two-minute-drill treatment.
 Run: .venv/bin/python test_frames_kneel.py
 """
 import sys, types
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 _stub = types.ModuleType('floosball_game'); _stub.Game = type('G', (), {})
 sys.modules['floosball_game'] = _stub
 import managers.timingManager  # noqa: F401

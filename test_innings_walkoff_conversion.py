@@ -18,7 +18,8 @@ clearing a make-odds floor, which is where the 4 came from.
 Run: .venv/bin/python test_innings_walkoff_conversion.py
 """
 import sys, types
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 _stub = types.ModuleType('floosball_game'); _stub.Game = type('G', (), {})
 sys.modules['floosball_game'] = _stub
 import managers.timingManager  # noqa: F401

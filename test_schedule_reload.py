@@ -14,7 +14,8 @@ so nothing in the DB would ever have shown it.
 Run: .venv/bin/python test_schedule_reload.py   (exits non-zero on any failure)
 """
 import sys
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.CRITICAL)
 
 fails = []
@@ -52,7 +53,7 @@ expect("every team is emptied, not just the ones in the new slate",
        all(t.schedule == [] for t in teams))
 
 print("\nThe reset is in the reload path, above the appends")
-source = open('/Users/andrew/Projects/floosball/managers/seasonManager.py').read()
+source = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'managers/seasonManager.py')).read()
 start = source.index('def _loadScheduleFromDatabase')
 end = source.index('def _recalculateScheduleTimes')
 body = source[start:end]

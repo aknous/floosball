@@ -24,7 +24,8 @@ against `ballSkills`).
 Run: .venv/bin/python test_catch_physics.py
 """
 import sys
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import field_state as FS
 
 fails = []

@@ -12,7 +12,8 @@ keys, so adding a format can't leave the ballot behind.
 Run: .venv/bin/python test_rule_vote_options.py   (exits non-zero on any failure)
 """
 import sys, types, random
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.CRITICAL)
 if 'floosball_game' not in sys.modules:
     _stub = types.ModuleType('floosball_game'); _stub.Game = type('G', (), {})

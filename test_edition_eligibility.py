@@ -28,7 +28,7 @@ diamond TE bucket.
 Run: DATABASE_DIR=/tmp/floo_elig .venv/bin/python test_edition_eligibility.py
 """
 import sys, os, shutil
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ['DATABASE_DIR'] = '/tmp/floo_elig'
 import logging; logging.disable(logging.CRITICAL)
 

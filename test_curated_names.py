@@ -14,7 +14,8 @@ worse than no fix, because it looks like one. Hence a DB table on the volume.
 Run: .venv/bin/python test_curated_names.py   (exits non-zero on any failure)
 """
 import sys, types, inspect, re
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.CRITICAL)
 if 'floosball_game' not in sys.modules:
     _s = types.ModuleType('floosball_game'); _s.Game = type('G', (), {})

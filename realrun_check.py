@@ -28,7 +28,8 @@ attack -- the front aligns as a flat wall at x=+1.0 and everyone crosses it at t
 moment.
 """
 import sys, random, statistics as st, collections
-sys.path.insert(0,'/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 import realroster_check as RR, initiative as I, field_state as FS
 P = RR.P
 

@@ -19,7 +19,8 @@ the authored order one read per beat. Only the SOURCE of the answer changed.
 Run: .venv/bin/python test_qb_read.py
 """
 import sys, random
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import inspect
 import initiative as I
 

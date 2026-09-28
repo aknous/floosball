@@ -11,7 +11,8 @@ innings → Q5/OT) so pressure ramps like a real 4th-quarter push. Standard is t
 Run: .venv/bin/python test_innings_pressure.py
 """
 import sys
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.CRITICAL)
 from types import SimpleNamespace
 from game_formats import GameFormat, InningsFormat

@@ -16,7 +16,7 @@ so a prismatic effect at base scale nearly doubles).
 Run: DATABASE_DIR=/tmp/floo_synth .venv/bin/python test_synthetic_cards.py
 """
 import sys, os, shutil
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ['DATABASE_DIR'] = '/tmp/floo_synth'
 import logging; logging.disable(logging.CRITICAL)
 

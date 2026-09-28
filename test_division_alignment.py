@@ -21,7 +21,8 @@ Two independent fixes, and this pins both:
 Run: .venv/bin/python test_division_alignment.py   (exits non-zero on any failure)
 """
 import sys
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.CRITICAL)
 import json
 
@@ -116,7 +117,7 @@ expect("an absent config map keeps the positional split working",
        and len(divisionsOf(plain)) == len(NAMES['A']) + len(NAMES['B']))
 
 # ── the source of the corruption is gone ──────────────────────────────────
-sm = open('/Users/andrew/Projects/floosball/managers/seasonManager.py').read()
+sm = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'managers/seasonManager.py')).read()
 # ⚠️ CODE ONLY — the fix's own comment quotes the offending line to explain it, so a
 # blanket substring search matches the explanation and reports the bug as still present.
 code = [ln for ln in sm.splitlines() if not ln.lstrip().startswith('#')]
@@ -132,7 +133,7 @@ expect("it uses a local instead", "seeded = self._seedTeams(league.teamList)" in
 # divisionDistribution and forces the positional fallback — measured on a fresh league
 # it moved 16 teams at season 2 and re-formed every division. `_applyPersistedAlignment`
 # deliberately stays, so a database that already realigned keeps the leagues it has.
-lm = open('/Users/andrew/Projects/floosball/managers/leagueManager.py').read()
+lm = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'managers/leagueManager.py')).read()
 expect("realignByRecentPerformance is gone", "def realignByRecentPerformance" not in lm)
 expect("and nothing calls it",
        "realignByRecentPerformance(" not in lm and "realignByRecentPerformance(" not in sm)
@@ -141,7 +142,7 @@ expect("but the persisted alignment still applies, so live leagues are untouched
        "_applyPersistedAlignment" in lm)
 
 # ── config carries the map, and it is complete ────────────────────────────
-cfg = json.load(open('/Users/andrew/Projects/floosball/config.json'))
+cfg = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json')))
 dist = cfg.get('divisionDistribution') or {}
 divs = cfg.get('divisions') or {}
 allNamed = [n for names in divs.values() for n in names]

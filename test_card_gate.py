@@ -13,7 +13,8 @@ One stat (FP), one threshold per position. Only the no-effect floor card is unga
 Run: .venv/bin/python test_card_gate.py
 """
 import sys
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.CRITICAL)
 from managers.cardEffects import (buildGateSpec, gateRatio, _applyGateRatio,
                                    EffectResult, buildEffectConfig)

@@ -10,7 +10,8 @@ that the seeded roll actually respects the odds, and the projection expected-val
 Run: .venv/bin/python test_chance_mechanics.py
 """
 import sys, logging
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 logging.disable(logging.CRITICAL)
 from managers.cardEffects import buildEffectConfig, computeEffect
 from managers.cardEffectCalculator import CardCalcContext

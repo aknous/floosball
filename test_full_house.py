@@ -9,7 +9,8 @@ gates are resolved first (calculator snapshots ctx._firstPassGatedCount / _first
 Run: .venv/bin/python test_full_house.py
 """
 import sys
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.CRITICAL)
 from types import SimpleNamespace
 from managers.cardEffects import buildEffectConfig, _FULL_HOUSE_MIN_CARDS

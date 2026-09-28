@@ -21,7 +21,8 @@ the only thing that would have caught it early, which is what this is.
 Run: .venv/bin/python test_showcase_legacy_awards.py   (exits non-zero on any failure)
 """
 import sys
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.CRITICAL)
 
 fails = []
@@ -70,7 +71,7 @@ for junk in (None, {}, {'season': 12}, 'twelve', [], {'Season': None}):
 # the EXPLANATION and reports the bug as still live. Parsing asks the real question: does
 # the function body still compare an award entry to the rookie season directly?
 import ast
-src = open('/Users/andrew/Projects/floosball/managers/showcaseManager.py').read()
+src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'managers/showcaseManager.py')).read()
 tree = ast.parse(src)
 fn = next(n for n in ast.walk(tree)
           if isinstance(n, ast.FunctionDef) and n.name == 'buildLegacyLookup')

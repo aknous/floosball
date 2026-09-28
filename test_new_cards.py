@@ -7,7 +7,8 @@ populated CardCalcContext, exactly as the calculator reads them.
 Run: .venv/bin/python test_new_cards.py
 """
 import sys, logging
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 logging.disable(logging.CRITICAL)
 from types import SimpleNamespace as NS
 from managers.cardEffects import buildEffectConfig

@@ -10,7 +10,8 @@ season socket and the server keeps a viewer set per game. Counted by USER, so:
 Run: .venv/bin/python test_viewer_count.py
 """
 import sys
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.CRITICAL)
 from api.websocket_manager import ConnectionManager
 

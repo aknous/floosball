@@ -9,7 +9,8 @@ remain, firming as the innings run out) via adjustWinProbability.
 Run: .venv/bin/python test_innings_wp.py   (exits non-zero on any failure)
 """
 import sys
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.CRITICAL)
 from types import SimpleNamespace as NS
 from game_formats import InningsFormat

@@ -15,7 +15,8 @@ every rejection path returns before the session opens.
 Run: .venv/bin/python test_admin_grant_position.py   (exits non-zero on any failure)
 """
 import sys, types
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.CRITICAL)
 if 'floosball_game' not in sys.modules:
     _s = types.ModuleType('floosball_game'); _s.Game = type('G', (), {})

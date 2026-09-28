@@ -14,7 +14,8 @@ while building it:
 Run: .venv/bin/python test_front_page_news.py   (exits non-zero on any failure)
 """
 import sys
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.CRITICAL)
 import json
 from datetime import datetime, timedelta

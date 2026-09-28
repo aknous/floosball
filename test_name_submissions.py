@@ -11,7 +11,8 @@ Uses the dev DB but confines itself to 'ZZTest%' rows and cleans up after itself
 Run: .venv/bin/python test_name_submissions.py   (exits non-zero on any failure)
 """
 import sys, types
-sys.path.insert(0,'/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.CRITICAL)
 if 'floosball_game' not in sys.modules:
     _s=types.ModuleType('floosball_game'); _s.Game=type('G',(),{})

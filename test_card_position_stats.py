@@ -8,7 +8,8 @@ edit can't break it. (Gates are now FP-based, so gate stats no longer vary by po
 Run: .venv/bin/python test_card_position_stats.py
 """
 import sys
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.CRITICAL)
 import random
 from managers.cardEffects import (buildEffectConfig, POSITION_EXCLUSIVE_POOLS,

@@ -16,7 +16,8 @@ innings walk-offs and target's first-to-X come along for free.
 Run: .venv/bin/python test_walkoff_no_conversion.py
 """
 import sys, types
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 _stub = types.ModuleType('floosball_game'); _stub.Game = type('G', (), {})
 sys.modules['floosball_game'] = _stub
 import managers.timingManager  # noqa: F401

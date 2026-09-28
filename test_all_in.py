@@ -8,7 +8,8 @@ every FP past the line (capped). A monster individual game pays big.
 Run: .venv/bin/python test_all_in.py
 """
 import sys
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.CRITICAL)
 from managers.cardEffects import computeEffect, buildEffectConfig, _ALL_IN_STUD_LINE
 from managers.cardEffectCalculator import CardCalcContext

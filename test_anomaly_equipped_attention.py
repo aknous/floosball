@@ -17,7 +17,8 @@ now accrues ATTENTION_PER_CARD_EQUIPPED, and sustained equipping reaches the awa
 Run: .venv/bin/python test_anomaly_equipped_attention.py
 """
 import sys
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.CRITICAL)
 import sqlalchemy
 from sqlalchemy.orm import sessionmaker

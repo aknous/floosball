@@ -24,7 +24,8 @@ not 55-99 attributes -- the model was being fed both as if they were. `accuracy`
 Defensive attributes are DERIVED (floosball_player.py:1167+), not stored.
 """
 import sqlite3, statistics as st, random, collections, sys
-sys.path.insert(0,'/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 import initiative, coverage as cov, field_state as FS
 from constants import LEAGUE_COMPRESSION_MEAN, LEAGUE_COMPRESSION_FACTOR
 

@@ -11,7 +11,8 @@ as winning and kneeled out the clock late — kneeling the match away.
 Run: .venv/bin/python test_frames_clock.py   (exits non-zero on any failure)
 """
 import sys
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.CRITICAL)
 import managers  # resolve circular import
 import floosball_game as fg

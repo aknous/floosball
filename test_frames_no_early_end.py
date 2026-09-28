@@ -18,7 +18,8 @@ match was genuinely clinched at that point (a leader too far ahead to be caught 
 Run: .venv/bin/python test_frames_no_early_end.py   (exits non-zero on any failure)
 """
 import sys, types, asyncio, random
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.CRITICAL)
 if 'floosball_game' not in sys.modules:
     _stub = types.ModuleType('floosball_game'); _stub.Game = type('G', (), {})

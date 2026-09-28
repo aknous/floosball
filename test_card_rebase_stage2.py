@@ -7,7 +7,8 @@ its player). Over/under-performance effects were deliberately NOT re-based.
 Run: .venv/bin/python test_card_rebase_stage2.py
 """
 import sys
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.CRITICAL)
 from managers.cardEffects import computeEffect, buildEffectConfig, buildGateSpec
 from managers.cardEffectCalculator import CardCalcContext

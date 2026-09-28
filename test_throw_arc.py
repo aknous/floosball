@@ -18,7 +18,8 @@ line before he throws over anybody else's, which is why a short throw is not a f
 Run: .venv/bin/python test_throw_arc.py
 """
 import sys, math
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import field_state as FS
 
 fails = []

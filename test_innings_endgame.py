@@ -13,7 +13,8 @@ Runs the REAL 4th-down caller over constructed innings situations.
 Run: .venv/bin/python test_innings_endgame.py   (exits non-zero on any failure)
 """
 import sys, types
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 _stub = types.ModuleType('floosball_game'); _stub.Game = type('G', (), {})
 sys.modules['floosball_game'] = _stub
 import managers.timingManager  # noqa: F401

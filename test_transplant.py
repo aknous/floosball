@@ -4,7 +4,7 @@ Same edition + position; target keeps identity + tier, donor consumed, Floobits 
 Run: DATABASE_DIR=/tmp/floo_transplant .venv/bin/python test_transplant.py
 """
 import sys, os, shutil
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ['DATABASE_DIR'] = '/tmp/floo_transplant'
 import logging; logging.disable(logging.CRITICAL)
 

@@ -7,7 +7,8 @@ displayed like the honours it sits alongside.
 Run: .venv/bin/python test_division_titles.py   (exits non-zero on any failure)
 """
 import sys
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.CRITICAL)
 
 fails = []
@@ -16,14 +17,14 @@ def expect(d, c):
     if not c: fails.append(d)
 
 
-sm = open('/Users/andrew/Projects/floosball/managers/seasonManager.py').read()
-tm = open('/Users/andrew/Projects/floosball/managers/teamManager.py').read()
-md = open('/Users/andrew/Projects/floosball/database/models.py').read()
-cn = open('/Users/andrew/Projects/floosball/database/connection.py').read()
-api = open('/Users/andrew/Projects/floosball/api/main.py').read()
+sm = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'managers/seasonManager.py')).read()
+tm = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'managers/teamManager.py')).read()
+md = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'database/models.py')).read()
+cn = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'database/connection.py')).read()
+api = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'api/main.py')).read()
 
 # Read as text — floosball_team has a circular import with floosball_player.
-tsrc = open('/Users/andrew/Projects/floosball/floosball_team.py').read()
+tsrc = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'floosball_team.py')).read()
 
 # ── recorded on the club, in the same shape as the other honours ───────────
 expect("clubs carry a divisionTitles list", "self.divisionTitles = []" in tsrc)

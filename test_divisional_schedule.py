@@ -13,7 +13,8 @@ games, in the shipped 8-club format too.
 Run: .venv/bin/python test_divisional_schedule.py   (exits non-zero on any failure)
 """
 import sys, collections
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.CRITICAL)
 import managers
 from managers.seasonManager import SeasonManager

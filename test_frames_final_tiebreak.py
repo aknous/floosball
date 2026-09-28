@@ -15,7 +15,8 @@ Non-final frames and frames-that-still-decide are unchanged (win the mini-game).
 Run: .venv/bin/python test_frames_final_tiebreak.py   (exits non-zero on any failure)
 """
 import sys
-sys.path.insert(0, '/Users/andrew/Projects/floosball')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logging; logging.disable(logging.CRITICAL)
 import managers  # resolve circular import
 from scenario import Scenario, PlayType
