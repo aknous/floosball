@@ -5858,3 +5858,11 @@ PUNT_FAIRCATCH_SIGHT_K = 0.45
 EP_IMMINENCE_MIN_FIELD_POS = 60          # opponent's 40 — the same line EP calls FG range
 EP_IMMINENCE_POSITIONS = [60, 75, 90, 100]
 EP_IMMINENCE_WEIGHTS = [0.45, 0.70, 0.85, 0.90]
+
+
+# ⚠️ SCREENS ARE CALLED FOR A REASON (owner, 2026-09-28). A screen concept is drawn at this share of an
+# ordinary concept's weight (`Game._selectPassPlay`) and rises by `SCREEN_BIAS_GAIN` times the coach's
+# lean (`OffensiveGameplan.screenBias` / `.rbScreenBias`, 0-1). A dial, not a fit: set so a screen is a
+# change-up in a game going normally and becomes a staple in one where the coach is leaning on it.
+SCREEN_BASE_SHARE = 0.25
+SCREEN_BIAS_GAIN = 7.0

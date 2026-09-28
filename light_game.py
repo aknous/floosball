@@ -117,6 +117,10 @@ class PhysicalResolver(_seam.PlayResolver):
         target = r.get('target')
         play.receiver = off.get(target) if target else None
         play.selectedTarget = play.receiver
+        # what the passer faced, for the coach's re-plan (`Play._tallyPassFacing`): a fifth rusher
+        # the protection did not account for is a blitz, and a throw under pressure is pressure
+        play.blitzKind = 'lb' if any(d.get('blocker', 0) is None for d in defense.get('rushers', ())) else None
+        play.passerPressured = bool(r.get('pressured'))
         play.isPassCompletion = play.isInterception = play.isSack = False
         play.passIsDropped = play.isFumble = play.isFumbleLost = False
         play.isInBounds = True

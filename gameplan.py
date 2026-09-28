@@ -43,6 +43,15 @@ class BlitzPackage(Enum):
 # Offensive Gameplan
 # ---------------------------------------------------------------------------
 
+# What a screen is measured against. `SCREEN_BLITZ_NORM` is `DefensiveGameplan.blitzFrequency`'s base
+# rate: a defense blitzing more than its norm is a defense a back screen is for. `SCREEN_PRESSURE_NORM`
+# is the share of dropbacks that end in a sack, a scramble or a throw under pressure in a normal game.
+SCREEN_TROUBLE_GAIN = 2.0     # a passing game half as good as average -> full screen lean at best mind
+SCREEN_MIN_DROPBACKS = 6      # fewer and the pressure read is noise
+SCREEN_BLITZ_NORM = 0.25
+SCREEN_PRESSURE_NORM = 0.20
+
+
 class OffensiveGameplan:
     def __init__(self):
         self.runPassRatio: float = 0.5            # 0=all pass, 1=all run
@@ -53,6 +62,13 @@ class OffensiveGameplan:
         # coach senses the offense is stalling). +1 = full quick/short game to
         # move the chains; 0 = neutral. Consumed by Game._applyGameplanMods.
         self.passDepthBias: float = 0.0
+        # ⚠️ SCREENS ARE AN ANSWER, SO THEY ARE CALLED FOR A REASON (owner, 2026-09-28: *"they're easy
+        # completions for the QB. its something coaches should call if they're having trouble with the
+        # passing game. and RB screens, if the defense is blitzing or theyre getting pressure often"*).
+        # 0 = the base rate, 1 = the coach leaning on them. Set by adjustOffensiveGameplan, read by
+        # Game._selectPassPlay.
+        self.screenBias: float = 0.0              # receiver screens: the passing game is struggling
+        self.rbScreenBias: float = 0.0            # back screens: the defense is getting after the passer
         self.aggressiveness: float = 0.5          # affects 4th-down go-for-it thresholds
 
 
@@ -495,6 +511,24 @@ def adjustOffensiveGameplan(plan: OffensiveGameplan, coach, offStats: dict, conf
     # Ease toward the target rather than snapping, so a single fluky window doesn't
     # over-commit and a recovering offense unwinds the quick game smoothly.
     plan.passDepthBias = float(np.clip(plan.passDepthBias + (target - plan.passDepthBias) * 0.6, 0.0, 1.0))
+
+    # ⚠️ SCREENS ANSWER TWO DIFFERENT PROBLEMS (owner, 2026-09-28). A receiver screen is an easy
+    # completion, so it is what a coach reaches for when the passing game is struggling; a back screen
+    # lets the rush in and throws over it, so it is the answer to a defense that is blitzing or
+    # getting to the passer. Knowing the answer is the offensive mind, the same gate as the quick
+    # game above; how firmly a thin sample is believed is `confidence`. Both ease toward their target
+    # rather than snapping, so a recovering offense unwinds them.
+    screenTarget = min(1.0, offMindFactor * max(0.0, -passSignal) * confidence * SCREEN_TROUBLE_GAIN)
+    plan.screenBias = float(np.clip(plan.screenBias + (screenTarget - plan.screenBias) * 0.6, 0.0, 1.0))
+    dropbacks = offStats.get('dropbacks', 0)
+    rbTarget = 0.0
+    if dropbacks >= SCREEN_MIN_DROPBACKS:
+        blitzRate = offStats.get('blitzesFaced', 0) / dropbacks
+        pressureRate = offStats.get('pressures', 0) / dropbacks
+        heat = max((blitzRate - SCREEN_BLITZ_NORM) / SCREEN_BLITZ_NORM,
+                   (pressureRate - SCREEN_PRESSURE_NORM) / SCREEN_PRESSURE_NORM)
+        rbTarget = min(1.0, offMindFactor * max(0.0, heat) * confidence)
+    plan.rbScreenBias = float(np.clip(plan.rbScreenBias + (rbTarget - plan.rbScreenBias) * 0.6, 0.0, 1.0))
 
 
 def adjustDefensiveGameplan(plan: DefensiveGameplan, coach, oppOffStats: dict, confidence: float = 1.0,

@@ -1090,6 +1090,9 @@ class Game:
         self.homeHalfPassYards = 0
         self.homeHalfWr1Yards = 0
         self.homeHalfWr2Yards = 0
+        # what the passer has been facing (`Play._tallyPassFacing`): the back-screen read
+        self.homeHalfDropbacks = self.homeHalfPressures = self.homeHalfBlitzesFaced = 0
+        self.awayHalfDropbacks = self.awayHalfPressures = self.awayHalfBlitzesFaced = 0
         self.awayHalfRunPlays = 0
         self.awayHalfRunYards = 0
         self.awayHalfPassAttempts = 0
@@ -4851,11 +4854,21 @@ class Game:
         except Exception:
             _tendency = None
 
+        # ⚠️ A SCREEN IS CALLED FOR A REASON (owner, 2026-09-28): a receiver screen when the passing game
+        # is struggling, a back screen when the defense is getting after the passer (`OffensiveGameplan`
+        # .screenBias / .rbScreenBias). Otherwise it is a change-up at `SCREEN_BASE_SHARE` of a normal
+        # concept -- in the pool on equal terms, three screens made 27% of every pass call.
+        from constants import SCREEN_BASE_SHARE, SCREEN_BIAS_GAIN
+        _plan = self.homeOffGameplan if self.offensiveTeam is self.homeTeam else self.awayOffGameplan
+        _lean = {'wr': getattr(_plan, 'screenBias', 0.0), 'rb': getattr(_plan, 'rbScreenBias', 0.0)}
         weights = []
         for playKey in pool:
             entry = passPlayBook[playKey]
             targets = entry['targets']
             weight = 1.0
+            if entry.get('screen'):
+                weights.append(SCREEN_BASE_SHARE * (1.0 + SCREEN_BIAS_GAIN * _lean.get(entry['screen'], 0.0)))
+                continue
             for pos, passType in targets.items():
                 if pos in ('wr1', 'wr2', 'te') and passType is not None and pos in receiverRatings:
                     matchup = receiverRatings[pos] - defCoverage
@@ -9851,11 +9864,15 @@ class Game:
                             'runPlays': self.homeHalfRunPlays, 'runYards': self.homeHalfRunYards,
                             'passAttempts': self.homeHalfPassAttempts, 'passYards': self.homeHalfPassYards,
                             'wr1Yards': self.homeHalfWr1Yards, 'wr2Yards': self.homeHalfWr2Yards,
+                            'dropbacks': getattr(self, 'homeHalfDropbacks', 0), 'pressures': getattr(self, 'homeHalfPressures', 0),
+                            'blitzesFaced': getattr(self, 'homeHalfBlitzesFaced', 0),
                         }
                         awayOffStats = {
                             'runPlays': self.awayHalfRunPlays, 'runYards': self.awayHalfRunYards,
                             'passAttempts': self.awayHalfPassAttempts, 'passYards': self.awayHalfPassYards,
                             'wr1Yards': self.awayHalfWr1Yards, 'wr2Yards': self.awayHalfWr2Yards,
+                            'dropbacks': getattr(self, 'awayHalfDropbacks', 0), 'pressures': getattr(self, 'awayHalfPressures', 0),
+                            'blitzesFaced': getattr(self, 'awayHalfBlitzesFaced', 0),
                         }
                         homeCoach = getattr(self.homeTeam, 'coach', None)
                         awayCoach = getattr(self.awayTeam, 'coach', None)
@@ -15409,11 +15426,15 @@ class Game:
             'runPlays': self.homeHalfRunPlays, 'runYards': self.homeHalfRunYards,
             'passAttempts': self.homeHalfPassAttempts, 'passYards': self.homeHalfPassYards,
             'wr1Yards': self.homeHalfWr1Yards, 'wr2Yards': self.homeHalfWr2Yards,
+            'dropbacks': getattr(self, 'homeHalfDropbacks', 0), 'pressures': getattr(self, 'homeHalfPressures', 0),
+            'blitzesFaced': getattr(self, 'homeHalfBlitzesFaced', 0),
         }
         awayOffStats = {
             'runPlays': self.awayHalfRunPlays, 'runYards': self.awayHalfRunYards,
             'passAttempts': self.awayHalfPassAttempts, 'passYards': self.awayHalfPassYards,
             'wr1Yards': self.awayHalfWr1Yards, 'wr2Yards': self.awayHalfWr2Yards,
+            'dropbacks': getattr(self, 'awayHalfDropbacks', 0), 'pressures': getattr(self, 'awayHalfPressures', 0),
+            'blitzesFaced': getattr(self, 'awayHalfBlitzesFaced', 0),
         }
 
         def _confidence(plays):
@@ -17057,7 +17078,34 @@ class Play():
     # merely claimed: with the legacy resolver selected the RNG stream is byte-identical,
     # so any divergence in a paired run is a real difference and not the seam.
     def passPlay(self, playKey):
-        return _play_resolver.dispatch(self, 'passPlay', playKey)
+        result = _play_resolver.dispatch(self, 'passPlay', playKey)
+        self._tallyPassFacing()
+        return result
+
+    def _tallyPassFacing(self):
+        """First-half counts the coach re-plans from (`gameplan.adjustOffensiveGameplan`).
+
+        ⚠️ AT THE SEAM, SO EVERY RESOLVER FEEDS THE PLAN. Attempts and yards have always been counted
+        inside the legacy resolver's own code, so a game run on any other resolver re-planned off
+        zeros -- a passing game that read as dead and a pressure read that never moved. Those two are
+        tallied here only for a non-legacy resolver (the legacy one still counts its own); what the
+        passer has been FACING is new and tallied here for both.
+        """
+        g = self.game
+        if g.currentQuarter > 2:
+            return
+        side = 'home' if self.offense is g.homeTeam else 'away'
+        if _play_resolver.activeName() != 'legacy':
+            if not getattr(self, 'isScramble', False):
+                setattr(g, side + 'HalfPassAttempts', getattr(g, side + 'HalfPassAttempts') + 1)
+            if getattr(self, 'isPassCompletion', False):
+                setattr(g, side + 'HalfPassYards', getattr(g, side + 'HalfPassYards') + (self.yardage or 0))
+        setattr(g, side + 'HalfDropbacks', getattr(g, side + 'HalfDropbacks', 0) + 1)
+        if (getattr(self, 'isSack', False) or getattr(self, 'isScramble', False)
+                or getattr(self, 'passerPressured', False)):
+            setattr(g, side + 'HalfPressures', getattr(g, side + 'HalfPressures', 0) + 1)
+        if getattr(self, 'blitzKind', None):
+            setattr(g, side + 'HalfBlitzesFaced', getattr(g, side + 'HalfBlitzesFaced', 0) + 1)
 
     def runPlay(self):
         return _play_resolver.dispatch(self, 'runPlay')

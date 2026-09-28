@@ -255,7 +255,10 @@ def callPass(sit, rng):
         if pick <= 0:
             break
     pool = [n for n in _G.PASS_POOLS_BY_TIER[tier] if n in CONCEPTS] or list(CONCEPTS)
-    return rng.choice(pool), tier
+    # a screen is a change-up here: the harness has no game plan to lean on it (`Game._selectPassPlay`)
+    from constants import SCREEN_BASE_SHARE
+    w = [SCREEN_BASE_SHARE if _G.passPlayBook[n].get('screen') else 1.0 for n in pool]
+    return rng.choices(pool, weights=w, k=1)[0], tier
 
 
 # ⚠️ EVERY DEFENDER IS A REAL PLAYER (owner, 2026-09-24: *"give every defender real attributes in
