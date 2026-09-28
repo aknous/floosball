@@ -63,6 +63,25 @@ class TheReceiverScreen(unittest.TestCase):
         self.assertEqual(te.objective.stalk, 'cb1')
 
 
+class HeTurnsUpfieldFromWhereHeCaughtIt(unittest.TestCase):
+    """(Film Room play 1003, 2026-09-28): a receiver who caught a screen nineteen yards wide was
+    handed the nearest RUN gap, eleven yards inside him, and ran laterally into the end."""
+
+    def testHisLaneIsWhereHeIsNotTheNearestGap(self):
+        f, _call = _pass({'wr1': 'nowScreen', 'wr2': 'go'}, 'wr')
+        wr = f.get('wr1')
+        wr.x, wr.y = f.los - 1.4, -19.0
+        f.assignCarryObjectives('wr1')
+        job = wr.objective
+        self.assertAlmostEqual(job.laneY, -19.0)
+        self.assertLess(abs(job._laneAt(wr) - wr.y), 0.01)
+
+    def testAHandoffStillRunsItsCalledGap(self):
+        f, _call = _pass({'wr1': 'nowScreen', 'wr2': 'go'}, 'wr')
+        f.assignCarryObjectives('rb', gap='B-left')
+        self.assertIsNone(f.get('rb').objective.laneY)
+
+
 class TheBackScreen(unittest.TestCase):
     def setUp(self):
         self.f, self.call = _pass({'wr1': 'go', 'wr2': 'go', 'rb': 'rbScreen'}, 'rb')

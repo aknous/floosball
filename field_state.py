@@ -8296,6 +8296,11 @@ class CarryTheBall(Objective):
     turnedUp: bool = False           # the sweep has stopped stretching
     mesh: Optional[Tuple[float, float]] = None   # the called landmark, fixed at the snap
     goingOut: bool = False           # the clock matters and he has turned for the boundary
+    # ⚠️ A MAN WHO CAUGHT IT HAS NO CALLED HOLE; HIS LANE IS WHERE HE IS (2026-09-28, Film Room play
+    # 1003). Handed the formation's nearest gap, a receiver who caught a screen nineteen yards wide was
+    # given `D-left` eleven yards inside him and ran laterally into the defensive end. The gaps span
+    # the line; nobody caught outside it has one. None is a handoff: the called gap is the lane.
+    laneY: Optional[float] = None
 
     def intent(self, a, field) -> str:
         if field.clock < self.meshSeconds:
@@ -8505,14 +8510,18 @@ class CarryTheBall(Objective):
         if out is not None:
             self.goingOut = True
             return out
-        ux, uy = steerCarrier(field, a, GAPS.get(self.gap), prefer=self._lane(a, field))
+        ux, uy = steerCarrier(field, a, self._laneAt(a), prefer=self._lane(a, field))
         return (a.x + ux * RUN_AIM_DEPTH, a.y + uy * RUN_AIM_DEPTH)
+
+    def _laneAt(self, a):
+        """Across the field, where his lane is: the called gap, or his own ground if he caught it."""
+        return self.laneY if self.laneY is not None else GAPS.get(self.gap, a.y)
 
     def _lane(self, a, field):
         """The way he has chosen: at his lane until he is through the line, then straight on
         the way he is going."""
         if a.x < field.los + RUN_THROUGH_YARDS:
-            dx, dy = field.los + RUN_THROUGH_YARDS - a.x, GAPS.get(self.gap, a.y) - a.y
+            dx, dy = field.los + RUN_THROUGH_YARDS - a.x, self._laneAt(a) - a.y
         else:
             dx, dy = a.vxs, a.vys
         n = _m.hypot(dx, dy)
@@ -9063,6 +9072,7 @@ SCREEN_POST_SPACING = 2.5         # yards between the men in that convoy
 SCREEN_WALL_REACH = 8.0           # a defender this near the catch is coming at it (`ScreenBlock._threat`)
 SCREEN_RELEASE_DEPTH = 1.5        # how far behind the line a screen blocker gets out, clear of the rush
 SCREEN_CLIMB_YARDS = 3.0          # a convoy man with nobody to block keeps this far upfield of himself
+CATCH_OWN_LANE = True             # a man who caught it runs his own lane, not the nearest run gap
 
 
 def screenReleased(a, clock: Optional[float] = None) -> bool:
@@ -10717,7 +10727,8 @@ class FieldState:
                                                    turnedUp=QB_TUCK_TURNS_UP)
                     else:
                         a.objective = CarryTheBall(gap=called, meshSeconds=0.0,
-                                                   committed=True, tookIt=True)
+                                                   committed=True, tookIt=True,
+                                                   laneY=(a.y if gap is None and CATCH_OWN_LANE else None))
                 elif not isinstance(a.objective, ScreenBlock):
                     # ⚠️ A SCREEN'S WALL KEEPS ITS JOB, AND ITS MAN, THROUGH THE CATCH (2026-09-28):
                     # re-aimed here as a fresh lead blocker it forgot whom it was blocking and ran
