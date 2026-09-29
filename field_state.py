@@ -402,6 +402,9 @@ SCRAMBLE_DAYLIGHT_CONE = 0.7     # how wide "in front" is: cosine off straight u
 SCRAMBLE_PATIENCE_MIN = 1.0      # seconds a disciplined quarterback extends it before throwing away
 SCRAMBLE_PATIENCE_MAX = 3.0      # ...and a reckless one, who would rather keep looking
 SCRAMBLE_STEP = 5.0              # how far ahead of him the point he runs THROUGH is
+SCRAMBLE_DRIFTS = True           # he extends a play at a throwing pace until a rusher is on him (`Passer.pace`)
+SCRAMBLE_DRIFT_SHARE = 0.65      # ...a share of his top speed that keeps his feet under him to throw
+SCRAMBLE_THROW_DEPTH = 3.0       # ...and he climbs no closer to the line than this while still looking to throw
 SCRAMBLE_DRILL_STEP = 3.0        # yards around him a receiver looks for open grass
 SCRAMBLE_DRILL_DEPTH = 15.0      # past this depth he works back toward the passer
 SCRAMBLE_DRILL_WIDTH_PULL = 0.10 # how much he drifts toward the side the passer is on
@@ -432,6 +435,8 @@ class Passer(Objective):
     scrambling: bool = False                 # he has left the pocket, and will not go back
     scrambleAt: Optional[float] = None       # play-clock time he did
     scrambleSide: float = 0.0                # the way he rolled, once chosen
+    chased: bool = False                     # a rusher is closing on him on the move, so he runs
+    steppingUp: bool = False                 # he left the pocket forward, into a lane, not out to the edge
     eyes: Optional[str] = None               # the receiver he is reading this beat (the read loop sets it)
     shownEyes: Optional[str] = None          # ...and the one his eyes SHOW, which a look-off makes a decoy
     shownSince: float = 0.0                  # play-clock time his eyes settled where they are
@@ -468,8 +473,27 @@ class Passer(Objective):
     def arrive(self, a, field) -> bool:
         """⚠️ A SCRAMBLE IS RUN THROUGH, NOT TO. He braked onto a point two yards off at every
         decision, so the median scrambling quarterback was moving at 2.9 yd/s -- a jog -- with a
-        free rusher 1.9 yards away, and no scramble ever outran anybody."""
-        return not self.scrambling
+        free rusher 1.9 yards away, and no scramble ever outran anybody.
+        ⚠️ UNLESS NOBODY IS ON HIM: then he is paced, not braked (`pace`), which needs the arrive
+        branch -- that is where `moveToward` reads a pace."""
+        if not self.scrambling:
+            return True
+        return self._drifting()
+
+    def _drifting(self) -> bool:
+        return SCRAMBLE_DRIFTS and not self.chased
+
+    def pace(self, a, field):
+        """⚠️ HE EXTENDS THE PLAY AT A THROWING PACE, NOT A SPRINT (2026-09-28, measured against 443
+        NFL scrambles in the Big Data Bowl tracking). Ours left the pocket flat out and flat across --
+        7.6 yd/s, 7.3 of it sideways, at the moment he tucked it -- where a real one is still looking
+        to throw: 5.8 yd/s, as much of it up as out. A man who may have to set and throw in one step
+        keeps his feet under him, so until somebody is on him he moves at a share of his speed
+        (`SCRAMBLE_DRIFT_SHARE`); chased, he runs (`chased`, and `arrive` lets him run through)."""
+        if not self.scrambling or not self._drifting() or a.heldTarget is None:
+            return None
+        d = _m.hypot(a.heldTarget[0] - a.x, a.heldTarget[1] - a.y)
+        return max(1e-3, d / max(0.5, SCRAMBLE_DRIFT_SHARE * a.topSpeed))
 
     def intent(self, a, field) -> str:
         if not self._set(a, field):
@@ -550,6 +574,25 @@ class Passer(Objective):
                         dy = -a.y if abs(a.y) > 0.5 else 1.0
                     self.scrambleSide = 1.0 if dy >= 0.0 else -1.0
                 side = self.scrambleSide
+                # ⚠️ HE RUNS WHILE A MAN IS COMING, AND EASES OFF ONCE NOBODY IS. The same felt clock
+                # that sends him out of the pocket (`PASSER_PANIC_SECONDS`) says when he is being
+                # chased; he stops running only when no rusher is closing on him at all, so he does not
+                # slow down in front of a man who is still coming. Made sticky at first, which is wrong
+                # the other way -- traced, clear of every rusher he still ran flat out along the line.
+                felt = pocketRead(field, a)
+                if felt is not None and felt <= PASSER_PANIC_SECONDS:
+                    self.chased = True
+                elif felt is None:
+                    self.chased = False
+                if self.steppingUp:
+                    # ⚠️ STEPPING UP IS STRAIGHT AHEAD, INTO THE POCKET THE EDGE RUSH LEFT HIM (the
+                    # resolver sets it; see `initiative`). He is still a passer, so he climbs to a
+                    # throwing depth and no further -- and once there, with no lane to run through, he
+                    # extends the play to the side like any other scramble.
+                    top = field.los - SCRAMBLE_THROW_DEPTH
+                    if a.x < top - BODY_RADIUS:
+                        return (top, a.y)
+                    self.steppingUp = False
                 # ⚠️ BEHIND THE LINE AND IN BOUNDS, and never deeper than he already is. He is
                 # extending the play to throw; tucking it and running is a separate decision
                 # (`initiative._scrambleDecision`), not somewhere his feet drift to.
@@ -559,7 +602,12 @@ class Passer(Objective):
                 # hip -- measured, scrambles that ended in a tackle gained 0.8 yards after 2.4
                 # seconds of running. A rollout climbs as it widens, as much ground toward the line
                 # as across, which shortens the throw and leaves him moving forward if he runs.
-                tx = (min(field.los - 1.0, a.x + SCRAMBLE_STEP) if SCRAMBLE_CLIMBS
+                # ⚠️ AND HE CLIMBS TO A THROWING DEPTH, NOT TO THE LINE (2026-09-28, NFL tracking: a
+                # real scrambler tucks it a median 5.1 yards deep, ours 2.1 -- he had climbed until
+                # there was nowhere left to go but sideways). Still looking to throw, he keeps room to
+                # set his feet and put it over his own line (`SCRAMBLE_THROW_DEPTH`).
+                cap = field.los - (SCRAMBLE_THROW_DEPTH if SCRAMBLE_DRIFTS else 1.0)
+                tx = (min(cap, a.x + SCRAMBLE_STEP) if SCRAMBLE_CLIMBS
                       else min(a.x, field.los - 1.0))
                 lo, hi = sidelines(field)
                 ty = max(lo + 2.0, min(hi - 2.0, a.y + side * SCRAMBLE_STEP))

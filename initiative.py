@@ -41,6 +41,8 @@ ESCAPE_PIVOT = 80.0
 # his reaction time (`reactionOf`), so the quarterback who sees the field faster also works
 # through it faster, with no second dial saying how much.
 READ_SECONDS = 0.75
+STEP_UP_AND_RUN = False      # climb the pocket, then run through a lane -- OFF, built and not yet measured (see the loop)
+TUCK_COUNTS_BLOCKED = True   # the room in front of him counts blocked defenders as bodies (`_daylight`)
 
 
 RUSH_ORDER = ('dl1', 'dl4', 'dl2', 'dl3', 'dl5')   # who takes the 1st, 2nd... rating the caller lists
@@ -830,6 +832,8 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
     waited, lastNow = 0.0, None
     hold = None          # (receiver, openness, forced, release time) -- he has picked his man
     scrambleBeat = 0     # decisions he has made on the move
+    steppedUp = False    # he has decided whether to climb as he left the pocket
+    laneLookAt = -1.0    # when he last looked for a lane through the line while climbing
     start = st.field.clock
     while st.field.clock - start < maxSeconds - 1e-9:
         st.field.step()
@@ -893,6 +897,28 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
         if _obj is not None and hasattr(_obj, 'held'):
             _obj.held = held
         if isinstance(_obj, _fs.Passer) and _obj.scrambling:
+            # ⚠️ STEP UP AND RUN (owner, 2026-09-28). The moment he decides to leave the pocket he has
+            # two ways out, and rolling to the edge was the only one: measured against 443 NFL
+            # scrambles in the Big Data Bowl tracking, about half are tucked INSIDE the tackles --
+            # the rush comes round the edges, he climbs into the lane it leaves and runs through it.
+            # Same test as a run from outside the pocket: the room in front of him against how much
+            # room he needs. No room in front and he rolls out as before.
+            # ⚠️ IT IS TWO MOVES: CLIMB, THEN RUN. Tucked the instant a lane showed, he ran from a
+            # standstill seven yards deep at 2.4s into a lane that closed before he got there -- the
+            # median step-up LOST yards (-0.6, p10 -8.4). Waiting a full read to decide got him sacked
+            # on 40% of them instead. What a quarterback does is climb: with the rush coming off the
+            # edges and the pocket in front of him clear he steps up into it, still a passer, and from
+            # there -- at his own reaction time, not a read -- he runs if a lane through the line
+            # opens. With the pocket in front of him closed (pressure up the middle) he rolls out.
+            if STEP_UP_AND_RUN and not steppedUp:
+                steppedUp = True
+                if not _outsideTheBox(st.field, _qb) and _pocketAheadClear(st.field, _qb):
+                    _obj.steppingUp = True
+                    _qb.heldTarget = None
+            if getattr(_obj, 'steppingUp', False) and st.now - laneLookAt >= max(0.05, _qb.reaction):
+                laneLookAt = st.now
+                if _laneThroughTheLine(st.field, _qb):
+                    return _tuckAndRun(st, rng)
             # ⚠️ ON THE MOVE HE DECIDES ON HIS OWN CLOCK, from the moment he left the pocket.
             beat = int((st.now - _obj.scrambleAt + 1e-9) // readSecs)
             if beat < 1 or beat == scrambleBeat or st.busy(st.now):
@@ -1089,7 +1115,8 @@ def _scrambleDecision(st, qb, passer, concept, rng):
         st.target, st.openness, st.forced = best, bestOpen, False
         st.pressuredNow = True             # he is throwing on the run
         return _resolveThrow(st, best, bestOpen, rng)
-    if _outsideTheBox(st.field, qb) and _daylight(st.field, qb) >= _runBar(qb):
+    if ((_outsideTheBox(st.field, qb) or getattr(passer, 'steppingUp', False))
+            and _daylight(st.field, qb) >= _runBar(qb)):
         return _tuckAndRun(st, rng)
     disc = max(0.0, min(1.0, (float(getattr(qb, 'discipline', 80.0)) - 60.0) / 40.0))
     patience = (_fs.SCRAMBLE_PATIENCE_MIN
@@ -1119,7 +1146,11 @@ def _daylight(fld, qb) -> float:
     """
     best = 99.0
     for d in fld.side(_fs.DEFENSE):
-        if d.engagedWith is not None:
+        # ⚠️ A BLOCKED MAN IS STILL A BODY IN HIS WAY (2026-09-28). Skipping engaged defenders let him
+        # tuck it into a lane with a blocked end standing in it: at the tuck ours had a median 4.0
+        # yards of room counting every defender in front of him, a real scrambler 8.1 (Big Data Bowl
+        # tracking, 443 scrambles). The man being blocked cannot chase him, but he can still be run into.
+        if d.engagedWith is not None and not TUCK_COUNTS_BLOCKED:
             continue
         dx, dy = d.x - qb.x, d.y - qb.y
         n = _fs._field.distance(qb.pos, d.pos)
@@ -1127,6 +1158,47 @@ def _daylight(fld, qb) -> float:
             continue
         best = min(best, n)
     return best
+
+
+def _pocketAheadClear(fld, qb) -> bool:
+    """Can he climb: is the pocket straight in front of him, to a throwing depth, clear of bodies."""
+    top = fld.los - _fs.SCRAMBLE_THROW_DEPTH
+    half = 2.0 * _fs.BODY_RADIUS
+    for d in fld.actors.values():
+        if d is qb:
+            continue
+        if qb.x < d.x <= top + _fs.BODY_RADIUS and abs(d.y - qb.y) < half:
+            return False
+    return qb.x < top
+
+
+def _laneThroughTheLine(fld, qb) -> bool:
+    """Is there a lane straight up through his own line, with room past it.
+
+    ⚠️ A LANE IS A GAP IN THE LINE, NOT OPEN FIELD. `_daylight` asks for the nearest defender anywhere
+    in a 45-degree cone, which is the right question once he is outside and the wrong one in the
+    pocket: there the nearest man in that cone is always a blocked lineman at the line of scrimmage,
+    off to one side, so the test read 3-5 yards of room against a bar near 7 and nobody ever stepped up
+    and ran. What he looks for is a corridor a body wide straight ahead, clear of every defender to the
+    line, and the room waiting for him when he comes out of it.
+    """
+    los = fld.los
+    half = 2.0 * _fs.BODY_RADIUS
+    # ⚠️ EVERY BODY, HIS OWN INCLUDED. Checking only defenders found a "lane" on nearly every snap,
+    # because the man standing straight in front of him is his own center: he tucked it from a
+    # standstill at 2.1s and ran into his line, a median scramble of -0.3 yards.
+    for d in fld.actors.values():
+        if d is qb or d.slot == getattr(qb, 'slot', 'qb'):
+            continue
+        if qb.x < d.x <= los + 1.0 and abs(d.y - qb.y) < half:
+            return False                                  # somebody is standing in it
+    best = 99.0
+    for d in fld.side(_fs.DEFENSE):
+        dx, dy = d.x - los, d.y - qb.y
+        n = _math.hypot(dx, dy)
+        if n > 1e-6 and dx / n >= _fs.SCRAMBLE_DAYLIGHT_CONE:
+            best = min(best, n)
+    return best >= _runBar(qb)
 
 
 def _runBar(qb) -> float:
