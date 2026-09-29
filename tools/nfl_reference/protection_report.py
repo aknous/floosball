@@ -83,3 +83,20 @@ def ringReport(name, results):
             if len(v) >= 20:
                 cells.append('t%.1f %+.1f/%.1f' % (T, st.median(x['depth'] for x in v), st.median(x['toQb'] for x in v)))
         print('  %-7s %s' % (grp, '  '.join(cells)))
+
+
+def alignReport(name, results):
+    """Where everybody lined up at the snap."""
+    al = [r['align'] for r in results if r.get('align')]
+    print('== %s alignment at the snap (%d dropbacks)' % (name, len(al)))
+    print('  QB depth              ' + q([a['qbDepth'] for a in al]))
+    print('  tackles\' width        ' + q([a['box'] for a in al]))
+    rush = [x for a in al for x in a['rush']]
+    for edge in (True, False):
+        g = [x for x in rush if x['edge'] == edge]
+        if g:
+            print('  %-7s rushers %4d  depth %s | outside the tackle %s' % (
+                'edge' if edge else 'inside', len(g), q([x['depth'] for x in g], (25, 50, 75)),
+                q([x['outside'] for x in g], (25, 50, 75))))
+    per = [sum(1 for x in a['rush']) for a in al]
+    print('  rushers per dropback  ' + q(per, (10, 50, 90)))

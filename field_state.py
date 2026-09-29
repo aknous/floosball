@@ -9184,6 +9184,8 @@ def techniqueY(gapName: str) -> float:
 FRONT_GAP_LADDER = ('D-left', 'C-left', 'B-left', 'A-left', 'A-right', 'B-right', 'C-right', 'D-right')
 FRONT_GAP_Y = {'A': 1.1, 'B': 3.35, 'C': 5.25, 'D': 7.5}
 BASE_FRONT_GAPS = {'dl1': 'C-left', 'dl2': 'B-left', 'dl3': 'A-right', 'dl4': 'C-right'}
+WIDE_PASS_RUSH = False           # a front expecting a pass aligns its ends wide (`FRONTS['passRush']`)
+PASS_RUSH_FRONT_GAPS = {'dl1': 'D-left', 'dl2': 'B-left', 'dl3': 'A-right', 'dl4': 'D-right'}
 # who a lineman in each gap shades: the inside blocker bordering it (centre, guard, tackle, end)
 _FRONT_SHADE_ON = {'A': 'ol3', 'B': 'ol4', 'C': 'ol5', 'D': 'hb'}
 
@@ -9883,9 +9885,17 @@ FRONTS = {
     # ⚠️ SPREAD: a passing down. The outside backers widen and deepen toward the flats, the middle
     # backer sits deeper and the safeties deeper still. Five in the box -- the run is there to take,
     # which is the price of having everyone in position to cover.
-    'spread': Front('spread', dict(BASE_FRONT_GAPS),
+    'spread': Front('spread', dict(PASS_RUSH_FRONT_GAPS if WIDE_PASS_RUSH else BASE_FRONT_GAPS),
                     {**_OFF_BALL, 'de': (6.5, -8.0), 'lb': (6.5, 8.0), 'dl5': (6.0, 0.0),
                      's': (15.0, -10.0), 's2': (15.0, 10.0)}),
+    # ⚠️ A PASS GUESS PUTS THE ENDS WIDE (2026-09-29, Big Data Bowl 2023: across all dropbacks the
+    # median edge rusher lines up 2.2 yards outside his tackle, and 62% of pressure comes from those
+    # men). Every front aligned its ends as run-down 5-techniques on the tackle's outside shoulder,
+    # half a yard outside him and inside his reach at the snap, so the edge rush was a block from
+    # the first step and pressure came from the middle. On a pass guess they align in a 9-technique,
+    # outside where a tight end stands -- the D-gap technique the front already computes -- and a
+    # wrong guess costs them: nobody owns the C gap on a run.
+    'passRush': Front('passRush', dict(PASS_RUSH_FRONT_GAPS), dict(_OFF_BALL)),
 }
 
 

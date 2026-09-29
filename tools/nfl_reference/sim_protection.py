@@ -150,6 +150,11 @@ def analyse(outcome):
             row[T] = {'depth': bp[0], 'toQb': math.hypot(bp[0] - qp[0], bp[1] - qp[1])}
         ring.append(row)
     out['ring'] = ring
+    al = {'qbDepth': snapPos['qb'][0], 'box': box, 'rush': []}
+    for r in rec['rushers']:
+        d0, y0 = snapPos[r]
+        al['rush'].append({'edge': abs(y0) > box, 'depth': d0, 'outside': abs(y0) - box})
+    out['align'] = al
     return out
 
 
@@ -166,7 +171,8 @@ for i in range(n):
 if '--json' in sys.argv:
     print(json.dumps(results))
 else:
-    from protection_report import report, edgeReport, ringReport
+    from protection_report import report, edgeReport, ringReport, alignReport
+    alignReport('sim', results)
     report('sim', results)
     edgeReport('sim', results)
     ringReport('sim', results)

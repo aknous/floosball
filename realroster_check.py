@@ -231,6 +231,8 @@ def defenseFront(sit, expects):
         return 'box'
     if expects == 'pass' and sit['down'] >= 2 and sit['ytg'] >= 7:
         return 'spread'
+    if expects == 'pass' and getattr(FS, 'WIDE_PASS_RUSH', False):
+        return 'passRush'            # the ends go wide for a pass (`FRONTS['passRush']`)
     return 'base'
 
 

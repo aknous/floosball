@@ -151,6 +151,13 @@ def analyse(key, frames):
             row[T] = {'depth': bp[0], 'toQb': math.hypot(bp[0] - qp[0], bp[1] - qp[1])}
         ring.append(row)
     out['ring'] = ring
+    # where everybody lined up at the snap: depth from the ball, width outside his own tackle
+    al = {'qbDepth': pos[qbId][snap][0] if snap in pos[qbId] else None, 'box': box, 'rush': []}
+    for r in rushers:
+        if snap in pos[r]:
+            d0, y0 = pos[r][snap]
+            al['rush'].append({'edge': abs(y0) > box, 'depth': d0, 'outside': abs(y0) - box})
+    out['align'] = al
     return out
 
 
@@ -176,7 +183,8 @@ if '--json' in sys.argv:
     print(json.dumps(results))
     sys.exit(0)
 sys.path.insert(0, os.path.dirname(__file__))
-from protection_report import report, edgeReport, ringReport
+from protection_report import report, edgeReport, ringReport, alignReport
+alignReport('NFL', results)
 report('NFL', results)
 edgeReport('NFL', results)
 ringReport('NFL', results)
