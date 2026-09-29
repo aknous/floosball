@@ -1184,6 +1184,15 @@ class PassBlock(Objective):
             self.committed = d.slot
 
         tx, ty = blockSpot(a, d, at)
+        if PASS_SET_RING and PASS_BLOCK_ANCHORS and a.engagedWith == d.slot:
+            # ⚠️ WITH HIS HANDS ON HIM HE ANCHORS, HE DOES NOT RUN WITH HIM (2026-09-29). `blockSpot`
+            # projects his man forward, which is how to MEET a man in space -- and a rusher running at
+            # the passer projects deep, so an engaged centre aimed behind his own quarterback (-11.5
+            # with the passer at -9) and backed up alongside the rusher at 6 yd/s: the pocket caved
+            # in from the middle on 90% of pressures. Engaged, his reference is where the man IS, so
+            # his aim is into the man's body and the contact law makes him hold his ground; he gives
+            # it up only by losing the push.
+            tx, ty = at(d.slot)
         # ⚠️ A FIXED STEP TOWARD THE PASSER, NOT A FRACTION OF THE WAY THERE. Taking 30%
         # of the distance on BOTH axes drags a blocker inside in proportion to how wide
         # his man is: measured, the tackle sat 2.0 yards inside the edge rusher he was
@@ -1199,11 +1208,15 @@ class PassBlock(Objective):
             # back once the passer had dropped, and at 1.0s stood on the line where a real one is 2.4
             # yards deep: the edge got past him 75% of the time, at 1.2s. The drop is the play call.
             drop = getattr(getattr(a, 'playCall', None), 'dropDepth', None)
-            if drop is not None:
+            if drop is not None and PASS_RING_ON_LAUNCH:
                 qbPos = (min(qbPos[0], field.los - float(drop)), qbPos[1])
                 dx, dy = qbPos[0] - tx, qbPos[1] - ty
                 n = max(1e-6, (dx * dx + dy * dy) ** 0.5)
-        if PASS_SET_RING and PASS_SET_ON_HIS_PATH and n - step > POCKET_RING_YARDS:
+        # ⚠️ THE RING SETS HIM UP; ONCE HE HAS HIS MAN HE HOLDS WHERE HE MET HIM. Left in force after
+        # contact, a lineman whose man had not yet reached the pocket's edge kept backing toward it
+        # with the rusher on him -- the anchor above never got a say.
+        settingUp = not (PASS_BLOCK_ANCHORS and a.engagedWith == d.slot)
+        if PASS_SET_RING and PASS_SET_ON_HIS_PATH and settingUp and n - step > POCKET_RING_YARDS:
             # ⚠️ HE MEETS HIS MAN ON THE PATH THE MAN IS RUNNING, WHERE IT CROSSES THE POCKET. Set on
             # the straight line from the passer to his man, a tackle stood INSIDE the arc an edge
             # rusher runs -- traced, he moved a yard inside while the end ran past his outside
@@ -1220,7 +1233,7 @@ class PassBlock(Objective):
                 t = -b - disc ** 0.5
                 if t >= 0.0:
                     return (min(tx + ux * t, field.los + 0.5), ty + uy * t)
-        if PASS_SET_RING and n - step > POCKET_RING_YARDS:
+        if PASS_SET_RING and settingUp and n - step > POCKET_RING_YARDS:
             # ⚠️ PASS PROTECTION IS A RETREATING BLOCK: THE POCKET IS A RING AROUND THE PASSER, NOT A
             # WALL AT THE LINE (2026-09-29, Big Data Bowl 2023 tracking, 2,234 dropbacks). Every
             # lineman stepped TO his man at the snap and held the line of scrimmage while the passer
@@ -1303,6 +1316,12 @@ def _protectionCallFor(field) -> Dict[str, str]:
 # lineman stays 4.2-4.7 yards from his quarterback at every moment of the dropback -- not fitted to
 # any outcome.
 PASS_SET_RING = False
+# ⚠️ OFF: centred on the launch point, an interior lineman bolted back to it at a run (the centre
+# 4.5 yards deep in the first second on a nine-yard drop) and the rusher who caught him carried the
+# pair on backwards -- after the collision the two men's legs cancel and their shared momentum is
+# never taken off. The NFL's ring follows the passer where he IS, which in shotgun is already 4.5 back.
+PASS_RING_ON_LAUNCH = False
+PASS_BLOCK_ANCHORS = True        # an engaged pass blocker anchors on where his man is (`PassBlock.target`)
 BLOCK_IMPACT = True              # a block forming is a collision: closing speed shared by mass (`_collide`)
 PASS_ENGAGE_AT_CONTACT = True   # ...and the block itself begins when they meet (`_pairTheLine`)
 PASS_SET_ON_HIS_PATH = True     # ...and meets his man where the man's own path crosses the pocket
