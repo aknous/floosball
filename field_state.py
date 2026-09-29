@@ -2221,12 +2221,15 @@ def _squeezeToSideline(me, judged, mark, field, p, t, horizon):
 # length unchanged at 0.62s, passes unchanged (sacks 4.9% -> 5.0%). The blocks that still break are
 # mostly not breaking on technique -- see `NO_BLOCK_FROM_BEHIND`.
 BLOCK_BREAKDOWN = True
-# ⚠️ OFF UNTIL CORNERS TAKE RUN FITS. With it on, the blocks that form last longer (0.62s -> 0.81s
-# median, 38% -> 43% to the whistle) but HALF of them never form: measured by the defender's hips, 80%
-# of receiver-on-corner blocks were taken at the corner's back. A corner head-up at six yards ran a
-# straight diagonal to an inside run and beat his receiver to the crossing point, and the receiver's
-# clip from behind was holding up part of the run game (4.87 -> 3.73 ypc without it).
-NO_BLOCK_FROM_BEHIND = False      # a second-level block is not taken from behind the man (`_behindHim`)
+# ⚠️ ON WITH THE CORNERS' RUN FITS (`CORNER_RUN_FITS`), AND IT WAS A CLIP BAN FIRST, NOT A TUNE. By the
+# defender's hips, 81% of receiver-on-corner blocks were taken at the corner's back: in man he turns
+# and runs with the release, and the receiver took hold before he had read run and turned round. A
+# stalk waits for that turn -- the break-down spot already holds him between the corner and the ball
+# -- and with the corner fitting downhill in his alley the block forms in his face. Measured over 400
+# carries: receiver-on-corner blocks square in the corner's path 0% -> 36%, at his back 81% -> 0%.
+# Runs 5.12 -> 4.43 ypc and stuffs 20.9% -> 23.5% over 1,500 carries: the clips were yards the
+# offense was being given, and they are the structure's to earn back, not the rule's.
+NO_BLOCK_FROM_BEHIND = True      # a second-level block is not taken from behind the man (`_behindHim`)
 # ⚠️ TRIED AND OFF: engaging a breaking-down blocker at arm's length instead of 2.4 yards formed
 # fewer blocks and cost yards (3.80 ypc) with no gain in how long they held.
 ENGAGE_AT_REACH = False           # ...and takes hold at arm's length, not from 2.4 yards
@@ -3000,6 +3003,12 @@ CONTAIN_CUSHION = 1.2       # yards upfield of the ball he stays, so he is never
 # not an emergent bounce, and production already carries the concepts (`RUN_CONCEPTS`). Widening
 # `DAYLIGHT_LANES` to make contain pay would be fitting the carrier to justify the defender.
 CONTAIN_ENABLED = False
+# ⚠️ THE CORNERS' RUN FIT IS CONTAIN ON EVERY RUN, NOT ONLY ON A SWEEP (2026-09-28). The note above
+# measured contain as a worse pursuit angle when every carry was a collision at the called hole; the
+# run game has since grown sweeps, counters and a perimeter, and the corners were the one position
+# still told simply to chase the ball. His alley is the lane outside the widest front gap (`GAPS`),
+# at his leverage -- read off the gaps rather than restated, so it moves if they do.
+CORNER_RUN_FITS = True
 
 
 @dataclass
@@ -3041,6 +3050,21 @@ class Contain(Objective):
             p = pursuitSpot(a, mark, field)
             return p
         y = my + sgn * self.leverage
+        los = getattr(field, 'los', None)
+        if CORNER_RUN_FITS and los is not None:
+            # ⚠️ HE FITS OUTSIDE-IN, AND WHILE THE BALL IS IN THE BACKFIELD HE HOLDS THE ALLEY (owner,
+            # 2026-09-28: *"give corners their run fits"*). Squeezing on "the ball plus leverage" from
+            # the snap sent a corner eighteen yards wide on a straight diagonal to an inside run --
+            # the pursuit angle `Contain` was meant to replace, shifted a few yards -- and it beat his
+            # stalking receiver to the crossing point: 80% of receiver-on-corner blocks were taken
+            # at the corner's back. A force player owns the lane outside the widest gap. He comes
+            # DOWNHILL in it, keeping the ball on his inside shoulder, and squeezes only once the
+            # ball has committed to a hole at the line -- which is what puts him in front of the
+            # man stalking him rather than past him.
+            if mx < los - 0.5:
+                alley = max(abs(g) for g in GAPS.values()) + self.leverage
+                y = sgn * max(sgn * y, alley)
+            mx = max(mx, los)
         lo, hi = sidelines(field)
         y = max(lo + 1.0, min(hi - 1.0, y))
         return (mx + self.cushion, y)
@@ -3649,7 +3673,25 @@ QB_LOOKOFF_MAX = 0.5             # the most skilled passer looks off on this sha
 STICKS_FIRST = True              # a carrier reaches the first-down marker before going out or sliding, if he can
 # ⚠️ OFF, MEASURED (2026-09-28, 75 scrambles): tackled scrambles -1.1 yards against 0.8 with the
 # stretch; a lateral run turned upfield at the tuck is caught from behind (25 of 42 tackles).
-QB_TUCK_TURNS_UP = False         # ...and turns upfield at the tuck rather than stretching wider first
+# ⚠️ ON AGAIN, SAME DAY (owner, Film Room play 1049: *"they had plenty of open space in front to run
+# and gain yards. instead they just stretched to the sideline"*). The tuck ITSELF is the daylight
+# read -- `_scrambleDecision` only lets him run once he is outside the tackles with room in front --
+# and then the sweep sent him flat along the line to fifteen yards wide before turning up, sliding at
+# 1.5 yards with nobody in his lane when he tucked it. Re-measured over 102 paired scrambles on the
+# engine as it now stands, the earlier finding does not hold: mean 6.3 -> 8.7 yards, median 4.7 ->
+# 7.9, lost yardage 14% -> 10%. Out of bounds falls 32% -> 14% (NFL ~35%): he runs into the space
+# rather than to the boundary, and that is what the tuck said to do.
+# ⚠️ AND "UP" IS NOT ALWAYS RIGHT EITHER (owner, 1083 / 1139, the same day: *"ideal situations to
+# break to the sideline instead of cutting upfield"*). Turning up is a direction, not a read; the read
+# is `_steerForGround` -- the ground he makes before anybody can meet him, with the sideline ending the
+# path -- which chooses straight up into an open lane (1049) and an angle to the boundary with the
+# defense in front of him (1083). Over the same 102 scrambles: mean 8.7 -> 9.4, median 7.9 -> 9.3,
+# out of bounds 14% -> 18%. `SCRAMBLE_KEEPS_PROTECTION` then 9.4 -> 10.0; lost yardage 9% -> 14% is
+# the linemen who had already lost their man before the tuck (1139: the quarterback runs into his own
+# guard, who is stepping back to protect him -- not yet fixed).
+SCRAMBLE_KEEPS_PROTECTION = True  # an engaged protector keeps his man when the quarterback tucks it (`assignCarryObjectives`)
+QB_TUCK_READS_GROUND = True      # ...and from the tuck reads the ground like any carrier in space (`steerCarrier`)
+QB_TUCK_TURNS_UP = True          # ...and turns upfield at the tuck rather than stretching wider first
 # ⚠️ ON (2026-09-28, 2,000 runs + 3,000 dropbacks paired): runs 3.74 -> 4.48 ypc (median 2.4 -> 2.9,
 # stuffed 19.8% -> 17.6%, out of bounds 0.4% -> 1.7%, sweeps 1.1% -> 5.7%); passing 8.45 -> 8.26 Y/A,
 # sacks 6.1% -> 6.4%; scrambles 4.4 -> 6.6 yds, median 1.6 -> 5.1, out of bounds 12% -> 28%.
@@ -4881,6 +4923,27 @@ def deflectVolume(a) -> Tuple[float, float, float]:
 
 
 def resolveArrival(field, rng):
+    """Who comes down with it -- and a catch made out of bounds is no catch.
+
+    ⚠️ NOTHING ASKED WHERE HIS FEET WERE (owner, Film Room play 1203: *"clearly lands out of bounds,
+    but its ruled an interception"*). The corner who picked it off was standing a yard past the
+    sideline on the apron, and the arrival read only who got to the ball. A ball touched by a man
+    out of bounds is dead: incomplete, whichever side he plays for. It is judged on where the man
+    who came down with it stands, not on the ball -- a receiver with his feet in can catch one
+    over the sideline. Applied after the contest, so every other catch draws exactly what it did.
+    """
+    out = _resolveArrival(field, rng)
+    if CATCH_NEEDS_FEET_IN and out[0] in ('intercepted', 'complete') and out[1]:
+        who = field.get(out[1])
+        if who is not None and not inBounds(who.pos, field):
+            return ('incomplete', out[1], out[2], out[3])
+    return out
+
+
+CATCH_NEEDS_FEET_IN = True
+
+
+def _resolveArrival(field, rng):
     """Who comes down with it, decided by where everybody actually got to.
 
     Returns (outcome, whoSlot, receiverGap, defenderGap).
@@ -7998,7 +8061,14 @@ def steerCarrier(field, carrier, calledGapY=None, prefer=None):
         threats.append((d.x, d.y, _field.yardsPerSecond(sp) * horizon))
 
     cx, cy = carrier.x, carrier.y
-    if STEER_BY_CONTACT and cx >= field.los:
+    # ⚠️ A QUARTERBACK WHO HAS TUCKED IT IS IN SPACE ALREADY (owner, Film Room 1083 / 1139: *"ideal
+    # situations to break to the sideline instead of cutting upfield"*). The danger bins are the
+    # backfield's read -- traffic at the mesh, a called hole -- and he has neither: he has escaped the
+    # pocket and is outside the tackles. So he makes the open-field read from the tuck, the ground
+    # he gains before anybody can meet him, with the sideline ending the path: straight up when the
+    # lane is open, an angle to the boundary when the defense is in front of him.
+    inSpace = QB_TUCK_READS_GROUND and getattr(carrier, 'slot', '') == 'qb'
+    if STEER_BY_CONTACT and (cx >= field.los or inSpace):
         return _steerForGround(field, carrier, horizon, sideLo, sideHi, prefer)
     # ⚠️ WANTING TO CUT BACK IS A DECISION, NOT A FALLBACK. It comes off the carrier's own
     # objective so `vision` decides whether he SEES the backside and `creativity` whether he
@@ -10929,6 +10999,15 @@ class FieldState:
                         a.objective = CarryTheBall(gap=called, meshSeconds=0.0,
                                                    committed=True, tookIt=True,
                                                    laneY=(a.y if gap is None and CATCH_OWN_LANE else None))
+                elif (plaster and SCRAMBLE_KEEPS_PROTECTION and a.engagedWith is not None
+                      and isinstance(liveObjective(a), (PassBlock, ProtectPocket))):
+                    # ⚠️ A SCRAMBLE DOES NOT DISSOLVE THE PROTECTION (owner, Film Room 1139). Re-aimed as a
+                    # lead blocker with nobody to lead, a lineman walked off the man he had -- so the
+                    # instant the quarterback tucked it the whole rush came free, and he ran into his own
+                    # guard four yards behind the line with the end the guard had dropped arriving to
+                    # make the tackle. The line keeps blocking whoever it has; staying between his man
+                    # and the quarterback is still the job while the quarterback is behind him.
+                    continue
                 elif not isinstance(a.objective, ScreenBlock):
                     # ⚠️ A SCREEN'S WALL KEEPS ITS JOB, AND ITS MAN, THROUGH THE CATCH (2026-09-28):
                     # re-aimed here as a fresh lead blocker it forgot whom it was blocking and ran
@@ -11028,7 +11107,7 @@ class FieldState:
         import dataclasses as _dc
         passCall = _dc.replace(defense, expects='pass')
         runCall = _dc.replace(defense, expects='run')
-        edges = set(self.edgeSetters()) if defense.contain else set()
+        edges = set(self.edgeSetters()) if (defense.contain or CORNER_RUN_FITS) else set()
         for d in self.side(DEFENSE):
             passJob = defenseJob(d, passCall, self)
             runJob = Contain() if d.slot in edges else defenseJob(d, runCall, self)
@@ -11093,7 +11172,7 @@ class FieldState:
                                           shift=shift,
                                           coverage=dict(coverage or {}),
                                           rush=(tuple(rush) if rush is not None else None),
-                                          contain=(CONTAIN_ENABLED or concept == 'sweep')))
+                                          contain=(CONTAIN_ENABLED or CORNER_RUN_FITS or concept == 'sweep')))
         if LINE_SLIDE_ENABLED:
             self._slideTheLine()
         return self
