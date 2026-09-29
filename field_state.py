@@ -1203,6 +1203,23 @@ class PassBlock(Objective):
                 qbPos = (min(qbPos[0], field.los - float(drop)), qbPos[1])
                 dx, dy = qbPos[0] - tx, qbPos[1] - ty
                 n = max(1e-6, (dx * dx + dy * dy) ** 0.5)
+        if PASS_SET_RING and PASS_SET_ON_HIS_PATH and n - step > POCKET_RING_YARDS:
+            # ⚠️ HE MEETS HIS MAN ON THE PATH THE MAN IS RUNNING, WHERE IT CROSSES THE POCKET. Set on
+            # the straight line from the passer to his man, a tackle stood INSIDE the arc an edge
+            # rusher runs -- traced, he moved a yard inside while the end ran past his outside
+            # shoulder to the passer's depth, and the edge won 57% of reps at 1.8s. A tackle kicks back
+            # AND out, to be square in front of the rusher when he arrives. The path is the man's own
+            # run (`pathOf`, the push his blocker gives him taken out), so before he is moving it is
+            # simply the line to the passer.
+            ux, uy = pathOf(d, qbPos[0], qbPos[1], blocker=a)
+            rx, ry = tx - qbPos[0], ty - qbPos[1]
+            b = rx * ux + ry * uy
+            c = rx * rx + ry * ry - POCKET_RING_YARDS * POCKET_RING_YARDS
+            disc = b * b - c
+            if disc >= 0.0:
+                t = -b - disc ** 0.5
+                if t >= 0.0:
+                    return (min(tx + ux * t, field.los + 0.5), ty + uy * t)
         if PASS_SET_RING and n - step > POCKET_RING_YARDS:
             # ⚠️ PASS PROTECTION IS A RETREATING BLOCK: THE POCKET IS A RING AROUND THE PASSER, NOT A
             # WALL AT THE LINE (2026-09-29, Big Data Bowl 2023 tracking, 2,234 dropbacks). Every
@@ -1286,6 +1303,8 @@ def _protectionCallFor(field) -> Dict[str, str]:
 # lineman stays 4.2-4.7 yards from his quarterback at every moment of the dropback -- not fitted to
 # any outcome.
 PASS_SET_RING = False
+PASS_ENGAGE_AT_CONTACT = True   # ...and the block itself begins when they meet (`_pairTheLine`)
+PASS_SET_ON_HIS_PATH = True     # ...and meets his man where the man's own path crosses the pocket
 POCKET_RING_YARDS = 4.5
 EDGE_SET_DEPTH = 1.5      # how far an edge protector kick-slides off the line before he holds
 POCKET_HIP_YARDS = 1.5    # how far to his side of the passer a back sets
@@ -12362,7 +12381,19 @@ class FieldState:
         for b, r in pairs:
             if self.clock < self._reengage.get((b.slot, r.slot), -1.0):
                 continue                      # he just beat this man; not straight back on him
-            if (_field.distance(b.pos, r.pos) <= ENGAGE_RADIUS * 4.0
+            reach = ENGAGE_RADIUS * 4.0
+            gap = _field.distance(b.pos, r.pos)
+            if PASS_SET_RING and PASS_ENGAGE_AT_CONTACT and playSide is None:
+                # ⚠️ A PASS BLOCK BEGINS WHEN THEY MEET, NOT AT THE SNAP (2026-09-29, NFL tracking:
+                # first contact on an edge block at a median 1.2s, inside 0.8s -- ours at 0.0). The
+                # call already says who takes whom (`passProtection`); the ENGAGEMENT is the hands.
+                # Formed at the snap from 1.6 yards apart, the hold kept the pair within arm's
+                # length from the first step, so a tackle kicking back to his set pulled his rusher
+                # back with him -- the retreat bought the rusher depth instead of costing him it.
+                # Swept over the step, so a fast rusher cannot pass through between two looks.
+                reach = reachBetween(b, r)
+                gap, _when = closestApproach((b.x - b.vx, b.y - b.vy), b.pos, (r.x - r.vx, r.y - r.vy), r.pos)
+            if (gap <= reach
                     and self._canStillBlock(b, r) and self._seesToBlock(b, r)):
                 b.engagedWith, r.engagedWith = r.slot, b.slot
         # ⚠️ THE SPARE DOUBLE TEAMS (owner, 2026-09-18: *"lets add double teams"*). Five blockers

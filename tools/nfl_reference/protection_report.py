@@ -44,6 +44,7 @@ def report(name, results):
                 continue
             beat = [b for b in g if b['beat']]
             sides = collections.Counter(b['beat'] for b in beat)
+            print('    %-7s first contact at %s' % ('edge' if edge else 'inside', q([b['firstAt'] for b in g], (25, 50, 75))))
             print('    %-7s contact s %s | got past %s at %s | %s' % (
                 'edge' if edge else 'inside', q([b['contact'] for b in g], (25, 50, 75)), pct(len(beat), len(g)),
                 q([b['beatAt'] for b in beat], (25, 50, 75)),
