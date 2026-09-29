@@ -1343,6 +1343,9 @@ PASS_SET_RING = False
 PASS_RING_ON_LAUNCH = False
 PASS_VERTICAL_SET = True         # ...except for a blocker whose man lines up outside him: he sets to the launch point
 PASS_BLOCK_ANCHORS = True        # an engaged pass blocker anchors on where his man is (`PassBlock.target`)
+RUSH_MOVES = True                # a pass rusher sheds with a move each time he re-decides (`_rushMoveWins`)
+RUSH_BEATEN_PER_REP = 0.042      # the NFL's (PFF) share of offensive-line reps beaten: the even-matchup scale
+RUSH_REP_SECONDS = 2.0           # ...over a rep this long after contact (NFL contact ~0.8s, throw ~2.8s)
 CONTACT_FOOTING = False          # a push fades with speed forward and brakes on grip backward (`_footing`)
 BLOCK_IMPACT = True              # a block forming is a collision: closing speed shared by mass (`_collide`)
 PASS_ENGAGE_AT_CONTACT = True   # ...and the block itself begins when they meet (`_pairTheLine`)
@@ -12348,6 +12351,40 @@ class FieldState:
         a.currentSpeed = _m.hypot(a.vxs, a.vys)
         b.currentSpeed = _m.hypot(b.vxs, b.vys)
 
+    def _rushMoveWins(self, blocker, rusher) -> bool:
+        """A pass rusher's move: does this one beat the man on him.
+
+        ⚠️ A RUSHER WINS WITH A MOVE, NOT BY BEING OFF TO ONE SIDE (2026-09-29). The pass rush shed on
+        the same geometric trigger as a run block -- the grip rolled whenever the rusher was not
+        pressing INTO his blocker -- and an interior rusher aims at a passer who is off to one side
+        of his man, so the roll ran from the moment of contact: measured with the pocket rules on,
+        0.55 sheds a dropback (~14% of reps) at a median 1.7s, against a Big Data Bowl / PFF grade
+        of 4.2% of offensive-line reps beaten. A rusher reads the set, then works a move each time
+        he re-decides (`reaction`): a SPEED rush for the outside shoulder when he lines up outside
+        his man (his speed against the blocker's), otherwise a swim or rip -- and the contest is the
+        same rate law as a tackler's grip (his escape drive against the blocker's hold). The bull
+        rush needs no move: it is the push, which the contact law and footing already decide.
+        ⚠️ THE EVEN-MATCHUP SCALE IS THE NFL'S, AS A REFERENCE LIKE THE POCKET'S SIZE: an even blocker
+        is beaten on `RUSH_BEATEN_PER_REP` of reps over a rep of `RUSH_REP_SECONDS` after contact.
+        """
+        t = self.clock
+        start = getattr(rusher, '_moveAt', None)
+        if start is None or getattr(rusher, '_moveOn', None) != blocker.slot:
+            rusher._moveOn = blocker.slot
+            rusher._moveAt = t + max(0.05, rusher.reaction)          # he reads the set first
+            return False
+        if t < start:
+            return False
+        rusher._moveAt = t + max(0.05, rusher.reaction)
+        ratio = escapeDrive(rusher) / max(1e-6, blockHold(blocker))
+        if abs(rusher.y) > abs(blocker.y):                             # outside him: a speed rush
+            ratio *= rusher.topSpeed / max(0.1, blocker.topSpeed)
+        rate = -_m.log(1.0 - RUSH_BEATEN_PER_REP) / RUSH_REP_SECONDS
+        p = 1.0 - _m.exp(-rate * ratio * max(0.05, rusher.reaction))
+        if self.rng is None:
+            return False
+        return self.rng.random() < p
+
     def _gripFails(self, blocker, defender, dt: float) -> bool:
         """Does the blocker's grip fail this step while his man works to get past him."""
         rate = GRIP_BREAK_RATE * escapeDrive(defender) / max(1e-6, blockHold(blocker))
@@ -12758,7 +12795,11 @@ class FieldState:
                     # fails at the same rate law as a tackler's: `GRIP_BREAK_RATE` x his drive /
                     # the blocker's hold, per second. A bull rush is not an escape; the contact
                     # law decides who gives ground there.
-                    if inTheWay <= 0.0 and self._gripFails(a, other, dt):
+                    if RUSH_MOVES and isinstance(liveObjective(other), RushPasser) and not _isRunPlay(self):
+                        shed = self._rushMoveWins(a, other)
+                    else:
+                        shed = inTheWay <= 0.0 and self._gripFails(a, other, dt)
+                    if shed:
                         other.engagedWith = None
                         a.engagedWith = None
                         other.engagedSeconds = a.engagedSeconds = 0.0
