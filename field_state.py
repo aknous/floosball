@@ -28,6 +28,17 @@ from typing import Dict, List, Optional, Tuple
 
 import math as _m
 import os as _os
+
+# ⚠️ HOW WIDE THE LINE STANDS, AS ONE NUMBER (2026-09-29, Big Data Bowl 2023 at the snap, from the
+# ball: guards 1.55, tackles 3.1, tight ends 4.8; ours 2.2, 4.5 and 6.0 -- about 40% wider, which
+# leaves a yard of daylight between two linemen's bodies where a real line has half that). Every
+# lateral position tied to the line scales by it: the offense's line and tight ends, the gaps the
+# run game aims at (the midpoints between linemen, so they move with them by construction), the
+# front's gaps, and the second-level men over the tight ends. The defensive line is already derived
+# from the offense's alignment. 1.0 is the spacing the engine was built and tuned on; the NFL's is
+# 3.1 / 4.5. Read from the environment because these are module-level constants and an A/B needs
+# two processes.
+LINE_SPLIT = float(_os.environ.get('FLOOS_LINE_SPLIT', '1.0'))
 from zlib import crc32 as _crc32
 
 import field as _field
@@ -1332,13 +1343,14 @@ PASS_SET_RING = False
 PASS_RING_ON_LAUNCH = False
 PASS_VERTICAL_SET = True         # ...except for a blocker whose man lines up outside him: he sets to the launch point
 PASS_BLOCK_ANCHORS = True        # an engaged pass blocker anchors on where his man is (`PassBlock.target`)
+CONTACT_FOOTING = False          # a push fades with speed forward and brakes on grip backward (`_footing`)
 BLOCK_IMPACT = True              # a block forming is a collision: closing speed shared by mass (`_collide`)
 PASS_ENGAGE_AT_CONTACT = True   # ...and the block itself begins when they meet (`_pairTheLine`)
 PASS_SET_ON_HIS_PATH = True     # ...and meets his man where the man's own path crosses the pocket
 POCKET_RING_YARDS = 4.5
 EDGE_SET_DEPTH = 1.5      # how far an edge protector kick-slides off the line before he holds
 POCKET_HIP_YARDS = 1.5    # how far to his side of the passer a back sets
-POCKET_EDGE_OUTSIDE = 1.6 # how far outside his tackle an edge protector sets (a gap's width)
+POCKET_EDGE_OUTSIDE = 1.6 * LINE_SPLIT # how far outside his tackle an edge protector sets (a gap's width)
 
 
 @dataclass
@@ -5913,6 +5925,22 @@ def resolveBodies(a, b, yields=None) -> None:
         b.applyForce(-fb * nx * held, -fb * ny * held)
 
 
+def _footing(m, nx: float, ny: float) -> float:
+    """What share of his standing drive a man can put into a push along (nx, ny), given how he is
+    already moving along it: fading toward nothing at top speed going forward, and his grip
+    against his drive when he is being carried backward."""
+    v = m.vxs * nx + m.vys * ny
+    if v >= 0.0:
+        return max(0.0, 1.0 - v / max(0.1, m.topSpeed))
+    # braking is stronger than driving -- by the ratio the engine's own braking already uses
+    # (`MOMENTUM_DECEL_MULT`) -- and no stronger than a planted foot can hold (`gripOf`). A ratio
+    # rather than the grip alone: grip is a CEILING on what his feet can take, and treating it as
+    # the force let a badly beaten blocker, once he started going backwards, brace at twice his own
+    # drive and become a wall (`testABlockIsAForceBalanceRatherThanAPinOrATax` caught it).
+    drive = accelerationOf(m.agility, m.power)
+    return max(1.0, min(MOMENTUM_DECEL_MULT, gripOf(m.agility) / max(1e-6, drive)))
+
+
 def resolveContact(a, b) -> None:
     """Stop these two bodies driving through each other, along the line between them."""
     if SWEPT_CONTACT:
@@ -6042,6 +6070,18 @@ def resolveContact(a, b) -> None:
     # to 80, so today he sits at neutral and the plumbing gap is his, not this law's.
     pa = ma * accelerationOf(a.agility, a.power) * blockRating(a) / NEUTRAL_RATING * intoB
     pb = mb * accelerationOf(b.agility, b.power) * blockRating(b) / NEUTRAL_RATING * intoA
+    if CONTACT_FOOTING:
+        # ⚠️ FOOTING: HOW HARD A MAN CAN PUSH DEPENDS ON WHICH WAY HE IS ALREADY MOVING (2026-09-29).
+        # The press was his standing drive whatever the pair was doing, so a rusher who had caught a
+        # retreating centre and was carrying the pair back at 4 yd/s pushed exactly as hard as from a
+        # standstill, the centre bracing against it pushed no harder than from rest, the two cancelled
+        # and the pair slid on toward the passer for as long as the play lasted -- the pocket caved
+        # from the middle. Two facts this file already uses elsewhere: a man driving forward fades as
+        # he nears his top speed (the launch model, `a0 * (1 - v / top)`), and a man being carried
+        # the wrong way brakes on a planted foot, which holds what his grip can (`gripOf`) -- more
+        # than his drive, because braking is stronger than launching.
+        pa *= _footing(a, nx, ny)
+        pb *= _footing(b, -nx, -ny)
     an = (pa - pb) / (ma + mb)
     # ⚠️ THE PAIR'S ACCELERATION IS NOT ZERO AND MUST NOT BE. These are LEG forces against the
     # ground, so they are external to the pair -- unlike the contact itself, which is internal
@@ -7415,15 +7455,15 @@ def electMove(carrier, defender, rng, lev=None, dive=False):
 # every one of them opened the play running sideways. `DEFENSE_ALIGNMENT` is built from these
 # gap centres now, so the claim is true again and cannot go stale: the alignment IS the gap.
 GAPS = {
-    'D-left':  -7.5,
-    'C-left':  -3.35,
-    'B-left':  -1.10,
-    'B-right':  1.10,
-    'C-right':  3.35,
-    'D-right':  7.5,
+    'D-left':  -7.5 * LINE_SPLIT,
+    'C-left':  -3.35 * LINE_SPLIT,
+    'B-left':  -1.10 * LINE_SPLIT,
+    'B-right':  1.10 * LINE_SPLIT,
+    'C-right':  3.35 * LINE_SPLIT,
+    'D-right':  7.5 * LINE_SPLIT,
 }
 GAP_ORDER = ('D-left', 'C-left', 'B-left', 'B-right', 'C-right', 'D-right')
-GAP_WIDTH = 1.6                  # how close a defender has to be to be IN the gap
+GAP_WIDTH = 1.6 * LINE_SPLIT     # how close a defender has to be to be IN the gap
 GAP_READ_SECONDS = 0.75          # how long the back reads the line after the mesh before he commits
 RUN_AIM_DEPTH = 12.0             # he runs THROUGH the hole, not to it
 MESH_DEPTH = 4.0                 # how far behind the line the handoff happens
@@ -9047,24 +9087,24 @@ OFFENSE_ALIGNMENT = {
     'rb':  (-4.5, 2.0),
     'wr1': (0.0, -18.0),
     'wr2': (0.0, 16.0),
-    'te':  (0.0, -6.0),
+    'te':  (0.0, -6.0 * LINE_SPLIT),
     # ⚠️ THE LINE IS NAMELESS ON PURPOSE (owner, 2026-09-01). Floosball rosters are six
     # named players and the whole metagame is fantasy, which linemen do not produce. So
     # they are scenery with physics: no name, no stats, no card, never a fantasy point.
     # What they ARE is the barrier between the rush and the passer, which the sim has
     # never had — protection came only from whichever of the TE and RB stayed in to block,
     # so a play sending both out had `blockingModifier = 0` and nothing between them.
-    'ol1': (0.0, -4.5),
-    'ol2': (0.0, -2.2),
+    'ol1': (0.0, -4.5 * LINE_SPLIT),
+    'ol2': (0.0, -2.2 * LINE_SPLIT),
     'ol3': (0.0, 0.0),
-    'ol4': (0.0, 2.2),
-    'ol5': (0.0, 4.5),
+    'ol4': (0.0, 2.2 * LINE_SPLIT),
+    'ol5': (0.0, 4.5 * LINE_SPLIT),
     # ⚠️ THE ELEVENTH MAN IS A BLOCKER AND NOTHING ELSE (owner, 2026-09-24: *"for adding a player
     # to offense, it should always only be a blocker, never a skill player that can catch passes
     # or run the ball"*). Nameless like the line, for the same reason: no name, no stats, no card.
     # In the base set he is a second tight end on the line, mirroring `te` -- a balanced front,
     # and the linebacker over him (+5) is his man the way the end over `te` (-5) is `te`'s.
-    'hb': (0.0, 6.0),
+    'hb': (0.0, 6.0 * LINE_SPLIT),
 }
 # ⚠️ FIVE NAMELESS LINEMEN, AND THE END PLAYS OFF THE BALL (owner, 2026-09-08: *"what if
 # instead of a defensive end on the line, we move that player to the linebacker level and just
@@ -9211,7 +9251,7 @@ def techniqueY(gapName: str) -> float:
 # OFFENCE's table and its names run one off football's ('B' is the A gap), so the front keeps its
 # own and the offence's is untouched.
 FRONT_GAP_LADDER = ('D-left', 'C-left', 'B-left', 'A-left', 'A-right', 'B-right', 'C-right', 'D-right')
-FRONT_GAP_Y = {'A': 1.1, 'B': 3.35, 'C': 5.25, 'D': 7.5}
+FRONT_GAP_Y = {k: v * LINE_SPLIT for k, v in {'A': 1.1, 'B': 3.35, 'C': 5.25, 'D': 7.5}.items()}
 BASE_FRONT_GAPS = {'dl1': 'C-left', 'dl2': 'B-left', 'dl3': 'A-right', 'dl4': 'C-right'}
 WIDE_PASS_RUSH = False           # a front expecting a pass aligns its ends wide (`FRONTS['passRush']`)
 PASS_RUSH_FRONT_GAPS = {'dl1': 'D-left', 'dl2': 'B-left', 'dl3': 'A-right', 'dl4': 'D-right'}
@@ -9287,7 +9327,7 @@ def frontShiftRead(rng, instinct: float, towardPositiveY: bool) -> int:
 
 TWO_HIGH_WIDTH = 8.0     # yards off the middle each of two deep safeties aligns
 DEFENSE_ALIGNMENT = {
-    'de':  (4.5, -5.0),        # off the ball now, over the tight end
+    'de':  (4.5, -5.0 * LINE_SPLIT),        # off the ball now, over the tight end
     # ⚠️ THE SECOND LEVEL WAS ENTIRELY ON ONE SIDE, AND NOTHING JUSTIFIED IT. The three
     # off-ball front players sat at `de` -5.0, `dl5` -2.0 and `lb` +2.0 -- a span of -5 to +2
     # with NOTHING right of +2.0, while the gaps run out to +/-7.5. Measured over 3,000 carries
@@ -9308,7 +9348,7 @@ DEFENSE_ALIGNMENT = {
     # classic stacked look (-3.35/0/+3.35) is the WORST of the lot (ypc 9.26) since no down
     # lineman is outside +/-3.35 and the edge is left to nobody. How wide the front should sit
     # is the front-SHIFT question, not the balance question.
-    'lb':  (4.5, 5.0),
+    'lb':  (4.5, 5.0 * LINE_SPLIT),
     'cb1': (6.0, -18.0),
     'cb2': (6.0, 16.0),
     # ⚠️ TWO DEEP NOW (owner, 2026-09-24: eleven a side). The second safety is nameless, like the
@@ -9844,6 +9884,14 @@ SHOTGUN = Formation('shotgun', {**OFFENSE_ALIGNMENT, 'qb': (-GUN_QB_DEPTH, 0.0),
 FORMATIONS = {f.name: f for f in (PRO_SET, I_FORM, SINGLEBACK, PISTOL, SHOTGUN)}
 RUN_FORMATIONS = ('i', 'singleback', 'pistol', 'shotgun')
 PASS_FORMATIONS = ('pro', 'singleback', 'pistol', 'shotgun')
+# ⚠️ A DROPBACK IS THROWN FROM THE GUN (2026-09-29, Big Data Bowl 2023: the median passer lines up
+# 4.5 yards deep at the snap; ours 1.5 on half of all dropbacks, and every pass in the light games,
+# which name no formation and fell to the pro set). A quarterback throws from the gun because it
+# hands him his depth and his view of the rush at the snap; under centre is for play action, where
+# the fake needs the back behind him -- and the physical engine has no play action yet. So a
+# dropback with no named set comes from the gun, and the harness draws its pass sets from these.
+PASS_FROM_THE_GUN = True
+DROPBACK_FORMATIONS = ('shotgun', 'pistol')
 
 
 def formationNamed(f):
@@ -11377,7 +11425,7 @@ class FieldState:
         # quality diluted by a third before any contest was run. Same fault as `passRush` and
         # `coverage`: the caller states a fact and nothing downstream reads it.
         self.callPlay(offense=OffenseCall(kind='pass', routes=dict(routes or {}),
-                                          dropDepth=dropDepth, formation=formationNamed(formation),
+                                          dropDepth=dropDepth, formation=formationNamed(formation or (DROPBACK_FORMATIONS[0] if PASS_FROM_THE_GUN else None)),
                                           checkRelease=tuple(checkRelease or ()), screen=screen),
                       defense=defenseCallFor(front, coverage=dict(coverage or {}),
                                              rush=(tuple(rush) if rush is not None else None),

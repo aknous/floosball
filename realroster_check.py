@@ -340,7 +340,7 @@ def buildPass(rng):
                     'creativity':d['creativity'],'xFactor':d['x_factor'],
                     'discipline':d['discipline'],'vision':d.get('vision', d['instinct']),
                     'hands':d['hands']}
-    form = rng.choice(FS.PASS_FORMATIONS)
+    form = rng.choice(FS.DROPBACK_FORMATIONS if FS.PASS_FROM_THE_GUN else FS.PASS_FORMATIONS)
     # drawn after everything above, so every earlier draw lands on the same player it always did
     profAttrs, profSpeeds = defenseProfiles(rng)
     # ⚠️ THE BACK CHECK-RELEASES (2026-09-25). The playbook never sent him out, so the passer had
