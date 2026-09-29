@@ -1208,7 +1208,16 @@ class PassBlock(Objective):
             # back once the passer had dropped, and at 1.0s stood on the line where a real one is 2.4
             # yards deep: the edge got past him 75% of the time, at 1.2s. The drop is the play call.
             drop = getattr(getattr(a, 'playCall', None), 'dropDepth', None)
-            if drop is not None and PASS_RING_ON_LAUNCH:
+            # ⚠️ A VERTICAL SET FOR THE MAN WITH AN EDGE RUSHER, A SHORT SET INSIDE (2026-09-29). Centred
+            # on the passer where he is, a tackle facing a wide end on an under-centre drop stepped
+            # FORWARD for the first 0.4s -- the passer was still 1.5 yards back -- and by the time he
+            # turned the end was running 6 yd/s to his 3.7 and never met him: 52 of 82 free pressures
+            # were the left end. A tackle whose man lines up outside him kicks straight back toward the
+            # depth the passer is going to (NFL tackles 1.5 deep at 0.5s, 2.4 at 1.0s); the interior
+            # sets short, around the passer where he is (centre 0.7 and 1.4), which is why launch-point
+            # centring could not be applied to everyone.
+            edgeMan = abs(at(d.slot)[1]) > abs(a.y) + BODY_RADIUS
+            if drop is not None and (PASS_RING_ON_LAUNCH or (PASS_VERTICAL_SET and edgeMan)):
                 qbPos = (min(qbPos[0], field.los - float(drop)), qbPos[1])
                 dx, dy = qbPos[0] - tx, qbPos[1] - ty
                 n = max(1e-6, (dx * dx + dy * dy) ** 0.5)
@@ -1321,6 +1330,7 @@ PASS_SET_RING = False
 # pair on backwards -- after the collision the two men's legs cancel and their shared momentum is
 # never taken off. The NFL's ring follows the passer where he IS, which in shotgun is already 4.5 back.
 PASS_RING_ON_LAUNCH = False
+PASS_VERTICAL_SET = True         # ...except for a blocker whose man lines up outside him: he sets to the launch point
 PASS_BLOCK_ANCHORS = True        # an engaged pass blocker anchors on where his man is (`PassBlock.target`)
 BLOCK_IMPACT = True              # a block forming is a collision: closing speed shared by mass (`_collide`)
 PASS_ENGAGE_AT_CONTACT = True   # ...and the block itself begins when they meet (`_pairTheLine`)
