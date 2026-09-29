@@ -1193,6 +1193,28 @@ class PassBlock(Objective):
         dx, dy = qbPos[0] - tx, qbPos[1] - ty
         n = max(1e-6, (dx * dx + dy * dy) ** 0.5)
         step = BODY_RADIUS * 1.3
+        if PASS_SET_RING:
+            # ⚠️ THE RING IS CENTRED ON THE LAUNCH POINT, NOT ON WHERE THE PASSER IS NOW -- the rule
+            # the backs already follow (`ProtectPocket`). Centred on the passer, a tackle only started
+            # back once the passer had dropped, and at 1.0s stood on the line where a real one is 2.4
+            # yards deep: the edge got past him 75% of the time, at 1.2s. The drop is the play call.
+            drop = getattr(getattr(a, 'playCall', None), 'dropDepth', None)
+            if drop is not None:
+                qbPos = (min(qbPos[0], field.los - float(drop)), qbPos[1])
+                dx, dy = qbPos[0] - tx, qbPos[1] - ty
+                n = max(1e-6, (dx * dx + dy * dy) ** 0.5)
+        if PASS_SET_RING and n - step > POCKET_RING_YARDS:
+            # ⚠️ PASS PROTECTION IS A RETREATING BLOCK: THE POCKET IS A RING AROUND THE PASSER, NOT A
+            # WALL AT THE LINE (2026-09-29, Big Data Bowl 2023 tracking, 2,234 dropbacks). Every
+            # lineman stepped TO his man at the snap and held the line of scrimmage while the passer
+            # dropped seven yards behind him -- the edge rush became a stalemate at the line that
+            # drifted outside, and the rusher ended FARTHER from the passer than he started (7.0 ->
+            # 10.7 yards). Real linemen give ground with the drop: tackles, guards and center alike
+            # stay ~4.5 yards from the passer the whole way, the tackles kicking back to 6.4 deep by
+            # 3.0s. So while his man is still outside the pocket he sets on its edge, between that man
+            # and the passer, and lets him come; once the man reaches it he is in his face as before.
+            return (min(qbPos[0] - dx / n * POCKET_RING_YARDS, field.los + 0.5),
+                    qbPos[1] - dy / n * POCKET_RING_YARDS)
         bx, by = tx + dx / n * step, ty + dy / n * step
         return (min(bx, field.los + 0.5), by)
 
@@ -1259,6 +1281,12 @@ def _protectionCallFor(field) -> Dict[str, str]:
     return {m.slot: d.slot for m, d in zip(line, front)}
 
 
+# ⚠️ THE POCKET'S SIZE: how far from the passer a pass blocker sets while his man is still outside it
+# (`PassBlock.target`). Taken from the NFL tracking as a dimension of the structure -- the median
+# lineman stays 4.2-4.7 yards from his quarterback at every moment of the dropback -- not fitted to
+# any outcome.
+PASS_SET_RING = False
+POCKET_RING_YARDS = 4.5
 EDGE_SET_DEPTH = 1.5      # how far an edge protector kick-slides off the line before he holds
 POCKET_HIP_YARDS = 1.5    # how far to his side of the passer a back sets
 POCKET_EDGE_OUTSIDE = 1.6 # how far outside his tackle an edge protector sets (a gap's width)
