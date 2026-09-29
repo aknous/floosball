@@ -102,3 +102,12 @@ print('  upfield component:', q([o['vx'] for o in out]), ' outward component:', 
 print('daylight in front at tuck (yds, 45-deg cone):', q([o['day'] for o in out]))
 print('heading 1s after tuck (deg; 0 upfield, + toward his own sideline):', q([o['hd1'] for o in out]))
 print('play result (yds):', q([o['yards'] for o in out]), ' mean %.2f' % st.mean(o['yards'] for o in out))
+
+# ── split: tucked inside the tackles (a step-up) against outside them (a rollout) ────────────────
+TACKLE_BOX = 4.3        # the tackles' outside shoulders, yards from the snap (the sim's `_outsideTheBox`)
+for name, grp in (('inside the tackles', [o for o in out if o['width'] < TACKLE_BOX]),
+                  ('outside the tackles', [o for o in out if o['width'] >= TACKLE_BOX])):
+    print('%s: %d (%.0f%%)' % (name, len(grp), 100.0 * len(grp) / len(out)))
+    for key, label in (('t', 'time'), ('depth', 'depth'), ('speed', 'speed'), ('vx', 'upfield'),
+                       ('day', 'daylight'), ('hd1', 'heading'), ('yards', 'yards')):
+        print('   %-9s %s' % (label, q([o[key] for o in grp])))

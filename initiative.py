@@ -41,6 +41,7 @@ ESCAPE_PIVOT = 80.0
 # his reaction time (`reactionOf`), so the quarterback who sees the field faster also works
 # through it faster, with no second dial saying how much.
 READ_SECONDS = 0.75
+STEP_UP_LANE_DEGREES = 30.0  # how far off straight he looks for a lane through the line
 STEP_UP_AND_RUN = False      # climb the pocket, then run through a lane -- OFF, built and not yet measured (see the loop)
 TUCK_COUNTS_BLOCKED = True   # the room in front of him counts blocked defenders as bodies (`_daylight`)
 
@@ -915,7 +916,12 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                 if not _outsideTheBox(st.field, _qb) and _pocketAheadClear(st.field, _qb):
                     _obj.steppingUp = True
                     _qb.heldTarget = None
-            if getattr(_obj, 'steppingUp', False) and st.now - laneLookAt >= max(0.05, _qb.reaction):
+            # ⚠️ HE SEES THE LANE FROM THE TOP OF HIS CLIMB, NOT FROM THE BOTTOM OF HIS DROP. Checked
+            # the instant he left the pocket, he "ran through a lane" from ten yards deep -- traced,
+            # tucked at the top of the drop, then weaved and stopped against his own line.
+            climbed = _qb.x >= st.field.los - _fs.SCRAMBLE_THROW_DEPTH - 2.0 * _fs.BODY_RADIUS
+            if (getattr(_obj, 'steppingUp', False) and climbed
+                    and st.now - laneLookAt >= max(0.05, _qb.reaction)):
                 laneLookAt = st.now
                 if _laneThroughTheLine(st.field, _qb):
                     return _tuckAndRun(st, rng)
@@ -1115,8 +1121,7 @@ def _scrambleDecision(st, qb, passer, concept, rng):
         st.target, st.openness, st.forced = best, bestOpen, False
         st.pressuredNow = True             # he is throwing on the run
         return _resolveThrow(st, best, bestOpen, rng)
-    if ((_outsideTheBox(st.field, qb) or getattr(passer, 'steppingUp', False))
-            and _daylight(st.field, qb) >= _runBar(qb)):
+    if _outsideTheBox(st.field, qb) and _daylight(st.field, qb) >= _runBar(qb):
         return _tuckAndRun(st, rng)
     disc = max(0.0, min(1.0, (float(getattr(qb, 'discipline', 80.0)) - 60.0) / 40.0))
     patience = (_fs.SCRAMBLE_PATIENCE_MIN
@@ -1160,45 +1165,93 @@ def _daylight(fld, qb) -> float:
     return best
 
 
-def _pocketAheadClear(fld, qb) -> bool:
-    """Can he climb: is the pocket straight in front of him, to a throwing depth, clear of bodies."""
-    top = fld.los - _fs.SCRAMBLE_THROW_DEPTH
-    half = 2.0 * _fs.BODY_RADIUS
-    for d in fld.actors.values():
-        if d is qb:
+def _groundStraightUp(fld, qb) -> float:
+    """Yards UPFIELD he makes before anybody can meet him, on the best heading through the line.
+
+    ⚠️ A LANE IS A GAP BETWEEN BLOCKS, AND IT IS RARELY DEAD AHEAD. Scored only straight up, a blocked
+    pair always sat somewhere on that line and no quarterback ever stepped up and ran (0 of 28
+    scrambles). He looks through the line within `STEP_UP_LANE_DEGREES` of straight, and the yards
+    that count are the ones toward the line, not across it.
+
+    ⚠️ THE SAME QUESTION THE OPEN-FIELD READ ASKS (`field_state._steerForGround`), asked of one
+    heading. A corridor check looked only straight ahead, so a free end closing from a yard and a half
+    to the side never entered it: traced, the quarterback climbed into that man's path and tucked it
+    with him a yard away. A free defender closes at his speed, a blocked one is a body and arms in the
+    way, and his own men are bodies too -- running up his center's back is no lane either.
+    """
+    vc = max(1.0, _fs._field.yardsPerSecond(float(getattr(qb, 'speed', 80.0))))
+    men = []
+    for m in fld.actors.values():
+        if m is qb:
             continue
-        if qb.x < d.x <= top + _fs.BODY_RADIUS and abs(d.y - qb.y) < half:
+        if m.side == _fs.OFFENSE and m.x <= qb.x:
+            continue                                      # behind him: not in his way
+        reach = _fs.BODY_RADIUS + _fs.armsOf(float(getattr(m, 'reach', 80.0)))
+        if m.side == _fs.OFFENSE:
+            vd, reach = 0.0, 2.0 * _fs.BODY_RADIUS
+        elif m.engagedWith is not None:
+            vd, reach = 0.0, reach + _fs.BODY_RADIUS
+        else:
+            vd = _fs._field.yardsPerSecond(float(getattr(m, 'speed', 80.0)))
+        men.append((m.x, m.y, vd, reach))
+    best = 0.0
+    steps = 6
+    for k in range(-steps, steps + 1):
+        th = _math.radians(STEP_UP_LANE_DEGREES * k / steps)
+        ux, uy = _math.cos(th), _math.sin(th)
+        t = 99.0
+        for mx, my, vd, reach in men:
+            tc = _fs._contactTime(qb.x - mx, qb.y - my, ux, uy, vc, vd, reach)
+            if tc is not None and tc < t:
+                t = tc
+        best = max(best, ux * vc * t)
+    return best
+
+
+def _pressureFromTheEdge(fld, qb) -> bool:
+    """Is the rusher he feels coming round the edge -- level with him or behind -- rather than in front.
+
+    ⚠️ STEP UP AGAINST THE EDGE, GET OUT AGAINST THE MIDDLE. That is the read, and without it he
+    climbed straight into an unblocked man coming at him from the front: 11 of 13 step-ups ended in a
+    sack. The man is the one closing on him soonest, on the same clock `pocketRead` feels.
+    """
+    worst, soon = None, 1e9
+    for d in fld.side(_fs.DEFENSE):
+        if d.engagedWith is not None:
+            continue
+        dx, dy = qb.x - d.x, qb.y - d.y
+        gap = _math.hypot(dx, dy)
+        if gap < 1e-6:
             return False
-    return qb.x < top
+        closing = ((d.vxs - qb.vxs) * dx + (d.vys - qb.vys) * dy) / gap
+        if closing <= 0.2:
+            continue
+        if gap / closing < soon:
+            worst, soon = d, gap / closing
+    return worst is None or worst.x <= qb.x + 2.0 * _fs.BODY_RADIUS
+
+
+def _pocketAheadClear(fld, qb) -> bool:
+    """Can he climb: the rush is off the edge, and straight up carries him to a throwing depth before
+    anybody meets him."""
+    top = fld.los - _fs.SCRAMBLE_THROW_DEPTH
+    return (qb.x < top and _pressureFromTheEdge(fld, qb)
+            and _groundStraightUp(fld, qb) >= top - qb.x)
 
 
 def _laneThroughTheLine(fld, qb) -> bool:
-    """Is there a lane straight up through his own line, with room past it.
+    """Is there a lane straight up through the line, with room past it.
 
     ⚠️ A LANE IS A GAP IN THE LINE, NOT OPEN FIELD. `_daylight` asks for the nearest defender anywhere
     in a 45-degree cone, which is the right question once he is outside and the wrong one in the
     pocket: there the nearest man in that cone is always a blocked lineman at the line of scrimmage,
-    off to one side, so the test read 3-5 yards of room against a bar near 7 and nobody ever stepped up
-    and ran. What he looks for is a corridor a body wide straight ahead, clear of every defender to the
-    line, and the room waiting for him when he comes out of it.
+    off to one side, so nobody ever stepped up and ran. The lane is the ground straight ahead: through
+    the line, with the room he needs waiting on the far side of it.
     """
-    los = fld.los
-    half = 2.0 * _fs.BODY_RADIUS
-    # ⚠️ EVERY BODY, HIS OWN INCLUDED. Checking only defenders found a "lane" on nearly every snap,
-    # because the man standing straight in front of him is his own center: he tucked it from a
-    # standstill at 2.1s and ran into his line, a median scramble of -0.3 yards.
-    for d in fld.actors.values():
-        if d is qb or d.slot == getattr(qb, 'slot', 'qb'):
-            continue
-        if qb.x < d.x <= los + 1.0 and abs(d.y - qb.y) < half:
-            return False                                  # somebody is standing in it
-    best = 99.0
-    for d in fld.side(_fs.DEFENSE):
-        dx, dy = d.x - los, d.y - qb.y
-        n = _math.hypot(dx, dy)
-        if n > 1e-6 and dx / n >= _fs.SCRAMBLE_DAYLIGHT_CONE:
-            best = min(best, n)
-    return best >= _runBar(qb)
+    # ⚠️ HIS ROOM IS MEASURED FROM HIM, as it is outside the pocket (`_daylight`) -- asking for it to
+    # start past the line wanted ~12 clear yards and no quarterback ever had them. It must at least
+    # carry him through the line.
+    return _groundStraightUp(fld, qb) >= max(_runBar(qb), fld.los - qb.x + 1.0)
 
 
 def _runBar(qb) -> float:
