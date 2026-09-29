@@ -1303,6 +1303,7 @@ def _protectionCallFor(field) -> Dict[str, str]:
 # lineman stays 4.2-4.7 yards from his quarterback at every moment of the dropback -- not fitted to
 # any outcome.
 PASS_SET_RING = False
+BLOCK_IMPACT = True              # a block forming is a collision: closing speed shared by mass (`_collide`)
 PASS_ENGAGE_AT_CONTACT = True   # ...and the block itself begins when they meet (`_pairTheLine`)
 PASS_SET_ON_HIS_PATH = True     # ...and meets his man where the man's own path crosses the pocket
 POCKET_RING_YARDS = 4.5
@@ -12178,6 +12179,7 @@ class FieldState:
             if (_field.distance(b.pos, d.pos) <= ENGAGE_RADIUS * 4.0
                     and self._canStillBlock(b, d) and self._seesToBlock(b, d)):
                 b.engagedWith, d.engagedWith = d.slot, b.slot
+                self._collide(b, d)
                 taken.add(d.slot)
         return spare
 
@@ -12227,6 +12229,37 @@ class FieldState:
         is square to the back and being blocked from the front, legally.
         """
         return (blocker.x - defender.x) * defender.fx + (blocker.y - defender.y) * defender.fy < 0.0
+
+    def _collide(self, a, b):
+        """Two men meeting as a block forms: along the line between them they leave at one speed.
+
+        ⚠️ A HIT IS AN IMPULSE BEFORE IT IS A ROLL (the contact law's own open item, 2026-09-29). The
+        contact law stops two engaged men pressing THROUGH each other, but takes nothing off the
+        speed one of them arrived with -- harmless while every block formed at the snap, when nobody
+        was moving. Engaged at contact instead (the NFL's pass blocks first touch at 0.8-1.2s), a
+        rusher arriving at a run went straight through a set lineman: inside blocks beaten 70% at
+        1.4s, sacks 30%. So the closing speed is shared by mass, an inelastic collision: a rusher who
+        runs into a set tackle is stopped by him and moves him a little, and one who runs into a man
+        backing away is barely slowed. Across the line between them nothing changes, so a man working
+        round his blocker keeps his feet.
+        """
+        if not BLOCK_IMPACT:
+            return
+        nx, ny = b.x - a.x, b.y - a.y
+        n = _m.hypot(nx, ny)
+        if n < 1e-6:
+            return
+        nx, ny = nx / n, ny / n
+        closing = (a.vxs - b.vxs) * nx + (a.vys - b.vys) * ny
+        if closing <= 0.0:
+            return                                # already coming apart: nothing to absorb
+        ma, mb = a.mass, b.mass
+        a.vxs -= nx * closing * mb / (ma + mb)
+        a.vys -= ny * closing * mb / (ma + mb)
+        b.vxs += nx * closing * ma / (ma + mb)
+        b.vys += ny * closing * ma / (ma + mb)
+        a.currentSpeed = _m.hypot(a.vxs, a.vys)
+        b.currentSpeed = _m.hypot(b.vxs, b.vys)
 
     def _gripFails(self, blocker, defender, dt: float) -> bool:
         """Does the blocker's grip fail this step while his man works to get past him."""
@@ -12396,6 +12429,7 @@ class FieldState:
             if (gap <= reach
                     and self._canStillBlock(b, r) and self._seesToBlock(b, r)):
                 b.engagedWith, r.engagedWith = r.slot, b.slot
+                self._collide(b, r)
         # ⚠️ THE SPARE DOUBLE TEAMS (owner, 2026-09-18: *"lets add double teams"*). Five blockers
         # against four linemen leaves one over, and the seal rule above puts him on the BACKSIDE;
         # he helps on the man nearest the hole, which is the one about to make the tackle.
@@ -12508,6 +12542,7 @@ class FieldState:
                      else ENGAGE_RADIUS * 2.0)
             if near <= reach and self._seesToBlock(b, d, near):
                 b.engagedWith, d.engagedWith = d.slot, b.slot
+                self._collide(b, d)
                 b.engagedSeconds = d.engagedSeconds = 0.0
 
     def _unit(self, fromPos, toPos):
@@ -12672,6 +12707,7 @@ class FieldState:
                 continue
             near = min(free, key=lambda d: _field.distance(d.pos, qb.pos))
             a.engagedWith, near.engagedWith = near.slot, a.slot
+            self._collide(a, near)
             a.engagedSeconds = near.engagedSeconds = 0.0
 
     def _defaultTarget(self, a: Actor, before=None) -> Optional[Tuple[float, float]]:

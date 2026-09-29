@@ -82,5 +82,39 @@ class AHeldManCarriesHisBlocker(unittest.TestCase):
         self.assertAlmostEqual(b.vxs, 1.0)
 
 
+class ABlockFormingIsACollision(unittest.TestCase):
+    def _meet(self, rusherSpeed, blockerSpeed, impact=True):
+        old = FS.BLOCK_IMPACT
+        FS.BLOCK_IMPACT = impact
+        try:
+            f, b, d = _pair()
+            b.x, b.y, b.vxs, b.vys = 10.0, 0.0, blockerSpeed, 0.0
+            d.x, d.y, d.vxs, d.vys = 11.2, 0.0, -rusherSpeed, 1.5
+            before = b.mass * b.vxs + d.mass * d.vxs
+            f._collide(b, d)
+            return b, d, before
+        finally:
+            FS.BLOCK_IMPACT = old
+
+    def testTheClosingSpeedIsSharedAndMomentumKept(self):
+        b, d, before = self._meet(6.0, 0.0)
+        self.assertAlmostEqual(b.vxs, d.vxs, msg='still closing after the hit')
+        self.assertAlmostEqual(b.mass * b.vxs + d.mass * d.vxs, before)
+        self.assertGreater(d.vxs, -6.0, 'the rusher kept all his speed through a set blocker')
+
+    def testAcrossTheLineBetweenThemHisFeetAreHisOwn(self):
+        b, d, _ = self._meet(6.0, 0.0)
+        self.assertAlmostEqual(d.vys, 1.5)
+
+    def testMenAlreadyComingApartAreNotPulledTogether(self):
+        b, d, _ = self._meet(-2.0, 0.0)          # the rusher is backing off
+        self.assertAlmostEqual(d.vxs, 2.0)
+        self.assertAlmostEqual(b.vxs, 0.0)
+
+    def testOffNothingChanges(self):
+        b, d, _ = self._meet(6.0, 0.0, impact=False)
+        self.assertAlmostEqual(d.vxs, -6.0)
+
+
 if __name__ == '__main__':
     unittest.main()
