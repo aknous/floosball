@@ -1440,6 +1440,8 @@ PASS_SET_GIVES_GROUND = False    # a pass set's spot is never in front of where 
 # tackle backed off 2.2 yards inside the end's line for a whole second until the end cut behind him.
 # The ring stays as the fallback for a man he cannot beat to his own path.
 PASS_SET_RACE_TO_PATH = True
+GUN_TAKES_A_DROP = True          # a passer in the gun lands no shorter than a step behind the catch (`offenseJob`)
+GUN_DROP_STEP_YARDS = 1.0        # one drop step: the called depths 3/5/7/9 are two steps a rung
 RUSH_BEATEN_PER_REP = 0.042      # the NFL's (PFF) share of offensive-line reps beaten: the even-matchup scale
 RUSH_REP_SECONDS = 2.0           # ...over a rep this long after contact (NFL contact ~0.8s, throw ~2.8s)
 CONTACT_FOOTING = True           # a push fades with speed forward and brakes on grip backward (`_footing`)
@@ -11018,7 +11020,18 @@ def offenseJob(a, call, field):
         # over it. From the drop alone he stood four yards behind the catch, the rush the line let
         # go arrived at the catch as the ball did, and he threw it to the back on 30% of calls.
         drift = SCREEN_QB_DRIFT if isinstance(call.screen, dict) and call.screen.get('kind') == 'rb' else 0.0
-        return Passer(depth=call.dropDepth + drift)
+        depth = call.dropDepth
+        if GUN_TAKES_A_DROP and field is not None:
+            # ⚠️ FROM THE GUN HE STILL TAKES HIS DROP (2026-09-29, BDB 2023 traditional dropbacks). The
+            # called depths are where an under-centre drop lands, and the shotgun snap already puts him
+            # five yards deep -- so a quick call (3) walked him FORWARD to 4.2 and a 5 left him where he
+            # caught it: the pocket did not cave in on the passer, he never stepped away from it. A real
+            # one lands where the call says, but never short of a step behind the catch: quick throws
+            # from the gun leave from 6.2 yards (caught at 4.6). The step is the call ladder's own
+            # spacing -- 3/5/7/9 yards are two steps a rung.
+            caught = field.los - a.x
+            depth = max(depth, caught + GUN_DROP_STEP_YARDS)
+        return Passer(depth=depth + drift)
     scr = call.screen
     if isinstance(scr, dict):
         target, side = scr['target'], float(scr.get('side', 1.0))
