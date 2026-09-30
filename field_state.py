@@ -43,7 +43,8 @@ import types as _types
 # line staggered off the ball (`OL_OFF_THE_BALL`) and the tackle's vertical set against the edge: at 1.0 the
 # pocket was 1.4 yards too wide and every edge rusher started that much further from the passer. 600
 # dropbacks, 1.0 / 0.69: edge share of pressure 26 / 48% (NFL 62), pressure 30 / 31%, sacks 9 / 11%; runs
-# 6.36 / 5.98 ypc, stuffs 18.8 / 15.6%. `FLOOS_LINE_SPLIT=1.0` restores the old spacing.
+# 6.36 / 5.98 ypc, stuffs 18.8 / 15.6% -- ⚠️ on 500 carries, where ypc carries +/-0.5 of noise from the tail
+# alone, so read the stuffs, not the ypc. `FLOOS_LINE_SPLIT=1.0` restores the old spacing.
 LINE_SPLIT = float(_os.environ.get('FLOOS_LINE_SPLIT', '0.69'))
 from zlib import crc32 as _crc32
 
@@ -9513,6 +9514,10 @@ def bestGap(field, called, patience: float = 1.0, trust: float = 1.0):
 # the sim had put all of it in front of the offence, so every rusher started a yard further from the passer
 # than a real one (DL to QB ~7.0 yards against the NFL's ~5.5). The down linemen keep their spacing from the
 # man across from them (`frontDepthAt`), which lands them where the NFL's are (0.9-1.0 off the ball).
+# ⚠️ IT DID NOT RAISE THE RUN GAME, though a first read said so (5.76 -> 6.98 ypc). That was 500 carries, where
+# ypc carries +/-0.5 from the tail alone -- 20+ yard runs 3.8% in one arm and 6.4% in the other. On 2,000 the
+# same code read 6.40 +/- 0.27 against 6.72 +/- 0.29 with identical medians, and at the NFL split the stagger
+# gives 6.26 -> 5.98 with stuffs 11.7 -> 16.2% (inside zone 3.7 -> 9.5%): the front a yard closer to the back.
 OL_OFF_THE_BALL = _os.environ.get('FLOOS_OL_STAGGER', '1') not in ('0', 'False')   # read at import: alignment is module data
 OL_SNAP_DEPTH = {'ol3': 0.4, 'ol2': 1.0, 'ol4': 1.0, 'ol1': 1.2, 'ol5': 1.2}
 INLINE_END_DEPTH = 1.2           # a tight end or H-back on the line sets with the tackle beside him
