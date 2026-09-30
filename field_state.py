@@ -7712,6 +7712,20 @@ def stepOutOfBounds(field, a):
 # point he reached -- which is the rule, so being driven back after contact costs him nothing.
 PILE_ENABLED = True
 PILE_STALL_SECONDS = 0.35        # how long a stalled pile lasts before the whistle (an official's look)
+# ⚠️ A HELD RUNNER'S LEGS OBEY THE SAME LAUNCH LAW AS A FREE ONE (2026-09-30, broken safety wraps). The pile gave
+# the carrier his full standing drive at any speed, so a back at 5.8 yd/s with a 206-lb safety wrapped round him
+# lost almost nothing: measured on the wraps he broke, 5.8 yd/s at the wrap, 5.4 when the grip gave 0.31 s later,
+# 0.7 yards dragged -- a man in stride carried the tackler as though he were standing still. Free running already
+# says a man near his top speed has little push to spare (`a0 * (1 - v / top)`), and blocks already say it through
+# `_footing`; the pile was the one contact that did not.
+PILE_CARRIER_FOOTING = _os.environ.get('FLOOS_PILE_FOOTING', '1') not in ('0', 'False')
+# ⚠️ AND A TACKLER BEING DRAGGED BRAKES ON A PLANTED FOOT, the other half of the same law: a man carried the way
+# he is pushing against brakes harder than he launches (`_footing`), which blocks already use and the pile did not.
+PILE_TACKLER_FOOTING = _os.environ.get('FLOOS_PILE_TACKLER_FOOTING', '1') not in ('0', 'False')
+# ⚠️ AND THE LEGS THAT TEAR OUT OF A GRIP ARE THE SAME LEGS. `carrierFight` is what his legs drive against a grip;
+# a man spending them on holding his speed has not got them for tearing free, so the break rate reads the same
+# footing the pile does. He breaks tackles once he has been slowed and can plant and drive, not in full stride.
+PILE_FIGHT_FOOTING = _os.environ.get('FLOOS_PILE_FIGHT_FOOTING', '1') not in ('0', 'False')
 
 
 def _drivePile(field, rng, rb, holders, before, dt):
@@ -7729,7 +7743,22 @@ def _drivePile(field, rng, rb, holders, before, dt):
         hx, hy, hn = 1.0, 0.0, 1.0
     hx, hy = hx / hn, hy / hn
     total = rb.mass + sum(a.gripMass for a in holders)
-    drive = carrierFight(rb) - sum(a.gripDrive for a in holders)
+    legs = carrierFight(rb)
+    if PILE_CARRIER_FOOTING:
+        saved = (rb.vxs, rb.vys)
+        rb.vxs, rb.vys = vPrev
+        legs *= _footing(rb, hx, hy)          # his push along the way he is driving, at the speed he is going
+        rb.vxs, rb.vys = saved
+    brakes = 0.0
+    for a in holders:
+        f = 1.0
+        if PILE_TACKLER_FOOTING:
+            saved = (a.vxs, a.vys)
+            a.vxs, a.vys = vPrev
+            f = _footing(a, -hx, -hy)         # carried along the way he is pulling against
+            a.vxs, a.vys = saved
+        brakes += a.gripDrive * f
+    drive = legs - brakes
     along = vPrev[0] * hx + vPrev[1] * hy + drive / total * dt
     # ⚠️ A TACKLER PUSHES THE WAY HE HIT (owner, 2026-09-24: *"theres also defenders forcing
     # receivers out of bounds"*). Only the part of his drive against the runner's heading was ever
@@ -7800,6 +7829,11 @@ def gripBreakRate(rb, a, holders) -> float:
     him -- the same ratio form as the trip, no constant saying where parity is: alone, full strength.
     """
     fight = carrierFight(rb)
+    if PILE_FIGHT_FOOTING:
+        vx, vy = getattr(rb, 'vxs', 0.0), getattr(rb, 'vys', 0.0)
+        sp = _m.hypot(vx, vy)
+        if sp > 1e-6:
+            fight *= _footing(rb, vx / sp, vy / sp)
     others = sum(h.gripDrive for h in holders if h is not a) if PILE_SHARES_FIGHT else 0.0
     mine = fight * fight / (fight + others) if others > 0.0 else fight
     return GRIP_BREAK_RATE * mine / max(1e-6, a.gripHold)
