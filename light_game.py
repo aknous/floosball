@@ -133,6 +133,7 @@ class PhysicalResolver(_seam.PlayResolver):
         elif outcome == 'interception':
             play.isInterception = True
             play.yardage = int(round(r.get('airYards') or 0.0))
+            _handTurnover(play, r, sit)
         elif outcome == 'sack':
             play.isSack = True
             play.yardage = min(-1, int(round(r.get('sackYards') or -6)))
@@ -149,7 +150,9 @@ class PhysicalResolver(_seam.PlayResolver):
                           'air': r.get('airYards'), 'yac': r.get('yac'),
                           'oob': bool(r.get('outOfBounds')), 'seconds': r.get('seconds'),
                           'clockOut': sit['clockOut'], 'sideline': sideline,
-                          'route': None}
+                          'route': None,
+                          'ret': ({k: r['turnoverReturn'][k] for k in ('yards', 'touchdown', 'touchback', 'outOfBounds')}
+                                  if r.get('turnoverReturn') else None)}
         play._physicalSeconds = max(float(r.get('seconds') or 0.0), float(r.get('tackleSeconds') or 0.0))
         play.playResult = _downResult(play)
         return r
@@ -194,10 +197,44 @@ class PhysicalResolver(_seam.PlayResolver):
         return r
 
 
+# ⚠️ WHO ON THE FIELD IS WHO ON THE ROSTER, for the defense. A player's defensive position comes from his offensive
+# one (QB->S, RB->LB, WR->CB, TE->DE); the second safety and the down linemen are nameless and credit nobody.
+_DEFENSE_SLOT_TO_ROSTER = {'s': 'qb', 'lb': 'rb', 'cb1': 'wr1', 'cb2': 'wr2', 'de': 'te'}
+
+
+def _handTurnover(play, r, sit):
+    """A physical return goes back to the game as the spot the ball ended at, the returner and his yards
+    (`initiative.runItBack`); the game's own random return (`_resolveDefensiveReturn`) is skipped for it."""
+    ret = r.get('turnoverReturn')
+    if not ret:
+        return
+    g = play.game
+    los = FS.GOAL_LINE - float(sit['toEndzone'])
+    dfn = getattr(play, 'defense', None)
+    who = (dfn.rosterDict.get(_DEFENSE_SLOT_TO_ROSTER.get(ret['by'])) if dfn is not None else None)
+    play.interceptedBy = who if play.isInterception else getattr(play, 'interceptedBy', None)
+    play.returner = who
+    play.returnYardage = int(round(ret['yards']))
+    if ret['touchdown']:
+        play.yardage = -int(g.yardsToSafety)
+    else:
+        play.yardage = int(round(ret['spotX'] - los))
+    play._physicalReturn = True
+
+
 def _install(seed=7):
     _seam.register(PhysicalResolver(seed))
     _seam.use('physical')
     C.PUNT_BLOCK_ENABLED = False
+    # the physical return has already run it back; the game's random return would run it back twice
+    real = FG.Game._resolveDefensiveReturn
+    if not getattr(real, '_physicalAware', False):
+        def _resolveDefensiveReturn(self):
+            if getattr(self.play, '_physicalReturn', False):
+                return
+            return real(self)
+        _resolveDefensiveReturn._physicalAware = True
+        FG.Game._resolveDefensiveReturn = _resolveDefensiveReturn
 
     origDuration = FG.Game.calculatePlayDuration
 
@@ -251,7 +288,8 @@ def play(games, seed=20260927):
                    air=phys.get('air'), yac=phys.get('yac'), oob=phys.get('oob'),
                    seconds=phys.get('seconds'), clockOut=phys.get('clockOut'),
                    sideline=phys.get('sideline'), tier=phys.get('tier'),
-                   concept=phys.get('concept'), result=str(getattr(p, 'playResult', '')))
+                   concept=phys.get('concept'), result=str(getattr(p, 'playResult', '')),
+                   ret=phys.get('ret'))
         rows.append(pre)
 
     FG.Game.playCaller = hooked
@@ -304,6 +342,12 @@ def report(rows, games):
         print(f"  SCRAMBLES {len(sc)}: {st.mean(sy):.2f} yds (median {sy[len(sy) // 2]}), "
               f"10+ {pct(sum(y >= 10 for y in sy), len(sy)):.1f}%, out of bounds "
               f"{pct(sum(bool(r['oob']) for r in sc), len(sc)):.1f}%   NFL 7.9 (6), 29%, 35%")
+    rets = [r['ret'] for r in passes if r.get('ret')]
+    if rets:
+        ry = sorted(x['yards'] for x in rets)
+        print(f"  INT RETURNS {len(rets)}: {st.mean(ry):.1f} yds (median {ry[len(ry) // 2]:.1f}), "
+              f"TD {pct(sum(x['touchdown'] for x in rets), len(rets)):.1f}%, 20+ {pct(sum(y >= 20 for y in ry), len(ry)):.0f}%, "
+              f"out of bounds {pct(sum(x['outOfBounds'] for x in rets), len(rets)):.0f}%   NFL 12.6 (5.3), 10.7%, 28%, 16%")
     # by down
     print("  BY DOWN          plays  pass%   ypc  comp%   Y/A")
     for d in (1, 2, 3, 4):

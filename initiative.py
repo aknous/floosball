@@ -639,6 +639,37 @@ class _PerWindow:
         self.seen.discard(slot)
 
 
+import os as _os
+# ⚠️ A TURNOVER IS A CHANGE OF POSSESSION, NOT THE END OF THE PLAY (owner, 2026-09-30). The field decided who came
+# down with an intercepted ball and then stopped, so no pick was ever returned -- light games handed the game no
+# returner at all. The man who has it runs, through the same carry everyone uses (`FieldState.changePossession`).
+TURNOVER_RETURNS = _os.environ.get('FLOOS_TURNOVER_RETURNS', '1') not in ('0', 'False')
+
+
+def runItBack(field, slot, rng, maxSeconds=22.5, observer=None, recorder=None, startEvent='interception'):
+    """The defender who has the ball runs with it until he is down, scores or goes out.
+
+    Returns, in the ORIGINAL offense's frame: where he got it (`fromX`), where the ball ends (`spotX`), the return
+    in yards toward the original offense's goal (`yards`), and whether it was a touchdown or a touchback."""
+    c = field.get(slot)
+    fromX = field.realX(c.x) if c is not None else field.los
+    field.changePossession(slot)
+    c = field.get(slot)
+    x0 = c.x
+    carried = carryUntilDown(field, slot, rng, maxSeconds=maxSeconds, recorder=recorder, observer=observer,
+                             startX=x0, startEvent=startEvent)
+    c = field.get(slot)
+    td = c.x >= _fs.GOAL_LINE
+    end = min(c.x, _fs.GOAL_LINE)
+    # downed in the end zone he is defending (caught there, or carried back into it): the ball comes out to the 20
+    touchback = (not td) and end <= _fs.OWN_GOAL
+    if touchback:
+        end = _fs.OWN_GOAL + 20.0
+    return {'by': slot, 'fromX': fromX, 'spotX': field.realX(end), 'yards': float(end - x0) if not touchback else 0.0,
+            'touchdown': td, 'touchback': touchback, 'outOfBounds': bool(carried.get('outOfBounds')),
+            'tackledBy': carried.get('tackledBy'), 'moves': carried.get('moves', []), 'seconds': field.clock}
+
+
 def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer=None,
                    gap=None, startX=None, startEvent='snap'):
     """Run the ball until somebody brings him down. THE only carrier loop.
@@ -2201,6 +2232,11 @@ def _resolveThrow(state, receiver, openness, rng):
             # with whoever was ASSIGNED to the receiver -- written when the coverage model said
             # THAT a pass was picked but never by whom. The field says who got there, and
             # measured, safeties made 144 of 170 picks that went in the book as a corner's.
+            if TURNOVER_RETURNS and byWho and fld.get(byWho) is not None:
+                _obs = getattr(state, '_observer', None)
+                state.returnInfo = runItBack(fld, byWho, rng, startEvent='interception',
+                                             observer=(lambda _f, label: _obs(state, label)) if _obs else None)
+                state.now = fld.clock
         else:
             state.outcome = 'incomplete'
         return _out(state)
@@ -2410,7 +2446,8 @@ def _out(st, observer=None):
            'outOfBounds': bool(getattr(st, 'outOfBounds', False)),
            'slid': bool(getattr(st, 'slid', False)),
            'coverage': getattr(st, 'coverageCall', None),
-           'intendedAir': getattr(st, 'intendedAir', None)}
+           'intendedAir': getattr(st, 'intendedAir', None),
+           'turnoverReturn': getattr(st, 'returnInfo', None)}
     # where the quarterback went down, from the line (2026-09-27, light games: the game needs the loss)
     if st.outcome == 'sack':
         q = st.field.get('qb') if getattr(st, 'field', None) is not None else None

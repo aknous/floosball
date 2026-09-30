@@ -144,19 +144,25 @@ class Tape:
         f = self.field
         row = []
         now = {}
+        # ⚠️ A TURNOVER ROTATES THE FIELD (`FieldState.changePossession`); the tape stays in the original frame
+        flip = bool(getattr(f, 'flipped', False))
+        rx, ry = (f.realX, f.realY)
+        sg = -1.0 if flip else 1.0
         for slot in self.slots:
             a = f.actors[slot]
             aim = a.heldTarget
+            aim = (rx(aim[0]), ry(aim[1])) if aim else None
+            lk = FS.lookOf(a)
             flags = ((1 if a.engagedWith else 0) | (2 if a.wrapping else 0)
                      | (4 if a.downFor > 0.0 else 0) | (8 if a.shedding > 0.0 else 0)
                      | (16 if f.ballCarrier == slot else 0))
             other = a.wrapping or a.engagedWith
-            row.extend((round(a.x * 10), round(a.y * 10),
-                        round(math.degrees(math.atan2(a.fy, a.fx))),
+            row.extend((round(rx(a.x) * 10), round(ry(a.y) * 10),
+                        round(math.degrees(math.atan2(sg * a.fy, sg * a.fx))),
                         round(a.currentSpeed * 10),
                         round(aim[0] * 10) if aim else NONE, round(aim[1] * 10) if aim else NONE,
                         flags, self._idx(other) if other else -1,
-                        round(math.degrees(math.atan2(*FS.lookOf(a)[::-1])))))
+                        round(math.degrees(math.atan2(sg * lk[1], sg * lk[0])))))
             now[slot] = (a.engagedWith, a.wrapping, a.downFor > 0.0, a.shedding > 0.0)
         self.frames.append(row)
         self.clock.append(round(f.clock, 4))
@@ -165,8 +171,8 @@ class Tape:
             self.ball.append(None)
         else:
             pos = b.posAt(b.flown())
-            self.ball.append([round(pos[0] * 10), round(pos[1] * 10), round(pos[2] * 10),
-                              round(b.at[0] * 10), round(b.at[1] * 10)])
+            self.ball.append([round(rx(pos[0]) * 10), round(ry(pos[1]) * 10), round(pos[2] * 10),
+                              round(rx(b.at[0]) * 10), round(ry(b.at[1]) * 10)])
         self._events(now)
         if (len(self.frames) - 1) % PERCEPTION_EVERY == 0:
             self._perceive()
@@ -255,7 +261,7 @@ class Tape:
             for o in pic.everyone():
                 if o.slot == s:
                     continue
-                seen.extend((self._idx(o.slot), round(o.x * 10), round(o.y * 10)))
+                seen.extend((self._idx(o.slot), round(f.realX(o.x) * 10), round(f.realY(o.y) * 10)))
             out[s] = seen
         self.perception[len(self.frames) - 1] = out
 

@@ -11836,6 +11836,64 @@ class FieldState:
             q.objective = CarryTheBall(gap=job.gap, meshSeconds=0.0, committed=True, tookIt=True)
             q.heldTarget = None
 
+    def changePossession(self, carrier):
+        """The other team has the ball: turn the field round so they attack +x, and give it to `carrier`.
+
+        ⚠️ ROTATE THE FIELD, DO NOT TEACH THE ENGINE A SECOND DIRECTION (2026-09-30, turnover returns). Every carry,
+        pursuit, leverage and pile rule is written for an offense going toward `GOAL_LINE`, and the defense is the
+        side that tackles. A returner is exactly that situation with the teams swapped, so instead of threading an
+        attack direction through hundreds of `+x` assumptions the field is rotated 180 degrees about midfield --
+        x -> 100 - x, y -> -y, every velocity, facing and aim reversed -- and the side labels swap. A rotation, not
+        a mirror, so left stays left. `flipped` records it; anything reporting a position back (the result, the
+        Film Room recorder) turns it back with `realX` / `realY`.
+
+        ⚠️ HE HAS NO LINE TO GET THROUGH. The carry's phases read yards past the line of scrimmage; a returner is
+        in the open the moment he has it, so the line is put just behind him.
+        """
+        mid = (OWN_GOAL + GOAL_LINE) / 2.0
+        rot = lambda p: None if p is None else (2.0 * mid - p[0], -p[1])
+        neg = lambda v: None if v is None else (-v[0], -v[1])
+        for a in self.actors.values():
+            a.x, a.y = 2.0 * mid - a.x, -a.y
+            a.vx, a.vy, a.vxs, a.vys = -a.vx, -a.vy, -a.vxs, -a.vys
+            a.fx, a.fy = -a.fx, -a.fy
+            a.aimx, a.aimy = -a.aimx, -a.aimy
+            a.forceX = a.forceY = 0.0
+            if a.lx is not None:
+                a.lx, a.ly = -a.lx, -a.ly
+            a.faceWant, a.lookWant = neg(a.faceWant), neg(a.lookWant)
+            a.heldTarget = rot(a.heldTarget)
+            a.side = DEFENSE if a.side == OFFENSE else OFFENSE
+            # whatever he was doing to or with anybody ends with the play he was doing it in
+            a.engagedWith, a.engagedSeconds = None, 0.0
+            a.wrapping, a.gripHold, a.gripMass, a.gripDrive, a.gripOffset = None, 0.0, 0.0, 0.0, None
+            a.heldV, a.pileBest, a.pileStall = None, None, 0.0
+            a.assignment, a._pending, a.picture = None, None, None
+            a.armsOn, a.armsCommit, a.shows = '', 0.0, ''
+            a.sinceDecision = 99.0
+            if hasattr(a, 'fallLeft'):
+                a.fallLeft = None
+        self.hashY = -self.hashY
+        self.flipped = not getattr(self, 'flipped', False)
+        self._pictures = {}
+        self._beaten, self._jams, self._reengage = {}, {}, {}
+        for k in ('down', 'firstDownX'):
+            if hasattr(self, k):
+                delattr(self, k)
+        self.clockOut = False
+        c = self.actors.get(carrier)
+        self.los = (c.x if c is not None else 2.0 * mid - self.los) - RUN_THROUGH_YARDS
+        self.giveBall(carrier)
+        self.assignCarryObjectives(carrier)
+        return self
+
+    def realX(self, x: float) -> float:
+        """An x in this frame, in the original offense's frame (`changePossession`)."""
+        return GOAL_LINE + OWN_GOAL - x if getattr(self, 'flipped', False) else x
+
+    def realY(self, y: float) -> float:
+        return -y if getattr(self, 'flipped', False) else y
+
     def assignCarryObjectives(self, carrier, gap=None, plaster=False):
         """Whoever has the ball runs with it, and everybody else reacts to that.
 
