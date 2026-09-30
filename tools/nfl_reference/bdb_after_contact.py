@@ -1,0 +1,74 @@
+"""NFL Big Data Bowl 2021: how far a receiver goes after a defender first gets to him.
+
+Reference only -- licensed competition data, outside version control. Caught passes that end in a tackle.
+FIRST CONTACT is measured, not read off the label: the first frame after the catch at which any defender is
+within CONTACT_YARDS of the carrier (centre to centre), so the sim can be measured the same way
+(`sim_after_contact.py`). From there to the tackle: yards gained along the offense's direction, seconds, and
+how many different defenders got within CONTACT_YARDS of him (a proxy for tacklers he went through).
+Usage: python tools/nfl_reference/bdb_after_contact.py [weeks]"""
+import csv, collections, glob, math, os, re, statistics as st, sys
+
+D = '/Users/andrew/Projects/floosball/data/datasets/nfl-big-data-bowl-2021'
+CONTACT_YARDS = 1.0
+
+
+def report(label, rows):
+    y = [r['yards'] for r in rows]
+    q = st.quantiles(y, n=10)
+    print('%s: %d tackled catches' % (label, len(rows)))
+    print('  yards catch -> first contact p50 %.1f' % st.median(r['before'] for r in rows))
+    print('  yards after first contact: mean %.2f  p10 %.1f  p25 %.1f  p50 %.1f  p75 %.1f  p90 %.1f' % (
+        st.mean(y), q[0], q[1], q[4], q[6], q[8]))
+    print('  share 3+ %.0f%%  5+ %.0f%%  10+ %.0f%%' % tuple(100 * sum(v >= t for v in y) / len(y) for t in (3, 5, 10)))
+    print('  seconds after first contact p50 %.1f  p90 %.1f' % (st.median(r['secs'] for r in rows),
+                                                              st.quantiles([r['secs'] for r in rows], n=10)[8]))
+    print('  defenders within a yard of him: %s' % dict(sorted(collections.Counter(min(r['touched'], 4) for r in rows).items())))
+
+
+def measure(weekCount):
+    cat = {(r['gameId'], r['playId']) for r in csv.DictReader(open(os.path.join(D, 'plays.csv'))) if r['passResult'] == 'C'}
+    frames = collections.defaultdict(lambda: collections.defaultdict(list))
+    weeks = sorted(glob.glob(os.path.join(D, 'week*.csv')), key=lambda p: int(re.findall(r'\d+', os.path.basename(p))[0]))
+    for w in weeks[:weekCount]:
+        for r in csv.DictReader(open(w)):
+            k = (r['gameId'], r['playId'])
+            if k in cat:
+                frames[k][int(r['frameId'])].append(r)
+    rows = []
+    for k, fr in frames.items():
+        ids = sorted(fr)
+        ev = {i: next((r['event'] for r in fr[i] if r['event'] not in ('None', '')), None) for i in ids}
+        caught = next((i for i in ids if ev[i] == 'pass_outcome_caught'), None)
+        end = next((i for i in ids if caught and i > caught and ev[i] in ('tackle', 'out_of_bounds', 'touchdown')), None)
+        if caught is None or end is None or ev[end] != 'tackle':
+            continue
+        ball = next((r for r in fr[caught] if r['team'] == 'football'), None)
+        qbTeam = {r['team'] for r in fr[ids[0]] if r['position'] == 'QB'}
+        if ball is None or not qbTeam:
+            continue
+        off = [r for r in fr[caught] if r['team'] in qbTeam]
+        car = min(off, key=lambda r: math.hypot(float(r['x']) - float(ball['x']), float(r['y']) - float(ball['y'])))['nflId']
+        sign = 1.0 if fr[caught][0]['playDirection'] == 'right' else -1.0
+        who = lambda i: next((r for r in fr[i] if r['nflId'] == car), None)
+        first, touched = None, set()
+        for i in range(caught, end + 1):
+            c = who(i)
+            if c is None:
+                continue
+            cx, cy = float(c['x']), float(c['y'])
+            for r in fr[i]:
+                if r['team'] in qbTeam or r['team'] == 'football':
+                    continue
+                if math.hypot(float(r['x']) - cx, float(r['y']) - cy) <= CONTACT_YARDS:
+                    touched.add(r['nflId'])
+                    if first is None:
+                        first = i
+        if first is None or who(first) is None or who(end) is None or who(caught) is None:
+            continue
+        rows.append({'yards': sign * (float(who(end)['x']) - float(who(first)['x'])), 'secs': (end - first) / 10.0,
+                     'before': sign * (float(who(first)['x']) - float(who(caught)['x'])), 'touched': len(touched)})
+    return rows
+
+
+if __name__ == '__main__':
+    report('NFL', measure(int(sys.argv[1]) if len(sys.argv) > 1 else 4))
