@@ -154,6 +154,8 @@ def analyse(outcome):
     for r in rec['rushers']:
         d0, y0 = snapPos[r]
         al['rush'].append({'edge': abs(y0) > box, 'depth': d0, 'outside': abs(y0) - box})
+    grpOf = {'ol1': 'tackle', 'ol5': 'tackle', 'ol2': 'guard', 'ol4': 'guard', 'ol3': 'center'}
+    al['ol'] = [{'grp': g, 'depth': snapPos[s][0], 'width': abs(snapPos[s][1])} for s, g in grpOf.items() if s in snapPos]
     out['align'] = al
     out['doubles'] = [{'edge': abs(snapPos[r][1]) > box, 'n': len({b for b, rr in rec['pairs'] if rr == r})}
                       for r in rec['rushers'] if r in snapPos]

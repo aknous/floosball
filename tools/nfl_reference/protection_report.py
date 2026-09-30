@@ -98,6 +98,12 @@ def alignReport(name, results):
             print('  %-7s rushers %4d  depth %s | outside the tackle %s' % (
                 'edge' if edge else 'inside', len(g), q([x['depth'] for x in g], (25, 50, 75)),
                 q([x['outside'] for x in g], (25, 50, 75))))
+    ol = [x for a in al for x in a.get('ol', ())]
+    for grp in ('tackle', 'guard', 'center'):
+        g = [x for x in ol if x['grp'] == grp]
+        if g:
+            print('  %-7s linemen %4d  depth %s | width %s' % (
+                grp, len(g), q([x['depth'] for x in g], (10, 25, 50, 75, 90)), q([x['width'] for x in g], (25, 50, 75))))
     per = [sum(1 for x in a['rush']) for a in al]
     print('  rushers per dropback  ' + q(per, (10, 50, 90)))
 

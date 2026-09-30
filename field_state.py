@@ -1307,6 +1307,34 @@ class PassBlock(Objective):
         # sacks by a rusher who got past his man were dl2 past the left guard. He sets from where he
         # stands, backward; meeting his man is what the contact is for.
         setCap = a.x if PASS_SET_GIVES_GROUND else float('inf')
+        if PASS_SET_RING and EDGE_SET_ON_HIS_LINE and drop is not None and self.laneY is not None:
+            # ⚠️ AGAINST A MAN OUTSIDE HIM, A TACKLE KICKS STRAIGHT BACK AT HIS OWN WIDTH (2026-09-30, BDB 2023
+            # edge paths). Real tackles stay within ~0.4 yards of their alignment width while retreating
+            # 1.5 / 2.4 / 3.7 / 5.0 yards deep at 0.5 / 1.0 / 1.5 / 2.0s, and the end comes to them -- his
+            # width falls 2.1 -> 0.7 as he bends toward the passer. Ours ran two yards OUT to stand in the
+            # end's lane, met him head on and stalled the pair: the end covered 1.4 yards between 1.0 and
+            # 2.0s against a real 3.6, and never got to bend. He holds the point where the end's line to
+            # the launch point crosses his own lane, so he gives ground exactly as the end comes on and is
+            # between them the whole way -- and he keeps to it with his hands on the man, riding him back
+            # rather than anchoring, while the end is still outside him.
+            ex, ey = at(d.slot)
+            # ⚠️ OUTSIDE HIM MEANS NOT ACROSS FROM HIM AT ALL: more than a body's width wide of his lane, taken
+            # where the man IS. A 3-technique shaded on a guard's outside shoulder is half a yard wide and IS
+            # his man across; with the lead below he read as an edge, the guard kick-stepped at his own width
+            # while the 3-technique came up the B gap, and that one matchup went 29 -> 78 pressures in 300.
+            across = abs(ey - self.laneY) <= 2.0 * BODY_RADIUS
+            # where the end WILL be when he next looks: he re-decides on his reaction, and a target read off
+            # where the end is now left him a yard and a half behind an end running his arc at 5 yd/s --
+            # the end crossed his lane BEHIND him at 1.35s and was past him without a block (traced, play 4)
+            lead = max(0.0, getattr(a, 'reaction', 0.0))
+            ex, ey = ex + getattr(d, 'vxs', 0.0) * lead, ey + getattr(d, 'vys', 0.0) * lead
+            lane = self.laneY
+            # (his lane strictly between the man and the passer: a centre's lane IS the passer's width)
+            if (not across and abs(ey - lane) > BODY_RADIUS and abs(lane - qbPos[1]) > BODY_RADIUS
+                    and (ey - lane) * (lane - qbPos[1]) > 0.0):
+                share = (ey - lane) / (ey - qbPos[1])
+                sx = ex + (qbPos[0] - ex) * share
+                return (min(sx, a.x, field.los + 0.5), lane)
         if PASS_SET_RING and PASS_SET_RACE_TO_PATH and settingUp:
             spot = raceToHisPath(a, d, at, qbPos, edge=edgeMan)
             if spot is not None:
@@ -1507,6 +1535,8 @@ PASS_SET_RACE_TO_PATH = True
 # rusher to work round him (traced: level with him at 1.9s, the helper behind the man by then). He has to be
 # standing there: `timeToSetAt`, which charges the stop as well as the run.
 PASS_SET_BEFORE_CONTACT = True
+CONTACT_ONE_WAY = True           # an engaged man's drive AWAY from the other is his own (`resolveContact`)
+EDGE_SET_ON_HIS_LINE = True      # against a man outside him a tackle kicks back at his own width (`PassBlock.target`)
 PASS_KEEPS_AN_UNSEEN_MAN = True  # a pass blocker who loses sight of his man keeps his set (`PassBlock.target`)
 # ⚠️ A DOUBLE TEAM IN PASS PROTECTION (owner, 2026-09-29: *"lets do the real double team"*). The NFL puts two
 # blockers on 48% of interior rushers and 17% of edge rushers (BDB 2023, PFF's who-blocked-whom); the sim put
@@ -6330,8 +6360,16 @@ def resolveContact(a, b) -> None:
         return
     fa = a.forceX * nx + a.forceY * ny
     fb = b.forceX * nx + b.forceY * ny
-    a.applyForce(-fa * nx * held, -fa * ny * held)
-    b.applyForce(-fb * nx * held, -fb * ny * held)
+    # ⚠️ A CONTACT CAN PUSH, IT CANNOT PULL (2026-09-30), the rule the body collisions already follow. Taking
+    # off BOTH directions of a man's drive along the line meant a blocker giving ground on his own legs
+    # could not: a tackle riding an end back had his backward drive deleted, the end had to shove his
+    # whole weight, and the pair stalled -- measured, the end covered 1.6 yd/s after contact against the
+    # NFL's 3.4 and never turned the corner. Only the part of a man's drive that goes INTO the other is
+    # replaced by his brace; walking away is his own business.
+    if not CONTACT_ONE_WAY or fa > 0.0:
+        a.applyForce(-fa * nx * held, -fa * ny * held)
+    if not CONTACT_ONE_WAY or fb < 0.0:
+        b.applyForce(-fb * nx * held, -fb * ny * held)
     # ⚠️ AND IT IS SYMMETRIC, WHICH IS WHAT KEEPS IT ONE LAW. Both men press into each other at
     # what their legs can put into the ground -- `F = m * a` off the burst they already own. No
     # branch on who is "the blocker": a body in contact pushes, and the stronger push decides
@@ -6459,11 +6497,13 @@ def resolveGroupContact(man, blockers, primary=None) -> None:
         body.vxs += (vcom - vn) * nx
         body.vys += (vcom - vn) * ny
     # along the normal his legs go into the men, not into running (as in `resolveContact`)
-    fd = man.forceX * nx + man.forceY * ny
-    man.applyForce(-fd * nx, -fd * ny)
+    fd = man.forceX * nx + man.forceY * ny       # n runs from the blockers to the man
+    if not CONTACT_ONE_WAY or fd < 0.0:
+        man.applyForce(-fd * nx, -fd * ny)
     for b, _bx, _by in live:
         fb = b.forceX * nx + b.forceY * ny
-        b.applyForce(-fb * nx, -fb * ny)
+        if not CONTACT_ONE_WAY or fb > 0.0:
+            b.applyForce(-fb * nx, -fb * ny)
     pg = 0.0
     for b, bx, by in live:
         press = (b.mass * accelerationOf(b.agility, b.power) * blockRating(b) / NEUTRAL_RATING
@@ -8913,7 +8953,9 @@ def inTheWay(field, carrier, r, call=None):
 
 # Who a receiver walls off on a run: the man covering him, which is the coverage map's pairing.
 BASE_STALK = {'wr1': 'cb1', 'wr2': 'cb2'}   # the base set's own crack/stalk rules
-INLINE_DEPTH = 1.0               # a blocker set within this of the ball is on the line, not behind it
+# ⚠️ WIDENED WITH THE STAGGER (`OL_OFF_THE_BALL`): a tackle now sets 1.2 behind the ball, which is still on the
+# line; the shallowest back is the I's lead back at 2.2 (`LEAD_BACK_DEPTH`), so the cut sits between them.
+INLINE_DEPTH = 1.7               # a blocker set within this of the ball is on the line, not behind it
 # The other half of the same pairing: who each named defender is responsible for until he reads
 # otherwise. The safety is deliberately absent -- his man is the quarterback, who never releases,
 # which is what makes him the free one.
@@ -9459,29 +9501,49 @@ def bestGap(field, called, patience: float = 1.0, trust: float = 1.0):
     return best
 
 
+# ⚠️ THE LINE STANDS OFF THE BALL, STAGGERED (owner, 2026-09-30: *"our whole o-line lines up right on the LOS,
+# whereas in NFL they are often staggered behind the LOS"*). Measured at the snap (BDB 2023, 2,234 dropbacks,
+# depth behind the ball, medians): centre 0.4 -- his hand is on it -- guards 1.0, tackles 1.2, the tackles the
+# deepest for their kick-step against the edge. The neutral zone sits BETWEEN the two lines, around the ball;
+# the sim had put all of it in front of the offence, so every rusher started a yard further from the passer
+# than a real one (DL to QB ~7.0 yards against the NFL's ~5.5). The down linemen keep their spacing from the
+# man across from them (`frontDepthAt`), which lands them where the NFL's are (0.9-1.0 off the ball).
+OL_OFF_THE_BALL = _os.environ.get('FLOOS_OL_STAGGER', '1') not in ('0', 'False')   # read at import: alignment is module data
+OL_SNAP_DEPTH = {'ol3': 0.4, 'ol2': 1.0, 'ol4': 1.0, 'ol1': 1.2, 'ol5': 1.2}
+INLINE_END_DEPTH = 1.2           # a tight end or H-back on the line sets with the tackle beside him
+
+
+def _olX(slot: str) -> float:
+    return -OL_SNAP_DEPTH[slot] if OL_OFF_THE_BALL else 0.0
+
+
+def _inlineX() -> float:
+    return -INLINE_END_DEPTH if OL_OFF_THE_BALL else 0.0
+
+
 OFFENSE_ALIGNMENT = {
     'qb':  (-1.5, 0.0),
     'rb':  (-4.5, 2.0),
     'wr1': (0.0, -18.0),
     'wr2': (0.0, 16.0),
-    'te':  (0.0, -6.0 * LINE_SPLIT),
+    'te':  (_inlineX(), -6.0 * LINE_SPLIT),
     # ⚠️ THE LINE IS NAMELESS ON PURPOSE (owner, 2026-09-01). Floosball rosters are six
     # named players and the whole metagame is fantasy, which linemen do not produce. So
     # they are scenery with physics: no name, no stats, no card, never a fantasy point.
     # What they ARE is the barrier between the rush and the passer, which the sim has
     # never had — protection came only from whichever of the TE and RB stayed in to block,
     # so a play sending both out had `blockingModifier = 0` and nothing between them.
-    'ol1': (0.0, -4.5 * LINE_SPLIT),
-    'ol2': (0.0, -2.2 * LINE_SPLIT),
-    'ol3': (0.0, 0.0),
-    'ol4': (0.0, 2.2 * LINE_SPLIT),
-    'ol5': (0.0, 4.5 * LINE_SPLIT),
+    'ol1': (_olX('ol1'), -4.5 * LINE_SPLIT),
+    'ol2': (_olX('ol2'), -2.2 * LINE_SPLIT),
+    'ol3': (_olX('ol3'), 0.0),
+    'ol4': (_olX('ol4'), 2.2 * LINE_SPLIT),
+    'ol5': (_olX('ol5'), 4.5 * LINE_SPLIT),
     # ⚠️ THE ELEVENTH MAN IS A BLOCKER AND NOTHING ELSE (owner, 2026-09-24: *"for adding a player
     # to offense, it should always only be a blocker, never a skill player that can catch passes
     # or run the ball"*). Nameless like the line, for the same reason: no name, no stats, no card.
     # In the base set he is a second tight end on the line, mirroring `te` -- a balanced front,
     # and the linebacker over him (+5) is his man the way the end over `te` (-5) is `te`'s.
-    'hb': (0.0, 6.0 * LINE_SPLIT),
+    'hb': (_inlineX(), 6.0 * LINE_SPLIT),
 }
 # ⚠️ FIVE NAMELESS LINEMEN, AND THE END PLAYS OFF THE BALL (owner, 2026-09-08: *"what if
 # instead of a defensive end on the line, we move that player to the linebacker level and just
@@ -9588,6 +9650,17 @@ LINE_DEPTH = (2.0 * BODY_RADIUS + 2.0 * armsOf(NEUTRAL_RATING)
               + BALL_LENGTH)     # where a down lineman aligns: out of reach, by a ball's length
 
 
+def frontDepthAt(y: float) -> float:
+    """How far off the ball a down lineman sets at width `y`: `LINE_DEPTH` from the blocker across from him.
+    With the line off the ball (`OL_OFF_THE_BALL`) that is closer to the ball -- ~1.07 over a guard, ~0.87
+    over a tackle, as the NFL's are -- while the spacing between the two men is the one derived above."""
+    if not OL_OFF_THE_BALL:
+        return LINE_DEPTH
+    line = [OFFENSE_ALIGNMENT[s] for s in ('ol1', 'ol2', 'ol3', 'ol4', 'ol5', 'te', 'hb')]
+    across = min(line, key=lambda xy: abs(xy[1] - y))
+    return LINE_DEPTH + across[0]
+
+
 # ⚠️ WHICH WAY THE FRONT SHIFTS IS A CALL (owner, 2026-09-18: *"the direction that they shift
 # can be a coach play call if they think the run is going a certain direction"*), and it is worth
 # a great deal: measured over 1,500 carries a side, a front that guesses the run's side correctly
@@ -9680,7 +9753,7 @@ def shiftedFront(sign: int) -> dict:
     """
     # ⚠️ NOW ALONG THE FRONT'S OWN GAP LADDER (2026-09-26): a slant moves every man one gap toward
     # `sign`, and the base front is `sign == 0` exactly.
-    return {slot: (LINE_DEPTH, frontTechniqueY(g)) for slot, g in shiftedFrontGaps(sign).items()}
+    return {slot: (frontDepthAt(frontTechniqueY(g)), frontTechniqueY(g)) for slot, g in shiftedFrontGaps(sign).items()}
 
 
 def frontShiftRead(rng, instinct: float, towardPositiveY: bool) -> int:
@@ -9784,10 +9857,10 @@ DEFENSE_ALIGNMENT = {
     # doubling or climbing.
     # ⚠️ BY GAP NOW (2026-09-26, `BASE_FRONT_GAPS`): the ends outside the tackles, a 3-technique
     # and a 1-technique inside. The history above is of the all-interior front this replaces.
-    'dl1': (LINE_DEPTH, frontTechniqueY(BASE_FRONT_GAPS['dl1'])),   # 5-technique, C gap
-    'dl2': (LINE_DEPTH, frontTechniqueY(BASE_FRONT_GAPS['dl2'])),   # 3-technique, B gap
-    'dl3': (LINE_DEPTH, frontTechniqueY(BASE_FRONT_GAPS['dl3'])),   # 1-technique, A gap
-    'dl4': (LINE_DEPTH, frontTechniqueY(BASE_FRONT_GAPS['dl4'])),   # 5-technique, C gap
+    'dl1': (frontDepthAt(frontTechniqueY(BASE_FRONT_GAPS['dl1'])), frontTechniqueY(BASE_FRONT_GAPS['dl1'])),   # 5-technique, C gap
+    'dl2': (frontDepthAt(frontTechniqueY(BASE_FRONT_GAPS['dl2'])), frontTechniqueY(BASE_FRONT_GAPS['dl2'])),   # 3-technique, B gap
+    'dl3': (frontDepthAt(frontTechniqueY(BASE_FRONT_GAPS['dl3'])), frontTechniqueY(BASE_FRONT_GAPS['dl3'])),   # 1-technique, A gap
+    'dl4': (frontDepthAt(frontTechniqueY(BASE_FRONT_GAPS['dl4'])), frontTechniqueY(BASE_FRONT_GAPS['dl4'])),   # 5-technique, C gap
     # ⚠️ THE FIFTH MAN COMES OFF THE BALL RATHER THAN BEING DELETED. He was added in 2026-09-08
     # to fix a man count (the offence fields ten and the defence fielded nine) and that count
     # still has to hold; he is simply not a lineman. `onTheLine` is computed from alignment
@@ -10301,7 +10374,7 @@ class Front:
     def formation(self) -> Formation:
         spots = dict(self.spots)
         for slot, gap in self.line.items():
-            spots[slot] = (LINE_DEPTH, frontTechniqueY(gap))
+            spots[slot] = (frontDepthAt(frontTechniqueY(gap)), frontTechniqueY(gap))
         return Formation(self.name, spots)
 
 
@@ -11093,7 +11166,7 @@ class DefenseCall:
             a = field.get(slot)
             if a is not None:
                 if self.shift:
-                    a.x, a.y = field.los + LINE_DEPTH, frontTechniqueY(gap)
+                    a.x, a.y = field.los + frontDepthAt(frontTechniqueY(gap)), frontTechniqueY(gap)
                 a.frontGap = gap
         # ⚠️ THE SECOND LEVEL OWNS WHAT THE FRONT LEAVES (2026-09-26): each off-ball backer takes the
         # nearest gap no down lineman owns, so a run has a man for every gap and a slant moves both.

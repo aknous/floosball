@@ -157,6 +157,10 @@ def analyse(key, frames):
         if snap in pos[r]:
             d0, y0 = pos[r][snap]
             al['rush'].append({'edge': abs(y0) > box, 'depth': d0, 'outside': abs(y0) - box})
+    grpOf = {'LT': 'tackle', 'RT': 'tackle', 'LG': 'guard', 'RG': 'guard', 'C': 'center'}
+    al['ol'] = [{'grp': grpOf[rr['pff_positionLinedUp']], 'depth': pos[n][snap][0], 'width': abs(pos[n][snap][1])}
+                for n, rr in roles.items()
+                if rr.get('pff_positionLinedUp') in grpOf and n in pos and snap in pos[n]]
     out['align'] = al
     out['doubles'] = [{'edge': abs(pos[r][snap][1]) > box, 'n': len(blockedBy.get(r, ()))}
                       for r in rushers if snap in pos[r]]
