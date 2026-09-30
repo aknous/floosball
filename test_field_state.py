@@ -261,9 +261,18 @@ class TheFieldHasEdges(unittest.TestCase):
         through, _ = rush(80.0, lambda de: (10.0, de.y))
         self.assertLess(abs(through), 0.05,
                         'an even man head-on was gone through, so the block is a tax not a wall')
+        # ⚠️ WITH FOOTING A WEAKER BLOCKER GIVES GROUND SLOWLY, NOT ALL AT ONCE (owner, 2026-09-29: the
+        # footing is right; who wins and how is the rush move's job, `_rushMoveWins`). A man being
+        # carried backward brakes on a planted foot (`CONTACT_FOOTING`), so a 58 against an 80 is walked
+        # back rather than run through -- measured 0.04 yards a tick against an even man's 0.008 -- and
+        # only a badly outmatched blocker is driven straight through. What is pinned is the ORDER: the
+        # weaker the blocker, the more ground he gives, and one side can still be far too strong.
         beaten, _ = rush(58.0, lambda de: (10.0, de.y))
-        self.assertGreater(beaten, 0.10,
-                           'a badly beaten blocker still stopped him -- one side cannot be too strong')
+        self.assertGreater(beaten, max(0.02, 3.0 * abs(through)),
+                           'a clearly weaker blocker gave no more ground than an even one')
+        routed, _ = rush(40.0, lambda de: (10.0, de.y))
+        self.assertGreater(routed, 0.10,
+                           'a badly outmatched blocker still stopped him -- one side cannot be too strong')
         # ⚠️ AND HE IS NOT FROZEN. The constraint is expressed along the line between the two
         # bodies and touches nothing else, so his lateral drive is his own -- which is what
         # "get around or through" (owner, 2026-09-10) needs in order to be two behaviours.

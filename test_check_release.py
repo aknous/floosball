@@ -148,10 +148,18 @@ class TheLineSlidesAwayFromTheExtraBlocker(unittest.TestCase):
         f = _passField(checkRelease=(), routes={'wr1': 'go', 'wr2': 'slant', 'te': 'dig'})
         f.get('rb').y = 0.0
         call = FS.passProtection(f)
-        for _ in range(8):
+        # ⚠️ A PASS BLOCK BEGINS WHEN THEY MEET (2026-09-29, `PASS_ENGAGE_AT_CONTACT`): an edge block
+        # first touches at ~1.2s in the NFL, so after half a second a tackle is still setting and not
+        # yet engaged. What the call decides is WHO: each lineman commits to his man, and any man he
+        # has his hands on is that one.
+        for k in range(24):
             f.step()
-        for ol, dl in call.items():
-            self.assertEqual(f.get(ol).engagedWith, dl, f'{ol} should be on {dl}')
+            if k == 1:                               # the call is the man he sets to at the snap
+                for ol, dl in call.items():
+                    self.assertEqual(FS.liveObjective(f.get(ol)).committed, dl, f'{ol} should be on {dl}')
+            for ol, dl in call.items():
+                m = f.get(ol)
+                self.assertIn(m.engagedWith, (None, dl), f'{ol} engaged somebody other than {dl}')
 
 
 class TheEndsRushFromTheOutside(unittest.TestCase):

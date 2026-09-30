@@ -1269,6 +1269,39 @@ class PassBlock(Objective):
         return (min(bx, field.los + 0.5), by)
 
 
+# ⚠️ THE BACK TAKES THE MAN NOBODY HAS (owner, 2026-09-29: *"RB blitz pickup does seem weak. I often
+# see the RB totally whiff on picking up blocks"*). His pickup took the free rusher nearest the
+# passer within reach, and with pass blocks now engaging at contact the ends the TACKLES were set to
+# read as free for the first second -- so the edge protector grabbed the tackle's end at the snap,
+# the tackle had nobody, and the back leaned toward a lineman's man while the blitzing linebacker ran
+# past him. Protection is a count: the line has the men the call gave it, and the back is there for
+# the one left over.
+BACK_TAKES_THE_FREE_MAN = True
+INLINE_PROTECTORS_IN_CALL = True   # a tight end or H-back set on the line in protection is in the call (`_protectionCallFor`)
+
+
+def claimedByTheLine(field, other: Optional[str] = None) -> set:
+    """The rushers the protection call gave to a blocker who is still on them: not beaten by him, and
+    not tied up with somebody else. A back leaves these to the line. `other` is the man asking: his
+    own man is not somebody else's."""
+    real = getattr(field, 'field', field)
+    call = passProtection(real)
+    beaten = getattr(real, '_beaten', {})
+    clock = getattr(real, 'clock', 0.0)
+    reengage = getattr(real, '_reengage', {})
+    out = set()
+    for owner, man in call.items():
+        if owner == other:
+            continue
+        o = real.get(owner)
+        if o is None or getattr(o, 'engagedWith', None) not in (None, man):
+            continue
+        if beaten.get((owner, man), 0.0) > 0.0 or clock < reengage.get((owner, man), -1.0):
+            continue                                 # he has lost this man: the man is loose
+        out.add(man)
+    return out
+
+
 def passProtection(field) -> Dict[str, str]:
     """The line's call at the snap: which down lineman each blocker takes.
 
@@ -1296,8 +1329,17 @@ def passProtection(field) -> Dict[str, str]:
 
 
 def _protectionCallFor(field) -> Dict[str, str]:
-    line = sorted((field.get(s) for s in OFFENSE_LINE if field.get(s) is not None),
-                  key=lambda m: m.y)
+    line = [field.get(s) for s in OFFENSE_LINE if field.get(s) is not None]
+    if INLINE_PROTECTORS_IN_CALL:
+        # ⚠️ A TIGHT END OR H-BACK SET ON THE LINE IN PROTECTION IS PART OF THE COUNT (2026-09-29). The
+        # call paired the five linemen with the front and left him out, so the wide end stayed the
+        # TACKLE's -- who cannot reach a 9-technique in time -- while the man lined up right over that
+        # end stood with nobody; the back's pickup used to paper over it by grabbing whoever was near.
+        # On the line he is the outermost blocker, and the widest rusher is his.
+        line += [m for m in field.side(OFFENSE)
+                 if m.slot not in OFFENSE_LINE and abs(m.x - field.los) < INLINE_DEPTH
+                 and isJob(m, 'ProtectPocket', 'PassBlock')]
+    line = sorted(line, key=lambda m: m.y)
     # ⚠️ THE FRONT BY WHERE IT STANDS, NOT WHAT IT IS DOING (2026-09-26). A reading lineman is
     # attacking his gap at the snap, not yet a `RushPasser`, so reading jobs made the call empty --
     # and cached -- on every snap the defense read.
@@ -1335,7 +1377,7 @@ def _protectionCallFor(field) -> Dict[str, str]:
 # (`PassBlock.target`). Taken from the NFL tracking as a dimension of the structure -- the median
 # lineman stays 4.2-4.7 yards from his quarterback at every moment of the dropback -- not fitted to
 # any outcome.
-PASS_SET_RING = False
+PASS_SET_RING = True
 # ⚠️ OFF: centred on the launch point, an interior lineman bolted back to it at a run (the centre
 # 4.5 yards deep in the first second on a nine-yard drop) and the rusher who caught him carried the
 # pair on backwards -- after the collision the two men's legs cancel and their shared momentum is
@@ -1346,7 +1388,7 @@ PASS_BLOCK_ANCHORS = True        # an engaged pass blocker anchors on where his 
 RUSH_MOVES = True                # a pass rusher sheds with a move each time he re-decides (`_rushMoveWins`)
 RUSH_BEATEN_PER_REP = 0.042      # the NFL's (PFF) share of offensive-line reps beaten: the even-matchup scale
 RUSH_REP_SECONDS = 2.0           # ...over a rep this long after contact (NFL contact ~0.8s, throw ~2.8s)
-CONTACT_FOOTING = False          # a push fades with speed forward and brakes on grip backward (`_footing`)
+CONTACT_FOOTING = True           # a push fades with speed forward and brakes on grip backward (`_footing`)
 BLOCK_IMPACT = True              # a block forming is a collision: closing speed shared by mass (`_collide`)
 PASS_ENGAGE_AT_CONTACT = True   # ...and the block itself begins when they meet (`_pairTheLine`)
 PASS_SET_ON_HIS_PATH = True     # ...and meets his man where the man's own path crosses the pocket
@@ -1462,8 +1504,19 @@ class ProtectPocket(Objective):
         # the viewer as the back engaging a linebacker who was still behind his own front.
         # A back in protection sets in the pocket and takes on whoever ARRIVES; going out
         # to find them is how the pocket gets a hole in it.
+        claimed = claimedByTheLine(field, a.slot) if BACK_TAKES_THE_FREE_MAN else set()
+        mineByCall = passProtection(field).get(a.slot) if INLINE_PROTECTORS_IN_CALL else None
+        if mineByCall is not None:
+            man = field.get(mineByCall)
+            if man is not None and man.engagedWith in (None, a.slot):
+                # he is in the count: he sets to his man the way the line does
+                mx, my = blockSpot(a, man, at)
+                dx, dy = qx - mx, qy - my
+                n = max(1e-6, (dx * dx + dy * dy) ** 0.5)
+                step = BODY_RADIUS * 1.3
+                return (min(mx + dx / n * step, field.los - 0.3), my + dy / n * step)
         free = [r for r in field.side(DEFENSE)
-                if isJob(r, 'RushPasser') and r.engagedWith is None
+                if isJob(r, 'RushPasser') and r.engagedWith is None and r.slot not in claimed
                 and r.x <= field.los + PENETRATION_DEPTH]
         if not free:
             return spot
@@ -9256,7 +9309,7 @@ def techniqueY(gapName: str) -> float:
 FRONT_GAP_LADDER = ('D-left', 'C-left', 'B-left', 'A-left', 'A-right', 'B-right', 'C-right', 'D-right')
 FRONT_GAP_Y = {k: v * LINE_SPLIT for k, v in {'A': 1.1, 'B': 3.35, 'C': 5.25, 'D': 7.5}.items()}
 BASE_FRONT_GAPS = {'dl1': 'C-left', 'dl2': 'B-left', 'dl3': 'A-right', 'dl4': 'C-right'}
-WIDE_PASS_RUSH = False           # a front expecting a pass aligns its ends wide (`FRONTS['passRush']`)
+WIDE_PASS_RUSH = True            # a front expecting a pass aligns its ends wide (`FRONTS['passRush']`)
 PASS_RUSH_FRONT_GAPS = {'dl1': 'D-left', 'dl2': 'B-left', 'dl3': 'A-right', 'dl4': 'D-right'}
 # who a lineman in each gap shades: the inside blocker bordering it (centre, guard, tackle, end)
 _FRONT_SHADE_ON = {'A': 'ol3', 'B': 'ol4', 'C': 'ol5', 'D': 'hb'}
@@ -12698,10 +12751,16 @@ class FieldState:
             # getting off a block -- was unreachable code. This is the same fault as
             # `_pairTheLine` testing for `RushPasser`: the pass game's vocabulary standing
             # in for the concept.
-            if not isinstance(a.objective, (PassBlock, ProtectPocket,
-                                            RunBlock, LeadBlock)):
+            # ⚠️ THROUGH HIS WRAPPER (owner, 2026-09-29: *"I often see the RB totally whiff on picking
+            # up blocks"*). A back who can check-release carries `CheckRelease` around his
+            # `ProtectPocket`, and this read the wrapper, so he was skipped here -- his steering took
+            # him to a blitzer and he could never put a hand on him: traced, the blitzer ran past at
+            # 1.17 yards and hit the passer. The same wrapper trap the screen blockers were built
+            # round (`ScreenBlock` subclasses `LeadBlock` for exactly this reason).
+            job = liveObjective(a) if BACK_TAKES_THE_FREE_MAN else a.objective
+            if not isinstance(job, (PassBlock, ProtectPocket, RunBlock, LeadBlock)):
                 continue
-            _isRun = isinstance(a.objective, (RunBlock, LeadBlock))
+            _isRun = isinstance(job, (RunBlock, LeadBlock))
             if a.engagedWith is not None:
                 other = self.actors.get(a.engagedWith)
                 if other is not None:
@@ -12826,9 +12885,16 @@ class FieldState:
             # can still pick a rusher up on the very next tick.
             if self.ball is not None or screenReleased(a, self.clock):
                 continue
+            claimed = claimedByTheLine(self, a.slot) if BACK_TAKES_THE_FREE_MAN else set()
+            # ⚠️ AND `unblocked` IS NOT HIS TO HONOUR ANY MORE. It is the play setup declaring, before
+            # the snap, that the protection will not account for a blitzer -- a leftover from the
+            # rating-based rush, where that had to be decided in advance. On the field it is the
+            # count that decides: a back in protection takes the man nobody on the line has, and a
+            # blitz beats him only if he has released or cannot get there. Traced (play 7): the
+            # blitzer ran past a back two yards away who was forbidden to touch him.
             free = [d for d in self.side(DEFENSE)
                     if d.engagedWith is None and isinstance(liveObjective(d), RushPasser)
-                    and not d.unblocked
+                    and (BACK_TAKES_THE_FREE_MAN or not d.unblocked) and d.slot not in claimed
                     and _field.distance(a.pos, d.pos) <= ENGAGE_RADIUS * 3.0
                     and self._canStillBlock(a, d) and self._seesToBlock(a, d)]
             if not free or qb is None:
