@@ -3147,6 +3147,7 @@ LAST_LINE_CUSHION = 14.04    # yards of ball he keeps in front of him before he 
 # allowed down to the line of scrimmage, he overran the play: measured, 40+ yard runs rose 8.0%
 # -> 10.0%, because the last man met the back at the line and there was no one behind him.
 LAST_LINE_FIT_DEPTH = 5.0
+LONE_SAFETY_IS_POST = True   # with one deep man he keeps his depth; the rolled-down safety fills (`LastLine._alley`)
 LAST_LINE_HOLD = 15.80       # ...and the depth the last man holds while he reads
 
 # ⚠️ THE TRIGGER IS A WANT, NOT A DISTANCE. A pure cushion test makes every deep man in the
@@ -3364,6 +3365,14 @@ class LastLine(Objective):
                      if m.slot != a.slot and isinstance(liveObjective(m), LastLine)
                      and liveObjective(m).onRead]
             mine = abs(a.y - my)
+            # ⚠️ A LONE DEEP MAN IS THE POST (2026-09-30). With the second safety rolled down into the box
+            # (a run read: eight in the box, one high) there is nobody to split with, and `all()` of an
+            # empty list is True -- so the ONLY deep man took the alley, filled to five yards, and nobody
+            # was left behind the play: traced, the back bounced outside past him at 1.9s and ran 37 yards
+            # with the safety chasing from behind. The rolled-down safety is the alley player then.
+            if not mates and LONE_SAFETY_IS_POST:
+                self.role = 'post'
+                return False
             self.role = 'alley' if all(mine < abs(m.y - my) or
                                        (mine == abs(m.y - my) and a.slot < m.slot)
                                        for m in mates) else 'post'
