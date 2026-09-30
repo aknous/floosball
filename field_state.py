@@ -3592,6 +3592,7 @@ def advance(v0: float, accel: float, top: float, seconds: float):
 # sprinting, which is how a runner gets caught from behind.
 SPRINT_FATIGUE = True
 CRITICAL_SPEED_SHARE = 0.88      # the share of his top a man can hold (NFL long carries plateau at 85-92% of peak)
+CARRIER_EASES_WHEN_CLEAR = True  # a carrier who believes he is clear stops sprinting, as much as his discipline lets him (`CarryTheBall._homeFree`)
 SPRINT_RESERVE_YARDS = 2.0       # yards he can run above that before it is spent (~2s at 1.1 yd/s above it)
 
 
@@ -9221,6 +9222,7 @@ class CarryTheBall(Objective):
     # given `D-left` eleven yards inside him and ran laterally into the defensive end. The gaps span
     # the line; nobody caught outside it has one. None is a handoff: the called gap is the lane.
     laneY: Optional[float] = None
+    easing: bool = False             # he believes he is clear and has stopped spending his sprint (`_homeFree`)
 
     def intent(self, a, field) -> str:
         if field.clock < self.meshSeconds:
@@ -9300,7 +9302,39 @@ class CarryTheBall(Objective):
         """
         # ⚠️ AND BEHIND A LEAD BLOCKER HE ARRIVES, he does not run through: pacing a step off the
         # blocker's heels is the point, and running through that spot is running up his back.
-        return field.clock < self.meshAt(field) or (self.following and FOLLOW_PACES)
+        return field.clock < self.meshAt(field) or (self.following and FOLLOW_PACES) or self.easing
+
+    def _homeFree(self, a, pic) -> bool:
+        """Does he believe nobody can catch him: past the front, and no defender IN HIS PICTURE able to get to
+        his line before he does. A man behind him is not in it, which is the whole point -- he cannot see the
+        pursuit that runs him down."""
+        if not hasattr(pic, 'side') or a.x - pic.los < RUN_THROUGH_YARDS:
+            return False
+        v = _m.hypot(a.vxs, a.vys)
+        if v < 1.0:
+            return False
+        ux, uy = a.vxs / v, a.vys / v
+        react = float(getattr(a, 'reaction', REACTION_SECONDS))
+        for d in pic.side(DEFENSE):
+            if getattr(d, 'engagedWith', None) or getattr(d, 'downFor', 0.0) > 0.0 or getattr(d, 'wrapping', None):
+                continue
+            rx, ry = d.x - a.x, d.y - a.y
+            along = rx * ux + ry * uy
+            if along < -SIGHT_NEAR:
+                continue
+            cross = abs(-rx * uy + ry * ux)
+            top = pic.rating(d.slot, 'topSpeed', 8.0) if hasattr(pic, 'rating') else 8.0
+            if max(0.0, cross - 2.0 * BODY_RADIUS) / max(1.0, top) <= max(0.0, along) / v + react:
+                return False
+        return True
+
+    def _easedSpeed(self, a) -> float:
+        """How fast he runs once he thinks he is clear: discipline keeps him sprinting, and the least
+        disciplined stops spending the reserve at all and runs at his critical speed (`SPRINT_FATIGUE`)."""
+        top = a.ratedTop
+        cs = top * CRITICAL_SPEED_SHARE
+        d = max(0.0, min(1.0, (float(getattr(a, 'discipline', 80.0)) - 60.0) / 40.0))
+        return cs + (top - cs) * d
 
     def meshAt(self, field) -> float:
         """When the exchange can happen: the called moment, or when his quarterback gets there.
@@ -9343,10 +9377,20 @@ class CarryTheBall(Objective):
         """
         at = self.meshAt(field)
         if field.clock >= at:
+            if self.easing and a.heldTarget is not None:
+                # ⚠️ HE EASES UP WHEN HE THINKS HE IS HOME FREE (owner, 2026-09-30: *"I can see less
+                # disciplined players slowing up early because they think they're home free and getting
+                # caught from behind"*). Paced at his eased speed toward his aiming point, which runs on
+                # ahead of him, so he coasts rather than stops.
+                eased = self._easedSpeed(a)
+                if eased < a.topSpeed - 1e-6:
+                    d = _m.hypot(a.heldTarget[0] - a.x, a.heldTarget[1] - a.y)
+                    return max(1e-3, d / max(0.5, eased))
             return None
         return max(1e-3, at - field.clock)
 
     def target(self, a, field, at):
+        self.easing = False
         # ⚠️ THE HANDOFF COSTS A BEAT, AND WITHOUT IT THE BACK TELEPORTS THROUGH THE FRONT.
         # Measured from the snap: tick 1 carried him to x=-1.28 and tick 2 to x=+4.70 --
         # from BEHIND the line to PAST it in one step, across a front sitting at x=+1.0. A
@@ -9437,6 +9481,7 @@ class CarryTheBall(Objective):
             self.goingOut = True
             return out
         ux, uy = steerCarrier(field, a, self._laneAt(a), prefer=self._lane(a, field))
+        self.easing = CARRIER_EASES_WHEN_CLEAR and self._homeFree(a, field)
         return (a.x + ux * RUN_AIM_DEPTH, a.y + uy * RUN_AIM_DEPTH)
 
     def _laneAt(self, a):
