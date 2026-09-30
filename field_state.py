@@ -7064,6 +7064,14 @@ FORWARD_PROGRESS_YARDS = 0.5     # yards a tackled runner is carried before he i
 # ⚠️ THE TACKLE AS CONTACT OVER TIME (owner, 2026-09-23). A man held below a walking pace cannot keep
 # his feet: that is when he is down, so how long it takes comes from the contact, not a timer.
 TACKLE_DOWN_SPEED = 1.5          # yards per second -- a walk
+# ⚠️ TRIED AND OFF (2026-09-30). Dives near the line are mostly men who have just been passed, moving at ~30% of
+# their top; the pursuit solver said half could catch the runner on their feet within two seconds, so this held
+# them back. It cut dives within five yards of the line 378 -> 130 and misses 0.61 -> 0.46 a carry -- and made
+# runs LONGER (2,000 carries: 6.09 -> 6.67 ypc, 20+ 4.7 -> 5.2%), because the men who kept running did not get
+# there: 30 of 264 made a play, the rest fell a median 0.86 yards FURTHER behind in the next second. The solver
+# charges nothing for turning his hips round or for bodies in the way, so it flatters a man who was just beaten.
+# A lunge at the ankles of a back going past you is ordinary football; what is short is the chase after it.
+DIVE_ONLY_WHEN_OUTRUN = False    # a defender lays out only when running will not catch the carrier (`contestCarrier`)
 MOVE_LEAVES_A_SECOND_TRY = True  # a tackler beaten by a move regathers, then may try again in reach (`contestCarrier`)
 DIVE_BY_REACH = True             # a dive's hold is the share of him that reaches (`tripOdds`)
 DIVE_EXTRA_REACH = 1.0           # a laid-out dive adds roughly his body past his arms
@@ -7340,6 +7348,19 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             opening = sx * (rb.vxs - a.vxs) + sy * (rb.vys - a.vys) > 0.0
             if not opening or a.engagedWith is not None:
                 continue
+            if DIVE_ONLY_WHEN_OUTRUN:
+                # ⚠️ OPENING NOW IS NOT OUT OF REACH (2026-09-30). "The gap is opening" read this instant's
+                # velocities, and near the line the diver was moving at ~30% of his top -- just off a block or
+                # turned round -- so the gap was opening only because he had not got going. Measured: 0.36 dives
+                # a carry, three in four missing, and of those within five yards of the line half could have
+                # caught the runner on their feet inside two seconds (76% of those behind the line). A miss
+                # puts him on the ground and out of the chase. He lays out only when running will not get him
+                # there before the runner reaches the end zone -- the engine's own pursuit solver, with his real
+                # launch, over the time the play has left.
+                rbSpeed = max(1.0, _m.hypot(rb.vxs, rb.vys))
+                left = max(0.0, GOAL_LINE - rb.x) / rbSpeed
+                if left > 0.0 and interceptWhen(a, rb, horizon=min(6.0, left)) is not None:
+                    continue
         attempted.add(slot)
         held = PILE_JOIN_WRAPS and any(d is not a and d.wrapping == rb.slot for d in field.side(DEFENSE))
         # He tries something before contact -- a move that only rescues an already-lost rep is a
