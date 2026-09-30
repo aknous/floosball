@@ -7071,6 +7071,7 @@ TACKLE_DOWN_SPEED = 1.5          # yards per second -- a walk
 # there: 30 of 264 made a play, the rest fell a median 0.86 yards FURTHER behind in the next second. The solver
 # charges nothing for turning his hips round or for bodies in the way, so it flatters a man who was just beaten.
 # A lunge at the ankles of a back going past you is ordinary football; what is short is the chase after it.
+MISSED_LUNGE_BY_STRETCH = True   # a missed lunge puts him down for as long as he laid out (`contestCarrier`)
 DIVE_ONLY_WHEN_OUTRUN = False    # a defender lays out only when running will not catch the carrier (`contestCarrier`)
 MOVE_LEAVES_A_SECOND_TRY = True  # a tackler beaten by a move regathers, then may try again in reach (`contestCarrier`)
 DIVE_BY_REACH = True             # a dive's hold is the share of him that reaches (`tripOdds`)
@@ -7421,8 +7422,21 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             if rng.random() < tripOdds(a, rb, lev, share):
                 _bringDown(field, a, rb)
                 return (slot, None, when)
-            a.downFor = GET_UP_SECONDS
-            a.setSpeed(0.0)
+            if MISSED_LUNGE_BY_STRETCH:
+                # ⚠️ HOW FAR HE LAID OUT IS HOW LONG HE IS DOWN (2026-09-30, re-pursuit). Every miss beyond arm's
+                # reach cost a full second on the ground, so a man who reached one step for a back going past him
+                # was out of the chase exactly like one who laid out full length: half a second after being passed
+                # after a catch, 41% of the sim's passed defenders were on the ground, and those came back to the
+                # ball 9% of the time against 42% for the ones still up. A short lunge is a stumble -- the beat a
+                # beaten tackler takes and the part of his speed that went into the reach; a full-stretch dive is
+                # the second on the ground. `share` is the same measure `tripOdds` grades the dive on.
+                laid = max(0.0, min(1.0, 1.0 - share))
+                a.downFor = GET_UP_SECONDS * laid
+                a.shedding = max(a.shedding, SHED_RECOVERY_SECONDS)
+                a.setSpeed(a.currentSpeed * (1.0 - laid))
+            else:
+                a.downFor = GET_UP_SECONDS
+                a.setSpeed(0.0)
             field.moveLog = getattr(field, 'moveLog', []) + [(rb.slot, a.slot, 'missed dive')]
             continue
         # ⚠️ A WRAP IS NOT A TACKLE YET. The collision takes what it takes -- head on, most of his
