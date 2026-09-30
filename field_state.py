@@ -1237,6 +1237,14 @@ class PassBlock(Objective):
         # contact, a lineman whose man had not yet reached the pocket's edge kept backing toward it
         # with the rusher on him -- the anchor above never got a say.
         settingUp = not (PASS_BLOCK_ANCHORS and a.engagedWith == d.slot)
+        # ⚠️ A PASS SET GIVES GROUND, IT DOES NOT TAKE IT (2026-09-29, Film Room sacks). The ring is
+        # centred on the passer, and from a pistol he is only four yards deep, so where the line to a
+        # 3-technique crosses it lies ON the line of scrimmage -- in front of the guard, and inside him
+        # because his man is shaded out. Held for his first look, that set stepped the guard up and in
+        # while the 3-technique came upfield outside him: traced (1343), level at 0.9s, and 11 of the 21
+        # sacks by a rusher who got past his man were dl2 past the left guard. He sets from where he
+        # stands, backward; meeting his man is what the contact is for.
+        setCap = a.x if PASS_SET_GIVES_GROUND else float('inf')
         if PASS_SET_RING and TACKLE_MIRRORS_EDGE and settingUp and edgeMan:
             # ⚠️ A VERTICAL SET MIRRORS THE EDGE RUSHER: A BODY DEEPER THAN HIM, AT HIS WIDTH, A HALF-MAN
             # INSIDE (2026-09-29). Set on the line from the launch point to his man, a tackle facing a
@@ -1265,7 +1273,7 @@ class PassBlock(Objective):
             if disc >= 0.0:
                 t = -b - disc ** 0.5
                 if t >= 0.0:
-                    return (min(tx + ux * t, field.los + 0.5), ty + uy * t)
+                    return (min(tx + ux * t, field.los + 0.5, setCap), ty + uy * t)
         if PASS_SET_RING and settingUp and n - step > POCKET_RING_YARDS:
             # ⚠️ PASS PROTECTION IS A RETREATING BLOCK: THE POCKET IS A RING AROUND THE PASSER, NOT A
             # WALL AT THE LINE (2026-09-29, Big Data Bowl 2023 tracking, 2,234 dropbacks). Every
@@ -1276,7 +1284,7 @@ class PassBlock(Objective):
             # stay ~4.5 yards from the passer the whole way, the tackles kicking back to 6.4 deep by
             # 3.0s. So while his man is still outside the pocket he sets on its edge, between that man
             # and the passer, and lets him come; once the man reaches it he is in his face as before.
-            return (min(qbPos[0] - dx / n * POCKET_RING_YARDS, field.los + 0.5),
+            return (min(qbPos[0] - dx / n * POCKET_RING_YARDS, field.los + 0.5, setCap),
                     qbPos[1] - dy / n * POCKET_RING_YARDS)
         bx, by = tx + dx / n * step, ty + dy / n * step
         return (min(bx, field.los + 0.5), by)
@@ -1405,6 +1413,19 @@ TACKLE_MIRRORS_EDGE = False
         # ...except for a blocker whose man lines up outside him: he sets to the launch point
 PASS_BLOCK_ANCHORS = True        # an engaged pass blocker anchors on where his man is (`PassBlock.target`)
 RUSH_MOVES = True                # a pass rusher sheds with a move each time he re-decides (`_rushMoveWins`)
+# ⚠️ A REP IS LOST WHEN HIS SHOULDER IS PAST YOU, AND WITH MOVES ON NOTHING ELSE COULD LOSE ONE (2026-09-29).
+# `_rushMoveWins` replaced the geometric shed, so the only way off a pass block was a won move -- and a
+# rusher who worked round his man on his feet (the contact law resists along the normal and only rubs
+# across it) stayed "engaged" with the blocker hanging on his back: measured, 72 of the 76 pressures by
+# an engaged rusher had him BETWEEN his blocker and the passer, a median 1.2 yards past and 0.55 wide.
+# Past is read along the line from the blocker to the passer, so an edge rusher still outside his
+# tackle -- being ridden wide round the pocket -- is not past him; one who gets under and flattens is.
+PASS_SHOULDER_PAST = True
+# ⚠️ TRIED AND OFF (2026-09-29): right on the tape -- the guard no longer steps up into a 3-technique
+# -- but sacks rose 11% -> 14%, because backing off on the pocket ring is its own mistake: the ring
+# point sits ~3 yards deep on his man's path, so he retreats on a diagonal and is met from the side.
+# The interior set wants to reach the man's path first, not the ring.
+PASS_SET_GIVES_GROUND = False    # a pass set's spot is never in front of where he stands (`PassBlock.target`)
 RUSH_BEATEN_PER_REP = 0.042      # the NFL's (PFF) share of offensive-line reps beaten: the even-matchup scale
 RUSH_REP_SECONDS = 2.0           # ...over a rep this long after contact (NFL contact ~0.8s, throw ~2.8s)
 CONTACT_FOOTING = True           # a push fades with speed forward and brakes on grip backward (`_footing`)
@@ -12477,6 +12498,25 @@ class FieldState:
             return False
         return self.rng.random() < p
 
+    def _shoulderPast(self, blocker, rusher) -> bool:
+        """Is the rusher level with his blocker or past him, on the way to the passer.
+
+        ⚠️ NOT "OFF TO ONE SIDE", WHICH IS WHAT `_rushMoveWins` REPLACED. That rolled a grip whenever the
+        rusher was not pressing into his man, so an interior rusher aiming at a passer beside his
+        blocker was shedding from the moment of contact. This is a fact, not a roll, and it only
+        becomes true once the blocker is no longer between them at all: hips even, measured along the
+        line from the blocker to where the rusher is going. Nothing to roll -- a man who is beside and
+        past you is not somebody your hands can hold.
+        """
+        target = self.actors.get(self.ballCarrier) if self.ballCarrier else self.actors.get('qb')
+        if target is None:
+            return False
+        ux, uy = target.x - blocker.x, target.y - blocker.y
+        span = _m.hypot(ux, uy)
+        if span < 1e-9:
+            return True
+        return (rusher.x - blocker.x) * ux + (rusher.y - blocker.y) * uy >= 0.0
+
     def _gripFails(self, blocker, defender, dt: float) -> bool:
         """Does the blocker's grip fail this step while his man works to get past him."""
         rate = GRIP_BREAK_RATE * escapeDrive(defender) / max(1e-6, blockHold(blocker))
@@ -12894,7 +12934,8 @@ class FieldState:
                     # the blocker's hold, per second. A bull rush is not an escape; the contact
                     # law decides who gives ground there.
                     if RUSH_MOVES and isinstance(liveObjective(other), RushPasser) and not _isRunPlay(self):
-                        shed = self._rushMoveWins(a, other)
+                        shed = ((PASS_SHOULDER_PAST and self._shoulderPast(a, other))
+                                or self._rushMoveWins(a, other))
                     else:
                         shed = inTheWay <= 0.0 and self._gripFails(a, other, dt)
                     if shed:
