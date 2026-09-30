@@ -48,9 +48,10 @@ expect('a run puts the lead back in the backfield',
        abs((te.x - f.los) + FS.LEAD_BACK_DEPTH) < 1e-9)
 expect('and still slides him toward the hole',
        abs(te.y - FS.GAPS['B-right'] * FS.LEAD_BACK_GAP_SHARE) < 1e-9)
-expect('and the tight end stays on the line', abs(f.get('te').x - f.los) < 1e-9)
+# ⚠️ "on the line" is the tackle's depth off the ball since the line stagger (`_inlineX`)
+expect('and the tight end stays on the line', abs(f.get('te').x - (f.los + FS._inlineX())) < 1e-9)
 f = run(offense=FS.OffenseCall(kind='pass'), defense=FS.DefenseCall())
-expect('a pass leaves him on the line', abs(f.get('te').x - f.los) < 1e-9)
+expect('a pass leaves him on the line', abs(f.get('te').x - (f.los + FS._inlineX())) < 1e-9)
 
 print("\n2. A NEW formation is a value, and it moves men")
 heavy = FS.Formation('heavy', {**FS.OFFENSE_ALIGNMENT, 'wr2': (-3.0, 1.0), 'te': (0.0, -7.5)})

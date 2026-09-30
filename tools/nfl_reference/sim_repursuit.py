@@ -56,11 +56,13 @@ def analyse(frames):
                     dx2, dy2 = d2[0] - c2[0], d2[1] - c2[1]
                     g = math.hypot(dx2, dy2) or 1e-9
                     row[T] = {'speed': math.hypot(d2[2], d2[3]), 'gap': g,
-                              'closing': -((d2[2] - c2[2]) * dx2 + (d2[3] - c2[3]) * dy2) / g}
+                              'closing': -((d2[2] - c2[2]) * dx2 + (d2[3] - c2[3]) * dy2) / g,
+                              'cspeed': math.hypot(c2[2], c2[3])}
                 else:
                     row['back'] = any(math.hypot(frames[j][1][s][0] - frames[j][1]['_c'][0],
                                                  frames[j][1][s][1] - frames[j][1]['_c'][1]) <= 1.0
                                       for j in range(idx + 3, len(frames)))
+                    row['left'] = frames[-1][0] - t
                     out.append(row)
             prev[s] = along
     return out
@@ -84,7 +86,10 @@ for i in range(n):
 print('sim %s pass-bys within %.0f yards: %d' % (kind, PASS_BY_YARDS, len(rows)))
 for T in AFTER:
     v = [r[T] for r in rows if T in r]
-    print('  +%.1fs  defender speed p50 %.1f  gap p50 %.1f  closing p50 %+.1f yd/s' % (
-        T, st.median(x['speed'] for x in v), st.median(x['gap'] for x in v), st.median(x['closing'] for x in v)))
+    print('  +%.1fs  defender speed p50 %.1f  carrier %.1f  gap p50 %.1f  closing p50 %+.1f yd/s' % (
+        T, st.median(x['speed'] for x in v), st.median(x['cspeed'] for x in v),
+        st.median(x['gap'] for x in v), st.median(x['closing'] for x in v)))
+print('  time from the pass-by to the whistle p25/p50/p75 %.1f / %.1f / %.1f s' % tuple(
+    st.quantiles([r['left'] for r in rows], n=4)))
 print('  carrier speed at the pass-by p50 %.1f;  defender back within a yard before the whistle: %.0f%%' % (
     st.median(r['carrier'] for r in rows), 100 * sum(r['back'] for r in rows) / len(rows)))

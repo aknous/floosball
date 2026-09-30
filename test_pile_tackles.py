@@ -64,7 +64,9 @@ class ASecondTacklerJoinsTheWrap(unittest.TestCase):
     def testWithoutTheRuleTheSameArrivalDivesAndMisses(self):
         s = self._contest(False)                  # the fixture really is the dive case
         self.assertIsNone(s.wrapping)
-        self.assertGreater(s.downFor, 0.0)
+        # a missed dive costs him: time on the ground for a full lay-out, a stumble for a short
+        # lunge (`MISSED_LUNGE_BY_STRETCH`) -- this one is from inside his reach, so the stumble
+        self.assertTrue(s.downFor > 0.0 or s.shedding > 0.0)
 
 
 class AHeldManCannotMakeAMove(unittest.TestCase):
@@ -151,7 +153,9 @@ class AManWhoCatchesHimGrabsHim(unittest.TestCase):
     def testTheOldRuleDoveAndMissed(self):
         s = self._behind(False)
         self.assertIsNone(s.wrapping)
-        self.assertGreater(s.downFor, 0.0)
+        # a missed dive costs him: time on the ground for a full lay-out, a stumble for a short
+        # lunge (`MISSED_LUNGE_BY_STRETCH`) -- this one is from inside his reach, so the stumble
+        self.assertTrue(s.downFor > 0.0 or s.shedding > 0.0)
 
 
 if __name__ == '__main__':

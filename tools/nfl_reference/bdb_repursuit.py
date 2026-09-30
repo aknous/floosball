@@ -77,18 +77,23 @@ for k, fr in frames.items():
                     g = math.hypot(dx2, dy2) or 1e-9
                     dvx, dvy, ds = vel(d2)
                     c2vx, c2vy, _ = vel(c2)
-                    row[T] = {'speed': ds, 'gap': g, 'closing': -((dvx - c2vx) * dx2 + (dvy - c2vy) * dy2) / g}
+                    row[T] = {'speed': ds, 'gap': g, 'closing': -((dvx - c2vx) * dx2 + (dvy - c2vy) * dy2) / g,
+                              'cspeed': float(c2['s'])}
                 else:
                     back = any(math.hypot(float(who(j, n)['x']) - float(who(j, car)['x']),
                                           float(who(j, n)['y']) - float(who(j, car)['y'])) <= 1.0
                                for j in range(i + 3, end + 1) if who(j, n) is not None and who(j, car) is not None)
                     row['back'] = back
+                    row['left'] = (end - i) / 10.0
                     rows.append(row)
             prevAlong[n] = along
 
 print('NFL pass-bys within %.0f yards after a catch: %d' % (PASS_BY_YARDS, len(rows)))
 for T in AFTER:
-    print('  +%.1fs  defender speed p50 %.1f  gap p50 %.1f  closing p50 %+.1f yd/s' % (
-        T, st.median(r[T]['speed'] for r in rows), st.median(r[T]['gap'] for r in rows), st.median(r[T]['closing'] for r in rows)))
+    print('  +%.1fs  defender speed p50 %.1f  carrier %.1f  gap p50 %.1f  closing p50 %+.1f yd/s' % (
+        T, st.median(r[T]['speed'] for r in rows), st.median(r[T]['cspeed'] for r in rows),
+        st.median(r[T]['gap'] for r in rows), st.median(r[T]['closing'] for r in rows)))
+print('  time from the pass-by to the whistle p25/p50/p75 %.1f / %.1f / %.1f s' % tuple(
+    st.quantiles([r['left'] for r in rows], n=4)))
 print('  carrier speed at the pass-by p50 %.1f;  defender back within a yard before the whistle: %.0f%%' % (
     st.median(r['carrier'] for r in rows), 100 * sum(r['back'] for r in rows) / len(rows)))
