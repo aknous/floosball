@@ -28,6 +28,7 @@ from typing import Dict, List, Optional, Tuple
 
 import math as _m
 import os as _os
+import types as _types
 
 # ⚠️ HOW WIDE THE LINE STANDS, AS ONE NUMBER (2026-09-29, Big Data Bowl 2023 at the snap, from the
 # ball: guards 1.55, tackles 3.1, tight ends 4.8; ours 2.2, 4.5 and 6.0 -- about 40% wider, which
@@ -1245,6 +1246,10 @@ class PassBlock(Objective):
         # sacks by a rusher who got past his man were dl2 past the left guard. He sets from where he
         # stands, backward; meeting his man is what the contact is for.
         setCap = a.x if PASS_SET_GIVES_GROUND else float('inf')
+        if PASS_SET_RING and PASS_SET_RACE_TO_PATH and settingUp:
+            spot = raceToHisPath(a, d, at, qbPos)
+            if spot is not None:
+                return (min(spot[0], field.los + 0.5), spot[1])
         if PASS_SET_RING and TACKLE_MIRRORS_EDGE and settingUp and edgeMan:
             # ⚠️ A VERTICAL SET MIRRORS THE EDGE RUSHER: A BODY DEEPER THAN HIM, AT HIS WIDTH, A HALF-MAN
             # INSIDE (2026-09-29). Set on the line from the launch point to his man, a tackle facing a
@@ -1426,6 +1431,15 @@ PASS_SHOULDER_PAST = True
 # point sits ~3 yards deep on his man's path, so he retreats on a diagonal and is met from the side.
 # The interior set wants to reach the man's path first, not the ring.
 PASS_SET_GIVES_GROUND = False    # a pass set's spot is never in front of where he stands (`PassBlock.target`)
+# ⚠️ A PASS BLOCKER SETS IN HIS MAN'S PATH, AT THE FIRST POINT OF IT HE CAN REACH FIRST (owner, Film Room
+# 1343 and 1095: *"it just seems like the OL1 and OL2 dont make a decision on how to block. looks like
+# OL2 gets in front of DL2 but doesnt seem to engage them"*). The set spot was a point on the pocket
+# ring 3+ yards down the man's path, so the blocker retreated on a diagonal toward it and was never
+# square in front of his man at his man's depth: traced, the guard hovered at arm's length (1.3 ->
+# 1.1 yards against a reach of 1.2) while the 3-technique ran past his outside shoulder, and the
+# tackle backed off 2.2 yards inside the end's line for a whole second until the end cut behind him.
+# The ring stays as the fallback for a man he cannot beat to his own path.
+PASS_SET_RACE_TO_PATH = True
 RUSH_BEATEN_PER_REP = 0.042      # the NFL's (PFF) share of offensive-line reps beaten: the even-matchup scale
 RUSH_REP_SECONDS = 2.0           # ...over a rep this long after contact (NFL contact ~0.8s, throw ~2.8s)
 CONTACT_FOOTING = True           # a push fades with speed forward and brakes on grip backward (`_footing`)
@@ -2467,6 +2481,54 @@ NO_BLOCK_FROM_BEHIND = True      # a second-level block is not taken from behind
 # fewer blocks and cost yards (3.80 ypc) with no gain in how long they held.
 ENGAGE_AT_REACH = False           # ...and takes hold at arm's length, not from 2.4 yards
 HOLD_SHARES_MOMENTUM = True       # a held man carries his blocker along the grip (`_holdBlocks`)
+
+
+def raceToHisPath(a, d, at, qbPos, step: float = 0.1):
+    """The DEEPEST point on the rusher's path, no deeper than the pocket, that the blocker still gets
+    to before the rusher does -- or None. A set gives as much ground as it can while staying in the
+    man's lane.
+
+    ⚠️ THE DEEPEST, NOT THE FIRST (2026-09-29). Taking the first point he could beat the man to,
+    even held at or behind his own depth, stood the whole line square at the line of scrimmage:
+    pressure fell to 12% against a real 32%, tackles 1.5 yards deep at 3.0s against a real 6.4, and
+    the ends drifted 3.7 yards wide round a wall -- the stalemate the pocket ring was built to end.
+
+    Walked out from the rusher toward the passer. The rusher's time is judged with the blocker's own
+    legs from the speed the man already has -- a picture carries no ratings -- and his path is
+    `pathOf` once he is moving; before that it is straight upfield from where he lined up, which is
+    where a lineman gets off, not the straight line to the passer, which pulled a guard inside a
+    3-technique who then came up the B gap outside him.
+    """
+    rx, ry = at(d.slot)
+    vx, vy = getattr(d, 'vxs', 0.0), getattr(d, 'vys', 0.0)
+    towardQb = qbPos[0] - rx
+    if _m.hypot(vx, vy) < BLOCK_PATH_MIN_SPEED:
+        ux, uy = (-1.0 if towardQb < 0.0 else 1.0), 0.0
+    else:
+        ux, uy = pathOf(d, qbPos[0], qbPos[1], blocker=a)
+    judge = _types.SimpleNamespace(agility=a.agility, power=a.power, topSpeed=a.topSpeed,
+                                  currentSpeed=_m.hypot(vx, vy))
+    # the deepest he would go: where the path enters the pocket, or -- for a path wide of it, like a
+    # wide end's -- its nearest point to the passer, which is a vertical set in the end's own lane
+    qx, qy = qbPos[0] - rx, qbPos[1] - ry
+    along = qx * ux + qy * uy
+    miss = qx * qx + qy * qy - along * along
+    ring = POCKET_RING_YARDS * POCKET_RING_YARDS
+    deepest = along - _m.sqrt(ring - miss) if miss < ring else along
+    sGo = deepest
+    while sGo >= step:
+        px, py = rx + ux * sGo, ry + uy * sGo
+        # ...standing a body toward the passer from it, as the meeting spot below does: his man on his
+        # outside shoulder, never with the passer's side open (traced, 1018: set ON the path, the guard
+        # followed a 3-technique drifting outside, finished outside him, and the counter back inside
+        # was past him)
+        gx, gy = qbPos[0] - px, qbPos[1] - py
+        gn = max(1e-6, _m.hypot(gx, gy))
+        px, py = px + gx / gn * BODY_RADIUS * 1.3, py + gy / gn * BODY_RADIUS * 1.3
+        if px <= a.x and timeToCover(a, _m.hypot(px - a.x, py - a.y)) <= timeToCover(judge, sGo):
+            return (px, py)
+        sGo -= step
+    return None
 
 
 def pathOf(d, towardX: float, towardY: float, blocker=None):
