@@ -6672,6 +6672,7 @@ FORWARD_PROGRESS_YARDS = 0.5     # yards a tackled runner is carried before he i
 # ⚠️ THE TACKLE AS CONTACT OVER TIME (owner, 2026-09-23). A man held below a walking pace cannot keep
 # his feet: that is when he is down, so how long it takes comes from the contact, not a timer.
 TACKLE_DOWN_SPEED = 1.5          # yards per second -- a walk
+DIVE_BY_REACH = True             # a dive's hold is the share of him that reaches (`tripOdds`)
 DIVE_EXTRA_REACH = 1.0           # a laid-out dive adds roughly his body past his arms
 GET_UP_SECONDS = 1.0             # off the ground and moving again
 # ⚠️ THE ONE RATE THIS NEEDS: how often a grip fails per second when the carrier's fight equals the
@@ -6873,10 +6874,17 @@ def carrierBalance(carrier) -> float:
             * (float(carrier.agility) / NEUTRAL_RATING))
 
 
-def tripOdds(tackler, carrier, leverage: float) -> float:
+def tripOdds(tackler, carrier, leverage: float, reachShare: float = 1.0) -> float:
     """A dive at the legs: his whole body against the carrier's balance. The same ratio form as the
-    grip -- bounded 0..1, even at parity, no constant saying where parity is."""
-    hold = gripHold(tackler, carrier, leverage)
+    grip -- bounded 0..1, even at parity, no constant saying where parity is.
+
+    ⚠️ ONLY THE PART OF HIM THAT GETS THERE (owner, Film Room 1003: *"how the DE makes the tackle ...
+    they seem too far behind the ball carrier"*). The dive was graded as his whole body at any reach,
+    so a man laid out at full stretch from 2.2 yards behind a receiver running away at his own speed
+    tripped him on a coin flip -- fingertips on a heel count the same as a shoulder through the
+    knees. `reachShare` is how much of him arrives: all of it within arm's reach, nothing at the full
+    `DIVE_EXTRA_REACH`, a straight line between."""
+    hold = gripHold(tackler, carrier, leverage) * max(0.0, min(1.0, reachShare))
     balance = carrierBalance(carrier)
     return hold / max(1e-9, hold + balance)
 
@@ -6984,7 +6992,10 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             # as well where the tackler dives for the legs"*): from behind the carrier's line
             # (leverage under a half IS "behind him"), or when only a laid-out body reaches him.
             # One trip, decided on the spot; missing it leaves him on the ground.
-            if rng.random() < tripOdds(a, rb, lev):
+            share = 1.0
+            if DIVE_BY_REACH and near > upright:
+                share = 1.0 - (near - upright) / DIVE_EXTRA_REACH
+            if rng.random() < tripOdds(a, rb, lev, share):
                 _bringDown(field, a, rb)
                 return (slot, None, when)
             a.downFor = GET_UP_SECONDS
