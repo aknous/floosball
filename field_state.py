@@ -3579,6 +3579,22 @@ def advance(v0: float, accel: float, top: float, seconds: float):
     return v0 * tc + 0.5 * accel * tc * tc + top * (seconds - tc), top
 
 
+# ⚠️ NOBODY HOLDS TOP SPEED, AND THE SIM'S RUNNERS DID (owner, 2026-09-30: *"real runners dont just stay at
+# their top speed the entire time, they probably have burst and then slowly decelerate"*). Measured (BDB 2022
+# returns of 30+ yards, BDB 2021 catches with 20+ after): a carrier peaks 2.5-3.5s into the carry and then runs
+# at 85-92% of that peak. Ours kept accelerating for seven seconds and held 98-100% of his rated top -- so a
+# defender he had passed, re-accelerating from ~70% after turning, could never close, and could only lunge.
+# The critical-speed model: every man can hold `CRITICAL_SPEED_SHARE` of his top indefinitely, and has a
+# reserve of `SPRINT_RESERVE_YARDS` to spend above it. Running above that speed drains it, and his top slides
+# toward the critical speed as it empties -- a time constant near 1.8s at a 9 yd/s top, the NFL fade.
+# ⚠️ IT ONLY DRAINS WITHIN A PLAY: the reserve refills over minutes, not seconds, and every play builds fresh
+# actors. And it applies to EVERYBODY -- a pursuer who has been jogging is fresher than a back who has been
+# sprinting, which is how a runner gets caught from behind.
+SPRINT_FATIGUE = True
+CRITICAL_SPEED_SHARE = 0.88      # the share of his top a man can hold (NFL long carries plateau at 85-92% of peak)
+SPRINT_RESERVE_YARDS = 2.0       # yards he can run above that before it is spent (~2s at 1.1 yd/s above it)
+
+
 @dataclass
 class Actor:
     """One player, and where he is right now."""
@@ -3587,6 +3603,7 @@ class Actor:
     x: float
     y: float
     speed: float = 80.0
+    sprintReserve: float = SPRINT_RESERVE_YARDS   # yards above his critical speed still in his legs (`topSpeed`)
     assignment: Optional[object] = None      # a slot name, a Zone, or None
     objective: Optional[object] = None       # an Objective; outranks `assignment`
     engagedWith: Optional[str] = None        # slot of whoever has him blocked/held
@@ -3752,9 +3769,28 @@ class Actor:
         return _m.hypot(self.vxs, self.vys)
 
     @property
-    def topSpeed(self) -> float:
-        """Yards per second at full stride."""
+    def ratedTop(self) -> float:
+        """Yards per second at full stride when fresh -- what his speed rating says."""
         return _field.yardsPerSecond(self.speed)
+
+    @property
+    def topSpeed(self) -> float:
+        """Yards per second at full stride now: his rated top, fading toward his critical speed as he
+        spends his sprint reserve (`SPRINT_FATIGUE`)."""
+        top = _field.yardsPerSecond(self.speed)
+        if not SPRINT_FATIGUE:
+            return top
+        cs = top * CRITICAL_SPEED_SHARE
+        left = getattr(self, 'sprintReserve', SPRINT_RESERVE_YARDS)
+        return cs + (top - cs) * max(0.0, min(1.0, left / max(1e-6, SPRINT_RESERVE_YARDS)))
+
+    def _spendSprint(self, seconds: float) -> None:
+        """Running above his critical speed spends the reserve; nothing refills it within a play."""
+        if not SPRINT_FATIGUE or seconds <= 0.0:
+            return
+        over = self.currentSpeed - _field.yardsPerSecond(self.speed) * CRITICAL_SPEED_SHARE
+        if over > 0.0:
+            self.sprintReserve = max(0.0, getattr(self, 'sprintReserve', SPRINT_RESERVE_YARDS) - over * seconds)
 
     def scaleSpeed(self, factor: float) -> None:
         """Multiply how fast he is going, keeping his direction of travel.
@@ -4040,6 +4076,7 @@ class Actor:
 
     def _place(self, step, ux, uy, d, arrive, seconds, fraction=None) -> float:
         """Hips round, then the displacement. Shared by both movers."""
+        self._spendSprint(seconds)
         # His hips come round toward where he WANTS them, at a rate his agility sets -- which
         # is where he is going unless his objective asked for something else.
         fa = _m.atan2(self.fy, self.fx)
