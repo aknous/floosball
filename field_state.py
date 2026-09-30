@@ -1213,6 +1213,7 @@ class PassBlock(Objective):
         dx, dy = qbPos[0] - tx, qbPos[1] - ty
         n = max(1e-6, (dx * dx + dy * dy) ** 0.5)
         step = BODY_RADIUS * 1.3
+        edgeMan = abs(at(d.slot)[1]) > abs(a.y) + BODY_RADIUS
         if PASS_SET_RING:
             # ⚠️ THE RING IS CENTRED ON THE LAUNCH POINT, NOT ON WHERE THE PASSER IS NOW -- the rule
             # the backs already follow (`ProtectPocket`). Centred on the passer, a tackle only started
@@ -1236,6 +1237,18 @@ class PassBlock(Objective):
         # contact, a lineman whose man had not yet reached the pocket's edge kept backing toward it
         # with the rusher on him -- the anchor above never got a say.
         settingUp = not (PASS_BLOCK_ANCHORS and a.engagedWith == d.slot)
+        if PASS_SET_RING and TACKLE_MIRRORS_EDGE and settingUp and edgeMan:
+            # ⚠️ A VERTICAL SET MIRRORS THE EDGE RUSHER: A BODY DEEPER THAN HIM, AT HIS WIDTH, A HALF-MAN
+            # INSIDE (2026-09-29). Set on the line from the launch point to his man, a tackle facing a
+            # wide end stepped back and INSIDE at the snap -- that line passes inside his own
+            # alignment -- and the "cross his path" point then jumped behind the passer and to the far
+            # side as the end turned: traced, the left end ran past a tackle who never touched him
+            # (22 of 400 dropbacks). A tackle kicks back to stay in front of his man and keeps him on
+            # his OUTSIDE shoulder, so the end has to go through him or round him, and his depth
+            # follows the end's as the end comes upfield.
+            rx, ry = at(d.slot)
+            sgn = 1.0 if ry >= 0.0 else -1.0
+            return (min(rx - 2.0 * BODY_RADIUS, field.los + 0.5), ry - sgn * BODY_RADIUS)
         if PASS_SET_RING and PASS_SET_ON_HIS_PATH and settingUp and n - step > POCKET_RING_YARDS:
             # ⚠️ HE MEETS HIS MAN ON THE PATH THE MAN IS RUNNING, WHERE IT CROSSES THE POCKET. Set on
             # the straight line from the passer to his man, a tackle stood INSIDE the arc an edge
@@ -1383,7 +1396,13 @@ PASS_SET_RING = True
 # pair on backwards -- after the collision the two men's legs cancel and their shared momentum is
 # never taken off. The NFL's ring follows the passer where he IS, which in shotgun is already 4.5 back.
 PASS_RING_ON_LAUNCH = False
-PASS_VERTICAL_SET = True         # ...except for a blocker whose man lines up outside him: he sets to the launch point
+PASS_VERTICAL_SET = True 
+# ⚠️ TRIED AND OFF (2026-09-29): mirroring the end's WIDTH drags the tackle outward, the end loops
+# wider round him and the pair drifts to the sideline (end 3.5 outside the tackle's spot at 2.5s,
+# never closing), while the gap the tackle left lets the interior through untouched -- 62 of 400
+# pressures by inside rushers nobody blocked, against 5; sacks 4% -> 9%.
+TACKLE_MIRRORS_EDGE = False
+        # ...except for a blocker whose man lines up outside him: he sets to the launch point
 PASS_BLOCK_ANCHORS = True        # an engaged pass blocker anchors on where his man is (`PassBlock.target`)
 RUSH_MOVES = True                # a pass rusher sheds with a move each time he re-decides (`_rushMoveWins`)
 RUSH_BEATEN_PER_REP = 0.042      # the NFL's (PFF) share of offensive-line reps beaten: the even-matchup scale
@@ -5502,7 +5521,9 @@ def unclaimedThreat(field, blocker):
 
 
 BLOCK_RELEASE_PAST_YARDS = 1.0   # how far the ball must be past a blocked man to free him
-BLOCK_MIRROR_BY_FEEL = True      # an engaged blocker re-aims every slice (he feels his man move)
+BLOCK_MIRROR_BY_FEEL = True 
+PASS_MIRROR_BY_FEEL = True       # ...and an engaged pass blocker too (he anchors on where his man is)
+     # an engaged blocker re-aims every slice (he feels his man move)
 RUN_BLOCK_BALLSIDE = True        # an engaged run blocker drives his man away from the ball
 # ⚠️ OFF, AND THE REASON IS A FINDING ABOUT THE BLOCKERS, NOT THE TEST (2026-09-24). Measured over
 # 1,600 carries each: the positional shed test alone took the run game 3.33 -> 3.09 ypc and stuffs
@@ -11691,7 +11712,14 @@ class FieldState:
                 a.heldTarget = self._defaultTarget(a, before)
                 a.sinceDecision = 0.0
             elif BLOCK_MIRROR_BY_FEEL and a.engagedWith and isinstance(
-                    liveObjective(a), (RunBlock, LeadBlock)):
+                    liveObjective(a), (RunBlock, LeadBlock)
+                    + ((PassBlock, ProtectPocket) if PASS_MIRROR_BY_FEEL else ())):
+                # ⚠️ PASS BLOCKERS MIRROR TOO, NOW THAT AN ENGAGED ONE ANCHORS (2026-09-29). They were
+                # left out because re-aiming every slice made a pass blocker CHASE -- his reference was
+                # the rusher's forward projection, so each re-aim pulled him deeper. Engaged, he now
+                # aims where his man IS (`PASS_BLOCK_ANCHORS`), so feeling him move keeps him in front
+                # instead: without it 88 of 120 pressures were rushers still engaged but BESIDE their
+                # blocker, having slid round his shoulder between two of his looks.
                 # (run blocks only: a pass blocker already aims at his man's PREDICTED spot, and
                 # re-aiming every slice made him chase -- sacks 7.2% -> 8.7%.)
                 # ⚠️ A BLOCKER WITH HIS HANDS ON A MAN FEELS HIM MOVE (owner, 2026-09-24: *"work on
