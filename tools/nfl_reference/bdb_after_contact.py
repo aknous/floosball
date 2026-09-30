@@ -23,6 +23,20 @@ def report(label, rows):
     print('  seconds after first contact p50 %.1f  p90 %.1f' % (st.median(r['secs'] for r in rows),
                                                               st.quantiles([r['secs'] for r in rows], n=10)[8]))
     print('  defenders within a yard of him: %s' % dict(sorted(collections.Counter(min(r['touched'], 4) for r in rows).items())))
+    for side in ('front', 'side', 'behind'):
+        v = [r['yards'] for r in rows if r.get('from') == side]
+        if len(v) > 9:
+            print('  first man from %-6s %3.0f%%  yards after: mean %.2f  p25 %.1f  p50 %.1f  p75 %.1f' % (
+                side, 100 * len(v) / len(rows), st.mean(v), *[st.quantiles(v, n=4)[j] for j in range(3)]))
+
+
+def fromWhere(cx, cy, cvx, cvy, dx, dy):
+    """Bearing of the first man from the carrier's heading: front (< 60 deg), side, behind (> 120 deg)."""
+    s = math.hypot(cvx, cvy); d = math.hypot(dx - cx, dy - cy)
+    if s < 0.5 or d < 1e-6:
+        return 'side'
+    b = math.degrees(math.acos(max(-1.0, min(1.0, ((dx - cx) * cvx + (dy - cy) * cvy) / (s * d)))))
+    return 'front' if b < 60 else ('behind' if b > 120 else 'side')
 
 
 def measure(weekCount):
@@ -50,7 +64,7 @@ def measure(weekCount):
         car = min(off, key=lambda r: math.hypot(float(r['x']) - float(ball['x']), float(r['y']) - float(ball['y'])))['nflId']
         sign = 1.0 if fr[caught][0]['playDirection'] == 'right' else -1.0
         who = lambda i: next((r for r in fr[i] if r['nflId'] == car), None)
-        first, touched = None, set()
+        first, touched, frm = None, set(), None
         for i in range(caught, end + 1):
             c = who(i)
             if c is None:
@@ -63,10 +77,14 @@ def measure(weekCount):
                     touched.add(r['nflId'])
                     if first is None:
                         first = i
+                        th = math.radians(float(c['dir'])) if c['dir'] not in ('NA', '') else 0.0
+                        frm = fromWhere(cx, cy, float(c['s']) * math.sin(th), float(c['s']) * math.cos(th),
+                                        float(r['x']), float(r['y']))
         if first is None or who(first) is None or who(end) is None or who(caught) is None:
             continue
         rows.append({'yards': sign * (float(who(end)['x']) - float(who(first)['x'])), 'secs': (end - first) / 10.0,
-                     'before': sign * (float(who(first)['x']) - float(who(caught)['x'])), 'touched': len(touched)})
+                     'before': sign * (float(who(first)['x']) - float(who(caught)['x'])), 'touched': len(touched),
+                     'from': frm})
     return rows
 
 

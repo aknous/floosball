@@ -7,7 +7,7 @@ sys.path.insert(0, '.')
 sys.path.insert(0, 'tools/nfl_reference')
 logging.disable(50)
 import field_state as FS, initiative as I, realroster_check as RC, realrun_check as RN
-from bdb_after_contact import report, CONTACT_YARDS
+from bdb_after_contact import report, fromWhere, CONTACT_YARDS
 RC.VERBOSE = False
 rec = {}
 orig = FS.FieldState.step
@@ -24,6 +24,8 @@ def step(self, *a, **k):
     rec['touched'] |= near
     if near and rec.get('first') is None:
         rec['first'] = (self.clock, c.x)
+        d = min((d for d in self.side(FS.DEFENSE) if d.slot in near), key=lambda d: math.hypot(d.x - c.x, d.y - c.y))
+        rec['from'] = fromWhere(c.x, c.y, c.vxs, c.vys, d.x, d.y)
     rec['last'] = (self.clock, c.x)
     return r
 
@@ -47,5 +49,6 @@ for i in range(int(sys.argv[1])):
     if not ok or rec.get('first') is None:
         continue
     (t0, x0), (t1, x1) = rec['first'], rec['last']
-    rows.append({'yards': x1 - x0, 'secs': t1 - t0, 'before': x0 - rec['caughtX'], 'touched': len(rec['touched'])})
+    rows.append({'yards': x1 - x0, 'secs': t1 - t0, 'before': x0 - rec['caughtX'], 'touched': len(rec['touched']),
+                 'from': rec['from']})
 report('sim %s' % kind, rows)

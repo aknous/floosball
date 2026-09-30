@@ -4218,6 +4218,12 @@ LAST_LINE_REAL_HELP = True       # the last man counts as help only teammates wh
 LAST_LINE_SQUARE = False         # the last man stays square to the ball while a shuffle gets him there
 EYES_ON_THE_BALL = True          # run defenders look at the ball carrier (`eyesOnTheBall`)
 PILE_STALL_BELOW_WALK = True     # forward progress is stopped when the pile is held under a walk
+# ⚠️ UNDER A WALK MEANS HIS SPEED, NOT HIS DOWNFIELD SPEED (2026-09-30, tackle speed). The stall read `vx`, so a receiver
+# caught on a crossing route, a hitch or a comeback -- moving hard across the field or back toward the ball -- was
+# "held under a walk" the instant anyone grabbed him: 68% of tackled catches ended on the stall a median 0.31 s after
+# the wrap, 0.2 yards on, with the carrier at 3.7 yd/s. Stopped is held under a walk, or driven back against the
+# way his legs are driving.
+PILE_STALL_IS_STOPPED = _os.environ.get('FLOOS_STALL_IS_STOPPED', '1') not in ('0', 'False')
 PILE_SHARES_FIGHT = True         # a carrier held by several men fights each grip with what the others leave him
 PILE_JOIN_WRAPS = True           # a tackler reaching a carrier someone already holds wraps rather than dives
 # ⚠️ BOTH OFF, MEASURED (2026-09-27, 2,000 paired runs, base 3.92 ypc / 20+ 2.0%). Written for play
@@ -7478,7 +7484,8 @@ def _handFree(field, rng, defender, blocker) -> bool:
 
 
 def _bringDown(field, tackler, carrier):
-    """He is down. Both stop where they are, and he falls forward on his own momentum."""
+    """He is down. Both stop where they are, and he lands reaching forward -- the topple of a body going
+    down, a reach ahead of his feet (his momentum, where a fall is modelled, is the pile's `FALL_TAKES_TIME`)."""
     push = FORWARD_PROGRESS_YARDS * (0.5 + 0.5 * max(0.0, min(2.0,
            (carrier.power + 20.0) / max(1.0, tackler.tackling + 20.0))))
     carrier.x += push
@@ -7726,6 +7733,16 @@ PILE_TACKLER_FOOTING = _os.environ.get('FLOOS_PILE_TACKLER_FOOTING', '1') not in
 # a man spending them on holding his speed has not got them for tearing free, so the break rate reads the same
 # footing the pile does. He breaks tackles once he has been slowed and can plant and drive, not in full stride.
 PILE_FIGHT_FOOTING = _os.environ.get('FLOOS_PILE_FIGHT_FOOTING', '1') not in ('0', 'False')
+# ⚠️ GOING DOWN TAKES TIME (2026-09-30, tackle speed). When the pile took his legs the whistle blew that instant and
+# a flat half-yard stood in for the fall, so a wrapped receiver was stopped dead: on tackled catches the sim carrier
+# went 4.1 -> 1.9 -> 0.0 yd/s over 0.4 s after first contact against the NFL's 4.5 -> 3.9 -> 3.2 over 0.8 s, and 9% of
+# wraps were over inside the first 0.05 s. A man whose legs are gone still has to reach the ground: his centre of mass
+# drops about a metre, which takes sqrt(2h/g) -- and he travels on his momentum the whole way, legs no longer driving,
+# the tacklers still dragging, no grip to break. He lands with the same forward reach every tackle gets (`_bringDown`).
+FALL_TAKES_TIME = _os.environ.get('FLOOS_FALL_TAKES_TIME', '1') not in ('0', 'False')
+CENTER_OF_MASS_YARDS = 1.1       # about a metre up on a standing man
+GRAVITY_YPSS = 10.73             # 9.81 m/s^2 in yards
+FALL_SECONDS = (2.0 * CENTER_OF_MASS_YARDS / GRAVITY_YPSS) ** 0.5
 
 
 def _drivePile(field, rng, rb, holders, before, dt):
@@ -7743,8 +7760,9 @@ def _drivePile(field, rng, rb, holders, before, dt):
         hx, hy, hn = 1.0, 0.0, 1.0
     hx, hy = hx / hn, hy / hn
     total = rb.mass + sum(a.gripMass for a in holders)
-    legs = carrierFight(rb)
-    if PILE_CARRIER_FOOTING:
+    falling = getattr(rb, 'fallLeft', None)
+    legs = 0.0 if falling is not None else carrierFight(rb)
+    if PILE_CARRIER_FOOTING and falling is None:
         saved = (rb.vxs, rb.vys)
         rb.vxs, rb.vys = vPrev
         legs *= _footing(rb, hx, hy)          # his push along the way he is driving, at the speed he is going
@@ -7781,7 +7799,7 @@ def _drivePile(field, rng, rb, holders, before, dt):
     # stop the drift but never reverse it.
     side = -vPrev[0] * hy + vPrev[1] * hx
     side += across / total * dt
-    hold = carrierBalance(rb) / total * dt
+    hold = (0.0 if falling is not None else carrierBalance(rb)) / total * dt
     side = (side - hold) if side > hold else ((side + hold) if side < -hold else 0.0)
     vx, vy = along * hx - side * hy, along * hy + side * hx
     rb.x, rb.y = prev[0] + vx * dt, prev[1] + vy * dt
@@ -7799,7 +7817,10 @@ def _drivePile(field, rng, rb, holders, before, dt):
     # BACKWARDS, so a man inching forward at a third of a yard a second under four tacklers was
     # "making progress" every step and the whistle never came -- the pile lasted until enough grips
     # had failed to let him go. `TACKLE_DOWN_SPEED` is already this engine's line for a held runner.
-    stalled = vx < TACKLE_DOWN_SPEED if PILE_STALL_BELOW_WALK else vx <= 0.0
+    if PILE_STALL_IS_STOPPED:
+        stalled = along <= 0.0 or _m.hypot(vx, vy) < TACKLE_DOWN_SPEED   # pushed back against where his legs drive
+    else:
+        stalled = vx < TACKLE_DOWN_SPEED if PILE_STALL_BELOW_WALK else vx <= 0.0
     rb.pileStall = rb.pileStall + dt if stalled else 0.0
     first = holders[0]
     if rb.pileStall >= PILE_STALL_SECONDS:
@@ -7811,8 +7832,27 @@ def _drivePile(field, rng, rb, holders, before, dt):
     # impact on every step the tackle lasted: the hold ran 2.5x his balance at the median and a
     # wrap ended in 0.12s. The hit took his momentum once, in the collision; what keeps working on
     # his legs afterwards is the tackler's drive and grip.
+    if falling is not None:
+        rb.fallLeft = falling - dt
+        if rb.fallLeft > 1e-9:
+            return None
+        rb.x = max(rb.x, rb.pileBest)        # down: the spot is the farthest he got
+        rb.fallLeft = None
+        by = getattr(rb, 'fallBy', None)
+        tackler = field.get(by) if by is not None and field.get(by) is not None else first
+        # ⚠️ AND HE LANDS REACHING FORWARD. The fall above is his momentum; the topple is geometry -- a man going
+        # down pitches his shoulders and the ball a body's reach ahead of his feet, which is what `_bringDown`'s
+        # forward push is on every other tackle path. Leaving it off this one cost every direction of tackle the
+        # same ~0.7 yard against the NFL (tracked at the shoulder pads).
+        _bringDown(field, tackler, rb)
+        for m in holders:
+            m.setSpeed(0.0)
+        return tackler.slot
     lam = GRIP_BREAK_RATE * sum(a.gripDrive for a in holders) / max(1e-6, carrierBalance(rb))
     if rng is not None and rng.random() < 1.0 - _m.exp(-lam * dt):
+        if FALL_TAKES_TIME:
+            rb.fallLeft, rb.fallBy = FALL_SECONDS, first.slot
+            return None
         rb.x = max(rb.x, rb.pileBest)
         _bringDown(field, first, rb)
         return first.slot
@@ -7863,7 +7903,8 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
         rb.pileBest, rb.pileStall = None, 0.0
         return None
     rates = {a.slot: gripBreakRate(rb, a, holders) for a in holders}
-    for a in list(holders):
+    falling = getattr(rb, 'fallLeft', None) is not None      # legs gone: nothing to tear free with
+    for a in ([] if falling else list(holders)):
         lam = rates[a.slot]
         if rng is not None and rng.random() < 1.0 - _m.exp(-lam * dt):
             ahead = 1.0
