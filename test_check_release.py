@@ -130,7 +130,7 @@ class TheLineSlidesAwayFromTheExtraBlocker(unittest.TestCase):
         side the extra blockers are not on (the H-back is right, so the left tackle is free)."""
         f = _passField(checkRelease=(), routes={'wr1': 'go', 'wr2': 'slant', 'te': 'dig'})
         for slot, y in (('dl1', -2.7), ('dl2', -0.5), ('dl3', 0.5), ('dl4', 2.7)):
-            f.get(slot).y = y
+            f.get(slot).y = y * FS.LINE_SPLIT          # inside the tackles at whatever spacing the line uses
         f.get('rb').y = 0.0
         f._protectionCall = None
         call = FS.passProtection(f)

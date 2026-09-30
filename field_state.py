@@ -39,7 +39,12 @@ import types as _types
 # from the offense's alignment. 1.0 is the spacing the engine was built and tuned on; the NFL's is
 # 3.1 / 4.5. Read from the environment because these are module-level constants and an A/B needs
 # two processes.
-LINE_SPLIT = float(_os.environ.get('FLOOS_LINE_SPLIT', '1.0'))
+# ⚠️ THE NFL'S SPACING IS THE DEFAULT NOW (owner, 2026-09-30: *"yes turn on the NFL line split"*), with the
+# line staggered off the ball (`OL_OFF_THE_BALL`) and the tackle's vertical set against the edge: at 1.0 the
+# pocket was 1.4 yards too wide and every edge rusher started that much further from the passer. 600
+# dropbacks, 1.0 / 0.69: edge share of pressure 26 / 48% (NFL 62), pressure 30 / 31%, sacks 9 / 11%; runs
+# 6.36 / 5.98 ypc, stuffs 18.8 / 15.6%. `FLOOS_LINE_SPLIT=1.0` restores the old spacing.
+LINE_SPLIT = float(_os.environ.get('FLOOS_LINE_SPLIT', '0.69'))
 from zlib import crc32 as _crc32
 
 import field as _field
