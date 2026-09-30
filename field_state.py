@@ -1123,6 +1123,53 @@ class PassBlock(Objective):
     committed: Optional[str] = None
     laneY: Optional[float] = None
     called: bool = False
+    helping: Optional[str] = None            # the man he is doubling on, with no man of his own
+
+    def _helpOn(self, a, field, at):
+        """The team-mate's man he doubles on: the nearest rusher on the line a team-mate has, or has been
+        CALLED on, within the reach the run game's spare helps from. The one he is on stays his while it holds.
+
+        ⚠️ CALLED, NOT ONLY ENGAGED. Waiting for a team-mate's block to form meant the uncovered guard stood
+        in his lane at the snap, drifted out to help on the edge -- the first block that forms -- and turned
+        back to the centre at 1.2s: 155 of 300 dropbacks he wanted to help and never got there."""
+        called = set(passProtection(getattr(field, 'field', field)).values())
+        near = []
+        for r in field.side(DEFENSE):
+            if not (isJob(r, 'RushPasser') and r.onTheLine):
+                continue
+            if r.engagedWith == a.slot:
+                continue
+            if r.engagedWith is None and r.slot not in called:
+                continue
+            gap = _field.distance(at(r.slot), a.pos)
+            if gap <= ENGAGE_RADIUS * 4.0:
+                near.append((r.slot != self.helping, gap, r))
+        return min(near, key=lambda t: (t[0], t[1]))[2] if near else None
+
+    def _helpSpot(self, a, field, at, qbPos, man):
+        """Shoulder to shoulder with the man already on him: a body toward the passer from the rusher and
+        a body across, on the helper's own side. Never behind him -- from the far side two blockers press
+        straight at each other and pin the man instead of moving him (the run game's double measured it)."""
+        if a.engagedWith == man.slot:
+            return at(man.slot)                   # hands on: he anchors into the man, as a set blocker does
+        # ⚠️ BESIDE THE TEAM-MATE, WHEREVER HE IS. Anchored on where the man IS, the helper stepped UP to
+        # meet a rusher still coming and the rusher ran by him (traced: 1.6 yd/s forward, past him at
+        # 0.69s). A double team is standing next to your man's blocker: he is already setting in the
+        # man's lane, so the helper sets with him, a body across.
+        mx, my = at(man.slot)
+        owner = man.engagedWith or next((o for o, m in passProtection(getattr(field, 'field', field)).items()
+                                         if m == man.slot and o != a.slot), None)
+        lane = at(owner) if owner and field.get(owner) is not None else None
+        nx, ny = qbPos[0] - mx, qbPos[1] - my
+        n = max(1e-6, _m.hypot(nx, ny))
+        nx, ny = nx / n, ny / n
+        tx, ty = -ny, nx
+        if tx * (a.x - mx) + ty * (a.y - my) < 0.0:
+            tx, ty = -tx, -ty
+        if lane is not None:
+            return (min(lane[0] + tx * 2.0 * BODY_RADIUS, field.los + 0.5), lane[1] + ty * 2.0 * BODY_RADIUS)
+        return (min(mx + nx * BODY_RADIUS * 1.3 + tx * 2.0 * BODY_RADIUS, field.los + 0.5),
+                my + ny * BODY_RADIUS * 1.3 + ty * 2.0 * BODY_RADIUS)
 
     def intent(self, a, field) -> str:
         return 'anchor' if a.engagedWith else 'set'
@@ -1165,6 +1212,13 @@ class PassBlock(Objective):
             self.committed = passProtection(field).get(a.slot)
         # Hold the man unless he is gone or somebody else has him.
         d = field.get(self.committed) if self.committed else None
+        if d is None and self.committed and a.heldTarget is not None and PASS_KEEPS_AN_UNSEEN_MAN:
+            # ⚠️ A MAN HE CANNOT SEE IS STILL HIS MAN (2026-09-29). A wide end drifted out of the tackle's
+            # view as he kicked back, his picture no longer held him, and he dropped the man the call gave
+            # him -- then helped inside on the guard's man while the end ran free: 26 of 29 pressures by a
+            # never-blocked rusher were the left end against the left tackle. He keeps working to the spot
+            # he last chose until he sees him again.
+            return a.heldTarget
         if d is None or (d.engagedWith not in (None, a.slot)):
             # ⚠️ A LINEMAN DOES NOT CHASE A LINEBACKER. Committing to any free rusher sent
             # the uncovered tackle after a blitzer six yards away — measured, from y=4.5
@@ -1183,6 +1237,12 @@ class PassBlock(Objective):
                 # is and waits for work; a lineman with no man is help, not a spectator
                 # and not a migrant.
                 self.committed = None
+                if PASS_DOUBLE_TEAMS:
+                    man = self._helpOn(a, field, at)
+                    if man is not None:
+                        self.helping = man.slot
+                        return self._helpSpot(a, field, at, qbPos, man)
+                self.helping = None
                 if self.laneY is None:
                     self.laneY = a.y
                 return (min(a.x, field.los - 0.5), self.laneY)
@@ -1194,6 +1254,7 @@ class PassBlock(Objective):
             home = (min(a.x, field.los - 0.5), self.laneY)
             d = min(free, key=lambda r: _field.distance(at(r.slot), home))
             self.committed = d.slot
+            self.helping = None                  # a man of his own comes before helping on somebody's
 
         tx, ty = blockSpot(a, d, at)
         if PASS_SET_RING and PASS_BLOCK_ANCHORS and a.engagedWith == d.slot:
@@ -1247,7 +1308,7 @@ class PassBlock(Objective):
         # stands, backward; meeting his man is what the contact is for.
         setCap = a.x if PASS_SET_GIVES_GROUND else float('inf')
         if PASS_SET_RING and PASS_SET_RACE_TO_PATH and settingUp:
-            spot = raceToHisPath(a, d, at, qbPos)
+            spot = raceToHisPath(a, d, at, qbPos, edge=edgeMan)
             if spot is not None:
                 return (min(spot[0], field.los + 0.5), spot[1])
         if PASS_SET_RING and TACKLE_MIRRORS_EDGE and settingUp and edgeMan:
@@ -1440,6 +1501,23 @@ PASS_SET_GIVES_GROUND = False    # a pass set's spot is never in front of where 
 # tackle backed off 2.2 yards inside the end's line for a whole second until the end cut behind him.
 # The ring stays as the fallback for a man he cannot beat to his own path.
 PASS_SET_RACE_TO_PATH = True
+# ⚠️ SET, NOT STILL SETTING, WHEN HE ARRIVES (2026-09-29). Raced on arrival time alone, the deepest spot he
+# could beat his man to was one he reached at full speed, so a centre met a nose tackle while backpedalling at
+# 2.6 yd/s and the collision carried the pair on toward the passer at ~3 yd/s for a second -- time for the
+# rusher to work round him (traced: level with him at 1.9s, the helper behind the man by then). He has to be
+# standing there: `timeToSetAt`, which charges the stop as well as the run.
+PASS_SET_BEFORE_CONTACT = True
+PASS_KEEPS_AN_UNSEEN_MAN = True  # a pass blocker who loses sight of his man keeps his set (`PassBlock.target`)
+# ⚠️ A DOUBLE TEAM IN PASS PROTECTION (owner, 2026-09-29: *"lets do the real double team"*). The NFL puts two
+# blockers on 48% of interior rushers and 17% of edge rushers (BDB 2023, PFF's who-blocked-whom); the sim put
+# two on nobody, because a pass block was strictly one on one and an uncovered lineman held his lane -- traced
+# (1018), the right guard stood still all play beside a centre being driven back. An uncovered lineman with
+# no free rusher to take now helps on the nearest team-mate's man (`PassBlock._helpOn`).
+PASS_DOUBLE_TEAMS = True
+# ⚠️ AND TWO BLOCKERS ON A MAN ARE ONE BODY AGAINST HIM (`resolveGroupContact`). The run game's double team
+# was resolved as two separate contacts, and `resolveContact` braces the defender at his full leg force in
+# each -- so his legs were counted twice and two blockers were no stronger than one.
+DOUBLE_TEAM_ONE_BODY = True
 GUN_TAKES_A_DROP = True          # a passer in the gun lands no shorter than a step behind the catch (`offenseJob`)
 GUN_DROP_STEP_YARDS = 1.0        # one drop step: the called depths 3/5/7/9 are two steps a rung
 RUSH_BEATEN_PER_REP = 0.042      # the NFL's (PFF) share of offensive-line reps beaten: the even-matchup scale
@@ -2485,7 +2563,36 @@ ENGAGE_AT_REACH = False           # ...and takes hold at arm's length, not from 
 HOLD_SHARES_MOMENTUM = True       # a held man carries his blocker along the grip (`_holdBlocks`)
 
 
-def raceToHisPath(a, d, at, qbPos, step: float = 0.1):
+def timeToSetAt(a, px: float, py: float) -> float:
+    """How long until he is STANDING at (px, py): there, and stopped. From the speed he already has
+    toward it, accelerating as he launches and braking as a planted cleat holds (the engine's own two
+    rates) -- a man already running away from the spot first has to stop."""
+    acc = max(1e-3, accelerationOf(a.agility, a.power))
+    brk = max(1e-3, gripOf(a.agility) if GRIP_ENABLED else acc * MOMENTUM_DECEL_MULT)
+    top = max(0.1, a.topSpeed)
+    dx, dy = px - a.x, py - a.y
+    d = _m.hypot(dx, dy)
+    if d < 1e-6:
+        return _m.hypot(a.vxs, a.vys) / brk
+    ux, uy = dx / d, dy / d
+    v0 = a.vxs * ux + a.vys * uy
+    t0 = 0.0
+    if v0 < 0.0:                                  # going the other way: stop first
+        t0 = -v0 / brk
+        d += v0 * v0 / (2.0 * brk)
+        v0 = 0.0
+    if v0 * v0 / (2.0 * brk) >= d:                # cannot stop short of it: stop, then come back
+        back = v0 * v0 / (2.0 * brk) - d
+        return t0 + v0 / brk + 2.0 * _m.sqrt(back / (acc + brk) * 2.0 * brk / acc) if back > 0 else t0 + v0 / brk
+    vp = _m.sqrt((2.0 * acc * brk * d + brk * v0 * v0) / (acc + brk))
+    if vp <= top:
+        return t0 + (vp - v0) / acc + vp / brk
+    d1 = (top * top - v0 * v0) / (2.0 * acc)
+    d3 = top * top / (2.0 * brk)
+    return t0 + (top - v0) / acc + max(0.0, d - d1 - d3) / top + top / brk
+
+
+def raceToHisPath(a, d, at, qbPos, step: float = 0.1, edge: bool = False):
     """The DEEPEST point on the rusher's path, no deeper than the pocket, that the blocker still gets
     to before the rusher does -- or None. A set gives as much ground as it can while staying in the
     man's lane.
@@ -2517,19 +2624,29 @@ def raceToHisPath(a, d, at, qbPos, step: float = 0.1):
     miss = qx * qx + qy * qy - along * along
     ring = POCKET_RING_YARDS * POCKET_RING_YARDS
     deepest = along - _m.sqrt(ring - miss) if miss < ring else along
-    sGo = deepest
-    while sGo >= step:
-        px, py = rx + ux * sGo, ry + uy * sGo
-        # ...standing a body toward the passer from it, as the meeting spot below does: his man on his
-        # outside shoulder, never with the passer's side open (traced, 1018: set ON the path, the guard
-        # followed a 3-technique drifting outside, finished outside him, and the counter back inside
-        # was past him)
-        gx, gy = qbPos[0] - px, qbPos[1] - py
-        gn = max(1e-6, _m.hypot(gx, gy))
-        px, py = px + gx / gn * BODY_RADIUS * 1.3, py + gy / gn * BODY_RADIUS * 1.3
-        if px <= a.x and timeToCover(a, _m.hypot(px - a.x, py - a.y)) <= timeToCover(judge, sGo):
-            return (px, py)
-        sGo -= step
+    # ⚠️ SET THERE IF HE CAN, ELSE AT LEAST IN THE LANE. Being standing when the man arrives is the
+    # better block (`PASS_SET_BEFORE_CONTACT`), but against a wide end a tackle usually cannot be set in
+    # the end's lane in time -- and falling straight back to the ring put him INSIDE the end, which is
+    # the lane given up. So the stricter test is tried first and the arrival race second.
+    # ⚠️ AND THE SECOND TEST IS FOR A MAN LINED UP OUTSIDE HIM ONLY (`edge`). Inside, a centre already
+    # backpedalling can never be set in time behind him, so the arrival race kept him backpedalling into
+    # the collision -- the glide this whole rule exists to stop (traced, play 14).
+    tests = ((True, False) if edge else (True,)) if PASS_SET_BEFORE_CONTACT else (False,)
+    for setFirst in tests:
+        sGo = deepest
+        while sGo >= step:
+            px, py = rx + ux * sGo, ry + uy * sGo
+            # ...standing a body toward the passer from it, as the meeting spot below does: his man on
+            # his outside shoulder, never with the passer's side open (traced, 1018: set ON the path,
+            # the guard followed a 3-technique drifting outside, finished outside him, and the counter
+            # back inside was past him)
+            gx, gy = qbPos[0] - px, qbPos[1] - py
+            gn = max(1e-6, _m.hypot(gx, gy))
+            px, py = px + gx / gn * BODY_RADIUS * 1.3, py + gy / gn * BODY_RADIUS * 1.3
+            mine = timeToSetAt(a, px, py) if setFirst else timeToCover(a, _m.hypot(px - a.x, py - a.y))
+            if px <= a.x and mine <= timeToCover(judge, sGo):
+                return (px, py)
+            sGo -= step
     return None
 
 
@@ -6287,6 +6404,93 @@ def resolveContact(a, b) -> None:
     # manufacture speed sideways out of nothing.
     a.applyForce(need * tx * held, need * ty * held)
     b.applyForce(-need * tx * held, -need * ty * held)
+
+
+def resolveGroupContact(man, blockers, primary=None) -> None:
+    """A double team: the blockers on one man press against him as ONE body of their combined mass.
+
+    The contact law above, with one side made of several men. Along the line from the blockers' centre of
+    mass to the man, each blocker braces through his own hands and footing, into him along his own line
+    (so a man pushing across rather than into him adds little), and the man braces ONCE -- against two
+    separate contacts his legs were counted twice. Across it the hands hold as one grip, shared by mass.
+    No arrival impulse here: a helper joining is a collision, paid once when he takes hold (`_collide`).
+    """
+    live = []
+    for b in blockers:
+        dx, dy = man.x - b.x, man.y - b.y
+        dist = (dx * dx + dy * dy) ** 0.5
+        if dist < 1e-9:
+            continue
+        nx, ny = dx / dist, dy / dist
+        if dist <= reachBetween(b, man, nx, ny, pressingInto(b, nx, ny), pressingInto(man, -nx, -ny)):
+            live.append((b, nx, ny))
+    if len(live) < 2:
+        for b, _nx, _ny in live:
+            resolveContact(b, man)
+        return
+    mg = sum(b.mass for b, _x, _y in live)
+    gx = sum(b.mass * b.x for b, _x, _y in live) / mg
+    gy = sum(b.mass * b.y for b, _x, _y in live) / mg
+    if primary is not None and any(b is primary for b, _x, _y in live):
+        # ⚠️ IN PASS PROTECTION THE LINE OF THE BLOCK IS THE FIRST BLOCKER'S. The helper joins HIS block
+        # from the side -- his weight and his hands, not a new direction. Pushing along the line from
+        # the pair's centre instead tilted it sideways, so the double shoved the nose toward the open
+        # side and he came round the centre's other shoulder (traced, play 14: both blockers ended on
+        # one side of him). A run double does want to drive a man one way, so it keeps the centre.
+        gx, gy = primary.x, primary.y
+    dx, dy = man.x - gx, man.y - gy
+    dist = (dx * dx + dy * dy) ** 0.5
+    if dist < 1e-9:
+        return
+    nx, ny = dx / dist, dy / dist
+    md = man.mass
+    # ⚠️ MEN WHO HAVE HOLD OF EACH OTHER MOVE TOGETHER ALONG THE BLOCK. The pairwise collisions that form
+    # a double are sequential -- the first blocker shares the rusher's momentum, then the helper does --
+    # so they leave the group at DIFFERENT speeds along the line, and equal accelerations keep that gap:
+    # traced (play 14), the centre kept the -2.5 yd/s his own hit gave him while the rusher slowed to
+    # -1.7, and backed straight out of reach, so the double quietly became the helper alone. Momentum is
+    # shared, not created: every member takes the group's momentum-weighted speed along the line. Safe
+    # here where it would ratchet in `resolveContact`, because the legs along it are already replaced by
+    # the brace below.
+    vcom = (sum(b.mass * (b.vxs * nx + b.vys * ny) for b, _x, _y in live)
+            + md * (man.vxs * nx + man.vys * ny)) / (mg + md)
+    for body in [b for b, _x, _y in live] + [man]:
+        vn = body.vxs * nx + body.vys * ny
+        body.vxs += (vcom - vn) * nx
+        body.vys += (vcom - vn) * ny
+    # along the normal his legs go into the men, not into running (as in `resolveContact`)
+    fd = man.forceX * nx + man.forceY * ny
+    man.applyForce(-fd * nx, -fd * ny)
+    for b, _bx, _by in live:
+        fb = b.forceX * nx + b.forceY * ny
+        b.applyForce(-fb * nx, -fb * ny)
+    pg = 0.0
+    for b, bx, by in live:
+        press = (b.mass * accelerationOf(b.agility, b.power) * blockRating(b) / NEUTRAL_RATING
+                 * pressingInto(b, bx, by) * max(0.0, bx * nx + by * ny))
+        if CONTACT_FOOTING:
+            press *= _footing(b, bx, by)
+        pg += press
+    pd = md * accelerationOf(man.agility, man.power) * blockRating(man) / NEUTRAL_RATING * pressingInto(man, -nx, -ny)
+    if CONTACT_FOOTING:
+        pd *= _footing(man, -nx, -ny)
+    an = (pg - pd) / (mg + md)
+    for b, _bx, _by in live:
+        b.applyForce(b.mass * an * nx, b.mass * an * ny)
+    man.applyForce(md * an * nx, md * an * ny)
+    # across it, one grip: Coulomb friction on the normal force the pair actually carries
+    tx, ty = -ny, nx
+    grip = CONTACT_FRICTION * abs(mg * an - pg)
+    tg = sum(b.forceX * tx + b.forceY * ty for b, _x, _y in live)
+    tm = man.forceX * tx + man.forceY * ty
+    at = (tg + tm) / (mg + md)
+    need = mg * at - tg
+    if abs(need) > grip:
+        need = grip if need > 0.0 else -grip
+    for b, _bx, _by in live:
+        share = b.mass / mg
+        b.applyForce(need * share * tx, need * share * ty)
+    man.applyForce(-need * tx, -need * ty)
 
 
 def dragOn(field, a, heading) -> float:
@@ -11985,9 +12189,23 @@ class FieldState:
         # bodies and nothing else. Widening this is stage 5, it needs the carrier's contact
         # semantics settled first, and it must be measured on BOTH phases when it happens.
         seen = set()
+        grouped = set()
+        if DOUBLE_TEAM_ONE_BODY:
+            on = {}
+            for a in bodies:
+                if a.side == OFFENSE and a.engagedWith is not None:
+                    on.setdefault(a.engagedWith, []).append(a)
+            for manSlot, blockers in on.items():
+                man = self.actors.get(manSlot)
+                if man is None or man.side != DEFENSE or len(blockers) < 2:
+                    continue
+                first = self.actors.get(man.engagedWith) if not _isRunPlay(self) else None
+                resolveGroupContact(man, blockers, first)
+                grouped.add(manSlot)
+                grouped.update(b.slot for b in blockers)
         for slot, a in self.actors.items():
             other = a.engagedWith
-            if other is None or other in seen:
+            if other is None or other in seen or slot in grouped:
                 continue
             b = self.actors.get(other)
             if b is None:
@@ -12257,6 +12475,8 @@ class FieldState:
         structural fault rather than a tuning one.
         """
         self._pairTheLine()
+        if PASS_DOUBLE_TEAMS:
+            self._joinDoubleTeams()
         carrier = self.actors.get(self.ballCarrier) if self.ballCarrier else None
         for a in self.actors.values():
             if a.engagedWith is None:
@@ -12306,6 +12526,44 @@ class FieldState:
                 if other is not None and other.engagedWith == a.slot:
                     other.engagedWith = None
                 a.engagedWith = None
+
+    def _joinDoubleTeams(self):
+        """A helping lineman takes hold of the man he is doubling on once he reaches him -- swept over the
+        step, as a pass block begins, and only from the passer's side of him. If the man is loose by then,
+        he is simply this lineman's man now."""
+        if self.ball is not None:
+            return
+        for b in self.actors.values():
+            if b.slot not in OFFENSE_LINE or b.engagedWith is not None:
+                continue
+            job = liveObjective(b)
+            if not isinstance(job, PassBlock) or not job.helping:
+                continue
+            man = self.actors.get(job.helping)
+            if man is None or not isJob(man, 'RushPasser'):
+                continue
+            if self.clock < self._reengage.get((b.slot, man.slot), -1.0) or not self._canStillBlock(b, man):
+                continue
+            gap, _w = closestApproach((b.x - b.vx, b.y - b.vy), b.pos, (man.x - man.vx, man.y - man.vy), man.pos)
+            if gap > reachBetween(b, man) or not self._seesToBlock(b, man, gap):
+                continue
+            if self._shoulderPast(b, man):
+                continue                          # he is already by this blocker: nothing to double
+            if man.engagedWith is None:
+                # the man is loose: his if the blocker called on him has lost him, otherwise he waits on
+                # the hip -- getting there first is not taking a team-mate's man off him
+                owner = next((o for o, m in passProtection(self).items() if m == man.slot), None)
+                ob = self.actors.get(owner) if owner else None
+                if (ob is not None and ob is not b and ob.engagedWith in (None, man.slot)
+                        and self.clock >= self._reengage.get((ob.slot, man.slot), -1.0)
+                        and self._canStillBlock(ob, man)):
+                    continue
+                b.engagedWith, man.engagedWith = man.slot, b.slot
+                job.committed, job.helping = man.slot, None
+            else:
+                b.engagedWith = man.slot          # one-sided: the man keeps the blocker who has him
+            self._collide(b, man)
+            b.engagedSeconds = 0.0
 
     def _gapSchemePairs(self, line, front, playSide):
         """(blockers, rushers) for a gap scheme: in order across the line, any leftover defender at
@@ -12539,7 +12797,7 @@ class FieldState:
         a.currentSpeed = _m.hypot(a.vxs, a.vys)
         b.currentSpeed = _m.hypot(b.vxs, b.vys)
 
-    def _rushMoveWins(self, blocker, rusher) -> bool:
+    def _rushMoveWins(self, blocker, rusher, hold: Optional[float] = None) -> bool:
         """A pass rusher's move: does this one beat the man on him.
 
         ⚠️ A RUSHER WINS WITH A MOVE, NOT BY BEING OFF TO ONE SIDE (2026-09-29). The pass rush shed on
@@ -12564,7 +12822,7 @@ class FieldState:
         if t < start:
             return False
         rusher._moveAt = t + max(0.05, rusher.reaction)
-        ratio = escapeDrive(rusher) / max(1e-6, blockHold(blocker))
+        ratio = escapeDrive(rusher) / max(1e-6, blockHold(blocker) if hold is None else hold)
         if abs(rusher.y) > abs(blocker.y):                             # outside him: a speed rush
             ratio *= rusher.topSpeed / max(0.1, blocker.topSpeed)
         rate = -_m.log(1.0 - RUSH_BEATEN_PER_REP) / RUSH_REP_SECONDS
@@ -13008,9 +13266,31 @@ class FieldState:
                     # fails at the same rate law as a tackler's: `GRIP_BREAK_RATE` x his drive /
                     # the blocker's hold, per second. A bull rush is not an escape; the contact
                     # law decides who gives ground there.
-                    if RUSH_MOVES and isinstance(liveObjective(other), RushPasser) and not _isRunPlay(self):
+                    passRush = (RUSH_MOVES and isinstance(liveObjective(other), RushPasser)
+                                and not _isRunPlay(self))
+                    if passRush and PASS_DOUBLE_TEAMS and other.engagedWith != a.slot:
+                        # ⚠️ A HELPER ON A DOUBLE (`_joinDoubleTeams`). If the man has come loose from
+                        # his first blocker he is this one's man now; otherwise the helper comes off
+                        # only when his job moves on, and makes no rep of his own -- the move is
+                        # contested against both men's hands, on the first blocker.
+                        # ⚠️ NOT ON HIS OWN SHOULDER-PAST: a helper stands BESIDE the first blocker, so
+                        # the man merely working toward the other side of the double read as past him,
+                        # and he let go at 0.25s (traced). Past the first blocker, the man is his.
+                        if other.engagedWith is None:
+                            other.engagedWith = a.slot
+                            if isinstance(job, PassBlock):
+                                job.committed, job.helping = other.slot, None
+                        elif isinstance(job, PassBlock) and job.helping != other.slot:
+                            a.engagedWith = None
+                            a.engagedSeconds = 0.0
+                            self._reengage[(a.slot, other.slot)] = self.clock + SHED_REENGAGE_SECONDS
+                        continue
+                    if passRush:
+                        hold = None
+                        if PASS_DOUBLE_TEAMS:
+                            hold = sum(blockHold(o) for o in self.side(OFFENSE) if o.engagedWith == other.slot)
                         shed = ((PASS_SHOULDER_PAST and self._shoulderPast(a, other))
-                                or self._rushMoveWins(a, other))
+                                or self._rushMoveWins(a, other, hold))
                     else:
                         shed = inTheWay <= 0.0 and self._gripFails(a, other, dt)
                     if shed:
@@ -13018,6 +13298,14 @@ class FieldState:
                         a.engagedWith = None
                         other.engagedSeconds = a.engagedSeconds = 0.0
                         self._reengage[(a.slot, other.slot)] = self.clock + SHED_REENGAGE_SECONDS
+                        if passRush and PASS_DOUBLE_TEAMS:
+                            # beating one of two blockers leaves him with the other
+                            helper = next((o for o in self.side(OFFENSE) if o.engagedWith == other.slot), None)
+                            if helper is not None:
+                                other.engagedWith = helper.slot
+                                hj = liveObjective(helper)
+                                if isinstance(hj, PassBlock):
+                                    hj.committed, hj.helping = other.slot, None
                     continue
             # ⚠️ A LINE BLOCKS BY LANE — you take the man over you. Taking the rusher
             # nearest the PASSER instead left the EDGE unblocked on every single snap,

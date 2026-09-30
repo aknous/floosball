@@ -100,3 +100,13 @@ def alignReport(name, results):
                 q([x['outside'] for x in g], (25, 50, 75))))
     per = [sum(1 for x in a['rush']) for a in al]
     print('  rushers per dropback  ' + q(per, (10, 50, 90)))
+
+
+def doubleReport(name, results):
+    """How many different blockers took each rusher over the dropback (a double team is two)."""
+    print('== %s double teams (blockers on each rusher over the dropback)' % name)
+    for edge, lab in ((False, 'inside'), (True, 'edge')):
+        ns = [d['n'] for r in results for d in r.get('doubles', ()) if d['edge'] == edge]
+        if ns:
+            print('  %-6s rushers %5d  blockers 0/1/2/3+: %s' % (
+                lab, len(ns), ' '.join(pct(sum(1 for x in ns if min(x, 3) == k), len(ns)) for k in range(4))))

@@ -158,6 +158,8 @@ def analyse(key, frames):
             d0, y0 = pos[r][snap]
             al['rush'].append({'edge': abs(y0) > box, 'depth': d0, 'outside': abs(y0) - box})
     out['align'] = al
+    out['doubles'] = [{'edge': abs(pos[r][snap][1]) > box, 'n': len(blockedBy.get(r, ()))}
+                      for r in rushers if snap in pos[r]]
     return out
 
 
@@ -183,8 +185,9 @@ if '--json' in sys.argv:
     print(json.dumps(results))
     sys.exit(0)
 sys.path.insert(0, os.path.dirname(__file__))
-from protection_report import report, edgeReport, ringReport, alignReport
+from protection_report import report, edgeReport, ringReport, alignReport, doubleReport
 alignReport('NFL', results)
 report('NFL', results)
 edgeReport('NFL', results)
 ringReport('NFL', results)
+doubleReport('NFL', results)

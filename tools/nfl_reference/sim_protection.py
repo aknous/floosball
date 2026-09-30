@@ -155,6 +155,8 @@ def analyse(outcome):
         d0, y0 = snapPos[r]
         al['rush'].append({'edge': abs(y0) > box, 'depth': d0, 'outside': abs(y0) - box})
     out['align'] = al
+    out['doubles'] = [{'edge': abs(snapPos[r][1]) > box, 'n': len({b for b, rr in rec['pairs'] if rr == r})}
+                      for r in rec['rushers'] if r in snapPos]
     return out
 
 
@@ -171,8 +173,9 @@ for i in range(n):
 if '--json' in sys.argv:
     print(json.dumps(results))
 else:
-    from protection_report import report, edgeReport, ringReport, alignReport
+    from protection_report import report, edgeReport, ringReport, alignReport, doubleReport
     alignReport('sim', results)
     report('sim', results)
     edgeReport('sim', results)
     ringReport('sim', results)
+    doubleReport('sim', results)

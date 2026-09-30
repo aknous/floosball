@@ -10,7 +10,7 @@ import field_state as FS
 from test_check_release import _passField
 
 
-def _setUp(manAt, qbDepth=5.0, blocker=('ol2', -2.2), man='dl2'):
+def _setUp(manAt, qbDepth=5.0, blocker=('ol2', -2.2), man='dl2', edge=False):
     """A lineman at the snap (the left guard unless told), his man put at `manAt` (downfield, width)
     from the line, standing."""
     f = _passField(checkRelease=(), routes={'wr1': 'go', 'wr2': 'slant', 'te': 'dig'})
@@ -20,7 +20,7 @@ def _setUp(manAt, qbDepth=5.0, blocker=('ol2', -2.2), man='dl2'):
     q.x, q.y = f.los - qbDepth, 0.0
     for m in (g, d):
         m.vxs = m.vys = m.currentSpeed = 0.0
-    spot = FS.raceToHisPath(g, d, lambda s: f.get(s).pos, q.pos)
+    spot = FS.raceToHisPath(g, d, lambda s: f.get(s).pos, q.pos, edge=edge)
     return f, g, d, spot
 
 
@@ -43,7 +43,7 @@ class HeSetsInHisMansLane(unittest.TestCase):
     def testAWideEndGetsAVerticalSetInHisLane(self):
         # the tackle against an end whose path runs wide of the pocket: he kicks back toward the
         # passer's depth in the end's lane, not across to the ring
-        f, g, d, spot = _setUp((2.0, -6.0), blocker=('ol1', -4.5), man='dl1')
+        f, g, d, spot = _setUp((2.0, -6.0), blocker=('ol1', -4.5), man='dl1', edge=True)
         self.assertIsNotNone(spot)
         self.assertLess(spot[0], g.x - 2.0)
         self.assertLess(spot[1], g.y, 'he kicked inside, away from the end\'s lane')
