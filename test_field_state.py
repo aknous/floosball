@@ -505,7 +505,9 @@ class TheSecondLevelIsAccountedFor(unittest.TestCase):
         f = self._run()
         rb = f.get('rb')
         rb.x, rb.y = f.los + 12.0, 0.0
-        rb.vx, rb.vy = 6.0, 0.0                     # away downfield, full stride
+        rb.vxs, rb.vys, rb.currentSpeed = 6.0, 0.0, 6.0   # away downfield, full stride
+        # ⚠️ IN YARDS PER SECOND (`vxs`): the pursuit reads that, and setting the per-step `vx` left the back
+        # standing still to the solver, so "run at the man" was the right answer and the test failed for it.
         cb = f.get('cb1')
         cb.x, cb.y = f.los + 12.0, -14.0            # abeam of him, out to the side
         f.ballCarrier = 'rb'

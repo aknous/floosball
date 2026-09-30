@@ -3468,6 +3468,10 @@ CONTAIN_ENABLED = False
 # still told simply to chase the ball. His alley is the lane outside the widest front gap (`GAPS`),
 # at his leverage -- read off the gaps rather than restated, so it moves if they do.
 CORNER_RUN_FITS = True
+# ⚠️ TRIED AND OFF (2026-09-30): leading the ball's drift by his reaction put the corner wider and the back cut
+# back inside him into space the pursuit had not reached -- 2,000 carries, sweep 20+ runs 6.2 -> 8.1%, all
+# runs 20+ 4.7 -> 5.7%. The edge is lost to cutbacks more than to width.
+CONTAIN_LEADS_THE_BALL = False    # the force player keeps leverage on where the ball is heading (`Contain.target`)
 
 
 @dataclass
@@ -3508,7 +3512,13 @@ class Contain(Objective):
             self.beaten = True
             p = pursuitSpot(a, mark, field)
             return p
-        y = my + sgn * self.leverage
+        # ⚠️ OUTSIDE WHERE THE BALL IS GOING, NOT WHERE IT IS (2026-09-30), the tackle's lesson against the edge
+        # (`EDGE_SET_ON_HIS_LINE`). He re-aims on his reaction, and a sweep drifting wide at 3-4 yd/s left his
+        # squeeze a step inside it: traced (run 39), he came down into his alley at -7.8 while the back was
+        # still bouncing out to -9, the ball got outside his shoulder at 3.19s and the edge was gone. Only the
+        # ball's drift toward HIS side counts -- a ball cutting back inside is the pursuit's problem.
+        drift = getattr(mark, 'vys', 0.0) * max(0.0, getattr(a, 'reaction', 0.0)) if CONTAIN_LEADS_THE_BALL else 0.0
+        y = my + max(0.0, sgn * drift) * sgn + sgn * self.leverage
         los = getattr(field, 'los', None)
         if CORNER_RUN_FITS and los is not None:
             # ⚠️ HE FITS OUTSIDE-IN, AND WHILE THE BALL IS IN THE BACKFIELD HE HOLDS THE ALLEY (owner,
@@ -7016,6 +7026,7 @@ FORWARD_PROGRESS_YARDS = 0.5     # yards a tackled runner is carried before he i
 # ⚠️ THE TACKLE AS CONTACT OVER TIME (owner, 2026-09-23). A man held below a walking pace cannot keep
 # his feet: that is when he is down, so how long it takes comes from the contact, not a timer.
 TACKLE_DOWN_SPEED = 1.5          # yards per second -- a walk
+MOVE_LEAVES_A_SECOND_TRY = True  # a tackler beaten by a move regathers, then may try again in reach (`contestCarrier`)
 DIVE_BY_REACH = True             # a dive's hold is the share of him that reaches (`tripOdds`)
 DIVE_EXTRA_REACH = 1.0           # a laid-out dive adds roughly his body past his arms
 GET_UP_SECONDS = 1.0             # off the ground and moving again
@@ -7303,6 +7314,15 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             if move == 'juke':
                 # he bit on it: the cut left him lunging at air, and he has to gather himself
                 a.shedding = max(a.shedding, SHED_RECOVERY_SECONDS)
+            elif MOVE_LEAVES_A_SECOND_TRY:
+                # ⚠️ A BEATEN TACKLER IS OUT OF POSITION, NOT OUT OF THE PLAY (2026-09-30). A spin, hurdle or
+                # stiff arm took his one attempt for the encounter and left him on the runner's hip for as long
+                # as they stayed in reach -- traced (run 137), both safeties beaten by spins at 3.3 and 3.8s
+                # stayed within 0.3 yards of the back and never grabbed again. He gathers himself as a juked
+                # man does, and then, if he is still there, he gets another go.
+                a.shedding = max(a.shedding, SHED_RECOVERY_SECONDS)
+            if MOVE_LEAVES_A_SECOND_TRY:
+                attempted.discard(slot)
             # the viewer's log reads this: a move was invisible on the tape, so a runner who beat
             # a tackler looked like a man the tackler simply let go (owner, 2026-09-27)
             field.moveLog = getattr(field, 'moveLog', []) + [(rb.slot, a.slot, move)]
