@@ -30,6 +30,19 @@ class HeEasesWhenHeThinksHeIsClear(unittest.TestCase):
         f, rb = _field((62.0, 4.0))           # twelve yards on, four across: he gets there first
         self.assertFalse(FS.CarryTheBall()._homeFree(rb, f.pictureFor(rb)))
 
+    def testAManLevelWithHimAnywhereIsNot(self):
+        # Film Room 1122: a safety level and four yards across still has an angle downfield
+        f, rb = _field((50.3, 4.0))
+        self.assertFalse(FS.CarryTheBall()._homeFree(rb, f.pictureFor(rb)))
+        f, rb = _field((51.0, 20.0))          # level at any width: he has not broken free of him
+        self.assertFalse(FS.CarryTheBall()._homeFree(rb, f.pictureFor(rb)))
+
+    def testBeingTackledIsNot(self):
+        f, rb = _field((40.0, 3.0))
+        f.get('lb').x, f.get('lb').y = 49.5, 0.3
+        f.get('lb').wrapping = 'rb'
+        self.assertFalse(FS.CarryTheBall()._homeFree(rb, f.pictureFor(rb)))
+
     def testStillBehindTheFrontIsNot(self):
         f, rb = _field((10.0, 25.0))
         rb.x = f.los + 1.0

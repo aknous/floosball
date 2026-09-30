@@ -9305,26 +9305,30 @@ class CarryTheBall(Objective):
         return field.clock < self.meshAt(field) or (self.following and FOLLOW_PACES) or self.easing
 
     def _homeFree(self, a, pic) -> bool:
-        """Does he believe nobody can catch him: past the front, and no defender IN HIS PICTURE able to get to
-        his line before he does. A man behind him is not in it, which is the whole point -- he cannot see the
-        pursuit that runs him down."""
-        if not hasattr(pic, 'side') or a.x - pic.los < RUN_THROUGH_YARDS:
+        """Does he believe he has broken free of the whole defense: past the front, nobody he can see level
+        with him or ahead of him, and nobody close enough to feel. A man behind him is not in his picture,
+        which is the whole point -- he cannot see the pursuit that runs him down.
+
+        ⚠️ LEVEL OR AHEAD, AT ANY WIDTH (owner, 2026-09-30, Film Room 1122/1305/1359/1502: *"the runner is
+        easing up with the safety basically level or in front of them with a clear line to intercept"*). The
+        first test asked whether a defender could reach the runner's line at the point ABEAM of himself, so a
+        safety level and six yards across read as too late -- when his angle is to a point downfield, which the
+        test never considered. Broken free means everybody is behind him.
+        ⚠️ BEHIND HIM ON THE FIELD, NOT BEHIND HIS HEADING, AND READ OFF WHERE THEY ARE. Measured along his
+        heading, a back angling for the sideline counted a safety downfield of him as 'behind' (1502); read
+        through his picture, a safety level and four yards inside dropped out of a vision-72 field of view
+        (1122). Which men he has already run past is something he knows, not something he has to see again:
+        the owner's rule is that he has ACTUALLY broken free. The pursuit coming from behind is what he cannot
+        know about, and this rule does not count it."""
+        real = getattr(pic, 'field', pic)
+        if not hasattr(real, 'side') or a.x - real.los < RUN_THROUGH_YARDS:
             return False
-        v = _m.hypot(a.vxs, a.vys)
-        if v < 1.0:
-            return False
-        ux, uy = a.vxs / v, a.vys / v
-        react = float(getattr(a, 'reaction', REACTION_SECONDS))
-        for d in pic.side(DEFENSE):
-            if getattr(d, 'engagedWith', None) or getattr(d, 'downFor', 0.0) > 0.0 or getattr(d, 'wrapping', None):
-                continue
-            rx, ry = d.x - a.x, d.y - a.y
-            along = rx * ux + ry * uy
-            if along < -SIGHT_NEAR:
-                continue
-            cross = abs(-rx * uy + ry * ux)
-            top = pic.rating(d.slot, 'topSpeed', 8.0) if hasattr(pic, 'rating') else 8.0
-            if max(0.0, cross - 2.0 * BODY_RADIUS) / max(1.0, top) <= max(0.0, along) / v + react:
+        if any(getattr(d, 'wrapping', None) == a.slot for d in real.side(DEFENSE)):
+            return False                                   # somebody has hold of him: he is being tackled
+        for d in real.side(DEFENSE):
+            if getattr(d, 'downFor', 0.0) > 0.0:
+                continue                                   # on the ground: out of the play for now
+            if d.x - a.x > -2.0 * BODY_RADIUS or _m.hypot(d.x - a.x, d.y - a.y) <= SIGHT_NEAR:
                 return False
         return True
 
