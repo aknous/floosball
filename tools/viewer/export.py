@@ -99,21 +99,28 @@ def passPlay(seed, forced=None):
         'calledTier': concept.get('calledTier')}
 
 
-def puntPlay(seed):
-    """A punt between two real-roster teams (`punt.harnessPunt`)."""
+def puntPlay(seed, fake='auto'):
+    """A punt between two real-roster teams (`punt.harnessPunt`). `fake` forces one (`--also fake@pass:7`), from
+    4th and 2 around midfield."""
     import punt as PU
     rng = random.Random(seed)
     kicking, receiving, los, hashY = PU.harnessPunt(rng)
-    out = PU.resolvePunt(kicking, receiving, rng, los=los, hashY=hashY)
+    ytg = kicking.get('ytg')
+    if fake != 'auto':
+        los, ytg = 45.0, 2.0
+    out = PU.resolvePunt(kicking, receiving, rng, los=los, hashY=hashY, ytg=ytg, fake=fake)
     return out, {'puntType': out.get('puntType'), 'situation': {'down': 4, 'ytg': None, 'toEndzone': round(100.0 - los, 1)},
                  'punterSkills': sorted(kicking.get('skills') or ())}
 
 
-PUNT_BANDS = ('return 20+', 'return', 'fair catch', 'downed', 'out of bounds', 'touchback', 'muffed', 'blocked')
+PUNT_BANDS = ('return 20+', 'return', 'fair catch', 'downed', 'out of bounds', 'touchback', 'muffed', 'blocked',
+              'fake')
 
 
 def puntBand(r):
     o = r.get('outcome') or ''
+    if o.startswith('fake'):
+        return 'fake'
     if o.startswith('blocked'):
         return 'blocked'
     if o.startswith('muffed'):
@@ -261,6 +268,10 @@ class Tape:
                 self.mark('bad snap', carrier)
             elif move.startswith('blocked '):
                 pass                              # how it ended reads off the recovery and the whistle
+            elif move.startswith('fake ') and move != 'fake throw':
+                self.mark('fake', carrier, how=move[5:])
+            elif move == 'fake throw':
+                self.mark('throw', carrier)
             elif move.startswith('punt ') or move == 'shank':
                 self.mark('kick', carrier, how=move[5:] if move != 'shank' else 'shank')
             elif move in ('fair catch', 'fields it', 'muff', 'touchback', 'downed', 'dead', 'out of bounds'):
@@ -393,6 +404,8 @@ def _play(kind, seed):
         return runPlay(seed)
     if kind == 'punt':
         return puntPlay(seed)
+    if kind.startswith('fake@'):
+        return puntPlay(seed, fake=kind.split('@', 1)[1])
     return passPlay(seed, kind.split('@', 1)[1] if '@' in kind else None)
 
 
@@ -509,7 +522,7 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
         if (kind, seed) not in have:
             r, _x = _play(kind, seed)
             picked.append((kind, ('fumble' if r.get('fumble') else runBand(r['yards'])) if kind == 'run'
-                           else puntBand(r) if kind == 'punt' else passBand(r), seed))
+                           else puntBand(r) if (kind == 'punt' or kind.startswith('fake@')) else passBand(r), seed))
     plays = []
     for kind, band, seed in picked:
         tape, result, extra = record(kind, seed)
@@ -518,7 +531,8 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
             same = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in again.items()
                     if k in result}
             assert same == result, (kind, seed, 'replay diverged')
-        plays.append(tape.payload({'kind': kind if kind in ('run', 'punt') else 'pass', 'band': band,
+        plays.append(tape.payload({'kind': kind if kind in ('run', 'punt') else 'punt' if kind.startswith('fake@')
+                                   else 'pass', 'band': band,
                                    'seed': seed, 'result': result,
                                    **({'forced': kind.split('@', 1)[1]} if '@' in kind else {}),
                                    **extra}))
