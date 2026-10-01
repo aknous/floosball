@@ -962,6 +962,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
     # league read at one tempo and the drop was rounded up to the next beat.
     readSecs = readSecondsFor(st.qb)
     arrivals = _PerWindow(st.field)
+    st._arrivals = arrivals                 # the throwing motion keeps counting arrivals in the same window
     setAt, decided = None, 0
     waited, lastNow = 0.0, None
     hold = None          # (receiver, openness, forced, release time) -- he has picked his man
@@ -985,7 +986,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                 # ⚠️ WAS HE THROWING? Holding a timed throw (`hold`), the last moments before the release are the
                 # windup -- the ball cocked in one hand -- and the very last are his arm coming forward, which is a
                 # pass by rule: the ball comes out incomplete, not a sack (`QB_ARM_FORWARD_SECONDS`).
-                toRelease = (hold[3] - st.now) if hold is not None else None
+                toRelease = (hold[3] - st.now) if (hold is not None and not THROW_MOTION) else None
                 if toRelease is not None and 0.0 <= toRelease <= _fs.QB_ARM_FORWARD_SECONDS:
                     st.outcome, st.hitAsHeThrew = 'incomplete', _arrived
                     return _out(st)
@@ -1033,7 +1034,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                 again = _onTimeRelease(st, hold[0])
                 if again is not None:
                     hold = hold[:3] + (again,)
-                if st.now + 1e-9 >= hold[3]:
+                if st.now + 1e-9 >= hold[3] - (THROW_MOTION_SECONDS if THROW_MOTION else 0.0):
                     st.target, st.openness, st.forced = hold[0], hold[1], hold[2]
                     return _resolveThrow(st, hold[0], hold[1], rng)
                 continue
@@ -1229,7 +1230,7 @@ def _throwableOnTheRun(st, qb, slot) -> bool:
     r = fld.get(slot)
     if r is None:
         return False
-    catch, _secs, _flight = _timedCatch(fld, r, qb, slot)
+    catch, _secs, _flight = _timedCatch(fld, r, qb, slot, motion=(THROW_MOTION_SECONDS if THROW_MOTION else 0.0))
     if catch[0] < fld.los:
         return False
     vy = getattr(qb, 'vys', 0.0)
@@ -1452,8 +1453,13 @@ LEAD_SOLVE_PASSES = 8             # a runaway guard; it settles in three or four
 LEAD_SOLVE_YARDS = 0.1            # the catch point has stopped moving
 
 
-def _timedCatch(fld, r, qb, slot):
+def _timedCatch(fld, r, qb, slot, motion=0.0):
     """(catch point, seconds until the ball arrives, seconds of flight) for a throw to `r`.
+
+    ⚠️ `motion` IS THE THROW HE HAS NOT STARTED YET (`THROW_MOTION`). Read at the decision, the ball leaves a windup
+    later, and judging the window as if it left now gave him a free extra look: the man who had just broken open was more
+    open by the time it arrived, and completions rose five points (64.4 -> 69.6). A passer throws a man open -- he judges
+    where the window will be when the ball gets there, motion included. At the release itself the motion is spent: 0.
 
     ⚠️ ONE ANSWER FOR THE READ AND THE RELEASE. A tracked ball is thrown now and led so he runs
     under it: the lead and the flight are solved together. A timing ball arrives as he turns
@@ -1464,11 +1470,11 @@ def _timedCatch(fld, r, qb, slot):
     job = _fs.liveObjective(r)
     if isinstance(job, _fs.RunRoute) and job.isTiming():
         wait = max(0.0, job.readyAt(r, fld) - fld.clock)
-        arrive, flight = wait, 0.0
-        catch = _projectedCatch(fld, r, wait)
+        arrive, flight = max(wait, motion), 0.0
+        catch = _projectedCatch(fld, r, arrive)
         for _ in range(LEAD_SOLVE_PASSES):
             flight = _fs.chooseFlight(qb, frm, catch, None, field=fld, skip=('qb', slot))
-            arrive = max(flight, wait)
+            arrive = max(motion + flight, wait)
             nxt = _projectedCatch(fld, r, arrive)
             done = _math.hypot(nxt[0] - catch[0], nxt[1] - catch[1]) < LEAD_SOLVE_YARDS
             catch = nxt
@@ -1488,16 +1494,16 @@ def _timedCatch(fld, r, qb, slot):
     # three seconds to close and the receiver braking under it. Leading a runner is the intercept
     # problem -- the earliest ball that clears the traffic -- which is `chooseFlight` with no
     # receiver. "How long he needs" belongs only to a FIXED spot, which is the timing branch above.
-    catch, secs = (r.x, r.y), 0.0
+    catch, secs = _projectedCatch(fld, r, motion) if motion > 0.0 else (r.x, r.y), 0.0
     for _ in range(LEAD_SOLVE_PASSES):
         secs = _fs.chooseFlight(qb, frm, catch, None, field=fld, skip=('qb', slot))
-        nxt = _projectedCatch(fld, r, secs)
+        nxt = _projectedCatch(fld, r, motion + secs)
         done = _math.hypot(nxt[0] - catch[0], nxt[1] - catch[1]) < LEAD_SOLVE_YARDS
         catch = nxt
         if done:
             break
     secs = _fs.chooseFlight(qb, frm, catch, None, field=fld, skip=('qb', slot))
-    return catch, secs, secs
+    return catch, motion + secs, secs
 
 
 def _fieldRush(state):
@@ -1764,7 +1770,7 @@ def _fieldOpenness(state, slot):
     if qb is not None:
         # ⚠️ THE WINDOW WHERE THE BALL WILL ACTUALLY ARRIVE, which on a timing route is after he
         # turns -- the passer holds it until then, and every defender gets that time to close.
-        catch, secs, _flight = _timedCatch(fld, r, qb, slot)
+        catch, secs, _flight = _timedCatch(fld, r, qb, slot, motion=(THROW_MOTION_SECONDS if THROW_MOTION else 0.0))
     # ⚠️ A MAN WITH A SCREEN BLOCKER ON HIM IS NOT IN THE WINDOW (2026-09-28). The wall's block holds
     # through the throw (`FieldState.throw`), so ghosting the corner to the catch as if he were free
     # read a walled-off screen as covered, and the passer dumped it to the back instead on 27% of calls.
@@ -1849,7 +1855,7 @@ def _catchAir(state, slot) -> float:
     r, qb = fld.get(slot), fld.get('qb')
     if r is None or qb is None:
         return 0.0
-    catch, _secs, _flight = _timedCatch(fld, r, qb, slot)
+    catch, _secs, _flight = _timedCatch(fld, r, qb, slot, motion=(THROW_MOTION_SECONDS if THROW_MOTION else 0.0))
     return catch[0] - fld.los
 
 
@@ -2145,8 +2151,59 @@ def _read(state, concept, readCheckpoint):
     return r, o, seen
 
 
+# ⚠️ A THROW TAKES TIME TO GET OFF (owner, 2026-09-30, after "see if we can model fumbles on sacks if the QB is about to
+# throw"). The ball left the instant he decided, so nobody was ever hit mid-throw -- yet 9.4% of throws went out with an
+# unblocked rusher arriving within 0.3 s (scratchpad throwhit.py). The motion is THROW_MOTION_SECONDS of the field still
+# running with the ball in his hand, and the rush is read through it exactly as in the pocket: a man who gets home while
+# he is winding up sacks him with the ball cocked in one hand (`stripOnSack(windup=True)`); one who gets home in the last
+# QB_ARM_FORWARD_SECONDS hits him as it comes out -- the ball is gone, thrown under duress (`forced`, `pressuredNow`).
+# A timed throw starts its motion that much before its release, so the ball still leaves on the break.
+THROW_MOTION = _os.environ.get('FLOOS_THROW_MOTION', '1') not in ('0', 'False')
+THROW_MOTION_SECONDS = 0.30
+
+
+def _throwingMotion(state, rng):
+    """Run the windup. Returns 'sack' (the result is on `state`), or None and the ball goes (maybe under a hit)."""
+    fld = state.field
+    arrivals = getattr(state, '_arrivals', None)
+    t0 = fld.clock
+    obs = getattr(state, '_observer', None)
+    while fld.clock - t0 < THROW_MOTION_SECONDS - 1e-9:
+        fld.step(min(_fs.STEP_SECONDS, THROW_MOTION_SECONDS - (fld.clock - t0)))
+        state.now = fld.clock
+        if obs is not None:
+            obs(state, 'throwing')
+        arrived, disrupting = _fieldRush(state)
+        if disrupting:
+            state.pressured = state.pressuredNow = True
+        if arrived is None or (arrivals is not None and arrived in arrivals):
+            continue
+        if arrivals is not None:
+            arrivals.add(arrived)
+        state.pressures += 1
+        if _survivesPressure(state, _rusherRating(state, arrived), rng):
+            continue
+        left = THROW_MOTION_SECONDS - (fld.clock - t0)
+        if left <= _fs.QB_ARM_FORWARD_SECONDS:
+            state.hitAsHeThrew = arrived          # his arm was coming forward: it is a pass, thrown as he is hit
+            state.forced = True
+            state.pressured = state.pressuredNow = True
+            return None
+        state.outcome, state.sackedBy = 'sack', arrived
+        if _fs.stripOnSack(fld, fld.get('qb'), fld.get(arrived), windup=True):
+            carried = _afterFumble(fld, rng, fld.los, None, [], None, None,
+                                   (lambda _f, label: obs(state, label)) if obs else None, 10.0, False)
+            state.carry = {k: carried.get(k) for k in ('fumble', 'possessionLost', 'spotReal',
+                                                      'touchdown', 'safety', 'touchback')}
+            state.now = fld.clock
+        return 'sack'
+    return None
+
+
 def _resolveThrow(state, receiver, openness, rng):
     """Ball in the air, then whatever happens after it comes down."""
+    if THROW_MOTION and _throwingMotion(state, rng) == 'sack':
+        return _out(state)
     d = state.defenders.get(receiver['slot'], {})
     air = _routes.tierYards(_routes.routeSpec(receiver['route'])['tier'])
     sep = _cov.separationFrom(openness)
