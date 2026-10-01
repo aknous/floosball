@@ -46,7 +46,12 @@ PUNT_CONTACT_Z = 0.8             # yards off the ground where the foot meets the
 # were wrong together and the kicks came up 14 yards short of the line-of-scrimmage figure (BDB `kickLength`).
 PUNT_SPEED_FLOOR = 24.5          # yards per second off the foot at leg strength 50
 PUNT_SPEED_CEIL = 30.5           # ...and at 100
-PUNT_ANGLE = {'distance': 52.0, 'standard': 58.0, 'directional': 58.0, 'high': 70.0, 'coffin': 60.0}
+# ⚠️ THE POOCH IS SHORT, NOT HIGH (owner, 2026-10-01: *"the high punts dont feel right. they seem to go so high and
+# not travel very far"*). It went up at 70 degrees and hung 5.1 s. NFL BDB 2022 says the end-over-end "Aussie" punt --
+# the one punters use to keep it out of the end zone, 30% of all punts -- travels 40 yards against a spiral's 48 and
+# hangs 4.31 s against 4.46: LESS, not more. What keeps it out is less leg and the coverage getting there to fair-catch
+# or down it (39% and 21% of them); it does not even bounce back much more often (24% of its bounces, spirals 21%).
+PUNT_ANGLE = {'distance': 52.0, 'standard': 58.0, 'directional': 58.0, 'pooch': 62.0, 'coffin': 60.0}
 # ⚠️ HIS SKILLS (`skills.CATALOGUE`, kickers' abilities): `hang_time` puts it UP -- more fair catches and muffs, less
 # return -- and `knuckleball` makes it hard to HANDLE without hanging it, so it buys muffs alone.
 PUNT_HANG_TIME_DEGREES = 4.0     # how much higher a hang-time punter launches every punt
@@ -64,8 +69,10 @@ PUNT_SHANK_DIRECTION = 18.0      # degrees of extra direction error, sd
 
 # ── which punt ──────────────────────────────────────────────────────────────────────────────────────────────────────
 PUNT_DISTANCE_YTE = 65           # this far from their goal, he just kicks it as far as he can
-PUNT_HIGH_ZONE = 10              # a full kick that would land inside their 10 is a high, short one instead...
-PUNT_HIGH_TARGET = 10            # ...aimed to come down at their 10, hanging while the coverage gets there
+PUNT_POOCH_ZONE = 10             # a full kick that would land inside their 10 is a pooch instead...
+PUNT_POOCH_LAND_KEEP = (-0.25, 0.75)   # the share of its forward speed an end-over-end ball keeps as it lands
+PUNT_POOCH_TARGET = 13           # ...taking something off it to come down at their 13: short of the 10, so the miss
+                                 # that carries and the forward bounce both stay out of the end zone
 PUNT_COFFIN_TARGET = 6           # the coffin corner: out of bounds this far from their goal
 PUNT_COFFIN_ELECT = (0.10, 0.45) # base willingness, and how much flair adds (legacy chooser)
 PUNT_DANGER_BURST = 82.0         # a returner this explosive gets kicked away from: a directional punt
@@ -88,6 +95,7 @@ PR_MUFF_TRAFFIC = 0.020          # a gunner on him as it comes down
 COVER_CUSHION = 3.0              # coverage breaks down this far short of a returner about to catch it
 COVER_FAIR_CUSHION = 2.0         # ...and holds off a fair catch by this much
 COVER_DOWN_SIDE = 2.0            # a ball nobody will field: get this far past where it lands, on the goal-line side
+COVER_UNDER_IT = 3.0             # a returner this close to where it comes down is set under it
 COVER_LANE_SQUEEZE = 0.55        # how much of his lane spacing a cover man keeps as he converges
 GUNNER_LANE = 1.5                # gunners come down on either shoulder of the returner
 # ⚠️ A RELEASE IN SPACE, NOT A REP IN A PHONE BOOTH. The pass rush's contest scale is anchored on linemen beaten 4% of
@@ -131,7 +139,7 @@ def choosePunt(field, punter, returner, rng):
     """What kind of punt, and where he aims it: (kind, aimX, aimY), in the return team's frame.
 
     The field decides most of it: from deep in his own end he kicks it as far as he can; when his full kick would
-    carry inside their 10 he hangs a short one up instead, or -- if it is in his game and in his nature -- goes for
+    carry inside their 10 he pooches it, taking something off it, or -- if it is in his game and in his nature -- goes for
     the coffin corner; and in between he kicks away from a returner worth kicking away from."""
     px = punter.x
     yte = field.los - FS.OWN_GOAL
@@ -139,12 +147,12 @@ def choosePunt(field, punter, returner, rng):
     full = puntRange(kickSpeed(punter), PUNT_ANGLE['distance' if yte >= PUNT_DISTANCE_YTE else 'standard'])
     lo, hi = FS.sidelines(field)
     toBoundary = 1.0 if (getattr(field, 'hashY', 0.0) or 0.0) >= 0.0 else -1.0
-    if px - full <= FS.OWN_GOAL + PUNT_HIGH_ZONE:
+    if px - full <= FS.OWN_GOAL + PUNT_POOCH_ZONE:
         if 'coffin_corner' in (getattr(punter, 'skills', None) or ()):
             if rng.random() < PUNT_COFFIN_ELECT[0] + PUNT_COFFIN_ELECT[1] * FS.flairOf(punter):
                 edge = hi if toBoundary > 0 else lo
                 return 'coffin', FS.OWN_GOAL + PUNT_COFFIN_TARGET, edge + toBoundary * 1.0
-        return 'high', FS.OWN_GOAL + PUNT_HIGH_TARGET, 0.0
+        return 'pooch', FS.OWN_GOAL + PUNT_POOCH_TARGET, 0.0
     if yte >= PUNT_DISTANCE_YTE:
         return 'distance', None, 0.0
     if returner is not None and FS.burstRating(returner.agility, returner.power) >= PUNT_DANGER_BURST:
@@ -329,9 +337,18 @@ class CoverKick(FS.Objective):
         r = real.get('pr')
         job = getattr(r, 'objective', None) if r is not None else None
         call = getattr(job, 'call', None)
-        if r is not None and call in ('catch', 'fair', None):
+        # ⚠️ HE RUNS TO WHERE IT IS COMING DOWN, NOT TO WHERE THE RETURNER IS STANDING. Aimed at the returner until his
+        # call, the coverage converged on a man who was not going to field it, and was a median 12.9 yards from a
+        # punt as it landed (NFL 4.4): every pooch rolled in untouched. He breaks down on the returner only once the
+        # returner is set under it.
+        cx, cy, _cz = b.posAt(catchMoment(b))
+        under = r is not None and _m.hypot(r.x - cx, r.y - cy) <= COVER_UNDER_IT
+        if r is not None and (call in ('catch', 'fair') or (call is None and under)):
             ax, ay = r.x, r.y
             cushion = COVER_FAIR_CUSHION if call == 'fair' else COVER_CUSHION
+        elif call is None and b.at[0] > FS.OWN_GOAL + PR_LET_INSIDE:
+            ax, ay = b.at
+            cushion = COVER_CUSHION
         else:
             # ⚠️ A BALL HE LETS GO IS ONE TO DOWN: get to the goal-line side of where it lands and catch it on the
             # bounce. Breaking down short of it, as for a returner, left every pooch rolling into the end zone.
@@ -574,7 +591,15 @@ def resolvePunt(kicking, receiving, rng, los=30.0, hashY=0.0, recorder=None, obs
         # it comes down untouched and goes where it goes
         bv = b.velAt(b.total)
         field.ball = None
-        field.looseBall = FS.LooseBall(b.at[0], b.at[1], 0.01, bv[0], bv[1], bv[2])
+        vx, vy = bv[0], bv[1]
+        if kind == 'pooch':
+            # ⚠️ AN END-OVER-END BALL LANDS ON ITS POINT. A spiral comes down on its side and skids on (the loose
+            # ball's own bounce); a pooch turns over in the air and hits nose-first with backspin, so it can check up
+            # dead, hop straight up or skip on -- NFL BDB 2022: an Aussie punt's roll after landing is p25 1.1 / p50
+            # 4.3 / p75 7.8 yards (spirals 1.7 / 5.9 / 10.5), against a steady 5-8 every time without this.
+            keep = PUNT_POOCH_LAND_KEEP[0] + (PUNT_POOCH_LAND_KEEP[1] - PUNT_POOCH_LAND_KEEP[0]) * rng.random()
+            vx, vy = vx * keep, vy * keep
+        field.looseBall = FS.LooseBall(b.at[0], b.at[1], 0.01, vx, vy, bv[2])
         field.untouchedKick = True
         t0 = field.clock
         end = None

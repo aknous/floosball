@@ -1,7 +1,7 @@
 """Punts on the physical field (2026-10-01): the kicker performs the punt.
 
 His leg sets how fast the ball comes off his foot, the kind of punt sets the angle (distance against hang), his
-accuracy sets how far it strays. He picks the punt from the field: a boomer from deep, a high one when his full kick
+accuracy sets how far it strays. He picks the punt from the field: a boomer from deep, a pooch when his full kick
 would carry inside their 10 (or the coffin corner, if it is in his game), a directional one away from a dangerous
 returner. The returner reads it: field it, fair-catch it, or let it go. Coverage works a release against the vises.
 
@@ -33,8 +33,19 @@ class TheKick(unittest.TestCase):
 
     def testHigherIsShorterAndHangsLonger(self):
         v = PU.kickSpeed(_punter())
-        self.assertLess(PU.puntRange(v, PU.PUNT_ANGLE['high']), PU.puntRange(v, PU.PUNT_ANGLE['distance']))
-        self.assertGreater(PU.puntHang(v, PU.PUNT_ANGLE['high']), PU.puntHang(v, PU.PUNT_ANGLE['distance']))
+        self.assertLess(PU.puntRange(v, PU.PUNT_ANGLE['standard']), PU.puntRange(v, PU.PUNT_ANGLE['distance']))
+        self.assertGreater(PU.puntHang(v, PU.PUNT_ANGLE['standard']), PU.puntHang(v, PU.PUNT_ANGLE['distance']))
+
+    def testAPoochIsShortNotHigh(self):
+        """Owner, 2026-10-01: the high punts went so high and not far. The NFL's pooch (PFF 'Aussie') travels 40
+        yards against a spiral's 48 and hangs 4.31 s against 4.46 -- taken off, not hung up."""
+        f = FS.FieldState(lineOfScrimmage=FS.GOAL_LINE - 55.0)
+        p = _punter()
+        p.x = f.los + PU.PUNTER_DEPTH
+        ball, kick = PU.kickPunt(f, p, 'pooch', FS.OWN_GOAL + PU.PUNT_POOCH_TARGET, 0.0, random.Random(3))
+        full = PU.puntHang(PU.kickSpeed(p), PU.PUNT_ANGLE['standard'])
+        self.assertLess(kick['hang'], full + 0.3)
+        self.assertLess(kick['gross'], 45.0)
 
     def testAMedianLegIsAnNflPunt(self):
         """The reference, not a fit: a median leg's standard punt is about the NFL's median (46 yards from the line,
@@ -71,9 +82,9 @@ class WhichPunt(unittest.TestCase):
         f, p, r = self._field(15.0)
         self.assertEqual(PU.choosePunt(f, p, r, random.Random(1))[0], 'distance')
 
-    def testFromMidfieldHeHangsOneShort(self):
+    def testFromMidfieldHePoochesIt(self):
         f, p, r = self._field(55.0)
-        self.assertEqual(PU.choosePunt(f, p, r, random.Random(1))[0], 'high')
+        self.assertEqual(PU.choosePunt(f, p, r, random.Random(1))[0], 'pooch')
 
     def testTheCoffinCornerIsASkill(self):
         f, p, r = self._field(55.0)
