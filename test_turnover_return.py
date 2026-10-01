@@ -78,7 +78,9 @@ class HeRunsItBack(unittest.TestCase):
         r = {'touchback': False}
         # surrounded in the end zone he cannot get out of: stop the return at once
         real = I.carryUntilDown
-        I.carryUntilDown = lambda field, slot, rng, **kw: {'outOfBounds': False, 'tackledBy': 'qb', 'moves': []}
+        I.carryUntilDown = lambda field, slot, rng, **kw: {
+            'outOfBounds': False, 'tackledBy': 'qb', 'moves': [], 'possessionLost': False, 'touchdown': False,
+            'safety': True, 'touchback': False, 'spotReal': field.realX(field.get(slot).x), 'fumble': None}
         try:
             r = I.runItBack(f, 'cb1', random.Random(3))
         finally:

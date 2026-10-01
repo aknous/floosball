@@ -7745,6 +7745,225 @@ GRAVITY_YPSS = 10.73             # 9.81 m/s^2 in yards
 FALL_SECONDS = (2.0 * CENTER_OF_MASS_YARDS / GRAVITY_YPSS) ** 0.5
 
 
+# ── the loose ball ───────────────────────────────────────────────────────────
+# ⚠️ THE PHYSICAL FIELD HAD NO FUMBLES AT ALL (2026-09-30, owner: *"forced fumbles, recoveries, and running after the
+# recovery if possible"*). The legacy engine rolled them inside its own run and pass resolvers, which light games skip,
+# so a game under physics never lost the ball on the ground. NFL BDB 2021, 17 weeks (tools/nfl_reference/bdb_fumble.py):
+# 1.16% of completions end in a fumble after the catch and 6.0% of sacks; the defense recovers 60-65%; the loose ball
+# travels a median 2.6 yards (p75 5.7) over 1.5 s; two players are within 3 yards as it comes out; and the recoverer
+# goes nowhere 60% of the time -- he falls on it -- but 14% of recoveries are run back 10+ yards.
+#
+# ⚠️ ONE RATE, AND IT IS ANCHORED, NOT DERIVED. How often a man's grip on the ball loses to the forces on him has no
+# first-principles value, so `FUMBLE_RATE` is set to the NFL's order of magnitude (about 1% of touches) and stated as
+# such. Everything else is the contact that already exists: the same holds that take his legs (`gripHold`, hit
+# included) pull at the ball, against his `ballSecurity` -- arm strength and discipline, the pair the legacy fumble
+# check used -- so a big hit, a gang tackle and a loose carrier all fumble more, and a long tackle has longer to.
+FUMBLES_ENABLED = _os.environ.get('FLOOS_FUMBLES', '1') not in ('0', 'False')
+# Set against the NFL's 1.16% of completions: at 0.012 the static harness fumbled 2.13% of catches (1.85% of carries),
+# so it is scaled by that ratio -- the one number here chosen to meet a rate, because the rate is all there is to know.
+FUMBLE_RATE = 0.0065             # per second of contact when the pull on the ball equals his security
+LOOSE_BALL_Z = 1.0               # carried at the chest when it comes out
+LOOSE_BALL_POP = (1.0, 4.0)      # yd/s it squirts out at, on top of his momentum, any direction
+BALL_RESTITUTION = 0.35          # a football off grass keeps about a third of its vertical speed
+BALL_BOUNCE_SCATTER = 70.0       # degrees a bounce can turn it -- a prolate ball does not bounce true
+BALL_BOUNCE_KEEP = (0.45, 0.85)  # share of its ground speed a bounce keeps
+BALL_SKID_DECEL = 3.5            # yd/s^2 a ball sliding on grass loses
+RECOVER_REACH = 0.8              # a ball this close, near the ground, is one he can get his hands on
+RECOVER_HEIGHT = 0.45            # ...and this low: a man bending or diving gets his hands under his knees, not his chest
+RECOVER_TRY_SECONDS = 0.25       # a man who fumbles it gets another go after this long
+RECOVER_ROOM = 2.5               # no opponent this close: he scoops it and runs; otherwise he falls on it
+
+
+@dataclass
+class LooseBall:
+    """A ball nobody has: projectile while it is in the air, erratic off every bounce, a skid on the ground."""
+    x: float
+    y: float
+    z: float
+    vx: float
+    vy: float
+    vz: float
+    age: float = 0.0
+    tried: Dict[str, float] = _dcField(default_factory=dict)
+
+    @property
+    def pos(self) -> Tuple[float, float]:
+        return (self.x, self.y)
+
+    def advance(self, dt: float, rnd) -> None:
+        self.age += dt
+        self.x += self.vx * dt
+        self.y += self.vy * dt
+        if self.z > 0.0 or self.vz > 0.0:
+            self.z += self.vz * dt - 0.5 * GRAVITY_YPSS * dt * dt
+            self.vz -= GRAVITY_YPSS * dt
+            if self.z <= 0.0:
+                self.z = 0.0
+                up = -self.vz * BALL_RESTITUTION
+                self.vz = up if up > 1.0 else 0.0
+                turn = _m.radians((rnd.random() * 2.0 - 1.0) * BALL_BOUNCE_SCATTER)
+                keep = BALL_BOUNCE_KEEP[0] + (BALL_BOUNCE_KEEP[1] - BALL_BOUNCE_KEEP[0]) * rnd.random()
+                c, s = _m.cos(turn), _m.sin(turn)
+                self.vx, self.vy = (self.vx * c - self.vy * s) * keep, (self.vx * s + self.vy * c) * keep
+            return
+        sp = _m.hypot(self.vx, self.vy)
+        if sp > 1e-9:
+            k = max(0.0, sp - BALL_SKID_DECEL * dt) / sp
+            self.vx, self.vy = self.vx * k, self.vy * k
+
+
+def ballSecurity(carrier) -> float:
+    """How hard he holds the ball, in the units a hold is (`gripHold`): mass x burst x the arm and the habit --
+    strength to keep it, discipline to carry it high and tight (the pair the legacy fumble check read)."""
+    habit = (float(carrier.power) * 0.8 + float(carrier.discipline) * 1.2) / 2.0
+    return carrier.mass * accelerationOf(carrier.agility, carrier.power) * habit / NEUTRAL_RATING
+
+
+def fumbleHazard(rb, holders) -> float:
+    """Per second: how fast the ball comes out of his arms with these men on him."""
+    return FUMBLE_RATE * sum(a.gripHold for a in holders) / max(1e-6, ballSecurity(rb))
+
+
+def _fumbleNow(field, rb, holders, dt) -> bool:
+    rnd = sideRandom(field, rb.slot, 'fumble', round(field.clock, 4))
+    if rnd is None:
+        return False
+    return rnd.random() < 1.0 - _m.exp(-fumbleHazard(rb, holders) * dt)
+
+
+@dataclass
+class ChaseLooseBall(Objective):
+    """Get to the ball: where it will be by the time he can be there."""
+
+    def intent(self, a, field) -> str:
+        return 'loose ball'
+
+    def look(self, a, field, at):
+        b = getattr(field, 'looseBall', None)
+        return None if b is None else (b.x - a.x, b.y - a.y)
+
+    def target(self, a, field, at):
+        real = getattr(field, 'field', field)
+        b = getattr(real, 'looseBall', None)
+        if b is None:
+            return None
+        t = _m.hypot(b.x - a.x, b.y - a.y) / max(1.0, a.topSpeed)
+        sp = _m.hypot(b.vx, b.vy)
+        roll = min(t, sp / BALL_SKID_DECEL) if sp > 1e-6 else 0.0   # it stops before long
+        k = roll - 0.5 * BALL_SKID_DECEL * roll * roll / max(1e-6, sp) if sp > 1e-6 else 0.0
+        return (b.x + b.vx * k, b.y + b.vy * k)
+
+
+def _fumble(field, rb, holders) -> None:
+    """The ball is out: everybody on the field goes for it."""
+    rnd = sideRandom(field, rb.slot, 'pop', round(field.clock, 4))
+    ang = rnd.random() * 2.0 * _m.pi
+    pop = LOOSE_BALL_POP[0] + (LOOSE_BALL_POP[1] - LOOSE_BALL_POP[0]) * rnd.random()
+    vx, vy = rb.heldV if rb.heldV is not None else (rb.vxs, rb.vys)
+    field.looseBall = LooseBall(rb.x, rb.y, LOOSE_BALL_Z, vx + pop * _m.cos(ang), vy + pop * _m.sin(ang),
+                                vz=rnd.random() * 2.0)
+    field.fumble = {'by': rb.slot, 'forcedBy': holders[0].slot if holders else None, 'x': rb.x, 'y': rb.y,
+                    'side': rb.side, 'clock': field.clock,
+                    'near': sum(1 for a in field.actors.values() if a.slot != rb.slot and _m.hypot(a.x - rb.x, a.y - rb.y) <= 3.0),
+                    'nearOther': sum(1 for a in field.actors.values() if a.side != rb.side and _m.hypot(a.x - rb.x, a.y - rb.y) <= 3.0)}
+    for a in holders:
+        a.wrapping, a.gripHold, a.gripDrive, a.gripMass, a.gripOffset = None, 0.0, 0.0, 0.0, None
+    falling = getattr(rb, 'fallLeft', None)
+    if falling is not None:
+        rb.downFor = max(rb.downFor, falling)     # he was going down; he still is
+        rb.fallLeft = None
+    rb.heldV, rb.pileBest, rb.pileStall = None, None, 0.0
+    field.giveBall(None)
+    for a in field.actors.values():
+        a.objective, a.assignment = ChaseLooseBall(), None
+        a.engagedWith, a.engagedSeconds = None, 0.0
+
+
+# ⚠️ THE STRIP-SACK. A sack on this field is a roll on the rusher's arrival (`initiative._survivesPressure`), not a
+# tackle through the pile, so the pile's fumble hazard never sees the quarterback. The hit does: how hard the rusher
+# arrives (reduced mass x closing speed, the impulse `collide` would deliver) against the quarterback's hold on the
+# ball, doubled when he never saw the man coming -- arriving outside where he is looking, the blind side. NFL BDB 2021:
+# 6.0% of sacks end in a fumble. Like `FUMBLE_RATE`, the constant is anchored to that rate, not derived.
+# Anchored on 60 light games, the larger sample: at 0.17 they stripped 9.2% of sacks (39 of 423), so it is scaled
+# by that ratio (the static harness's 3.6% at 0.10 rested on ten strips).
+SACK_STRIP_K = 0.11              # set against 6.0% of sacks (see `stripOnSack`)
+
+
+def stripOnSack(field, qb, rusher) -> bool:
+    """Does the sack knock the ball out? If so the loose ball is on the field (`_fumble`) and True comes back."""
+    if not FUMBLES_ENABLED or qb is None or rusher is None:
+        return False
+    rnd = sideRandom(field, qb.slot, 'strip', round(field.clock, 4))
+    if rnd is None:
+        return False
+    dx, dy = qb.x - rusher.x, qb.y - rusher.y
+    d = _m.hypot(dx, dy) or 1e-6
+    closing = max(0.0, ((rusher.vxs - qb.vxs) * dx + (rusher.vys - qb.vys) * dy) / d)
+    hit = rusher.mass * qb.mass / (rusher.mass + qb.mass) * max(closing, 1.0)
+    lx, ly = lookOf(qb)
+    blind = (lx * -dx + ly * -dy) / d < 0.0          # he is coming from behind the way the quarterback is looking
+    lam = SACK_STRIP_K * hit * (2.0 if blind else 1.0) / max(1e-6, ballSecurity(qb))
+    if rnd.random() >= 1.0 - _m.exp(-lam):
+        return False
+    qb.heldV = (qb.vxs, qb.vys)
+    _fumble(field, qb, [rusher])
+    field.fumble['blind'] = blind
+    return True
+
+
+def looseBallStep(field, dt):
+    """Move the loose ball one slice and give whoever reaches it his go at it.
+
+    Returns None while it is loose, ('out', None) when it leaves the field, or ('fell' | 'scoop', slot) when
+    somebody has it. ⚠️ FALLING ON IT IS THE SAFE PLAY AND THE USUAL ONE: with an opponent close he goes down on it
+    and the play is over; only with room around him does he try to pick it up on the run -- the harder grab -- and
+    keep going. A miss either way squirts it on."""
+    b = getattr(field, 'looseBall', None)
+    if b is None:
+        return None
+    rnd = sideRandom(field, 'loose', round(field.clock, 4))
+    if rnd is None:
+        import random as _r
+        rnd = _r.Random(int(field.clock * 1000))
+    b.advance(dt, rnd)
+    if not inBounds(b.pos, field):
+        return ('out', None)
+    # ⚠️ IT HAS TO COME DOWN, AND HE HAS TO SEE IT. Recoverable from the instant it popped out at chest height, the
+    # nearest man had it in a median 0.2 s and 0.8 yards against the NFL's 1.5 s and 2.6: a ball squirting out of a
+    # pile is not in anybody's hands until it is down where hands can get under it, and nobody goes for a ball
+    # before his reaction time has told him it is out.
+    if b.z > RECOVER_HEIGHT:
+        return None
+    near = sorted((_m.hypot(a.x - b.x, a.y - b.y), a.slot) for a in field.actors.values() if a.downFor <= 0.0)
+    for d, slot in near:
+        if d > RECOVER_REACH:
+            break
+        if b.age < field.actors[slot].reaction:
+            continue
+        if field.clock - b.tried.get(slot, -99.0) < RECOVER_TRY_SECONDS:
+            continue
+        b.tried[slot] = field.clock
+        a = field.actors[slot]
+        crowded = any(o.side != a.side and o.downFor <= 0.0 and _m.hypot(o.x - b.x, o.y - b.y) <= RECOVER_ROOM
+                      for o in field.actors.values())
+        hands = max(0.0, min(1.0, (float(a.hands) - 40.0) / 60.0))
+        if crowded:
+            if rnd.random() < 0.45 + 0.35 * hands:      # down on it
+                a.downFor = max(a.downFor, GET_UP_SECONDS)
+                a.setSpeed(0.0)
+                b.x, b.y = a.x, a.y
+                return ('fell', slot)
+            a.downFor = max(a.downFor, GET_UP_SECONDS)    # dove and it squirted out from under him
+            a.setSpeed(0.0)
+        elif rnd.random() < 0.25 + 0.45 * hands:        # scooped on the run
+            return ('scoop', slot)
+        kick = 1.5 + 2.5 * rnd.random()
+        ang = rnd.random() * 2.0 * _m.pi
+        b.vx, b.vy = b.vx + kick * _m.cos(ang), b.vy + kick * _m.sin(ang)
+        b.vz = max(b.vz, 0.5 * rnd.random())
+    return None
+
+
 def _drivePile(field, rng, rb, holders, before, dt):
     """One step of a runner being tackled: legs against holds, until he is down."""
     prev = before.get(rb.slot, rb.pos)
@@ -7832,6 +8051,9 @@ def _drivePile(field, rng, rb, holders, before, dt):
     # impact on every step the tackle lasted: the hold ran 2.5x his balance at the median and a
     # wrap ended in 0.12s. The hit took his momentum once, in the collision; what keeps working on
     # his legs afterwards is the tackler's drive and grip.
+    if FUMBLES_ENABLED and _fumbleNow(field, rb, holders, dt):
+        _fumble(field, rb, holders)
+        return None
     if falling is not None:
         rb.fallLeft = falling - dt
         if rb.fallLeft > 1e-9:

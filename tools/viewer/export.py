@@ -167,7 +167,12 @@ class Tape:
         self.frames.append(row)
         self.clock.append(round(f.clock, 4))
         b = f.ball
-        if b is None:
+        lb = getattr(f, 'looseBall', None)
+        if b is None and lb is not None:
+            # a fumble: the ball on the ground, where it is (it has no target)
+            self.ball.append([round(rx(lb.x) * 10), round(ry(lb.y) * 10), round(lb.z * 10),
+                              round(rx(lb.x) * 10), round(ry(lb.y) * 10)])
+        elif b is None:
             self.ball.append(None)
         else:
             pos = b.posAt(b.flown())

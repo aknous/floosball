@@ -658,16 +658,17 @@ def runItBack(field, slot, rng, maxSeconds=22.5, observer=None, recorder=None, s
     x0 = c.x
     carried = carryUntilDown(field, slot, rng, maxSeconds=maxSeconds, recorder=recorder, observer=observer,
                              startX=x0, startEvent=startEvent)
-    c = field.get(slot)
-    td = c.x >= _fs.GOAL_LINE
-    end = min(c.x, _fs.GOAL_LINE)
+    lost = bool(carried.get('possessionLost'))            # he fumbled it back to them
+    td = bool(carried['touchdown'])
+    spot = carried['spotReal']
     # downed in the end zone he is defending (caught there, or carried back into it): the ball comes out to the 20
-    touchback = (not td) and end <= _fs.OWN_GOAL
-    if touchback:
-        end = _fs.OWN_GOAL + 20.0
-    return {'by': slot, 'fromX': fromX, 'spotX': field.realX(end), 'yards': float(end - x0) if not touchback else 0.0,
-            'touchdown': td, 'touchback': touchback, 'outOfBounds': bool(carried.get('outOfBounds')),
-            'tackledBy': carried.get('tackledBy'), 'moves': carried.get('moves', []), 'seconds': field.clock}
+    touchback = bool(carried.get('touchback')) or ((not lost) and (not td) and bool(carried.get('safety')))
+    if touchback and not lost:
+        spot = field.realX(_fs.OWN_GOAL + 20.0)              # the field is still in his team's frame
+    return {'by': slot, 'fromX': fromX, 'spotX': spot, 'yards': 0.0 if touchback else float(fromX - spot),
+            'touchdown': td and not lost, 'touchback': touchback, 'outOfBounds': bool(carried.get('outOfBounds')),
+            'tackledBy': carried.get('tackledBy'), 'moves': carried.get('moves', []), 'seconds': field.clock,
+            'fumble': carried.get('fumble'), 'fumbledBack': lost, 'theyScored': td and lost}
 
 
 def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer=None,
@@ -713,6 +714,7 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
     wentOut = False
     slid = False
     start = field.clock
+    flippedAtStart = bool(getattr(field, 'flipped', False))
     while field.clock - start < maxSeconds - 1e-9:
         # ⚠️ EVERY ACTOR'S PREVIOUS POSITION, NOT JUST THE DEFENSE'S. `contestCarrier`
         # resolves contact INSIDE the tick -- a tick is 0.75s and the back covers four to
@@ -745,6 +747,12 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
             who_, move_, _when_ = _fs.contestCarrier(field, rng, before, carrierSlot=has, attempted=_a)
             if who_ is None:
                 who_ = _fs.holdCarrier(field, rng, has, before, field.sliceSeconds)
+            if getattr(field, 'looseBall', None) is not None:
+                _g['fumble'] = has                   # the ball is out: `_afterFumble` plays it from here
+                if _r is not None:
+                    _r.capture(field)
+                    _r.mark('fumble', has)
+                return
             # ⚠️ CAPTURE AFTER THE CONTEST, NOT BEFORE IT. `contestCarrier` rolls the carrier
             # BACK to the fraction of the slice where contact happened, and does it after the
             # frame would already have been recorded -- so the frame marked "tackle" drew him
@@ -783,6 +791,9 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
         rb = field.get(field.ballCarrier) or rb
         if atLine is None and rb.x - los >= _fs.RUN_THROUGH_YARDS:
             atLine = rb.x - los
+        if got.get('fumble'):
+            return _afterFumble(field, rng, los, atLine, movesMade, gap, recorder, observer,
+                                maxSeconds - (field.clock - start), flippedAtStart)
         if got:
             tackledBy = got.get('by')
             slid = 'slide' in got
@@ -812,10 +823,98 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
         recorder.mark('whistle', carrier, yards=round(float(yards), 1))
     # ⚠️ WHETHER HE WENT OUT IS PART OF THE RESULT (2026-09-27, light games): the game stops the
     # clock on it, and the carry knew and never said -- every run and catch read as in bounds.
+    end = min(rb.x, _fs.GOAL_LINE)
     return {'outcome': 'carry', 'yards': float(yards), 'gap': gap,
             'afterContact': float(yards - atLine), 'moves': movesMade,
             'atLine': float(atLine), 'seconds': field.clock, 'tackledBy': tackledBy,
-            'outOfBounds': wentOut, 'slid': slid}
+            'outOfBounds': wentOut, 'slid': slid,
+            # ⚠️ WHERE THE BALL ENDS AND WHO HAS IT, relative to the team carrying when this carry began. With no
+            # fumble that is always him; `_afterFumble` fills these in when the ball changed hands on the way.
+            'fumble': None, 'possessionLost': False, 'spotReal': field.realX(end),
+            'touchdown': rb.x >= _fs.GOAL_LINE, 'safety': rb.x <= _fs.OWN_GOAL, 'touchback': False}
+
+
+LOOSE_BALL_MAX_SECONDS = 8.0     # a ball nobody gets to in this long is dead where it lies (a guard, not a rule)
+
+
+def _afterFumble(field, rng, los, atLine, moves, gap, recorder, observer, remaining, flippedAtStart):
+    """The ball is on the ground: play it until somebody has it or it is out, then finish the play from there.
+
+    ⚠️ THE RULES THAT DECIDE WHERE IT ENDS. Out of bounds it stays with the team that fumbled, and a ball fumbled
+    FORWARD out of bounds comes back to where it came out -- nobody gains by fumbling -- unless it went out through
+    the end zone they were attacking, which is a touchback to the other side; out behind their own goal line is a
+    safety. Fallen on, the play is over where he is: in the fumbling team's own end zone that is a safety if they
+    have it and a touchdown if the other side does, and the other side falling on it in its own end zone is a
+    touchback. Scooped, the man who has it runs -- a teammate straight on, an opponent after the field turns round
+    (`FieldState.changePossession`) -- and he can fumble too."""
+    fum = dict(getattr(field, 'fumble', None) or {})
+    fum['yards'] = float(min(fum.get('x', los), _fs.GOAL_LINE) - los)
+    box = []
+
+    def _loose(before, slice_):
+        if box:
+            return
+        r = _fs.looseBallStep(field, field.sliceSeconds)
+        if recorder is not None:
+            recorder.capture(field)
+        if r is not None:
+            box.append(r)
+
+    t0 = field.clock
+    while not box and field.clock - t0 < LOOSE_BALL_MAX_SECONDS:
+        field.step(onStep=_loose)
+        if observer is not None:
+            observer(field, 'loose ball')
+    kind, slot = box[0] if box else ('out', None)
+    ball = field.looseBall
+    bx = ball.x if ball is not None else fum.get('x', los)
+    by_ = ball.y if ball is not None else fum.get('y', 0.0)
+    field.looseBall = None
+    fum['recovery'], fum['recoveredBy'] = kind, slot
+    fum['ballAt'], fum['looseSeconds'] = (bx, by_), field.clock - t0
+    if recorder is not None:
+        recorder.mark('recovery' if slot else 'fumble out', slot or fum.get('by'))
+    base = {'outcome': 'carry', 'yards': fum['yards'], 'gap': gap, 'afterContact': float(fum['yards'] - (atLine or 0.0)),
+            'moves': moves, 'atLine': float(atLine if atLine is not None else fum['yards']), 'tackledBy': fum.get('forcedBy'),
+            'outOfBounds': kind == 'out', 'slid': False, 'fumble': fum}
+
+    def finish(spotX, lostNow, td=False, safety=False, touchback=False):
+        out = dict(base)
+        out.update(seconds=field.clock, spotReal=field.realX(spotX),
+                   possessionLost=(bool(getattr(field, 'flipped', False)) != flippedAtStart) != lostNow,
+                   touchdown=td, safety=safety, touchback=touchback)
+        return out
+
+    if slot is None:
+        if bx >= _fs.GOAL_LINE:
+            return finish(_fs.GOAL_LINE - 20.0, True, touchback=True)
+        if bx <= _fs.OWN_GOAL:
+            return finish(_fs.OWN_GOAL, False, safety=True)
+        return finish(min(bx, fum.get('x', bx)), False)
+    a = field.get(slot)
+    same = a.side == fum.get('side')
+    if kind == 'fell':
+        x = a.x
+        if same:
+            return finish(min(x, _fs.GOAL_LINE), False, td=x >= _fs.GOAL_LINE, safety=x <= _fs.OWN_GOAL)
+        if x >= _fs.GOAL_LINE:
+            return finish(_fs.GOAL_LINE - 20.0, True, touchback=True)
+        return finish(max(x, _fs.OWN_GOAL), True, td=x <= _fs.OWN_GOAL)
+    if same:
+        field.giveBall(slot)
+        field.assignCarryObjectives(slot)
+    else:
+        field.changePossession(slot)
+    a = field.get(slot)
+    rest = carryUntilDown(field, slot, rng, maxSeconds=max(1.0, remaining), recorder=recorder, observer=observer,
+                          startX=a.x, startEvent='recovery')
+    out = dict(base)
+    out.update(seconds=rest['seconds'], spotReal=rest['spotReal'], outOfBounds=rest['outOfBounds'],
+               possessionLost=bool(getattr(field, 'flipped', False)) != flippedAtStart,
+               touchdown=rest['touchdown'], safety=rest['safety'], touchback=rest['touchback'])
+    fum['returnYards'] = float(rest['yards'])
+    fum['then'] = rest.get('fumble')
+    return out
 
 
 def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
@@ -881,6 +980,13 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
             st.pressures += 1
             if not _survivesPressure(st, _rusherRating(st, _arrived), rng):
                 st.outcome, st.sackedBy = 'sack', _arrived
+                if _fs.stripOnSack(st.field, st.field.get('qb'), st.field.get(_arrived)):
+                    carried = _afterFumble(st.field, rng, st.field.los, None, [], None, None,
+                                           (lambda _f, label: observer(st, label)) if observer else None,
+                                           10.0, False)
+                    st.carry = {k: carried.get(k) for k in ('fumble', 'possessionLost', 'spotReal',
+                                                            'touchdown', 'safety', 'touchback')}
+                    st.now = st.field.clock
                 return _out(st)
 
         # ⚠️ HE HAS DECIDED, AND HE IS WAITING ON THE ROUTE (owner, 2026-09-23: timing routes are
@@ -2287,6 +2393,7 @@ def _resolveThrow(state, receiver, openness, rng):
     state.tackleSeconds = float(carried.get('seconds', 0.0))
     state.tackledBy = carried.get('tackledBy')
     state.carrierMoves = carried.get('moves', [])
+    state.carry = {k: carried.get(k) for k in ('fumble', 'possessionLost', 'spotReal', 'touchdown', 'safety', 'touchback')}
     return _out(state)
 
 
@@ -2447,7 +2554,8 @@ def _out(st, observer=None):
            'slid': bool(getattr(st, 'slid', False)),
            'coverage': getattr(st, 'coverageCall', None),
            'intendedAir': getattr(st, 'intendedAir', None),
-           'turnoverReturn': getattr(st, 'returnInfo', None)}
+           'turnoverReturn': getattr(st, 'returnInfo', None),
+           'carry': getattr(st, 'carry', None)}
     # where the quarterback went down, from the line (2026-09-27, light games: the game needs the loss)
     if st.outcome == 'sack':
         q = st.field.get('qb') if getattr(st, 'field', None) is not None else None

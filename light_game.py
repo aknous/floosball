@@ -130,6 +130,7 @@ class PhysicalResolver(_seam.PlayResolver):
             gained = int(round((r.get('airYards') or 0.0) + (r.get('yac') or 0.0)))
             play.yardage = min(gained, g.yardsToEndzone)
             play.isInBounds = not r.get('outOfBounds')
+            _handFumble(play, r.get('carry') or {}, sit)
         elif outcome == 'interception':
             play.isInterception = True
             play.yardage = int(round(r.get('airYards') or 0.0))
@@ -137,6 +138,7 @@ class PhysicalResolver(_seam.PlayResolver):
         elif outcome == 'sack':
             play.isSack = True
             play.yardage = min(-1, int(round(r.get('sackYards') or -6)))
+            _handFumble(play, r.get('carry') or {}, sit)        # a strip-sack
         elif outcome == 'scramble':
             # the game's own scramble: a pass play that became a run by the passer
             play.playType = PT.Run
@@ -152,7 +154,8 @@ class PhysicalResolver(_seam.PlayResolver):
                           'clockOut': sit['clockOut'], 'sideline': sideline,
                           'route': None,
                           'ret': ({k: r['turnoverReturn'][k] for k in ('yards', 'touchdown', 'touchback', 'outOfBounds')}
-                                  if r.get('turnoverReturn') else None)}
+                                  if r.get('turnoverReturn') else None),
+                          'fumble': _fumbleRow(r.get('carry') or {})}
         play._physicalSeconds = max(float(r.get('seconds') or 0.0), float(r.get('tackleSeconds') or 0.0))
         play.playResult = _downResult(play)
         return r
@@ -189,7 +192,8 @@ class PhysicalResolver(_seam.PlayResolver):
         play.isFumble = play.isFumbleLost = False
         play.yardage = min(int(round(r['yards'])), g.yardsToEndzone)
         play.isInBounds = not r.get('outOfBounds')
-        play._physical = {'kind': 'run', 'outcome': 'run', 'concept': concept,
+        _handFumble(play, r, sit)
+        play._physical = {'kind': 'run', 'outcome': 'run', 'concept': concept, 'fumble': _fumbleRow(r),
                           'oob': bool(r.get('outOfBounds')), 'seconds': r.get('seconds'),
                           'clockOut': sit['clockOut'], 'sideline': False}
         play._physicalSeconds = float(r.get('seconds') or 0.0)
@@ -220,6 +224,47 @@ def _handTurnover(play, r, sit):
     else:
         play.yardage = int(round(ret['spotX'] - los))
     play._physicalReturn = True
+
+
+def _fumbleRow(c):
+    f = c.get('fumble') if c else None
+    if not f:
+        return None
+    return {'lost': bool(c.get('possessionLost')), 'recovery': f.get('recovery'), 'td': bool(c.get('touchdown')),
+            'returnYards': float(f.get('returnYards') or 0.0)}
+
+
+def _handFumble(play, c, sit):
+    """A fumble on the physical field goes back to the game as where the ball ended and who has it
+    (`initiative._afterFumble`): kept, it is a gain or loss to the spot; lost, it is the game's own turnover branch,
+    with the recoverer's run already made (the game's random return is skipped, as for an interception)."""
+    f = c.get('fumble') if c else None
+    if not f:
+        return
+    g = play.game
+    los = FS.GOAL_LINE - float(sit['toEndzone'])
+    dfn = getattr(play, 'defense', None)
+    roster = lambda slot: dfn.rosterDict.get(_DEFENSE_SLOT_TO_ROSTER.get(slot)) if dfn is not None and slot else None
+    lost = bool(c.get('possessionLost'))
+    play.isFumble, play.isFumbleLost = True, lost
+    play.forcedFumbleBy = roster(f.get('forcedBy'))
+    if not lost:
+        if c.get('touchdown'):
+            play.yardage = int(g.yardsToEndzone)
+        elif c.get('safety'):
+            play.yardage = -int(g.yardsToSafety)
+        else:
+            play.yardage = min(int(round(c['spotReal'] - los)), int(g.yardsToEndzone) - 1)
+        return
+    play.returner = roster(f.get('recoveredBy'))
+    play.returnYardage = int(round(f.get('returnYards') or 0.0))
+    play._physicalReturn = True
+    if c.get('touchdown'):
+        play.yardage = -int(g.yardsToSafety)
+    elif c.get('touchback'):
+        play.yardage = int(g.yardsToEndzone)
+    else:
+        play.yardage = int(round(c['spotReal'] - los))
 
 
 def _install(seed=7):
@@ -289,7 +334,7 @@ def play(games, seed=20260927):
                    seconds=phys.get('seconds'), clockOut=phys.get('clockOut'),
                    sideline=phys.get('sideline'), tier=phys.get('tier'),
                    concept=phys.get('concept'), result=str(getattr(p, 'playResult', '')),
-                   ret=phys.get('ret'))
+                   ret=phys.get('ret'), fumble=phys.get('fumble'))
         rows.append(pre)
 
     FG.Game.playCaller = hooked
@@ -348,6 +393,13 @@ def report(rows, games):
         print(f"  INT RETURNS {len(rets)}: {st.mean(ry):.1f} yds (median {ry[len(ry) // 2]:.1f}), "
               f"TD {pct(sum(x['touchdown'] for x in rets), len(rets)):.1f}%, 20+ {pct(sum(y >= 20 for y in ry), len(ry)):.0f}%, "
               f"out of bounds {pct(sum(x['outOfBounds'] for x in rets), len(rets)):.0f}%   NFL 12.6 (5.3), 10.7%, 28%, 16%")
+    fum = [r for r in rows if r.get('fumble')]
+    touches = [r for r in runs] + [r for r in passes if r['outcome'] == 'complete']
+    if touches:
+        lostN = sum(r['fumble']['lost'] for r in fum)
+        print(f"  FUMBLES {len(fum)} = {pct(len(fum), len(touches)):.2f}% of carries and catches, lost {lostN} "
+              f"({pct(lostN, len(fum)) if fum else 0:.0f}%), {sum(r['fumble']['td'] for r in fum)} returned for a score, "
+              f"{lostN / games:.2f} lost a game   NFL ~1.1% of touches, 60-65% lost")
     # by down
     print("  BY DOWN          plays  pass%   ypc  comp%   Y/A")
     for d in (1, 2, 3, 4):
