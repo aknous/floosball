@@ -403,6 +403,19 @@ PASSER_POISE_SECONDS = 0.55      # ...moved this much by poise, either way
 PASSER_ESCAPE_AGILITY = 0.55     # agility at which he backs himself to run rather than eat it
 PASSER_ESCAPE_NERVE = 0.30       # ...and how much self-belief tilts that
 PASSER_AWAY_MIN_HELD = 1.20      # he will not throw one away before he has had a real look
+# ⚠️ HE MOVES IN THE POCKET (2026-10-01, once sacks became tackles). Holding or standing in, he stood on the
+# spot at the top of his drop, so every rusher who got near him found him exactly where he was heading -- the
+# old sack roll's 72% escape had been standing in for this, and with the roll gone pressured dropbacks ended in
+# a sack 44% of the time against the NFL's 18%, 42% of edge pressure arriving from BEHIND him. A quarterback
+# feels the rush and gives ground to it without leaving the pocket: rush coming round the edge, he steps up
+# under it and the arc carries the man past behind him; rush coming through the front, he slides away from it.
+# He moves on what he sees or feels (`sawItComing`, `SIGHT_NEAR`) -- the blind-side man is the sack -- and in
+# short steps, so he is still set to throw (`_set` holds while he is on his pocket spot).
+POCKET_MOVES = _os.environ.get('FLOOS_POCKET_MOVES', '1') not in ('0', 'False')
+POCKET_FEEL_SECONDS = 1.6        # felt time-to-pressure at which he starts to give ground to it
+POCKET_STEP = 1.5                # how far one move takes him: a step up, or a slide
+POCKET_FLOOR = 4.0               # the closest to the line he steps up while still in the pocket
+POCKET_EDGE_WIDTH = 1.5          # a rusher this far outside him, level or deeper, is coming round the edge
 # ⚠️ A SCRAMBLE IS A STATE, NOT A STEP (owner, 2026-09-23: *"QBs should be able to scramble ...
 # if the QB is needing to scramble and misses the timing window, the receivers are done with their
 # routes and now their new objective is to just get open ... throwing the ball away or tucking and
@@ -459,8 +472,35 @@ class Passer(Objective):
     shownEyes: Optional[str] = None          # ...and the one his eyes SHOW, which a look-off makes a decoy
     shownSince: float = 0.0                  # play-clock time his eyes settled where they are
 
+    pocketSpot: Optional[Tuple[float, float]] = None   # where he has moved to in the pocket, once he has
+
     def _set(self, a, field) -> bool:
-        return a.x <= field.los - self.depth + 0.5
+        return self.pocketSpot is not None or a.x <= field.los - self.depth + 0.5
+
+    def _pocketMove(self, a, field):
+        """Give ground to the rush without leaving the pocket: step up under an edge rush, slide from a front
+        one. Returns his new spot, or None to stay where he is."""
+        t, d = pocketThreat(field, a)
+        if d is None or t > POCKET_FEEL_SECONDS:
+            return None
+        if not (sawItComing(a, d) or _m.hypot(d.x - a.x, d.y - a.y) <= SIGHT_NEAR):
+            return None                      # he never knows the man is there
+        here = self.pocketSpot or (a.x, a.y)
+        ry = d.y - a.y
+        away = -1.0 if ry > 0.0 else 1.0
+        lo, hi = sidelines(field)
+        if abs(ry) >= POCKET_EDGE_WIDTH and d.x - a.x <= 1.0:
+            # coming round the edge: up into the pocket, under the arc
+            tx = min(field.los - POCKET_FLOOR, here[0] + POCKET_STEP)
+            ty = here[1] + away * 0.3 * POCKET_STEP
+        else:
+            # coming through the front: slide away along his depth
+            tx, ty = here[0], here[1] + away * POCKET_STEP
+        ty = max(lo + 3.0, min(hi - 3.0, ty))
+        if _m.hypot(tx - here[0], ty - here[1]) < 0.25:
+            return None                      # nowhere left to go: he stands in
+        self.pocketSpot = (tx, ty)
+        return self.pocketSpot
 
     def _toward(self, a, field):
         """Where his eyes want to be: on the ball once it is out, else on the man his eyes show --
@@ -630,6 +670,12 @@ class Passer(Objective):
                 lo, hi = sidelines(field)
                 ty = max(lo + 2.0, min(hi - 2.0, a.y + side * SCRAMBLE_STEP))
                 return (tx, ty)
+        if POCKET_MOVES and want in ('hold', 'stand') and self._set(a, field):
+            spot = self._pocketMove(a, field)
+            if spot is None and self.pocketSpot is not None:
+                spot = self.pocketSpot
+            if spot is not None:
+                return spot if _m.hypot(spot[0] - a.x, spot[1] - a.y) > 0.15 else None
         want_x = field.los - self.depth
         return (want_x, a.y) if a.x > want_x + 0.15 else None
 
@@ -5697,10 +5743,28 @@ POCKET_PANIC_SECONDS = 0.9       # inside this, he feels he has to do something
 POCKET_BLIND_SECONDS = 0.8       # seconds he can misjudge that by, at vision 60
 
 
+def pocketThreat(field, qb):
+    """The rusher closing on him soonest, and in how many seconds: (t, defender), or (None, None)."""
+    t, who = _pocketClosest(field, qb)
+    return t, who
+
+
 def pocketRead(field, qb, rng=None):
     """How long the passer THINKS he has, in seconds. None means he feels clean."""
+    best, _who = _pocketClosest(field, qb)
+    if best is None:
+        return None
+    v = float(getattr(qb, 'vision', 80.0))
+    sight = max(0.0, min(1.0, (v - 60.0) / 40.0))
+    spread = POCKET_BLIND_SECONDS * (1.0 - sight)
+    if rng is not None and spread > 1e-6:
+        best = max(0.0, best + rng.gauss(0.0, spread))
+    return best
+
+
+def _pocketClosest(field, qb):
     import math as _m
-    best = None
+    best, who = None, None
     for d in field.side(DEFENSE):
         # ⚠️ HE FEELS A COLLAPSING POCKET, NOT ONLY A FREE MAN (owner, 2026-09-22: *"what is the
         # win condition of pass rushers - pressure. pushing their blocker back, collapsing the
@@ -5723,7 +5787,7 @@ def pocketRead(field, qb, rng=None):
         dx, dy = qb.x - d.x, qb.y - d.y
         gap = _m.hypot(dx, dy)
         if gap < 1e-6:
-            return 0.0
+            return 0.0, d
         # ⚠️ CLOSING IS RELATIVE: HOW FAST THE GAP SHRINKS, NOT HOW FAST HE RUNS AT ME. This read
         # the rusher's velocity alone, so a quarterback dropping away from a rush that was only
         # keeping pace felt it coming at full speed. Measured once bodies stopped men passing
@@ -5736,15 +5800,8 @@ def pocketRead(field, qb, rng=None):
             continue                                     # not actually coming
         t = gap / closing
         if best is None or t < best:
-            best = t
-    if best is None:
-        return None
-    v = float(getattr(qb, 'vision', 80.0))
-    sight = max(0.0, min(1.0, (v - 60.0) / 40.0))
-    spread = POCKET_BLIND_SECONDS * (1.0 - sight)
-    if rng is not None and spread > 1e-6:
-        best = max(0.0, best + rng.gauss(0.0, spread))
-    return best
+            best, who = t, d
+    return best, who
 
 
 # ── a blocker looks for work, and reads what his teammates are doing ─────────
@@ -7941,8 +7998,14 @@ def tuckFactor(carrier) -> float:
 
 def fumbleHazard(rb, holders) -> float:
     """Per second: how fast the ball comes out of his arms with these men on him."""
-    sec = max(1e-6, ballSecurity(rb))
+    sec = max(1e-6, ballSecurity(rb) * (QB_WINDUP_SECURITY if getattr(rb, 'windup', False) else 1.0))
     if not BALL_TUCK:
+        return FUMBLE_RATE * sum(a.gripHold for a in holders) / sec
+    # ⚠️ A PASSER DOES NOT TUCK IT (2026-10-01). Still looking to throw, he holds the ball up in both hands, ready
+    # to let it go -- covering it would mean giving up the throw. Given the runner's tuck, a quarterback who saw the
+    # hit coming locked it away, and strip-sacks ran 2 of 176 sacks against the NFL's ~6%. Once he has tucked it to
+    # run he is no longer a Passer and the tuck is his again.
+    if isinstance(liveObjective(rb), Passer) and not getattr(liveObjective(rb), 'scrambling', False):
         return FUMBLE_RATE * sum(a.gripHold for a in holders) / sec
     tucked = sec * tuckFactor(rb)
     return FUMBLE_RATE * sum(a.gripHold / (tucked if getattr(a, 'bracedFor', False) else sec) for a in holders)
@@ -8010,7 +8073,7 @@ def _fumble(field, rb, holders) -> None:
 # 6.0% of sacks end in a fumble. Like `FUMBLE_RATE`, the constant is anchored to that rate, not derived.
 # Anchored on 60 light games, the larger sample: at 0.17 they stripped 9.2% of sacks (39 of 423), so it is scaled
 # by that ratio (the static harness's 3.6% at 0.10 rested on ten strips).
-SACK_STRIP_K = 0.11              # set against 6.0% of sacks (see `stripOnSack`)
+SACK_STRIP_K = 0.062             # set against 6.0% of sacks (see `stripOnSack`); re-anchored 0.11 -> 0.062 when every first contact on the passer could strip, not only a sack (physical sacks, 2026-10-01: 10.6% at 0.11)
 
 
 # ⚠️ HIT AS HE WINDS UP (owner, 2026-09-30: *"see if we can model fumbles on sacks if the QB is about to throw"*). Cocked

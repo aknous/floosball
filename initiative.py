@@ -971,10 +971,13 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
     laneLookAt = -1.0    # when he last looked for a lane through the line while climbing
     start = st.field.clock
     while st.field.clock - start < maxSeconds - 1e-9:
-        st.field.step()
+        _box = {}
+        st.field.step(onStep=_pocketContest(st, rng, _box) if PHYSICAL_SACKS else None)
         st.now = st.field.clock
         if observer is not None:
             observer(st, f'{st.now:.2f}s')
+        if _box:
+            return _finishSack(st, _box, rng)
 
         _arrived, _disrupting = _fieldRush(st)
         if _disrupting:
@@ -982,7 +985,9 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
         if _arrived is not None and _arrived not in arrivals:
             arrivals.add(_arrived)
             st.pressures += 1
-            if not _survivesPressure(st, _rusherRating(st, _arrived), rng):
+            if PHYSICAL_SACKS:
+                st.pressuredNow = True
+            elif not _survivesPressure(st, _rusherRating(st, _arrived), rng):
                 # ⚠️ WAS HE THROWING? Holding a timed throw (`hold`), the last moments before the release are the
                 # windup -- the ball cocked in one hand -- and the very last are his arm coming forward, which is a
                 # pass by rule: the ball comes out incomplete, not a sack (`QB_ARM_FORWARD_SECONDS`).
@@ -1000,6 +1005,9 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                                                             'touchdown', 'safety', 'touchback')}
                     st.now = st.field.clock
                 return _out(st)
+
+        if PHYSICAL_SACKS and _qbWrapped(st):
+            continue                              # somebody has hold of him: he is fighting it, not throwing
 
         # ⚠️ HE HAS DECIDED, AND HE IS WAITING ON THE ROUTE (owner, 2026-09-23: timing routes are
         # run with the receiver's back to the ball, and it is thrown to arrive as he turns). The
@@ -1613,6 +1621,69 @@ def _passerWant(state) -> str:
         return 'hold'
 
 
+# ⚠️ A SACK IS A TACKLE (owner, 2026-10-01: physical sacks over adjusting the roll). The pocket decided sacks with a roll
+# on a rusher's arrival, and a SECOND arrival rolled against a designed penalty (`ESCAPE_SECOND_EFFORT`): 40% of sacks
+# were a second rusher a fifth of a second after an escape, and pressured dropbacks ended in a sack 33% of the time
+# against the NFL's 18% (BDB 2023, protection_report). With this on, the quarterback in the pocket is a ball carrier like
+# any other: a rusher who reaches him collides, wraps and has to bring him down through the pile (`contestCarrier`,
+# `holdCarrier`) -- the grip contest, the drive, the fall, the stall that is the in-the-grasp whistle. He escapes by
+# breaking the grip; a man a blocker still has gets one arm on him; and a strip comes from the pile's own fumble physics,
+# against a ball cocked in one hand during the windup (`QB_WINDUP_SECURITY`). A wrapped quarterback does not throw.
+PHYSICAL_SACKS = _os.environ.get('FLOOS_PHYSICAL_SACKS', '1') not in ('0', 'False')
+
+
+def _pocketContest(state, rng, box):
+    """One slice of rushers trying to bring the quarterback down. Fills `box` with 'by' (a sack) or 'fumble'."""
+    attempted = state.__dict__.setdefault('_sackAttempted', set())
+
+    def onStep(before, slice_):
+        fld = state.field
+        if box or fld.ballCarrier != 'qb' or fld.ball is not None:
+            return
+        who, _move, _when = _fs.contestCarrier(fld, rng, before, carrierSlot='qb', attempted=attempted)
+        # ⚠️ THE HIT JARS IT LOOSE, THE PILE PULLS IT LOOSE: two ways out, both real. The pile's hazard is a runner's
+        # fumble -- arms tearing at a held ball -- and on its own it stripped 2 of 176 sacks. The strip-sack is the
+        # impact: a rusher arriving at speed on a passer holding the ball up to throw, worst from the blind side
+        # (`stripOnSack`). It fires once per man, the moment he gets his hands on him.
+        hit = state.__dict__.setdefault('_sackHit', set())
+        q = fld.get('qb')
+        for d in fld.side(_fs.DEFENSE):
+            if (who == d.slot or d.wrapping == 'qb') and d.slot not in hit:
+                hit.add(d.slot)
+                if _fs.stripOnSack(fld, q, d, windup=getattr(q, 'windup', False)):
+                    box['fumble'] = True
+                    return
+        if who is None:
+            who = _fs.holdCarrier(fld, rng, 'qb', before, fld.sliceSeconds)
+        if getattr(fld, 'looseBall', None) is not None:
+            box['fumble'] = True
+        elif who is not None:
+            box['by'] = who
+    return onStep
+
+
+def _qbWrapped(state) -> bool:
+    fld = state.field
+    return any(d.wrapping == 'qb' for d in fld.side(_fs.DEFENSE))
+
+
+def _finishSack(state, box, rng):
+    """The pocket contest ended the dropback: a sack, or a strip played out (`_afterFumble`)."""
+    fld = state.field
+    obs = getattr(state, '_observer', None)
+    if box.get('fumble'):
+        state.outcome = 'sack'
+        state.sackedBy = (getattr(fld, 'fumble', None) or {}).get('forcedBy')
+        carried = _afterFumble(fld, rng, fld.los, None, [], None, None,
+                               (lambda _f, label: obs(state, label)) if obs else None, 10.0, False)
+        state.carry = {k: carried.get(k) for k in ('fumble', 'possessionLost', 'spotReal',
+                                                  'touchdown', 'safety', 'touchback')}
+    else:
+        state.outcome, state.sackedBy = 'sack', box['by']
+    state.now = fld.clock
+    return _out(state)
+
+
 def _survivesPressure(state, rusherRating: float, rng) -> bool:
     """The quarterback's held reaction to a rusher arriving.
 
@@ -2168,11 +2239,28 @@ def _throwingMotion(state, rng):
     arrivals = getattr(state, '_arrivals', None)
     t0 = fld.clock
     obs = getattr(state, '_observer', None)
+    q = fld.get('qb')
     while fld.clock - t0 < THROW_MOTION_SECONDS - 1e-9:
-        fld.step(min(_fs.STEP_SECONDS, THROW_MOTION_SECONDS - (fld.clock - t0)))
+        left = THROW_MOTION_SECONDS - (fld.clock - t0)
+        box = {}
+        if PHYSICAL_SACKS and q is not None:
+            q.windup = left > _fs.QB_ARM_FORWARD_SECONDS      # the ball cocked in one hand, until his arm comes forward
+        fld.step(min(_fs.STEP_SECONDS, left),
+                 onStep=(_pocketContest(state, rng, box) if PHYSICAL_SACKS and left > _fs.QB_ARM_FORWARD_SECONDS
+                         else None))
         state.now = fld.clock
         if obs is not None:
             obs(state, 'throwing')
+        if box:
+            if q is not None:
+                q.windup = False
+            _finishSack(state, box, rng)
+            return 'sack'
+        if PHYSICAL_SACKS:
+            if _qbWrapped(state):
+                state.forced = True                           # he gets it off with a man on him
+                state.pressured = state.pressuredNow = True
+            continue
         arrived, disrupting = _fieldRush(state)
         if disrupting:
             state.pressured = state.pressuredNow = True
@@ -2197,6 +2285,9 @@ def _throwingMotion(state, rng):
                                                       'touchdown', 'safety', 'touchback')}
             state.now = fld.clock
         return 'sack'
+    q = fld.get('qb')
+    if q is not None:
+        q.windup = False
     return None
 
 

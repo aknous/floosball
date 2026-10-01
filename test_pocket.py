@@ -46,6 +46,17 @@ def timeToPasser(f, ticks=16):
     # (a strong front and a strong line both read 3.75s once the protection call changed who
     # blocked whom) while the harness measured sacks 14.6% / 9.8% / 7.5% behind a 70 / 80 / 90
     # line (2026-09-25).
+    # ⚠️ THE PASSER STANDS STILL HERE (2026-10-01). He now gives ground to the rush (`POCKET_MOVES`), which is
+    # the passer's skill, not the line's; this probe measures the matchup in front of him, so it holds him on
+    # his spot or a better front can read as slower merely because it flushed him further.
+    _moves, fs.POCKET_MOVES = fs.POCKET_MOVES, False
+    try:
+        return _timeToPasser(f, ticks)
+    finally:
+        fs.POCKET_MOVES = _moves
+
+
+def _timeToPasser(f, ticks):
     qb = f.get('qb')
     steps = int(round(ticks * F.ROUND_SECONDS / fs.STEP_SECONDS))
     for t in range(1, steps + 1):
