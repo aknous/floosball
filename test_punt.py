@@ -137,6 +137,7 @@ class ThePlay(unittest.TestCase):
 class TheRush(unittest.TestCase):
     def _field(self):
         f = FS.FieldState(lineOfScrimmage=50.0)
+        f.flipped = True                  # the return team's frame, as `resolvePunt` sets it: the kick goes -x
         p = f.addActor('p', FS.DEFENSE, 64.5, 0.0)
         p.legStrength, p.accuracy, p.skills = 75.0, 80.0, set()
         f.addActor('pr', FS.OFFENSE, 15.0, 0.0)
@@ -172,6 +173,45 @@ class TheRush(unittest.TestCase):
     def testTheCallMixIsTheNflMix(self):
         calls = [PU.returnCall(random.Random(i)) for i in range(4000)]
         self.assertAlmostEqual(calls.count('safe') / 4000.0, 0.50, delta=0.03)
+
+
+class TheFake(unittest.TestCase):
+    """Owner, 2026-10-01: *"nobody on the offense does anything until the person that the snap is going to receives the
+    ball. on fake punter runs the whole offense just stays stationary"*."""
+    def _lineBeforeTheBall(self, kind, seed):
+        """How far the line has gone, or whether it has hold of a man, by the time the ball is caught."""
+        rng = random.Random(seed)
+        k, r, los, hy = PU.harnessPunt(rng)
+        seen = {}
+        orig = FS.FieldState.step
+
+        def step(f, *a, **kw):
+            if 'start' not in seen:
+                seen['start'] = {s: (f.get(s).x, f.get(s).y) for s in PU.LINE}
+            out = orig(f, *a, **kw)
+            if f.ballCarrier is not None:
+                seen['caught'] = True             # a pass is in the air with nobody holding it too: snap only
+            if not seen.get('caught'):
+                seen['moved'] = [s for s in PU.LINE if f.get(s).engagedWith or
+                                 abs(f.get(s).x - seen['start'][s][0]) + abs(f.get(s).y - seen['start'][s][1]) > 0.3]
+            return out
+        FS.FieldState.step = step
+        try:
+            PU.resolvePunt(k, r, rng, los=45.0, hashY=hy, ytg=2.0, fake=kind)
+        finally:
+            FS.FieldState.step = orig
+        return seen.get('moved', [])
+
+    def testTheLineBlocksFromTheSnapOnEveryFake(self):
+        for kind in ('snap', 'pass', 'punter run'):
+            for seed in (1, 2, 3):
+                self.assertGreaterEqual(len(self._lineBeforeTheBall(kind, seed)), 3,
+                                        '%s %d: the line stood still through the snap' % (kind, seed))
+
+    def testTheProtectionWorksInEitherFrame(self):
+        # the punt is played in the return team's frame (kick goes -x) and the fake in the kicking team's (+x)
+        self.assertEqual(PU._kickUpfield(types.SimpleNamespace(flipped=True)), -1.0)
+        self.assertEqual(PU._kickUpfield(types.SimpleNamespace(flipped=False)), 1.0)
 
 
 if __name__ == '__main__':
