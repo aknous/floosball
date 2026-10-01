@@ -10110,6 +10110,10 @@ class ReturnBlock(LeadBlock):
 
     def target(self, a, field, at):
         c = field.get(field.ballCarrier) if field.ballCarrier else None
+        if c is None:
+            # ⚠️ A KICK IS STILL IN THE AIR (`punt`): nobody has it yet, and the man they are blocking for is the returner
+            r = getattr(getattr(field, 'field', field), 'returner', None)
+            c = field.get(r) if r and r != a.slot else None
         if c is None or c is a:
             return super().target(a, field, at)
         hx, hy = carrierHeading(field, c, None)
@@ -12614,6 +12618,29 @@ class FieldState:
         self.hashY = float(hashY)
 
     # ── setup ──
+    def addActor(self, slot, side, x, y, a=None, speed=80.0, blockingDefault=80.0, reactionScale=1.0):
+        """Put one player on the field from his attributes, the way `align` does -- the one place an attribute dict
+        becomes an Actor, so a formation built elsewhere (`punt.alignPunt`) cannot wire a player differently."""
+        a = a or {}
+        self.actors[slot] = Actor(slot, side, x, y,
+                                  speed=speed,
+                                  agility=a.get('agility', 80.0),
+                                  power=a.get('power', 80.0),
+                                  creativity=a.get('creativity', 80.0),
+                                  xFactor=a.get('xFactor', 80.0),
+                                  tackling=a.get('tackling', a.get('power', 80.0)),
+                                  discipline=a.get('discipline', 80.0),
+                                  instinct=a.get('instinct', 80.0),
+                                  blocking=a.get('blocking', blockingDefault),
+                                  vision=a.get('vision', a.get('instinct', 80.0)),
+                                  hands=a.get('hands', 80.0),
+                                  ballSkills=a.get('ballSkills', a.get('hands', 80.0)),
+                                  reach=a.get('reach', 80.0),
+                                  armStrength=a.get('armStrength', 80.0),
+                                  poise=a.get('poise', a.get('focus', 80.0)),
+                                  reaction=reactionOf(a.get('instinct', 80.0)) * reactionScale)
+        return self.actors[slot]
+
     def align(self, offenseSpeeds=None, defenseSpeeds=None, techniques=None, attrs=None,
               defAttrs=None):
         """Put both sides on the field at their alignment, relative to the LOS.
@@ -12626,24 +12653,7 @@ class FieldState:
         techniques = techniques or {}
         attrs = attrs or {}
         for slot, (dx, dy) in OFFENSE_ALIGNMENT.items():
-            a = attrs.get(slot, {})
-            self.actors[slot] = Actor(slot, OFFENSE, self.los + dx, dy,
-                                      speed=offenseSpeeds.get(slot, 80.0),
-                                      agility=a.get('agility', 80.0),
-                                      power=a.get('power', 80.0),
-                                      creativity=a.get('creativity', 80.0),
-                                      xFactor=a.get('xFactor', 80.0),
-                                      tackling=a.get('tackling', a.get('power', 80.0)),
-                                      discipline=a.get('discipline', 80.0),
-                                      instinct=a.get('instinct', 80.0),
-                                      blocking=a.get('blocking', 80.0),
-                                      vision=a.get('vision', a.get('instinct', 80.0)),
-                                      hands=a.get('hands', 80.0),
-                                      ballSkills=a.get('ballSkills', a.get('hands', 80.0)),
-                                      reach=a.get('reach', 80.0),
-                                      armStrength=a.get('armStrength', 80.0),
-                                      poise=a.get('poise', a.get('focus', 80.0)),
-                                      reaction=reactionOf(a.get('instinct', 80.0)))
+            self.addActor(slot, OFFENSE, self.los + dx, dy, attrs.get(slot, {}), offenseSpeeds.get(slot, 80.0))
         defAttrs = defAttrs or {}
         # ⚠️ NO DEFENDER IN THE RUN GAME HAS EVER HAD A HAND-FIGHTING RATING. `blockRating` reads
         # `blocking`, and the run path never writes one -- measured over a live run, the defensive
@@ -12693,23 +12703,8 @@ class FieldState:
             if slot in techniques:
                 dx = CORNER_DEPTH_BY_TECHNIQUE.get(techniques[slot], dx)
             a = defAttrs.get(slot) or attrs.get(slot, {})
-            self.actors[slot] = Actor(slot, DEFENSE, self.los + dx, dy,
-                                      speed=defenseSpeeds.get(slot, 80.0),
-                                      agility=a.get('agility', 80.0),
-                                      power=a.get('power', 80.0),
-                                      creativity=a.get('creativity', 80.0),
-                                      xFactor=a.get('xFactor', 80.0),
-                                      tackling=a.get('tackling', a.get('power', 80.0)),
-                                      discipline=a.get('discipline', 80.0),
-                                      instinct=a.get('instinct', 80.0),
-                                      blocking=a.get('blocking', _hands(a)),
-                                      vision=a.get('vision', a.get('instinct', 80.0)),
-                                      hands=a.get('hands', 80.0),
-                                      ballSkills=a.get('ballSkills', a.get('hands', 80.0)),
-                                      reach=a.get('reach', 80.0),
-                                      armStrength=a.get('armStrength', 80.0),
-                                      poise=a.get('poise', a.get('focus', 80.0)),
-                                      reaction=reactionOf(a.get('instinct', 80.0)) * _getOff(slot))
+            self.addActor(slot, DEFENSE, self.los + dx, dy, a, defenseSpeeds.get(slot, 80.0),
+                          blockingDefault=_hands(a), reactionScale=_getOff(slot))
             # ⚠️ WHO IS IN THE FRONT IS AN ALIGNMENT FACT, decided once at the snap. Read
             # from live position instead, a blitzing linebacker becomes "on the line" the
             # moment he crosses into the band — and the line's lane pairing then absorbs
@@ -12822,8 +12817,25 @@ class FieldState:
         in the open the moment he has it, so the line is put just behind him.
         """
         mid = (OWN_GOAL + GOAL_LINE) / 2.0
+        self._rotateForPossession()
+        c = self.actors.get(carrier)
+        self.los = (c.x if c is not None else 2.0 * mid - self.los) - RUN_THROUGH_YARDS
+        self.giveBall(carrier)
+        self.assignCarryObjectives(carrier, returning=True)
+        return self
+
+    def _rotateForPossession(self):
+        """Turn the field round 180 degrees about midfield and swap the side labels (`changePossession`). A ball in
+        the air turns with it -- a punt changes possession while it is still flying (`punt.resolvePunt`)."""
+        mid = (OWN_GOAL + GOAL_LINE) / 2.0
         rot = lambda p: None if p is None else (2.0 * mid - p[0], -p[1])
         neg = lambda v: None if v is None else (-v[0], -v[1])
+        b = getattr(self, 'ball', None)
+        if b is not None:
+            b.at, b.origin = rot(b.at), rot(b.origin)
+        lb = getattr(self, 'looseBall', None)
+        if lb is not None:
+            lb.x, lb.y, lb.vx, lb.vy = 2.0 * mid - lb.x, -lb.y, -lb.vx, -lb.vy
         for a in self.actors.values():
             a.x, a.y = 2.0 * mid - a.x, -a.y
             a.vx, a.vy, a.vxs, a.vys = -a.vx, -a.vy, -a.vxs, -a.vys
@@ -12852,11 +12864,6 @@ class FieldState:
             if hasattr(self, k):
                 delattr(self, k)
         self.clockOut = False
-        c = self.actors.get(carrier)
-        self.los = (c.x if c is not None else 2.0 * mid - self.los) - RUN_THROUGH_YARDS
-        self.giveBall(carrier)
-        self.assignCarryObjectives(carrier, returning=True)
-        return self
 
     def realX(self, x: float) -> float:
         """An x in this frame, in the original offense's frame (`changePossession`)."""
@@ -14208,6 +14215,8 @@ class FieldState:
         if abs(rusher.y) > abs(blocker.y):                             # outside him: a speed rush
             ratio *= rusher.topSpeed / max(0.1, blocker.topSpeed)
         rate = -_m.log(1.0 - RUSH_BEATEN_PER_REP) / RUSH_REP_SECONDS
+        # a release in space has its own scale (`punt.GUNNER_RELEASE_SECONDS`): a lineman's rep is a phone booth
+        rate = getattr(liveObjective(rusher), 'releaseRate', None) or rate
         p = 1.0 - _m.exp(-rate * ratio * max(0.05, rusher.reaction))
         if self.rng is None:
             return False
@@ -14481,7 +14490,10 @@ class FieldState:
         # the linebacker for the whole flight after the front had already been freed.
         # ⚠️ EXCEPT A SCREEN'S WALL (2026-09-28): the throw is what it is blocking for, and a backer in
         # man on the back ran straight through the convoy during the flight and made the tackle.
-        inFlight = self.ball is not None
+        # ⚠️ A KICK IS NOT A PASS (`punt`): the return team blocks for the whole of its hang, which is when the gunners
+        # are being held up and the wall is formed -- a pass's rule that nobody new takes hold while it flies would
+        # leave the coverage untouched from the snap to the catch.
+        inFlight = self.ball is not None and not getattr(self, 'kickPlay', False)
         for b in list(self.actors.values()):
             if inFlight and not isinstance(b.objective, ScreenBlock):
                 continue
@@ -14648,8 +14660,12 @@ class FieldState:
                     # fails at the same rate law as a tackler's: `GRIP_BREAK_RATE` x his drive /
                     # the blocker's hold, per second. A bull rush is not an escape; the contact
                     # law decides who gives ground there.
-                    passRush = (RUSH_MOVES and isinstance(liveObjective(other), RushPasser)
-                                and not _isRunPlay(self))
+                    # ⚠️ A COVER MAN ON A KICK IS A RUSHER WORKING A RELEASE (`punt.CoverKick.releases`): he is trying
+                    # to get past the man on him to a ball behind him, so he works moves the way a pass rusher does --
+                    # under the run rule he only rolls when not pressing INTO his blocker, and a gunner aimed at the
+                    # returner behind his vise pressed into him all the way down the field.
+                    passRush = RUSH_MOVES and ((isinstance(liveObjective(other), RushPasser) and not _isRunPlay(self))
+                                               or getattr(liveObjective(other), 'releases', False))
                     if passRush and PASS_DOUBLE_TEAMS and other.engagedWith != a.slot:
                         # ⚠️ A HELPER ON A DOUBLE (`_joinDoubleTeams`). If the man has come loose from
                         # his first blocker he is this one's man now; otherwise the helper comes off

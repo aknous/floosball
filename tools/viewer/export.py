@@ -99,6 +99,28 @@ def passPlay(seed, forced=None):
         'calledTier': concept.get('calledTier')}
 
 
+def puntPlay(seed):
+    """A punt between two real-roster teams (`punt.harnessPunt`)."""
+    import punt as PU
+    rng = random.Random(seed)
+    kicking, receiving, los, hashY = PU.harnessPunt(rng)
+    out = PU.resolvePunt(kicking, receiving, rng, los=los, hashY=hashY)
+    return out, {'puntType': out.get('puntType'), 'situation': {'down': 4, 'ytg': None, 'toEndzone': round(100.0 - los, 1)},
+                 'punterSkills': sorted(kicking.get('skills') or ())}
+
+
+PUNT_BANDS = ('return 20+', 'return', 'fair catch', 'downed', 'out of bounds', 'touchback', 'muffed')
+
+
+def puntBand(r):
+    o = r.get('outcome') or ''
+    if o.startswith('muffed'):
+        return 'muffed'
+    if o.startswith('return'):
+        return 'return 20+' if (r.get('returnYards') or 0.0) >= 20.0 else 'return'
+    return o if o in PUNT_BANDS else 'downed'
+
+
 def _situation(sit):
     """Down, distance and field position, for the chyron. None on a play with no situation."""
     if not sit:
@@ -134,10 +156,11 @@ class Tape:
             return
         self.field = field
         self.slots = sorted(field.actors)
-        self.los = field.los
+        # in the frame the tape draws (a punt is set up in the return team's frame from the snap, `punt.resolvePunt`)
+        self.los = field.realX(field.los)
         # ⚠️ READ AT THE SNAP, LIKE THE LINE: a turnover turns the field round and flips the hash's sign
         # (`changePossession`), and read at the end the page drew both sidelines mirrored (Film Room 1479)
-        self.hashY = float(getattr(field, 'hashY', 0.0) or 0.0)
+        self.hashY = float(field.realY(getattr(field, 'hashY', 0.0) or 0.0))
         self.info = {s: _profile(a) for s, a in field.actors.items()}
         call = next((a.playCall for a in field.actors.values()
                      if a.side == FS.DEFENSE and getattr(a, 'playCall', None) is not None), None)
@@ -221,6 +244,8 @@ class Tape:
         if self._prev is not None and getattr(self, '_carrier', None) != f.ballCarrier:
             if f.ballCarrier and getattr(f, 'fumble', None) and (f.fumble.get('recoveredBy') == f.ballCarrier):
                 pass                              # a scoop: the recovery event already says so
+            elif f.ballCarrier and getattr(f, 'kickPlay', False):
+                pass                              # a kick tells its own story: the snap, the kick, the fielding
             elif f.ballCarrier:
                 self.mark('catch' if self._thrown else 'handoff', f.ballCarrier)
         self._carrier = f.ballCarrier
@@ -228,6 +253,10 @@ class Tape:
         for carrier, tackler, move in moves[getattr(self, '_moves', 0):]:
             if move in ('slide', 'outOfBounds', 'stretch', 'dive for ball', 'goes up'):
                 self.mark(move, carrier)
+            elif move.startswith('punt ') or move == 'shank':
+                self.mark('kick', carrier, how=move[5:] if move != 'shank' else 'shank')
+            elif move in ('fair catch', 'fields it', 'muff', 'touchback', 'downed', 'dead', 'out of bounds'):
+                self.mark('punt ' + move, carrier)
             elif move in ('missed dive', 'diving tackle', 'trip tackle'):
                 self.mark(move, tackler, on=carrier)
             elif move in ('pulls up', 'stays down'):
@@ -244,7 +273,11 @@ class Tape:
         air = f.ball is not None
         if air and not getattr(self, '_air', False):
             self._thrown = True
-            self.mark('throw', 'qb')
+            if getattr(f, 'kickPlay', False):
+                if f.ball.frm == 'ls':
+                    self.mark('snap', 'ls')
+            else:
+                self.mark('throw', 'qb')
         self._air = air
         lb = getattr(f, 'looseBall', None)
         fum = getattr(f, 'fumble', None) or {}
@@ -350,6 +383,8 @@ def _play(kind, seed):
     """A run, a pass, or a pass with its concept forced (`pass@Name`)."""
     if kind == 'run':
         return runPlay(seed)
+    if kind == 'punt':
+        return puntPlay(seed)
     return passPlay(seed, kind.split('@', 1)[1] if '@' in kind else None)
 
 
@@ -427,10 +462,11 @@ def choose(pool, per, base):
     picked = []
     counts = {}
     for kind, play, band in (('run', runPlay, lambda r: 'fumble' if r.get('fumble') else runBand(r['yards'])),
-                             ('pass', passPlay, passBand)):
+                             ('pass', passPlay, passBand), ('punt', puntPlay, puntBand)):
         buckets = {}
         skills = {}
-        for i in range(pool):
+        # a punt is a long play; a quarter of the pool is plenty to fill its bands
+        for i in range(pool if kind != 'punt' else max(40, pool // 4)):
             seed = base + i
             r, _x, sk = _withField(play, seed)
             b = band(r)
@@ -464,8 +500,8 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
     for kind, seed in also:
         if (kind, seed) not in have:
             r, _x = _play(kind, seed)
-            picked.append((kind, ('fumble' if r.get('fumble') else runBand(r['yards'])) if kind == 'run' else passBand(r),
-                           seed))
+            picked.append((kind, ('fumble' if r.get('fumble') else runBand(r['yards'])) if kind == 'run'
+                           else puntBand(r) if kind == 'punt' else passBand(r), seed))
     plays = []
     for kind, band, seed in picked:
         tape, result, extra = record(kind, seed)
@@ -474,7 +510,7 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
             same = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in again.items()
                     if k in result}
             assert same == result, (kind, seed, 'replay diverged')
-        plays.append(tape.payload({'kind': 'run' if kind == 'run' else 'pass', 'band': band,
+        plays.append(tape.payload({'kind': kind if kind in ('run', 'punt') else 'pass', 'band': band,
                                    'seed': seed, 'result': result,
                                    **({'forced': kind.split('@', 1)[1]} if '@' in kind else {}),
                                    **extra}))

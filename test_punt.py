@@ -1,0 +1,124 @@
+"""Punts on the physical field (2026-10-01): the kicker performs the punt.
+
+His leg sets how fast the ball comes off his foot, the kind of punt sets the angle (distance against hang), his
+accuracy sets how far it strays. He picks the punt from the field: a boomer from deep, a high one when his full kick
+would carry inside their 10 (or the coffin corner, if it is in his game), a directional one away from a dangerous
+returner. The returner reads it: field it, fair-catch it, or let it go. Coverage works a release against the vises.
+
+Run: .venv/bin/python test_punt.py
+"""
+import logging
+import os
+import random
+import sys
+import types
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+logging.disable(logging.CRITICAL)
+
+import field_state as FS
+import punt as PU
+
+
+def _punter(leg=75.0, acc=80.0, skills=()):
+    return types.SimpleNamespace(slot='p', x=60.0, y=0.0, legStrength=leg, accuracy=acc, skills=set(skills),
+                                 creativity=80.0, xFactor=80.0, discipline=80.0)
+
+
+class TheKick(unittest.TestCase):
+    def testALegIsDistance(self):
+        weak, strong = PU.kickSpeed(_punter(leg=55)), PU.kickSpeed(_punter(leg=99))
+        self.assertGreater(PU.puntRange(strong, 58.0), PU.puntRange(weak, 58.0))
+
+    def testHigherIsShorterAndHangsLonger(self):
+        v = PU.kickSpeed(_punter())
+        self.assertLess(PU.puntRange(v, PU.PUNT_ANGLE['high']), PU.puntRange(v, PU.PUNT_ANGLE['distance']))
+        self.assertGreater(PU.puntHang(v, PU.PUNT_ANGLE['high']), PU.puntHang(v, PU.PUNT_ANGLE['distance']))
+
+    def testAMedianLegIsAnNflPunt(self):
+        """The reference, not a fit: a median leg's standard punt is about the NFL's median (46 yards from the line,
+        4.4 s of hang: `tools/nfl_reference/bdb_punt.py`)."""
+        v = PU.kickSpeed(_punter(leg=77))
+        self.assertAlmostEqual(PU.puntRange(v, PU.PUNT_ANGLE['standard']) - PU.PUNTER_DEPTH, 46.0, delta=6.0)
+        self.assertAlmostEqual(PU.puntHang(v, PU.PUNT_ANGLE['standard']), 4.4, delta=0.4)
+
+    def testAccuracyIsWhereItGoes(self):
+        def spread(acc):
+            f = FS.FieldState(lineOfScrimmage=60.0)
+            p = _punter(acc=acc)
+            p.x = 74.5
+            ys = []
+            for i in range(300):
+                ball, kick = PU.kickPunt(f, p, 'standard', None, 0.0, random.Random(i))
+                if not kick['shank']:
+                    ys.append(ball.at[1])
+            m = sum(ys) / len(ys)
+            return (sum((y - m) ** 2 for y in ys) / len(ys)) ** 0.5
+        self.assertLess(spread(95.0), spread(65.0))
+
+
+class WhichPunt(unittest.TestCase):
+    def _field(self, losKicking):
+        # the return team's frame: their goal is OWN_GOAL, the kick goes toward it
+        f = FS.FieldState(lineOfScrimmage=FS.GOAL_LINE - losKicking)
+        p = _punter()
+        p.x = f.los + PU.PUNTER_DEPTH
+        r = types.SimpleNamespace(agility=80.0, power=80.0)
+        return f, p, r
+
+    def testFromDeepHeBoomsIt(self):
+        f, p, r = self._field(15.0)
+        self.assertEqual(PU.choosePunt(f, p, r, random.Random(1))[0], 'distance')
+
+    def testFromMidfieldHeHangsOneShort(self):
+        f, p, r = self._field(55.0)
+        self.assertEqual(PU.choosePunt(f, p, r, random.Random(1))[0], 'high')
+
+    def testTheCoffinCornerIsASkill(self):
+        f, p, r = self._field(55.0)
+        p.skills = {'coffin_corner'}
+        p.creativity = p.xFactor = 100.0
+        kinds = {PU.choosePunt(f, p, r, random.Random(i))[0] for i in range(40)}
+        self.assertIn('coffin', kinds)
+
+    def testADangerousReturnerGetsKickedAwayFrom(self):
+        f, p, r = self._field(40.0)
+        r.agility = r.power = 95.0
+        self.assertEqual(PU.choosePunt(f, p, r, random.Random(1))[0], 'directional')
+
+
+class ThePlay(unittest.TestCase):
+    def _punt(self, seed):
+        rng = random.Random(seed)
+        k, r, los, hy = PU.harnessPunt(rng)
+        return PU.resolvePunt(k, r, rng, los=los, hashY=hy), los
+
+    def testItIsAPlay(self):
+        ends = set()
+        for seed in range(12):
+            o, los = self._punt(seed)
+            ends.add(o['outcome'])
+            self.assertIsNotNone(o['outcome'])
+            self.assertAlmostEqual(o['operation'], PU.SNAP_SECONDS + PU.CATCH_TO_KICK_SECONDS, delta=0.1)
+            if o['outcome'] == 'touchback':
+                self.assertAlmostEqual(o['spotReal'], FS.GOAL_LINE - 20.0)
+        self.assertGreaterEqual(len(ends), 2)
+
+    def testTheSameSeedIsTheSamePunt(self):
+        self.assertEqual(self._punt(7)[0], self._punt(7)[0])
+
+    def testCoverageWorksAReleaseAndChasesOnlyTheReturner(self):
+        self.assertTrue(PU.CoverKick.releases)
+        f = FS.FieldState(lineOfScrimmage=50.0)
+        g = f.addActor('g1', FS.DEFENSE, 50.0, 10.0)
+        p = f.addActor('p', FS.DEFENSE, 64.5, 0.0)
+        f.addActor('pr', FS.OFFENSE, 15.0, 0.0)
+        f.giveBall('p')                                   # his own punter has it before the kick
+        job = PU.CoverKick(1.0, gunner=True)
+        t = job.target(g, f, None)
+        self.assertLess(t[0], 30.0, 'the gunner chased his own punter')
+
+
+if __name__ == '__main__':
+    unittest.main()
