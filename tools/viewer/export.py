@@ -52,6 +52,8 @@ RUN_BANDS = (('stuff', lambda y: y <= 0.0), ('short', lambda y: y < 5.0),
 
 def passBand(r):
     o = r['outcome']
+    if (r.get('carry') or {}).get('fumble'):
+        return 'fumble'
     if o == 'complete':
         gain = (r.get('airYards') or 0.0) + (r.get('yac') or 0.0)
         return 'complete 10+' if gain >= 10.0 else 'complete <10'
@@ -217,7 +219,9 @@ class Tape:
                 self.mark('intent', s, to=it)
             self._watchJob(s, f.actors[s])
         if self._prev is not None and getattr(self, '_carrier', None) != f.ballCarrier:
-            if f.ballCarrier:
+            if f.ballCarrier and getattr(f, 'fumble', None) and (f.fumble.get('recoveredBy') == f.ballCarrier):
+                pass                              # a scoop: the recovery event already says so
+            elif f.ballCarrier:
                 self.mark('catch' if self._thrown else 'handoff', f.ballCarrier)
         self._carrier = f.ballCarrier
         moves = getattr(f, 'moveLog', [])
@@ -229,9 +233,18 @@ class Tape:
             else:
                 self.mark('move', carrier, move=move, on=tackler)
         self._moves = len(moves)
-        if prevBall is None and self.ball[-1] is not None:
+        air = f.ball is not None
+        if air and not getattr(self, '_air', False):
             self._thrown = True
             self.mark('throw', 'qb')
+        self._air = air
+        lb = getattr(f, 'looseBall', None)
+        fum = getattr(f, 'fumble', None) or {}
+        if lb is not None and not getattr(self, '_loose', False):
+            self.mark('fumble', fum.get('by'), forcedBy=fum.get('forcedBy'))
+        if lb is None and getattr(self, '_loose', False):
+            self.mark('recovery', fum.get('recoveredBy'), how=fum.get('recovery'))
+        self._loose = lb is not None
         self._prev = now
 
     def _watchJob(self, s, a):
@@ -342,10 +355,16 @@ def record(kind, seed):
     clean = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in result.items()
              if isinstance(v, (int, float, str, bool, type(None), list))}
     # the whistle: these are decided inside the resolver, so they are read off its answer
+    fum = result.get('fumble') or (result.get('carry') or {}).get('fumble')
     for key, what in (('interceptedBy', 'interception'), ('sackedBy', 'sack'),
                       ('tackledBy', 'tackle')):
+        if key == 'tackledBy' and fum and fum.get('recovery') != 'scoop':
+            continue                              # a fumble ends on the recovery, not on the man who forced it
         if result.get(key):
             tape.mark(what, result[key])
+    # a ball fallen on ends the play inside the loose-ball loop, so the tape never sees it go: say so at the whistle
+    if fum and not any(e['kind'] == 'recovery' for e in tape.events):
+        tape.mark('recovery', fum.get('recoveredBy'), how=fum.get('recovery'))
     return tape, clean, extra
 
 
@@ -354,7 +373,7 @@ def choose(pool, per, base):
     """Run `pool` plays of each kind untaped, bucket them, keep up to `per` of each bucket."""
     picked = []
     counts = {}
-    for kind, play, band in (('run', runPlay, lambda r: runBand(r['yards'])),
+    for kind, play, band in (('run', runPlay, lambda r: 'fumble' if r.get('fumble') else runBand(r['yards'])),
                              ('pass', passPlay, passBand)):
         buckets = {}
         for i in range(pool):
@@ -379,7 +398,8 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
     for kind, seed in also:
         if (kind, seed) not in have:
             r, _x = _play(kind, seed)
-            picked.append((kind, runBand(r['yards']) if kind == 'run' else passBand(r), seed))
+            picked.append((kind, ('fumble' if r.get('fumble') else runBand(r['yards'])) if kind == 'run' else passBand(r),
+                           seed))
     plays = []
     for kind, band, seed in picked:
         tape, result, extra = record(kind, seed)

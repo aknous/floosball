@@ -217,8 +217,8 @@ const C = { offense: css('--offense'), defense: css('--defense'), contact: css('
             see: css('--see'), good: css('--good'), chalk: css('--chalk'), first: css('--first'), los: css('--los'),
             turf: css('--turf'), text: css('--text'), muted: css('--muted') };
 const BANDS = {
-  run: ['stuff', 'short', 'medium', 'long', 'breakaway'],
-  pass: ['sack', 'throwaway', 'scramble', 'incomplete', 'complete <10', 'complete 10+', 'interception'],
+  run: ['stuff', 'short', 'medium', 'long', 'breakaway', 'fumble'],
+  pass: ['sack', 'throwaway', 'scramble', 'incomplete', 'complete <10', 'complete 10+', 'interception', 'fumble'],
 };
 const BAND_COLOR = { stuff: C.grip, short: '#c9a15b', medium: C.offense, long: '#bfe07a', breakaway: C.good,
   sack: C.grip, throwaway: '#8e9c94', scramble: '#e8a3f0', incomplete: '#c9a15b', 'complete <10': C.offense, 'complete 10+': C.good, interception: C.see };
@@ -239,6 +239,9 @@ const EVENT = {
   tackle:         { c: '#ff5a47', s: e => `${U(e.who)} makes the tackle` },
   sack:           { c: '#ff5a47', s: e => `${U(e.who)} sacks the quarterback` },
   interception:   { c: C.see,     s: e => `${U(e.who)} intercepts it` },
+  fumble:         { c: '#ff5a47', s: e => `${U(e.who)} fumbles` + (e.forcedBy ? `, forced by ${U(e.forcedBy)}` : '') },
+  recovery:       { c: '#ffd166', s: e => e.how === 'out' || !e.who ? 'the ball rolls out of bounds'
+                                      : e.how === 'scoop' ? `${U(e.who)} scoops it up` : `${U(e.who)} falls on it` },
   job:            { c: '#9fc3e8', s: e => `${U(e.who)} ${e.read ? 'reads ' + e.read + ', ' : ''}now ${job(e.to)}` },
   'disguise off': { c: '#e8c39f', s: e => `${U(e.who)} drops the disguise (was showing ${job(e.was)})` },
   fit:            { c: '#9fc3e8', s: e => `${U(e.who)} reads the flow: ${gapLabel(e.frm)} to ${gapLabel(e.to)}` },

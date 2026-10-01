@@ -871,6 +871,8 @@ def _afterFumble(field, rng, los, atLine, moves, gap, recorder, observer, remain
     by_ = ball.y if ball is not None else fum.get('y', 0.0)
     field.looseBall = None
     fum['recovery'], fum['recoveredBy'] = kind, slot
+    if getattr(field, 'fumble', None) is not None:
+        field.fumble.update(recovery=kind, recoveredBy=slot)      # for anyone watching (the Film Room tape)
     fum['ballAt'], fum['looseSeconds'] = (bx, by_), field.clock - t0
     if recorder is not None:
         recorder.mark('recovery' if slot else 'fumble out', slot or fum.get('by'))
@@ -910,6 +912,7 @@ def _afterFumble(field, rng, los, atLine, moves, gap, recorder, observer, remain
                           startX=a.x, startEvent='recovery')
     out = dict(base)
     out.update(seconds=rest['seconds'], spotReal=rest['spotReal'], outOfBounds=rest['outOfBounds'],
+               tackledBy=rest.get('tackledBy'),
                possessionLost=bool(getattr(field, 'flipped', False)) != flippedAtStart,
                touchdown=rest['touchdown'], safety=rest['safety'], touchback=rest['touchback'])
     fum['returnYards'] = float(rest['yards'])
