@@ -98,6 +98,7 @@ COVER_DOWN_SIDE = 2.0            # a ball nobody will field: get this far past w
 COVER_UNDER_IT = 3.0             # a returner this close to where it comes down is set under it
 COVER_LANE_SQUEEZE = 0.55        # how much of his lane spacing a cover man keeps as he converges
 GUNNER_LANE = 1.5                # gunners come down on either shoulder of the returner
+GUNNER_STEM = 0.4                # ...keeping this many yards of width per yard still to go: vertical first, then in
 # ⚠️ A RELEASE IN SPACE, NOT A REP IN A PHONE BOOTH. The pass rush's contest scale is anchored on linemen beaten 4% of
 # reps, which held a gunner on his vise for a median 2.6 s and up to 5 while the pair drifted sideways. A gunner works
 # his release down the sideline against one man in space: an even matchup gets off in about this long on average, and
@@ -233,6 +234,40 @@ class HoldUp(FS.LeadBlock):
         return 'hold up'
 
 
+# ⚠️ A VISE RIDES HIS GUNNER, HE DOES NOT HOLD HIM (owner, 2026-10-01: *"the gunners do seem to be held up too long"*).
+# Blocked as a lineman blocks -- an engagement that holds the pair where they meet until the gunner wins a release -- the
+# gunner stood at the line: 0.5 / 2.2 / 6.7 / 12.9 yards downfield at 1-4 s after the snap. NFL BDB 2022 (2018, 4,161
+# gunners): 1.1 / 5.6 / 12.5 / 20.5. And the NFL gunner is past his vise LATER than ours was (median 3.5 s against 1.5) --
+# because the vise does not stop him, he runs WITH him: a jam at the line, then a step in front and inside, at his
+# speed, giving ground downfield and walling him toward the sideline. So the vise shadows and the contact is the
+# bodies' (`BODY_COLLISIONS`): the gunner has to get round him. Once the gunner is by, the vise blocks for the return.
+VISE_FRONT = 1.2                 # yards in front of his gunner (downfield) he rides
+VISE_INSIDE = 0.8                # ...and this far inside him, walling him to the sideline
+
+
+class ViseRide(FS.Objective):
+    """Jam the gunner and run with him: a step in front and inside, at his speed, until he is by."""
+    looksLike: str = 'LeadBlock'
+
+    def __init__(self, man):
+        self.man = man
+        self.beaten = False
+
+    def intent(self, a, field):
+        return 'beaten' if self.beaten else 'vise'
+
+    def target(self, a, field, at):
+        g = field.get(self.man)
+        if g is None:
+            return None
+        # downfield for the gunner is -x in this frame (`resolvePunt`); inside is toward the middle of the field
+        if g.x < a.x - 1.0:
+            self.beaten = True
+        inside = -1.0 if g.y > 0.0 else 1.0
+        lead = max(0.0, getattr(g, 'currentSpeed', 0.0)) * 0.25     # where he will be a beat from now
+        return (g.x - VISE_FRONT - lead, g.y + inside * VISE_INSIDE)
+
+
 class ViseBlock(FS.ReturnBlock):
     """After the kick: block his gunner all the way down, then whoever comes for the returner."""
     def __init__(self, man, gapY=0.0):
@@ -330,8 +365,12 @@ class CoverKick(FS.Objective):
             b = None                                  # the snap: the kick is not away yet
         if b is None:
             r = real.get('pr')
-            return None if r is None else (r.x + COVER_CUSHION, r.y + (_m.copysign(GUNNER_LANE, self.laneOffset)
-                                                                     if self.gunner else self.laneOffset))
+            if r is None:
+                return None
+            if self.gunner:
+                wide = max(GUNNER_LANE, min(abs(a.y - r.y), abs(a.x - r.x) * GUNNER_STEM))
+                return (r.x + COVER_CUSHION, r.y + _m.copysign(wide, self.laneOffset))
+            return (r.x + COVER_CUSHION, r.y + self.laneOffset)
         if b is None:
             return None
         r = real.get('pr')
@@ -356,8 +395,15 @@ class CoverKick(FS.Objective):
             cushion = -COVER_DOWN_SIDE
             if ax + cushion < FS.OWN_GOAL + 1.0:
                 cushion = FS.OWN_GOAL + 1.0 - ax
-        lane = (_m.copysign(GUNNER_LANE, self.laneOffset) if self.gunner
-                else self.laneOffset * COVER_LANE_SQUEEZE * min(1.0, _m.hypot(a.x - ax, a.y - ay) / 25.0))
+        if self.gunner:
+            # ⚠️ A GUNNER RUNS A STEM, NOT A BEELINE: down the sideline while the ball is far, then bending in. Aimed
+            # at the returner from the snap he spent a third of every stride going sideways. He keeps as much of his
+            # width as the distance left allows (`GUNNER_STEM`) and ends on the returner's shoulder.
+            side = _m.copysign(1.0, self.laneOffset)
+            wide = max(GUNNER_LANE, min(abs(a.y - ay), abs(a.x - ax) * GUNNER_STEM))
+            lane = side * wide
+        else:
+            lane = self.laneOffset * COVER_LANE_SQUEEZE * min(1.0, _m.hypot(a.x - ax, a.y - ay) / 25.0)
         # coverage comes from the +x side in this frame: break down between the returner and the line
         return (ax + cushion, ay + lane)
 
@@ -443,8 +489,8 @@ def alignPunt(field, kicking, receiving):
         f = field.get(slot)
         man = min(protectors, key=lambda d: abs(d.y - f.y) + 0.3 * abs(d.x - f.x))
         f.objective = HoldUp(man.slot, gapY=f.y)
-    field.get('v1').objective = ViseBlock('g1', gapY=field.get('v1').y)
-    field.get('v2').objective = ViseBlock('g2', gapY=field.get('v2').y)
+    field.get('v1').objective = ViseRide('g1')
+    field.get('v2').objective = ViseRide('g2')
     field.get('pr').objective = Returner()
     field.returner = 'pr'
     field.roles = roles
