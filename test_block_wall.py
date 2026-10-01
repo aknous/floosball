@@ -100,5 +100,47 @@ class TheSweepLeadReadsThePlay(unittest.TestCase):
         self.assertNotEqual(hb.objective.committed, 'lb')
 
 
+class ABlockerWithNothingToDoFindsWork(unittest.TestCase):
+    """Owner, 2026-09-30: *"blockers just need to find ways to be productive. get downfield and get in between defenders
+    and the path of the runner if they cant find anyone to block at the line"* (`downfieldWork`)."""
+
+    def _field(self):
+        f = FS.FieldState(30.0).align()
+        for a in f.actors.values():
+            a.x, a.y, a.vxs, a.vys, a.engagedWith = 5.0, 25.0, 0.0, 0.0, None
+        rb, ol = f.get('rb'), f.get('ol3')
+        rb.x, rb.y, rb.vxs, rb.vys = 31.0, 0.0, 6.0, 0.0
+        ol.x, ol.y = 30.5, 1.5
+        f.giveBall('rb')
+        return f, rb, ol
+
+    def testHeGetsBetweenTheNextManAndTheBall(self):
+        f, rb, ol = self._field()
+        lb = f.get('lb')
+        lb.x, lb.y = 37.0, 2.0                       # the next man, coming
+        spot, man = FS.downfieldWork(ol, f)
+        self.assertEqual(man, 'lb')
+        self.assertTrue(rb.x < spot[0] < lb.x)        # between them
+
+    def testNotAManAlreadyBehindTheRunner(self):
+        f, rb, ol = self._field()
+        lb = f.get('lb')
+        lb.x, lb.y = 27.0, 1.0                       # beaten: blocking him now is a clip
+        spot, man = FS.downfieldWork(ol, f)
+        self.assertIsNone(man)
+
+    def testWithNobodyHeRunsAheadOffTheLane(self):
+        f, rb, ol = self._field()
+        spot, man = FS.downfieldWork(ol, f)
+        self.assertIsNone(man)
+        self.assertGreater(spot[0], rb.x)            # in front of the ball
+        self.assertGreater(abs(spot[1] - rb.y), 0.9)  # and off his lane
+
+    def testBeforeTheHandoffHeHoldsTheLine(self):
+        f, rb, ol = self._field()
+        f.giveBall('qb')
+        self.assertIsNone(FS.downfieldWork(ol, f))
+
+
 if __name__ == '__main__':
     unittest.main()

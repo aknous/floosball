@@ -3467,6 +3467,7 @@ CONTAIN_ENABLED = False
 # run game has since grown sweeps, counters and a perimeter, and the corners were the one position
 # still told simply to chase the ball. His alley is the lane outside the widest front gap (`GAPS`),
 # at his leverage -- read off the gaps rather than restated, so it moves if they do.
+CONTAIN_LEADS_TO_INTERCEPT = True   # the edge is set where he can meet the ball, not where it was (`Contain`)
 CORNER_RUN_FITS = True
 # ⚠️ TRIED AND OFF (2026-09-30): leading the ball's drift by his reaction put the corner wider and the back cut
 # back inside him into space the pursuit had not reached -- 2,000 carries, sweep 20+ runs 6.2 -> 8.1%, all
@@ -3518,6 +3519,16 @@ class Contain(Objective):
         # still bouncing out to -9, the ball got outside his shoulder at 3.19s and the edge was gone. Only the
         # ball's drift toward HIS side counts -- a ball cutting back inside is the pursuit's problem.
         drift = getattr(mark, 'vys', 0.0) * max(0.0, getattr(a, 'reaction', 0.0)) if CONTAIN_LEADS_THE_BALL else 0.0
+        if CONTAIN_LEADS_TO_INTERCEPT:
+            # ⚠️ HE SETS THE EDGE WHERE HE CAN MEET THE BALL, NOT A STEP INSIDE WHERE IT WAS (owner, 2026-09-30, Film Room
+            # 1028: *"the corner is making a bee line to the LOS to intercept, but takes a weird angle and doesnt get
+            # anywhere close to the runner"*). His point was the ball as he last saw it plus his leverage, and a sweep
+            # going across at eight yards a second is two yards past that by the time he gets there -- so he came down
+            # inside the runner's path and the runner bounced outside him. The stalk had the same fault and the same
+            # answer: lead the man by the time it takes to meet him (`interceptWhen`). Only drift toward HIS side.
+            t = interceptWhen(a, mark, horizon=STALK_LEAD_HORIZON)
+            if t is not None:
+                drift = getattr(mark, 'vys', 0.0) * t
         y = my + max(0.0, sgn * drift) * sgn + sgn * self.leverage
         los = getattr(field, 'los', None)
         if CORNER_RUN_FITS and los is not None:
@@ -5839,6 +5850,66 @@ def unclaimedThreat(field, blocker):
         if bestD is None or threat < bestD:
             best, bestD = d, threat
     return best
+
+
+# ⚠️ A BLOCKER WITH NOTHING TO DO AT THE LINE GOES AND FINDS SOMETHING (owner, 2026-09-30: *"blockers just need to
+# find ways to be productive. get downfield and get in between defenders and the path of the runner if they cant find
+# anyone to block at the line"*). A lineman whose man was gone and who saw nobody within reach went to a spot just past
+# the line in his own lane and stood there for the rest of the play; a receiver whose corner had been blocked by
+# somebody else kept walling a man who was already walled. Once the ball is handed off, a blocker with no work takes
+# the defender who will get to the runner soonest that he can get to first -- not one already behind the runner (a
+# clip), not one a teammate has -- and gets between him and the ball (`breakDownSpot`, led by `_blockLead`). With nobody
+# like that he runs ahead of the ball, off its lane, so the next man to show is in front of him.
+DOWNFIELD_WORK = True
+DOWNFIELD_THREAT_YARDS = 15.0    # a man further from the runner than this is not yet his problem
+
+
+def _teammatesMen(field, a) -> set:
+    """Defenders a teammate already has: by the call (`assignedMen`) or by his own choice (`committed`)."""
+    real = getattr(field, 'field', field)
+    out = set(assignedMen(field, a))
+    for m in (real.side(a.side) if hasattr(real, 'side') else ()):
+        if m.slot == a.slot:
+            continue
+        job = liveObjective(m)
+        c = getattr(job, 'committed', None) if isinstance(job, (RunBlock, LeadBlock)) else None
+        if isinstance(c, str):
+            out.add(c)
+        if m.engagedWith:
+            out.add(m.engagedWith)
+    return out
+
+
+def downfieldWork(a, field, mine=None, escort=True):
+    """(where to go, whose man) for a run blocker with no work at the line, or None before the ball is handed off."""
+    c = field.get(field.ballCarrier) if field.ballCarrier else None
+    if c is None or c.slot == a.slot or c.slot == 'qb':
+        return None
+    hx, hy = carrierHeading(field, c, getattr(a, 'playCall', None))
+    taken = _teammatesMen(field, a)
+    best = None
+    for d in field.side(DEFENSE):
+        if d is c or getattr(d, 'downFor', 0.0) > 0.0 or d.engagedWith not in (None, a.slot):
+            continue
+        if d.slot in taken and d.slot != mine:
+            continue
+        if (d.x - c.x) * hx + (d.y - c.y) * hy < -RETURN_CLIP_YARDS:
+            continue                              # behind the runner: blocking him would be a clip
+        toBall = _field.distance(d.pos, c.pos)
+        if toBall > DOWNFIELD_THREAT_YARDS or _field.distance(d.pos, a.pos) > toBall + 3.0:
+            continue
+        score = toBall + 0.5 * _field.distance(d.pos, a.pos)
+        if best is None or score < best[0]:
+            best = (score, d)
+    if best is not None:
+        d = best[1]
+        return breakDownSpot(a, d, c.x, c.y, _blockLead(a, d, field)), d.slot
+    if not escort:
+        return None
+    side = 1.0 if (a.x - c.x) * -hy + (a.y - c.y) * hx >= 0.0 else -1.0
+    ahead = (a.x - c.x) * hx + (a.y - c.y) * hy
+    off = LEAD_ESCORT_SIDE + 0.5 * max(0.0, LEAD_ESCORT_AHEAD - ahead)
+    return (c.x + hx * LEAD_ESCORT_AHEAD - hy * side * off, c.y + hy * LEAD_ESCORT_AHEAD + hx * side * off), None
 
 
 BLOCK_RELEASE_PAST_YARDS = 1.0   # how far the ball must be past a blocked man to free him
@@ -8756,6 +8827,10 @@ class RunBlock(Objective):
                 # normal constraint and friction exist to resist. He is held square by the thing
                 # that makes the block work, so the set happens while nobody is touching him.
                 return self._ballSideOf(a, free, field, at)
+            work = downfieldWork(a, field, mine=self.committed) if DOWNFIELD_WORK else None
+            if work is not None:
+                spot, self.committed = work
+                return spot
             return (field.los + 0.8, self.laneY)
         dx, dy = blockSpot(a, d, at)
         # ⚠️ HE GOES OUT AND MEETS HIM (owner, 2026-09-18: *"o-line should be going out to meet the
@@ -9334,6 +9409,9 @@ LEAD_TAKE_RADIUS = 4.5           # how close a man has to be to his path before 
 # whether it was worth it.
 LEAD_HUNT_RADIUS = 8.5           # ...and how wide he looks when he has decided to go find one
 LEAD_BLOCK_OFF_WEIGHT = 1.6      # yards off the path are worth this many yards up it
+LEAD_PATH_DEPTH = 12.0           # how far up the runner's path he looks: the second level and the safeties' depth
+LEAD_ESCORT_AHEAD = 4.5          # with nobody on the path, how far in front of the ball he runs
+LEAD_ESCORT_SIDE = 1.0           # ...and how far off its lane, so he is not in the runner's way
 
 
 def carrierHeading(pic, carrier, call=None):
@@ -9462,6 +9540,9 @@ class LeadBlock(Objective):
         carrier = field.get(field.ballCarrier) if field.ballCarrier else None
         if self.stalk:
             d = field.get(self.stalk)
+            if (DOWNFIELD_WORK and d is not None and carrier is not None and carrier is not a
+                    and (d.engagedWith not in (None, a.slot) or getattr(d, 'downFor', 0.0) > 0.0)):
+                d = None                          # somebody else has walled him, or he is down: find other work
             if d is not None:
                 self.committed = self.stalk
                 if carrier is None or carrier is a:
@@ -9476,64 +9557,78 @@ class LeadBlock(Objective):
         if carrier is not None and carrier is not a:
             call = getattr(a, 'playCall', None)
             hx, hy = carrierHeading(field, carrier, call)
-            spot = (carrier.x + hx * LEAD_AHEAD_YARDS, carrier.y + hy * LEAD_AHEAD_YARDS)
-            near = None
-            bestD = (LEAD_HUNT_RADIUS if self.desire(a, field) == 'hunt'
-                     else LEAD_TAKE_RADIUS)
             # (once the runner is going upfield more than across he has turned the corner -- seen in his motion, not
-            # read from his head -- and the lead is the ordinary one again, in front of him: 1029, where the back kept
-            # leading to a corner sixteen yards wide after the runner had turned up at five)
+            # read from his head -- and the lead is the ordinary one again, in front of him: 1029)
             turned = carrier.vxs > abs(carrier.vys) and _m.hypot(carrier.vxs, carrier.vys) > 1.0
-            if (SWEEP_LEAD_TO_CORNER and call is not None and getattr(call, 'kind', None) == 'run'
-                    and getattr(call, 'concept', None) == 'sweep' and carrier.x < field.los + RUN_THROUGH_YARDS
-                    and not turned):
-                # ⚠️ ON A SWEEP HE LEADS TO THE CORNER, NOT BESIDE THE BALL: a yard past the line and outside the
-                # runner, where the force man will show -- and that man, the first unblocked one near the corner,
-                # is his. A spot "ahead" of a runner going sideways is in the runner's path.
-                sgn = 1.0 if GAPS.get(call.gap, 0.0) >= 0.0 else -1.0
-                spot = (field.los + 1.0, sgn * max(abs(carrier.y) + 2.0 * LEAD_AHEAD_YARDS,
-                                                   abs(GAPS.get(call.gap, 0.0)) + GAP_WIDTH))
-                bestD = LEAD_HUNT_RADIUS
-                sweepLead = True
-            else:
-                sweepLead = False
+            sweepLead = (SWEEP_LEAD_TO_CORNER and call is not None and getattr(call, 'kind', None) == 'run'
+                         and getattr(call, 'concept', None) == 'sweep' and carrier.x < field.los + RUN_THROUGH_YARDS
+                         and not turned)
+            sgn = 1.0 if (call is not None and GAPS.get(getattr(call, 'gap', ''), 0.0) >= 0.0) else -1.0
             # a man a teammate is assigned to (the receiver stalking his corner) is not his to hunt
             taken = assignedMen(field, a)
-            if sweepLead:
-                # ⚠️ HIS MAN IS WHOEVER IS COMING FOR THE RUNNER, NOT WHOEVER STANDS NEAR A SPOT. Chosen by
-                # nearness to the corner, the corner slid outward as the runner widened and the back ran with it to
-                # fourteen yards wide while the corner came in and made the tackle (1076). The man he takes is the
-                # one he can get to who is closest to getting to the ball -- the return block's choice -- and he
-                # leads to the corner only until somebody shows.
+            wide = LEAD_HUNT_RADIUS if self.desire(a, field) == 'hunt' else LEAD_TAKE_RADIUS
+
+            def eligible(r):
+                if r is None or r is carrier or getattr(r, 'downFor', 0.0) > 0.0:
+                    return None
+                if r.engagedWith not in (None, a.slot) or (r.slot in taken and r.slot != self.committed):
+                    return None
+                toBall = _field.distance(r.pos, carrier.pos)
+                if _field.distance(r.pos, a.pos) > toBall + 3.0:
+                    return None                   # he gets to the ball before I get to him
+                if sweepLead:
+                    # ⚠️ ON A SWEEP HIS MAN IS WHOEVER IS COMING FOR THE RUNNER (1076), on the side the play is going
+                    # -- the far side of the BALL is the backside (1029) -- and not one already behind the play.
+                    if r.x < carrier.x - SWEEP_GIVE_UP_YARDS or r.y * sgn < -GAP_WIDTH:
+                        return None
+                    if toBall > 1.5 * LEAD_HUNT_RADIUS:
+                        return None
+                    return _field.distance(r.pos, a.pos) + 0.5 * toBall
+                # ⚠️ OTHERWISE HE CLEARS THE RUNNER'S PATH, AND THE PATH GOES TO THE SECOND LEVEL (Film Room 1006: *"the
+                # HB also just kind of looks around for someone to block and never gets to the second level to engage
+                # a linebacker"*). He took only a man within a few yards of a spot 2.8 yards ahead of the ball, so the
+                # linebacker filling five yards downfield was never his, and with nobody that close he stood in the
+                # runner's lap. His man is the FIRST one on the runner's path, out to the safeties -- still on the
+                # path, not anywhere on the field, which is the 300-of-300 trap (owner, 2026-09-08).
+                ax, ay = r.x - carrier.x, r.y - carrier.y
+                along = ax * hx + ay * hy
+                off = abs(-ax * hy + ay * hx)
+                if along < -BODY_RADIUS or along > LEAD_PATH_DEPTH or off > wide:
+                    return None
+                return along + LEAD_BLOCK_OFF_WEIGHT * off
+
+            near = None
+            cur = field.get(self.committed) if self.committed else None
+            if cur is not None and eligible(cur) is not None:
+                near = cur                        # he stays on his man while his man is still the job
+            else:
                 best = None
                 for r in field.side(DEFENSE):
-                    if r.engagedWith not in (None, a.slot) or r is carrier or r.slot in taken:
-                        continue
-                    if r.x < carrier.x - SWEEP_GIVE_UP_YARDS:
-                        continue                  # behind the play: chasing, not coming at him
-                    if r.y * sgn < -GAP_WIDTH:
-                        # ⚠️ NOT THE BACKSIDE (Film Room 1029: *"the HB just kind of wanders the other direction"*).
-                        # Nearest-first took the backside linebacker three yards the wrong side of the ball, and the
-                        # back walked away from the sweep after him. The backside is the far side of the BALL, not of
-                        # the runner: measured from the runner it also threw out the safety coming downhill from inside
-                        # him, who is the man the lead exists for.
-                        continue
-                    toBall = _field.distance(r.pos, carrier.pos)
-                    if toBall > 1.5 * LEAD_HUNT_RADIUS or _field.distance(r.pos, a.pos) > toBall + 3.0:
-                        continue                  # not a threat yet, or not one he can get to first
-                    score = _field.distance(r.pos, a.pos) + 0.5 * toBall
-                    if best is None or score < best[0]:
-                        best = (score, r)
+                    sc = eligible(r)
+                    if sc is not None and (best is None or sc < best[0]):
+                        best = (sc, r)
                 near = best[1] if best is not None else None
-            for r in (() if sweepLead else field.side(DEFENSE)):
-                if r.engagedWith not in (None, a.slot) or r is carrier or r.slot in taken:
-                    continue
-                gap = _field.distance(r.pos, spot)
-                if gap < bestD:
-                    near, bestD = r, gap
+            if near is None and DOWNFIELD_WORK and not sweepLead:
+                work = downfieldWork(a, field, mine=self.committed, escort=False)
+                if work is not None and work[1] is not None:
+                    near = field.get(work[1])
             if near is None:
+                # ⚠️ NOBODY YET: HE GOES AHEAD OF THE BALL, OFF ITS LANE, AND KEEPS CLIMBING (1006, 1029). Holding a
+                # spot 2.8 yards in front of the runner put him in the runner's way, and on a sweep the corner spot
+                # slid to the sideline with nobody there. He escorts a few yards ahead, a yard off the lane -- on a
+                # sweep, upfield of it -- so the first man to show is in front of him.
                 self.committed = None
-                return spot                       # nobody on the path yet: stay in front
+                if sweepLead:
+                    px, py = (-hy, hx) if -hy >= 0.0 else (hy, -hx)          # the upfield side of the stretch
+                else:
+                    side = 1.0 if (a.x - carrier.x) * -hy + (a.y - carrier.y) * hx >= 0.0 else -1.0
+                    px, py = -hy * side, hx * side
+                # ⚠️ AND A LEAD WHO IS BEING CAUGHT GETS OUT OF THE LANE (1029: the runner ran him down and the two
+                # overlapped for half a second). The closer the runner is behind him, the further off the lane he goes.
+                ahead = (a.x - carrier.x) * hx + (a.y - carrier.y) * hy
+                sideOff = LEAD_ESCORT_SIDE + 0.5 * max(0.0, LEAD_ESCORT_AHEAD - ahead)
+                return (carrier.x + hx * LEAD_ESCORT_AHEAD + px * sideOff,
+                        carrier.y + hy * LEAD_ESCORT_AHEAD + py * sideOff)
             self.committed = near.slot
             d = near
         else:
