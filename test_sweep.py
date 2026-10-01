@@ -69,8 +69,11 @@ class HeStretchesThenTurnsUp(unittest.TestCase):
             f = _field()
             rb, cb = f.get('rb'), f.get('cb2')
             if not sealed:
-                cb.objective = FS.PursueBall()      # nobody accounts for him
-                f.get('wr2').objective = FS.LeadBlock()
+                # nobody accounts for him: he keeps his contain and the receiver is out of the play. (Making him
+                # PURSUE instead -- the old fixture -- sends him crashing inside at the ball, which hands the runner
+                # the edge rather than taking it away; and a receiver merely re-jobbed as a lead blocker goes and
+                # finds the same corner, so that was never unsealed either.)
+                f.get('wr2').downFor = 99.0
             for _ in range(4):
                 f.advance()
             return abs(rb.y)
@@ -105,10 +108,18 @@ class HeStretchesThenTurnsUp(unittest.TestCase):
         self.assertIn(rb.objective.intent(rb, f), ('press', 'cut', 'free'))
 
 
+def _outside(f):
+    """The back already outside the end of his line, a yard behind it and standing still: the defender rules alone."""
+    rb = f.get('rb')
+    rb.x, rb.y = f.los - 1.0, 10.0
+    rb.vxs = rb.vys = rb.currentSpeed = 0.0
+    return rb
+
+
 class TheEdgeReadIsPerception(unittest.TestCase):
     def testABlockedManCannotSetAnEdge(self):
         f = _field()
-        rb = f.get('rb')
+        rb = _outside(f)
         for d in f.side(FS.DEFENSE):
             d.y = rb.y + 8.0
             d.x = rb.x + 1.0
@@ -120,10 +131,55 @@ class TheEdgeReadIsPerception(unittest.TestCase):
 
     def testAManBehindThePlayIsNotContaining(self):
         f = _field()
-        rb = f.get('rb')
+        rb = _outside(f)
         for d in f.side(FS.DEFENSE):
             d.x, d.y = rb.x - 20.0, rb.y + 8.0
         self.assertGreater(FS.edgeIsWon(f, rb, 1.0), 0.0)
+
+
+class TheCornerIsWhereTheLineEnds(unittest.TestCase):
+    """2026-09-30, Film Room 1007/1028/1076/1410: the edge, the path and the turn."""
+
+    def _clear(self, f, rb):
+        for d in f.side(FS.DEFENSE):
+            d.x, d.y = rb.x - 20.0, -20.0           # nobody on the defense in the play
+
+    def testInsideHisOwnLineTheEdgeIsNotHis(self):
+        f = _field()
+        rb = f.get('rb')
+        rb.y, rb.vxs, rb.vys = 1.0, 0.0, 0.0        # inside his tackle
+        self._clear(f, rb)
+        self.assertLess(FS.edgeIsWon(f, rb, 1.0), 0.0)
+
+    def testAManDeeperThanHisTurnIsNotSettingTheEdge(self):
+        f = _field()
+        rb = _outside(f)
+        rb.currentSpeed = 6.0
+        self._clear(f, rb)
+        cb = f.get('cb2')
+        cb.x, cb.y = rb.x + 1.0, rb.y + 6.0          # at the corner: setting it
+        self.assertLess(FS.edgeIsWon(f, rb, 1.0), 0.0)
+        cb.x = rb.x + 15.0                           # fifteen yards downfield: the alley, not the corner
+        self.assertGreater(FS.edgeIsWon(f, rb, 1.0), 0.0)
+
+    def testHeStartsTheTurnBeforeTheCorner(self):
+        f = _field()
+        rb = f.get('rb')
+        self._clear(f, rb)
+        end = max(m.y for m in f.actors.values() if m.slot in FS._FRONT_BODIES and abs(m.x - f.los) < 3.0)
+        rb.x, rb.y = f.los - 2.0, end - 0.2          # just inside the end of the line
+        rb.vxs, rb.vys = 0.0, 0.0
+        self.assertLess(FS.edgeIsWon(f, rb, 1.0), 0.0)
+        rb.vys = 8.0                                 # going hard across: his turn carries him outside
+        self.assertGreater(FS.edgeIsWon(f, rb, 1.0), 0.0)
+
+    def testTurnedUpHisLaneIsWhereHeTurns(self):
+        f = _field()
+        rb = f.get('rb')
+        for _ in range(8):
+            f.advance()
+        if rb.objective.turnedUp and rb.objective.laneY is not None:
+            self.assertGreater(abs(rb.objective.laneY), abs(FS.GAPS[rb.objective.gap]) - 1e-6)
 
 
 if __name__ == '__main__':

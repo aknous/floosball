@@ -902,7 +902,7 @@ def _afterFumble(field, rng, los, atLine, moves, gap, recorder, observer, remain
         return finish(max(x, _fs.OWN_GOAL), True, td=x <= _fs.OWN_GOAL)
     if same:
         field.giveBall(slot)
-        field.assignCarryObjectives(slot)
+        field.assignCarryObjectives(slot, returning=True)
     else:
         field.changePossession(slot)
     a = field.get(slot)

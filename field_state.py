@@ -4931,6 +4931,26 @@ def leadSeconds(a, field) -> float:
     return max(float(getattr(a, 'reaction', 0.0)), REACTION_FAST)
 
 
+# ⚠️ A BLOCKER IN SPACE HAS TO MEET HIS MAN WHERE HE IS GOING, NOT WHERE HE WILL BE IN A BEAT (2026-09-30, Film Room
+# 1076). The stalk led its man by a reaction time, so a corner fitting downhill at five yards a second slipped under a
+# receiver aiming a fifth of a second ahead of him: they passed 1.2 yards apart and no block formed, and the corner
+# made the tackle. The pursuit solver already answers "where can I meet a moving man" (`interceptWhen`); a blocker
+# getting in front of a defender is that question, so he leads him by it.
+STALK_LEADS_TO_INTERCEPT = True
+STALK_LEAD_HORIZON = 2.0         # seconds ahead a blocker will plan to meet his man
+
+
+def _blockLead(a, d, field) -> float:
+    """How far ahead a blocker leads his man before contact (`breakDownSpot`)."""
+    if a.engagedWith == d.slot:
+        return 0.0
+    if STALK_LEADS_TO_INTERCEPT:
+        t = interceptWhen(a, d, horizon=STALK_LEAD_HORIZON)
+        if t is not None:
+            return t
+    return leadSeconds(a, field)
+
+
 ROUTE_BACK_YARDS = 4.0           # how far a comeback works back toward the passer
 ROUTE_BACK_DEPTH_SHARE = 0.35    # ...scaled by the route's own depth, so a hitch returns less
 ROUTE_BREAK_SECONDS = 0.75       # how long the cut itself reads as a break, before he is running the route
@@ -9440,22 +9460,53 @@ class LeadBlock(Objective):
                 if carrier is None or carrier is a:
                     return (d.x, d.y)
                 if BLOCK_BREAKDOWN:
-                    lead = 0.0 if a.engagedWith == d.slot else leadSeconds(a, field)
-                    return breakDownSpot(a, d, carrier.x, carrier.y, lead)
+                    return breakDownSpot(a, d, carrier.x, carrier.y, _blockLead(a, d, field))
                 # get between him and the ball, which is what walling a corner off IS
                 vx, vy = carrier.x - d.x, carrier.y - d.y
                 n = _m.hypot(vx, vy)
                 step = BODY_RADIUS * 1.3
                 return (d.x + vx / n * step, d.y + vy / n * step) if n > 1e-6 else (d.x, d.y)
         if carrier is not None and carrier is not a:
-            hx, hy = carrierHeading(field, carrier, getattr(a, 'playCall', None))
+            call = getattr(a, 'playCall', None)
+            hx, hy = carrierHeading(field, carrier, call)
             spot = (carrier.x + hx * LEAD_AHEAD_YARDS, carrier.y + hy * LEAD_AHEAD_YARDS)
             near = None
             bestD = (LEAD_HUNT_RADIUS if self.desire(a, field) == 'hunt'
                      else LEAD_TAKE_RADIUS)
+            if (SWEEP_LEAD_TO_CORNER and call is not None and getattr(call, 'kind', None) == 'run'
+                    and getattr(call, 'concept', None) == 'sweep' and carrier.x < field.los + RUN_THROUGH_YARDS):
+                # ⚠️ ON A SWEEP HE LEADS TO THE CORNER, NOT BESIDE THE BALL: a yard past the line and outside the
+                # runner, where the force man will show -- and that man, the first unblocked one near the corner,
+                # is his. A spot "ahead" of a runner going sideways is in the runner's path.
+                sgn = 1.0 if GAPS.get(call.gap, 0.0) >= 0.0 else -1.0
+                spot = (field.los + 1.0, sgn * max(abs(carrier.y) + 2.0 * LEAD_AHEAD_YARDS,
+                                                   abs(GAPS.get(call.gap, 0.0)) + GAP_WIDTH))
+                bestD = LEAD_HUNT_RADIUS
+                sweepLead = True
+            else:
+                sweepLead = False
             # a man a teammate is assigned to (the receiver stalking his corner) is not his to hunt
             taken = assignedMen(field, a)
-            for r in field.side(DEFENSE):
+            if sweepLead:
+                # ⚠️ HIS MAN IS WHOEVER IS COMING FOR THE RUNNER, NOT WHOEVER STANDS NEAR A SPOT. Chosen by
+                # nearness to the corner, the corner slid outward as the runner widened and the back ran with it to
+                # fourteen yards wide while the corner came in and made the tackle (1076). The man he takes is the
+                # one he can get to who is closest to getting to the ball -- the return block's choice -- and he
+                # leads to the corner only until somebody shows.
+                best = None
+                for r in field.side(DEFENSE):
+                    if r.engagedWith not in (None, a.slot) or r is carrier or r.slot in taken:
+                        continue
+                    if r.x < carrier.x - SWEEP_GIVE_UP_YARDS:
+                        continue                  # behind the play: chasing, not coming at him
+                    toBall = _field.distance(r.pos, carrier.pos)
+                    if toBall > 1.5 * LEAD_HUNT_RADIUS or _field.distance(r.pos, a.pos) > toBall + 3.0:
+                        continue                  # not a threat yet, or not one he can get to first
+                    score = _field.distance(r.pos, a.pos) + 0.5 * toBall
+                    if best is None or score < best[0]:
+                        best = (score, r)
+                near = best[1] if best is not None else None
+            for r in (() if sweepLead else field.side(DEFENSE)):
                 if r.engagedWith not in (None, a.slot) or r is carrier or r.slot in taken:
                     continue
                 gap = _field.distance(r.pos, spot)
@@ -9489,8 +9540,7 @@ class LeadBlock(Objective):
         # BETWEEN him and the ball, not a point behind him.
         carrier = field.get(field.ballCarrier) if field.ballCarrier else None
         if carrier is not None and carrier is not a and BLOCK_AS_IMPEDIMENT and BLOCK_BREAKDOWN:
-            lead = 0.0 if a.engagedWith == d.slot else leadSeconds(a, field)
-            return breakDownSpot(a, d, carrier.x, carrier.y, lead)
+            return breakDownSpot(a, d, carrier.x, carrier.y, _blockLead(a, d, field))
         if carrier is not None and carrier is not a and BLOCK_AS_IMPEDIMENT:
             vx, vy = carrier.x - dx, carrier.y - dy
             n = _m.hypot(vx, vy)
@@ -9499,6 +9549,64 @@ class LeadBlock(Objective):
                 return (dx + vx / n * step, dy + vy / n * step)
         away = 1.0 if dy >= self.gapY else -1.0
         return (dx + 0.5, dy + away * GAP_WIDTH)
+
+
+# ⚠️ ON A RETURN EVERYBODY ELSE TURNS AND BLOCKS (owner, 2026-09-30, Film Room 1049: *"everyone just rushes at the
+# person with the ball... everyone else on defense needs to turn upfield and try to block"*). After a turnover the
+# returner's teammates were handed `LeadBlock`, a run play's lead blocker, whose answer to an empty path is to run a
+# few yards in front of the ball -- so all ten converged on the man with it. A return block is a stalk on a man of
+# his own choosing: somebody coming for the returner whom he can get to before that man gets there, not already
+# taken by a teammate, and not behind the returner (blocking a man from behind is a clip). He sets up between that
+# man and the ball (`breakDownSpot`, as a receiver's stalk does). With nobody left to take he runs upfield on his own
+# side of the ball, as the convoy.
+RETURN_THREAT_YARDS = 25.0       # a man this far from the returner is not yet a threat worth leaving the convoy for
+RETURN_CLIP_YARDS = 1.0          # ...and one this far behind the returner can only be blocked from behind
+RETURN_ESCORT_AHEAD = 6.0        # the convoy runs this far in front of the ball
+RETURN_ESCORT_WIDE = 3.0         # ...and this far to his own side of it
+
+
+@dataclass
+class ReturnBlock(LeadBlock):
+    """Pick a man coming for the returner and get between him and the ball; otherwise lead the return."""
+    looksLike: str = 'LeadBlock'
+
+    def intent(self, a, field) -> str:
+        return 'seal' if a.engagedWith else ('block' if self.stalk else 'escort')
+
+    def desire(self, a, pic) -> str:
+        return 'path'
+
+    def _eligible(self, a, field, c, hx, hy, p, taken) -> bool:
+        if p is None or p is c or getattr(p, 'downFor', 0.0) > 0.0:
+            return False
+        if p.engagedWith not in (None, a.slot) or (p.slot in taken and p.slot != self.stalk):
+            return False
+        if (p.x - c.x) * hx + (p.y - c.y) * hy < -RETURN_CLIP_YARDS:
+            return False                          # behind the returner: past him already
+        toBall = _m.hypot(p.x - c.x, p.y - c.y)
+        return toBall <= RETURN_THREAT_YARDS and _m.hypot(p.x - a.x, p.y - a.y) <= toBall + 3.0
+
+    def target(self, a, field, at):
+        c = field.get(field.ballCarrier) if field.ballCarrier else None
+        if c is None or c is a:
+            return super().target(a, field, at)
+        hx, hy = carrierHeading(field, c, None)
+        taken = assignedMen(field, a)
+        cur = field.get(self.stalk) if self.stalk else None
+        if not self._eligible(a, field, c, hx, hy, cur, taken):
+            best, bestScore = None, None
+            for p in field.side(DEFENSE):
+                if not self._eligible(a, field, c, hx, hy, p, taken):
+                    continue
+                score = _m.hypot(p.x - a.x, p.y - a.y) + 0.5 * _m.hypot(p.x - c.x, p.y - c.y)
+                if bestScore is None or score < bestScore:
+                    best, bestScore = p, score
+            self.stalk = best.slot if best is not None else None
+        if self.stalk:
+            return super().target(a, field, at)
+        side = 1.0 if (a.x - c.x) * -hy + (a.y - c.y) * hx >= 0.0 else -1.0
+        return (c.x + hx * RETURN_ESCORT_AHEAD - hy * side * RETURN_ESCORT_WIDE,
+                c.y + hy * RETURN_ESCORT_AHEAD + hx * side * RETURN_ESCORT_WIDE)
 
 
 # ⚠️ A SWEEP IS A DIFFERENT PLAY, NOT AN EMERGENT BOUNCE (owner, 2026-09-06, and this file
@@ -9519,14 +9627,64 @@ SWEEP_AIM_DEPTH = -1.0           # ...and how deep, relative to the line: he los
 SWEEP_GIVE_UP_YARDS = 2.5        # beaten this far to the outside and he cuts it back up
 
 
+# ⚠️ THREE SWEEP FIXES (owner, 2026-09-30, Film Room 1007/1018/1028/1038/1076/1146/1410: *"the HB gets lost and gets in
+# the way of the runner and doesnt block anyone... the runner sometimes runs into their own blockers... when the
+# runner gets to the edge, they seem to hesitate and take a long time to actually turn upfield when theres clear room
+# in front of them"*). Traced on 1076:
+#   * the lead back aimed 2.8 yards ahead of the runner along his heading -- and while the runner stretches sideways
+#     behind the line that spot is BESIDE him at his own depth, so the back stepped across his path (the runner fell to
+#     1.1 yd/s) and, with nobody near a spot behind the line, never took anyone;
+#   * the edge read counted every unblocked man wider than the runner however deep he was, so a corner fifteen yards
+#     downfield kept him stretching along the line of scrimmage to ten yards wide;
+#   * and once he turned up his lane was still the called gap, five yards inside him, so he steered diagonally back at
+#     his own line until he was through it.
+SWEEP_LEAD_TO_CORNER = True      # the lead back leads to the corner and takes the man who shows there (`LeadBlock`)
+SWEEP_EDGE_AT_THE_CORNER = True  # only a man near enough the line to squeeze the turn sets the edge (`edgeIsWon`)
+SWEEP_TURN_KEEPS_LANE = True     # turned up, his lane is where he turned (`CarryTheBall`)
+SWEEP_GOES_WITH_THE_BALL = True  # a sweep back who has the ball does not finish the walk to the mesh landmark
+SWEEP_PATH_CLEARS_THE_LINE = True  # the stretch runs behind his own blocks, not along their backs
+# the bodies that make up the line of scrimmage: both lines and the two ends (`onTheLine` is stamped on the defense only)
+_FRONT_BODIES = frozenset(('ol1', 'ol2', 'ol3', 'ol4', 'ol5', 'dl1', 'dl2', 'dl3', 'dl4', 'dl5', 'te', 'de'))
+
+
+def turnDrift(a, sgn) -> float:
+    """How far his momentum across the field carries him outward while he turns upfield."""
+    lateral = max(0.0, a.vys * sgn)
+    return lateral * lateral / (2.0 * max(1e-6, gripOf(a.agility)))
+
+
 def edgeIsWon(field, a, sgn) -> float:
-    """How much of the corner he has: >0 he is outside everyone, <0 somebody is outside him."""
+    """How much of the corner he has: >0 he is outside everyone, <0 somebody is outside him.
+
+    ⚠️ A MAN DEEPER THAN HIS TURN IS NOT SETTING THE EDGE. Turning upfield from a sideways run takes him about one
+    turning radius -- his speed squared over what his planted foot can redirect him by (`gripOf`) -- so a defender
+    further downfield than that is not squeezing the corner, he is in the alley, and the runner meets him in the open
+    field after the turn like anybody else."""
     worst = 99.0
+    deep = None
+    if SWEEP_EDGE_AT_THE_CORNER:
+        deep = max(2.0 * BODY_RADIUS, a.currentSpeed ** 2 / max(1e-6, gripOf(a.agility)))
+        # ⚠️ AND THE CORNER IS OUTSIDE THE END OF THE LINE. Counting only the men near enough to squeeze him, a runner
+        # whose whole front was engaged read the edge as his at two yards wide -- inside his own tackle -- and turned up
+        # into the line's blocks. The corner is outside the last bodies that aligned in the front, on his side.
+        everyone = field.everyone() if hasattr(field, 'everyone') else list(getattr(field, 'actors', {}).values())
+        end = max(((m.y * sgn) for m in everyone if m.slot in _FRONT_BODIES
+                   and abs(m.y) < SWEEP_AIM_WIDTH - 1.0 and abs(m.x - field.los) < 3.0 and m.slot != a.slot),
+                  default=0.0)
+        # ⚠️ HE STARTS THE TURN BEFORE THE CORNER, by as far as his momentum across the field will carry him while he
+        # turns (Film Room 1410: turning only once he was outside, he swung three yards wider and fell from 7.5 to 2.0
+        # yd/s before he was going upfield). That is his sideways speed squared over twice what his planted foot can
+        # take off it (`gripOf`).
+        drift = turnDrift(a, sgn)
+        if a.y * sgn + drift < end + BODY_RADIUS:
+            return a.y * sgn + drift - end - BODY_RADIUS
     for d in field.side(DEFENSE):
         if d.engagedWith is not None:
             continue                          # a blocked man cannot set an edge
         if d.x < a.x - SWEEP_GIVE_UP_YARDS:
             continue                          # behind the play; he is chasing, not containing
+        if deep is not None and d.x - a.x > deep:
+            continue                          # downfield of the turn: the alley, not the corner
         worst = min(worst, (a.y - d.y) * sgn)
     return worst
 
@@ -9634,7 +9792,9 @@ class CarryTheBall(Objective):
         """
         # ⚠️ AND BEHIND A LEAD BLOCKER HE ARRIVES, he does not run through: pacing a step off the
         # blocker's heels is the point, and running through that spot is running up his back.
-        return field.clock < self.meshAt(field) or (self.following and FOLLOW_PACES) or self.easing
+        withBall = SWEEP_GOES_WITH_THE_BALL and self.concept == 'sweep' and field.ballCarrier == a.slot
+        return ((field.clock < self.meshAt(field) and not withBall) or (self.following and FOLLOW_PACES)
+                or self.easing)
 
     def _homeFree(self, a, pic) -> bool:
         """Does he believe he has broken free of the whole defense: past the front, nobody he can see level
@@ -9740,7 +9900,12 @@ class CarryTheBall(Objective):
         # so the run at the hole is an ACCELERATION from the mesh: about three yards in the
         # next tick, which puts him AT the front instead of past it, where the men blocking
         # for him are the ones deciding whether he gets through.
-        if field.clock < self.meshAt(field):
+        # ⚠️ ON A SWEEP, ONCE HE HAS IT HE GOES (owner, 2026-09-30, Film Room 1007: *"the runner pauses weirdly after
+        # getting the ball"*). From the gun the exchange came at 0.31 s and he kept running to the mesh landmark until
+        # its 0.75 s -- a spot less than a yard in front of his quarterback, so he ran into him and was held there. On
+        # an inside run the step to the mesh is what times him to the line; a sweep has no line to time, only width.
+        withBall = SWEEP_GOES_WITH_THE_BALL and self.concept == 'sweep' and field.ballCarrier == a.slot
+        if field.clock < self.meshAt(field) and not withBall:
             if self._drawSet(a, field):
                 return (a.x, a.y)
             return self.meshPoint(a, field)
@@ -9769,8 +9934,31 @@ class CarryTheBall(Objective):
             # edge, or until there is no more room to run to.
             if edge > 0.0 or abs(a.y) >= SWEEP_AIM_WIDTH - 1.0:
                 self.turnedUp = True          # won the corner, or ran out of field
+                if SWEEP_TURN_KEEPS_LANE:
+                    # the edge read WAS the read: his lane is where he turns to -- where his momentum takes him while
+                    # he turns -- not the gap five yards inside him
+                    self.laneY, self.committed = a.y + sgn * turnDrift(a, sgn), True
             else:
-                return (field.los + SWEEP_AIM_DEPTH, sgn * SWEEP_AIM_WIDTH)
+                aimX = field.los + SWEEP_AIM_DEPTH
+                if SWEEP_PATH_CLEARS_THE_LINE:
+                    # ⚠️ HIS PATH GOES BEHIND HIS BLOCKS, NOT THROUGH THEM (Film Room 1028/1410: *"the runner sometimes
+                    # runs into their own blockers"*). A yard behind the ball was the stretch's depth when the line set
+                    # on the ball; set 1.2 off it, and pushed back further once engaged, the blocks sit right on that
+                    # path -- traced on 1028, he ran into his tackle's block at 6.7 yd/s and stopped. He keeps a body's
+                    # width behind the deepest man still between him and the corner, and rounds it once he is outside.
+                    everyone = field.everyone() if hasattr(field, 'everyone') else list(field.actors.values())
+                    reach = a.y + sgn * turnDrift(a, sgn)
+                    inWay = [m for m in everyone if m.slot in _FRONT_BODIES and m.slot != a.slot
+                             and (m.y - reach) * sgn > -BODY_RADIUS and abs(m.y) < SWEEP_AIM_WIDTH - 1.0
+                             and abs(m.x - field.los) < 3.0]
+                    if inWay:
+                        # ⚠️ AND THE WAYPOINT IS THE END OF THE LINE, NOT THE FAR LANDMARK: "a body behind them" means
+                        # nothing aimed at a point thirteen yards away, which he runs at nearly flat at his own depth.
+                        # ⚠️ AND HE DOES NOT CLIMB TOWARD THE LINE BEFORE HE IS OUTSIDE IT: already deeper than the
+                        # waypoint, he climbed to it and his momentum ran him into the tackle as he turned (1028).
+                        aimX = min(aimX, a.x, min(m.x for m in inWay) - 3.0 * BODY_RADIUS)
+                        return (aimX, sgn * (max(m.y * sgn for m in inWay) + 3.0 * BODY_RADIUS))
+                return (aimX, sgn * SWEEP_AIM_WIDTH)
         if not self.committed and field.clock >= self.meshSeconds + GAP_READ_SECONDS:
             # ⚠️ HIS OWN PATIENCE WITH THE CALL. Following the play is discipline; knowing
             # when it is dead is instinct, and instinct is already in the counting because the
@@ -12106,7 +12294,7 @@ class FieldState:
         c = self.actors.get(carrier)
         self.los = (c.x if c is not None else 2.0 * mid - self.los) - RUN_THROUGH_YARDS
         self.giveBall(carrier)
-        self.assignCarryObjectives(carrier)
+        self.assignCarryObjectives(carrier, returning=True)
         return self
 
     def realX(self, x: float) -> float:
@@ -12116,7 +12304,7 @@ class FieldState:
     def realY(self, y: float) -> float:
         return -y if getattr(self, 'flipped', False) else y
 
-    def assignCarryObjectives(self, carrier, gap=None, plaster=False):
+    def assignCarryObjectives(self, carrier, gap=None, plaster=False, returning=False):
         """Whoever has the ball runs with it, and everybody else reacts to that.
 
         ⚠️ THERE IS NO "RUN MODEL" AND NO "PASS MODEL" (owner, 2026-09-06): *"the receiver
@@ -12171,7 +12359,7 @@ class FieldState:
                     # ⚠️ A SCREEN'S WALL KEEPS ITS JOB, AND ITS MAN, THROUGH THE CATCH (2026-09-28):
                     # re-aimed here as a fresh lead blocker it forgot whom it was blocking and ran
                     # back to the ball (`ScreenBlock.target` knows what to do once it is caught)
-                    a.objective = LeadBlock(gapY=a.y)
+                    a.objective = ReturnBlock(gapY=a.y) if returning else LeadBlock(gapY=a.y)
             else:
                 after = LastLine(onRead=True) if slot in DEEP_HELP else PursueBall()
                 job = liveObjective(a)
