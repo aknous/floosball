@@ -9353,7 +9353,14 @@ def carrierHeading(pic, carrier, call=None):
     aim = (carrier.x + 10.0, carrier.y)
     if call is not None and getattr(call, 'kind', None) == 'run':
         gapY = GAPS.get(call.gap, 0.0)
-        if call.concept == 'sweep' and abs(carrier.y) < SWEEP_AIM_WIDTH - 1.0:
+        # ⚠️ THE CALL SAYS WHERE A SWEEP IS GOING UNTIL HE CAN SEE IT HAS TURNED (Film Room 1029). Read off the call to
+        # the landmark fifteen yards wide, the lead kept running for the sideline after the runner had turned upfield
+        # at eight; once the runner is going upfield more than across -- or is through the line -- his motion says it.
+        turned = SWEEP_LEAD_TO_CORNER and ((carrier.vxs > abs(carrier.vys) and _m.hypot(carrier.vxs, carrier.vys) > 1.0)
+                                           or carrier.x >= pic.los + RUN_THROUGH_YARDS)
+        if turned and call.concept == 'sweep':
+            aim = (carrier.x + carrier.vxs, carrier.y + carrier.vys)
+        elif call.concept == 'sweep' and abs(carrier.y) < SWEEP_AIM_WIDTH - 1.0:
             sgn = 1.0 if gapY >= 0.0 else -1.0
             aim = (pic.los + SWEEP_AIM_DEPTH, sgn * SWEEP_AIM_WIDTH)
         else:
@@ -9473,8 +9480,13 @@ class LeadBlock(Objective):
             near = None
             bestD = (LEAD_HUNT_RADIUS if self.desire(a, field) == 'hunt'
                      else LEAD_TAKE_RADIUS)
+            # (once the runner is going upfield more than across he has turned the corner -- seen in his motion, not
+            # read from his head -- and the lead is the ordinary one again, in front of him: 1029, where the back kept
+            # leading to a corner sixteen yards wide after the runner had turned up at five)
+            turned = carrier.vxs > abs(carrier.vys) and _m.hypot(carrier.vxs, carrier.vys) > 1.0
             if (SWEEP_LEAD_TO_CORNER and call is not None and getattr(call, 'kind', None) == 'run'
-                    and getattr(call, 'concept', None) == 'sweep' and carrier.x < field.los + RUN_THROUGH_YARDS):
+                    and getattr(call, 'concept', None) == 'sweep' and carrier.x < field.los + RUN_THROUGH_YARDS
+                    and not turned):
                 # ⚠️ ON A SWEEP HE LEADS TO THE CORNER, NOT BESIDE THE BALL: a yard past the line and outside the
                 # runner, where the force man will show -- and that man, the first unblocked one near the corner,
                 # is his. A spot "ahead" of a runner going sideways is in the runner's path.
@@ -9499,6 +9511,13 @@ class LeadBlock(Objective):
                         continue
                     if r.x < carrier.x - SWEEP_GIVE_UP_YARDS:
                         continue                  # behind the play: chasing, not coming at him
+                    if r.y * sgn < -GAP_WIDTH:
+                        # ⚠️ NOT THE BACKSIDE (Film Room 1029: *"the HB just kind of wanders the other direction"*).
+                        # Nearest-first took the backside linebacker three yards the wrong side of the ball, and the
+                        # back walked away from the sweep after him. The backside is the far side of the BALL, not of
+                        # the runner: measured from the runner it also threw out the safety coming downhill from inside
+                        # him, who is the man the lead exists for.
+                        continue
                     toBall = _field.distance(r.pos, carrier.pos)
                     if toBall > 1.5 * LEAD_HUNT_RADIUS or _field.distance(r.pos, a.pos) > toBall + 3.0:
                         continue                  # not a threat yet, or not one he can get to first
@@ -9643,6 +9662,12 @@ SWEEP_EDGE_AT_THE_CORNER = True  # only a man near enough the line to squeeze th
 SWEEP_TURN_KEEPS_LANE = True     # turned up, his lane is where he turned (`CarryTheBall`)
 SWEEP_GOES_WITH_THE_BALL = True  # a sweep back who has the ball does not finish the walk to the mesh landmark
 SWEEP_PATH_CLEARS_THE_LINE = True  # the stretch runs behind his own blocks, not along their backs
+# ⚠️ A BLOCK IS ONE SOLID THING (owner, 2026-09-30, Film Room 1410: *"the runner runs between a blocker and the
+# defender being blocked"*). Each man was a body and the space between them was air, so with the pair 1.7 yards apart
+# centre to centre a runner fit through the gap their arms were filling -- 17% of 400 carries went between a blocker and
+# his man at least once. The stretch between two engaged men is a wall: anybody else stops going INTO it and keeps
+# whatever part of his run goes along it, the same slip `resolveBodies` gives a body.
+BLOCKS_ARE_WALLS = True
 # the bodies that make up the line of scrimmage: both lines and the two ends (`onTheLine` is stamped on the defense only)
 _FRONT_BODIES = frozenset(('ol1', 'ol2', 'ol3', 'ol4', 'ol5', 'dl1', 'dl2', 'dl3', 'dl4', 'dl5', 'te', 'de'))
 
@@ -13017,6 +13042,8 @@ class FieldState:
                     resolveContact(m, other)
         if BODY_COLLISIONS and CONTACT_PAIRS == 'engaged':
             self._resolveBodies(bodies, carrier)
+            if BLOCKS_ARE_WALLS:
+                self._resolveBlockWalls(bodies)
 
     def _steerAround(self, a, goal):
         """Aim him round the body in front of him instead of into it.
@@ -13170,6 +13197,49 @@ class FieldState:
             if a.side == OFFENSE and screenReleased(a, clock) and isJob(b, 'RushPasser'):
                 return True
         return False
+
+    def _resolveBlockWalls(self, bodies):
+        """Nobody goes between a blocker and the man he has hold of (`BLOCKS_ARE_WALLS`)."""
+        pairs = []
+        for m in bodies:
+            d = self.actors.get(m.engagedWith) if m.side == OFFENSE and m.engagedWith else None
+            if d is not None and d.downFor <= 0.0 and m.downFor <= 0.0:
+                pairs.append((m, d))
+        if not pairs:
+            return
+        touch = 2.0 * BODY_RADIUS
+        for p in bodies:
+            if p.downFor > 0.0:
+                continue
+            end, _vx, _vy = unopposedStep(p)
+            for a, b in pairs:
+                if p is a or p is b or p.wrapping in (a.slot, b.slot):
+                    continue
+                sx, sy = b.x - a.x, b.y - a.y
+                sl = _m.hypot(sx, sy)
+                if sl < 1e-6:
+                    continue
+                ux, uy = sx / sl, sy / sl
+                # where along the block his step ends, and how far off it: only the stretch BETWEEN the two men --
+                # the men themselves are bodies, which `_resolveBodies` already keeps him out of
+                t = (end[0] - a.x) * ux + (end[1] - a.y) * uy
+                if t <= 0.0 or t >= sl:
+                    continue
+                nx, ny = -uy, ux
+                side0 = (p.x - a.x) * nx + (p.y - a.y) * ny
+                side1 = (end[0] - a.x) * nx + (end[1] - a.y) * ny
+                if abs(side1) >= touch and side0 * side1 > 0.0:
+                    continue                      # stays clear of it
+                if side0 < 0.0:
+                    nx, ny = -nx, -ny             # the normal points back to the side he is on
+                vn = p.vxs * nx + p.vys * ny
+                if vn < 0.0:
+                    p.vxs -= vn * nx
+                    p.vys -= vn * ny
+                    p.currentSpeed = _m.hypot(p.vxs, p.vys)
+                fn = p.forceX * nx + p.forceY * ny
+                if fn < 0.0:
+                    p.applyForce(-fn * nx, -fn * ny)
 
     def _resolveBodies(self, bodies, carrier):
         """Every pair not already in a block gets a body (`resolveBodies`).

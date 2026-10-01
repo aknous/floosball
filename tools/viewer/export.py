@@ -133,6 +133,9 @@ class Tape:
         self.field = field
         self.slots = sorted(field.actors)
         self.los = field.los
+        # ⚠️ READ AT THE SNAP, LIKE THE LINE: a turnover turns the field round and flips the hash's sign
+        # (`changePossession`), and read at the end the page drew both sidelines mirrored (Film Room 1479)
+        self.hashY = float(getattr(field, 'hashY', 0.0) or 0.0)
         self.info = {s: _profile(a) for s, a in field.actors.items()}
         call = next((a.playCall for a in field.actors.values()
                      if a.side == FS.DEFENSE and getattr(a, 'playCall', None) is not None), None)
@@ -274,7 +277,7 @@ class Tape:
         prot = getattr(self.field, '_protectionCall', None)
         return dict(meta, slots=self.slots, los=round(self.los * 10), info=self.info,
                     defenseCall=self.defenseCall, protection=dict(prot) if prot else None,
-                    hash=round(float(getattr(self.field, 'hashY', 0.0) or 0.0), 2),
+                    hash=round(self.hashY, 2),
                     clock=self.clock, frames=self.frames, ball=self.ball,
                     events=self.events,
                     perception={str(k): v for k, v in self.perception.items()})
