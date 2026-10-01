@@ -24,6 +24,14 @@ def report(name, results):
     pr = [r['pressure'] for r in results if r.get('pressure')]
     print('  pressured (a rusher within 2 yds): %s, at %s' % (pct(len(pr), n), q([p['t'] for p in pr])))
     if pr:
+        # what a pressured quarterback ends up doing, and how long he lasts after the first man gets within two yards
+        pe = [r for r in results if r.get('pressure')]
+        ec = collections.Counter(r['end'] for r in pe)
+        print('    pressured, ended: ' + '  '.join('%s %s' % (k, pct(v, len(pe))) for k, v in ec.most_common())
+              + '   | seconds from pressure to the end ' + q([r['secs'] - r['pressure']['t'] for r in pe], (25, 50, 75)))
+        up = [r for r in results if not r.get('pressure')]
+        uc = collections.Counter(r['end'] for r in up)
+        print('    not pressured, ended: ' + '  '.join('%s %s' % (k, pct(v, len(up))) for k, v in uc.most_common()))
         for key, lab in (('edge', 'lined up on the edge'), ('blocked', 'was blocked by somebody')):
             print('    pressuring man %-26s %s' % (lab, pct(sum(1 for p in pr if p[key]), len(pr))))
         fr = collections.Counter(p['from'] for p in pr)

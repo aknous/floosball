@@ -60,10 +60,10 @@ def step(self, *a, **k):
     return r
 
 
-def assign(self, carrier, gap=None, plaster=False):
+def assign(self, carrier, gap=None, plaster=False, **kw):
     if carrier == 'qb' and plaster and not rec.get('ended'):
         rec['ended'] = 'scramble'
-    return origAssign(self, carrier, gap, plaster)
+    return origAssign(self, carrier, gap, plaster, **kw)
 
 
 FS.FieldState.step = step
