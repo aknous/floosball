@@ -323,7 +323,7 @@ class PlayState:
             offenseSpeeds={r['slot']: r.get('speed', 84.0) for r in self.receivers},
             defenseSpeeds={**_profSpeeds,
                            **{slot: d.get('speed', 84.0) for slot, d in byDefender.items()}},
-            attrs={r['slot']: r for r in self.receivers},
+            attrs={r['slot']: _receiverBody(r) for r in self.receivers},
             # ⚠️ THE FIELD NEVER KNEW PRESS FROM OFF. `CORNER_DEPTH_BY_TECHNIQUE` and the
             # `techniques` parameter were built and never passed from the live path, so the
             # technique reached `coverage.py`'s separation model and nothing else -- a corner
@@ -524,6 +524,23 @@ class PlayState:
 # linebacker is now accounted for where he stands -- see `field_state.assignLeadBlocks` and
 # the line-of-scrimmage rule in `PursueBall` -- so a number papering over him has nothing to
 # paper over. Do not reintroduce it to move the mean; it moves the mean by moving that spike.
+
+
+def _receiverBody(r):
+    """A receiver's entry as the field reads it.
+
+    ⚠️ THE RECEIVER'S AGILITY AND POWER NEVER REACHED THE FIELD (2026-10-01, found building diving catches: every
+    receiver in a measured sample laid out at agility 80). Both builders -- the harness (`realroster_check.buildPass`)
+    and the game (`initiative_resolver._concept`) -- name them `quickness` and `physicality`, the coverage model's words,
+    while `FieldState.align` reads `agility` and `power`; so every route break, every collision, every layout and every
+    move after the catch ran on an 80 for every receiver in the league. The same silence that hid the tight end's
+    blocking and the corners' temperament."""
+    out = dict(r)
+    if 'agility' not in out and 'quickness' in out:
+        out['agility'] = out['quickness']
+    if 'power' not in out and 'physicality' in out:
+        out['power'] = out['physicality']
+    return out
 
 
 def _stampSituation(field, sit):

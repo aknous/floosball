@@ -33,6 +33,49 @@ class TheEnvelope(unittest.TestCase):
             self.assertLess(FS.standingCatchReach(a), FS.catchRadius(a))
 
 
+class TheReceiverChooses(unittest.TestCase):
+    """His makeup decides whether he lays out (owner, 2026-10-01)."""
+
+    def _r(self, poise, flair):
+        a = _field().get('wr1')
+        a.poise, a.creativity, a.xFactor = poise, flair, flair
+        return a
+
+    def testJustPastHisArmsEverybodyGoes(self):
+        self.assertTrue(FS.receiverDives(self._r(60.0, 60.0), 0.2, False))
+
+    def testTheFullLayoutTakesAnAppetite(self):
+        self.assertFalse(FS.receiverDives(self._r(60.0, 60.0), 0.9, False))
+        self.assertTrue(FS.receiverDives(self._r(100.0, 100.0), 0.9, False))
+
+    def testWithAHitComingItIsNerve(self):
+        bold, calm = self._r(65.0, 100.0), self._r(100.0, 60.0)
+        self.assertTrue(FS.receiverDives(bold, 0.7, False))
+        self.assertFalse(FS.receiverDives(bold, 0.7, True))     # flair does not make him brave
+        self.assertTrue(FS.receiverDives(calm, 0.7, True))
+
+
+class AndHisBody(unittest.TestCase):
+    """A high-skill play: how far he can lay out and whether he holds on are athleticism (owner, 2026-10-01)."""
+
+    def testAnAthleteLaysOutFurther(self):
+        a = _field().get('wr1')
+        a.agility = 60.0
+        stiff = FS.layoutReach(a)
+        a.agility = 100.0
+        self.assertGreater(FS.layoutReach(a), stiff)
+        self.assertLessEqual(FS.layoutReach(a), FS.catchRadius(a) + 1e-9)
+        self.assertGreater(stiff, FS.standingCatchReach(a))
+
+    def testAStiffLandingLosesItMore(self):
+        a = _field().get('wr1')
+        a.agility = 60.0
+        stiff = FS.diveLandingCost(a, 1.0)
+        a.agility = 100.0
+        self.assertGreater(stiff, FS.diveLandingCost(a, 1.0))
+        self.assertLess(FS.diveLandingCost(a, 0.1), FS.diveLandingCost(a, 1.0) + 1e-9)
+
+
 class TheDefenderChooses(unittest.TestCase):
     def _two(self, helpBehind):
         f = _field()

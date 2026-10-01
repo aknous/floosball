@@ -5350,7 +5350,8 @@ def catchRadius(a) -> float:
 # -- his body, his arms, a step (`standingCatchReach`) -- the ball is a dive, and a man who dives lands on the ground
 # (`DIVE_GROUND_SECONDS`) whether he came up with it or not. So a diving catch gains nothing after it until he is up --
 # and he is down the moment a defender touches him there (`touchedOnTheGround`) -- and a defender who lays out and
-# misses is out of the play. The receiver always goes: the catch is the whole play. The defender CHOOSES: with help
+# misses is out of the play. The receiver CHOOSES too (owner, 2026-10-01: *"this needs to be gated by the receiver's
+# mental makeup"*), see `receiverDives`. The defender CHOOSES: with help
 # behind him he plays the ball; as the last man back, playing the ball and missing it is a touchdown, so he stays up
 # for the tackle unless his flair outweighs his discipline. A ball in the end zone is always worth the dive.
 DIVING_CATCH = _os.environ.get('FLOOS_DIVING_CATCH', '1') not in ('0', 'False')
@@ -5362,6 +5363,46 @@ DIVE_HELP_YARDS = 10.0           # a teammate this close across, and at or past 
 def standingCatchReach(a) -> float:
     """How far from the ball he can play it without leaving his feet: his body, his arms, a step."""
     return BODY_RADIUS + armsOf(getattr(a, 'reach', 80.0)) + STANDING_CATCH_STEP
+
+
+# ⚠️ AND IT IS A HIGH-SKILL PLAY, SO HIS BODY DECIDES WHAT HIS MIND IS WILLING TO TRY (owner, 2026-10-01: *"also
+# probably physical skills too"*). `catchRadius` is the most any man's arms and a dive reach; how much of the band past
+# his standing reach HE covers is his launch and body control (`agility`) -- a stiff mover gets `DIVE_RANGE_FLOOR` of it,
+# the best athlete all of it (`layoutReach`). And coming down with it is body control again: the further out he laid,
+# the more a stiff landing costs him the ball (`DIVE_CONTROL_COST`), on top of the stretch and the hands the catch
+# already charges.
+DIVE_RANGE_FLOOR = 0.6           # the share of the dive band a man with no agility to speak of covers
+DIVE_CONTROL_COST = 0.15         # drop added at full layout for a man with no body control, scaled by how far he went
+DIVE_EFFORT_FLOOR = 0.35         # how far into his layout range any receiver goes for a ball, whoever he is
+DIVE_HIT_YARDS = 2.0             # a defender this close to the ball will hit him as he lands
+
+
+def _agilityShare(a) -> float:
+    return max(0.0, min(1.0, (float(getattr(a, 'agility', 80.0)) - 60.0) / 40.0))
+
+
+def layoutReach(a) -> float:
+    """How far from the ball he can still play it, laid out: standing reach plus his share of the dive band."""
+    stand = standingCatchReach(a)
+    band = max(0.0, catchRadius(a) - stand)
+    return stand + band * (DIVE_RANGE_FLOOR + (1.0 - DIVE_RANGE_FLOOR) * _agilityShare(a))
+
+
+def diveLandingCost(a, share: float) -> float:
+    """Extra drop for coming down with a ball he laid out `share` of the way for: a stiff landing loses it."""
+    return DIVE_CONTROL_COST * max(0.0, min(1.0, share)) * (1.0 - _agilityShare(a))
+
+
+def receiverDives(r, share: float, hitComing: bool) -> bool:
+    """Does the receiver lay out for a ball `share` of the way from his standing reach to the end of his dive.
+
+    ⚠️ HIS MAKEUP DECIDES IT. His appetite for the play is his flair (creativity, xFactor) and his nerve (poise), half
+    each; the dive just past his arms everybody makes (`DIVE_EFFORT_FLOOR`), and the further out the ball is, the more
+    of an appetite it takes. With a defender on the ball he lands laid out and defenceless in front of a hit, and then
+    it is nerve alone that sends him -- the man without it pulls up short of the ball."""
+    nerve = max(0.0, min(1.0, (float(getattr(r, 'poise', 80.0)) - 60.0) / 40.0))
+    appetite = nerve if hitComing else 0.5 * flairOf(r) + 0.5 * nerve
+    return share <= DIVE_EFFORT_FLOOR + (1.0 - DIVE_EFFORT_FLOOR) * appetite
 
 
 def defenderDives(field, d, r) -> bool:
@@ -5693,9 +5734,18 @@ def _resolveArrival(field, rng):
     # unaware of it, since every other player's objective plays it only once he has seen it.
     job = liveObjective(r)
     seen = job.eyesOnBall(r, field) if isinstance(job, RunRoute) else True
-    canR = seen and dR <= catchRadius(r) and stretchR < 1.0
-    canD = best is not None and dD <= catchRadius(best) and stretchD < 1.0
+    reachR = layoutReach(r) if DIVING_CATCH else catchRadius(r)
+    reachD = (layoutReach(best) if DIVING_CATCH else catchRadius(best)) if best is not None else 0.0
+    canR = seen and dR <= reachR and stretchR < 1.0
+    canD = best is not None and dD <= reachD and stretchD < 1.0
     diveR = DIVING_CATCH and canR and dR > standingCatchReach(r)
+    shareR = 0.0
+    if diveR:
+        stand = standingCatchReach(r)
+        share = shareR = (dR - stand) / max(1e-6, reachR - stand)
+        if not receiverDives(r, share, best is not None and dD <= DIVE_HIT_YARDS):
+            canR, diveR = False, False        # he pulls up short of it
+            field.moveLog = getattr(field, 'moveLog', []) + [(r.slot, best.slot if best else None, 'pulls up')]
     diveD = DIVING_CATCH and canD and dD > standingCatchReach(best)
     if diveD and not defenderDives(field, best, r):
         canD, diveD = False, False            # he stays on his feet for the tackle and lets the ball go
@@ -5712,6 +5762,9 @@ def _resolveArrival(field, rng):
         # ⚠️ THE SAME PHYSICS AS THE RECEIVER'S. A defender running away from the ball, or one
         # meeting a bullet with poor ball skills, does not come down with it either.
         chance -= catchDifficulty(best, b.at, ballSpeed, best.ballSkills)
+        if diveD:
+            standD = standingCatchReach(best)
+            chance -= diveLandingCost(best, (dD - standD) / max(1e-6, reachD - standD))
         if rng.random() < max(0.02, min(0.85, chance)):
             return ('intercepted', best.slot, dR, dD)
         return ('incomplete', best.slot, dR, dD)   # broken up
@@ -5732,6 +5785,8 @@ def _resolveArrival(field, rng):
     else:
         drop = (CONTEST_DROP if contested else DROP_AT_EVEN) - (r.hands - 80.0) * 0.004
     drop += stretchR
+    if diveR:
+        drop += diveLandingCost(r, shareR)
     drop += catchDifficulty(r, b.at, ballSpeed, r.hands)
     if rng.random() < max(0.01, min(0.95, drop)):
         return ('incomplete', best.slot if contested else None, dR, dD)

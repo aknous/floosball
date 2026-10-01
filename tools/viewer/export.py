@@ -230,6 +230,8 @@ class Tape:
                 self.mark(move, carrier)
             elif move in ('missed dive', 'diving tackle', 'trip tackle'):
                 self.mark(move, tackler, on=carrier)
+            elif move == 'pulls up':
+                self.mark(move, carrier, **({'frm': tackler} if tackler else {}))
             elif move in ('step up', 'pocket slide'):
                 self.mark(move, carrier, frm=tackler)
             else:
@@ -384,7 +386,7 @@ def record(kind, seed):
 # pool, so a rare one (a stretch at the goal line) is there to look at even when no outcome band happened to keep it.
 SKILL_PER = 2
 _LOG_SKILLS = {'missed dive', 'diving tackle', 'trip tackle', 'stretch', 'slide', 'step up', 'pocket slide',
-               'dive for ball'}
+               'dive for ball', 'pulls up'}
 _NOTE_SKILLS = {'catch how', 'pick how', 'broken up', 'dropped'}
 
 

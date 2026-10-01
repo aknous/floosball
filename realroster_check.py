@@ -313,7 +313,10 @@ def buildPass(rng):
         pl=rng.choice(P[SLOTPOS[slot]])
         recs[slot]={'route':route,'quickness':pl['agility'],'physicality':pl['power'],
                     'instinct':pl['instinct'],'focus':pl['focus'],'hands':pl['hands'],
-                    'speed':pl['speed']}
+                    'speed':pl['speed'],
+                    # the rest of him: his makeup and his reach reach the field too
+                    'discipline':pl['discipline'],'creativity':pl['creativity'],'xFactor':pl['x_factor'],
+                    'vision':pl['vision'],'reach':float(pl.get('reach') or 80.0)}
     rushers=[]
     for j in range(4):
         d=rng.choice(P['TE'] if j<2 else P['RB'])         # DE<-TE, LB<-RB
@@ -351,7 +354,9 @@ def buildPass(rng):
         pl = rng.choice(P['RB'])
         recs['rb'] = {'route': spec.get('rb') or 'checkdown', 'quickness': pl['agility'],
                       'physicality': pl['power'], 'instinct': pl['instinct'], 'focus': pl['focus'],
-                      'hands': pl['hands'], 'speed': pl['speed']}
+                      'hands': pl['hands'], 'speed': pl['speed'],
+                      'discipline': pl['discipline'], 'creativity': pl['creativity'], 'xFactor': pl['x_factor'],
+                      'vision': pl['vision'], 'reach': float(pl.get('reach') or 80.0)}
         checkRelease = () if spec.get('rb') else ('rb',)
     # the defense's own call, drawn last so every earlier draw lands where it always did
     expects = defenseExpects(sit, rng) if (sit is not None and DEFENSE_READS) else None
