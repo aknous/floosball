@@ -485,6 +485,8 @@ class Passer(Objective):
             return None
         if not (sawItComing(a, d) or _m.hypot(d.x - a.x, d.y - a.y) <= SIGHT_NEAR):
             return None                      # he never knows the man is there
+        if self.pocketSpot is not None and _m.hypot(self.pocketSpot[0] - a.x, self.pocketSpot[1] - a.y) > 0.3:
+            return None                      # still getting there: one move at a time
         here = self.pocketSpot or (a.x, a.y)
         ry = d.y - a.y
         away = -1.0 if ry > 0.0 else 1.0
@@ -500,6 +502,10 @@ class Passer(Objective):
         if _m.hypot(tx - here[0], ty - here[1]) < 0.25:
             return None                      # nowhere left to go: he stands in
         self.pocketSpot = (tx, ty)
+        real = getattr(field, 'field', field)
+        if hasattr(real, 'actors'):
+            real.moveLog = getattr(real, 'moveLog', []) + [
+                (a.slot, d.slot, 'step up' if tx > here[0] + 0.1 else 'pocket slide')]
         return self.pocketSpot
 
     def _toward(self, a, field):
@@ -3736,6 +3742,7 @@ class Actor:
     heldV: Optional[Tuple[float, float]] = None        # a held carrier's velocity, step to step
     pileBest: Optional[float] = None                   # farthest downfield he got while held (forward progress)
     pileStall: float = 0.0                             # seconds the pile has not moved forward
+    ballStretch: float = 0.0                           # yards he is reaching the ball out past his body (`stretchFor`)
     faceWant: Optional[Tuple[float, float]] = None   # a facing his objective asked for
     # ⚠️ WHERE HE IS LOOKING IS NOT WHERE HIS HIPS POINT (owner, 2026-09-26: *"the receivers arent
     # looking towards the QB when they make their catch"*). One direction did both jobs, so a
@@ -5526,8 +5533,51 @@ def resolveArrival(field, rng):
     if CATCH_NEEDS_FEET_IN and out[0] in ('intercepted', 'complete') and out[1]:
         who = field.get(out[1])
         if who is not None and not inBounds(who.pos, field):
+            field.catchNote = {'kind': 'feet out', 'by': out[1]}
             return ('incomplete', out[1], out[2], out[3])
+    field.catchNote = catchNote(field, out)
     return out
+
+
+# How a ball was played, in words, for the Film Room (`field.catchNote`). Read off the same geometry the catch was
+# decided on; nothing here changes an outcome. A ball is taken HIGH over the helmet, LOW below the knee, DIVING when he
+# had to leave his feet for it -- further than his arms reach from where he stood.
+HIGH_POINT_Z = 2.0               # yards: above the helmet, he went up for it
+
+
+def catchNote(field, out):
+    kind, who, dR, dD = out
+    b = getattr(field, 'ball', None)
+    if b is None:
+        return None
+    z = float(getattr(b, 'z', 1.2))
+
+    def how(a, gap):
+        tags = []
+        if a is not None and gap > BODY_RADIUS + armsOf(getattr(a, 'reach', 80.0)) + 0.3:
+            tags.append('diving')
+        if z > HIGH_POINT_Z:
+            tags.append('high')
+        elif z < REACH_LOW:
+            tags.append('low')
+        return tags
+
+    if kind == 'complete':
+        r = field.get(who)
+        tags = how(r, dR)
+        near = min((_field.distance(d.pos, b.at) for d in field.side(DEFENSE)), default=99.0)
+        if near <= CATCH_RADIUS_FLOOR:
+            tags.append('contested')
+        return {'kind': 'catch how', 'by': who, 'how': ' '.join(tags)} if tags else None
+    if kind == 'intercepted':
+        tags = how(field.get(who), dD)
+        return {'kind': 'pick how', 'by': who, 'how': ' '.join(tags)} if tags else None
+    if who is not None:
+        return {'kind': 'broken up', 'by': who, 'on': b.to}
+    r = field.get(b.to)
+    if r is not None and dR <= catchRadius(r) and catchStretch(r, z, dR) < 1.0:
+        return {'kind': 'dropped', 'by': b.to}
+    return {'kind': 'off target', 'by': b.to}
 
 
 CATCH_NEEDS_FEET_IN = True
@@ -7574,6 +7624,8 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             if DIVE_BY_REACH and near > upright:
                 share = 1.0 - (near - upright) / DIVE_EXTRA_REACH
             if rng.random() < tripOdds(a, rb, lev, share):
+                field.moveLog = getattr(field, 'moveLog', []) + [
+                    (rb.slot, a.slot, 'diving tackle' if near > upright else 'trip tackle')]
                 _bringDown(field, a, rb)
                 return (slot, None, when)
             if MISSED_LUNGE_BY_STRETCH:
@@ -7637,9 +7689,48 @@ def _bringDown(field, tackler, carrier):
     down, a reach ahead of his feet (his momentum, where a fall is modelled, is the pile's `FALL_TAKES_TIME`)."""
     push = FORWARD_PROGRESS_YARDS * (0.5 + 0.5 * max(0.0, min(2.0,
            (carrier.power + 20.0) / max(1.0, tackler.tackling + 20.0))))
-    carrier.x += push
+    if BALL_STRETCH and carrier.ballStretch == 0.0:
+        carrier.ballStretch = stretchFor(field, carrier, carrier.x + push)
+    carrier.x += push + max(0.0, carrier.ballStretch)     # a negative stretch is "decided, and no"
+    if carrier.ballStretch > 0.0:
+        field.moveLog = getattr(field, 'moveLog', []) + [(carrier.slot, None, 'stretch')]
     for m in (tackler, carrier):
         m.setSpeed(0.0)
+
+
+# ⚠️ HE REACHES THE BALL FOR THE LINE (owner, 2026-09-30: *"diving for first downs and goal lines"*). Going down, a
+# carrier lands with his shoulders a reach ahead of his feet (`_bringDown`) and the ball tucked against them; with the
+# marker or the goal line just beyond that, he pushes the ball out at arm's length, and the spot is where the ball is.
+# It costs him the ball: held out in one hand while the pile is still on him, it keeps the same share of his
+# security a quarterback's windup does (`QB_WINDUP_SECURITY`) -- the same one-handed hold away from the body.
+# WHETHER he does is his: for the goal line everybody does, for the marker on the last two downs everybody does, and
+# on an early down only a man whose flair outweighs his discipline risks the ball for a yard the next snap could get.
+BALL_STRETCH = _os.environ.get('FLOOS_BALL_STRETCH', '1') not in ('0', 'False')
+BALL_STRETCH_MIN = 0.65          # yards past the tucked ball a man reaches it, at reach 60 -- an arm, give or take
+BALL_STRETCH_MAX = 0.85          # ...and at 100
+
+
+def stretchReach(a) -> float:
+    """How far past his body a man can push the ball out going down, in yards."""
+    t = max(0.0, min(1.0, (float(getattr(a, 'reach', 80.0)) - 60.0) / 40.0))
+    return BALL_STRETCH_MIN + (BALL_STRETCH_MAX - BALL_STRETCH_MIN) * t
+
+
+def stretchFor(field, a, landing: float) -> float:
+    """Does he reach the ball out going down, landing at `landing`: the yards he pushes it, or 0."""
+    if not BALL_STRETCH:
+        return 0.0
+    real = getattr(field, 'field', field)
+    arm = stretchReach(a)
+    if landing < GOAL_LINE <= landing + arm:
+        return arm                            # the goal line: everybody reaches
+    mark = getattr(real, 'firstDownX', None)
+    if mark is None or not (landing < mark <= landing + arm):
+        return 0.0
+    if int(getattr(real, 'down', 1) or 1) >= 3:
+        return arm                            # the drive rides on it
+    discipline = 1.0 - recklessOf(a)
+    return arm if flairOf(a) > discipline else 0.0
 
 
 # ⚠️ THE SIDELINE IS A DECISION, AND A DEFENDER'S LEVERAGE FORCES IT (owner, 2026-09-24: *"one
@@ -7998,7 +8089,8 @@ def tuckFactor(carrier) -> float:
 
 def fumbleHazard(rb, holders) -> float:
     """Per second: how fast the ball comes out of his arms with these men on him."""
-    sec = max(1e-6, ballSecurity(rb) * (QB_WINDUP_SECURITY if getattr(rb, 'windup', False) else 1.0))
+    oneHand = getattr(rb, 'windup', False) or getattr(rb, 'ballStretch', 0.0) > 0.0
+    sec = max(1e-6, ballSecurity(rb) * (QB_WINDUP_SECURITY if oneHand else 1.0))
     if not BALL_TUCK:
         return FUMBLE_RATE * sum(a.gripHold for a in holders) / sec
     # ⚠️ A PASSER DOES NOT TUCK IT (2026-10-01). Still looking to throw, he holds the ball up in both hands, ready
@@ -8059,7 +8151,7 @@ def _fumble(field, rb, holders) -> None:
     if falling is not None:
         rb.downFor = max(rb.downFor, falling)     # he was going down; he still is
         rb.fallLeft = None
-    rb.heldV, rb.pileBest, rb.pileStall = None, None, 0.0
+    rb.heldV, rb.pileBest, rb.pileStall, rb.ballStretch = None, None, 0.0, 0.0
     field.giveBall(None)
     for a in field.actors.values():
         a.objective, a.assignment = ChaseLooseBall(), None
@@ -8243,6 +8335,12 @@ def _drivePile(field, rng, rb, holders, before, dt):
     first = holders[0]
     if rb.pileStall >= PILE_STALL_SECONDS:
         rb.x = rb.pileBest                    # forward progress: the spot is the farthest he got
+        if BALL_STRETCH:
+            # held up, he can still push the ball out over the line before the whistle
+            reach = stretchFor(field, rb, rb.x)
+            if reach > 0.0:
+                rb.x += reach
+                field.moveLog = getattr(field, 'moveLog', []) + [(rb.slot, None, 'stretch')]
         for m in [rb] + holders:
             m.setSpeed(0.0)
         return first.slot
@@ -8273,6 +8371,10 @@ def _drivePile(field, rng, rb, holders, before, dt):
     if rng is not None and rng.random() < 1.0 - _m.exp(-lam * dt):
         if FALL_TAKES_TIME:
             rb.fallLeft, rb.fallBy = FALL_SECONDS, first.slot
+            if BALL_STRETCH:
+                # where he will land: on his momentum through the fall, plus the topple (`_bringDown`)
+                carried = max(0.0, rb.vxs) * FALL_SECONDS
+                rb.ballStretch = stretchFor(field, rb, max(rb.x, rb.pileBest) + carried + FORWARD_PROGRESS_YARDS) or -1.0
             return None
         rb.x = max(rb.x, rb.pileBest)
         _bringDown(field, first, rb)

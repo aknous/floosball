@@ -160,6 +160,7 @@ input[type=range] { width: 100%; accent-color: var(--offense); margin: 0; }
     <div class="brand"><h1>Film Room</h1><span id="poolnote"></span></div>
     <div class="group" id="runGroup"></div>
     <div class="group" id="passGroup"></div>
+    <div class="group" id="skillGroup"></div>
     <div class="plays" id="plays" role="list"></div>
   </aside>
 
@@ -232,6 +233,17 @@ const EVENT = {
   move:           { c: '#f0d060', s: e => `${U(e.who)} beats ${U(e.on)} with a ${MOVE_NAME[e.move] || e.move}` },
   'missed dive':  { c: '#93a39a', s: e => `${U(e.who)} dives at ${U(e.on)}'s legs and misses` },
   slide:          { c: '#9fc3e8', s: e => `${U(e.who)} slides and gives himself up` },
+  stretch:        { c: '#f0d060', s: e => `${U(e.who)} reaches the ball out for the line` },
+  'diving tackle':{ c: '#ff5a47', s: e => `${U(e.who)} lays out and takes down ${U(e.on)}` },
+  'trip tackle':  { c: '#ff5a47', s: e => `${U(e.who)} trips up ${U(e.on)} from behind` },
+  'step up':      { c: '#9fc3e8', s: e => `${U(e.who)} steps up in the pocket` + (e.frm ? ` under ${U(e.frm)}` : '') },
+  'pocket slide': { c: '#9fc3e8', s: e => `${U(e.who)} slides away from ${U(e.frm)}` },
+  'catch how':    { c: C.good,    s: e => `${U(e.who)} makes a ${e.how} catch` },
+  'pick how':     { c: C.see,     s: e => `${U(e.who)} makes a ${e.how} interception` },
+  'broken up':    { c: '#c9a15b', s: e => `${U(e.who)} breaks it up` + (e.on ? ` on ${U(e.on)}` : '') },
+  dropped:        { c: '#c9a15b', s: e => `${U(e.who)} drops it` },
+  'off target':   { c: '#c9a15b', s: e => `the throw is out of ${U(e.who)}'s reach` },
+  'feet out':     { c: '#9fc3e8', s: e => `${U(e.who)} comes down out of bounds` },
   outOfBounds:    { c: '#9fc3e8', s: e => `${U(e.who)} goes out of bounds` },
   throw:          { c: C.chalk,   s: e => `${U(e.who)} throws` },
   catch:          { c: C.good,    s: e => `${U(e.who)} makes the catch` },
@@ -246,6 +258,10 @@ const EVENT = {
   'disguise off': { c: '#e8c39f', s: e => `${U(e.who)} drops the disguise (was showing ${job(e.was)})` },
   fit:            { c: '#9fc3e8', s: e => `${U(e.who)} reads the flow: ${gapLabel(e.frm)} to ${gapLabel(e.to)}` },
 };
+// the skills a play can be filtered on, and their chip names
+const SKILL = { move: 'runner moves', stretch: 'reach for the line', 'diving tackle': 'diving tackles',
+  'trip tackle': 'trip tackles', 'missed dive': 'missed dives', 'catch how': 'skill catches', 'pick how': 'skill picks',
+  'broken up': 'breakups', dropped: 'drops', 'step up': 'step up', 'pocket slide': 'pocket slide', slide: 'QB slides' };
 // what each job is, in words
 const JOB = { Passer: 'passing', Dropback: 'dropping back', RunRoute: 'running his route', PassBlock: 'pass blocking',
   ProtectPocket: 'protecting the passer', CheckRelease: 'check-releasing', RushPasser: 'rushing his lane', CoverZone: 'in zone coverage',
@@ -292,6 +308,7 @@ for (const p of PLAYS) {
     else if (e.kind === 'job') (p.jobs[e.who] ||= []).push([e.t, e.to, e.read]);   // on the player card, not the log
     else if (EVENT[e.kind]) p.log.push(e);
   }
+  p.skills = new Set(p.log.filter(e => SKILL[e.kind]).map(e => e.kind));
   // who each blocker was given: the pass-protection call, or the run scheme's named man
   p.assign = {};
   if (p.protection) Object.assign(p.assign, p.protection);
@@ -309,6 +326,7 @@ for (const c of DOC.counts) countOf[c.kind + '|' + c.band] = c.n;
 // ── state ─────────────────────────────────────────────────────────────────
 const S = { play: null, t: 0, playing: false, speed: 1, cam: 'follow', selected: null,
             show: Object.fromEntries(OVERLAYS.map(o => [o[0], o[3]])),
+            skill: null,
             bands: new Set([...BANDS.run.map(b => 'run|' + b), ...BANDS.pass.map(b => 'pass|' + b)]),
             camX: 0, camY: 0, zoom: 1 };
 const $ = id => document.getElementById(id);
@@ -336,6 +354,22 @@ function chipsFor(kind, el, title) {
 }
 chipsFor('run', $('runGroup'), 'Runs');
 chipsFor('pass', $('passGroup'), 'Passes');
+// what a player did on the play, whatever its outcome: one at a time, click again to clear
+function skillChips() {
+  const el = $('skillGroup');
+  el.innerHTML = `<div class="group-head"><span class="label">Skills</span><span class="label">plays here</span></div><div class="chips"></div>`;
+  const box = el.querySelector('.chips');
+  for (const [kind, name] of Object.entries(SKILL)) {
+    const n = PLAYS.filter(p => p.skills.has(kind)).length;
+    if (!n) continue;
+    const b = document.createElement('button');
+    b.className = 'chip'; b.setAttribute('aria-pressed', String(S.skill === kind));
+    b.innerHTML = `${name}<b>${n}</b>`;
+    b.onclick = () => { S.skill = S.skill === kind ? null : kind; skillChips(); renderList(); };
+    box.appendChild(b);
+  }
+}
+skillChips();
 
 function playLine(p) {
   const r = p.result;
@@ -353,6 +387,7 @@ function renderList() {
   box.innerHTML = '';
   for (const kind of ['run', 'pass']) for (const band of BANDS[kind]) for (const p of PLAYS) {
     if (p.kind !== kind || p.band !== band || !S.bands.has(kind + '|' + band)) continue;
+    if (S.skill && !p.skills.has(S.skill)) continue;
     const [a, b] = playLine(p);
     const el = document.createElement('button');
     el.className = 'play'; el.setAttribute('role', 'listitem');
@@ -362,7 +397,7 @@ function renderList() {
     box.appendChild(el);
   }
 }
-function visiblePlays() { return PLAYS.filter(p => S.bands.has(p.kind + '|' + p.band)); }
+function visiblePlays() { return PLAYS.filter(p => S.bands.has(p.kind + '|' + p.band) && (!S.skill || p.skills.has(S.skill))); }
 
 // ── overlays ──────────────────────────────────────────────────────────────
 for (const [key, name, color] of OVERLAYS) {

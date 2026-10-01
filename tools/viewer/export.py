@@ -226,13 +226,19 @@ class Tape:
         self._carrier = f.ballCarrier
         moves = getattr(f, 'moveLog', [])
         for carrier, tackler, move in moves[getattr(self, '_moves', 0):]:
-            if move in ('slide', 'outOfBounds'):
+            if move in ('slide', 'outOfBounds', 'stretch'):
                 self.mark(move, carrier)
-            elif move == 'missed dive':
-                self.mark('missed dive', tackler, on=carrier)
+            elif move in ('missed dive', 'diving tackle', 'trip tackle'):
+                self.mark(move, tackler, on=carrier)
+            elif move in ('step up', 'pocket slide'):
+                self.mark(move, carrier, frm=tackler)
             else:
                 self.mark('move', carrier, move=move, on=tackler)
         self._moves = len(moves)
+        note = getattr(f, 'catchNote', None)
+        if note is not None and note is not getattr(self, '_note', None):
+            self.mark(note['kind'], note.get('by'), **{k: v for k, v in note.items() if k in ('on', 'how')})
+        self._note = note
         air = f.ball is not None
         if air and not getattr(self, '_air', False):
             self._thrown = True
@@ -362,6 +368,10 @@ def record(kind, seed):
             continue                              # a fumble ends on the recovery, not on the man who forced it
         if result.get(key):
             tape.mark(what, result[key])
+    # a ball that falls incomplete ends the play on the step it arrives, so its note is read at the whistle
+    note = getattr(tape.field, 'catchNote', None) if tape.field is not None else None
+    if note is not None and note is not getattr(tape, '_note', None):
+        tape.mark(note['kind'], note.get('by'), **{k: v for k, v in note.items() if k in ('on', 'how')})
     # a ball fallen on ends the play inside the loose-ball loop, so the tape never sees it go: say so at the whistle
     if fum and not any(e['kind'] == 'recovery' for e in tape.events):
         tape.mark('recovery', fum.get('recoveredBy'), how=fum.get('recovery'))
@@ -369,22 +379,75 @@ def record(kind, seed):
 
 
 # ── selection ─────────────────────────────────────────────────────────────────
+# The skills the Film Room can filter on: what a player DID, read off the field's move log and the catch note. A
+# runner's moves (juke, spin, stiff arm, hurdle) are all 'move'. Each is kept in up to `SKILL_PER` extra plays from the
+# pool, so a rare one (a stretch at the goal line) is there to look at even when no outcome band happened to keep it.
+SKILL_PER = 2
+_LOG_SKILLS = {'missed dive', 'diving tackle', 'trip tackle', 'stretch', 'slide', 'step up', 'pocket slide'}
+_NOTE_SKILLS = {'catch how', 'pick how', 'broken up', 'dropped'}
+
+
+def _skillsOf(field):
+    out = set()
+    for _c, _t, move in getattr(field, 'moveLog', []) or []:
+        if move in _LOG_SKILLS:
+            out.add(move)
+        elif move not in ('outOfBounds',):
+            out.add('move')
+    note = getattr(field, 'catchNote', None)
+    if note and note.get('kind') in _NOTE_SKILLS:
+        out.add(note['kind'])
+    return out
+
+
+def _withField(play, seed):
+    """Run a play untaped and hand back the field it ran on, for its skills."""
+    seen = []
+    real = FS.FieldState.step
+
+    def step(self, *a, **k):
+        if not seen:
+            seen.append(self)
+        return real(self, *a, **k)
+
+    FS.FieldState.step = step
+    try:
+        r, x = play(seed)
+    finally:
+        FS.FieldState.step = real
+    return r, x, (_skillsOf(seen[0]) if seen else set())
+
+
 def choose(pool, per, base):
-    """Run `pool` plays of each kind untaped, bucket them, keep up to `per` of each bucket."""
+    """Run `pool` plays of each kind untaped, bucket them, keep up to `per` of each bucket -- and up to
+    `SKILL_PER` more of each skill nobody's bucket kept."""
     picked = []
     counts = {}
     for kind, play, band in (('run', runPlay, lambda r: 'fumble' if r.get('fumble') else runBand(r['yards'])),
                              ('pass', passPlay, passBand)):
         buckets = {}
+        skills = {}
         for i in range(pool):
             seed = base + i
-            r, _x = play(seed)
+            r, _x, sk = _withField(play, seed)
             b = band(r)
             counts[(kind, b)] = counts.get((kind, b), 0) + 1
             if len(buckets.setdefault(b, [])) < per:
                 buckets[b].append(seed)
+            for k in sk:
+                skills.setdefault(k, []).append((b, seed))
+        kept = {s for seeds in buckets.values() for s in seeds}
         for b, seeds in buckets.items():
             picked.extend((kind, b, s) for s in seeds)
+        for k, found in skills.items():
+            have = sum(1 for _b, sd in found if sd in kept)
+            for b, sd in found:
+                if have >= SKILL_PER:
+                    break
+                if sd not in kept:
+                    picked.append((kind, b, sd))
+                    kept.add(sd)
+                    have += 1
     return picked, counts
 
 
