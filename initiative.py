@@ -982,8 +982,16 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
             arrivals.add(_arrived)
             st.pressures += 1
             if not _survivesPressure(st, _rusherRating(st, _arrived), rng):
+                # ⚠️ WAS HE THROWING? Holding a timed throw (`hold`), the last moments before the release are the
+                # windup -- the ball cocked in one hand -- and the very last are his arm coming forward, which is a
+                # pass by rule: the ball comes out incomplete, not a sack (`QB_ARM_FORWARD_SECONDS`).
+                toRelease = (hold[3] - st.now) if hold is not None else None
+                if toRelease is not None and 0.0 <= toRelease <= _fs.QB_ARM_FORWARD_SECONDS:
+                    st.outcome, st.hitAsHeThrew = 'incomplete', _arrived
+                    return _out(st)
+                windup = toRelease is not None and toRelease <= _fs.QB_WINDUP_SECONDS
                 st.outcome, st.sackedBy = 'sack', _arrived
-                if _fs.stripOnSack(st.field, st.field.get('qb'), st.field.get(_arrived)):
+                if _fs.stripOnSack(st.field, st.field.get('qb'), st.field.get(_arrived), windup=windup):
                     carried = _afterFumble(st.field, rng, st.field.los, None, [], None, None,
                                            (lambda _f, label: observer(st, label)) if observer else None,
                                            10.0, False)

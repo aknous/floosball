@@ -7544,6 +7544,7 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         impulse, slip = collide(a, rb)
         hitShare = 0.0 if (impulse + slip) <= 0.0 else impulse / (impulse + slip)
         a.wrapping = rb.slot
+        a.bracedFor = sawItComing(rb, a)          # a man he saw coming meets two hands on the ball (`fumbleHazard`)
         a.gripHold = gripHold(a, rb, lev, hitShare)
         # ⚠️ THE HIT IS PAID ONCE. The collision already took the carrier's momentum; what a tackler
         # drives the pile back with afterwards is his legs, not the impact again. Counting the hit in
@@ -7910,9 +7911,41 @@ def ballSecurity(carrier) -> float:
     return carrier.mass * accelerationOf(carrier.agility, carrier.power) * habit / NEUTRAL_RATING
 
 
+# ⚠️ BALL SECURITY IN TRAFFIC (owner, 2026-09-30: *"lets just add ball security in traffic"*). A back who sees the hit
+# coming covers the ball -- two hands, the point tucked -- and a two-handed carry is about twice the grip of one. Whether
+# he gets there is two things this engine already has: SEEING the man (he was inside his field of view at contact, which
+# `vision` widens; a hit from behind or outside it is a blind-side hit and finds one hand on the ball) and DOING it --
+# discipline is how high and tight he carries it, so it scales how much of the second hand he gets on. The bonus is per
+# tackler, so a gang tackle where one man came from his blind side still finds the ball loose to that one.
+BALL_TUCK = True
+BALL_TUCK_GAIN = 1.0             # a covered ball at full discipline: twice the security of a one-handed carry
+
+
+def sawItComing(carrier, tackler) -> bool:
+    """Was the tackler inside the carrier's field of view as he hit him (`canSee` without the 'feel him' radius)."""
+    fx, fy = lookOf(carrier)
+    dx, dy = tackler.x - carrier.x, tackler.y - carrier.y
+    d, n = _m.hypot(dx, dy), _m.hypot(fx, fy)
+    if d < 1e-6 or n < 1e-6:
+        return True
+    skill = max(0.0, min(1.0, (float(getattr(carrier, 'vision', 80.0)) - 60.0) / 40.0))
+    half = SIGHT_HALF_NARROW + (SIGHT_HALF_WIDE - SIGHT_HALF_NARROW) * skill
+    return (dx * fx + dy * fy) / (d * n) >= _m.cos(_m.radians(half))
+
+
+def tuckFactor(carrier) -> float:
+    """How much a covered ball multiplies his security: discipline is how much of the second hand gets on it."""
+    disc = max(0.0, min(1.0, (float(getattr(carrier, 'discipline', 80.0)) - 60.0) / 40.0))
+    return 1.0 + BALL_TUCK_GAIN * disc
+
+
 def fumbleHazard(rb, holders) -> float:
     """Per second: how fast the ball comes out of his arms with these men on him."""
-    return FUMBLE_RATE * sum(a.gripHold for a in holders) / max(1e-6, ballSecurity(rb))
+    sec = max(1e-6, ballSecurity(rb))
+    if not BALL_TUCK:
+        return FUMBLE_RATE * sum(a.gripHold for a in holders) / sec
+    tucked = sec * tuckFactor(rb)
+    return FUMBLE_RATE * sum(a.gripHold / (tucked if getattr(a, 'bracedFor', False) else sec) for a in holders)
 
 
 def _fumbleNow(field, rb, holders, dt) -> bool:
@@ -7980,8 +8013,18 @@ def _fumble(field, rb, holders) -> None:
 SACK_STRIP_K = 0.11              # set against 6.0% of sacks (see `stripOnSack`)
 
 
-def stripOnSack(field, qb, rusher) -> bool:
-    """Does the sack knock the ball out? If so the loose ball is on the field (`_fumble`) and True comes back."""
+# ⚠️ HIT AS HE WINDS UP (owner, 2026-09-30: *"see if we can model fumbles on sacks if the QB is about to throw"*). Cocked
+# to throw, the ball is in one hand and away from his body -- the classic strip-sack -- and a one-handed hold at arm's
+# length keeps about a third of a carried ball's security. A designed constant, not derived. Once his arm is going
+# FORWARD it is a pass by rule, not a fumble, and the resolver throws it away incomplete (`initiative`).
+QB_WINDUP_SECONDS = 0.35         # the last of his hold before release: the ball is cocked, one hand
+QB_WINDUP_SECURITY = 0.35        # ...and that hold keeps this share of his security
+QB_ARM_FORWARD_SECONDS = 0.10    # the last of the windup: his arm is coming forward, and it is a pass
+
+
+def stripOnSack(field, qb, rusher, windup=False) -> bool:
+    """Does the sack knock the ball out? If so the loose ball is on the field (`_fumble`) and True comes back.
+    `windup`: he was cocked to throw, the ball in one hand (`QB_WINDUP_SECURITY`)."""
     if not FUMBLES_ENABLED or qb is None or rusher is None:
         return False
     rnd = sideRandom(field, qb.slot, 'strip', round(field.clock, 4))
@@ -7993,12 +8036,14 @@ def stripOnSack(field, qb, rusher) -> bool:
     hit = rusher.mass * qb.mass / (rusher.mass + qb.mass) * max(closing, 1.0)
     lx, ly = lookOf(qb)
     blind = (lx * -dx + ly * -dy) / d < 0.0          # he is coming from behind the way the quarterback is looking
-    lam = SACK_STRIP_K * hit * (2.0 if blind else 1.0) / max(1e-6, ballSecurity(qb))
+    security = ballSecurity(qb) * (QB_WINDUP_SECURITY if windup else 1.0)
+    lam = SACK_STRIP_K * hit * (2.0 if blind else 1.0) / max(1e-6, security)
     if rnd.random() >= 1.0 - _m.exp(-lam):
         return False
     qb.heldV = (qb.vxs, qb.vys)
     _fumble(field, qb, [rusher])
     field.fumble['blind'] = blind
+    field.fumble['windup'] = bool(windup)
     return True
 
 

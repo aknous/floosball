@@ -47,6 +47,32 @@ class TheBallComesOutOfContact(unittest.TestCase):
         self.assertGreater(FS.fumbleHazard(loose, [d]), FS.fumbleHazard(tight, [d]))
 
 
+class HeCoversItWhenHeSeesItComing(unittest.TestCase):
+    """Ball security in traffic (owner, 2026-09-30): a man he saw coming meets two hands on the ball."""
+
+    def _hit(self, fromAhead):
+        a, d = _man()
+        a.x, a.y, a.fx, a.fy = 30.0, 0.0, 1.0, 0.0           # going upfield, eyes upfield
+        d.x, d.y = (31.0, 0.0) if fromAhead else (29.0, 0.0)  # in his face, or on his back
+        return a, d
+
+    def testHeSeesTheManInFrontAndNotTheManBehind(self):
+        a, d = self._hit(True)
+        self.assertTrue(FS.sawItComing(a, d))
+        a, d = self._hit(False)
+        self.assertFalse(FS.sawItComing(a, d))
+
+    def testACoveredBallIsHarderToStrip(self):
+        a, d = _man(discipline=95.0)
+        d.bracedFor = False
+        blind = FS.fumbleHazard(a, [d])
+        d.bracedFor = True
+        self.assertLess(FS.fumbleHazard(a, [d]), blind)
+
+    def testDisciplineIsHowMuchOfTheSecondHandGetsOn(self):
+        self.assertGreater(FS.tuckFactor(_man(discipline=95.0)[0]), FS.tuckFactor(_man(discipline=65.0)[0]))
+
+
 class ALooseBallBounces(unittest.TestCase):
     def testItComesDownBouncesAndStops(self):
         b = FS.LooseBall(30.0, 0.0, FS.LOOSE_BALL_Z, 4.0, 0.0, 0.0)
