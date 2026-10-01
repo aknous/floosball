@@ -801,7 +801,12 @@ FAKE_SNAP_SECONDS = 0.35         # the direct snap to the up-back, five yards cl
 # up-back ran into him every time.
 FAKE_HOLDUP_SECONDS = 0.6
 FAKE_DRIVE_REACH = 2.0           # a lineman drives a man this close to across from him, and nobody further
-FAKE_SET_SECONDS = 0.9           # the punter sets as if to kick before he throws or takes off
+FAKE_SET_SECONDS = 0.9           # the punter sets as if to kick before he throws
+# ⚠️ A PUNTER WHO RUNS IT DOES NOT SET FIRST (owner, 2026-10-01: *"the punter pauses after receiving the ball and then
+# runs, which is probably where the losses come from"*). He stood for the pass's whole 0.9 s set -- most of a real
+# punt's catch-to-kick -- fourteen yards deep while the rush closed, then started from a standstill. He sells it with
+# the first step of his kick (`Punter` steps him toward the line) and goes. Designed, not measured.
+FAKE_RUN_SELL_SECONDS = 0.3
 # ⚠️ THE RETURN TEAM IS NOT LOOKING AT THE BALL. At 1.5 reaction times every man was in pursuit by 0.4 s -- before the
 # up-back had taken a step -- and not one direct snap of 30 got back to the line. A hold-up man is jamming the man in
 # front of him and watching HIM; the rest are turning to set up the return. Designed, not measured.
@@ -996,7 +1001,8 @@ def resolveFake(kicking, receiving, rng, kind, los=30.0, ytg=3.0, hashY=0.0, rec
     out = {'outcome': None, 'roles': roles, 'fake': kind, 'ytg': ytg, 'rushCall': receiving.get('call', 'safe'),
            'puntType': 'fake ' + kind, 'shank': False, 'hang': 0.0, 'gross': 0.0}
     # the return team plays a punt until each man sees what it is
-    reveal = FAKE_SNAP_SECONDS + 0.3 if kind == 'snap' else SNAP_SECONDS + FAKE_SET_SECONDS
+    reveal = (FAKE_SNAP_SECONDS + 0.3 if kind == 'snap' else SNAP_SECONDS + FAKE_RUN_SELL_SECONDS if kind == 'punter run'
+              else SNAP_SECONDS + FAKE_SET_SECONDS)
     rushing = PUNT_RUSHERS.get(receiving.get('call', 'safe'), ())
     for slot, a in field.actors.items():
         if a.side != FS.DEFENSE:
@@ -1060,7 +1066,7 @@ def resolveFake(kicking, receiving, rng, kind, los=30.0, ytg=3.0, hashY=0.0, rec
     remaining = 22.5
     if kind in ('snap', 'punter run'):
         if kind == 'punter run':
-            setAt = field.clock + FAKE_SET_SECONDS
+            setAt = field.clock + FAKE_RUN_SELL_SECONDS
             while field.clock < setAt - 1e-9:
                 field.step(min(FS.STEP_SECONDS, setAt - field.clock))
         carrier = field.get(to)
