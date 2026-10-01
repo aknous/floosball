@@ -109,11 +109,13 @@ def puntPlay(seed):
                  'punterSkills': sorted(kicking.get('skills') or ())}
 
 
-PUNT_BANDS = ('return 20+', 'return', 'fair catch', 'downed', 'out of bounds', 'touchback', 'muffed')
+PUNT_BANDS = ('return 20+', 'return', 'fair catch', 'downed', 'out of bounds', 'touchback', 'muffed', 'blocked')
 
 
 def puntBand(r):
     o = r.get('outcome') or ''
+    if o.startswith('blocked'):
+        return 'blocked'
     if o.startswith('muffed'):
         return 'muffed'
     if o.startswith('return'):
@@ -253,6 +255,12 @@ class Tape:
         for carrier, tackler, move in moves[getattr(self, '_moves', 0):]:
             if move in ('slide', 'outOfBounds', 'stretch', 'dive for ball', 'goes up'):
                 self.mark(move, carrier)
+            elif move == 'blocked punt':
+                self.mark('punt blocked', carrier)
+            elif move == 'bad snap':
+                self.mark('bad snap', carrier)
+            elif move.startswith('blocked '):
+                pass                              # how it ended reads off the recovery and the whistle
             elif move.startswith('punt ') or move == 'shank':
                 self.mark('kick', carrier, how=move[5:] if move != 'shank' else 'shank')
             elif move in ('fair catch', 'fields it', 'muff', 'touchback', 'downed', 'dead', 'out of bounds'):

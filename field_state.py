@@ -13882,8 +13882,10 @@ class FieldState:
             # ⚠️ IT IS PART OF THE HOLLOW MIDDLE OF THE RUN GAME. A defender beaten at the line was
             # deleted for the rest of the down instead of turning to chase, so a carry through the
             # front met nobody. There is no path left to block once the ball is behind you.
+            # (the carrier has to be the OTHER team's: a punt shield is the defense in its frame, blocking for its own
+            # punter, and he stands behind it the whole time -- `punt.Shield`)
             if (not gone and carrier is not None and BLOCK_AS_IMPEDIMENT
-                    and a.side == DEFENSE and carrier is not a
+                    and a.side == DEFENSE and carrier is not a and carrier.side != a.side
                     and carrier.x > a.x + BLOCK_RELEASE_PAST_YARDS):
                 gone = True
                 # ⚠️ TURNING AND CHASING COSTS A BEAT, or being blocked becomes FREE once the ball

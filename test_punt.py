@@ -111,7 +111,10 @@ class ThePlay(unittest.TestCase):
             o, los = self._punt(seed)
             ends.add(o['outcome'])
             self.assertIsNotNone(o['outcome'])
-            self.assertAlmostEqual(o['operation'], PU.SNAP_SECONDS + PU.CATCH_TO_KICK_SECONDS, delta=0.1)
+            base = PU.SNAP_SECONDS + PU.CATCH_TO_KICK_SECONDS
+            late = PU.PUNT_BAD_SNAP_SECONDS[1] if o.get('badSnap') else 0.0
+            self.assertGreaterEqual(o['operation'], base - PU.PUNT_HURRY_SECONDS - 0.07)
+            self.assertLessEqual(o['operation'], base + late + 0.07)
             if o['outcome'] == 'touchback':
                 self.assertAlmostEqual(o['spotReal'], FS.GOAL_LINE - 20.0)
         self.assertGreaterEqual(len(ends), 2)
@@ -129,6 +132,46 @@ class ThePlay(unittest.TestCase):
         job = PU.CoverKick(1.0, gunner=True)
         t = job.target(g, f, None)
         self.assertLess(t[0], 30.0, 'the gunner chased his own punter')
+
+
+class TheRush(unittest.TestCase):
+    def _field(self):
+        f = FS.FieldState(lineOfScrimmage=50.0)
+        p = f.addActor('p', FS.DEFENSE, 64.5, 0.0)
+        p.legStrength, p.accuracy, p.skills = 75.0, 80.0, set()
+        f.addActor('pr', FS.OFFENSE, 15.0, 0.0)
+        return f, p
+
+    def testARusherInItsPathBlocksIt(self):
+        f, p = self._field()
+        r = f.addActor('f3', FS.OFFENSE, 63.0, 0.4)
+        r.objective = PU.RushKick()
+        ball, _k = PU.kickPunt(f, p, 'standard', None, 0.0, random.Random(1))
+        self.assertEqual(PU.blockedBy(f, p, ball), 'f3')
+
+    def testOneThatDidNotGetThereDoesNot(self):
+        f, p = self._field()
+        r = f.addActor('f3', FS.OFFENSE, 59.0, 0.4)
+        r.objective = PU.RushKick()
+        ball, _k = PU.kickPunt(f, p, 'standard', None, 0.0, random.Random(1))
+        self.assertIsNone(PU.blockedBy(f, p, ball))
+
+    def testTheShieldKnowsWhereItsPunterIsWithoutSeeingHim(self):
+        f, p = self._field()
+        pw = f.addActor('pw1', FS.DEFENSE, 59.0, 1.4)
+        job = PU.Shield(pw.pos)
+        r = f.addActor('f3', FS.OFFENSE, 55.0, 3.0)
+        r.objective = PU.RushKick()
+        pic = types.SimpleNamespace(field=f, get=lambda s: f.get(s) if s != 'p' else None,
+                                    side=lambda side: [types.SimpleNamespace(slot=a.slot, x=a.x, y=a.y, job='RushKick')
+                                                       for a in f.side(side) if a.slot == 'f3'],
+                                    los=f.los)
+        self.assertIsNotNone(job.target(pw, pic, None))
+        self.assertEqual(job.committed, 'f3')
+
+    def testTheCallMixIsTheNflMix(self):
+        calls = [PU.returnCall(random.Random(i)) for i in range(4000)]
+        self.assertAlmostEqual(calls.count('safe') / 4000.0, 0.50, delta=0.03)
 
 
 if __name__ == '__main__':

@@ -107,6 +107,35 @@ GUNNER_RELEASE_SECONDS = 1.2
 PUNTER_SAFETY_YARDS = 15.0       # the punter trails the coverage as the last man
 UNTOUCHED_MAX_SECONDS = 8.0      # a guard on the rolling ball, not a rule
 
+# ── the rush ────────────────────────────────────────────────────────────────────────────────────────────────────────
+# ⚠️ THE RETURN TEAM'S CALL, AS THE NFL MAKES IT (BDB 2022, `tools/nfl_reference/bdb_punt_rush.py`): half of all punts
+# face no rush, a third one or two men off the edges, one in nine three to five, one in fifteen six or more -- and the
+# mix barely moves with field position. A play-call frequency like any other call, not a physics constant. What a rush
+# DOES -- whether a man gets home -- is the field's: a shield of bodies, the punter's operation and the ball's flight.
+PUNT_RUSH_CALLS = (('safe', 0.50), ('edge', 0.32), ('heavy', 0.11), ('block', 0.07))
+PUNT_RUSHERS = {'safe': (), 'edge': ('f1', 'f6'), 'heavy': ('f1', 'f2', 'f5', 'f6', 'f3'),
+                'block': ('f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8')}
+BLOCK_POINT_YARDS = 1.0          # the ball leaves his foot about this far in front of him: where a rush aims
+RUSH_LANE_SHARE = 0.5            # a rusher keeps this share of his split as his lane in...
+RUSH_LANE_WIDTH = 3.0            # ...no wider than this either side of the punter
+# ⚠️ THE LINE SETS, PUNCHES AND RELEASES. In the spread punt the five on the line are coverage players: they take a
+# set and a punch and go, and the three-man shield is what protects the punter. Blocking with all eight until the
+# kick, no rush of two to five could ever outnumber anybody and not one of 1,200 rushed punts was blocked. Designed,
+# not measured: a beat to stop the rush getting a free run at the shield, then he is gone.
+LINE_RELEASE_SECONDS = 0.8
+LINE = ('ls', 'pg1', 'pg2', 'pt1', 'pt2')
+SHIELD_SLIDE_YARDS = 12.0        # a protector picks up a rusher coming within this of his spot: from the snap
+# the snap: NFL BDB 2022 marks 7% of punt snaps low, high or wide, and fielding one costs the punter LITTLE -- operation
+# p50 2.13 s on a good snap, 2.16 low or wide, 2.23 high (p75 2.31). A first guess of a quarter to six tenths of a second
+# put every edge-rush block on a bad snap (12 of 35 blocked against the NFL's ~1.5%); this is the measured cost.
+PUNT_BAD_SNAP = 0.066
+PUNT_BAD_SNAP_SECONDS = (0.03, 0.18)
+# he hurries a kick he can see coming (NFL operation 2.15 s unrushed, 2.08 against six or more)
+PUNT_HURRY_YARDS = 4.0           # a rusher this close as he catches the snap...
+PUNT_HURRY_SECONDS = 0.15        # ...takes up to this off his operation
+PUNT_HURRY_SPEED = 0.95          # ...and a little off the kick
+BLOCKED_MAX_SECONDS = 8.0        # a guard on a blocked ball, not a rule
+
 
 def _share(v, lo=60.0, hi=100.0):
     return max(0.0, min(1.0, (float(v) - lo) / (hi - lo)))
@@ -162,11 +191,99 @@ def choosePunt(field, punter, returner, rng):
     return 'standard', None, 0.0
 
 
-def kickPunt(field, punter, kind, aimX, aimY, rng):
+def blockedBy(field, punter, ball):
+    """Does a rusher get a hand on it: the slot of the man who blocks it, or None.
+
+    ⚠️ IT IS GEOMETRY AT THE INSTANT OF THE KICK. The ball leaves his foot rising at the punt's angle; a man in its path
+    who can reach it there -- laterally his layout, vertically as high as he can get his hands going up for it
+    (`FS.jumpCeiling`) -- blocks it. Nothing rolls a block rate: a rush that gets home blocks the punt, one that does not,
+    does not, and how often it gets home is the shield, the operation and the rushers' legs."""
+    vx, vy, vz = ball.velAt(0.0)
+    h = _m.hypot(vx, vy)
+    if h < 1e-6:
+        return None
+    ux, uy = vx / h, vy / h
+    for r in field.side(FS.OFFENSE):
+        if not isinstance(getattr(r, 'objective', None), RushKick) or r.downFor > 0.0:
+            continue
+        along = (r.x - punter.x) * ux + (r.y - punter.y) * uy
+        if along < 0.0 or along > 3.0:
+            continue                                   # behind the punter, or too far in front to reach it rising
+        side = abs((r.x - punter.x) * -uy + (r.y - punter.y) * ux)
+        # ⚠️ HE LAYS OUT FOR IT: a punt blocker leaves his feet, arms out across the ball's path, so his reach is his
+        # layout (`FS.layoutReach`, the diving catch's), not what he reaches standing. On his feet only, the rush got
+        # as close as the NFL's (4-4.5 yards at the kick) and blocked a tenth as many.
+        if side > FS.layoutReach(r):
+            continue
+        t = along / h
+        z = ball.z0 + vz * t - 0.5 * FS.GRAVITY_YPSS * t * t
+        if z <= FS.jumpCeiling(r):
+            return r.slot
+    return None
+
+
+def _blocked(field, rng, p, blocker, out, los, recorder):
+    """The ball is off the rusher's hands and loose behind the line: whoever gets it, gets it."""
+    import initiative as I
+    rnd = FS.sideRandom(field, 'blocked', round(field.clock, 4)) or rng
+    ang = _m.pi * (rnd.random() - 0.5) * 1.2           # mostly back toward the kicking team's goal (+x here)
+    sp = 4.0 + 8.0 * rnd.random()
+    field.giveBall(None)
+    field.looseBall = FS.LooseBall(p.x - BLOCK_POINT_YARDS, p.y, 1.2, sp * _m.cos(ang), sp * _m.sin(ang),
+                                   2.0 + 3.0 * rnd.random())
+    for a in field.actors.values():
+        a.objective, a.assignment = FS.ChaseLooseBall(), None
+        a.engagedWith, a.engagedSeconds = None, 0.0
+    t0 = field.clock
+    end = None
+    while end is None and field.clock - t0 < BLOCKED_MAX_SECONDS:
+        field.step()
+        b = field.looseBall
+        if b.x >= FS.GOAL_LINE and not FS.inBounds(b.pos, field):
+            end = ('safety', None)
+            break
+        end = FS.looseBallStep(field, FS.STEP_SECONDS)
+    lb = field.looseBall
+    field.looseBall = None
+    kind_, who = end or ('dead', None)
+    a = field.get(who) if who else None
+    if kind_ == 'out':
+        kind_ = 'safety' if lb.x >= FS.GOAL_LINE else 'out'
+    if kind_ == 'safety':
+        out.update(outcome='blocked, safety', spotReal=FS.OWN_GOAL, safety=True)
+    elif a is not None and a.side == FS.OFFENSE and kind_ == 'scoop':
+        # the return team picks it up running: a return, a touchdown if nobody catches him
+        field.los = a.x - FS.RUN_THROUGH_YARDS
+        field.giveBall(a.slot)
+        field.assignCarryObjectives(a.slot, returning=True)
+        carried = I.carryUntilDown(field, a.slot, rng, maxSeconds=15.0, recorder=recorder, startX=a.x,
+                                   startEvent='recovery')
+        out.update(outcome='blocked, returned', returnYards=round(float(carried['yards']), 1),
+                   spotReal=carried.get('spotReal'), touchdown=bool(carried.get('touchdown')), recoveredBy=a.slot)
+    elif a is not None and a.side == FS.OFFENSE:
+        td = lb.x >= FS.GOAL_LINE
+        out.update(outcome='blocked, recovered', recoveredBy=a.slot, touchdown=td,
+                   spotReal=round(field.realX(min(lb.x, FS.GOAL_LINE)), 1))
+    else:
+        # the kicking team has it, short of the sticks on fourth down: the return team's ball where it lies
+        # (in their own end zone that is a safety)
+        if lb.x >= FS.GOAL_LINE:
+            out.update(outcome='blocked, safety', spotReal=FS.OWN_GOAL, safety=True)
+        else:
+            out.update(outcome='blocked, kicking team recovered', recoveredBy=who,
+                       spotReal=round(field.realX(lb.x), 1))
+    field.moveLog.append((who or blocker, None, 'blocked ' + kind_))
+    if out.get('spotReal') is not None:
+        out['net'] = round(float(out['spotReal']) - los, 1)
+    return out
+
+
+def kickPunt(field, punter, kind, aimX, aimY, rng, speedShare=1.0):
     """He kicks it. Returns (BallInAir, details), in the return team's frame (`resolvePunt`)."""
     acc = _share(getattr(punter, 'accuracy', 80.0))
     angle = PUNT_ANGLE[kind] + (PUNT_HANG_TIME_DEGREES if 'hang_time' in (getattr(punter, 'skills', None) or ()) else 0.0)
     vmax = kickSpeed(punter)
+    vmax *= speedShare                                # a hurried kick has a little less on it
     if aimX is not None:
         v = min(vmax, speedFor(_m.hypot(aimX - punter.x, aimY - punter.y), angle))
     else:
@@ -208,6 +325,78 @@ class Hold(FS.Objective):
 
     def intent(self, a, field):
         return self.name
+
+
+class RushKick(FS.Objective):
+    """Go and get the punt: to the block point a yard in front of the punter, round whoever is in the way."""
+    releases = True                                   # off a protector he works moves, as a pass rusher does
+    laneY = None                                      # his own lane in, from where he lined up (`alignPunt`)
+
+    def intent(self, a, field):
+        return 'rush the punt'
+
+    def target(self, a, field, at):
+        p = field.get('p')
+        if p is None:
+            return None
+        # in front of him is -x in this frame. ⚠️ ROUND THE SHIELD, NOT INTO IT: straight at the block point every rusher
+        # -- the spare man an overload frees included -- ran into the back of a protector and stayed there, 3.3-4.0 yards
+        # from the punter on every call. The pass rush's own route (`routeAround`) steers him round the protection.
+        # ⚠️ EACH MAN HAS HIS OWN LANE. All aimed at one spot, eight rushers piled into each other behind the shield and
+        # the all-out call blocked fewer punts than three men did. He attacks the block zone from his own side and
+        # converges on the point only as he closes, as a pass rusher keeps his gap (`RushPasser.laneY`).
+        bx, by = p.x - BLOCK_POINT_YARDS, p.y
+        if self.laneY is not None:
+            span = max(1.0, bx - field.los)
+            w = max(0.0, min(1.0, (a.x - field.los) / span))
+            by = self.laneY + (by - self.laneY) * w
+        return FS.routeAround(a, field, at, (bx, by), ('PassBlock', 'ProtectPocket'), lane=self.laneY)
+
+
+class Shield(FS.LeadBlock):
+    """Protect the punt: hold the spot, slide to stay between a rusher and the block point, and take him on.
+
+    ⚠️ A BLOCK, NOT A BODY IN THE WAY. With bodies alone a rusher swerved round a standing protector at full speed, and
+    the rush was 2.9 yards from the punter as he kicked (NFL 5.2). He names his man (`committed`), the engagement forms
+    when they meet (`_engageLeadBlocks`), and the rusher has to win a release off him (`RushKick.releases`)."""
+    looksLike: str = 'PassBlock'
+
+    def __init__(self, home):
+        super().__init__(gapY=home[1])
+        self.home = home
+
+    def intent(self, a, field):
+        return 'protect'
+
+    def target(self, a, field, at):
+        # ⚠️ HIS OWN PUNTER IS NOT SOMETHING HE HAS TO SEE: he lined up in front of him. Looked up in his picture, the
+        # punter was behind him and out of view, the lookup came back empty, and the shield did nothing all play.
+        real = getattr(field, 'field', field)
+        p = real.get('p')
+        if p is None:
+            return None
+        bx, by = p.x - BLOCK_POINT_YARDS, p.y
+        hx, hy = self.home
+        threat, best = None, None
+        # ⚠️ WHAT HE SEES, NOT WHO HE WAS TOLD: he is handed a picture, and a man coming at the punter looks like a
+        # rusher (`isJob` reads what a player appears to be doing). Reading the objective found nothing in a picture
+        # and the shield stood still while the rush ran past it.
+        for r in field.side(FS.OFFENSE):
+            if not FS.isJob(r, 'RushKick') or r.x > hx + 0.5:
+                continue                              # not rushing, or already past my depth
+            d = _m.hypot(r.x - hx, r.y - hy)
+            if d <= SHIELD_SLIDE_YARDS and (best is None or d < best):
+                threat, best = r, d
+        self.committed = threat.slot if threat is not None else None
+        if threat is None:
+            return (hx, hy)
+        # on the line from the block point to the rusher, at my own depth from the punter
+        dx, dy = threat.x - bx, threat.y - by
+        n = _m.hypot(dx, dy)
+        if n < 1e-6:
+            return (hx, hy)
+        depth = _m.hypot(hx - bx, hy - by)
+        return (bx + dx / n * depth, by + dy / n * depth)
 
 
 class Punter(FS.Objective):
@@ -430,11 +619,21 @@ class PuntSafety(FS.Objective):
 
 
 # ── the formation ────────────────────────────────────────────────────────────────────────────────────────────────────
-KICK_SPOTS = {'ls': (-0.5, 0.0), 'pg1': (-0.6, -1.3), 'pg2': (-0.6, 1.3), 'pt1': (-0.7, -2.6), 'pt2': (-0.7, 2.6),
-              'pw1': (-1.5, -3.8), 'pw2': (-1.5, 3.8), 'pp': (-5.5, 0.7), 'p': (-PUNTER_DEPTH, 0.0),
-              'g1': (-0.5, -20.0), 'g2': (-0.5, 20.0)}
+# ⚠️ THE SPREAD PUNT, NOT THE TIGHT ONE. The wings stood up on the line beside the tackles, so nothing stood between an
+# edge rusher and the punter but open grass: an edge pressure call blocked one punt in ten (NFL ~1%) and the rushers
+# were 2.9 yards from the punter as he kicked (NFL 5.2). The NFL protects with a SHIELD -- the personal protector and
+# a wing on each side, shoulder to shoulder about five yards in front of the punter -- across every path to the block
+# point; the five on the line release into coverage.
+KICK_SPOTS = {'ls': (-0.5, 0.0), 'pg1': (-0.6, -1.4), 'pg2': (-0.6, 1.4), 'pt1': (-0.7, -2.8), 'pt2': (-0.7, 2.8),
+              'pw1': (-PUNTER_DEPTH + 5.5, -1.4), 'pw2': (-PUNTER_DEPTH + 5.5, 1.4), 'pp': (-PUNTER_DEPTH + 5.0, 0.0),
+              'p': (-PUNTER_DEPTH, 0.0), 'g1': (-0.5, -20.0), 'g2': (-0.5, 20.0)}
 RETURN_SPOTS = {'f1': (1.0, -5.0), 'f2': (1.0, -3.0), 'f3': (1.0, -1.0), 'f4': (1.0, 1.0), 'f5': (1.0, 3.0),
                 'f6': (1.0, 5.0), 'f7': (4.5, -2.5), 'f8': (4.5, 2.5), 'v1': (1.5, -18.5), 'v2': (1.5, 18.5)}
+# ⚠️ A BLOCK CALL OVERLOADS ONE SIDE. Eight rushers spread across eight protectors give every protector his own man and
+# nobody comes free: the all-out call blocked HALF as often as two men off the edge. A real block scheme puts more men
+# on one side than the protection has there, so somebody is left over. The two off the ball and the far-side end slide
+# over to the overload side.
+BLOCK_OVERLOAD = {'f7': (1.0, 7.0), 'f8': (2.5, 3.5), 'f6': (1.0, 9.0)}
 NAMED = ('qb', 'rb', 'wr1', 'wr2', 'te')
 
 
@@ -466,7 +665,12 @@ def alignPunt(field, kicking, receiving):
     rest = sorted((s for s in NAMED + ('k',) if s != ret), key=lambda s: -float(rs.get(s, 80.0)))
     rplace = {'v1': rest[0], 'v2': rest[1], 'f3': rest[2], 'f4': rest[3], 'f7': rest[4]}
     rnameless = list(receiving.get('nameless') or [])
-    for slot, (dx, dy) in RETURN_SPOTS.items():
+    spots = dict(RETURN_SPOTS)
+    if receiving.get('call') == 'block':
+        side = receiving.get('overload', 1.0)
+        for slot, (dx, dy) in BLOCK_OVERLOAD.items():
+            spots[slot] = (dx, dy * side)
+    for slot, (dx, dy) in spots.items():
         who = rplace.get(slot)
         a = ra.get(who, {}) if who else (rnameless.pop(0) if rnameless else {})
         field.addActor(slot, FS.OFFENSE, field.los - dx, -dy, a,
@@ -483,10 +687,18 @@ def alignPunt(field, kicking, receiving):
     punter.objective = Punter()
     field.get('g1').objective = CoverKick(-1.0, gunner=True)
     field.get('g2').objective = CoverKick(1.0, gunner=True)
-    # the front jams the man across from it (the nearest protector); the vises take the gunners
+    # the call: who rushes; everybody else in the front jams the man across from him; the vises take the gunners
+    rushing = PUNT_RUSHERS.get(receiving.get('call', 'safe'), ())
+    for slot in ('ls', 'pg1', 'pg2', 'pt1', 'pt2', 'pw1', 'pw2', 'pp'):
+        if rushing:
+            field.get(slot).objective = Shield(field.get(slot).pos)
     protectors = [field.get(s) for s in ('ls', 'pg1', 'pg2', 'pt1', 'pt2', 'pw1', 'pw2', 'pp')]
     for slot in ('f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8'):
         f = field.get(slot)
+        if slot in rushing:
+            f.objective = RushKick()
+            f.objective.laneY = max(-RUSH_LANE_WIDTH, min(RUSH_LANE_WIDTH, f.y * RUSH_LANE_SHARE))
+            continue
         man = min(protectors, key=lambda d: abs(d.y - f.y) + 0.3 * abs(d.x - f.x))
         f.objective = HoldUp(man.slot, gapY=f.y)
     field.get('v1').objective = ViseRide('g1')
@@ -502,7 +714,7 @@ def _afterKickJobs(field, kickY):
     """The kick is away: the jams let go and the front peels back to wall for the returner; the protectors cover."""
     for slot, a in field.actors.items():
         if a.side == FS.OFFENSE:
-            if slot.startswith('f'):
+            if slot.startswith('f') and slot in ('f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8'):
                 other = field.get(a.engagedWith) if a.engagedWith else None
                 if other is not None and other.engagedWith == slot:
                     other.engagedWith = None
@@ -511,7 +723,7 @@ def _afterKickJobs(field, kickY):
         else:
             if slot == 'p':
                 a.objective = PuntSafety()
-            elif slot not in ('g1', 'g2'):
+            elif slot not in ('g1', 'g2') and not isinstance(a.objective, CoverKick):
                 a.objective = CoverKick(a.y - kickY)
 
 
@@ -562,18 +774,54 @@ def resolvePunt(kicking, receiving, rng, los=30.0, hashY=0.0, recorder=None, obs
     field.ball = FS.BallInAir(frm='ls', to='p', at=(p.x, p.y), seconds=SNAP_SECONDS, z=1.1,
                               origin=(ls.x, ls.y), z0=0.4, total=SNAP_SECONDS)
     start = field.clock
+    released = [False]
+
+    def _release():
+        """The line lets go of whoever it has and goes: into coverage, working off a jam like a gunner."""
+        if released[0] or field.clock - start < LINE_RELEASE_SECONDS - 1e-9:
+            return
+        released[0] = True
+        for slot in LINE:
+            a = field.get(slot)
+            other = field.get(a.engagedWith) if a.engagedWith else None
+            if other is not None and isinstance(other.objective, RushKick):
+                other.engagedWith = None
+                a.engagedWith, a.engagedSeconds = None, 0.0
+            a.objective = CoverKick(a.y)
     while field.ball is not None and field.ball.seconds > 1e-9:
         field.step(min(FS.STEP_SECONDS, field.ball.seconds))
+        _release()
     field.ball = None
     field.giveBall('p')
-    kickAt = field.clock + CATCH_TO_KICK_SECONDS
+    operation = CATCH_TO_KICK_SECONDS
+    if rng.random() < PUNT_BAD_SNAP:
+        operation += PUNT_BAD_SNAP_SECONDS[0] + (PUNT_BAD_SNAP_SECONDS[1] - PUNT_BAD_SNAP_SECONDS[0]) * rng.random()
+        out['badSnap'] = True
+        field.moveLog.append(('ls', None, 'bad snap'))
+    # he hurries a rush he can see coming
+    near = min((_m.hypot(r.x - p.x, r.y - p.y) for r in field.side(FS.OFFENSE)
+                if isinstance(r.objective, RushKick)), default=99.0)
+    hurry = max(0.0, min(1.0, (PUNT_HURRY_YARDS + PUNTER_DEPTH - 6.0 - near) / PUNT_HURRY_YARDS)) \
+        * _share(getattr(p, 'poise', 80.0))
+    operation -= PUNT_HURRY_SECONDS * hurry
+    kickAt = field.clock + operation
     while field.clock < kickAt - 1e-9:
         field.step(min(FS.STEP_SECONDS, kickAt - field.clock))
+        _release()
     # the kick
     kind, aimX, aimY = choosePunt(field, p, field.get('pr'), rng)
-    ball, kick = kickPunt(field, p, kind, aimX, aimY, rng)
+    ball, kick = kickPunt(field, p, kind, aimX, aimY, rng, speedShare=1.0 - (1.0 - PUNT_HURRY_SPEED) * hurry)
+    blocker = blockedBy(field, p, ball)
+    if blocker is not None:
+        out.update(puntType=kind, shank=False, hang=0.0, gross=0.0, operation=round(field.clock - start, 2),
+                   blockedBy=blocker, rushCall=receiving.get('call', 'safe'))
+        field.moveLog.append((blocker, 'p', 'blocked punt'))
+        return _blocked(field, rng, p, blocker, out, los, recorder)
     out.update(puntType=kind, shank=kick['shank'], hang=round(kick['hang'], 2), gross=round(kick['gross'], 1),
-               kickSpeed=round(kick['speed'], 1), operation=round(field.clock - start, 2))
+               kickSpeed=round(kick['speed'], 1), operation=round(field.clock - start, 2),
+               rushCall=receiving.get('call', 'safe'),
+               rushNearest=round(min((_m.hypot(r.x - p.x, r.y - p.y) for r in field.side(FS.OFFENSE)
+                                      if r.slot != 'pr'), default=99.0), 1))
     field.moveLog.append(('p', None, 'shank' if kick['shank'] else 'punt ' + kind))
     field.giveBall(None)
     field.ball = ball
@@ -680,6 +928,16 @@ def _rosterAttrs(pl):
             'legStrength': g('leg_strength', 75.0), 'accuracy': g('accuracy')}
 
 
+def returnCall(rng):
+    """The return team's call, at the NFL's mix (`PUNT_RUSH_CALLS`)."""
+    roll, acc = rng.random(), 0.0
+    for call, share in PUNT_RUSH_CALLS:
+        acc += share
+        if roll < acc:
+            return call
+    return 'safe'
+
+
 def harnessTeam(rng, P):
     import types
     import skills as SK
@@ -705,5 +963,7 @@ def harnessPunt(rng):
     import realroster_check as RC
     kicking, receiving = harnessTeam(rng, RC.P), harnessTeam(rng, RC.P)
     los = 10.0 + 45.0 * rng.random()          # from his own 10 to the opponent's 45
+    receiving['call'] = returnCall(rng)
+    receiving['overload'] = rng.choice((-1.0, 1.0))
     hashY = rng.choice((-1.0, 0.0, 1.0)) * 3.08
     return kicking, receiving, los, hashY
