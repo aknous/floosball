@@ -9757,6 +9757,9 @@ SWEEP_EDGE_AT_THE_CORNER = True  # only a man near enough the line to squeeze th
 SWEEP_TURN_KEEPS_LANE = True     # turned up, his lane is where he turned (`CarryTheBall`)
 SWEEP_GOES_WITH_THE_BALL = True  # a sweep back who has the ball does not finish the walk to the mesh landmark
 SWEEP_PATH_CLEARS_THE_LINE = True  # the stretch runs behind his own blocks, not along their backs
+SWEEP_FOLLOWS_THE_LEAD = True    # a patient back stays on his leading blocker's hip until the block is made
+SWEEP_LEAD_WAIT_YARDS = 5.0      # ...a teammate this close ahead toward the corner, still running outside
+SWEEP_LEAD_PACE = 0.4            # ...at this share of the runner's top speed or better: a lead, not a man walking to a block
 # ⚠️ A BLOCK IS ONE SOLID THING (owner, 2026-09-30, Film Room 1410: *"the runner runs between a blocker and the
 # defender being blocked"*). Each man was a body and the space between them was air, so with the pair 1.7 yards apart
 # centre to centre a runner fit through the gap their arms were filling -- 17% of 400 carries went between a blocker and
@@ -10052,6 +10055,15 @@ class CarryTheBall(Objective):
             # not beating him to the corner, that is just where corners stand, so the sweep
             # turned up on the second tick having stretched five yards. He runs until he has the
             # edge, or until there is no more room to run to.
+            lead = self._sweepLead(a, field, sgn) if (SWEEP_FOLLOWS_THE_LEAD and edge > 0.0) else None
+            if lead is not None and abs(a.y) < SWEEP_AIM_WIDTH - 1.0:
+                # ⚠️ A PATIENT BACK STAYS ON HIS BLOCKER'S HIP UNTIL THE BLOCK IS MADE (owner, 2026-09-30, Film Room
+                # 1050: *"the runner cuts it up field a bit early when they could follow their HB more towards the
+                # outside... I could see it happening under certain mental makeups"*). The edge read only asks whether
+                # the corner is his; a sweep's real read is the man leading him -- he cuts off that block once it is
+                # made. Whether he waits for it is who he is: discipline holds him on the hip, flair takes the first
+                # crease (the lead blocker's own hunt-or-path split, from the other side of the ball).
+                return (lead.x - 1.0, lead.y - sgn * 1.0)
             if edge > 0.0 or abs(a.y) >= SWEEP_AIM_WIDTH - 1.0:
                 self.turnedUp = True          # won the corner, or ran out of field
                 if SWEEP_TURN_KEEPS_LANE:
@@ -10127,6 +10139,27 @@ class CarryTheBall(Objective):
         ux, uy = steerCarrier(field, a, self._laneAt(a), prefer=self._lane(a, field))
         self.easing = CARRIER_EASES_WHEN_CLEAR and self._homeFree(a, field)
         return (a.x + ux * RUN_AIM_DEPTH, a.y + uy * RUN_AIM_DEPTH)
+
+    def _sweepLead(self, a, field, sgn):
+        """A teammate still leading this sweep outside him -- ahead toward the corner, not yet on a man -- if he is the
+        kind of back who waits for the block; else None."""
+        disc = max(0.0, min(1.0, (float(getattr(a, 'discipline', 80.0)) - 60.0) / 40.0))
+        if flairOf(a) > disc:
+            return None                           # he takes the first crease
+        best = None
+        for m in field.side(OFFENSE):
+            if m.slot == a.slot or m.slot == 'qb' or m.engagedWith is not None:
+                continue
+            out = (m.y - a.y) * sgn
+            if not (0.5 <= out <= SWEEP_LEAD_WAIT_YARDS) or m.x - a.x > SWEEP_LEAD_WAIT_YARDS or m.x < a.x - 1.0:
+                continue
+            if getattr(m, 'vys', 0.0) * sgn < SWEEP_LEAD_PACE * a.ratedTop:
+                # ⚠️ NOT LEADING: SET, TURNED UP, OR AMBLING TO A BLOCK. Followed at any pace, a patient back on 1050
+                # throttled down behind a wing climbing at 1.6-3.6 yd/s and gained 5.9 where the early cut went for 35.
+                continue
+            if best is None or out < (best.y - a.y) * sgn:
+                best = m
+        return best
 
     def _laneAt(self, a):
         """Across the field, where his lane is: the called gap, or his own ground if he caught it."""

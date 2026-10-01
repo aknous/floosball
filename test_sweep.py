@@ -182,5 +182,34 @@ class TheCornerIsWhereTheLineEnds(unittest.TestCase):
             self.assertGreater(abs(rb.objective.laneY), abs(FS.GAPS[rb.objective.gap]) - 1e-6)
 
 
+class APatientBackStaysOnHisBlockersHip(unittest.TestCase):
+    """Film Room 1050 (owner, 2026-09-30): whether he waits for his lead's block is who he is (`_sweepLead`)."""
+
+    def _setup(self, discipline, creativity, leadSpeed):
+        f = _field()
+        rb = f.get('rb')
+        rb.x, rb.y, rb.vxs, rb.vys = f.los - 3.0, 3.0, 0.0, 6.0
+        rb.discipline, rb.creativity, rb.xFactor = discipline, creativity, creativity
+        for m in f.side(FS.OFFENSE):
+            if m is not rb:
+                m.engagedWith = None
+                m.x, m.y, m.vxs, m.vys = f.los - 25.0, -20.0, 0.0, 0.0
+        lead = f.get('te')
+        lead.x, lead.y, lead.vxs, lead.vys = f.los - 1.0, 5.5, 0.0, leadSpeed
+        return f, rb, lead
+
+    def testPatientFollowsARealLead(self):
+        f, rb, lead = self._setup(95.0, 65.0, 6.0)
+        self.assertIs(rb.objective._sweepLead(rb, f, 1.0), lead)
+
+    def testImpatientTakesTheCrease(self):
+        f, rb, lead = self._setup(65.0, 95.0, 6.0)
+        self.assertIsNone(rb.objective._sweepLead(rb, f, 1.0))
+
+    def testNotBehindAManWalkingToABlock(self):
+        f, rb, lead = self._setup(95.0, 65.0, 1.5)
+        self.assertIsNone(rb.objective._sweepLead(rb, f, 1.0))
+
+
 if __name__ == '__main__':
     unittest.main()
