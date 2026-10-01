@@ -5344,6 +5344,60 @@ def catchRadius(a) -> float:
     return CATCH_RADIUS_FLOOR + (r - 60.0) * (CATCH_RADIUS_CEIL - CATCH_RADIUS_FLOOR) / 40.0
 
 
+# ⚠️ LEAVING HIS FEET IS A DECISION, AND IT COSTS HIM (owner, 2026-10-01: *"diving catches"*). `catchRadius` was always
+# "his arms, plus a dive", but the dive was free: a man who played a ball two yards off landed on his feet, ran on with
+# it, and a corner who laid out at a ball he did not get was still up to make the tackle. Past what he reaches standing
+# -- his body, his arms, a step (`standingCatchReach`) -- the ball is a dive, and a man who dives lands on the ground
+# (`DIVE_GROUND_SECONDS`) whether he came up with it or not. So a diving catch gains nothing after it until he is up --
+# and he is down the moment a defender touches him there (`touchedOnTheGround`) -- and a defender who lays out and
+# misses is out of the play. The receiver always goes: the catch is the whole play. The defender CHOOSES: with help
+# behind him he plays the ball; as the last man back, playing the ball and missing it is a touchdown, so he stays up
+# for the tackle unless his flair outweighs his discipline. A ball in the end zone is always worth the dive.
+DIVING_CATCH = _os.environ.get('FLOOS_DIVING_CATCH', '1') not in ('0', 'False')
+STANDING_CATCH_STEP = 0.3        # yards a man gets to a ball with a lean and a step, without leaving his feet
+DIVE_GROUND_SECONDS = 1.0        # a full layout: on the ground, then up and moving again (`GET_UP_SECONDS`)
+DIVE_HELP_YARDS = 10.0           # a teammate this close across, and at or past the receiver's depth, is help behind him
+
+
+def standingCatchReach(a) -> float:
+    """How far from the ball he can play it without leaving his feet: his body, his arms, a step."""
+    return BODY_RADIUS + armsOf(getattr(a, 'reach', 80.0)) + STANDING_CATCH_STEP
+
+
+def defenderDives(field, d, r) -> bool:
+    """Does this defender lay out for a ball he cannot reach standing, with `r` the man it was thrown to."""
+    if r is None or r.x >= GOAL_LINE:
+        return True                           # nothing to save behind the ball: play it
+    help_ = any(m is not d and m.downFor <= 0.0 and m.x >= r.x - 1.0 and abs(m.y - r.y) <= DIVE_HELP_YARDS
+                for m in field.side(DEFENSE))
+    if help_:
+        return True
+    return flairOf(d) > 1.0 - recklessOf(d)   # the last man back: only the bold gamble the touchdown
+
+
+def _landDive(field, a, at):
+    """He left his feet for the ball at `at`: he lays out toward it and lands on the ground."""
+    dx, dy = at[0] - a.x, at[1] - a.y
+    d = _m.hypot(dx, dy)
+    if d > BODY_RADIUS:
+        a.x, a.y = at[0] - dx / d * BODY_RADIUS, at[1] - dy / d * BODY_RADIUS
+    a.downFor = max(a.downFor, DIVE_GROUND_SECONDS)
+    a.setSpeed(0.0)
+    field.moveLog = getattr(field, 'moveLog', []) + [(a.slot, None, 'dive for ball')]
+
+
+def touchedOnTheGround(field, rb, before):
+    """A carrier on the ground is down where a defender touches him: who did, or None."""
+    was = before.get(rb.slot, rb.pos)
+    for a in field.side(DEFENSE):
+        if a.downFor > 0.0:
+            continue
+        near, _when = closestApproach(was, rb.pos, before.get(a.slot, a.pos), a.pos)
+        if near <= reachBetween(a, rb):
+            return a.slot
+    return None
+
+
 def reachCeiling(a) -> float:
     """The highest ball this player can come down with, in yards."""
     r = max(60.0, min(100.0, float(getattr(a, 'reach', 80.0))))
@@ -5534,9 +5588,20 @@ def resolveArrival(field, rng):
         who = field.get(out[1])
         if who is not None and not inBounds(who.pos, field):
             field.catchNote = {'kind': 'feet out', 'by': out[1]}
+            _landDives(field)
             return ('incomplete', out[1], out[2], out[3])
     field.catchNote = catchNote(field, out)
+    _landDives(field)
     return out
+
+
+def _landDives(field):
+    b = getattr(field, 'ball', None)
+    for slot in getattr(field, '_arrivalDives', (None, None)):
+        a = field.get(slot) if slot else None
+        if a is not None and b is not None:
+            _landDive(field, a, b.at)
+    field._arrivalDives = (None, None)
 
 
 # How a ball was played, in words, for the Film Room (`field.catchNote`). Read off the same geometry the catch was
@@ -5554,7 +5619,7 @@ def catchNote(field, out):
 
     def how(a, gap):
         tags = []
-        if a is not None and gap > BODY_RADIUS + armsOf(getattr(a, 'reach', 80.0)) + 0.3:
+        if a is not None and gap > standingCatchReach(a):
             tags.append('diving')
         if z > HIGH_POINT_Z:
             tags.append('high')
@@ -5598,6 +5663,7 @@ def _resolveArrival(field, rng):
     takes it at `PICK_AT_EVEN`, not automatically, which is the same lesson the pass rush
     learned one layer earlier and the reason that constant is well under a half.
     """
+    field._arrivalDives = (None, None)
     b = field.ball
     if b is None:
         return ('incomplete', None, 99.0, 99.0)
@@ -5629,6 +5695,11 @@ def _resolveArrival(field, rng):
     seen = job.eyesOnBall(r, field) if isinstance(job, RunRoute) else True
     canR = seen and dR <= catchRadius(r) and stretchR < 1.0
     canD = best is not None and dD <= catchRadius(best) and stretchD < 1.0
+    diveR = DIVING_CATCH and canR and dR > standingCatchReach(r)
+    diveD = DIVING_CATCH and canD and dD > standingCatchReach(best)
+    if diveD and not defenderDives(field, best, r):
+        canD, diveD = False, False            # he stays on his feet for the tackle and lets the ball go
+    field._arrivalDives = (r.slot if diveR else None, best.slot if diveD else None)
     if not canR and not canD:
         return ('incomplete', None, dR, dD)     # nobody could play it; the ball hits the grass
     if canD and (not canR or (dD + stretchD) < (dR + stretchR)):

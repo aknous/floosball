@@ -226,7 +226,7 @@ class Tape:
         self._carrier = f.ballCarrier
         moves = getattr(f, 'moveLog', [])
         for carrier, tackler, move in moves[getattr(self, '_moves', 0):]:
-            if move in ('slide', 'outOfBounds', 'stretch'):
+            if move in ('slide', 'outOfBounds', 'stretch', 'dive for ball'):
                 self.mark(move, carrier)
             elif move in ('missed dive', 'diving tackle', 'trip tackle'):
                 self.mark(move, tackler, on=carrier)
@@ -383,7 +383,8 @@ def record(kind, seed):
 # runner's moves (juke, spin, stiff arm, hurdle) are all 'move'. Each is kept in up to `SKILL_PER` extra plays from the
 # pool, so a rare one (a stretch at the goal line) is there to look at even when no outcome band happened to keep it.
 SKILL_PER = 2
-_LOG_SKILLS = {'missed dive', 'diving tackle', 'trip tackle', 'stretch', 'slide', 'step up', 'pocket slide'}
+_LOG_SKILLS = {'missed dive', 'diving tackle', 'trip tackle', 'stretch', 'slide', 'step up', 'pocket slide',
+               'dive for ball'}
 _NOTE_SKILLS = {'catch how', 'pick how', 'broken up', 'dropped'}
 
 

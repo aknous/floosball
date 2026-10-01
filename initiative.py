@@ -734,8 +734,18 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
                 return                       # the play is already over; later slices are moot
             # ⚠️ WHOEVER HAS IT NOW. On a run that is the quarterback until the exchange.
             has = field.ballCarrier or carrier
-            # a quarterback about to take a hit gives himself up first (`field_state.slideNow`)
             _c = field.get(has)
+            # ⚠️ ON THE GROUND HE IS DOWN WHEN THEY TOUCH HIM (a diving catch, `field_state.DIVING_CATCH`): nobody wraps
+            # a man lying there, and untouched he gets up and goes on.
+            if _c is not None and _c.downFor > 0.0:
+                _t = _fs.touchedOnTheGround(field, _c, before)
+                if _t is not None:
+                    _g['by'] = _t
+                    if _r is not None:
+                        _r.capture(field)
+                        _r.mark('tackle', _t, on=has)
+                return
+            # a quarterback about to take a hit gives himself up first (`field_state.slideNow`)
             if _c is not None and not any(d.wrapping == has for d in field.side(_fs.DEFENSE)) \
                     and _fs.slideNow(field, _c):
                 _g['slide'] = has

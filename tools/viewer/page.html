@@ -234,6 +234,7 @@ const EVENT = {
   'missed dive':  { c: '#93a39a', s: e => `${U(e.who)} dives at ${U(e.on)}'s legs and misses` },
   slide:          { c: '#9fc3e8', s: e => `${U(e.who)} slides and gives himself up` },
   stretch:        { c: '#f0d060', s: e => `${U(e.who)} reaches the ball out for the line` },
+  'dive for ball':{ c: '#f0d060', s: e => `${U(e.who)} lays out for the ball` },
   'diving tackle':{ c: '#ff5a47', s: e => `${U(e.who)} lays out and takes down ${U(e.on)}` },
   'trip tackle':  { c: '#ff5a47', s: e => `${U(e.who)} trips up ${U(e.on)} from behind` },
   'step up':      { c: '#9fc3e8', s: e => `${U(e.who)} steps up in the pocket` + (e.frm ? ` under ${U(e.frm)}` : '') },
@@ -259,7 +260,7 @@ const EVENT = {
   fit:            { c: '#9fc3e8', s: e => `${U(e.who)} reads the flow: ${gapLabel(e.frm)} to ${gapLabel(e.to)}` },
 };
 // the skills a play can be filtered on, and their chip names
-const SKILL = { move: 'runner moves', stretch: 'reach for the line', 'diving tackle': 'diving tackles',
+const SKILL = { move: 'runner moves', stretch: 'reach for the line', 'dive for ball': 'layouts for the ball', 'diving tackle': 'diving tackles',
   'trip tackle': 'trip tackles', 'missed dive': 'missed dives', 'catch how': 'skill catches', 'pick how': 'skill picks',
   'broken up': 'breakups', dropped: 'drops', 'step up': 'step up', 'pocket slide': 'pocket slide', slide: 'QB slides' };
 // what each job is, in words
