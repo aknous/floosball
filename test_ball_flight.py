@@ -24,12 +24,17 @@ class ReachAnswersHeight(unittest.TestCase):
                            FS.reachCeiling(_actor(reach=60.0)))
 
     def testABallOverHisHeadIsUncatchable(self):
+        """⚠️ STANDING. Since 2026-10-01 he can go up for it (`jumpCeiling`), so a ball over his standing reach is
+        a jump with its own landing cost (`test_jump_ball.py`); this pins what he reaches without leaving the ground,
+        and that a ball over even his jump still costs him."""
         tall, short = _actor(reach=100.0), _actor(reach=60.0)
         over = FS.reachCeiling(short) + 0.5
-        self.assertGreater(FS.catchStretch(short, over, 0.0), 0.0,
+        self.assertGreater(FS.catchStretch(short, over, 0.0, jump=False), 0.0,
                            'a ball above his ceiling costs him nothing')
-        self.assertLess(FS.catchStretch(tall, over, 0.0), FS.catchStretch(short, over, 0.0),
+        self.assertLess(FS.catchStretch(tall, over, 0.0, jump=False), FS.catchStretch(short, over, 0.0, jump=False),
                         'reach does not take an overthrow away from a taller man')
+        self.assertGreater(FS.catchStretch(short, FS.jumpCeiling(short) + 0.5, 0.0), 0.0,
+                           'a ball over his jump costs him nothing')
 
     def testTheBandIsNotSymmetric(self):
         """A ball at the ankles is caught far more often than one the SAME DISTANCE over the
@@ -42,7 +47,8 @@ class ReachAnswersHeight(unittest.TestCase):
         a = _actor()
         off = 0.30
         low = FS.catchStretch(a, FS.REACH_LOW - off, 0.0)
-        high = FS.catchStretch(a, FS.reachCeiling(a) + off, 0.0)
+        # standing: going up for it is its own trade, with its own cost on the way down (`jumpLandingCost`)
+        high = FS.catchStretch(a, FS.reachCeiling(a) + off, 0.0, jump=False)
         self.assertGreater(low, 0.0)
         self.assertLess(low, high, 'a ball at the shoetops is harder than one over the helmet')
 

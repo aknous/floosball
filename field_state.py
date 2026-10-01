@@ -5393,6 +5393,16 @@ def diveLandingCost(a, share: float) -> float:
     return DIVE_CONTROL_COST * max(0.0, min(1.0, share)) * (1.0 - _agilityShare(a))
 
 
+JUMP_NERVE = 0.3                 # the nerve (poise 72) it takes to go up for a ball with a defender there to hit him
+
+
+def receiverGoesUp(r, hitComing: bool) -> bool:
+    """Does he go up for a high ball: always, unless a defender will hit him in the air and he lacks the nerve."""
+    if not hitComing:
+        return True
+    return max(0.0, min(1.0, (float(getattr(r, 'poise', 80.0)) - 60.0) / 40.0)) >= JUMP_NERVE
+
+
 def receiverDives(r, share: float, hitComing: bool) -> bool:
     """Does the receiver lay out for a ball `share` of the way from his standing reach to the end of his dive.
 
@@ -5445,15 +5455,54 @@ def reachCeiling(a) -> float:
     return REACH_HIGH_FLOOR + (r - 60.0) * (REACH_HIGH_CEIL - REACH_HIGH_FLOOR) / 40.0
 
 
-def catchStretch(a, z: float, gap: float) -> float:
+# ⚠️ HE CAN GO UP FOR IT (owner, 2026-10-01: *"jumping for passes"*). `reachCeiling` is how high his hands get standing,
+# and a ball over it was simply harder to catch -- there was no jump, so a 40-inch leaper and a man who cannot dunk
+# played a high ball identically, and nobody won one at the top. Going up adds his vertical (`leapOf`, from his burst:
+# the same agility and power that launch him) -- but only if he times it, rising to meet the ball rather than coming
+# down past it, which is reading the ball in the air (`ballSkills`). Above what his jump reaches the ball is a stretch
+# as before (`STRETCH_HIGH`). Both men use the same ceiling, so a ball between a receiver and a defender goes to whoever
+# gets his hands highest and closest -- the contest at the top falls out of the existing one. He lands having given up
+# his stride (`JUMP_KEEPS_SPEED`), and with a defender on the ball, going up means taking the hit in the air, so it is
+# nerve that sends him (`receiverGoesUp`). ⚠️ `catchVolume` -- the ball PATH test (tipped balls, a man in the
+# lane) -- still uses the standing ceiling: a lineman going up to bat a ball is its own piece of work.
+JUMP_FOR_BALL = _os.environ.get('FLOOS_JUMP_FOR_BALL', '1') not in ('0', 'False')
+LEAP_FLOOR = 0.6                 # yards of vertical at burst 60 (about 22 inches)
+LEAP_CEIL = 1.1                  # ...and at 100 (about 40)
+LEAP_TIMING_FLOOR = 0.6          # the share of his leap a man who cannot read the ball's flight gets at the top
+JUMP_KEEPS_SPEED = 0.4           # the share of his speed he lands with: the gather and the landing take the rest
+
+
+def leapOf(a) -> float:
+    """How much higher his hands get when he goes up for it and times it, in yards."""
+    t = max(0.0, min(1.0, (burstRating(getattr(a, 'agility', 80.0), getattr(a, 'power', 80.0)) - 60.0) / 40.0))
+    timing = max(0.0, min(1.0, (float(getattr(a, 'ballSkills', getattr(a, 'hands', 80.0))) - 60.0) / 40.0))
+    return (LEAP_FLOOR + (LEAP_CEIL - LEAP_FLOOR) * t) * (LEAP_TIMING_FLOOR + (1.0 - LEAP_TIMING_FLOOR) * timing)
+
+
+def jumpLandingCost(a, z: float) -> float:
+    """Extra drop for a ball taken at the top of his jump: the higher into his leap, the more a man without body control
+    loses it coming down -- the dive's rule (`diveLandingCost`), on the vertical."""
+    leap = leapOf(a)
+    if leap <= 1e-6:
+        return 0.0
+    return diveLandingCost(a, (z - reachCeiling(a)) / leap)
+
+
+def jumpCeiling(a) -> float:
+    """The highest ball he can come down with when he goes up for it."""
+    return reachCeiling(a) + (leapOf(a) if JUMP_FOR_BALL else 0.0)
+
+
+def catchStretch(a, z: float, gap: float, jump: bool = True) -> float:
     """How much harder this ball is than one on the numbers. 0.0 is right at him.
 
     ⚠️ IT IS THE SAME FUNCTION FOR THE RECEIVER AND THE DEFENDER, which is what makes an
     overthrow a genuinely two-sided event -- a ball nobody can reach is incomplete rather than
     intercepted, and a tall corner really does take one away from a short receiver.
+    `jump`: he goes up for it (`jumpCeiling`); False is what he reaches standing.
     """
     out = max(0.0, gap - catchRadius(a) * CATCH_EASY_SHARE) * STRETCH_WIDE
-    top = reachCeiling(a)
+    top = jumpCeiling(a) if jump else reachCeiling(a)
     if z > top:
         out += (z - top) * STRETCH_HIGH
     elif z < REACH_LOW:
@@ -5638,11 +5687,20 @@ def resolveArrival(field, rng):
 
 def _landDives(field):
     b = getattr(field, 'ball', None)
+    dove = set()
     for slot in getattr(field, '_arrivalDives', (None, None)):
         a = field.get(slot) if slot else None
         if a is not None and b is not None:
             _landDive(field, a, b.at)
+            dove.add(slot)
+    # a man who went up comes down having given up his stride
+    for slot in getattr(field, '_arrivalJumps', (None, None)):
+        a = field.get(slot) if slot else None
+        if a is not None and slot not in dove:
+            a.setSpeed(a.currentSpeed * JUMP_KEEPS_SPEED)
+            field.moveLog = getattr(field, 'moveLog', []) + [(slot, None, 'goes up')]
     field._arrivalDives = (None, None)
+    field._arrivalJumps = (None, None)
 
 
 # How a ball was played, in words, for the Film Room (`field.catchNote`). Read off the same geometry the catch was
@@ -5662,7 +5720,9 @@ def catchNote(field, out):
         tags = []
         if a is not None and gap > standingCatchReach(a):
             tags.append('diving')
-        if z > HIGH_POINT_Z:
+        if a is not None and JUMP_FOR_BALL and z > reachCeiling(a):
+            tags.append('leaping')
+        elif z > HIGH_POINT_Z:
             tags.append('high')
         elif z < REACH_LOW:
             tags.append('low')
@@ -5705,6 +5765,7 @@ def _resolveArrival(field, rng):
     learned one layer earlier and the reason that constant is well under a half.
     """
     field._arrivalDives = (None, None)
+    field._arrivalJumps = (None, None)
     b = field.ball
     if b is None:
         return ('incomplete', None, 99.0, 99.0)
@@ -5727,8 +5788,14 @@ def _resolveArrival(field, rng):
     # ⚠️ REACHING IS PART OF GETTING THERE. Being inside the catch radius is not the same as
     # being able to play the ball -- an overthrow lands in a cylinder both men are standing in
     # and neither can touch, which is exactly the play a fan sees as sailing over everyone.
-    stretchR = catchStretch(r, z, dR)
-    stretchD = catchStretch(best, z, dD) if best is not None else 99.0
+    hitComing = best is not None and dD <= DIVE_HIT_YARDS
+    jumpR = JUMP_FOR_BALL and z > reachCeiling(r)
+    if jumpR and not receiverGoesUp(r, hitComing):
+        jumpR = False                         # he will not go up into the hit: he plays it from the ground
+        field.moveLog = getattr(field, 'moveLog', []) + [(r.slot, best.slot, 'stays down')]
+    jumpD = JUMP_FOR_BALL and best is not None and z > reachCeiling(best)
+    stretchR = catchStretch(r, z, dR, jump=jumpR)
+    stretchD = catchStretch(best, z, dD, jump=jumpD) if best is not None else 99.0
     # ⚠️ AND HE HAS TO HAVE SEEN IT. A timing ball that arrives before he has turned to it hits
     # him in the back, however well it was thrown; only the man a ball is thrown to can be
     # unaware of it, since every other player's objective plays it only once he has seen it.
@@ -5750,6 +5817,7 @@ def _resolveArrival(field, rng):
     if diveD and not defenderDives(field, best, r):
         canD, diveD = False, False            # he stays on his feet for the tackle and lets the ball go
     field._arrivalDives = (r.slot if diveR else None, best.slot if diveD else None)
+    field._arrivalJumps = (r.slot if (jumpR and canR) else None, best.slot if (jumpD and canD) else None)
     if not canR and not canD:
         return ('incomplete', None, dR, dD)     # nobody could play it; the ball hits the grass
     if canD and (not canR or (dD + stretchD) < (dR + stretchR)):
@@ -5762,6 +5830,8 @@ def _resolveArrival(field, rng):
         # ⚠️ THE SAME PHYSICS AS THE RECEIVER'S. A defender running away from the ball, or one
         # meeting a bullet with poor ball skills, does not come down with it either.
         chance -= catchDifficulty(best, b.at, ballSpeed, best.ballSkills)
+        if jumpD:
+            chance -= jumpLandingCost(best, z)
         if diveD:
             standD = standingCatchReach(best)
             chance -= diveLandingCost(best, (dD - standD) / max(1e-6, reachD - standD))
@@ -5787,6 +5857,8 @@ def _resolveArrival(field, rng):
     drop += stretchR
     if diveR:
         drop += diveLandingCost(r, shareR)
+    if jumpR:
+        drop += jumpLandingCost(r, z)
     drop += catchDifficulty(r, b.at, ballSpeed, r.hands)
     if rng.random() < max(0.01, min(0.95, drop)):
         return ('incomplete', best.slot if contested else None, dR, dD)
