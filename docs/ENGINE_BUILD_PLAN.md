@@ -761,3 +761,52 @@ to the second level. It changes what a defense IS in this league. Owner call.
 ⚠️ AND IT DOES NOT CLOSE 15-25, which reads 0.0 with one, two or three linebackers. Whatever
 that band is, it is not defender COUNT. One-to-three is also still starved (5-7% against 25),
 so runs that should die at the line are living to 3-7 instead.
+
+## Special teams and bodies (2026-10-01 / 02) — status at `b0b30f3`
+
+Everything below is on `wip/tackle-as-collision` in the engine worktree. The modules carry the full reasoning in their
+docstrings; this is the map.
+
+### What is built
+- **Punts** (`punt.py`, `test_punt.py`): the punter kicks a ballistic ball (leg = speed, kind = angle, accuracy = error,
+  shank, `hang_time`/`knuckleball`); kinds are distance / standard / directional / pooch / coffin. The return team's
+  call (safe / edge / heavy / block at the NFL mix), vises riding gunners, coverage running to the landing, the returner's
+  fair-catch / field / let call, muffs, untouched-ball rules, blocks as geometry, bad snaps, the punter hurrying for the
+  size of the rush. The punt line protects until the kick (measured); a shield man stays on the man he has; a beaten
+  protector chases his man.
+- **Fake punts** (`punt.resolveFake`): direct snap, punter pass, punter run at the NFL mix; the kicking team plays its
+  part from the snap; the return team reads the fake after `FAKE_READ` reaction times. Converted: snap 93% (NFL 78),
+  punter run 76% (52), pass 86% (67).
+- **Field goals** (`fieldgoal.py`, `test_fieldgoal.py`): a kicked ball with quadratic drag, judged at the posts (good,
+  wide L/R, upright, crossbar, short); the arc is higher on short kicks and flattens to the measured long-kick angle near
+  the kicker's range; wind through the drag; blocks are geometry against a rusher still coming (`punt.blockedOnTheRise`,
+  `punt.blockReach`: layout low, standing reach up to the leap). Extra points are not their own play yet.
+- **Bodies** (`field_state.py`): `BODY_RADIUS` 0.35 (was 0.5), measured; `ARM_REACH_*` +0.15 so body+arms is unchanged.
+- **Viewer**: Punts and Field goals groups, goalposts, kick details in the chyron; build with `tools/viewer/build.py
+  --also "punt:1646,punt:2486,punt:2590,punt:2667,fg:1092,fg:1158,fg:1292,fg:1066,fake@snap:1,...,fake@punter run:3"`.
+
+### Measured references (NFL BDB 2022, `tools/nfl_reference/`)
+`bdb_punt*.py`, `bdb_gunners.py`, `bdb_punt_rush*.py` (rush mix, block rate by rush size, operation by rush size,
+alignment of a 6+ rush, line still behind the LOS at 2.0 s); `bdb_fg.py` (make/miss by distance, formation, defense
+alignment, push at the kick, blockers); `bdb_fg_flight.py` (ground tracks -> drag 0.0145, 30 yd/s along the ground);
+`bdb_fg_landing.py` (short kicks' landings -> launch angle 42.5); `bdb_fg_lowkicks.py` (no separate mishit population);
+`bdb_fg_kicker.py` (the kicker's approach); `bdb_shoulders.py` (shoulder width 0.70).
+
+### Results now
+- Punts: net ~42 (NFL 42); blocks heavy 1.7% / all-out 1.6% / edge 0% (NFL 3.06 / 2.25 / 0.45-1.5).
+- Field goals (300 a distance): 22 98.7% (99.3), 32 92.7 (93.8), 42 85.7 (80.9), 47 78.3 (70.8), 52 70.0 (67.4), 57 58.3
+  (54.5); short 0% at 52 (2.1), 14% at 57 (7). Blocks ~0.3-2%, all off the edge.
+- Run harness after the body change: ypc 5.54 -> 7.11, stuffs 18.5 -> 12.7%, 20+ 3.7 -> 5.1% (NFL 4.26 / 18 / 2.5).
+  Balance is deferred by the owner.
+
+### Open
+1. **Pass harness at the new body width is unmeasured** (`realroster_check.py`, 18,000 dropbacks, ~30-45 min; run
+   one baseline against `b7e0022` for comparison if wanted).
+2. **FG interior pressure**: rushers get 0.22 past the line at the kick (NFL 0.95), the deepest 0.96 (1.81). The NFL's sit
+   IN the seams, half a yard beside the nearest protector at his depth. Interior blocks never happen.
+3. **Punt vs FG block tests differ**: the punt keeps a frozen test that lets a man lay out and leap at once; the FG
+   test (moving rusher, `blockReach`) made punt blocks ~19% when shared.
+4. **Edge rush never blocks a punt** (NFL 0.45-1.5%).
+5. **Not built**: FG fakes, extra points as their own play, returning a short miss, venue wind, wiring punts/FGs into
+   light games (`light_game.py` still puts punts at the 20 and leaves FGs to the game).
+6. **Balance** (deferred): skill swings too far; run ypc high after the body change.
