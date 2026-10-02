@@ -22,7 +22,7 @@ is x = 65 here; the return team's goal is x = 0. Results come back as where the 
     field it is live for both teams (a free kick) and whoever comes up with it has it.
   * Touchback at the 25 (2018-20). The return is the carry every return runs (`initiative.carryUntilDown`).
 
-THE ONSIDE KICK (`resolveOnside`): a bouncing ball off the tee toward one side, the hands team eight-deep at 11 yards
+THE ONSIDE KICK (`resolveOnside`): a ball kicked skidding along the turf toward one side, the hands team eight-deep at 11 yards
 (measured, 51 kicks), both units going for it. The kicking team may not touch it until it has gone ten yards, unless a
 receiver touched it first; whoever comes up with it has it, and the kicking team cannot advance it. NFL 2018-20: the
 kicking team recovered 8% of obvious onside kicks and 14% of surprise ones. Nothing here rolls that: the ball and the
@@ -74,6 +74,7 @@ ONSIDE_COVER_WIDTHS = (-20.3, -17.0, -11.9, -7.0, -4.4, 6.7, 10.9, 17.5, 20.6, 2
 # ── the return ──────────────────────────────────────────────────────────────────────────────────────────────────────
 KO_SET_DEPTH = 28.0              # the front sets up this far in front of the catch (NFL front eight at the catch, p50)
 KO_SET_SQUEEZE = 0.7             # ...keeping this share of its width (designed)
+KO_TURN_YARDS = 4.0              # ...and turns to face the coverage this close to his spot (designed)
 # ⚠️ HOW DEEP IN HIS END ZONE HE WILL BRING ONE OUT IS HIS NERVE, NOT A RATE. NFL 2018-20: from five or more deep 1.9%
 # came out, from 0-5 deep 37%, from the field of play nearly all. A careful returner takes a knee on anything in the
 # end zone; the boldest brings it out from four yards deep. Designed, inside what the NFL shows.
@@ -86,13 +87,18 @@ RETURN_CALLS = (('middle', 0.49, 0.0), ('right', 0.26, 1.0), ('left', 0.25, -1.0
 RETURN_LANE_WIDE = 9.0           # a side return's lane: this far off the middle (designed: outside the hash)
 
 # ── the onside kick's ball (`bdb_onside_ball.py`) ───────────────────────────────────────────────────────────────────
-# ⚠️ MEASURED, 165 kicks 2018-20: it leaves the tee a median 13.6 yd/s (middle half 6.8-17.1) at 57 degrees off straight
-# toward the kick side (47-63) -- far wider than it looks from the stands, which see where it is caught, not where it
+# ⚠️ MEASURED, 165 kicks 2018-20: it leaves the tee at 57-58 degrees off straight toward the kick side (middle half 47-64) -- far wider than it looks from the stands, which see where it is caught, not where it
 # went -- and its ground track (13.5 yards from the tee at 1.0 s, 21.9 at 2.4 s) is the loose ball's own skid
-# (`FS.BALL_SKID_DECEL`). How high it hops off the turf tracking cannot see: designed.
-ONSIDE_SPEED = (13.6, 5.0)       # yd/s off the tee, and its spread
-ONSIDE_HEADING = (57.0, 12.0)    # degrees off straight, toward the side it is kicked to
-ONSIDE_HOP = (2.5, 1.5)          # yd/s straight up off the tee: a top-spun kick into the turf jumps (designed)
+# (`FS.BALL_SKID_DECEL`) -- so it is kicked along the turf and skids, it does not bounce.
+# ⚠️ IT WAS GIVEN A HOP, AND THE FIRST BOUNCE KILLED IT (owner, 2026-10-02: *"the onside kick doesnt seem like it travels
+# the amount of yards it needs to to be a legal kick"*). The loose ball's bounce is a fumble's -- it keeps 45-85% of its
+# ground speed and turns up to 70 degrees at random -- so a kick launched off the tee with a hop lost a third of its pace
+# and its direction on landing: it came to rest a median 6.7 yards downfield (NFL 11) and 24% passed ten.
+# ⚠️ AND THE FIRST SPEED WAS READ TOO LOW: taken over the first 0.3 s from the kick EVENT, which (as on a field goal,
+# `bdb_fg_flight.py`) comes before the foot meets the ball. From 0.2-0.5 s: p50 14.8 yd/s (middle half 10.9-17.2) at a
+# moment about a quarter second into the skid, so 15.7 off the foot.
+ONSIDE_SPEED = (15.7, 4.7)       # yd/s off the tee, and its spread
+ONSIDE_HEADING = (58.0, 12.0)    # degrees off straight, toward the side it is kicked to
 
 
 def _share(v, lo=60.0, hi=100.0):
@@ -145,6 +151,21 @@ class KickoffSet(FS.Objective):
         cx, cy, _cz = b.posAt(PU.catchMoment(b))
         return (cx + self.depth, cy + self.width * KO_SET_SQUEEZE)
 
+    # ⚠️ HE TURNS ROUND AT HIS SPOT AND FACES THE COVERAGE (owner, 2026-10-02: *"the entire receiving team rushes towards
+    # the ball carrier instead of trying to block"*). Running back to set up, his hips and eyes went with his feet, so at
+    # the catch the coverage was behind him: a blocker acts on what he sees, he could not see the man he was given, and
+    # with nobody to block the return block sent him to escort the returner -- all ten of them. He runs back, then squares
+    # up to the men coming down the field and keeps his eyes on them.
+    def _set(self, a, field, at):
+        t = self.target(a, field, at)
+        return t is not None and _m.hypot(a.x - t[0], a.y - t[1]) <= KO_TURN_YARDS
+
+    def facing(self, a, field, at):
+        return (1.0, 0.0) if self._set(a, field, at) else None
+
+    def look(self, a, field, at):
+        return (1.0, 0.0)
+
 
 class KickReturner(PU.Returner):
     """The kickoff returner: field whatever he can get to; whether he brings it out of his end zone is decided once he
@@ -167,11 +188,26 @@ class SealBlock(PU.ViseBlock):
     def intent(self, a, field):
         return 'seal' if a.engagedWith else 'to his man'
 
+    def _toward(self, a, field):
+        d = field.get(self.stalk) if self.stalk else None
+        if d is None:
+            return (1.0, 0.0)                       # upfield, where his man is coming from
+        dx, dy = d.x - a.x, d.y - a.y
+        n = _m.hypot(dx, dy)
+        return (dx / n, dy / n) if n > 1e-6 else (1.0, 0.0)
+
+    def facing(self, a, field, at):
+        return self._toward(a, field)
+
+    def look(self, a, field, at):
+        return self._toward(a, field)
+
     def target(self, a, field, at):
         d = field.get(self.stalk) if self.stalk else None
         if d is None or getattr(d, 'downFor', 0.0) > 0.0 or d.engagedWith not in (None, a.slot):
             return super().target(a, field, at)
         side = 1.0 if self.laneY >= d.y else -1.0
+        self.committed = self.stalk                  # the block forms on the man he names (`FS._engageLeadBlocks`)
         # his lane-side shoulder, a step on the returner's side of him
         return (d.x - FS.BODY_RADIUS, d.y + side * 2.0 * FS.BODY_RADIUS)
 
@@ -499,9 +535,8 @@ def resolveOnside(kicking, receiving, rng, hashY=0.0, recorder=None):
     acc = _share(getattr(k, 'accuracy', 80.0))
     sp = max(4.0, rng.gauss(ONSIDE_SPEED[0], ONSIDE_SPEED[1] * (1.2 - 0.4 * acc)))
     hd = _m.radians(max(0.0, rng.gauss(ONSIDE_HEADING[0], ONSIDE_HEADING[1])))
-    hop = max(0.0, rng.gauss(ONSIDE_HOP[0], ONSIDE_HOP[1]))
-    ball = FS.LooseBall(tee, 0.0, KICKOFF_TEE_Z, -sp * _m.cos(hd), side * sp * _m.sin(hd), hop)
-    out.update(speed=round(sp, 2), heading=round(_m.degrees(hd), 1), hop=round(hop, 2))
+    ball = FS.LooseBall(tee, 0.0, 0.0, -sp * _m.cos(hd), side * sp * _m.sin(hd), 0.0)
+    out.update(speed=round(sp, 2), heading=round(_m.degrees(hd), 1))
     field.moveLog.append(('k', None, 'onside kick'))
     field.giveBall(None)
     return _liveBall(field, rng, ball, out, recorder, onside=True, tee=tee)

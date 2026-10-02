@@ -32,9 +32,11 @@ def main(seasons):
             sign = 1.0 if pd == 'right' else -1.0
             last = fr[max(fr)]
             side = 1.0 if (last[1] - y0) * sign >= 0.0 else -1.0
-            p3 = fr.get(kf + 3)
-            if p3 is not None:
-                dx, dy = (p3[0] - x0) * sign, (p3[1] - y0) * sign * side
+            # ⚠️ FROM 0.2 s, NOT FROM THE EVENT: the kick event's frame comes before the foot meets the ball (as on a
+            # field goal, `bdb_fg_flight.py`), so a speed over the first 0.3 s counts a moment the ball had not moved
+            p2, p5 = fr.get(kf + 2), fr.get(kf + 5)
+            if p2 is not None and p5 is not None:
+                dx, dy = (p5[0] - p2[0]) * sign, (p5[1] - p2[1]) * sign * side
                 speed.append(math.hypot(dx, dy) / 0.3)
                 heading.append(math.degrees(math.atan2(dy, max(1e-6, dx))))
             for off in range(0, 25, 2):
@@ -43,7 +45,7 @@ def main(seasons):
                     track[off].append(math.hypot(p[0] - x0, p[1] - y0))
     q = lambda v: '  '.join('p%d %.1f' % (p, sorted(v)[int(p / 100 * len(v))]) for p in (10, 25, 50, 75, 90))
     print('onside kicks: %d' % len(speed))
-    print('ground speed, first 0.3 s (yd/s): ' + q(speed))
+    print('ground speed, 0.2-0.5 s after the event (yd/s): ' + q(speed))
     print('heading off straight, toward the kick side (degrees): ' + q(heading))
     print('ground distance from the tee:')
     for off in sorted(track):
