@@ -806,6 +806,30 @@ alignment, push at the kick, blockers); `bdb_fg_flight.py` (ground tracks -> dra
   slip the line more (+3 pressure, ~9 standard errors); everything else is inside the noise. The gaps to the targets
   were there before the change: balance.
 
+### Extra points, kickoffs, wind, kicks in whole games (2026-10-02)
+- **Extra points** (`1b87829`, `fieldgoal.py` `kind='xp'`): a try snapped from the 15; a miss has no spot; a blocked try is
+  dead unless the defense returns it (two points) or a safety (one). Defense keeps a man back more often (`XP_DEEP_MIX`).
+  600 tries, nothing tuned: good 92.5% (NFL 93.6), wide 3.0/2.8 (2.2/2.2), upright 1.5 (1.3), blocked 0.2 (0.7).
+- **Kickoffs** (`73f86cd`, `kickoff.py`, owner: NFL 2018-20 rules, onside physical in the same pass). Measured first:
+  `bdb_kickoff.py` (results, kick types, return calls), `bdb_kickoff_track.py` (both units, the front at the catch,
+  coverage at the catch), `bdb_kickoff_flight.py` (launch 44.5 yd/s at 43 deg through the FG drag), `bdb_onside_ball.py`
+  (13.6 yd/s at 57 deg off straight). Coverage lanes (`punt.CoverKick`), kicker as safety; the front sets up 28 in
+  front of the catch, then blocks man for man (`assignReturnBlocks`) with seal blocks on a called lane (`SealBlock`,
+  `RETURN_CALLS` middle 49 / right 26 / left 25); the returner kneels or brings it out by his nerve (`KR_BRING_OUT`);
+  touchback at the 25, out of bounds untouched at the 40, a ball nobody catches live for both. Onside: the kicking team
+  may recover only after ten yards or a receiver's touch (`mayRecover`, hooked into `FS.looseBallStep`).
+  Probe (600 / 300): touchback 65.7% (deep 66), landing p50 4.3 deep (5), hang 4.2 (4.0), coverage at the catch 39.8
+  (34.3), return p50 19.1 (21), 20+ 36% (60), 40+ 2.1 (4.6); onside kept by the kicking team 20.7% (obvious 8, surprise 14).
+- **Kicks in light games** (`0b9b678`): FG, XP, punts and kickoffs all on the physical field (`KICKS_PHYSICAL`); the
+  kickoff runs at the game's own onside decision, which no longer rolls. **Wind, a light start**: one per game, fixed to the
+  stadium, a day's draw at `FG_WIND_SD`; teams change ends every quarter. FG/XP/kickoff fly through it.
+  20 games: FG 90.5% (p50 43 yd), XP 93.5% (93.6), punt net 43.1 (42), kickoffs touchback 61% (61), return p50 19.2 (21),
+  start 22.8 (25), onside 1 of 6.
+- **Open here:** kick muffs use the punt's model (kickoffs 3.2% vs NFL 0.8%); onside recovery 2.5x the NFL's obvious
+  rate (judge the hands team in the Film Room); returns short of the NFL's 20+ share; squib/pooch/flat kicks, the free kick
+  after a safety, and a kickoff-return TD's second kickoff not built; punts cannot feel wind (no drag); covered venues
+  and venue wind wait for the weather engine.
+
 ### The body audit (2026-10-02)
 All 82 uses of `BODY_RADIUS` read and grouped; each group put back to the old 0.5 alone on the run harness (three seeds
 of 3,000 real carries; noise ~0.2 ypc): contact reach (`reachBetween`) -1.05 ypc and most of the 20+ runs; bodies
@@ -850,6 +874,6 @@ Film Room: `fg:1613` (interior block after a seam split), `fg:240` / `fg:286` (s
 2. **FG interior depth**: rushers still half a yard in front of the line rather than level, deepest 0.8 against 1.8.
    Balance (bodies, masses, attributes), deferred.
 3. **Edge rush rarely blocks a punt** (0.05% under the committed test; NFL 0.45-1.5%).
-4. **Not built**: FG fakes, extra points as their own play, returning a short miss, venue wind, wiring punts/FGs into
-   light games (`light_game.py` still puts punts at the 20 and leaves FGs to the game).
+4. **Not built**: FG fakes, returning a short miss, squib/pooch kicks, the free kick after a safety; venue wind and
+   punts in wind wait for the weather engine.
 5. **Balance** (deferred): skill swings too far; run ypc 6.04 (4.26), pass sacks 9.7% (7.0), INT 2.9% (2.3).
