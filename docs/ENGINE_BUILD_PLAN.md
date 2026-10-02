@@ -825,10 +825,28 @@ alignment, push at the kick, blockers); `bdb_fg_flight.py` (ground tracks -> dra
   stadium, a day's draw at `FG_WIND_SD`; teams change ends every quarter. FG/XP/kickoff fly through it.
   20 games: FG 90.5% (p50 43 yd), XP 93.5% (93.6), punt net 43.1 (42), kickoffs touchback 61% (61), return p50 19.2 (21),
   start 22.8 (25), onside 1 of 6.
-- **Open here:** kick muffs use the punt's model (kickoffs 3.2% vs NFL 0.8%); onside recovery 2.5x the NFL's obvious
-  rate (judge the hands team in the Film Room); returns short of the NFL's 20+ share; squib/pooch/flat kicks, the free kick
-  after a safety, and a kickoff-return TD's second kickoff not built; punts cannot feel wind (no drag); covered venues
-  and venue wind wait for the weather engine.
+- **Return blocking and the onside kick, reworked from the Film Room** (`09eac0f`, `088b700`, `86d3499`, `27fef7a`).
+  Return blockers face the coverage, commit to their man and square up in front of him (`SealBlock` via
+  `FS.breakDownSpot`). **The onside kick is the owner's design, not the measured skidder** (owner: *"a straighter onside
+  kick ... with the weird bounces"*; tracking cannot see a hop): ~22 deg off straight, half POP-UPS hung for the
+  coverage's arrival (`ONSIDE_HOP_APEX` from `timeToCover`) and half BOUNCERS paced so the median untouched ball goes as
+  far as the measured kick (18.7 yd); both are `HopBall`s, whose bounces keep their pace and now and then come off a
+  point and stand up. A ball kicked up can be caught in the air (`airCatch`; a fumble still cannot). The ten-yard rule
+  with no penalties (owner): a kicking-team man at an untouched ball short of ten decides once, on discipline, whether
+  to wait; a grab is dead there for the receivers. A receiver's touch is recorded only on a real attempt, and a muff is
+  logged, so a legal short recovery reads as one. The skidder stays in `ONSIDE_KICKS` at no weight.
+- **The other kickoffs** (`a2acf6d`; `bdb_kick_types.py`, `bdb_kick_choice.py`). The kicking team chooses by the moment,
+  at measured shares: a squib to end a half (11.5% in the last 2:00), a pooch when behind late (24% in the last 5:00 of
+  the fourth), otherwise deep (`kickoffChoice`). POOCH: 55 deg, aimed to come down 50 out, the speed solved through the
+  drag flight; fielded 50 (NFL 52), return 6.8 (13). SQUIB: a line drive through an inner gap of the front line
+  (`SquibBall`, truer bounces than the onside hop), paced so its median untouched roll reaches the up-backs; the front
+  turns and drops to block, the up-backs and returner field it (`SquibField`); fielded 40 (48), return 4.7 (11), 8% out
+  of bounds (NFL none). SAFETY: the free kick from the 20, punted from the hand 46 in 72 (`punt.kickPunt`) or off the
+  tee. A kickoff returned for a score is followed by its try and the scorer kicking off (light games).
+  30 light games: kickoffs 260 (touchback 60%, return p50 21.5, start 23.9), pooch 7, squib 8, safety 3, onside 7.
+- **Open here:** kick muffs use the punt's model (kickoffs 3.2% vs NFL 0.8%); returns short of the NFL's 20+ share
+  and the pooch/squib returns short (balance); the flat (line-drive deep) kick not built; punts cannot feel wind (no
+  drag); covered venues and venue wind wait for the weather engine.
 
 ### The body audit (2026-10-02)
 All 82 uses of `BODY_RADIUS` read and grouped; each group put back to the old 0.5 alone on the run harness (three seeds
@@ -874,6 +892,6 @@ Film Room: `fg:1613` (interior block after a seam split), `fg:240` / `fg:286` (s
 2. **FG interior depth**: rushers still half a yard in front of the line rather than level, deepest 0.8 against 1.8.
    Balance (bodies, masses, attributes), deferred.
 3. **Edge rush rarely blocks a punt** (0.05% under the committed test; NFL 0.45-1.5%).
-4. **Not built**: FG fakes, returning a short miss, squib/pooch kicks, the free kick after a safety; venue wind and
+4. **Not built**: FG fakes, returning a short miss, kick muffs of their own; venue wind and
    punts in wind wait for the weather engine.
 5. **Balance** (deferred): skill swings too far; run ypc 6.04 (4.26), pass sacks 9.7% (7.0), INT 2.9% (2.3).
