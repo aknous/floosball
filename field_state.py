@@ -1610,6 +1610,7 @@ DOUBLE_TEAM_ONE_BODY = True
 SEAM_CONTACT = True
 SEAM_WEDGE = True                # ...each along its own line: the wedge
 SEAM_SPLIT = True                # ...and a man who wins his rep in a seam is through it
+ARMS_ALWAYS_OUT = True           # part of a man's arms reaches whatever he is doing (`ARM_REACH_ALWAYS`)
 GUN_TAKES_A_DROP = True          # a passer in the gun lands no shorter than a step behind the catch (`offenseJob`)
 GUN_DROP_STEP_YARDS = 1.0        # one drop step: the called depths 3/5/7/9 are two steps a rung
 RUSH_BEATEN_PER_REP = 0.042      # the NFL's (PFF) share of offensive-line reps beaten: the even-matchup scale
@@ -6448,13 +6449,23 @@ def pressingInto(m, nx: float, ny: float) -> float:
     return max(0.0, nx * float(getattr(m, 'aimx', 0.0)) + ny * float(getattr(m, 'aimy', 0.0)))
 
 
+def _armsPressing(m, into: float) -> float:
+    """How far past his body his hands are toward a man he presses into by `into` (0..1): the part of his arms that is
+    always out (`ARM_REACH_ALWAYS`), and the rest extended in proportion to the press."""
+    full = armsOf(getattr(m, 'reach', 80.0))
+    keep = min(ARM_REACH_ALWAYS, full) if ARMS_ALWAYS_OUT else 0.0
+    return keep + (full - keep) * into
+
+
 def reachBetween(a, b, nx=None, ny=None, intoB=None, intoA=None) -> float:
     """How close two men have to be for one to have hands on the other.
 
     ⚠️ ARMS ARE EXTENDED FOR SOMEBODY, NOT PERMANENTLY. A man reaching for you can hold you off
     at arm's length; a man running past you has his arms running too, and his torso is the only
     place he is in your way. Reading the full reach for both would make two men jogging past
-    each other at 1.75 yards a collision.
+    each other at 1.75 yards a collision. ⚠️ Except the part that is always out (`ARM_REACH_ALWAYS`,
+    elbows and hands at his sides): it lived in the body until the body was measured, and leaving
+    it to the press took reach off every man not driving straight into another (`_armsPressing`).
 
     ⚠️ ONE ARM REACHES AS FAR AS TWO, so commitment does NOT shorten this -- it grades what the
     contact can DO (`gripHold`). An earlier build gated reach on `armsOn` and that was wrong
@@ -6482,8 +6493,8 @@ def reachBetween(a, b, nx=None, ny=None, intoB=None, intoA=None) -> float:
     # his shoulder -- inside this law's one-yard disc plus two arms, where every pair stalled a yard in front of the line.
     # `handsIn`: a man sealing his gap does not punch out, so his arms add nothing. `chestToChest`: two men squared up to
     # each other meet across the depth of their bodies (`bodyExtent`), not the width of their shoulders.
-    armsA = 0.0 if getattr(a, 'handsIn', False) else armsOf(getattr(a, 'reach', 80.0)) * intoB
-    armsB = 0.0 if getattr(b, 'handsIn', False) else armsOf(getattr(b, 'reach', 80.0)) * intoA
+    armsA = 0.0 if getattr(a, 'handsIn', False) else _armsPressing(a, intoB)
+    armsB = 0.0 if getattr(b, 'handsIn', False) else _armsPressing(b, intoA)
     if getattr(a, 'chestToChest', False) and getattr(b, 'chestToChest', False):
         return bodyExtent(a, nx, ny) + bodyExtent(b, -nx, -ny) + armsA + armsB
     return 2.0 * BODY_RADIUS + armsA + armsB
@@ -10844,6 +10855,15 @@ BODY_RADIUS = 0.35
 # A narrower man does not have shorter arms. Body plus arms is unchanged, and so is `LINE_DEPTH`, which derives from both.
 ARM_REACH_MIN = 0.40             # yards of working reach at 60 -- arms bent, hands inside
 ARM_REACH_MAX = 0.65             # ...and at 100
+# ⚠️ ...BUT ONLY AT FULL PRESS, UNTIL THIS (2026-10-02). `reachBetween` gives each man his arms in proportion to how hard
+# he presses into the other, and the 0.15 that came out of the body went in with them -- so it was "unchanged" only for
+# a man driving straight in. A tackler reaching across a back's path, a blocker not driving into his man, lost up to
+# 0.3 of reach between the two of them. Audited on the run harness (three seeds of 3,000 real carries): that alone was
+# -1.05 of the 1.6 ypc the narrower body added and most of the long runs; the rest is bodies colliding and seeing past
+# each other less (-0.7, `resolveBodies`, `bodyExtent`, sight) and blockers setting a narrower body from their man
+# (-0.35), which is the measurement working. The 0.15 is his always: elbows and hands out at his sides whatever he is
+# doing, as it was when it lived in his body. Only the rest of his arm is extended for somebody.
+ARM_REACH_ALWAYS = 0.15
 MAX_REACH_SQ = (2.0 * BODY_RADIUS + 2.0 * ARM_REACH_MAX) ** 2   # the furthest any contact reaches
 
 

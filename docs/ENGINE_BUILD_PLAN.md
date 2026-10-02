@@ -806,6 +806,23 @@ alignment, push at the kick, blockers); `bdb_fg_flight.py` (ground tracks -> dra
   slip the line more (+3 pressure, ~9 standard errors); everything else is inside the noise. The gaps to the targets
   were there before the change: balance.
 
+### The body audit (2026-10-02)
+All 82 uses of `BODY_RADIUS` read and grouped; each group put back to the old 0.5 alone on the run harness (three seeds
+of 3,000 real carries; noise ~0.2 ypc): contact reach (`reachBetween`) -1.05 ypc and most of the 20+ runs; bodies
+colliding and seeing (`resolveBodies`, `bodyExtent`, block walls, sight) -0.7; aim points set a body from a man -0.35;
+routing round a blocker, alignment, the carrier's block trust and the run shed test ~0 (the shed test is never reached
+on runs). All together 5.45, the old 5.54.
+The contact-reach part was a side effect: arms count by how hard a man presses, so the 0.15 moved from the body to the
+arms was "unchanged" only at full press. Fixed (owner, 2026-10-02): `ARM_REACH_ALWAYS` 0.15 is always out, only the rest
+of the arm is extended for somebody (`_armsPressing`, `ARMS_ALWAYS_OUT`). Re-measured:
+- Run: ypc 7.05 -> **6.04**, stuffs 13.5 -> 14.7%, 20+ 5.3 -> 3.7% (before the body change 5.54 / 18.5 / 3.7). The
+  rest is thinner bodies: the measurement working.
+- Pass (18,000, same seed): sack 11.29 -> **9.66** (11.00 before the body change), pressure 38.63 -> **32.21** (35.47),
+  completion 68.15, INT 2.86, YAC 5.62. Lands BELOW where it started on pressure and sacks.
+- FG interior unchanged (line 0.80 at the kick, seam wins 12%).
+Open from the audit: four sites measure a defender's reach to a carrier as one body plus arms (`steerCarrier` blocked-
+soon, `_steerForGround`, `slideNow`, `initiative._groundStraightUp`) where three use two bodies plus arms.
+
 ### FG interior pressure (`dfddbf0`, 2026-10-02)
 Two faults, found by tracing a kick: every interior rusher aimed at the kick six yards away, so his sideways drive was
 a sliver of his push and stayed face to face with one protector all play; and the interior was the defense's kicker,
@@ -835,5 +852,4 @@ Film Room: `fg:1613` (interior block after a seam split), `fg:240` / `fg:286` (s
 3. **Edge rush rarely blocks a punt** (0.05% under the committed test; NFL 0.45-1.5%).
 4. **Not built**: FG fakes, extra points as their own play, returning a short miss, venue wind, wiring punts/FGs into
    light games (`light_game.py` still puts punts at the 20 and leaves FGs to the game).
-5. **Balance** (deferred): skill swings too far; run ypc high after the body change; pass sacks 11% and pressure
-   38.6% against 7 / 35.
+5. **Balance** (deferred): skill swings too far; run ypc 6.04 (4.26), pass sacks 9.7% (7.0), INT 2.9% (2.3).
