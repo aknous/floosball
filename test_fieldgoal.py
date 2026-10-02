@@ -151,6 +151,62 @@ class TheBlock(unittest.TestCase):
         self.assertEqual(FGM.blockedAt(field, ball, 68.0, 0.0), 'd1')
 
 
+class TheInterior(unittest.TestCase):
+    """Interior pressure: the inside men attack the seams and press on both men of one, the line holds its width and
+    gives ground, a won rep splits the seam, and the defense's weight rushes inside (2026-10-02)."""
+
+    def _aligned(self, seed=3):
+        rng = random.Random(seed)
+        k, d, los, hy = FGM.harnessFieldGoal(rng, distance=40.0)
+        field = FS.FieldState(lineOfScrimmage=los, rng=rng, hashY=hy)
+        FGM.alignFieldGoal(field, k, d, rng)
+        return field
+
+    def testTheInsideMenHaveSeamsAndTheEdgeDoesNot(self):
+        field = self._aligned()
+        self.assertEqual(set(FGM._seamOf(field, -0.7)), {'ls', 'lg1'})
+        self.assertEqual(set(FGM._seamOf(field, 1.1)), {'lg2', 'lt2'})
+        self.assertEqual(set(FGM._seamOf(field, -2.6)), {'le1', 'lw1'})       # outside the end, inside the wing
+        self.assertIsNone(FGM._seamOf(field, 3.2))                            # outside the wing: the edge
+
+    def testTheHeaviestRushInside(self):
+        for seed in range(6):
+            field = self._aligned(seed)
+            rush = [field.get('d%d' % (i + 1)) for i in range(len(FGM.FG_DEFENSE_WIDTHS))]
+            masses = [r.mass for r in rush if r is not None]
+            self.assertEqual(masses, sorted(masses, reverse=True), seed)
+            self.assertEqual(field.get('lg1').body, 'ol')
+
+    def testTheLineGivesGroundButNotWidth(self):
+        gave, wide = [], []
+        for seed in range(12):
+            rng = random.Random(500 + seed)
+            k, d, los, hy = FGM.harnessFieldGoal(rng, distance=40.0)
+            o = FGM.resolveFieldGoal(k, d, rng, los=los, hashY=hy)
+            gave.append(o['lineBack'] - 0.55)                 # the interior line's middle man lines up 0.55 back
+            wide += o['vsSide']
+        self.assertGreater(sum(gave) / len(gave), 0.1)        # driven back...
+        self.assertGreater(sorted(wide)[len(wide) // 2], 0.3)  # ...with the rushers in the seams, not head up
+
+    def testABeatenProtectorGivesWayToTheManWhoBeatHim(self):
+        field = FS.FieldState(lineOfScrimmage=50.0)
+        g = field.addActor('lg1', FS.OFFENSE, 49.45, -0.9, {}, 80.0)
+        r = field.addActor('d1', FS.DEFENSE, 49.0, -0.5, {}, 80.0)
+        self.assertIsNone(field._givesWay(g, r))
+        field._beaten[('lg1', 'd1')] = FS.SHED_REENGAGE_SECONDS
+        self.assertIs(field._givesWay(g, r), g)
+        self.assertIs(field._givesWay(r, g), g)
+
+    def testAManThroughHisSeamGoesForTheKick(self):
+        job = PU.RushKick()
+        job.seam = ('ls', 'lg1')
+        field = self._aligned()
+        man = field.get('d1')
+        self.assertEqual(job.seamContact(man, field), ('ls', 'lg1'))
+        job.through = True
+        self.assertIsNone(job.seamContact(man, field))
+
+
 class ThePlay(unittest.TestCase):
     def testItIsAPlay(self):
         ends = set()

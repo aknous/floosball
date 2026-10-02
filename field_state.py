@@ -1606,6 +1606,10 @@ PASS_DOUBLE_TEAMS = True
 # was resolved as two separate contacts, and `resolveContact` braces the defender at his full leg force in
 # each -- so his legs were counted twice and two blockers were no stronger than one.
 DOUBLE_TEAM_ONE_BODY = True
+# ...AND A MAN SPLITTING TWO BLOCKERS PRESSES ON BOTH (`_resolveSeams`): a field goal's interior rush.
+SEAM_CONTACT = True
+SEAM_WEDGE = True                # ...each along its own line: the wedge
+SEAM_SPLIT = True                # ...and a man who wins his rep in a seam is through it
 GUN_TAKES_A_DROP = True          # a passer in the gun lands no shorter than a step behind the catch (`offenseJob`)
 GUN_DROP_STEP_YARDS = 1.0        # one drop step: the called depths 3/5/7/9 are two steps a rung
 RUSH_BEATEN_PER_REP = 0.042      # the NFL's (PFF) share of offensive-line reps beaten: the even-matchup scale
@@ -3684,6 +3688,10 @@ class Actor:
     instinct: float = 80.0
     unblocked: bool = False                  # nobody is assigned to him — a free runner
     onTheLine: bool = False                  # did he ALIGN in the front
+    # ⚠️ WHAT HE WEIGHS IS HIS POSITION, AND A SPECIAL-TEAMS SLOT NAMES NONE (2026-10-02). `ls`, `lg1`, `d3` are not in
+    # `MASS_BY_SLOT`, so every man on a field goal weighed the default 225: the snapper and the guards, and the defense's
+    # kicker rushing up the middle. A formation that knows who is where says so here; empty, it is his slot.
+    body: str = ''
     hasBall: bool = False
     vx: float = 0.0                          # last tick's movement, for anticipation
     vy: float = 0.0
@@ -3796,7 +3804,7 @@ class Actor:
         touched. A field would have had to be threaded through each of them, and the ones that
         were missed would have weighed the default while looking correct.
         """
-        return massOf(self.slot, self.power)
+        return massOf(self.body or self.slot, self.power)
 
     def applyForce(self, fx: float, fy: float) -> None:
         """Add a push to this slice's sum. Whoever is pushing does not care who else is."""
@@ -6723,8 +6731,9 @@ def _footing(m, nx: float, ny: float) -> float:
     return max(1.0, min(MOMENTUM_DECEL_MULT, gripOf(m.agility) / max(1e-6, drive)))
 
 
-def resolveContact(a, b) -> None:
-    """Stop these two bodies driving through each other, along the line between them."""
+def resolveContact(a, b, shareA=1.0, shareB=1.0) -> None:
+    """Stop these two bodies driving through each other, along the line between them. `shareA`/`shareB`: the share of
+    each man's legs this contact gets, when he is pressing into more than one man at once (`_resolveSeams`)."""
     if SWEPT_CONTACT:
         aEnd, avx, avy = unopposedStep(a)
         bEnd, bvx, bvy = unopposedStep(b)
@@ -6858,8 +6867,8 @@ def resolveContact(a, b) -> None:
     # ⚠️ SYMMETRIC, AND `blockRating` IS THE ONE DEFINITION. A defender's own hands are the same
     # question asked from the other side; his positional scale is 1.0 and his attribute defaults
     # to 80, so today he sits at neutral and the plumbing gap is his, not this law's.
-    pa = ma * accelerationOf(a.agility, a.power) * blockRating(a) / NEUTRAL_RATING * intoB
-    pb = mb * accelerationOf(b.agility, b.power) * blockRating(b) / NEUTRAL_RATING * intoA
+    pa = ma * accelerationOf(a.agility, a.power) * blockRating(a) / NEUTRAL_RATING * intoB * shareA
+    pb = mb * accelerationOf(b.agility, b.power) * blockRating(b) / NEUTRAL_RATING * intoA * shareB
     if CONTACT_FOOTING:
         # ⚠️ FOOTING: HOW HARD A MAN CAN PUSH DEPENDS ON WHICH WAY HE IS ALREADY MOVING (2026-09-29).
         # The press was his standing drive whatever the pair was doing, so a rusher who had caught a
@@ -6917,7 +6926,7 @@ def resolveContact(a, b) -> None:
     b.applyForce(-need * tx * held, -need * ty * held)
 
 
-def resolveGroupContact(man, blockers, primary=None) -> None:
+def resolveGroupContact(man, blockers, primary=None, braceShare=None) -> None:
     """A double team: the blockers on one man press against him as ONE body of their combined mass.
 
     The contact law above, with one side made of several men. Along the line from the blockers' centre of
@@ -6925,6 +6934,9 @@ def resolveGroupContact(man, blockers, primary=None) -> None:
     (so a man pushing across rather than into him adds little), and the man braces ONCE -- against two
     separate contacts his legs were counted twice. Across it the hands hold as one grip, shared by mass.
     No arrival impulse here: a helper joining is a collision, paid once when he takes hold (`_collide`).
+
+    `braceShare` ({slot: share}) splits one blocker's legs across several groups he is bracing in at once -- a field
+    goal protector with a rusher in the seam either side of him (`_resolveSeams`).
     """
     live = []
     for b in blockers:
@@ -6983,6 +6995,8 @@ def resolveGroupContact(man, blockers, primary=None) -> None:
                  * pressingInto(b, bx, by) * max(0.0, bx * nx + by * ny))
         if CONTACT_FOOTING:
             press *= _footing(b, bx, by)
+        if braceShare:
+            press *= braceShare.get(b.slot, 1.0)
         pg += press
     pd = md * accelerationOf(man.agility, man.power) * blockRating(man) / NEUTRAL_RATING * pressingInto(man, -nx, -ny)
     if CONTACT_FOOTING:
@@ -13551,6 +13565,8 @@ class FieldState:
         # semantics settled first, and it must be measured on BOTH phases when it happens.
         seen = set()
         grouped = set()
+        seamed = self._resolveSeams(bodies) if SEAM_CONTACT else set()
+        self._seamPairs = seamed
         if DOUBLE_TEAM_ONE_BODY:
             on = {}
             for a in bodies:
@@ -13571,6 +13587,8 @@ class FieldState:
             b = self.actors.get(other)
             if b is None:
                 continue
+            if (slot, other) in seamed:
+                continue                              # pressed as a seam (`_resolveSeams`)
             # ⚠️ A ONE-SIDED PAIR IS A DOUBLE TEAM, NOT AN ERROR. This used to require the pointing
             # to be MUTUAL, which is right for a block and wrong for a second man helping on it --
             # the helper points at a defender who is still pointed at his first blocker, so the
@@ -13731,6 +13749,13 @@ class FieldState:
         0.3 yards shallower at 1.0s with the rule applied only past five. Once the ball is in the
         air both men may play it, and the bodies are even again.
         """
+        beaten = getattr(self, '_beaten', None)
+        if beaten:
+            # a blocker beaten by a man's move gives way to him while he recovers (a field goal seam, `_resolveEngagements`)
+            if beaten.get((m.slot, other.slot), 0.0) > 0.0:
+                return m
+            if beaten.get((other.slot, m.slot), 0.0) > 0.0:
+                return other
         if self.ball is not None:
             return None
         for r, d in ((m, other), (other, m)):
@@ -13757,6 +13782,53 @@ class FieldState:
             if a.side == OFFENSE and screenReleased(a, clock) and isJob(b, 'RushPasser'):
                 return True
         return False
+
+    def _resolveSeams(self, bodies):
+        """A man driving into the seam between two blockers presses on both (`resolveGroupContact`). Returns the
+        (slot, slot) pairs it settled, both ways round, for the pair and body passes to leave alone.
+
+        ⚠️ A SEAM IS A DOUBLE TEAM TURNED ROUND (2026-10-02). A field goal's interior rusher splits two protectors standing
+        shoulder to shoulder, and engaged with one of them, his drive into the gap went across that man's face while his
+        contact with the other was a body -- which by design transmits no push (`resolveBodies`). He stopped in the seam
+        and the line never moved. NFL tracking has the line driven back from about 0.6 at the snap to 0.92 at the kick
+        with the rushers level in the seams (`bdb_fg.py`). Against the two of them he is one man against one body of
+        their combined mass, and a protector with a seam either side of him splits his legs between the two.
+
+        Only a man whose job names a seam and who is still in it (`seamContact`) is grouped: today, a field goal rush.
+        """
+        groups = []
+        for m in bodies:
+            if m.downFor > 0.0:
+                continue
+            fn = getattr(liveObjective(m), 'seamContact', None)
+            pair = fn(m, self) if fn is not None else None
+            if not pair:
+                continue
+            men = [self.actors.get(s) for s in pair]
+            if any(p is None or p.downFor > 0.0 for p in men):
+                continue
+            groups.append((m, men))
+        if not groups:
+            return set()
+        count = {}
+        for _m_, men in groups:
+            for p in men:
+                count[p.slot] = count.get(p.slot, 0) + 1
+        share = {s: 1.0 / n for s, n in count.items()}
+        done = set()
+        for m, men in groups:
+            if SEAM_WEDGE:
+                # ⚠️ HIS WHOLE DRIVE ON EACH SHOULDER, ALONG ITS OWN LINE: driving straight into a seam at 45 degrees each
+                # contact carries his drive times cos 45 and the two add back up to all of it. Splitting it as well
+                # counted half his legs and the line never moved.
+                for p in men:
+                    resolveContact(m, p, 1.0, share[p.slot])
+            else:
+                resolveGroupContact(m, men, None, share)
+            for p in men:
+                done.add((m.slot, p.slot))
+                done.add((p.slot, m.slot))
+        return done
 
     def _resolveBlockWalls(self, bodies):
         """Nobody goes between a blocker and the man he has hold of (`BLOCKS_ARE_WALLS`)."""
@@ -13819,6 +13891,8 @@ class FieldState:
                 if other.downFor > 0.0:
                     continue
                 if m.engagedWith == other.slot or other.engagedWith == m.slot:
+                    continue
+                if (m.slot, other.slot) in getattr(self, '_seamPairs', ()):
                     continue
                 if m.wrapping == other.slot or other.wrapping == m.slot:
                     continue
@@ -14715,6 +14789,15 @@ class FieldState:
                         a.engagedWith = None
                         other.engagedSeconds = a.engagedSeconds = 0.0
                         self._reengage[(a.slot, other.slot)] = self.clock + SHED_REENGAGE_SECONDS
+                        seamJob = liveObjective(other)
+                        if SEAM_SPLIT and getattr(seamJob, 'seam', None) is not None:
+                            # ⚠️ A SEAM RUSHER WHO WINS HIS REP IS THROUGH IT (2026-10-02). A swim or a rip takes the
+                            # beaten man's shoulder out of the gap; without that a win changed nothing, because a seam
+                            # is narrower than a man even turned sideways and an unengaged body moves nobody. The man he
+                            # beat gives way to him while he recovers (`_givesWay`); the protector on the other side of
+                            # the seam still holds.
+                            seamJob.through = True
+                            self._beaten[(a.slot, other.slot)] = SHED_REENGAGE_SECONDS
                         if passRush and PASS_DOUBLE_TEAMS:
                             # beating one of two blockers leaves him with the other
                             helper = next((o for o in self.side(OFFENSE) if o.engagedWith == other.slot), None)

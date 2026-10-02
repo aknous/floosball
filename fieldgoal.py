@@ -17,11 +17,19 @@ THE PLAY, in one field and one loop, in the kicking team's frame (+x is toward t
     punt block is -- and otherwise it is good or not at the plane of the posts (`judgeKick`).
   * A blocked kick is a loose ball behind the line: the defense can scoop it and run (`_blockedKick`).
 
+THE INTERIOR (2026-10-02): blocks up the middle are interior pressure plus getting hands up (owner). The inside men
+attack the seams between protectors rather than the kick (`punt.RushKick.seam`) and press on both men of their seam at
+once (`FS._resolveSeams`); the line holds its width and gives ground (`punt.Shield.holdsWidth`); a man who wins his rep
+in a seam is through it, the man he beat giving way while he recovers; the defense's heaviest men rush inside and
+every body weighs what its position does (`FG_RUSH_BY_WEIGHT`). Measured at 40 yards against the NFL (`bdb_fg.py`):
+the line goes from 0.55 behind the line at the snap to 0.82 at the kick (NFL about 0.6 to 0.92), the inside rushers sit
+0.44 beside the nearest protector (0.49) but still half a yard in front of him (0.18), and the deepest is 0.8 past the
+line (1.8): the push is there, its depth is the balance between bodies, which is deferred. A seam is split on about one
+kick in ten and the odd split blocks one.
+
 ⚠️ WHAT IS NOT MODELLED YET: fakes, a short miss returned from the field of play, the venue's real wind (an unknown
-day's is drawn, `FG_WIND_SD`), the kicker's hook (the NFL misses right a little more often than left), and the interior
-push: the NFL's interior rushers are a median 1.8 yards past the line at the kick and half its blocks come from them,
-but ours hold at the line and every block comes off the edge. A miss gives the ball back at the spot of the kick; the
-game applies the rule for a spot inside the 20.
+day's is drawn, `FG_WIND_SD`), the kicker's hook (the NFL misses right a little more often than left). A miss gives the
+ball back at the spot of the kick; the game applies the rule for a spot inside the 20.
 
 Reference: `tools/nfl_reference/bdb_fg.py` (2018-20: 2,657 field goals, 3,488 extra points).
 """
@@ -121,6 +129,12 @@ BAR_HIT = 0.10                   # ...or to the bar
 
 # ── the block ───────────────────────────────────────────────────────────────────────────────────────────────────────
 BLOCK_POINT_AHEAD = 1.0          # the rush aims a yard in front of the hold: where the ball is rising past his hands
+FG_SEAM_RUSH = True              # the inside men attack the seams (`punt.RushKick.seam`)
+FG_RUSH_BY_WEIGHT = True         # bodies weigh what their position does; the heaviest rush inside (`alignFieldGoal`)
+# what each named man weighs as: his own position on offense, his mapped one on defense (QB->S, RB->LB, WR->CB, TE->DE);
+# the nameless men are linemen
+_OFFENSE_BODY = {'qb': 'qb', 'rb': 'rb', 'wr1': 'wr', 'wr2': 'wr', 'te': 'te', 'k': ''}
+_DEFENSE_BODY = {'qb': 's', 'rb': 'lb', 'wr1': 'cb', 'wr2': 'cb', 'te': 'de', 'k': ''}
 BLOCKED_MAX_SECONDS = 8.0        # a guard on a blocked ball, not a rule
 
 
@@ -270,6 +284,16 @@ class KickerApproach(FS.Objective):
         return self.ball
 
 
+def _seamOf(field, y):
+    """The two protectors a man lined up at width `y` splits: the adjacent pair either side of him along the line (the
+    wings included, for the gap outside the end), or None outside the wings -- the edge, which goes for the kick."""
+    line = sorted((field.get(s) for s in PROTECTION), key=lambda m: m.y)
+    for lo, hi in zip(line, line[1:]):
+        if lo.y <= y <= hi.y:
+            return (lo.slot, hi.slot)
+    return None
+
+
 def alignFieldGoal(field, kicking, defending, rng, kickerSide=None):
     """Both units on the field, in the kicking team's frame. `kicking`/`defending` as `punt.alignPunt` takes them.
     Returns {fieldSlot: rosterSlot}."""
@@ -287,8 +311,10 @@ def alignFieldGoal(field, kicking, defending, rng, kickerSide=None):
     for slot, (dx, dy) in spots.items():
         who = place.get(slot)
         a = ka.get(who, {}) if who else (nameless.pop(0) if nameless else {})
-        field.addActor(slot, FS.OFFENSE, field.los + dx, dy, a,
-                       ks.get(who, a.get('speed', 80.0)) if who else a.get('speed', 80.0))
+        man = field.addActor(slot, FS.OFFENSE, field.los + dx, dy, a,
+                             ks.get(who, a.get('speed', 80.0)) if who else a.get('speed', 80.0))
+        if FG_RUSH_BY_WEIGHT:
+            man.body = 'ol' if who is None else _OFFENSE_BODY.get(who, '')
         roles[slot] = who
     kicker = field.get('k')
     kd = ka.get('k', {})
@@ -312,19 +338,27 @@ def alignFieldGoal(field, kicking, defending, rng, kickerSide=None):
         dspots += [('s%d' % (i + 1), (FG_DEEP_DEPTH, FG_DEEP_WIDTH * (1 if i == 0 else -1) * (0 if deep == 1 else 1)))
                    for i in range(deep)]
     # the fastest named men stay back; the rest rush
-    order = named[:deep] + named[deep:]
+    man_ = lambda who: (who, da.get(who, {}), _DEFENSE_BODY.get(who, 'dl'))
     dplace = {}
     for slot, _sp in dspots:
-        if slot.startswith('s') and order:
-            dplace[slot] = order.pop(0)
+        if slot.startswith('s') and named:
+            dplace[slot] = man_(named.pop(0))
+    rushers = [man_(who) for who in named] + [(None, a, 'dl') for a in dnameless]
+    if FG_RUSH_BY_WEIGHT:
+        # ⚠️ BIG MEN INSIDE, FAST MEN OUTSIDE (2026-10-02). The rush spots were filled in width order with the named men
+        # first, so the defense's interior was its kicker, quarterback and receivers while the five nameless linemen
+        # stood on the edges. A field goal block unit puts its weight over the ball and its speed at the ends: the
+        # heaviest go to the spots nearest the ball (`FG_DEFENSE_WIDTHS` is in width order).
+        rushers.sort(key=lambda r: -FS.massOf(r[2], r[1].get('power', 80.0)))
     for slot, _sp in dspots:
-        if not slot.startswith('s') and order:
-            dplace[slot] = order.pop(0)
+        if not slot.startswith('s') and rushers:
+            dplace[slot] = rushers.pop(0)
     for slot, (dx, dy) in dspots:
-        who = dplace.get(slot)
-        a = da.get(who, {}) if who else (dnameless.pop(0) if dnameless else {})
-        field.addActor(slot, FS.DEFENSE, field.los + dx, dy, a,
-                       ds.get(who, a.get('speed', 80.0)) if who else a.get('speed', 80.0))
+        who, a, body = dplace.get(slot, (None, {}, 'dl'))
+        man = field.addActor(slot, FS.DEFENSE, field.los + dx, dy, a,
+                             ds.get(who, a.get('speed', 80.0)) if who else a.get('speed', 80.0))
+        if FG_RUSH_BY_WEIGHT:
+            man.body = body
         roles[slot] = who
     for a in field.actors.values():
         a.fx, a.fy = (1.0, 0.0) if a.side == FS.OFFENSE else (-1.0, 0.0)
@@ -344,7 +378,7 @@ def resolveFieldGoal(kicking, defending, rng, los=30.0, hashY=0.0, kind='fg', re
     out = {'outcome': None, 'roles': roles, 'kind': kind, 'puntType': kind}
     # the jobs: the line protects the spot, the holder holds, the kicker sets and steps; the defense rushes the spot
     for slot in PROTECTION:
-        field.get(slot).objective = PU.Shield(field.get(slot).pos)
+        field.get(slot).objective = PU.Shield(field.get(slot).pos, holdsWidth=FG_SEAM_RUSH)
     # ⚠️ A FIELD GOAL LINE IS CHEST TO CHEST (`FS.reachBetween`). NFL tracking has each interior rusher a median 0.71 yards
     # from the nearest protector at the kick (`bdb_fg.py`), and level with him: worked onto his body and into his seam.
     # Blocked at arm's length off a one-yard disc, every pair stalled a yard in front of the line and no block ever came
@@ -365,6 +399,8 @@ def resolveFieldGoal(kicking, defending, rng, los=30.0, hashY=0.0, kind='fg', re
             a.objective = PU.RushKick()
             a.objective.laneY = holdY + max(-PU.RUSH_LANE_WIDTH, min(PU.RUSH_LANE_WIDTH,
                                                                      (a.y - holdY) * PU.RUSH_LANE_SHARE))
+            if FG_SEAM_RUSH:
+                a.objective.seam = _seamOf(field, a.y)
     # the snap
     ls = field.get('ls')
     field.giveBall(None)
@@ -390,6 +426,11 @@ def resolveFieldGoal(kicking, defending, rng, los=30.0, hashY=0.0, kind='fg', re
                     key=lambda d: abs(FG_DEFENSE_WIDTHS[int(d.slot[1:]) - 1]) if d.slot[1:].isdigit()
                     and int(d.slot[1:]) <= len(FG_DEFENSE_WIDTHS) else 99.0)[:6]
     out['interiorPast'] = [round(los - d.x, 2) for d in inside]
+    # ...and each against the nearest of the interior line: how far past him (+ = deeper into the backfield), to his side
+    vs = [min(interior, key=lambda m: _m.hypot(m.x - d.x, m.y - d.y)) for d in inside]
+    out['vsDepth'] = [round(m.x - d.x, 2) for m, d in zip(vs, inside)]
+    out['vsSide'] = [round(abs(m.y - d.y), 2) for m, d in zip(vs, inside)]
+    out['seamWins'] = sum(1 for d in field.side(FS.DEFENSE) if getattr(d.objective, 'through', False))
     ball, kick = kickFieldGoal(field, k, holdX, holdY, rng, wind=kicking.get('wind'))
     out.update(kick, rushNearest=round(near, 2), operation=round(field.clock - start, 2))
     blocker = blockedAt(field, ball, holdX, holdY)

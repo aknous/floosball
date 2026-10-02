@@ -120,6 +120,8 @@ PUNT_RUSHERS = {'safe': (), 'edge': ('f1', 'f6'), 'heavy': ('f1', 'f2', 'f5', 'f
 BLOCK_POINT_YARDS = 1.0          # the ball leaves his foot about this far in front of him: where a rush aims
 RUSH_LANE_SHARE = 0.5            # a rusher keeps this share of his split as his lane in...
 RUSH_LANE_WIDTH = 3.0            # ...no wider than this either side of the punter
+SEAM_AIM = 1.0                   # a seam rusher aims this far through the gap between his two men (designed)...
+SEAM_THROUGH = 0.5               # ...until he is this far past their depth, then goes for the kick (designed)
 # ⚠️ THE LINE PROTECTS UNTIL THE KICK, GIVING GROUND -- MEASURED (NFL BDB 2022, `tools/nfl_reference/bdb_punt_line_release.py`,
 # 2018): the five men nearest the ball are still BEHIND the line of scrimmage 2.0 s after the snap, a median 2.8 yards
 # back against no rush and 4.7 against six or more. A designed release at 0.8 s (written when no rush of any size ever
@@ -223,6 +225,20 @@ def blockReach(a, z):
 
 BLOCK_WINDOW_SECONDS = 0.5       # long enough for any kick to climb past every pair of hands
 BLOCK_DT = 0.01
+# ⚠️ HE CANNOT REACH FOR A BALL HE HAS NOT SEEN YET (2026-10-02). Both block tests let a rusher put his hands anywhere in
+# his whole envelope -- laid out low, a step and a lean to the side, up at the top of his leap -- at whatever instant the
+# ball passed, which is perfect foresight of a kick nobody has seen leave the foot. Until his reaction time has passed
+# (`FS.reactionOf`: 0.20-0.45 s) his hands are where he already put them: up, over his own body, his leap timed to the
+# kick. Only then can he go for where the ball is actually going. A punt reaches a man two or three yards from the
+# punter in about a tenth of a second, so it is blocked by hands already in its lane; a field goal passes the rush
+# later. One test for both kicks (`PUNT_SHARED_BLOCK_TEST`).
+BLOCK_SEES_IT_LATE = False
+PUNT_SHARED_BLOCK_TEST = False   # a punt is judged by `blockedOnTheRise`, as a field goal is (False: the frozen `blockedBy`)
+
+
+def committedReach(a):
+    """How far off the ball a man can be and still have it hit his hands before he has seen it: arms up over his body."""
+    return FS.BODY_RADIUS + FS.armsOf(getattr(a, 'reach', 80.0))
 
 
 def blockedOnTheRise(field, ball):
@@ -258,7 +274,10 @@ def blockedOnTheRise(field, ball):
             if (rx - bx) * ux + (ry - by) * uy < 0.0:
                 t += BLOCK_DT
                 continue                               # it is already past him, or he is beside the foot
-            if _m.hypot(rx - bx, ry - by) <= blockReach(r, bz):
+            reach = blockReach(r, bz)
+            if BLOCK_SEES_IT_LATE and t < getattr(r, 'reaction', 0.0):
+                reach = min(reach, committedReach(r))
+            if _m.hypot(rx - bx, ry - by) <= reach:
                 best = (t, r.slot)
                 break
             t += BLOCK_DT
@@ -432,9 +451,30 @@ class RushKick(FS.Objective):
     """Go and get the punt: to the block point a yard in front of the punter, round whoever is in the way."""
     releases = True                                   # off a protector he works moves, as a pass rusher does
     laneY = None                                      # his own lane in, from where he lined up (`alignPunt`)
+    seam = None                                       # a field goal's interior man: the two protectors he splits
+    through = False                                   # ...and he has beaten one of them (`FS._resolveEngagements`)
 
     def intent(self, a, field):
         return 'rush the punt'
+
+    def _seamPoint(self, at):
+        pts = [at(s) for s in self.seam]
+        if any(p is None for p in pts):
+            return None
+        return (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
+
+    def seamContact(self, a, field, at=None):
+        """The two protectors he is splitting while he is still in their seam, or None: no seam, or through it."""
+        if self.seam is None or self.through:
+            return None
+        if at is None:
+            at = lambda s: (field.get(s).pos if field.get(s) is not None else None)
+        pt = self._seamPoint(at)
+        if pt is None:
+            return None
+        if (a.x - pt[0]) * -_kickUpfield(field) >= SEAM_THROUGH:
+            return None
+        return self.seam
 
     def target(self, a, field, at):
         bp = _blockPoint(field, field)
@@ -448,6 +488,15 @@ class RushKick(FS.Objective):
         # converges on the point only as he closes, as a pass rusher keeps his gap (`RushPasser.laneY`).
         u = _kickUpfield(field)
         bx, by = bp
+        if self.seamContact(a, field, at) is not None:
+            # ⚠️ AN INTERIOR FIELD GOAL RUSHER ATTACKS HIS SEAM, NOT THE KICK (2026-10-02). Aimed at the block point six
+            # yards away, his sideways drive was a sliver of his push and the protector's grip ate it: every inside man
+            # stayed at the width he lined up at, face to face with one protector, and the line never moved. The NFL's
+            # end up IN the seams, half a yard beside the nearest protector and nearly level with him, the line driven
+            # back from about 0.6 to 0.9 (`bdb_fg.py`). He drives into the gap between his two men until he is through
+            # their depth, and presses on both of them as he does (`FS._resolveSeams`).
+            sx, sy = self._seamPoint(at)
+            return (sx - u * SEAM_AIM, sy)
         if self.laneY is not None:
             span = max(1.0, abs(bx - field.los))
             w = max(0.0, min(1.0, (a.x - field.los) * -u / span))
@@ -469,11 +518,19 @@ class Shield(FS.LeadBlock):
     punch: bool = False
     threats: tuple = ('RushKick',)
 
-    def __init__(self, home, punch=False, threats=('RushKick',)):
+    # ⚠️ A FIELD GOAL LINE HOLDS ITS WIDTH (2026-10-02). A punt's shield is a zone in front of a punter fourteen yards
+    # back, and slides onto the line between the kick and the man coming; on a field goal line, shoulder to shoulder
+    # seven yards in front of the hold, that slide carried the whole interior outward with the rush (the snapper ended
+    # three quarters of a yard off the ball) and the seams went with it. Each man seals his own gap: he gives ground,
+    # not width (`fieldgoal`).
+    holdsWidth: bool = False
+
+    def __init__(self, home, punch=False, threats=('RushKick',), holdsWidth=False):
         super().__init__(gapY=home[1])
         self.home = home
         self.punch = punch
         self.threats = threats
+        self.holdsWidth = holdsWidth
 
     def intent(self, a, field):
         return 'protect'
@@ -554,7 +611,7 @@ class Shield(FS.LeadBlock):
             if man is not None:
                 self.committed = man.slot
                 return (man.x + u * FS.BODY_RADIUS * 1.3, man.y)    # on him, on the punter's side of him
-        if threat is None:
+        if threat is None or self.holdsWidth:
             return (hx, hy)
         # on the line from the block point to the rusher, at my own depth from the punter -- or, if he is already inside
         # that, a step in front of him toward the punt: chasing a man who beat him
@@ -1371,7 +1428,7 @@ def resolvePunt(kicking, receiving, rng, los=30.0, hashY=0.0, recorder=None, obs
     # the kick
     kind, aimX, aimY = choosePunt(field, p, field.get('pr'), rng)
     ball, kick = kickPunt(field, p, kind, aimX, aimY, rng, speedShare=1.0 - (1.0 - PUNT_HURRY_SPEED) * hurry)
-    blocker = blockedBy(field, p, ball)
+    blocker = blockedOnTheRise(field, ball) if PUNT_SHARED_BLOCK_TEST else blockedBy(field, p, ball)
     if blocker is not None:
         out.update(puntType=kind, shank=False, hang=0.0, gross=0.0, operation=round(field.clock - start, 2),
                    blockedBy=blocker, rushCall=receiving.get('call', 'safe'))
