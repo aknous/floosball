@@ -885,6 +885,16 @@ can reach 2 yards deep. Probe: 1 interior block in 400 at 50 yards; seed scan 15
 Film Room: `fg:1613` (interior block after a seam split), `fg:240` / `fg:286` (splits reaching 2 yards), `fg:1504`
 (edge block). The depth of the push is balance between bodies: deferred.
 
+### Field goal fakes (`48d5c2c`, 2026-10-02)
+NFL (`bdb_fg_odd.py`, 2018-20): about ten real fakes in 2,657 field goals, 4th and 1-4; holder passes 6, runs 3; and
+none of 386 misses was returned, so a short miss stays dead (not built, by the data). The holder is the quarterback: he
+throws to the tight end or back leaking out of the wings (or an end), or keeps it to the thinner edge. The line and
+kicker sell the kick; every defender rushes until he reads it (`PU.ReadsTheFake`), at the kick's moment for a pass, as
+the holder goes on a run; the rushers outside the end read a releasing wing in one reaction time and take him
+(`CoverWing`) -- read late, the wings were wide open and 77% of pass fakes scored. Forced (100 each, 4th and 1-4,
+35-50 yd): pass converts or scores 81% (TD 52%), run 17%. Chosen on 4th and <= 4 at `FG_FAKE_RATE` by boldness; the
+light game does not ask yet.
+
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
    shared test's principle: until his reaction time has passed a rusher's hands are where he already put them. Measured
@@ -895,6 +905,6 @@ Film Room: `fg:1613` (interior block after a seam split), `fg:240` / `fg:286` (s
 2. **FG interior depth**: rushers still half a yard in front of the line rather than level, deepest 0.8 against 1.8.
    Balance (bodies, masses, attributes), deferred.
 3. **Edge rush rarely blocks a punt** (0.05% under the committed test; NFL 0.45-1.5%).
-4. **Not built**: FG fakes, returning a short miss; venue wind and
+4. **Not built**: fakes in light games (punt and FG fakes exist on the field and in the Film Room only); venue wind and
    punts in wind wait for the weather engine.
 5. **Balance** (deferred): skill swings too far; run ypc 6.04 (4.26), pass sacks 9.7% (7.0), INT 2.9% (2.3).
