@@ -56,7 +56,7 @@ class TheFlight(unittest.TestCase):
     def testAWindAcrossCarriesItMoreTheLongerItFlies(self):
         drift = []
         for dist in (25, 50):
-            path = FGM.flight(0.0, 0.0, 32.0, 40.0, 0.0, wind=(0.0, 3.0))
+            path = FGM.flight(0.0, 0.0, FGM.kickSpeed(_kicker()), FGM.FG_ANGLE, 0.0, wind=(0.0, 3.0))
             drift.append(next(p[2] for p in path if p[1] >= dist))
         self.assertGreater(drift[0], 0.0)
         self.assertGreater(drift[1], 3.0 * drift[0], 'drift should grow faster than the distance')
@@ -89,10 +89,12 @@ class ThePosts(unittest.TestCase):
 
 class TheLeg(unittest.TestCase):
     def testTheMedianLegReachesAboutSixty(self):
-        self.assertAlmostEqual(FGM.kickRange(_kicker(77.0)), 59.0, delta=2.0)
+        # the typical kick the NFL's ground tracks and landings give (bdb_fg_flight.py, bdb_fg_landing.py) clears the
+        # bar from about 62 yards; short misses only start to matter past 55
+        self.assertAlmostEqual(FGM.kickRange(_kicker(77.0)), 62.0, delta=2.0)
 
     def testMoreLegMoreRange(self):
-        self.assertLess(FGM.kickRange(_kicker(55.0)) + 8.0, FGM.kickRange(_kicker(99.0)))
+        self.assertLess(FGM.kickRange(_kicker(55.0)) + 5.0, FGM.kickRange(_kicker(99.0)))
 
     def testLongRangeIsAboutFourYards(self):
         gain = FGM.kickRange(_kicker(77.0, skills=('long_range',))) - FGM.kickRange(_kicker(77.0))

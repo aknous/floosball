@@ -57,22 +57,29 @@ FG_DEEP_DEPTH = 9.0
 FG_DEEP_WIDTH = 6.0
 
 # ── the kick ────────────────────────────────────────────────────────────────────────────────────────────────────────
-# ⚠️ THE AIR TAKES A QUARTER OF IT, AND THE NFL SAYS SO (`bdb_fg.py`, made kicks): the ball leaves the foot at a median
-# 23 yd/s along the ground at every distance, but averages 21.7 to the posts on a 20-29-yard kick and 18.0 on a 50-59 --
-# 1.2, 1.6, 2.3 and 3.0 s to 25, 33, 45 and 55 yards. Gravity alone leaves the ground speed constant; a drag of
-# FG_DRAG * speed^2 reproduces all four times, and fits best at 0.008 at every launch angle tried (35 to 46 degrees).
-# A punt gets away without it: it is slower and higher, and its numbers were matched without one (`punt`).
-FG_DRAG = 0.008                  # per yard: deceleration = FG_DRAG * speed^2, along the ball's motion
-# ⚠️ THE ANGLE IS ANCHORED ON RANGE, NOT MEASURED. The flight times cannot tell launch angles apart (tracking is two
-# dimensional), and with the drag above a ball leaving at the median ground speed clears the bar from 51 yards at 35
-# degrees, 59 at 40 and 65 at 44. NFL short misses begin past 50 and reach a quarter of kicks from 60 (2.1% at 50-54,
-# 7% at 55-59, 24% at 60+), so the median kicker's limit is around 60: 40 degrees, about 32 yd/s (65 mph) off the foot.
-FG_ANGLE = 40.0
-# the leg: launch speed, anchored so the league's median leg (77) leaves at 32.0 yd/s and each point is 0.1 -- a range
-# of 52 yards for the weakest leg in the league to 65 for the strongest
-FG_SPEED_AT_77 = 32.0
+# ⚠️ THE KICK IS MEASURED, NOT ANCHORED -- three things in the 2D tracking pin it (NFL BDB 2022, 2018-20):
+#  * THE GROUND TRACK (`bdb_fg_flight.py`): every made kick's distance from the hold, each tenth of a second, to the posts.
+#    Fitted for launch speed, angle, drag and the moment of contact, it matches the median tracks to 0.4 yards and pins the
+#    drag at 0.013-0.016 per yard and the ground speed off the foot at about 30 yd/s -- but every launch angle from 20 to
+#    46 degrees fits it equally well.
+#  * THE LANDINGS (`bdb_fg_landing.py`): a kick that falls short comes down on the field, and its distance and time in
+#    the air, at that drag, fix its angle. Fourteen of sixteen give a median of 42.5 degrees (middle half 39-46.5), and
+#    the answer barely moves with the drag (44 at 0.012, 41.5 at 0.017). Their ground speed off the foot is 27 yd/s,
+#    a little under the 30 of the made kicks -- they fell short.
+#  * Together, a typical kick leaves at 30 yd/s along the ground and 42 degrees up: 40.6 yd/s (83 mph), peaking about
+#    sixty feet up, clearing the bar from 62 yards, reaching 25 / 33 / 45 / 55 yards in 1.14 / 1.58 / 2.35 / 3.11 s
+#    (NFL 1.2 / 1.6 / 2.3 / 3.0 at tracking's tenth of a second).
+# ⚠️ AN EARLIER VERSION USED 23 YD/S, DRAG 0.008 AND 40 DEGREES ANCHORED ON RANGE: the speed was averaged from the kick
+# event's frame, which comes about 0.09 s BEFORE the foot meets the ball, so the first tenth of a second (0.9 yards) dragged
+# it down, and the drag and the angle were fitted around the error. A punt gets away without drag: it is slower and
+# higher, and its numbers were matched without one (`punt`).
+FG_DRAG = 0.0145                 # per yard: deceleration = FG_DRAG * speed^2, along the ball's motion
+FG_ANGLE = 42.0
+# the leg: launch speed, anchored so the league's median leg (77) leaves at the typical kick's 40.6 yd/s; each point is
+# 0.1 yd/s (designed), a range of 58 yards for the weakest leg in the league to 65 for the strongest
+FG_SPEED_AT_77 = 40.6
 FG_SPEED_PER_LEG = 0.1
-FG_LONG_RANGE_SPEED = 1.3        # `long_range`: about the four yards of range the legacy engine gave it
+FG_LONG_RANGE_SPEED = 2.5        # `long_range`: about the four yards of range the legacy engine gave it
 # accuracy: how far the contact strays. ⚠️ DIRECTION IS ANCHORED ON THE NFL'S WIDE MISSES: for a ball that strays off
 # the middle of 6.17-yard uprights, wide misses of 0.4 / 3.5 / 14 / 25% at 22 / 32 / 42 / 52 yards each need an error of
 # about 2.8 degrees for the median kicker -- the same number at every distance, which is what says the model is right.
@@ -85,9 +92,10 @@ FG_DT = 0.01                     # integration step, seconds
 # proportion to the distance, and that alone reproduces the NFL's wide misses to 37 yards -- then falls behind: 14% wide
 # at 42 yards where the NFL is 17%, 23% at 52 against 29%. A crosswind pushes through the drag, and its drift grows with
 # the SQUARE of the flight time, so it barely touches a 1.5-second kick and has real weight on a 3-second one. Its
-# strength is anchored on those long-range misses (NFL games include domes and open stadiums): about 3.7 mph either
-# way on each axis. A game with weather passes the venue's wind in (`kicking['wind']`).
-FG_WIND_SD = 1.8                 # yd/s on each horizontal axis, sd
+# strength is anchored on those long-range misses (NFL games include domes and open stadiums): about 1.8 mph either
+# way on each axis -- the air pushes as hard as it drags, so the measured drag (0.0145) needs half the wind the first
+# version's 0.008 did. A game with weather passes the venue's wind in (`kicking['wind']`).
+FG_WIND_SD = 0.9                 # yd/s on each horizontal axis, sd
 
 # ── the posts ───────────────────────────────────────────────────────────────────────────────────────────────────────
 POSTS_BEHIND_GOAL = 10.0         # the posts stand on the end line
