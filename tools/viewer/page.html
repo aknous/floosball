@@ -406,7 +406,8 @@ function puntLine(r) {
 }
 function fgLine(r) {
   const how = r.outcome === 'good' ? 'good' : r.outcome;
-  return [`${f1(r.distance)}-yard field goal`, `${how}${r.blockedBy ? ' by ' + U(r.blockedBy) : ''}`];
+  const what = r.kind === 'xp' ? `extra point (${f1(r.distance)} yds)` : `${f1(r.distance)}-yard field goal`;
+  return [what, `${how}${r.blockedBy ? ' by ' + U(r.blockedBy) : ''}`];
 }
 function playLine(p) {
   const r = p.result;

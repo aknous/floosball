@@ -124,6 +124,16 @@ def fgPlay(seed):
                  'punterSkills': sorted(kicking.get('skills') or ())}
 
 
+def xpPlay(seed):
+    """An extra point between two real-roster teams (`fieldgoal.harnessExtraPoint`): snapped from the 15."""
+    import fieldgoal as FGM
+    rng = random.Random(seed)
+    kicking, defending, los, hashY = FGM.harnessExtraPoint(rng)
+    out = FGM.resolveFieldGoal(kicking, defending, rng, los=los, hashY=hashY, kind='xp')
+    return out, {'puntType': 'extra point', 'situation': {'down': 4, 'ytg': None, 'toEndzone': round(100.0 - los, 1)},
+                 'punterSkills': sorted(kicking.get('skills') or ())}
+
+
 FG_BANDS = ('good', 'wide', 'upright', 'short', 'blocked')
 
 
@@ -439,6 +449,8 @@ def _play(kind, seed):
         return puntPlay(seed)
     if kind == 'fg':
         return fgPlay(seed)
+    if kind == 'xp':
+        return xpPlay(seed)
     if kind.startswith('fake@'):
         return puntPlay(seed, fake=kind.split('@', 1)[1])
     return passPlay(seed, kind.split('@', 1)[1] if '@' in kind else None)
@@ -559,7 +571,7 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
             r, _x = _play(kind, seed)
             picked.append((kind, ('fumble' if r.get('fumble') else runBand(r['yards'])) if kind == 'run'
                            else puntBand(r) if (kind == 'punt' or kind.startswith('fake@'))
-                           else fgBand(r) if kind == 'fg' else passBand(r), seed))
+                           else fgBand(r) if kind in ('fg', 'xp') else passBand(r), seed))
     plays = []
     for kind, band, seed in picked:
         tape, result, extra = record(kind, seed)
@@ -568,7 +580,8 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
             same = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in again.items()
                     if k in result}
             assert same == result, (kind, seed, 'replay diverged')
-        plays.append(tape.payload({'kind': kind if kind in ('run', 'punt', 'fg') else 'punt' if kind.startswith('fake@')
+        plays.append(tape.payload({'kind': kind if kind in ('run', 'punt', 'fg') else 'fg' if kind == 'xp'
+                                   else 'punt' if kind.startswith('fake@')
                                    else 'pass', 'band': band,
                                    'seed': seed, 'result': result,
                                    **({'forced': kind.split('@', 1)[1]} if '@' in kind else {}),

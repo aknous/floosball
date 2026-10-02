@@ -207,6 +207,42 @@ class TheInterior(unittest.TestCase):
         self.assertIsNone(job.seamContact(man, field))
 
 
+class TheExtraPoint(unittest.TestCase):
+    """A try, not a down: from the 15, no spot on a miss, dead when blocked unless the defense scores off it."""
+
+    def testItIsSnappedFromTheFifteen(self):
+        rng = random.Random(7)
+        k, d, los, hy = FGM.harnessExtraPoint(rng)
+        o = FGM.resolveFieldGoal(k, d, rng, los=los, hashY=hy, kind='xp')
+        self.assertAlmostEqual(o['distance'], FGM.XP_LINE_TO_GOAL + FGM.HOLD_DEPTH + FGM.POSTS_BEHIND_GOAL, delta=0.2)
+        self.assertIn(o['points'], (0, 1))
+
+    def testAMissGivesNobodyTheBall(self):
+        for seed in range(40):
+            rng = random.Random(100 + seed)
+            k, d, los, hy = FGM.harnessExtraPoint(rng)
+            o = FGM.resolveFieldGoal(k, d, rng, los=los, hashY=hy, kind='xp')
+            self.assertNotIn('spotReal', o, o['outcome'])
+
+    def testABlockedTryIsDeadUnlessTheDefenseScores(self):
+        self.assertEqual(FGM._tryOver({'outcome': 'blocked, returned', 'touchdown': True, 'spotReal': 0.0})
+                         ['defensePoints'], FGM.XP_DEFENSE_RETURN_POINTS)
+        self.assertEqual(FGM._tryOver({'outcome': 'blocked, safety', 'spotReal': 0.0})['defensePoints'],
+                         FGM.XP_DEFENSE_SAFETY_POINTS)
+        for o in ('blocked, returned', 'blocked, recovered', 'blocked, kicking team recovered', 'blocked, dead'):
+            r = FGM._tryOver({'outcome': o, 'touchdown': False, 'spotReal': 40.0})
+            self.assertEqual(r['outcome'], 'blocked, try over')
+            self.assertEqual(r['defensePoints'], 0)
+            self.assertNotIn('spotReal', r)
+
+    def testAFieldGoalStillHasItsSpot(self):
+        rng = random.Random(11)
+        k, d, los, hy = FGM.harnessFieldGoal(rng, distance=58.0)
+        o = FGM.resolveFieldGoal(k, d, rng, los=los, hashY=hy)
+        if o['points'] == 0 and not o['outcome'].startswith('blocked'):
+            self.assertIn('spotReal', o)
+
+
 class ThePlay(unittest.TestCase):
     def testItIsAPlay(self):
         ends = set()

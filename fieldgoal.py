@@ -66,6 +66,15 @@ FG_DEFENSE_SPARE = -5.8
 # how many stay back against a fake (NFL: none 46%, one 44%, two 10%), and where (designed)
 FG_DEEP_MIX = ((0, 0.46), (1, 0.44), (2, 0.10))
 FG_DEEP_DEPTH = 9.0
+# ⚠️ AN EXTRA POINT IS ITS OWN PLAY (2026-10-02). It is snapped from the 15 -- a 32-yard kick here -- and it is a TRY, not a
+# down: a miss gives nobody the ball, and a blocked kick is dead the moment the kicking team has it or it is downed. The
+# defense can still score off it: a blocked try returned to the other end zone is two points to them, and a safety on a
+# try one (NFL rule 11-3). Its defense keeps a man back a little more often than a field goal's (NFL `bdb_fg.py`, 1,175
+# tries: none 37%, one 52%, two 10%, three 1%): a fake on a try only has to make two yards.
+XP_LINE_TO_GOAL = 15.0
+XP_DEEP_MIX = ((0, 0.37), (1, 0.52), (2, 0.11))
+XP_DEFENSE_RETURN_POINTS = 2
+XP_DEFENSE_SAFETY_POINTS = 1
 FG_DEEP_WIDTH = 6.0
 
 # ── the kick ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -308,7 +317,7 @@ def _seamOf(field, y):
     return None
 
 
-def alignFieldGoal(field, kicking, defending, rng, kickerSide=None):
+def alignFieldGoal(field, kicking, defending, rng, kickerSide=None, kind='fg'):
     """Both units on the field, in the kicking team's frame. `kicking`/`defending` as `punt.alignPunt` takes them.
     Returns {fieldSlot: rosterSlot}."""
     roles = {}
@@ -337,7 +346,7 @@ def alignFieldGoal(field, kicking, defending, rng, kickerSide=None):
     kicker.skills = set(kicking.get('skills') or ())
     # the defense: ten on the line, the rest back against a fake
     roll, acc, deep = rng.random(), 0.0, 0
-    for n, share in FG_DEEP_MIX:
+    for n, share in (XP_DEEP_MIX if kind == 'xp' else FG_DEEP_MIX):
         acc += share
         if roll < acc:
             deep = n
@@ -385,7 +394,7 @@ def resolveFieldGoal(kicking, defending, rng, los=30.0, hashY=0.0, kind='fg', re
     goal). Returns {'outcome', 'points', 'distance', 'verdict', ...}."""
     field = FS.FieldState(lineOfScrimmage=los, rng=rng, hashY=hashY)
     field.kickPlay = True
-    roles = alignFieldGoal(field, kicking, defending, rng)
+    roles = alignFieldGoal(field, kicking, defending, rng, kind=kind)
     field.moveLog = []
     holdX, holdY = los - HOLD_DEPTH, 0.0                     # the ball is at y = 0 (`FS.sidelines`)
     field.kickPoint = (holdX + BLOCK_POINT_AHEAD, holdY)
@@ -452,7 +461,8 @@ def resolveFieldGoal(kicking, defending, rng, los=30.0, hashY=0.0, kind='fg', re
     if blocker is not None:
         field.moveLog.append((blocker, 'k', 'blocked kick'))
         out['blockedBy'] = blocker
-        return _blockedKick(field, rng, holdX, holdY, out, los, recorder)
+        out = _blockedKick(field, rng, holdX, holdY, out, los, recorder)
+        return _tryOver(out) if kind == 'xp' else out
     field.giveBall(None)
     field.ball = ball
     verdict = kick['verdict']
@@ -464,7 +474,22 @@ def resolveFieldGoal(kicking, defending, rng, los=30.0, hashY=0.0, kind='fg', re
     good = verdict == 'good'
     out['outcome'] = ('good' if good else 'no good, ' + verdict)
     out['points'] = (3 if kind == 'fg' else 1) if good else 0
-    out['spotReal'] = round(field.realX(holdX), 1)          # a miss: the ball at the spot of the kick
+    if kind == 'fg':
+        out['spotReal'] = round(field.realX(holdX), 1)      # a miss: the ball at the spot of the kick
+    return out
+
+
+def _tryOver(out):
+    """A blocked extra point, read as a try: dead wherever it ended, unless the defense scored off it."""
+    o = out.get('outcome') or ''
+    out.pop('spotReal', None)
+    out['points'] = 0
+    if o == 'blocked, returned' and out.get('touchdown'):
+        out.update(outcome='blocked, returned for two', defensePoints=XP_DEFENSE_RETURN_POINTS)
+    elif o == 'blocked, safety':
+        out.update(outcome='blocked, safety on the try', defensePoints=XP_DEFENSE_SAFETY_POINTS)
+    else:
+        out.update(outcome='blocked, try over', defensePoints=0, touchdown=False)
     return out
 
 
@@ -520,6 +545,13 @@ def kickRange(kicker) -> float:
     """The longest field goal his kick clears the bar from, on a still day, struck true."""
     path = flight(0.0, 0.0, kickSpeed(kicker), FG_ANGLE, 0.0)
     return max((p[1] for p in path if p[3] >= CROSSBAR), default=0.0)
+
+
+def harnessExtraPoint(rng):
+    """One extra point's inputs from the real rosters: (kicking, defending, los, hashY), snapped from the 15."""
+    import realroster_check as RC
+    kicking, defending = PU.harnessTeam(rng, RC.P), PU.harnessTeam(rng, RC.P)
+    return kicking, defending, FS.GOAL_LINE - XP_LINE_TO_GOAL, 0.0
 
 
 def harnessFieldGoal(rng, distance=None, inRange=False):
