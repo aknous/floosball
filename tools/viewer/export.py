@@ -113,6 +113,33 @@ def puntPlay(seed, fake='auto'):
                  'punterSkills': sorted(kicking.get('skills') or ())}
 
 
+def fgPlay(seed):
+    """A field goal between two real-roster teams (`fieldgoal.harnessFieldGoal`): 20 to 59 yards, by a kicker whose leg
+    reaches it."""
+    import fieldgoal as FGM
+    rng = random.Random(seed)
+    kicking, defending, los, hashY = FGM.harnessFieldGoal(rng, inRange=True)
+    out = FGM.resolveFieldGoal(kicking, defending, rng, los=los, hashY=hashY)
+    return out, {'puntType': 'field goal', 'situation': {'down': 4, 'ytg': None, 'toEndzone': round(100.0 - los, 1)},
+                 'punterSkills': sorted(kicking.get('skills') or ())}
+
+
+FG_BANDS = ('good', 'wide', 'upright', 'short', 'blocked')
+
+
+def fgBand(r):
+    o = r.get('outcome') or ''
+    if o.startswith('blocked'):
+        return 'blocked'
+    if o == 'good':
+        return 'good'
+    if 'wide' in o:
+        return 'wide'
+    if 'upright' in o or 'crossbar' in o:
+        return 'upright'
+    return 'short'
+
+
 PUNT_BANDS = ('return 20+', 'return', 'fair catch', 'downed', 'out of bounds', 'touchback', 'muffed', 'blocked',
               'fake')
 
@@ -264,6 +291,12 @@ class Tape:
                 self.mark(move, carrier)
             elif move == 'blocked punt':
                 self.mark('punt blocked', carrier)
+            elif move == 'blocked kick':
+                self.mark('fg blocked', carrier)
+            elif move in ('fg kick', 'xp kick'):
+                self.mark('kick', carrier, how='field goal')
+            elif move.startswith('kick '):
+                self.mark('fg result', carrier, how=move[5:])
             elif move == 'bad snap':
                 self.mark('bad snap', carrier)
             elif move.startswith('blocked '):
@@ -404,6 +437,8 @@ def _play(kind, seed):
         return runPlay(seed)
     if kind == 'punt':
         return puntPlay(seed)
+    if kind == 'fg':
+        return fgPlay(seed)
     if kind.startswith('fake@'):
         return puntPlay(seed, fake=kind.split('@', 1)[1])
     return passPlay(seed, kind.split('@', 1)[1] if '@' in kind else None)
@@ -483,11 +518,12 @@ def choose(pool, per, base):
     picked = []
     counts = {}
     for kind, play, band in (('run', runPlay, lambda r: 'fumble' if r.get('fumble') else runBand(r['yards'])),
-                             ('pass', passPlay, passBand), ('punt', puntPlay, puntBand)):
+                             ('pass', passPlay, passBand), ('punt', puntPlay, puntBand),
+                             ('fg', fgPlay, fgBand)):
         buckets = {}
         skills = {}
         # a punt is a long play; a quarter of the pool is plenty to fill its bands
-        for i in range(pool if kind != 'punt' else max(40, pool // 4)):
+        for i in range(pool if kind not in ('punt', 'fg') else max(40, pool // 4)):
             seed = base + i
             r, _x, sk = _withField(play, seed)
             b = band(r)
@@ -522,7 +558,8 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
         if (kind, seed) not in have:
             r, _x = _play(kind, seed)
             picked.append((kind, ('fumble' if r.get('fumble') else runBand(r['yards'])) if kind == 'run'
-                           else puntBand(r) if (kind == 'punt' or kind.startswith('fake@')) else passBand(r), seed))
+                           else puntBand(r) if (kind == 'punt' or kind.startswith('fake@'))
+                           else fgBand(r) if kind == 'fg' else passBand(r), seed))
     plays = []
     for kind, band, seed in picked:
         tape, result, extra = record(kind, seed)
@@ -531,7 +568,7 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
             same = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in again.items()
                     if k in result}
             assert same == result, (kind, seed, 'replay diverged')
-        plays.append(tape.payload({'kind': kind if kind in ('run', 'punt') else 'punt' if kind.startswith('fake@')
+        plays.append(tape.payload({'kind': kind if kind in ('run', 'punt', 'fg') else 'punt' if kind.startswith('fake@')
                                    else 'pass', 'band': band,
                                    'seed': seed, 'result': result,
                                    **({'forced': kind.split('@', 1)[1]} if '@' in kind else {}),

@@ -200,13 +200,85 @@ def choosePunt(field, punter, returner, rng):
     return 'standard', None, 0.0
 
 
+# ⚠️ A BLOCKER CANNOT LAY OUT AND LEAP AT ONCE. The block tests took his full layout sideways (`FS.layoutReach`) AND his
+# full leap (`FS.jumpCeiling`) together, so a man diving flat across the ball's path was credited with hands at the top
+# of a jump: a field goal rush blocked from 2.2 yards off a ball already two yards up, one kick in seven, where the NFL
+# has a defender within 2.5 yards of the ball at the kick on one kick in ten and blocks 1.4%. A man laid out has his
+# hands about chest high; going up he reaches no further sideways than he does standing.
+BLOCK_LAYOUT_Z = 1.2             # hands at full layout (designed)
+
+
+def blockReach(a, z):
+    """How far off the ball's path he can get a hand on it at height `z`: his layout low, narrowing to his standing
+    reach at his standing hand height, that reach up to the top of his leap, and nothing above it."""
+    if z > FS.jumpCeiling(a):
+        return 0.0
+    stand, lay, top = FS.standingCatchReach(a), FS.layoutReach(a), FS.reachCeiling(a)
+    if z <= BLOCK_LAYOUT_Z:
+        return lay
+    if z >= top:
+        return stand
+    return lay + (stand - lay) * (z - BLOCK_LAYOUT_Z) / max(1e-6, top - BLOCK_LAYOUT_Z)
+
+
+BLOCK_WINDOW_SECONDS = 0.5       # long enough for any kick to climb past every pair of hands
+BLOCK_DT = 0.01
+
+
+def blockedOnTheRise(field, ball):
+    """Does a rusher get a hand on a kick as it rises: the slot of the first man who does, or None. The field goal's
+    test (`fieldgoal.blockedAt`); a punt keeps its own for now (`blockedBy`).
+
+    ⚠️ IT IS GEOMETRY, AND HE IS STILL COMING. Nothing rolls a block rate: a man who can get a hand on the ball at the
+    height it passes him (`blockReach`) blocks it, and how often one can is the protection, the operation and the
+    rushers' legs. Tested at the instant of the kick, a man was frozen where he stood -- but the ball takes a fifth of a
+    second to climb past a man four or five yards out, and an NFL field goal blocker is a median 4.3 yards from the ball
+    as it is struck (`bdb_fg.py`, 61 blocks): he carries on at the speed he had."""
+    # ⚠️ AND HE HAS TO BE IN FRONT OF IT. The ball starts at the foot, low enough for anybody laid out to reach, so a man
+    # beside or behind the punter counted as blocking it the instant it was struck: the all-out punt rush blocked 18.6%,
+    # with our rushers exactly as near the punter as the NFL's (its blocked punts have a man a median 2.3 yards away).
+    # A block is a man the ball is coming AT.
+    b0, b1 = ball.posAt(0.0), ball.posAt(min(0.05, ball.total))
+    h = _m.hypot(b1[0] - b0[0], b1[1] - b0[1])
+    if h < 1e-9:
+        return None
+    ux, uy = (b1[0] - b0[0]) / h, (b1[1] - b0[1]) / h
+    best = None
+    for r in field.actors.values():
+        if not isinstance(getattr(r, 'objective', None), RushKick) or r.downFor > 0.0:
+            continue
+        vx, vy = getattr(r, 'vxs', 0.0), getattr(r, 'vys', 0.0)
+        top = FS.jumpCeiling(r)
+        t = 0.0
+        while t <= min(BLOCK_WINDOW_SECONDS, ball.total) and (best is None or t < best[0]):
+            bx, by, bz = ball.posAt(t)
+            if bz > top:
+                break                                  # past the top of his leap, still climbing
+            rx, ry = r.x + vx * t, r.y + vy * t
+            if (rx - bx) * ux + (ry - by) * uy < 0.0:
+                t += BLOCK_DT
+                continue                               # it is already past him, or he is beside the foot
+            if _m.hypot(rx - bx, ry - by) <= blockReach(r, bz):
+                best = (t, r.slot)
+                break
+            t += BLOCK_DT
+    return best[1] if best else None
+
+
 def blockedBy(field, punter, ball):
     """Does a rusher get a hand on it: the slot of the man who blocks it, or None.
 
     ⚠️ IT IS GEOMETRY AT THE INSTANT OF THE KICK. The ball leaves his foot rising at the punt's angle; a man in its path
     who can reach it there -- laterally his layout, vertically as high as he can get his hands going up for it
     (`FS.jumpCeiling`) -- blocks it. Nothing rolls a block rate: a rush that gets home blocks the punt, one that does not,
-    does not, and how often it gets home is the shield, the operation and the rushers' legs."""
+    does not, and how often it gets home is the shield, the operation and the rushers' legs.
+
+    ⚠️ NOT THE FIELD GOAL'S TEST (`blockedOnTheRise`), AND THE DIFFERENCE IS OPEN. A punt is blocked by a man laying out
+    across the ball just off the foot; carried forward at his speed, as a field goal blocker is, our rushers 2.8-3.7
+    yards out met the punt at the top of their leap a tenth of a second after the foot and the all-out rush blocked one
+    punt in five (NFL blocked punts: a man a median 2.3 yards from the punter as he kicks, `bdb_punt_rush_track.py`).
+    This frozen test is the one the punt's block rates were measured on. It still lets a man lay out and leap at once
+    (`blockReach` says he cannot); reconciling the two is open."""
     vx, vy, vz = ball.velAt(0.0)
     h = _m.hypot(vx, vy)
     if h < 1e-6:
@@ -327,6 +399,19 @@ def catchMoment(ball) -> float:
 
 
 # ── who does what ────────────────────────────────────────────────────────────────────────────────────────────────────
+def _blockPoint(field, lookup=None):
+    """Where a rush aims and a shield protects: (x, y), or None. A field goal sets the spot it is kicked from
+    (`fieldgoal`, `field.kickPoint`); a punt's is a yard in front of the punter."""
+    real = getattr(field, 'field', field)
+    kp = getattr(real, 'kickPoint', None)
+    if kp is not None:
+        return kp
+    p = (lookup or real).get('p')
+    if p is None:
+        return None
+    return (p.x + _kickUpfield(real) * BLOCK_POINT_YARDS, p.y)
+
+
 def _kickUpfield(field):
     """Which way along x is upfield for the KICKING team: -x in a punt (the field is turned round for the return team,
     `resolvePunt`), +x on a fake (it is their play, `resolveFake`)."""
@@ -352,8 +437,8 @@ class RushKick(FS.Objective):
         return 'rush the punt'
 
     def target(self, a, field, at):
-        p = field.get('p')
-        if p is None:
+        bp = _blockPoint(field, field)
+        if bp is None:
             return None
         # in front of him is -x in this frame. ⚠️ ROUND THE SHIELD, NOT INTO IT: straight at the block point every rusher
         # -- the spare man an overload frees included -- ran into the back of a protector and stayed there, 3.3-4.0 yards
@@ -362,7 +447,7 @@ class RushKick(FS.Objective):
         # the all-out call blocked fewer punts than three men did. He attacks the block zone from his own side and
         # converges on the point only as he closes, as a pass rusher keeps his gap (`RushPasser.laneY`).
         u = _kickUpfield(field)
-        bx, by = p.x + u * BLOCK_POINT_YARDS, p.y
+        bx, by = bp
         if self.laneY is not None:
             span = max(1.0, abs(bx - field.los))
             w = max(0.0, min(1.0, (a.x - field.los) * -u / span))
@@ -411,11 +496,11 @@ class Shield(FS.LeadBlock):
         # ⚠️ HIS OWN PUNTER IS NOT SOMETHING HE HAS TO SEE: he lined up in front of him. Looked up in his picture, the
         # punter was behind him and out of view, the lookup came back empty, and the shield did nothing all play.
         real = getattr(field, 'field', field)
-        p = real.get('p')
-        if p is None:
+        bp = _blockPoint(real)
+        if bp is None:
             return None
         u = _kickUpfield(real)
-        bx, by = p.x + u * BLOCK_POINT_YARDS, p.y
+        bx, by = bp
         hx, hy = self.home
         # ⚠️ THE SHIELD IS A UNIT, NOT THREE MEN EACH TAKING THE NEAREST (owner, 2026-10-01: *"on the blocked punts, the 3
         # players in front of the kicker dont attempt to block any rushers"*). Each took whoever was nearest HIM, so all
@@ -436,8 +521,16 @@ class Shield(FS.LeadBlock):
         # still "had" him. The widest man on the light side walked to the block point: 23 of the 35 punts an all-out
         # rush blocked. Beaten, a protector chases his man back toward the punt; a man counts as a teammate's only while
         # that teammate is still on him or still between him and the punt.
+        # ⚠️ AND A MAN HE HAS HOLD OF IS HIS. Re-choosing every tick, an end locked up with one rusher named another as
+        # his man, the wing beside him read the first as nobody's and slid inside onto him, and the edge rusher the wing
+        # was there for ran round untouched (a field goal blocked one kick in seven). He stays on the man he is engaged
+        # with, and a man engaged with a teammate is that teammate's whoever he names.
         prev = self.committed
-        for r in field.side(FS.DEFENSE if a.side == FS.OFFENSE else FS.OFFENSE):
+        held = real.get(a.engagedWith) if a.engagedWith else None
+        rushers = field.side(FS.DEFENSE if a.side == FS.OFFENSE else FS.OFFENSE)
+        if held is not None and FS.isJob(held, *self.threats):
+            threat, rushers = held, ()
+        for r in rushers:
             if not FS.isJob(r, *self.threats):
                 continue                              # not rushing
             if (r.x - hx) * -u > 0.5 and not (r.slot == prev and _m.hypot(r.x - a.x, r.y - a.y) <= SHIELD_CHASE_YARDS):
@@ -448,9 +541,10 @@ class Shield(FS.LeadBlock):
                 continue                              # the other wing's side
             mine = _m.hypot(r.x - a.x, r.y - a.y)
             toPunt = _m.hypot(r.x - bx, r.y - by)
-            if any(getattr(m.objective, 'committed', None) == r.slot and _m.hypot(r.x - m.x, r.y - m.y) < mine
-                   and (m.engagedWith == r.slot or _m.hypot(m.x - bx, m.y - by) < toPunt) for m in mates):
-                continue                              # a teammate nearer to him still has him
+            if any(m.engagedWith == r.slot or (getattr(m.objective, 'committed', None) == r.slot
+                                                and _m.hypot(r.x - m.x, r.y - m.y) < mine
+                                                and _m.hypot(m.x - bx, m.y - by) < toPunt) for m in mates):
+                continue                              # a teammate has hold of him, or is nearer him and still in front
             danger = _m.hypot(r.x - bx, r.y - by)
             if best is None or danger < best:
                 threat, best = r, danger

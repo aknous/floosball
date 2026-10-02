@@ -1,0 +1,440 @@
+"""Field goals and extra points on the physical field (2026-10-01).
+
+⚠️ THE KICK WAS A CURVE. The legacy engine resolved a field goal as one roll against `fgMakeProbability` -- a logistic in
+distance, nudged by accuracy and spare leg -- and light games handed it straight back to that. Here the kicker kicks a
+ball: his LEG sets how fast it leaves his foot, his ACCURACY how far it strays from the middle of the uprights, and the
+AIR takes speed off it the whole way. Whether it is good is geometry at the goalposts -- between the uprights and over
+the bar -- and a miss is wide left, wide right, off an upright or short because of where the ball actually went.
+
+THE PLAY, in one field and one loop, in the kicking team's frame (+x is toward the posts):
+  * Formation (measured): the snapper, guards, tackles and ends shoulder to shoulder, a wing outside each end, the
+    holder kneeling seven yards back and the kicker 10.6 back and two yards to his side. The defense puts ten men on the
+    line, and keeps none, one or two deep against a fake (`alignFieldGoal`).
+  * The snap is a ball in flight to the hold; the kick comes `FG_OPERATION_SECONDS` after the snap. The defense rushes
+    the spot (`punt.RushKick`, aimed at `field.kickPoint`); the protection is the punt's shield (`punt.Shield`).
+  * The kick (`kickFieldGoal`): a ball with air drag, integrated, carried on the field as a `KickedBall` so the viewer
+    draws the real flight. It is blocked if a rusher can get a hand on it as it rises (`blockedAt`) -- geometry, as a
+    punt block is -- and otherwise it is good or not at the plane of the posts (`judgeKick`).
+  * A blocked kick is a loose ball behind the line: the defense can scoop it and run (`_blockedKick`).
+
+⚠️ WHAT IS NOT MODELLED YET: fakes, a short miss returned from the field of play, the venue's real wind (an unknown
+day's is drawn, `FG_WIND_SD`), the kicker's hook (the NFL misses right a little more often than left), and the interior
+push: the NFL's interior rushers are a median 1.8 yards past the line at the kick and half its blocks come from them,
+but ours hold at the line and every block comes off the edge. A miss gives the ball back at the spot of the kick; the
+game applies the rule for a spot inside the 20.
+
+Reference: `tools/nfl_reference/bdb_fg.py` (2018-20: 2,657 field goals, 3,488 extra points).
+"""
+import math as _m
+from dataclasses import dataclass, field as _dcfield
+from typing import List, Optional, Tuple
+
+import field_state as FS
+import punt as PU
+
+# ── the operation (NFL BDB 2022, `bdb_fg.py`) ───────────────────────────────────────────────────────────────────────
+HOLD_DEPTH = 7.0                 # the ball is spotted this far behind the line: a field goal is the line plus 17
+FG_SNAP_SECONDS = 0.40           # the snap to the hold (designed: half the punt's 0.86 s over half its distance)
+FG_OPERATION_SECONDS = 1.40      # snap to kick (NFL p10 1.3, p50 1.5 at tracking's 0.1 s)
+FG_CONTACT_Z = 0.3               # the ball's height on the hold
+FG_APPROACH_SECONDS = 0.55       # the kicker starts his steps this long after the snap
+KICKER_DEPTH = 10.6              # where the kicker stands (NFL p50 10.6 deep, 2.0 to the side)
+KICKER_WIDTH = 2.0
+HOLDER_DEPTH = 8.0               # the holder kneels here (p50 8.0 deep, 0.5 to the side)
+HOLDER_WIDTH = 0.5
+# the line, measured at the snap: depth behind the ball and width from it (snapper, guards, tackles, ends, wings)
+FG_SPOTS = {'ls': (-0.2, 0.0), 'lg1': (-0.55, -0.9), 'lg2': (-0.55, 0.9), 'lt1': (-0.75, -1.65), 'lt2': (-0.75, 1.65),
+            'le1': (-1.05, -2.45), 'le2': (-1.05, 2.45), 'lw1': (-2.2, -2.9), 'lw2': (-2.2, 2.9)}
+PROTECTION = tuple(FG_SPOTS)
+# the defense, measured at the snap: ten on the line 0.8 deep, a median 0.7, 1.1, 1.5, 2.0, 2.6, 3.2, 3.7, 4.3, 4.8 and
+# 5.3 yards from the ball by width rank -- about five each side -- and an eleventh at 5.5 when nobody is back
+FG_DEFENSE_DEPTH = 0.8
+FG_DEFENSE_WIDTHS = (-0.7, 1.1, -1.5, 2.0, -2.6, 3.2, -3.7, 4.3, -4.8, 5.3)
+FG_DEFENSE_SPARE = -5.8
+# how many stay back against a fake (NFL: none 46%, one 44%, two 10%), and where (designed)
+FG_DEEP_MIX = ((0, 0.46), (1, 0.44), (2, 0.10))
+FG_DEEP_DEPTH = 9.0
+FG_DEEP_WIDTH = 6.0
+
+# ── the kick ────────────────────────────────────────────────────────────────────────────────────────────────────────
+# ⚠️ THE AIR TAKES A QUARTER OF IT, AND THE NFL SAYS SO (`bdb_fg.py`, made kicks): the ball leaves the foot at a median
+# 23 yd/s along the ground at every distance, but averages 21.7 to the posts on a 20-29-yard kick and 18.0 on a 50-59 --
+# 1.2, 1.6, 2.3 and 3.0 s to 25, 33, 45 and 55 yards. Gravity alone leaves the ground speed constant; a drag of
+# FG_DRAG * speed^2 reproduces all four times, and fits best at 0.008 at every launch angle tried (35 to 46 degrees).
+# A punt gets away without it: it is slower and higher, and its numbers were matched without one (`punt`).
+FG_DRAG = 0.008                  # per yard: deceleration = FG_DRAG * speed^2, along the ball's motion
+# ⚠️ THE ANGLE IS ANCHORED ON RANGE, NOT MEASURED. The flight times cannot tell launch angles apart (tracking is two
+# dimensional), and with the drag above a ball leaving at the median ground speed clears the bar from 51 yards at 35
+# degrees, 59 at 40 and 65 at 44. NFL short misses begin past 50 and reach a quarter of kicks from 60 (2.1% at 50-54,
+# 7% at 55-59, 24% at 60+), so the median kicker's limit is around 60: 40 degrees, about 32 yd/s (65 mph) off the foot.
+FG_ANGLE = 40.0
+# the leg: launch speed, anchored so the league's median leg (77) leaves at 32.0 yd/s and each point is 0.1 -- a range
+# of 52 yards for the weakest leg in the league to 65 for the strongest
+FG_SPEED_AT_77 = 32.0
+FG_SPEED_PER_LEG = 0.1
+FG_LONG_RANGE_SPEED = 1.3        # `long_range`: about the four yards of range the legacy engine gave it
+# accuracy: how far the contact strays. ⚠️ DIRECTION IS ANCHORED ON THE NFL'S WIDE MISSES: for a ball that strays off
+# the middle of 6.17-yard uprights, wide misses of 0.4 / 3.5 / 14 / 25% at 22 / 32 / 42 / 52 yards each need an error of
+# about 2.8 degrees for the median kicker -- the same number at every distance, which is what says the model is right.
+# The league's kickers run accuracy 71-91 (median 82).
+FG_DIRECTION_ERR = (4.0, 1.8)    # degrees, sd: at accuracy 60, and at 100
+FG_SPEED_ERR = (1.2, 0.4)        # yd/s, sd (designed)
+FG_ANGLE_ERR = (3.0, 1.2)        # degrees, sd (designed)
+FG_DT = 0.01                     # integration step, seconds
+# ⚠️ THE WIND: WHY A LONG KICK MISSES MORE THAN ITS ANGLE SAYS. An error in direction carries a ball off the middle in
+# proportion to the distance, and that alone reproduces the NFL's wide misses to 37 yards -- then falls behind: 14% wide
+# at 42 yards where the NFL is 17%, 23% at 52 against 29%. A crosswind pushes through the drag, and its drift grows with
+# the SQUARE of the flight time, so it barely touches a 1.5-second kick and has real weight on a 3-second one. Its
+# strength is anchored on those long-range misses (NFL games include domes and open stadiums): about 3.7 mph either
+# way on each axis. A game with weather passes the venue's wind in (`kicking['wind']`).
+FG_WIND_SD = 1.8                 # yd/s on each horizontal axis, sd
+
+# ── the posts ───────────────────────────────────────────────────────────────────────────────────────────────────────
+POSTS_BEHIND_GOAL = 10.0         # the posts stand on the end line
+UPRIGHT_HALF = 6.167 / 2.0       # 18 ft 6 in between the uprights
+CROSSBAR = 10.0 / 3.0            # 10 ft
+POST_HIT = 0.15                  # a ball this close to an upright hits it (ball half-length and post radius)
+BAR_HIT = 0.10                   # ...or to the bar
+
+# ── the block ───────────────────────────────────────────────────────────────────────────────────────────────────────
+BLOCK_POINT_AHEAD = 1.0          # the rush aims a yard in front of the hold: where the ball is rising past his hands
+BLOCKED_MAX_SECONDS = 8.0        # a guard on a blocked ball, not a rule
+
+
+def _share(v, lo=60.0, hi=100.0):
+    return max(0.0, min(1.0, (float(v) - lo) / (hi - lo)))
+
+
+def _lerp(pair, t):
+    return pair[0] + (pair[1] - pair[0]) * t
+
+
+# ── the ball ────────────────────────────────────────────────────────────────────────────────────────────────────────
+@dataclass
+class KickedBall(FS.BallInAir):
+    """A kicked ball whose flight is the integrated drag path, not the parabola `BallInAir` draws."""
+    path: List[Tuple[float, float, float, float]] = None      # (t, x, y, z) from the kick
+
+    def _sample(self, t):
+        p = self.path
+        t = max(0.0, min(p[-1][0], float(t)))
+        lo, hi = 0, len(p) - 1
+        while hi - lo > 1:
+            mid = (lo + hi) // 2
+            if p[mid][0] <= t:
+                lo = mid
+            else:
+                hi = mid
+        a, b = p[lo], p[hi]
+        f = 0.0 if b[0] <= a[0] else (t - a[0]) / (b[0] - a[0])
+        return a, b, f
+
+    def posAt(self, t):
+        a, b, f = self._sample(t)
+        return (a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f)
+
+    def velAt(self, t):
+        a, b, _f = self._sample(t)
+        dt = max(1e-6, b[0] - a[0])
+        return ((b[1] - a[1]) / dt, (b[2] - a[2]) / dt, (b[3] - a[3]) / dt)
+
+
+def kickSpeed(kicker) -> float:
+    """How fast his kick leaves his foot, yd/s: his leg (and `long_range`)."""
+    v = FG_SPEED_AT_77 + FG_SPEED_PER_LEG * (float(getattr(kicker, 'legStrength', 77.0)) - 77.0)
+    if 'long_range' in (getattr(kicker, 'skills', None) or ()):
+        v += FG_LONG_RANGE_SPEED
+    return v
+
+
+def flight(x0, y0, speed, angle, direction, until=8.0, wind=(0.0, 0.0)):
+    """The kicked ball's path with drag through the air it is moving in: [(t, x, y, z)] until it lands or `until`
+    seconds. `wind` is (x, y) in yd/s."""
+    a, d = _m.radians(angle), direction
+    vh = speed * _m.cos(a)
+    vx, vy, vz = vh * _m.cos(d), vh * _m.sin(d), speed * _m.sin(a)
+    x, y, z, t = x0, y0, FG_CONTACT_Z, 0.0
+    out = [(0.0, x, y, z)]
+    g, k, dt = FS.GRAVITY_YPSS, FG_DRAG, FG_DT
+    wx, wy = wind
+    while t < until:
+        rx, ry = vx - wx, vy - wy
+        s = _m.sqrt(rx * rx + ry * ry + vz * vz)
+        vx -= k * s * rx * dt
+        vy -= k * s * ry * dt
+        vz -= (g + k * s * vz) * dt
+        x, y, z, t = x + vx * dt, y + vy * dt, z + vz * dt, t + dt
+        out.append((t, x, y, z))
+        if z <= 0.0:
+            break
+    return out
+
+
+def judgeKick(path, postsX, postsY=0.0):
+    """At the plane of the posts: ('good' | 'wide left' | 'wide right' | 'short' | 'upright' | 'crossbar', y, z), with
+    `y` from the middle of the uprights."""
+    prev = path[0]
+    for p in path[1:]:
+        if p[1] >= postsX:
+            f = (postsX - prev[1]) / max(1e-9, p[1] - prev[1])
+            y = prev[2] + (p[2] - prev[2]) * f - postsY
+            z = prev[3] + (p[3] - prev[3]) * f
+            lat = abs(y)
+            if abs(lat - UPRIGHT_HALF) <= POST_HIT and z >= CROSSBAR:
+                # off the upright: in if its middle was inside, out if not
+                return ('good' if lat < UPRIGHT_HALF else 'upright'), y, z
+            if z < CROSSBAR:
+                if lat < UPRIGHT_HALF and CROSSBAR - z <= BAR_HIT:
+                    return 'crossbar', y, z
+                return 'short', y, z
+            if lat < UPRIGHT_HALF:
+                return 'good', y, z
+            return ('wide left' if y > 0.0 else 'wide right'), y, z
+        prev = p
+    return 'short', path[-1][2] - postsY, path[-1][3]
+
+
+def kickFieldGoal(field, kicker, holdX, holdY, rng, wind=None):
+    """He kicks it: (KickedBall, details). Aimed at the middle of the uprights from where it is held. `wind`: (x, y)
+    yd/s, or None for an unknown day's (`FG_WIND_SD`).
+
+    ⚠️ THE POSTS ARE IN THE MIDDLE OF THE FIELD AND THE BALL IS AT y = 0: the engine keeps every play centred on the
+    ball and moves the sidelines for a hash snap (`FS.sidelines`), so from a hash the uprights are at -hashY."""
+    acc = _share(getattr(kicker, 'accuracy', 80.0))
+    postsX = FS.GOAL_LINE + POSTS_BEHIND_GOAL
+    postsY = -float(getattr(field, 'hashY', 0.0) or 0.0)
+    speed = kickSpeed(kicker) + rng.gauss(0.0, _lerp(FG_SPEED_ERR, acc))
+    angle = FG_ANGLE + rng.gauss(0.0, _lerp(FG_ANGLE_ERR, acc))
+    aim = _m.atan2(postsY - holdY, postsX - holdX)
+    direction = aim + _m.radians(rng.gauss(0.0, _lerp(FG_DIRECTION_ERR, acc)))
+    if wind is None:
+        wind = (rng.gauss(0.0, FG_WIND_SD), rng.gauss(0.0, FG_WIND_SD))
+    path = flight(holdX, holdY, speed, angle, direction, wind=wind)
+    verdict, y, z = judgeKick(path, postsX, postsY)
+    # the ball on the field: to the posts, or to where it comes down short of them
+    end = next((p for p in path if p[1] >= postsX), path[-1])
+    shown = [p for p in path if p[0] <= end[0]]
+    ball = KickedBall(frm=kicker.slot, to='posts', at=(end[1], end[2]), seconds=end[0], z=max(0.0, end[3]),
+                      origin=(holdX, holdY), z0=FG_CONTACT_Z, total=end[0], path=shown)
+    return ball, {'verdict': verdict, 'speed': round(speed, 2), 'angle': round(angle, 2),
+                  'direction': round(_m.degrees(direction - aim), 2), 'atPostsY': round(y, 2), 'atPostsZ': round(z, 2),
+                  'distance': round(postsX - holdX, 1), 'flight': round(end[0], 2),
+                  'wind': (round(wind[0], 2), round(wind[1], 2))}
+
+
+def blockedAt(field, ball, holdX=None, holdY=None):
+    """Does a rusher get a hand on it as it rises: the slot of the man who blocks it, or None. The punt's test
+    (`punt.blockedOnTheRise`): a man who can get a hand on it at the height it is passing him, still coming."""
+    return PU.blockedOnTheRise(field, ball)
+
+
+# ── who does what ───────────────────────────────────────────────────────────────────────────────────────────────────
+class KickerApproach(FS.Objective):
+    """The kicker: set, then his steps to the ball as the hold goes down."""
+    def __init__(self, home, ball, startAt):
+        self.home = home
+        self.ball = ball
+        self.startAt = startAt
+
+    def intent(self, a, field):
+        real = getattr(field, 'field', field)
+        return 'approach' if real.clock >= self.startAt else 'set'
+
+    def target(self, a, field, at):
+        real = getattr(field, 'field', field)
+        if real.clock < self.startAt:
+            return self.home
+        return self.ball
+
+
+def alignFieldGoal(field, kicking, defending, rng, kickerSide=None):
+    """Both units on the field, in the kicking team's frame. `kicking`/`defending` as `punt.alignPunt` takes them.
+    Returns {fieldSlot: rosterSlot}."""
+    roles = {}
+    ka, ks = kicking.get('attrs', {}), kicking.get('speeds', {})
+    da, ds = defending.get('attrs', {}), defending.get('speeds', {})
+    side = kickerSide if kickerSide is not None else rng.choice((-1.0, 1.0))
+    # the named men: the kicker kicks, the quarterback holds, the tight end and the back are the wings, the receivers
+    # are the ends; five more fill the interior line
+    place = {'k': 'k', 'h': 'qb', 'lw1': 'te', 'lw2': 'rb', 'le1': 'wr1', 'le2': 'wr2'}
+    nameless = list(kicking.get('nameless') or [])
+    spots = dict(FG_SPOTS)
+    spots['h'] = (-HOLDER_DEPTH, -side * HOLDER_WIDTH)
+    spots['k'] = (-KICKER_DEPTH, side * KICKER_WIDTH)
+    for slot, (dx, dy) in spots.items():
+        who = place.get(slot)
+        a = ka.get(who, {}) if who else (nameless.pop(0) if nameless else {})
+        field.addActor(slot, FS.OFFENSE, field.los + dx, dy, a,
+                       ks.get(who, a.get('speed', 80.0)) if who else a.get('speed', 80.0))
+        roles[slot] = who
+    kicker = field.get('k')
+    kd = ka.get('k', {})
+    kicker.legStrength = float(kd.get('legStrength', 77.0))
+    kicker.accuracy = float(kd.get('accuracy', 82.0))
+    kicker.skills = set(kicking.get('skills') or ())
+    # the defense: ten on the line, the rest back against a fake
+    roll, acc, deep = rng.random(), 0.0, 0
+    for n, share in FG_DEEP_MIX:
+        acc += share
+        if roll < acc:
+            deep = n
+            break
+    named = sorted(('qb', 'rb', 'wr1', 'wr2', 'te', 'k'), key=lambda s: -float(ds.get(s, 80.0)))
+    dnameless = list(defending.get('nameless') or [])
+    dspots = [('d%d' % (i + 1), (FG_DEFENSE_DEPTH, w)) for i, w in enumerate(FG_DEFENSE_WIDTHS)]
+    if deep == 0:
+        dspots.append(('d11', (FG_DEFENSE_DEPTH, FG_DEFENSE_SPARE)))
+    else:
+        dspots = dspots[:11 - deep]
+        dspots += [('s%d' % (i + 1), (FG_DEEP_DEPTH, FG_DEEP_WIDTH * (1 if i == 0 else -1) * (0 if deep == 1 else 1)))
+                   for i in range(deep)]
+    # the fastest named men stay back; the rest rush
+    order = named[:deep] + named[deep:]
+    dplace = {}
+    for slot, _sp in dspots:
+        if slot.startswith('s') and order:
+            dplace[slot] = order.pop(0)
+    for slot, _sp in dspots:
+        if not slot.startswith('s') and order:
+            dplace[slot] = order.pop(0)
+    for slot, (dx, dy) in dspots:
+        who = dplace.get(slot)
+        a = da.get(who, {}) if who else (dnameless.pop(0) if dnameless else {})
+        field.addActor(slot, FS.DEFENSE, field.los + dx, dy, a,
+                       ds.get(who, a.get('speed', 80.0)) if who else a.get('speed', 80.0))
+        roles[slot] = who
+    for a in field.actors.values():
+        a.fx, a.fy = (1.0, 0.0) if a.side == FS.OFFENSE else (-1.0, 0.0)
+    field.roles = roles
+    return roles
+
+
+def resolveFieldGoal(kicking, defending, rng, los=30.0, hashY=0.0, kind='fg', recorder=None, observer=None):
+    """A field goal (or extra point) from snap to whistle. `los` is in the kicking team's frame (yards from its own
+    goal). Returns {'outcome', 'points', 'distance', 'verdict', ...}."""
+    field = FS.FieldState(lineOfScrimmage=los, rng=rng, hashY=hashY)
+    field.kickPlay = True
+    roles = alignFieldGoal(field, kicking, defending, rng)
+    field.moveLog = []
+    holdX, holdY = los - HOLD_DEPTH, 0.0                     # the ball is at y = 0 (`FS.sidelines`)
+    field.kickPoint = (holdX + BLOCK_POINT_AHEAD, holdY)
+    out = {'outcome': None, 'roles': roles, 'kind': kind, 'puntType': kind}
+    # the jobs: the line protects the spot, the holder holds, the kicker sets and steps; the defense rushes the spot
+    for slot in PROTECTION:
+        field.get(slot).objective = PU.Shield(field.get(slot).pos)
+    field.get('h').objective = PU.Hold('hold')
+    k = field.get('k')
+    k.objective = KickerApproach(k.pos, (holdX - 0.6, holdY + (0.4 if k.y > holdY else -0.4)), FG_APPROACH_SECONDS)
+    for a in field.side(FS.DEFENSE):
+        if a.slot.startswith('s'):
+            a.objective = PU.Hold('stay home')
+        else:
+            a.objective = PU.RushKick()
+            a.objective.laneY = holdY + max(-PU.RUSH_LANE_WIDTH, min(PU.RUSH_LANE_WIDTH,
+                                                                     (a.y - holdY) * PU.RUSH_LANE_SHARE))
+    # the snap
+    ls = field.get('ls')
+    field.giveBall(None)
+    field.ball = FS.BallInAir(frm='ls', to='h', at=(holdX, holdY), seconds=FG_SNAP_SECONDS, z=FG_CONTACT_Z,
+                              origin=(ls.x, ls.y), z0=0.4, total=FG_SNAP_SECONDS)
+    start = field.clock
+    while field.ball is not None and field.ball.seconds > 1e-9:
+        field.step(min(FS.STEP_SECONDS, field.ball.seconds))
+    field.ball = None
+    field.giveBall('h')
+    kickAt = start + FG_OPERATION_SECONDS
+    while field.clock < kickAt - 1e-9:
+        field.step(min(FS.STEP_SECONDS, kickAt - field.clock))
+    # the kick
+    near = min((_m.hypot(d.x - holdX, d.y - holdY) for d in field.side(FS.DEFENSE)), default=99.0)
+    # the push, as `bdb_fg.py` measures it: the interior line's depth behind the line, the deepest rusher past it
+    interior = [field.get(s) for s in ('ls', 'lg1', 'lg2', 'lt1', 'lt2')]
+    out['lineBack'] = round(sorted(los - a.x for a in interior)[2], 2)
+    out['rushPast'] = round(max((los - d.x for d in field.side(FS.DEFENSE) if not d.slot.startswith('s')),
+                                default=-9.0), 2)
+    ball, kick = kickFieldGoal(field, k, holdX, holdY, rng, wind=kicking.get('wind'))
+    out.update(kick, rushNearest=round(near, 2), operation=round(field.clock - start, 2))
+    blocker = blockedAt(field, ball, holdX, holdY)
+    field.moveLog.append(('k', None, kind + ' kick'))
+    if blocker is not None:
+        field.moveLog.append((blocker, 'k', 'blocked kick'))
+        out['blockedBy'] = blocker
+        return _blockedKick(field, rng, holdX, holdY, out, los, recorder)
+    field.giveBall(None)
+    field.ball = ball
+    verdict = kick['verdict']
+    while field.ball is not None and field.ball.seconds > 1e-9:
+        if field.ball.seconds <= FS.STEP_SECONDS + 1e-9:
+            field.moveLog.append(('k', None, 'kick ' + verdict))   # as it reaches the posts (or comes down short)
+        field.step(min(FS.STEP_SECONDS, field.ball.seconds))
+    field.ball = None
+    good = verdict == 'good'
+    out['outcome'] = ('good' if good else 'no good, ' + verdict)
+    out['points'] = (3 if kind == 'fg' else 1) if good else 0
+    out['spotReal'] = round(field.realX(holdX), 1)          # a miss: the ball at the spot of the kick
+    return out
+
+
+def _blockedKick(field, rng, holdX, holdY, out, los, recorder):
+    """Off a rusher's hands and loose behind the line: whoever gets it, gets it."""
+    import initiative as I
+    rnd = FS.sideRandom(field, 'blocked', round(field.clock, 4)) or rng
+    ang = _m.pi + _m.pi * (rnd.random() - 0.5) * 1.2       # mostly back toward the kicking team's goal (-x)
+    sp = 4.0 + 8.0 * rnd.random()
+    field.giveBall(None)
+    field.ball = None
+    field.looseBall = FS.LooseBall(holdX + BLOCK_POINT_AHEAD, holdY, 1.2, sp * _m.cos(ang), sp * _m.sin(ang),
+                                   2.0 + 3.0 * rnd.random())
+    for a in field.actors.values():
+        a.objective, a.assignment = FS.ChaseLooseBall(), None
+        a.engagedWith, a.engagedSeconds = None, 0.0
+    t0, end = field.clock, None
+    while end is None and field.clock - t0 < BLOCKED_MAX_SECONDS:
+        field.step()
+        end = FS.looseBallStep(field, FS.STEP_SECONDS)
+    lb = field.looseBall
+    field.looseBall = None
+    kind_, who = end or ('dead', None)
+    a = field.get(who) if who else None
+    spot = round(field.realX(lb.x), 1)
+    out['points'] = 0
+    if lb.x <= FS.OWN_GOAL and (kind_ == 'out' or (a is not None and a.side == FS.OFFENSE)):
+        out.update(outcome='blocked, safety', safety=True, spotReal=FS.OWN_GOAL)
+    elif a is not None and a.side == FS.DEFENSE and kind_ == 'scoop':
+        info = I.runItBack(field, a.slot, rng, startEvent='recovery', recorder=recorder)
+        out.update(outcome='blocked, returned', recoveredBy=a.slot, spotReal=(info or {}).get('spotX'),
+                   touchdown=bool((info or {}).get('touchdown')), returnYards=(info or {}).get('yards'))
+    elif a is not None and a.side == FS.DEFENSE:
+        out.update(outcome='blocked, recovered', recoveredBy=a.slot, spotReal=spot)
+    elif a is not None:
+        out.update(outcome='blocked, kicking team recovered', recoveredBy=a.slot, spotReal=spot)
+    else:
+        out.update(outcome='blocked, ' + kind_, spotReal=spot)
+    field.moveLog.append((who or out.get('blockedBy'), None, 'blocked ' + kind_))
+    return out
+
+
+# ── harness ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+def kickRange(kicker) -> float:
+    """The longest field goal his kick clears the bar from, on a still day, struck true."""
+    path = flight(0.0, 0.0, kickSpeed(kicker), FG_ANGLE, 0.0)
+    return max((p[1] for p in path if p[3] >= CROSSBAR), default=0.0)
+
+
+def harnessFieldGoal(rng, distance=None, inRange=False):
+    """One kick's inputs from the real rosters: (kicking, defending, los, hashY). `distance` is the kick's (the line
+    plus 17); left None, a field goal from 20 to 59 yards."""
+    import realroster_check as RC
+    import types
+    d = distance if distance is not None else 20.0 + 40.0 * rng.random()
+    for _ in range(200):
+        kicking = PU.harnessTeam(rng, RC.P)
+        kd = kicking['attrs']['k']
+        k = types.SimpleNamespace(legStrength=kd.get('legStrength', 77.0), skills=kicking.get('skills'))
+        # `inRange`: as a coach would, send out only a kicker whose leg reaches it
+        if not inRange or kickRange(k) >= d:
+            break
+    defending = PU.harnessTeam(rng, RC.P)
+    los = FS.GOAL_LINE - (d - HOLD_DEPTH - POSTS_BEHIND_GOAL)
+    hashY = rng.choice((-1.0, 0.0, 1.0)) * 3.08
+    return kicking, defending, los, hashY

@@ -161,6 +161,7 @@ input[type=range] { width: 100%; accent-color: var(--offense); margin: 0; }
     <div class="group" id="runGroup"></div>
     <div class="group" id="passGroup"></div>
     <div class="group" id="puntGroup"></div>
+    <div class="group" id="fgGroup"></div>
     <div class="group" id="skillGroup"></div>
     <div class="plays" id="plays" role="list"></div>
   </aside>
@@ -222,10 +223,12 @@ const BANDS = {
   run: ['stuff', 'short', 'medium', 'long', 'breakaway', 'fumble'],
   pass: ['sack', 'throwaway', 'scramble', 'incomplete', 'complete <10', 'complete 10+', 'interception', 'fumble'],
   punt: ['return 20+', 'return', 'fair catch', 'downed', 'out of bounds', 'touchback', 'muffed', 'blocked', 'fake'],
+  fg: ['good', 'wide', 'upright', 'short', 'blocked'],
 };
 const BAND_COLOR = { stuff: C.grip, short: '#c9a15b', medium: C.offense, long: '#bfe07a', breakaway: C.good,
   sack: C.grip, throwaway: '#8e9c94', scramble: '#e8a3f0', incomplete: '#c9a15b', 'complete <10': C.offense, 'complete 10+': C.good, interception: C.see,
-  'return 20+': C.good, return: C.offense, 'fair catch': '#9fc3e8', downed: '#c9a15b', 'out of bounds': '#9fc3e8', touchback: '#8e9c94', muffed: C.grip, blocked: '#ff5a47', fake: '#e8a3f0' };
+  'return 20+': C.good, return: C.offense, 'fair catch': '#9fc3e8', downed: '#c9a15b', 'out of bounds': '#9fc3e8', touchback: '#8e9c94', muffed: C.grip, blocked: '#ff5a47', fake: '#e8a3f0',
+  good: C.good, wide: '#c9a15b', upright: '#e8a3f0' };
 const MOVE_NAME = { stiffArm: 'stiff arm', stiff_arm: 'stiff arm' };
 const EVENT = {
   block:          { c: C.contact, s: e => `${U(e.who)} engages ${U(e.on)}` },
@@ -241,7 +244,9 @@ const EVENT = {
   'bad snap':     { c: '#c9a15b', s: e => `${U(e.who)}'s snap is off target` },
   fake:           { c: '#e8a3f0', s: e => `fake punt: ${e.how === 'snap' ? 'direct snap to the up-back' : e.how}` },
   'punt blocked': { c: '#ff5a47', s: e => `${U(e.who)} blocks the punt` },
-  kick:           { c: C.chalk,   s: e => e.how === 'shank' ? `${U(e.who)} shanks it` : `${U(e.who)} punts (${e.how})` },
+  kick:           { c: C.chalk,   s: e => e.how === 'shank' ? `${U(e.who)} shanks it` : e.how === 'field goal' ? `${U(e.who)} kicks it` : `${U(e.who)} punts (${e.how})` },
+  'fg blocked':   { c: '#ff5a47', s: e => `${U(e.who)} blocks the kick` },
+  'fg result':    { c: C.good,    s: e => e.how === 'good' ? 'it is good' : e.how === 'short' ? 'it falls short' : e.how === 'upright' ? 'off the upright: no good' : e.how === 'crossbar' ? 'off the crossbar: no good' : `no good, ${e.how}` },
   'punt fair catch': { c: '#9fc3e8', s: e => `${U(e.who)} signals and makes the fair catch` },
   'punt fields it':  { c: C.good,    s: e => `${U(e.who)} fields it` },
   'punt muff':       { c: '#ff5a47', s: e => `${U(e.who)} muffs it` },
@@ -347,7 +352,7 @@ const S = { play: null, t: 0, playing: false, speed: 1, cam: 'follow', selected:
             show: Object.fromEntries(OVERLAYS.map(o => [o[0], o[3]])),
             skill: null,
             bands: new Set([...BANDS.run.map(b => 'run|' + b), ...BANDS.pass.map(b => 'pass|' + b),
-                            ...BANDS.punt.map(b => 'punt|' + b)]),
+                            ...BANDS.punt.map(b => 'punt|' + b), ...BANDS.fg.map(b => 'fg|' + b)]),
             camX: 0, camY: 0, zoom: 1 };
 const $ = id => document.getElementById(id);
 
@@ -375,6 +380,7 @@ function chipsFor(kind, el, title) {
 chipsFor('run', $('runGroup'), 'Runs');
 chipsFor('pass', $('passGroup'), 'Passes');
 if (PLAYS.some(p => p.kind === 'punt')) chipsFor('punt', $('puntGroup'), 'Punts');
+if (PLAYS.some(p => p.kind === 'fg')) chipsFor('fg', $('fgGroup'), 'Field goals');
 // what a player did on the play, whatever its outcome: one at a time, click again to clear
 function skillChips() {
   const el = $('skillGroup');
@@ -398,9 +404,14 @@ function puntLine(r) {
   if ((r.outcome || '').startsWith('fake')) return [`${r.puntType} · 4th & ${r.ytg}`, `${r.outcome} · ${f1(r.gain)} yds`];
   return [`${r.puntType} punt · ${f1(r.gross)} yds · ${f1(r.hang)} s hang`, `${how} · net ${f1(r.net)}`];
 }
+function fgLine(r) {
+  const how = r.outcome === 'good' ? 'good' : r.outcome;
+  return [`${f1(r.distance)}-yard field goal`, `${how}${r.blockedBy ? ' by ' + U(r.blockedBy) : ''}`];
+}
 function playLine(p) {
   const r = p.result;
   if (p.kind === 'punt') return puntLine(r);
+  if (p.kind === 'fg') return fgLine(r);
   if (p.kind === 'run') {
     return [`${p.concept || 'run'} · ${gapLabel(p.gap)}`, `${r.yards >= 0 ? '+' : ''}${f1(r.yards)} yds${r.tackledBy ? ' · ' + U(r.tackledBy) : ''}${p.situation ? ' · ' + situationLine(p) : ''}`];
   }
@@ -413,7 +424,7 @@ function playLine(p) {
 function renderList() {
   const box = $('plays');
   box.innerHTML = '';
-  for (const kind of ['run', 'pass', 'punt']) for (const band of BANDS[kind]) for (const p of PLAYS) {
+  for (const kind of ['run', 'pass', 'punt', 'fg']) for (const band of BANDS[kind]) for (const p of PLAYS) {
     if (p.kind !== kind || p.band !== band || !S.bands.has(kind + '|' + band)) continue;
     if (S.skill && !p.skills.has(S.skill)) continue;
     const [a, b] = playLine(p);
@@ -541,6 +552,12 @@ function drawField(p) {
       const n = String(yd <= 50 ? yd : 100 - yd);
       ctx.fillText(n, sx(yd), sy(m + HALF - 12)); ctx.fillText(n, sx(yd), sy(m - (HALF - 12)));
     }
+  }
+  // the goalposts, on each end line in the middle of the field: 18 ft 6 in apart
+  ctx.strokeStyle = '#f2d24b'; ctx.fillStyle = '#f2d24b'; ctx.lineWidth = Math.max(2, 0.18 * scale);
+  for (const gx of [-10, 110]) {
+    ctx.beginPath(); ctx.moveTo(sx(gx), sy(m - 3.08)); ctx.lineTo(sx(gx), sy(m + 3.08)); ctx.stroke();
+    for (const py of [m - 3.08, m + 3.08]) { ctx.beginPath(); ctx.arc(sx(gx), sy(py), Math.max(2, 0.2 * scale), 0, Math.PI * 2); ctx.fill(); }
   }
   const los = p.los / 10;
   ctx.lineWidth = 2.5;
@@ -788,7 +805,17 @@ function inspect() {
 function chyron(p) {
   const r = p.result, color = BAND_COLOR[p.band];
   let head, sub;
-  if (p.kind === 'punt') {
+  if (p.kind === 'fg') {
+    [head] = fgLine(r);
+    const wind = r.wind ? Math.hypot(r.wind[0], r.wind[1]) * 2.045 : 0;
+    sub = [`${r.outcome}`, r.blockedBy ? `blocked by ${U(r.blockedBy)}` : '',
+           r.speed ? `${f1(r.speed * 2.045)} mph off the foot at ${f1(r.angle)}°` : '',
+           r.direction != null ? `${f1(Math.abs(r.direction))}° ${r.direction >= 0 ? 'left' : 'right'} of his aim` : '',
+           r.atPostsY != null && !r.blockedBy ? `${f1(Math.abs(r.atPostsY) * 3)} ft ${r.atPostsY >= 0 ? 'left' : 'right'} of center, ${f1(r.atPostsZ * 3)} ft up at the posts` : '',
+           wind ? `wind ${f1(wind)} mph` : '', r.rushNearest != null ? `nearest rusher ${f1(r.rushNearest)} yds at the kick` : '',
+           (p.punterSkills || []).length ? `kicker: ${p.punterSkills.join(', ')}` : '']
+          .filter(Boolean).join(' · ');
+  } else if (p.kind === 'punt') {
     [head] = puntLine(r);
     sub = [situationLine(p), `${r.outcome}`, r.returnYards ? `${f1(r.returnYards)} return` : '', `net ${f1(r.net)}`,
            r.shank ? 'shanked' : '', r.coverAtCatch != null ? `nearest cover ${f1(r.coverAtCatch)} yds at the catch` : '',
