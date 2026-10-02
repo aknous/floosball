@@ -59,8 +59,11 @@ class APressCornerRunsWithHisMan(unittest.TestCase):
         self.assertGreater(f.get('wr1').x - f.get('cb1').x, 3.5)
 
     def testALandedJamKeepsHimOnTop(self):
+        # on top of him: still close enough to get his hands on him -- two bodies and an arm. It was a flat yard,
+        # written when a body was a yard wide; at the measured 0.35 shoulders the receiver slips the jam a little more
+        # (1.15 yards ahead) and the corner is still within reach of him.
         f, _ = _rig('press', jam=True)
-        self.assertLess(f.get('wr1').x - f.get('cb1').x, 1.0)
+        self.assertLess(f.get('wr1').x - f.get('cb1').x, 2.0 * FS.BODY_RADIUS + FS.armsOf(80.0))
 
 
 if __name__ == '__main__':

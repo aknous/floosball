@@ -69,9 +69,11 @@ class TwoMenSlipPastEachOther(unittest.TestCase):
     def _pass(self, held):
         f, a, b = _pair()
         a.x, a.y, a.vxs, a.vys, a.fx, a.fy = 10.0, 0.0, 6.0, 0.0, 1.0, 0.0
-        # b drifts a little toward a's line, so at 0.7 yards apart they are genuinely closing
-        # 0.76 yards apart: inside two squared bodies (0.94 along this line), outside two turned (0.61)
-        b.x, b.y, b.vxs, b.vys, b.fx, b.fy = 10.3, 0.7, -6.0, -0.5, -1.0, 0.0
+        # b drifts a little toward a's line, so they are genuinely closing. They pass a shoulder's width plus a chest's
+        # depth apart -- inside two squared bodies (two shoulders), outside two turned ones (two chests) -- whatever the
+        # body constants are
+        gap = FS.BODY_RADIUS + FS.BODY_DEPTH + 0.02
+        b.x, b.y, b.vxs, b.vys, b.fx, b.fy = 10.1, gap, -6.0, -0.5, -1.0, 0.0   # level within the step: side by side
         a.currentSpeed = b.currentSpeed = 6.0
         if held:
             a.faceWant, b.faceWant = (1.0, 0.0), (-1.0, 0.0)
@@ -80,12 +82,12 @@ class TwoMenSlipPastEachOther(unittest.TestCase):
 
     def testFreeTheyTurnAShoulderAndGoBy(self):
         a, b = self._pass(False)
-        self.assertAlmostEqual(b.vys, -0.5, msg='two men turned sideways at 0.7 yards should not touch')
+        self.assertAlmostEqual(b.vys, -0.5, msg='two men turned sideways a shoulder and a chest apart should not touch')
         self.assertAlmostEqual(a.vxs, 6.0)
 
     def testSquaredTheyMeet(self):
         a, b = self._pass(True)
-        self.assertGreater(b.vys, -0.5 + 1e-6, 'two squared men at 0.7 yards did not touch')
+        self.assertGreater(b.vys, -0.5 + 1e-6, 'two squared men a shoulder and a chest apart did not touch')
 
 
 if __name__ == '__main__':

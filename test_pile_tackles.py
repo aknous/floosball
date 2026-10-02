@@ -139,8 +139,10 @@ class AManWhoCatchesHimGrabsHim(unittest.TestCase):
             for a in f.side(FS.DEFENSE):
                 a.x, a.y = 10.0, 25.0
             s = f.get('s')
-            s.x, s.y, s.vxs, s.vys, s.currentSpeed = 39.3, 0.1, 7.0, 0.0, 7.0   # on his back, in reach
-            FS.contestCarrier(f, _Rng(0.99), {'rb': (39.6, 0.0), 's': (38.9, 0.1)}, carrierSlot='rb')
+            # on his back, in reach: a tenth inside two bodies (his aim is not set here, so his reach is his body)
+            gap = 2.0 * FS.BODY_RADIUS - 0.1
+            s.x, s.y, s.vxs, s.vys, s.currentSpeed = 40.0 - gap, 0.1, 7.0, 0.0, 7.0
+            FS.contestCarrier(f, _Rng(0.99), {'rb': (39.6, 0.0), 's': (39.6 - gap, 0.1)}, carrierSlot='rb')
             return s
         finally:
             FS.GRAB_FROM_BEHIND = old

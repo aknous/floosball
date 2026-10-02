@@ -10789,9 +10789,14 @@ OFFENSE_ALIGNMENT = {
 # body it is 1.0 and `DRAG_REACH` governs instead, which is the right way round -- drag should
 # reach a little PAST contact rather than being defined by it.
 #
-# Shoulders with pads are about 2.5 feet; 0.5 yards of radius is a three-foot-wide man, which
-# is generous for arms and remains half what this used to claim.
-BODY_RADIUS = 0.5
+# ⚠️ 0.35, MEASURED (owner, 2026-10-01: *"lets try the narrower shoulders across the engine"*). NFL BDB 2022
+# (`tools/nfl_reference/bdb_shoulders.py`, 2,088 field goal and extra point snaps): a kicking line sets shoulder to shoulder
+# with tight splits, and the tightest pair of adjacent linemen on each snap stands a median 0.71 yards apart chip to chip
+# (p25 0.63), adjacent linemen at large p10 0.70 -- two men whose shoulders touch are about 0.7 yards apart, so half a man
+# across the shoulders is 0.35. It was 0.5, "generous for arms" -- a three-foot man -- and at a field goal line's 0.9-yard
+# splits that closed every seam: the NFL's interior rushers end up IN the seams, half a yard beside the nearest protector
+# at his depth (`bdb_fg.py`), where ours could not fit.
+BODY_RADIUS = 0.35
 
 # ⚠️ THE FRONT DOES NOT START IN CONTACT, AND IT USED TO. Two bodies touch at `2 * BODY_RADIUS`
 # = 1.0 yards, and the five down linemen aligned at EXACTLY 1.0 -- so every rusher began the
@@ -10819,8 +10824,12 @@ BODY_RADIUS = 0.5
 # ⚠️ ARMS LIVE HERE, WITH THE BODY, because `LINE_DEPTH` below derives from both and a
 # module-level expression needs its inputs first. Same constants, same function; only the
 # position moved.
-ARM_REACH_MIN = 0.25             # yards of working reach at 60 -- arms bent, hands inside
-ARM_REACH_MAX = 0.50             # ...and at 100
+# ⚠️ 0.15 MOVED HERE FROM THE BODY (2026-10-01). `BODY_RADIUS` was 0.5, "generous for arms" -- part of every man's reach
+# lived in his body -- and narrowing the body to its measured 0.35 without moving that part took 0.15 off every hand on
+# the field: run ypc 5.54 -> 7.99 and 20-yard runs doubled on the same seed, tacklers and blockers simply reaching less.
+# A narrower man does not have shorter arms. Body plus arms is unchanged, and so is `LINE_DEPTH`, which derives from both.
+ARM_REACH_MIN = 0.40             # yards of working reach at 60 -- arms bent, hands inside
+ARM_REACH_MAX = 0.65             # ...and at 100
 MAX_REACH_SQ = (2.0 * BODY_RADIUS + 2.0 * ARM_REACH_MAX) ** 2   # the furthest any contact reaches
 
 

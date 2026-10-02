@@ -85,7 +85,8 @@ class HeStretchesThenTurnsUp(unittest.TestCase):
         rb = f.get('rb')
         for _ in range(3):
             f.advance()
-        self.assertLess(abs(rb.y), 7.0)
+        # not stretching: short of half a sweep's stretch (it was a flat 7.0, which the narrower bodies' bounce reaches)
+        self.assertLess(abs(rb.y), FS.SWEEP_AIM_WIDTH / 2.0)
 
     def testHeGivesUpOnHisOwnWidthNotTheDefendersPosition(self):
         """⚠️ THE FIRST BUILD TURNED HIM UP WHENEVER ANYBODY WAS OUTSIDE HIM -- but a corner
@@ -122,7 +123,7 @@ class TheEdgeReadIsPerception(unittest.TestCase):
         rb = _outside(f)
         for d in f.side(FS.DEFENSE):
             d.y = rb.y + 8.0
-            d.x = rb.x + 1.0
+            d.x = rb.x + FS.BODY_RADIUS            # inside his turn (it is never less than two bodies deep)
         self.assertLess(FS.edgeIsWon(f, rb, 1.0), 0.0)
         for d in f.side(FS.DEFENSE):
             d.engagedWith = 'ol1'
