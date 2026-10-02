@@ -81,6 +81,22 @@ class TheReturn(unittest.TestCase):
         self.assertNotIn('k', men)                               # the kicker trails: the returner's to beat
 
 
+class TheMuff(unittest.TestCase):
+    def testAFairCatchIsNotMuffedAndAKickoffLessThanAPuntReturn(self):
+        import punt as PU
+        field = FS.FieldState(lineOfScrimmage=65.0)
+        pr = field.addActor('pr', FS.OFFENSE, 10.0, 0.0, {'hands': 60.0}, 80.0)
+        ball = types.SimpleNamespace(total=4.2)
+
+        def rate(**kw):
+            rng = random.Random(1)
+            return sum(PU._muffs(pr, ball, field, rng, **kw) for _ in range(20000)) / 20000.0
+        self.assertEqual(rate(fair=True), 0.0)                     # NFL: none in 1,640 fair catches
+        punt, ko = rate(), rate(kind='kickoff')
+        self.assertGreater(punt, 0.0)
+        self.assertAlmostEqual(ko / punt, PU.MUFF_SHARE['kickoff'], delta=0.05)
+
+
 class TheOtherKicks(unittest.TestCase):
     def testTheChoiceIsTheMoments(self):
         class Never:

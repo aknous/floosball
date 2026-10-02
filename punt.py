@@ -91,6 +91,12 @@ PR_MUFF_BASE = 0.012
 PR_MUFF_HANDS = 0.035            # added at hands 60, nothing at 100
 PR_MUFF_HANG = 0.020             # per second of hang past 4.0
 PR_MUFF_TRAFFIC = 0.020          # a gunner on him as it comes down
+# ⚠️ THE ROLL ABOVE IS A PUNT RETURN'S, AND NOT EVERY CATCH IS ONE (`bdb_muffs.py`, 2018-20, per ball fielded): a punt the
+# returner means to run with is muffed 6.35% of the time; a FAIR CATCH none in 1,640 -- he is set, nobody can hit him,
+# there is no run to look to; a deep KICKOFF 1.49% -- end over end, a truer ball than a punt turning over, and the
+# coverage still 35 yards off. The muff is a roll here, not hands meeting a ball, so each kind of catch takes the
+# punt return's roll at its measured share rather than terms of its own invented to land there.
+MUFF_SHARE = {'punt': 1.0, 'fair': 0.0, 'kickoff': 1.49 / 6.35}
 MUFF_REBOUND = 0.25              # the share of its speed a muffed punt keeps off his body, rebounding
 MUFF_SCATTER = 70.0              # ...turned this many degrees either way off straight back
 # ── coverage ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1414,14 +1420,18 @@ def _afterKickJobs(field, kickY):
                 a.objective = CoverKick(a.y - kickY)
 
 
-def _muffs(pr, ball, field, rng, knuckle=False, fair=False) -> bool:
+def _muffs(pr, ball, field, rng, knuckle=False, fair=False, kind='punt') -> bool:
+    """Does he muff it: the punt return's roll, at the measured share for this kind of catch (`MUFF_SHARE`)."""
+    share = MUFF_SHARE['fair' if fair else kind]
+    if share <= 0.0:
+        return False
     hands = _share(getattr(pr, 'hands', 80.0))
     # a man on him as it comes down is what rattles a returner who means to run; a fair catch cannot be touched
     traffic = not fair and any(d.downFor <= 0.0 and _m.hypot(d.x - pr.x, d.y - pr.y) <= 2.0
                                for d in field.side(FS.DEFENSE))
     p = (PR_MUFF_BASE + PR_MUFF_HANDS * (1.0 - hands) + PR_MUFF_HANG * max(0.0, ball.total - 4.0)
          + (PR_MUFF_TRAFFIC if traffic else 0.0))
-    return rng.random() < p * (PUNT_KNUCKLEBALL_MUFF if knuckle else 1.0)
+    return rng.random() < p * share * (PUNT_KNUCKLEBALL_MUFF if knuckle else 1.0)
 
 
 def _untouched(field, rng, dt):

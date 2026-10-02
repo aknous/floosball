@@ -844,7 +844,10 @@ alignment, push at the kick, blockers); `bdb_fg_flight.py` (ground tracks -> dra
   of bounds (NFL none). SAFETY: the free kick from the 20, punted from the hand 46 in 72 (`punt.kickPunt`) or off the
   tee. A kickoff returned for a score is followed by its try and the scorer kicking off (light games).
   30 light games: kickoffs 260 (touchback 60%, return p50 21.5, start 23.9), pooch 7, squib 8, safety 3, onside 7.
-- **Open here:** kick muffs use the punt's model (kickoffs 3.2% vs NFL 0.8%); returns short of the NFL's 20+ share
+- **Muffs by kind of catch** (`bdb_muffs.py`, per ball fielded: punt return 6.35%, fair catch 0 in 1,640, deep kickoff
+  1.49%). The punt return's roll, at the measured share for each (`punt.MUFF_SHARE`); a free kick punted from the hand
+  takes the punt's. Before: kickoffs 2.9%, fair catches 3.3%. After (400 each): kickoff 1.06%, fair 0, punt return 7.1%.
+- **Open here:** returns short of the NFL's 20+ share
   and the pooch/squib returns short (balance); the flat (line-drive deep) kick not built; punts cannot feel wind (no
   drag); covered venues and venue wind wait for the weather engine.
 
@@ -892,6 +895,6 @@ Film Room: `fg:1613` (interior block after a seam split), `fg:240` / `fg:286` (s
 2. **FG interior depth**: rushers still half a yard in front of the line rather than level, deepest 0.8 against 1.8.
    Balance (bodies, masses, attributes), deferred.
 3. **Edge rush rarely blocks a punt** (0.05% under the committed test; NFL 0.45-1.5%).
-4. **Not built**: FG fakes, returning a short miss, kick muffs of their own; venue wind and
+4. **Not built**: FG fakes, returning a short miss; venue wind and
    punts in wind wait for the weather engine.
 5. **Balance** (deferred): skill swings too far; run ypc 6.04 (4.26), pass sacks 9.7% (7.0), INT 2.9% (2.3).

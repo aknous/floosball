@@ -590,7 +590,8 @@ def resolveKickoff(kicking, receiving, rng, hashY=0.0, onside=False, recorder=No
             if FS.inBounds((bx, by), field) and _m.hypot(pr.x - bx, pr.y - by) <= FS.standingCatchReach(pr) + PU.PR_REACH_SLACK:
                 out['coverAtCatch'] = round(min((_m.hypot(d.x - bx, d.y - by) for d in field.side(FS.DEFENSE)
                                                  if d.downFor <= 0.0), default=99.0), 1)
-                caught = 'muff' if PU._muffs(pr, field.ball, field, rng) else 'catch'
+                kind_ = 'punt' if out.get('style') == 'punt' else 'kickoff'   # a free kick punted from the hand flies as a punt
+                caught = 'muff' if PU._muffs(pr, field.ball, field, rng, kind=kind_) else 'catch'
                 pr.x, pr.y = bx, by
                 catchX = bx
                 field.clockFrom = field.clock
