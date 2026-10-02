@@ -389,9 +389,16 @@ def alignFieldGoal(field, kicking, defending, rng, kickerSide=None, kind='fg'):
     return roles
 
 
-def resolveFieldGoal(kicking, defending, rng, los=30.0, hashY=0.0, kind='fg', recorder=None, observer=None):
+def resolveFieldGoal(kicking, defending, rng, los=30.0, hashY=0.0, kind='fg', recorder=None, observer=None, fake=None,
+                     ytg=None):
     """A field goal (or extra point) from snap to whistle. `los` is in the kicking team's frame (yards from its own
-    goal). Returns {'outcome', 'points', 'distance', 'verdict', ...}."""
+    goal). Returns {'outcome', 'points', 'distance', 'verdict', ...}. `fake`: None kicks it; 'auto' lets the kicking team
+    decide on 4th and `ytg` (`chooseFake`); or 'pass' / 'run' to force one (`resolveFake`)."""
+    if kind == 'fg':
+        k_ = chooseFake(kicking, ytg, rng) if fake == 'auto' else fake
+        if k_ in FG_FAKE_KINDS_ALL:
+            return resolveFake(kicking, defending, rng, k_, los=los, ytg=ytg if ytg is not None else 3.0,
+                               hashY=hashY, recorder=recorder)
     field = FS.FieldState(lineOfScrimmage=los, rng=rng, hashY=hashY)
     field.kickPlay = True
     roles = alignFieldGoal(field, kicking, defending, rng, kind=kind)
@@ -476,6 +483,203 @@ def resolveFieldGoal(kicking, defending, rng, los=30.0, hashY=0.0, kind='fg', re
     out['points'] = (3 if kind == 'fg' else 1) if good else 0
     if kind == 'fg':
         out['spotReal'] = round(field.realX(holdX), 1)      # a miss: the ball at the spot of the kick
+    return out
+
+
+# ── the fake ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+# ⚠️ NFL BDB 2022 (`bdb_fg_odd.py`, 2018-20): about ten real fakes in 2,657 field goal snaps (0.4%; the rest of its
+# "non-special-teams" plays are aborted snaps), on 4th and 1 to 4 bar one. The holder throws (6: to the tight end or a
+# wing, short) or runs (3). Here the holder is the quarterback (`alignFieldGoal`), which is what makes it a real threat:
+# he throws to the tight end or the back leaking out of the wings, or an end slipping off the line, or keeps it. The KIND
+# is a call; whether it works is the field's -- the defense rushes the kick until each man reads it.
+FG_FAKE_MAX_YTG = 4              # a fake is a short-yardage call
+FG_FAKE_RATE = (0.002, 0.02)     # how often a coach fakes on 4th and short: a careful one, a bold one (designed)
+FG_FAKE_KINDS = (('pass', 0.65), ('run', 0.35))
+FG_FAKE_KINDS_ALL = tuple(k for k, _s in FG_FAKE_KINDS)
+FG_FAKE_RUN_SELL = 0.3           # the holder rises off the hold and goes (as the punter does, `PU.FAKE_RUN_SELL_SECONDS`)
+FG_FAKE_TARGETS = ('lw1', 'lw2', 'le1', 'le2')
+
+
+def chooseFake(kicking, ytg, rng):
+    """Does the kicking team fake this field goal, and how: a kind, or None."""
+    if ytg is None or ytg > FG_FAKE_MAX_YTG:
+        return None
+    bold = max(0.0, min(1.0, float(kicking.get('boldness', 0.5))))
+    if rng.random() >= FG_FAKE_RATE[0] + (FG_FAKE_RATE[1] - FG_FAKE_RATE[0]) * bold:
+        return None
+    roll, acc = rng.random(), 0.0
+    for kind, share in FG_FAKE_KINDS:
+        acc += share
+        if roll < acc:
+            return kind
+    return FG_FAKE_KINDS[-1][0]
+
+
+class CoverWing(FS.Objective):
+    """The edge man who saw the wing leave: get in front of him, play the ball if it comes, tackle him if he has it."""
+    def __init__(self, wing):
+        self.wing = wing
+
+    def intent(self, a, field):
+        return 'the wing'
+
+    def target(self, a, field, at):
+        real = getattr(field, 'field', field)
+        if real.ball is not None:
+            return FS.chaseBall(a, field)
+        c = real.get(real.ballCarrier) if real.ballCarrier else None
+        if c is not None and c.slot != 'h':
+            if not hasattr(self, '_pursue'):
+                self._pursue = FS.PursueBall()
+            return self._pursue.target(a, field, at)
+        w = real.get(self.wing)
+        return None if w is None else (w.x + 1.0, w.y)       # between him and the goal
+
+
+def _runEdge(field):
+    """The edge with fewer of them on it."""
+    right = sum(d.y > 0 for d in field.side(FS.DEFENSE))
+    left = sum(d.y < 0 for d in field.side(FS.DEFENSE))
+    return 'D-right' if right <= left else 'D-left'
+
+
+def resolveFake(kicking, defending, rng, kind, los=30.0, ytg=3.0, hashY=0.0, recorder=None):
+    """A fake field goal from snap to whistle, in the kicking team's frame: the holder throws ('pass') or keeps it ('run')."""
+    import initiative as I
+    field = FS.FieldState(lineOfScrimmage=los, rng=rng, hashY=hashY)
+    field.kickPlay = True
+    roles = alignFieldGoal(field, kicking, defending, rng)
+    field.moveLog = []
+    holdX, holdY = los - HOLD_DEPTH, 0.0
+    field.kickPoint = (holdX + BLOCK_POINT_AHEAD, holdY)
+    out = {'outcome': None, 'roles': roles, 'kind': 'fg', 'puntType': 'fake fg ' + kind, 'fake': kind, 'ytg': ytg,
+           'points': 0, 'distance': round(FS.GOAL_LINE - holdX, 1)}
+    # the kicking team sells the kick from the snap: the line protects as on a kick, the kicker takes his steps
+    for slot in PROTECTION:
+        a = field.get(slot)
+        a.objective = PU.Shield(a.pos, holdsWidth=FG_SEAM_RUSH, punch=True, threats=('RushKick', 'PursueBall'))
+        a.handsIn, a.chestToChest = True, True
+    k = field.get('k')
+    k.objective = KickerApproach(k.pos, (holdX - 0.6, holdY + (0.4 if k.y > holdY else -0.4)), FG_APPROACH_SECONDS)
+    field.get('h').objective = PU.Hold('hold')
+    if kind == 'pass':
+        for w in ('lw1', 'lw2'):
+            a = field.get(w)
+            side = 1.0 if a.y >= 0.0 else -1.0
+            a.objective = PU.FakeRoute((los + PU.FAKE_FLAT_DEPTH, a.y + side * PU.FAKE_FLAT_WIDTH),
+                                       (los + PU.FAKE_FLAT_DEPTH + 10.0, a.y + side * (PU.FAKE_FLAT_WIDTH + 2.0)))
+    # the defense rushes the kick until each man sees it: for a pass, when the kick should have come; for a run, as
+    # the holder rises and goes
+    reveal = FG_OPERATION_SECONDS if kind == 'pass' else FG_SNAP_SECONDS + FG_FAKE_RUN_SELL
+    # ⚠️ ...EXCEPT THE MAN ACROSS FROM A WING WHO LEAVES (2026-10-02). Read only when the kick did not come (1.4 s), the
+    # wings were three yards into the flat with nobody looking at them, and two pass fakes in three went for six. A wing
+    # who releases instead of blocking IS the fake to the rushers outside the end, whom he runs past: they read it off
+    # the release.
+    releasing = ('lw1', 'lw2') if kind == 'pass' else ()
+    for a in field.side(FS.DEFENSE):
+        if a.slot.startswith('s'):
+            before = PU.Hold('stay home')
+        else:
+            before = PU.RushKick()
+            before.laneY = holdY + max(-PU.RUSH_LANE_WIDTH, min(PU.RUSH_LANE_WIDTH, (a.y - holdY) * PU.RUSH_LANE_SHARE))
+            if FG_SEAM_RUSH:
+                before.seam = _seamOf(field, a.y)
+            a.chestToChest = True
+        # outside the end on a releasing wing's side: the wing runs right past him
+        wing = next((w for w in releasing if field.get(w).y * a.y > 0.0), None)
+        end = field.get('le1' if a.y < 0.0 else 'le2')
+        # ...and it happens in front of his eyes: one reaction time, not the punt return's three, whose men are turned
+        # to set up the return and not looking at the ball (`PU.FAKE_READ`)
+        sees = wing is not None and abs(a.y) > abs(end.y)
+        a.objective = PU.ReadsTheFake(before, a.reaction if sees else reveal + PU.FAKE_READ * a.reaction,
+                                      eligible=FG_FAKE_TARGETS + ('h',), then=CoverWing(wing) if sees else None)
+    field.moveLog.append(('h', None, 'fake fg ' + kind))
+    # the snap to the hold
+    ls = field.get('ls')
+    field.giveBall(None)
+    field.ball = FS.BallInAir(frm='ls', to='h', at=(holdX, holdY), seconds=FG_SNAP_SECONDS, z=FG_CONTACT_Z,
+                              origin=(ls.x, ls.y), z0=0.4, total=FG_SNAP_SECONDS)
+    while field.ball is not None and field.ball.seconds > 1e-9:
+        field.step(min(FS.STEP_SECONDS, field.ball.seconds))
+    field.ball = None
+    field.giveBall('h')
+    h = field.get('h')
+    remaining = 22.5
+    if kind == 'run':
+        setAt = field.clock + FG_FAKE_RUN_SELL
+        while field.clock < setAt - 1e-9:
+            field.step(min(FS.STEP_SECONDS, setAt - field.clock))
+        # he takes the edge with fewer men on it; the defense keeps its read, the line keeps its men
+        gap = _runEdge(field)
+        keep = {slot: a.objective for slot, a in field.actors.items() if a.side == FS.DEFENSE}
+        field.assignCarryObjectives('h', gap=gap, returning=True)
+        for slot, job in keep.items():
+            field.get(slot).objective = job
+        for slot, a in field.actors.items():
+            if a.side == FS.OFFENSE and slot != 'h' and isinstance(a.objective, FS.ReturnBlock) and a.engagedWith:
+                a.objective.stalk = a.engagedWith           # on his man: he stays on him
+        h.objective = FS.CarryTheBall(gap=gap, concept='sweep', meshSeconds=0.0, committed=True, tookIt=True)
+        carried = I.carryUntilDown(field, 'h', rng, maxSeconds=remaining, recorder=recorder, startX=los,
+                                   startEvent='handoff')
+        out.update(gain=round(float(carried['yards']), 1), carrier='h', tackledBy=carried.get('tackledBy'),
+                   touchdown=bool(carried.get('touchdown')), spotReal=carried.get('spotReal'),
+                   fumble=carried.get('fumble'), possessionLost=bool(carried.get('possessionLost')))
+    else:
+        # he rises as the kick should come and throws: to the open man past the sticks if there is one
+        throwAt = field.clock + (FG_OPERATION_SECONDS - FG_SNAP_SECONDS)
+        h.objective = PU.Hold('fake')
+        while field.clock < throwAt - 1e-9:
+            field.step(min(FS.STEP_SECONDS, throwAt - field.clock))
+
+        def openness(r):
+            return min((_m.hypot(d.x - r.x, d.y - r.y) for d in field.side(FS.DEFENSE)), default=20.0)
+        targets = [field.get(s) for s in FG_FAKE_TARGETS]
+        to = max(targets, key=lambda r: openness(r) + (2.0 if r.x >= los + ytg else 0.0)).slot
+        r = field.get(to)
+        aim = (r.x, r.y)
+        T = 1.0
+        for _ in range(3):
+            T = FS.chooseFlight(h, (h.x, h.y), aim, r, field=field)
+            aim = (r.x + r.vxs * T, r.y + r.vys * T)
+        acc = _share(getattr(h, 'accuracy', 80.0))
+        miss = rng.gauss(0.0, 0.6 + 2.0 * (1.0 - acc))
+        ang = rng.random() * 2.0 * _m.pi
+        aim = (aim[0] + miss * _m.cos(ang), aim[1] + miss * _m.sin(ang))
+        field.giveBall(None)
+        field.throw('h', to, aim, T, z=FS.THROW_Z_CHEST)
+        field.moveLog.append(('h', to, 'fake throw'))
+        while field.ball is not None and field.ball.seconds > 1e-9:
+            field.step(min(FS.STEP_SECONDS, field.ball.seconds))
+        result, who, _dR, _dD = FS.resolveArrival(field, rng)
+        field.ball = None
+        out['target'] = to
+        if result == 'complete':
+            catcher = field.get(to)
+            field.assignCarryObjectives(to)
+            carried = I.carryUntilDown(field, to, rng, maxSeconds=remaining, recorder=recorder, startX=catcher.x,
+                                       startEvent='catch')
+            out.update(caught=True, tackledBy=carried.get('tackledBy'), touchdown=bool(carried.get('touchdown')),
+                       spotReal=carried.get('spotReal'), fumble=carried.get('fumble'),
+                       possessionLost=bool(carried.get('possessionLost')))
+            out['gain'] = round(float(out['spotReal']) - los, 1) if out.get('spotReal') is not None else 0.0
+        elif result == 'intercepted' and who:
+            info = I.runItBack(field, who, rng, startEvent='interception')
+            out.update(intercepted=who, possessionLost=True, gain=0.0, spotReal=(info or {}).get('spotReal'),
+                       touchdown=bool((info or {}).get('touchdown')))
+        else:
+            out.update(caught=False, gain=0.0, spotReal=los)
+    gain = float(out.get('gain') or 0.0)
+    converted = gain >= ytg and not out.get('possessionLost')
+    if out.get('touchdown') and not out.get('possessionLost'):
+        out['outcome'] = 'fake ' + kind + ', touchdown'
+        out['points'] = 6
+    elif out.get('intercepted'):
+        out['outcome'] = 'fake ' + kind + ', intercepted'
+    elif converted:
+        out['outcome'] = 'fake ' + kind + ', converted'
+    else:
+        out['outcome'] = 'fake ' + kind + ', stopped'
+    out['converted'] = converted
     return out
 
 

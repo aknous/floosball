@@ -240,7 +240,7 @@ const BANDS = {
   run: ['stuff', 'short', 'medium', 'long', 'breakaway', 'fumble'],
   pass: ['sack', 'throwaway', 'scramble', 'incomplete', 'complete <10', 'complete 10+', 'interception', 'fumble'],
   punt: ['return 20+', 'return', 'fair catch', 'downed', 'out of bounds', 'touchback', 'muffed', 'blocked', 'fake'],
-  fg: ['good', 'wide', 'upright', 'short', 'blocked'],
+  fg: ['good', 'wide', 'upright', 'short', 'blocked', 'fake'],
   ko: ['return 20+', 'return', 'touchback', 'muffed', 'out of bounds', 'onside kept', 'onside lost'],
 };
 const BAND_COLOR = { stuff: C.grip, short: '#c9a15b', medium: C.offense, long: '#bfe07a', breakaway: C.good,
@@ -260,7 +260,8 @@ const EVENT = {
   stretch:        { c: '#f0d060', s: e => `${U(e.who)} reaches the ball out for the line` },
   snap:           { c: C.chalk,   s: e => `${U(e.who)} snaps it back` },
   'bad snap':     { c: '#c9a15b', s: e => `${U(e.who)}'s snap is off target` },
-  fake:           { c: '#e8a3f0', s: e => `fake punt: ${e.how === 'snap' ? 'direct snap to the up-back' : e.how}` },
+  fake:           { c: '#e8a3f0', s: e => (e.how || '').startsWith('fg ') ? `fake field goal: the holder ${e.how === 'fg pass' ? 'rises to throw' : 'keeps it'}`
+                                         : `fake punt: ${e.how === 'snap' ? 'direct snap to the up-back' : e.how}` },
   'punt blocked': { c: '#ff5a47', s: e => `${U(e.who)} blocks the punt` },
   kick:           { c: C.chalk,   s: e => e.how === 'shank' ? `${U(e.who)} shanks it` : e.how === 'field goal' ? `${U(e.who)} kicks it`
                     : e.how === 'kickoff' ? `${U(e.who)} kicks off` : e.how === 'onside' ? `${U(e.who)} kicks it onside` : `${U(e.who)} punts (${e.how})` },
@@ -446,6 +447,7 @@ function puntLine(r) {
   return [`${r.puntType} punt · ${f1(r.gross)} yds · ${f1(r.hang)} s hang`, `${how} · net ${f1(r.net)}`];
 }
 function fgLine(r) {
+  if ((r.outcome || '').startsWith('fake')) return [`fake field goal (${r.fake}) · 4th & ${r.ytg}`, `${r.outcome} · ${f1(r.gain)} yds`];
   const how = r.outcome === 'good' ? 'good' : r.outcome;
   const what = r.kind === 'xp' ? `extra point (${f1(r.distance)} yds)` : `${f1(r.distance)}-yard field goal`;
   return [what, `${how}${r.blockedBy ? ' by ' + U(r.blockedBy) : ''}`];

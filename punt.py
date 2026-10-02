@@ -1069,10 +1069,22 @@ def chooseFake(kicking, los, ytg, rng):
 
 class ReadsTheFake(FS.Objective):
     """A return man doing his punt job until he sees it is a fake (`noticeAt`), then reacting to what it is."""
-    def __init__(self, before, noticeAt):
+    def __init__(self, before, noticeAt, eligible=('g1', 'g2', 'pw1', 'pw2', 'pp'), then=None):
         self.before = before
         self.noticeAt = noticeAt
+        self.eligible = eligible                  # the men he would pick up if nobody has run with it yet
+        self.then = then                          # his own job once he reads it, if he has one (`fieldgoal.CoverWing`)
         self._shown = False
+
+    # ⚠️ UNTIL HE READS IT HE IS HIS KICK JOB IN EVERY RESPECT: anything the field asks of a rusher -- the seam he is
+    # attacking (`FS._resolveSeams`), whether he is through it -- is his rush's, or the field goal rush stops wedging
+    # the instant it is wrapped in a fake
+    def __getattr__(self, name):
+        if name.startswith('_') or name in ('before', 'noticeAt', 'eligible', 'then'):
+            raise AttributeError(name)
+        if self.__dict__.get('_shown'):
+            raise AttributeError(name)
+        return getattr(self.__dict__['before'], name)
 
     def _seen(self, field):
         real = getattr(field, 'field', field)
@@ -1099,6 +1111,8 @@ class ReadsTheFake(FS.Objective):
     def target(self, a, field, at):
         if not self._seen(field):
             return self.before.target(a, field, at)
+        if self.then is not None:
+            return self.then.target(a, field, at)
         real = getattr(field, 'field', field)
         c = real.get(real.ballCarrier) if real.ballCarrier else None
         if c is not None and c.side != a.side:
@@ -1108,7 +1122,7 @@ class ReadsTheFake(FS.Objective):
         if real.ball is not None:
             return FS.chaseBall(a, field)
         # nobody has run with it yet: pick up the nearest man who could catch it
-        eligible = [o for o in real.side(FS.OFFENSE) if o.slot in ('g1', 'g2', 'pw1', 'pw2', 'pp')]
+        eligible = [o for o in real.side(FS.OFFENSE) if o.slot in self.eligible]
         if not eligible:
             return None
         m = min(eligible, key=lambda o: _m.hypot(o.x - a.x, o.y - a.y))

@@ -263,5 +263,48 @@ class ThePlay(unittest.TestCase):
         self.assertEqual(one(), one())
 
 
+class TheFake(unittest.TestCase):
+    def _fake(self, seed, kind):
+        rng = random.Random(seed)
+        kk, dd, los, hy = FGM.harnessFieldGoal(rng, distance=40.0)
+        return FGM.resolveFieldGoal(kk, dd, rng, los=los, hashY=hy, fake=kind, ytg=2)
+
+    def testOnlyOnShortYardageAndOnlyIfHeDaresIt(self):
+        class Always:
+            def random(self):
+                return 0.0
+        self.assertIsNone(FGM.chooseFake({'boldness': 1.0}, 8, Always()))      # 4th and 8: kick it
+        self.assertIsNone(FGM.chooseFake({'boldness': 1.0}, None, Always()))   # not a 4th down
+        self.assertEqual(FGM.chooseFake({'boldness': 1.0}, 2, Always()), 'pass')
+
+    def testThePassGoesToAManOutOfTheWingsAndTheRunIsTheHolders(self):
+        for seed in range(6):
+            o = self._fake(seed, 'pass')
+            self.assertTrue(o['outcome'].startswith('fake pass'))
+            self.assertIn(o.get('target'), FGM.FG_FAKE_TARGETS)
+            r = self._fake(seed, 'run')
+            self.assertTrue(r['outcome'].startswith('fake run'))
+            self.assertEqual(r.get('carrier'), 'h')
+
+    def testTheEdgeManReadsTheWingLeavingAtOnce(self):
+        rng = random.Random(4)
+        kk, dd, los, hy = FGM.harnessFieldGoal(rng, distance=40.0)
+        seen = {}
+        orig = PU.ReadsTheFake.__init__
+
+        def spy(self, before, noticeAt, eligible=(), then=None):
+            orig(self, before, noticeAt, eligible=eligible, then=then)
+            seen[id(self)] = (noticeAt, then)
+        PU.ReadsTheFake.__init__ = spy
+        try:
+            FGM.resolveFieldGoal(kk, dd, rng, los=los, hashY=hy, fake='pass', ytg=2)
+        finally:
+            PU.ReadsTheFake.__init__ = orig
+        edge = [n for n, t in seen.values() if t is not None]
+        rest = [n for n, t in seen.values() if t is None]
+        self.assertTrue(edge)
+        self.assertLess(max(edge), min(rest))                   # before the kick fails to come
+
+
 if __name__ == '__main__':
     unittest.main()
