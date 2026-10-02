@@ -297,7 +297,10 @@ def _field(rng, hashY=0.0):
 
 
 def _result(field, out, x, possession):
-    """Where the next snap is: `x` in this (the return team's) frame, and who has it."""
+    """Where the next snap is: `x` in this (the return team's) frame, and who has it. `seconds` is the game clock the play
+    used: it starts when the receiving team touches the ball (a touchback uses none), or at the kick on an onside kick."""
+    started = getattr(field, 'clockFrom', None)
+    out['seconds'] = round(max(0.0, field.clock - started), 1) if started is not None else 0.0
     out['possession'] = possession
     out['startYardLine'] = round(x if possession == 'receiving' else FS.GOAL_LINE + FS.OWN_GOAL - x, 1)
     out['spotReal'] = round(field.realX(x), 1)        # in the kicking team's frame, as a punt reports it
@@ -350,6 +353,7 @@ def resolveKickoff(kicking, receiving, rng, hashY=0.0, onside=False, recorder=No
                 caught = 'muff' if PU._muffs(pr, field.ball, field, rng) else 'catch'
                 pr.x, pr.y = bx, by
                 catchX = bx
+                field.clockFrom = field.clock
                 break
         if field.ball.seconds <= 1e-9:
             break
@@ -436,6 +440,10 @@ def _liveBall(field, rng, b, out, recorder, onside=False, tee=None):
     tee = tee if tee is not None else field.los
     state = {'touched': False}
     field.mayRecover = lambda a: mayRecover(field, a, tee, state)
+    if onside:
+        field.clockFrom = field.clock
+    elif getattr(field, 'clockFrom', None) is None and b.at[0] > FS.OWN_GOAL:
+        field.clockFrom = field.clock                 # it came down in the field of play: live, and the clock with it
     for a in field.actors.values():
         a.objective, a.assignment = FS.ChaseLooseBall(), None
         a.engagedWith, a.engagedSeconds = None, 0.0

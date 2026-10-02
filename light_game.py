@@ -290,10 +290,179 @@ def _install(seed=7):
         return origDuration(self, playType, isInBounds)
     FG.Game.calculatePlayDuration = duration
 
-    # a punt puts the receiving team on its own 20: no kick, no return
-    FG.Game.resolvePunt = lambda self, kicker, yte: (max(0, int(yte) - 20), 'standard', 'landed')
-    FG.Game._resolvePuntReturn = lambda self, landing, puntType, team: {
-        'action': 'fairCatch', 'returner': None, 'returnYards': 0, 'muffRecoveredBy': None}
+    if KICKS_PHYSICAL:
+        _installKicks()
+    else:
+        # a punt puts the receiving team on its own 20: no kick, no return
+        FG.Game.resolvePunt = lambda self, kicker, yte: (max(0, int(yte) - 20), 'standard', 'landed')
+        FG.Game._resolvePuntReturn = lambda self, landing, puntType, team: {
+            'action': 'fairCatch', 'returner': None, 'returnYards': 0, 'muffRecoveredBy': None}
+
+
+# ── the kicks, on the physical field (2026-10-02) ─────────────────────────────────────────────────────────────────────
+# ⚠️ THE GAME DECIDES WHEN TO KICK, THE FIELD DECIDES WHAT HAPPENS -- the same seam every snap goes through. Field goals
+# (`Play.fieldGoalTry`), extra points (`Play.extraPointTry`), punts (`Game.resolvePunt` / `_resolvePuntReturn`) and
+# kickoffs (at the game's own onside decision, `Game._shouldOnsideKick`, which the kickoff branch asks first) are
+# resolved by `fieldgoal`, `punt` and `kickoff`. The personnel is drawn per kick from the real pools, as every snap's is.
+# ⚠️ AND THE GAME HAS A WIND (`_gameWind`): one per game, fixed to the stadium, a day's draw at the field goal's measured
+# strength (`fieldgoal.FG_WIND_SD`). Teams change ends every quarter, so the same wind is at a kicker's back in the first
+# and third quarters and in his face in the second and fourth. This is the seam the weather engine will feed: a covered
+# venue's calm, a venue's own wind. Punts fly without drag, so wind cannot touch them yet.
+KICKS_PHYSICAL = True
+_KICK_ROWS = []                  # one row a kick, for the report (`report`, 'kick:*' kinds)
+
+
+def _logKick(game, kind, o, **extra):
+    _KICK_ROWS.append(dict(game=getattr(game, 'id', None), kind='kick:' + kind, outcome=o.get('outcome'),
+                           points=o.get('points'), possession=o.get('possession'), start=o.get('startYardLine'),
+                           ret=o.get('returnYards'), td=bool(o.get('touchdown')), net=o.get('net'),
+                           distance=o.get('distance'), seconds=o.get('seconds'), **extra))
+
+
+def _kickRng(game):
+    """The resolver's own stream, so a light game's kicks replay with its snaps."""
+    return getattr(_seam.active(), 'rng', None) or random.Random(getattr(game, 'id', 0))
+
+
+def _gameWind(game, rng):
+    """This game's wind, (x, y) yd/s in the stadium's frame: drawn once, kept all game."""
+    w = getattr(game, '_kickWind', None)
+    if w is None:
+        import fieldgoal as FGK
+        w = (rng.gauss(0.0, FGK.FG_WIND_SD), rng.gauss(0.0, FGK.FG_WIND_SD))
+        game._kickWind = w
+    return w
+
+
+def _windFor(game, team, rng):
+    """The game's wind in `team`'s attacking frame: the home team attacks the stadium's +x in the first and third
+    quarters (and overtime), the other way in the second and fourth."""
+    wx, wy = _gameWind(game, rng)
+    home = team is game.homeTeam
+    sx = 1.0 if home == (game.currentQuarter in (1, 3) or game.currentQuarter >= 5) else -1.0
+    return (sx * wx, sx * wy)
+
+
+def _kickTeams(rng):
+    import punt as PUK
+    return PUK.harnessTeam(rng, RC.P), PUK.harnessTeam(rng, RC.P)
+
+
+def _installKicks():
+    import fieldgoal as FGK
+    import punt as PUK
+    import kickoff as KOK
+
+    def fieldGoalTry(self):
+        g = self.game
+        rng = _kickRng(g)
+        self.kicker = self.offense.rosterDict['k']
+        dist = self.yardsToEndzone + 17
+        self.fgDistance = dist
+        kicking, defending = _kickTeams(rng)
+        kicking['wind'] = _windFor(g, self.offense, rng)
+        los = FS.GOAL_LINE - float(self.yardsToEndzone)
+        o = FGK.resolveFieldGoal(kicking, defending, rng, los=los, hashY=_hashY(rng))
+        self.isFgBlocked = o['outcome'].startswith('blocked')
+        self.isFgGood = o['points'] > 0
+        self._physicalKick = o
+        if self.kicker is not None:
+            self.kicker.addFgAttempt(g.isRegularSeasonGame)
+            if self.isFgGood:
+                self.kicker.addFg(dist, g.isRegularSeasonGame)
+            else:
+                self.kicker.addMissedFg(dist, g.isRegularSeasonGame)
+        self.insights['fg'] = {'distance': dist, 'isGood': self.isFgGood, 'verdict': o.get('verdict'),
+                               'physical': True}
+        _logKick(g, 'fg', o)
+    FG.Play.fieldGoalTry = fieldGoalTry
+
+    def extraPointTry(self, offense):
+        g = self.game
+        rng = _kickRng(g)
+        self.kicker = offense.rosterDict['k']
+        kicking, defending = _kickTeams(rng)
+        kicking['wind'] = _windFor(g, offense, rng)
+        o = FGK.resolveFieldGoal(kicking, defending, rng, los=FS.GOAL_LINE - FGK.XP_LINE_TO_GOAL, hashY=0.0, kind='xp')
+        self.isXpGood = o['points'] > 0
+        self._physicalKick = o
+        if self.kicker is not None:
+            (self.kicker.addExtraPoint if self.isXpGood else self.kicker.addMissedExtraPoint)()
+        if o.get('defensePoints'):
+            other = g.defensiveTeam if g.offensiveTeam is offense else g.offensiveTeam
+            g._addScore(other, o['defensePoints'])
+        _logKick(g, 'xp', o)
+    FG.Play.extraPointTry = extraPointTry
+
+    def resolvePunt(self, kicker, yte):
+        rng = _kickRng(self)
+        kicking, receiving = _kickTeams(rng)
+        kicking['ytg'] = self.yardsToFirstDown
+        los = FS.GOAL_LINE - float(yte)
+        o = PUK.resolvePunt(kicking, receiving, rng, los=los, hashY=_hashY(rng), fake=None)
+        self._physicalPunt = o
+        _logKick(self, 'punt', o, landing=o.get('landingReal'))
+        # the next snap, from the receiving team's own goal
+        final = FS.GOAL_LINE - float(o['spotReal']) if o.get('spotReal') is not None else 100.0 - float(yte)
+        if o.get('outcome') == 'touchback':
+            return int(round(yte)), 'standard', 'touchback'
+        ret = float(o.get('returnYards') or 0.0) if (o.get('outcome') or '').startswith('return') else 0.0
+        landing = final - ret
+        self._physicalPuntLanding = landing
+        return int(round(yte - landing)), o.get('puntType') or 'standard', 'landed'
+    FG.Game.resolvePunt = resolvePunt
+
+    def resolvePuntReturn(self, landing, puntType, team):
+        o = getattr(self, '_physicalPunt', None) or {}
+        out = o.get('outcome') or ''
+        returner = team.rosterDict.get(o.get('returner')) if o.get('returner') else None
+        if out.startswith('return'):
+            return {'action': 'touchdown' if o.get('touchdown') else 'return', 'returner': returner,
+                    'returnYards': int(round(o.get('returnYards') or 0.0)), 'muffRecoveredBy': None}
+        if out.startswith('muffed'):
+            return {'action': 'muff', 'returner': returner, 'returnYards': 0,
+                    'muffRecoveredBy': 'kicking' if o.get('possessionLost') else 'receiving'}
+        return {'action': 'fairCatch', 'returner': returner if out == 'fair catch' else None, 'returnYards': 0,
+                'muffRecoveredBy': None}
+    FG.Game._resolvePuntReturn = resolvePuntReturn
+
+    original = FG.Game._shouldOnsideKick
+
+    def shouldOnsideKick(self):
+        """The kickoff, on the field. The receiving team already has the ball at its own 20 (`turnover`); this puts it
+        where the kickoff left it, with whoever has it, and returns False so the game's own onside roll is not made."""
+        onside = original(self)
+        rng = _kickRng(self)
+        kickingTeam, receivingTeam = self.defensiveTeam, self.offensiveTeam
+        kicking, receiving = _kickTeams(rng)
+        kw = _windFor(self, kickingTeam, rng)
+        kicking['wind'] = (-kw[0], -kw[1])           # the kickoff is played in the return team's frame
+        o = KOK.resolveKickoff(kicking, receiving, rng, onside=onside)
+        self._physicalKickoff = o
+        _logKick(self, 'onside' if onside else 'ko', o)
+        secs = int(round(o.get('seconds') or 0.0))
+        if secs:
+            self.consumeGameTime(min(secs, self.gameClockSeconds))
+        length = self.gameRules.fieldLength
+        if o.get('touchdown'):
+            # a return for a score: the points and the try, then the ball to the other side at its 25
+            # ⚠️ (a second kickoff is not played: rare, 0.3% of NFL returns)
+            scorer = kickingTeam if o.get('possessionLost') else receivingTeam
+            other = receivingTeam if scorer is kickingTeam else kickingTeam
+            self._addScore(scorer, self.gameRules.touchdownPoints)
+            self._attemptConversion(scorer, other, trackPtsAllowed=False)
+            self.offensiveTeam, self.defensiveTeam = other, scorer
+            self.yardsToEndzone = length - int(KOK.KICKOFF_TOUCHBACK)
+        elif o.get('possession') == 'kicking':
+            self.offensiveTeam, self.defensiveTeam = kickingTeam, receivingTeam
+            self.yardsToEndzone = max(1, length - int(round(o['startYardLine'])))
+        else:
+            self.yardsToEndzone = max(1, length - int(round(o['startYardLine'])))
+        self.yardsToSafety = length - self.yardsToEndzone
+        self.down = 1
+        self.yardsToFirstDown = self._freshSeriesDistance()
+        return False
+    FG.Game._shouldOnsideKick = shouldOnsideKick
 
 
 def play(games, seed=20260927):
@@ -313,6 +482,7 @@ def play(games, seed=20260927):
         teams.append(team)
 
     rows, current = [], {'game': None}
+    _KICK_ROWS.clear()
     original = FG.Game.playCaller
 
     def hooked(game):
@@ -349,6 +519,7 @@ def play(games, seed=20260927):
             print(f'  game {gi + 1}/{games}: {game.homeScore}-{game.awayScore}', file=sys.stderr)
     finally:
         FG.Game.playCaller = original
+    rows.extend(_KICK_ROWS)
     return rows
 
 
@@ -420,6 +591,31 @@ def report(rows, games):
           f"sideline calls {sum(bool(r['sideline']) for r in co)}; catches out of bounds "
           f"{pct(sum(bool(r['oob']) for r in coc), len(coc)):.0f}% of {len(coc)}, carries out "
           f"{pct(sum(bool(r['oob']) for r in cor), len(cor)):.0f}% of {len(cor)}")
+    kicks = lambda k: [r for r in rows if r['kind'] == 'kick:' + k]
+    fgs, xps, punts, kos, ons = kicks('fg'), kicks('xp'), kicks('punt'), kicks('ko'), kicks('onside')
+    if fgs or xps or punts or kos:
+        print("  KICKS (physical)")
+    if fgs:
+        print(f"  field goals {len(fgs)}: good {pct(sum((r['points'] or 0) > 0 for r in fgs), len(fgs)):.1f}%, "
+              f"blocked {pct(sum((r['outcome'] or '').startswith('blocked') for r in fgs), len(fgs)):.1f}%, "
+              f"distance p50 {sorted(r['distance'] or 0 for r in fgs)[len(fgs) // 2]:.0f}   NFL 2018-20 ~84% good")
+    if xps:
+        print(f"  extra points {len(xps)}: good {pct(sum((r['points'] or 0) > 0 for r in xps), len(xps)):.1f}%   NFL 93.6")
+    if punts:
+        nets = [r['net'] for r in punts if r.get('net') is not None]
+        print(f"  punts {len(punts)}: net {st.mean(nets) if nets else 0:.1f}, blocked "
+              f"{pct(sum((r['outcome'] or '').startswith('blocked') for r in punts), len(punts)):.1f}%, returned "
+              f"{pct(sum((r['outcome'] or '').startswith('return') for r in punts), len(punts)):.0f}%   NFL net 42")
+    if kos:
+        tb = pct(sum(r['outcome'] == 'touchback' for r in kos), len(kos))
+        rr = [r['ret'] for r in kos if (r['outcome'] or '').startswith('return') and r.get('ret') is not None]
+        st_ = [r['start'] for r in kos if r.get('possession') == 'receiving' and r.get('start') is not None]
+        print(f"  kickoffs {len(kos)}: touchback {tb:.0f}%, returns {len(rr)} (p50 "
+              f"{sorted(rr)[len(rr) // 2] if rr else 0:.1f} yds, TD {sum(r['td'] for r in kos)}), drive starts at the "
+              f"{st.mean(st_) if st_ else 0:.1f}   NFL touchback 61%, return p50 21, start ~25")
+    if ons:
+        print(f"  onside kicks {len(ons)}: kicking team recovers "
+              f"{pct(sum(r.get('possession') == 'kicking' for r in ons), len(ons)):.0f}%   NFL 8-14%")
 
 
 def main():
