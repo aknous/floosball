@@ -120,24 +120,29 @@ PUNT_RUSHERS = {'safe': (), 'edge': ('f1', 'f6'), 'heavy': ('f1', 'f2', 'f5', 'f
 BLOCK_POINT_YARDS = 1.0          # the ball leaves his foot about this far in front of him: where a rush aims
 RUSH_LANE_SHARE = 0.5            # a rusher keeps this share of his split as his lane in...
 RUSH_LANE_WIDTH = 3.0            # ...no wider than this either side of the punter
-# ⚠️ THE LINE SETS, PUNCHES AND RELEASES. In the spread punt the five on the line are coverage players: they take a
-# set and a punch and go, and the three-man shield is what protects the punter. Blocking with all eight until the
-# kick, no rush of two to five could ever outnumber anybody and not one of 1,200 rushed punts was blocked. Designed,
-# not measured: a beat to stop the rush getting a free run at the shield, then he is gone.
-LINE_RELEASE_SECONDS = 0.8
+# ⚠️ THE LINE PROTECTS UNTIL THE KICK, GIVING GROUND -- MEASURED (NFL BDB 2022, `tools/nfl_reference/bdb_punt_line_release.py`,
+# 2018): the five men nearest the ball are still BEHIND the line of scrimmage 2.0 s after the snap, a median 2.8 yards
+# back against no rush and 4.7 against six or more. A designed release at 0.8 s (written when no rush of any size ever
+# got home) sent them downfield while eight men were still coming, and the all-out call blocked 6% of punts. They go
+# into coverage at the kick (`_afterKickJobs`).
 LINE = ('ls', 'pg1', 'pg2', 'pt1', 'pt2')
 PROTECTION = LINE + ('pw1', 'pw2', 'pp')    # the line, the wings and the personal protector
 SHIELD_SLIDE_YARDS = 12.0        # a protector picks up a rusher coming within this of his spot: from the snap
 SHIELD_ZONE_OVERLAP = 1.0        # a wing helps this far across the middle; past it the man is the other side's
+SHIELD_CHASE_YARDS = 3.0         # a man who beats him is still his while he is this close (designed)
 # the snap: NFL BDB 2022 marks 7% of punt snaps low, high or wide, and fielding one costs the punter LITTLE -- operation
 # p50 2.13 s on a good snap, 2.16 low or wide, 2.23 high (p75 2.31). A first guess of a quarter to six tenths of a second
 # put every edge-rush block on a bad snap (12 of 35 blocked against the NFL's ~1.5%); this is the measured cost.
 PUNT_BAD_SNAP = 0.066
 PUNT_BAD_SNAP_SECONDS = (0.03, 0.18)
-# he hurries a kick he can see coming (NFL operation 2.15 s unrushed, 2.08 against six or more)
-PUNT_HURRY_YARDS = 4.0           # a rusher this close as he catches the snap...
-PUNT_HURRY_SECONDS = 0.15        # ...takes up to this off his operation
-PUNT_HURRY_SPEED = 0.95          # ...and a little off the kick
+# ⚠️ HE HURRIES FOR HOW MANY ARE COMING, NOT FOR HOW CLOSE THE NEAREST IS. NFL BDB 2022 (`bdb_punt_rush.py`): operation p50
+# 2.15 s against no rush, 2.14 / 2.11 / 2.11 / 2.12 / 2.10 against one to five, 2.08 against six or more -- about a
+# hundredth of a second per man -- and the kick comes up about 4% short (46 yards to 44). It used to key on a rusher
+# within four yards of where the punter caught the snap, which no rusher ever is (they are twelve away at the catch),
+# so it never fired, and an eight-man rush met the same leisurely 2.13 s as nobody.
+PUNT_HURRY_RUSHERS = 7           # a rush this big or bigger hurries him all the way...
+PUNT_HURRY_SECONDS = 0.07        # ...which takes this off his operation
+PUNT_HURRY_SPEED = 0.96          # ...and this share off the kick
 BLOCKED_MAX_SECONDS = 8.0        # a guard on a blocked ball, not a rule
 
 
@@ -425,17 +430,27 @@ class Shield(FS.LeadBlock):
         # ⚠️ WHAT HE SEES, NOT WHO HE WAS TOLD: he is handed a picture, and a man coming at the punter looks like a
         # rusher (`isJob` reads what a player appears to be doing). Reading the objective found nothing in a picture
         # and the shield stood still while the rush ran past it.
+        # ⚠️ A MAN WHO BEATS HIM IS STILL HIS, AND A MAN WHO BEAT A TEAMMATE IS ANYBODY'S. A rusher past a protector's
+        # depth was dropped from his reckoning -- so the wing who had the edge man, beaten by a rush move, turned to pick
+        # up somebody inside, and the personal protector would not take the edge man either because the beaten wing
+        # still "had" him. The widest man on the light side walked to the block point: 23 of the 35 punts an all-out
+        # rush blocked. Beaten, a protector chases his man back toward the punt; a man counts as a teammate's only while
+        # that teammate is still on him or still between him and the punt.
+        prev = self.committed
         for r in field.side(FS.DEFENSE if a.side == FS.OFFENSE else FS.OFFENSE):
-            if not FS.isJob(r, *self.threats) or (r.x - hx) * -u > 0.5:
-                continue                              # not rushing, or already past my depth
+            if not FS.isJob(r, *self.threats):
+                continue                              # not rushing
+            if (r.x - hx) * -u > 0.5 and not (r.slot == prev and _m.hypot(r.x - a.x, r.y - a.y) <= SHIELD_CHASE_YARDS):
+                continue                              # already past my depth, and not the man who just beat me
             if _m.hypot(r.x - hx, r.y - hy) > SHIELD_SLIDE_YARDS:
                 continue
             if side and (r.y - by) * side < -SHIELD_ZONE_OVERLAP:
                 continue                              # the other wing's side
             mine = _m.hypot(r.x - a.x, r.y - a.y)
+            toPunt = _m.hypot(r.x - bx, r.y - by)
             if any(getattr(m.objective, 'committed', None) == r.slot and _m.hypot(r.x - m.x, r.y - m.y) < mine
-                   for m in mates):
-                continue                              # a teammate nearer to him has him
+                   and (m.engagedWith == r.slot or _m.hypot(m.x - bx, m.y - by) < toPunt) for m in mates):
+                continue                              # a teammate nearer to him still has him
             danger = _m.hypot(r.x - bx, r.y - by)
             if best is None or danger < best:
                 threat, best = r, danger
@@ -447,12 +462,15 @@ class Shield(FS.LeadBlock):
                 return (man.x + u * FS.BODY_RADIUS * 1.3, man.y)    # on him, on the punter's side of him
         if threat is None:
             return (hx, hy)
-        # on the line from the block point to the rusher, at my own depth from the punter
+        # on the line from the block point to the rusher, at my own depth from the punter -- or, if he is already inside
+        # that, a step in front of him toward the punt: chasing a man who beat him
         dx, dy = threat.x - bx, threat.y - by
         n = _m.hypot(dx, dy)
         if n < 1e-6:
             return (hx, hy)
         depth = _m.hypot(hx - bx, hy - by)
+        if n < depth:
+            return (threat.x - dx / n * FS.BODY_RADIUS * 1.5, threat.y - dy / n * FS.BODY_RADIUS * 1.5)
         return (bx + dx / n * depth, by + dy / n * depth)
 
 
@@ -694,11 +712,15 @@ KICK_SPOTS = {'ls': (-0.4, 0.0), 'pg1': (-1.2, -1.2), 'pg2': (-1.2, 1.2), 'pt1':
               'p': (-PUNTER_DEPTH, 0.0), 'g1': (-0.7, -17.0), 'g2': (-0.7, 17.0)}
 RETURN_SPOTS = {'f1': (1.0, -5.0), 'f2': (1.0, -3.0), 'f3': (1.0, -1.0), 'f4': (1.0, 1.0), 'f5': (1.0, 3.0),
                 'f6': (1.0, 5.0), 'f7': (4.5, -2.5), 'f8': (4.5, 2.5), 'v1': (1.5, -18.5), 'v2': (1.5, 18.5)}
-# ⚠️ A BLOCK CALL OVERLOADS ONE SIDE. Eight rushers spread across eight protectors give every protector his own man and
-# nobody comes free: the all-out call blocked HALF as often as two men off the edge. A real block scheme puts more men
-# on one side than the protection has there, so somebody is left over. The two off the ball and the far-side end slide
-# over to the overload side.
-BLOCK_OVERLOAD = {'f7': (1.0, 7.0), 'f8': (2.5, 3.5), 'f6': (1.0, 9.0)}
+# ⚠️ A BLOCK CALL PUTS ALL EIGHT ON THE LINE, TIGHT, SHADED TO ONE SIDE -- MEASURED (NFL BDB 2022,
+# `tools/nfl_reference/bdb_punt_rush_align.py`, 2018, 265 rushes of six or more): at the snap the rushers are 0.6 deep
+# and, from the shaded side's edge in, a median 4.7, 3.2, 2.0, 1.2, -0.1, -1.7, -2.4 and -3.2 yards from the ball. The
+# widest man stands where a five-man rush's does (4.7). A designed overload once stood two men 7 and 9 yards wide and the
+# eight-man call blocked fewer punts than five (2.2% against 4.8%): a man that wide has the longest way in, and the
+# shield took the edges because they were all that was left. Spaced here to a body's width (the medians of each rank
+# sit closer than two men can stand).
+BLOCK_ALIGN = {'f6': (1.0, 4.7), 'f5': (1.0, 3.5), 'f8': (1.0, 2.3), 'f4': (1.0, 1.2), 'f7': (1.0, 0.0),
+               'f3': (1.0, -1.1), 'f2': (1.0, -2.2), 'f1': (1.0, -3.3)}
 NAMED = ('qb', 'rb', 'wr1', 'wr2', 'te')
 
 
@@ -738,7 +760,7 @@ def alignPunt(field, kicking, receiving, kickingFrame=False):
     spots = dict(RETURN_SPOTS)
     if receiving.get('call') == 'block':
         side = receiving.get('overload', 1.0)
-        for slot, (dx, dy) in BLOCK_OVERLOAD.items():
+        for slot, (dx, dy) in BLOCK_ALIGN.items():
             spots[slot] = (dx, dy * side)
     for slot, (dx, dy) in spots.items():
         who = rplace.get(slot)
@@ -1236,23 +1258,8 @@ def resolvePunt(kicking, receiving, rng, los=30.0, hashY=0.0, recorder=None, obs
     field.ball = FS.BallInAir(frm='ls', to='p', at=(p.x, p.y), seconds=SNAP_SECONDS, z=1.1,
                               origin=(ls.x, ls.y), z0=0.4, total=SNAP_SECONDS)
     start = field.clock
-    released = [False]
-
-    def _release():
-        """The line lets go of whoever it has and goes: into coverage, working off a jam like a gunner."""
-        if released[0] or field.clock - start < LINE_RELEASE_SECONDS - 1e-9:
-            return
-        released[0] = True
-        for slot in LINE:
-            a = field.get(slot)
-            other = field.get(a.engagedWith) if a.engagedWith else None
-            if other is not None and isinstance(other.objective, RushKick):
-                other.engagedWith = None
-                a.engagedWith, a.engagedSeconds = None, 0.0
-            a.objective = CoverKick(a.y)
     while field.ball is not None and field.ball.seconds > 1e-9:
         field.step(min(FS.STEP_SECONDS, field.ball.seconds))
-        _release()
     field.ball = None
     field.giveBall('p')
     operation = CATCH_TO_KICK_SECONDS
@@ -1260,16 +1267,13 @@ def resolvePunt(kicking, receiving, rng, los=30.0, hashY=0.0, recorder=None, obs
         operation += PUNT_BAD_SNAP_SECONDS[0] + (PUNT_BAD_SNAP_SECONDS[1] - PUNT_BAD_SNAP_SECONDS[0]) * rng.random()
         out['badSnap'] = True
         field.moveLog.append(('ls', None, 'bad snap'))
-    # he hurries a rush he can see coming
-    near = min((_m.hypot(r.x - p.x, r.y - p.y) for r in field.side(FS.OFFENSE)
-                if isinstance(r.objective, RushKick)), default=99.0)
-    hurry = max(0.0, min(1.0, (PUNT_HURRY_YARDS + PUNTER_DEPTH - 6.0 - near) / PUNT_HURRY_YARDS)) \
-        * _share(getattr(p, 'poise', 80.0))
+    # he hurries for the rush he can see coming at him as he catches it
+    coming = sum(1 for r in field.side(FS.OFFENSE) if isinstance(r.objective, RushKick))
+    hurry = min(1.0, coming / PUNT_HURRY_RUSHERS)
     operation -= PUNT_HURRY_SECONDS * hurry
     kickAt = field.clock + operation
     while field.clock < kickAt - 1e-9:
         field.step(min(FS.STEP_SECONDS, kickAt - field.clock))
-        _release()
     # the kick
     kind, aimX, aimY = choosePunt(field, p, field.get('pr'), rng)
     ball, kick = kickPunt(field, p, kind, aimX, aimY, rng, speedShare=1.0 - (1.0 - PUNT_HURRY_SPEED) * hurry)

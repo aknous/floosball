@@ -170,6 +170,46 @@ class TheRush(unittest.TestCase):
         self.assertIsNotNone(job.target(pw, pic, None))
         self.assertEqual(job.committed, 'f3')
 
+    def testABeatenProtectorChasesHisMan(self):
+        # the wing had f1; f1 beat him and is now past his depth, between him and the punter -- still his man
+        f, p = self._field()
+        pw = f.addActor('pw1', FS.DEFENSE, 59.0, 2.5)
+        job = PU.Shield(pw.pos)
+        job.committed = 'f1'
+        r = f.addActor('f1', FS.OFFENSE, 61.0, 2.0)
+        r.objective = PU.RushKick()
+        t = job.target(pw, f, None)
+        self.assertEqual(job.committed, 'f1', 'the wing dropped the man who beat him')
+        self.assertGreater(t[0], r.x, 'he should be getting back in front of him, toward the punter')
+
+    def testAManPastHisBlockerIsAnybodys(self):
+        # the wing still names f1, but f1 has run past him; the personal protector picks him up
+        f, p = self._field()
+        pw = f.addActor('pw1', FS.DEFENSE, 59.0, 2.5)
+        pw.objective = PU.Shield(pw.pos)
+        pw.objective.committed = 'f1'
+        pp = f.addActor('pp', FS.DEFENSE, 61.0, 0.0)
+        job = PU.Shield(pp.pos)
+        pp.objective = job
+        r = f.addActor('f1', FS.OFFENSE, 60.5, 1.8)
+        r.objective = PU.RushKick()
+        job.target(pp, f, None)
+        self.assertEqual(job.committed, 'f1')
+
+    def testABiggerRushHurriesThePunter(self):
+        ops = {}
+        for call in ('safe', 'block'):
+            v = []
+            for seed in range(30):
+                rng = random.Random(500 + seed)
+                k, r, los, hy = PU.harnessPunt(rng)
+                r['call'] = call
+                o = PU.resolvePunt(k, r, rng, los=los, hashY=hy, fake=None)
+                if not o.get('badSnap') and o.get('operation') is not None:
+                    v.append(o['operation'])
+            ops[call] = sorted(v)[len(v) // 2]
+        self.assertLess(ops['block'], ops['safe'] - 0.04, ops)
+
     def testTheCallMixIsTheNflMix(self):
         calls = [PU.returnCall(random.Random(i)) for i in range(4000)]
         self.assertAlmostEqual(calls.count('safe') / 4000.0, 0.50, delta=0.03)
