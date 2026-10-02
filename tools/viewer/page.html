@@ -63,12 +63,28 @@ button { cursor: pointer; }
 .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 
 /* ── play list ─────────────────────────────────────────── */
-.list { grid-area: list; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.list { grid-area: list; display: flex; flex-direction: column; gap: 10px; min-width: 0;
+        position: sticky; top: calc(16px + env(safe-area-inset-top, 0px)); height: calc(100vh - 32px); align-self: start; }
+@media (max-width: 780px) { .list { position: static; height: auto; } }
+.kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; }
+.kind {
+  border: 1px solid var(--rule); background: transparent; border-radius: 3px; padding: 5px 4px 4px;
+  display: flex; flex-direction: column; align-items: center; gap: 1px; color: var(--muted);
+  font: 600 12px/1.1 var(--display); letter-spacing: 0.05em; text-transform: uppercase;
+}
+.kind b { font: 400 11px var(--mono); color: var(--faint); }
+.kind:hover { color: var(--text); }
+.kind[aria-selected="true"] { background: var(--panel-2); color: var(--text); border-color: var(--offense); }
+.kind[aria-selected="true"] b { color: var(--muted); }
+.filters { display: flex; flex-direction: column; gap: 6px; }
+.filters .chips:empty { display: none; }
+.skillPick { display: flex; align-items: center; gap: 8px; }
+.skillPick select { flex: 1; min-width: 0; background: var(--panel-2); border: 1px solid var(--rule); border-radius: 3px;
+  padding: 4px 6px; color: var(--text); font-size: 13px; }
+.listHead { display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid var(--rule); padding-top: 8px; }
 .brand { display: flex; align-items: baseline; gap: 8px; }
 .brand h1 { margin: 0; font: 700 26px/1 var(--display); letter-spacing: 0.02em; text-transform: uppercase; }
 .brand span { color: var(--faint); font-size: 12px; }
-.group { display: flex; flex-direction: column; gap: 6px; }
-.group-head { display: flex; justify-content: space-between; align-items: baseline; }
 .chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .chip {
   border: 1px solid var(--rule); background: transparent; border-radius: 3px;
@@ -78,8 +94,8 @@ button { cursor: pointer; }
 .chip b { font: 400 11px var(--mono); color: var(--faint); }
 .chip[aria-pressed="true"] { background: var(--panel-2); color: var(--text); border-color: #3a4c41; }
 .chip[aria-pressed="true"] b { color: var(--muted); }
-.plays { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; max-height: calc(100vh - 260px); padding-right: 2px; }
-@media (max-width: 780px) { .plays { max-height: 320px; } }
+.plays { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; flex: 1; min-height: 0; padding-right: 2px; }
+@media (max-width: 780px) { .plays { flex: none; max-height: 360px; } }
 .play {
   display: grid; grid-template-columns: 6px 1fr auto; gap: 8px; align-items: center;
   text-align: left; background: transparent; border: 0; border-radius: 3px; padding: 6px 8px 6px 0;
@@ -158,12 +174,12 @@ input[type=range] { width: 100%; accent-color: var(--offense); margin: 0; }
 <div class="app">
   <aside class="list" aria-label="Plays">
     <div class="brand"><h1>Film Room</h1><span id="poolnote"></span></div>
-    <div class="group" id="runGroup"></div>
-    <div class="group" id="passGroup"></div>
-    <div class="group" id="puntGroup"></div>
-    <div class="group" id="fgGroup"></div>
-    <div class="group" id="koGroup"></div>
-    <div class="group" id="skillGroup"></div>
+    <div class="kinds" id="kinds" role="tablist" aria-label="Kind of play"></div>
+    <div class="filters">
+      <div class="chips" id="bandChips" aria-label="Outcomes"></div>
+      <label class="skillPick"><span class="label">Skill</span><select id="skill"></select></label>
+    </div>
+    <div class="listHead"><span class="label" id="listCount"></span><span class="label">seed</span></div>
     <div class="plays" id="plays" role="list"></div>
   </aside>
 
@@ -353,7 +369,7 @@ for (const c of DOC.counts) countOf[c.kind + '|' + c.band] = c.n;
 // ── state ─────────────────────────────────────────────────────────────────
 const S = { play: null, t: 0, playing: false, speed: 1, cam: 'follow', selected: null,
             show: Object.fromEntries(OVERLAYS.map(o => [o[0], o[3]])),
-            skill: null,
+            skill: null, kind: 'all',
             bands: new Set([...BANDS.run.map(b => 'run|' + b), ...BANDS.pass.map(b => 'pass|' + b),
                             ...BANDS.punt.map(b => 'punt|' + b), ...BANDS.fg.map(b => 'fg|' + b),
                             ...BANDS.ko.map(b => 'ko|' + b)]),
@@ -361,19 +377,37 @@ const S = { play: null, t: 0, playing: false, speed: 1, cam: 'follow', selected:
 const $ = id => document.getElementById(id);
 
 // ── play list ─────────────────────────────────────────────────────────────
-$('poolnote').textContent = `${PLAYS.length} plays from ${DOC.pool} runs + ${DOC.pool} passes`;
-function chipsFor(kind, el, title) {
-  el.innerHTML = `<div class="group-head"><span class="label">${title}</span><span class="label">share of ${DOC.pool}</span></div><div class="chips"></div>`;
-  const box = el.querySelector('.chips');
-  for (const band of BANDS[kind]) {
-    const n = countOf[kind + '|' + band] || 0;
-    if (!PLAYS.some(p => p.kind === kind && p.band === band)) continue;
+$('poolnote').textContent = `${PLAYS.length} plays`;
+const KINDS = [['all', 'All'], ['run', 'Runs'], ['pass', 'Passes'], ['punt', 'Punts'], ['fg', 'Field goals'], ['ko', 'Kickoffs']];
+const inKind = p => S.kind === 'all' || p.kind === S.kind;
+function renderKinds() {
+  const box = $('kinds');
+  box.innerHTML = '';
+  for (const [kind, name] of KINDS) {
+    const n = kind === 'all' ? PLAYS.length : PLAYS.filter(p => p.kind === kind).length;
+    if (!n) continue;
     const b = document.createElement('button');
-    b.className = 'chip'; b.id = `chip-${kind}-${band.replace(/\W+/g, '')}`;
-    b.setAttribute('aria-pressed', 'true');
-    b.innerHTML = `${band}<b>${Math.round(100 * n / DOC.pool)}%</b>`;
+    b.className = 'kind'; b.setAttribute('role', 'tab'); b.id = 'kind-' + kind;
+    b.setAttribute('aria-selected', String(S.kind === kind));
+    b.innerHTML = `${name}<b>${n}</b>`;
+    b.onclick = () => { S.kind = kind; renderKinds(); renderBands(); renderSkills(); renderList(); };
+    box.appendChild(b);
+  }
+}
+// outcome chips for the kind showing: how often each came up in that kind's sample
+function renderBands() {
+  const box = $('bandChips');
+  box.innerHTML = '';
+  if (S.kind === 'all') return;
+  const total = BANDS[S.kind].reduce((t, band) => t + (countOf[S.kind + '|' + band] || 0), 0) || 1;
+  for (const band of BANDS[S.kind]) {
+    if (!PLAYS.some(p => p.kind === S.kind && p.band === band)) continue;
+    const key = S.kind + '|' + band;
+    const b = document.createElement('button');
+    b.className = 'chip'; b.id = `chip-${S.kind}-${band.replace(/\W+/g, '')}`;
+    b.setAttribute('aria-pressed', String(S.bands.has(key)));
+    b.innerHTML = `${band}<b>${Math.round(100 * (countOf[key] || 0) / total)}%</b>`;
     b.onclick = () => {
-      const key = kind + '|' + band;
       S.bands.has(key) ? S.bands.delete(key) : S.bands.add(key);
       b.setAttribute('aria-pressed', S.bands.has(key));
       renderList();
@@ -381,27 +415,27 @@ function chipsFor(kind, el, title) {
     box.appendChild(b);
   }
 }
-chipsFor('run', $('runGroup'), 'Runs');
-chipsFor('pass', $('passGroup'), 'Passes');
-if (PLAYS.some(p => p.kind === 'punt')) chipsFor('punt', $('puntGroup'), 'Punts');
-if (PLAYS.some(p => p.kind === 'fg')) chipsFor('fg', $('fgGroup'), 'Field goals');
-if (PLAYS.some(p => p.kind === 'ko')) chipsFor('ko', $('koGroup'), 'Kickoffs');
-// what a player did on the play, whatever its outcome: one at a time, click again to clear
-function skillChips() {
-  const el = $('skillGroup');
-  el.innerHTML = `<div class="group-head"><span class="label">Skills</span><span class="label">plays here</span></div><div class="chips"></div>`;
-  const box = el.querySelector('.chips');
+// what a player did on the play, whatever its outcome
+function renderSkills() {
+  const sel = $('skill');
+  sel.innerHTML = '';
+  const any = document.createElement('option');
+  any.value = ''; any.textContent = 'Any';
+  sel.appendChild(any);
   for (const [kind, name] of Object.entries(SKILL)) {
-    const n = PLAYS.filter(p => p.skills.has(kind)).length;
+    const n = PLAYS.filter(p => inKind(p) && p.skills.has(kind)).length;
     if (!n) continue;
-    const b = document.createElement('button');
-    b.className = 'chip'; b.setAttribute('aria-pressed', String(S.skill === kind));
-    b.innerHTML = `${name}<b>${n}</b>`;
-    b.onclick = () => { S.skill = S.skill === kind ? null : kind; skillChips(); renderList(); };
-    box.appendChild(b);
+    const o = document.createElement('option');
+    o.value = kind; o.textContent = `${name} (${n})`;
+    sel.appendChild(o);
   }
+  if (S.skill && ![...sel.options].some(o => o.value === S.skill)) S.skill = null;
+  sel.value = S.skill || '';
 }
-skillChips();
+$('skill').onchange = e => { S.skill = e.target.value || null; renderList(); };
+renderKinds();
+renderBands();
+renderSkills();
 
 function puntLine(r) {
   const how = r.outcome === 'return' || (r.outcome || '').startsWith('return')
@@ -436,9 +470,11 @@ function playLine(p) {
 function renderList() {
   const box = $('plays');
   box.innerHTML = '';
+  let shown = 0;
   for (const kind of ['run', 'pass', 'punt', 'fg', 'ko']) for (const band of BANDS[kind]) for (const p of PLAYS) {
-    if (p.kind !== kind || p.band !== band || !S.bands.has(kind + '|' + band)) continue;
+    if (p.kind !== kind || p.band !== band || !S.bands.has(kind + '|' + band) || !inKind(p)) continue;
     if (S.skill && !p.skills.has(S.skill)) continue;
+    shown++;
     const [a, b] = playLine(p);
     const el = document.createElement('button');
     el.className = 'play'; el.setAttribute('role', 'listitem');
@@ -447,8 +483,9 @@ function renderList() {
     el.onclick = () => load(p);
     box.appendChild(el);
   }
+  $('listCount').textContent = shown === 1 ? '1 play' : `${shown} plays`;
 }
-function visiblePlays() { return PLAYS.filter(p => S.bands.has(p.kind + '|' + p.band) && (!S.skill || p.skills.has(S.skill))); }
+function visiblePlays() { return PLAYS.filter(p => inKind(p) && S.bands.has(p.kind + '|' + p.band) && (!S.skill || p.skills.has(S.skill))); }
 
 // ── overlays ──────────────────────────────────────────────────────────────
 for (const [key, name, color] of OVERLAYS) {
