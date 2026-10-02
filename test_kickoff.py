@@ -81,6 +81,52 @@ class TheReturn(unittest.TestCase):
         self.assertNotIn('k', men)                               # the kicker trails: the returner's to beat
 
 
+class TheOtherKicks(unittest.TestCase):
+    def testTheChoiceIsTheMoments(self):
+        class Never:
+            def random(self):
+                return 0.999                      # past every share: kicked deep
+        class Always:
+            def random(self):
+                return 0.0                        # the first kick on the moment's list
+        self.assertEqual(K.kickoffChoice(1, 600, 0, Never()), 'deep')
+        self.assertEqual(K.kickoffChoice(2, 60, 7, Always()), 'squib')         # the half ending
+        self.assertEqual(K.kickoffChoice(4, 200, -3, Always()), 'pooch')       # behind late
+
+    def testAPoochComesDownShortOfTheReturnerAndIsCaught(self):
+        caught = 0
+        for seed in range(20):
+            rng = random.Random(seed)
+            kk, rr = K.harnessKickoff(rng)
+            o = K.resolveKickoff(kk, rr, rng, kind='pooch')
+            self.assertEqual(o['style'], 'pooch')
+            if o.get('caughtAt') is not None:
+                caught += 1
+                self.assertLess(65.0 - o['caughtAt'], K.RETURN_DEEP)           # in front of where he lined up
+        self.assertGreater(caught, 15)
+
+    def testASquibIsLiveAndBouncing(self):
+        for seed in range(15):
+            rng = random.Random(seed)
+            kk, rr = K.harnessKickoff(rng)
+            o = K.resolveKickoff(kk, rr, rng, kind='squib')
+            self.assertEqual(o['style'], 'squib')
+            self.assertIn(o['possession'], ('receiving', 'kicking'))
+
+    def testTheFreeKickAfterASafetyIsFromTheTwenty(self):
+        styles, free, normal = set(), [], []
+        for seed in range(30):
+            rng = random.Random(seed)
+            kk, rr = K.harnessKickoff(rng)
+            o = K.resolveKickoff(kk, rr, rng, safety=True)
+            styles.add(o['style'])
+            self.assertTrue(o['safety'])
+            free.append(o['startYardLine'] if o['possession'] == 'receiving' else 100 - o['startYardLine'])
+            normal.append(_kick(seed)['startYardLine'])
+        self.assertEqual(styles, {'punt', 'deep'})                              # from the hand, or off the tee
+        self.assertGreater(sum(free) / len(free), sum(normal) / len(normal) + 3.0)   # fifteen yards further back
+
+
 class TheOnsideKick(unittest.TestCase):
     def testTheKickingTeamCannotTouchItBeforeTenYards(self):
         field = FS.FieldState(lineOfScrimmage=65.0)

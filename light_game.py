@@ -428,39 +428,52 @@ def _installKicks():
 
     original = FG.Game._shouldOnsideKick
 
-    def shouldOnsideKick(self):
-        """The kickoff, on the field. The receiving team already has the ball at its own 20 (`turnover`); this puts it
-        where the kickoff left it, with whoever has it, and returns False so the game's own onside roll is not made."""
-        onside = original(self)
+    def kickoffOnField(self, kickingTeam, receivingTeam, onside=False, safety=False, again=0):
+        """One kickoff on the field, and where it leaves the ball. A return for a score is followed by its try and
+        then, as in the game, by the scorer kicking off: the field again (`again` guards the loop)."""
         rng = _kickRng(self)
-        kickingTeam, receivingTeam = self.defensiveTeam, self.offensiveTeam
         kicking, receiving = _kickTeams(rng)
         kw = _windFor(self, kickingTeam, rng)
         kicking['wind'] = (-kw[0], -kw[1])           # the kickoff is played in the return team's frame
-        o = KOK.resolveKickoff(kicking, receiving, rng, onside=onside)
+        score = lambda t: self.homeScore if t is self.homeTeam else self.awayScore
+        kind = 'onside' if onside else KOK.kickoffChoice(self.currentQuarter, self.gameClockSeconds,
+                                                          score(kickingTeam) - score(receivingTeam), rng)
+        o = KOK.resolveKickoff(kicking, receiving, rng, kind=kind, safety=safety)
         self._physicalKickoff = o
-        _logKick(self, 'onside' if onside else 'ko', o)
+        _logKick(self, 'safety' if safety else 'ko' if kind == 'deep' else kind, o)
         secs = int(round(o.get('seconds') or 0.0))
         if secs:
             self.consumeGameTime(min(secs, self.gameClockSeconds))
         length = self.gameRules.fieldLength
         if o.get('touchdown'):
-            # a return for a score: the points and the try, then the ball to the other side at its 25
-            # ⚠️ (a second kickoff is not played: rare, 0.3% of NFL returns)
+            # a return for a score: the points and the try, then the scorer kicks off
             scorer = kickingTeam if o.get('possessionLost') else receivingTeam
             other = receivingTeam if scorer is kickingTeam else kickingTeam
             self._addScore(scorer, self.gameRules.touchdownPoints)
             self._attemptConversion(scorer, other, trackPtsAllowed=False)
             self.offensiveTeam, self.defensiveTeam = other, scorer
+            if again < 3 and self.gameClockSeconds > 0:
+                return kickoffOnField(self, scorer, other, onside=original(self), again=again + 1)
             self.yardsToEndzone = length - int(KOK.KICKOFF_TOUCHBACK)
-        elif o.get('possession') == 'kicking':
-            self.offensiveTeam, self.defensiveTeam = kickingTeam, receivingTeam
-            self.yardsToEndzone = max(1, length - int(round(o['startYardLine'])))
         else:
+            if o.get('possession') == 'kicking':
+                self.offensiveTeam, self.defensiveTeam = kickingTeam, receivingTeam
+            else:
+                self.offensiveTeam, self.defensiveTeam = receivingTeam, kickingTeam
             self.yardsToEndzone = max(1, length - int(round(o['startYardLine'])))
         self.yardsToSafety = length - self.yardsToEndzone
         self.down = 1
         self.yardsToFirstDown = self._freshSeriesDistance()
+
+    def shouldOnsideKick(self):
+        """The kickoff, on the field. The receiving team already has the ball at its own 20 (`turnover`); this puts it
+        where the kickoff left it, with whoever has it, and returns False so the game's own onside roll is not made.
+        ⚠️ AFTER A SAFETY IT IS A FREE KICK FROM THE KICKING TEAM'S 20 (`KOK.SAFETY_KICK_FROM`), punted or off the tee,
+        and never onside here: the game sends a safety to the same kickoff branch as any score, and the play still on
+        the game is the safety."""
+        safety = bool(getattr(getattr(self, 'play', None), 'isSafety', False))
+        onside = False if safety else original(self)
+        kickoffOnField(self, self.defensiveTeam, self.offensiveTeam, onside=onside, safety=safety)
         return False
     FG.Game._shouldOnsideKick = shouldOnsideKick
 
@@ -593,6 +606,7 @@ def report(rows, games):
           f"{pct(sum(bool(r['oob']) for r in cor), len(cor)):.0f}% of {len(cor)}")
     kicks = lambda k: [r for r in rows if r['kind'] == 'kick:' + k]
     fgs, xps, punts, kos, ons = kicks('fg'), kicks('xp'), kicks('punt'), kicks('ko'), kicks('onside')
+    others = {k: kicks(k) for k in ('pooch', 'squib', 'safety')}
     if fgs or xps or punts or kos:
         print("  KICKS (physical)")
     if fgs:
@@ -613,6 +627,11 @@ def report(rows, games):
         print(f"  kickoffs {len(kos)}: touchback {tb:.0f}%, returns {len(rr)} (p50 "
               f"{sorted(rr)[len(rr) // 2] if rr else 0:.1f} yds, TD {sum(r['td'] for r in kos)}), drive starts at the "
               f"{st.mean(st_) if st_ else 0:.1f}   NFL touchback 61%, return p50 21, start ~25")
+    for k, rs in others.items():
+        if rs:
+            st_ = [r['start'] for r in rs if r.get('possession') == 'receiving' and r.get('start') is not None]
+            print(f"  {k} kicks {len(rs)}: receiving team starts at the {st.mean(st_) if st_ else 0:.1f}, kicking team "
+                  f"keeps {sum(r.get('possession') == 'kicking' for r in rs)}, return TD {sum(r['td'] for r in rs)}")
     if ons:
         print(f"  onside kicks {len(ons)}: kicking team recovers "
               f"{pct(sum(r.get('possession') == 'kicking' for r in ons), len(ons)):.0f}%   NFL 8-14%")

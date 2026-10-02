@@ -134,14 +134,21 @@ def xpPlay(seed):
                  'punterSkills': sorted(kicking.get('skills') or ())}
 
 
-def koPlay(seed, onside=False):
-    """A kickoff between two real-roster teams (`kickoff.harnessKickoff`); `onside` kicks it short (`--also onside:5`)."""
+KO_KINDS = ('ko', 'onside', 'pooch', 'squib', 'safety')
+
+
+def koPlay(seed, onside=False, kind='ko'):
+    """A kickoff between two real-roster teams (`kickoff.harnessKickoff`); `onside` kicks it short (`--also onside:5`),
+    and `pooch:`, `squib:` and `safety:` (the free kick after a safety) the other kicks."""
     import kickoff as KO
     rng = random.Random(seed)
     kicking, receiving = KO.harnessKickoff(rng)
-    out = KO.resolveKickoff(kicking, receiving, rng, onside=onside)
+    safety = kind == 'safety'
+    out = KO.resolveKickoff(kicking, receiving, rng, onside=onside,
+                            kind=kind if kind in ('pooch', 'squib') else None, safety=safety)
     return out, {'puntType': 'onside kick' if onside else 'kickoff',
-                 'situation': {'down': 0, 'ytg': None, 'toEndzone': 100.0 - KO.KICKOFF_FROM},
+                 'situation': {'down': 0, 'ytg': None,
+                               'toEndzone': 100.0 - (KO.SAFETY_KICK_FROM if safety else KO.KICKOFF_FROM)},
                  'punterSkills': sorted(kicking.get('skills') or ())}
 
 
@@ -494,8 +501,8 @@ def _play(kind, seed):
         return fgPlay(seed)
     if kind == 'xp':
         return xpPlay(seed)
-    if kind in ('ko', 'onside'):
-        return koPlay(seed, onside=kind == 'onside')
+    if kind in KO_KINDS:
+        return koPlay(seed, onside=kind == 'onside', kind=kind)
     if kind.startswith('fake@'):
         return puntPlay(seed, fake=kind.split('@', 1)[1])
     return passPlay(seed, kind.split('@', 1)[1] if '@' in kind else None)
@@ -616,7 +623,7 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
             r, _x = _play(kind, seed)
             picked.append((kind, ('fumble' if r.get('fumble') else runBand(r['yards'])) if kind == 'run'
                            else puntBand(r) if (kind == 'punt' or kind.startswith('fake@'))
-                           else fgBand(r) if kind in ('fg', 'xp') else koBand(r) if kind in ('ko', 'onside')
+                           else fgBand(r) if kind in ('fg', 'xp') else koBand(r) if kind in KO_KINDS
                            else passBand(r), seed))
     plays = []
     for kind, band, seed in picked:
@@ -627,7 +634,7 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
                     if k in result}
             assert same == result, (kind, seed, 'replay diverged')
         plays.append(tape.payload({'kind': kind if kind in ('run', 'punt', 'fg', 'ko') else 'fg' if kind == 'xp'
-                                   else 'ko' if kind == 'onside'
+                                   else 'ko' if kind in KO_KINDS
                                    else 'punt' if kind.startswith('fake@')
                                    else 'pass', 'band': band,
                                    'seed': seed, 'result': result,

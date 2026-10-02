@@ -61,6 +61,31 @@ KICKOFF_DIRECTIONAL = 0.25       # the share aimed at the numbers rather than th
 KICKOFF_NUMBERS = 12.0           # ...this far off the middle where it comes down (NFL catch width p10/p90 -13 / +14)
 KICKOFF_TEE_Z = 0.3
 
+# ── the other kicks (`bdb_kick_types.py`, `bdb_kick_choice.py`, 2018-20) ─────────────────────────────────────────────
+# From the 35: deep 6,918; on a line ("flat") 319, a deep kick kept low (not built); pooch 224, high and short (fielded
+# 52 yards out, returned 13, touchback 3%); squib 134, along the ground (fielded 48 out on the bounce, returned 11).
+# After a safety the free kick is from the kicking team's own 20: punted from the hand 46 times in 72 (56 yards), off
+# the tee 26 (72).
+SAFETY_KICK_FROM = 20.0
+SAFETY_PUNT_SHARE = 46.0 / 72.0   # measured: how a free kick after a safety is kicked, from the hand or off the tee
+POOCH_ANGLE = 55.0                # degrees: hung up, so the coverage is under it when it comes down (designed)
+POOCH_AIM = 50.0                  # yards from the tee he means it to come down: past the up-backs, in front of the
+#                                   returner (designed; the NFL's are fielded a median 52 out)
+# He squibs it to the up-backs (`RETURN_UPBACKS`, about 46 yards out): paced so the middle of his squibs, untouched,
+# is still rolling when it reaches them -- 22 yd/s comes to rest a median 42 yards from the tee, 23 about 46.
+SQUIB_SPEED = 23.0                # yd/s off the tee, kept low so it skips and bounces
+SQUIB_ANGLE = 10.0                # degrees
+SQUIB_FIELDERS = 2                # the up-backs and returner nearest it go and get it ...
+SQUIB_TURN = 15.0                 # degrees a squib's bounce can turn it (designed; an onside kick's 40)
+SQUIB_TUMBLE_TURN = 10.0          # ...and a skip off the turf (the onside kick's 30)
+SQUIB_DROP = 12.0                 # ...and the front line turns and drops this far to block in front of them (designed)
+# ⚠️ THE CHOICE IS THE MOMENT'S (measured shares by situation, `bdb_kick_choice.py`): the squib is the end of a half --
+# take the return away when one return is all the half has left; the pooch is a team behind late -- keep it out of the
+# returner's hands and short of the touchback, for the field and a chance at a muff. Otherwise it is kicked deep.
+KICK_CHOICE = {'half ending': (('squib', 0.115), ('pooch', 0.03)),      # the last 2:00 of the second or fourth quarter
+               'behind late': (('pooch', 0.24), ('squib', 0.09)),       # the last 5:00 of the fourth, behind
+               'other': (('pooch', 0.02), ('squib', 0.005))}
+
 # ── who stands where (`bdb_kickoff_track.py`), as (yards in front of the tee toward the return team, width) ──────────
 COVER_DEPTH = -1.2               # the coverage line, behind the tee
 COVER_WIDTHS = (-21.5, -17.5, -12.7, -8.6, -4.5, 4.5, 8.6, 12.7, 17.5, 21.5)
@@ -154,6 +179,7 @@ class HopBall(FS.LooseBall):
     """An onside kick driven into the turf: a big first hop, then a tumbling ball that bounces where it likes. Caught in
     the air by whoever has hands up to it (`FS.looseBallStep`'s `airCatch`)."""
     airCatch = True
+    turn, tumbleTurn = HOP_TURN, HOP_TUMBLE_TURN     # how far a bounce can send it off line
 
     def advance(self, dt, rnd):
         self.age += dt
@@ -166,7 +192,7 @@ class HopBall(FS.LooseBall):
                 self.z = 0.0
                 up = -self.vz * (HOP_REST[0] + (HOP_REST[1] - HOP_REST[0]) * rnd.random())
                 self.vz = up if up > 0.8 else 0.0
-                self._turn(rnd, HOP_TURN, HOP_KEEP[0] + (HOP_KEEP[1] - HOP_KEEP[0]) * rnd.random())
+                self._turn(rnd, self.turn, HOP_KEEP[0] + (HOP_KEEP[1] - HOP_KEEP[0]) * rnd.random())
                 self._point(rnd)
             return
         sp = _m.hypot(self.vx, self.vy)
@@ -176,7 +202,7 @@ class HopBall(FS.LooseBall):
         if sp > HOP_TUMBLE_SPEED and rnd.random() < HOP_TUMBLE_RATE * dt:
             self.vz = HOP_TUMBLE_POP[0] + (HOP_TUMBLE_POP[1] - HOP_TUMBLE_POP[0]) * rnd.random()
             self.z = 0.001
-            self._turn(rnd, HOP_TUMBLE_TURN, 1.0)
+            self._turn(rnd, self.tumbleTurn, 1.0)
             self._point(rnd)
 
     def _point(self, rnd):
@@ -205,16 +231,44 @@ def kickoffSpeed(kicker) -> float:
 
 
 # ── the ball ────────────────────────────────────────────────────────────────────────────────────────────────────────
-def kickDeep(field, kicker, teeX, rng, wind=None):
-    """He kicks it deep: (KickedBall, details). In the return team's frame: the kick goes toward -x."""
+def kickoffChoice(quarter, secsLeft, lead, rng):
+    """How a team kicks off at this moment of the game: 'deep', 'pooch' or 'squib' (`KICK_CHOICE`)."""
+    if quarter == 4 and secsLeft <= 300 and lead < 0:
+        when = 'behind late'
+    elif quarter in (2, 4) and secsLeft <= 120:
+        when = 'half ending'
+    else:
+        when = 'other'
+    r = rng.random()
+    for kind, share in KICK_CHOICE[when]:
+        if r < share:
+            return kind
+        r -= share
+    return 'deep'
+
+
+def _speedForCarry(carry, angle):
+    """The speed off the tee that carries a kick `carry` yards at `angle` through still air (`FG.flight`'s drag)."""
+    lo, hi = 5.0, 60.0
+    for _ in range(30):
+        mid = 0.5 * (lo + hi)
+        last = FG.flight(0.0, 0.0, mid, angle, 0.0, until=8.0)[-1]
+        lo, hi = (mid, hi) if last[1] < carry else (lo, mid)
+    return 0.5 * (lo + hi)
+
+
+def kickDeep(field, kicker, teeX, rng, wind=None, angle=None, carry=None):
+    """He kicks it deep: (KickedBall, details). In the return team's frame: the kick goes toward -x. `angle` / `carry`:
+    a pooch, hung higher and meant to come down `carry` yards out (its speed the one that carries it there in still air)."""
     acc = _share(getattr(kicker, 'accuracy', 80.0))
-    speed = kickoffSpeed(kicker) + rng.gauss(0.0, FG._lerp(FG.FG_SPEED_ERR, acc))
-    angle = KICKOFF_ANGLE + rng.gauss(0.0, FG._lerp(FG.FG_ANGLE_ERR, acc))
+    meant = _speedForCarry(carry, angle) if carry is not None else kickoffSpeed(kicker)
+    speed = min(meant, kickoffSpeed(kicker)) + rng.gauss(0.0, FG._lerp(FG.FG_SPEED_ERR, acc))
+    angle = (KICKOFF_ANGLE if angle is None else angle) + rng.gauss(0.0, FG._lerp(FG.FG_ANGLE_ERR, acc))
     aimY = 0.0
-    if rng.random() < KICKOFF_DIRECTIONAL:
+    if carry is None and rng.random() < KICKOFF_DIRECTIONAL:
         aimY = KICKOFF_NUMBERS * (1.0 if rng.random() < 0.5 else -1.0)
     # aimed at where it comes down: straight at the middle, or angled toward the numbers over its carry
-    reach = 70.0
+    reach = 70.0 if carry is None else carry
     aim = _m.atan2(aimY, -reach)
     direction = aim + _m.radians(rng.gauss(0.0, FG._lerp(FG.FG_DIRECTION_ERR, acc)))
     if wind is None:
@@ -271,6 +325,37 @@ class KickReturner(PU.Returner):
         cx, cy, _cz = b.posAt(tc)
         far = _m.hypot(cx - a.x, cy - a.y) - FS.standingCatchReach(a)
         self.call = 'let' if far > a.topSpeed * max(0.0, left) + PU.PR_REACH_SLACK else 'catch'
+
+
+class SquibField(FS.Objective):
+    """The return team on a squib: the men it is coming to go and get it (`SQUIB_FIELDERS`, the quickest there); the
+    rest hold where they stand, squared up to the coverage, to block once somebody has it."""
+    def __init__(self, x, y):
+        self.home = (x, y)
+
+    def _fielding(self, a, field):
+        real = getattr(field, 'field', field)
+        b = getattr(real, 'looseBall', None)
+        if b is None:
+            return False
+        # the men behind the front line: a squib is kicked past the front, which turns to block for whoever fields it
+        ours = sorted((o for o in real.side(FS.OFFENSE) if not o.slot.startswith('f')),
+                      key=lambda o: _m.hypot(o.x - b.x, o.y - b.y) / max(1.0, o.topSpeed))
+        return any(o.slot == a.slot for o in ours[:SQUIB_FIELDERS])
+
+    def intent(self, a, field):
+        return 'field it' if self._fielding(a, field) else 'set up'
+
+    def target(self, a, field, at):
+        if self._fielding(a, field):
+            return FS.ChaseLooseBall().target(a, field, at)
+        return self.home
+
+    def facing(self, a, field, at):
+        return None if self._fielding(a, field) else (1.0, 0.0)
+
+    def look(self, a, field, at):
+        return FS.ChaseLooseBall().look(a, field, at) if self._fielding(a, field) else (1.0, 0.0)
 
 
 class SealBlock(PU.ViseBlock):
@@ -336,8 +421,9 @@ def assignReturnBlocks(field):
     yards. The punt's vise block (`punt.ViseBlock`) blocks a named man all the way down and anybody else after him."""
     # the front takes the men across from it, in order across the field; the up-backs, deep with the returner, take the
     # two widest -- the men who come down outside everybody and are last to arrive
-    front = sorted((a for a in field.side(FS.OFFENSE) if a.slot.startswith('f')), key=lambda a: a.y)
-    backs = sorted((a for a in field.side(FS.OFFENSE) if a.slot.startswith('u')), key=lambda a: a.y)
+    carrier = field.ballCarrier                      # on a squib, whoever fielded it: he carries, he does not block
+    front = sorted((a for a in field.side(FS.OFFENSE) if a.slot.startswith('f') and a.slot != carrier), key=lambda a: a.y)
+    backs = sorted((a for a in field.side(FS.OFFENSE) if a.slot.startswith('u') and a.slot != carrier), key=lambda a: a.y)
     cover = sorted((d for d in field.side(FS.DEFENSE) if d.slot != 'k'), key=lambda d: d.y)
     wide = [cover[0], cover[-1]] if len(cover) >= 2 else []
     inside = [d for d in cover if d not in wide]
@@ -426,8 +512,8 @@ PU_BODY = {'qb': 'qb', 'rb': 'rb', 'wr1': 'wr', 'wr2': 'wr', 'te': 'te', 'k': ''
 
 
 # ── the play ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-def _field(rng, hashY=0.0):
-    tee = FS.GOAL_LINE + FS.OWN_GOAL - KICKOFF_FROM
+def _field(rng, hashY=0.0, fromYard=KICKOFF_FROM):
+    tee = FS.GOAL_LINE + FS.OWN_GOAL - fromYard
     field = FS.FieldState(lineOfScrimmage=tee, rng=rng, hashY=-hashY)
     field.flipped = True
     field.kickPlay = True
@@ -446,20 +532,35 @@ def _result(field, out, x, possession):
     return out
 
 
-def resolveKickoff(kicking, receiving, rng, hashY=0.0, onside=False, recorder=None, observer=None):
-    """A kickoff from the kick to the whistle. `kicking`/`receiving` as `punt.alignPunt` takes them. Returns
-    {'outcome', 'possession' ('receiving' | 'kicking'), 'startYardLine' (from the possessing team's own goal),
-    'touchdown', 'returnYards', ...}."""
-    if onside:
+def resolveKickoff(kicking, receiving, rng, hashY=0.0, onside=False, recorder=None, observer=None, kind=None,
+                   safety=False):
+    """A kickoff from the kick to the whistle. `kicking`/`receiving` as `punt.alignPunt` takes them. `kind`: 'deep' (the
+    default), 'pooch', 'squib' or 'onside' (`kickoffChoice`); `safety`: the free kick after a safety, from the kicking
+    team's 20, punted from the hand or kicked off the tee. Returns {'outcome', 'possession' ('receiving' | 'kicking'),
+    'startYardLine' (from the possessing team's own goal), 'touchdown', 'returnYards', ...}."""
+    kind = kind or ('onside' if onside else 'deep')
+    if kind == 'onside':
         return resolveOnside(kicking, receiving, rng, hashY=hashY, recorder=recorder)
     import initiative as I
-    field, tee = _field(rng, hashY)
+    field, tee = _field(rng, hashY, SAFETY_KICK_FROM if safety else KICKOFF_FROM)
     roles = alignKickoff(field, kicking, receiving, tee)
     call, lane = returnCall(rng)
     field.returnLane = lane
-    out = {'outcome': None, 'kind': 'kickoff', 'roles': roles, 'returner': roles.get('pr'), 'returnCall': call}
+    out = {'outcome': None, 'kind': 'kickoff', 'style': kind, 'safety': safety, 'roles': roles,
+           'returner': roles.get('pr'), 'returnCall': call}
     k, pr = field.get('k'), field.get('pr')
-    ball, kick = kickDeep(field, k, tee, rng, wind=kicking.get('wind'))
+    if kind == 'squib':
+        return _squib(field, rng, k, tee, out, recorder)
+    if safety and rng.random() < SAFETY_PUNT_SHARE:
+        # from the hand, as a punt: no tee, no snap (`punt.kickPunt`, his longest punt)
+        ball, kick = PU.kickPunt(field, k, 'distance', None, 0.0, rng)
+        kick = {'speed': round(kick['speed'], 2), 'angle': round(kick['angle'], 2), 'hang': round(kick['hang'], 2),
+                'shank': kick['shank']}
+        out['style'] = 'punt'
+    elif kind == 'pooch':
+        ball, kick = kickDeep(field, k, tee, rng, wind=kicking.get('wind'), angle=POOCH_ANGLE, carry=POOCH_AIM)
+    else:
+        ball, kick = kickDeep(field, k, tee, rng, wind=kicking.get('wind'))
     out.update(kick)
     out['landingReal'] = round(field.realX(ball.at[0]), 1)
     field.moveLog.append(('k', None, 'kickoff'))
@@ -579,7 +680,7 @@ def mayRecover(field, a, tee, state):
     return False
 
 
-def _liveBall(field, rng, b, out, recorder, onside=False, tee=None):
+def _liveBall(field, rng, b, out, recorder, onside=False, tee=None, squib=False):
     """A kickoff on the ground that nobody has: live for both teams. The kicking team may recover it (but not advance it)
     once it has gone `ONSIDE_YARDS`, or once a receiver has touched it."""
     import initiative as I
@@ -591,12 +692,16 @@ def _liveBall(field, rng, b, out, recorder, onside=False, tee=None):
     tee = tee if tee is not None else field.los
     state = {'touched': False}
     field.mayRecover = lambda a: mayRecover(field, a, tee, state)
-    if onside:
-        field.clockFrom = field.clock
+    if onside or squib:
+        field.clockFrom = field.clock                 # kicked along the ground: live from the foot
     elif getattr(field, 'clockFrom', None) is None and b.at[0] > FS.OWN_GOAL:
         field.clockFrom = field.clock                 # it came down in the field of play: live, and the clock with it
     for a in field.actors.values():
-        a.objective, a.assignment = FS.ChaseLooseBall(), None
+        if squib and a.side == FS.OFFENSE:
+            a.objective = SquibField(a.x - (SQUIB_DROP if a.slot.startswith('f') else 0.0), a.y)
+        else:
+            a.objective = FS.ChaseLooseBall()
+        a.assignment = None
         a.engagedWith, a.engagedSeconds = None, 0.0
     t0, end = field.clock, None
     while end is None and field.clock - t0 < UNTOUCHED_SECONDS:
@@ -615,7 +720,7 @@ def _liveBall(field, rng, b, out, recorder, onside=False, tee=None):
         out['outcome'] = 'touchback'
         return _result(field, out, FS.OWN_GOAL + KICKOFF_TOUCHBACK, 'receiving')
     if kind_ == 'early':
-        out['outcome'] = 'onside, touched short of ten'
+        out['outcome'] = 'onside, touched short of ten' if onside else 'touched short of ten'
         return _result(field, out, lb.x, 'receiving')
     if kind_ == 'out':
         # untouched out of bounds: the receiving 40 (or where it went out, if that is better for them); touched, the spot
@@ -631,6 +736,10 @@ def _liveBall(field, rng, b, out, recorder, onside=False, tee=None):
         field.los = a.x - FS.RUN_THROUGH_YARDS
         field.giveBall(a.slot)
         field.assignCarryObjectives(a.slot, returning=True)
+        if not onside:
+            # a kick fielded on the ground is returned as any kickoff is: his lane, and a man for every blocker
+            a.objective.laneY = getattr(field, 'returnLane', 0.0)
+            assignReturnBlocks(field)
         carried = I.carryUntilDown(field, a.slot, rng, maxSeconds=RETURN_SECONDS, recorder=recorder,
                                    startX=a.x, startEvent='recovery')
         x = FS.GOAL_LINE + FS.OWN_GOAL - float(carried['spotReal']) if carried.get('spotReal') is not None else a.x
@@ -685,6 +794,38 @@ def resolveOnside(kicking, receiving, rng, hashY=0.0, recorder=None):
     field.moveLog.append(('k', None, 'onside kick'))
     field.giveBall(None)
     return _liveBall(field, rng, ball, out, recorder, onside=True, tee=tee)
+
+
+class SquibBall(HopBall):
+    """A squib: struck through its middle on a line, so it skips and skids more nearly true than an onside kick tumbling
+    end over end -- the same bounces, held closer to its line (`SQUIB_TURN`). At the onside kick's turns, a squib's 45
+    yards of bouncing walked a fifth of them out of bounds; the NFL's 134 squibs had none go out untouched."""
+    turn, tumbleTurn = SQUIB_TURN, SQUIB_TUMBLE_TURN
+
+
+def _squib(field, rng, k, tee, out, recorder):
+    """A squib: driven low off the tee so it skips and bounces into the return team (`HopBall`), live for both teams
+    once it has gone ten yards (`mayRecover`)."""
+    acc = _share(getattr(k, 'accuracy', 80.0))
+    sp = SQUIB_SPEED * (1.0 + rng.gauss(0.0, ONSIDE_PACE_ERR[0] + (ONSIDE_PACE_ERR[1] - ONSIDE_PACE_ERR[0]) * acc))
+    ang = _m.radians(max(2.0, SQUIB_ANGLE + rng.gauss(0.0, FG._lerp(FG.FG_ANGLE_ERR, acc))))
+    # ⚠️ THROUGH A GAP IN THE FRONT LINE: kicked straight down the middle, the middle front man had it in his hands
+    # 0.7 s after the kick, 15 yards out, half the time -- before he had turned to drop. He aims between two of them.
+    line = [a for a in field.side(FS.OFFENSE) if a.slot.startswith('f') and tee - a.x < 16.0]
+    front = sorted(a.y for a in line)
+    # the two gaps either side of the middle man: the outer two point it at the sideline, and a third of squibs aimed
+    # there bounced out of bounds
+    gaps = sorted(((front[i] + front[i + 1]) / 2.0 for i in range(len(front) - 1)), key=abs)[:2] or [0.0]
+    gap = gaps[int(rng.random() * len(gaps))]
+    depth = tee - max((a.x for a in line), default=tee - 14.5)
+    dirn = _m.atan2(gap, depth) + _m.radians(rng.gauss(0.0, FG._lerp(FG.FG_DIRECTION_ERR, acc)))
+    out['aimY'] = round(gap, 1)
+    h = sp * _m.cos(ang)
+    ball = SquibBall(tee, 0.0, KICKOFF_TEE_Z, -h * _m.cos(dirn), h * _m.sin(dirn), sp * _m.sin(ang))
+    out.update(speed=round(sp, 2), angle=round(_m.degrees(ang), 1))
+    field.moveLog.append(('k', None, 'kickoff'))
+    field.giveBall(None)
+    return _liveBall(field, rng, ball, out, recorder, tee=tee, squib=True)
 
 
 # ── harness ─────────────────────────────────────────────────────────────────────────────────────────────────────────

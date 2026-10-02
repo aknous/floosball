@@ -453,7 +453,10 @@ function fgLine(r) {
 function koLine(r) {
   if (r.kind === 'onside') return [`${r.style === 'pop' ? 'pop-up' : r.style || 'onside'} kick · ${f1(r.speed)} yd/s at ${f1(r.heading)}°${r.apex != null ? ` · hop ${f1(r.apex)} yd` : ''}`, `${r.outcome} · ${r.possession} ball at ${f1(r.startYardLine)}`];
   const how = (r.outcome || '').startsWith('return') ? `returned ${f1(r.returnYards)} yds` : r.outcome;
-  return [`kickoff · ${f1(r.hang)} s hang · ${r.returnCall || ''} return`, `${how} · ${r.possession} ball at their ${f1(r.startYardLine)}`];
+  const what = r.safety ? `free kick after a safety, ${r.style === 'punt' ? 'punted' : 'off the tee'}`
+             : r.style === 'pooch' ? 'pooch kickoff' : r.style === 'squib' ? 'squib kickoff' : 'kickoff';
+  const air = r.style === 'squib' ? `${f1(r.speed)} yd/s along the ground` : `${f1(r.hang)} s hang`;
+  return [`${what} · ${air} · ${r.returnCall || ''} return`, `${how} · ${r.possession} ball at their ${f1(r.startYardLine)}`];
 }
 function playLine(p) {
   const r = p.result;
