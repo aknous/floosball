@@ -8243,6 +8243,10 @@ RECOVER_REACH = 0.8              # a ball this close, near the ground, is one he
 RECOVER_HEIGHT = 0.45            # ...and this low: a man bending or diving gets his hands under his knees, not his chest
 RECOVER_TRY_SECONDS = 0.25       # a man who fumbles it gets another go after this long
 RECOVER_ROOM = 2.5               # no opponent this close: he scoops it and runs; otherwise he falls on it
+AIR_CATCH_LIMIT = 1.6            # nobody plays a ball in the air from further than this (`standingCatchReach` decides)
+AIR_CATCH_BASE = 0.35            # a ball off the turf caught clean in the air by hands of 40 ... (designed)
+AIR_CATCH_HANDS = 0.45           # ...plus this much more at hands 100
+AIR_CATCH_CROWD = 0.20           # ...less this with an opponent on him going for it too
 
 
 @dataclass
@@ -8454,25 +8458,45 @@ def looseBallStep(field, dt):
     # nearest man had it in a median 0.2 s and 0.8 yards against the NFL's 1.5 s and 2.6: a ball squirting out of a
     # pile is not in anybody's hands until it is down where hands can get under it, and nobody goes for a ball
     # before his reaction time has told him it is out.
-    if b.z > RECOVER_HEIGHT:
+    # ⚠️ A BALL THAT WAS KICKED UP CAN BE CAUGHT UP (`airCatch`, the onside hop): a fumble is played off the ground,
+    # but an onside kick driven into the turf comes up head-high, and the hands team catches it there or not at all
+    high = b.z > RECOVER_HEIGHT
+    if high and not getattr(b, 'airCatch', False):
         return None
     near = sorted((_m.hypot(a.x - b.x, a.y - b.y), a.slot) for a in field.actors.values() if a.downFor <= 0.0)
     # who may touch it: a kickoff's kicking team only once it has gone ten yards, or a receiver has (`kickoff`)
     allowed = getattr(field, 'mayRecover', None)
     for d, slot in near:
-        if d > RECOVER_REACH:
+        a = field.actors[slot]
+        if d > (AIR_CATCH_LIMIT if high else RECOVER_REACH):
             break
-        if b.age < field.actors[slot].reaction:
+        if high and (d > standingCatchReach(a) or b.z > reachCeiling(a)):
+            continue                                    # out of his reach, or over his hands
+        if b.age < a.reaction:
             continue
-        if allowed is not None and not allowed(field.actors[slot]):
+        if allowed is not None and not allowed(a):
             continue
         if field.clock - b.tried.get(slot, -99.0) < RECOVER_TRY_SECONDS:
             continue
         b.tried[slot] = field.clock
-        a = field.actors[slot]
         crowded = any(o.side != a.side and o.downFor <= 0.0 and _m.hypot(o.x - b.x, o.y - b.y) <= RECOVER_ROOM
                       for o in field.actors.values())
         hands = max(0.0, min(1.0, (float(a.hands) - 40.0) / 60.0))
+        if high:
+            # in the air: he catches it clean, or it comes off his hands and pops somewhere new. Caught in a crowd he
+            # secures it and goes down with it; with room, he has it on the run
+            if rnd.random() < AIR_CATCH_BASE + AIR_CATCH_HANDS * hands - (AIR_CATCH_CROWD if crowded else 0.0):
+                if crowded:
+                    a.downFor = max(a.downFor, GET_UP_SECONDS)
+                    a.setSpeed(0.0)
+                    b.x, b.y = a.x, a.y
+                    return ('fell', slot)
+                return ('scoop', slot)
+            kick = 1.0 + 2.5 * rnd.random()
+            ang = rnd.random() * 2.0 * _m.pi
+            b.vx, b.vy = b.vx * 0.5 + kick * _m.cos(ang), b.vy * 0.5 + kick * _m.sin(ang)
+            b.vz = max(b.vz, 1.0 + 2.0 * rnd.random())
+            continue
         if crowded:
             if rnd.random() < 0.45 + 0.35 * hands:      # down on it
                 a.downFor = max(a.downFor, GET_UP_SECONDS)

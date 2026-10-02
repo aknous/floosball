@@ -107,6 +107,82 @@ ONSIDE_HEADING = (58.0, 12.0)    # degrees off straight, toward the side it is k
 # usually has it before then) and misses that pace by his accuracy, as a field goal misses its line.
 ONSIDE_AIM_YARDS = ONSIDE_SPEED[0] ** 2 / (2.0 * FS.BALL_SKID_DECEL) * _m.cos(_m.radians(ONSIDE_HEADING[0]))
 ONSIDE_PACE_ERR = (0.18, 0.08)   # sd of his pace as a share of what he meant: at accuracy 60, and at 100 (designed)
+# ⚠️ THE HOP KICK (owner, 2026-10-02: *"can we try a straighter onside kick, one that doesnt have such a severe angle, but
+# make it have the weird bounces that onside kicks are known for?"*). An owner design, not a measurement: tracking is flat
+# and cannot see a hop at all, so the 58 degrees above describes the skidder it could see. Here the kicker tops the ball
+# into the turf a few degrees off straight; it comes up head-high, lands near the hands team's front line and then
+# tumbles -- a prolate ball rolling end over end, which kicks up off its points without warning. Its bounces are its
+# own (`HopBall`), not a fumble's: a fumble's bounce throws away most of the pace, which is the opposite of what a ball
+# kicked along the ground does. The skidder stays in `ONSIDE_KICKS`, at no weight, for comparison.
+# Two hops, half the time each: the POP-UP (hung for his men, below) and the BOUNCER (topped low and hard so it goes end
+# over end along the turf -- where the bounces live; a pop-up is mostly caught before it lands). The skidder weighs 0.
+ONSIDE_KICKS = (('pop', 0.5), ('bouncer', 0.5), ('skid', 0.0))
+ONSIDE_BOUNCER_SPEED = 9.5        # yd/s along the ground: past the ten by about 1.4 s, untouched (designed)
+ONSIDE_BOUNCER_APEX = (0.9, 0.2)  # yards: its first hop, about knee to waist high (designed)
+ONSIDE_HOP_HEADING = (22.0, 7.0)  # degrees off straight toward the kick side (designed)
+# ⚠️ HE HANGS IT FOR HIS OWN MEN, NOT AT A HEIGHT. A hop given a fixed 2.5 yards came down in 1.4 s with the nearest
+# kicker still 8 yards off, and the hands team caught 9 in 10 in the air uncontested: a pop-up is only an onside kick if
+# the kicking team gets there as it comes down. So he picks the hang his fastest man to the landing needs (his reaction
+# plus `FS.timeToCover`) -- a hop of a little over four yards from a standing start -- and misses it by his accuracy.
+ONSIDE_HOP_APEX = (1.5, 5.0)      # yards: the lowest and highest hop he will try to put up
+ONSIDE_HOP_CARRY = 12.0           # yards along its line to the first landing, past the ten when he hits it right (designed)
+HOP_REST = (0.25, 0.65)           # share of its fall speed a bounce gives back -- a point or a flank, nobody knows which
+HOP_TURN = 40.0                   # degrees a bounce can turn it
+HOP_KEEP = (0.55, 0.95)           # share of its ground speed a bounce keeps: it was kicked along, not dropped
+HOP_TUMBLE_SPEED = 3.0            # yd/s: rolling faster than this it is going end over end ...
+HOP_TUMBLE_RATE = 1.5             # ...and kicks up off a point this often a second
+HOP_TUMBLE_POP = (1.5, 3.5)       # yd/s up when it does (a hand to a knee high)
+HOP_TUMBLE_TURN = 30.0            # degrees it can go off line when it kicks up
+# ⚠️ AND NOW AND THEN IT LANDS ON A POINT. A ball tumbling end over end that comes down on its nose stands up and takes
+# its pace with it: ground speed turned into height, the hop that sails over a man set to field it at his knees. Without
+# it the bounces above die away -- the later hops ran a median 0.3 yards and never higher than half a yard.
+HOP_POINT_CHANCE = 0.3            # share of bounces (and tumbles) that come off a point (designed)
+HOP_POINT_LIFT = (0.25, 0.6)      # share of its ground speed turned upward when one does
+
+
+class HopBall(FS.LooseBall):
+    """An onside kick driven into the turf: a big first hop, then a tumbling ball that bounces where it likes. Caught in
+    the air by whoever has hands up to it (`FS.looseBallStep`'s `airCatch`)."""
+    airCatch = True
+
+    def advance(self, dt, rnd):
+        self.age += dt
+        self.x += self.vx * dt
+        self.y += self.vy * dt
+        if self.z > 0.0 or self.vz > 0.0:
+            self.z += self.vz * dt - 0.5 * FS.GRAVITY_YPSS * dt * dt
+            self.vz -= FS.GRAVITY_YPSS * dt
+            if self.z <= 0.0:
+                self.z = 0.0
+                up = -self.vz * (HOP_REST[0] + (HOP_REST[1] - HOP_REST[0]) * rnd.random())
+                self.vz = up if up > 0.8 else 0.0
+                self._turn(rnd, HOP_TURN, HOP_KEEP[0] + (HOP_KEEP[1] - HOP_KEEP[0]) * rnd.random())
+                self._point(rnd)
+            return
+        sp = _m.hypot(self.vx, self.vy)
+        if sp > 1e-9:
+            k = max(0.0, sp - FS.BALL_SKID_DECEL * dt) / sp
+            self.vx, self.vy = self.vx * k, self.vy * k
+        if sp > HOP_TUMBLE_SPEED and rnd.random() < HOP_TUMBLE_RATE * dt:
+            self.vz = HOP_TUMBLE_POP[0] + (HOP_TUMBLE_POP[1] - HOP_TUMBLE_POP[0]) * rnd.random()
+            self.z = 0.001
+            self._turn(rnd, HOP_TUMBLE_TURN, 1.0)
+            self._point(rnd)
+
+    def _point(self, rnd):
+        if rnd.random() >= HOP_POINT_CHANCE:
+            return
+        sp = _m.hypot(self.vx, self.vy)
+        lift = HOP_POINT_LIFT[0] + (HOP_POINT_LIFT[1] - HOP_POINT_LIFT[0]) * rnd.random()
+        self.vz = max(self.vz, 0.0) + lift * sp
+        self.z = max(self.z, 0.001)
+        k = _m.sqrt(max(0.0, 1.0 - lift * lift))          # the pace that went up is not going forward
+        self.vx, self.vy = self.vx * k, self.vy * k
+
+    def _turn(self, rnd, deg, keep):
+        t = _m.radians((rnd.random() * 2.0 - 1.0) * deg)
+        c, s_ = _m.cos(t), _m.sin(t)
+        self.vx, self.vy = (self.vx * c - self.vy * s_) * keep, (self.vx * s_ + self.vy * c) * keep
 
 
 def _share(v, lo=60.0, hi=100.0):
@@ -550,11 +626,37 @@ def resolveOnside(kicking, receiving, rng, hashY=0.0, recorder=None):
     out = {'outcome': None, 'kind': 'onside', 'roles': roles, 'side': side}
     k = field.get('k')
     acc = _share(getattr(k, 'accuracy', 80.0))
-    hd = _m.radians(max(0.0, min(80.0, rng.gauss(ONSIDE_HEADING[0], ONSIDE_HEADING[1]))))
-    meant = _m.sqrt(2.0 * FS.BALL_SKID_DECEL * ONSIDE_AIM_YARDS / max(0.2, _m.cos(hd)))
-    sp = max(4.0, meant * (1.0 + rng.gauss(0.0, ONSIDE_PACE_ERR[0] + (ONSIDE_PACE_ERR[1] - ONSIDE_PACE_ERR[0]) * acc)))
-    ball = FS.LooseBall(tee, 0.0, 0.0, -sp * _m.cos(hd), side * sp * _m.sin(hd), 0.0)
-    out.update(speed=round(sp, 2), heading=round(_m.degrees(hd), 1))
+    err = 1.0 + rng.gauss(0.0, ONSIDE_PACE_ERR[0] + (ONSIDE_PACE_ERR[1] - ONSIDE_PACE_ERR[0]) * acc)
+    r, style = rng.random() * sum(w for _k, w in ONSIDE_KICKS), ONSIDE_KICKS[-1][0]
+    for k_, w in ONSIDE_KICKS:
+        if r < w:
+            style = k_
+            break
+        r -= w
+    if style == 'bouncer':
+        hd = _m.radians(max(0.0, min(45.0, rng.gauss(ONSIDE_HOP_HEADING[0], ONSIDE_HOP_HEADING[1]))))
+        apex = max(0.4, min(1.5, rng.gauss(ONSIDE_BOUNCER_APEX[0], ONSIDE_BOUNCER_APEX[1])))
+        sp = max(4.0, ONSIDE_BOUNCER_SPEED * err)
+        ball = HopBall(tee, 0.0, 0.0, -sp * _m.cos(hd), side * sp * _m.sin(hd),
+                       _m.sqrt(2.0 * FS.GRAVITY_YPSS * apex))
+        out.update(apex=round(apex, 2))
+    elif style == 'pop':
+        hd = _m.radians(max(0.0, min(45.0, rng.gauss(ONSIDE_HOP_HEADING[0], ONSIDE_HOP_HEADING[1]))))
+        land = (tee - ONSIDE_HOP_CARRY * _m.cos(hd), side * ONSIDE_HOP_CARRY * _m.sin(hd))
+        hang = min(a.reaction + FS.timeToCover(a, _m.hypot(a.x - land[0], a.y - land[1]))
+                   for a in field.side(FS.DEFENSE))
+        hang *= 1.0 + rng.gauss(0.0, ONSIDE_PACE_ERR[0] + (ONSIDE_PACE_ERR[1] - ONSIDE_PACE_ERR[0]) * acc)
+        apex = max(ONSIDE_HOP_APEX[0], min(ONSIDE_HOP_APEX[1], FS.GRAVITY_YPSS * hang * hang / 8.0))
+        vz = _m.sqrt(2.0 * FS.GRAVITY_YPSS * apex)
+        sp = max(3.0, ONSIDE_HOP_CARRY * err / (2.0 * vz / FS.GRAVITY_YPSS))
+        ball = HopBall(tee, 0.0, 0.0, -sp * _m.cos(hd), side * sp * _m.sin(hd), vz)
+        out.update(apex=round(apex, 2))
+    else:
+        hd = _m.radians(max(0.0, min(80.0, rng.gauss(ONSIDE_HEADING[0], ONSIDE_HEADING[1]))))
+        meant = _m.sqrt(2.0 * FS.BALL_SKID_DECEL * ONSIDE_AIM_YARDS / max(0.2, _m.cos(hd)))
+        sp = max(4.0, meant * err)
+        ball = FS.LooseBall(tee, 0.0, 0.0, -sp * _m.cos(hd), side * sp * _m.sin(hd), 0.0)
+    out.update(speed=round(sp, 2), heading=round(_m.degrees(hd), 1), style=style)
     field.moveLog.append(('k', None, 'onside kick'))
     field.giveBall(None)
     return _liveBall(field, rng, ball, out, recorder, onside=True, tee=tee)

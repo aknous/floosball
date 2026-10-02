@@ -104,6 +104,39 @@ class TheOnsideKick(unittest.TestCase):
             self.assertEqual(o['kind'], 'onside')
         self.assertIn('receiving', poss)
 
+    def testBothHopsGetKicked(self):
+        styles = {_kick(seed, onside=True).get('style') for seed in range(30)}
+        self.assertEqual(styles, {'pop', 'bouncer'})
+
+
+class TheHop(unittest.TestCase):
+    def testAPointTurnsPaceIntoHeight(self):
+        # a ball rolling along that comes off a point stands up: it goes up, and slower
+        class Always:
+            def random(self):
+                return 0.0
+        b = K.HopBall(0.0, 0.0, 0.0, 10.0, 0.0, 0.0)
+        b._point(Always())
+        self.assertGreater(b.vz, 2.0)
+        self.assertLess(b.vx, 10.0)
+
+    def testAHopCanBeCaughtInTheAirAndAFumbleCannot(self):
+        def chestHigh(ball):
+            field = FS.FieldState(lineOfScrimmage=65.0)
+            h = field.addActor('h1', FS.OFFENSE, 50.0, 0.0, {'hands': 100.0}, 80.0)
+            h.reaction = 0.0
+            ball.age = 1.0
+            field.looseBall = ball
+            ends = set()
+            for i in range(40):
+                ball.x, ball.y, ball.z, ball.vx, ball.vy, ball.vz = 50.3, 0.0, 1.3, 0.0, 0.0, 0.0
+                ball.tried.clear()
+                field.clock = float(i)
+                ends.add((FS.looseBallStep(field, 0.0) or (None,))[0])
+            return ends
+        self.assertIn('scoop', chestHigh(K.HopBall(50.3, 0.0, 1.3, 0.0, 0.0, 0.0)))
+        self.assertEqual(chestHigh(FS.LooseBall(50.3, 0.0, 1.3, 0.0, 0.0, 0.0)), {None})
+
 
 if __name__ == '__main__':
     unittest.main()

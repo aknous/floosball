@@ -449,7 +449,7 @@ function fgLine(r) {
   return [what, `${how}${r.blockedBy ? ' by ' + U(r.blockedBy) : ''}`];
 }
 function koLine(r) {
-  if (r.kind === 'onside') return [`onside kick · ${f1(r.speed)} yd/s at ${f1(r.heading)}°`, `${r.outcome} · ${r.possession} ball at ${f1(r.startYardLine)}`];
+  if (r.kind === 'onside') return [`${r.style === 'pop' ? 'pop-up' : r.style || 'onside'} kick · ${f1(r.speed)} yd/s at ${f1(r.heading)}°${r.apex != null ? ` · hop ${f1(r.apex)} yd` : ''}`, `${r.outcome} · ${r.possession} ball at ${f1(r.startYardLine)}`];
   const how = (r.outcome || '').startsWith('return') ? `returned ${f1(r.returnYards)} yds` : r.outcome;
   return [`kickoff · ${f1(r.hang)} s hang · ${r.returnCall || ''} return`, `${how} · ${r.possession} ball at their ${f1(r.startYardLine)}`];
 }
