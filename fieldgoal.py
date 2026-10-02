@@ -37,7 +37,11 @@ HOLD_DEPTH = 7.0                 # the ball is spotted this far behind the line:
 FG_SNAP_SECONDS = 0.40           # the snap to the hold (designed: half the punt's 0.86 s over half its distance)
 FG_OPERATION_SECONDS = 1.40      # snap to kick (NFL p10 1.3, p50 1.5 at tracking's 0.1 s)
 FG_CONTACT_Z = 0.3               # the ball's height on the hold
-FG_APPROACH_SECONDS = 0.55       # the kicker starts his steps this long after the snap
+# ⚠️ HE IS MOVING BEFORE THE HOLDER HAS IT (owner, 2026-10-01: *"usually the kicker starts moving toward the ball slightly
+# before then"*). NFL BDB 2022 (`bdb_fg_kicker.py`, 2,077 kicks): the kicker is at 0.1 yd/s 0.2 s after the snap, 0.3 as the
+# snap arrives (0.4 s), 1.1 by 0.6 s, peaking at a controlled 3 yd/s, and his body is a median 1.9 yards from the ball as
+# it is struck (his leg covers the rest). He started at 0.55 s, after the catch.
+FG_APPROACH_SECONDS = 0.3        # the kicker starts his steps this long after the snap
 KICKER_DEPTH = 10.6              # where the kicker stands (NFL p50 10.6 deep, 2.0 to the side)
 KICKER_WIDTH = 2.0
 HOLDER_DEPTH = 8.0               # the holder kneels here (p50 8.0 deep, 0.5 to the side)
@@ -74,7 +78,15 @@ FG_DEEP_WIDTH = 6.0
 # it down, and the drag and the angle were fitted around the error. A punt gets away without drag: it is slower and
 # higher, and its numbers were matched without one (`punt`).
 FG_DRAG = 0.0145                 # per yard: deceleration = FG_DRAG * speed^2, along the ball's motion
-FG_ANGLE = 42.0
+FG_ANGLE = 42.0                  # a long kick's launch (the landings: every short kick was a 50-plus attempt)
+# ⚠️ A SHORT KICK GOES UP HIGHER, A LONG ONE AS LOW AS IT HAS TO (owner, 2026-10-01: *"longer kicks require lower launch
+# angles"*). Under the measured drag the farthest a leg carries over the bar comes at about 40 degrees, flat from 36 to
+# 44, so a long kick cannot gain much by flattening below the 42 the landings show -- the difference is the SHORT kick,
+# which can afford a higher arc that the rush cannot reach. The NFL's block rate says the arc changes: 0.7% of extra
+# points and kicks under 40 yards are blocked against 1.4-3.4% from 40 to 59 (`bdb_fg.py`). The short-kick arc is
+# designed, not measured: tracking cannot see height, and the ground track cannot tell angles apart.
+FG_ANGLE_SHORT = 48.0            # his arc when the distance is no object
+FG_FLATTEN_FROM = 0.65           # ...flattening from this share of his range to the long-kick angle at all of it
 # the leg: launch speed, anchored so the league's median leg (77) leaves at the typical kick's 40.6 yd/s; each point is
 # 0.1 yd/s (designed), a range of 58 yards for the weakest leg in the league to 65 for the strongest
 FG_SPEED_AT_77 = 40.6
@@ -86,7 +98,10 @@ FG_LONG_RANGE_SPEED = 2.5        # `long_range`: about the four yards of range t
 # The league's kickers run accuracy 71-91 (median 82).
 FG_DIRECTION_ERR = (4.0, 1.8)    # degrees, sd: at accuracy 60, and at 100
 FG_SPEED_ERR = (1.2, 0.4)        # yd/s, sd (designed)
-FG_ANGLE_ERR = (3.0, 1.2)        # degrees, sd (designed)
+# ⚠️ THE ANGLE STRAYS MORE THAN THE FIRST GUESS: the sixteen landings spread a middle half from 39 to 46.5 degrees,
+# about 5.5 either way, which takes in kicker-to-kicker differences and the measurement as well as the kick. Sized
+# inside that: about 4 for the league's median kicker. It is what puts the odd kick low enough to block.
+FG_ANGLE_ERR = (5.0, 3.0)        # degrees, sd: at accuracy 60, and at 100
 FG_DT = 0.01                     # integration step, seconds
 # ⚠️ THE WIND: WHY A LONG KICK MISSES MORE THAN ITS ANGLE SAYS. An error in direction carries a ball off the middle in
 # proportion to the distance, and that alone reproduces the NFL's wide misses to 37 yards -- then falls behind: 14% wide
@@ -212,7 +227,7 @@ def kickFieldGoal(field, kicker, holdX, holdY, rng, wind=None):
     postsX = FS.GOAL_LINE + POSTS_BEHIND_GOAL
     postsY = -float(getattr(field, 'hashY', 0.0) or 0.0)
     speed = kickSpeed(kicker) + rng.gauss(0.0, _lerp(FG_SPEED_ERR, acc))
-    angle = FG_ANGLE + rng.gauss(0.0, _lerp(FG_ANGLE_ERR, acc))
+    angle = launchAngle(kicker, postsX - holdX) + rng.gauss(0.0, _lerp(FG_ANGLE_ERR, acc))
     aim = _m.atan2(postsY - holdY, postsX - holdX)
     direction = aim + _m.radians(rng.gauss(0.0, _lerp(FG_DIRECTION_ERR, acc)))
     if wind is None:
@@ -330,6 +345,16 @@ def resolveFieldGoal(kicking, defending, rng, los=30.0, hashY=0.0, kind='fg', re
     # the jobs: the line protects the spot, the holder holds, the kicker sets and steps; the defense rushes the spot
     for slot in PROTECTION:
         field.get(slot).objective = PU.Shield(field.get(slot).pos)
+    # ⚠️ A FIELD GOAL LINE IS CHEST TO CHEST (`FS.reachBetween`). NFL tracking has each interior rusher a median 0.71 yards
+    # from the nearest protector at the kick (`bdb_fg.py`), and level with him: worked onto his body and into his seam.
+    # Blocked at arm's length off a one-yard disc, every pair stalled a yard in front of the line and no block ever came
+    # up the middle. The protection seals its gaps hands in, and the two lines meet across the depth of their bodies.
+    for slot in PROTECTION:
+        a = field.get(slot)
+        a.handsIn, a.chestToChest = True, True
+    for a in field.side(FS.DEFENSE):
+        if not a.slot.startswith('s'):
+            a.chestToChest = True
     field.get('h').objective = PU.Hold('hold')
     k = field.get('k')
     k.objective = KickerApproach(k.pos, (holdX - 0.6, holdY + (0.4 if k.y > holdY else -0.4)), FG_APPROACH_SECONDS)
@@ -428,6 +453,14 @@ def _blockedKick(field, rng, holdX, holdY, out, los, recorder):
 
 
 # ── harness ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+def launchAngle(kicker, distance) -> float:
+    """The arc he means to put on it: high when the distance is well inside his range, flattening to the long-kick
+    angle as he gets to the end of it."""
+    share = distance / max(1.0, kickRange(kicker))
+    w = max(0.0, min(1.0, (share - FG_FLATTEN_FROM) / (1.0 - FG_FLATTEN_FROM)))
+    return FG_ANGLE_SHORT + (FG_ANGLE - FG_ANGLE_SHORT) * w
+
+
 def kickRange(kicker) -> float:
     """The longest field goal his kick clears the bar from, on a still day, struck true."""
     path = flight(0.0, 0.0, kickSpeed(kicker), FG_ANGLE, 0.0)

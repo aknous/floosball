@@ -6469,8 +6469,16 @@ def reachBetween(a, b, nx=None, ny=None, intoB=None, intoA=None) -> float:
         nx, ny = dx / d, dy / d
     if intoB is None:
         intoB, intoA = pressingInto(a, nx, ny), pressingInto(b, -nx, -ny)
-    return (2.0 * BODY_RADIUS + armsOf(getattr(a, 'reach', 80.0)) * intoB
-            + armsOf(getattr(b, 'reach', 80.0)) * intoA)
+    # ⚠️ TWO OPT-IN EXCEPTIONS, FOR A FIELD GOAL LINE (`fieldgoal`), AND NOTHING ELSE SETS THEM. NFL tracking puts a field
+    # goal's interior rusher a median 0.71 yards from the nearest protector at the kick (`bdb_fg.py`), chest to chest at
+    # his shoulder -- inside this law's one-yard disc plus two arms, where every pair stalled a yard in front of the line.
+    # `handsIn`: a man sealing his gap does not punch out, so his arms add nothing. `chestToChest`: two men squared up to
+    # each other meet across the depth of their bodies (`bodyExtent`), not the width of their shoulders.
+    armsA = 0.0 if getattr(a, 'handsIn', False) else armsOf(getattr(a, 'reach', 80.0)) * intoB
+    armsB = 0.0 if getattr(b, 'handsIn', False) else armsOf(getattr(b, 'reach', 80.0)) * intoA
+    if getattr(a, 'chestToChest', False) and getattr(b, 'chestToChest', False):
+        return bodyExtent(a, nx, ny) + bodyExtent(b, -nx, -ny) + armsA + armsB
+    return 2.0 * BODY_RADIUS + armsA + armsB
 
 
 # ⚠️ CONTACT WAS A POSITION TEST AT A SLICE BOUNDARY, SO WHETHER TWO MEN COLLIDED DEPENDED ON
