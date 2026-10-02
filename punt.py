@@ -232,8 +232,38 @@ BLOCK_DT = 0.01
 # kick. Only then can he go for where the ball is actually going. A punt reaches a man two or three yards from the
 # punter in about a tenth of a second, so it is blocked by hands already in its lane; a field goal passes the rush
 # later. One test for both kicks (`PUNT_SHARED_BLOCK_TEST`).
+# ⚠️ OFF, AND NOT DECIDED (2026-10-02): measured through one probe, same seeds, 2,000 punts a rush call and 300 kicks a
+# distance (edge / heavy / all-out punt; field goal at 32 / 42 / 52; NFL 0.45-1.5 / 3.06 / 2.25 and 0.8 / 1.4 / 1.7):
+#   the committed tests (punt frozen `blockedBy`, FG moving)      0.05 / 6.15 / 0.85      0.67 / 0.33 / 1.33
+#   shared, hands straight up until reaction                      0.25 / 5.20 / 6.45      0 / 0 / 0
+#   shared, hands on the expected kick until reaction             0.40 / 23.5 / 14.0      4.3 / 4.7 / 6.0
+# Up over his body is too little for a field goal and on the expected path is near-perfect foresight for both: at a few
+# yards the real kick barely strays from the expected one. How far toward the expected kick a man reaches before he has
+# seen the real one lies between the two, and picking it would be picking a number to land a rate -- owner's call.
+# ⚠️ Note the committed frozen test blocks an all-out rush a seventh as often as a five-man one.
 BLOCK_SEES_IT_LATE = False
 PUNT_SHARED_BLOCK_TEST = False   # a punt is judged by `blockedOnTheRise`, as a field goal is (False: the frozen `blockedBy`)
+
+
+# ⚠️ AND WHERE HE PUTS THEM IS WHERE THE KICK IS SUPPOSED TO GO. Hands only straight up over his body blocked no field
+# goal at all (0 in 900) while punts doubled: a field goal blocker is three to five yards from the ball as it is struck
+# (`bdb_fg.py`), and commits to it the way every blocker does -- to the kick he expects. A field goal is a fixed hold
+# aimed at the posts; a punt's drop, kind and direction vary. So before he has seen it his hands go to the expected
+# kick's path, as near it as his reach gets them, and the real ball is blocked if it comes through his hands there: how
+# far the real kick strays from what he expected is what separates the two, not a rule for each.
+BLOCK_HAND_SPAN = 0.3            # yards: the ball through his two hands, spread (designed)
+
+
+class _NoError:
+    """An rng whose every error is zero: the kick as it is meant, which is the one a rusher expects."""
+    def gauss(self, mu, sd):
+        return mu
+
+    def random(self):
+        return 0.5
+
+    def choice(self, seq):
+        return seq[0]
 
 
 def committedReach(a):
@@ -241,7 +271,20 @@ def committedReach(a):
     return FS.BODY_RADIUS + FS.armsOf(getattr(a, 'reach', 80.0))
 
 
-def blockedOnTheRise(field, ball):
+def _committedHands(r, rx, ry, e):
+    """Where his hands are, before he has seen the kick: on the expected path at `e` (x, y, z), or as near it as he
+    reaches."""
+    top = FS.jumpCeiling(r)
+    hz = min(e[2], top)
+    dx, dy = e[0] - rx, e[1] - ry
+    dh = _m.hypot(dx, dy)
+    reach = blockReach(r, hz) if hz < top else FS.standingCatchReach(r)
+    if dh <= reach or dh < 1e-9:
+        return e[0], e[1], hz
+    return rx + dx / dh * reach, ry + dy / dh * reach, hz
+
+
+def blockedOnTheRise(field, ball, expected=None):
     """Does a rusher get a hand on a kick as it rises: the slot of the first man who does, or None. The field goal's
     test (`fieldgoal.blockedAt`); a punt keeps its own for now (`blockedBy`).
 
@@ -274,10 +317,15 @@ def blockedOnTheRise(field, ball):
             if (rx - bx) * ux + (ry - by) * uy < 0.0:
                 t += BLOCK_DT
                 continue                               # it is already past him, or he is beside the foot
-            reach = blockReach(r, bz)
             if BLOCK_SEES_IT_LATE and t < getattr(r, 'reaction', 0.0):
-                reach = min(reach, committedReach(r))
-            if _m.hypot(rx - bx, ry - by) <= reach:
+                if expected is not None:
+                    hx, hy, hz = _committedHands(r, rx, ry, expected.posAt(min(t, expected.total)))
+                    hit = _m.sqrt((bx - hx) ** 2 + (by - hy) ** 2 + (bz - hz) ** 2) <= BLOCK_HAND_SPAN
+                else:
+                    hit = _m.hypot(rx - bx, ry - by) <= min(blockReach(r, bz), committedReach(r))
+            else:
+                hit = _m.hypot(rx - bx, ry - by) <= blockReach(r, bz)
+            if hit:
                 best = (t, r.slot)
                 break
             t += BLOCK_DT
@@ -1428,7 +1476,11 @@ def resolvePunt(kicking, receiving, rng, los=30.0, hashY=0.0, recorder=None, obs
     # the kick
     kind, aimX, aimY = choosePunt(field, p, field.get('pr'), rng)
     ball, kick = kickPunt(field, p, kind, aimX, aimY, rng, speedShare=1.0 - (1.0 - PUNT_HURRY_SPEED) * hurry)
-    blocker = blockedOnTheRise(field, ball) if PUNT_SHARED_BLOCK_TEST else blockedBy(field, p, ball)
+    if PUNT_SHARED_BLOCK_TEST:
+        expected, _x = kickPunt(field, p, 'standard', None, 0.0, _NoError())
+        blocker = blockedOnTheRise(field, ball, expected)
+    else:
+        blocker = blockedBy(field, p, ball)
     if blocker is not None:
         out.update(puntType=kind, shank=False, hang=0.0, gross=0.0, operation=round(field.clock - start, 2),
                    blockedBy=blocker, rushCall=receiving.get('call', 'safe'))

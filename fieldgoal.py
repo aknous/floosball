@@ -261,8 +261,22 @@ def kickFieldGoal(field, kicker, holdX, holdY, rng, wind=None):
 
 def blockedAt(field, ball, holdX=None, holdY=None):
     """Does a rusher get a hand on it as it rises: the slot of the man who blocks it, or None. The punt's test
-    (`punt.blockedOnTheRise`): a man who can get a hand on it at the height it is passing him, still coming."""
-    return PU.blockedOnTheRise(field, ball)
+    (`punt.blockedOnTheRise`): a man who can get a hand on it at the height it is passing him, still coming -- and until
+    he has seen it, his hands where the kick is supposed to go (`expectedKick`)."""
+    k = field.get('k')
+    expected = expectedKick(field, k, holdX, holdY) if (k is not None and holdX is not None) else None
+    return PU.blockedOnTheRise(field, ball, expected)
+
+
+def expectedKick(field, kicker, holdX, holdY):
+    """The kick as it is meant: his leg, his arc for the distance, straight at the middle of the posts, on a still day.
+    What a rusher commits his hands to before he has seen the real one."""
+    postsX = FS.GOAL_LINE + POSTS_BEHIND_GOAL
+    postsY = -float(getattr(field, 'hashY', 0.0) or 0.0)
+    path = flight(holdX, holdY, kickSpeed(kicker), launchAngle(kicker, postsX - holdX),
+                  _m.atan2(postsY - holdY, postsX - holdX), until=1.0)
+    return KickedBall(frm=kicker.slot, to='posts', at=(path[-1][1], path[-1][2]), seconds=path[-1][0], z=path[-1][3],
+                      origin=(holdX, holdY), z0=FG_CONTACT_Z, total=path[-1][0], path=path)
 
 
 # ── who does what ───────────────────────────────────────────────────────────────────────────────────────────────────

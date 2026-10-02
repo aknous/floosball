@@ -762,7 +762,7 @@ to the second level. It changes what a defense IS in this league. Owner call.
 that band is, it is not defender COUNT. One-to-three is also still starved (5-7% against 25),
 so runs that should die at the line are living to 3-7 instead.
 
-## Special teams and bodies (2026-10-01 / 02) — status at `b0b30f3`
+## Special teams and bodies (2026-10-01 / 02) — status at `dfddbf0`+
 
 Everything below is on `wip/tackle-as-collision` in the engine worktree. The modules carry the full reasoning in their
 docstrings; this is the map.
@@ -793,20 +793,47 @@ alignment, push at the kick, blockers); `bdb_fg_flight.py` (ground tracks -> dra
 `bdb_fg_kicker.py` (the kicker's approach); `bdb_shoulders.py` (shoulder width 0.70).
 
 ### Results now
-- Punts: net ~42 (NFL 42); blocks heavy 1.7% / all-out 1.6% / edge 0% (NFL 3.06 / 2.25 / 0.45-1.5).
+- Punts: net ~42 (NFL 42); blocks heavy 1.7% / all-out 1.6% / edge 0% (NFL 3.06 / 2.25 / 0.45-1.5). ⚠️ Through the
+  block probe below (2,000 a call, other seeds) the same frozen test reads edge 0.05 / heavy 6.15 / all-out 0.85: the
+  all-out rush blocks a seventh as often as the five-man one.
 - Field goals (300 a distance): 22 98.7% (99.3), 32 92.7 (93.8), 42 85.7 (80.9), 47 78.3 (70.8), 52 70.0 (67.4), 57 58.3
-  (54.5); short 0% at 52 (2.1), 14% at 57 (7). Blocks ~0.3-2%, all off the edge.
+  (54.5); short 0% at 52 (2.1), 14% at 57 (7). Blocks ~0.3-1.3%, mostly off the edge; interior ones now happen (rarely).
 - Run harness after the body change: ypc 5.54 -> 7.11, stuffs 18.5 -> 12.7%, 20+ 3.7 -> 5.1% (NFL 4.26 / 18 / 2.5).
   Balance is deferred by the owner.
+- **Pass harness after the body change** (`realroster_check.py`, 18,000 dropbacks, same seed, `b7e0022` -> `dfddbf0`):
+  sack 11.00 -> 11.29%, pressure 35.47 -> 38.63%, pressure-to-sack 31.0 -> 29.2, completion 67.85 -> 67.43, INT 3.30 ->
+  3.13, YAC 5.77 -> 5.85, yds/completion 12.46 -> 12.63 (targets 7.0 / 35 / 20 / 65 / 2.3 / 4.7 / 11.2). Narrower bodies
+  slip the line more (+3 pressure, ~9 standard errors); everything else is inside the noise. The gaps to the targets
+  were there before the change: balance.
+
+### FG interior pressure (`dfddbf0`, 2026-10-02)
+Two faults, found by tracing a kick: every interior rusher aimed at the kick six yards away, so his sideways drive was
+a sliver of his push and stayed face to face with one protector all play; and the interior was the defense's kicker,
+quarterback and receivers (rush spots filled in width order, named men first), all special-teams bodies weighing the
+default 225. Built:
+- Interior rushers attack the seam between the two protectors they line up between (`punt.RushKick.seam`) and press on
+  both at once (`FS._resolveSeams`, his whole drive along each shoulder's own line: the wedge; a protector with a seam
+  each side splits his legs).
+- The FG line holds its width (`Shield.holdsWidth`) and gives ground.
+- A seam rusher who wins his rep is through it; the man he beat gives way while he recovers (`_beaten`, written again).
+- `Actor.body`: a body weighs what its position does; the heaviest defenders rush inside (`FG_RUSH_BY_WEIGHT`).
+At 40 yards (NFL `bdb_fg.py`): line 0.55 -> 0.82 at the kick (NFL ~0.6 -> 0.92); rushers 0.44 beside the nearest
+protector (0.49) but 0.53 in front of him (0.18); deepest 0.8 past the line (1.8). A seam splits on ~10% of kicks and
+can reach 2 yards deep. Probe: 1 interior block in 400 at 50 yards; seed scan 15 blocks in ~1,550 kicks, 1 interior.
+Film Room: `fg:1613` (interior block after a seam split), `fg:240` / `fg:286` (splits reaching 2 yards), `fg:1504`
+(edge block). The depth of the push is balance between bodies: deferred.
 
 ### Open
-1. **Pass harness at the new body width is unmeasured** (`realroster_check.py`, 18,000 dropbacks, ~30-45 min; run
-   one baseline against `b7e0022` for comparison if wanted).
-2. **FG interior pressure**: rushers get 0.22 past the line at the kick (NFL 0.95), the deepest 0.96 (1.81). The NFL's sit
-   IN the seams, half a yard beside the nearest protector at his depth. Interior blocks never happen.
-3. **Punt vs FG block tests differ**: the punt keeps a frozen test that lets a man lay out and leap at once; the FG
-   test (moving rusher, `blockReach`) made punt blocks ~19% when shared.
-4. **Edge rush never blocks a punt** (NFL 0.45-1.5%).
-5. **Not built**: FG fakes, extra points as their own play, returning a short miss, venue wind, wiring punts/FGs into
+1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
+   shared test's principle: until his reaction time has passed a rusher's hands are where he already put them. Measured
+   (edge / heavy / all-out punt; FG 32 / 42 / 52; NFL 0.45-1.5 / 3.06 / 2.25; 0.8 / 1.4 / 1.7):
+   committed tests 0.05 / 6.15 / 0.85, 0.67 / 0.33 / 1.33; hands straight up until reaction 0.25 / 5.2 / 6.45, 0 / 0 / 0;
+   hands on the expected kick until reaction 0.40 / 23.5 / 14.0, 4.3 / 4.7 / 6.0. How far toward the expected kick a man
+   reaches before seeing the real one lies between the last two, and choosing it would be choosing a number for a rate.
+2. **FG interior depth**: rushers still half a yard in front of the line rather than level, deepest 0.8 against 1.8.
+   Balance (bodies, masses, attributes), deferred.
+3. **Edge rush rarely blocks a punt** (0.05% under the committed test; NFL 0.45-1.5%).
+4. **Not built**: FG fakes, extra points as their own play, returning a short miss, venue wind, wiring punts/FGs into
    light games (`light_game.py` still puts punts at the 20 and leaves FGs to the game).
-6. **Balance** (deferred): skill swings too far; run ypc high after the body change.
+5. **Balance** (deferred): skill swings too far; run ypc high after the body change; pass sacks 11% and pressure
+   38.6% against 7 / 35.
