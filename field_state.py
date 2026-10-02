@@ -8457,10 +8457,14 @@ def looseBallStep(field, dt):
     if b.z > RECOVER_HEIGHT:
         return None
     near = sorted((_m.hypot(a.x - b.x, a.y - b.y), a.slot) for a in field.actors.values() if a.downFor <= 0.0)
+    # who may touch it: a kickoff's kicking team only once it has gone ten yards, or a receiver has (`kickoff`)
+    allowed = getattr(field, 'mayRecover', None)
     for d, slot in near:
         if d > RECOVER_REACH:
             break
         if b.age < field.actors[slot].reaction:
+            continue
+        if allowed is not None and not allowed(field.actors[slot]):
             continue
         if field.clock - b.tried.get(slot, -99.0) < RECOVER_TRY_SECONDS:
             continue

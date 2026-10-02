@@ -1,0 +1,506 @@
+"""Kickoffs on the physical field (2026-10-02): the traditional kickoff (owner: NFL 2018-20 rules), and the onside kick.
+
+THE PLAY, in the RETURN team's frame -- as a punt is played (`punt.resolvePunt`): the return team is the offense and does
+the blocking, the kicking team is the defense and gets off blocks to the ball. The tee is at the kicking team's 35, which
+is x = 65 here; the return team's goal is x = 0. Results come back as where the next snap is and who has it.
+
+  * Formation (measured, NFL BDB 2022 `bdb_kickoff_track.py`, 2018, deep kicks): ten of the kicking team in a line 1.2
+    yards behind the tee, five a side at 4.5, 8.6, 12.7, 17.5 and 21.5 yards wide, all but standing (1.7 behind it one
+    second before the kick); the kicker at the tee. The return team's front five 14-15 yards off the tee, three more at
+    18-24, two up-backs at 45-47 and the returner 66 deep -- a yard into his end zone (PFF formation 8-0-2 on 92%).
+  * The kick (`kickDeep`): the field goal's ball (`fieldgoal.flight`, its measured drag) at the kickoff's own measured
+    launch (`bdb_kickoff_flight.py`): 44.5 yd/s at 43 degrees for the league's median leg, landing 69 yards out after
+    4.1 s (NFL 71 and 4.0) -- four yards a second more than a field goal leaves with, the tee and the run-up. His leg sets
+    the speed as it does a field goal's, his accuracy how far it strays; about a quarter are aimed at the numbers.
+  * The coverage runs its lanes to where it is coming down (`punt.CoverKick`); the kicker trails as the last man.
+  * The front eight retreat to set up about 28 yards in front of where it will be caught (NFL p50 28.1 at the catch) and
+    block for the return once he has it (`FS.ReturnBlock`); the up-backs hold in front of him.
+  * The returner fields what he can get to. In his end zone he kneels or brings it out: NFL deep kicks caught five or
+    more yards deep came out 1.9% of the time, 0-5 deep 37%, in the field of play 97% -- how deep he will bring one out
+    from is his nerve (`KR_BRING_OUT`). Muffs are the punt's (`punt._muffs`).
+  * A ball nobody catches: into the end zone is a touchback; out of bounds untouched puts it at the receiving 40; on the
+    field it is live for both teams (a free kick) and whoever comes up with it has it.
+  * Touchback at the 25 (2018-20). The return is the carry every return runs (`initiative.carryUntilDown`).
+
+THE ONSIDE KICK (`resolveOnside`): a bouncing ball off the tee toward one side, the hands team eight-deep at 11 yards
+(measured, 51 kicks), both units going for it. The kicking team may not touch it until it has gone ten yards, unless a
+receiver touched it first; whoever comes up with it has it, and the kicking team cannot advance it. NFL 2018-20: the
+kicking team recovered 8% of obvious onside kicks and 14% of surprise ones. Nothing here rolls that: the ball and the
+two units race, and the kicking team wins when the ball takes long enough to reach ten yards for its men to be there.
+
+⚠️ NOT MODELLED: squib, pooch and flat kicks (8% of NFL kickoffs), the kickoff after a safety (a free kick from the 20),
+penalties, and fair catches (5 in 7,843).
+
+Reference: `tools/nfl_reference/bdb_kickoff.py`, `bdb_kickoff_track.py`, `bdb_kickoff_flight.py`, `bdb_onside_ball.py`.
+"""
+import math as _m
+import random as _random
+
+import field_state as FS
+import fieldgoal as FG
+import punt as PU
+
+KICKOFF_ENABLED = True
+# ── the spot and the rules (NFL 2018-20) ─────────────────────────────────────────────────────────────────────────────
+KICKOFF_FROM = 35.0              # the kicking team's own 35
+KICKOFF_TOUCHBACK = 25.0         # a touchback: the receiving team's 25
+KICKOFF_OOB_SPOT = 40.0          # out of bounds untouched: the receiving team's 40
+ONSIDE_YARDS = 10.0              # the kicking team may not touch it until it has gone this far (unless a receiver has)
+RETURN_SECONDS = 22.5            # a guard on the return, not a rule
+UNTOUCHED_SECONDS = 8.0          # ...and on a ball nobody has caught
+
+# ── the kick (`bdb_kickoff_flight.py`, 2018: 2,305 deep kicks) ──────────────────────────────────────────────────────
+KICKOFF_SPEED_AT_77 = 44.5       # yd/s off the tee for the league's median leg (77); a field goal's is 40.6
+KICKOFF_ANGLE = 43.0             # degrees
+KICKOFF_DIRECTIONAL = 0.25       # the share aimed at the numbers rather than the middle (PFF: C 75%, L 15%, R 10%)
+KICKOFF_NUMBERS = 12.0           # ...this far off the middle where it comes down (NFL catch width p10/p90 -13 / +14)
+KICKOFF_TEE_Z = 0.3
+
+# ── who stands where (`bdb_kickoff_track.py`), as (yards in front of the tee toward the return team, width) ──────────
+COVER_DEPTH = -1.2               # the coverage line, behind the tee
+COVER_WIDTHS = (-21.5, -17.5, -12.7, -8.6, -4.5, 4.5, 8.6, 12.7, 17.5, 21.5)
+RETURN_FRONT = ((14.0, -19.0), (14.5, -9.5), (14.5, 0.0), (14.5, 9.5), (14.0, 19.0), (18.1, -5.0), (23.6, -12.4),
+                (23.6, 12.4))
+RETURN_UPBACKS = ((45.3, -11.8), (47.3, 11.8))
+RETURN_DEEP = 66.0
+# the onside kick (51 kicks, 2019): the hands team eight across at 11, two wide at 16-17, a safety at 37; width + is
+# toward the side it is kicked to
+HANDS_TEAM = ((11.0, -18.0), (11.0, -12.0), (11.0, -6.0), (11.0, -1.5), (11.0, 3.0), (11.0, 7.0), (11.0, 11.0),
+              (11.0, 15.0))
+HANDS_WIDE = ((16.0, 18.7), (17.0, -14.8))
+HANDS_SAFETY = (37.4, 3.0)
+ONSIDE_COVER_WIDTHS = (-20.3, -17.0, -11.9, -7.0, -4.4, 6.7, 10.9, 17.5, 20.6, 23.1)
+
+# ── the return ──────────────────────────────────────────────────────────────────────────────────────────────────────
+KO_SET_DEPTH = 28.0              # the front sets up this far in front of the catch (NFL front eight at the catch, p50)
+KO_SET_SQUEEZE = 0.7             # ...keeping this share of its width (designed)
+# ⚠️ HOW DEEP IN HIS END ZONE HE WILL BRING ONE OUT IS HIS NERVE, NOT A RATE. NFL 2018-20: from five or more deep 1.9%
+# came out, from 0-5 deep 37%, from the field of play nearly all. A careful returner takes a knee on anything in the
+# end zone; the boldest brings it out from four yards deep. Designed, inside what the NFL shows.
+KR_BRING_OUT = (0.0, 4.0)        # yards deep: the most careful, the boldest
+# ⚠️ A RETURN IS A CALLED PLAY (PFF, 2,921 NFL kickoff returns 2018-20: middle 49%, right 26%, left 25%, and the
+# returner ran the side called on 86% of them). He runs his lane up to his wall and reads it from there; his blockers
+# take their men's lane-side shoulders and drive them away from it (`SealBlock`). Stood between their man and the ball
+# instead, as a punt's return blocks do, every blocked pair sat on the returner's path and every return stopped in it.
+RETURN_CALLS = (('middle', 0.49, 0.0), ('right', 0.26, 1.0), ('left', 0.25, -1.0))
+RETURN_LANE_WIDE = 9.0           # a side return's lane: this far off the middle (designed: outside the hash)
+
+# ── the onside kick's ball (`bdb_onside_ball.py`) ───────────────────────────────────────────────────────────────────
+# ⚠️ MEASURED, 165 kicks 2018-20: it leaves the tee a median 13.6 yd/s (middle half 6.8-17.1) at 57 degrees off straight
+# toward the kick side (47-63) -- far wider than it looks from the stands, which see where it is caught, not where it
+# went -- and its ground track (13.5 yards from the tee at 1.0 s, 21.9 at 2.4 s) is the loose ball's own skid
+# (`FS.BALL_SKID_DECEL`). How high it hops off the turf tracking cannot see: designed.
+ONSIDE_SPEED = (13.6, 5.0)       # yd/s off the tee, and its spread
+ONSIDE_HEADING = (57.0, 12.0)    # degrees off straight, toward the side it is kicked to
+ONSIDE_HOP = (2.5, 1.5)          # yd/s straight up off the tee: a top-spun kick into the turf jumps (designed)
+
+
+def _share(v, lo=60.0, hi=100.0):
+    return max(0.0, min(1.0, (float(v) - lo) / (hi - lo)))
+
+
+def kickoffSpeed(kicker) -> float:
+    """How fast his kickoff leaves the tee, yd/s: his leg, as a field goal's (`fieldgoal.kickSpeed`)."""
+    return FG.kickSpeed(kicker) - FG.FG_SPEED_AT_77 + KICKOFF_SPEED_AT_77
+
+
+# ── the ball ────────────────────────────────────────────────────────────────────────────────────────────────────────
+def kickDeep(field, kicker, teeX, rng, wind=None):
+    """He kicks it deep: (KickedBall, details). In the return team's frame: the kick goes toward -x."""
+    acc = _share(getattr(kicker, 'accuracy', 80.0))
+    speed = kickoffSpeed(kicker) + rng.gauss(0.0, FG._lerp(FG.FG_SPEED_ERR, acc))
+    angle = KICKOFF_ANGLE + rng.gauss(0.0, FG._lerp(FG.FG_ANGLE_ERR, acc))
+    aimY = 0.0
+    if rng.random() < KICKOFF_DIRECTIONAL:
+        aimY = KICKOFF_NUMBERS * (1.0 if rng.random() < 0.5 else -1.0)
+    # aimed at where it comes down: straight at the middle, or angled toward the numbers over its carry
+    reach = 70.0
+    aim = _m.atan2(aimY, -reach)
+    direction = aim + _m.radians(rng.gauss(0.0, FG._lerp(FG.FG_DIRECTION_ERR, acc)))
+    if wind is None:
+        wind = (rng.gauss(0.0, FG.FG_WIND_SD), rng.gauss(0.0, FG.FG_WIND_SD))
+    path = FG.flight(teeX, 0.0, speed, angle, direction, until=8.0, wind=wind)
+    last = path[-1]
+    ball = FG.KickedBall(frm='k', to='pr', at=(last[1], last[2]), seconds=last[0], z=0.0, origin=(teeX, 0.0),
+                         z0=KICKOFF_TEE_Z, total=last[0], path=path)
+    return ball, {'speed': round(speed, 2), 'angle': round(angle, 2), 'hang': round(last[0], 2),
+                  'aimY': aimY, 'wind': (round(wind[0], 2), round(wind[1], 2))}
+
+
+# ── who does what ────────────────────────────────────────────────────────────────────────────────────────────────────
+class KickoffSet(FS.Objective):
+    """The return team before the catch: drop back and set up in front of where it is coming down, facing the coverage."""
+    def __init__(self, depth, width):
+        self.depth = depth                    # yards in front of the catch he sets up
+        self.width = width                    # his width at the kick
+
+    def intent(self, a, field):
+        return 'set up'
+
+    def target(self, a, field, at):
+        real = getattr(field, 'field', field)
+        b = real.ball
+        if b is None:
+            return None
+        cx, cy, _cz = b.posAt(PU.catchMoment(b))
+        return (cx + self.depth, cy + self.width * KO_SET_SQUEEZE)
+
+
+class KickReturner(PU.Returner):
+    """The kickoff returner: field whatever he can get to; whether he brings it out of his end zone is decided once he
+    has it (`bringsItOut`). There is no fair catch."""
+    def decide(self, a, field):
+        b = field.ball
+        tc = PU.catchMoment(b)
+        left = tc - b.flown()
+        cx, cy, _cz = b.posAt(tc)
+        far = _m.hypot(cx - a.x, cy - a.y) - FS.standingCatchReach(a)
+        self.call = 'let' if far > a.topSpeed * max(0.0, left) + PU.PR_REACH_SLACK else 'catch'
+
+
+class SealBlock(PU.ViseBlock):
+    """A kickoff return block: take your man's shoulder on the side the return is going, and drive him off it."""
+    def __init__(self, man, laneY, gapY=0.0):
+        super().__init__(man, gapY=gapY)
+        self.laneY = laneY
+
+    def intent(self, a, field):
+        return 'seal' if a.engagedWith else 'to his man'
+
+    def target(self, a, field, at):
+        d = field.get(self.stalk) if self.stalk else None
+        if d is None or getattr(d, 'downFor', 0.0) > 0.0 or d.engagedWith not in (None, a.slot):
+            return super().target(a, field, at)
+        side = 1.0 if self.laneY >= d.y else -1.0
+        # his lane-side shoulder, a step on the returner's side of him
+        return (d.x - FS.BODY_RADIUS, d.y + side * 2.0 * FS.BODY_RADIUS)
+
+
+def returnCall(rng):
+    """The return team's call, at the NFL's mix: (name, laneY) in the return team's frame."""
+    roll, acc = rng.random(), 0.0
+    for name, share, side in RETURN_CALLS:
+        acc += share
+        if roll < acc:
+            return name, side * RETURN_LANE_WIDE
+    return 'middle', 0.0
+
+
+def assignReturnBlocks(field):
+    """Each return blocker takes the cover man across from him, counted from the outside in; the kicker, trailing as the
+    last man, is left to the returner.
+
+    ⚠️ A KICKOFF RETURN IS BLOCKED MAN FOR MAN, AND THE PUNT'S RETURN BLOCK CANNOT SEE THAT FAR (2026-10-02). `ReturnBlock`
+    takes whoever is coming at the returner from close by, which is a punt return: the coverage is on him as he catches
+    it. On a kickoff the coverage is 30-40 yards away at the catch (NFL p50 34) and the blockers set up between, so not one
+    cover man counted as a threat, the front stood in a line, and the coverage ran through it: every return stopped at 13-18
+    yards. The punt's vise block (`punt.ViseBlock`) blocks a named man all the way down and anybody else after him."""
+    # the front takes the men across from it, in order across the field; the up-backs, deep with the returner, take the
+    # two widest -- the men who come down outside everybody and are last to arrive
+    front = sorted((a for a in field.side(FS.OFFENSE) if a.slot.startswith('f')), key=lambda a: a.y)
+    backs = sorted((a for a in field.side(FS.OFFENSE) if a.slot.startswith('u')), key=lambda a: a.y)
+    cover = sorted((d for d in field.side(FS.DEFENSE) if d.slot != 'k'), key=lambda d: d.y)
+    wide = [cover[0], cover[-1]] if len(cover) >= 2 else []
+    inside = [d for d in cover if d not in wide]
+    lane = getattr(field, 'returnLane', 0.0)
+    for a, d in zip(front, inside):
+        a.objective = SealBlock(d.slot, lane, gapY=a.y)
+    for a, d in zip(backs, wide):
+        a.objective = SealBlock(d.slot, lane, gapY=a.y)
+
+
+def bringsItOut(returner, depth) -> bool:
+    """Caught `depth` yards deep in his end zone (0 or less: in the field of play): does he run it out."""
+    if depth <= 0.0:
+        return True
+    bold = 0.5 * FS.flairOf(returner) + 0.5 * FS.recklessOf(returner)
+    return depth <= KR_BRING_OUT[0] + (KR_BRING_OUT[1] - KR_BRING_OUT[0]) * bold
+
+
+# ── the formation ────────────────────────────────────────────────────────────────────────────────────────────────────
+NAMED = ('qb', 'rb', 'wr1', 'wr2', 'te')
+
+
+def alignKickoff(field, kicking, receiving, teeX, onside=False, side=1.0):
+    """Both units at the kick, in the return team's frame (the kick goes -x). Returns {fieldSlot: rosterSlot}.
+    `side`: +1 or -1, the side an onside kick goes to."""
+    roles = {}
+    ka, ks = kicking.get('attrs', {}), kicking.get('speeds', {})
+    ra, rs = receiving.get('attrs', {}), receiving.get('speeds', {})
+    # the kicking team: the kicker at the tee, the fastest outside, the rest in from them
+    fast = sorted(NAMED, key=lambda s: -float(ks.get(s, 80.0)))
+    widths = ONSIDE_COVER_WIDTHS if onside else COVER_WIDTHS
+    order = sorted(range(len(widths)), key=lambda i: -abs(widths[i]))       # outside lanes first
+    nameless = list(kicking.get('nameless') or [])
+    who = {}
+    for n, i in enumerate(order):
+        who[i] = fast[n] if n < len(fast) else None
+    for i, w in enumerate(widths):
+        slot = 'c%d' % (i + 1)
+        r = who[i]
+        a = ka.get(r, {}) if r else (nameless.pop(0) if nameless else {})
+        man = field.addActor(slot, FS.DEFENSE, teeX - COVER_DEPTH, w * (side if onside else 1.0), a,
+                             ks.get(r, a.get('speed', 80.0)) if r else a.get('speed', 80.0))
+        man.body = PU_BODY.get(r, 'lb') if r else 'lb'
+        roles[slot] = r
+    k = field.addActor('k', FS.DEFENSE, teeX + 0.5, 0.0, ka.get('k', {}), ks.get('k', 80.0))
+    kd = ka.get('k', {})
+    k.legStrength = float(kd.get('legStrength', 77.0))
+    k.accuracy = float(kd.get('accuracy', 82.0))
+    k.skills = set(kicking.get('skills') or ())
+    roles['k'] = 'k'
+    # the return team: the returner is the most explosive of the receivers and the back (as on a punt); the hands team on
+    # an onside kick is the surest hands
+    rnameless = list(receiving.get('nameless') or [])
+    if onside:
+        spots = [('h%d' % (i + 1), d, w * side) for i, (d, w) in enumerate(HANDS_TEAM)]
+        spots += [('h%d' % (len(HANDS_TEAM) + i + 1), d, w * side) for i, (d, w) in enumerate(HANDS_WIDE)]
+        spots.append(('pr', HANDS_SAFETY[0], HANDS_SAFETY[1] * side))
+        hands = sorted(NAMED + ('k',), key=lambda s: -float(ra.get(s, {}).get('hands', 80.0)))
+        place = {'h%d' % (i + 3): s for i, s in enumerate(hands[:6])}
+        place['pr'] = None
+    else:
+        ret = max(('wr1', 'wr2', 'rb'), key=lambda s: FS.burstRating(ra.get(s, {}).get('agility', 80.0),
+                                                                      ra.get(s, {}).get('power', 80.0)))
+        rest = sorted((s for s in NAMED + ('k',) if s != ret), key=lambda s: -float(rs.get(s, 80.0)))
+        spots = [('f%d' % (i + 1), d, w) for i, (d, w) in enumerate(RETURN_FRONT)]
+        spots += [('u%d' % (i + 1), d, w) for i, (d, w) in enumerate(RETURN_UPBACKS)]
+        spots.append(('pr', RETURN_DEEP, 0.0))
+        place = {'u1': rest[0], 'u2': rest[1], 'f3': rest[2], 'f6': rest[3], 'f7': rest[4], 'pr': ret}
+    for slot, d, w in spots:
+        r = place.get(slot)
+        if onside and slot == 'pr':
+            r = next((s for s in ('rb', 'wr1', 'wr2') if s not in place.values()), 'rb')
+        a = ra.get(r, {}) if r else (rnameless.pop(0) if rnameless else {})
+        man = field.addActor(slot, FS.OFFENSE, teeX - d, w, a, rs.get(r, a.get('speed', 80.0)) if r else a.get('speed', 80.0))
+        man.body = PU_BODY.get(r, 'lb') if r else 'lb'
+        roles[slot] = r
+    for a in field.actors.values():
+        a.fx, a.fy = (1.0, 0.0) if a.side == FS.OFFENSE else (-1.0, 0.0)
+    field.returner = 'pr'
+    field.roles = roles
+    return roles
+
+
+# what a named man weighs as on a kickoff unit: his own position (the nameless men are linebacker-sized cover men)
+PU_BODY = {'qb': 'qb', 'rb': 'rb', 'wr1': 'wr', 'wr2': 'wr', 'te': 'te', 'k': ''}
+
+
+# ── the play ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+def _field(rng, hashY=0.0):
+    tee = FS.GOAL_LINE + FS.OWN_GOAL - KICKOFF_FROM
+    field = FS.FieldState(lineOfScrimmage=tee, rng=rng, hashY=-hashY)
+    field.flipped = True
+    field.kickPlay = True
+    field.moveLog = []
+    return field, tee
+
+
+def _result(field, out, x, possession):
+    """Where the next snap is: `x` in this (the return team's) frame, and who has it."""
+    out['possession'] = possession
+    out['startYardLine'] = round(x if possession == 'receiving' else FS.GOAL_LINE + FS.OWN_GOAL - x, 1)
+    out['spotReal'] = round(field.realX(x), 1)        # in the kicking team's frame, as a punt reports it
+    return out
+
+
+def resolveKickoff(kicking, receiving, rng, hashY=0.0, onside=False, recorder=None, observer=None):
+    """A kickoff from the kick to the whistle. `kicking`/`receiving` as `punt.alignPunt` takes them. Returns
+    {'outcome', 'possession' ('receiving' | 'kicking'), 'startYardLine' (from the possessing team's own goal),
+    'touchdown', 'returnYards', ...}."""
+    if onside:
+        return resolveOnside(kicking, receiving, rng, hashY=hashY, recorder=recorder)
+    import initiative as I
+    field, tee = _field(rng, hashY)
+    roles = alignKickoff(field, kicking, receiving, tee)
+    call, lane = returnCall(rng)
+    field.returnLane = lane
+    out = {'outcome': None, 'kind': 'kickoff', 'roles': roles, 'returner': roles.get('pr'), 'returnCall': call}
+    k, pr = field.get('k'), field.get('pr')
+    ball, kick = kickDeep(field, k, tee, rng, wind=kicking.get('wind'))
+    out.update(kick)
+    out['landingReal'] = round(field.realX(ball.at[0]), 1)
+    field.moveLog.append(('k', None, 'kickoff'))
+    field.giveBall(None)
+    field.ball = ball
+    # the jobs once it is away
+    for slot, a in field.actors.items():
+        if a.side == FS.DEFENSE:
+            a.objective = PU.PuntSafety() if slot == 'k' else PU.CoverKick(a.y)
+        elif slot == 'pr':
+            a.objective = KickReturner()
+        elif slot.startswith('u'):
+            a.objective = KickoffSet(abs(a.x - pr.x), a.y)
+        else:
+            a.objective = KickoffSet(KO_SET_DEPTH, a.y)
+    tc = PU.catchMoment(ball)
+    caught = None
+    catchX = None
+    while field.ball is not None:
+        toCatch = tc - field.ball.flown()
+        step = FS.STEP_SECONDS if toCatch <= 1e-9 else min(FS.STEP_SECONDS, toCatch)
+        step = min(step, max(1e-6, field.ball.seconds))
+        field.step(step)
+        call = getattr(pr.objective, 'call', None)
+        if abs(tc - field.ball.flown()) <= 1e-6 and call == 'catch':
+            bx, by, _bz = field.ball.posAt(tc)
+            if FS.inBounds((bx, by), field) and _m.hypot(pr.x - bx, pr.y - by) <= FS.standingCatchReach(pr) + PU.PR_REACH_SLACK:
+                out['coverAtCatch'] = round(min((_m.hypot(d.x - bx, d.y - by) for d in field.side(FS.DEFENSE)
+                                                 if d.downFor <= 0.0), default=99.0), 1)
+                caught = 'muff' if PU._muffs(pr, field.ball, field, rng) else 'catch'
+                pr.x, pr.y = bx, by
+                catchX = bx
+                break
+        if field.ball.seconds <= 1e-9:
+            break
+    b = field.ball
+    if caught == 'catch':
+        field.ball = None
+        depth = FS.OWN_GOAL - pr.x
+        out['caughtAt'] = round(pr.x, 1)
+        if not bringsItOut(pr, depth):
+            field.moveLog.append(('pr', None, 'kneels: touchback'))
+            out.update(outcome='touchback', returnYards=0.0, touchdown=False)
+            return _result(field, out, FS.OWN_GOAL + KICKOFF_TOUCHBACK, 'receiving')
+        field.moveLog.append(('pr', None, 'fields it'))
+        # he runs his lane to his wall, then reads it (`CarryTheBall._lane`: at his lane until he is through the line)
+        field.los = pr.x + KO_SET_DEPTH - FS.RUN_THROUGH_YARDS
+        field.giveBall('pr')
+        field.assignCarryObjectives('pr', returning=True)
+        pr.objective.laneY = lane
+        assignReturnBlocks(field)
+        carried = I.carryUntilDown(field, 'pr', rng, maxSeconds=RETURN_SECONDS, recorder=recorder,
+                                   startX=pr.x, startEvent='catch')
+        x = FS.GOAL_LINE + FS.OWN_GOAL - float(carried['spotReal']) if carried.get('spotReal') is not None else pr.x
+        lost = bool(carried.get('possessionLost'))
+        out.update(outcome='return, fumbled' if carried.get('fumble') else 'return',
+                   returnYards=round(x - catchX if not lost else float(carried.get('yards') or 0.0), 1),
+                   tackledBy=carried.get('tackledBy'), touchdown=bool(carried.get('touchdown')),
+                   fumble=carried.get('fumble'), possessionLost=lost)
+        if not lost and x <= FS.OWN_GOAL:
+            # down in his own end zone after taking it out: the kick put it there, so it is a touchback, not a safety
+            out['outcome'] = 'return, touchback'
+            return _result(field, out, FS.OWN_GOAL + KICKOFF_TOUCHBACK, 'receiving')
+        return _result(field, out, x, 'kicking' if lost else 'receiving')
+    if caught == 'muff':
+        bv = b.velAt(tc)
+        field.ball = None
+        field.giveBall('pr')
+        rnd = FS.sideRandom(field, 'muff', round(field.clock, 4)) or rng
+        turn = _m.radians((rnd.random() * 2.0 - 1.0) * PU.MUFF_SCATTER)
+        rx, ry = -bv[0] * PU.MUFF_REBOUND, -bv[1] * PU.MUFF_REBOUND
+        c, sn = _m.cos(turn), _m.sin(turn)
+        pr.heldV = (rx * c - ry * sn, rx * sn + ry * c)
+        FS._fumble(field, pr, [])
+        field.moveLog.append(('pr', None, 'muff'))
+        carried = I._afterFumble(field, rng, field.los, None, [], None, recorder, None, RETURN_SECONDS, True)
+        lost = bool(carried.get('possessionLost'))
+        x = FS.GOAL_LINE + FS.OWN_GOAL - float(carried['spotReal']) if carried.get('spotReal') is not None else pr.x
+        out.update(outcome='muffed, lost' if lost else 'muffed, recovered', possessionLost=lost,
+                   touchdown=bool(carried.get('touchdown')),
+                   recoveredBy=(carried.get('fumble') or {}).get('recoveredBy'))
+        if not lost and x <= FS.OWN_GOAL:
+            return _result(field, out, FS.OWN_GOAL + KICKOFF_TOUCHBACK, 'receiving')
+        return _result(field, out, x, 'kicking' if lost else 'receiving')
+    # nobody caught it
+    field.ball = None
+    if b.at[0] <= FS.OWN_GOAL:
+        field.moveLog.append(('pr', None, 'touchback'))
+        out.update(outcome='touchback', returnYards=0.0, touchdown=False)
+        return _result(field, out, FS.OWN_GOAL + KICKOFF_TOUCHBACK, 'receiving')
+    if not FS.inBounds(b.at, field):
+        field.moveLog.append(('k', None, 'kickoff out of bounds'))
+        out.update(outcome='out of bounds', returnYards=0.0, touchdown=False)
+        return _result(field, out, FS.OWN_GOAL + KICKOFF_OOB_SPOT, 'receiving')
+    return _liveBall(field, rng, b, out, recorder)
+
+
+def mayRecover(field, a, tee, state):
+    """May this man take hold of a free kick on the ground: a receiver always (and once one has, anybody); the kicking
+    team only once it has gone `ONSIDE_YARDS` from the tee."""
+    if a.side == FS.OFFENSE:
+        state['touched'] = True
+        return True
+    return state['touched'] or tee - field.looseBall.x >= ONSIDE_YARDS
+
+
+def _liveBall(field, rng, b, out, recorder, onside=False, tee=None):
+    """A kickoff on the ground that nobody has: live for both teams. The kicking team may recover it (but not advance it)
+    once it has gone `ONSIDE_YARDS`, or once a receiver has touched it."""
+    import initiative as I
+    bv = b.velAt(b.total) if hasattr(b, 'velAt') else (b.vx, b.vy, b.vz)
+    if isinstance(b, FS.LooseBall):
+        field.looseBall = b
+    else:
+        field.looseBall = FS.LooseBall(b.at[0], b.at[1], 0.01, bv[0], bv[1], bv[2])
+    tee = tee if tee is not None else field.los
+    state = {'touched': False}
+    field.mayRecover = lambda a: mayRecover(field, a, tee, state)
+    for a in field.actors.values():
+        a.objective, a.assignment = FS.ChaseLooseBall(), None
+        a.engagedWith, a.engagedSeconds = None, 0.0
+    t0, end = field.clock, None
+    while end is None and field.clock - t0 < UNTOUCHED_SECONDS:
+        field.step()
+        end = FS.looseBallStep(field, FS.STEP_SECONDS)
+        if end is None and field.looseBall.x <= FS.OWN_GOAL and not state['touched']:
+            end = ('touchback', None)
+    lb = field.looseBall
+    field.looseBall = None
+    field.mayRecover = None
+    kind_, who = end or ('dead', None)
+    a = field.get(who) if who else None
+    field.moveLog.append((who or 'k', None, 'kickoff ' + kind_))
+    out.update(returnYards=0.0, touchdown=False, recoveredBy=who)
+    if kind_ == 'touchback':
+        out['outcome'] = 'touchback'
+        return _result(field, out, FS.OWN_GOAL + KICKOFF_TOUCHBACK, 'receiving')
+    if kind_ == 'out':
+        # untouched out of bounds: the receiving 40 (or where it went out, if that is better for them); touched, the spot
+        x = FS.clampToField(lb.pos, field=field)[0]
+        if not state['touched']:
+            x = max(x, FS.OWN_GOAL + KICKOFF_OOB_SPOT)
+        out['outcome'] = 'onside, out of bounds' if onside else 'out of bounds'
+        return _result(field, out, x, 'receiving')
+    if a is not None and a.side == FS.DEFENSE:
+        out['outcome'] = 'onside, recovered by the kicking team' if onside else 'kicking team recovery'
+        return _result(field, out, lb.x, 'kicking')
+    if a is not None and kind_ == 'scoop':
+        field.los = a.x - FS.RUN_THROUGH_YARDS
+        field.giveBall(a.slot)
+        field.assignCarryObjectives(a.slot, returning=True)
+        carried = I.carryUntilDown(field, a.slot, rng, maxSeconds=RETURN_SECONDS, recorder=recorder,
+                                   startX=a.x, startEvent='recovery')
+        x = FS.GOAL_LINE + FS.OWN_GOAL - float(carried['spotReal']) if carried.get('spotReal') is not None else a.x
+        out.update(outcome='onside, receiving team' if onside else 'return', returnYards=round(x - lb.x, 1),
+                   touchdown=bool(carried.get('touchdown')), tackledBy=carried.get('tackledBy'))
+        if x <= FS.OWN_GOAL:
+            return _result(field, out, FS.OWN_GOAL + KICKOFF_TOUCHBACK, 'receiving')
+        return _result(field, out, x, 'kicking' if carried.get('possessionLost') else 'receiving')
+    out['outcome'] = 'onside, receiving team' if onside else 'downed'
+    return _result(field, out, lb.x, 'receiving')
+
+
+def resolveOnside(kicking, receiving, rng, hashY=0.0, recorder=None):
+    """An onside kick: a bouncing ball toward one side, both units going for it."""
+    field, tee = _field(rng, hashY)
+    side = 1.0 if rng.random() < 0.5 else -1.0
+    roles = alignKickoff(field, kicking, receiving, tee, onside=True, side=side)
+    out = {'outcome': None, 'kind': 'onside', 'roles': roles, 'side': side}
+    k = field.get('k')
+    acc = _share(getattr(k, 'accuracy', 80.0))
+    sp = max(4.0, rng.gauss(ONSIDE_SPEED[0], ONSIDE_SPEED[1] * (1.2 - 0.4 * acc)))
+    hd = _m.radians(max(0.0, rng.gauss(ONSIDE_HEADING[0], ONSIDE_HEADING[1])))
+    hop = max(0.0, rng.gauss(ONSIDE_HOP[0], ONSIDE_HOP[1]))
+    ball = FS.LooseBall(tee, 0.0, KICKOFF_TEE_Z, -sp * _m.cos(hd), side * sp * _m.sin(hd), hop)
+    out.update(speed=round(sp, 2), heading=round(_m.degrees(hd), 1), hop=round(hop, 2))
+    field.moveLog.append(('k', None, 'onside kick'))
+    field.giveBall(None)
+    return _liveBall(field, rng, ball, out, recorder, onside=True, tee=tee)
+
+
+# ── harness ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+def harnessKickoff(rng):
+    """One kickoff's inputs from the real rosters: (kicking, receiving)."""
+    import realroster_check as RC
+    return PU.harnessTeam(rng, RC.P), PU.harnessTeam(rng, RC.P)

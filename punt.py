@@ -457,6 +457,16 @@ def kickPunt(field, punter, kind, aimX, aimY, rng, speedShare=1.0):
 
 def catchMoment(ball) -> float:
     """Seconds after the kick at which it comes down through chest height."""
+    path = getattr(ball, 'path', None)
+    if path:
+        # a ball flown through the air (`fieldgoal.KickedBall`, a kickoff): the last time it is above his chest
+        prev = None
+        for p in path:
+            if prev is not None and prev[3] >= PR_CATCH_Z > p[3] and p[3] < prev[3]:
+                f = (prev[3] - PR_CATCH_Z) / max(1e-9, prev[3] - p[3])
+                return min(ball.total, prev[0] + (p[0] - prev[0]) * f)
+            prev = p
+        return ball.total
     vz0 = ball._vz0()
     g = FS.GRAVITY_YPSS
     disc = vz0 * vz0 + 2.0 * g * (ball.z0 - PR_CATCH_Z)

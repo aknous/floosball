@@ -134,6 +134,33 @@ def xpPlay(seed):
                  'punterSkills': sorted(kicking.get('skills') or ())}
 
 
+def koPlay(seed, onside=False):
+    """A kickoff between two real-roster teams (`kickoff.harnessKickoff`); `onside` kicks it short (`--also onside:5`)."""
+    import kickoff as KO
+    rng = random.Random(seed)
+    kicking, receiving = KO.harnessKickoff(rng)
+    out = KO.resolveKickoff(kicking, receiving, rng, onside=onside)
+    return out, {'puntType': 'onside kick' if onside else 'kickoff',
+                 'situation': {'down': 0, 'ytg': None, 'toEndzone': 100.0 - KO.KICKOFF_FROM},
+                 'punterSkills': sorted(kicking.get('skills') or ())}
+
+
+KO_BANDS = ('return 20+', 'return', 'touchback', 'muffed', 'out of bounds', 'onside kept', 'onside lost')
+
+
+def koBand(r):
+    o = r.get('outcome') or ''
+    if r.get('kind') == 'onside':
+        return 'onside lost' if r.get('possession') == 'kicking' else 'onside kept'
+    if o.startswith('return'):
+        return 'return 20+' if (r.get('returnYards') or 0.0) >= 20.0 else 'return'
+    if o.startswith('muffed'):
+        return 'muffed'
+    if o == 'out of bounds':
+        return 'out of bounds'
+    return 'touchback'
+
+
 FG_BANDS = ('good', 'wide', 'upright', 'short', 'blocked')
 
 
@@ -303,6 +330,18 @@ class Tape:
                 self.mark('punt blocked', carrier)
             elif move == 'blocked kick':
                 self.mark('fg blocked', carrier)
+            elif move in ('kickoff', 'onside kick'):
+                self.mark('kick', carrier, how='onside' if move == 'onside kick' else 'kickoff')
+            elif move == 'kneels: touchback':
+                self.mark('punt touchback', carrier)
+            elif move == 'kickoff out of bounds':
+                self.mark('punt out of bounds', carrier)
+            elif move.startswith('kickoff '):
+                how = move[8:]
+                if how in ('fell', 'scoop'):
+                    self.mark('recovery', carrier, how=how)
+                elif how in ('touchback', 'out'):
+                    self.mark('punt touchback' if how == 'touchback' else 'punt out of bounds', carrier)
             elif move in ('fg kick', 'xp kick'):
                 self.mark('kick', carrier, how='field goal')
             elif move.startswith('kick '):
@@ -451,6 +490,8 @@ def _play(kind, seed):
         return fgPlay(seed)
     if kind == 'xp':
         return xpPlay(seed)
+    if kind in ('ko', 'onside'):
+        return koPlay(seed, onside=kind == 'onside')
     if kind.startswith('fake@'):
         return puntPlay(seed, fake=kind.split('@', 1)[1])
     return passPlay(seed, kind.split('@', 1)[1] if '@' in kind else None)
@@ -530,12 +571,12 @@ def choose(pool, per, base):
     picked = []
     counts = {}
     for kind, play, band in (('run', runPlay, lambda r: 'fumble' if r.get('fumble') else runBand(r['yards'])),
-                             ('pass', passPlay, passBand), ('punt', puntPlay, puntBand),
+                             ('pass', passPlay, passBand), ('punt', puntPlay, puntBand), ('ko', koPlay, koBand),
                              ('fg', fgPlay, fgBand)):
         buckets = {}
         skills = {}
         # a punt is a long play; a quarter of the pool is plenty to fill its bands
-        for i in range(pool if kind not in ('punt', 'fg') else max(40, pool // 4)):
+        for i in range(pool if kind not in ('punt', 'fg', 'ko') else max(40, pool // 4)):
             seed = base + i
             r, _x, sk = _withField(play, seed)
             b = band(r)
@@ -571,7 +612,8 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
             r, _x = _play(kind, seed)
             picked.append((kind, ('fumble' if r.get('fumble') else runBand(r['yards'])) if kind == 'run'
                            else puntBand(r) if (kind == 'punt' or kind.startswith('fake@'))
-                           else fgBand(r) if kind in ('fg', 'xp') else passBand(r), seed))
+                           else fgBand(r) if kind in ('fg', 'xp') else koBand(r) if kind in ('ko', 'onside')
+                           else passBand(r), seed))
     plays = []
     for kind, band, seed in picked:
         tape, result, extra = record(kind, seed)
@@ -580,7 +622,8 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
             same = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in again.items()
                     if k in result}
             assert same == result, (kind, seed, 'replay diverged')
-        plays.append(tape.payload({'kind': kind if kind in ('run', 'punt', 'fg') else 'fg' if kind == 'xp'
+        plays.append(tape.payload({'kind': kind if kind in ('run', 'punt', 'fg', 'ko') else 'fg' if kind == 'xp'
+                                   else 'ko' if kind == 'onside'
                                    else 'punt' if kind.startswith('fake@')
                                    else 'pass', 'band': band,
                                    'seed': seed, 'result': result,
