@@ -97,8 +97,16 @@ RETURN_LANE_WIDE = 9.0           # a side return's lane: this far off the middle
 # ⚠️ AND THE FIRST SPEED WAS READ TOO LOW: taken over the first 0.3 s from the kick EVENT, which (as on a field goal,
 # `bdb_fg_flight.py`) comes before the foot meets the ball. From 0.2-0.5 s: p50 14.8 yd/s (middle half 10.9-17.2) at a
 # moment about a quarter second into the skid, so 15.7 off the foot.
-ONSIDE_SPEED = (15.7, 4.7)       # yd/s off the tee, and its spread
+ONSIDE_SPEED = (15.7, 4.7)       # yd/s off the tee, and its spread (NFL; the kick is aimed, see `ONSIDE_AIM_YARDS`)
 ONSIDE_HEADING = (58.0, 12.0)    # degrees off straight, toward the side it is kicked to
+# ⚠️ HE KICKS IT FAR ENOUGH ON PURPOSE (owner, 2026-10-02: *"there are still some onside kicks that dont make it 10
+# yards"*). Drawn from the NFL's spread of speeds, a tenth of kicks left the tee under 7 yd/s and could never reach ten
+# yards downfield at a 58-degree heading -- balls the 2D tracking sees as slow are probably hops whose height it cannot
+# see. Nobody means to kick an onside kick short. He picks the pace that would skid it to where the measured median kick
+# goes untouched (15.7 yd/s at 58 degrees through `FS.BALL_SKID_DECEL`: 18.7 yards downfield; the hands team, at 11,
+# usually has it before then) and misses that pace by his accuracy, as a field goal misses its line.
+ONSIDE_AIM_YARDS = ONSIDE_SPEED[0] ** 2 / (2.0 * FS.BALL_SKID_DECEL) * _m.cos(_m.radians(ONSIDE_HEADING[0]))
+ONSIDE_PACE_ERR = (0.18, 0.08)   # sd of his pace as a share of what he meant: at accuracy 60, and at 100 (designed)
 
 
 def _share(v, lo=60.0, hi=100.0):
@@ -208,8 +216,17 @@ class SealBlock(PU.ViseBlock):
             return super().target(a, field, at)
         side = 1.0 if self.laneY >= d.y else -1.0
         self.committed = self.stalk                  # the block forms on the man he names (`FS._engageLeadBlocks`)
-        # his lane-side shoulder, a step on the returner's side of him
-        return (d.x - FS.BODY_RADIUS, d.y + side * 2.0 * FS.BODY_RADIUS)
+        # ⚠️ IN FRONT OF HIM, HEAD ON THE LANE SIDE -- NOT BESIDE HIM (owner, 2026-10-02: *"the receiving team seems to have
+        # trouble engaging in blocks and the kicking team just gets right through"*). Set at his lane-side shoulder, the
+        # blocker stood beside a man running at the returner, who ran on past him: the blocks formed and came apart
+        # inside a second (p50 0.94 s, 5.6 a return), not one of them lost to a move. He squares up on the man's line to
+        # the ball (`FS.breakDownSpot`, the stalk block's set) and shades it a half-body toward the lane, so the man has
+        # to go through him or round his outside.
+        c = field.get(field.ballCarrier) if field.ballCarrier else None
+        if c is None:
+            return (d.x - FS.BODY_RADIUS, d.y + side * FS.BODY_RADIUS)
+        x, y = FS.breakDownSpot(a, d, c.x, c.y, FS._blockLead(a, d, field))
+        return (x, y + side * FS.BODY_RADIUS)
 
 
 def returnCall(rng):
@@ -533,8 +550,9 @@ def resolveOnside(kicking, receiving, rng, hashY=0.0, recorder=None):
     out = {'outcome': None, 'kind': 'onside', 'roles': roles, 'side': side}
     k = field.get('k')
     acc = _share(getattr(k, 'accuracy', 80.0))
-    sp = max(4.0, rng.gauss(ONSIDE_SPEED[0], ONSIDE_SPEED[1] * (1.2 - 0.4 * acc)))
-    hd = _m.radians(max(0.0, rng.gauss(ONSIDE_HEADING[0], ONSIDE_HEADING[1])))
+    hd = _m.radians(max(0.0, min(80.0, rng.gauss(ONSIDE_HEADING[0], ONSIDE_HEADING[1]))))
+    meant = _m.sqrt(2.0 * FS.BALL_SKID_DECEL * ONSIDE_AIM_YARDS / max(0.2, _m.cos(hd)))
+    sp = max(4.0, meant * (1.0 + rng.gauss(0.0, ONSIDE_PACE_ERR[0] + (ONSIDE_PACE_ERR[1] - ONSIDE_PACE_ERR[0]) * acc)))
     ball = FS.LooseBall(tee, 0.0, 0.0, -sp * _m.cos(hd), side * sp * _m.sin(hd), 0.0)
     out.update(speed=round(sp, 2), heading=round(_m.degrees(hd), 1))
     field.moveLog.append(('k', None, 'onside kick'))
