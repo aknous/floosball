@@ -46,6 +46,11 @@ KICKOFF_FROM = 35.0              # the kicking team's own 35
 KICKOFF_TOUCHBACK = 25.0         # a touchback: the receiving team's 25
 KICKOFF_OOB_SPOT = 40.0          # out of bounds untouched: the receiving team's 40
 ONSIDE_YARDS = 10.0              # the kicking team may not touch it until it has gone this far (unless a receiver has)
+# ⚠️ A KICKER WHO TOUCHES IT SHORT HAS DOWNED IT FOR THEM (owner, 2026-10-02: *"there are no penalties, so if a player on
+# the kicking team touches the ball too early then its downed there and thats where the receiving team takes
+# possession"*). Nothing stops a kicking-team man going for a ball short of ten -- his discipline does: the first time he
+# could get his hands on one, he either waits for it to cross or grabs it, and a grab ends the play at that spot.
+ONSIDE_EARLY_GRAB = 0.5           # chance he grabs too early at discipline 60, falling to none at 100 (designed)
 RETURN_SECONDS = 22.5            # a guard on the return, not a rule
 UNTOUCHED_SECONDS = 8.0          # ...and on a ball nobody has caught
 
@@ -117,7 +122,12 @@ ONSIDE_PACE_ERR = (0.18, 0.08)   # sd of his pace as a share of what he meant: a
 # Two hops, half the time each: the POP-UP (hung for his men, below) and the BOUNCER (topped low and hard so it goes end
 # over end along the turf -- where the bounces live; a pop-up is mostly caught before it lands). The skidder weighs 0.
 ONSIDE_KICKS = (('pop', 0.5), ('bouncer', 0.5), ('skid', 0.0))
-ONSIDE_BOUNCER_SPEED = 9.5        # yd/s along the ground: past the ten by about 1.4 s, untouched (designed)
+# ⚠️ THE BOUNCER IS AIMED WHERE THE MEASURED KICK GOES (owner, 2026-10-02: *"the ball needs to go 10 yards"*). A round
+# 9.5 yd/s left 11% of bouncers dying short of ten untouched: the point bounces that make it a bouncer take pace with
+# them. He kicks it so the middle of his bouncers carries as far as the middle of the NFL's untouched onside kicks
+# (`ONSIDE_AIM_YARDS`, 18.7 downfield); measured, 11.8 yd/s takes it 18.6, and 4% still die short -- a mishit, which the
+# receiving team picks up at its leisure.
+ONSIDE_BOUNCER_SPEED = 11.8       # yd/s along the ground
 ONSIDE_BOUNCER_APEX = (0.9, 0.2)  # yards: its first hop, about knee to waist high (designed)
 ONSIDE_HOP_HEADING = (22.0, 7.0)  # degrees off straight toward the kick side (designed)
 # ⚠️ HE HANGS IT FOR HIS OWN MEN, NOT AT A HEIGHT. A hop given a fixed 2.5 yards came down in 1.4 s with the nearest
@@ -549,12 +559,24 @@ def resolveKickoff(kicking, receiving, rng, hashY=0.0, onside=False, recorder=No
 
 
 def mayRecover(field, a, tee, state):
-    """May this man take hold of a free kick on the ground: a receiver always (and once one has, anybody); the kicking
-    team only once it has gone `ONSIDE_YARDS` from the tee."""
+    """May this man take hold of a free kick: a receiver always (and once one has, anybody); the kicking team once it
+    has gone `ONSIDE_YARDS` from the tee. Short of that, True / False / 'early' -- he grabbed it anyway, and it is dead."""
     if a.side == FS.OFFENSE:
         state['touched'] = True
+        state.setdefault('touchedBy', a.slot)
         return True
-    return state['touched'] or tee - field.looseBall.x >= ONSIDE_YARDS
+    if state['touched'] or tee - field.looseBall.x >= ONSIDE_YARDS:
+        return True
+    # short of ten and nobody has touched it: he decides once whether he can wait
+    held = state.setdefault('waited', set())
+    if a.slot in held:
+        return False
+    disc = max(0.0, min(1.0, (float(getattr(a, 'discipline', 80.0)) - 60.0) / 40.0))
+    rnd = field.rng if field.rng is not None else __import__('random')
+    if rnd.random() < ONSIDE_EARLY_GRAB * (1.0 - disc):
+        return 'early'
+    held.add(a.slot)
+    return False
 
 
 def _liveBall(field, rng, b, out, recorder, onside=False, tee=None):
@@ -588,10 +610,13 @@ def _liveBall(field, rng, b, out, recorder, onside=False, tee=None):
     kind_, who = end or ('dead', None)
     a = field.get(who) if who else None
     field.moveLog.append((who or 'k', None, 'kickoff ' + kind_))
-    out.update(returnYards=0.0, touchdown=False, recoveredBy=who)
+    out.update(returnYards=0.0, touchdown=False, recoveredBy=who, receiverTouchedFirst=state.get('touchedBy'))
     if kind_ == 'touchback':
         out['outcome'] = 'touchback'
         return _result(field, out, FS.OWN_GOAL + KICKOFF_TOUCHBACK, 'receiving')
+    if kind_ == 'early':
+        out['outcome'] = 'onside, touched short of ten'
+        return _result(field, out, lb.x, 'receiving')
     if kind_ == 'out':
         # untouched out of bounds: the receiving 40 (or where it went out, if that is better for them); touched, the spot
         x = FS.clampToField(lb.pos, field=field)[0]

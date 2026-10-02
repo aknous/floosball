@@ -92,9 +92,26 @@ class TheOnsideKick(unittest.TestCase):
         state = {'touched': False}
         mayRecover = lambda a: K.mayRecover(field, a, 65.0, state)
 
-        self.assertFalse(mayRecover(c))                          # five yards out, untouched
+        c.discipline = 100.0
+        self.assertFalse(mayRecover(c))                          # five yards out, untouched: a disciplined man waits
         self.assertTrue(mayRecover(h))
         self.assertTrue(mayRecover(c))                           # a receiver has touched it
+
+    def testAnEarlyTouchIsDeadThereForTheReceivers(self):
+        # no penalties: a kicking-team hand on it short of ten downs it, and the receiving team has it at that spot
+        ends = set()
+        for seed in range(60):
+            field = FS.FieldState(lineOfScrimmage=65.0, rng=random.Random(seed))
+            field.flipped = True
+            c = field.addActor('c1', FS.DEFENSE, 59.8, 3.0, {'discipline': 60.0}, 80.0)
+            c.reaction = 0.0
+            ball = FS.LooseBall(59.8, 3.0, 0.0, 0.0, 0.0, 0.0)
+            ball.age = 1.0
+            field.looseBall = ball
+            state = {'touched': False}
+            field.mayRecover = lambda a: K.mayRecover(field, a, 65.0, state)
+            ends.add((FS.looseBallStep(field, 0.0) or (None,))[0])
+        self.assertEqual(ends, {'early', None})                  # sometimes he grabs it, sometimes he waits
 
     def testItEndsWithSomebodysBall(self):
         poss = set()

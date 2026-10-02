@@ -334,11 +334,15 @@ class Tape:
                 self.mark('kick', carrier, how='onside' if move == 'onside kick' else 'kickoff')
             elif move == 'kneels: touchback':
                 self.mark('punt touchback', carrier)
+            elif move == 'loose ball muffed':
+                self.mark('loose muff', carrier)
             elif move == 'kickoff out of bounds':
                 self.mark('punt out of bounds', carrier)
             elif move.startswith('kickoff '):
                 how = move[8:]
-                if how in ('fell', 'scoop'):
+                if how == 'early':
+                    self.mark('touched early', carrier)
+                elif how in ('fell', 'scoop'):
                     self.mark('recovery', carrier, how=how)
                 elif how in ('touchback', 'out'):
                     self.mark('punt touchback' if how == 'touchback' else 'punt out of bounds', carrier)

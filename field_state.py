@@ -8474,9 +8474,14 @@ def looseBallStep(field, dt):
             continue                                    # out of his reach, or over his hands
         if b.age < a.reaction:
             continue
-        if allowed is not None and not allowed(a):
-            continue
         if field.clock - b.tried.get(slot, -99.0) < RECOVER_TRY_SECONDS:
+            continue
+        # ⚠️ ASKED ONLY WHEN HE REALLY GETS HIS HANDS ON IT: asking is what records a receiver's touch (`kickoff.
+        # mayRecover`), and asked before the retry wait, a receiver merely standing near it freed it for the kicking team
+        ok = allowed(a) if allowed is not None else True
+        if ok == 'early':                               # a kicking-team hand on it too soon: dead where he touched it
+            return ('early', slot)
+        if not ok:
             continue
         b.tried[slot] = field.clock
         crowded = any(o.side != a.side and o.downFor <= 0.0 and _m.hypot(o.x - b.x, o.y - b.y) <= RECOVER_ROOM
@@ -8496,6 +8501,8 @@ def looseBallStep(field, dt):
             ang = rnd.random() * 2.0 * _m.pi
             b.vx, b.vy = b.vx * 0.5 + kick * _m.cos(ang), b.vy * 0.5 + kick * _m.sin(ang)
             b.vz = max(b.vz, 1.0 + 2.0 * rnd.random())
+            if getattr(field, 'kickPlay', False) and getattr(field, 'moveLog', None) is not None:
+                field.moveLog.append((slot, None, 'loose ball muffed'))
             continue
         if crowded:
             if rnd.random() < 0.45 + 0.35 * hands:      # down on it
@@ -8505,6 +8512,8 @@ def looseBallStep(field, dt):
                 return ('fell', slot)
             a.downFor = max(a.downFor, GET_UP_SECONDS)    # dove and it squirted out from under him
             a.setSpeed(0.0)
+            if getattr(field, 'kickPlay', False) and getattr(field, 'moveLog', None) is not None:
+                field.moveLog.append((slot, None, 'loose ball muffed'))
         elif rnd.random() < 0.25 + 0.45 * hands:        # scooped on the run
             return ('scoop', slot)
         kick = 1.5 + 2.5 * rnd.random()
