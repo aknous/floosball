@@ -128,6 +128,17 @@ def main(season='2018'):
                     continue                              # off the line: not a rusher
                 e = atKick[r['nflId']]
                 push[kind]['edge'].append(math.hypot(float(e['x']) - float(ballK['x']), float(e['y']) - float(ballK['y'])))
+        # wedged or face to face: each interior rusher against the nearest of the kicking team's interior at the kick --
+        # how far past him (positive = deeper into the backfield than he is) and how far to the side
+        kAt = [atKick[nid] for nid in kIds if nid in atKick]
+        for nid in dIds:
+            if nid not in atKick or not kAt:
+                continue
+            r = atKick[nid]
+            m = min(kAt, key=lambda o: math.hypot(float(o['x']) - float(r['x']), float(o['y']) - float(r['y'])))
+            push[kind]['vsDepth'].append((float(m['x']) - float(r['x'])) * sign)
+            push[kind]['vsSide'].append(abs(float(m['y']) - float(r['y'])))
+            push[kind]['vsGap'].append(math.hypot(float(m['x']) - float(r['x']), float(m['y']) - float(r['y'])))
         pens = [(bx - float(atKick[nid]['x'])) * sign for nid in dIds if nid in atKick]
         if pens:
             push[kind]['rush'].extend(pens)
@@ -186,6 +197,9 @@ def main(season='2018'):
         print('%s at the kick: interior rushers past the LOS %s' % (kind, q(push[kind]['rush'], (10, 25, 50, 75, 90))))
         print('%s at the kick: deepest interior rusher past the LOS %s' % (kind, q(push[kind]['deepest'], (10, 25, 50, 75, 90))))
         print('%s at the kick: edge men (4+ wide at the snap) from the ball %s' % (kind, q(push[kind]['edge'], (10, 25, 50, 75, 90))))
+        print('%s at the kick: interior rusher vs nearest protector, depth past him %s' % (kind, q(push[kind]['vsDepth'], (10, 25, 50, 75, 90))))
+        print('%s at the kick: interior rusher vs nearest protector, to the side %s' % (kind, q(push[kind]['vsSide'], (10, 25, 50, 75, 90))))
+        print('%s at the kick: interior rusher vs nearest protector, apart %s' % (kind, q(push[kind]['vsGap'], (10, 25, 50, 75, 90))))
     for kind in ('FG', 'XP'):
         c = collections.Counter(deep[kind])
         print('%s defense: men deeper than 5 yards %s' % (kind, dict(sorted(c.items()))))

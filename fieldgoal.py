@@ -360,6 +360,11 @@ def resolveFieldGoal(kicking, defending, rng, los=30.0, hashY=0.0, kind='fg', re
     out['lineBack'] = round(sorted(los - a.x for a in interior)[2], 2)
     out['rushPast'] = round(max((los - d.x for d in field.side(FS.DEFENSE) if not d.slot.startswith('s')),
                                 default=-9.0), 2)
+    # the six lined up nearest the ball, as `bdb_fg.py` takes them (NFL: a median 0.95 past the line, the deepest 1.8)
+    inside = sorted((d for d in field.side(FS.DEFENSE) if not d.slot.startswith('s')),
+                    key=lambda d: abs(FG_DEFENSE_WIDTHS[int(d.slot[1:]) - 1]) if d.slot[1:].isdigit()
+                    and int(d.slot[1:]) <= len(FG_DEFENSE_WIDTHS) else 99.0)[:6]
+    out['interiorPast'] = [round(los - d.x, 2) for d in inside]
     ball, kick = kickFieldGoal(field, k, holdX, holdY, rng, wind=kicking.get('wind'))
     out.update(kick, rushNearest=round(near, 2), operation=round(field.clock - start, 2))
     blocker = blockedAt(field, ball, holdX, holdY)
