@@ -903,6 +903,17 @@ as the run or pass it became (`_applyFake`), so the game scores it, and the play
 goal!". 40 games: 3 fake punts of ~330 (NFL 1.1%), 1 fake FG of ~140 (NFL 0.4%). Forced on every eligible kick
 (4 games, 9 fakes): first downs, two scores, a turnover on downs, all taken by the game.
 
+### Outside runs: the edge (2026-10-03, `a9914f7`, `8fe88de`)
+NFL reference (`pbp_run_direction.py`, nflverse 2024 designed runs): end runs are 24% of designed runs, 4.91 ypc, p50 4,
+p90 12, stuffed 21.9%, 10+ 14.7%, 20+ 3.7%, out of bounds 20.3% (14% even on 1-3 yard gains). Sim sweeps
+(`sim_sweep.py`) were 8.06 ypc with the edge lost two times in three: the corner squeezed at his leverage and never
+tackled, and the base front had no edge player between the C gaps and the corners. Built: the force player closes on the
+ball's outside shoulder once it is through the line inside him (`CONTAIN_SQUEEZES_TO_TACKLE`); each side's edge
+defender (`boxEdges`) plays his fit until the ball heads outside the tackle on his side, then contains at the D gap
+(`EdgeFit`); `CONTAIN_HOLDS_WIDTH` built and off (worse). Sweeps 5.48 ypc, p50 3.7, p90 12.0, stuffed 15.8%, 10+ 14.5%,
+20+ 3.0%; all runs 5.16 ypc, 20+ 2.0%; pass harness unchanged (play-action not measured). Owner: sweeps look right in the
+Film Room. Open: out of bounds 6.5% (NFL 20.3) -- with the edge held the back always cuts back, never bounces and is run out.
+
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
    shared test's principle: until his reaction time has passed a rusher's hands are where he already put them. Measured
