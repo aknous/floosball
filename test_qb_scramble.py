@@ -76,3 +76,23 @@ class TheRolloutClimbs(unittest.TestCase):
         self.assertGreater(ty, q.y)
         self.assertGreater(tx, q.x, 'he climbs toward the line as he widens')
         self.assertLessEqual(tx, f.los - 1.0, 'and stays behind it to keep the throw legal')
+
+
+class HeLeansForTheSidelineWithoutGivingUpTheField(unittest.TestCase):
+    def _read(self, f, q):
+        lo, hi = FS.sidelines(f)
+        return FS._steerForGround(f, q, 2.5, lo, hi, None)
+
+    def testWithRoomInFrontHeRunsUpTheFieldLeaningOut(self):
+        f, q = _field((40.0, 5.0))                    # nearer the +y sideline, nobody near him
+        ux, uy = self._read(f, q)
+        self.assertGreater(ux, 0.85)                  # up the field...
+        self.assertGreater(uy, 0.1)                   # ...leaning toward the nearer sideline
+
+    def testABackDoesNotLean(self):
+        f, q = _field((40.0, 5.0))
+        q.slot = 'rb'
+        ux, uy = self._read(f, q)
+        q.slot = 'qb'
+        self.assertGreater(ux, 0.99)                  # the ground alone: straight up an empty field
+

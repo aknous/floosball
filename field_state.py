@@ -4279,6 +4279,16 @@ FACING_ONLY_WHEN_HELD = True     # facing caps speed only when the job holds the
 SCRAMBLE_CLIMBS = True           # a rolling-out passer bends toward the line as he widens (`Passer.target`)
 QB_SCRAMBLE_TO_EDGE = True       # a scrambling quarterback breaks for the edge with the most room
 QB_PROTECTS_HIMSELF = True       # a scrambling quarterback takes the boundary or slides (`slideNow`)
+# ⚠️ HE LEANS FOR THE SIDELINE WHILE IT COSTS HIM NOTHING (owner, 2026-10-02: *"build the sideline seeking. however this
+# did cause an issue before where the QB would just go right to the sideline even when there was room in front of them
+# to run"*). Read at the true reach (`tacklerReach`), a quarterback running straight up the middle was met there, slid,
+# and stepped out of bounds on 6% of scrambles (NFL 35): the open-field read scores ground only, which is straight up
+# the field, and from the middle no boundary is in reach once they close. The earlier fix -- angle for the sideline
+# whenever he can be caught -- ran him sideways with room in front of him. So the ground still decides: among the ways
+# that give up no more than `QB_DRIFT_SHARE` of the best ground he can make, he takes the one leaning toward the nearer
+# sideline. With room in front he still runs up the field, a little outside, and when they close the boundary is near
+# enough that `clockOutAim` / `slideNow` find it reachable. Designed, not measured.
+QB_DRIFT_SHARE = 0.9
 SIDELINE_SQUEEZE = False         # a pursuer inside the runner takes away the cutback when the boundary can finish it
 CLOCK_OUT_ENABLED = True         # a carrier gets out of bounds when the game wants the clock stopped (`clockOutAim`)
 LAST_LINE_PACED = True           # the last man mirrors the ball at the pace it sets, not at a sprint
@@ -9836,14 +9846,22 @@ def _steerForGround(field, carrier, horizon, sideLo, sideHi, prefer):
         return ux * vc * t
 
     best, bestG = (1.0, 0.0), -1e9
+    scored = []
     for i in range(STEER_BINS):
         th = 2.0 * _m.pi * i / STEER_BINS
         ux, uy = _m.cos(th), _m.sin(th)
         if ux < STEER_MIN_FORWARD:
             continue
         g = ground(ux, uy)
+        scored.append((ux, uy, g))
         if g > bestG:
             best, bestG = (ux, uy), g
+    if QB_PROTECTS_HIMSELF and getattr(carrier, 'slot', '') == 'qb' and bestG > 0.0:
+        # a quarterback leans for the nearer sideline among the ways nearly as good (`QB_DRIFT_SHARE`)
+        out = 1.0 if (sideHi - cy) <= (cy - sideLo) else -1.0
+        near = [(ux, uy, g) for ux, uy, g in scored if g >= QB_DRIFT_SHARE * bestG]
+        ux, uy, _g = max(near, key=lambda c: (c[1] * out, c[2]))
+        best = (ux, uy)
     # he holds the way he has chosen while it is nearly as good -- choosing afresh every reaction
     # re-weaves him and spends his acceleration on turning (`steerCarrier`'s own note on `prefer`)
     if prefer is not None and bestG > 0.0:
