@@ -865,8 +865,12 @@ of the arm is extended for somebody (`_armsPressing`, `ARMS_ALWAYS_OUT`). Re-mea
 - Pass (18,000, same seed): sack 11.29 -> **9.66** (11.00 before the body change), pressure 38.63 -> **32.21** (35.47),
   completion 68.15, INT 2.86, YAC 5.62. Lands BELOW where it started on pressure and sacks.
 - FG interior unchanged (line 0.80 at the kick, seam wins 12%).
-Open from the audit: four sites measure a defender's reach to a carrier as one body plus arms (`steerCarrier` blocked-
-soon, `_steerForGround`, `slideNow`, `initiative._groundStraightUp`) where three use two bodies plus arms.
+Closed from the audit (`5aa32df`): every read of a tackler is `FS.tacklerReach`, two bodies and his arms. Free tacklers
+had been read at one body in the slide, the open-field read and the QB's step-up lane. Runs unchanged (5.92 / 6.16 ypc on
+two seeds, against 6.18 / 5.81), pass unchanged (sack 9.76, pressure 32.0, completion 68.4). Scrambles fell 11.1 -> 6.1
+yards and out of bounds 32.6% -> 5.7%: he had reached the sideline by misjudging the men chasing him. So (`8228dc9`,
+owner: build sideline seeking, but not the old beeline) a scrambling QB leans for the nearer sideline among the ways
+keeping 90% of his best ground (`QB_DRIFT_SHARE`): 30 games, out of bounds 32.6% (NFL 35), 11.5 yards (median 9).
 
 ### FG interior pressure (`dfddbf0`, 2026-10-02)
 Two faults, found by tracing a kick: every interior rusher aimed at the kick six yards away, so his sideways drive was
