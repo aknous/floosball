@@ -6457,6 +6457,17 @@ def _armsPressing(m, into: float) -> float:
     return keep + (full - keep) * into
 
 
+def tacklerReach(d) -> float:
+    """How far from a carrier's centre a defender has his hands on him: two bodies and his arms -- the contact law's
+    distance (`reachBetween`) for a man pressing in on a carrier who is not pressing back.
+
+    ⚠️ ONE DEFINITION FOR EVERY READ OF A TACKLER (body audit, 2026-10-02). A blocked man and an engaged one were read at
+    two bodies plus arms, a free one at ONE body plus arms -- a third of a yard short of where contact actually starts --
+    in the slide (`slideNow`), the open-field read (`_steerForGround`) and the quarterback's step-up lane
+    (`initiative._groundStraightUp`): the man who could tackle him was the one he judged furthest off."""
+    return 2.0 * BODY_RADIUS + armsOf(getattr(d, 'reach', 80.0))
+
+
 def reachBetween(a, b, nx=None, ny=None, intoB=None, intoA=None) -> float:
     """How close two men have to be for one to have hands on the other.
 
@@ -8011,8 +8022,7 @@ def slideNow(field, a) -> bool:
     for d in field.side(DEFENSE):
         if d.engagedWith is not None or d.downFor > 0.0 or d.wrapping:
             continue
-        men.append((d.x, d.y, _field.yardsPerSecond(float(getattr(d, 'speed', 80.0))),
-                    BODY_RADIUS + armsOf(getattr(d, 'reach', 80.0))))
+        men.append((d.x, d.y, _field.yardsPerSecond(float(getattr(d, 'speed', 80.0))), tacklerReach(d)))
     if not men:
         return False
     for i in range(STEER_BINS):
@@ -9601,7 +9611,7 @@ def steerCarrier(field, carrier, calledGapY=None, prefer=None):
     for d in field.side(DEFENSE):
         if d.slot in blockedSoon:
             # a block he trusts to land: that man is the body in front of his blocker, not a pursuer
-            held = 2.0 * BODY_RADIUS + armsOf(getattr(d, 'reach', 80.0))
+            held = tacklerReach(d)
             sp = field.rating(d.slot, 'speed') if hasattr(field, 'rating') else d.speed
             free = _field.yardsPerSecond(sp) * horizon
             threats.append((d.x, d.y, held + (free - held) * (1.0 - blockedSoon[d.slot])))
@@ -9612,7 +9622,7 @@ def steerCarrier(field, carrier, calledGapY=None, prefer=None):
             # measured, blocked down linemen were the largest single group of tacklers, met
             # head on or with an arm by a back who never tried to go round them. He cannot
             # close on the back, so his reach is his body and his arms, not his speed.
-            threats.append((d.x, d.y, 2.0 * BODY_RADIUS + armsOf(getattr(d, 'reach', 80.0))))
+            threats.append((d.x, d.y, tacklerReach(d)))
             continue
         # ⚠️ HOW FAST THAT MAN IS COMES OFF THE SCOUTING REPORT, not off his body. `Seen`
         # carries no ratings, so the carrier ASKS -- which is a back who knows the corner
@@ -9803,16 +9813,15 @@ def _steerForGround(field, carrier, horizon, sideLo, sideHi, prefer):
     blockedSoon = aboutToBeBlocked(field, carrier)
     for d in field.side(DEFENSE):
         if d.engagedWith is not None:
-            men.append((d.x, d.y, 0.0, 2.0 * BODY_RADIUS + armsOf(getattr(d, 'reach', 80.0))))
+            men.append((d.x, d.y, 0.0, tacklerReach(d)))
             continue
         sp = field.rating(d.slot, 'speed') if hasattr(field, 'rating') else d.speed
         if d.slot in blockedSoon:
             # a block he trusts to land closes that man down: his speed goes, his body stays
             trust = blockedSoon[d.slot]
-            men.append((d.x, d.y, _field.yardsPerSecond(sp) * (1.0 - trust),
-                        BODY_RADIUS + armsOf(getattr(d, 'reach', 80.0)) + BODY_RADIUS * trust))
+            men.append((d.x, d.y, _field.yardsPerSecond(sp) * (1.0 - trust), tacklerReach(d)))
             continue
-        men.append((d.x, d.y, _field.yardsPerSecond(sp), BODY_RADIUS + armsOf(getattr(d, 'reach', 80.0))))
+        men.append((d.x, d.y, _field.yardsPerSecond(sp), tacklerReach(d)))
 
     def ground(ux, uy):
         t = horizon

@@ -1370,11 +1370,11 @@ def _groundStraightUp(fld, qb) -> float:
             continue
         if m.side == _fs.OFFENSE and m.x <= qb.x:
             continue                                      # behind him: not in his way
-        reach = _fs.BODY_RADIUS + _fs.armsOf(float(getattr(m, 'reach', 80.0)))
+        reach = _fs.tacklerReach(m)
         if m.side == _fs.OFFENSE:
             vd, reach = 0.0, 2.0 * _fs.BODY_RADIUS
         elif m.engagedWith is not None:
-            vd, reach = 0.0, reach + _fs.BODY_RADIUS
+            vd = 0.0
         else:
             vd = _fs._field.yardsPerSecond(float(getattr(m, 'speed', 80.0)))
         men.append((m.x, m.y, vd, reach))
