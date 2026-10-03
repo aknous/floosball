@@ -348,10 +348,113 @@ def _kickTeams(rng):
     return PUK.harnessTeam(rng, RC.P), PUK.harnessTeam(rng, RC.P)
 
 
+# ── fakes, at the game's own call (2026-10-02) ───────────────────────────────────────────────────────────────────────
+# ⚠️ THE GAME DECIDES TO KICK; THE KICKING TEAM MAY DECIDE NOT TO. When the play caller sends the punt or field goal unit
+# out on the final down, the coach may fake it, by the field's own rules (`punt.chooseFake`: short yardage, his own 30
+# to their 35; `fieldgoal.chooseFake`: 4th and 4 or less) and his boldness, which is his `aggressiveness`. A fake is
+# then played on the field (`punt.resolveFake` / `fieldgoal.resolveFake`) and handed back to the game as the run or
+# pass it became, so the game's own run and pass handling scores it: the first down, the turnover on downs, the
+# touchdown, the interception, the fumble.
+FAKES_IN_GAMES = True
+
+
+def _fakeBoldness(team):
+    coach = getattr(team, 'coach', None)
+    return max(0.0, min(1.0, (float(getattr(coach, 'aggressiveness', 80.0)) - 60.0) / 40.0))
+
+
+def _applyFake(play, o, los, roles, fakeOf):
+    """A fake's result as the game's run or pass. `roles` maps the field's slots to roster slots."""
+    g = play.game
+    off, dfn = play.offense.rosterDict, getattr(play, 'defense', None)
+    who = lambda fieldSlot, team: team.rosterDict.get(roles.get(fieldSlot)) if team is not None and fieldSlot else None
+    yte = int(g.yardsToEndzone)
+    sit = {'toEndzone': float(yte)}
+    play.isFumble = play.isFumbleLost = False
+    play.isPassCompletion = play.isInterception = play.isSack = play.passIsDropped = False
+    play.isInBounds = True
+    play.isFake, play.fakeOf, play.fakeKind = True, fakeOf, o.get('fake')
+    gain = float(o.get('gain') or 0.0)
+    if o.get('target') is not None:
+        play.playType = PT.Pass
+        play.passer = off.get('k') if fakeOf == 'punt' else off.get('qb')
+        play.receiver = who(o['target'], play.offense)
+        play.selectedTarget = play.receiver
+        if o.get('intercepted'):
+            play.isInterception = True
+            play.interceptedBy = who(o['intercepted'], dfn)
+            play.returner = play.interceptedBy
+            play._physicalReturn = True
+            spot = o.get('spotReal')
+            play.yardage = (-int(g.yardsToSafety) if o.get('touchdown')
+                            else int(round(float(spot) - los)) if spot is not None else 0)
+        elif o.get('caught'):
+            play.isPassCompletion = True
+            play.yardage = yte if o.get('touchdown') and not o.get('possessionLost') else min(int(round(gain)), yte)
+            _handFumble(play, o, dict(sit))
+        else:
+            play.yardage = 0
+    else:
+        play.playType = PT.Run
+        play.runner = who(o.get('carrier'), play.offense)
+        play.yardage = yte if o.get('touchdown') and not o.get('possessionLost') else min(int(round(gain)), yte)
+        _handFumble(play, o, dict(sit))
+    play.playResult = _downResult(play)
+
+
+def _maybeFake(g):
+    """After the play caller: a punt or field goal on the final down the kicking team may fake."""
+    play = g.play
+    if play is None or play.playType not in (PT.Punt, PT.FieldGoal) or g.down != g.gameRules.downsPerSeries:
+        return
+    import fieldgoal as FGK
+    import punt as PUK
+    rng = _kickRng(g)
+    kicking, receiving = _kickTeams(rng)
+    kicking['boldness'] = _fakeBoldness(g.offensiveTeam)
+    yte = float(g.yardsToEndzone)
+    ytg = min(g.yardsToFirstDown, g.yardsToEndzone)
+    los = FS.GOAL_LINE - yte
+    if play.playType is PT.Punt:
+        kind = PUK.chooseFake(kicking, los, ytg, rng)
+        if kind is None:
+            return
+        receiving['call'] = PUK.returnCall(rng)
+        o = PUK.resolveFake(kicking, receiving, rng, kind, los=los, ytg=ytg, hashY=_hashY(rng))
+        fakeOf = 'punt'
+    else:
+        kind = FGK.chooseFake(kicking, ytg, rng)
+        if kind is None:
+            return
+        o = FGK.resolveFake(kicking, receiving, rng, kind, los=los, ytg=ytg, hashY=_hashY(rng))
+        fakeOf = 'fg'
+    _logKick(g, 'fake', o, fakeOf=fakeOf, fakeKind=kind, ytg=ytg)
+    _applyFake(play, o, los, o.get('roles') or {}, fakeOf)
+
+
 def _installKicks():
     import fieldgoal as FGK
     import punt as PUK
     import kickoff as KOK
+
+    if FAKES_IN_GAMES and not getattr(FG.Game.playCaller, '_fakeAware', False):
+        caller = FG.Game.playCaller
+
+        def playCaller(self):
+            r = caller(self)
+            _maybeFake(self)
+            return r
+        playCaller._fakeAware = True
+        FG.Game.playCaller = playCaller
+        prepend = FG.Game._prependPreSnapBeat
+
+        def prependPreSnapBeat(self, text):
+            text = prepend(self, text)
+            p = self.play
+            if text and getattr(p, 'isFake', False):
+                return ('Fake punt! ' if p.fakeOf == 'punt' else 'Fake field goal! ') + text
+            return text
+        FG.Game._prependPreSnapBeat = prependPreSnapBeat
 
     def fieldGoalTry(self):
         g = self.game
@@ -607,6 +710,7 @@ def report(rows, games):
     kicks = lambda k: [r for r in rows if r['kind'] == 'kick:' + k]
     fgs, xps, punts, kos, ons = kicks('fg'), kicks('xp'), kicks('punt'), kicks('ko'), kicks('onside')
     others = {k: kicks(k) for k in ('pooch', 'squib', 'safety')}
+    fakes = kicks('fake')
     if fgs or xps or punts or kos:
         print("  KICKS (physical)")
     if fgs:
@@ -632,6 +736,12 @@ def report(rows, games):
             st_ = [r['start'] for r in rs if r.get('possession') == 'receiving' and r.get('start') is not None]
             print(f"  {k} kicks {len(rs)}: receiving team starts at the {st.mean(st_) if st_ else 0:.1f}, kicking team "
                   f"keeps {sum(r.get('possession') == 'kicking' for r in rs)}, return TD {sum(r['td'] for r in rs)}")
+    if fakes:
+        for of in ('punt', 'fg'):
+            fs = [r for r in fakes if r.get('fakeOf') == of]
+            if fs:
+                print(f"  fake {of}s {len(fs)}: " + ', '.join(sorted(f"{r['fakeKind']} {(r['outcome'] or '').split(', ')[-1]}"
+                                                                   for r in fs)))
     if ons:
         print(f"  onside kicks {len(ons)}: kicking team recovers "
               f"{pct(sum(r.get('possession') == 'kicking' for r in ons), len(ons)):.0f}%   NFL 8-14%")

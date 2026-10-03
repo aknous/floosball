@@ -896,8 +896,12 @@ throws to the tight end or back leaking out of the wings (or an end), or keeps i
 kicker sell the kick; every defender rushes until he reads it (`PU.ReadsTheFake`), at the kick's moment for a pass, as
 the holder goes on a run; the rushers outside the end read a releasing wing in one reaction time and take him
 (`CoverWing`) -- read late, the wings were wide open and 77% of pass fakes scored. Forced (100 each, 4th and 1-4,
-35-50 yd): pass converts or scores 81% (TD 52%), run 17%. Chosen on 4th and <= 4 at `FG_FAKE_RATE` by boldness; the
-light game does not ask yet.
+35-50 yd): pass converts or scores 81% (TD 52%), run 17%. Chosen on 4th and <= 4 at `FG_FAKE_RATE` by boldness.
+**In light games** (`FAKES_IN_GAMES`): after the play caller sends the punt or FG unit out on the final down, the coach
+may fake it by each kind's own rule, his boldness his `aggressiveness`; the fake is played on the field and handed back
+as the run or pass it became (`_applyFake`), so the game scores it, and the play text opens "Fake punt!" / "Fake field
+goal!". 40 games: 3 fake punts of ~330 (NFL 1.1%), 1 fake FG of ~140 (NFL 0.4%). Forced on every eligible kick
+(4 games, 9 fakes): first downs, two scores, a turnover on downs, all taken by the game.
 
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
@@ -909,6 +913,6 @@ light game does not ask yet.
 2. **FG interior depth**: rushers still half a yard in front of the line rather than level, deepest 0.8 against 1.8.
    Balance (bodies, masses, attributes), deferred.
 3. **Edge rush rarely blocks a punt** (0.05% under the committed test; NFL 0.45-1.5%).
-4. **Not built**: fakes in light games (punt and FG fakes exist on the field and in the Film Room only); venue wind and
+4. **Not built**: venue wind and
    punts in wind wait for the weather engine.
 5. **Balance** (deferred): skill swings too far; run ypc 6.04 (4.26), pass sacks 9.7% (7.0), INT 2.9% (2.3).
