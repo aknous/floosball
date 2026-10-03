@@ -31,8 +31,10 @@ class TheCornerHoldsHisAlleyThenSqueezes(unittest.TestCase):
         self.assertGreaterEqual(x, f.los, msg='a force player meets it at the line, not in the backfield')
 
     def testOnceTheBallCommitsAtTheLineHeSqueezesOnItsOutsideShoulder(self):
+        # through the line and still inside him, he closes to make the tackle: on its outside shoulder, not his
+        # leverage's width away (`CONTAIN_SQUEEZES_TO_TACKLE`)
         f, (x, y) = self._target(_field().los + 1.0)
-        self.assertAlmostEqual(y, FS.CONTAIN_LEVERAGE)
+        self.assertAlmostEqual(y, FS.CONTAIN_SQUEEZE_SHOULDER)
 
     def testTheBallOutsideHimMeansHeIsBeatenAndPursues(self):
         f = _field()
@@ -42,6 +44,56 @@ class TheCornerHoldsHisAlleyThenSqueezes(unittest.TestCase):
         job = FS.Contain()
         job.target(cb, f, lambda s: f.actors[s].pos)
         self.assertTrue(job.beaten)
+
+
+class TheEdgeIsSetAtTheLine(unittest.TestCase):
+    def testTheWidestManInTheBoxIsEachSidesEdgeDefender(self):
+        f = _field()
+        edges = f.boxEdges(FS.DefenseCall())
+        self.assertEqual(len(edges), 2)
+        ys = sorted(f.get(s).y for s in edges)
+        self.assertLess(ys[0], 0.0)
+        self.assertGreater(ys[1], 0.0)                 # one each side
+        for s in edges:
+            self.assertNotIn(s, FS.DEFENSE_LINE)        # a down lineman keeps his gap
+            self.assertNotIn(s, f.edgeSetters())        # the corner is the layer outside him
+
+    def testHeHoldsTheOutsideGapNotTheCornersAlley(self):
+        f = _field()
+        rb, de = f.get('rb'), f.get('de')
+        rb.x, rb.y = f.los - 3.0, 0.0                   # an inside run, still in the backfield
+        gap = abs(FS.frontGapY(FS.EDGE_ALLEY_GAP + '-right'))
+        x, y = FS.Contain(alley=gap).target(de, f, lambda s: f.actors[s].pos)
+        self.assertAlmostEqual(abs(y), gap)             # on the outside gap at the line...
+        self.assertLess(abs(y), max(abs(g) for g in FS.GAPS.values()) + FS.CONTAIN_LEVERAGE)  # ...inside the corner
+
+    def testOnASweepHeWidensWithTheBall(self):
+        f = _field()
+        rb, de = f.get('rb'), f.get('de')
+        rb.x, rb.y, rb.vys = f.los - 3.0, -6.0, -6.0    # taking it wide to his side
+        gap = abs(FS.frontGapY(FS.EDGE_ALLEY_GAP + '-right'))
+        x, y = FS.Contain(alley=gap).target(de, f, lambda s: f.actors[s].pos)
+        self.assertLess(y, rb.y - FS.CONTAIN_LEVERAGE + 1e-6)   # outside the ball, keeping it inside him
+
+
+class HeSetsTheEdgeOnlyWhenTheBallComesOutside(unittest.TestCase):
+    def _job(self, ballY, ballVy):
+        f = _field()
+        rb, de = f.get('rb'), f.get('de')
+        rb.x, rb.y, rb.vys = f.los - 3.0, ballY, ballVy
+        inner = FS.ReadStance(depth=de.x - f.los)
+        job = FS.EdgeFit(inner=inner, edge=FS.Contain(alley=abs(FS.frontGapY('D-right'))))
+        job.target(de, f, lambda s: f.actors[s].pos)
+        return job
+
+    def testAnInsideRunLeavesHimInHisFit(self):
+        self.assertFalse(self._job(-1.0, -1.0).setting)
+
+    def testTheBallComingOutsideOnHisSideSetsTheEdge(self):
+        self.assertTrue(self._job(-3.0, -6.0).setting)          # de is on the left
+
+    def testTheBallGoingTheOtherWayDoesNot(self):
+        self.assertFalse(self._job(3.0, 6.0).setting)
 
 
 class NoBlockAtHisBack(unittest.TestCase):

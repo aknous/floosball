@@ -3544,6 +3544,27 @@ CONTAIN_SQUEEZES_TO_TACKLE = True
 # arrived OUTSIDE him (13.0 wide to his 12.7), and the sweep went round both. A force player comes downhill outside
 # in: while the ball is behind the line he holds his own width, and squeezes once it commits (`CONTAIN_SQUEEZES_TO_TACKLE`).
 CONTAIN_HOLDS_WIDTH = False
+# ⚠️ THE EDGE IS SET AT THE LINE, AND THE FRONT HAD NOBODY THERE (owner, 2026-10-03: *"yes build the edge defenders"*).
+# The ends line up in the C gaps (3.6 yards out), the two off-ball men sit over the tight ends (3.5 out, 4.5 deep), the
+# corners at 16-18: on a sweep nobody between 5 and 16 yards wide had an outside job. Measured over 200 sweeps, the
+# widest man on the line held the edge twice -- inside the back 131 times, blocked 65 -- and an eight-man box gave up
+# MORE (8.7-9.2 ypc), because the extra man went inside too. In a real front somebody always owns the outside gap, and
+# his job is contain: the first layer of the edge, with the corner the second (`edgeSetters`).
+#
+# So each side's EDGE DEFENDER (`boxEdges`: the widest man in the box who is not a down lineman, a deep safety or the
+# corner) takes `Contain` as his run job, anchored at the outside gap (`EDGE_ALLEY_GAP`) rather than the corner's alley:
+# against an inside run he sits on that gap at the line and squeezes once it commits, so he is still a run fitter; on a
+# sweep he widens with the ball and keeps it inside him. His PASS job is untouched -- `ReadPlay` gives him this only
+# once he reads run, which is also how play-action catches him.
+EDGE_DEFENDERS = True
+EDGE_ALLEY_GAP = 'D'              # the gap the edge defender owns at the line
+# ⚠️ ...BUT ONLY WHEN THE BALL COMES OUTSIDE (2026-10-03). Given contain on EVERY run, the two edge defenders -- two of
+# the three off-ball backers -- left their run fits for the outside gap on inside runs too, and the box lost two
+# tacklers: all runs (3,000) 5.47 -> 7.12 ypc, stuffs 14.0 -> 7.5%. He plays his run fit until the ball, projected
+# `EDGE_READ_AHEAD` seconds on, is outside the tackle on his side (`EDGE_TRIGGER_GAP`), then sets the edge for the rest
+# of the play (`EdgeFit`). An inside run never asks him to.
+EDGE_TRIGGER_GAP = 'C'
+EDGE_READ_AHEAD = 0.5             # seconds of the ball's drift he reads ahead (designed)
 # ⚠️ OFF, MEASURED WORSE (400 sweeps, seed 7): 7.55 -> 8.33 ypc. He no longer came inside the back (66 -> 34 of 300)
 # but stayed wide and late -- "outside but behind him" 31 -> 59, at 10 yards a carry. The corner is not the first
 # layer of the edge: on a sweep the edge is set at the line (the end), and only 2 sweeps in 300 had him holding it.
@@ -3573,6 +3594,7 @@ class Contain(Objective):
     leverage: float = CONTAIN_LEVERAGE
     cushion: float = CONTAIN_CUSHION
     beaten: bool = False
+    alley: Optional[float] = None    # how wide he holds while the ball is in the backfield (default: the corner's)
 
     def intent(self, a, field) -> str:
         return 'pursue' if self.beaten else 'contain'
@@ -3623,12 +3645,57 @@ class Contain(Objective):
             # ball has committed to a hole at the line -- which is what puts him in front of the
             # man stalking him rather than past him.
             if mx < los - 0.5:
-                alley = max(abs(g) for g in GAPS.values()) + self.leverage
+                alley = self.alley if self.alley is not None else max(abs(g) for g in GAPS.values()) + self.leverage
                 y = sgn * max(sgn * y, alley, sgn * a.y if CONTAIN_HOLDS_WIDTH else 0.0)
             mx = max(mx, los)
         lo, hi = sidelines(field)
         y = max(lo + 1.0, min(hi - 1.0, y))
         return (mx + self.cushion, y)
+
+
+@dataclass
+class EdgeFit(Objective):
+    """An edge defender's run job: his ordinary fit (`inner`) until the ball comes outside the tackle on his side, then
+    contain (`edge`) for the rest of the play (`EDGE_DEFENDERS`)."""
+    inner: Optional[Objective] = None
+    edge: Optional[Objective] = None
+    setting: bool = False
+
+    def _live(self, a, field):
+        if not self.setting:
+            who = field.ballCarrier
+            mark = field.actors.get(who) if who else None
+            if mark is not None and mark.side == OFFENSE:
+                sgn = 1.0 if a.y >= 0.0 else -1.0
+                ahead = mark.y + getattr(mark, 'vys', 0.0) * EDGE_READ_AHEAD
+                if sgn * ahead > abs(frontGapY(EDGE_TRIGGER_GAP + '-right')):
+                    self.setting = True
+        return self.edge if self.setting else self.inner
+
+    def intent(self, a, field):
+        live = self.edge if self.setting else self.inner
+        return live.intent(a, field) if live is not None else 'read'
+
+    def target(self, a, field, at):
+        live = self._live(a, field)
+        return live.target(a, field, at) if live is not None else None
+
+    def facing(self, a, field, at):
+        live = self._live(a, field)
+        return live.facing(a, field, at) if live is not None and hasattr(live, 'facing') else None
+
+    def look(self, a, field, at):
+        live = self.edge if self.setting else self.inner
+        f = getattr(live, 'look', None) if live is not None else None
+        return f(a, field, at) if f is not None else None
+
+    def __getattr__(self, name):
+        if name.startswith('_') or name in ('inner', 'edge', 'setting'):
+            raise AttributeError(name)
+        live = self.__dict__.get('edge') if self.__dict__.get('setting') else self.__dict__.get('inner')
+        if live is None:
+            raise AttributeError(name)
+        return getattr(live, name)
 
 
 def advance(v0: float, accel: float, top: float, seconds: float):
@@ -13162,9 +13229,16 @@ class FieldState:
         passCall = _dc.replace(defense, expects='pass')
         runCall = _dc.replace(defense, expects='run')
         edges = set(self.edgeSetters()) if (defense.contain or CORNER_RUN_FITS) else set()
+        box = set(self.boxEdges(defense)) if EDGE_DEFENDERS else set()
+        edgeAlley = abs(frontGapY(EDGE_ALLEY_GAP + '-right'))
         for d in self.side(DEFENSE):
             passJob = defenseJob(d, passCall, self)
-            runJob = Contain() if d.slot in edges else defenseJob(d, runCall, self)
+            if d.slot in edges:
+                runJob = Contain()
+            elif d.slot in box:
+                runJob = EdgeFit(inner=defenseJob(d, runCall, self), edge=Contain(alley=edgeAlley))
+            else:
+                runJob = defenseJob(d, runCall, self)
             if isinstance(passJob, PursueBall) and not (d.slot in DEFENSE_LINE and d.onTheLine):
                 # ⚠️ A MAN WITH NO PASS ASSIGNMENT DROPS, HE DOES NOT CHASE THE BALL. `defenseJob`
                 # falls back to `PursueBall`, so on a pass call the off-ball lineman had no zone and
@@ -13276,6 +13350,18 @@ class FieldState:
                     if not a.onTheLine and a.y * sgn > 0.0]
             if wide:
                 out.append(max(wide, key=lambda a: abs(a.y)).slot)
+        return out
+
+    def boxEdges(self, defense):
+        """The edge defender to each side: the widest man in the box who is not a down lineman, a deep safety or a
+        force player (`edgeSetters`). The first layer of the edge (`EDGE_DEFENDERS`)."""
+        skip = set(self.edgeSetters()) | set(defense.deepHelp()) | set(DEFENSE_LINE)
+        out = []
+        for sgn in (-1.0, 1.0):
+            men = [a for a in self.side(DEFENSE) if a.slot not in skip and a.slot not in EXTRA_DEEP
+                   and a.y * sgn > 0.0]
+            if men:
+                out.append(max(men, key=lambda a: abs(a.y)).slot)
         return out
 
     def assignObjectives(self, routes=None, coverage=None, dropDepth=5.0, rush=None,
