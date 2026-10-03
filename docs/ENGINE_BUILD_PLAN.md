@@ -915,4 +915,12 @@ goal!". 40 games: 3 fake punts of ~330 (NFL 1.1%), 1 fake FG of ~140 (NFL 0.4%).
 3. **Edge rush rarely blocks a punt** (0.05% under the committed test; NFL 0.45-1.5%).
 4. **Not built**: venue wind and
    punts in wind wait for the weather engine.
-5. **Balance** (deferred): skill swings too far; run ypc 6.04 (4.26), pass sacks 9.7% (7.0), INT 2.9% (2.3).
+5. **Owner's additions (2026-10-02), not started.**
+   - **Trick plays on the field: flea flicker, reverse.** The counted game calls them (`floosball_game` trick-play
+     selection, the sneak-look), but the physical field has none: a light game's trick call runs as a plain run or
+     pass (`light_game._CONCEPT_ON_FIELD` maps unknown concepts to an inside run).
+   - **More defensive alignments.** The field already has five fronts (`FS.FRONTS`: base 4-3 two-deep, box, goal line,
+     short yardage, spread, plus the pass-rush variant) chosen by situation and the defense's guess
+     (`realroster_check.defenseFront`). Missing: a 3-4, and a goal-line STAND as its own behavior (who fills, who
+     dives, the end-zone defense) beyond the alignment.
+6. **Balance** (deferred): skill swings too far; run ypc 6.04 (4.26), pass sacks 9.7% (7.0), INT 2.9% (2.3).
