@@ -67,11 +67,16 @@ def runBand(y):
 
 
 # ── the plays ─────────────────────────────────────────────────────────────────
-def runPlay(seed):
+def runPlay(seed, sweep=False):
+    """A carry between two real-roster teams. `sweep` forces the outside run to the D gap (`--also sweep:3`), as
+    `tools/nfl_reference/sim_sweep.py` measures it."""
     rng = random.Random(seed)
     off, dfn = RR.carry(rng)
     gap, concept = ((off['call'][0], off['call'][1]) if off.get('call')
                     else (FS.GAP_ORDER[seed % len(FS.GAP_ORDER)], 'inside'))
+    if sweep:
+        gap, concept = 'D-' + ('left' if rng.random() < 0.5 else 'right'), 'sweep'
+        off['call'] = (gap, concept, 'sweep')
     formation = rng.choice(FS.RUN_FORMATIONS)
     return (I.resolveRun(off, dfn, gap=gap, concept=concept, rng=rng, formation=formation),
             {'gap': gap, 'formation': formation, 'concept': (off['call'][2] if off.get('call') else concept),
@@ -498,6 +503,8 @@ def _play(kind, seed):
     """A run, a pass, or a pass with its concept forced (`pass@Name`)."""
     if kind == 'run':
         return runPlay(seed)
+    if kind == 'sweep':
+        return runPlay(seed, sweep=True)
     if kind == 'punt':
         return puntPlay(seed)
     if kind == 'fg':
@@ -626,7 +633,7 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
     for kind, seed in also:
         if (kind, seed) not in have:
             r, _x = _play(kind, seed)
-            picked.append((kind, ('fumble' if r.get('fumble') else runBand(r['yards'])) if kind == 'run'
+            picked.append((kind, ('fumble' if r.get('fumble') else runBand(r['yards'])) if kind in ('run', 'sweep')
                            else puntBand(r) if (kind == 'punt' or kind.startswith('fake@'))
                            else fgBand(r) if kind in ('fg', 'xp') or kind.startswith('fgfake@') else koBand(r) if kind in KO_KINDS
                            else passBand(r), seed))
@@ -638,7 +645,7 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
             same = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in again.items()
                     if k in result}
             assert same == result, (kind, seed, 'replay diverged')
-        plays.append(tape.payload({'kind': kind if kind in ('run', 'punt', 'fg', 'ko') else 'fg' if kind == 'xp' or kind.startswith('fgfake@')
+        plays.append(tape.payload({'kind': kind if kind in ('run', 'punt', 'fg', 'ko') else 'run' if kind == 'sweep' else 'fg' if kind == 'xp' or kind.startswith('fgfake@')
                                    else 'ko' if kind in KO_KINDS
                                    else 'punt' if kind.startswith('fake@')
                                    else 'pass', 'band': band,
