@@ -3530,6 +3530,24 @@ CORNER_RUN_FITS = True
 # back inside him into space the pursuit had not reached -- 2,000 carries, sweep 20+ runs 6.2 -> 8.1%, all
 # runs 20+ 4.7 -> 5.7%. The edge is lost to cutbacks more than to width.
 CONTAIN_LEADS_THE_BALL = False    # the force player keeps leverage on where the ball is heading (`Contain.target`)
+# ⚠️ ONCE THE BALL TURNS UP INSIDE HIM, THE FORCE PLAYER MAKES THE TACKLE (owner, 2026-10-03: *"yes lets try those
+# fixes"*). He squeezed at a fixed `CONTAIN_LEVERAGE` outside the ball for the whole play, so a back who turned up the
+# field inside him was shadowed, never met: traced, a 66-yard sweep ran up the field four yards inside a corner who kept
+# exactly his leverage and his cushion all the way, waiting on a pursuit that never came. The leverage is what keeps
+# the ball from getting OUTSIDE him; once it is through the line and still inside, there is no outside left to give
+# up, and he closes to meet it -- on its outside shoulder (`CONTAIN_SQUEEZE_SHOULDER`), so a cut back outside still
+# runs into him rather than past him.
+CONTAIN_SQUEEZES_TO_TACKLE = True
+# ⚠️ AND HE DOES NOT GIVE UP HIS WIDTH BEFORE THE BALL HAS SHOWN WHERE IT IS GOING (2026-10-03). In the backfield his
+# point was the alley outside the widest front gap -- eight yards wide -- so a corner aligned at sixteen came INWARD to
+# it while the back was still taking the toss: traced, he was moving in at 2.7 yd/s at 0.9 s, the receiver stalking him
+# arrived OUTSIDE him (13.0 wide to his 12.7), and the sweep went round both. A force player comes downhill outside
+# in: while the ball is behind the line he holds his own width, and squeezes once it commits (`CONTAIN_SQUEEZES_TO_TACKLE`).
+CONTAIN_HOLDS_WIDTH = False
+# ⚠️ OFF, MEASURED WORSE (400 sweeps, seed 7): 7.55 -> 8.33 ypc. He no longer came inside the back (66 -> 34 of 300)
+# but stayed wide and late -- "outside but behind him" 31 -> 59, at 10 yards a carry. The corner is not the first
+# layer of the edge: on a sweep the edge is set at the line (the end), and only 2 sweeps in 300 had him holding it.
+CONTAIN_SQUEEZE_SHOULDER = 0.5    # yards outside the ball he arrives: his outside arm free, the ball on his inside
 
 
 @dataclass
@@ -3586,8 +3604,14 @@ class Contain(Objective):
             t = interceptWhen(a, mark, horizon=STALK_LEAD_HORIZON)
             if t is not None:
                 drift = getattr(mark, 'vys', 0.0) * t
-        y = my + max(0.0, sgn * drift) * sgn + sgn * self.leverage
         los = getattr(field, 'los', None)
+        if CONTAIN_SQUEEZES_TO_TACKLE and los is not None and mx >= los:
+            # through the line and still inside him: meet it on its outside shoulder
+            px, py = pursuitSpot(a, mark, field)
+            lo, hi = sidelines(field)
+            py = sgn * max(sgn * py, sgn * my) + sgn * CONTAIN_SQUEEZE_SHOULDER
+            return (px, max(lo + 0.5, min(hi - 0.5, py)))
+        y = my + max(0.0, sgn * drift) * sgn + sgn * self.leverage
         if CORNER_RUN_FITS and los is not None:
             # ⚠️ HE FITS OUTSIDE-IN, AND WHILE THE BALL IS IN THE BACKFIELD HE HOLDS THE ALLEY (owner,
             # 2026-09-28: *"give corners their run fits"*). Squeezing on "the ball plus leverage" from
@@ -3600,7 +3624,7 @@ class Contain(Objective):
             # man stalking him rather than past him.
             if mx < los - 0.5:
                 alley = max(abs(g) for g in GAPS.values()) + self.leverage
-                y = sgn * max(sgn * y, alley)
+                y = sgn * max(sgn * y, alley, sgn * a.y if CONTAIN_HOLDS_WIDTH else 0.0)
             mx = max(mx, los)
         lo, hi = sidelines(field)
         y = max(lo + 1.0, min(hi - 1.0, y))
