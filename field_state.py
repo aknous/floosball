@@ -9739,6 +9739,9 @@ def steerCarrier(field, carrier, calledGapY=None, prefer=None):
     # he gains before anybody can meet him, with the sideline ending the path: straight up when the
     # lane is open, an angle to the boundary when the defense is in front of him.
     inSpace = QB_TUCK_READS_GROUND and getattr(carrier, 'slot', '') == 'qb'
+    if SWEEP_TURN_READS_GROUND:
+        job = getattr(carrier, 'objective', None)
+        inSpace = inSpace or (getattr(job, 'concept', None) == 'sweep' and getattr(job, 'turnedUp', False))
     if STEER_BY_CONTACT and (cx >= field.los or inSpace):
         return _steerForGround(field, carrier, horizon, sideLo, sideHi, prefer)
     # ⚠️ WANTING TO CUT BACK IS A DECISION, NOT A FALLBACK. It comes off the carrier's own
@@ -10358,6 +10361,15 @@ SWEEP_TURN_KEEPS_LANE = True     # turned up, his lane is where he turned (`Carr
 SWEEP_GOES_WITH_THE_BALL = True  # a sweep back who has the ball does not finish the walk to the mesh landmark
 SWEEP_PATH_CLEARS_THE_LINE = True  # the stretch runs behind his own blocks, not along their backs
 SWEEP_FOLLOWS_THE_LEAD = True    # a patient back stays on his leading blocker's hip until the block is made
+# ⚠️ HE BENDS THE CORNER, HE DOES NOT SQUARE UP TO IT (2026-10-03, `bdb2019_end_run_race.py`). Turned up, he ran his lane
+# straight at the line and only read the field once through it, so he crossed it 4 yards further inside than an NFL back
+# at 23 degrees off upfield against the NFL's 49 -- and the NFL back holds that diagonal for two seconds, racing the
+# pursuit for the sideline. Once he has turned the corner he reads the ground at once (`_steerForGround`), as a
+# quarterback out of the pocket does: the bend is whatever the defense in front of him leaves.
+SWEEP_TURN_READS_GROUND = False
+# ⚠️ OFF, MEASURED (400 sweeps): crossing heading 23 -> 24, ypc 5.48 -> 5.97. Free to read the field, he still finds the
+# ground straight up it: nothing in front of him is racing to the corner, so the bend buys nothing. The pursuit is the
+# missing half (NFL defenders inside and in front flow to the sideline at ~5 yd/s; ours 2).
 SWEEP_LEAD_WAIT_YARDS = 5.0      # ...a teammate this close ahead toward the corner, still running outside
 SWEEP_LEAD_PACE = 0.4            # ...at this share of the runner's top speed or better: a lead, not a man walking to a block
 # ⚠️ A BLOCK IS ONE SOLID THING (owner, 2026-09-30, Film Room 1410: *"the runner runs between a blocker and the
