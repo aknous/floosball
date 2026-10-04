@@ -982,6 +982,21 @@ nearest man with two pullers never sharing one (1.81 s, 133 never). A puller bre
 away from him at the back's pace never catches him. What differs from the NFL is the back: he is level with his pullers
 and then past them, sprinting, where a toss back on a pin-and-pull runs at his puller's hip until the block is made.
 
+**The back times the pitch; the back runs on the puller's hip; the puller runs through his turn and up the alley
+(2026-10-04, owner: "yes lets try it" / "make sure the blockers who are pulling are moving correctly"; the NFL is a
+guide, not a target to copy everywhere).** (1) The toss is a mesh (`offenseJob`): he takes it behind his play-side
+tackle and the quarterback pitches to that spot to land as he gets there, so he gathers into it instead of sprinting
+past his blocks. (2) `SWEEP_FOLLOWS_PULLER`: every back runs at his puller's pace once level with his hip
+(`_readingSpeed`, `HIP_CLOSING_RATE`), only while the puller is still leading and still outside him -- kept behind a
+lineman already inside him he stood at 0.5 yd/s. A patient back stays until the puller is on a man; an impatient one
+leaves when the corner is his. (3) `pullTurnY`: pullers turn up outside the pin and the man it pins, not on the D gap.
+(4) `PULL_RUNS_THROUGH`: the turn is not a spot he stops on (he slowed 3.7 -> 2.3 yd/s into it). (5) `PULL_TURNS_UP`: a
+puller with nobody yet turns up the alley to linebacker depth instead of escorting the stretch sideways. Pullers that
+never block 128 -> 96 of 190, blocks at ~1.8 s with the back behind the blocker on 72 of 99. `SWEEP_PULLER_ATTACKS`
+(nearest man, never shared) measured worse again with the timed pitch and is off. **Sweeps now run cold**: 3.25 ypc,
+stuffed 29.0%, oob 8.0% (by formation: I 5.13 / 13%, singleback 3.62 / 13%, pistol 3.68 / 9%, gun 2.27 / 6%); all runs
+4.49 ypc, stuffs 19.7%, 20+ 1.7%. Waiting on the owner's eye in the Film Room before any further change.
+
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
    shared test's principle: until his reaction time has passed a rusher's hands are where he already put them. Measured

@@ -82,8 +82,15 @@ class HeStretchesThenTurnsUp(unittest.TestCase):
                 if getattr(rb.objective, 'turnedUp', False):
                     return t
             return 99
-        self.assertLessEqual(turnTick(True), turnTick(False),
-                             'sealing the corner made him turn up later')
+        # (with no pullers: running on a puller's hip holds the turn whichever way the corner goes, so the edge read is
+        # only isolated without them -- `SWEEP_FOLLOWS_PULLER`)
+        was = FS.SWEEP_PIN_AND_PULL
+        FS.SWEEP_PIN_AND_PULL = False
+        try:
+            sealed, free = turnTick(True), turnTick(False)
+        finally:
+            FS.SWEEP_PIN_AND_PULL = was
+        self.assertLessEqual(sealed, free, 'sealing the corner made him turn up later')
 
     def testAnInsideRunDoesNotStretch(self):
         f = _field(concept='inside')
@@ -100,8 +107,9 @@ class HeStretchesThenTurnsUp(unittest.TestCase):
         f = _field()
         rb = f.get('rb')
         f.advance()
-        self.assertEqual(rb.objective.intent(rb, f), 'stretch',
-                         'he gave up the edge to a man who was merely aligned wide')
+        # (a toss is a timed mesh now, so a tick in he may still be gathering into the pitch -- `SWEEP_TOSS`)
+        self.assertIn(rb.objective.intent(rb, f), ('mesh', 'stretch'))
+        self.assertFalse(rb.objective.turnedUp, 'he gave up the edge to a man who was merely aligned wide')
 
     def testOnceHeTurnsUpHeIsAnOrdinaryCarrier(self):
         """⚠️ NO SECOND CARRIER IMPLEMENTATION. Past the corner the daylight steering, the

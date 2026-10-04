@@ -9023,6 +9023,22 @@ COUNTER_TACKLE_PULLS = False      # the counter trey: the backside tackle pulls 
 # when there is a tight end or wing outside him to pin the end; whoever is left on the line blocks toward the play
 # side so the men the pullers left are somebody's (`sweepPullPlan`, scheme 'pin' in `_pairTheLine`).
 SWEEP_PIN_AND_PULL = True
+# ⚠️ A PULLER BLOCKS A MAN, HE DOES NOT ESCORT THE BALL (owner, 2026-10-04, Film Room: *"the pullers dont really seem to
+# do anything"*). Once round the pin he became a lead blocker, whose man on a sweep is somebody already near the ball,
+# so with the ball deep and inside he escorted it: 128 of 190 never blocked (`puller_traffic.py`). His man is the
+# nearest free defender on the play side at or above the linebackers' depth -- the end or force, or the linebacker
+# scraping over the top -- and two pullers never take the same man.
+SWEEP_PULLER_ATTACKS = False   # measured worse with the timed pitch: 147 of 190 never blocked
+# ⚠️ THE BACK RUNS ON HIS PULLER'S HIP (owner, 2026-10-04: *"yes build it"*). Pullers did nothing because the back ran
+# away from them: 128 of 190 never blocked anybody, the rest blocked at 1.94 s with the back already past them 53 times
+# in 62 (`puller_traffic.py`), and five rules for the puller himself changed nothing -- a lineman cannot catch a
+# linebacker flowing at the back's sprint. The NFL back is level with his pullers at 1.5 s (`bdb2019_pullers.py`); a
+# pin-and-pull toss is designed for him to stay on the puller's hip until the block is made. So every back does that
+# while a puller is still free in front of him. Who he is decides when he leaves: a patient back (discipline over flair)
+# stays until his puller is on a man and then cuts off the block; an impatient one breaks off the moment he has the
+# corner (`edgeIsWon`).
+SWEEP_FOLLOWS_PULLER = True
+HIP_CLOSING_RATE = 2.0           # yd/s he gives up per yard he has run past the hip, so he settles back onto it
 COUNTER_FULLBACK_FLOWS = False    # see offenseJob: measured, it cost the counter its lead blocker
 FIT_TACKLE_RANGE = 3.0           # yards: close enough that he stops holding his gap and goes for the ball
 FLOW_READ_SPEED = 1.0            # yd/s of backfield lateral motion that reads as flow
@@ -9042,6 +9058,8 @@ FLOW_HOLD_DEPTH = 1.0            # ...and never nearer the line than this while 
 HINGE_REACH = 2.5                # how far along the line a backside end can hinge on a man
 PULL_DEPTH = 1.5                 # a pulling lineman runs this far behind the line, clear of his own men's heels
 PULL_TURN_WIDTH = 1.0            # ...until he is this close to the hole, then turns up
+PULL_RUNS_THROUGH = True         # ...keeping his speed through the turn (`LeadBlock.arrive`)
+PULL_TURNS_UP = True             # ...and up the alley when nobody has shown yet (`LeadBlock.target`)
 HANDOFF_FAKE_DEPTH = 5.0         # after the exchange he carries out the fake, retreating to here
 # ⚠️ RE-DERIVED AT THREE SLICES. The multiplier is not "how gathered is he" but "how gathered
 # given how fast he can get going again", and finer sampling costs him ground while
@@ -10183,6 +10201,23 @@ class LeadBlock(Objective):
             return 'pull'
         return 'seal' if a.engagedWith else ('stalk' if self.stalk else 'lead')
 
+    def arrive(self, a, field) -> bool:
+        """⚠️ A PULLER RUNS THROUGH HIS TURN, HE DOES NOT STOP ON IT (owner, 2026-10-04: *"we need to make sure the
+        blockers who are pulling are moving correctly as well"*). The turn-up point was a spot he arrived at, so the
+        braking law slowed him into it -- 3.7 yd/s pulling, 2.3 at the turn (`puller_one.py`) -- and he came upfield at
+        a walk. He keeps his speed through it and bends upfield."""
+        return not (self.pull and not self.pulled and PULL_RUNS_THROUGH)
+
+    def _otherPullersMen(self, a, field) -> set:
+        """The men another pulling lineman has already taken."""
+        real = getattr(field, 'field', field)
+        out = set()
+        for m in real.side(a.side):
+            j = liveObjective(m)
+            if m.slot != a.slot and isinstance(j, LeadBlock) and j.pull and j.committed:
+                out.add(j.committed)
+        return out
+
     def desire(self, a, pic) -> str:
         """Stay in front of the ball, or go and find somebody to hit.
 
@@ -10252,6 +10287,10 @@ class LeadBlock(Objective):
                     # -- the far side of the BALL is the backside (1029) -- and not one already behind the play.
                     if r.x < carrier.x - SWEEP_GIVE_UP_YARDS or r.y * sgn < -GAP_WIDTH:
                         return None
+                    if self.pull and SWEEP_PULLER_ATTACKS:
+                        if r.slot in self._otherPullersMen(a, field) or r.x - field.los > SWEEP_EDGE_SECOND_LEVEL:
+                            return None
+                        return _field.distance(r.pos, a.pos)
                     if toBall > 1.5 * LEAD_HUNT_RADIUS:
                         return None
                     return _field.distance(r.pos, a.pos) + 0.5 * toBall
@@ -10289,6 +10328,12 @@ class LeadBlock(Objective):
                 # slid to the sideline with nobody there. He escorts a few yards ahead, a yard off the lane -- on a
                 # sweep, upfield of it -- so the first man to show is in front of him.
                 self.committed = None
+                if sweepLead and self.pull and PULL_TURNS_UP:
+                    # ⚠️ A PULLER WITH NOBODY YET TURNS UP THE ALLEY (owner, 2026-10-04: *"make sure the blockers who are
+                    # pulling are moving correctly"*). Escorting the stretch he ran sideways two yards behind the line out
+                    # to ten wide and never went upfield (`puller_one.py`). He turns up through the hole he pulled to,
+                    # to the linebackers' depth, and the men flowing to the corner meet him there.
+                    return (field.los + SWEEP_EDGE_SECOND_LEVEL, a.y + sgn * BODY_RADIUS)
                 if sweepLead:
                     px, py = (-hy, hx) if -hy >= 0.0 else (hy, -hx)          # the upfield side of the stretch
                 else:
@@ -10552,6 +10597,7 @@ class CarryTheBall(Objective):
     mesh: Optional[Tuple[float, float]] = None   # the called landmark, fixed at the snap
     goingOut: bool = False           # the clock matters and he has turned for the boundary
     following: bool = False          # he is running behind a lead blocker (`followPoint`)
+    onHip: Optional[str] = None      # the puller whose hip he is running on (`SWEEP_FOLLOWS_PULLER`)
     # ⚠️ A MAN WHO CAUGHT IT HAS NO CALLED HOLE; HIS LANE IS WHERE HE IS (2026-09-28, Film Room play
     # 1003). Handed the formation's nearest gap, a receiver who caught a screen nineteen yards wide was
     # given `D-left` eleven yards inside him and ran laterally into the defensive end. The gaps span
@@ -10787,6 +10833,17 @@ class CarryTheBall(Objective):
         if self.concept == 'sweep' and not self.turnedUp:
             sgn = 1.0 if GAPS.get(self.gap, 0.0) >= 0.0 else -1.0
             edge = edgeIsWon(field, a, sgn)
+            self.following = False
+            puller = self._pullerToFollow(a, field, sgn) if SWEEP_FOLLOWS_PULLER else None
+            self.onHip = None
+            if puller is not None and abs(a.y) < SWEEP_AIM_WIDTH - 1.0:
+                disc = max(0.0, min(1.0, (float(getattr(a, 'discipline', 80.0)) - 60.0) / 40.0))
+                if flairOf(a) <= disc or edge <= 0.0:
+                    # ⚠️ HE KEEPS HIS OWN PATH AND MATCHES THE PULLER'S PACE (`_readingSpeed`). Aimed at the puller's
+                    # hip from six yards deep he ran straight at the line, and the pullers, escorting him, waited on
+                    # him: both stalled. The hip is a pace, not a point.
+                    self.onHip = puller.slot
+                    edge = min(edge, 0.0)          # not turning up yet: his puller has not made his block
             # ⚠️ HE GIVES UP ON HIS OWN WIDTH, NOT ON THE DEFENDER'S. The first build turned him
             # up whenever anybody was outside him -- but a corner ALIGNED fourteen yards wide is
             # not beating him to the corner, that is just where corners stand, so the sweep
@@ -10882,6 +10939,16 @@ class CarryTheBall(Objective):
         man leading the sweep get in front. None when he goes at his own pace (`CARRIER_READING_PACE`)."""
         if not CARRIER_READING_PACE or field.ballCarrier != a.slot or getattr(field, 'tossInFlight', None):
             return None
+        if self.concept == 'sweep' and not self.turnedUp and self.onHip is not None:
+            # on his puller's hip: no further across than a yard inside him, and at his pace there
+            real = getattr(field, 'field', field)
+            m = real.get(self.onHip)
+            if m is not None:
+                sgn = 1.0 if GAPS.get(self.gap, 0.0) >= 0.0 else -1.0
+                ahead = (a.y - (m.y - sgn * 1.0)) * sgn
+                if ahead > 0.0:
+                    return max(0.5, _m.hypot(m.vxs, m.vys) - HIP_CLOSING_RATE * ahead)
+                return None
         disc = max(0.0, min(1.0, (float(getattr(a, 'discipline', 80.0)) - 60.0) / 40.0))
         if flairOf(a) > disc:
             return None                           # he takes the first crease
@@ -10907,6 +10974,31 @@ class CarryTheBall(Objective):
         if left <= 0.0:
             return None
         return (field.los - a.x) / left
+
+    def _pullerToFollow(self, a, field, sgn):
+        """The nearest pulling lineman still free -- not yet on a man -- who is not behind him toward the play side;
+        None once every puller has made his block or there are none (`SWEEP_FOLLOWS_PULLER`)."""
+        # (his own puller's assignment he knows from the huddle, so it is read off the real field, as `meshAt` reads his
+        # quarterback's timing)
+        real = getattr(field, 'field', field)
+        best = None
+        for m in real.side(OFFENSE):
+            j = liveObjective(m)
+            if not (isinstance(j, LeadBlock) and j.pull) or m.engagedWith is not None or m.downFor > 0.0:
+                continue
+            if (m.y - a.y) * sgn < 0.0:
+                # ⚠️ ALREADY INSIDE HIM: he does not stop to let a lineman back in front (`puller_one.py`: caught past
+                # his puller, he stood behind the line at 0.5 yd/s waiting for him).
+                continue
+            if m.vys * sgn < SWEEP_LEAD_PACE * a.ratedTop and (m.x > field.los - PULL_DEPTH or m.vys * sgn < 0.5):
+                # ⚠️ NOT LEADING ANY MORE: turned up, or settling on a man. Kept on the hip of a puller who had stopped
+                # to wait for his linebacker, the back stood behind the line at 0.5 yd/s for a second (`puller_one.py`).
+                # Still pulling flat and gathering speed off the snap, he is leading.
+                continue
+            d = _field.distance(m.pos, a.pos)
+            if best is None or d < best[0]:
+                best = (d, m)
+        return best[1] if best is not None else None
 
     def _sweepLead(self, a, field, sgn):
         """A teammate still leading this sweep outside him -- ahead toward the corner, not yet on a man -- if he is the
@@ -11515,6 +11607,23 @@ def sweepPullPlan(field, gap):
             pinner = min(wings, key=lambda m: abs(m.y - t.y)).slot
             pinMan = max(ends, key=lambda d: d.y * sgn).slot
     return ((guard, tackle) if pinner else (guard,)), pinner, pinMan
+
+
+def pullTurnY(field, gap):
+    """Where a sweep's pullers turn up: outside the last bodies on the line on the play side -- the pin and the man it
+    pins -- and never inside the called gap.
+
+    ⚠️ TURNED UP AT THE D GAP HE TURNED INTO HIS OWN PIN (owner, Film Room 2026-10-04: *"often it seems they get stuck in
+    traffic trying to get to the corner"*): the wing's block on the end sits five yards wide, right on that gap, and the
+    puller met it at 1.5-3 yd/s."""
+    gapY = GAPS.get(gap, 0.0)
+    sgn = 1.0 if gapY >= 0.0 else -1.0
+    out = abs(gapY)
+    for m in field.everyone() if hasattr(field, 'everyone') else list(field.actors.values()):
+        onLine = (m.slot in INLINE_MAN or m.slot in OFFENSE_LINE or (m.slot in DEFENSE_LINE and m.onTheLine))
+        if onLine and m.y * sgn > 0.0 and abs(m.x - field.los) < INLINE_DEPTH:
+            out = max(out, abs(m.y) + 3.0 * BODY_RADIUS)
+    return sgn * out
 
 
 def backIsBeside(qb, back):
@@ -12878,9 +12987,17 @@ def offenseJob(a, call, field):
         toss = (SWEEP_TOSS and call.concept == 'sweep' and qb is not None and back is not None
                 and not backIsBeside(qb.pos, back.pos))
         if toss:
-            # no mesh: he runs to the edge from the snap; the quarterback turns where he took it and pitches
-            mesh, meshSecs = None, 0.0
+            # ⚠️ THE PITCH IS A MESH TOO, AND HE TIMES IT (owner, 2026-10-04: *"yes lets try it"*). Sprinting from the snap
+            # to a pitch led wherever he would be, he had the ball a yard and a half wider than an NFL back at the same
+            # moment, already past his pullers before the play had formed -- and the reading pace, the hip and the puller
+            # rules were all compensating for that. A toss is rehearsed like a handoff: he takes it behind his play-side
+            # tackle, and the quarterback pitches to that spot to land as he gets there, so he opens and gathers into
+            # it (`pace`) rather than outrunning it.
             stand = (qb.x - 0.5, qb.y)
+            right = GAPS.get(call.gap, 0.0) >= 0.0
+            tackle = field.get('ol5' if right else 'ol1')
+            mesh = (back.x, tackle.y if tackle is not None else back.y + (3.0 if right else -3.0))
+            meshSecs = TOSS_AT + _field.distance(stand, mesh) / TOSS_SPEED
         if a.slot == call.carrier:
             if draw:
                 a.shows = 'ProtectPocket'          # he sets like a protector until he has it
@@ -12894,7 +13011,7 @@ def offenseJob(a, call, field):
         if a.slot in OFFENSE_LINE:
             if plan is not None:
                 if a.slot in plan[0]:
-                    return LeadBlock(gapY=GAPS.get(call.gap, 0.0), pull=True)
+                    return LeadBlock(gapY=pullTurnY(field, call.gap), pull=True)
                 return RunBlock(gapY=GAPS.get(call.gap, 0.0), laneY=a.y, scheme='pin')
             if counter and a.slot in counterPullers(call.gap):
                 # ⚠️ THE BACKSIDE GUARD AND TACKLE PULL (counter trey): the guard kicks out, the
@@ -13263,6 +13380,9 @@ class FieldState:
             d = distanceIn(b, T)
             aim = (b.x + ux * d, b.y + uy * d)
             T = max(0.2, _field.distance(q.pos, aim) / TOSS_SPEED)
+        bj = liveObjective(b)
+        if isinstance(bj, CarryTheBall) and bj.mesh is not None and bj.meshSeconds > self.clock + 0.2:
+            aim, T = bj.mesh, bj.meshSeconds - self.clock    # the rehearsed spot, landing as he gets there
         acc = max(0.0, min(1.0, (float(getattr(q, 'accuracy', 80.0)) - 60.0) / 40.0))
         rnd = sideRandom(self, 'toss')
         if rnd is not None:
