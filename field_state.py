@@ -2625,7 +2625,13 @@ def pursuitSpot(a, mark, field=None, horizon=6.0):
         else:
             t = leadSeconds(a, field)
     p = markAt(mark, t, bounds)
-    if PURSUIT_LEVERAGE and field is not None and outsideHelp(me, field, mark):
+    # ⚠️ LEVERAGE SHAPES THE ANGLE WHILE HE CLOSES; IN REACH HE ATTACKS THE MAN (owner, 2026-10-04: *"yes build that"*). Taken
+    # all the way in, a pursuer two yards from the carrier still aimed at a lane the carrier never ran -- yards after the
+    # catch 5.43 -> 5.79 on the same 3,000 dropbacks, and rushers chasing an escaping quarterback stopped attacking him
+    # (sacks 10.5 -> 9.2). Within a linebacker's tackling range (`FIT_TACKLE_RANGE`) he goes at the man.
+    if (PURSUIT_LEVERAGE and field is not None
+            and _field.distance((me.x, me.y), (mark.x, mark.y)) > FIT_TACKLE_RANGE
+            and outsideHelp(me, field, mark)):
         # the outside is held: meet him if he turns straight up the field
         import types as _types
         speed = max(1.0, _m.hypot(getattr(mark, 'vxs', 0.0), getattr(mark, 'vys', 0.0)))

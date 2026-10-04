@@ -1020,6 +1020,16 @@ stuffed 29.7% / 20+ 1.3% / oob 11.3%; leverage 5.22 / 21.0% / 3.7% / 16.3%; with
 / 14.3% (NFL 4.91 / 21.9% / 3.7% / 20.3%). All runs 5.01 ypc, stuffs 20.2%, 20+ 3.1% (were 4.37 / 20.2% / 1.8%). Seed 35
 still runs (18.8): its corner is blocked all play and both safeties now come inside-out, so nobody has the outside.
 
+**Leverage only while closing (owner: "yes build that").** Pass harness on the same 3,000 dropbacks (`tools/pass_quick.py`,
+seed 777): leverage off / on -- sacks 10.50 / 9.20, YAC 5.43 / 5.79, yds/completion 11.95 / 12.80. Within
+`FIT_TACKLE_RANGE` a pursuer now attacks the man: sweeps 4.45 ypc, stuffed 26.3%, 20+ 3.7%, oob 15.7% (NFL 4.91 / 21.9% /
+3.7% / 20.3%); all runs 4.90 ypc, 20+ 2.7%; passing sacks 9.53, YAC 5.88 -- the YAC did NOT come back. `yac_probe.py`
+(900 dropbacks a side): 84% of all chase decisions find "help", and the extra yards are mostly on catches made running
+ACROSS the field (YAC 3.79 off -> 5.05 on; running up 7.08 -> 7.88). Limiting leverage to a carrier heading for his
+NEARER sideline fixed the crossers (3.86) but switched leverage off on sweeps to the wide side of a hash (6.56 ypc, 20+
+6.7%) and was reverted. **Open:** what distinguishes the sweep's outside (real) from a crosser's (not) -- likely the
+"help" test is too generous (any teammate who could meet the path within six seconds), not the leverage itself.
+
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
    shared test's principle: until his reaction time has passed a rusher's hands are where he already put them. Measured
