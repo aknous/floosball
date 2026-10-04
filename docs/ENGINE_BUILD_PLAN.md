@@ -955,6 +955,19 @@ mesh), and on a sweep lets the man leading to the corner get in front of him. In
 in place and nobody pulls. All runs 4.80 ypc, stuffs 15.7%, 20+ 1.9%. Sweeps 4.29 ypc, stuffed 14.3%, out of bounds 13%
 (gun 3.90 / 7%).
 
+**Pin and pull (2026-10-04, owner: "yes build the pin and pull"; `SWEEP_PIN_AND_PULL`, `sweepPullPlan`).** The
+play-side guard pulls on every sweep; the play-side tackle pulls too when an inline tight end or wing outside him pins
+the end (the outermost defender on the line); the rest of the line blocks in order toward the play side (scheme 'pin',
+the counter's gap pairing with the pinned end left to the wing). Pullers (`bdb2019_pullers.py`) move across at the NFL
+pace -- 3.3-4.3 yd/s against 3.5-3.7 -- and NFL backs pass them too (back 7.2 wide at 2.0 s, pullers 6.2); the NFL
+count (76% of end runs) also catches outside-zone reach steps. A patient back now paces on a puller on 47% of sweeps.
+By formation: I 7.23 ypc / oob 21%, singleback 6.39 / 24%, pistol 4.68 / 15%, **gun 2.46 / 5%, stuffed 22%**. All
+sweeps 4.23 ypc, stuffed 16.3%, oob 13%; all runs 4.56 ypc, stuffs 17.9%, 20+ 2.0%. **Open:** under center the sweep
+runs hot and from the gun cold. NFL gun end runs gain 5.54 with the back LESS wide than ours (0.4 at 1.0 s against 2.2)
+and face fewer linebackers (one outside and in front of him 81% of the time at 0.5 s, against 96% under center) --
+gun personnel is spread in the NFL, while our gun keeps the tight end and wing and the defense picks its front without
+reading the formation.
+
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
    shared test's principle: until his reaction time has passed a rusher's hands are where he already put them. Measured

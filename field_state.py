@@ -9016,6 +9016,13 @@ LB_SHED_ENABLED = True           # a backer works round his blocker on the ball 
 FLOW_OVERRUN = True              # with the trait: a reckless backer the flow comes at overruns his gap
 FLOW_COMMIT_BY_TRAIT = False     # how far a backer chases the flow is his own discipline (FitGap._fit; OFF, see there)
 COUNTER_TACKLE_PULLS = False      # the counter trey: the backside tackle pulls and wraps too
+# ⚠️ A SWEEP IS PIN AND PULL (owner, 2026-10-04: *"yes build the pin and pull"*). The line reached in place on a sweep,
+# the wing and tight end engaged at once, and nobody went with the ball -- so the back had nobody to run behind, a
+# patient back had nobody to wait for (`CARRIER_READING_PACE`), and from the gun the linebackers beat him to the edge
+# unescorted. On a real toss the play-side guard pulls and leads to the corner, and the tackle beside him pulls too
+# when there is a tight end or wing outside him to pin the end; whoever is left on the line blocks toward the play
+# side so the men the pullers left are somebody's (`sweepPullPlan`, scheme 'pin' in `_pairTheLine`).
+SWEEP_PIN_AND_PULL = True
 COUNTER_FULLBACK_FLOWS = False    # see offenseJob: measured, it cost the counter its lead blocker
 FIT_TACKLE_RANGE = 3.0           # yards: close enough that he stops holding his gap and goes for the ball
 FLOW_READ_SPEED = 1.0            # yd/s of backfield lateral motion that reads as flow
@@ -11490,6 +11497,26 @@ def counterPullers(gap: str) -> Tuple[str, ...]:
     return (('ol2', 'ol1') if right else ('ol4', 'ol5')) if COUNTER_TACKLE_PULLS else (counterPuller(gap),)
 
 
+def sweepPullPlan(field, gap):
+    """(pullers, pinner, pinMan) for a pin-and-pull sweep to `gap`, read from where everybody lined up at the snap.
+
+    The play-side guard pulls. The play-side tackle pulls with him only if an inline tight end or wing outside him can
+    pin the end -- the outermost defender on the line on that side -- or the end would be nobody's."""
+    right = GAPS.get(gap, 0.0) >= 0.0
+    sgn = 1.0 if right else -1.0
+    guard, tackle = ('ol4', 'ol5') if right else ('ol2', 'ol1')
+    t = field.get(tackle)
+    pinner = pinMan = None
+    if t is not None:
+        wings = [m for m in field.side(OFFENSE) if m.slot in INLINE_MAN and abs(m.x - field.los) < INLINE_DEPTH
+                 and (m.y - t.y) * sgn > 0.0]
+        ends = [d for d in field.side(DEFENSE) if d.slot in DEFENSE_LINE and d.onTheLine and d.y * sgn > 0.0]
+        if wings and ends:
+            pinner = min(wings, key=lambda m: abs(m.y - t.y)).slot
+            pinMan = max(ends, key=lambda d: d.y * sgn).slot
+    return ((guard, tackle) if pinner else (guard,)), pinner, pinMan
+
+
 def backIsBeside(qb, back):
     """A back lined up beside the quarterback (the gun) rather than behind him (I, singleback, pistol)."""
     return abs(back[1] - qb[1]) > abs(back[0] - qb[0])
@@ -12861,7 +12888,14 @@ def offenseJob(a, call, field):
         if a.slot == 'qb':
             return HandOff(carrier=call.carrier, gap=call.gap, mesh=mesh, stand=stand,
                            meshSeconds=meshSecs, toss=toss)
+        pinPull = (SWEEP_PIN_AND_PULL and call.concept == 'sweep' and field is not None
+                   and not draw and not counter)
+        plan = sweepPullPlan(field, call.gap) if pinPull else None
         if a.slot in OFFENSE_LINE:
+            if plan is not None:
+                if a.slot in plan[0]:
+                    return LeadBlock(gapY=GAPS.get(call.gap, 0.0), pull=True)
+                return RunBlock(gapY=GAPS.get(call.gap, 0.0), laneY=a.y, scheme='pin')
             if counter and a.slot in counterPullers(call.gap):
                 # ⚠️ THE BACKSIDE GUARD AND TACKLE PULL (counter trey): the guard kicks out, the
                 # tackle wraps up through the hole to the linebacker. With only the guard, the backers
@@ -12884,6 +12918,8 @@ def offenseJob(a, call, field):
         if (stalk is None and a.slot in INLINE_MAN and field is not None
                 and abs(a.x - field.los) < INLINE_DEPTH):
             man = INLINE_MAN.get(a.slot)
+            if plan is not None and a.slot == plan[1]:
+                man = plan[2]                     # he pins the end down, so the tackle inside him can pull
             if counter and field is not None and a.y * GAPS.get(call.gap, 0.0) < 0.0:
                 # ⚠️ THE BACKSIDE END IS HIS ON A COUNTER (2026-09-26): he hinges on the man over him
                 # instead of climbing, because the line's gap scheme leaves that end to him -- left
@@ -14920,8 +14956,14 @@ class FieldState:
             # the man on his PLAY side; with a guard pulling, the man over him was nobody's and ran
             # the play down from behind -- measured, backside linemen made 196 counter tackles
             # against 91 for the same play run as an inside zone, and 32% were stuffed.
-            downBlock = any(getattr(liveObjective(b), 'scheme', 'zone') == 'gap' for b in blockers)
-            if downBlock:
+            downBlock = any(getattr(liveObjective(b), 'scheme', 'zone') in ('gap', 'pin') for b in blockers)
+            if any(getattr(liveObjective(b), 'scheme', 'zone') == 'pin' for b in blockers):
+                # ⚠️ THE PINNED END IS THE WING'S (`SWEEP_PIN_AND_PULL`): left in the line's order, the centre went five
+                # yards to him while the man over the pulled guard was nobody's.
+                pinned = {getattr(liveObjective(m), 'man', None) for m in self.side(OFFENSE)
+                          if m.slot not in OFFENSE_LINE and isinstance(liveObjective(m), RunBlock)}
+                rushers = [r for r in rushers if r.slot not in pinned]
+            if downBlock and rushers:
                 # ⚠️ IN ORDER ACROSS THE LINE, so every man takes the next one along and the man
                 # over a pulling guard is his neighbour's; a defender left over is at the far
                 # BACKSIDE, which is the end a counter leaves on purpose (the fake holds him).
