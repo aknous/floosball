@@ -1006,6 +1006,20 @@ drift, `turnDrift`'s rule -- clear of the pin he ran free at 5.5-6 yd/s and coul
 Guard 30 -> 50 of 100, tackle 75 of 88; pullers that never block 128 -> 63. Sweeps 3.43 ypc, stuffed 29.7%, 10+ 15.0%,
 oob 11.3%; all runs 4.37 ypc, stuffs 20.2%.
 
+**Pursuit leverage (owner, Film Room 2026-10-04, sweeps 9 / 35 / 63: the corner running in step with the back instead of
+stopping him; two safeties both racing for the sideline; `dl5` running ahead of the runner and letting him cut back --
+*"one of them can try to get to the sideline to block that path but the other has to cover the cutback angle"*).**
+`PURSUIT_LEVERAGE` / `outsideHelp`: a pursuer who sees a free teammate, not behind the runner, who meets the runner's
+current path sooner than he does (by `PURSUIT_HELP_MARGIN`, a dead heat going to the deeper man) leaves the outside to
+him and aims to meet the runner if he turns straight up the field; the outermost man keeps the outside. A flowing
+linebacker with that help keeps his lane at the ball, never outside it; with none, and outside the ball, he is the force
+and squeezes its outside shoulder. `CONTAIN_TACKLES_IN_REACH`: the force player stops holding his leverage once the
+ball is within `FIT_TACKLE_RANGE` of him. `CONTAIN_SQUEEZES_OUTSIDE_THE_BOX` (squeeze from wherever he is once the ball
+is outside the box) measured badly -- stuffed 62%, 1.81 ypc -- and is off. Measured (300 sweeps): committed 3.43 ypc /
+stuffed 29.7% / 20+ 1.3% / oob 11.3%; leverage 5.22 / 21.0% / 3.7% / 16.3%; with the in-reach tackle 5.48 / 20.0% / 5.0%
+/ 14.3% (NFL 4.91 / 21.9% / 3.7% / 20.3%). All runs 5.01 ypc, stuffs 20.2%, 20+ 3.1% (were 4.37 / 20.2% / 1.8%). Seed 35
+still runs (18.8): its corner is blocked all play and both safeties now come inside-out, so nobody has the outside.
+
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
    shared test's principle: until his reaction time has passed a rusher's hands are where he already put them. Measured

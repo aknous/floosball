@@ -2553,6 +2553,49 @@ def judgedSelf(a):
                                   speed=getattr(a, 'speed', 80.0), discipline=getattr(a, 'discipline', 80.0))
 
 
+# ⚠️ PURSUIT HAS LEVERAGE: ONE MAN TAKES THE OUTSIDE, EVERYONE ELSE COMES INSIDE-OUT (owner, Film Room 2026-10-04, sweeps 9,
+# 35 and 63: *"one of them can try to get to the sideline to block that path but the other has to cover the cutback
+# angle"*). Every pursuer aimed at the intercept on the runner's CURRENT heading, so on a sweep heading for the sideline
+# a corner, a safety and a scraping linebacker all ran for the same spot by the boundary, each a step outside the
+# runner, and he cut up behind all of them. A pursuer who can see a free teammate further outside than himself -- toward
+# the side the runner is heading for, not behind him, and able to meet him -- leaves the outside to that man and takes
+# the runner's inside shoulder: he aims to meet him if he turns straight up the field. The outermost free man keeps the
+# outside; everyone inside him comes inside-out. ⚠️ NOT `SIDELINE_SQUEEZE`, which shaded every
+# pursuer inside and gave up the straight line in the middle; this asks first whether the outside is already held.
+PURSUIT_LEVERAGE = True
+PURSUIT_HELP_MARGIN = 0.2         # seconds sooner than me a teammate must meet his path to have the outside (no flip-flop)
+PURSUIT_HELP_HORIZON = 6.0        # ...judged over the same span `pursuitSpot` chases over
+
+
+def outsideHelp(a, field, mark) -> bool:
+    """Does a free teammate of `a`, not behind the runner, meet the runner's current path sooner than `a` does."""
+    if field is None or not hasattr(field, 'side'):
+        return False
+    real = getattr(field, 'field', field)
+    bounds = sidelines(field)
+    me = real.get(a.slot) if hasattr(real, 'get') else None
+    tMe = interceptWhen(judgedSelf(me), mark, PURSUIT_HELP_HORIZON, bounds) if me is not None else None
+    for d in field.side(DEFENSE):
+        if d.slot == a.slot or getattr(d, 'engagedWith', None) is not None or getattr(d, 'downFor', 0.0) > 0.0:
+            continue
+        if d.x < mark.x - 1.0:
+            continue                              # behind him: a chase, not the outside
+        # ⚠️ THE OUTSIDE IS WHOEVER MEETS HIS PATH FIRST, NOT WHOEVER STANDS WIDEST (Film Room 2026-10-04, sweep 35): with
+        # the corner blocked all play the two safeties were level, neither "outside" the other, and both ran for the
+        # sideline. The man who meets the runner's current path soonest has the outside; the rest take the cutback.
+        # His teammate's legs he knows.
+        body = real.get(d.slot) if hasattr(real, 'get') else None
+        if body is None:
+            continue
+        t = interceptWhen(judgedSelf(body), mark, PURSUIT_HELP_HORIZON, bounds)
+        if t is None:
+            continue
+        # a dead heat still needs someone on the cutback: the deeper man keeps the alley over the top
+        if tMe is None or t < tMe - PURSUIT_HELP_MARGIN or (t <= tMe + PURSUIT_HELP_MARGIN and d.x > a.x):
+            return True
+    return False
+
+
 def pursuitSpot(a, mark, field=None, horizon=6.0):
     """Where a pursuer runs: the earliest intercept, or with none, the point of closest approach.
 
@@ -2582,6 +2625,16 @@ def pursuitSpot(a, mark, field=None, horizon=6.0):
         else:
             t = leadSeconds(a, field)
     p = markAt(mark, t, bounds)
+    if PURSUIT_LEVERAGE and field is not None and outsideHelp(me, field, mark):
+        # the outside is held: meet him if he turns straight up the field
+        import types as _types
+        speed = max(1.0, _m.hypot(getattr(mark, 'vxs', 0.0), getattr(mark, 'vys', 0.0)))
+        up = _types.SimpleNamespace(x=mark.x, y=mark.y, pos=(mark.x, mark.y), slot=getattr(mark, 'slot', ''),
+                                    vxs=speed, vys=0.0)
+        tu = interceptWhen(a, up, horizon, bounds)
+        if tu is None:
+            tu = closestApproachWhen(a, up, horizon, bounds)
+        return markAt(up, tu, bounds)
     if SIDELINE_SQUEEZE and field is not None:
         p = _squeezeToSideline(me, a, mark, field, p, t, horizon)
     return p
@@ -3569,6 +3622,15 @@ EDGE_READ_AHEAD = 0.5             # seconds of the ball's drift he reads ahead (
 # but stayed wide and late -- "outside but behind him" 31 -> 59, at 10 yards a carry. The corner is not the first
 # layer of the edge: on a sweep the edge is set at the line (the end), and only 2 sweeps in 300 had him holding it.
 CONTAIN_SQUEEZE_SHOULDER = 0.5    # yards outside the ball he arrives: his outside arm free, the ball on his inside
+# ⚠️ ONCE THE BALL IS IN HIS REACH HE TAKES IT, BEHIND THE LINE OR NOT (owner, Film Room 2026-10-04, sweep 9: *"the corner is
+# right in front of the RB, but keeps running toward the sideline in step with the RB when they could be stopping them
+# there"*). Holding a yard past the line outside a back bouncing wide behind it, he mirrored him to eighteen yards wide,
+# two yards away, and never closed. Within a linebacker's tackling range (`FIT_TACKLE_RANGE`) he stops holding and
+# comes at the ball's outside shoulder.
+CONTAIN_TACKLES_IN_REACH = True
+# ⚠️ OFF, MEASURED WORSE (300 sweeps): squeezing as soon as the ball is outside the box, from wherever he is, sent the
+# force player crashing a toss back seven yards deep -- stuffed 29.7% -> 62.0%, 1.81 ypc.
+CONTAIN_SQUEEZES_OUTSIDE_THE_BOX = False
 
 
 @dataclass
@@ -3627,7 +3689,9 @@ class Contain(Objective):
             if t is not None:
                 drift = getattr(mark, 'vys', 0.0) * t
         los = getattr(field, 'los', None)
-        if CONTAIN_SQUEEZES_TO_TACKLE and los is not None and mx >= los:
+        outsideBox = CONTAIN_SQUEEZES_OUTSIDE_THE_BOX and sgn * my > max(abs(g) for g in GAPS.values())
+        inReach = CONTAIN_TACKLES_IN_REACH and _field.distance(a.pos, (mx, my)) <= FIT_TACKLE_RANGE
+        if CONTAIN_SQUEEZES_TO_TACKLE and los is not None and (mx >= los or outsideBox or inReach):
             # through the line and still inside him: meet it on its outside shoulder
             px, py = pursuitSpot(a, mark, field)
             lo, hi = sidelines(field)
@@ -9342,7 +9406,26 @@ class FitGap(FillGap):
             vy = getattr(key, 'vys', 0.0)
             if abs(vy) >= FLOW_READ_SPEED and abs(getattr(key, 'vxs', 0.0)) < abs(vy):
                 # the ball is going across: his gap goes with it, and he goes with it at his depth
-                self.laneY = key.y + vy * FLOW_LEAD + self.offset
+                off = self.offset
+                help_ = PURSUIT_LEVERAGE and outsideHelp(a, field, key)
+                flowSgn = 1.0 if vy > 0.0 else -1.0
+                if (PURSUIT_LEVERAGE and not help_ and (a.y - key.y) * flowSgn > 0.0
+                        and _field.distance(a.pos, key.pos) > FIT_TACKLE_RANGE):
+                    # ⚠️ AND WITH NOBODY OUTSIDE HIM HE IS THE FORCE, so he squeezes like one (Film Room 2026-10-04, sweep 63:
+                    # *"DL5 should be trying to attack the runner"*): flowing at his depth three yards ahead of the ball,
+                    # he let it cut up inside him. He comes at its outside shoulder (`Contain`'s squeeze).
+                    px, py = pursuitSpot(a, key, field)
+                    lo, hi = sidelines(field)
+                    py = flowSgn * max(flowSgn * py, flowSgn * key.y) + flowSgn * CONTAIN_SQUEEZE_SHOULDER
+                    return routeAround(a, field, at, (px, max(lo + 0.5, min(hi - 0.5, py))),
+                                       ('RunBlock', 'LeadBlock'), lane=key.y) if LB_SHED_ENABLED else (px, py)
+                if help_:
+                    # ⚠️ INSIDE-OUT WHEN THE OUTSIDE IS HELD (Film Room 2026-10-04, sweep 63: *"DL5 heads straight for the
+                    # sideline ahead of the runner and lets the runner cut back"*): keeping his gap's place in the front
+                    # put him yards outside the ball; with a man outside it, his lane is the ball's own
+                    flow = 1.0 if vy > 0.0 else -1.0
+                    off = min(off * flow, 0.0) * flow
+                self.laneY = key.y + vy * FLOW_LEAD + off
                 if _field.distance(a.pos, key.pos) > FIT_TACKLE_RANGE:
                     goal = (max(field.los + FLOW_HOLD_DEPTH, a.x - FLOW_DOWNHILL), self.laneY)
                     if not LB_SHED_ENABLED:

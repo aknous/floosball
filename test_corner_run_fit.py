@@ -71,9 +71,21 @@ class TheEdgeIsSetAtTheLine(unittest.TestCase):
         f = _field()
         rb, de = f.get('rb'), f.get('de')
         rb.x, rb.y, rb.vys = f.los - 3.0, -6.0, -6.0    # taking it wide to his side
+        for s in ('cb1', 'cb2', 's', 's2'):
+            f.get(s).downFor = 99.0                     # nobody else holds the outside: it is his (`PURSUIT_LEVERAGE`)
         gap = abs(FS.frontGapY(FS.EDGE_ALLEY_GAP + '-right'))
         x, y = FS.Contain(alley=gap).target(de, f, lambda s: f.actors[s].pos)
         self.assertLess(y, rb.y - FS.CONTAIN_LEVERAGE + 1e-6)   # outside the ball, keeping it inside him
+
+    def testWithTheCornerOutsideHimHeComesInsideOut(self):
+        """⚠️ PURSUIT LEVERAGE (owner, Film Room 2026-10-04): beaten to the outside with a free corner still out there,
+        he leaves the sideline to the corner and takes the runner's inside shoulder -- no wider than the ball."""
+        f = _field()
+        rb, de = f.get('rb'), f.get('de')
+        rb.x, rb.y, rb.vys = f.los - 3.0, -6.0, -6.0
+        gap = abs(FS.frontGapY(FS.EDGE_ALLEY_GAP + '-right'))
+        x, y = FS.Contain(alley=gap).target(de, f, lambda s: f.actors[s].pos)
+        self.assertGreaterEqual(y, rb.y - 1e-6)
 
 
 class HeSetsTheEdgeOnlyWhenTheBallComesOutside(unittest.TestCase):
