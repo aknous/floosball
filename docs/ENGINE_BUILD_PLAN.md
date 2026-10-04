@@ -1041,3 +1041,8 @@ still runs (18.8): its corner is blocked all play and both safeties now come ins
      (`realroster_check.defenseFront`). Missing: a 3-4, and a goal-line STAND as its own behavior (who fills, who
      dives, the end-zone defense) beyond the alignment.
 6. **Balance** (deferred): skill swings too far; run ypc 6.04 (4.26), pass sacks 9.7% (7.0), INT 2.9% (2.3).
+7. **A whole game in the Film Room (owner, 2026-10-04: "something i'd like to look at eventually").** Not started.
+   `light_game.py` already plays whole games through the physical resolver; the viewer records single plays
+   (`tools/viewer/export.py`'s tape). The catch is size: ~100 plays fill the 16 MB page today, and a game is ~150 plays
+   plus kicks -- so the plays ship as supporting files (16 MB each, 64 MB a version) or at a thinned frame rate, with a
+   drive-by-drive index and the scoreboard between snaps.
