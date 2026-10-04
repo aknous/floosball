@@ -1038,6 +1038,16 @@ back to the no-leverage numbers within noise (same 3,000 dropbacks: sacks 10.10,
 front (`PURSUIT_HELP_OUTSIDE`, off: help 40%, YAC 5.74, but the owner's plays 9 and 63 went back to 17.5 and 10.0), and a
 two-second window (`PURSUIT_HELP_HORIZON` 2.0: help 80%, YAC 5.81).
 
+**The edge has layers (owner, Film Room sweep 77: *"the DE and CB1 just keep moving toward the sideline instead of
+attacking the runner"*; `CONTAIN_LAYERS`).** The edge defender and the corner were both contain men, so both held outside
+the ball at the line and mirrored a back running across six yards deep. With the ball coming his way and a free teammate
+further outside him (not behind the ball), a contain man squeezes its outside shoulder; the outer man keeps the edge.
+Sweep 77: 20.3 -> -3.0 yards. 300 sweeps: 5.37 ypc, stuffed 28.0%, 20+ 3.7%, oob 13.0% (were 4.45 / 26.3% / 3.7% /
+15.7%); all runs 4.80 ypc, stuffs 19.5%, 20+ 2.4%. **Open:** the LAST contain man still holds a yard past the line and
+mirrors a back bouncing wide in the backfield until the back outruns him to the sideline (sweep 9: -1.9 -> 19.9, the
+corner the last layer). Squeezing from wherever he is crashed (62% stuffed); something between -- closing on the ball's
+depth while keeping his outside shoulder -- is the next question.
+
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
    shared test's principle: until his reaction time has passed a rusher's hands are where he already put them. Measured

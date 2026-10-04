@@ -3655,6 +3655,13 @@ CONTAIN_SQUEEZE_SHOULDER = 0.5    # yards outside the ball he arrives: his outsi
 # two yards away, and never closed. Within a linebacker's tackling range (`FIT_TACKLE_RANGE`) he stops holding and
 # comes at the ball's outside shoulder.
 CONTAIN_TACKLES_IN_REACH = True
+# ⚠️ THE EDGE HAS LAYERS: THE INSIDE MAN SQUEEZES, THE OUTSIDE MAN CONTAINS (owner, Film Room 2026-10-04, sweep 77: *"the DE
+# and CB1 just keep moving toward the sideline instead of attacking the runner"*). The edge defender and the corner were
+# both told to keep the ball inside them, so both held outside it at the line and mirrored a back running across six
+# yards deep, and neither came at him. With a free teammate further outside him (not behind the ball), a contain man is
+# not the last layer: he squeezes its outside shoulder and turns it back in, and the outer man keeps the edge.
+CONTAIN_LAYERS = True
+CONTAIN_LAYER_MARGIN = 1.0        # yards further outside a teammate must be to be the outer layer (no flip-flop)
 # ⚠️ OFF, MEASURED WORSE (300 sweeps): squeezing as soon as the ball is outside the box, from wherever he is, sent the
 # force player crashing a toss back seven yards deep -- stuffed 29.7% -> 62.0%, 1.81 ypc.
 CONTAIN_SQUEEZES_OUTSIDE_THE_BOX = False
@@ -3688,6 +3695,16 @@ class Contain(Objective):
     def intent(self, a, field) -> str:
         return 'pursue' if self.beaten else 'contain'
 
+    def _outerLayer(self, a, field, mark, sgn) -> bool:
+        """Is a free teammate further outside than him, and not behind the ball -- the outer layer of the edge (`CONTAIN_LAYERS`)."""
+        mine = a.y * sgn
+        for d in field.side(DEFENSE):
+            if d.slot == a.slot or getattr(d, 'engagedWith', None) is not None or getattr(d, 'downFor', 0.0) > 0.0:
+                continue
+            if d.y * sgn > mine + CONTAIN_LAYER_MARGIN and d.y * sgn > mark.y * sgn and d.x > mark.x - 1.0:
+                return True
+        return False
+
     def target(self, a, field, at):
         who = field.ballCarrier
         if not who or who not in field.actors:
@@ -3718,7 +3735,9 @@ class Contain(Objective):
         los = getattr(field, 'los', None)
         outsideBox = CONTAIN_SQUEEZES_OUTSIDE_THE_BOX and sgn * my > max(abs(g) for g in GAPS.values())
         inReach = CONTAIN_TACKLES_IN_REACH and _field.distance(a.pos, (mx, my)) <= FIT_TACKLE_RANGE
-        if CONTAIN_SQUEEZES_TO_TACKLE and los is not None and (mx >= los or outsideBox or inReach):
+        layered = (CONTAIN_LAYERS and getattr(mark, 'vys', 0.0) * sgn >= FLOW_READ_SPEED     # the ball coming his way
+                   and self._outerLayer(a, field, mark, sgn))
+        if CONTAIN_SQUEEZES_TO_TACKLE and los is not None and (mx >= los or outsideBox or inReach or layered):
             # through the line and still inside him: meet it on its outside shoulder
             px, py = pursuitSpot(a, mark, field)
             lo, hi = sidelines(field)
