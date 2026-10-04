@@ -2571,6 +2571,7 @@ PURSUIT_HELP_HORIZON = 6.0        # ...judged over the same span `pursuitSpot` c
 # 63 it gave back 17.5 / 18.3 / 10.0 yards against -1.9 / 18.8 / 4.0. A two-second window instead (`PURSUIT_HELP_HORIZON`
 # 2.0): help 80%, YAC 5.81, sweeps 4.79 / 24.0% / 3.7% / 14.0%.
 PURSUIT_HELP_OUTSIDE = False      # ...and only a man actually outside him and in front of him counts
+PURSUIT_LEVERAGE_RUNS_ONLY = True # ...and only on a run play: a chase after the catch plays the path
 
 
 def outsideHelp(a, field, mark) -> bool:
@@ -2578,6 +2579,15 @@ def outsideHelp(a, field, mark) -> bool:
     if field is None or not hasattr(field, 'side'):
         return False
     real = getattr(field, 'field', field)
+    if PURSUIT_LEVERAGE_RUNS_ONLY:
+        # ⚠️ LEVERAGE IS A RUN FIT, NOT A CHASE AFTER THE CATCH (owner, 2026-10-04: *"try the role-based version first"*). On a
+        # run the defense fits it -- a force man outside, everybody else inside-out. After a catch, or chasing a
+        # quarterback out of the pocket, they come out of coverage and rush to the ball, and 84% of those chases had
+        # handed the outside to somebody and run at a lane the receiver never took (`yac_probe.py`).
+        body = real.get(getattr(mark, 'slot', '')) if hasattr(real, 'get') else None
+        call = getattr(body, 'playCall', None) if body is not None else None
+        if body is None or body.side != OFFENSE or getattr(call, 'kind', None) != 'run':
+            return False
     bounds = sidelines(field)
     me = real.get(a.slot) if hasattr(real, 'get') else None
     tMe = interceptWhen(judgedSelf(me), mark, PURSUIT_HELP_HORIZON, bounds) if me is not None else None

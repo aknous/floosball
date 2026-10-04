@@ -2,6 +2,7 @@
 no catch (owner, 2026-09-28: *"give corners their run fits"*; Film Room play 1203, an interception by
 a corner standing past the sideline)."""
 import logging
+import types
 import unittest
 
 logging.disable(logging.CRITICAL)
@@ -83,6 +84,7 @@ class TheEdgeIsSetAtTheLine(unittest.TestCase):
         f = _field()
         rb, de = f.get('rb'), f.get('de')
         rb.x, rb.y, rb.vys = f.los - 3.0, -6.0, -6.0
+        rb.playCall = types.SimpleNamespace(kind='run', concept='sweep', gap='D-left')   # leverage is a run fit
         gap = abs(FS.frontGapY(FS.EDGE_ALLEY_GAP + '-right'))
         x, y = FS.Contain(alley=gap).target(de, f, lambda s: f.actors[s].pos)
         self.assertGreaterEqual(y, rb.y - 1e-6)

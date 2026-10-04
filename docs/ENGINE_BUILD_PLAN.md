@@ -1030,6 +1030,14 @@ NEARER sideline fixed the crossers (3.86) but switched leverage off on sweeps to
 6.7%) and was reverted. **Open:** what distinguishes the sweep's outside (real) from a crosser's (not) -- likely the
 "help" test is too generous (any teammate who could meet the path within six seconds), not the leverage itself.
 
+**Leverage is a run fit (owner: "try the role-based version first"; `PURSUIT_LEVERAGE_RUNS_ONLY`).** Help is only
+counted when the carrier is on a run call; a chase after the catch, or after a quarterback out of the pocket, plays the
+path. Runs unchanged (sweeps 4.45 / 26.3% / 3.7% / 15.7%; the owner's plays 9 / 35 / 63 at -1.9 / 18.8 / 4.0); passing
+back to the no-leverage numbers within noise (same 3,000 dropbacks: sacks 10.10, YAC 5.49, yds/completion 12.07, against
+10.50 / 5.43 / 11.95 off). Two tighter help tests were measured on the way and are not used: only a man outside and in
+front (`PURSUIT_HELP_OUTSIDE`, off: help 40%, YAC 5.74, but the owner's plays 9 and 63 went back to 17.5 and 10.0), and a
+two-second window (`PURSUIT_HELP_HORIZON` 2.0: help 80%, YAC 5.81).
+
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
    shared test's principle: until his reaction time has passed a rusher's hands are where he already put them. Measured
