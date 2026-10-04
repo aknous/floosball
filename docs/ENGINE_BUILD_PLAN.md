@@ -942,6 +942,19 @@ center); `dl5_trace.py` shows one front lining him up at 1.9 wide only against t
 few (4-5% against 27%) and need a look too. Ball-on-the-ground rate is not compared to the NFL yet (the 2019 plays
 exclude fumbles; nflverse pbp can give it).
 
+**The reading pace (2026-10-04, owner: "yes build the reading pace").** NFL carrier speed after the handoff
+(`bdb2019_back_speed.py`, p50, +0.5 / +1.0 / +1.5 s): end runs 6.2 / 6.5 / 6.4, inside 4.7 / 4.3 / 3.6; the sim ran flat
+out, 6.7 / 7.4 / 7.7 and 5.3 / 5.6 / 4.9, while the best moment of a run matched (p90 9.1 against 8.9). The race from
+the snap (`bdb2019_lb_race.py`): under center a linebacker is outside and in front of the NFL back 73% of the time two
+seconds in, ours 2%; from the gun our back is wider than the NFL's and the linebackers keep pace (edge held 56%).
+A sidestep-physics cap was built first and was inert (a yard's sidestep on his grip takes half a second, so it binds
+only within ~4 yards of a man). Built instead (`CARRIER_READING_PACE`, `CarryTheBall._readingSpeed`): a patient back
+(discipline over flair) presses an inside hole to reach the line when his read is due (`GAP_READ_SECONDS` after the
+mesh), and on a sweep lets the man leading to the corner get in front of him. Inside 4.8 / 5.2 / 4.9; end runs 6.8 /
+7.3 / 7.5 -- barely moved, because on a toss there is almost never anyone leading him to the corner: the line reaches
+in place and nobody pulls. All runs 4.80 ypc, stuffs 15.7%, 20+ 1.9%. Sweeps 4.29 ypc, stuffed 14.3%, out of bounds 13%
+(gun 3.90 / 7%).
+
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
    shared test's principle: until his reaction time has passed a rusher's hands are where he already put them. Measured

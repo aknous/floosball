@@ -10446,6 +10446,19 @@ SWEEP_TURN_READS_GROUND = True
 SWEEP_BLOCKED_EDGE_COUNTS = True
 SWEEP_LEAD_WAIT_YARDS = 5.0      # ...a teammate this close ahead toward the corner, still running outside
 SWEEP_LEAD_PACE = 0.4            # ...at this share of the runner's top speed or better: a lead, not a man walking to a block
+# ⚠️ A PATIENT BACK RUNS AT THE SPEED OF THE PLAY (owner, 2026-10-04: *"yes build the reading pace"*;
+# `bdb2019_back_speed.py`). NFL backs run a carry well under their top speed until they have chosen -- 6.2-6.5 yd/s on an
+# end run and 4.3-4.7 inside, a second after the handoff -- where ours ran flat out (7.4-7.7 and 5.3-5.6); on their best
+# moment the two match (p90 9.1 against 8.9). Flat out, a toss back outran his own blocks and the linebackers to the
+# corner (a linebacker outside and in front of him two seconds in: 2%, NFL 73%) and an inside back hit the line before
+# the read was due.
+# ⚠️ IT IS NOT THE SPEED HE CAN STILL CUT FROM, which was built first and measured inert: on his grip a yard's sidestep
+# takes half a second, so that cap only bites within about four yards of a man (21-52 yd/s elsewhere). What he waits
+# for is the BLOCKS. Inside, he presses the hole to reach the line when his read is due (`GAP_READ_SECONDS` after the
+# mesh), not before the line has blocked anybody; on a sweep he lets the man leading to the corner get out in front of
+# him (`_sweepLead` takes over once he is). Only a patient back does it -- discipline over flair, the same split
+# `_sweepLead` reads -- and once he has chosen (committed, or turned up) he opens up.
+CARRIER_READING_PACE = True
 # ⚠️ A BLOCK IS ONE SOLID THING (owner, 2026-09-30, Film Room 1410: *"the runner runs between a blocker and the
 # defender being blocked"*). Each man was a body and the space between them was air, so with the pair 1.7 yards apart
 # centre to centre a runner fit through the gap their arms were filling -- 17% of 400 carries went between a blocker and
@@ -10618,8 +10631,11 @@ class CarryTheBall(Objective):
         # ⚠️ AND BEHIND A LEAD BLOCKER HE ARRIVES, he does not run through: pacing a step off the
         # blocker's heels is the point, and running through that spot is running up his back.
         withBall = SWEEP_GOES_WITH_THE_BALL and self.concept == 'sweep' and field.ballCarrier == a.slot
+        # ⚠️ AND WHILE HE IS READING AT THE SPEED OF THE PLAY (`CARRIER_READING_PACE`): `pace` only throttles a man
+        # who is arriving, so without this the reading pace was computed and ignored -- measured byte-identical.
+        read = self._readingSpeed(a, field)
         return ((field.clock < self.meshAt(field) and not withBall) or (self.following and FOLLOW_PACES)
-                or self.easing)
+                or self.easing or (read is not None and read < a.topSpeed - 1e-6))
 
     def _homeFree(self, a, pic) -> bool:
         """Does he believe he has broken free of the whole defense: past the front, nobody he can see level
@@ -10698,6 +10714,10 @@ class CarryTheBall(Objective):
         """
         at = self.meshAt(field)
         if field.clock >= at:
+            read = self._readingSpeed(a, field)
+            if read is not None and read < a.topSpeed - 1e-6 and a.heldTarget is not None:
+                d = _m.hypot(a.heldTarget[0] - a.x, a.heldTarget[1] - a.y)
+                return max(1e-3, d / max(0.5, read))
             if self.easing and a.heldTarget is not None:
                 # ⚠️ HE EASES UP WHEN HE THINKS HE IS HOME FREE (owner, 2026-09-30: *"I can see less
                 # disciplined players slowing up early because they think they're home free and getting
@@ -10849,6 +10869,37 @@ class CarryTheBall(Objective):
         ux, uy = steerCarrier(field, a, self._laneAt(a), prefer=self._lane(a, field))
         self.easing = CARRIER_EASES_WHEN_CLEAR and self._homeFree(a, field)
         return (a.x + ux * RUN_AIM_DEPTH, a.y + uy * RUN_AIM_DEPTH)
+
+    def _readingSpeed(self, a, field):
+        """While a patient back is still reading, the speed of the play: reach the line as the read comes due, or let the
+        man leading the sweep get in front. None when he goes at his own pace (`CARRIER_READING_PACE`)."""
+        if not CARRIER_READING_PACE or field.ballCarrier != a.slot or getattr(field, 'tossInFlight', None):
+            return None
+        disc = max(0.0, min(1.0, (float(getattr(a, 'discipline', 80.0)) - 60.0) / 40.0))
+        if flairOf(a) > disc:
+            return None                           # he takes the first crease
+        if self.concept == 'sweep':
+            if self.turnedUp:
+                return None
+            sgn = 1.0 if GAPS.get(self.gap, 0.0) >= 0.0 else -1.0
+            best = None
+            for m in field.side(OFFENSE):
+                if m.slot == a.slot or m.slot == 'qb' or m.engagedWith is not None:
+                    continue
+                out = (m.y - a.y) * sgn
+                if not (-SWEEP_LEAD_WAIT_YARDS < out < 0.5) or m.x - a.x > SWEEP_LEAD_WAIT_YARDS or m.x < a.x - 1.0:
+                    continue
+                if getattr(m, 'vys', 0.0) * sgn < SWEEP_LEAD_PACE * a.ratedTop:
+                    continue                      # not leading to the corner
+                if best is None or out > (best.y - a.y) * sgn:
+                    best = m
+            return _m.hypot(best.vxs, best.vys) if best is not None else None
+        if self.committed or a.x >= field.los:
+            return None
+        left = self.meshSeconds + GAP_READ_SECONDS - field.clock
+        if left <= 0.0:
+            return None
+        return (field.los - a.x) / left
 
     def _sweepLead(self, a, field, sgn):
         """A teammate still leading this sweep outside him -- ahead toward the corner, not yet on a man -- if he is the
