@@ -9060,6 +9060,8 @@ PULL_DEPTH = 1.5                 # a pulling lineman runs this far behind the li
 PULL_TURN_WIDTH = 1.0            # ...until he is this close to the hole, then turns up
 PULL_RUNS_THROUGH = True         # ...keeping his speed through the turn (`LeadBlock.arrive`)
 PULL_TURNS_UP = True             # ...and up the alley when nobody has shown yet (`LeadBlock.target`)
+PULL_CLEARS_THE_LINE = True      # ...and on a sweep a body behind the bodies in his way (`LeadBlock._pullDepth`)
+PULL_TURN_LEADS = True           # ...and he starts his turn early by his momentum's drift (`LeadBlock.target`)
 HANDOFF_FAKE_DEPTH = 5.0         # after the exchange he carries out the fake, retreating to here
 # ⚠️ RE-DERIVED AT THREE SLICES. The multiplier is not "how gathered is he" but "how gathered
 # given how fast he can get going again", and finer sampling costs him ground while
@@ -10208,6 +10210,32 @@ class LeadBlock(Objective):
         a walk. He keeps his speed through it and bends upfield."""
         return not (self.pull and not self.pulled and PULL_RUNS_THROUGH)
 
+    def _pullDepth(self, a, field) -> float:
+        """How deep he pulls: `PULL_DEPTH` behind the line, or a body behind the deepest man still between him and his
+        turn on a sweep (`PULL_CLEARS_THE_LINE`).
+
+        ⚠️ THE SECOND PULLER RAN INTO HIS OWN PIN (owner, Film Room 2026-10-04: *"the second OL puller always seems to run
+        into the HB or the TE on the end and isnt really effective at all"*). The wing's block on the end is driven back
+        toward the depth he pulls at, and the guard, a step behind the tackle, met it head on. The back's stretch already
+        keeps clear of the same bodies this way (`SWEEP_PATH_CLEARS_THE_LINE`); a man pulling with him -- the other
+        puller -- is not in his way."""
+        depth = field.los - PULL_DEPTH
+        call = getattr(a, 'playCall', None)
+        if not (PULL_CLEARS_THE_LINE and call is not None and getattr(call, 'concept', None) == 'sweep'):
+            return depth
+        sgn = 1.0 if self.gapY >= a.y else -1.0
+        real = getattr(field, 'field', field)
+        pulling = {m.slot for m in real.side(a.side)
+                   if isinstance(liveObjective(m), LeadBlock) and liveObjective(m).pull}
+        everyone = field.everyone() if hasattr(field, 'everyone') else list(getattr(field, 'actors', {}).values())
+        inWay = [m for m in everyone if m.slot != a.slot and m.slot not in pulling
+                 and (m.slot in _FRONT_BODIES or m.slot in INLINE_MAN)
+                 and (m.y - a.y) * sgn > -BODY_RADIUS and (self.gapY - m.y) * sgn > -2.0 * BODY_RADIUS
+                 and abs(m.x - field.los) < 3.0]
+        if inWay:
+            depth = min(depth, min(m.x for m in inWay) - 3.0 * BODY_RADIUS)
+        return depth
+
     def _otherPullersMen(self, a, field) -> set:
         """The men another pulling lineman has already taken."""
         real = getattr(field, 'field', field)
@@ -10240,8 +10268,12 @@ class LeadBlock(Objective):
         # inside the corridor. A lead blocker is not solving an assignment problem; he is running
         # in front of the ball, and the man he blocks is whoever turns up there.
         if self.pull and not self.pulled and not a.engagedWith:
-            if abs(a.y - self.gapY) > PULL_TURN_WIDTH:
-                return (field.los - PULL_DEPTH, self.gapY)
+            # ⚠️ HE STARTS HIS TURN BY WHERE HIS MOMENTUM WILL CARRY HIM (`turnDrift`, as the back's sweep does). The second
+            # puller, clear of the pin and running free at 5.5-6 yd/s, reached his turn and could only bend wide on his
+            # grip: he drifted outside behind the line until 2.2 s and blocked nobody (`puller_one.py`).
+            early = (_m.hypot(a.vxs, a.vys) ** 2 / (2.0 * max(1e-6, gripOf(a.agility)))) if PULL_TURN_LEADS else 0.0
+            if abs(a.y - self.gapY) > PULL_TURN_WIDTH + early:
+                return (self._pullDepth(a, field), self.gapY)
             self.pulled = True
         carrier = field.get(field.ballCarrier) if field.ballCarrier else None
         if self.stalk:
@@ -10287,8 +10319,13 @@ class LeadBlock(Objective):
                     # -- the far side of the BALL is the backside (1029) -- and not one already behind the play.
                     if r.x < carrier.x - SWEEP_GIVE_UP_YARDS or r.y * sgn < -GAP_WIDTH:
                         return None
+                    if self.pull and r.slot in self._otherPullersMen(a, field):
+                        # ⚠️ THE SECOND PULLER TAKES THE NEXT MAN (owner, Film Room 2026-10-04: the second puller *"isnt
+                        # really effective at all"*). He went for the man the first puller already had -- the end -- and
+                        # once that block was made had nobody: the guard blocked on 30 of 100 sweeps, the tackle 65 of 83.
+                        return None
                     if self.pull and SWEEP_PULLER_ATTACKS:
-                        if r.slot in self._otherPullersMen(a, field) or r.x - field.los > SWEEP_EDGE_SECOND_LEVEL:
+                        if r.x - field.los > SWEEP_EDGE_SECOND_LEVEL:
                             return None
                         return _field.distance(r.pos, a.pos)
                     if toBall > 1.5 * LEAD_HUNT_RADIUS:

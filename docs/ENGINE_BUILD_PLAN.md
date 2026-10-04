@@ -997,6 +997,15 @@ never block 128 -> 96 of 190, blocks at ~1.8 s with the back behind the blocker 
 stuffed 29.0%, oob 8.0% (by formation: I 5.13 / 13%, singleback 3.62 / 13%, pistol 3.68 / 9%, gun 2.27 / 6%); all runs
 4.49 ypc, stuffs 19.7%, 20+ 1.7%. Waiting on the owner's eye in the Film Room before any further change.
 
+**The second puller (owner, Film Room: the sweeps "mechanically look pretty good"; *"the second OL puller always seems
+to run into the HB or the TE on the end and isnt really effective at all"*).** By role (`puller_roles.py`): tackle
+blocked 65 of 83, guard 30 of 100. Three fixes: `PULL_CLEARS_THE_LINE` (on a sweep he pulls a body behind the deepest
+man still between him and his turn, as the back's stretch does; pullers slowed in traffic 9% -> 2% of their ticks), the
+second puller never takes the man the first already has, and `PULL_TURN_LEADS` (he starts his turn by his momentum's
+drift, `turnDrift`'s rule -- clear of the pin he ran free at 5.5-6 yd/s and could only bend wide behind the line).
+Guard 30 -> 50 of 100, tackle 75 of 88; pullers that never block 128 -> 63. Sweeps 3.43 ypc, stuffed 29.7%, 10+ 15.0%,
+oob 11.3%; all runs 4.37 ypc, stuffs 20.2%.
+
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
    shared test's principle: until his reaction time has passed a rusher's hands are where he already put them. Measured
