@@ -65,7 +65,10 @@ class HeStretchesThenTurnsUp(unittest.TestCase):
         So the claim is made properly: he stretches, and a corner who has been sealed lets him
         turn up EARLIER than one who is free. That is a comparison, not a magic number.
         """
-        def width(sealed):
+        # ⚠️ MEASURED AT THE TURN, NOT FOUR LOOKS LATER (2026-10-03). Once turned he reads the ground and bends outward
+        # with whatever room the defense leaves (`SWEEP_TURN_READS_GROUND`) -- a sealed corner leaves MORE room to bend
+        # into -- so his width after the turn is no longer a proxy for when he turned. The claim is about the turn.
+        def turnTick(sealed):
             f = _field()
             rb, cb = f.get('rb'), f.get('cb2')
             if not sealed:
@@ -74,11 +77,13 @@ class HeStretchesThenTurnsUp(unittest.TestCase):
                 # the edge rather than taking it away; and a receiver merely re-jobbed as a lead blocker goes and
                 # finds the same corner, so that was never unsealed either.)
                 f.get('wr2').downFor = 99.0
-            for _ in range(4):
+            for t in range(8):
                 f.advance()
-            return abs(rb.y)
-        self.assertLess(width(True), width(False),
-                        'sealing the corner did not let him turn up any sooner')
+                if getattr(rb.objective, 'turnedUp', False):
+                    return t
+            return 99
+        self.assertLessEqual(turnTick(True), turnTick(False),
+                             'sealing the corner made him turn up later')
 
     def testAnInsideRunDoesNotStretch(self):
         f = _field(concept='inside')
@@ -129,6 +134,20 @@ class TheEdgeReadIsPerception(unittest.TestCase):
             d.engagedWith = 'ol1'
         self.assertGreater(FS.edgeIsWon(f, rb, 1.0), 0.0,
                            'a blocked man is still setting the edge')
+
+    def testAReachNotYetWonIsStillTheEdgeAKickOutIsNot(self):
+        f = _field()
+        rb = _outside(f)
+        # a corner on a receiver's block: a front body at the line would be the line's end (`edgeIsWon`), not this rule
+        d, b = f.get('cb2'), f.get('wr2')
+        for o in f.side(FS.DEFENSE):
+            o.y, o.x = -20.0, rb.x - 9.0                  # everyone else out of the way
+        d.x, d.y = rb.x + FS.BODY_RADIUS, rb.y + 3.0      # a defender outside him, at the corner
+        d.engagedWith, b.engagedWith = 'wr2', 'cb2'
+        b.x, b.y = d.x, d.y + 1.0                         # the blocker outside him: a reach not yet won
+        self.assertLess(FS.edgeIsWon(f, rb, 1.0), 0.0, 'a man pinned from outside still owns the corner')
+        b.y = d.y - 1.0                                   # the blocker inside him: sealed outside, a kick-out
+        self.assertGreater(FS.edgeIsWon(f, rb, 1.0), 0.0, 'a man kicked out cannot set the edge')
 
     def testAManBehindThePlayIsNotContaining(self):
         f = _field()

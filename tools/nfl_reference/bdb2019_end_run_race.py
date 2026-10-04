@@ -75,7 +75,8 @@ def measure(p, fr):
                       'toLine': out * dvy})
     return dict(yards=p['yards'], oob=p['oob'] or ('out_of_bounds' in ev), heads=heads, chase=chase,
                 carHead=heading(cvx, cvy, sx, out), carToLine=out * cvy,
-                toLineAtCross=(E.WIDTH - cy) if out > 0 else cy)
+                toLineAtCross=(E.WIDTH - cy) if out > 0 else cy,
+                wideAtCross=out * (cy - ball[1]), crossSecs=(cross - snap) * 0.1)
 
 
 def main(nGames=999):
@@ -98,6 +99,10 @@ def report(rows, label):
     print('%s: %d crossed the line' % (label, len(rows)))
     print('  yards to his sideline as he crosses: p25 %.1f  p50 %.1f  p75 %.1f' % tuple(
         q([r['toLineAtCross'] for r in rows], p) for p in (.25, .5, .75)))
+    if all('wideAtCross' in r for r in rows):
+        print('  as he crosses: yards outside where the ball was snapped p25 %.1f p50 %.1f p75 %.1f; seconds after the snap p50 %.2f' % (
+            q([r['wideAtCross'] for r in rows], .25), q([r['wideAtCross'] for r in rows], .5),
+            q([r['wideAtCross'] for r in rows], .75), q([r['crossSecs'] for r in rows], .5)))
     print('  his heading after crossing (0 = upfield, 90 = at his sideline):')
     for t in (0.0, 0.5, 1.0, 1.5, 2.0):
         h = [r['heads'][t] for r in rows if t in r['heads']]

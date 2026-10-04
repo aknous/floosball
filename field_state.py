@@ -8993,6 +8993,19 @@ COUNTER_TACKLE_PULLS = False      # the counter trey: the backside tackle pulls 
 COUNTER_FULLBACK_FLOWS = False    # see offenseJob: measured, it cost the counter its lead blocker
 FIT_TACKLE_RANGE = 3.0           # yards: close enough that he stops holding his gap and goes for the ball
 FLOW_READ_SPEED = 1.0            # yd/s of backfield lateral motion that reads as flow
+# ⚠️ A LINEBACKER SCRAPES WITH THE BALL, HE DOES NOT WAIT AT ONE GAP FOR IT (owner, 2026-10-03: *"yes start with the
+# linebackers"*; `bdb2019_sweep_flow.py`). NFL linebackers on an end run are moving toward its sideline at 3.1 yd/s AT THE
+# HANDOFF and 4.0 by two seconds; ours were at 0.0, reaching 3 only after 1.5 s. His fit shifted ONE gap, once, and he
+# attacked downhill to it -- so on a sweep he arrived at a gap the ball had left, nothing raced the back to the corner,
+# and the back turned up into open field. Now, while the ball is behind the line and going ACROSS, his gap goes with
+# it: he keeps the place in the front he had when he read it (his gap's offset from the ball), leads the ball by
+# `FLOW_LEAD` seconds, and holds his depth rather than charging the line (`FLOW_DOWNHILL` a step at most). Once the ball
+# turns up or reaches the line, he fits and pursues as before. An inside run is not going across, so nothing changes.
+FLOW_FIT_TRACKS_BALL = True
+READ_SHUFFLES_WITH_FLOW = True    # ...and while he reads, he shuffles with the backfield's flow (`ReadStance.flows`)
+FLOW_LEAD = 0.5                  # seconds of the ball's lateral run he leads it by (designed)
+FLOW_DOWNHILL = 1.0              # yards per look he gives up toward the line while he flows (designed)
+FLOW_HOLD_DEPTH = 1.0            # ...and never nearer the line than this while the ball is still across
 HINGE_REACH = 2.5                # how far along the line a backside end can hinge on a man
 PULL_DEPTH = 1.5                 # a pulling lineman runs this far behind the line, clear of his own men's heels
 PULL_TURN_WIDTH = 1.0            # ...until he is this close to the hole, then turns up
@@ -9178,6 +9191,7 @@ class FitGap(FillGap):
     """
     home: str = ''
     fitted: bool = False
+    offset: Optional[float] = None   # his gap's place relative to the ball when he read it (`FLOW_FIT_TRACKS_BALL`)
 
     def _fit(self, a, field):
         if self.fitted or not self.home:
@@ -9256,6 +9270,21 @@ class FitGap(FillGap):
         carrier = field.get(c) if c else None
         if carrier is None:
             return (field.los + 0.5, self.laneY)
+        # before the handoff the flow is the BACK's, as `_fit` reads it: the quarterback is not going anywhere yet
+        key = field.get('rb') if c == 'qb' and field.get('rb') is not None else carrier
+        if (FLOW_FIT_TRACKS_BALL and self.laneY is not None and key.side == OFFENSE
+                and key.x < field.los - 0.5):
+            if self.offset is None:
+                self.offset = self.laneY - key.y
+            vy = getattr(key, 'vys', 0.0)
+            if abs(vy) >= FLOW_READ_SPEED and abs(getattr(key, 'vxs', 0.0)) < abs(vy):
+                # the ball is going across: his gap goes with it, and he goes with it at his depth
+                self.laneY = key.y + vy * FLOW_LEAD + self.offset
+                if _field.distance(a.pos, key.pos) > FIT_TACKLE_RANGE:
+                    goal = (max(field.los + FLOW_HOLD_DEPTH, a.x - FLOW_DOWNHILL), self.laneY)
+                    if not LB_SHED_ENABLED:
+                        return FillGap.target(self, a, field, at) if a.engagedWith is not None else goal
+                    return routeAround(a, field, at, goal, ('RunBlock', 'LeadBlock'), lane=key.y)
         if self.desire(a, field) == 'gap':
             goal = (max(field.los - 0.5, carrier.x), self.laneY)
         else:
@@ -10366,10 +10395,19 @@ SWEEP_FOLLOWS_THE_LEAD = True    # a patient back stays on his leading blocker's
 # at 23 degrees off upfield against the NFL's 49 -- and the NFL back holds that diagonal for two seconds, racing the
 # pursuit for the sideline. Once he has turned the corner he reads the ground at once (`_steerForGround`), as a
 # quarterback out of the pocket does: the bend is whatever the defense in front of him leaves.
-SWEEP_TURN_READS_GROUND = False
-# ⚠️ OFF, MEASURED (400 sweeps): crossing heading 23 -> 24, ypc 5.48 -> 5.97. Free to read the field, he still finds the
-# ground straight up it: nothing in front of him is racing to the corner, so the bend buys nothing. The pursuit is the
-# missing half (NFL defenders inside and in front flow to the sideline at ~5 yd/s; ours 2).
+SWEEP_TURN_READS_GROUND = True
+# ⚠️ FIRST TRIED BEFORE THE DEFENSE FLOWED, AND IT DID NOTHING (400 sweeps): crossing heading 23 -> 24, ypc 5.48 -> 5.97.
+# Free to read the field, he still found the ground straight up it -- nothing in front of him was racing to the corner,
+# so the bend bought nothing.
+# ⚠️ ON AGAIN ONCE THE DEFENSE FLOWED (2026-10-03): with linebackers racing to the corner (`FLOW_FIT_TRACKS_BALL`,
+# `READ_SHUFFLES_WITH_FLOW`) the ground read bends him outward as the NFL back does -- 39-54 degrees after the line
+# against the NFL's 49-42, the nearest pursuers inside and in front at 4.5 yd/s (NFL 5.0).
+# ⚠️ A REACH NOT YET WON IS STILL THE EDGE (2026-10-03). The edge read skipped every engaged defender, so a back whose
+# edge defender was on the tight end read the corner as his and turned up 9.6 yards outside the ball at 2.7 s, where
+# the NFL back is 13.2 yards out at 3.2 s. Which side the blocker is on decides it: sealed OUTSIDE by a man inside him
+# (a kick-out, the receiver walling off the corner) the lane is inside the block and he turns up into it; pinned by a
+# man level with or outside him, the pair is in the way and the corner is outside the blocker (`edgeIsWon`).
+SWEEP_BLOCKED_EDGE_COUNTS = True
 SWEEP_LEAD_WAIT_YARDS = 5.0      # ...a teammate this close ahead toward the corner, still running outside
 SWEEP_LEAD_PACE = 0.4            # ...at this share of the runner's top speed or better: a lead, not a man walking to a block
 # ⚠️ A BLOCK IS ONE SOLID THING (owner, 2026-09-30, Film Room 1410: *"the runner runs between a blocker and the
@@ -10414,13 +10452,20 @@ def edgeIsWon(field, a, sgn) -> float:
         if a.y * sgn + drift < end + BODY_RADIUS:
             return a.y * sgn + drift - end - BODY_RADIUS
     for d in field.side(DEFENSE):
+        dy = d.y
         if d.engagedWith is not None:
-            continue                          # a blocked man cannot set an edge
+            b = field.get(d.engagedWith) if hasattr(field, 'get') else None
+            # sealed outside by a man inside him (a kick-out, a receiver walling off the corner): the lane is inside
+            # that block and he turns up into it. Pinned by a man level with him or outside him (a reach not yet won),
+            # the pair is in the way and the corner is outside the BLOCKER.
+            if not SWEEP_BLOCKED_EDGE_COUNTS or b is None or (d.y - b.y) * sgn > 0.0:
+                continue                      # a sealed man cannot set an edge
+            dy = d.y if (d.y - b.y) * sgn >= 0.0 else b.y
         if d.x < a.x - SWEEP_GIVE_UP_YARDS:
             continue                          # behind the play; he is chasing, not containing
         if deep is not None and d.x - a.x > deep:
             continue                          # downfield of the turn: the alley, not the corner
-        worst = min(worst, (a.y - d.y) * sgn)
+        worst = min(worst, (a.y - dy) * sgn)
     return worst
 
 
@@ -12507,8 +12552,23 @@ class ReadStance(Objective):
     def intent(self, a, field) -> str:
         return 'read'
 
+    # ⚠️ ...BUT HE SHUFFLES WITH THE FLOW WHILE HE READS (2026-10-03, `bdb2019_lb_start.py`). NFL linebackers are moving
+    # toward an end run's sideline 0.4 s after the snap -- before the handoff, which on an end run comes at 1.3 s --
+    # and at 2 yd/s by 0.8 s: they do not wait to know whether it is a run to move with the backfield, they shuffle
+    # with it at their depth while they read. Ours stood still until the read (0.6 s) and were at 0.2 yd/s at 0.7 s.
+    # He mirrors the back's run across the field, never toward him -- the trap above was a man RUNNING AT the back --
+    # and a back going nowhere leaves him where he is. It is also what play-action is supposed to catch.
+    flows: bool = False
+
     def target(self, a, field, at):
-        return (field.los + self.depth, a.y) if self.depth else None
+        if not self.depth:
+            return None
+        if self.flows and READ_SHUFFLES_WITH_FLOW:
+            back = field.get('rb')
+            vy = getattr(back, 'vys', 0.0) if back is not None else 0.0
+            if back is not None and back.x < field.los and abs(vy) >= FLOW_READ_SPEED:
+                return (field.los + self.depth, a.y + vy * FLOW_LEAD)
+        return (field.los + self.depth, a.y)
 
 
 @dataclass
@@ -13274,9 +13334,11 @@ class FieldState:
                 # (ypc 5.37 -> 3.34 once before). He holds and reads: out, he covers; in, he holds;
                 # the ball, he fills.
                 if isinstance(passJob, CoverMan) and passJob.mark in ('rb', 'hb'):
+                    # (no flow shuffle here: on a pass call a back stepping across to protect would drag him with
+                    # him -- measured, sacks 9.40 -> 10.38% over 18,000 dropbacks with it on)
                     posture = ReadStance(depth=d.x - self.los)
             elif d.slot in defense.secondLevel():
-                posture = ReadStance(depth=d.x - self.los)     # hold and read, as before
+                posture = ReadStance(depth=d.x - self.los, flows=True)     # hold and read, with the flow
             elif d.slot in defense.deepHelp():
                 posture = runJob
             elif mark is not None and self.get(mark) is not None:

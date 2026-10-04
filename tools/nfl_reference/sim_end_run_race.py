@@ -36,7 +36,8 @@ def main(n=400, seed=7):
                             'head': heading(d.vxs, d.vys, 1.0, out) if math.hypot(d.vxs, d.vys) > 1.0 else None,
                             'toLine': out * d.vys} for d in near],
                     carHead=heading(a.vxs, a.vys, 1.0, out), carToLine=out * a.vys,
-                    toLineAtCross=(hi - a.y) if out > 0 else (a.y - lo))
+                    toLineAtCross=(hi - a.y) if out > 0 else (a.y - lo),
+                    wideAtCross=out * a.y, crossSecs=field.clock)
             if _s['cross'] is not None:
                 t = round((field.clock - _s['cross']) * 2.0) / 2.0
                 if t not in _s['heads'] and t <= 2.0 and math.hypot(a.vxs, a.vys) > 1.0:
