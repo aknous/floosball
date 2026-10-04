@@ -2565,6 +2565,12 @@ def judgedSelf(a):
 PURSUIT_LEVERAGE = True
 PURSUIT_HELP_MARGIN = 0.2         # seconds sooner than me a teammate must meet his path to have the outside (no flip-flop)
 PURSUIT_HELP_HORIZON = 6.0        # ...judged over the same span `pursuitSpot` chases over
+# ⚠️ OFF, A TRADE NOT YET DECIDED (owner, 2026-10-04: *"6 seconds also feels like a long period of time"*). Counting only a
+# man actually outside the carrier and in front of him: chases finding help 84% -> 40%, YAC 6.32 -> 5.74 (5.39 with no
+# leverage), sweeps 4.41 ypc / stuffed 23.7% / 20+ 2.0% / oob 11.7% -- but on the owner's three Film Room plays 9 / 35 /
+# 63 it gave back 17.5 / 18.3 / 10.0 yards against -1.9 / 18.8 / 4.0. A two-second window instead (`PURSUIT_HELP_HORIZON`
+# 2.0): help 80%, YAC 5.81, sweeps 4.79 / 24.0% / 3.7% / 14.0%.
+PURSUIT_HELP_OUTSIDE = False      # ...and only a man actually outside him and in front of him counts
 
 
 def outsideHelp(a, field, mark) -> bool:
@@ -2580,6 +2586,11 @@ def outsideHelp(a, field, mark) -> bool:
             continue
         if d.x < mark.x - 1.0:
             continue                              # behind him: a chase, not the outside
+        if PURSUIT_HELP_OUTSIDE:
+            hv = getattr(mark, 'vys', 0.0)
+            hs = (1.0 if hv > 0.0 else -1.0) if abs(hv) >= 1.0 else (1.0 if a.y < mark.y else -1.0)
+            if (d.y - mark.y) * hs <= 0.0 or d.x < mark.x:
+                continue                          # not between him and where he is going
         # ⚠️ THE OUTSIDE IS WHOEVER MEETS HIS PATH FIRST, NOT WHOEVER STANDS WIDEST (Film Room 2026-10-04, sweep 35): with
         # the corner blocked all play the two safeties were level, neither "outside" the other, and both ran for the
         # sideline. The man who meets the runner's current path soonest has the outside; the rest take the cutback.
