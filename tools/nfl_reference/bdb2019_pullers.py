@@ -64,7 +64,7 @@ def nfl(nGames=999, form=None):
                     continue
                 moved = out * (fr[f15][who][1] - v[1])
                 depth = sx * (fr[f15][who][0] - ball[0])
-                if moved <= 2.0 or depth > 0.0:
+                if moved <= float(os.environ.get('PULL_MOVED', '2.0')) or depth > 0.0:
                     continue
                 p = {}
                 for t in TIMES:
