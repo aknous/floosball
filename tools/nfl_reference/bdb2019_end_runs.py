@@ -34,7 +34,7 @@ def plays():
         side = 'home' if r['possessionTeam'] == g['homeTeamAbbr'] else 'away'
         out[(r['gameId'], r['playId'])] = {'gap': gap, 'dir': m.group(1) if m.group(1) else None, 'side': side,
                                            'yards': float(r['PlayResult']), 'oob': ' ob ' in d + ' ',
-                                           'desc': d}
+                                           'desc': d, 'form': r['offenseFormation']}
     return out
 
 

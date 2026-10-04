@@ -30,7 +30,7 @@ def main(n=600, seed=7):
                            and sg * (d.y - a.y) > 0.0 and 0.0 < d.x - a.x < 8.0)
                 _p.append((field.clock, a.x - field.los, a.y, a.vxs, a.vys, edge))
         r = I.resolveRun(off, dfn, gap='D-' + side, concept='sweep', rng=rng, observer=obs,
-                         formation=rng.choice(FS.RUN_FORMATIONS))
+                         formation=os.environ.get('SWEEP_FORM') or rng.choice(FS.RUN_FORMATIONS))
         if not path:
             continue
         sgn = -1.0 if side == 'left' else 1.0

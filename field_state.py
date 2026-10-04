@@ -5212,6 +5212,15 @@ BLOCKER_HEIGHT = 1.9
 THROW_Z_MISS = 1.35              # how far off in height a miss goes, before the draw
 
 
+def distanceIn(a, seconds: float) -> float:
+    """How far this player gets in `seconds` going flat out from the speed he is at: the inverse of `timeToCover`."""
+    v0 = max(0.0, float(getattr(a, 'currentSpeed', 0.0)))
+    top = max(0.1, a.topSpeed)
+    if LAUNCH_ENABLED:
+        return launchAdvance(v0, launchOf(a.agility, a.power), top, seconds)[0]
+    return advance(v0, accelerationOf(a.agility, a.power), top, seconds)[0]
+
+
 def timeToCover(a, d: float) -> float:
     """How long this player needs to cover `d` yards from where he is, at the speed he is
     already going. The exact inverse of `advance`, so the two cannot drift."""
@@ -11430,6 +11439,11 @@ def counterPullers(gap: str) -> Tuple[str, ...]:
     return (('ol2', 'ol1') if right else ('ol4', 'ol5')) if COUNTER_TACKLE_PULLS else (counterPuller(gap),)
 
 
+def backIsBeside(qb, back):
+    """A back lined up beside the quarterback (the gun) rather than behind him (I, singleback, pistol)."""
+    return abs(back[1] - qb[1]) > abs(back[0] - qb[0])
+
+
 def meshFor(los, qb, back, gap):
     """(mesh, stand): where the back takes the ball and where the quarterback gives it from.
 
@@ -11441,7 +11455,7 @@ def meshFor(los, qb, back, gap):
     """
     gapY = GAPS.get(gap, 0.0)
     sgn = 1.0 if gapY >= 0.0 else -1.0
-    beside = abs(back[1] - qb[1]) > abs(back[0] - qb[0])
+    beside = backIsBeside(qb, back)
     if beside:
         mesh = (qb[0] + GUN_MESH_AHEAD, qb[1] + (gapY - qb[1]) * 0.25)
         return mesh, (qb[0], mesh[1] - HANDOFF_SIDE * sgn)
@@ -12780,7 +12794,11 @@ def offenseJob(a, call, field):
                 mesh = (field.los - depth, qb.y + sgn * HANDOFF_SIDE)
                 stand = (mesh[0] + 0.2, qb.y)
                 meshSecs = MESH_SECONDS * depth / MESH_DEPTH
-        toss = SWEEP_TOSS and call.concept == 'sweep' and qb is not None
+        # ⚠️ ONLY FROM BEHIND HIM (owner, 2026-10-03, Film Room sweep 5): from the gun the back stands BESIDE the
+        # quarterback, on the side away from the play (`SHOTGUN`'s `awayFromAim`), so he crosses the quarterback's face
+        # on his way out and takes a handoff on the move; a pitch there, across a yard and a half, looks wrong.
+        toss = (SWEEP_TOSS and call.concept == 'sweep' and qb is not None and back is not None
+                and not backIsBeside(qb.pos, back.pos))
         if toss:
             # no mesh: he runs to the edge from the snap; the quarterback turns where he took it and pitches
             mesh, meshSecs = None, 0.0
@@ -13147,9 +13165,16 @@ class FieldState:
         b = self.actors.get(job.carrier)
         if b is None or b.downFor > 0.0:
             return
+        # ⚠️ LEAD HIM BY WHERE HE WILL BE, NOT BY HIS SPEED NOW (Film Room, 2026-10-03). He is still building speed
+        # when the ball goes -- about 4 yd/s at the pitch, 6 by the catch -- so a lead off his present velocity
+        # put the ball a yard and a half behind him (`toss_trace.py`). The quarterback knows the path; he pitches to
+        # the ground the back will have covered by then, along the line he is running.
+        v = _m.hypot(b.vxs, b.vys)
+        ux, uy = (b.vxs / v, b.vys / v) if v > 0.1 else (0.0, 0.0)
         T = 0.4
         for _ in range(4):                                    # lead him by the flight, and the flight by the lead
-            aim = (b.x + b.vxs * T, b.y + b.vys * T)
+            d = distanceIn(b, T)
+            aim = (b.x + ux * d, b.y + uy * d)
             T = max(0.2, _field.distance(q.pos, aim) / TOSS_SPEED)
         acc = max(0.0, min(1.0, (float(getattr(q, 'accuracy', 80.0)) - 60.0) / 40.0))
         rnd = sideRandom(self, 'toss')
@@ -13165,26 +13190,37 @@ class FieldState:
         self.moveLog = getattr(self, 'moveLog', []) + [(q.slot, job.carrier, 'toss')]
 
     def _tossArrives(self):
-        """The pitch comes down: in his hands if he can reach it and holds on, else on the ground and live."""
+        """The pitch reaches him: in his hands if it comes within his reach and he holds on, else on the ground and live.
+
+        ⚠️ HE CATCHES IT WHERE IT MEETS HIM, NOT WHERE IT WOULD HAVE LANDED (owner, 2026-10-03, Film Room). Tested only
+        at the landing instant, a back who outran the lead was half a yard past the spot when the ball got there, so a
+        pitch that went straight through his hands a tenth of a second earlier came down behind him: 4% of pitches from
+        under center (`toss_trace.py`). A pitch is chest high the whole way, so any moment it is within his standing
+        reach is a moment he can take it."""
         ball = self.ball
-        if ball is None or ball.seconds > 1e-9:
+        if ball is None:
+            self.tossInFlight = None
             return
         who = self.tossInFlight
+        b = self.actors.get(who)
+        landed = ball.seconds <= 1e-9
+        bx, by, _bz = ball.pos()
+        near = (b is not None and b.downFor <= 0.0
+                and _field.distance(b.pos, (bx, by)) <= standingCatchReach(b) + (0.3 if landed else 0.0))
+        if not near and not landed:
+            return
         self.tossInFlight = None
         self.ball = None
-        b = self.actors.get(who)
-        reach = standingCatchReach(b) + 0.3 if b is not None else 0.0
         rnd = sideRandom(self, 'tosscatch')
         hands = max(0.0, min(1.0, (float(getattr(b, 'hands', 80.0)) - 60.0) / 40.0)) if b is not None else 0.0
         drop = TOSS_DROP[0] + (TOSS_DROP[1] - TOSS_DROP[0]) * hands
-        if (b is not None and b.downFor <= 0.0 and _field.distance(b.pos, ball.at) <= reach
-                and not (rnd is not None and rnd.random() < drop)):
+        if near and not (rnd is not None and rnd.random() < drop):
             self.giveBall(who)
             return
         # on the ground: a live ball, played as any fumble is (`initiative._afterFumble`)
-        vx, vy, _vz = ball.velAt(ball.total)
-        self.looseBall = LooseBall(ball.at[0], ball.at[1], 0.3, 0.5 * vx, 0.5 * vy, vz=1.0)
-        self.fumble = {'by': who, 'forcedBy': None, 'x': ball.at[0], 'y': ball.at[1], 'side': OFFENSE,
+        vx, vy, _vz = ball.vel()
+        self.looseBall = LooseBall(bx, by, 0.3, 0.5 * vx, 0.5 * vy, vz=1.0)
+        self.fumble = {'by': who, 'forcedBy': None, 'x': bx, 'y': by, 'side': OFFENSE,
                        'clock': self.clock, 'near': 0, 'nearOther': 0, 'toss': True}
         self.moveLog = getattr(self, 'moveLog', []) + [(who, None, 'toss on the ground')]
 

@@ -334,6 +334,9 @@ class Tape:
                 pass                              # a scoop: the recovery event already says so
             elif f.ballCarrier and getattr(f, 'kickPlay', False):
                 pass                              # a kick tells its own story: the snap, the kick, the fielding
+            elif f.ballCarrier and getattr(self, '_pitched', False):
+                self.mark('takes pitch', f.ballCarrier)
+                self._pitched = False
             elif f.ballCarrier:
                 self.mark('catch' if self._thrown else 'handoff', f.ballCarrier)
         self._carrier = f.ballCarrier
@@ -367,6 +370,11 @@ class Tape:
                 self.mark('fg result', carrier, how=move[5:])
             elif move == 'bad snap':
                 self.mark('bad snap', carrier)
+            elif move == 'toss':
+                pass                              # the pitch is marked when the ball goes up, below
+            elif move == 'toss on the ground':
+                self._pitched = False
+                self.mark('pitch on the ground', carrier)
             elif move.startswith('blocked '):
                 pass                              # how it ended reads off the recovery and the whistle
             elif move.startswith('fake ') and move != 'fake throw':
@@ -391,7 +399,11 @@ class Tape:
             self.mark(note['kind'], note.get('by'), **{k: v for k, v in note.items() if k in ('on', 'how')})
         self._note = note
         air = f.ball is not None
-        if air and not getattr(self, '_air', False):
+        if air and not getattr(self, '_air', False) and getattr(f, 'tossInFlight', None):
+            # a sweep's pitch: the ball is in the air, but it is a run (`field_state.SWEEP_TOSS`)
+            self._pitched = True
+            self.mark('pitch', 'qb', to=f.tossInFlight)
+        elif air and not getattr(self, '_air', False):
             self._thrown = True
             if getattr(f, 'kickPlay', False):
                 if f.ball.frm == 'ls':

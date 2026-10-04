@@ -929,6 +929,19 @@ ypc, stuffs 15.1%, 20+ 1.8% (were 4.76 / 16.6 / 2.1). Open: stuffed 6.5% against
 outside clean, so a sweep is rarely blown up in the backfield; the 2 % of pitches that come down loose are not compared
 to anything yet.
 
+Follow-up (owner, Film Room): **the pitch is only from under center or the pistol**; from the gun the back stands beside
+the quarterback on the away side and takes a handoff crossing his face (`backIsBeside`). **The pitch leads him by where
+he will be** (`distanceIn`, he is still accelerating) **and is caught where it meets him**, not at its landing spot --
+before, the back ran through the spot and the ball came down behind him (4-7% of pitches from under center on the
+ground; now 0). The Film Room marks a pitch as a pitch, not a throw. By formation (`sweep_by_form.py`, 100 each): I 5.83
+ypc / oob 30%, singleback 6.10 / 27%, pistol 4.08 / 20%, **shotgun 3.59 / 4%**. NFL by formation (`bdb2019_end_run_path.py
+nfl 999 SHOTGUN`): gun 5.54 / 27% (handoff 1.1 s, 0.5 wide, 4.6 yd/s across), I 4.71 / 18%, singleback 4.63 / 20%.
+**Open, where it paused:** the gun sweep. Its timeline by the clock matches the NFL gun, but the edge holds 56% against 34%
+under center. `edge_who.py`: the play-side defensive lineman is free outside the back 20 times in 150 in the gun (2 under
+center); `dl5_trace.py` shows one front lining him up at 1.9 wide only against the gun. Under center the stuffs are too
+few (4-5% against 27%) and need a look too. Ball-on-the-ground rate is not compared to the NFL yet (the 2019 plays
+exclude fumbles; nflverse pbp can give it).
+
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
    shared test's principle: until his reaction time has passed a rusher's hands are where he already put them. Measured

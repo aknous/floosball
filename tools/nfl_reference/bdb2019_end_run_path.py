@@ -24,9 +24,9 @@ def report(rows, label):
                 t, q(w, .25), q(w, .5), q(w, .75), q(d, .5), len(w)))
 
 
-def nfl(nGames=999):
+def nfl(nGames=999, form=None):
     import bdb2019_end_runs as E
-    ps = {k: v for k, v in E.plays().items() if v['gap'] == 'end'}
+    ps = {k: v for k, v in E.plays().items() if v['gap'] == 'end' and (form is None or v['form'] == form)}
     rows = []
     for path in sorted(glob.glob(os.path.join(E.D, 'tracking_gameId_*.csv')))[:nGames]:
         gid = os.path.basename(path)[16:26]
@@ -60,9 +60,12 @@ def nfl(nGames=999):
                     p[t] = (out * (fr[f][car][1] - ball[1]), sx * (fr[f][car][0] - ball[0]))
             hv = (fr[hand + 1][car][1] - fr[hand - 1][car][1]) / 0.2 if (hand - 1 in fr and hand + 1 in fr and car in fr[hand - 1]
                                                                          and car in fr[hand + 1]) else 0.0
-            rows.append({'hand': (hand - snap) * 0.1, 'path': p, 'across': out * hv,
+            rows.append({'hand': (hand - snap) * 0.1, 'path': p, 'across': out * hv, 'yards': ps[k]['yards'], 'oob': ps[k]['oob'],
                          'start': (out * (fr[snap][car][1] - ball[1]), sx * (fr[snap][car][0] - ball[0]))})
-    report(rows, 'NFL end runs')
+    report(rows, 'NFL end runs' + (' from ' + form if form else ''))
+    y = [r['yards'] for r in rows]
+    print('  ypc %.2f  p50 %.1f  stuffed %.0f%%  out of bounds %.0f%%' % (
+        st.mean(y), st.median(y), 100 * sum(v <= 0 for v in y) / len(y), 100 * sum(r['oob'] for r in rows) / len(rows)))
 
 
 def sim(n=300, seed=7):
@@ -98,7 +101,7 @@ def sim(n=300, seed=7):
                 _s['across'] = out * field.get('rb').vys
             obs(field, phase)
         I.resolveRun(off, dfn, gap='D-' + side, concept='sweep', rng=rng, observer=obs2,
-                     formation=rng.choice(FS.RUN_FORMATIONS))
+                     formation=os.environ.get('SWEEP_FORM') or rng.choice(FS.RUN_FORMATIONS))
         if s['hand'] is not None:
             s['start'] = start.get('p', (0.0, 0.0))
             rows.append(s)
@@ -109,4 +112,4 @@ if __name__ == '__main__':
     if sys.argv[1:2] == ['sim']:
         sim(int(sys.argv[2]) if len(sys.argv) > 2 else 300, int(sys.argv[3]) if len(sys.argv) > 3 else 7)
     else:
-        nfl(int(sys.argv[2]) if len(sys.argv) > 2 else 999)
+        nfl(int(sys.argv[2]) if len(sys.argv) > 2 else 999, sys.argv[3] if len(sys.argv) > 3 else None)
