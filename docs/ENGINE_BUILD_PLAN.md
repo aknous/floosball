@@ -914,6 +914,21 @@ defender (`boxEdges`) plays his fit until the ball heads outside the tackle on h
 20+ 3.0%; all runs 5.16 ypc, 20+ 2.0%; pass harness unchanged (play-action not measured). Owner: sweeps look right in the
 Film Room. Open: out of bounds 6.5% (NFL 20.3) -- with the edge held the back always cuts back, never bounces and is run out.
 
+### The toss sweep (2026-10-03)
+NFL reference (BDB 2019, 888 end runs, `bdb2019_end_run_path.py` / `bdb2019_end_run_race.py`): ball at 1.3 s, the back
+2.7 wide and running across at 4.8 yd/s; 7.9 wide a second later, 13.1 at two; he crosses the line 13.2 out at 3.2 s,
+heading 49 degrees. The sim's sweep was handed off at the inside run's mesh, so the back had it nearly standing and never
+made up the width. Built: a sweep is a TOSS (`SWEEP_TOSS`) -- no mesh, the back runs his path from the snap and the
+quarterback pitches at `TOSS_AT` to where he will be, a ball in the air (`FieldState._toss` / `_tossArrives`) that can be
+off by accuracy and come down live if out of reach or dropped; the back tracks the pitch (`playTheBall`). The corner read
+(`edgeIsWon`) measures from where the turn happens, a yard behind the line, and counts defenders out to the linebackers'
+depth past it (`SWEEP_EDGE_SECOND_LEVEL`) -- measured from the back he turned up the moment the pitch arrived. Times and
+pitch pace designed, not measured. Sweeps: 4.98 ypc, p50 3.1, p90 11.0, stuffed 6.5%, 10+ 12.3%, 20+ 1.4%, out of
+bounds **19.5%** (NFL 20.3, was 6.5); width +1.0 s 7.9, +2.0 s 13.8; crosses 16.4 out at 3.1 s, heading 47. All runs 4.62
+ypc, stuffs 15.1%, 20+ 1.8% (were 4.76 / 16.6 / 2.1). Open: stuffed 6.5% against 21.9 and 20+ thin -- the toss gets him
+outside clean, so a sweep is rarely blown up in the backfield; the 2 % of pitches that come down loose are not compared
+to anything yet.
+
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
    shared test's principle: until his reaction time has passed a rusher's hands are where he already put them. Measured

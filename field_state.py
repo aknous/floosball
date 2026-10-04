@@ -8979,6 +8979,23 @@ MESH_SECONDS = 0.75              # play clock at which the back reaches the mesh
 HANDOFF_REACH = 1.0              # yards: close enough to put the ball in his gut
 HANDOFF_SIDE = 0.7               # the QB stands this far off the back's path, away from the hole
 HANDOFF_ABORT_SECONDS = 1.0      # past the mesh with the ball still his, the QB keeps it and runs
+# ⚠️ A SWEEP IS A TOSS (owner, 2026-10-03: *"let's do the toss sweep"*; `bdb2019_end_run_path.py`). The sweep was handed
+# off at the inside run's mesh, so the back took the ball nearly standing -- 1.0 yard wide at 0.75 s, moving across at
+# 2.4 yd/s, where the NFL back has it 2.7 wide running across at 4.8 -- and he never made up the width (he crossed the line
+# 9.3 out against 13.2). Moving the exchange did not help: he still paced himself into it (`SWEEP_QB_OPENS`). On a toss
+# the back runs his flat path to the edge from the snap and the quarterback pitches the ball to where he will be, so he
+# has it at full stride. The pitch is a ball in the air (`FieldState._toss`): leading him by its flight, a little off by
+# the quarterback's accuracy, caught if it comes down within his reach, and on the ground -- a live ball -- if it does
+# not or if he drops it. The times and the pace of the pitch are designed, not measured.
+SWEEP_TOSS = True
+TOSS_AT = 0.35                   # seconds after the snap the quarterback has it turned and pitches
+TOSS_SPEED = 9.0                 # yd/s: a soft pitch, not a throw
+TOSS_Z = 1.1                     # it arrives about chest high
+TOSS_RELEASE_Z = 1.0             # ...from about the quarterback's waist
+TOSS_MISS = (0.6, 0.15)          # yards off where he meant it, sd: at accuracy 60, and at 100
+TOSS_DROP = (0.04, 0.005)        # chance he drops a ball he can reach: at hands 60, and at 100
+SWEEP_TURN_FROM_LINE = 1.0       # the turn up the field happens about a yard behind the line (`SWEEP_AIM_DEPTH`)
+SWEEP_EDGE_SECOND_LEVEL = 5.0    # yards past the turn the corner reaches: the linebackers' depth (`DEFENSE_ALIGNMENT`)
 # ⚠️ OFF (2026-09-26). Gap fits are what make a counter's fake bite -- with them a backer's fit moves
 # toward the fake flow on 0.96 of every counter against zero on power -- but in this engine a backer
 # who fills at the line is blocked by the climbing linemen and never sheds, so the run defense falls
@@ -10473,7 +10490,16 @@ def edgeIsWon(field, a, sgn) -> float:
             dy = d.y if (d.y - b.y) * sgn >= 0.0 else b.y
         if d.x < a.x - SWEEP_GIVE_UP_YARDS:
             continue                          # behind the play; he is chasing, not containing
-        if deep is not None and d.x - a.x > deep:
+        # ⚠️ THE TURN IS AT THE LINE, SO THE CORNER IS MEASURED FROM THERE WHILE HE IS DEEP (2026-10-03). Measured from
+        # the back, a toss caught 6.4 yards behind the line put the whole defense further ahead of him than his turn,
+        # read the corner as his the moment he had the ball, and turned him up from the backfield.
+        ref = max(a.x, field.los - SWEEP_TURN_FROM_LINE) if SWEEP_TOSS else a.x
+        # ⚠️ ...AND THE CORNER REACHES THE SECOND LEVEL (2026-10-03). The edge defenders line up four and a half yards off
+        # the ball, outside a turning-radius window, so a back with the toss read nobody at the corner and turned up from
+        # the backfield while those men were flowing to it. A man outside him anywhere up to the linebackers' depth is in
+        # his way to the corner; the alley starts past them (`SWEEP_EDGE_SECOND_LEVEL`).
+        window = deep + (SWEEP_EDGE_SECOND_LEVEL if SWEEP_TOSS else 0.0) if deep is not None else None
+        if window is not None and d.x - ref > window:
             continue                          # downfield of the turn: the alley, not the corner
         worst = min(worst, (a.y - dy) * sgn)
     return worst
@@ -10677,6 +10703,14 @@ class CarryTheBall(Objective):
 
     def target(self, a, field, at):
         self.easing = False
+        # ⚠️ A PITCH IN THE AIR TO HIM IS A BALL HE PLAYS (`SWEEP_TOSS`), as every receiver does (`playTheBall`): left on
+        # his path while it came, he kept accelerating past the spot it was led to and 9% of pitches came down just out
+        # of his reach.
+        real = getattr(field, 'field', field)
+        if getattr(real, 'tossInFlight', None) == a.slot and real.ball is not None:
+            spot = playTheBall(a, field, mine=True)
+            if spot is not None:
+                return spot
         # ⚠️ THE HANDOFF COSTS A BEAT, AND WITHOUT IT THE BACK TELEPORTS THROUGH THE FRONT.
         # Measured from the snap: tick 1 carried him to x=-1.28 and tick 2 to x=+4.70 --
         # from BEHIND the line to PAST it in one step, across a front sitting at x=+1.0. A
@@ -11715,6 +11749,7 @@ class HandOff(Objective):
     meshSeconds: float = MESH_SECONDS
     mesh: Optional[Tuple[float, float]] = None
     stand: Optional[Tuple[float, float]] = None     # where he gives it from (`meshFor`)
+    toss: bool = False                               # a sweep: he pitches it rather than handing it over (`SWEEP_TOSS`)
 
     def spot(self, field):
         if self.stand is not None:
@@ -12745,13 +12780,18 @@ def offenseJob(a, call, field):
                 mesh = (field.los - depth, qb.y + sgn * HANDOFF_SIDE)
                 stand = (mesh[0] + 0.2, qb.y)
                 meshSecs = MESH_SECONDS * depth / MESH_DEPTH
+        toss = SWEEP_TOSS and call.concept == 'sweep' and qb is not None
+        if toss:
+            # no mesh: he runs to the edge from the snap; the quarterback turns where he took it and pitches
+            mesh, meshSecs = None, 0.0
+            stand = (qb.x - 0.5, qb.y)
         if a.slot == call.carrier:
             if draw:
                 a.shows = 'ProtectPocket'          # he sets like a protector until he has it
             return CarryTheBall(gap=call.gap, concept=call.concept, mesh=mesh, meshSeconds=meshSecs)
         if a.slot == 'qb':
             return HandOff(carrier=call.carrier, gap=call.gap, mesh=mesh, stand=stand,
-                           meshSeconds=meshSecs)
+                           meshSeconds=meshSecs, toss=toss)
         if a.slot in OFFENSE_LINE:
             if counter and a.slot in counterPullers(call.gap):
                 # ⚠️ THE BACKSIDE GUARD AND TACKLE PULL (counter trey): the guard kicks out, the
@@ -13078,11 +13118,18 @@ class FieldState:
         it. He either goes down with it -- a loss at the mesh, which is what penetration there is
         -- or the grip breaks and the exchange happens a step later.
         """
+        if getattr(self, 'tossInFlight', None):
+            self._tossArrives()
+            return
         q = self.actors.get(self.ballCarrier) if self.ballCarrier else None
         job = liveObjective(q) if q is not None else None
         if not isinstance(job, HandOff) or q.downFor > 0.0:
             return
         if any(d.wrapping == q.slot for d in self.actors.values()):
+            return
+        if job.toss:
+            if self.clock + 1e-9 >= TOSS_AT:
+                self._toss(q, job)
             return
         b = self.actors.get(job.carrier)
         if (b is not None and b.downFor <= 0.0
@@ -13094,6 +13141,52 @@ class FieldState:
         if self.clock >= job.meshSeconds + HANDOFF_ABORT_SECONDS:
             q.objective = CarryTheBall(gap=job.gap, meshSeconds=0.0, committed=True, tookIt=True)
             q.heldTarget = None
+
+    def _toss(self, q, job):
+        """The quarterback pitches the sweep: a soft ball to where the back will be when it gets there."""
+        b = self.actors.get(job.carrier)
+        if b is None or b.downFor > 0.0:
+            return
+        T = 0.4
+        for _ in range(4):                                    # lead him by the flight, and the flight by the lead
+            aim = (b.x + b.vxs * T, b.y + b.vys * T)
+            T = max(0.2, _field.distance(q.pos, aim) / TOSS_SPEED)
+        acc = max(0.0, min(1.0, (float(getattr(q, 'accuracy', 80.0)) - 60.0) / 40.0))
+        rnd = sideRandom(self, 'toss')
+        if rnd is not None:
+            miss = TOSS_MISS[0] + (TOSS_MISS[1] - TOSS_MISS[0]) * acc
+            ang = rnd.random() * 2.0 * _m.pi
+            r = abs(rnd.gauss(0.0, miss))
+            aim = (aim[0] + r * _m.cos(ang), aim[1] + r * _m.sin(ang))
+        self.giveBall(None)
+        self.ball = BallInAir(frm=q.slot, to=job.carrier, at=aim, seconds=T, z=TOSS_Z, origin=q.pos,
+                              z0=TOSS_RELEASE_Z, total=T)
+        self.tossInFlight = job.carrier
+        self.moveLog = getattr(self, 'moveLog', []) + [(q.slot, job.carrier, 'toss')]
+
+    def _tossArrives(self):
+        """The pitch comes down: in his hands if he can reach it and holds on, else on the ground and live."""
+        ball = self.ball
+        if ball is None or ball.seconds > 1e-9:
+            return
+        who = self.tossInFlight
+        self.tossInFlight = None
+        self.ball = None
+        b = self.actors.get(who)
+        reach = standingCatchReach(b) + 0.3 if b is not None else 0.0
+        rnd = sideRandom(self, 'tosscatch')
+        hands = max(0.0, min(1.0, (float(getattr(b, 'hands', 80.0)) - 60.0) / 40.0)) if b is not None else 0.0
+        drop = TOSS_DROP[0] + (TOSS_DROP[1] - TOSS_DROP[0]) * hands
+        if (b is not None and b.downFor <= 0.0 and _field.distance(b.pos, ball.at) <= reach
+                and not (rnd is not None and rnd.random() < drop)):
+            self.giveBall(who)
+            return
+        # on the ground: a live ball, played as any fumble is (`initiative._afterFumble`)
+        vx, vy, _vz = ball.velAt(ball.total)
+        self.looseBall = LooseBall(ball.at[0], ball.at[1], 0.3, 0.5 * vx, 0.5 * vy, vz=1.0)
+        self.fumble = {'by': who, 'forcedBy': None, 'x': ball.at[0], 'y': ball.at[1], 'side': OFFENSE,
+                       'clock': self.clock, 'near': 0, 'nearOther': 0, 'toss': True}
+        self.moveLog = getattr(self, 'moveLog', []) + [(who, None, 'toss on the ground')]
 
     def changePossession(self, carrier):
         """The other team has the ball: turn the field round so they attack +x, and give it to `carrier`.

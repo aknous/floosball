@@ -749,6 +749,12 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
                     _r.capture(field)
                     _r.intents(field)
                 return                       # the play is already over; later slices are moot
+            # ⚠️ NOBODY HAS IT WHILE THE TOSS IS IN THE AIR: there is no carrier to tackle (`field_state.SWEEP_TOSS`).
+            if getattr(field, 'tossInFlight', None):
+                if _r is not None:
+                    _r.capture(field)
+                    _r.intents(field)
+                return
             # ⚠️ WHOEVER HAS IT NOW. On a run that is the quarterback until the exchange.
             has = field.ballCarrier or carrier
             _c = field.get(has)
