@@ -968,6 +968,20 @@ and face fewer linebackers (one outside and in front of him 81% of the time at 0
 gun personnel is spread in the NFL, while our gun keeps the tight end and wing and the defense picks its front without
 reading the formation.
 
+**Pullers do nothing (owner, Film Room, 2026-10-04: *"the pullers dont really seem to do anything ... the runner is
+already past the pulling blockers before they ever start blocking someone"*).** Measured (`puller_traffic.py`, 100
+sweeps, 190 pullers): 128 never block anyone; the rest block at 1.94 s with the back already wider than them 53 times in
+62; traffic slows them only 10% of the time, mostly their own tight end, wing and guard. True NFL pullers
+(`bdb2019_pullers.py` with `PULL_MOVED=4`, half of end runs): 4.0-4.3 yd/s across, 4.8 wide at 1.5 s and 7.0 at 2.0,
+still a yard behind the line -- and the NFL back is LEVEL with them at 1.5 s and passes at 2.0 too. Four puller rules
+were tried and reverted, none better: (1) after the pull, attack the nearest man outside him (the scraping linebacker
+is inside him, so no change); (2) the nearest man at any width (1.81 s, 123 never); (3) pull flat to the corner and
+turn up on a man within `LEAD_TAKE_RADIUS` (never fired; he ran to the sideline at 7 yd/s under the scrape); (4) turn up
+on a man level or outside (fired at the snap, since linebackers align outside the guard); (5) pull to the gap, then the
+nearest man with two pullers never sharing one (1.81 s, 133 never). A puller breaking down on a linebacker flowing
+away from him at the back's pace never catches him. What differs from the NFL is the back: he is level with his pullers
+and then past them, sprinting, where a toss back on a pin-and-pull runs at his puller's hip until the block is made.
+
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
    shared test's principle: until his reaction time has passed a rusher's hands are where he already put them. Measured
