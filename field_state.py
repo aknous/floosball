@@ -9054,6 +9054,16 @@ PISTOL_BACK_DEPTH = 7.0
 GUN_QB_DEPTH = 5.0               # shotgun: the QB takes the snap at depth
 GUN_BACK_OFFSET = 1.5            # ...with the back BESIDE him, not behind
 GUN_MESH_AHEAD = 0.6             # the back crosses the QB's face this far in front of him
+# ⚠️ ON A SWEEP THE BALL IS GIVEN ON THE WAY TO THE EDGE (2026-10-03, `bdb2019_end_run_path.py`). The sweep met at the
+# inside run's mesh -- a quarter of the way to the hole, a yard outside the ball at 0.75 s -- and the back left it nearly
+# standing: half a second later he was 2.0 yards wide where the NFL back is 5.2, and the deficit never closed (he
+# crossed the line 9.3 out against 13.2; depth matched the NFL's the whole way). The NFL back takes it 2.7 yards wide at
+# 1.3 s, already running across. The quarterback opens to the play side and gives it out there, so the back is on his
+# path to the edge when he has it; the later exchange falls out of the quarterback's walk (`meshAt`). Designed.
+SWEEP_QB_OPENS = 0.0              # yards the quarterback opens toward the play side to give a sweep (0 = off)
+# ⚠️ OFF, MEASURED WORSE (400 sweeps): at 2.0 the exchange came 2.2 wide at 0.88 s, but he still left it nearly standing
+# (+1.6 yards in the next half second, the NFL's +2.5) and the extra time let the flowing linebackers arrive: 4.36 ->
+# 3.18 ypc, out of bounds 7.0 -> 1.2%. The width is not WHERE he takes it, it is the speed he takes it at.
 LEAD_BACK_GAP_SHARE = 0.5        # how far toward the hole he offsets before the snap
 
 
@@ -12723,6 +12733,11 @@ def offenseJob(a, call, field):
             # later back.
             mesh, stand = meshFor(field.los, qb.pos, back.pos,
                                   mirrorGap(call.gap) if counter else call.gap)
+            if call.concept == 'sweep' and SWEEP_QB_OPENS:
+                # the quarterback opens to the play side and gives it on the back's path to the edge (`SWEEP_QB_OPENS`)
+                sgn = 1.0 if GAPS.get(call.gap, 0.0) >= 0.0 else -1.0
+                mesh = (mesh[0], qb.y + sgn * (SWEEP_QB_OPENS + HANDOFF_SIDE))
+                stand = (mesh[0] + 0.2, qb.y + sgn * SWEEP_QB_OPENS)
             if draw:
                 # the exchange happens where a pass drop would have taken him, and as late
                 depth = max(float(call.dropDepth), field.los - qb.x)
