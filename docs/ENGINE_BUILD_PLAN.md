@@ -1092,6 +1092,8 @@ sweeps: 4.42 ypc, stuffed 25.7%, 10+ 14.7%, 20+ 5.0%, oob 10.3%; all runs 4.56 /
 noise. DL flow alone with pin and pull: 4.90 / 24.3% / 16.3% / 5.3% / 15.7%. **Open:** the line starts late -- under a
 yard by 1.0 s against 1.5-2.2 -- because it waits to see the ball go across; linemen know the call and take their zone
 step at the snap. The back still turns up 3.5 yards from his nearest lineman (NFL 1.0).
+Owner (2026-10-04): keep the sweep as outside zone for now. Pin and pull stays in the code, off
+(`SWEEP_PIN_AND_PULL`); the option to bring it back is as its own play call (a toss) beside the outside-zone handoff.
 
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
