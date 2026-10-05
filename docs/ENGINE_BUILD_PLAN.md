@@ -1048,6 +1048,13 @@ mirrors a back bouncing wide in the backfield until the back outruns him to the 
 corner the last layer). Squeezing from wherever he is crashed (62% stuffed); something between -- closing on the ball's
 depth while keeping his outside shoulder -- is the next question.
 
+**The force player closes downhill (owner: "yes model the force player closing downhill"; `CONTAIN_CLOSES_DOWNHILL`).**
+The last contain man, with the ball behind the line and coming his way, aims to meet it where it will be with his full
+leverage outside it, instead of holding a yard past the line; the tackle stays the in-reach rule's. Owner's plays 9 / 35 /
+63 / 77: 0.0 / 16.9 / 1.0 / -6.2. 300 sweeps: 4.51 ypc, stuffed 32.0%, 10+ 17.7%, 20+ 5.7%, oob 13.7% -- both tails
+fatter than the NFL's (21.9% / 3.7%): when he wins it is a stuff, when he is beaten the outside is empty. All runs 4.68
+ypc, stuffs 21.6%, 20+ 2.9%. Waiting on the owner's eye.
+
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
    shared test's principle: until his reaction time has passed a rusher's hands are where he already put them. Measured

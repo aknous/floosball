@@ -3661,6 +3661,7 @@ CONTAIN_TACKLES_IN_REACH = True
 # yards deep, and neither came at him. With a free teammate further outside him (not behind the ball), a contain man is
 # not the last layer: he squeezes its outside shoulder and turns it back in, and the outer man keeps the edge.
 CONTAIN_LAYERS = True
+CONTAIN_CLOSES_DOWNHILL = True   # the last contain man meets the ball where it will be, leverage outside it (`Contain`)
 CONTAIN_LAYER_MARGIN = 1.0        # yards further outside a teammate must be to be the outer layer (no flip-flop)
 # ⚠️ OFF, MEASURED WORSE (300 sweeps): squeezing as soon as the ball is outside the box, from wherever he is, sent the
 # force player crashing a toss back seven yards deep -- stuffed 29.7% -> 62.0%, 1.81 ypc.
@@ -3743,6 +3744,21 @@ class Contain(Objective):
             lo, hi = sidelines(field)
             py = sgn * max(sgn * py, sgn * my) + sgn * CONTAIN_SQUEEZE_SHOULDER
             return (px, max(lo + 0.5, min(hi - 0.5, py)))
+        if (CONTAIN_CLOSES_DOWNHILL and los is not None and mx < los - 0.5
+                and getattr(mark, 'vys', 0.0) * sgn >= FLOW_READ_SPEED):
+            # ⚠️ THE LAST MAN ON THE EDGE CLOSES DOWNHILL, OUTSIDE IN (owner, 2026-10-04: *"yes model the force player closing
+            # downhill"*; Film Room sweep 9). Held a yard past the line and matching the ball across, he mirrored a back
+            # bouncing wide six yards deep until the back outran him to the sideline. He goes to meet the ball where it
+            # will be, his full leverage outside it, so the outside closes and the back has to turn up inside him; the
+            # tackle is still the in-reach rule's (`CONTAIN_TACKLES_IN_REACH`). ⚠️ NOT THE SQUEEZE: aimed half a yard off
+            # the ball from wherever he was, he crashed the backfield (`CONTAIN_SQUEEZES_OUTSIDE_THE_BOX`, 62% stuffed).
+            t = interceptWhen(a, mark, horizon=STALK_LEAD_HORIZON)
+            if t is None:
+                t = closestApproachWhen(a, mark, STALK_LEAD_HORIZON)
+            px, py = markAt(mark, t, sidelines(field))
+            lo, hi = sidelines(field)
+            y = sgn * max(sgn * py, sgn * my) + sgn * self.leverage
+            return (min(px + self.cushion, los + self.cushion), max(lo + 1.0, min(hi - 1.0, y)))
         y = my + max(0.0, sgn * drift) * sgn + sgn * self.leverage
         if CORNER_RUN_FITS and los is not None:
             # ⚠️ HE FITS OUTSIDE-IN, AND WHILE THE BALL IS IN THE BACKFIELD HE HOLDS THE ALLEY (owner,
