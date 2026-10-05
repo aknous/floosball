@@ -361,14 +361,13 @@ FAKES_IN_GAMES = True
 
 
 def defensiveScheme(team) -> str:
-    """The team's base defensive front, '43' or '34' (`FS.SCHEME_FRONTS`) -- its identity (owner, 2026-10-05).
-
-    ⚠️ A PLACEHOLDER UNTIL THE OWNER DECIDES WHERE IT LIVES. An explicit `defensiveScheme` on the team or its coach wins;
-    otherwise a stable choice from the team's name, so half the league plays each and a team always plays the same one."""
-    for holder in (team, getattr(team, 'coach', None)):
-        v = getattr(holder, 'defensiveScheme', None) if holder is not None else None
-        if v in ('43', '34'):
-            return v
+    """The team's base defensive front, '43' or '34' (`FS.SCHEME_FRONTS`) -- its identity, which belongs to its COACH
+    (owner, 2026-10-05: *"the scheme belongs to the coach"*; `floosball_coach.coachScheme`). A team that changes coach
+    changes scheme. A team with no coach (a test fixture) gets a stable one from its name."""
+    coach = getattr(team, 'coach', None)
+    if coach is not None:
+        import floosball_coach
+        return floosball_coach.coachScheme(coach)
     import zlib
     return '34' if zlib.crc32(str(getattr(team, 'name', '')).encode()) % 2 else '43'
 

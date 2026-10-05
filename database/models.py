@@ -156,6 +156,8 @@ class Coach(Base):
     # How much fan sentiment moves this GM's roster decisions (60-100). GM-only,
     # no gameday effect. See docs/AUTONOMOUS_FRONT_OFFICE_PLAN.md Part B.
     fan_trust: Mapped[int] = mapped_column(Integer, default=80)
+    # The base defense he runs, '43' or '34' (`floosball_coach.coachScheme`); NULL until first saved.
+    defensive_scheme: Mapped[Optional[str]] = mapped_column(String(4), nullable=True)
     overall_rating: Mapped[int] = mapped_column(Integer, default=80)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 

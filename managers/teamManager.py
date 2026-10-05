@@ -1432,6 +1432,7 @@ class TeamManager:
             dbCoach.scouting = getattr(team.coach, 'scouting', 80)
             dbCoach.attitude = getattr(team.coach, 'attitude', 80)
             dbCoach.fan_trust = getattr(team.coach, 'fanTrust', 80)
+            dbCoach.defensive_scheme = FloosCoach.coachScheme(team.coach)
             dbCoach.overall_rating = team.coach.overallRating
             if isNew:
                 targetSession.add(dbCoach)
@@ -1486,6 +1487,7 @@ class TeamManager:
             coach.scouting = getattr(dbCoach, 'scouting', 80) or 80
             coach.attitude = getattr(dbCoach, 'attitude', 80) or 80
             coach.fanTrust = getattr(dbCoach, 'fan_trust', 80) or 80
+            coach.defensiveScheme = getattr(dbCoach, 'defensive_scheme', None)
             team.coach = coach
             # Remove coach name from the LIVE unused-names pool so no future
             # player gets it. Goes through _liveCoachPool to read whatever
@@ -1884,6 +1886,7 @@ class TeamManager:
         coach.scouting = getattr(pick, 'scouting', 80) or 80
         coach.attitude = getattr(pick, 'attitude', 80) or 80
         coach.fanTrust = getattr(pick, 'fan_trust', 80) or 80
+        coach.defensiveScheme = getattr(pick, 'defensive_scheme', None)
         self.logger.info(
             f"{team.name} hires {coach.name} off the GM market "
             f"({coach.seasonsCoached} prior season(s))")
@@ -1927,6 +1930,7 @@ class TeamManager:
                     scouting=getattr(coach, 'scouting', 80),
                     attitude=getattr(coach, 'attitude', 80),
                     fan_trust=getattr(coach, 'fanTrust', 80),
+                    defensive_scheme=FloosCoach.coachScheme(coach),
                     overall_rating=coach.overallRating,
                 )
                 self.db_session.add(dbCoach)
@@ -2009,6 +2013,7 @@ class TeamManager:
                 scouting=getattr(coach, 'scouting', 80),
                 attitude=getattr(coach, 'attitude', 80),
                 fan_trust=getattr(coach, 'fanTrust', 80),
+                defensive_scheme=FloosCoach.coachScheme(coach),
                 overall_rating=coach.overallRating,
             )
             targetSession.add(dbCoach)
@@ -2137,6 +2142,7 @@ class TeamManager:
         coach.scouting = getattr(dbCoach, 'scouting', 80) or 80
         coach.attitude = getattr(dbCoach, 'attitude', 80) or 80
         coach.fanTrust = getattr(dbCoach, 'fan_trust', 80) or 80
+        coach.defensiveScheme = getattr(dbCoach, 'defensive_scheme', None)
         team.coach = coach
         # Single write — point the team at the new coach.
         dbTeam = targetSession.get(DBTeam, team.id)

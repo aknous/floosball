@@ -1142,8 +1142,11 @@ on); the sweep stays the committed outside zone (4.42 ypc).
      `FRONTS['base34']` -- three down (ends in the C gaps, the nose shaded on the centre), two outside backers standing
      on the line in the D gaps, two inside backers off the ball over the B gaps -- replaces a 3-4 team's base and
      pass-rush fronts (`SCHEME_FRONTS`, `realroster_check.schemeFront`); the situational fronts still apply. Light games
-     read `defensiveScheme` (`light_game.defensiveScheme`: the team's or coach's `defensiveScheme`, else a stable
-     placeholder from the team's name -- **where it lives is still the owner's call**). Measured, every defense one
+     read `defensiveScheme` (`light_game.defensiveScheme`). **The scheme belongs to the COACH** (owner, 2026-10-05):
+     `Coach.defensiveScheme`, persisted as `coaches.defensive_scheme` (model + inline migration + load/save in
+     `teamManager`), and a coach with none stored gets a stable one from his name (`floosball_coach.coachScheme`), so
+     half the league runs each and nothing is drawn from the generation stream. A team that hires a 3-4 coach becomes a
+     3-4 team. Measured, every defense one
      scheme: runs 4.85 ypc / stuffed 20.9% against the 4-3's 4.61 / 25.2% (the 3-4's own front 5.20 / 17.0%, inside runs
      5.43 against 4.88); passing pressure 27.6% / sacks 8.33% / INT 2.35% against 31.8% / 8.97% / 3.23%. A two-gap nose
      head-up on the centre (`TWO_GAP_NOSE`) was tried and is not used (5.20 -> 6.20 ypc). The engine rewards a man

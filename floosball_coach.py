@@ -63,6 +63,10 @@ class Coach:
         # fanbase one. GM-only — it has no gameday effect.
         # See docs/AUTONOMOUS_FRONT_OFFICE_PLAN.md Part B.
         self.fanTrust = 80
+        # The base defense this coach runs, '43' or '34' -- the team's defensive identity (owner, 2026-10-05: *"the
+        # scheme belongs to the coach"*). It goes with him: a team that hires a 3-4 coach becomes a 3-4 team. None
+        # until stored; `coachScheme` gives every coach a stable one.
+        self.defensiveScheme = None
 
     @property
     def overallRating(self):
@@ -254,3 +258,17 @@ def profileFromDbRow(row) -> dict:
         'scouting': getattr(row, 'scouting', 80),
         'attitude': getattr(row, 'attitude', 80),
     }, getattr(row, 'fan_trust', 80))
+
+
+DEFENSIVE_SCHEMES = ('43', '34')
+
+
+def coachScheme(coach) -> str:
+    """The base defense a coach runs (`Coach.defensiveScheme`). A coach with none stored gets a stable one from his name,
+    so half the league runs each, a coach keeps his wherever he goes, and drawing it takes nothing from the generation
+    stream (a new random draw would re-deal every coach and player generated after him)."""
+    v = getattr(coach, 'defensiveScheme', None)
+    if v in DEFENSIVE_SCHEMES:
+        return v
+    import zlib
+    return '34' if zlib.crc32(str(getattr(coach, 'name', '') or '').encode()) % 2 else '43'

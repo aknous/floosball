@@ -1027,6 +1027,14 @@ def _runPendingMigrations():
         except Exception:
             conn.rollback()
 
+        # Coach defensive scheme ('43' / '34'): the team's base defense, carried by the coach
+        try:
+            conn.execute(text("ALTER TABLE coaches ADD COLUMN defensive_scheme VARCHAR(4)"))
+            conn.commit()
+            logger.info("  Migration: added coaches.defensive_scheme")
+        except Exception:
+            conn.rollback()
+
         # Coach attitude (locker-room presence: toxic ↔ leader spectrum)
         try:
             conn.execute(text("ALTER TABLE coaches ADD COLUMN attitude INTEGER DEFAULT 80"))
