@@ -1215,7 +1215,17 @@ on); the sweep stays the committed outside zone (4.42 ypc).
      whistle 0.75 s (1.2) gaining 1.1 yd (1.4), piles 3+ 41% (52); sneaks made it 66% (~85), gained nothing 11% (10),
      1.6 yards after contact (1.7). Paired against the stacked fronts: goal-line TDs 40.9 -> 47.3%, short-yardage
      conversions 35.3 -> 43.2%. All runs 4.23 ypc / stuffed 23.4% and passing YAC 5.59, inside their noise.
-     `test_push.py`. ⚠️ `test_scramble.py`
+     `test_push.py`. **Checked against the data afterwards** (`tools/nfl_reference/bdb2019_pile.py`; owner: "i'd like
+     everything we add to be grounded in the data if we can"): the carrier's gain past his contact spot, NFL +1.4 yd at
+     the goal line / +2.0 on 3rd-4th and 1-2, sim +1.3 / +0.9 with the push and +0.3 / +0.4 without it -- the push is
+     grounded. **A defensive push is NOT built and the data gives no reason to**: in the NFL the carrier slows by the same
+     amount whoever joins the pile (-0.67 yd/s after a defender, -0.63 after a team-mate), so tracking cannot say who
+     pushes. What it does show: NFL piles move backward more (18% / 14% of contact time, sim 7-9%) and gather about twice
+     the bodies (2.65 defenders and 1.29 offense joining a run, sim 1.22 / 0.37) -- open, and whether a carrier is driven
+     back by the first hit or later in the pile is the next measure if it is taken up. ⚠️ The tool's "driven back from his
+     farthest point" reads 0% in the sim by construction (the ball is spotted at forward progress at the whistle); use the
+     backward share of contact time to compare. Owner, 2026-10-05: "the numbers arent exact NFL numbers but it doesnt need
+     to be" -- the goal line and the push are done for now. ⚠️ `test_scramble.py`
      (`testHeRollsOutRatherThanRetreats`) fails on the clean commit too. ⚠️ `test_pocket.py` has 5 failures that predate this (red on the clean commit).
 6. **Balance** (deferred): skill swings too far; run ypc 6.04 (4.26), pass sacks 9.7% (7.0), INT 2.9% (2.3).
 7. **A whole game in the Film Room (owner, 2026-10-04: "something i'd like to look at eventually").** Not started.
