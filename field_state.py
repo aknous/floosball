@@ -9163,7 +9163,20 @@ SWEEP_PULLER_ATTACKS = False   # measured worse with the timed pitch: 147 of 190
 # while a puller is still free in front of him. Who he is decides when he leaves: a patient back (discipline over flair)
 # stays until his puller is on a man and then cuts off the block; an impatient one breaks off the moment he has the
 # corner (`edgeIsWon`).
-SWEEP_FOLLOWS_PULLER = True
+# ⚠️ OFF (owner, Film Room 2026-10-04: the runner *"seems very hesitant"* on stuffs and short gains). Built when the back had
+# the pitch too early and outran his pullers; with the pitch timed (`offenseJob`) and the pullers running through their
+# turn, it only held him at a lineman's ~4 yd/s for a third of his steps behind the line. 300 sweeps on / off: 4.51 / 5.59
+# ypc, stuffed 32.0% / 22.7% (NFL 21.9), oob 13.7% / 17.7% (20.3); pullers block more without it (guard 50 -> 67 of 100).
+# NFL backs are level with their pullers at 1.5 s and past them at 2.0 at ~6.4 yd/s against 4.3 -- not on their pace.
+SWEEP_FOLLOWS_PULLER = False
+# ⚠️ PATIENCE ENDS WHEN A MAN COMES FREE (owner, Film Room 2026-10-04: *"on alot of the sweep stuffs and short gains the runner
+# seems very hesitant ... that often leads them to allow defenders to get to them through the line"*). Waiting on a puller's
+# hip or reading at the speed of the play is right while the blocks are forming; it is wrong with an unblocked defender
+# closing who will be on him before he can make a move -- his reaction plus a sidestep out of that man's reach on his grip
+# (`CarryTheBall._comingFree`). Then he stops waiting and goes. Measured before: a third of his backfield steps paced on the
+# hip at ~4 yd/s, on stuffs and long runs alike.
+# ⚠️ OFF, MEASURED NO HELP: with the hip on, stuffed 32.0% -> 38.0%; with it off, 5.59 -> 5.96 ypc, stuffed 22.7% -> 24.0%.
+PATIENCE_ENDS_ON_A_FREE_MAN = False
 HIP_CLOSING_RATE = 2.0           # yd/s he gives up per yard he has run past the hip, so he settles back onto it
 COUNTER_FULLBACK_FLOWS = False    # see offenseJob: measured, it cost the counter its lead blocker
 FIT_TACKLE_RANGE = 3.0           # yards: close enough that he stops holding his gap and goes for the ball
@@ -11017,6 +11030,8 @@ class CarryTheBall(Objective):
             edge = edgeIsWon(field, a, sgn)
             self.following = False
             puller = self._pullerToFollow(a, field, sgn) if SWEEP_FOLLOWS_PULLER else None
+            if puller is not None and PATIENCE_ENDS_ON_A_FREE_MAN and self._comingFree(a, field):
+                puller = None                     # no waiting on a block with a man coming free at him
             self.onHip = None
             if puller is not None and abs(a.y) < SWEEP_AIM_WIDTH - 1.0:
                 disc = max(0.0, min(1.0, (float(getattr(a, 'discipline', 80.0)) - 60.0) / 40.0))
@@ -11116,11 +11131,33 @@ class CarryTheBall(Objective):
         self.easing = CARRIER_EASES_WHEN_CLEAR and self._homeFree(a, field)
         return (a.x + ux * RUN_AIM_DEPTH, a.y + uy * RUN_AIM_DEPTH)
 
+    def _comingFree(self, a, field) -> bool:
+        """Is an unblocked defender closing on him who will be on him before he can make a move -- his own reaction plus
+        a sidestep out of that man's reach on his grip (`PATIENCE_ENDS_ON_A_FREE_MAN`)?"""
+        g = gripOf(a.agility)
+        react = float(getattr(a, 'reaction', REACTION_SECONDS))
+        for d in field.side(DEFENSE):
+            if getattr(d, 'engagedWith', None) is not None or getattr(d, 'downFor', 0.0) > 0.0:
+                continue
+            rx, ry = d.x - a.x, d.y - a.y
+            dist = _m.hypot(rx, ry)
+            if dist < 1e-6:
+                return True
+            closing = -((d.vxs - a.vxs) * rx + (d.vys - a.vys) * ry) / dist
+            if closing <= 0.5:
+                continue
+            reach = tacklerReach(d)
+            if (dist - reach) / closing <= react + _m.sqrt(2.0 * reach / g):
+                return True
+        return False
+
     def _readingSpeed(self, a, field):
         """While a patient back is still reading, the speed of the play: reach the line as the read comes due, or let the
         man leading the sweep get in front. None when he goes at his own pace (`CARRIER_READING_PACE`)."""
         if not CARRIER_READING_PACE or field.ballCarrier != a.slot or getattr(field, 'tossInFlight', None):
             return None
+        if PATIENCE_ENDS_ON_A_FREE_MAN and self._comingFree(a, field):
+            return None                           # somebody is coming free: he goes now
         if self.concept == 'sweep' and not self.turnedUp and self.onHip is not None:
             # on his puller's hip: no further across than a yard inside him, and at his pace there
             real = getattr(field, 'field', field)

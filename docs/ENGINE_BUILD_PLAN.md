@@ -1055,6 +1055,15 @@ leverage outside it, instead of holding a yard past the line; the tackle stays t
 fatter than the NFL's (21.9% / 3.7%): when he wins it is a stuff, when he is beaten the outside is empty. All runs 4.68
 ypc, stuffs 21.6%, 20+ 2.9%. Waiting on the owner's eye.
 
+**The hesitant back (owner, Film Room: *"on alot of the sweep stuffs and short gains the runner seems very hesitant ...
+that often leads them to allow defenders to get to them through the line"*).** `hesitate.py`: a third of his steps
+behind the line were paced on his puller's hip at ~4 yd/s, on stuffs and long runs alike, and on short gains he ran
+4.9 yd/s with a free man closing where longer gains ran 6.1. `SWEEP_FOLLOWS_PULLER` is OFF: it was built for a back who
+had the pitch too early, and with the pitch timed it only held him at a lineman's pace. 300 sweeps: 5.59 ypc, stuffed
+22.7%, 10+ 19.0%, 20+ 5.7%, oob 17.7% (NFL 4.91 / 21.9% / 14.7% / 3.7% / 20.3%); pullers block more (guard 67 of 100,
+tackle 67 of 87, never 53 of 187). All runs 5.26 ypc, stuffs 18.9%, 20+ 3.6%. `PATIENCE_ENDS_ON_A_FREE_MAN` (stop
+waiting when an unblocked man will be on him before he can make a move) built and OFF -- no help either way.
+
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
    shared test's principle: until his reaction time has passed a rusher's hands are where he already put them. Measured
