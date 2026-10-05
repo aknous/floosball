@@ -1108,6 +1108,18 @@ committed one (`_ballSideOf`), both of which take him FORWARD into the man over 
 **What it needs:** an outside-zone blocker's approach of his own -- a lateral path to his man's play-side shoulder at his
 depth -- in place of the climb and the ball-side approach, rather than another flag on top of them.
 
+**The outside-zone blocker approach (owner: "build the outside zone blocker approach. if this doesnt help then lets move
+on") -- built, measured, reverted.** His own approach before contact (the man in his play-side area, on the line from his
+shoulder to `ZONE_AREA_YARDS` 2.5 toward the play: sideways at his depth to that man's play-side shoulder, leading him;
+nobody there, flow at his place in the line), the block forming at contact in `_zoneAreas` and `_engageLeadBlocks`, and
+the flow keyed from the snap. **The line moved like the NFL's for the first time** -- across at 1.0 / 2.0 / 2.5 s: 1.1-1.7
+/ 3.6-5.3 / 5.8-7.5 (NFL 1.5-2.2 / 4.0-5.2 / 5.4-6.7) -- and the back turned up 1.6 yards from his nearest lineman (NFL 1.0,
+was 3.5). **But sweeps fell to 1.89 ypc, stuffed 51.7%**: our down linemen attack the backfield at the snap
+(`PENETRATION_DEPTH`) and a blocker stepping sideways instead of firing out lets them in, and the line drifted 1-2 yards
+backward where the NFL's holds its depth (+0.5-1.5). Making the zone step pay needs the front's run rush reworked too:
+NFL down linemen on an end run read and flow (0.1-1.4 yards across at 1.0 s) rather than charging. Parked (owner: move
+on); the sweep stays the committed outside zone (4.42 ypc).
+
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
    shared test's principle: until his reaction time has passed a rusher's hands are where he already put them. Measured
