@@ -121,8 +121,13 @@ def analyse(outcome):
             if first is not None and beat is None and rp[0] < bp[0] - 0.5:
                 beat = ('inside' if abs(rp[1]) < abs(bp[1]) else 'outside', t - t0 + FS.STEP_SECONDS)
         if first is not None:
+            after = None
+            if beat is not None:
+                from protection_report import afterBeat
+                path = lambda who: [(tt - t0 + FS.STEP_SECONDS, ff[who]) for tt, ff in frames if who in ff]
+                after = afterBeat(path(b), path(r), path('qb'), beat[1])
             blocks.append({'contact': contact, 'firstAt': first - t0, 'beat': beat[0] if beat else None,
-                           'beatAt': beat[1] if beat else None, 'edge': abs(snapPos[r][1]) > box})
+                           'beatAt': beat[1] if beat else None, 'edge': abs(snapPos[r][1]) > box, 'after': after})
     out['blocks'] = blocks
     paths = []
     for r in rec['rushers']:
@@ -184,6 +189,8 @@ else:
     if '--response' in sys.argv:
         report('sim', results)
         responseReport('sim', results)
+        from protection_report import beatenReport
+        beatenReport('sim', results)
         sys.exit(0)
     alignReport('sim', results)
     report('sim', results)

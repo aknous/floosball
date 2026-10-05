@@ -119,9 +119,14 @@ def analyse(key, frames):
                 if first is not None and beat is None and rp[0] < bp[0] - 0.5:
                     beat = ('inside' if abs(rp[1]) < abs(bp[1]) else 'outside', (f - snap) / 10.0)
             if first is not None:
+                after = None
+                if beat is not None:
+                    from protection_report import afterBeat
+                    path = lambda who: [((ff - snap) / 10.0, pos[who][ff]) for ff in range(snap, end + 1) if ff in pos[who]]
+                    after = afterBeat(path(b), path(r), path(qbId), beat[1])
                 blocks.append({'contact': contact / 10.0, 'firstAt': (first - snap) / 10.0,
                                'beat': beat[0] if beat else None, 'beatAt': beat[1] if beat else None,
-                               'edge': abs(pos[r][snap][1]) > box if snap in pos[r] else None})
+                               'edge': abs(pos[r][snap][1]) > box if snap in pos[r] else None, 'after': after})
     out['blocks'] = blocks
     # the edge rush over time: where each edge rusher, his blocker and the quarterback are
     paths = []
@@ -199,6 +204,8 @@ from protection_report import report, edgeReport, ringReport, alignReport, doubl
 if '--response' in sys.argv:
     report('NFL', results)
     responseReport('NFL', results)
+    from protection_report import beatenReport
+    beatenReport('NFL', results)
     sys.exit(0)
 alignReport('NFL', results)
 report('NFL', results)

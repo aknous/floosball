@@ -229,3 +229,76 @@ def responseReport(name, results):
                                                                for kk in ('step up', 'drift back', 'slide', 'stand'))
               + ' | away %s | seconds past pressure %s' % (q([x[1]['away'] for x in g], (50,)),
                                                           q([x[2] for x in g], (25, 50, 75))))
+
+
+BEATEN_TIMES = (0.3, 0.6, 1.0)   # seconds after a rusher gets past his blocker that the pair is read at
+STILL_ON = 1.5                   # yards: a blocker this close to his beaten man is still on him
+
+
+def afterBeat(bPath, rPath, qPath, tBeat):
+    """What happens after a rusher gets past his blocker at `tBeat`. Paths: [(t, (depth, width))] from the snap to the end
+    of the dropback, for the blocker, the rusher and the quarterback. Shared by both sides."""
+    import math
+
+    def at(path, t):
+        best = None
+        for tt, p in path:
+            if best is None or abs(tt - t) < abs(best[0] - t):
+                best = (tt, p)
+        return best if best is not None and abs(best[0] - t) <= 0.11 else None
+    tEnd = min(bPath[-1][0], rPath[-1][0], qPath[-1][0])
+    out = {'gap': {}}
+    for dt in (0.0,) + BEATEN_TIMES:
+        if tBeat + dt > tEnd + 1e-9:
+            break
+        b, r = at(bPath, tBeat + dt), at(rPath, tBeat + dt)
+        if b is None or r is None:
+            break
+        out['gap'][dt] = math.hypot(b[1][0] - r[1][0], b[1][1] - r[1][1])
+    r0, q0 = at(rPath, tBeat), at(qPath, tBeat)
+    t1 = min(tBeat + 0.5, tEnd)
+    r1, q1 = at(rPath, t1), at(qPath, t1)
+    if r0 and q0 and r1 and q1 and t1 > tBeat + 0.2:
+        d0 = math.hypot(r0[1][0] - q0[1][0], r0[1][1] - q0[1][1])
+        d1 = math.hypot(r1[1][0] - q1[1][0], r1[1][1] - q1[1][1])
+        out['closing'] = (d0 - d1) / (t1 - tBeat)
+        out['toQb'] = d0
+    pressured = None
+    for tt, rp in rPath:
+        if tt < tBeat:
+            continue
+        q = at(qPath, tt)
+        if q and math.hypot(rp[0] - q[1][0], rp[1] - q[1][1]) <= 2.0:
+            pressured = tt - tBeat
+            break
+    out['pressured'] = pressured
+    return out
+
+
+def beatenReport(name, results):
+    """Blocks a rusher got past (`afterBeat`): does the blocker stay on him, and does it slow him."""
+    bl = [b for r in results for b in r.get('blocks', ()) if b.get('after')]
+    print('== %s beaten blocks (%d)' % (name, len(bl)))
+    for edge in (True, False):
+        g = [b for b in bl if b['edge'] == edge]
+        if not g:
+            continue
+        cells = []
+        for dt in BEATEN_TIMES:
+            v = [b['after']['gap'][dt] for b in g if dt in b['after']['gap']]
+            if v:
+                cells.append('+%.1f s %s within %.1f (n %d, %s)' % (dt, pct(sum(x <= STILL_ON for x in v), len(v)), STILL_ON,
+                                                                    len(v), q(v, (50,))))
+        g0 = [b['after']['gap'][0.0] for b in g if 0.0 in b['after']['gap']]
+        print('  %-6s %5d  at the beat %s | %s' % ('edge' if edge else 'inside', len(g), q(g0, (25, 50, 75)), ' | '.join(cells)))
+        on = [b for b in g if b['after'].get('closing') is not None and 0.3 in b['after']['gap']]
+        if on:
+            att = [b for b in on if b['after']['gap'][0.3] <= STILL_ON]
+            off = [b for b in on if b['after']['gap'][0.3] > STILL_ON]
+            print('         rusher closing on the QB over 0.5 s (yd/s): blocker still on him at +0.3 %s (n %d) | off him %s (n %d)'
+                  % (q([b['after']['closing'] for b in att], (25, 50, 75)), len(att),
+                     q([b['after']['closing'] for b in off], (25, 50, 75)), len(off)))
+            print('         went on to pressure the QB: blocker still on him %s, off him %s; distance to the QB at the beat %s' % (
+                pct(sum(b['after']['pressured'] is not None for b in att), len(att)),
+                pct(sum(b['after']['pressured'] is not None for b in off), len(off)),
+                q([b['after']['toQb'] for b in on], (25, 50, 75))))
