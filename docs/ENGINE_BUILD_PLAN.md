@@ -1120,6 +1120,27 @@ backward where the NFL's holds its depth (+0.5-1.5). Making the zone step pay ne
 NFL down linemen on an end run read and flow (0.1-1.4 yards across at 1.0 s) rather than charging. Parked (owner: move
 on); the sweep stays the committed outside zone (4.42 ypc).
 
+**Pass pressure, 2026-10-05 (owner: "lets revisit pass pressure").** Measured first, the same way on both sides
+(`bdb_protection.py` / `sim_protection.py --response`, BDB 2023, 8,533 dropbacks): pressure overall is right (NFL 32%,
+sim 30%) but a pressured sim passer is sacked twice as often (36% against 18%) and sooner (0.6 s after first pressure
+against 1.5 s). **The passer is not the fault** -- he moves away from the rusher as much as an NFL passer (0.4 yd against
+0.1 in the half second after pressure) and throws as quickly (0.3 s). **The rusher is**: an NFL rusher who gets within two
+yards usually still has a blocker on him (within 1.5 yd 78% at pressure, 71% 0.3 s later; sim 42% / 38%), and does not
+close further (closest in the next 0.5 s p50 1.5 yd; sim 0.9). After a rusher gets past his blocker (half a yard
+deeper than him), the NFL blocker is still within 1.5 yd 83/71/55% at +0.3/0.6/1.0 s on the edge and 51/37/26% inside;
+sim 19/69/37 and 38/18/21 -- the engine releases a won rep and bars the blocker from him for `SHED_REENGAGE_SECONDS` 0.75.
+Inside, a sim rusher who won closes on the passer at 2.1-2.6 yd/s against the NFL's 1.2.
+**The ride (a beaten blocker stays on his man) -- built, measured, reverted.** (1) A won rep kept the pair engaged, the
+blocker driving across the rusher's line to the passer: sacks 9.5 -> 2.1%, pressure 32 -> 25% (pass_quick) / 30 -> 16%
+(protection tool). (2) Driving him past the pocket with his momentum (to a point a pocket's width beside the passer)
+instead: no change. (3) The hand fight going on through the ride (`_rushMoveWins` releases him) and the rider's hold
+graded by where his hands are (the tackle's own law, `tackleLeverage` x `TACKLE_QUALITY_*`): sacks 2.8%, pressure 17%,
+edge rushers who beat their man went on to pressure 9% (NFL 28%), riders still within 1.5 yd 89% a second later (55%).
+**Why:** in this engine "engaged" is the whole contact law -- legs along the body and hands across it at
+`CONTACT_FRICTION` -- so a rider holds like a square blocker whatever the hand fight says. **What it would need:** the
+contact law itself graded by position for a ridden pair (his drive and his hands from behind are not a block's), or a
+ride that is proximity without engagement. Owner's call.
+
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
    shared test's principle: until his reaction time has passed a rusher's hands are where he already put them. Measured
