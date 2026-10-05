@@ -1095,6 +1095,19 @@ step at the snap. The back still turns up 3.5 yards from his nearest lineman (NF
 Owner (2026-10-04): keep the sweep as outside zone for now. Pin and pull stays in the code, off
 (`SWEEP_PIN_AND_PULL`); the option to bring it back is as its own play call (a toss) beside the outside-zone handoff.
 
+**The zone step at the snap (owner: "yes do the zone step at the snap") -- tried, reverted, not solved.** NFL from the snap
+(`bdb2019_line_flow.py`, and `LINE=defense` for the down linemen): offensive linemen 1.5-2.2 yards across at 1.0 s while
+the defensive linemen in front of them are 0.1-1.4 -- the blocker steps for his man's play-side shoulder BEFORE they meet,
+within half a yard of his depth. Ours never get that step: (1) flowing the lane from the snap instead of on seeing the ball
+go across changed nothing early and sweeps fell to 3.69 ypc; (2) forming the block at contact rather than at the snap
+(as pass protection does) in all three places a run block forms -- `_pairTheLine`'s gap pairing, `_zoneAreas`,
+`_engageLeadBlocks` -- left every lineman free at the snap and engaged by 0.6 s, but they still moved only 0.5 yards across
+by 1.0 s, and sweeps fell to 3.09; (3) aiming a free zone blocker sideways at his own depth changed nothing, because a
+free lineman is not on that branch -- he is climbing to the nearest unclaimed man (`unclaimedThreat`) or going to a
+committed one (`_ballSideOf`), both of which take him FORWARD into the man over him (+0.4-0.8 yards downfield at 0.5 s).
+**What it needs:** an outside-zone blocker's approach of his own -- a lateral path to his man's play-side shoulder at his
+depth -- in place of the climb and the ball-side approach, rather than another flag on top of them.
+
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
    shared test's principle: until his reaction time has passed a rusher's hands are where he already put them. Measured
