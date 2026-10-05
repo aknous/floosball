@@ -7,12 +7,15 @@ import collections, csv, glob, math, os, random, statistics as st, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 TIMES = (0.5, 1.0, 1.5, 2.0, 2.5)
 OL_POS = ('C', 'G', 'T', 'OG', 'OT')
+DL_POS = ('DE', 'DT', 'NT')
 PLACES = ('PS tackle', 'PS guard', 'center', 'BS guard', 'BS tackle')
+DPLACES = ('PS end', 'PS tackle', 'BS tackle', 'BS end')
+DEFENSE = os.environ.get('LINE') == 'defense'     # LINE=defense: the four down linemen instead
 
 
 def report(moves, label, n):
     print('%s (%d plays): across toward the run / downfield from his alignment, p50' % (label, n))
-    for i, name in enumerate(PLACES):
+    for i, name in enumerate(DPLACES if DEFENSE else PLACES):
         cells = []
         for t in TIMES:
             v = moves.get((i, t), [])
@@ -52,9 +55,14 @@ def nfl(nGames=999, form=None):
                       key=lambda x: math.hypot(fr[f2][x][0] - b2[0], fr[f2][x][1] - b2[1]))
             last = max(f for f in ids if f <= end and car in fr[f])
             out = 1.0 if fr[last][car][1] >= fr[hand][car][1] else -1.0
-            ol = [kk for kk, v in fr[snap].items() if kk != 'ball' and v[2] == side and pos.get(kk) in OL_POS]
-            if len(ol) != 5:
-                continue
+            if DEFENSE:
+                ol = [kk for kk, v in fr[snap].items() if kk != 'ball' and v[2] != side and pos.get(kk) in DL_POS]
+                if len(ol) != 4:
+                    continue
+            else:
+                ol = [kk for kk, v in fr[snap].items() if kk != 'ball' and v[2] == side and pos.get(kk) in OL_POS]
+                if len(ol) != 5:
+                    continue
             ol.sort(key=lambda kk: -out * fr[snap][kk][1])           # play side first
             n += 1
             for i, kk in enumerate(ol):
@@ -82,7 +90,9 @@ def sim(n=200, seed=7, form=None):
 
         def obs(field, phase, _s=s):
             if 'ol' not in _s:
-                ol = sorted((field.get(x) for x in FS.OFFENSE_LINE), key=lambda m: -out * m.y)
+                group = [d for d in field.side(FS.DEFENSE) if d.slot in FS.DEFENSE_LINE and d.onTheLine] if DEFENSE \
+                    else [field.get(x) for x in FS.OFFENSE_LINE]
+                ol = sorted(group, key=lambda m: -out * m.y)
                 _s['ol'] = [(m.slot, m.x, m.y) for m in ol]
             for idx, (slot, x0, y0) in enumerate(_s['ol']):
                 m = field.get(slot)
