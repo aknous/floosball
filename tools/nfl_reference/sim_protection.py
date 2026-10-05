@@ -104,6 +104,9 @@ def analyse(outcome):
             rp = [(tt - t0 + FS.STEP_SECONDS, ff[r]) for tt, ff in frames if r in ff]
             bps = [[(tt - t0 + FS.STEP_SECONDS, ff[bb]) for tt, ff in frames if bb in ff] for bb in rec['blockers']]
             out['response'] = respond(qp, rp, t - t0 + FS.STEP_SECONDS, box, bps)
+            from protection_report import closeIn
+            rps = [[(tt - t0 + FS.STEP_SECONDS, ff[rr]) for tt, ff in frames if rr in ff] for rr in rec['rushers']]
+            out['close'] = closeIn(qp, rps, t - t0 + FS.STEP_SECONDS)
             break
     blocks = []
     for b, r in rec['pairs']:
@@ -130,6 +133,10 @@ def analyse(outcome):
                            'beatAt': beat[1] if beat else None, 'edge': abs(snapPos[r][1]) > box, 'after': after,
                            'rusher': r})
     out['blocks'] = blocks
+    from protection_report import closeIn
+    _qp = [(tt - t0 + FS.STEP_SECONDS, ff['qb']) for tt, ff in frames]
+    _rps = [[(tt - t0 + FS.STEP_SECONDS, ff[rr]) for tt, ff in frames if rr in ff] for rr in rec['rushers']]
+    out['reachInfo'] = closeIn(_qp, _rps, 0.0)
     paths = []
     for r in rec['rushers']:
         if abs(snapPos[r][1]) <= box:
@@ -190,8 +197,9 @@ else:
     if '--response' in sys.argv:
         report('sim', results)
         responseReport('sim', results)
-        from protection_report import beatenReport
+        from protection_report import beatenReport, closeInReport
         beatenReport('sim', results)
+        closeInReport('sim', results)
         sys.exit(0)
     alignReport('sim', results)
     report('sim', results)

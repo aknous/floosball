@@ -102,6 +102,9 @@ def analyse(key, frames):
             rp = [((ff - snap) / 10.0, pos[n][ff]) for ff in range(snap, end + 1) if ff in pos[n]]
             bps = [[((ff - snap) / 10.0, pos[bb][ff]) for ff in range(snap, end + 1) if ff in pos[bb]] for bb in blockers]
             out['response'] = respond(qp, rp, (f - snap) / 10.0, box, bps)
+            from protection_report import closeIn
+            rps = [[((ff - snap) / 10.0, pos[rr][ff]) for ff in range(snap, end + 1) if ff in pos[rr]] for rr in rushers]
+            out['close'] = closeIn(qp, rps, (f - snap) / 10.0)
             break
     # blocks
     blocks = []
@@ -129,6 +132,10 @@ def analyse(key, frames):
                                'edge': abs(pos[r][snap][1]) > box if snap in pos[r] else None, 'after': after,
                                'rusher': r})
     out['blocks'] = blocks
+    from protection_report import closeIn
+    _qp = [((ff - snap) / 10.0, pos[qbId][ff]) for ff in range(snap, end + 1) if ff in pos[qbId]]
+    _rps = [[((ff - snap) / 10.0, pos[rr][ff]) for ff in range(snap, end + 1) if ff in pos[rr]] for rr in rushers]
+    out['reachInfo'] = closeIn(_qp, _rps, 0.0) if _qp else None
     # the edge rush over time: where each edge rusher, his blocker and the quarterback are
     paths = []
     for r in rushers:
@@ -205,8 +212,9 @@ from protection_report import report, edgeReport, ringReport, alignReport, doubl
 if '--response' in sys.argv:
     report('NFL', results)
     responseReport('NFL', results)
-    from protection_report import beatenReport
+    from protection_report import beatenReport, closeInReport
     beatenReport('NFL', results)
+    closeInReport('NFL', results)
     sys.exit(0)
 alignReport('NFL', results)
 report('NFL', results)

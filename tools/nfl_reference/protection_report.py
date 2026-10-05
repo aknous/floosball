@@ -332,3 +332,68 @@ def beatenReport(name, results):
                 pct(sum(b['after']['pressured'] is not None for b in att), len(att)),
                 pct(sum(b['after']['pressured'] is not None for b in off), len(off)),
                 q([b['after']['toQb'] for b in on], (25, 50, 75))))
+
+
+CLOSE_STEPS = (0.1, 0.2, 0.3, 0.5, 0.7, 1.0, 1.5)
+REACH_YARDS = 1.0        # a rusher this close (centre to centre) has his hands on the passer or nearly
+
+
+def closeIn(qbPath, rusherPaths, t0):
+    """From first pressure at `t0`: the nearest rusher's distance to the passer at each of `CLOSE_STEPS` while the
+    dropback lasts, and the first moment any rusher gets within `REACH_YARDS` (from the snap). Paths: [(t, (depth,
+    width))]. Shared by both sides."""
+    import math
+
+    def at(path, t):
+        best = None
+        for tt, p in path:
+            if best is None or abs(tt - t) < abs(best[0] - t):
+                best = (tt, p)
+        return best if best is not None and abs(best[0] - t) <= 0.06 else None
+    tEnd = qbPath[-1][0]
+    near = {}
+    for dt in CLOSE_STEPS:
+        t = t0 + dt
+        if t > tEnd + 1e-9:
+            break
+        q = at(qbPath, t)
+        if q is None:
+            continue
+        ds = [math.hypot(p[1][0] - q[1][0], p[1][1] - q[1][1]) for p in (at(rp, t) for rp in rusherPaths) if p]
+        if ds:
+            near[dt] = min(ds)
+    reach = None
+    for tt, qp in qbPath:
+        for rp in rusherPaths:
+            p = at(rp, tt)
+            if p and math.hypot(p[1][0] - qp[0], p[1][1] - qp[1]) <= REACH_YARDS:
+                reach = tt
+                break
+        if reach is not None:
+            break
+    return {'near': near, 'reach': reach, 'end': tEnd}
+
+
+def closeInReport(name, results):
+    """How the last two yards go (`closeIn`)."""
+    rs = [r for r in results if r.get('close')]
+    print('== %s the last two yards (%d pressured dropbacks)' % (name, len(rs)))
+    for dt in CLOSE_STEPS:
+        v = [r['close']['near'][dt] for r in rs if dt in r['close']['near']]
+        if len(v) >= 20:
+            print('  pressure +%.1f s  still going %4d  nearest rusher p25 %.1f p50 %.1f p75 %.1f  within reach %s' % (
+                dt, len(v), *[sorted(v)[int(len(v) * p)] for p in (.25, .5, .75)], pct(sum(x <= REACH_YARDS for x in v), len(v))))
+    allR = [r for r in results if r.get('reachInfo') is not None]
+    reached = [r for r in allR if r['reachInfo']['reach'] is not None]
+    if allR:
+        print('  a rusher got within reach on %s of dropbacks' % pct(len(reached), len(allR)))
+    if reached:
+        ec = collections.Counter(r['end'] for r in reached)
+        print('    then: ' + '  '.join('%s %s' % (k, pct(ec[k], len(reached))) for k in ('throw', 'sack', 'scramble')))
+        for end in ('throw', 'sack', 'scramble'):
+            g = [r['reachInfo']['end'] - r['reachInfo']['reach'] for r in reached if r['end'] == end]
+            if g:
+                print('    %-8s seconds from first reach to the end %s' % (end, q(g, (25, 50, 75))))
+        sacks = [r for r in results if r['end'] == 'sack']
+        if sacks:
+            print('  sacks with a rusher within reach first: %s' % pct(sum(1 for r in sacks if r.get('reachInfo') and r['reachInfo']['reach'] is not None), len(sacks)))
