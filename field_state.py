@@ -9148,7 +9148,16 @@ COUNTER_TACKLE_PULLS = False      # the counter trey: the backside tackle pulls 
 # unescorted. On a real toss the play-side guard pulls and leads to the corner, and the tackle beside him pulls too
 # when there is a tight end or wing outside him to pin the end; whoever is left on the line blocks toward the play
 # side so the men the pullers left are somebody's (`sweepPullPlan`, scheme 'pin' in `_pairTheLine`).
-SWEEP_PIN_AND_PULL = True
+# ⚠️ OFF FOR OUTSIDE ZONE (owner, 2026-10-04: *"make the line flow with the play like outside zone"*; `SWEEP_OUTSIDE_ZONE`).
+SWEEP_PIN_AND_PULL = False
+# ⚠️ A SWEEP IS OUTSIDE ZONE: THE WHOLE LINE FLOWS WITH THE PLAY (`bdb2019_line_flow.py`). On NFL end runs every lineman moves
+# toward the play at ~2.5-3 yd/s, a yard off the line -- play-side tackle 1.5 / 4.0 / 5.4 yards across at 1.0 / 2.0 / 2.5 s,
+# the backside men MORE (6.4-6.7 by 2.5 s, cutting off the pursuit) -- so the back turns up into a crowd of blocks (three
+# or four within six yards, `bdb2019_turn.py`). Pin and pull sent two men and left the rest blocking down; plain zone
+# barely moved and its backside did not move at all. On a sweep each lineman flows with the ball while he has nobody
+# (keeping his place in the line relative to it, as the front does, `FillGap._flow`) and, once on a man, runs him the way
+# the play is going ("take him where he wants to go") instead of driving him back inside; the back cuts off it.
+SWEEP_OUTSIDE_ZONE = True
 # ⚠️ A PULLER BLOCKS A MAN, HE DOES NOT ESCORT THE BALL (owner, 2026-10-04, Film Room: *"the pullers dont really seem to
 # do anything"*). Once round the pin he became a lead blocker, whose man on a sweep is somebody already near the ball,
 # so with the ball deep and inside he escorted it: 128 of 190 never blocked (`puller_traffic.py`). His man is the
@@ -9194,6 +9203,7 @@ READ_SHUFFLES_WITH_FLOW = True    # ...and while he reads, he shuffles with the 
 FLOW_LEAD = 0.5                  # seconds of the ball's lateral run he leads it by (designed)
 FLOW_DOWNHILL = 1.0              # yards per look he gives up toward the line while he flows (designed)
 FLOW_HOLD_DEPTH = 1.0            # ...and never nearer the line than this while the ball is still across
+DL_FLOWS_WITH_THE_BALL = True    # the down linemen's gaps go with a ball going across too (`FillGap._flow`)
 HINGE_REACH = 2.5                # how far along the line a backside end can hinge on a man
 PULL_DEPTH = 1.5                 # a pulling lineman runs this far behind the line, clear of his own men's heels
 PULL_TURN_WIDTH = 1.0            # ...until he is this close to the hole, then turns up
@@ -9295,11 +9305,32 @@ class FillGap(Objective):
     him. Only the second level and the perimeter flow.
     """
     laneY: Optional[float] = None
+    flowOffset: Optional[float] = None   # his lane's place relative to the ball when it started across (`DL_FLOWS_WITH_THE_BALL`)
 
     def intent(self, a, field) -> str:
         if a.engagedWith:
             return 'engaged'
         return 'shed' if a.shedding > 0.0 else 'fill'
+
+    def _flow(self, a, field):
+        """⚠️ THE FRONT FLOWS WITH A BALL GOING ACROSS (owner, 2026-10-04: *"make the line flow with the play like outside
+        zone"*; `bdb2019_sweep_flow.py`). NFL down linemen move toward an end run's sideline at 2.4 yd/s at the handoff and
+        3.5 by two seconds; ours at 0.0-0.5, each holding the gap he lined up in while the ball went round him -- and with
+        nothing in front of it moving, the offensive line had nothing to flow with. Once he has found the ball (his read,
+        `frontHasReadTheBall`) and it is going across behind the line, his gap goes with it: he keeps his place in the
+        front relative to the ball, leading it as the linebackers do (`FLOW_LEAD`). An inside run is not going across."""
+        if not DL_FLOWS_WITH_THE_BALL or not frontHasReadTheBall(a, field):
+            return
+        c = field.ballCarrier
+        key = field.get('rb') if c == 'qb' and field.get('rb') is not None else (field.get(c) if c else None)
+        if key is None or getattr(key, 'side', OFFENSE) != OFFENSE or key.x >= field.los - 0.5:
+            return
+        vy = getattr(key, 'vys', 0.0)
+        if abs(vy) < FLOW_READ_SPEED or abs(getattr(key, 'vxs', 0.0)) >= abs(vy):
+            return
+        if self.flowOffset is None:
+            self.flowOffset = (self.laneY if self.laneY is not None else a.y) - key.y
+        self.laneY = key.y + vy * FLOW_LEAD + self.flowOffset
 
     def target(self, a, field, at):
         # ⚠️ A DEFENDER WHO IS BLOCKED HOLDS HIS GAP; ONE WHO IS FREE IS IN THE BACKFIELD.
@@ -9307,6 +9338,7 @@ class FillGap(Objective):
         # can ever lose yardage -- measured, stuffs sat at exactly 0.0% because the front
         # never crossed the line of scrimmage whatever happened to it, so the worst possible
         # carry was still a one-yard gain. Penetration IS the stuff.
+        self._flow(a, field)
         if a.engagedWith is not None and not BLOCK_AS_IMPEDIMENT:
             return (field.los + 1.5, a.y)
         if a.engagedWith is not None:
@@ -9556,6 +9588,21 @@ class RunBlock(Objective):
             return 'drive'
         return 'climb' if unclaimedThreat(field, a) is not None else 'fire'
 
+    flowOffset: Optional[float] = None   # his lane's place relative to the ball (`SWEEP_OUTSIDE_ZONE`)
+
+    def _flow(self, a, field):
+        """His lane goes with a ball going across behind the line, as the front's does (`FillGap._flow`)."""
+        c = field.ballCarrier
+        key = field.get('rb') if c in (None, 'qb') and field.get('rb') is not None else (field.get(c) if c else None)
+        if key is None or key.x >= field.los - 0.5:
+            return
+        vy = getattr(key, 'vys', 0.0)
+        if abs(vy) < FLOW_READ_SPEED or abs(getattr(key, 'vxs', 0.0)) >= abs(vy):
+            return
+        if self.flowOffset is None:
+            self.flowOffset = (self.laneY if self.laneY is not None else a.y) - key.y
+        self.laneY = key.y + vy * FLOW_LEAD + self.flowOffset
+
     def leverage(self, y: float) -> float:
         """Which way, and how far, he shades to get his body between his man and the hole.
 
@@ -9670,6 +9717,8 @@ class RunBlock(Objective):
             if work is not None:
                 spot, self.committed = work
                 return spot
+            if self.scheme == 'outside':
+                self._flow(a, field)
             return (field.los + 0.8, self.laneY)
         dx, dy = blockSpot(a, d, at)
         # ⚠️ HE GOES OUT AND MEETS HIM (owner, 2026-09-18: *"o-line should be going out to meet the
@@ -9696,6 +9745,13 @@ class RunBlock(Objective):
         # three and all three measured inert). It is landed because the thing it replaces is a
         # VISIBLY wrong objective, and keeping a wrong objective for a closer stuff rate is the
         # fitting this branch exists to stop. The defensive win condition is the next piece.
+        if self.scheme == 'outside':
+            # ⚠️ ...AND WHETHER HE IS TOUCHING HIM OR CLOSING ON HIM: an engaged pair sits at the edge of contact much of
+            # the time, and the approach below aimed him at his man's shoulder before the flow was ever read (`oz_dbg.py`:
+            # 2,118 of 3,492 engaged looks never flowed).
+            self._flow(a, field)
+            if self.flowOffset is not None:
+                return (dx, self.laneY)
         if ((a.x - d.x) ** 2 + (a.y - d.y) ** 2) ** 0.5 > reachBetween(a, d):
             return (dx, dy + self.leverage(dy))
         # ⚠️ THEN DRIVE HIM, ALONG THE LINE FROM THE HOLE THROUGH HIM -- one direction out of the
@@ -9715,7 +9771,16 @@ class RunBlock(Objective):
         # that side as the contact holds his body, and a defender going for the ball is then going
         # straight into him.
         c = field.get(field.ballCarrier) if field.ballCarrier else None
-        if RUN_BLOCK_BALLSIDE and c is not None and c.slot != a.slot:
+        if self.scheme == 'outside':
+            # ⚠️ HE RUNS WITH HIM, AT HIS PLACE IN THE FLOWING LINE (`SWEEP_OUTSIDE_ZONE`). Pressing into his man with a
+            # little drift, he aimed 0.4 yards across while his man aimed six, and a pair locked in contact goes sideways
+            # at the average of the two men's pushes -- measured 0.85 yd/s against 3.1 for a free lineman (`pair_drift.py`).
+            # He aims at his flowing lane, at his man's depth: both push the same way and the pair runs.
+            self._flow(a, field)
+            if self.flowOffset is not None:
+                return (dx, self.laneY)
+            ux, uy = 0.35, self.playSign()
+        elif RUN_BLOCK_BALLSIDE and c is not None and c.slot != a.slot:
             cx, cy = at(c.slot)
             bx, by = dx - cx, dy - cy
             if bx * bx + by * by > 1e-6:
@@ -13290,6 +13355,8 @@ def offenseJob(a, call, field):
                    and not draw and not counter)
         plan = sweepPullPlan(field, call.gap) if pinPull else None
         if a.slot in OFFENSE_LINE:
+            if SWEEP_OUTSIDE_ZONE and call.concept == 'sweep' and not draw and not counter and plan is None:
+                return RunBlock(gapY=GAPS.get(call.gap, 0.0), laneY=a.y, scheme='outside')
             if plan is not None:
                 if a.slot in plan[0]:
                     return LeadBlock(gapY=pullTurnY(field, call.gap), pull=True)

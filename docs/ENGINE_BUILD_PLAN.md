@@ -1079,6 +1079,20 @@ turned only once the edge was won. Three rules tried: turn when a beat more stre
 `SWEEP_PATH_CLEARS_THE_LINE` off brings his turn depth to the NFL's (1.1) but still one block near him. **Open:** the
 NFL back turns up into a crowd of blocks because the whole line flows with the play; pin and pull spreads ours thin.
 
+**Outside zone (owner: "make the line flow with the play like outside zone").** `bdb2019_line_flow.py`: NFL linemen on end
+runs all move toward the play, ~2.5-3 yd/s, a yard off the line -- 1.5-2.2 yards by 1.0 s, 4.0-5.2 by 2.0, 5.4-6.7 by 2.5,
+the backside men most. And `bdb2019_sweep_flow.py`: NFL down linemen flow at 2.4-3.5 yd/s; ours 0.0-0.5, holding their
+gaps. Built: `DL_FLOWS_WITH_THE_BALL` (`FillGap._flow`: once he has read the ball going across behind the line, his
+lane keeps its place relative to the ball, as the linebackers' does; DL 0.5 -> 2.6 yd/s by 2.0 s) and
+`SWEEP_OUTSIDE_ZONE` (pin and pull OFF for sweeps; every lineman flows with the ball at his place in the line, free or
+on a man -- `RunBlock._flow` -- the engaged man aiming at his flowing lane at his man's depth: a locked pair moves
+sideways at the average of the two pushes, and pressing into his man he had aimed 0.4 across to his man's 6,
+`pair_drift.py`, 0.85 -> 1.9 yd/s). Line by 2.5 s: 5.1 / 5.0 / 5.6 / 5.5 / 4.7 (NFL 5.4 / 5.7 / 6.5 / 6.7 / 6.4). 300
+sweeps: 4.42 ypc, stuffed 25.7%, 10+ 14.7%, 20+ 5.0%, oob 10.3%; all runs 4.56 / 21.8% / 2.7%; passing unchanged within
+noise. DL flow alone with pin and pull: 4.90 / 24.3% / 16.3% / 5.3% / 15.7%. **Open:** the line starts late -- under a
+yard by 1.0 s against 1.5-2.2 -- because it waits to see the ball go across; linemen know the call and take their zone
+step at the snap. The back still turns up 3.5 yards from his nearest lineman (NFL 1.0).
+
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
    shared test's principle: until his reaction time has passed a rusher's hands are where he already put them. Measured
