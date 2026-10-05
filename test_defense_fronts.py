@@ -59,7 +59,9 @@ class EachFrontLinesUp(unittest.TestCase):
 class TheDefensePicksFromTheSituation(unittest.TestCase):
     def testTheCall(self):
         pick = RC.defenseFront
-        self.assertEqual(pick({'down': 1, 'ytg': 10, 'toEndzone': 60}, 'pass'), 'base', '1st and 10 is not a passing down')
+        # 1st and 10 is not a passing down, so not the spread -- a pass guess only puts the ends wide (`WIDE_PASS_RUSH`)
+        self.assertEqual(pick({'down': 1, 'ytg': 10, 'toEndzone': 60}, 'pass'),
+                         'passRush' if FS.WIDE_PASS_RUSH else 'base', '1st and 10 is not a passing down')
         self.assertEqual(pick({'down': 3, 'ytg': 9, 'toEndzone': 60}, 'pass'), 'spread')
         self.assertEqual(pick({'down': 2, 'ytg': 3, 'toEndzone': 60}, 'run'), 'box')
         stacked = 'goalLine' if RC.STACKED_FRONTS else 'box'

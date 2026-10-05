@@ -208,7 +208,13 @@ DEFENSE_FRONTS = True     # the defense picks its front from the situation (`def
 # the ball from the middle), stuffs 21% -> 14%, runs of 20+ 8 -> 18, the safeties becoming the
 # leading tacklers. They wait for line play that can win at the point of attack; until then those
 # situations get eight in the box.
-STACKED_FRONTS = False
+# ⚠️ ON AGAIN (owner, 2026-10-05: *"turn them on"*). Re-measured on the same 300 carries now that line play can win at the
+# point of attack (blocks forming at contact, the front flowing, edge layers): goal line, inside the 3, eight in the box
+# against the goal-line front -- touchdowns 50.0% -> 39.1%, converted 54.5% -> 40.0%, stuffed 37.3% -> 50.9%; 3rd/4th and
+# 1-2 against the short-yardage front -- converted 52.6% -> 38.9%, stuffed 35.3% -> 51.6%, but ypc 2.31 -> 4.21 and
+# touchdowns 2.1% -> 7.4%: it stops the short gain and gives up more when the stack is beaten, with one man deep
+# (`stacked_check.py`).
+STACKED_FRONTS = True
 
 
 def defenseFront(sit, expects):
