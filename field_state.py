@@ -10142,6 +10142,58 @@ def _contactTime(wx, wy, ux, uy, vc, vd, r):
     return None
 
 
+def _groundModel(field, carrier):
+    """(men, his speed): every defender as he reads them for the open-field read -- position, closing speed, reach."""
+    top = carrier.speed if not hasattr(field, 'rating') else field.rating(carrier.slot, 'speed')
+    vc = max(1.0, _field.yardsPerSecond(top if top is not None else 80.0))
+    men = []
+    blockedSoon = aboutToBeBlocked(field, carrier)
+    for d in field.side(DEFENSE):
+        if d.engagedWith is not None:
+            men.append((d.x, d.y, 0.0, tacklerReach(d)))
+            continue
+        sp = field.rating(d.slot, 'speed') if hasattr(field, 'rating') else d.speed
+        if d.slot in blockedSoon:
+            # a block he trusts to land closes that man down: his speed goes, his body stays
+            trust = blockedSoon[d.slot]
+            men.append((d.x, d.y, _field.yardsPerSecond(sp) * (1.0 - trust), tacklerReach(d)))
+            continue
+        men.append((d.x, d.y, _field.yardsPerSecond(sp), tacklerReach(d)))
+    return men, vc
+
+
+def _groundAlong(men, vc, cx, cy, ux, uy, horizon, sideLo, sideHi):
+    """Yards downfield he makes going (ux, uy) from (cx, cy) before the first contact, the sideline, or his horizon."""
+    t = horizon
+    if uy > 1e-9:
+        t = min(t, max(0.0, (sideHi - 1.0 - cy)) / (vc * uy))
+    elif uy < -1e-9:
+        t = min(t, max(0.0, (cy - (sideLo + 1.0))) / (vc * -uy))
+    for tx, ty, vd, r in men:
+        tc = _contactTime(cx - tx, cy - ty, ux, uy, vc, vd, r)
+        if tc is not None and tc < t:
+            t = tc
+    return ux * vc * t
+
+
+def bestGround(field, carrier, at=None) -> float:
+    """The most ground he can make from `at` (default where he is) on any way forward -- the open-field read's score."""
+    import math as _m
+    sight = max(0.0, min(1.0, (float(getattr(carrier, 'vision', 80.0)) - 60.0) / 40.0))
+    horizon = STEER_LOOKAHEAD * (0.55 + 0.45 * sight)
+    lo, hi = sidelines(field)
+    men, vc = _groundModel(field, carrier)
+    cx, cy = at if at is not None else (carrier.x, carrier.y)
+    best = 0.0
+    for i in range(STEER_BINS):
+        th = 2.0 * _m.pi * i / STEER_BINS
+        ux, uy = _m.cos(th), _m.sin(th)
+        if ux < STEER_MIN_FORWARD:
+            continue
+        best = max(best, _groundAlong(men, vc, cx, cy, ux, uy, horizon, lo, hi))
+    return best
+
+
 def _steerForGround(field, carrier, horizon, sideLo, sideHi, prefer):
     """Past the line he runs the way that gains the most ground before anybody can meet him.
 
@@ -10161,33 +10213,10 @@ def _steerForGround(field, carrier, horizon, sideLo, sideHi, prefer):
     """
     import math as _m
     cx, cy = carrier.x, carrier.y
-    top = carrier.speed if not hasattr(field, 'rating') else field.rating(carrier.slot, 'speed')
-    vc = max(1.0, _field.yardsPerSecond(top if top is not None else 80.0))
-    men = []
-    blockedSoon = aboutToBeBlocked(field, carrier)
-    for d in field.side(DEFENSE):
-        if d.engagedWith is not None:
-            men.append((d.x, d.y, 0.0, tacklerReach(d)))
-            continue
-        sp = field.rating(d.slot, 'speed') if hasattr(field, 'rating') else d.speed
-        if d.slot in blockedSoon:
-            # a block he trusts to land closes that man down: his speed goes, his body stays
-            trust = blockedSoon[d.slot]
-            men.append((d.x, d.y, _field.yardsPerSecond(sp) * (1.0 - trust), tacklerReach(d)))
-            continue
-        men.append((d.x, d.y, _field.yardsPerSecond(sp), tacklerReach(d)))
+    men, vc = _groundModel(field, carrier)
 
     def ground(ux, uy):
-        t = horizon
-        if uy > 1e-9:
-            t = min(t, max(0.0, (sideHi - 1.0 - cy)) / (vc * uy))
-        elif uy < -1e-9:
-            t = min(t, max(0.0, (cy - (sideLo + 1.0))) / (vc * -uy))
-        for tx, ty, vd, r in men:
-            tc = _contactTime(cx - tx, cy - ty, ux, uy, vc, vd, r)
-            if tc is not None and tc < t:
-                t = tc
-        return ux * vc * t
+        return _groundAlong(men, vc, cx, cy, ux, uy, horizon, sideLo, sideHi)
 
     best, bestG = (1.0, 0.0), -1e9
     scored = []
@@ -10679,6 +10708,8 @@ SWEEP_FOLLOWS_THE_LEAD = True    # a patient back stays on his leading blocker's
 # pursuit for the sideline. Once he has turned the corner he reads the ground at once (`_steerForGround`), as a
 # quarterback out of the pocket does: the bend is whatever the defense in front of him leaves.
 SWEEP_TURN_READS_GROUND = True
+SWEEP_TURNS_ON_GROUND = False     # ...and he turns up when stretching further would not buy him more ground (`CarryTheBall`)
+SWEEP_TURNS_OFF_A_BLOCK = True    # ...he turns up off a block right in front of him (`CarryTheBall`)
 # ⚠️ FIRST TRIED BEFORE THE DEFENSE FLOWED, AND IT DID NOTHING (400 sweeps): crossing heading 23 -> 24, ypc 5.48 -> 5.97.
 # Free to read the field, he still found the ground straight up it -- nothing in front of him was racing to the corner,
 # so the bend bought nothing.
@@ -11055,8 +11086,39 @@ class CarryTheBall(Objective):
                 # made. Whether he waits for it is who he is: discipline holds him on the hip, flair takes the first
                 # crease (the lead blocker's own hunt-or-path split, from the other side of the ball).
                 return (lead.x - 1.0, lead.y - sgn * 1.0)
-            if edge > 0.0 or abs(a.y) >= SWEEP_AIM_WIDTH - 1.0:
-                self.turnedUp = True          # won the corner, or ran out of field
+            crease = False
+            real = getattr(field, 'field', field)
+            if SWEEP_TURNS_OFF_A_BLOCK and field.ballCarrier == a.slot and not getattr(real, 'tossInFlight', None):
+                # ⚠️ HE TURNS UP OFF HIS BLOCKS (owner, Film Room 2026-10-04: *"if the RB tries to follow the pulling blockers,
+                # they would probably end up with more yards than stretching out"*; `bdb2019_turn.py`). NFL backs turn up
+                # with a lineman right in front of or beside them -- across p50 +0.1 / -0.2, downfield +3.0 / +0.8 for the
+                # turns inside 12 yards wide, three or four blocks within six yards -- and a third of them with a free man
+                # still outside: they cut off a block, they do not wait to be outside everybody. Ours turned only once the
+                # edge was won, three to five yards from any lineman. So when a teammate's block sits right in front of
+                # him -- engaged, between him and the line, within a tackler's reach of his path -- he turns up and his
+                # open-field read takes the side of it that is open.
+                for m in field.side(OFFENSE):
+                    if m.slot == a.slot or getattr(m, 'engagedWith', None) is None:
+                        continue
+                    dx = m.x - a.x
+                    # (he has to have REACHED the block: within two reaches of it, not four yards behind a block at the line)
+                    if (0.0 < dx and m.x <= field.los + RUN_THROUGH_YARDS and abs(m.y - a.y) <= tacklerReach(m)
+                            and _field.distance(m.pos, a.pos) <= 2.0 * tacklerReach(m)):
+                        crease = True
+                        break
+            if (SWEEP_TURNS_ON_GROUND and field.ballCarrier == a.slot and not getattr(real, 'tossInFlight', None)
+                    and _m.hypot(a.vxs, a.vys) > 1.0):
+                # ⚠️ HE STRETCHES ONLY WHILE GOING WIDER BUYS HIM SOMETHING (owner, Film Room 2026-10-04: *"it looks like the
+                # runner should cut upfield sooner ... if the RB tries to follow the pulling blockers, they would probably
+                # end up with more yards than stretching out. I feel like in the NFL sweeps stretch to the sideline because
+                # theyre forced there by the defense"*). He ran to the corner until he was outside everybody, past creases
+                # his own blocks had opened. Now he makes the open-field read as he goes -- the ground he can gain upfield
+                # (`bestGround`) -- and turns up as soon as a beat more of stretching would not give him more of it.
+                react = float(getattr(a, 'reaction', REACTION_SECONDS))
+                later = (a.x + a.vxs * react, a.y + a.vys * react)
+                crease = bestGround(field, a) >= bestGround(field, a, at=later)
+            if edge > 0.0 or crease or abs(a.y) >= SWEEP_AIM_WIDTH - 1.0:
+                self.turnedUp = True          # won the corner, found his crease, or ran out of field
                 if SWEEP_TURN_KEEPS_LANE:
                     # the edge read WAS the read: his lane is where he turns to -- where his momentum takes him while
                     # he turns -- not the gap five yards inside him

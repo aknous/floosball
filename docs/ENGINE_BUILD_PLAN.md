@@ -1064,6 +1064,21 @@ had the pitch too early, and with the pitch timed it only held him at a lineman'
 tackle 67 of 87, never 53 of 187). All runs 5.26 ypc, stuffs 18.9%, 20+ 3.6%. `PATIENCE_ENDS_ON_A_FREE_MAN` (stop
 waiting when an unblocked man will be on him before he can make a move) built and OFF -- no help either way.
 
+**Where the back turns up (owner, Film Room: *"it looks like the runner should cut upfield sooner ... in the NFL sweeps
+stretch to the sideline because theyre forced there by the defense"*; *"lets consult the NFL play positioning data we
+have instead of guessing"*).** `bdb2019_turn.py`, the turn read the same way on both sides (first moment he runs more
+downfield than across). NFL: wide p25/p50/p75 4.2 / 11.4 / 16.7, 1.7 behind the line, 1.6 s after the handoff; the
+nearest lineman 1.0 inside him and 1.4 downfield, three blocked defenders within six yards; turns inside 7 wide (31%)
+come 0.1 s after the handoff with a lineman straight ahead, turns at 7-12 (23%) with one right on his hip and a free man
+still outside a third of the time. Sim: 9.8 / 11.9 / 15.5, 2.7 behind the line, nothing inside 7 wide; the nearest
+lineman 3.4 inside and 3.0 downfield, one block within six yards; at 7-12 a free man outside only 3% of the time -- he
+turned only once the edge was won. Three rules tried: turn when a beat more stretching would not buy more ground
+(`SWEEP_TURNS_ON_GROUND`, off: turned at 5.7 wide, stuffed 31.7%, oob 6.3%); turn off a block right in front of him
+(`SWEEP_TURNS_OFF_A_BLOCK`, on: with "in front" reaching to the line he turned 4.5 deep at 0.4 s, 57% inside 7 wide; with
+"reached it" -- within two reaches -- it rarely fires, because his path holds him three bodies behind his blocks);
+`SWEEP_PATH_CLEARS_THE_LINE` off brings his turn depth to the NFL's (1.1) but still one block near him. **Open:** the
+NFL back turns up into a crowd of blocks because the whole line flows with the play; pin and pull spreads ours thin.
+
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
    shared test's principle: until his reaction time has passed a rusher's hands are where he already put them. Measured
