@@ -1140,6 +1140,18 @@ edge rushers who beat their man went on to pressure 9% (NFL 28%), riders still w
 `CONTACT_FRICTION` -- so a rider holds like a square blocker whatever the hand fight says. **What it would need:** the
 contact law itself graded by position for a ridden pair (his drive and his hands from behind are not a block's), or a
 ride that is proximity without engagement. Owner's call.
+**(4) The contact law graded by position (owner: "try grading the block physics by position") -- built, reverted.** The
+rider's share of the contact (`resolveContact` shareA, the double team's `braceShare`) graded by `rideQuality`, so his
+legs along the contact and his hands across it both scale with where he is: sacks 3.1%, pressure 18%, beaten edge rushers
+on to pressure 10% -- no better. **And the data never supported the ride as the cure:** in the NFL a beaten blocker who
+stays on his man does not stop him getting home (went on to pressure, edge 28% with him on / 30% off; inside 27% / 22%;
+inside closing 1.2 / 1.2 yd/s). **What the data does point at** (`--response`, how each pressure came): NFL pressure is
+37% a rusher still in front of his blocker (the pocket coming back), 49% past his blocker, 13% unblocked; sim 24 / 73 /
+3. But each KIND converts to a sack about twice as often in the sim -- still in front 36% (NFL 13%), past 34% (20%),
+unblocked 15% (24%) -- so the gap is the last two yards, not how the rusher got there: an NFL rusher within two yards
+closes to 1.5 at the median over the next half second, the sim's to 0.9, and a sacked NFL passer goes down 1.5 s after
+first pressure (sim 0.6). Next measure: the rusher-passer distance after pressure step by step, and how often a rusher
+gets within reach without a sack.
 
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
