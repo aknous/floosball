@@ -95,7 +95,7 @@ def analyse(key, frames):
                                'edge': abs(y0) > box,
                                'blocked': n in blockedBy,
                                'from': 'front' if bearing < 60 else ('side' if bearing <= 120 else 'behind'),
-                               'bearing': bearing}
+                               'bearing': bearing, 'who': n}
             sys.path.insert(0, os.path.dirname(__file__))
             from protection_report import respond
             qp = [((ff - snap) / 10.0, pos[qbId][ff]) for ff in range(snap, end + 1) if ff in pos[qbId]]
@@ -126,7 +126,8 @@ def analyse(key, frames):
                     after = afterBeat(path(b), path(r), path(qbId), beat[1])
                 blocks.append({'contact': contact / 10.0, 'firstAt': (first - snap) / 10.0,
                                'beat': beat[0] if beat else None, 'beatAt': beat[1] if beat else None,
-                               'edge': abs(pos[r][snap][1]) > box if snap in pos[r] else None, 'after': after})
+                               'edge': abs(pos[r][snap][1]) > box if snap in pos[r] else None, 'after': after,
+                               'rusher': r})
     out['blocks'] = blocks
     # the edge rush over time: where each edge rusher, his blocker and the quarterback are
     paths = []

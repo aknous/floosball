@@ -209,6 +209,36 @@ def responseReport(name, results):
               'ended outside the tackles %s' % (
                   q([x[1]['gap0'] for x in g], (25, 50, 75)), q([x[1]['minGap'] for x in g], (25, 50, 75)),
                   q([x[1]['depth0'] for x in g], (25, 50, 75)), pct(sum(x[1]['outside'] for x in g), len(g))))
+    # how the pressure came: the pressuring man had already got past a man blocking him, he was still in front of the
+    # man on him (the pocket coming back onto the passer), or nobody had blocked him
+    kinds = collections.Counter()
+    byEnd = collections.defaultdict(collections.Counter)
+    for r in results:
+        p = r.get('pressure')
+        if not p or 'who' not in p:
+            continue
+        mine = [b for b in r.get('blocks', ()) if b.get('rusher') == p['who']]
+        if not mine:
+            k = 'unblocked'
+        elif any(b['beatAt'] is not None and b['beatAt'] <= p['t'] + 1e-9 for b in mine):
+            k = 'past his blocker'
+        else:
+            k = 'still in front of his blocker'
+        kinds[k] += 1
+        byEnd[r['end']][k] += 1
+    tot = sum(kinds.values())
+    if tot:
+        order = ('still in front of his blocker', 'past his blocker', 'unblocked')
+        print('  how the pressure came: ' + '  '.join('%s %s' % (k, pct(kinds[k], tot)) for k in order))
+        for end in ('throw', 'sack'):
+            c = byEnd[end]
+            n = sum(c.values())
+            if n:
+                print('    ended in a %-6s ' % end + '  '.join('%s %s' % (k, pct(c[k], n)) for k in order))
+        for k in order:
+            n = sum(byEnd[e][k] for e in byEnd)
+            if n:
+                print('    %-30s sacked %s' % (k, pct(byEnd['sack'][k], n)))
     hb = [x for x in rs if x[1].get('held0') is not None]
     if hb:
         print('  the pressuring rusher\'s nearest blocker: at pressure %s yd (within 1.5: %s); 0.3 s later %s (within 1.5: %s)' % (

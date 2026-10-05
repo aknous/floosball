@@ -98,7 +98,7 @@ def analyse(outcome):
             out['pressure'] = {'t': t - t0 + FS.STEP_SECONDS, 'edge': abs(snapPos[r][1]) > box,
                                'blocked': r in blocked,
                                'from': 'front' if bearing < 60 else ('side' if bearing <= 120 else 'behind'),
-                               'bearing': bearing}
+                               'bearing': bearing, 'who': r}
             from protection_report import respond
             qp = [(tt - t0 + FS.STEP_SECONDS, ff['qb']) for tt, ff in frames]
             rp = [(tt - t0 + FS.STEP_SECONDS, ff[r]) for tt, ff in frames if r in ff]
@@ -127,7 +127,8 @@ def analyse(outcome):
                 path = lambda who: [(tt - t0 + FS.STEP_SECONDS, ff[who]) for tt, ff in frames if who in ff]
                 after = afterBeat(path(b), path(r), path('qb'), beat[1])
             blocks.append({'contact': contact, 'firstAt': first - t0, 'beat': beat[0] if beat else None,
-                           'beatAt': beat[1] if beat else None, 'edge': abs(snapPos[r][1]) > box, 'after': after})
+                           'beatAt': beat[1] if beat else None, 'edge': abs(snapPos[r][1]) > box, 'after': after,
+                           'rusher': r})
     out['blocks'] = blocks
     paths = []
     for r in rec['rushers']:
