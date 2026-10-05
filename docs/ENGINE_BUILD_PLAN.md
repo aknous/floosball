@@ -1152,6 +1152,24 @@ unblocked 15% (24%) -- so the gap is the last two yards, not how the rusher got 
 closes to 1.5 at the median over the next half second, the sim's to 0.9, and a sacked NFL passer goes down 1.5 s after
 first pressure (sim 0.6). Next measure: the rusher-passer distance after pressure step by step, and how often a rusher
 gets within reach without a sack.
+**What the pass rush and protection ARE (owner, 2026-10-05: "lets also step back and re-assert what we're trying to
+model ... ideally the outcome ends up looking like real football because we've designed the behaviors and physics
+properly, and not just adding in factors to make the numbers match").** Three actors, each with a goal:
+the RUSHER wants to reach the passer, or his throwing lane, before the ball is out -- beat the man in front of him (a
+move, or power through him), take the path his blocker does not cover, and finish (bring the passer down, or hit his
+arm); he succeeds by a sack, a hit, a hurry that moves the passer off his spot or makes him throw early, or a batted
+ball. The BLOCKER wants the passer's platform to survive as long as the play needs it -- not to win every rep, but to
+stay between his man and the passer (inside-out), anchor against power, mirror speed, and when beaten, push the man past
+rather than into the passer; he succeeds when the passer throws from a clean spot. The PASSER wants to throw on time:
+he feels the pocket and keeps his platform -- steps up, slides, climbs -- and otherwise throws early, throws it away or
+escapes; he succeeds by getting the ball out, or at least not taking the sack. Football's numbers are what those three
+contests produce, so they are the CHECK, not the target: when a shape is off, the question is which actor's behaviour
+or which piece of physics is wrong, and the NFL tracking is how to find it.
+**The last two yards, measured** (`--response`, NFL / sim): a rusher within reach (1.0 yd) at any point on 10% / 16% of
+dropbacks; once there the passer is sacked 55% / 52% -- the SAME conversion -- but it takes 1.1 s from first reach to the
+sack in the NFL against 0.5 s. And getting there is where they differ: after first pressure (2 yd) the NFL rusher's
+distance holds near 1.3-1.9 yd (within reach 27-33% of still-live dropbacks), the sim's drops straight to body contact
+(0.9 yd at the median from +0.2 s; within reach 50-67%). The NFL's last yard is contested; the sim's is free.
 
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
