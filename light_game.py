@@ -50,9 +50,9 @@ PT, PR, PassType = FG.PlayType, FG.PlayResult, FG.PassType
 RC.VERBOSE = False
 
 _CONCEPT_ON_FIELD = {'sweep': 'sweep', 'power': 'inside', 'draw': 'draw',
-                     # the counter is not called on the field (owner, 2026-09-26) and the field
-                     # always hands to the back, so a counter or a sneak runs as a downhill run
-                     'counter': 'inside', 'sneak': 'inside'}
+                     # the counter is not called on the field (owner, 2026-09-26), so it runs as a downhill
+                     # run; a sneak is the quarterback's from the snap (`FS.QB_SNEAK`)
+                     'counter': 'inside', 'sneak': 'sneak' if FS.QB_SNEAK else 'inside'}
 
 
 def _hashY(rng):
@@ -190,7 +190,7 @@ class PhysicalResolver(_seam.PlayResolver):
                          formation=self.rng.choice(FS.RUN_FORMATIONS),
                          yardsToEndzone=sit['toEndzone'], hashY=sit['hashY'])
         play.playType = PT.Run
-        play.runner = play.offense.rosterDict.get('rb')
+        play.runner = play.offense.rosterDict.get('qb' if r.get('carrier') == 'qb' else 'rb')
         play.isFumble = play.isFumbleLost = False
         play.yardage = min(int(round(r['yards'])), g.yardsToEndzone)
         play.isInBounds = not r.get('outOfBounds')

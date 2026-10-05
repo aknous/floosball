@@ -1169,8 +1169,36 @@ on); the sweep stays the committed outside zone (4.42 ypc).
      sacks 11.80% / pressure 35.2% / INT 2.83% / completion 68.4% against the 4-3's 9.53 / 30.7 / 2.70 / 68.3. By who
      came: the old call (right outside backer) 9.9% sacks, the strong-side backer 13.6%, an inside backer ~16% -- and
      the sacks are mostly the down ends' (34 of 57), freed by protection sliding to the varied man. `test_three_four.py`.
-     **Still open:** the 3-4 gives up the inside run (a two-gap nose, `TWO_GAP_NOSE`, was worse); a goal-line STAND as
-     behavior. ⚠️ `test_pocket.py` has 5 failures that predate this (red on the clean commit).
+     **Still open:** the 3-4 gives up the inside run (a two-gap nose, `TWO_GAP_NOSE`, was worse).
+     **The goal-line stand, 2026-10-05 (owner: "build 1 and 2").** Measured first, the same way on both sides
+     (`tools/nfl_reference/bdb2019_goal_line.py`; NFL = 122 runs snapped inside the 3, 2017 weeks 1-6): the outcomes were
+     close (TDs 38% / NFL 42%) but the shape was not -- first contact 1.69 s after the handoff (NFL 0.80) at 1.7 yd/s
+     (NFL 4.0), 0.1 yards after it on runs that did not score (1.1), piles of 3+ 22% (52%). The back reached the back of
+     his own line and shuffled sideways behind it reading daylight that never opened. ⚠️ The line play is NOT the
+     difference in general: on all runs the sim's line men reach the line by 1.5 s as the NFL's do (14% / 23% more than
+     a yard in); the goal-line front was the outlier, every man blocked one on one (no free man, where the base front's
+     unblocked end penetrates 34% of the time). (1) **The back hits it** (`GOAL_LINE_HITS_IT`, `atTheGoalLine`): inside
+     the 3 he has no reading pace and after his read drives at the goal line through his hole. (2) **The stacked fronts'
+     down linemen charge their gaps** (`GOAL_LINE_GAP_CHARGE`, `Front.gapCharge`, `FieldState.seamAt`): aligned IN the
+     gap and splitting the two blockers either side at the snap -- the field goal's seam rush (`_resolveSeams`) on a run.
+     Measured (unpaired, 300 carries): TDs 40% (42), stuffed 47% (41), contact 1.25 s (0.80) at 2.3 yd/s (4.0), piles
+     3+ 36% (52). Paired, the same carries: goal line against the stack TD 37.3 -> 35.5% (the back's gain and the
+     charge's cancel), against eight in the box 50.0 -> 56.4%; short yardage against the stack converted 38.9 -> 35.8%,
+     stuffed 51.6 -> 58.4%. The line still rarely gets in (4% more than a yard by 1.5 s, NFL 17%): the seam moves the
+     line about 0.4 yd a second, the same balance the field goal rush has. **Still open: the pile** -- offensive players
+     pushing it from behind and more defenders joining it; short-yardage handoffs convert 36% against the NFL's ~65-70%.
+     **The quarterback sneak** (owner: "lets work on QB sneaks for short yardages"; `QB_SNEAK`, `qbCarriesTheRun`). The
+     field always handed to the back, so a called sneak ran as a back's inside run. Now the quarterback carries from the
+     snap, under centre (a sneak called from the gun lines up in the I), drives straight at the gap over his centre's hip
+     with no read, and the line blocks it as an inside run. ⚠️ A quarterback with the ball read as a pass all over the
+     field -- blockers set (`_isRunPlay`), the front keyed the back, the defense's read (`playTell`), he slid before the
+     hit (`slideNow`, `_clockMatters`, `steerCarrier`), idle blockers waited (`downfieldWork`) -- and every one of those
+     now asks `qbCarriesTheRun`. Light games play called sneaks on the field and credit the quarterback. NFL reference
+     `bdb2019_sneak.py`: only 10 true sneaks in the 2017 sample (90% made it, 2.2 yards, 1.7 after contact; published
+     rate ~85%). Sim, 300 sneaks with 1-2 to go: made it 58%, nothing 29%, 0.9 yards after contact, piles 3+ 46% --
+     above the sim's own short-yardage handoffs (36%), as it should be, and low for the same reason: nobody moves the
+     pile. Film Room kinds `goalline` and `sneak`. `test_goal_line_and_sneak.py`. ⚠️ `test_scramble.py`
+     (`testHeRollsOutRatherThanRetreats`) fails on the clean commit too. ⚠️ `test_pocket.py` has 5 failures that predate this (red on the clean commit).
 6. **Balance** (deferred): skill swings too far; run ypc 6.04 (4.26), pass sacks 9.7% (7.0), INT 2.9% (2.3).
 7. **A whole game in the Film Room (owner, 2026-10-04: "something i'd like to look at eventually").** Not started.
    `light_game.py` already plays whole games through the physical resolver; the viewer records single plays

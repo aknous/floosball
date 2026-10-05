@@ -10,7 +10,7 @@ end zone (the offense attacks +x), so a negative depth is in the offense's backf
   * first contact (the first defender within a yard of the carrier after the handoff): when, and how deep the carrier
     was -- behind the line, at it, or past it;
   * the pile: defenders within 1.5 yards of the carrier when the play ends.
-Usage: python tools/nfl_reference/bdb2019_goal_line.py nfl [games] | sim [carries] [seed] [scheme]"""
+Usage: python tools/nfl_reference/bdb2019_goal_line.py nfl [games] [goal|all] | sim [carries] [seed] [scheme] [goal|all]"""
 import csv, glob, math, os, random, statistics as st, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -35,6 +35,9 @@ def report(rows, label):
     for t in TIMES:
         line = [d for r in rows if t in r['line'] for d in r['line'][t]]
         lb = [d for r in rows if t in r['lb'] for d in r['lb'][t]]
+        ol = [d for r in rows if t in r.get('ol', {}) for d in r['ol'][t]]
+        if ol:
+            print('  +%.1f s  offensive line depth p25 %+.1f p50 %+.1f p75 %+.1f' % (t, q(ol, .25), q(ol, .5), q(ol, .75)))
         if line:
             print('  +%.1f s  line men depth p25 %+.1f p50 %+.1f p75 %+.1f, >1 yd in the backfield %3.0f%%   '
                   'second level p50 %+.1f (n %d)' % (
@@ -61,7 +64,7 @@ def report(rows, label):
         PILE, q([r['pile'] for r in rows], .5), 100.0 * sum(r['pile'] >= 3 for r in rows) / n))
 
 
-def nfl(nGames=999):
+def nfl(nGames=999, scope='goal'):
     import bdb2019_end_runs as E
     ps = E.plays()
     yl = {}
@@ -70,8 +73,8 @@ def nfl(nGames=999):
             num = int(r['yardlineNumber'])
         except ValueError:
             continue
-        if r['yardlineSide'] != r['possessionTeam'] and num <= 3:
-            yl[(r['gameId'], r['playId'])] = num
+        if scope != 'goal' or (r['yardlineSide'] != r['possessionTeam'] and num <= 3):
+            yl[(r['gameId'], r['playId'])] = num if r['yardlineSide'] != r['possessionTeam'] else 100 - num
     ps = {k: v for k, v in ps.items() if k in yl}
     rows = []
     for path in sorted(glob.glob(os.path.join(E.D, 'tracking_gameId_*.csv')))[:nGames]:
@@ -105,12 +108,15 @@ def nfl(nGames=999):
             dfn0 = {who: v for who, v in fr[snap].items() if who != 'ball' and v[2] != side}
             lineIds = [w for w, v in dfn0.items() if abs(depth(v[0])) <= 1.5 and abs(v[1] - ball[1]) <= 8.0]
             lbIds = [w for w, v in dfn0.items() if 1.5 < depth(v[0]) <= 6.0 and abs(v[1] - ball[1]) <= 8.0]
+            olIds = [w for w, v in fr[snap].items() if w != 'ball' and v[2] == side and -2.0 <= depth(v[0]) <= 0.0
+                     and abs(v[1] - ball[1]) <= 4.0]
             row = {'yards': ps[k]['yards'], 'td': ps[k]['yards'] >= yl[k] or 'touchdown' in ev,
                    'line0': [depth(dfn0[w][0]) for w in lineIds], 'lb0': [depth(dfn0[w][0]) for w in lbIds],
-                   'line': {}, 'lb': {}, 'contact': None, 'pile': 0}
+                   'line': {}, 'lb': {}, 'ol': {}, 'contact': None, 'pile': 0}
             for t in TIMES:
                 f = snap + int(round(t * 10))
                 if f in fr and f <= end:
+                    row['ol'][t] = [depth(fr[f][w][0]) for w in olIds if w in fr[f]]
                     row['line'][t] = [depth(fr[f][w][0]) for w in lineIds if w in fr[f]]
                     row['lb'][t] = [depth(fr[f][w][0]) for w in lbIds if w in fr[f]]
             for f in ids:
@@ -132,10 +138,10 @@ def nfl(nGames=999):
                 row['pile'] = sum(1 for w, v in fr[end].items() if w != 'ball' and v[2] != side
                                   and math.hypot(v[0] - c[0], v[1] - c[1]) <= PILE)
             rows.append(row)
-    report(rows, 'NFL runs snapped inside the 3')
+    report(rows, 'NFL runs snapped inside the 3' if scope == 'goal' else 'NFL runs, all')
 
 
-def sim(n=300, seed=11, scheme='43'):
+def sim(n=300, seed=11, scheme='43', scope='goal'):
     sys.path.insert(0, os.getcwd())
     import logging; logging.disable(logging.CRITICAL)
     import field_state as FS
@@ -148,12 +154,13 @@ def sim(n=300, seed=11, scheme='43'):
         tries += 1
         off, dfn = RN.carry(rng)
         sit = off.get('situation')
-        if not sit or sit['toEndzone'] > 3.0:
+        if scope == 'goal' and (not sit or sit['toEndzone'] > 3.0):
             continue
         gap, concept = (off['call'][0], off['call'][1]) if off.get('call') else ('B-right', 'inside')
         d = dict(dfn)
-        d['front'] = RR.schemeFront('goalLine', scheme)
-        row = {'line': {}, 'lb': {}, 'contact': None, 'pile': 0}
+        if scope == 'goal':
+            d['front'] = RR.schemeFront('goalLine', scheme)
+        row = {'line': {}, 'lb': {}, 'ol': {}, 'contact': None, 'pile': 0}
         st_ = {}
 
         def obs(field, phase, _r=row, _s=st_):
@@ -168,6 +175,7 @@ def sim(n=300, seed=11, scheme='43'):
                 if t not in _r['line'] and field.clock >= t - 1e-9:
                     _r['line'][t] = [field.get(s).x - field.los for s in _s['line']]
                     _r['lb'][t] = [field.get(s).x - field.los for s in _s['lb']]
+                    _r['ol'][t] = [field.get(s).x - field.los for s in FS.OFFENSE_LINE if field.get(s) is not None]
             c = field.get(field.ballCarrier) if field.ballCarrier and field.ballCarrier != 'qb' else None
             if c is not None and c.side == FS.OFFENSE:
                 if 'hand' not in _s:
@@ -180,17 +188,18 @@ def sim(n=300, seed=11, scheme='43'):
                 _r['pile'] = sum(1 for a in field.side(FS.DEFENSE) if math.hypot(a.x - c.x, a.y - c.y) <= PILE)
 
         r = I.resolveRun(off, d, gap=gap, concept=concept, rng=rng, formation=rng.choice(FS.RUN_FORMATIONS),
-                         yardsToEndzone=sit['toEndzone'], observer=obs)
+                         yardsToEndzone=sit['toEndzone'] if sit else None, observer=obs)
         row['yards'] = float(r['yards'])
         row['td'] = bool(r.get('touchdown'))
         row.setdefault('line0', []); row.setdefault('lb0', [])
         rows.append(row)
-    report(rows, 'sim goal-line carries (%s)' % scheme)
+    report(rows, ('sim goal-line carries (%s)' if scope == 'goal' else 'sim runs, all (%s)') % scheme)
 
 
 if __name__ == '__main__':
     a = sys.argv[1:]
     if a[:1] == ['sim']:
-        sim(int(a[1]) if len(a) > 1 else 300, int(a[2]) if len(a) > 2 else 11, a[3] if len(a) > 3 else '43')
+        sim(int(a[1]) if len(a) > 1 else 300, int(a[2]) if len(a) > 2 else 11, a[3] if len(a) > 3 else '43',
+            a[4] if len(a) > 4 else 'goal')
     else:
-        nfl(int(a[1]) if len(a) > 1 else 999)
+        nfl(int(a[1]) if len(a) > 1 else 999, a[2] if len(a) > 2 else 'goal')

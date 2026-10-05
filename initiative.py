@@ -645,19 +645,26 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     # is the same one a dropback gets -- man on the eligibles, four rushing. Without it the old
     # told-the-play run defense stands, for the fixtures written against it.
     _exp = defense.get('expects')
-    field.assignRunObjectives(gap=gap, carrier='rb', concept=concept, formation=formation,
+    # ⚠️ A SNEAK IS THE QUARTERBACK'S, FROM UNDER CENTRE (`field_state.QB_SNEAK`): from the gun it would be a different
+    # play (a quarterback run with a read), so a sneak called from a gun or pistol set lines up in the I.
+    sneak = _fs.QB_SNEAK and concept == 'sneak'
+    carrier = 'qb' if sneak else 'rb'
+    if sneak and _fs.formationNamed(formation) is not None and _fs.formationNamed(formation).spots.get('qb', (-1.5, 0))[0] < -2.0:
+        formation = 'i'
+    field.assignRunObjectives(gap=gap, carrier=carrier, concept=concept, formation=formation,
                               expects=_exp, front=defense.get('front'),
                               coverage=(dict(_BASE_RUN_COVERAGE) if _exp else None),
                               rush=(tuple(_fs.DEFENSE_LINE[:4]) if _exp else None))
 
-    rb = field.get('rb')
+    rb = field.get(carrier)
     if rb is None:
         return {'outcome': 'run', 'yards': 0.0, 'gap': gap, 'tackledBy': None}
 
-    out = carryUntilDown(field, 'rb', rng, maxSeconds=maxSeconds,
+    out = carryUntilDown(field, carrier, rng, maxSeconds=maxSeconds,
                          recorder=recorder, observer=observer, gap=gap)
     out['outcome'] = 'run'
     out['concept'] = concept
+    out['carrier'] = carrier
     out['formation'] = _fs.formationNamed(formation).name if formation else 'i'
     return out
 

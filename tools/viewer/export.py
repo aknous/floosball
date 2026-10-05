@@ -67,16 +67,27 @@ def runBand(y):
 
 
 # ── the plays ─────────────────────────────────────────────────────────────────
-def runPlay(seed, sweep=False):
+def runPlay(seed, sweep=False, goalLine=False, sneak=False):
     """A carry between two real-roster teams. `sweep` forces the outside run to the D gap (`--also sweep:3`), as
-    `tools/nfl_reference/sim_sweep.py` measures it."""
+    `tools/nfl_reference/sim_sweep.py` measures it; `goalLine` draws carries until one is snapped inside the 3
+    (`--also goalline:3`); `sneak` draws one with 1-2 to go and gives it to the quarterback (`--also sneak:3`)."""
     rng = random.Random(seed)
-    off, dfn = RR.carry(rng)
+    while True:
+        off, dfn = RR.carry(rng)
+        sit = off.get('situation') or {}
+        if goalLine and sit.get('toEndzone', 99.0) > FS.GOAL_LINE_YARDS:
+            continue
+        if sneak and sit.get('ytg', 99.0) > 2:
+            continue
+        break
     gap, concept = ((off['call'][0], off['call'][1]) if off.get('call')
                     else (FS.GAP_ORDER[seed % len(FS.GAP_ORDER)], 'inside'))
     if sweep:
         gap, concept = 'D-' + ('left' if rng.random() < 0.5 else 'right'), 'sweep'
         off['call'] = (gap, concept, 'sweep')
+    if sneak:
+        gap, concept = 'B-' + ('left' if rng.random() < 0.5 else 'right'), 'sneak'
+        off['call'] = (gap, concept, 'sneak')
     formation = rng.choice(FS.RUN_FORMATIONS)
     return (I.resolveRun(off, dfn, gap=gap, concept=concept, rng=rng, formation=formation),
             {'gap': gap, 'formation': formation, 'concept': (off['call'][2] if off.get('call') else concept),
@@ -525,6 +536,10 @@ def _play(kind, seed):
         return runPlay(seed)
     if kind == 'sweep':
         return runPlay(seed, sweep=True)
+    if kind == 'goalline':
+        return runPlay(seed, goalLine=True)
+    if kind == 'sneak':
+        return runPlay(seed, sneak=True)
     if kind == 'punt':
         return puntPlay(seed)
     if kind == 'fg':
@@ -653,7 +668,7 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
     for kind, seed in also:
         if (kind, seed) not in have:
             r, _x = _play(kind, seed)
-            picked.append((kind, ('fumble' if r.get('fumble') else runBand(r['yards'])) if kind.replace('-34', '') in ('run', 'sweep')
+            picked.append((kind, ('fumble' if r.get('fumble') else runBand(r['yards'])) if kind.replace('-34', '') in ('run', 'sweep', 'goalline', 'sneak')
                            else puntBand(r) if (kind == 'punt' or kind.startswith('fake@'))
                            else fgBand(r) if kind in ('fg', 'xp') or kind.startswith('fgfake@') else koBand(r) if kind in KO_KINDS
                            else passBand(r), seed))
@@ -666,7 +681,7 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
                     if k in result}
             assert same == result, (kind, seed, 'replay diverged')
         base_ = kind.replace('-34', '')
-        plays.append(tape.payload({'kind': base_ if base_ in ('run', 'punt', 'fg', 'ko') else 'run' if base_ == 'sweep' else 'fg' if kind == 'xp' or kind.startswith('fgfake@')
+        plays.append(tape.payload({'kind': base_ if base_ in ('run', 'punt', 'fg', 'ko') else 'run' if base_ in ('sweep', 'goalline', 'sneak') else 'fg' if kind == 'xp' or kind.startswith('fgfake@')
                                    else 'ko' if kind in KO_KINDS
                                    else 'punt' if kind.startswith('fake@')
                                    else 'pass', 'band': band,

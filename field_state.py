@@ -6447,7 +6447,7 @@ def _teammatesMen(field, a) -> set:
 def downfieldWork(a, field, mine=None, escort=True):
     """(where to go, whose man) for a run blocker with no work at the line, or None before the ball is handed off."""
     c = field.get(field.ballCarrier) if field.ballCarrier else None
-    if c is None or c.slot == a.slot or c.slot == 'qb':
+    if c is None or c.slot == a.slot or (c.slot == 'qb' and not qbCarriesTheRun(field)):
         return None
     hx, hy = carrierHeading(field, c, getattr(a, 'playCall', None))
     taken = _teammatesMen(field, a)
@@ -8239,7 +8239,7 @@ SIDELINE_THREAT_YARDS = 3.5      # ...when a defender with the inside of him is 
 def _clockMatters(field, a=None) -> bool:
     """Does this carrier want the play over rather than the extra yard: the clock (the game's
     judgment) or a quarterback protecting himself (`slideNow`)."""
-    if a is not None and QB_PROTECTS_HIMSELF and getattr(a, 'slot', None) == 'qb':
+    if a is not None and QB_PROTECTS_HIMSELF and getattr(a, 'slot', None) == 'qb' and not qbCarriesTheRun(field):
         return True
     return CLOCK_OUT_ENABLED and bool(getattr(getattr(field, 'field', field), 'clockOut', False))
 
@@ -8255,8 +8255,8 @@ def slideNow(field, a) -> bool:
     he is running would do so within his reaction time -- later than that he still has a choice,
     sooner he no longer does. Behind the line he is still trying to get back to it.
     """
-    if not QB_PROTECTS_HIMSELF or getattr(a, 'slot', None) != 'qb' or a.x <= field.los:
-        return False
+    if not QB_PROTECTS_HIMSELF or getattr(a, 'slot', None) != 'qb' or a.x <= field.los or qbCarriesTheRun(field):
+        return False                          # (a sneak is a run: he fights for the yard)
     if sticksFirst(field, a) is not None:
         return False                          # the marker is closer than the hit: get there first
     # ⚠️ WHEN EVERY WAY FORWARD IS SHUT, NOT WHEN ONE IS (measured: triggered on the line he was
@@ -9320,6 +9320,24 @@ class FillGap(Objective):
     """
     laneY: Optional[float] = None
     flowOffset: Optional[float] = None   # his lane's place relative to the ball when it started across (`DL_FLOWS_WITH_THE_BALL`)
+    seam: Optional[Tuple[str, str]] = None   # a gap charger's two blockers, the gap between them (`GOAL_LINE_GAP_CHARGE`)
+
+    def _seamPoint(self, field):
+        pts = [field.get(s) for s in (self.seam or ())]
+        if not pts or any(p is None for p in pts):
+            return None
+        return (sum(p.x for p in pts) / len(pts), sum(p.y for p in pts) / len(pts))
+
+    def seamContact(self, a, field, at=None):
+        """The two blockers he is splitting while he is still in their seam (`FieldState._resolveSeams`), or None: no
+        seam, through it, or down."""
+        if self.seam is None:
+            return None
+        real = getattr(field, 'field', field)
+        pt = self._seamPoint(real)
+        if pt is None or a.x <= pt[0] - GAP_CHARGE_THROUGH:
+            return None
+        return self.seam
 
     def intent(self, a, field) -> str:
         if a.engagedWith:
@@ -9336,7 +9354,8 @@ class FillGap(Objective):
         if not DL_FLOWS_WITH_THE_BALL or not frontHasReadTheBall(a, field):
             return
         c = field.ballCarrier
-        key = field.get('rb') if c == 'qb' and field.get('rb') is not None else (field.get(c) if c else None)
+        key = (field.get('rb') if c == 'qb' and field.get('rb') is not None and not qbCarriesTheRun(field)
+               else (field.get(c) if c else None))
         if key is None or getattr(key, 'side', OFFENSE) != OFFENSE or key.x >= field.los - 0.5:
             return
         vy = getattr(key, 'vys', 0.0)
@@ -9352,6 +9371,11 @@ class FillGap(Objective):
         # can ever lose yardage -- measured, stuffs sat at exactly 0.0% because the front
         # never crossed the line of scrimmage whatever happened to it, so the worst possible
         # carry was still a one-yard gain. Penetration IS the stuff.
+        if self.seam is not None and self.seamContact(a, field) is not None:
+            # ⚠️ A GAP CHARGER SPLITS HIS SEAM BEFORE HE LOOKS FOR THE BALL (`GOAL_LINE_GAP_CHARGE`): through the gap between
+            # his two men, a yard past them, pressing on both (`FieldState._resolveSeams`).
+            sx, sy = self._seamPoint(getattr(field, 'field', field))
+            return (sx - GAP_CHARGE_AIM, sy)
         self._flow(a, field)
         if a.engagedWith is not None and not BLOCK_AS_IMPEDIMENT:
             return (field.los + 1.5, a.y)
@@ -9447,7 +9471,7 @@ class FitGap(FillGap):
         self.fitted = True
         # the backfield's flow as he sees it: the ball if the back has it, else the back himself
         c = getattr(field, 'ballCarrier', None)
-        who = c if c and c != 'qb' else 'rb'
+        who = c if c and (c != 'qb' or qbCarriesTheRun(field)) else 'rb'
         back = field.get(who)
         if back is None:
             return
@@ -9519,7 +9543,8 @@ class FitGap(FillGap):
         if carrier is None:
             return (field.los + 0.5, self.laneY)
         # before the handoff the flow is the BACK's, as `_fit` reads it: the quarterback is not going anywhere yet
-        key = field.get('rb') if c == 'qb' and field.get('rb') is not None else carrier
+        key = (field.get('rb') if c == 'qb' and field.get('rb') is not None and not qbCarriesTheRun(field)
+               else carrier)
         if (FLOW_FIT_TRACKS_BALL and self.laneY is not None and key.side == OFFENSE
                 and key.x < field.los - 0.5):
             if self.offset is None:
@@ -10067,7 +10092,7 @@ def steerCarrier(field, carrier, calledGapY=None, prefer=None):
     # pocket and is outside the tackles. So he makes the open-field read from the tuck, the ground
     # he gains before anybody can meet him, with the sideline ending the path: straight up when the
     # lane is open, an angle to the boundary when the defense is in front of him.
-    inSpace = QB_TUCK_READS_GROUND and getattr(carrier, 'slot', '') == 'qb'
+    inSpace = QB_TUCK_READS_GROUND and getattr(carrier, 'slot', '') == 'qb' and not qbCarriesTheRun(field)
     if SWEEP_TURN_READS_GROUND:
         job = getattr(carrier, 'objective', None)
         inSpace = inSpace or (getattr(job, 'concept', None) == 'sweep' and getattr(job, 'turnedUp', False))
@@ -10308,7 +10333,7 @@ def _steerForGround(field, carrier, horizon, sideLo, sideHi, prefer):
         scored.append((ux, uy, g))
         if g > bestG:
             best, bestG = (ux, uy), g
-    if QB_PROTECTS_HIMSELF and getattr(carrier, 'slot', '') == 'qb' and bestG > 0.0:
+    if QB_PROTECTS_HIMSELF and getattr(carrier, 'slot', '') == 'qb' and bestG > 0.0 and not qbCarriesTheRun(field):
         # a quarterback leans for the nearer sideline among the ways nearly as good (`QB_DRIFT_SHARE`)
         out = 1.0 if (sideHi - cy) <= (cy - sideLo) else -1.0
         near = [(ux, uy, g) for ux, uy, g in scored if g >= QB_DRIFT_SHARE * bestG]
@@ -10816,6 +10841,46 @@ SWEEP_LEAD_PACE = 0.4            # ...at this share of the runner's top speed or
 # him (`_sweepLead` takes over once he is). Only a patient back does it -- discipline over flair, the same split
 # `_sweepLead` reads -- and once he has chosen (committed, or turned up) he opens up.
 CARRIER_READING_PACE = True
+# ⚠️ AT THE GOAL LINE HE HITS IT (owner, 2026-10-05: *"build 1 and 2"*; `bdb2019_goal_line.py`). NFL backs on runs snapped
+# inside the 3 meet the first tackler 0.8 s after the handoff going 4.0 yd/s (3.1 of it downhill) and carry the pile 1.1
+# yards on the runs that do not score. Ours reached the back of his own line, then read daylight that was never going to
+# open and shuffled sideways behind it -- 1.8 yd/s by 1.5 s, first contact at 1.7 s, 0.1 yards after it. Inside the 3 there
+# is no second level to set up and no crease worth waiting for: he takes his hole at speed, no patience, no cutting along
+# the line, and drives at the goal line through whatever is in it. He still makes his read -- which hole -- and a lead
+# blocker in front of him is still followed.
+GOAL_LINE_HITS_IT = True
+# ⚠️ THE STACKED FRONTS' DOWN LINEMEN CHARGE THEIR GAPS (owner, 2026-10-05: *"build 1 and 2"*; `bdb2019_goal_line.py`).
+# On a normal down a lineman aligns shaded on a blocker's shoulder and plays him; the goal line's technique is the other
+# one -- one man in every gap, aligned IN it, splitting the two blockers either side at the snap. It is the field goal's
+# interior rush (`fieldgoal._seamOf`, `punt.SEAM_AIM`) on a run: he drives into the seam until he is through their depth,
+# and presses on both men as he does (`FieldState._resolveSeams`), so a blocker with a charger either side of him has to
+# split his legs between them. Measured before: every goal-line lineman was blocked one on one, none more than a yard
+# into the backfield at 1.5 s against the NFL's 17%, on fronts that never slant.
+GOAL_LINE_GAP_CHARGE = True
+# ⚠️ THE QUARTERBACK SNEAK (owner, 2026-10-05: *"lets work on QB sneaks for short yardages"*). The game calls it
+# (`floosball_game._isSneakSituation`) and the field could not play it: it always handed to the back, so a called sneak ran
+# as a back's inside run. Now the quarterback is the carrier from the snap, under centre: he drives straight at the gap
+# over his centre's hip with no read and no patience, the line blocks it as an inside run, and once he is through the
+# line he is a runner like anybody. ⚠️ A QUARTERBACK WITH THE BALL READS AS A PASS ALL OVER THIS FILE -- blockers set,
+# the front keys the back, he slides before the hit -- so a quarterback run is its own fact on the field
+# (`qbCarriesTheRun`), and every one of those places asks it.
+QB_SNEAK = True
+
+
+def qbCarriesTheRun(field) -> bool:
+    """Is this a run the quarterback carries -- a sneak (`QB_SNEAK`) -- rather than a quarterback holding a pass?"""
+    real = getattr(field, 'field', field)
+    return bool(getattr(real, 'qbRun', False))
+GAP_CHARGE_AIM = 1.0             # he aims this far through his seam (the field goal rush's `SEAM_AIM`)
+GAP_CHARGE_THROUGH = 0.5         # ...until he is this far past his two men, then plays the ball (`SEAM_THROUGH`)
+GOAL_LINE_YARDS = 3.0            # inside the 3: the goal-line front's own definition (`realroster_check.defenseFront`)
+
+
+def atTheGoalLine(field) -> bool:
+    """Was the ball snapped inside the 3 (`GOAL_LINE_YARDS`)?"""
+    real = getattr(field, 'field', field)
+    los = getattr(real, 'los', None)
+    return los is not None and not getattr(real, 'flipped', False) and GOAL_LINE - los <= GOAL_LINE_YARDS + 1e-9
 # ⚠️ A BLOCK IS ONE SOLID THING (owner, 2026-09-30, Film Room 1410: *"the runner runs between a blocker and the
 # defender being blocked"*). Each man was a body and the space between them was air, so with the pair 1.7 yards apart
 # centre to centre a runner fit through the gap their arms were filling -- 17% of 400 carries went between a blocker and
@@ -11223,6 +11288,9 @@ class CarryTheBall(Objective):
                         aimX = min(aimX, a.x, min(m.x for m in inWay) - 3.0 * BODY_RADIUS)
                         return (aimX, sgn * (max(m.y * sgn for m in inWay) + 3.0 * BODY_RADIUS))
                 return (aimX, sgn * SWEEP_AIM_WIDTH)
+        if self.concept == 'sneak' and a.x < field.los + RUN_THROUGH_YARDS:
+            # ⚠️ A SNEAK IS NOT READ (`QB_SNEAK`): he drives at the gap over his centre's hip, through whatever is in it
+            return (a.x + RUN_AIM_DEPTH, self._laneAt(a))
         if not self.committed and field.clock >= self.meshSeconds + GAP_READ_SECONDS:
             # ⚠️ HIS OWN PATIENCE WITH THE CALL. Following the play is discipline; knowing
             # when it is dead is instinct, and instinct is already in the counting because the
@@ -11259,6 +11327,9 @@ class CarryTheBall(Objective):
         # play off his hands there. With one model from the snap to the whistle he keeps
         # running at daylight ahead of HIMSELF, and the hole he is reading is simply the
         # next one.
+        if GOAL_LINE_HITS_IT and self.concept != 'sweep' and atTheGoalLine(field) and a.x < GOAL_LINE:
+            # at the goal line he drives at it through his hole, whatever is in it (`GOAL_LINE_HITS_IT`)
+            return (a.x + RUN_AIM_DEPTH, self._laneAt(a))
         out = stepOutOfBounds(field, a)
         if out is not None:
             return out
@@ -11296,6 +11367,10 @@ class CarryTheBall(Objective):
         """While a patient back is still reading, the speed of the play: reach the line as the read comes due, or let the
         man leading the sweep get in front. None when he goes at his own pace (`CARRIER_READING_PACE`)."""
         if not CARRIER_READING_PACE or field.ballCarrier != a.slot or getattr(field, 'tossInFlight', None):
+            return None
+        if GOAL_LINE_HITS_IT and self.concept != 'sweep' and atTheGoalLine(field):
+            return None                           # no patience at the goal line
+        if self.concept == 'sneak':
             return None
         if PATIENCE_ENDS_ON_A_FREE_MAN and self._comingFree(a, field):
             return None                           # somebody is coming free: he goes now
@@ -11399,7 +11474,7 @@ class CarryTheBall(Objective):
 def _isRunPlay(field) -> bool:
     """Is somebody carrying the ball — i.e. is this a drive-block rather than a pass set."""
     who = getattr(field, 'ballCarrier', None)
-    return bool(who) and who != 'qb'
+    return bool(who) and (who != 'qb' or qbCarriesTheRun(field))
 
 
 def nearestGap(a) -> str:
@@ -12472,11 +12547,14 @@ class Front:
     # and toward the tight end (`variableRush`). Empty: the rush is the caller's (`initiative.RUSH_ORDER`).
     rushCore: Tuple[str, ...] = ()
     rushFrom: Tuple[Tuple[str, float], ...] = ()
+    # the men who align IN their gap and split its seam at the snap (`GOAL_LINE_GAP_CHARGE`)
+    gapCharge: Tuple[str, ...] = ()
 
     def formation(self) -> Formation:
         spots = dict(self.spots)
         for slot, gap in self.line.items():
-            spots[slot] = (frontDepthAt(frontTechniqueY(gap)), frontTechniqueY(gap))
+            y = frontGapY(gap) if (GOAL_LINE_GAP_CHARGE and slot in self.gapCharge) else frontTechniqueY(gap)
+            spots[slot] = (frontDepthAt(y), y)
         return Formation(self.name, spots)
 
 
@@ -12500,7 +12578,8 @@ FRONTS = {
                        'cb1': DEFENSE_ALIGNMENT['cb1'], 'cb2': DEFENSE_ALIGNMENT['cb2']},
                       deep=(), second=('dl5', 's', 's2'),
                       fits={'s': 'D-left', 's2': 'D-right'},
-                      technique={'cb1': 'press', 'cb2': 'press'}, slants=False),
+                      technique={'cb1': 'press', 'cb2': 'press'}, slants=False,
+                      gapCharge=('dl1', 'dl2', 'dl3', 'dl4')),
     # ⚠️ SHORT YARDAGE: the goal-line front away from the goal line, so one safety stays deep in the
     # middle -- the ball can still go over the top of eight men here, and cannot at the one.
     'shortYardage': Front('shortYardage',
@@ -12510,7 +12589,8 @@ FRONTS = {
                            'cb1': DEFENSE_ALIGNMENT['cb1'], 'cb2': DEFENSE_ALIGNMENT['cb2']},
                           deep=('s',), second=('dl5', 's2'),
                           fits={'s2': 'D-right'},
-                          technique={'cb1': 'press', 'cb2': 'press'}, slants=False),
+                          technique={'cb1': 'press', 'cb2': 'press'}, slants=False,
+                          gapCharge=('dl1', 'dl2', 'dl3', 'dl4')),
     # ⚠️ SPREAD: a passing down. The outside backers widen and deepen toward the flats, the middle
     # backer sits deeper and the safeties deeper still. Five in the box -- the run is there to take,
     # which is the price of having everyone in position to cover.
@@ -12642,7 +12722,7 @@ def defenseCallFor(front: Optional[str], **kw) -> 'DefenseCall':
     if not f.slants:
         kw['shift'] = 0
     return DefenseCall(front=f.name, formation=f.formation(), deep=f.deep, second=f.second,
-                       lineGaps=dict(f.line), fits=dict(f.fits), edge=tuple(f.edge),
+                       lineGaps=dict(f.line), fits=dict(f.fits), edge=tuple(f.edge), gapCharge=tuple(f.gapCharge),
                        technique={**f.technique, **kw.pop('technique', {})}, **kw)
 
 
@@ -13177,7 +13257,7 @@ def playTell(a, field) -> Optional[str]:
     the handoff itself is the one thing nobody can disguise once it has happened.
     """
     c = getattr(field, 'ballCarrier', None)
-    if c and c != 'qb':
+    if c and (c != 'qb' or qbCarriesTheRun(field)):
         car = field.get(c)
         if car is not None and getattr(car, 'side', OFFENSE) == OFFENSE:
             return 'run'
@@ -13357,6 +13437,7 @@ class DefenseCall:
     # the run from where he stands.
     deepLanes: Dict[str, Tuple[float, float]] = _dcField(default_factory=dict)
     edge: Tuple[str, ...] = ()       # the front's stand-up edge men (`Front.edge`)
+    gapCharge: Tuple[str, ...] = ()  # the front's gap chargers (`Front.gapCharge`)
     # the backers whose coverage jobs go to whoever of them is not rushing, by where they stand (`rebalanceCoverage`)
     rebalance: Tuple[str, ...] = ()
 
@@ -13450,7 +13531,7 @@ def offenseJob(a, call, field):
         draw = call.concept == 'draw'
         meshSecs = MESH_SECONDS
         counter = call.concept == 'counter'
-        if back is not None and qb is not None:
+        if back is not None and qb is not None and back is not qb:
             # ⚠️ A COUNTER MESHES ON THE WRONG SIDE (owner, 2026-09-26, misdirection): the back's
             # first steps and the exchange go toward the mirror of his hole, so the backfield SHOWS
             # the other way, and he cuts back to the real gap once he has it.
@@ -13498,6 +13579,8 @@ def offenseJob(a, call, field):
         if a.slot == call.carrier:
             if draw:
                 a.shows = 'ProtectPocket'          # he sets like a protector until he has it
+            if a.slot == 'qb':
+                return CarryTheBall(gap=call.gap, concept=call.concept, meshSeconds=0.0, committed=True)
             return CarryTheBall(gap=call.gap, concept=call.concept, mesh=mesh, meshSeconds=meshSecs)
         if a.slot == 'qb':
             return HandOff(carrier=call.carrier, gap=call.gap, mesh=mesh, stand=stand,
@@ -14097,6 +14180,9 @@ class FieldState:
         handed the run/pass answer) cannot be written here by accident.
         """
         self._protectionCall = None           # a new play gets a new protection call
+        self.qbRun = bool(QB_SNEAK and offense is not None and offense.kind == 'run' and offense.carrier == 'qb')
+        if self.qbRun:
+            self.ballCarrier = 'qb'               # he has it from the snap
         if offense is not None:
             offense.align(self)
         if defense is not None:
@@ -14184,8 +14270,13 @@ class FieldState:
             if d.onTheLine and d.frontGap and (d.slot in DEFENSE_LINE or d.slot in (defense.lineGaps or {})):
                 # a down lineman attacks his gap on every snap and turns it into a rush or a fit --
                 # and so does a backer the front walked up onto the line (goal line)
-                d.objective = ReadPlay(passJob=passJob, runJob=runJob,
-                                       posture=FillGap(laneY=frontGapY(d.frontGap)), fast=True)
+                posture = FillGap(laneY=frontGapY(d.frontGap))
+                if GOAL_LINE_GAP_CHARGE and d.slot in (defense.gapCharge or ()):
+                    seam = self.seamAt(d.y)
+                    posture.seam = seam
+                    if isinstance(runJob, FillGap):
+                        runJob.seam = seam
+                d.objective = ReadPlay(passJob=passJob, runJob=runJob, posture=posture, fast=True)
                 continue
             if defense.expects == 'pass':
                 posture = passJob
@@ -14270,6 +14361,16 @@ class FieldState:
             job = liveObjective(o)
             if isinstance(job, RunBlock):
                 job.man = d.slot
+
+    def seamAt(self, y):
+        """The two blockers either side of width `y` along the offense's front -- the linemen and anybody set on the line
+        with them -- or None outside them (`GOAL_LINE_GAP_CHARGE`; the field goal's `_seamOf`)."""
+        line = sorted((m for m in self.side(OFFENSE) if m.slot != 'qb' and abs(m.x - self.los) <= INLINE_DEPTH
+                       and (m.slot in OFFENSE_LINE or m.slot in ('te', 'hb'))), key=lambda m: m.y)
+        for lo, hi in zip(line, line[1:]):
+            if lo.y <= y <= hi.y:
+                return (lo.slot, hi.slot)
+        return None
 
     def edgeSetters(self):
         """The widest off-ball defender to each side of the ball -- the force players.
