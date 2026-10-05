@@ -11731,8 +11731,19 @@ PASS_RUSH_FRONT_GAPS = {'dl1': 'D-left', 'dl2': 'B-left', 'dl3': 'A-right', 'dl4
 _FRONT_SHADE_ON = {'A': 'ol3', 'B': 'ol4', 'C': 'ol5', 'D': 'hb'}
 
 
+# ⚠️ A TWO-GAP NOSE OWNS BOTH A GAPS FROM HEAD-UP ON THE CENTRE (owner, 2026-10-05, the 3-4). Seven men in a box of eight
+# gaps leave one unowned; in the 4-3 that is a D gap, which the edge rules cover, and in a one-gap 3-4 it was an A gap --
+# inside runs 5.43 ypc against the 4-3's 4.88. The 3-4's answer is the nose: lined up on the centre, his lane is the
+# middle of the line, and the inside backers take the B gaps.
+# ⚠️ BUILT AND NOT USED: head-up, the nose was moved off the ball by whichever blocker took him and both A gaps opened --
+# the 3-4's base front 5.20 -> 6.20 ypc. The 3-4 plays a shaded nose (`FRONTS['base34']`).
+TWO_GAP_NOSE = 'A-0'
+
+
 def frontGapY(gap: str) -> float:
     """Where a front gap is, by football's name ('C-left')."""
+    if gap == TWO_GAP_NOSE:
+        return 0.0
     letter, side = gap.split('-')
     return FRONT_GAP_Y[letter] * (-1.0 if side == 'left' else 1.0)
 
@@ -11740,6 +11751,8 @@ def frontGapY(gap: str) -> float:
 def frontTechniqueY(gap: str) -> float:
     """Where the lineman who owns this gap lines up: on the outside shoulder of the blocker inside
     it -- the same rule as `techniqueY`, for the front's own gaps."""
+    if gap == TWO_GAP_NOSE:
+        return 0.0                                # head-up on the centre
     letter, side = gap.split('-')
     sgn = -1.0 if side == 'left' else 1.0
     anchor = abs(OFFENSE_ALIGNMENT[_FRONT_SHADE_ON[letter]][1])
@@ -11750,6 +11763,9 @@ def shiftedFrontGaps(sign: int, base: Optional[dict] = None) -> dict:
     """Each down lineman's gap, slanted `sign` gaps along the ladder (0 is the front as called)."""
     out = {}
     for slot, gap in (BASE_FRONT_GAPS if base is None else base).items():
+        if gap not in FRONT_GAP_LADDER:
+            out[slot] = gap                       # the two-gap nose stays on the centre
+            continue
         i = FRONT_GAP_LADDER.index(gap) + int(sign)
         out[slot] = FRONT_GAP_LADDER[max(0, min(len(FRONT_GAP_LADDER) - 1, i))]
     return out
@@ -12488,7 +12504,25 @@ FRONTS = {
     # outside where a tight end stands -- the D-gap technique the front already computes -- and a
     # wrong guess costs them: nobody owns the C gap on a run.
     'passRush': Front('passRush', dict(PASS_RUSH_FRONT_GAPS), dict(_OFF_BALL)),
+    # ⚠️ THE 3-4 IS A TEAM'S IDENTITY, NOT A CALL (owner, 2026-10-05: *"lets work on defensive alignments"*, the 3-4 *"team
+    # identity"*). A 3-4 team plays it on the downs a 4-3 team plays its base and its pass-rush front; the situational
+    # fronts (box, goal line, short yardage, spread) take over where they apply, as for anybody (`defenseFront`). The odd
+    # front: three down linemen -- the ends outside the tackles (5-technique, the C gaps) and the nose shaded on the
+    # centre -- and two outside backers standing on the line in the D gaps, the edge; two inside backers off the ball over
+    # the B gaps, two deep. Five men on the line where the 4-3 has four, the edge owned by a man on it rather than by an
+    # end aligned off the ball (`de`). The `de` slot is the left outside backer: walked up onto the line as the goal-line
+    # front walks him, he fills his gap on a run and keeps his coverage on a pass, so a 3-4 rushes four and drops the
+    # other edge, as it does.
+    'base34': Front('base34',
+                    {'de': 'D-left', 'dl1': 'C-left', 'dl2': 'A-left', 'dl4': 'C-right', 'dl3': 'D-right'},
+                    {'dl5': (DEFENSE_ALIGNMENT['lb'][0], frontGapY('B-left')),
+                     'lb': (DEFENSE_ALIGNMENT['lb'][0], frontGapY('B-right')),
+                     'cb1': DEFENSE_ALIGNMENT['cb1'], 'cb2': DEFENSE_ALIGNMENT['cb2'],
+                     's': DEFENSE_ALIGNMENT['s'], 's2': DEFENSE_ALIGNMENT['s2']},
+                    second=('dl5', 'lb')),
 }
+# which fronts a team's base scheme replaces, and with what (`defenseFront`'s scheme)
+SCHEME_FRONTS = {'34': {'base': 'base34', 'passRush': 'base34'}}
 
 
 def defenseCallFor(front: Optional[str], **kw) -> 'DefenseCall':

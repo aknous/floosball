@@ -1136,10 +1136,19 @@ on); the sweep stays the committed outside zone (4.42 ypc).
    - **Trick plays on the field: flea flicker, reverse.** The counted game calls them (`floosball_game` trick-play
      selection, the sneak-look), but the physical field has none: a light game's trick call runs as a plain run or
      pass (`light_game._CONCEPT_ON_FIELD` maps unknown concepts to an inside run).
-   - **More defensive alignments.** The field already has five fronts (`FS.FRONTS`: base 4-3 two-deep, box, goal line,
-     short yardage, spread, plus the pass-rush variant) chosen by situation and the defense's guess
-     (`realroster_check.defenseFront`). Missing: a 3-4, and a goal-line STAND as its own behavior (who fills, who
-     dives, the end-zone defense) beyond the alignment.
+   - **More defensive alignments -- STARTED 2026-10-05.** The goal-line and short-yardage fronts are ON again
+     (`STACKED_FRONTS`): re-measured on the same 300 carries, goal-line TDs 50.0% -> 39.1%, short-yardage conversions
+     52.6% -> 38.9% (but 2.31 -> 4.21 ypc, the stack beaten with one man deep). **The 3-4 is a team's identity** (owner):
+     `FRONTS['base34']` -- three down (ends in the C gaps, the nose shaded on the centre), two outside backers standing
+     on the line in the D gaps, two inside backers off the ball over the B gaps -- replaces a 3-4 team's base and
+     pass-rush fronts (`SCHEME_FRONTS`, `realroster_check.schemeFront`); the situational fronts still apply. Light games
+     read `defensiveScheme` (`light_game.defensiveScheme`: the team's or coach's `defensiveScheme`, else a stable
+     placeholder from the team's name -- **where it lives is still the owner's call**). Measured, every defense one
+     scheme: runs 4.85 ypc / stuffed 20.9% against the 4-3's 4.61 / 25.2% (the 3-4's own front 5.20 / 17.0%, inside runs
+     5.43 against 4.88); passing pressure 27.6% / sacks 8.33% / INT 2.35% against 31.8% / 8.97% / 3.23%. A two-gap nose
+     head-up on the centre (`TWO_GAP_NOSE`) was tried and is not used (5.20 -> 6.20 ypc). The engine rewards a man
+     reading from off the ball over a man on the line, so a front with five on the line plays the run worse. The Film
+     Room plays a 3-4 with `run-34` / `sweep-34` / `pass-34`. **Still open:** a goal-line STAND as behavior.
 6. **Balance** (deferred): skill swings too far; run ypc 6.04 (4.26), pass sacks 9.7% (7.0), INT 2.9% (2.3).
 7. **A whole game in the Film Room (owner, 2026-10-04: "something i'd like to look at eventually").** Not started.
    `light_game.py` already plays whole games through the physical resolver; the viewer records single plays

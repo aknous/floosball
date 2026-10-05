@@ -512,7 +512,15 @@ FS.FieldState.step = _step
 
 
 def _play(kind, seed):
-    """A run, a pass, or a pass with its concept forced (`pass@Name`)."""
+    """A run, a pass, or a pass with its concept forced (`pass@Name`). A kind ending '-34' is played against a 3-4
+    defense (`run-34`, `sweep-34`, `pass-34`, `pass@Name-34`): the team's base and pass-rush fronts become its 3-4."""
+    if kind.endswith('-34'):
+        orig = RC.defenseFront
+        RC.defenseFront = lambda sit, expects: RC.schemeFront(orig(sit, expects), "34")
+        try:
+            return _play(kind[:-3], seed)
+        finally:
+            RC.defenseFront = orig
     if kind == 'run':
         return runPlay(seed)
     if kind == 'sweep':
@@ -645,7 +653,7 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
     for kind, seed in also:
         if (kind, seed) not in have:
             r, _x = _play(kind, seed)
-            picked.append((kind, ('fumble' if r.get('fumble') else runBand(r['yards'])) if kind in ('run', 'sweep')
+            picked.append((kind, ('fumble' if r.get('fumble') else runBand(r['yards'])) if kind.replace('-34', '') in ('run', 'sweep')
                            else puntBand(r) if (kind == 'punt' or kind.startswith('fake@'))
                            else fgBand(r) if kind in ('fg', 'xp') or kind.startswith('fgfake@') else koBand(r) if kind in KO_KINDS
                            else passBand(r), seed))
@@ -657,12 +665,13 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
             same = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in again.items()
                     if k in result}
             assert same == result, (kind, seed, 'replay diverged')
-        plays.append(tape.payload({'kind': kind if kind in ('run', 'punt', 'fg', 'ko') else 'run' if kind == 'sweep' else 'fg' if kind == 'xp' or kind.startswith('fgfake@')
+        base_ = kind.replace('-34', '')
+        plays.append(tape.payload({'kind': base_ if base_ in ('run', 'punt', 'fg', 'ko') else 'run' if base_ == 'sweep' else 'fg' if kind == 'xp' or kind.startswith('fgfake@')
                                    else 'ko' if kind in KO_KINDS
                                    else 'punt' if kind.startswith('fake@')
                                    else 'pass', 'band': band,
                                    'seed': seed, 'result': result,
-                                   **({'forced': kind.split('@', 1)[1]} if '@' in kind else {}),
+                                   **({'forced': base_.split('@', 1)[1]} if '@' in base_ else {}),
                                    **extra}))
     return {'v': 2, 'step': FS.STEP_SECONDS, 'pool': pool,
             'gaps': [[g, FS.frontGapY(g)] for g in FS.FRONT_GAP_LADDER],

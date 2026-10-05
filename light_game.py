@@ -106,6 +106,7 @@ class PhysicalResolver(_seam.PlayResolver):
             offense, defense, concept, depth, _r, _q = RC.buildPass(self.rng)
         finally:
             RC.passSituation, RC.callPass = keep
+        defense['front'] = RC.schemeFront(defense.get('front'), defensiveScheme(play.defense))
         r = I.resolve(offense, defense, concept, depth, rng=self.rng,
                       yardsToEndzone=sit['toEndzone'], hashY=sit['hashY'])
 
@@ -184,6 +185,7 @@ class PhysicalResolver(_seam.PlayResolver):
             off, dfn = RN.carry(self.rng)
         finally:
             RN.runSituation, RN.callRun = keep
+        dfn['front'] = RC.schemeFront(dfn.get('front'), defensiveScheme(play.defense))
         r = I.resolveRun(off, dfn, gap=gap, concept=fieldConcept, rng=self.rng,
                          formation=self.rng.choice(FS.RUN_FORMATIONS),
                          yardsToEndzone=sit['toEndzone'], hashY=sit['hashY'])
@@ -356,6 +358,19 @@ def _kickTeams(rng):
 # pass it became, so the game's own run and pass handling scores it: the first down, the turnover on downs, the
 # touchdown, the interception, the fumble.
 FAKES_IN_GAMES = True
+
+
+def defensiveScheme(team) -> str:
+    """The team's base defensive front, '43' or '34' (`FS.SCHEME_FRONTS`) -- its identity (owner, 2026-10-05).
+
+    ⚠️ A PLACEHOLDER UNTIL THE OWNER DECIDES WHERE IT LIVES. An explicit `defensiveScheme` on the team or its coach wins;
+    otherwise a stable choice from the team's name, so half the league plays each and a team always plays the same one."""
+    for holder in (team, getattr(team, 'coach', None)):
+        v = getattr(holder, 'defensiveScheme', None) if holder is not None else None
+        if v in ('43', '34'):
+            return v
+    import zlib
+    return '34' if zlib.crc32(str(getattr(team, 'name', '')).encode()) % 2 else '43'
 
 
 def _fakeBoldness(team):

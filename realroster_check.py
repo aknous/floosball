@@ -217,6 +217,12 @@ DEFENSE_FRONTS = True     # the defense picks its front from the situation (`def
 STACKED_FRONTS = True
 
 
+def schemeFront(front, scheme):
+    """The front a team's base scheme plays for `front` (`FS.SCHEME_FRONTS`): a 3-4 team's base and pass-rush downs are
+    its 3-4; every other front is the situation's, whoever is calling it."""
+    return FS.SCHEME_FRONTS.get(str(scheme or ''), {}).get(front, front)
+
+
 def defenseFront(sit, expects):
     """The defense's front, from the situation and its own guess -- never the offense's call.
 
