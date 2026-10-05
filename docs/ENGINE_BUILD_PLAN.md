@@ -1197,7 +1197,25 @@ on); the sweep stays the committed outside zone (4.42 ypc).
      `bdb2019_sneak.py`: only 10 true sneaks in the 2017 sample (90% made it, 2.2 yards, 1.7 after contact; published
      rate ~85%). Sim, 300 sneaks with 1-2 to go: made it 58%, nothing 29%, 0.9 yards after contact, piles 3+ 46% --
      above the sim's own short-yardage handoffs (36%), as it should be, and low for the same reason: nobody moves the
-     pile. Film Room kinds `goalline` and `sneak`. `test_goal_line_and_sneak.py`. ⚠️ `test_scramble.py`
+     pile. Film Room kinds `goalline` and `sneak`. `test_goal_line_and_sneak.py`.
+     **The push, 2026-10-05 (owner: "ok lets work on the push").** Nobody on offense could move a pile: a held
+     carrier's legs fought the tacklers alone, and a back who ran into his own lineman's back stopped there (a body
+     transmits no push, by design). Three pieces and a whistle rule, one law -- a man pressing into a teammate's back
+     puts his legs (`carrierFight`, the carrier's own law) into what that teammate is driving against:
+     (1) `PUSH_THE_PILE`: teammates pressing into a held carrier's back add their legs and weight (`_drivePile`,
+     `pressingBehind`), and a free teammate within two strides of a wrapped carrier goes to his back (`pushSpot`);
+     (2) `PUSH_THROUGH_A_BLOCK`: on a run, a man pressing into the back of a teammate who has hold of a defender drives
+     that block (`FieldState._transmitPushes`) -- the sneaking quarterback into his centre, the fullback into his guard;
+     (3) `PILE_BLOCKERS_DRIVE`, the one that mattered: **the pile at the line is the line** -- a tackler who wraps the back
+     while a blocker still has him was pinned to the carrier, so the blocker's drive went nowhere; it now goes into the
+     pile; (4) `PUSHED_PILE_STAYS_ALIVE`: with a teammate pushing, the whistle waits until the pile stops going forward,
+     not until it drops under a walk (the walk rule stands for a man being held, Film Room 1127). Instrumented first:
+     (1) and (2) alone barely moved anything -- help reached the pile on 74 of 1,048 pile slices, after the 0.35 s
+     stall had already whistled it. Measured, NFL in brackets: goal line TDs 50% (42), stuffed 32% (41), contact to
+     whistle 0.75 s (1.2) gaining 1.1 yd (1.4), piles 3+ 41% (52); sneaks made it 66% (~85), gained nothing 11% (10),
+     1.6 yards after contact (1.7). Paired against the stacked fronts: goal-line TDs 40.9 -> 47.3%, short-yardage
+     conversions 35.3 -> 43.2%. All runs 4.23 ypc / stuffed 23.4% and passing YAC 5.59, inside their noise.
+     `test_push.py`. ⚠️ `test_scramble.py`
      (`testHeRollsOutRatherThanRetreats`) fails on the clean commit too. ⚠️ `test_pocket.py` has 5 failures that predate this (red on the clean commit).
 6. **Balance** (deferred): skill swings too far; run ypc 6.04 (4.26), pass sacks 9.7% (7.0), INT 2.9% (2.3).
 7. **A whole game in the Film Room (owner, 2026-10-04: "something i'd like to look at eventually").** Not started.

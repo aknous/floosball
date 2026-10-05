@@ -8805,6 +8805,38 @@ def _drivePile(field, rng, rb, holders, before, dt):
         rb.vxs, rb.vys = vPrev
         legs *= _footing(rb, hx, hy)          # his push along the way he is driving, at the speed he is going
         rb.vxs, rb.vys = saved
+    pushers = []
+    if PUSH_THE_PILE:
+        for p in field.side(rb.side):
+            if p is rb or p.engagedWith or p.downFor > 0.0:
+                continue
+            sq = pressingBehind(p, rb, hx, hy)
+            if sq > 0.0:
+                pushers.append((p, sq))
+        for p, sq in pushers:
+            saved = (p.vxs, p.vys)
+            p.vxs, p.vys = vPrev
+            legs += carrierFight(p) * _footing(p, hx, hy) * sq
+            p.vxs, p.vys = saved
+            total += p.mass
+        if PILE_BLOCKERS_DRIVE:
+            # ⚠️ A BLOCKER STILL ON A TACKLER DRIVES THE PILE THROUGH HIM (`PILE_BLOCKERS_DRIVE`)
+            for a in holders:
+                for b in field.side(rb.side):
+                    if b is rb or b.engagedWith != a.slot or b.downFor > 0.0:
+                        continue
+                    dx, dy = a.x - b.x, a.y - b.y
+                    d = _m.hypot(dx, dy)
+                    sq = (dx * hx + dy * hy) / d if d > 1e-9 else 0.0
+                    if sq <= 0.0:
+                        continue                  # driving him back toward the carrier is no help
+                    saved = (b.vxs, b.vys)
+                    b.vxs, b.vys = vPrev
+                    legs += carrierFight(b) * _footing(b, hx, hy) * sq
+                    b.vxs, b.vys = saved
+                    total += b.mass
+                    pushers.append((b, sq))
+        rb.pushers = len(pushers)
     brakes = 0.0
     for a in holders:
         f = 1.0
@@ -8848,6 +8880,12 @@ def _drivePile(field, rng, rb, holders, before, dt):
     for a in holders:
         a.x, a.y = rb.x + a.gripOffset[0], rb.y + a.gripOffset[1]
         a.vxs, a.vys, a.currentSpeed = vx, vy, rb.currentSpeed
+    for p, _sq in pushers:
+        # a man pushing goes with the pile he is pushing: along the way it moved, no faster than it
+        alongP = p.vxs * hx + p.vys * hy
+        if alongP > along:
+            p.vxs += (along - alongP) * hx
+            p.vys += (along - alongP) * hy
     if rb.x > rb.pileBest:
         rb.pileBest = rb.x
     # ⚠️ STOPPED MEANS HELD TO LESS THAN A WALK, NOT PUSHED BACKWARDS (owner, 2026-09-27, play 1127:
@@ -8855,7 +8893,12 @@ def _drivePile(field, rng, rb, holders, before, dt):
     # BACKWARDS, so a man inching forward at a third of a yard a second under four tacklers was
     # "making progress" every step and the whistle never came -- the pile lasted until enough grips
     # had failed to let him go. `TACKLE_DOWN_SPEED` is already this engine's line for a held runner.
-    if PILE_STALL_IS_STOPPED:
+    if PILE_STALL_IS_STOPPED and PUSHED_PILE_STAYS_ALIVE and pushers:
+        # ⚠️ A PILE HIS TEAMMATES ARE DRIVING IS STOPPED WHEN IT STOPS GOING FORWARD, NOT WHEN IT DROPS UNDER A WALK
+        # (`PUSHED_PILE_STAYS_ALIVE`). The walk rule is for a man being held (Film Room 1127: four men on him and he
+        # inched on); a surge his own men are pushing is forward progress the official is watching.
+        stalled = along <= 0.0
+    elif PILE_STALL_IS_STOPPED:
         stalled = along <= 0.0 or _m.hypot(vx, vy) < TACKLE_DOWN_SPEED   # pushed back against where his legs drive
     else:
         stalled = vx < TACKLE_DOWN_SPEED if PILE_STALL_BELOW_WALK else vx <= 0.0
@@ -10865,6 +10908,78 @@ GOAL_LINE_GAP_CHARGE = True
 # the front keys the back, he slides before the hit -- so a quarterback run is its own fact on the field
 # (`qbCarriesTheRun`), and every one of those places asks it.
 QB_SNEAK = True
+# ⚠️ THE PUSH (owner, 2026-10-05: *"ok lets work on the push"*). Nobody on offense could move a pile: a held carrier's
+# legs fought the tacklers alone, and a back who ran into the back of his own lineman stopped there, his momentum and his
+# legs gone into a body that, by design, transmits no push (`resolveBodies`). Measured inside the 3 against the NFL: 0.1
+# yards after contact on the runs that did not score (1.1), piles of three or more 22-36% (52%); sneaks made it 58%
+# (~85%) and short-yardage handoffs 36% (~65-70%). Pushing the runner has been legal since 2005. Two halves, one law --
+# a man pressing into a teammate's back puts his legs into what that teammate is driving against:
+#   * PUSH_THE_PILE -- a held carrier's pile takes the legs and the weight of every teammate pressing into him from
+#     behind (`_drivePile`), and a free teammate within a couple of strides of a wrapped carrier goes to his back to push
+#     (`pushSpot`).
+#   * PUSH_THROUGH_A_BLOCK -- on a run, a man pressing into the back of a teammate who has hold of a defender drives that
+#     block: his legs go into the teammate's push on his man (`FieldState._transmitPushes`), so a back hitting his
+#     guard's back moves the pair rather than stopping behind it.
+# Each pusher's legs are the carrier's own law (`carrierFight`: mass x burst x strength), times his footing along the
+# push, times how squarely he is behind it.
+PUSH_THE_PILE = True
+PUSH_THROUGH_A_BLOCK = True
+PILE_JOIN_YARDS = 3.0            # a teammate this close to a wrapped carrier comes to push: two strides (designed)
+PUSH_CONTACT_SLACK = 0.15        # how near a body's surface counts as pressing into it (yards)
+# ⚠️ AND A PUSHED PILE IS NOT A STOPPED ONE. A held runner going slower than a walk is down after `PILE_STALL_SECONDS` --
+# right for a man being held (Film Room 1127), and it whistled every pile his teammates were driving: NFL goal-line piles
+# last 1.2 s from first contact (p25 0.7, p75 2.1) and carry the runner 1.4 yards (`bdb2019_goal_line.py`), about a yard
+# a second, under a walk. With a teammate pushing, the pile is stopped when it stops going forward.
+PUSHED_PILE_STAYS_ALIVE = True
+# ⚠️ THE PILE AT THE LINE IS THE LINE. A tackler who wraps the back while a blocker still has him was pinned to the carrier
+# by the pile (`_drivePile` sets his position off the carrier), so the blocker's drive on him went nowhere: the one man on
+# the field already pushing the pile forward added nothing to it. A blocker on a holder, driving him the way the carrier
+# is going, puts his legs and his weight into the pile.
+PILE_BLOCKERS_DRIVE = True
+
+
+def pressingBehind(p, m, hx, hy) -> float:
+    """How squarely `p` is pressing into `m`'s back along heading (hx, hy): 0 when he is not touching him, not behind
+    him, or not driving that way; up to 1 straight behind and driving through him."""
+    dx, dy = m.x - p.x, m.y - p.y
+    d = _m.hypot(dx, dy)
+    if d < 1e-9:
+        return 0.0
+    nx, ny = dx / d, dy / d
+    if d > bodyExtent(p, nx, ny) + bodyExtent(m, -nx, -ny) + PUSH_CONTACT_SLACK:
+        return 0.0
+    behind = nx * hx + ny * hy
+    if behind <= 0.0:
+        return 0.0
+    fx, fy = getattr(p, 'aimx', 0.0), getattr(p, 'aimy', 0.0)
+    fn = _m.hypot(fx, fy)
+    driving = (fx * nx + fy * ny) / fn if fn > 1e-9 else 0.0
+    return max(0.0, behind) * max(0.0, driving)
+
+
+def pushSpot(field, a, pic=None):
+    """Where a free man goes to push a wrapped teammate's pile -- his back, a body behind him along the way he is being
+    driven -- or None (`PUSH_THE_PILE`). He has to be close, not ahead of him, and free of anybody himself."""
+    if not PUSH_THE_PILE:
+        return None
+    real = getattr(field, 'field', field)
+    c = real.get(real.ballCarrier) if getattr(real, 'ballCarrier', None) else None
+    if c is None or c is a or c.side != a.side or a.engagedWith or a.downFor > 0.0 or getattr(a, 'wrapping', None):
+        return None
+    if c.slot == 'qb' and not qbCarriesTheRun(real) and c.x < real.los:
+        return None                               # a quarterback being sacked is not a pile to push
+    if not any(getattr(d, 'wrapping', None) == c.slot for d in real.side(DEFENSE if a.side == OFFENSE else OFFENSE)):
+        return None
+    hx, hy = getattr(c, 'aimx', 0.0), getattr(c, 'aimy', 0.0)
+    hn = _m.hypot(hx, hy)
+    if hn < 1e-6:
+        hx, hy, hn = 1.0, 0.0, 1.0
+    hx, hy = hx / hn, hy / hn
+    rx, ry = a.x - c.x, a.y - c.y
+    if _m.hypot(rx, ry) > PILE_JOIN_YARDS or rx * hx + ry * hy > 0.5:
+        return None                               # too far, or ahead of him: that is somebody else's problem
+    # through his back: aimed past him, so he arrives driving rather than stopping on the spot
+    return (c.x + hx * RUN_AIM_DEPTH * 0.25, c.y + hy * RUN_AIM_DEPTH * 0.25)
 
 
 def qbCarriesTheRun(field) -> bool:
@@ -14793,6 +14908,8 @@ class FieldState:
         # ⚠️ THE PAIR SET IS THE STAGED PART; THE LAW IS NOT (§14.1c). `resolveContact` reads two
         # bodies and nothing else. Widening this is stage 5, it needs the carrier's contact
         # semantics settled first, and it must be measured on BOTH phases when it happens.
+        if PUSH_THROUGH_A_BLOCK and _isRunPlay(self):
+            self._transmitPushes(bodies)
         seen = set()
         grouped = set()
         seamed = self._resolveSeams(bodies) if SEAM_CONTACT else set()
@@ -15102,6 +15219,42 @@ class FieldState:
                 fn = p.forceX * nx + p.forceY * ny
                 if fn < 0.0:
                     p.applyForce(-fn * nx, -fn * ny)
+
+    def _transmitPushes(self, bodies):
+        """A man pressing into the back of a teammate who has hold of a defender puts his legs into that block
+        (`PUSH_THROUGH_A_BLOCK`): the part of his drive that goes into the teammate, toward the teammate's man, moves from
+        him onto the teammate before the block is settled. Nobody is pushed by a man he is not touching."""
+        for m in bodies:
+            if m.engagedWith or m.downFor > 0.0 or getattr(m, 'wrapping', None):
+                continue
+            f = _m.hypot(m.forceX, m.forceY)
+            if f < 1e-9:
+                continue
+            best = None
+            for t in bodies:
+                if t is m or t.side != m.side or not t.engagedWith or t.downFor > 0.0:
+                    continue
+                man = self.actors.get(t.engagedWith)
+                if man is None or man.side == t.side:
+                    continue
+                bx, by = man.x - t.x, man.y - t.y
+                bn = _m.hypot(bx, by)
+                if bn < 1e-9:
+                    continue
+                sq = pressingBehind(m, t, bx / bn, by / bn)
+                if sq > 0.0 and (best is None or sq > best[0]):
+                    best = (sq, t)
+            if best is None:
+                continue
+            t = best[1]
+            dx, dy = t.x - m.x, t.y - m.y
+            d = _m.hypot(dx, dy)
+            nx, ny = dx / d, dy / d
+            into = m.forceX * nx + m.forceY * ny
+            if into <= 0.0:
+                continue
+            m.applyForce(-into * nx, -into * ny)
+            t.applyForce(into * nx, into * ny)
 
     def _resolveBodies(self, bodies, carrier):
         """Every pair not already in a block gets a body (`resolveBodies`).
@@ -16115,6 +16268,12 @@ class FieldState:
         # rule reads "anyone holding the ball runs at the goal line", which is right for a
         # ball carrier and catastrophic for a quarterback in a dropback — `align()` hands
         # him the ball, so he matched it on every snap and sprinted 20 yards downfield.
+        if PUSH_THE_PILE and a.objective is not None:
+            spot = pushSpot(self, a, pic)
+            if spot is not None:
+                a.pushing = True
+                return spot
+            a.pushing = False
         if a.objective is not None:
             return a.objective.target(a, pic, at)
         if isinstance(a.assignment, Zone):

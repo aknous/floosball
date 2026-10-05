@@ -54,6 +54,11 @@ def report(rows, label):
             if sub:
                 print('%s: contact depth p50 %+.1f, yards after contact p50 %.1f' % (
                     lab, q([r['contact'][1] for r in sub], .5), q([r['yards'] - r['contact'][1] for r in sub], .5)))
+    e = [r for r in c if r.get('endT') is not None]
+    if e:
+        dur = [r['endT'] - r['contact'][0] for r in e]
+        print('  from first contact to the whistle p25 %.2f p50 %.2f p75 %.2f s; the carrier gained p50 %.1f yd in it' % (
+            q(dur, .25), q(dur, .5), q(dur, .75), q([r['endD'] - r['contact'][1] for r in e], .5)))
     h = [r for r in rows if r.get('hand') is not None]
     if h:
         print('  handoff %.2f s after the snap (p50), the carrier %+.1f deep; his speed at first contact p50 %.1f yd/s, '
@@ -134,6 +139,8 @@ def nfl(nGames=999, scope='goal'):
             if car in fr[hand]:
                 row['hand'] = ((hand - snap) / 10.0, depth(fr[hand][car][0]))
             if end in fr and car in fr[end]:
+                row['endT'], row['endD'] = (end - hand) / 10.0, depth(fr[end][car][0])
+            if end in fr and car in fr[end]:
                 c = fr[end][car]
                 row['pile'] = sum(1 for w, v in fr[end].items() if w != 'ball' and v[2] != side
                                   and math.hypot(v[0] - c[0], v[1] - c[1]) <= PILE)
@@ -186,6 +193,7 @@ def sim(n=300, seed=11, scheme='43', scope='goal'):
                     _r['contact'] = (field.clock - _s['hand'], c.x - field.los)
                     _r['cspeed'] = (math.hypot(c.vxs, c.vys), c.vxs)
                 _r['pile'] = sum(1 for a in field.side(FS.DEFENSE) if math.hypot(a.x - c.x, a.y - c.y) <= PILE)
+                _r['endT'], _r['endD'] = field.clock - _s['hand'], c.x - field.los
 
         r = I.resolveRun(off, d, gap=gap, concept=concept, rng=rng, formation=rng.choice(FS.RUN_FORMATIONS),
                          yardsToEndzone=sit['toEndzone'] if sit else None, observer=obs)
