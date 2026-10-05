@@ -361,6 +361,17 @@ class PlayState:
         # was quietly covering for it. The outermost two slots take the first two ratings.
         frontSlots = [s for s in RUSH_ORDER if s in _fs.DEFENSE_LINE]
         self.blitzers = []
+        self.varied = None
+        _front = _fs.FRONTS.get(defense.get('front') or '')
+        if _fs.THREE_FOUR_VARIABLE_RUSH and _front is not None and _front.rushCore and rushRatings:
+            # ⚠️ A 3-4 PICKS ITS RUSH PER SNAP (`field_state.THREE_FOUR_VARIABLE_RUSH`): the core, then whoever is
+            # drawn to come with them, from the play's side stream so the choice re-deals nothing.
+            core = [s for s in _front.rushCore if self.field.get(s) is not None]
+            picks = _fs.variableRush(self.field, _front, len(rushRatings) - len(core),
+                                     _fs.sideRandom(self.field, 'rush34'))
+            frontSlots = core + picks
+            self.blitzers = [s for s in picks if s not in _fs.DEFENSE_LINE]
+            self.varied = (_front, tuple(core))
         for extra in ('lb', 'de'):
             if len(frontSlots) >= len(rushRatings):
                 break
@@ -448,7 +459,9 @@ class PlayState:
         if COVERAGE_CALLS_ENABLED and not defense.get('coverageType'):
             self.coverageCall = pickCoverage(_fs.sideRandom(self.field, 'coverage'))
             self.zoneCall = False
-        if self.coverageCall in NAMED_COVERAGES:
+        if self.varied is not None:
+            coverage, deepLanes = self._threeFourCoverage(set(rushSlots or ()))
+        elif self.coverageCall in NAMED_COVERAGES:
             coverage, deepLanes = self._namedCoverage(self.coverageCall, set(rushSlots or ()), manMap)
         elif self.zoneCall:
             coverage = self._coverageJobs()
@@ -456,6 +469,7 @@ class PlayState:
             coverage = manMap
         self.field.assignObjectives(
             rush=rushSlots,
+            rebalance=(_fs.OLB_SIDES + ('dl5', 'lb')) if self.varied is not None else (),
             routes={r['slot']: r.get('route', '') for r in self.receivers},
             coverage=coverage, deepLanes=deepLanes,
             dropDepth=dropbackDepth,
@@ -466,6 +480,30 @@ class PlayState:
             # ⚠️ A SCREEN IS NAMED BY THE PLAY (`field_state.screenCall`), 2026-09-28
             screen=concept.get('screen') if SCREEN_CALLS_ENABLED else None)
 
+
+    def _threeFourCoverage(self, rushing):
+        """The coverage a 3-4 plays behind a varied rush: the call's jobs, worked out as though only the core rushed,
+        then the underneath jobs handed to the backers who did not rush once the field is set (`field_state.rebalanceCoverage`).
+
+        ⚠️ THE JOBS ARE THE CALL'S; WHO DOES THEM IS WHERE THEY STAND. The tables name slots (`de` on the tight end, `lb`
+        on the back), which in a 4-3 are where those men line up. In a 3-4 the outside backer who rushed leaves his job to
+        whoever dropped, and a job on the far side of the field goes to the man on that side, not to the slot name.
+        A dropper with no job left (a five-man rush takes one) sits in a hook in front of him (`rebalanceCoverage`)."""
+        f = self.field
+        front, core = self.varied
+        saved, self.blitzers = self.blitzers, []
+        roleMan = {_COVER_BY_RECEIVER[r['slot']]: r['slot'] for r in self.receivers
+                   if r['slot'] in _COVER_BY_RECEIVER and f.get(_COVER_BY_RECEIVER[r['slot']]) is not None}
+        try:
+            if self.coverageCall in NAMED_COVERAGES:
+                coverage, lanes = self._namedCoverage(self.coverageCall, set(core), roleMan)
+            elif self.zoneCall:
+                coverage, lanes = self._coverageJobs(), {}
+            else:
+                coverage, lanes = dict(roleMan), {}
+        finally:
+            self.blitzers = saved
+        return coverage, lanes
 
     def _namedCoverage(self, name, rushing, manMap):
         """({defender: receiver slot | Zone}, {defender: (laneY, laneWidth)}) for an NFL coverage.

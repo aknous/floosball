@@ -1277,6 +1277,9 @@ class PassBlock(Objective):
             # never-blocked rusher were the left end against the left tackle. He keeps working to the spot
             # he last chose until he sees him again.
             return a.heldTarget
+        if (d is not None and PASS_BLOCK_RELEASES_A_DROPPER and d.engagedWith is None
+                and isJob(d, 'CoverZone', 'CoverMan', 'DeepHelp')):
+            d = None                             # his man dropped into coverage: he has nobody, and helps
         if d is None or (d.engagedWith not in (None, a.slot)):
             # ⚠️ A LINEMAN DOES NOT CHASE A LINEBACKER. Committing to any free rusher sent
             # the uncovered tackle after a blitzer six yards away — measured, from y=4.5
@@ -1451,6 +1454,15 @@ class PassBlock(Objective):
 # the one left over.
 BACK_TAKES_THE_FREE_MAN = True
 INLINE_PROTECTORS_IN_CALL = True   # a tight end or H-back set on the line in protection is in the call (`_protectionCallFor`)
+# ⚠️ EVERY MAN THE FRONT PUTS ON ITS LINE IS IN THE COUNT, NOT ONLY THE DOWN LINEMEN (2026-10-05, the 3-4). The call counted the
+# `DEFENSE_LINE` slots, so a 3-4's left outside backer -- standing on the line in the D gap -- was nobody's man until he
+# came, and a lineman was left on the right one when he dropped. A protection sees five men on the line and gives each a
+# blocker; one who drops releases his blocker to help (`PASS_BLOCK_RELEASES_A_DROPPER`), and a backer who comes from off the
+# ball is the back's. ⚠️ THE FRONT'S LINE, NOT "ON THE LINE WITH A GAP": a 4-3 end pressing the tight end stands at a
+# yard with a second-level fit, and counting him took a blocker off a real rusher (4-3 sacks ~10% -> 11.4%).
+PROTECTION_COUNTS_THE_LINE = True
+PASS_BLOCK_RELEASES_A_DROPPER = True
+FRONT_LINE_KEEPS_ITS_SPOT = True   # a front's line man is not walked off it by a coverage technique (`DefenseCall.align`)
 
 
 def claimedByTheLine(field, other: Optional[str] = None) -> set:
@@ -1517,7 +1529,9 @@ def _protectionCallFor(field) -> Dict[str, str]:
     # attacking his gap at the snap, not yet a `RushPasser`, so reading jobs made the call empty --
     # and cached -- on every snap the defense read.
     front = sorted((d for d in field.side(DEFENSE) if getattr(d, 'onTheLine', False)
-                    and (d.slot in DEFENSE_LINE or isJob(d, 'RushPasser'))
+                    and (d.slot in DEFENSE_LINE or isJob(d, 'RushPasser')
+                         or (PROTECTION_COUNTS_THE_LINE
+                             and d.slot in (getattr(getattr(d, 'playCall', None), 'lineGaps', None) or {})))
                     and not getattr(d, 'unblocked', False)),
                    key=lambda d: d.y)
     if not line or not front:
@@ -12451,6 +12465,13 @@ class Front:
     # all one over hands the edge away and leaves a named fit with nothing to fit (measured on the
     # first build -- a safety's D gap slid onto a lineman and he had no job).
     slants: bool = True
+    # ⚠️ THE STAND-UP EDGE (the 3-4's outside backers): on a run each sets the edge on his side (`EdgeFit`), and on a pass
+    # he rushes or drops by the call (`rushCore` / `rushFrom`).
+    edge: Tuple[str, ...] = ()
+    # who always rushes, and who the rest of the rush is drawn from -- 'weak' / 'strong' are the outside backer away from
+    # and toward the tight end (`variableRush`). Empty: the rush is the caller's (`initiative.RUSH_ORDER`).
+    rushCore: Tuple[str, ...] = ()
+    rushFrom: Tuple[Tuple[str, float], ...] = ()
 
     def formation(self) -> Formation:
         spots = dict(self.spots)
@@ -12519,8 +12540,96 @@ FRONTS = {
                      'lb': (DEFENSE_ALIGNMENT['lb'][0], frontGapY('B-right')),
                      'cb1': DEFENSE_ALIGNMENT['cb1'], 'cb2': DEFENSE_ALIGNMENT['cb2'],
                      's': DEFENSE_ALIGNMENT['s'], 's2': DEFENSE_ALIGNMENT['s2']},
-                    second=('dl5', 'lb')),
+                    second=('dl5', 'lb'), edge=('de', 'dl3'),
+                    rushCore=('dl1', 'dl4', 'dl2'),
+                    rushFrom=(('weak', 0.50), ('strong', 0.25), ('dl5', 0.125), ('lb', 0.125))),
 }
+# ⚠️ THE 3-4'S FOURTH RUSHER IS THE OFFENSE'S PROBLEM (owner, 2026-10-05: *"yes make those changes"* -- the outside backers
+# set the edge, and the fourth rusher varies so protection has to account for all of them). Three down linemen rush on
+# every snap; the fourth is the weak-side outside backer half the time (the rush backer), the strong-side one a quarter,
+# an inside backer the rest -- a design input, how a 3-4 calls its pressure, not a rate anybody fitted. Whoever does not
+# rush drops into the coverage the rushers left (`rebalanceCoverage`). Before this the right outside backer
+# rushed on every snap and the left one covered the tight end on every snap, so a 3-4 was a 4-3 with a man standing up.
+THREE_FOUR_VARIABLE_RUSH = True
+THREE_FOUR_EDGE = True           # the outside backers set the edge on a run (`EdgeFit`), both of them
+OLB_SIDES = ('de', 'dl3')        # the 3-4's left and right outside backer
+
+
+def rebalanceCoverage(field, call):
+    """Hand the coverage jobs of `call.rebalance` to whichever of those men are not rushing, each job to the man nearest it
+    across the field once both sides are set; a man left over sits in a hook in front of him. In place on `call`.
+
+    ⚠️ THE JOBS ARE THE CALL'S, WHO DOES THEM IS WHERE THEY STAND (the 3-4's varied rush, `THREE_FOUR_VARIABLE_RUSH`). The
+    coverage tables name slots -- `de` on the tight end, `lb` on the back -- which in a 4-3 are where those men line up.
+    In a 3-4 the outside backer who rushes leaves his job to whoever dropped, and a job on the far side of the field goes
+    to the man on that side rather than to the slot name."""
+    import itertools
+    rushing = set(call.rushers())
+    men = [s for s in call.rebalance if field.get(s) is not None]
+    cov, lanes = dict(call.coverage or {}), dict(call.deepLanes or {})
+    roles = [s for s in men if s in cov or s in lanes]
+    jobs = {s: (cov.pop(s, None), lanes.pop(s, None)) for s in roles}
+    droppers = [s for s in men if s not in rushing]
+
+    def jobY(job):
+        c, lane = job
+        if lane is not None:
+            return lane[0]
+        if isinstance(c, Zone):
+            return c.y
+        man = field.get(c) if isinstance(c, str) else None
+        return man.y if man is not None else 0.0
+
+    best = None
+    k = min(len(droppers), len(roles))
+    for who in itertools.permutations(droppers, k):
+        for what in itertools.permutations(roles, k):
+            cost = sum(abs(field.get(d).y - jobY(jobs[r])) for d, r in zip(who, what))
+            if best is None or cost < best[0] - 1e-9:
+                best = (cost, who, what)
+    given = set()
+    if best is not None:
+        for d, r in zip(best[1], best[2]):
+            c, lane = jobs[r]
+            if c is not None:
+                cov[d] = c
+            if lane is not None:
+                lanes[d] = lane
+            given.add(d)
+    for d in droppers:
+        if d not in given:
+            a = field.get(d)
+            cov[d] = Zone(x=field.los + PASS_HOOK_DEPTH, y=a.y, radius=PASS_HOOK_RADIUS, label='hook')
+    call.coverage, call.deepLanes = cov, lanes
+
+
+def variableRush(field, front, extra, rng):
+    """The men past the front's core who rush this snap: `extra` drawn from `Front.rushFrom` without replacement.
+    'weak'/'strong' are the outside backer away from / toward the tight end (no tight end: the left is strong)."""
+    f = FRONTS.get(front) if isinstance(front, str) else front
+    if f is None or not f.rushFrom or extra <= 0:
+        return []
+    te = field.get('te')
+    strongSign = (-1.0 if te is None or te.y <= 0.0 else 1.0)
+    olbs = [field.get(s) for s in OLB_SIDES if field.get(s) is not None]
+    strong = next((a.slot for a in olbs if a.y * strongSign > 0.0), None)
+    weak = next((a.slot for a in olbs if a.y * strongSign < 0.0), None)
+    pool = []
+    for who, w in f.rushFrom:
+        slot = weak if who == 'weak' else strong if who == 'strong' else who
+        if slot and field.get(slot) is not None and slot not in [p for p, _w in pool]:
+            pool.append((slot, float(w)))
+    out = []
+    while pool and len(out) < extra:
+        total = sum(w for _s, w in pool)
+        pick = (rng.random() if rng is not None else 0.0) * total
+        for i, (slot, w) in enumerate(pool):
+            pick -= w
+            if pick <= 0.0 or i == len(pool) - 1:
+                out.append(slot)
+                pool.pop(i)
+                break
+    return out
 # which fronts a team's base scheme replaces, and with what (`defenseFront`'s scheme)
 SCHEME_FRONTS = {'34': {'base': 'base34', 'passRush': 'base34'}}
 
@@ -12533,7 +12642,7 @@ def defenseCallFor(front: Optional[str], **kw) -> 'DefenseCall':
     if not f.slants:
         kw['shift'] = 0
     return DefenseCall(front=f.name, formation=f.formation(), deep=f.deep, second=f.second,
-                       lineGaps=dict(f.line), fits=dict(f.fits),
+                       lineGaps=dict(f.line), fits=dict(f.fits), edge=tuple(f.edge),
                        technique={**f.technique, **kw.pop('technique', {})}, **kw)
 
 
@@ -13247,6 +13356,9 @@ class DefenseCall:
     # whoever he is, a corner included. The RUN jobs never read it: a Cover 3 corner still plays
     # the run from where he stands.
     deepLanes: Dict[str, Tuple[float, float]] = _dcField(default_factory=dict)
+    edge: Tuple[str, ...] = ()       # the front's stand-up edge men (`Front.edge`)
+    # the backers whose coverage jobs go to whoever of them is not rushing, by where they stand (`rebalanceCoverage`)
+    rebalance: Tuple[str, ...] = ()
 
     def rushers(self) -> Tuple[str, ...]:
         return RUSHERS if self.rush is None else self.rush
@@ -13303,6 +13415,11 @@ class DefenseCall:
             # the call wins over the technique he lined up carrying
             how = called.get(a.slot) or getattr(a, 'technique', '')
             depth = CORNER_DEPTH_BY_TECHNIQUE.get(str(how))
+            if depth is not None and FRONT_LINE_KEEPS_ITS_SPOT and a.slot in fronts and a.slot not in called:
+                # ⚠️ A MAN THE FRONT PUTS ON ITS LINE STANDS WHERE THE FRONT PUTS HIM (2026-10-05). The technique he
+                # carries is a coverage habit -- the harness hands one to whoever covers the tight end -- and it walked
+                # the 3-4's left outside backer off the line to six yards on half the snaps (press stood him at one).
+                continue
             if depth is not None:
                 a.x = field.los + depth
                 a.technique = str(how)
@@ -13984,6 +14101,8 @@ class FieldState:
             offense.align(self)
         if defense is not None:
             defense.align(self)
+            if defense.rebalance:
+                rebalanceCoverage(self, defense)
         for a in self.actors.values():
             a.playCall = offense if a.side == OFFENSE else defense
             if a.side == OFFENSE and offense is not None:
@@ -14035,6 +14154,9 @@ class FieldState:
         runCall = _dc.replace(defense, expects='run')
         edges = set(self.edgeSetters()) if (defense.contain or CORNER_RUN_FITS) else set()
         box = set(self.boxEdges(defense)) if EDGE_DEFENDERS else set()
+        standUp = set(defense.edge or ()) if THREE_FOUR_EDGE else set()
+        if standUp:
+            box = (box - {d.slot for d in self.side(DEFENSE) if not d.onTheLine}) | standUp
         edgeAlley = abs(frontGapY(EDGE_ALLEY_GAP + '-right'))
         for d in self.side(DEFENSE):
             passJob = defenseJob(d, passCall, self)
@@ -14044,7 +14166,7 @@ class FieldState:
                 runJob = EdgeFit(inner=defenseJob(d, runCall, self), edge=Contain(alley=edgeAlley))
             else:
                 runJob = defenseJob(d, runCall, self)
-            if isinstance(passJob, PursueBall) and not (d.slot in DEFENSE_LINE and d.onTheLine):
+            if isinstance(passJob, PursueBall) and not (d.slot in DEFENSE_LINE and d.onTheLine and d.slot not in standUp):
                 # ⚠️ A MAN WITH NO PASS ASSIGNMENT DROPS, HE DOES NOT CHASE THE BALL. `defenseJob`
                 # falls back to `PursueBall`, so on a pass call the off-ball lineman had no zone and
                 # ran at the ball from the snap -- on a run, an unblocked free tackler the offence
@@ -14053,6 +14175,12 @@ class FieldState:
                 passJob = CoverZone(zone=Zone(x=self.los + PASS_HOOK_DEPTH, y=d.y,
                                               radius=PASS_HOOK_RADIUS, label='hook'))
             mark = _MARK_BY_DEFENDER.get(d.slot)
+            if (d.slot in standUp and d.slot not in defense.rushers()):
+                # ⚠️ A STAND-UP EDGE MAN WHO IS NOT RUSHING DOES NOT CHARGE HIS GAP AT THE SNAP: he plays the call --
+                # dropping on a pass guess, setting the edge on a run guess -- and his read switches it.
+                d.objective = ReadPlay(passJob=passJob, runJob=runJob,
+                                       posture=passJob if defense.expects == 'pass' else runJob, fast=True)
+                continue
             if d.onTheLine and d.frontGap and (d.slot in DEFENSE_LINE or d.slot in (defense.lineGaps or {})):
                 # a down lineman attacks his gap on every snap and turns it into a rush or a fit --
                 # and so does a backer the front walked up onto the line (goal line)
@@ -14173,7 +14301,7 @@ class FieldState:
 
     def assignObjectives(self, routes=None, coverage=None, dropDepth=5.0, rush=None,
                          formation=None, checkRelease=(), expects=None, front=None, deepLanes=None,
-                         screen=None):
+                         screen=None, rebalance=()):
         """Call a pass. ⚠️ A THIN CALLER NOW, like its running counterpart -- `callPlay` hands
         out the script and each man reads his own job from it.
 
@@ -14194,7 +14322,7 @@ class FieldState:
                       defense=defenseCallFor(front, coverage=dict(coverage or {}),
                                              rush=(tuple(rush) if rush is not None else None),
                                              expects=expects or 'pass', reads=expects is not None,
-                                             deepLanes=dict(deepLanes or {})))
+                                             deepLanes=dict(deepLanes or {}), rebalance=tuple(rebalance or ())))
         return self
 
     # ── queries ──

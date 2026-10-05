@@ -1148,7 +1148,26 @@ on); the sweep stays the committed outside zone (4.42 ypc).
      5.43 against 4.88); passing pressure 27.6% / sacks 8.33% / INT 2.35% against 31.8% / 8.97% / 3.23%. A two-gap nose
      head-up on the centre (`TWO_GAP_NOSE`) was tried and is not used (5.20 -> 6.20 ypc). The engine rewards a man
      reading from off the ball over a man on the line, so a front with five on the line plays the run worse. The Film
-     Room plays a 3-4 with `run-34` / `sweep-34` / `pass-34`. **Still open:** a goal-line STAND as behavior.
+     Room plays a 3-4 with `run-34` / `sweep-34` / `pass-34`.
+     **The 3-4's backers, 2026-10-05 (owner: "yes make those changes").** It was worse on both sides because its
+     outside backers were scenery: the right one rushed every snap, the left one covered the tight end every snap, and
+     -- the larger fault -- the left one carried a coverage technique and was walked off the line to six yards (one, on
+     press) on half the snaps. Four changes: (1) both outside backers set the edge on a run (`THREE_FOUR_EDGE`,
+     `EdgeFit`), and one who is not rushing plays his call rather than charging his gap at the snap; (2) the rush varies
+     per snap (`THREE_FOUR_VARIABLE_RUSH`, `variableRush`): three down linemen always, the fourth the weak-side
+     outside backer half the time, the strong-side one a quarter, an inside backer the rest -- a design input, not a
+     fit; whoever drops takes the coverage job nearest him across the field (`rebalanceCoverage`); (3) protection counts
+     every man the front puts on its line (`PROTECTION_COUNTS_THE_LINE`) and a blocker whose man drops is free to help
+     (`PASS_BLOCK_RELEASES_A_DROPPER`); (4) a front's line man keeps his spot whatever technique he carries
+     (`FRONT_LINE_KEEPS_ITS_SPOT`). ⚠️ The protection count is the FRONT'S line, not "on the line with a gap": a 4-3 end
+     pressing the tight end stands at a yard with a fit, and counting him moved the 4-3's sacks ~10% -> 11.4%.
+     Measured, every defense one scheme: runs 4.65 ypc / stuffed 25.9% against the 4-3's 4.63 / 25.2% (sweeps 3.19
+     against 3.64, inside runs 5.41 against 4.98 -- three down linemen against four); passing (3000 dropbacks each)
+     sacks 11.80% / pressure 35.2% / INT 2.83% / completion 68.4% against the 4-3's 9.53 / 30.7 / 2.70 / 68.3. By who
+     came: the old call (right outside backer) 9.9% sacks, the strong-side backer 13.6%, an inside backer ~16% -- and
+     the sacks are mostly the down ends' (34 of 57), freed by protection sliding to the varied man. `test_three_four.py`.
+     **Still open:** the 3-4 gives up the inside run (a two-gap nose, `TWO_GAP_NOSE`, was worse); a goal-line STAND as
+     behavior. ⚠️ `test_pocket.py` has 5 failures that predate this (red on the clean commit).
 6. **Balance** (deferred): skill swings too far; run ypc 6.04 (4.26), pass sacks 9.7% (7.0), INT 2.9% (2.3).
 7. **A whole game in the Film Room (owner, 2026-10-04: "something i'd like to look at eventually").** Not started.
    `light_game.py` already plays whole games through the physical resolver; the viewer records single plays
