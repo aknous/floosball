@@ -1178,6 +1178,22 @@ back (1.3 -> -0.6). In the sim, half to three quarters of the rushers with a blo
 anybody -- the shed released them and `SHED_REENGAGE_SECONDS` keeps the blocker off -- so a man with his hands on him
 puts no force on him at all. The data supports the owner's view; the earlier ride failed for a different reason (see
 the next decision).
+**The tug of war (`PASS_BLOCK_TUG_OF_WAR`, owner: "blocks are basically a tug of war ... most of the time its a battle
+and no clear win/lose moment"; "there still needs to be a degree of freedom won by the defender in order for them to
+make a sack").** A pass-rush rep never releases the pair: a won move takes the blocker's hands off for his own reaction
+(`handsOffUntil`, the contact carries no grip across it for that beat), a blocker whose man is level with or past him
+works back to the spot between the man and the passer, and they part only when they come apart. The defender's degree
+of freedom for the sack (`_freedByTheBlock`): the blocker's hands are off, or the blocker is no longer between him and
+the passer. And (owner: "are we counting scrambles that end with the QB being tackled behind the LOS as sacks? if not
+they should be") a scramble ended behind the line is a sack (`initiative.SCRAMBLE_BEHIND_THE_LINE_IS_A_SACK`), and the NFL
+tool counts the play-by-play's own sacks the same way. **Measured** (pass_quick, NFL in brackets): sacks 5.7% (7.0),
+pressure 27.6 (35), pressure-to-sack 20.5% (20); protection tool, NFL / sim: pressured 32 / 21%, sacked once pressured
+19 / 26%, how the pressure came (in front / past / unblocked) 37-49-13 / 35-61-4, a blocker within 1.5 yd of the
+pressuring rusher 78 / 92%. **Still open:** at pressure the nearest blocker is BEHIND the rusher 65% of the time (NFL 38%;
+beside 24 / 42%) -- the recovery does not get him back alongside -- so the last yard still closes at once (within reach
+51-66% from +0.3 s, NFL 27-33%; first reach to sack 0.4 s, NFL 1.1); scrambles have all but vanished (0%, NFL 5%);
+`test_pocket.testNoBlockHoldsForever` now fails -- a 70 rush never reaches the passer through a 94 line in its window,
+which is a question about whether a dominant line breaks down by itself (owner's call).
 
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The

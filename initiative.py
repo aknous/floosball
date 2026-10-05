@@ -1498,6 +1498,9 @@ def _runBar(qb) -> float:
             - (_fs.SCRAMBLE_DAYLIGHT_MAX - _fs.SCRAMBLE_DAYLIGHT_MIN) * will)
 
 
+SCRAMBLE_BEHIND_THE_LINE_IS_A_SACK = True
+
+
 def _tuckAndRun(st, rng):
     """He tucks it and runs: a carrier like any other, on the same field and the same loop."""
     fld = st.field
@@ -1513,6 +1516,12 @@ def _tuckAndRun(st, rng):
     st.tackleSeconds = float(carried.get('seconds', 0.0))
     st.tackledBy = carried.get('tackledBy')
     st.carrierMoves = carried.get('moves', [])
+    if SCRAMBLE_BEHIND_THE_LINE_IS_A_SACK and st.rushYards < 0.0 and not carried.get('fumble'):
+        # ⚠️ DOWN BEHIND THE LINE ON A PASS PLAY IS A SACK, SCRAMBLE OR NOT (owner, 2026-10-05: *"are we counting
+        # scrambles that end with the QB being tackled behind the LOS as sacks? if not they should be"*). The NFL's own
+        # scoring: a passer brought down, run out of bounds or giving himself up behind the line is sacked, whether or
+        # not he left the pocket first. The play is unchanged; only what it is called.
+        st.outcome, st.sackedBy = 'sack', st.tackledBy
     return _out(st)
 
 

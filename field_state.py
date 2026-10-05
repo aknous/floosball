@@ -1317,6 +1317,16 @@ class PassBlock(Objective):
             self.committed = d.slot
             self.helping = None                  # a man of his own comes before helping on somebody's
 
+        if PASS_BLOCK_TUG_OF_WAR and a.engagedWith == d.slot:
+            # ⚠️ HE WORKS BACK IN FRONT OF HIM (`PASS_BLOCK_TUG_OF_WAR`). Level with his man or behind him, his push into
+            # the man's chest goes alongside the rush, not against it: he works to the spot between the man and the
+            # passer, a body from the man, and drives from there.
+            mx, my = at(d.slot)
+            lx, ly = qbPos[0] - mx, qbPos[1] - my
+            ln = max(1e-6, _m.hypot(lx, ly))
+            ux, uy = lx / ln, ly / ln
+            if (a.x - mx) * ux + (a.y - my) * uy < 2.0 * BODY_RADIUS:
+                return (mx + ux * 2.0 * BODY_RADIUS, my + uy * 2.0 * BODY_RADIUS)
         tx, ty = blockSpot(a, d, at)
         if PASS_SET_RING and PASS_BLOCK_ANCHORS and a.engagedWith == d.slot:
             # ⚠️ WITH HIS HANDS ON HIM HE ANCHORS, HE DOES NOT RUN WITH HIM (2026-09-29). `blockSpot`
@@ -1616,6 +1626,24 @@ PASS_KEEPS_AN_UNSEEN_MAN = True  # a pass blocker who loses sight of his man kee
 # (1018), the right guard stood still all play beside a centre being driven back. An uncovered lineman with
 # no free rusher to take now helps on the nearest team-mate's man (`PassBlock._helpOn`).
 PASS_DOUBLE_TEAMS = True
+# ⚠️ A PASS BLOCK IS A TUG OF WAR, NOT A REP WON OR LOST (owner, 2026-10-05: *"blocks are basically a tug of war. although
+# its totally possible a blocker can fall down and the defender gets free, or the other way around ... but most of the time
+# its a battle and no clear win/lose moment"*; *"unless a blocker falls down, theyre always applying some force on the
+# rusher"*). The pass rush was won or lost: a won move or a shoulder past released the pair, and the blocker was barred
+# from his man for `SHED_REENGAGE_SECONDS`. Measured at first pressure (`bdb_protection.py --response`, `lastYard`): the
+# pressuring rusher has a blocker in arm's reach 68% of the time in the NFL and 20% in the sim, and in the sim half to
+# three quarters of those are engaged with nobody -- a man with his hands on him putting no force on him. In the NFL a
+# blocker beside him and in reach stops his closing on the passer within 0.2 s; one between them drives him back.
+# So the pair stays together while they are in reach and on their feet (`_reformEngagements` parts them when they come
+# apart), and what a rusher wins is POSITION:
+#   * a won move takes the blocker's hands off him for the blocker's own reaction (`handsOffUntil`) -- for that beat the
+#     contact carries no grip across it, and the rusher's legs take him across the man's face as far as they can;
+#   * a blocker whose man is level with him or past him works back to the spot between the man and the passer, so his push
+#     goes back to being against the rush rather than alongside it (`PassBlock.target`).
+# The force is the contact law the engine already has: square in front he drives straight back against the rusher, beside
+# him his push and his hands only deflect him, behind him he has little. Falls -- the clear outcomes -- are a later step.
+# Pass rush only: the field goal's seam rush and a punt cover man's release keep their own rules.
+PASS_BLOCK_TUG_OF_WAR = True
 # ⚠️ AND TWO BLOCKERS ON A MAN ARE ONE BODY AGAINST HIM (`resolveGroupContact`). The run game's double team
 # was resolved as two separate contacts, and `resolveContact` braces the defender at his full leg force in
 # each -- so his legs were counted twice and two blockers were no stronger than one.
@@ -7003,7 +7031,7 @@ def _footing(m, nx: float, ny: float) -> float:
     return max(1.0, min(MOMENTUM_DECEL_MULT, gripOf(m.agility) / max(1e-6, drive)))
 
 
-def resolveContact(a, b, shareA=1.0, shareB=1.0) -> None:
+def resolveContact(a, b, shareA=1.0, shareB=1.0, hands=True) -> None:
     """Stop these two bodies driving through each other, along the line between them. `shareA`/`shareB`: the share of
     each man's legs this contact gets, when he is pressing into more than one man at once (`_resolveSeams`)."""
     if SWEPT_CONTACT:
@@ -7183,7 +7211,7 @@ def resolveContact(a, b, shareA=1.0, shareB=1.0) -> None:
     # his blocker's face: a defender flowing laterally toward the ball aims at the BALL, so his
     # press into the blocker is small, so `min(pa, pb)` was small, so the hands he was supposedly
     # fighting held nothing. A blocker's grip does not depend on his man pushing back.
-    grip = CONTACT_FRICTION * abs(ma * an - pa)
+    grip = CONTACT_FRICTION * abs(ma * an - pa) if hands else 0.0   # a swim or a rip has his hands off (`PASS_BLOCK_TUG_OF_WAR`)
     ta = a.forceX * tx + a.forceY * ty
     tb = b.forceX * tx + b.forceY * ty
     at = (ta + tb) / (ma + mb)                   # what they would do if the hands held
@@ -8032,7 +8060,9 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             # matters: every step the back is in reach he tries, at `GRIP_BREAK_RATE` x his drive
             # / his blocker's hold per second, so a longer pass-by gives him longer.
             blocker = field.get(a.engagedWith)
-            if blocker is not None and not _handFree(field, rng, a, blocker):
+            if blocker is not None and PASS_BLOCK_TUG_OF_WAR and _freedByTheBlock(field, a, blocker, rb):
+                pass                          # he has won a degree of freedom: a hand is free for the carrier
+            elif blocker is not None and not _handFree(field, rng, a, blocker):
                 continue                      # tied up this step; he tries again while in reach
         if near > upright:
             # ⚠️ A DIVE IS THE LAST RESORT, NOT THE FIRST REACH. Dive range is his arms plus a yard,
@@ -8166,6 +8196,21 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             _bringDown(field, a, rb)          # the hit alone stopped him: head on
             return (slot, None, when)
     return (None, None, 0.0)
+
+
+def _freedByTheBlock(field, defender, blocker, carrier) -> bool:
+    """Has the man in a tug of war won a hand for the carrier (owner, 2026-10-05: *"there still needs to be a degree of
+    freedom won by the defender in order for them to make a sack"*; `PASS_BLOCK_TUG_OF_WAR`)? Two ways, both his own
+    winning: a move has knocked the blocker's hands off for this beat, or the blocker is no longer between him and the
+    carrier -- level with him or behind him, he controls the near arm and not the one reaching for the carrier."""
+    real = getattr(field, 'field', field)
+    if getattr(blocker, 'handsOffUntil', -1.0) > getattr(real, 'clock', 0.0):
+        return True
+    ux, uy = carrier.x - defender.x, carrier.y - defender.y
+    n = _m.hypot(ux, uy)
+    if n < 1e-9:
+        return True
+    return (blocker.x - defender.x) * ux / n + (blocker.y - defender.y) * uy / n <= BODY_RADIUS
 
 
 def _handFree(field, rng, defender, blocker) -> bool:
@@ -14943,6 +14988,10 @@ class FieldState:
             if b.engagedWith != slot and not (a.side == OFFENSE and b.side == DEFENSE):
                 continue
             seen.add(slot)
+            if PASS_BLOCK_TUG_OF_WAR and (getattr(a, 'handsOffUntil', -1.0) > self.clock
+                                          or getattr(b, 'handsOffUntil', -1.0) > self.clock):
+                resolveContact(a, b, hands=False)
+                continue
             resolveContact(a, b)
         # ⚠️ STAGE 5: THE PAIR SET WIDENS, AND ONLY THE PAIR SET. `resolveContact` still reads
         # two bodies and nothing else (§14.1c), which is what makes this a staging flag rather
@@ -16164,6 +16213,15 @@ class FieldState:
                             a.engagedWith = None
                             a.engagedSeconds = 0.0
                             self._reengage[(a.slot, other.slot)] = self.clock + SHED_REENGAGE_SECONDS
+                        continue
+                    if (passRush and PASS_BLOCK_TUG_OF_WAR and isinstance(liveObjective(other), RushPasser)
+                            and getattr(liveObjective(other), 'seam', None) is None):
+                        # ⚠️ NO RELEASE: he works a move, and a won one knocks the hands off for a beat
+                        hold = None
+                        if PASS_DOUBLE_TEAMS:
+                            hold = sum(blockHold(o) for o in self.side(OFFENSE) if o.engagedWith == other.slot)
+                        if self._rushMoveWins(a, other, hold):
+                            a.handsOffUntil = self.clock + max(0.05, float(getattr(a, 'reaction', REACTION_SECONDS)))
                         continue
                     if passRush:
                         hold = None

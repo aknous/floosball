@@ -73,6 +73,8 @@ def analyse(key, frames):
         if t and t != 'NA':
             blockedBy[t].append(n)
     endKind = {'qb_sack': 'sack', 'qb_strip_sack': 'sack', 'run': 'scramble'}.get(ev[end], 'throw')
+    if p.get('passResult') == 'S':
+        endKind = 'sack'          # a scramble that ended behind the line is a sack (the play-by-play's own call)
     out = {'secs': (end - snap) / 10.0, 'end': endKind, 'qbDepth': pos[qbId][end][0] if end in pos[qbId] else None}
     # first pressure
     for f in range(snap, end + 1):
