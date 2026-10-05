@@ -51,6 +51,7 @@ def step(self, *a, **k):
             rec['blockers'].add(m.slot)
     fr = {m.slot: (m.x - rec['los'], m.y - rec['snapY']) for m in self.actors.values()}
     rec['frames'].append((self.clock, fr))
+    rec.setdefault('eng', []).append((self.clock, {m.slot: m.engagedWith for m in self.side(FS.DEFENSE)}))
     for b in rec['blockers']:
         m = self.get(b)
         if m is not None and m.engagedWith in rec['rushers']:
@@ -107,6 +108,9 @@ def analyse(outcome):
             from protection_report import closeIn
             rps = [[(tt - t0 + FS.STEP_SECONDS, ff[rr]) for tt, ff in frames if rr in ff] for rr in rec['rushers']]
             out['close'] = closeIn(qp, rps, t - t0 + FS.STEP_SECONDS)
+            from protection_report import lastYard
+            eng = [(tt - t0 + FS.STEP_SECONDS, e.get(r)) for tt, e in rec.get('eng', [])]
+            out['lastYard'] = lastYard(qp, rp, bps, t - t0 + FS.STEP_SECONDS, eng)
             break
     blocks = []
     for b, r in rec['pairs']:
@@ -200,6 +204,8 @@ else:
         from protection_report import beatenReport, closeInReport
         beatenReport('sim', results)
         closeInReport('sim', results)
+        from protection_report import lastYardReport
+        lastYardReport('sim', results)
         sys.exit(0)
     alignReport('sim', results)
     report('sim', results)

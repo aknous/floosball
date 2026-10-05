@@ -105,6 +105,8 @@ def analyse(key, frames):
             from protection_report import closeIn
             rps = [[((ff - snap) / 10.0, pos[rr][ff]) for ff in range(snap, end + 1) if ff in pos[rr]] for rr in rushers]
             out['close'] = closeIn(qp, rps, (f - snap) / 10.0)
+            from protection_report import lastYard
+            out['lastYard'] = lastYard(qp, rp, bps, (f - snap) / 10.0)
             break
     # blocks
     blocks = []
@@ -215,6 +217,8 @@ if '--response' in sys.argv:
     from protection_report import beatenReport, closeInReport
     beatenReport('NFL', results)
     closeInReport('NFL', results)
+    from protection_report import lastYardReport
+    lastYardReport('NFL', results)
     sys.exit(0)
 alignReport('NFL', results)
 report('NFL', results)

@@ -397,3 +397,92 @@ def closeInReport(name, results):
         sacks = [r for r in results if r['end'] == 'sack']
         if sacks:
             print('  sacks with a rusher within reach first: %s' % pct(sum(1 for r in sacks if r.get('reachInfo') and r['reachInfo']['reach'] is not None), len(sacks)))
+
+
+LAST_YARD_TIMES = (0.0, 0.2, 0.4)
+ARM_REACH = 1.2          # yards, centre to centre: a blocker this close can have his hands on the man
+
+
+def lastYard(qbPath, rPath, blockerPaths, t0, engaged=None):
+    """Where the pressuring rusher's nearest blocker is as he works the last two yards. At each of `LAST_YARD_TIMES`
+    after first pressure: that blocker's distance to him, whether he is in arm's reach, and where he is on the rusher's
+    line to the passer -- BETWEEN them (ahead of the rusher along that line, within a body's width of it), BESIDE him
+    (level with him, off the line), or BEHIND him -- and how fast the rusher closes on the passer over the next 0.2 s.
+    `engaged`: [(t, slot-or-None)] for the rusher (the sim only). Paths: [(t, (depth, width))]."""
+    import math
+
+    def at(path, t):
+        best = None
+        for tt, p in path:
+            if best is None or abs(tt - t) < abs(best[0] - t):
+                best = (tt, p)
+        return best if best is not None and abs(best[0] - t) <= 0.06 else None
+    tEnd = min(qbPath[-1][0], rPath[-1][0])
+    out = {}
+    for dt in LAST_YARD_TIMES:
+        t = t0 + dt
+        if t + 0.2 > tEnd + 1e-9:
+            break
+        q, r = at(qbPath, t), at(rPath, t)
+        q2, r2 = at(qbPath, t + 0.2), at(rPath, t + 0.2)
+        if not (q and r and q2 and r2):
+            break
+        rx, ry = r[1]
+        lx, ly = q[1][0] - rx, q[1][1] - ry
+        ln = math.hypot(lx, ly) or 1e-6
+        ux, uy = lx / ln, ly / ln
+        best = None
+        for bp in blockerPaths:
+            b = at(bp, t)
+            if b is None:
+                continue
+            d = math.hypot(b[1][0] - rx, b[1][1] - ry)
+            if best is None or d < best[0]:
+                best = (d, b[1])
+        if best is None:
+            continue
+        d, (bx, by) = best
+        along = (bx - rx) * ux + (by - ry) * uy          # + toward the passer
+        off = abs(-(bx - rx) * uy + (by - ry) * ux)       # off the line
+        if along > 0.3 and along < ln and off <= 0.7:
+            where = 'between'
+        elif along >= -0.5:
+            where = 'beside'
+        else:
+            where = 'behind'
+        closing = (ln - math.hypot(q2[1][0] - r2[1][0], q2[1][1] - r2[1][1])) / 0.2
+        eng = None
+        if engaged:
+            e = at(engaged, t)
+            eng = e[1] if e else None
+        out[dt] = {'d': d, 'reach': d <= ARM_REACH, 'where': where, 'closing': closing, 'toQb': ln,
+                   'engaged': eng}
+    return out
+
+
+def lastYardReport(name, results):
+    """The pressuring rusher's nearest blocker through the last two yards (`lastYard`)."""
+    rs = [r['lastYard'] for r in results if r.get('lastYard')]
+    print('== %s the last yard: the pressuring rusher\'s nearest blocker (%d)' % (name, len(rs)))
+    for dt in LAST_YARD_TIMES:
+        g = [x[dt] for x in rs if dt in x]
+        if len(g) < 20:
+            continue
+        wh = collections.Counter(x['where'] for x in g)
+        print('  pressure +%.1f s  n %4d  in arm\'s reach %s | between %s  beside %s  behind %s | blocker distance %s' % (
+            dt, len(g), pct(sum(x['reach'] for x in g), len(g)), pct(wh['between'], len(g)), pct(wh['beside'], len(g)),
+            pct(wh['behind'], len(g)), q([x['d'] for x in g], (25, 50, 75))))
+        for w in ('between', 'beside', 'behind'):
+            gw = [x for x in g if x['where'] == w]
+            if len(gw) >= 10:
+                rr = [x for x in gw if x['reach']]
+                print('      %-8s rusher closing on the passer over 0.2 s p50 %+.1f yd/s (in reach %+.1f, n %d; out of reach %+.1f, n %d)' % (
+                    w, sorted(x['closing'] for x in gw)[len(gw) // 2],
+                    sorted(x['closing'] for x in rr)[len(rr) // 2] if rr else float('nan'), len(rr),
+                    sorted(x['closing'] for x in gw if not x['reach'])[(len(gw) - len(rr)) // 2] if len(gw) > len(rr) else float('nan'),
+                    len(gw) - len(rr)))
+        if any(x['engaged'] is not None for x in g) or name == 'sim':
+            inReach = [x for x in g if x['reach']]
+            if inReach:
+                print('      blocker in arm\'s reach but the rusher NOT engaged with anybody: %s' % pct(
+                    sum(1 for x in inReach if not x['engaged']), len(inReach)))
