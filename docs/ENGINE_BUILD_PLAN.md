@@ -1170,6 +1170,14 @@ dropbacks; once there the passer is sacked 55% / 52% -- the SAME conversion -- b
 sack in the NFL against 0.5 s. And getting there is where they differ: after first pressure (2 yd) the NFL rusher's
 distance holds near 1.3-1.9 yd (within reach 27-33% of still-live dropbacks), the sim's drops straight to body contact
 (0.9 yd at the median from +0.2 s; within reach 50-67%). The NFL's last yard is contested; the sim's is free.
+**Who contests it** (owner's hypothesis: "unless a blocker falls down, theyre always applying some force on the rusher";
+`lastYard`, NFL / sim, at first pressure): the pressuring rusher has a blocker in arm's reach (1.2 yd) 68% / 20% of the
+time; that blocker is between him and the passer 20 / 9%, beside him 42 / 27%, behind him 38 / 65%. In the NFL, a blocker
+beside him and in reach stops his closing within 0.2 s (2.3 -> -0.2 yd/s) and one between him and the passer drives him
+back (1.3 -> -0.6). In the sim, half to three quarters of the rushers with a blocker in arm's reach are not engaged with
+anybody -- the shed released them and `SHED_REENGAGE_SECONDS` keeps the blocker off -- so a man with his hands on him
+puts no force on him at all. The data supports the owner's view; the earlier ride failed for a different reason (see
+the next decision).
 
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
