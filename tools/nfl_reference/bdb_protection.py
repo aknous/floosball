@@ -96,6 +96,12 @@ def analyse(key, frames):
                                'blocked': n in blockedBy,
                                'from': 'front' if bearing < 60 else ('side' if bearing <= 120 else 'behind'),
                                'bearing': bearing}
+            sys.path.insert(0, os.path.dirname(__file__))
+            from protection_report import respond
+            qp = [((ff - snap) / 10.0, pos[qbId][ff]) for ff in range(snap, end + 1) if ff in pos[qbId]]
+            rp = [((ff - snap) / 10.0, pos[n][ff]) for ff in range(snap, end + 1) if ff in pos[n]]
+            bps = [[((ff - snap) / 10.0, pos[bb][ff]) for ff in range(snap, end + 1) if ff in pos[bb]] for bb in blockers]
+            out['response'] = respond(qp, rp, (f - snap) / 10.0, box, bps)
             break
     # blocks
     blocks = []
@@ -189,7 +195,11 @@ if '--json' in sys.argv:
     print(json.dumps(results))
     sys.exit(0)
 sys.path.insert(0, os.path.dirname(__file__))
-from protection_report import report, edgeReport, ringReport, alignReport, doubleReport
+from protection_report import report, edgeReport, ringReport, alignReport, doubleReport, responseReport
+if '--response' in sys.argv:
+    report('NFL', results)
+    responseReport('NFL', results)
+    sys.exit(0)
 alignReport('NFL', results)
 report('NFL', results)
 edgeReport('NFL', results)

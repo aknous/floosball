@@ -99,6 +99,11 @@ def analyse(outcome):
                                'blocked': r in blocked,
                                'from': 'front' if bearing < 60 else ('side' if bearing <= 120 else 'behind'),
                                'bearing': bearing}
+            from protection_report import respond
+            qp = [(tt - t0 + FS.STEP_SECONDS, ff['qb']) for tt, ff in frames]
+            rp = [(tt - t0 + FS.STEP_SECONDS, ff[r]) for tt, ff in frames if r in ff]
+            bps = [[(tt - t0 + FS.STEP_SECONDS, ff[bb]) for tt, ff in frames if bb in ff] for bb in rec['blockers']]
+            out['response'] = respond(qp, rp, t - t0 + FS.STEP_SECONDS, box, bps)
             break
     blocks = []
     for b, r in rec['pairs']:
@@ -175,7 +180,11 @@ for i in range(n):
 if '--json' in sys.argv:
     print(json.dumps(results))
 else:
-    from protection_report import report, edgeReport, ringReport, alignReport, doubleReport
+    from protection_report import report, edgeReport, ringReport, alignReport, doubleReport, responseReport
+    if '--response' in sys.argv:
+        report('sim', results)
+        responseReport('sim', results)
+        sys.exit(0)
     alignReport('sim', results)
     report('sim', results)
     edgeReport('sim', results)

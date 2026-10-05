@@ -124,3 +124,108 @@ def doubleReport(name, results):
         if ns:
             print('  %-6s rushers %5d  blockers 0/1/2/3+: %s' % (
                 lab, len(ns), ' '.join(pct(sum(1 for x in ns if min(x, 3) == k), len(ns)) for k in range(4))))
+
+
+RESPONSE_WINDOW = 0.5     # seconds after first pressure that the quarterback's response is read over
+RESPONSE_MOVE = 0.5       # yards: less than this either way is not a move in that direction
+
+
+def respond(qbPath, rPath, t0, box, blockerPaths=()):
+    """What the quarterback does after first pressure. `qbPath` / `rPath`: [(t, (depth, width))] for him and the man who
+    pressured him, from the snap to the end of the dropback; `t0` the moment of first pressure; `box` his tackles' width.
+    Shared by both sides so the NFL and the sim are read by the same code."""
+    import math
+
+    def at(path, t):
+        best = None
+        for tt, p in path:
+            if best is None or abs(tt - t) < abs(best[0] - t):
+                best = (tt, p)
+        return best
+    a0, b0 = at(qbPath, t0), at(rPath, t0)
+    if a0 is None or b0 is None:
+        return None
+    tEnd = qbPath[-1][0]
+    t1 = min(t0 + RESPONSE_WINDOW, tEnd)
+    a1 = at(qbPath, t1)
+    prev = at(qbPath, t0 - 0.2)
+    dt = a1[0] - a0[0]
+    q0, q1, r0 = a0[1], a1[1], b0[1]
+    dx, dy = q1[0] - q0[0], q1[1] - q0[1]
+    ax, ay = q0[0] - r0[0], q0[1] - r0[1]
+    an = math.hypot(ax, ay) or 1.0
+    away = (dx * ax + dy * ay) / an
+    if dx >= RESPONSE_MOVE:
+        kind = 'step up'
+    elif dx <= -RESPONSE_MOVE:
+        kind = 'drift back'
+    elif abs(dy) >= RESPONSE_MOVE:
+        kind = 'slide'
+    else:
+        kind = 'stand'
+    qAt = dict(qbPath)
+
+    def nearestBlocker(t):
+        b = at(rPath, t)
+        best = None
+        for path in blockerPaths:
+            m = at(path, t)
+            if m is None or abs(m[0] - b[0]) > 0.11:
+                continue
+            d = math.hypot(m[1][0] - b[1][0], m[1][1] - b[1][1])
+            best = d if best is None else min(best, d)
+        return best
+    held0 = nearestBlocker(t0)
+    held1 = nearestBlocker(min(t0 + 0.3, tEnd))
+    gaps = [math.hypot(p[0] - qAt[tt][0], p[1] - qAt[tt][1]) for tt, p in rPath if t0 <= tt <= t1 and tt in qAt]
+    speed0 = (math.hypot(q0[0] - prev[1][0], q0[1] - prev[1][1]) / (a0[0] - prev[0])
+              if prev is not None and a0[0] > prev[0] else None)
+    return {'window': dt, 'kind': kind, 'up': dx, 'side': abs(dy), 'away': away,
+            'speed': (math.hypot(dx, dy) / dt) if dt > 0 else None, 'speed0': speed0,
+            'minGap': min(gaps) if gaps else None, 'gap0': math.hypot(ax, ay),
+            'outside': abs(qbPath[-1][1][1]) > box, 'depth0': q0[0], 'held0': held0, 'held1': held1}
+
+
+def responseReport(name, results):
+    """The quarterback's response to first pressure (`respond`), split by how the dropback ended."""
+    rs = [(r['end'], r['response'], r['secs'] - r['pressure']['t']) for r in results
+          if r.get('pressure') and r.get('response')]
+    print('== %s response to pressure (%d pressured dropbacks)' % (name, len(rs)))
+    if not rs:
+        return
+    full = [x for x in rs if x[1]['window'] >= RESPONSE_WINDOW - 0.05]
+    print('  lasted %.1f s past pressure: %s' % (RESPONSE_WINDOW, pct(len(full), len(rs))))
+    for lab, g in (('all', rs), ('lasted', full)):
+        if not g:
+            continue
+        k = collections.Counter(x[1]['kind'] for x in g)
+        print('  %-7s %4d  ' % (lab, len(g)) + '  '.join('%s %s' % (kk, pct(k[kk], len(g)))
+                                                    for kk in ('step up', 'drift back', 'slide', 'stand')))
+        print('          moved away from the rusher %s yd | up %s | sideways %s | speed %s yd/s (at pressure %s)' % (
+            q([x[1]['away'] for x in g], (25, 50, 75)), q([x[1]['up'] for x in g], (25, 50, 75)),
+            q([x[1]['side'] for x in g], (25, 50, 75)), q([x[1]['speed'] for x in g], (25, 50, 75)),
+            q([x[1]['speed0'] for x in g], (25, 50, 75))))
+        print('          rusher at pressure %s yd, closest in the window %s; QB depth at pressure %s; '
+              'ended outside the tackles %s' % (
+                  q([x[1]['gap0'] for x in g], (25, 50, 75)), q([x[1]['minGap'] for x in g], (25, 50, 75)),
+                  q([x[1]['depth0'] for x in g], (25, 50, 75)), pct(sum(x[1]['outside'] for x in g), len(g))))
+    hb = [x for x in rs if x[1].get('held0') is not None]
+    if hb:
+        print('  the pressuring rusher\'s nearest blocker: at pressure %s yd (within 1.5: %s); 0.3 s later %s (within 1.5: %s)' % (
+            q([x[1]['held0'] for x in hb], (25, 50, 75)), pct(sum(x[1]['held0'] <= 1.5 for x in hb), len(hb)),
+            q([x[1]['held1'] for x in hb if x[1]['held1'] is not None], (25, 50, 75)),
+            pct(sum(1 for x in hb if x[1]['held1'] is not None and x[1]['held1'] <= 1.5), len(hb))))
+        for end in ('throw', 'sack'):
+            g = [x for x in hb if x[0] == end and x[1]['held1'] is not None]
+            if g:
+                print('    ended in a %-6s blocker within 1.5 yd at pressure %s, 0.3 s later %s' % (
+                    end, pct(sum(x[1]['held0'] <= 1.5 for x in g), len(g)), pct(sum(x[1]['held1'] <= 1.5 for x in g), len(g))))
+    for end in ('throw', 'sack', 'scramble'):
+        g = [x for x in rs if x[0] == end]
+        if not g:
+            continue
+        k = collections.Counter(x[1]['kind'] for x in g)
+        print('  ended in a %-8s %4d: ' % (end, len(g)) + '  '.join('%s %s' % (kk, pct(k[kk], len(g)))
+                                                               for kk in ('step up', 'drift back', 'slide', 'stand'))
+              + ' | away %s | seconds past pressure %s' % (q([x[1]['away'] for x in g], (50,)),
+                                                          q([x[2] for x in g], (25, 50, 75))))
