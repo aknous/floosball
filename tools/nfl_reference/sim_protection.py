@@ -56,6 +56,7 @@ def step(self, *a, **k):
         m = self.get(b)
         if m is not None and m.engagedWith in rec['rushers']:
             rec['pairs'].add((b, m.engagedWith))
+            rec.setdefault('held', collections.Counter())[(b, m.engagedWith)] += 1
     if self.ball is not None:
         rec['ended'] = 'throw'
     return r
@@ -75,6 +76,15 @@ def analyse(outcome):
     frames = rec.get('frames') or []
     if not frames:
         return None
+    # ⚠️ ONE MAN PER BLOCKER, THE ONE HE BLOCKED LONGEST -- as PFF assigns the NFL's (`pff_nflIdBlockedPlayer`). Every pair
+    # that ever touched counted a double team's helper and a brush in passing as blocks of their own, and a third of the
+    # "rusher level with his blocker" pairs were not engaged with each other at all.
+    held = rec.get('held') or collections.Counter()
+    best = {}
+    for (b, r), n in held.items():
+        if b not in best or n > held[(b, best[b])]:
+            best[b] = r
+    rec['pairs'] = {(b, r) for b, r in best.items()}
     endKind = 'sack' if outcome == 'sack' else rec.get('ended') or ('throw' if outcome in ('complete', 'incomplete', 'interception', 'throwaway') else outcome)
     if endKind not in ('throw', 'sack', 'scramble'):
         return None
@@ -128,6 +138,10 @@ def analyse(outcome):
             if first is not None and beat is None and rp[0] < bp[0] - 0.5:
                 beat = ('inside' if abs(rp[1]) < abs(bp[1]) else 'outside', t - t0 + FS.STEP_SECONDS)
         if first is not None:
+            from protection_report import firstLevel, afterLevel
+            _p = lambda who: [(tt - t0 + FS.STEP_SECONDS, ff[who]) for tt, ff in frames if who in ff]
+            tl = firstLevel(_p(b), _p(r), _p('qb'), first - t0 + FS.STEP_SECONDS)
+            level = afterLevel(_p(b), _p(r), _p('qb'), tl) if tl is not None else None
             after = None
             if beat is not None:
                 from protection_report import afterBeat
@@ -135,7 +149,7 @@ def analyse(outcome):
                 after = afterBeat(path(b), path(r), path('qb'), beat[1])
             blocks.append({'contact': contact, 'firstAt': first - t0, 'beat': beat[0] if beat else None,
                            'beatAt': beat[1] if beat else None, 'edge': abs(snapPos[r][1]) > box, 'after': after,
-                           'rusher': r})
+                           'rusher': r, 'level': level, 'levelAt': tl, 'endAt': frames[-1][0] - t0 + FS.STEP_SECONDS})
     out['blocks'] = blocks
     from protection_report import closeIn
     _qp = [(tt - t0 + FS.STEP_SECONDS, ff['qb']) for tt, ff in frames]
@@ -204,8 +218,11 @@ else:
         from protection_report import beatenReport, closeInReport
         beatenReport('sim', results)
         closeInReport('sim', results)
-        from protection_report import lastYardReport
+        from protection_report import lastYardReport, levelReport
         lastYardReport('sim', results)
+        levelReport('sim', results)
+        from protection_report import survivalReport
+        survivalReport('sim', results)
         sys.exit(0)
     alignReport('sim', results)
     report('sim', results)

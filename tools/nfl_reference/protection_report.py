@@ -486,3 +486,109 @@ def lastYardReport(name, results):
             if inReach:
                 print('      blocker in arm\'s reach but the rusher NOT engaged with anybody: %s' % pct(
                     sum(1 for x in inReach if not x['engaged']), len(inReach)))
+
+
+LEVEL_TIMES = (0.0, 0.2, 0.4, 0.6)
+
+
+def _where(b, r, q):
+    """Where blocker `b` is on rusher `r`'s line to passer `q`: 'between', 'beside' or 'behind' (as `lastYard` reads it)."""
+    import math
+    lx, ly = q[0] - r[0], q[1] - r[1]
+    ln = math.hypot(lx, ly) or 1e-6
+    ux, uy = lx / ln, ly / ln
+    along = (b[0] - r[0]) * ux + (b[1] - r[1]) * uy
+    off = abs(-(b[0] - r[0]) * uy + (b[1] - r[1]) * ux)
+    if 0.3 < along < ln and off <= 0.7:
+        return 'between'
+    return 'beside' if along >= -0.5 else 'behind'
+
+
+def firstLevel(bPath, rPath, qPath, tFrom):
+    """The first moment from `tFrom` the rusher is level with his blocker or past him, on the way to the passer: his
+    position measured along the line from the blocker to the passer is no longer behind the blocker (the engine's
+    `_shoulderPast`)."""
+    qAt, rAt = dict(qPath), dict(rPath)
+    for t, b in bPath:
+        if t < tFrom or t not in qAt or t not in rAt:
+            continue
+        q, r = qAt[t], rAt[t]
+        if (r[0] - b[0]) * (q[0] - b[0]) + (r[1] - b[1]) * (q[1] - b[1]) >= 0.0:
+            return t
+    return None
+
+
+def afterLevel(bPath, rPath, qPath, tLevel):
+    """What the blocker does once his man is level with him (`firstLevel`). Shared by both sides."""
+    import math
+
+    def at(path, t):
+        best = None
+        for tt, p in path:
+            if best is None or abs(tt - t) < abs(best[0] - t):
+                best = (tt, p)
+        return best if best is not None and abs(best[0] - t) <= 0.06 else None
+
+    def vel(path, t, h=0.1):
+        a, b = at(path, t - h), at(path, t + h)
+        if not a or not b or b[0] <= a[0]:
+            return None
+        return ((b[1][0] - a[1][0]) / (b[0] - a[0]), (b[1][1] - a[1][1]) / (b[0] - a[0]))
+    out = {}
+    for dt in LEVEL_TIMES:
+        t = tLevel + dt
+        b, r, q = at(bPath, t), at(rPath, t), at(qPath, t)
+        vb, vr = vel(bPath, t), vel(rPath, t)
+        if not (b and r and q and vb and vr):
+            break
+        sr = math.hypot(*vr)
+        sb = math.hypot(*vb)
+        match = ((vb[0] * vr[0] + vb[1] * vr[1]) / sr) if sr > 0.5 else None      # his speed the rusher's way
+        gx, gy = q[1][0] - b[1][0], q[1][1] - b[1][1]
+        gn = math.hypot(gx, gy) or 1e-6
+        ground = (vb[0] * gx + vb[1] * gy) / gn                                    # + toward the passer: giving ground
+        out[dt] = {'where': _where(b[1], r[1], q[1]), 'd': math.hypot(b[1][0] - r[1][0], b[1][1] - r[1][1]),
+                   'sb': sb, 'sr': sr, 'match': match, 'ground': ground}
+    return out
+
+
+def levelReport(name, results):
+    """Once his man is level with him (`afterLevel`): does the blocker stay beside him, and how."""
+    import statistics as st
+    bl = [b for r in results for b in r.get('blocks', ()) if b.get('level')]
+    print('== %s once the rusher is level with his blocker (%d blocks)' % (name, len(bl)))
+    for edge in (True, False):
+        g = [b['level'] for b in bl if b['edge'] == edge]
+        if not g:
+            continue
+        print('  %s (%d)' % ('edge' if edge else 'inside', len(g)))
+        for dt in LEVEL_TIMES:
+            v = [x[dt] for x in g if dt in x]
+            if len(v) < 20:
+                continue
+            w = collections.Counter(x['where'] for x in v)
+            ms = [x['match'] for x in v if x['match'] is not None]
+            print('    +%.1f s n %5d  between %s beside %s behind %s | apart p50 %.1f | rusher %.1f yd/s, blocker %.1f, '
+                  'blocker going the rusher\'s way %.1f | blocker toward the passer %+.1f' % (
+                      dt, len(v), pct(w['between'], len(v)), pct(w['beside'], len(v)), pct(w['behind'], len(v)),
+                      st.median(x['d'] for x in v), st.median(x['sr'] for x in v), st.median(x['sb'] for x in v),
+                      st.median(ms) if ms else float('nan'), st.median(x['ground'] for x in v)))
+
+
+def survivalReport(name, results):
+    """How a block wears: of the blocks still holding (the rusher not yet level with his man, `firstLevel`) and still in a
+    live dropback at the start of each second after first contact, the share where the rusher gets level within that
+    second."""
+    bl = [b for r in results for b in r.get('blocks', ()) if b.get('endAt') is not None]
+    print('== %s how a block wears (%d blocks)' % (name, len(bl)))
+    for edge in (True, False):
+        g = [b for b in bl if b['edge'] == edge]
+        cells = []
+        for k in range(4):
+            lo, hi = k, k + 1
+            risk = [b for b in g if b['endAt'] - b['firstAt'] > lo
+                    and (b['levelAt'] is None or b['levelAt'] - b['firstAt'] >= lo)]
+            hit = [b for b in risk if b['levelAt'] is not None and b['levelAt'] - b['firstAt'] < hi]
+            if len(risk) >= 20:
+                cells.append('%d-%d s: %s of %d' % (lo, hi, pct(len(hit), len(risk)), len(risk)))
+        print('  %-6s %s' % ('edge' if edge else 'inside', ' | '.join(cells)))

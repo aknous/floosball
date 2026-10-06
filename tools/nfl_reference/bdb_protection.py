@@ -126,6 +126,10 @@ def analyse(key, frames):
                 if first is not None and beat is None and rp[0] < bp[0] - 0.5:
                     beat = ('inside' if abs(rp[1]) < abs(bp[1]) else 'outside', (f - snap) / 10.0)
             if first is not None:
+                from protection_report import firstLevel, afterLevel
+                _p = lambda who: [((ff - snap) / 10.0, pos[who][ff]) for ff in range(snap, end + 1) if ff in pos[who]]
+                tl = firstLevel(_p(b), _p(r), _p(qbId), (first - snap) / 10.0)
+                level = afterLevel(_p(b), _p(r), _p(qbId), tl) if tl is not None else None
                 after = None
                 if beat is not None:
                     from protection_report import afterBeat
@@ -134,7 +138,7 @@ def analyse(key, frames):
                 blocks.append({'contact': contact / 10.0, 'firstAt': (first - snap) / 10.0,
                                'beat': beat[0] if beat else None, 'beatAt': beat[1] if beat else None,
                                'edge': abs(pos[r][snap][1]) > box if snap in pos[r] else None, 'after': after,
-                               'rusher': r})
+                               'rusher': r, 'level': level, 'levelAt': tl, 'endAt': (end - snap) / 10.0})
     out['blocks'] = blocks
     from protection_report import closeIn
     _qp = [((ff - snap) / 10.0, pos[qbId][ff]) for ff in range(snap, end + 1) if ff in pos[qbId]]
@@ -219,8 +223,11 @@ if '--response' in sys.argv:
     from protection_report import beatenReport, closeInReport
     beatenReport('NFL', results)
     closeInReport('NFL', results)
-    from protection_report import lastYardReport
+    from protection_report import lastYardReport, levelReport
     lastYardReport('NFL', results)
+    levelReport('NFL', results)
+    from protection_report import survivalReport
+    survivalReport('NFL', results)
     sys.exit(0)
 alignReport('NFL', results)
 report('NFL', results)

@@ -1194,6 +1194,19 @@ beside 24 / 42%) -- the recovery does not get him back alongside -- so the last 
 51-66% from +0.3 s, NFL 27-33%; first reach to sack 0.4 s, NFL 1.1); scrambles have all but vanished (0%, NFL 5%);
 `test_pocket.testNoBlockHoldsForever` now fails -- a 70 rush never reaches the passer through a 94 line in its window,
 which is a question about whether a dominant line breaks down by itself (owner's call).
+**Owner, 2026-10-05: "after enough time protection should break down."** And two more measures (`--response`):
+**(1) Once the rusher is level with his blocker** (the engine's `_shoulderPast` geometry, PFF-assigned pairs / each sim
+blocker's longest-held man): the NFL blocker stays beside him 91/66/49% (edge) and 96/77/59% (inside) of the time 0.2 /
+0.4 / 0.6 s later, going his way at about two thirds of his speed and giving ground toward the passer at 1.5 (edge) / 1.1
+(inside) yd/s. The sim's edge is close (beside 89/59/23%); its INSIDE blocker is standing at the moment he is beaten
+(-0.1 yd/s toward the passer, NFL +1.1) and falls behind (87/62/33%). Running with his man on his hip, and opening his
+hips to do it, were both tried and measured inert -- reverted. The cause is earlier: the sim's interior does not give
+ground during the rep at all (guards and centre 2.3-2.9 deep at 3.0 s, NFL 4.1-4.7), the anchor of `PASS_BLOCK_ANCHORS`.
+**(2) How a block wears** (`survivalReport`): of the blocks still holding at the start of each second after first
+contact, the share where the rusher gets level within it -- NFL edge 19 / 21 / 32 / 36%, inside 12 / 17 / 25 / 32%: a
+block gets HARDER to hold the longer it lasts. Sim edge 6 / 25 / 11 / 9%, inside 6 / 34 / 31 / 19%: a spike in the second
+second and then the opposite -- a block that has lasted two seconds gets harder to beat, which is why a dominant line
+never breaks down. Both are the next behaviour questions: the interior's retreat, and what wears a block.
 
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
