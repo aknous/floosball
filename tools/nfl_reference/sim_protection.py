@@ -149,7 +149,9 @@ def analyse(outcome):
                 after = afterBeat(path(b), path(r), path('qb'), beat[1])
             blocks.append({'contact': contact, 'firstAt': first - t0, 'beat': beat[0] if beat else None,
                            'beatAt': beat[1] if beat else None, 'edge': abs(snapPos[r][1]) > box, 'after': after,
-                           'rusher': r, 'level': level, 'levelAt': tl, 'endAt': frames[-1][0] - t0 + FS.STEP_SECONDS})
+                           'rusher': r, 'level': level, 'levelAt': tl, 'endAt': frames[-1][0] - t0 + FS.STEP_SECONDS,
+                           'inContact': __import__('protection_report').inContact(
+                               _p(b), _p(r), _p('qb'), first - t0 + FS.STEP_SECONDS, tl)})
     out['blocks'] = blocks
     from protection_report import closeIn
     _qp = [(tt - t0 + FS.STEP_SECONDS, ff['qb']) for tt, ff in frames]
@@ -223,6 +225,8 @@ else:
         levelReport('sim', results)
         from protection_report import survivalReport
         survivalReport('sim', results)
+        from protection_report import contactReport
+        contactReport('sim', results)
         ringReport('sim', results)
         sys.exit(0)
     alignReport('sim', results)

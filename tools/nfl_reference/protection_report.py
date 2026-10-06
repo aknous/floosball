@@ -592,3 +592,63 @@ def survivalReport(name, results):
             if len(risk) >= 20:
                 cells.append('%d-%d s: %s of %d' % (lo, hi, pct(len(hit), len(risk)), len(risk)))
         print('  %-6s %s' % ('edge' if edge else 'inside', ' | '.join(cells)))
+
+
+CONTACT_TIMES = (0.0, 0.2, 0.4, 0.6, 0.8, 1.0)
+
+
+def inContact(bPath, rPath, qPath, tFirst, tLevel, contactYards=1.5):
+    """While a block is ON -- from first contact until the rusher is level (or the pair comes apart) -- how the pair moves:
+    at each moment after first contact, the blocker's and the rusher's speed toward the passer (+ = toward him), how far
+    apart they are, and the rusher's own speed. Shared by both sides."""
+    import math
+
+    def at(path, t):
+        best = None
+        for tt, p in path:
+            if best is None or abs(tt - t) < abs(best[0] - t):
+                best = (tt, p)
+        return best if best is not None and abs(best[0] - t) <= 0.06 else None
+
+    def vel(path, t, h=0.1):
+        a, b = at(path, t - h), at(path, t + h)
+        if not a or not b or b[0] <= a[0]:
+            return None
+        return ((b[1][0] - a[1][0]) / (b[0] - a[0]), (b[1][1] - a[1][1]) / (b[0] - a[0]))
+    out = {}
+    for dt in CONTACT_TIMES:
+        t = tFirst + dt
+        if tLevel is not None and t >= tLevel:
+            break
+        b, r, q = at(bPath, t), at(rPath, t), at(qPath, t)
+        vb, vr = vel(bPath, t), vel(rPath, t)
+        if not (b and r and q and vb and vr):
+            break
+        apart = math.hypot(b[1][0] - r[1][0], b[1][1] - r[1][1])
+        if apart > contactYards:
+            break
+        def toward(p, v):
+            gx, gy = q[1][0] - p[0], q[1][1] - p[1]
+            gn = math.hypot(gx, gy) or 1e-6
+            return (v[0] * gx + v[1] * gy) / gn
+        out[dt] = {'b': toward(b[1], vb), 'r': toward(r[1], vr), 'apart': apart, 'rs': math.hypot(*vr)}
+    return out
+
+
+def contactReport(name, results):
+    """How an engaged pair moves while the block is on (`inContact`)."""
+    import statistics as st
+    bl = [b for r in results for b in r.get('blocks', ()) if b.get('inContact')]
+    print('== %s while the block is on (%d blocks)' % (name, len(bl)))
+    for edge in (True, False):
+        g = [b['inContact'] for b in bl if b['edge'] == edge]
+        if not g:
+            continue
+        print('  %s (%d)' % ('edge' if edge else 'inside', len(g)))
+        for dt in CONTACT_TIMES:
+            v = [x[dt] for x in g if dt in x]
+            if len(v) < 20:
+                continue
+            print('    +%.1f s n %5d  blocker toward the passer %+.2f yd/s | rusher toward the passer %+.2f, rusher speed %.2f | apart %.2f' % (
+                dt, len(v), st.median(x['b'] for x in v), st.median(x['r'] for x in v),
+                st.median(x['rs'] for x in v), st.median(x['apart'] for x in v)))

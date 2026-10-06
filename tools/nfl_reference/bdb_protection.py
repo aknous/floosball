@@ -138,7 +138,9 @@ def analyse(key, frames):
                 blocks.append({'contact': contact / 10.0, 'firstAt': (first - snap) / 10.0,
                                'beat': beat[0] if beat else None, 'beatAt': beat[1] if beat else None,
                                'edge': abs(pos[r][snap][1]) > box if snap in pos[r] else None, 'after': after,
-                               'rusher': r, 'level': level, 'levelAt': tl, 'endAt': (end - snap) / 10.0})
+                               'rusher': r, 'level': level, 'levelAt': tl, 'endAt': (end - snap) / 10.0,
+                               'inContact': __import__('protection_report').inContact(
+                                   _p(b), _p(r), _p(qbId), (first - snap) / 10.0, tl)})
     out['blocks'] = blocks
     from protection_report import closeIn
     _qp = [((ff - snap) / 10.0, pos[qbId][ff]) for ff in range(snap, end + 1) if ff in pos[qbId]]
@@ -228,6 +230,8 @@ if '--response' in sys.argv:
     levelReport('NFL', results)
     from protection_report import survivalReport
     survivalReport('NFL', results)
+    from protection_report import contactReport
+    contactReport('NFL', results)
     ringReport('NFL', results)
     sys.exit(0)
 alignReport('NFL', results)

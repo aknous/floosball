@@ -1902,6 +1902,59 @@ POCKET_STEP_IS_A_BODY = False   # OFF: the big slides are hiding the free last y
 DROPBACK_V2 = _os.environ.get('FLOOS_DROPBACK_V2', '0') not in ('0', 'False')
 DROP_STANCE_DEG = 65.0           # how far his hips have opened from downfield at the top of his drop (BDB 2023 `o`: ~60 gun, ~70 under centre)
 EDGE_ALIGN_OUTSIDE_TACKLE = 2.2  # yards outside his tackle a wide pass-rush end lines up (BDB 2023 edge rushers, median)
+# ⚠️ EACH ROLE STARTS A PLAY THE WAY THE NFL'S DOES (`DROPBACK_V2`; owner, 2026-10-06: *"yes we need role based
+# acceleration ramps. receivers running routes would start differently than lineman, and even the various routes would
+# require different acceleration ramps"*). Everybody launched off the same curve (`launchOf`, anchored to a back sprinting
+# to the mesh), so a receiver was at 1.6 yd/s 0.2 s after the snap where the NFL's is at 0.4, and 3.1 yards upfield at
+# 1.0 s against 1.6: his routes broke early and the ball came out early (24% of throws before 1.5 s, NFL under 1%), and
+# the edge was on the tackle at 0.3 s against 1.2. Measured from the BALL MOVING (`tools/nfl_reference/bdb_start.py`,
+# median speed in yd/s at each time): BDB 2023 for the line and the rush, BDB 2021 for receivers by their own route
+# labels. ⚠️ A MEDIAN SPEED IS WHAT MEN DID, NOT WHAT THEY COULD DO -- an inside rusher levels off at 3 yd/s because he
+# has hit a blocker -- so a curve holds a man only while he is FREE (`FieldState._startCap`): a lineman or a rusher until
+# he is engaged, a receiver until his route breaks, nobody past the last time, and nobody once the ball is out. Scaled by
+# his own burst against the league's (`launchOf`), so a quick man still gets off first.
+START_TIMES = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2, 1.5)
+START_PROFILES = {
+    'line':         (0.41, 0.63, 0.87, 1.11, 1.34, 1.53, 1.86, 2.09, 2.25, 2.37),   # 2023, LT-RT in pass sets
+    'insideRush':   (0.61, 0.94, 1.29, 1.64, 1.98, 2.28, 2.74, 2.99, 3.03, 2.88),   # 2023, rushers inside the tackles
+    'edgeRush':     (0.66, 1.06, 1.53, 2.02, 2.52, 2.96, 3.70, 4.19, 4.43, 4.33),   # 2023, outside them
+    'GO':           (0.02, 0.09, 0.30, 0.67, 1.17, 1.72, 2.88, 3.95, 4.84, 5.82),   # 2021 receiver routes
+    'POST':         (0.04, 0.16, 0.46, 0.90, 1.46, 2.10, 3.35, 4.51, 5.37, 6.28),
+    'CORNER':       (0.04, 0.18, 0.47, 0.94, 1.48, 2.11, 3.30, 4.34, 5.24, 6.16),
+    'IN':           (0.02, 0.11, 0.33, 0.76, 1.29, 1.89, 3.02, 4.08, 4.80, 5.56),
+    'OUT':          (0.02, 0.12, 0.38, 0.81, 1.35, 1.92, 3.12, 4.09, 4.83, 5.54),
+    'CROSS':        (0.05, 0.19, 0.45, 0.87, 1.39, 1.91, 2.99, 3.98, 4.78, 5.67),
+    'HITCH':        (0.02, 0.09, 0.30, 0.66, 1.15, 1.70, 2.86, 3.84, 4.61, 5.27),
+    'SLANT':        (0.03, 0.13, 0.34, 0.71, 1.13, 1.64, 2.61, 3.52, 4.17, 4.77),
+    'FLAT':         (0.06, 0.15, 0.36, 0.67, 1.06, 1.55, 2.42, 3.28, 4.05, 4.79),
+    'SCREEN':       (0.02, 0.10, 0.20, 0.39, 0.64, 0.88, 1.34, 1.69, 1.81, 1.92),
+    'backFLAT':     (0.03, 0.13, 0.32, 0.68, 1.15, 1.66, 2.71, 3.58, 4.30, 5.12),   # 2021 back routes
+    'backOUT':      (0.04, 0.14, 0.31, 0.56, 0.92, 1.34, 2.21, 2.93, 3.42, 3.95),
+    'backWHEEL':    (0.03, 0.12, 0.40, 0.89, 1.48, 2.05, 3.34, 4.43, 5.35, 6.32),
+    'backSCREEN':   (0.03, 0.11, 0.23, 0.51, 0.81, 1.16, 1.88, 2.22, 2.66, 2.68),
+}
+# the sim's route tree onto the NFL's route labels
+ROUTE_START = {
+    'screen': 'SCREEN', 'nowScreen': 'SCREEN', 'rbScreen': 'SCREEN', 'flat': 'FLAT', 'whip': 'FLAT',
+    'shallowCross': 'CROSS', 'drag': 'CROSS', 'slant': 'SLANT', 'checkdown': 'FLAT', 'quickOut': 'OUT',
+    'squareOut': 'OUT', 'stick': 'HITCH', 'hitch': 'HITCH', 'curl': 'HITCH', 'comeback': 'HITCH', 'dig': 'IN',
+    'corner': 'CORNER', 'postCorner': 'CORNER', 'post': 'POST', 'seam': 'GO', 'go': 'GO', 'wheel': 'GO',
+}
+BACK_ROUTE_START = {'SCREEN': 'backSCREEN', 'OUT': 'backOUT', 'GO': 'backWHEEL'}   # anything else: 'backFLAT'
+
+
+def startProfileSpeed(key: str, t: float) -> float:
+    """The role's measured speed `t` seconds after the ball moved (0 at the snap), linear between the samples."""
+    v = START_PROFILES[key]
+    if t <= 0.0:
+        return 0.0
+    if t < START_TIMES[0]:
+        return v[0] * t / START_TIMES[0]
+    for i in range(1, len(START_TIMES)):
+        if t <= START_TIMES[i]:
+            f = (t - START_TIMES[i - 1]) / (START_TIMES[i] - START_TIMES[i - 1])
+            return v[i - 1] + (v[i] - v[i - 1]) * f
+    return v[-1]
 RUSH_BEATEN_PER_REP = 0.042      # the NFL's (PFF) share of offensive-line reps beaten: the even-matchup scale
 RUSH_REP_SECONDS = 2.0           # ...over a rep this long after contact (NFL contact ~0.8s, throw ~2.8s)
 CONTACT_FOOTING = True           # a push fades with speed forward and brakes on grip backward (`_footing`)
@@ -4456,6 +4509,8 @@ class Actor:
         # four defenders inside him arrived.
         held = self.faceWant is not None or not FACING_ONLY_WHEN_HELD
         cap = self.topSpeed * facingFactor(self.fx * ux + self.fy * uy) if held else self.topSpeed
+        if getattr(self, 'startCap', None) is not None:
+            cap = min(cap, self.startCap)     # how his role starts a play (`FieldState._startCap`)
         if False:
             prev = _m.atan2(self.vy, self.vx)
             want = _m.atan2(dy, dx)
@@ -15015,6 +15070,46 @@ class FieldState:
             cache[a.slot] = got
         return got
 
+    def _startCap(self, a, ahead: float = 0.0):
+        """The fastest his role lets him go this early in the play (`START_PROFILES`), or None once he is free of it.
+        `ahead` is the step he is about to take: the cap is the speed he may have reached by the END of it."""
+        if getattr(self, '_snapAt', None) is None:
+            # where everybody stood when the ball moved, read on the first step -- before anybody has moved, and after
+            # the front has set (`DefenseCall.align` places it once objectives are assigned, after `align`)
+            self._snapAt = self.clock
+            for m in self.actors.values():
+                m.snapY = m.y
+        t = self.clock - self._snapAt
+        if t >= START_TIMES[-1] or self.ball is not None or self.ballCarrier == a.slot or a.engagedWith:
+            return None
+        if _isRunPlay(self):
+            return None                      # passing plays only, for now: runs are measured separately
+        job = liveObjective(a)
+        key = None
+        if a.side == OFFENSE:
+            if a.slot in OFFENSE_LINE and isinstance(job, PassBlock):
+                key = 'line'
+            elif isinstance(job, (RunRoute, CheckRelease)):
+                if isinstance(job, RunRoute) and job.brokeOn is not None:
+                    return None              # his route has broken: he runs it on his own legs
+                key = ROUTE_START.get(getattr(job, 'route', '') or '', 'HITCH')
+                if a.slot == 'rb':
+                    key = BACK_ROUTE_START.get(key, 'backFLAT')
+        elif isinstance(job, RushPasser) or (a.slot in DEFENSE_LINE
+                                              and not isinstance(job, (CoverZone, CoverMan, DeepHelp))):
+            # a down lineman is on the rush curve from the snap: his first job is reading the play, not yet `RushPasser`
+            snapY = getattr(a, 'snapY', None)
+            box = max((abs(self.get(s).snapY) for s in ('ol1', 'ol5')
+                       if self.get(s) is not None and getattr(self.get(s), 'snapY', None) is not None), default=None)
+            if snapY is not None and box is not None:
+                key = 'edgeRush' if abs(snapY) > box + 0.5 else 'insideRush'
+        if key is None:
+            return None
+        # his own speed against the league's: the curve is the role's typical man, and a receiver's low power must not
+        # read as a slow start (burst counts power, and the role's curve already carries what the role weighs)
+        scale = _field.yardsPerSecond(a.speed) / max(1e-6, _field.yardsPerSecond(NEUTRAL_RATING))
+        return max(0.05, startProfileSpeed(key, t + ahead) * scale)
+
     def _advanceOnce(self, targets, fractions, slice_, onStep):
         """One slice: DECIDE from what each man can see, DO, then REACT to what happened."""
         self.sliceSeconds = _field.ROUND_SECONDS * max(1e-6, slice_)
@@ -15160,6 +15255,7 @@ class FieldState:
                         wantPace = a.objective.pace(a, self)
                     except Exception:
                         wantPace = None
+            a.startCap = self._startCap(a, sliceSeconds) if DROPBACK_V2 else None
             a.moveToward(t, share * slice_ * a.jamShare, arrive=wantArrive, pace=wantPace,
                          defer=True)
         # ⚠️ ACCUMULATE -> RESOLVE -> INTEGRATE, and the middle step is the whole of stage 4.

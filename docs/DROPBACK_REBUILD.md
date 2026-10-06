@@ -158,6 +158,44 @@ Open, on the rusher's side, shown to the owner before anything changes:
 - **The last yard is still free**: 60-78% of pressured rushers are within reach of the passer 0.3-1.0 s after pressure
   (NFL 27-33%).
 
+### How each role starts a play (owner, 2026-10-06)
+
+Owner: *"lets not be beholden to old rules ... I was mostly guessing at behaviors. nothing is sacred"*; *"I'd assume the
+offense knows the snap count and would react quicker than the defense. besides that, yes we need role based acceleration
+ramps ... even the various routes would require different acceleration ramps"*.
+
+**The snap.** The recorded snap event runs ~0.1-0.15 s ahead of the ball (BDB 2023 week 1: the ball has moved a median
+0.21 yd 0.1 s after it, 1.17 yd at 0.2 s), so every start is timed from the BALL MOVING (`tools/nfl_reference/bdb_start.py`).
+
+**Who goes first.** First move (0.25 yd), median from the ball moving: defensive linemen 0.30 s, offensive line in pass
+sets 0.40, safeties 0.40, receivers 0.50, tight ends 0.50, corners 0.60, backs on routes 0.60. On a pass the line does
+NOT beat the rush off the ball -- the blockers kick back while the rushers key the ball; receivers do get off a touch
+before their corners. (Runs are not in this data; measure from BDB 2019/2022 when the run game's turn comes.)
+
+**The ramps** (median speed, yd/s, at 0.2 / 0.5 / 1.0 / 1.5 s): line 0.6 / 1.3 / 2.1 / 2.4; inside rush 0.9 / 2.0 / 3.0 /
+2.9; edge rush 1.1 / 2.5 / 4.2 / 4.3; receivers by route (2021 labels) go/post/corner 0.1-0.2 / 1.2-1.5 / 4.0-4.5 /
+5.8-6.3, slant/hitch/flat 0.1-0.2 / 1.1 / 3.3-3.8 / 4.8-5.3, screen 0.1 / 0.6 / 1.7 / 1.9; backs on routes 0.1 / 0.8-1.2 /
+2.6-3.6 / 3.6-5.1. The sim launched everybody off one curve anchored to a back sprinting to the mesh: a receiver at 1.6 yd/s
+0.2 s in (NFL 0.4), 3.1 yards upfield at 1.0 s (NFL 1.6).
+
+**Built, under `DROPBACK_V2`, passing plays only** (`START_PROFILES`, `ROUTE_START`, `FieldState._startCap`): each role's
+measured curve caps his speed while he is FREE -- a lineman or a rusher until he engages (a down lineman from the snap,
+before his job reads as a rush), a receiver until his route breaks, nobody once the ball is out or past 1.5 s -- scaled by
+his speed against the league's, and read for the end of the step he is taking. ⚠️ A median speed is what men did, not
+what they could do (an inside rusher levels off at 3 yd/s because he has hit a blocker), hence the release on contact.
+
+Measured (`bdb_getoff.py sim`, `bdb_qbdrift.py sim`, `sim_protection.py`): inside rushers 0.36 / 0.59 / 1.12 / 1.71 yards
+upfield at 0.4 / 0.5 / 0.8 / 1.0 s (NFL 0.32 / 0.49 / 1.15 / 1.68); receivers 0.08 / 0.19 / 0.64 / 1.39 (NFL 0.14 / 0.26 /
+0.91 / 1.58), first move 0.56 s (0.5); throws before 1.5 s 24% -> 8% (NFL under 1%), median throw 2.6 s; edge first
+contact 0.3 -> 0.8 s (NFL 1.2), edge gets past his tackle 57% at 1.4 s -> 33% at 2.1 s (NFL 30% at 2.2). 3,000 dropbacks:
+sacks 6.3 -> 4.6% (NFL 7.0), pressure 23 -> 18% (35), completion 64.5% (65).
+
+⚠️ **What it exposed: an engaged pair locks up.** Meeting at sprint speed, the old start's momentum carried the pair back;
+meeting at the NFL's speed, the edge rusher stops making ground once engaged (1.6 / 2.6 / 3.7 yards deep at 1.5 / 2.0 / 2.5 s,
+NFL 2.8 / 4.5 / 5.6) and the tackle stalls with him (2.4 deep at 1.5 s, NFL 3.7). In the NFL the edge rusher's speed does not
+drop at contact (4.2 yd/s at 1.0 s, 4.4 at 1.2). Next: `inContact` / `contactReport` in `protection_report.py`, how a pair
+moves while the block is on, both sides.
+
 ## Order of work
 
 1. **The passer** on the new clock, with the timed drop, the one pressure sense and the escape into space. This goes
