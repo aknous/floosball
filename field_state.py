@@ -1739,15 +1739,18 @@ def passProtection(field) -> Dict[str, str]:
 
 def _protectionCallFor(field) -> Dict[str, str]:
     line = [field.get(s) for s in OFFENSE_LINE if field.get(s) is not None]
+    inline = []
     if INLINE_PROTECTORS_IN_CALL:
         # ⚠️ A TIGHT END OR H-BACK SET ON THE LINE IN PROTECTION IS PART OF THE COUNT (2026-09-29). The
         # call paired the five linemen with the front and left him out, so the wide end stayed the
         # TACKLE's -- who cannot reach a 9-technique in time -- while the man lined up right over that
         # end stood with nobody; the back's pickup used to paper over it by grabbing whoever was near.
         # On the line he is the outermost blocker, and the widest rusher is his.
-        line += [m for m in field.side(OFFENSE)
-                 if m.slot not in OFFENSE_LINE and abs(m.x - field.los) < INLINE_DEPTH
-                 and isJob(m, 'ProtectPocket', 'PassBlock')]
+        inline = [m for m in field.side(OFFENSE)
+                  if m.slot not in OFFENSE_LINE and abs(m.x - field.los) < INLINE_DEPTH
+                  and isJob(m, 'ProtectPocket', 'PassBlock')]
+        if not DROPBACK_V2:
+            line += inline
     line = sorted(line, key=lambda m: m.y)
     # ⚠️ THE FRONT BY WHERE IT STANDS, NOT WHAT IT IS DOING (2026-09-26). A reading lineman is
     # attacking his gap at the snap, not yet a `RushPasser`, so reading jobs made the call empty --
@@ -1758,45 +1761,60 @@ def _protectionCallFor(field) -> Dict[str, str]:
                              and d.slot in (getattr(getattr(d, 'playCall', None), 'lineGaps', None) or {})))
                     and not getattr(d, 'unblocked', False)),
                    key=lambda d: d.y)
-    if not line or not front:
-        return {}
-    spare = len(line) - len(front)
-    extra = sum(_m.copysign(1.0, m.y) for m in field.side(OFFENSE)
-                if m.slot not in OFFENSE_LINE and abs(m.y) > 0.5
-                and isJob(m, 'ProtectPocket', 'PassBlock'))
-    if spare < 0:
-        # ⚠️ MORE OF THEM THAN US: THE CALL CHOOSES WHO GOES UNACCOUNTED (the audit of 2026-10-05). `zip` simply dropped
-        # the front men last in y order, so the man left over was whoever stood furthest to one side, whatever the
-        # pairing cost. The mirror of the rule below: leave out the men whose absence gives the tightest pairing, and on
-        # a tie the ones on the side the extra blockers are on, who are there to pick them up.
-        import itertools
-        best = None
-        for out in itertools.combinations(range(len(front)), -spare):
-            kept = [d for i, d in enumerate(front) if i not in out]
-            cost = sum(abs(m.y - d.y) for m, d in zip(line, kept))
-            lean = -sum(front[i].y for i in out) * (1.0 if extra > 0 else -1.0 if extra < 0 else 0.0)
-            key = (round(cost, 3), lean)
-            if best is None or key < best[0]:
-                best = (key, kept)
-        front = best[1]
-    if spare > 0:
-        # ⚠️ THE UNCOVERED MAN IS WHOEVER LEAVES THE TIGHTEST PAIRING (2026-09-26). "The side the
-        # extra blockers are not on" was the whole rule while all four rushers sat inside the
-        # tackles, when every choice cost the same. With ends outside the tackles it slid the line
-        # so a GUARD took the end lined up outside his own tackle. Each way of leaving `spare` men
-        # out is paired in order and scored by lateral distance; the extra blockers' side only
-        # breaks a tie, which is the case the old rule was written for.
-        import itertools
-        best = None
-        for out in itertools.combinations(range(len(line)), spare):
-            kept = [m for i, m in enumerate(line) if i not in out]
-            cost = sum(abs(m.y - d.y) for m, d in zip(kept, front))
-            lean = sum(line[i].y for i in out) * (1.0 if extra > 0 else -1.0 if extra < 0 else 0.0)
-            key = (round(cost, 3), lean)
-            if best is None or key < best[0]:
-                best = (key, kept)
-        line = best[1]
-    return {m.slot: d.slot for m, d in zip(line, front)}
+    def _pair(line, front):
+        if not line or not front:
+            return {}
+        spare = len(line) - len(front)
+        extra = sum(_m.copysign(1.0, m.y) for m in field.side(OFFENSE)
+                    if m.slot not in OFFENSE_LINE and abs(m.y) > 0.5
+                    and isJob(m, 'ProtectPocket', 'PassBlock'))
+        if spare < 0:
+            # ⚠️ MORE OF THEM THAN US: THE CALL CHOOSES WHO GOES UNACCOUNTED (the audit of 2026-10-05). `zip` simply dropped
+            # the front men last in y order, so the man left over was whoever stood furthest to one side, whatever the
+            # pairing cost. The mirror of the rule below: leave out the men whose absence gives the tightest pairing, and on
+            # a tie the ones on the side the extra blockers are on, who are there to pick them up.
+            import itertools
+            best = None
+            for out in itertools.combinations(range(len(front)), -spare):
+                kept = [d for i, d in enumerate(front) if i not in out]
+                cost = sum(abs(m.y - d.y) for m, d in zip(line, kept))
+                lean = -sum(front[i].y for i in out) * (1.0 if extra > 0 else -1.0 if extra < 0 else 0.0)
+                key = (round(cost, 3), lean)
+                if best is None or key < best[0]:
+                    best = (key, kept)
+            front = best[1]
+        if spare > 0:
+            # ⚠️ THE UNCOVERED MAN IS WHOEVER LEAVES THE TIGHTEST PAIRING (2026-09-26). "The side the
+            # extra blockers are not on" was the whole rule while all four rushers sat inside the
+            # tackles, when every choice cost the same. With ends outside the tackles it slid the line
+            # so a GUARD took the end lined up outside his own tackle. Each way of leaving `spare` men
+            # out is paired in order and scored by lateral distance; the extra blockers' side only
+            # breaks a tie, which is the case the old rule was written for.
+            import itertools
+            best = None
+            for out in itertools.combinations(range(len(line)), spare):
+                kept = [m for i, m in enumerate(line) if i not in out]
+                cost = sum(abs(m.y - d.y) for m, d in zip(kept, front))
+                lean = sum(line[i].y for i in out) * (1.0 if extra > 0 else -1.0 if extra < 0 else 0.0)
+                key = (round(cost, 3), lean)
+                if best is None or key < best[0]:
+                    best = (key, kept)
+            line = best[1]
+        return {m.slot: d.slot for m, d in zip(line, front)}
+
+    call = _pair(line, front)
+    if DROPBACK_V2 and inline:
+        # ⚠️ THE LINE TAKES THE FRONT FIRST; AN EXTRA PROTECTOR TAKES WHAT IT CANNOT (`DROPBACK_V2`; owner, 2026-10-06,
+        # Film Room 2008: *"the edge rushers being mostly untouched on a lot of plays. nobody on the line even attempts to
+        # block them until they're already in the backfield"*). Counted in one pairing, the inline tight end or H-back was
+        # always the closest blocker to an end lined up 2.2 outside the tackle, so he got the end and BOTH tackles stood
+        # with nobody. The rule above was written when a tackle could not reach a wide end in time (the old start); with
+        # the measured starts he can, and in the NFL the tackle has the wide rusher 89% of the time (BDB 2023,
+        # `contactReport`: 13,005 of 14,561 blocks on rushers 1+ yd outside the tackle).
+        left = [d for d in front if d.slot not in call.values()]
+        if left:
+            call.update(_pair(sorted(inline, key=lambda m: m.y), left))
+    return call
 
 
 # ⚠️ THE POCKET'S SIZE: how far from the passer a pass blocker sets while his man is still outside it

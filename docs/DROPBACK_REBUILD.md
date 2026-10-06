@@ -269,6 +269,20 @@ Two passer fixes, both what NFL passers do:
 of attempts (2.3) -- forced throws replacing sacks; sacks by QB presence 11.0 / 8.4 / 7.4% (the best passers sacked least
 again), by pass rush flat (9.6 / 8.5 / 8.7).
 
+### The line takes the front first (owner, 2026-10-06, Film Room 2008)
+
+Owner: *"part of the problem has to be the edge rushers being mostly untouched on a lot of plays. nobody on the line even
+attempts to block them until they're already in the backfield"*. Traced on 2008 (max protection: tight end and H-back
+inline, back in): the call gave BOTH ends to the tight end and H-back and both tackles had nobody, because the inline
+protectors were in the one pairing (`INLINE_PROTECTORS_IN_CALL`, 2026-09-29) and, with the ends now 2.2 outside the
+tackles, always the closest. They engaged at 0.5 s and lost at ~1.25 s with the ends 3.5 deep. That rule was written when a
+tackle could not reach a wide end in time; with the measured starts he can, and in the NFL the tackle has the wide rusher
+89% of the time. Under `DROPBACK_V2` the five linemen pair with the front first; inline extra protectors take only what the
+line leaves (`_protectionCallFor`). On 2008 the tackles now kick back and meet the ends at ~1.5 s.
+
+3,000 dropbacks: sacks 4.5% (NFL 7.0), pressure 20.7% (35), pressure to sack 21.5% (20), completion 58.2% (65), INT 4.7%
+(2.3); sacks by pass rush 3.7 / 4.4 / 5.3%.
+
 ## Order of work
 
 1. **The passer** on the new clock, with the timed drop, the one pressure sense and the escape into space. This goes
