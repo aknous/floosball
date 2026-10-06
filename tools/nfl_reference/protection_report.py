@@ -654,6 +654,7 @@ def contactReport(name, results):
             v = [x[dt] for x in g if dt in x]
             if len(v) < 20:
                 continue
-            print('    +%.1f s n %5d  blocker toward the passer %+.2f yd/s, blocker speed %.2f | rusher toward the passer %+.2f, rusher speed %.2f | apart %.2f' % (
-                dt, len(v), st.median(x['b'] for x in v), st.median(x.get('bs', 0.0) for x in v), st.median(x['r'] for x in v),
-                st.median(x['rs'] for x in v), st.median(x['apart'] for x in v)))
+            bs = sorted(x.get('bs', 0.0) for x in v)
+            print('    +%.1f s n %5d  blocker toward the passer %+.2f yd/s, blocker speed %.2f (p90 %.2f) | rusher toward the passer %+.2f, rusher speed %.2f | apart %.2f' % (
+                dt, len(v), st.median(x['b'] for x in v), st.median(x.get('bs', 0.0) for x in v), bs[min(len(bs) - 1, int(len(bs) * 0.9))],
+                st.median(x['r'] for x in v), st.median(x['rs'] for x in v), st.median(x['apart'] for x in v)))

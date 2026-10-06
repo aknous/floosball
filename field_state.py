@@ -1913,25 +1913,31 @@ EDGE_ALIGN_OUTSIDE_TACKLE = 2.2  # yards outside his tackle a wide pass-rush end
 # has hit a blocker -- so a curve holds a man only while he is FREE (`FieldState._startCap`): a lineman or a rusher until
 # he is engaged, a receiver until his route breaks, nobody past the last time, and nobody once the ball is out. Scaled by
 # his own burst against the league's (`launchOf`), so a quick man still gets off first.
+ROLE_START_CURVES = True         # each role's start held to its measured curve (`_startCap`)
+ENGAGED_PACE = True              # an engaged pass blocker's feet held to the measured pace (`ENGAGED_PROFILES`)
 START_TIMES = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2, 1.5)
 START_PROFILES = {
-    'line':         (0.41, 0.63, 0.87, 1.11, 1.34, 1.53, 1.86, 2.09, 2.25, 2.37),   # 2023, LT-RT in pass sets
-    'insideRush':   (0.61, 0.94, 1.29, 1.64, 1.98, 2.28, 2.74, 2.99, 3.03, 2.88),   # 2023, rushers inside the tackles
-    'edgeRush':     (0.66, 1.06, 1.53, 2.02, 2.52, 2.96, 3.70, 4.19, 4.43, 4.33),   # 2023, outside them
-    'GO':           (0.02, 0.09, 0.30, 0.67, 1.17, 1.72, 2.88, 3.95, 4.84, 5.82),   # 2021 receiver routes
-    'POST':         (0.04, 0.16, 0.46, 0.90, 1.46, 2.10, 3.35, 4.51, 5.37, 6.28),
-    'CORNER':       (0.04, 0.18, 0.47, 0.94, 1.48, 2.11, 3.30, 4.34, 5.24, 6.16),
-    'IN':           (0.02, 0.11, 0.33, 0.76, 1.29, 1.89, 3.02, 4.08, 4.80, 5.56),
-    'OUT':          (0.02, 0.12, 0.38, 0.81, 1.35, 1.92, 3.12, 4.09, 4.83, 5.54),
-    'CROSS':        (0.05, 0.19, 0.45, 0.87, 1.39, 1.91, 2.99, 3.98, 4.78, 5.67),
-    'HITCH':        (0.02, 0.09, 0.30, 0.66, 1.15, 1.70, 2.86, 3.84, 4.61, 5.27),
-    'SLANT':        (0.03, 0.13, 0.34, 0.71, 1.13, 1.64, 2.61, 3.52, 4.17, 4.77),
-    'FLAT':         (0.06, 0.15, 0.36, 0.67, 1.06, 1.55, 2.42, 3.28, 4.05, 4.79),
-    'SCREEN':       (0.02, 0.10, 0.20, 0.39, 0.64, 0.88, 1.34, 1.69, 1.81, 1.92),
-    'backFLAT':     (0.03, 0.13, 0.32, 0.68, 1.15, 1.66, 2.71, 3.58, 4.30, 5.12),   # 2021 back routes
-    'backOUT':      (0.04, 0.14, 0.31, 0.56, 0.92, 1.34, 2.21, 2.93, 3.42, 3.95),
-    'backWHEEL':    (0.03, 0.12, 0.40, 0.89, 1.48, 2.05, 3.34, 4.43, 5.35, 6.32),
-    'backSCREEN':   (0.03, 0.11, 0.23, 0.51, 0.81, 1.16, 1.88, 2.22, 2.66, 2.68),
+    # ⚠️ THE 90TH PERCENTILE, NOT THE MEDIAN (owner, 2026-10-06, watching the median version: *"just visually it all
+    # looks very slow now"*). A cap is what a man CAN do; the median is what the typical man DID, so capping at it held
+    # every player on the field at or under the typical pace at every instant, in lockstep, and nobody ever had the burst
+    # the faster half of the league shows. Whether he reaches the cap is his own physics and attributes.
+    'line':         (1.12, 1.39, 1.66, 1.90, 2.12, 2.32, 2.65, 2.90, 3.09, 3.29),   # 2023, LT-RT in pass sets
+    'insideRush':   (1.48, 1.88, 2.25, 2.60, 2.91, 3.19, 3.63, 3.91, 4.12, 4.18),   # 2023, rushers inside the tackles
+    'edgeRush':     (1.82, 2.30, 2.81, 3.32, 3.74, 4.14, 4.74, 5.21, 5.50, 5.63),   # 2023, outside them
+    'GO':           (0.46, 0.87, 1.40, 2.01, 2.65, 3.27, 4.42, 5.38, 6.12, 6.91),   # 2021 receiver routes
+    'POST':         (0.64, 1.13, 1.72, 2.35, 3.03, 3.72, 4.85, 5.77, 6.46, 7.13),
+    'CORNER':       (0.64, 1.12, 1.74, 2.38, 3.05, 3.61, 4.74, 5.63, 6.36, 6.98),
+    'IN':           (0.54, 1.02, 1.61, 2.23, 2.86, 3.49, 4.57, 5.39, 6.06, 6.72),
+    'OUT':          (0.54, 0.99, 1.62, 2.19, 2.80, 3.42, 4.52, 5.42, 6.07, 6.74),
+    'CROSS':        (1.36, 1.70, 2.21, 2.78, 3.34, 3.86, 4.84, 5.75, 6.42, 7.07),
+    'HITCH':        (0.48, 0.88, 1.40, 1.97, 2.56, 3.22, 4.33, 5.19, 5.85, 6.56),
+    'SLANT':        (0.52, 0.96, 1.50, 2.10, 2.70, 3.27, 4.16, 4.93, 5.37, 5.92),
+    'FLAT':         (0.86, 1.34, 1.85, 2.39, 2.93, 3.47, 4.32, 5.11, 5.78, 6.35),
+    'SCREEN':       (0.69, 1.06, 1.38, 1.88, 2.22, 2.71, 3.40, 4.07, 4.63, 5.08),
+    'backFLAT':     (0.64, 1.10, 1.67, 2.28, 2.89, 3.49, 4.50, 5.33, 6.03, 6.60),   # 2021 back routes
+    'backOUT':      (0.49, 0.90, 1.43, 1.89, 2.52, 3.07, 3.91, 4.58, 4.97, 5.60),
+    'backWHEEL':    (0.73, 1.27, 1.71, 2.34, 3.18, 4.05, 5.12, 6.01, 6.64, 7.31),
+    'backSCREEN':   (0.86, 1.29, 1.56, 2.00, 2.19, 2.72, 3.58, 4.22, 4.80, 5.19),
 }
 # the sim's route tree onto the NFL's route labels
 ROUTE_START = {
@@ -1949,9 +1955,10 @@ BACK_ROUTE_START = {'SCREEN': 'backSCREEN', 'OUT': 'backOUT', 'GO': 'backWHEEL'}
 # 0.6 / 0.8 / 1.0 s), is what holds his legs here; the rusher's push (the contact law) can still drive him faster.
 ENGAGED_TIMES = (0.0, 0.2, 0.4, 0.6, 0.8, 1.0)
 ENGAGED_PROFILES = {
-    'edgeLine': (2.71, 2.84, 2.93, 2.96, 2.89, 2.69),   # a lineman on a rusher 1+ yd outside his tackle
-    'edgeBack': (1.88, 2.00, 2.14, 2.31, 2.39, 2.47),   # a back or tight end on one
-    'inside':   (1.57, 1.78, 1.95, 2.08, 2.14, 2.12),   # anybody on a rusher inside
+    # the 90th percentile, for the reason `START_PROFILES` gives: a cap is what he can do, not what the typical man did
+    'edgeLine': (3.51, 3.65, 3.75, 3.78, 3.76, 3.71),   # a lineman on a rusher 1+ yd outside his tackle
+    'edgeBack': (3.54, 3.57, 3.67, 3.86, 3.94, 3.95),   # a back or tight end on one
+    'inside':   (2.53, 2.71, 2.87, 3.00, 3.08, 3.13),   # anybody on a rusher inside
 }
 
 
@@ -7388,7 +7395,9 @@ def resolveBodies(a, b, yields=None) -> None:
 #     wrong way, and what he can put into the push falls with his backward speed, to nothing at his top backpedal speed
 #     (`FACING_BACKWARD` of his top, the engine's own facing limit). Carried back AGAINST his will (legs aimed into the
 #     man) he keeps the braking footing `_footing` already gives him.
-BACKPEDAL_FOOTING = True
+# ⚠️ OFF (owner, 2026-10-06, watching it: *"just visually it all looks very slow now"*). It made the inside pairs move
+# less, not like the NFL (rusher 1.3 yd/s against 2.5), and did not stop wide rushers sliding past backs.
+BACKPEDAL_FOOTING = False
 
 
 def _passBlockerInContact(m) -> bool:
@@ -15166,7 +15175,7 @@ class FieldState:
         if self.ball is not None or self.ballCarrier == a.slot or _isRunPlay(self):
             return None                      # passing plays only, for now: runs are measured separately
         job = liveObjective(a)
-        if a.engagedWith and a.side == OFFENSE and isinstance(job, (PassBlock, ProtectPocket)):
+        if ENGAGED_PACE and a.engagedWith and a.side == OFFENSE and isinstance(job, (PassBlock, ProtectPocket)):
             # his feet while his hands are on a man (`ENGAGED_PROFILES`)
             man = self.get(a.engagedWith)
             box = max((abs(self.get(s).snapY) for s in ('ol1', 'ol5')
@@ -15176,7 +15185,7 @@ class FieldState:
             key = ('edgeLine' if a.slot in OFFENSE_LINE else 'edgeBack') if wide else 'inside'
             scale = _field.yardsPerSecond(a.speed) / max(1e-6, _field.yardsPerSecond(NEUTRAL_RATING))
             return max(0.05, engagedProfileSpeed(key, float(getattr(a, 'engagedSeconds', 0.0)) + ahead) * scale)
-        if t >= START_TIMES[-1] or a.engagedWith:
+        if not ROLE_START_CURVES or t >= START_TIMES[-1] or a.engagedWith:
             return None
         key = None
         if a.side == OFFENSE:

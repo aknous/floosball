@@ -234,6 +234,19 @@ Also seen: **backs and tight ends block 76% of the wide rushers** (721 against t
 whether the eleventh man -- the nameless blocker, always in protection and set inline -- is handed the widest rusher by
 the call (`INLINE_PROTECTORS_IN_CALL`) far more often than an NFL protection keeps a sixth man in.
 
+### "It all looks very slow" (owner, 2026-10-06)
+
+Owner, watching the median curves and backpedal footing: *"just visually it all looks very slow now. so it may be closer
+to NFL benchmarks but doesnt look right here"*. The cause: the curves were MEDIANS used as CAPS. A cap is what a man can
+do; a median is what the typical man did; so every player on the field moved at or under the typical pace at every
+instant, in lockstep, and nobody had the burst the faster half of the league shows. Now every start and engaged-pace cap is
+the role's **90th percentile** from the same tracking (`bdb_start.py`, `contactReport` print both) -- e.g. a receiver 3.2
+yd/s at 0.5 s (median 1.75), an edge rusher 3.7 (2.5), an engaged tackle 3.5-3.8 (2.7-3.0) -- and whether he reaches it is
+his own physics. Backpedal footing is OFF (`BACKPEDAL_FOOTING`): it slowed the inside pairs and did not stop wide rushers
+sliding past backs. Each piece now has its own switch: `ROLE_START_CURVES`, `ENGAGED_PACE`, `BACKPEDAL_FOOTING`.
+3,000 dropbacks: sacks 8.3% (NFL 7.0), pressure 33.2% (35), pressure to sack 24.9% (20), completion 63.4% (65), sacks by
+pass rush 6.4 / 9.0 / 9.4%.
+
 ## Order of work
 
 1. **The passer** on the new clock, with the timed drop, the one pressure sense and the escape into space. This goes

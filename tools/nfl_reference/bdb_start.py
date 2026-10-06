@@ -64,10 +64,16 @@ def report(groups, order=None):
         g = groups.get(name, [])
         if len(g) < 30:
             continue
+        def pct(v, p):
+            v = sorted(v)
+            return v[min(len(v) - 1, int(len(v) * p / 100))]
         cells = '  '.join('%.1f %.2f' % (T, st.median([r['speed'][T] for r in g if T in r['speed']]))
                           for T in TIMES if sum(1 for r in g if T in r['speed']) >= 30)
+        hi = '  '.join('%.1f %.2f' % (T, pct([r['speed'][T] for r in g if T in r['speed']], 90))
+                       for T in TIMES if sum(1 for r in g if T in r['speed']) >= 30)
         print('  %-22s n %6d | first move %s s' % (name, len(g), q([r['first'] for r in g])))
         print('  %-22s speed  %s' % ('', cells))
+        print('  %-22s p90    %s' % ('', hi))
 
 
 def _weeks(d, n):
