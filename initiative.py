@@ -1225,7 +1225,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                 nextReadAt = start + readSecs
             if st.now + 1e-9 < nextReadAt or st.busy(st.now):
                 continue
-            _press = _obj.pressured(_qb, st.field) if isinstance(_obj, _fs.Passer) else False
+            _press = _obj.ranOut(_qb, st.field) if isinstance(_obj, _fs.Passer) else False
             if READ_WAITS_FOR_BREAK and not _press and not _hasShownRoute(st, concept, decided + 1):
                 continue                          # the man he is on has not shown his route yet
             readCheckpoint = decided + 1

@@ -283,6 +283,17 @@ line leaves (`_protectionCallFor`). On 2008 the tackles now kick back and meet t
 3,000 dropbacks: sacks 4.5% (NFL 7.0), pressure 20.7% (35), pressure to sack 21.5% (20), completion 58.2% (65), INT 4.7%
 (2.3); sacks by pass rush 3.7 / 4.4 / 5.3%.
 
+### Why completions fell (owner, 2026-10-06: *"why are completions so low again when pressure and sacks dropped?"*)
+
+Split by throw (`scratchpad comp_diag.py`, 800 dropbacks): **40% of all throws were forced** -- complete 41%, intercepted
+9.6%, openness 13 -- against 71% and 2.4% for the rest. My own unification in stage 1: the read loop forces the read
+whenever the passer is "pressured", and under `DROPBACK_V2` that meant the EARLY bar (he feels a man coming, ~1.6 s out --
+the moment to step and keep reading). Now a read is forced only once the pocket has run out (`Passer.ranOut`, the
+`outOfTime` moment). Same plays: completion 59.2 -> 64.0% (NFL 65), INT 5.3 -> 3.3%, forced throws 40 -> 25% of throws.
+⚠️ **But sacks 3.9 -> 16.1%**: the early forced throws were hiding that the passer's real answer comes too late. Likely
+cause, not yet checked: he re-reads his pressure once per reaction (`felt` is held for his reaction window), so he can
+notice the pocket has run out up to a reaction late, and `outOfTime` (reaction + throwing motion) has no allowance for it.
+
 ## Order of work
 
 1. **The passer** on the new clock, with the timed drop, the one pressure sense and the escape into space. This goes

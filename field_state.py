@@ -509,9 +509,16 @@ class Passer(Objective):
         return POCKET_FEEL_SECONDS - PASSER_POISE_SECONDS * (poise - 0.5) * 2.0
 
     def pressured(self, a, pic) -> bool:
-        """He feels he has to answer the rush (the one bar)."""
+        """He feels the rush (the one bar): he gives ground to it and keeps working his read."""
         f = self.felt(a, pic)
         return f is not None and f <= self.bar(a)
+
+    def ranOut(self, a, pic) -> bool:
+        """The pocket has run out: the man will be on him before he could look again and get a throw off (`outOfTime`).
+        ⚠️ THIS, NOT `pressured`, IS WHEN A READ IS FORCED. Forcing every read made while he merely FELT the rush (1.6 s
+        out) made 40% of all throws forced -- complete 41%, intercepted 9.6%, against 71% and 2.4% for the rest."""
+        f = self.felt(a, pic)
+        return f is not None and f <= self.outOfTime(a)
 
     def _stepSpot(self, a, field, d):
         """Where one step away from rusher `d` takes him, inside the pocket, or None if there is nowhere to go."""
