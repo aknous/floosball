@@ -1188,8 +1188,13 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                 # a read's length (~0.75 s) a chased scrambler was caught between decisions, and he tucked it only outside
                 # the tackles with 5-10 yards of room: tucked runs were 0.3% of dropbacks, and 36-61% of scrambles ended in
                 # a sack. NFL scrambles (BDB 2023, 744): run 39%, complete 22%, incomplete 31%, sack 6.5%, INT 2%.
+                # ⚠️ AN OPEN MAN OR ROOM TO RUN IS TAKEN AT ONCE; GIVING UP THE DOWN WAITS UNTIL HE HAS RUN. He escapes
+                # BECAUSE he is out of time, so a decision that could also throw it away fired one reaction after he left,
+                # from where he started (0% outside the tackles, 4-5 yards of room); making the whole decision wait let
+                # the chaser catch him instead (36% of scrambles sacked).
                 laneLookAt = st.now
-                done = _runDownDecision(st, _qb, _obj, concept, rng)
+                ran = st.now - float(_obj.scrambleAt or st.now) >= 2.0 * max(0.05, _qb.reaction)
+                done = _runDownDecision(st, _qb, _obj, concept, rng, mayGiveUp=ran)
                 if done is not None:
                     return done
             beat = int((st.now - _obj.scrambleAt + 1e-9) // readSecs)
@@ -1435,7 +1440,7 @@ def _scrambleDecision(st, qb, passer, concept, rng):
     return None
 
 
-def _runDownDecision(st, qb, passer, concept, rng):
+def _runDownDecision(st, qb, passer, concept, rng, mayGiveUp=True):
     """`DROPBACK_V2`: a scrambler out of time -- the chaser will be on him before he could look again and throw. In
     order: a man who is open, a run into ground in front of him (inside the tackles or out), the ball away, and only with
     none of those the sack. Returns the play's result, or None to keep going."""
@@ -1459,6 +1464,8 @@ def _runDownDecision(st, qb, passer, concept, rng):
     # the ground in front of him, inside the tackles or out: the minimum room a run wants (`SCRAMBLE_DAYLIGHT_MIN`)
     if _daylight(st.field, qb) >= _fs.SCRAMBLE_DAYLIGHT_MIN or _groundStraightUp(st.field, qb) >= _fs.SCRAMBLE_DAYLIGHT_MIN:
         return _tuckAndRun(st, rng)
+    if not mayGiveUp:
+        return None                      # he keeps running before he gives up the down
     st.outcome, st.openness = 'throwaway', bestOpen
     return _out(st)
 

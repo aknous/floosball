@@ -347,6 +347,18 @@ where the new one is a body) and `test_passer` (calls the old `desire` threshold
 in the new sense). Both test the OLD passer; not rewritten yet -- owner's call whether to pin them to the control or
 replace them with tests of the new passer.
 
+### Interceptions and scrambles (owner, 2026-10-06: *"ok lets look at interceptions and scrambles"*)
+
+`scratchpad int_scr_diag.py`, 1,500 dropbacks: interceptions 4.6% of throws -- chosen throws (72%) picked 3.4%, the
+picked ones thrown at openness 18 against 50 for all chosen throws (he saw a covered man as open); forced throws (22%)
+picked 8.6%; on the run 4.6%. Scrambles never reached the outside: 0% of scramblers were outside the tackles when they
+decided, 6.5-7 yards deep with 4-5 yards of room, because he escapes BECAUSE he is out of time and the run-down decision
+fired one reaction later, from where he started. Making the whole decision wait let the chaser catch him (36% of scrambles
+sacked). Now an open man or room to run is taken at once and giving up the down waits until he has run two reactions
+(`_runDownDecision(mayGiveUp=)`): interceptions 3.6% of throws (chosen 2.9, forced 6.0); scrambles end run 16% (NFL 39),
+complete 37% (22), incomplete 23% (31), sack 21% (6.5). ⚠️ Still almost none get outside the tackles: he leaves only once
+the pocket has run out, with the chaser ~0.6 s away.
+
 ## Order of work
 
 1. **The passer** on the new clock, with the timed drop, the one pressure sense and the escape into space. This goes
