@@ -247,6 +247,28 @@ sliding past backs. Each piece now has its own switch: `ROLE_START_CURVES`, `ENG
 3,000 dropbacks: sacks 8.3% (NFL 7.0), pressure 33.2% (35), pressure to sack 24.9% (20), completion 63.4% (65), sacks by
 pass rush 6.4 / 9.0 / 9.4%.
 
+### No holding from behind (owner, 2026-10-06, Film Room 2013)
+
+Owner: *"the TE and HB seem to be literally holding back the rushers that have beaten them. they are directly behind them
+but still restricting them from getting to the QB. this would be a holding penalty in real football"*. An engaged pair
+was held together whoever was in front (the hold, the grip and the push all kept acting). Now under `DROPBACK_V2` a pass
+blocker half a yard or more behind his man on the man's line to the passer -- the reference's own `_where` -- has no block
+left (`FieldState._releaseFromBehind`, run before contacts and before the hold). In the NFL such a rusher keeps closing at
+~2.9 yd/s.
+
+⚠️ **IT WAS HOLDING UP THE SACK RATE.** Released, sacks went 8.3% -> 22.8% and pressure to sack 25% -> 59%. Traced over 76
+sacks by a rusher free of his blocker (`scratchpad sack_story.py`): free a median 1.5 s before the sack, the passer still
+DROPPING on 62% of them (he could answer the rush only from the top of a timed drop), and 13 of 76 had answered a read.
+Two passer fixes, both what NFL passers do:
+- **He cuts his drop short when the rush comes early**: feeling it before his set, he plants where he is (`Passer.target`).
+  Sacks halved; 36 of the next 40 sacked passers had answered a read, the rusher still free 1.25 s before the sack.
+- **Standing in is forcing it, not waiting** (`_answerTheRush`): out of time with nobody open, the reckless passer gets it
+  out to the best man he has seen, the disciplined one throws it away; only with nobody seen at all does he take the hit.
+
+3,000 dropbacks: sacks 8.9% (NFL 7.0), pressure 23.9% (35), pressure to sack 37.4% (20), completion 59.1% (65), INT 4.65%
+of attempts (2.3) -- forced throws replacing sacks; sacks by QB presence 11.0 / 8.4 / 7.4% (the best passers sacked least
+again), by pass rush flat (9.6 / 8.5 / 8.7).
+
 ## Order of work
 
 1. **The passer** on the new clock, with the timed drop, the one pressure sense and the escape into space. This goes

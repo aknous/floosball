@@ -1757,6 +1757,14 @@ def _answerTheRush(st, qb, passer, concept, rng, decided, want):
     if want == 'away':
         st.outcome, st.openness = 'throwaway', alt[1]
         return _out(st)
+    if want == 'stand' and alt[0] is not None:
+        # ⚠️ STANDING IN IS FORCING IT, NOT WAITING (the read-loop note above: *"in that window he either forces it into
+        # coverage or wears the sack"*). Waiting for his next read under `DROPBACK_V2`, he held the ball while a man who
+        # had beaten his block came at him -- free a median 1.25 s before the sack, 36 of 40 sacked passers having
+        # answered a read. The reckless passer gets it out to the best man he has seen; the disciplined one throws it
+        # away ('away'); with nobody seen at all he takes the hit.
+        st.target, st.openness, st.forced = alt[0], alt[1], True
+        return _resolveThrow(st, alt[0], alt[1], rng)
     return None
 
 

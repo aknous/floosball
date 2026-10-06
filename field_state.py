@@ -783,6 +783,14 @@ class Passer(Objective):
         return 'away' if self.held >= PASSER_AWAY_MIN_HELD else 'stand'
 
     def target(self, a, field, at):
+        if (DROPBACK_V2 and not self.scrambling and not self._set(a, field) and self.pocketSpot is None
+                and self.pressured(a, field)):
+            # ⚠️ HE CUTS HIS DROP SHORT WHEN THE RUSH COMES EARLY (`DROPBACK_V2`). Set only at the top of the drop, a
+            # passer timed to the routes spent up to two seconds backing away while a man who had beaten his block came
+            # at him: traced over 76 sacks by a rusher free of his blocker, 62% came with the passer still dropping, the
+            # rusher free a median 1.5 s before the sack, and 13 of the 76 passers had answered a single read. He plants
+            # where he is, which starts his reads and his answers to the rush now.
+            self.pocketSpot = (a.x, a.y)
         # ⚠️ UNDER `DROPBACK_V2` LEAVING THE POCKET IS THE READ LOOP'S ANSWER, NOT HIS FEET'S. Committed here, on any
         # reaction tick, the escape came before he had asked whether anybody was open: 69% of dropbacks became
         # scrambles. The loop answers the rush in order -- a man who is there, then the escape (`initiative`).
@@ -1902,6 +1910,7 @@ POCKET_STEP_IS_A_BODY = False   # OFF: the big slides are hiding the free last y
 DROPBACK_V2 = _os.environ.get('FLOOS_DROPBACK_V2', '0') not in ('0', 'False')
 DROP_STANCE_DEG = 65.0           # how far his hips have opened from downfield at the top of his drop (BDB 2023 `o`: ~60 gun, ~70 under centre)
 EDGE_ALIGN_OUTSIDE_TACKLE = 2.2  # yards outside his tackle a wide pass-rush end lines up (BDB 2023 edge rushers, median)
+BEHIND_HIS_MAN = 0.5             # yards behind a rusher, on his line to the passer, at which a block is over (`_releaseFromBehind`; the reference's `_where`)
 # ⚠️ EACH ROLE STARTS A PLAY THE WAY THE NFL'S DOES (`DROPBACK_V2`; owner, 2026-10-06: *"yes we need role based
 # acceleration ramps. receivers running routes would start differently than lineman, and even the various routes would
 # require different acceleration ramps"*). Everybody launched off the same curve (`launchOf`, anchored to a back sprinting
@@ -15395,6 +15404,7 @@ class FieldState:
         the time**, with the blocker on the rusher's line to the passer on **99.2%**. The 4.8
         yard pairing radius is an ACQUISITION reach, not how far apart they then stand.
         """
+        self._releaseFromBehind()                 # a blocker behind his man has no block left
         carrier = self.ballCarrier
         bodies = list(self.actors.values())
         # ⚠️ WHOSE ARMS ARE ON WHOM, DERIVED AND NOT ASSIGNED. Each man commits his hands to the
@@ -16265,6 +16275,38 @@ class FieldState:
             return rate > GRIP_BREAK_RATE    # no luck without an rng: the stronger side wins
         return self.rng.random() < 1.0 - _m.exp(-rate * dt)
 
+    def _releaseFromBehind(self):
+        """⚠️ A BLOCKER BEHIND HIS MAN HAS NO BLOCK LEFT (`DROPBACK_V2`; owner, 2026-10-06, Film Room 2013: *"the TE
+        and HB seem to be literally holding back the rushers that have beaten them. they are directly behind them but
+        still restricting them from getting to the QB. this would be a holding penalty in real football"*). An engaged
+        pair was held together whoever was in front -- the hold drew it back to reach, the hands kept their grip, and the
+        push counted -- so a beaten blocker restrained his man from behind. In the NFL he cannot: once the blocker is
+        behind him the rusher keeps closing on the passer at ~2.9 yd/s (BDB 2023, `lastYardReport`), where a blocker
+        beside him in reach still slows him. BEHIND is the reference's own definition (`protection_report._where`): half
+        a yard or more behind the rusher on the rusher's line to the passer. The block ends -- no grip, no hold, no push
+        (a push in the back is no more legal) -- and it cannot be picked up again from there; from beside or in front of
+        him, it can. Pass plays, the passer still holding the ball."""
+        if not DROPBACK_V2 or self.ball is not None or self.ballCarrier != 'qb' or _isRunPlay(self):
+            return
+        q = self.get('qb')
+        if q is None:
+            return
+        for b in self.side(OFFENSE):
+            if not b.engagedWith or not isinstance(liveObjective(b), (PassBlock, ProtectPocket)):
+                continue
+            d = self.get(b.engagedWith)
+            if d is None:
+                continue
+            lx, ly = q.x - d.x, q.y - d.y
+            ln = _m.hypot(lx, ly)
+            if ln < 1e-6:
+                continue
+            if (b.x - d.x) * lx / ln + (b.y - d.y) * ly / ln < -BEHIND_HIS_MAN:
+                if d.engagedWith == b.slot:
+                    d.engagedWith = None
+                b.engagedWith = None
+                b.handsOffUntil = max(float(getattr(b, 'handsOffUntil', -1.0)), self.clock)
+
     def _holdBlocks(self):
         """Hands on him: an engaged pair cannot come apart while the grip holds.
 
@@ -16277,6 +16319,7 @@ class FieldState:
         blocker's hands are off his man (`handsOffUntil`): the contact carries no grip, and this is a grip, so it does not
         draw the pair back either. Without it the rusher's won beat was undone after every slice.
         """
+        self._releaseFromBehind()
         for b in self.actors.values():
             if b.side != OFFENSE or not b.engagedWith:
                 continue
