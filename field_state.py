@@ -7375,6 +7375,47 @@ def resolveBodies(a, b, yields=None) -> None:
         b.applyForce(-fb * nx * held, -fb * ny * held)
 
 
+# ⚠️ A PASS BLOCKER PUSHES WITH HIS HANDS WHILE HIS FEET GIVE GROUND, AND BACKPEDALING COSTS HIM THE PUSH (owner,
+# 2026-10-06: *"yes build the backpedal footing change"*; `DROPBACK_V2`). Measured while a block is on (BDB 2023,
+# `protection_report.contactReport`): the NFL blocker gives ground 1.3 -> 1.8 yd/s while the rusher closes into his body
+# and slows 4.3 -> 2.8 -- the pair settles to one speed. The sim had two answers and neither was that: legs aimed INTO the
+# man stalled the pair (an even contest is `an = 0`), and legs aimed back at the pocket's ring counted for nothing at all,
+# because a man's push came only from where his legs aim (`pressingInto`) -- a back gave ground at 2.7 yd/s while the
+# rusher ran through him at 5.8. Two physical facts, for an engaged pass blocker only:
+#   * HIS HANDS WORK WHERE HE FACES. His intent to press is the larger of where his legs aim and where his hips face, so
+#     he keeps punching the man in front of him while his feet retreat;
+#   * BACKPEDALING WEAKENS IT. Moving back by his own choice -- his legs aim away from the man -- his weight is going the
+#     wrong way, and what he can put into the push falls with his backward speed, to nothing at his top backpedal speed
+#     (`FACING_BACKWARD` of his top, the engine's own facing limit). Carried back AGAINST his will (legs aimed into the
+#     man) he keeps the braking footing `_footing` already gives him.
+BACKPEDAL_FOOTING = True
+
+
+def _passBlockerInContact(m) -> bool:
+    return (DROPBACK_V2 and BACKPEDAL_FOOTING and getattr(m, 'side', None) == OFFENSE
+            and getattr(m, 'engagedWith', None) is not None
+            and isinstance(liveObjective(m), (PassBlock, ProtectPocket)))
+
+
+def pressIntent(m, nx: float, ny: float) -> float:
+    """How much of this man is pressing the way (nx, ny) does: his legs' aim (`pressingInto`), and for an engaged pass
+    blocker his hands too, which go where his hips face (`BACKPEDAL_FOOTING`)."""
+    into = pressingInto(m, nx, ny)
+    if _passBlockerInContact(m):
+        into = max(into, nx * float(getattr(m, 'fx', 0.0)) + ny * float(getattr(m, 'fy', 0.0)))
+    return max(0.0, into)
+
+
+def pressFooting(m, nx: float, ny: float) -> float:
+    """`_footing`, except that a pass blocker backpedaling by his own choice loses his push with his speed."""
+    if _passBlockerInContact(m):
+        v = m.vxs * nx + m.vys * ny
+        aim = nx * float(getattr(m, 'aimx', 0.0)) + ny * float(getattr(m, 'aimy', 0.0))
+        if v < 0.0 and aim < 0.0:
+            return max(0.0, 1.0 + v / max(0.1, FACING_BACKWARD * m.topSpeed))
+    return _footing(m, nx, ny)
+
+
 def _footing(m, nx: float, ny: float) -> float:
     """What share of his standing drive a man can put into a push along (nx, ny), given how he is
     already moving along it: fading toward nothing at top speed going forward, and his grip
@@ -7418,8 +7459,8 @@ def resolveContact(a, b, shareA=1.0, shareB=1.0, hands=True) -> None:
     if d < 1e-9:
         return
     nx, ny = dx / d, dy / d
-    intoB = pressingInto(a, nx, ny)              # a driving at b
-    intoA = pressingInto(b, -nx, -ny)            # ...and b at a
+    intoB = pressIntent(a, nx, ny)               # a driving at b
+    intoA = pressIntent(b, -nx, -ny)             # ...and b at a
     reach = reachBetween(a, b, nx, ny, intoB, intoA)
     if d > reach:
         return                                   # out of reach; there is nothing to resolve
@@ -7539,8 +7580,8 @@ def resolveContact(a, b, shareA=1.0, shareB=1.0, hands=True) -> None:
         # he nears his top speed (the launch model, `a0 * (1 - v / top)`), and a man being carried
         # the wrong way brakes on a planted foot, which holds what his grip can (`gripOf`) -- more
         # than his drive, because braking is stronger than launching.
-        pa *= _footing(a, nx, ny)
-        pb *= _footing(b, -nx, -ny)
+        pa *= pressFooting(a, nx, ny)
+        pb *= pressFooting(b, -nx, -ny)
     an = (pa - pb) / (ma + mb)
     # ⚠️ THE PAIR'S ACCELERATION IS NOT ZERO AND MUST NOT BE. These are LEG forces against the
     # ground, so they are external to the pair -- unlike the contact itself, which is internal
@@ -7612,7 +7653,7 @@ def resolveGroupContact(man, blockers, primary=None, braceShare=None, clock=None
         if dist < 1e-9:
             continue
         nx, ny = dx / dist, dy / dist
-        if dist <= reachBetween(b, man, nx, ny, pressingInto(b, nx, ny), pressingInto(man, -nx, -ny)):
+        if dist <= reachBetween(b, man, nx, ny, pressIntent(b, nx, ny), pressIntent(man, -nx, -ny)):
             live.append((b, nx, ny))
     if len(live) < 2:
         for b, _nx, _ny in live:
@@ -7659,15 +7700,15 @@ def resolveGroupContact(man, blockers, primary=None, braceShare=None, clock=None
     pg = 0.0
     for b, bx, by in live:
         press = (b.mass * accelerationOf(b.agility, b.power) * blockRating(b) / NEUTRAL_RATING
-                 * pressingInto(b, bx, by) * max(0.0, bx * nx + by * ny))
+                 * pressIntent(b, bx, by) * max(0.0, bx * nx + by * ny))
         if CONTACT_FOOTING:
-            press *= _footing(b, bx, by)
+            press *= pressFooting(b, bx, by)
         if braceShare:
             press *= braceShare.get(b.slot, 1.0)
         pg += press
-    pd = md * accelerationOf(man.agility, man.power) * blockRating(man) / NEUTRAL_RATING * pressingInto(man, -nx, -ny)
+    pd = md * accelerationOf(man.agility, man.power) * blockRating(man) / NEUTRAL_RATING * pressIntent(man, -nx, -ny)
     if CONTACT_FOOTING:
-        pd *= _footing(man, -nx, -ny)
+        pd *= pressFooting(man, -nx, -ny)
     an = (pg - pd) / (mg + md)
     for b, _bx, _by in live:
         b.applyForce(b.mass * an * nx, b.mass * an * ny)

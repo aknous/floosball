@@ -220,6 +220,20 @@ Found in the sim, in order:
 
 Pass harness at this point (800, `sim_protection.py`): sacks 8%, pressure 24% (NFL 32% by this tool's definition).
 
+**Backpedal footing, built (owner, 2026-10-06: *"yes build the backpedal footing change"*; `BACKPEDAL_FOOTING`, under
+`DROPBACK_V2`).** An engaged pass blocker's hands press where his hips face, not only where his legs aim
+(`pressIntent`), and backpedaling by his own choice costs him that press in proportion to his backward speed, to nothing
+at his top backpedal speed (`pressFooting`, `FACING_BACKWARD`); carried back against his will he keeps the braking
+footing. Measured (800, `--response`): blocks on backs and tight ends last longer (680 still on at +0.6 s, was 568) but
+the wide rusher still slides past at 4.3-4.6 yd/s (NFL 3.4 -> 2.7); inside pairs now move LESS (blocker 1.1 yd/s, rusher
+1.3, NFL 2.1 and 2.5), because the inside blocker's hands now push harder. It does not produce the NFL's shared speed.
+3,000 dropbacks: pressure 24 -> 31% (NFL 35), sacks 8 -> 9.7% (7.0), pressure to sack 31% (20), completion 62% (65),
+sacks by QB presence flat (9.4 / 9.7 / 10.3%).
+
+Also seen: **backs and tight ends block 76% of the wide rushers** (721 against the tackles' 229; NFL 11%). Worth checking
+whether the eleventh man -- the nameless blocker, always in protection and set inline -- is handed the widest rusher by
+the call (`INLINE_PROTECTORS_IN_CALL`) far more often than an NFL protection keeps a sixth man in.
+
 ## Order of work
 
 1. **The passer** on the new clock, with the timed drop, the one pressure sense and the escape into space. This goes
