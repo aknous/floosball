@@ -228,6 +228,7 @@ if '--response' in sys.argv:
     levelReport('NFL', results)
     from protection_report import survivalReport
     survivalReport('NFL', results)
+    ringReport('NFL', results)
     sys.exit(0)
 alignReport('NFL', results)
 report('NFL', results)

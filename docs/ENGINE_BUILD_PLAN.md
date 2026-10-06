@@ -1207,6 +1207,17 @@ contact, the share where the rusher gets level within it -- NFL edge 19 / 21 / 3
 block gets HARDER to hold the longer it lasts. Sim edge 6 / 25 / 11 / 9%, inside 6 / 34 / 31 / 19%: a spike in the second
 second and then the opposite -- a block that has lasted two seconds gets harder to beat, which is why a dominant line
 never breaks down. Both are the next behaviour questions: the interior's retreat, and what wears a block.
+**The interior giving ground (`PASS_BLOCK_GIVES_GROUND_TO_THE_RING`, built, OFF; owner: "try the interior giving
+ground. although I thought we had already modeled that").** It was modeled -- before contact. The pocket ring sets each
+blocker about 4.5 yards from the passer, but once he has his hands on his man `PASS_BLOCK_ANCHORS` switches it off and he
+holds the spot where he met him (the fix for an engaged centre backing up past his own quarterback). The NFL lineman keeps
+his DISTANCE to the passer while engaged (4.2-4.7 yards all dropback). Built: engaged and farther from the passer than the
+ring, he gives ground to where his man's line to the passer crosses it, never closer. Measured: guards 2.9 -> 3.6 deep at
+3.0 s (NFL 4.7), centre 2.3 -> 3.5 (4.1), the inside blocker retreating at +0.5 yd/s when his man gets level (was -0.1,
+NFL +1.1) -- but the pocket closed on the passer (centre 3.9 yards from him at 3.0 s, NFL 4.7) and sacks went 5.7 ->
+10.3% (pressure-to-sack 20.5 -> 31.6%). **Why: the NFL line gives ground BECAUSE the passer keeps going back** -- he is 4.7
+yards deep at 0.5 s, 6.4 at 1.5 s, 8.3 at 3.0 s; the sim's stops at his called drop (about 7, and 6.0 at the end of the
+dropback against the NFL's 7.4), so a ring centred on him closes on him. Off until the passer's depth is modeled with it.
 
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The

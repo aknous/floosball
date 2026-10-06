@@ -223,6 +223,7 @@ else:
         levelReport('sim', results)
         from protection_report import survivalReport
         survivalReport('sim', results)
+        ringReport('sim', results)
         sys.exit(0)
     alignReport('sim', results)
     report('sim', results)

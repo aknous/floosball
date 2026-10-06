@@ -1337,6 +1337,20 @@ class PassBlock(Objective):
             # his aim is into the man's body and the contact law makes him hold his ground; he gives
             # it up only by losing the push.
             tx, ty = at(d.slot)
+            if PASS_BLOCK_GIVES_GROUND_TO_THE_RING:
+                # ⚠️ ...BUT HE STILL GIVES GROUND WITH THE POCKET, DOWN TO THE RING AND NO FURTHER (owner, 2026-10-05:
+                # *"try the interior giving ground"*). Holding where he met his man left the sim's interior two to three
+                # yards deep at 3.0 s against the NFL's four to five, standing still (-0.1 yd/s toward the passer) at
+                # the moment his man got level with him where the NFL's is retreating at 1.1 -- the NFL lineman keeps
+                # his distance to the passer (4.2-4.7 yards the whole dropback) rather than a spot on the field. While
+                # he is farther from the passer than the ring he works back to where his man's line to the passer
+                # crosses it, hands on the man; the ring is the floor, so the cave-in above cannot come back.
+                gx, gy = at(d.slot)[0] - qbPos[0], at(d.slot)[1] - qbPos[1]
+                gn = _m.hypot(gx, gy)
+                if gn > 1e-6 and _m.hypot(a.x - qbPos[0], a.y - qbPos[1]) > POCKET_RING_YARDS:
+                    tx = qbPos[0] + gx / gn * POCKET_RING_YARDS
+                    ty = qbPos[1] + gy / gn * POCKET_RING_YARDS
+                    return (min(tx, a.x, field.los + 0.5), ty)
         # ⚠️ A FIXED STEP TOWARD THE PASSER, NOT A FRACTION OF THE WAY THERE. Taking 30%
         # of the distance on BOTH axes drags a blocker inside in proportion to how wide
         # his man is: measured, the tackle sat 2.0 yards inside the edge rusher he was
@@ -1644,6 +1658,7 @@ PASS_DOUBLE_TEAMS = True
 # him his push and his hands only deflect him, behind him he has little. Falls -- the clear outcomes -- are a later step.
 # Pass rush only: the field goal's seam rush and a punt cover man's release keep their own rules.
 PASS_BLOCK_TUG_OF_WAR = True
+PASS_BLOCK_GIVES_GROUND_TO_THE_RING = False  # an engaged pass blocker gives ground to the pocket ring, no further -- OFF until the passer keeps dropping (build plan)
 # ⚠️ AND TWO BLOCKERS ON A MAN ARE ONE BODY AGAINST HIM (`resolveGroupContact`). The run game's double team
 # was resolved as two separate contacts, and `resolveContact` braces the defender at his full leg force in
 # each -- so his legs were counted twice and two blockers were no stronger than one.
