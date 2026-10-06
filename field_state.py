@@ -600,7 +600,16 @@ class Passer(Objective):
         if felt > self.outOfTime(a):
             return 'hold'                    # he feels it and gives ground (`_pocketMove`), still a passer
         _t, d = pocketThreat(pic, a)
-        if d is not None and self._groundToEscape(a, pic, d) >= self._escapeBar(a):
+        # ⚠️ RUNNING IS THE EXCEPTION, NOT HIS FIRST ANSWER (owner, 2026-10-06: *"yes take those two next"*). Out of time
+        # with ground to run to he escaped whatever else he had -- 33 of 53 sacks he saw coming were escapes that were
+        # caught -- where in the NFL a pressured dropback ends in a throw 72% of the time and a scramble 9% (BDB 2023).
+        # A passer who has had a look gets rid of it (forced or thrown away, below); he runs first only if he backs
+        # himself to -- the old test, agility and nerve -- AND there is ground. One who has not had a look yet has
+        # nothing to throw, and runs if there is ground.
+        backsHimself = (max(0.0, min(1.0, (float(getattr(a, 'agility', 80.0)) - 60.0) / 40.0))
+                        + PASSER_ESCAPE_NERVE * (flairOf(a) - 0.5) >= PASSER_ESCAPE_AGILITY)
+        if (d is not None and (backsHimself or not self.answered)
+                and self._groundToEscape(a, pic, d) >= self._escapeBar(a)):
             if commit:
                 self.scrambling, self.scrambleAt = True, float(pic.clock)
             return 'escape'
@@ -6698,6 +6707,34 @@ def pocketRead(field, qb, rng=None):
     return best
 
 
+def _blockerBetween(field, d, qb) -> bool:
+    """Is one of the passer's blockers standing between this rusher and the passer: on the rusher's line to him, past
+    0.3 yards and within 0.7 of it -- the reference's own 'between' (`protection_report._where`). A rusher with a blocker in
+    his way is not free, engaged yet or not (at the snap nobody is engaged and every rusher would read as free)."""
+    lx, ly = qb.x - d.x, qb.y - d.y
+    ln = _m.hypot(lx, ly)
+    if ln < 1e-6:
+        return False
+    ux, uy = lx / ln, ly / ln
+    for m in field.side(OFFENSE):
+        if m.slot == getattr(qb, 'slot', 'qb'):
+            continue
+        along = (m.x - d.x) * ux + (m.y - d.y) * uy
+        off = abs(-(m.x - d.x) * uy + (m.y - d.y) * ux)
+        if 0.3 < along < ln and off <= 0.7:
+            return True
+    return False
+
+
+def pic_rating(field, slot, name, default=80.0):
+    """A rating read the way the field allows: off the scouting report on a picture (`Picture.rating`), off the man on
+    the real field."""
+    if hasattr(field, 'rating'):
+        return float(field.rating(slot, name, default))
+    m = field.get(slot) if hasattr(field, 'get') else None
+    return float(getattr(m, name, default)) if m is not None else default
+
+
 def _pocketClosest(field, qb):
     import math as _m
     best, who = None, None
@@ -6730,8 +6767,29 @@ def _pocketClosest(field, qb):
         # through each other: the throwaway came, overwhelmingly, from rushers held a blocker's
         # body off him -- median 2.3 yards, engaged or walled -- read as closing at 3.2 yards a
         # second. A man the same distance away and moving with him is not getting any closer.
+        if DROPBACK_V2 and gap <= tacklerReach(d):
+            # ⚠️ A MAN WHO CAN REACH HIM IS ON HIM, WHETHER OR NOT HE IS STILL CLOSING (`DROPBACK_V2`). Time-to-arrival
+            # ignores a rusher who is not closing, so one already standing at the passer -- reached slowly, or drifted in
+            # beside a block -- read as no threat at all until he wrapped him: traced, 31 of 84 sacks came with the passer
+            # never registering the pocket had run out, the sacker in his view for a median 3.1 s and closing at 0.0.
+            return 0.0, d
         qvx, qvy = getattr(qb, 'vxs', 0.0), getattr(qb, 'vys', 0.0)
         closing = ((d.vxs - qvx) * dx + (d.vys - qvy) * dy) / gap   # yards per second of gap lost
+        if DROPBACK_V2 and getattr(d, 'engagedWith', None) is None and not _blockerBetween(field, d, qb):
+            # ⚠️ A FREE MAN IS AS CLOSE AS HE COULD BE, NOT AS CLOSE AS HE IS COMING (`DROPBACK_V2`). Time-to-arrival at his
+            # current closing rate let a free man two yards off, walking in, read as far away until he was on him: with
+            # arm's reach counted, the passer then registered the pocket had run out with the man already there (true time
+            # 0.00 at the median, 0.38 s left to the sack) and could not get rid of it. A passer judges how soon the man
+            # COULD be on him: the gap to his reach, covered from the speed he has at his own legs' acceleration -- the
+            # engine's movement physics, not a window. A man a blocker still has keeps the rate he is actually closing at.
+            rate = (pic_rating(field, d.slot, 'agility'), pic_rating(field, d.slot, 'power'))
+            acc = max(1e-3, accelerationOf(*rate))
+            v0 = max(0.0, closing)
+            run = max(0.0, gap - tacklerReach(d))
+            t = (-v0 + _m.sqrt(v0 * v0 + 2.0 * acc * run)) / acc
+            if best is None or t < best:
+                best, who = t, d
+            continue
         if closing <= 0.2:
             continue                                     # not actually coming
         t = gap / closing

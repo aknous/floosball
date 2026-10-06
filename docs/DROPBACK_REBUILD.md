@@ -294,6 +294,26 @@ the moment to step and keep reading). Now a read is forced only once the pocket 
 cause, not yet checked: he re-reads his pressure once per reaction (`felt` is held for his reaction window), so he can
 notice the pocket has run out up to a reaction late, and `outOfTime` (reaction + throwing motion) has no allowance for it.
 
+### The passer's answer to the rush (owner, 2026-10-06: *"yes take those two next"*)
+
+Traced over sacked dropbacks (`scratchpad late_answer.py`), three things, each fixed under `DROPBACK_V2`:
+- **A man already at him read as no threat.** 31 of 84 sacks: the passer never registered the pocket had run out, the
+  sacker in his view for a median 3.1 s and closing at 0.0 yd/s -- time-to-arrival ignores a man not closing. Now a rusher
+  within arm's reach is time 0 (`_pocketClosest`). ⚠️ The "blind side" explanation offered first was wrong: his picture
+  already includes anyone within `SIGHT_NEAR` (`canSee`).
+- **He registered it too late.** With that fixed he noticed with the man already in reach (true time 0.00 at the median,
+  0.38 s left). A FREE rusher -- not engaged and no blocker between him and the passer, the reference's `_where` -- now
+  reads as how soon he COULD be on him: the gap to his reach, covered from his speed at his own acceleration
+  (`_blockerBetween`, `pic_rating`). A man a blocker has keeps his real closing rate. Without the "between" test every
+  rusher is free at the snap (throwaways 19%).
+- **Running was his first answer.** 33 of 53 sacks he saw coming were escapes that were caught (NFL pressured dropbacks:
+  throw 72%, scramble 9%). A passer who has had a look now gets rid of it; he runs first only if he backs himself to (the old
+  agility-and-nerve test) and there is ground; one who has not had a look runs if there is ground.
+
+3,000 dropbacks: sacks 9.4% (NFL 7.0), pressure 36.2% (35), pressure to sack 26% (20), completion 65.1% (65), INT 3.7% (2.3).
+Open: throwaways ~11.5% of dropbacks (NFL ~3-4%), and the best-presence passers are sacked MORE (12.3% against 8.9%) --
+the agile escape-first passers being caught, the same inversion the old escape test had.
+
 ## Order of work
 
 1. **The passer** on the new clock, with the timed drop, the one pressure sense and the escape into space. This goes
