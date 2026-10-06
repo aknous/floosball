@@ -394,6 +394,17 @@ an extra draw a different sample), 3,000 dropbacks: interceptions 3.98% -> 3.52%
 completions 63.2 -> 65.2 -> 64.3%, sacks unchanged at 6.27%. ⚠️ Sim interceptions are led AHEAD of the receiver 70% of the
 time (NFL 47%): a defender sitting in his path, which is what a receiver shielding the ball would answer.
 
+**The receiver shields the ball** (`RECEIVER_SHIELD`, `FLOOS_SHIELD`). When a defender can get to the ball, the receiver
+runs through the catch on a line beside it, so it comes into the hand away from him -- as far from his center as he
+catches without stretching (`CATCH_EASY_SHARE` of his envelope, ~0.6 yd) -- and the line moves ACROSS his run, never along
+it (owner: *"receivers wont run through the catch?"* -- an offset along the run would put the ball behind him against a
+man undercutting it). A man sitting on a hitch or a curl turns his body to the defender wherever he is. At the arrival a
+defender's reach goes round the receiver's body, tangent to tangent (`_reachAroundBody`). Paired, 3,000 dropbacks:
+interceptions 3.26 -> 3.30% of throws, completion 64.3 -> 64.1% -- **no change in outcomes**. The geometry moved toward the
+NFL: completions in windows under 2 yards arrive on the away side 59% (was 50%, NFL 75%), under a yard 31% (23%, NFL 60%).
+⚠️ The interceptions did not move because they are not shielding plays: 77% are led AHEAD of the receiver (NFL 47%) into a
+defender sitting in his path, a man he cannot put his body between, since the ball reaches the defender first.
+
 ## Order of work
 
 1. **The passer** on the new clock, with the timed drop, the one pressure sense and the escape into space. This goes

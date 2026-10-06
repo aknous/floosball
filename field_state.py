@@ -2577,6 +2577,76 @@ def cutOffAfterCatch(a, field, b, at):
     return spot
 
 
+# ⚠️ HE CATCHES IT IN HIS HANDS, WITH HIS BODY BETWEEN THE BALL AND THE MAN (owner, 2026-10-06: *"receivers should be able
+# to catch the ball with their hands outside their body"*). The man the ball was for ran his center onto the landing spot
+# -- he caught it on his body, a median 0.26 yards from it -- so a defender closing on the spot reached it as freely as he
+# did. Measured at the arrival against NFL 2021 tracking, windows under 2 yards: the NFL ball sits on the receiver's side
+# AWAY from his nearest defender 63% of the time, the sim's 33%. When a defender can get to the ball, the receiver runs
+# through the catch on a line that puts the ball out in his hands on the far side from him -- as far from his center as
+# he catches it without stretching (`CATCH_EASY_SHARE` of his envelope) -- provided he can get there in time; and at the
+# arrival a defender has to reach around the receiver's body, not through it (`_reachAroundBody`).
+RECEIVER_SHIELD = _os.environ.get('FLOOS_SHIELD', '1') not in ('0', 'False')
+
+
+def _ballThreat(field, b, at):
+    """The defender who can get to the ball's landing spot soonest, if he can before it lands -- judged off the field
+    as this man sees it: where each defender is and how fast he knows him to be."""
+    best, bestT = None, None
+    for d in field.side(DEFENSE):
+        run = _field.distance(d.pos, at) - BODY_RADIUS - ARM_REACH_MAX - STANDING_CATCH_STEP
+        t = 0.0 if run <= 0.0 else run / max(0.1, _field.yardsPerSecond(pic_rating(field, d.slot, 'speed')))
+        if t <= b.seconds and (bestT is None or t < bestT):
+            best, bestT = d, t
+    return best
+
+
+SHIELD_RUNNING_SPEED = 1.0       # yd/s: moving faster than this he runs THROUGH the catch, so he shields sideways to it
+
+
+def shieldSpot(a, field, b, at):
+    """The point he runs through to take the ball in his hands with his body between it and the defender, or None.
+
+    ⚠️ HE RUNS THROUGH THE CATCH, SO THE SHIELD IS SIDEWAYS TO HIS RUN (owner, 2026-10-06: *"receivers wont run through
+    the catch?"*). He is paced to arrive as the ball does, at speed, and keeps going. Offsetting his line toward the
+    defender ALONG his run would put the ball behind him against a man undercutting it; a man trailing in line behind him
+    is already on the far side of his body. So the line moves across his run, to the defender's side, and the ball comes
+    into the hand away from him. A man sitting on a hitch or a curl turns his body to the defender wherever he is."""
+    d = _ballThreat(field, b, at)
+    if d is None:
+        return None
+    dx, dy = d.x - at[0], d.y - at[1]
+    sp = _m.hypot(a.vxs, a.vys)
+    if sp > SHIELD_RUNNING_SPEED:
+        ux, uy = a.vxs / sp, a.vys / sp
+        along = dx * ux + dy * uy
+        dx, dy = dx - along * ux, dy - along * uy
+    n = _m.hypot(dx, dy)
+    if n < 1e-3:
+        return None
+    off = max(BODY_RADIUS, catchRadius(a) * CATCH_EASY_SHARE)
+    spot = (at[0] + dx / n * off, at[1] + dy / n * off)
+    if timeToCover(judgedSelf(a), _field.distance(a.pos, spot)) > b.seconds:
+        return None
+    return spot
+
+
+def _reachAroundBody(p, q, c, radius) -> float:
+    """The shortest way from `p` to `q` that does not pass through a body of `radius` centered on `c`: straight if the
+    line clears it, otherwise tangent, round the body, tangent."""
+    px, py = p[0] - c[0], p[1] - c[1]
+    qx, qy = q[0] - c[0], q[1] - c[1]
+    straight = _m.hypot(q[0] - p[0], q[1] - p[1])
+    dp, dq = _m.hypot(px, py), _m.hypot(qx, qy)
+    if dp <= radius or dq <= radius or straight < 1e-9:
+        return straight
+    t = max(0.0, min(1.0, -(px * (qx - px) + py * (qy - py)) / (straight * straight)))
+    if _m.hypot(px + t * (qx - px), py + t * (qy - py)) >= radius:
+        return straight
+    theta = _m.acos(max(-1.0, min(1.0, (px * qx + py * qy) / (dp * dq))))
+    arc = max(0.0, theta - _m.acos(radius / dp) - _m.acos(radius / dq))
+    return _m.sqrt(dp * dp - radius * radius) + _m.sqrt(dq * dq - radius * radius) + radius * arc
+
+
 def playTheBall(a, field, mine=False):
     """Where this player goes when a ball is up, or None. The one definition everybody uses.
 
@@ -2601,6 +2671,10 @@ def playTheBall(a, field, mine=False):
     sight = max(0.0, min(1.0, (float(getattr(a, 'vision', 80.0)) - 60.0) / 40.0))
     at = perceivedArrival(a, b, sight)
     if mine:
+        if RECEIVER_SHIELD:
+            spot = shieldSpot(a, field, b, at)
+            if spot is not None:
+                return spot
         return at
     reach = _field.yardsPerSecond(a.speed) * b.seconds * BALL_BREAK_REACH
     if _field.distance(a.pos, at) > reach:
@@ -6510,7 +6584,9 @@ def _resolveArrival(field, rng):
     dR = _field.distance(r.pos, b.at)
     best, dD = None, 1e9
     for d in field.side(DEFENSE):
-        gap = _field.distance(d.pos, b.at)
+        # his reach to the ball goes round the receiver's body, not through it (`RECEIVER_SHIELD`)
+        gap = (_reachAroundBody(d.pos, b.at, r.pos, BODY_RADIUS) if RECEIVER_SHIELD
+               else _field.distance(d.pos, b.at))
         if gap < dD:
             best, dD = d, gap
     z = float(getattr(b, 'z', 1.2))
