@@ -6297,6 +6297,16 @@ DROP_AT_EVEN = 0.06              # a clean catch he still puts on the floor
 CONTEST_DROP = 0.220              # ...and one with a body on him
 CONTEST_BY_REACH = True          # ...scaled by how much of the defender's reach the ball sits in
 CONTEST_REACH_SCALE = 0.455      # ...sized so the mean over 688 measured contested catches stays 0.22
+# ⚠️ A CATCH IS NOT INSTANT, SO THE MAN A HAIR NEARER THE BALL DOES NOT OWN IT (2026-10-06). Whoever
+# stood nearer the arrival point got the ball to himself: a defender 0.1 yard closer either picked it or
+# broke it up and the receiver never had a hand on it. Measured against NFL 2021 tracking (`tools/
+# nfl_reference/bdb_window.py`): on throws the defender reaches first by under 0.3 yd the NFL picks 4.5%
+# and the receiver still catches 26.6%; the sim picked 17.2% and the receiver caught none. Bringing a ball
+# under control takes time, and a man whose hands arrive inside it has hold of it too -- a contest for
+# possession, which the rules settle for the offense when both come down with it.
+CATCH_POINT_CONTEST = _os.environ.get('FLOOS_CATCH_CONTEST', '1') not in ('0', 'False')
+CATCH_SECURE_SECONDS = 0.15      # ball in the hands to under control
+HAND_SPEED = 4.5                 # yd/s: a reaching hand, the slowest his hands close on the ball
 
 
 def squareToBall(a, at, incoming=None) -> float:
@@ -6545,7 +6555,19 @@ def _resolveArrival(field, rng):
     field._arrivalJumps = (r.slot if (jumpR and canR) else None, best.slot if (jumpD and canD) else None)
     if not canR and not canD:
         return ('incomplete', None, dR, dD)     # nobody could play it; the ball hits the grass
-    if canD and (not canR or (dD + stretchD) < (dR + stretchR)):
+    lateR = 0.0
+    if CATCH_POINT_CONTEST and canR and canD:
+        # how late the second man's hands are, in seconds: the gap closed at his own speed toward the
+        # ball, never slower than a reaching arm
+        def _closing(a):
+            dx, dy = b.at[0] - a.x, b.at[1] - a.y
+            n = _m.hypot(dx, dy)
+            toward = (a.vxs * dx + a.vys * dy) / n if n > 1e-6 else 0.0
+            return max(HAND_SPEED, toward)
+        lead = (dR + stretchR) - (dD + stretchD)            # > 0: the defender is there first
+        lateR = lead / _closing(r) if lead > 0.0 else lead / _closing(best)
+    contestBoth = CATCH_POINT_CONTEST and canR and canD and abs(lateR) < CATCH_SECURE_SECONDS
+    if canD and (not canR or (dD + stretchD) < (dR + stretchR)) and not contestBoth:
         edge = (best.ballSkills - r.hands) * PICK_SWING
         # ⚠️ HOW MUCH he beat him to it matters, not merely that he did.
         edge += (dR - dD) * 0.06 - stretchD * 0.30
@@ -6566,6 +6588,36 @@ def _resolveArrival(field, rng):
     if not canR:
         return ('incomplete', None, dR, dD)
     contested = canD
+    if contestBoth:
+        # both have hands on it: each secures it or does not, the later man by as much of the window as he
+        # still had. Both coming down with it is a simultaneous catch, the offense's.
+        share = max(0.0, min(1.0, (catchRadius(best) - dD) / max(1e-6, catchRadius(best))))
+        drop = DROP_AT_EVEN + CONTEST_REACH_SCALE * share - (r.hands - 80.0) * 0.004 + stretchR
+        if diveR:
+            drop += diveLandingCost(r, shareR)
+        if jumpR:
+            drop += jumpLandingCost(r, z)
+        drop += catchDifficulty(r, b.at, ballSpeed, r.hands)
+        holdR = 1.0 - max(0.01, min(0.95, drop))
+        pick = (PICK_AT_EVEN + (best.ballSkills - r.hands) * PICK_SWING - stretchD * 0.30) \
+            * squareToBall(best, b.at, (-_bv[0], -_bv[1])) ** PICK_FACING_EXP
+        pick -= catchDifficulty(best, b.at, ballSpeed, best.ballSkills)
+        if jumpD:
+            pick -= jumpLandingCost(best, z)
+        if diveD:
+            standD = standingCatchReach(best)
+            pick -= diveLandingCost(best, (dD - standD) / max(1e-6, reachD - standD))
+        holdD = max(0.0, min(0.85, pick))
+        late = abs(lateR) / CATCH_SECURE_SECONDS
+        if lateR > 0.0:
+            holdR *= 1.0 - late
+        else:
+            holdD *= 1.0 - late
+        if rng.random() < holdR:
+            return ('complete', b.to, dR, dD)
+        if rng.random() < holdD:
+            return ('intercepted', best.slot, dR, dD)
+        return ('incomplete', best.slot, dR, dD)
     if CONTEST_BY_REACH and contested:
         # ⚠️ HOW CLOSE HE IS DECIDES HOW MUCH HE DISRUPTS IT (owner, 2026-09-27: *"keep looking at why
         # deep balls are still easy to catch"*). Every contested catch paid a flat 22% whether the

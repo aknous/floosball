@@ -1643,6 +1643,16 @@ def _onTimeRelease(state, receiver):
 
 
 LEAD_SOLVE_PASSES = 8             # a runaway guard; it settles in three or four
+# ⚠️ HE THROWS HIS MAN OPEN: A BALL INTO A TIGHT WINDOW GOES TO THE RECEIVER'S FAR SIDE (2026-10-06). The aim was the
+# receiver's projected path and nothing else, so where the defender stood never entered it -- and an under-led ball
+# lands behind the receiver, which is where a trailing defender is. Measured at the arrival (`tools/nfl_reference/
+# bdb_window.py`), windows under 2 yards: NFL passers put the ball on the side AWAY from the nearest defender 63% of
+# the time (75% of completions); the sim put it there 33% (22% under a yard), and picked those windows at more than
+# twice the NFL rate while throwing into them exactly as often. When a defender can get to the ball before it arrives,
+# the passer aims at the receiver's far hand -- his body and his arms on the side the defender comes from -- and his
+# anticipation error still applies on top of it.
+PLACE_AWAY = _os.environ.get('FLOOS_PLACE_AWAY', '1') not in ('0', 'False')
+PLACE_LOG = None                  # a list to record each throw's placement read into (measurement only)
 LEAD_SOLVE_YARDS = 0.1            # the catch point has stopped moving
 
 
@@ -2674,6 +2684,35 @@ def _resolveThrow(state, receiver, openness, rng):
             aimX, aimY = nx, ny
             if settled:
                 break
+    if PLACE_AWAY and rcv is not None:
+        # ⚠️ WHO CAN GET TO IT, NOT WHERE HE IS DRIFTING. A straight projection of each defender found nobody near the
+        # catch on most tight windows -- separation at release was 2.2 yards and the window closed in the air, when the
+        # defender broke on the ball. The passer reads leverage: a defender who can reach the spot before the ball does
+        # (he reacts to the throw, then runs) is in the window, and the ball goes to the far side from where he comes.
+        best, bestT = None, None
+        for d in fld.side(_fs.DEFENSE):
+            dx, dy = aimX - d.x, aimY - d.y
+            gap = _math.hypot(dx, dy)
+            run = gap - _fs.standingCatchReach(d)
+            if run <= 0.0:
+                t = 0.0
+            else:
+                t = (float(getattr(d, 'reaction', _fs.REACTION_SECONDS))
+                     + _fs.timeToCover(d, run, toward=(dx / gap, dy / gap)))
+            if t <= secs and (bestT is None or t < bestT):
+                best, bestT = d, t
+        if best is not None:
+            gx, gy = aimX - best.x, aimY - best.y
+            gn = _math.hypot(gx, gy)
+            if gn > 1e-6:
+                ux, uy = gx / gn, gy / gn
+            else:                                                   # standing on it: away across the throw
+                ux, uy = 0.0, (1.0 if aimY >= 0.0 else -1.0)
+            hand = _fs.BODY_RADIUS + _fs.armsOf(getattr(rcv, 'reach', 80.0))
+            aimX, aimY = aimX + ux * hand, aimY + uy * hand
+            state.placedAway = True
+        if PLACE_LOG is not None:
+            PLACE_LOG.append((best is not None, bestT, secs))
     state.intendedAir = aimX - fld.los           # where he MEANT it, before any miss (for measurement)
     if miss > 0.0 and THROW_MISS_UNDERTHROWN:
         # ⚠️ A DEEP MISS COMES UP SHORT, AND HOW OFTEN IS THE ARM'S (owner, 2026-09-27: *"these are the

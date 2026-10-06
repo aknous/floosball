@@ -370,6 +370,30 @@ while he is in the pocket, and the line keeps its blocks through a scramble (nea
 Scrambles now end run 17% (NFL 39), sack 13% (6.5). Interceptions 4.3% of throws on this sample (chosen 2.6, forced 8.5,
 on the run 7.3). The scrambler leaves from a standstill: 1.4 yd/s as he breaks, 5.7 at +1.0 s.
 
+**Interceptions at the catch point** (`tools/nfl_reference/bdb_window.py`, NFL 2021 tracking, 2018 season, 14,993 throws).
+At the ball's arrival: the target (the offensive player nearest the ball), his separation from the nearest defender, and
+the ball's offset from him. ⚠️ Distances TO THE BALL are not comparable -- NFL tracking is the shoulder pads and the ball
+is caught in the hands, so an NFL completion reads 0.99 yards from the ball against the sim's 0.26. Separation (body to
+body) and the DIRECTION of an offset are. The sim throws into tight windows as often as the NFL (separation under 1 yard:
+15.2% of throws against 15.6%) and the wider bands match, but picks them 10.7% against 4.7%. Two causes, both fixed:
+- **Whoever stood nearer the ball owned it.** A defender 0.1 yard closer picked or broke it up and the receiver never had
+  a hand on it; on throws the defender reaches first by under 0.3 yard the NFL picks 4.5% and the receiver catches 26.6%,
+  the sim picked 17.2% and caught none. A catch takes time to bring under control (`CATCH_SECURE_SECONDS` 0.15), and a man
+  whose hands arrive inside it -- closing at his own speed, never slower than a reaching hand (`HAND_SPEED` 4.5 yd/s) --
+  has hold of it too: each secures it or not, and both coming down with it is the offense's (`CATCH_POINT_CONTEST`,
+  `FLOOS_CATCH_CONTEST`). Scored on identical arrivals: near ties now catch 36-39% and pick 15-16% (was 22-29%).
+- **Nothing put the ball where only his man could get it.** In windows under 2 yards the NFL ball arrives on the
+  receiver's side AWAY from his nearest defender 63% of the time (75% of completions); the sim's arrived there 33% (22%
+  under a yard). The aim is now moved to the receiver's far hand (body + arms) away from any defender who can reach the
+  spot before the ball does, reacting to the throw and then running (`PLACE_AWAY`, `FLOOS_PLACE_AWAY`) -- a straight
+  projection of each defender found nobody there, because the window closes in the air. ⚠️ It fires on 83% of the throws
+  that are still picked and moves the arrival only to 37% away: the defender runs to the new spot, and the sim's receiver
+  catches on his body (median 0.26 yards from the ball) instead of putting it between the defender and the ball.
+Paired (`realroster_check.run` now seeds each play on its own -- one stream through every play made any change that took
+an extra draw a different sample), 3,000 dropbacks: interceptions 3.98% -> 3.52% (contest) -> **3.26%** (both) of throws,
+completions 63.2 -> 65.2 -> 64.3%, sacks unchanged at 6.27%. ⚠️ Sim interceptions are led AHEAD of the receiver 70% of the
+time (NFL 47%): a defender sitting in his path, which is what a receiver shielding the ball would answer.
+
 ## Order of work
 
 1. **The passer** on the new clock, with the timed drop, the one pressure sense and the escape into space. This goes

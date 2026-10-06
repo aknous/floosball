@@ -396,10 +396,13 @@ def buildPass(rng):
 
 
 def run(n=16000, seed=90210):
-    rng=random.Random(seed)
+    # ⚠️ EACH PLAY ITS OWN STREAM (2026-10-06). One stream ran through every play, so a change that took even one extra
+    # draw -- a second roll at a contested catch -- shifted every play after it, and a before/after compared two
+    # different samples: sacks read 4.6% against 6.0% for a change made after the ball was thrown.
     o=collections.Counter(); pr=0; rows=[]
     rq=collections.defaultdict(lambda:[0,0]); qbb=collections.defaultdict(lambda:[0,0]); samples=[]
-    for _ in range(n):
+    for i in range(n):
+        rng=random.Random(seed*1000003+i)
         offense, defense, concept, depth, rushers, qb = buildPass(rng)
         r=initiative.resolve(offense, defense, concept, depth, rng)
         o[r['outcome']]+=1
