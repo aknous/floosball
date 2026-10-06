@@ -359,6 +359,17 @@ sacked). Now an open man or room to run is taken at once and giving up the down 
 complete 37% (22), incomplete 23% (31), sack 21% (6.5). ⚠️ Still almost none get outside the tackles: he leaves only once
 the pocket has run out, with the chaser ~0.6 s away.
 
+**When an NFL passer leaves the pocket** (`tools/nfl_reference/bdb_escape.py`, 723 scramble dropbacks): a median 2.5 s
+after the snap, the nearest rusher 3.2 yards away and 2.5 s from him at the rate he is closing (p25 1.4, p75 3.8 s), still
+inside the tackles ~6.8 deep -- when he FEELS it, not when it is on him. Built as `EARLY_ESCAPE` (a passer who backs
+himself, after a look, with ground) and measured both ways: on, 19.7% of dropbacks scrambled (NFL 11.2), 17% of them
+sacked, elite passers sacked 10.1% against poor 3.8%; off, 12.2%, 13%, 6.8 against 4.9. **OFF.** Found on the way and
+fixed: the release from behind swung with a scrambling passer -- "behind" is read along the rusher's line to him, so
+running sideways released every block at once (the nearest free defender 8.7 -> 3.5 yards in 0.3 s); it now applies only
+while he is in the pocket, and the line keeps its blocks through a scramble (nearest free defender 10-11 yards at +0.3-0.6 s).
+Scrambles now end run 17% (NFL 39), sack 13% (6.5). Interceptions 4.3% of throws on this sample (chosen 2.6, forced 8.5,
+on the run 7.3). The scrambler leaves from a standstill: 1.4 yd/s as he breaks, 5.7 at +1.0 s.
+
 ## Order of work
 
 1. **The passer** on the new clock, with the timed drop, the one pressure sense and the escape into space. This goes

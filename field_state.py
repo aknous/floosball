@@ -609,9 +609,20 @@ class Passer(Objective):
             # passers scrambling most and caught most -- the inversion. A passer who backs himself to run and has ground
             # goes now; everybody else gives ground and keeps working the read. (Every passer leaving at this moment, the
             # first version, made 45% of dropbacks scrambles.)
-            # ⚠️ TRIED AND REVERTED: letting a runner leave here, when he first feels it -- elite-presence passers then
-            # scrambled on 55% of dropbacks and were sacked after a scramble 20.5% of the time. Leaving earlier does not
-            # save him; the scramble itself is what fails.
+            # ⚠️ A PASSER WHO BACKS HIMSELF LEAVES WHEN HE FEELS IT, AFTER A LOOK (`DROPBACK_V2`). NFL scramblers break from
+            # the pocket a median 2.5 s after the snap with the nearest rusher 3.2 yards away and 2.5 s from them at the rate
+            # he is closing (p25 1.4, p75 3.8 s; BDB 2023, `tools/nfl_reference/bdb_escape.py`) -- when they FEEL it, not
+            # when it is on them. Leaving only once the pocket had run out (~0.6 s) left no time to get anywhere: scrambles
+            # sacked 21% (NFL 6.5%), almost none outside the tackles. ⚠️ The first try at this let any runner leave the
+            # instant he felt it and decided his scramble on the spot (since fixed in `_runDownDecision`): 55% of
+            # elite-presence dropbacks scrambled. So: he has had a look first, and he backs himself to run, with ground.
+            # The answer to the rush (`initiative._answerTheRush`) still throws to an open man before he goes.
+            _t, d = pocketThreat(pic, a)
+            if (EARLY_ESCAPE and self.answered and d is not None and self._backsHimself(a)
+                    and self._groundToEscape(a, pic, d) >= self._escapeBar(a)):
+                if commit:
+                    self.scrambling, self.scrambleAt = True, float(pic.clock)
+                return 'escape'
             return 'hold'                    # he feels it and gives ground (`_pocketMove`), still a passer
         _t, d = pocketThreat(pic, a)
         # ⚠️ RUNNING IS THE EXCEPTION, NOT HIS FIRST ANSWER (owner, 2026-10-06: *"yes take those two next"*). Out of time
@@ -1958,7 +1969,10 @@ POCKET_STEP_IS_A_BODY = False   # OFF: the big slides are hiding the free last y
 DROPBACK_V2 = _os.environ.get('FLOOS_DROPBACK_V2', '1') not in ('0', 'False')
 DROP_STANCE_DEG = 65.0           # how far his hips have opened from downfield at the top of his drop (BDB 2023 `o`: ~60 gun, ~70 under centre)
 EDGE_ALIGN_OUTSIDE_TACKLE = 2.2  # yards outside his tackle a wide pass-rush end lines up (BDB 2023 edge rushers, median)
-BEHIND_HIS_MAN = 0.5             # yards behind a rusher, on his line to the passer, at which a block is over (`_releaseFromBehind`; the reference's `_where`)
+# ⚠️ OFF (2026-10-06): measured both ways on the same 1,500 dropbacks, on it made 19.7% of dropbacks scrambles (NFL 11.2),
+# sacked 17% of them and elite passers 10.1% against poor 3.8%; off, 12.2% scrambles, 13% sacked, 6.8% against 4.9%.
+EARLY_ESCAPE = False             # a passer who backs himself leaves when he feels the rush, after a look (`Passer._desireV2`)
+BEHIND_HIS_MAN = 0.5            # yards behind a rusher, on his line to the passer, at which a block is over (`_releaseFromBehind`; the reference's `_where`)
 # ⚠️ EACH ROLE STARTS A PLAY THE WAY THE NFL'S DOES (`DROPBACK_V2`; owner, 2026-10-06: *"yes we need role based
 # acceleration ramps. receivers running routes would start differently than lineman, and even the various routes would
 # require different acceleration ramps"*). Everybody launched off the same curve (`launchOf`, anchored to a back sprinting
@@ -16387,6 +16401,12 @@ class FieldState:
             return
         q = self.get('qb')
         if q is None:
+            return
+        if getattr(liveObjective(q), 'scrambling', False):
+            # ⚠️ NOT ONCE HE HAS LEFT THE POCKET. "Behind" is read along the rusher's line to the passer, and a passer
+            # running sideways swings every one of those lines: blockers doing their job read as behind and were all
+            # released at once -- the nearest free defender went from 8.7 yards to 3.5 in 0.3 s of a scramble. A beaten
+            # blocker is the rule's business; a passer on the move is not. The line keeps its blocks through a scramble.
             return
         for b in self.side(OFFENSE):
             if not b.engagedWith or not isinstance(liveObjective(b), (PassBlock, ProtectPocket)):
