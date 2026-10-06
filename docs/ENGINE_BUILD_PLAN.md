@@ -1218,6 +1218,15 @@ NFL +1.1) -- but the pocket closed on the passer (centre 3.9 yards from him at 3
 10.3% (pressure-to-sack 20.5 -> 31.6%). **Why: the NFL line gives ground BECAUSE the passer keeps going back** -- he is 4.7
 yards deep at 0.5 s, 6.4 at 1.5 s, 8.3 at 3.0 s; the sim's stops at his called drop (about 7, and 6.0 at the end of the
 dropback against the NFL's 7.4), so a ring centred on him closes on him. Off until the passer's depth is modeled with it.
+**The passer's drop, measured** (`tools/nfl_reference/bdb_qbdrift.py`, BDB 2023 traditional dropbacks without play
+action, 4,741 from the gun / 231 under centre; owner: "yes measure the QB's drift"). From the gun the NFL passer RETREATS
+STEADILY: 4.6 yards deep at the snap, 5.5 at 1.0 s, 6.6 at 1.5 s, 7.6 at 2.0 s, 8.1 at 2.5 s; once he has dropped he
+sets at a median 2.1 s, 7.7 yards deep (p25 7.0, p75 8.4), and throws a median 0.5 s later having moved no deeper and 0.2
+yards sideways (0.4 under pressure, when he steps UP slightly rather than drifting back). His depth AT THE THROW grows with
+when the throw comes -- 6.3 / 7.2 / 7.8 / 7.9 yards for throws at 1.5-2.0 / 2.0-2.5 / 2.5-3.0 / 3.0-4.0 s -- and almost
+nothing is thrown before 1.5 s (30 of 4,741). The sim's is the called depths: 6.0 yards at 0.5 s and flat, 7.0 from
+2.5 s; at the throw 6.0 / 6.0 / 6.0 / 7.0 / 7.0 by the same windows; 17% thrown before 1.5 s (190 of 1,109); and after his
+set he slides 1.2 yards sideways (2.4 under pressure) against the NFL's 0.2 (0.4).
 
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
