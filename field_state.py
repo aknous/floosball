@@ -1492,6 +1492,23 @@ class PassBlock(Objective):
             self.committed = d.slot
             self.helping = None                  # a man of his own comes before helping on somebody's
 
+        if DROPBACK_V2 and a.engagedWith == d.slot:
+            # ⚠️ WITH HIS HANDS ON HIM HE STAYS BETWEEN HIM AND THE PASSER, AND GOES WHERE HE GOES (`DROPBACK_V2`; owner,
+            # 2026-10-06: *"blockers are happy to let the edge rushers get deep but the objective is to keep them out of
+            # the pocket not necessarily just behind the LOS"*). One rule in place of three -- the anchor (aim into where
+            # the man IS, which held a tackle where he met an end while the end ran past his depth: 2.1 -> 2.6 yards
+            # deep between 1.0 and 1.5 s against the NFL's 2.4 -> 3.7), the tug-of-war's work back in front, and the
+            # retreat to the ring. His spot is ON THE POCKET'S RING, on his man's line to the passer: a man still outside
+            # it comes to him there, and one who has got inside it is driven back out (the spot is then at or behind the
+            # man, so his legs go into him). ⚠️ THE RING IS WHERE HE BLOCKS, NOT ONLY HIS FLOOR: every NFL lineman stays
+            # 4.1-4.7 yards from his passer through the whole dropback (BDB 2023). Written as "a body from his man, toward
+            # the passer", an interior man in a stalemate never came on, so his blocker never gave ground -- the guard
+            # 1.3-2.1 yards deep at 2.0-3.0 s against the NFL's 3.5-4.7.
+            mx, my = at(d.slot)
+            gx, gy = mx - qbPos[0], my - qbPos[1]
+            gn = max(1e-6, _m.hypot(gx, gy))
+            return (min(qbPos[0] + gx / gn * POCKET_RING_YARDS, field.los + 0.5),
+                    qbPos[1] + gy / gn * POCKET_RING_YARDS)
         if PASS_BLOCK_TUG_OF_WAR and a.engagedWith == d.slot:
             # ⚠️ HE WORKS BACK IN FRONT OF HIM (`PASS_BLOCK_TUG_OF_WAR`). Level with his man or behind him, his push into
             # the man's chest goes alongside the rush, not against it: he works to the spot between the man and the
@@ -1884,6 +1901,7 @@ POCKET_STEP_IS_A_BODY = False   # OFF: the big slides are hiding the free last y
 # time, and an escape into ground that is actually there. Off until the owner has watched it in the Film Room.
 DROPBACK_V2 = _os.environ.get('FLOOS_DROPBACK_V2', '0') not in ('0', 'False')
 DROP_STANCE_DEG = 65.0           # how far his hips have opened from downfield at the top of his drop (BDB 2023 `o`: ~60 gun, ~70 under centre)
+EDGE_ALIGN_OUTSIDE_TACKLE = 2.2  # yards outside his tackle a wide pass-rush end lines up (BDB 2023 edge rushers, median)
 RUSH_BEATEN_PER_REP = 0.042      # the NFL's (PFF) share of offensive-line reps beaten: the even-matchup scale
 RUSH_REP_SECONDS = 2.0           # ...over a rep this long after contact (NFL contact ~0.8s, throw ~2.8s)
 CONTACT_FOOTING = True           # a push fades with speed forward and brakes on grip backward (`_footing`)
@@ -12258,6 +12276,12 @@ def frontTechniqueY(gap: str) -> float:
         return 0.0                                # head-up on the centre
     letter, side = gap.split('-')
     sgn = -1.0 if side == 'left' else 1.0
+    if letter == 'D' and DROPBACK_V2:
+        # ⚠️ THE WIDE END LINES UP WHERE THE NFL'S DOES (`DROPBACK_V2`, owner 2026-10-06: *"typically blockers on the
+        # end let the edge rushers get deep before actually engaging in a block"*). On the H-back's shoulder he stood
+        # 1.4 yards outside the tackle, on him at once (first contact at 0.3 s); BDB 2023 edge rushers on traditional
+        # dropbacks line up a median 2.2 outside (p25 1.7, p75 2.8), and the tackle first touches him at 1.2 s.
+        return sgn * (abs(OFFENSE_ALIGNMENT['ol5'][1]) + EDGE_ALIGN_OUTSIDE_TACKLE)
     anchor = abs(OFFENSE_ALIGNMENT[_FRONT_SHADE_ON[letter]][1])
     return sgn * anchor + sgn * BODY_RADIUS
 

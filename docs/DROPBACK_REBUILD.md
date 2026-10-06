@@ -120,6 +120,44 @@ Open, seen in the measurement:
 Film Room: `https://claude.ai/artifact/5u7azJ1uwE9tvT9RBsDPpM`, fifteen seeds taped both ways (`tools/viewer/export.py`
 kinds ending `-v2`).
 
+## Stage 2, the blocker: deferred by the eye test (2026-10-06)
+
+Owner, watching stage 1: *"I'm not seeing anything especially egregious with the pass protection. the blockers battle
+the rushers and it generally looks correct."* The Film Room is the judge, so the blocker's placement is not rebuilt for
+its own sake: the audit's case against it (nine rules saying one thing) is a cleanup, and stays on the list as one. Work
+moves to what is still measurably off at the end of the rush -- the last yard and pressure to sack -- which is the
+rusher's side (stage 3).
+
+### Stage 2 after all: the edge and the pocket (owner, 2026-10-06)
+
+Owner, watching 1018 and 2005: the edge sacks look right -- *"they fight through the blocker, who seems to stay mostly
+engaged"* -- and: *"typically blockers on the end let the edge rushers get deep before actually engaging in a block.
+they're forming the pocket ... the objective is to keep them out of the pocket not necessarily just behind the LOS. also
+pressure comes from the pocket closing"*. Measured first (`sim_protection.py`, `bdb_protection.py 8`):
+- **The wide end lined up 1.4 yards outside his tackle** (the H-back's shoulder) against the NFL's 2.2 (p25 1.7, p75 2.8).
+  Now `EDGE_ALIGN_OUTSIDE_TACKLE` 2.2 for the D gap, under `DROPBACK_V2`.
+- **The tackle stopped kicking back once he had his man** (2.1 -> 2.6 yards deep between 1.0 and 1.5 s, NFL 2.4 ->
+  3.7), and the end ran past his depth. The anchor aims into where the man is, so he held where he met him.
+- **One rule now, under `DROPBACK_V2`: an engaged lineman's spot is on the pocket's ring, on his man's line to the
+  passer.** A man still outside comes to him there; one inside is driven back out. "A body from his man, toward the
+  passer" was tried first and left the interior at the line (an interior man in a stalemate never comes on). The ring is
+  where NFL linemen block: 4.1-4.7 yards from the passer the whole dropback.
+
+Measured (800 dropbacks, `sim_protection.py`): tackle depth 1.4 / 2.2 / 3.1 / 4.7 / 5.8 / 6.9 yards at 0.5-3.0 s (NFL
+1.5 / 2.4 / 3.7 / 4.9 / 5.9 / 6.6); guard and centre 3.9 / 4.3 at 3.0 s (NFL 4.7 / 4.1); every lineman 4.5-4.9 yards
+from the passer. 3,000 dropbacks (`pass_quick`): sacks 7.6 -> 6.3% (NFL 7.0), pressure 29.5 -> 23.3% (35.0),
+pressure to sack 25.8 -> 27.0% (20.0), completion 64.0 -> 63.2% (65.0).
+
+Open, on the rusher's side, shown to the owner before anything changes:
+- **The end gets off faster than the NFL's**: 1.1 yards upfield by 0.5 s (NFL 0.5), 1.9 by 1.0 s (NFL 1.0), so he still
+  reaches the tackle at once (first contact 0.3 s, NFL 1.2). The line goes on the snap by the owner's ruling of
+  2026-09-19; the reference says an edge rusher's first half second is slow.
+- **The end does not bend**: his width outside the tackle stays ~1 yard and he runs on past the passer's depth (6.8 ->
+  8.0 yards at 2.5-3.0 s), where the NFL end comes inside to zero width and stops ~6 deep with the tackle riding him.
+- **No bull rush**: pressure from a rusher still in front of his blocker is 17% (NFL 37%).
+- **The last yard is still free**: 60-78% of pressured rushers are within reach of the passer 0.3-1.0 s after pressure
+  (NFL 27-33%).
+
 ## Order of work
 
 1. **The passer** on the new clock, with the timed drop, the one pressure sense and the escape into space. This goes
