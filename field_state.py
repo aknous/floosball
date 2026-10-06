@@ -478,6 +478,7 @@ class Passer(Objective):
     feltWindow: int = -1                     # the reaction window his felt pressure was last read in (`felt`)
     feltValue: Optional[float] = None        # ...and what he felt then
     steppedFrom: Optional[Tuple[str, ...]] = None   # the rushers he has already given a step to (`DROPBACK_V2`)
+    dropFrom: Optional[float] = None         # his depth when the drop began (`_dropHips`)
 
     def _set(self, a, field) -> bool:
         return self.pocketSpot is not None or a.x <= field.los - self.depth + 0.5
@@ -675,11 +676,28 @@ class Passer(Objective):
         return self._toward(a, field)
 
     def facing(self, a, field, at):
-        """His hips follow his feet on the drop and on a scramble; once he is set they square up to
-        the man he is reading, which is where a throw comes from."""
-        if self.scrambling or not self._set(a, field):
+        """His hips follow his feet on a scramble; once he is set they square up to the man he is reading,
+        which is where a throw comes from. On the drop, see `_dropHips`."""
+        if self.scrambling:
             return None
+        if not self._set(a, field):
+            return self._dropHips(a, field) if DROPBACK_V2 else None
         return self._toward(a, field)
+
+    def _dropHips(self, a, field):
+        """⚠️ HE DROPS FACING THE FIELD, NOT HIS OWN END ZONE (owner, 2026-10-06, Film Room: *"the QB faces backward as
+        it drops back"*). His hips followed his feet, so a drop timed to the routes had him walking away facing his own
+        goal line for two seconds. BDB 2023 (`o`, traditional dropbacks): 0% of passers ever face their own end; going
+        backward, his body points ~150 degrees off his direction of travel -- he backs away looking downfield -- and he
+        opens to his throwing side as the drop finishes: from the gun 7 / 27 / ~60 degrees off downfield at 0.2 / 1.0 /
+        1.4-1.8 s, under centre ~70 by 1.4 s, to his right 85-90% of the time. So his hips face downfield, turning toward
+        his right in proportion to how much of the drop he has taken, to the measured stance at the top of it."""
+        if self.dropFrom is None:
+            self.dropFrom = field.los - a.x
+        total = max(0.5, self.depth - self.dropFrom)
+        done = max(0.0, min(1.0, (field.los - a.x - self.dropFrom) / total))
+        th = _m.radians(DROP_STANCE_DEG * done)
+        return (_m.cos(th), -_m.sin(th))
 
     def arrive(self, a, field) -> bool:
         """⚠️ A SCRAMBLE IS RUN THROUGH, NOT TO. He braked onto a point two yards off at every
@@ -1865,6 +1883,7 @@ POCKET_STEP_IS_A_BODY = False   # OFF: the big slides are hiding the free last y
 # than on his set, one sense of pressure against one bar, a pocket step of one body that he takes only when it buys him
 # time, and an escape into ground that is actually there. Off until the owner has watched it in the Film Room.
 DROPBACK_V2 = _os.environ.get('FLOOS_DROPBACK_V2', '0') not in ('0', 'False')
+DROP_STANCE_DEG = 65.0           # how far his hips have opened from downfield at the top of his drop (BDB 2023 `o`: ~60 gun, ~70 under centre)
 RUSH_BEATEN_PER_REP = 0.042      # the NFL's (PFF) share of offensive-line reps beaten: the even-matchup scale
 RUSH_REP_SECONDS = 2.0           # ...over a rep this long after contact (NFL contact ~0.8s, throw ~2.8s)
 CONTACT_FOOTING = True           # a push fades with speed forward and brakes on grip backward (`_footing`)

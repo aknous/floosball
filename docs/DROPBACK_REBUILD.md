@@ -103,6 +103,13 @@ Measured on the same 3,000 dropbacks as the defect-fix baseline (`tools/pass_qui
 The passer against the reference (`bdb_qbdrift.py`, gun): depth 6.0 / 6.8 / 7.5 yards at 1.0 / 1.5 / 2.0 s (NFL 5.5 /
 6.6 / 7.6); after his set he moves 0.2 yards sideways when clean and 0.4 under pressure (NFL 0.2 and 0.4).
 
+**He drops facing the field** (owner, Film Room: *"the QB faces backward as it drops back"*). His hips followed his
+feet, so the timed drop walked him away facing his own goal line. BDB 2023 orientation (`o`): no NFL passer faces his own
+end at any moment of the drop; going backward his body is ~150 degrees off his travel, and he opens to his right as the
+drop finishes (gun 7 / 27 / ~60 degrees off downfield at 0.2 / 1.0 / 1.4-1.8 s, under centre ~70 by 1.4 s). Now
+(`Passer._dropHips`, `DROP_STANCE_DEG` 65, the measured stance at the top): never facing his own end, 161 degrees off his
+travel going back, 3 / 22 / 30 / 43 degrees at 0.2 / 0.8 / 1.0 / 1.8 s.
+
 Open, seen in the measurement:
 - **The quick game is early**: 24% of throws leave before 1.5 s, against under 1% in the NFL. The release is timed to the
   route's break, so this is the routes' timing, not the drop.
