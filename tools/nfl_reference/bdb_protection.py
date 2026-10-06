@@ -139,6 +139,8 @@ def analyse(key, frames):
                                'beat': beat[0] if beat else None, 'beatAt': beat[1] if beat else None,
                                'edge': abs(pos[r][snap][1]) > box if snap in pos[r] else None, 'after': after,
                                'rusher': r, 'level': level, 'levelAt': tl, 'endAt': (end - snap) / 10.0,
+                               'wide': (abs(pos[r][snap][1]) - box) if snap in pos[r] else None,
+                               'line': roles[b].get('pff_positionLinedUp') in ('LT', 'LG', 'C', 'RG', 'RT'),
                                'inContact': __import__('protection_report').inContact(
                                    _p(b), _p(r), _p(qbId), (first - snap) / 10.0, tl)})
     out['blocks'] = blocks

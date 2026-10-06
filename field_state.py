@@ -1941,6 +1941,29 @@ ROUTE_START = {
     'corner': 'CORNER', 'postCorner': 'CORNER', 'post': 'POST', 'seam': 'GO', 'go': 'GO', 'wheel': 'GO',
 }
 BACK_ROUTE_START = {'SCREEN': 'backSCREEN', 'OUT': 'backOUT', 'GO': 'backWHEEL'}   # anything else: 'backFLAT'
+# ⚠️ AN ENGAGED PASS BLOCKER'S FEET HAVE A PACE TOO (`DROPBACK_V2`). Two rules for a blocker with his hands on a man were
+# tried and each failed one way: "drive into him" stalled the pair where it met (the edge rusher 1.6 yards deep at 1.5 s,
+# NFL 2.8), and "get back to the ring" ran the blocker away faster than the rusher could push him (a back giving 2.7 yd/s
+# while the rusher came through at 5.8). In the NFL an engaged blocker gives ground steadily while the rusher closes into
+# his body: his own speed, measured from first contact (`protection_report.contactReport`, BDB 2023, at 0.0 / 0.2 / 0.4 /
+# 0.6 / 0.8 / 1.0 s), is what holds his legs here; the rusher's push (the contact law) can still drive him faster.
+ENGAGED_TIMES = (0.0, 0.2, 0.4, 0.6, 0.8, 1.0)
+ENGAGED_PROFILES = {
+    'edgeLine': (2.71, 2.84, 2.93, 2.96, 2.89, 2.69),   # a lineman on a rusher 1+ yd outside his tackle
+    'edgeBack': (1.88, 2.00, 2.14, 2.31, 2.39, 2.47),   # a back or tight end on one
+    'inside':   (1.57, 1.78, 1.95, 2.08, 2.14, 2.12),   # anybody on a rusher inside
+}
+
+
+def engagedProfileSpeed(key: str, t: float) -> float:
+    v = ENGAGED_PROFILES[key]
+    if t <= 0.0:
+        return v[0]
+    for i in range(1, len(ENGAGED_TIMES)):
+        if t <= ENGAGED_TIMES[i]:
+            f = (t - ENGAGED_TIMES[i - 1]) / (ENGAGED_TIMES[i] - ENGAGED_TIMES[i - 1])
+            return v[i - 1] + (v[i] - v[i - 1]) * f
+    return v[-1]
 
 
 def startProfileSpeed(key: str, t: float) -> float:
@@ -2055,6 +2078,25 @@ class ProtectPocket(Objective):
         if drop is not None:
             qx = min(qx, field.los - float(drop))
         spot = self._home(a, field, qx, qy, at)
+        if DROPBACK_V2:
+            # ⚠️ THE LINE'S RULE, FOR HIM TOO (`DROPBACK_V2`; the audit's defect: engaged he aimed at the man's projected
+            # spot, "the fault `PASS_BLOCK_ANCHORS` fixed for linemen"). Measured against BDB 2023, a back or tight end on
+            # a wide rusher stepped INTO him at 2.2 yd/s and pinned him (rusher 1.4 yd/s against the NFL's 3.4), where
+            # the NFL's gives ground with him (0.4 -> 1.4 yd/s). With a man -- his own, or the one the call gives him -- his
+            # spot is on the pocket's ring on that man's line to the passer: a man still outside comes to him there, one
+            # inside is driven back out. Where the passer is NOW, as for the line.
+            man = field.get(a.engagedWith) if a.engagedWith else None
+            if man is None and INLINE_PROTECTORS_IN_CALL:
+                byCall = passProtection(field).get(a.slot)
+                man = field.get(byCall) if byCall else None
+                if man is not None and man.engagedWith not in (None, a.slot):
+                    man = None
+            if man is not None:
+                px, py = at(self.protect)
+                mx, my = at(man.slot)
+                gx, gy = mx - px, my - py
+                gn = max(1e-6, _m.hypot(gx, gy))
+                return (min(px + gx / gn * POCKET_RING_YARDS, field.los - 0.3), py + gy / gn * POCKET_RING_YARDS)
         # ⚠️ ONCE HE HAS A MAN, HE BLOCKS THAT MAN. Holding a SPOT is what protection looks
         # like while contact pins a pair in place; with the pair free to move it is a back
         # standing on his landmark while the rusher he is engaged with walks around him,
@@ -15080,11 +15122,21 @@ class FieldState:
             for m in self.actors.values():
                 m.snapY = m.y
         t = self.clock - self._snapAt
-        if t >= START_TIMES[-1] or self.ball is not None or self.ballCarrier == a.slot or a.engagedWith:
-            return None
-        if _isRunPlay(self):
+        if self.ball is not None or self.ballCarrier == a.slot or _isRunPlay(self):
             return None                      # passing plays only, for now: runs are measured separately
         job = liveObjective(a)
+        if a.engagedWith and a.side == OFFENSE and isinstance(job, (PassBlock, ProtectPocket)):
+            # his feet while his hands are on a man (`ENGAGED_PROFILES`)
+            man = self.get(a.engagedWith)
+            box = max((abs(self.get(s).snapY) for s in ('ol1', 'ol5')
+                       if self.get(s) is not None and getattr(self.get(s), 'snapY', None) is not None), default=None)
+            wide = (man is not None and box is not None and getattr(man, 'snapY', None) is not None
+                    and abs(man.snapY) > box + 1.0)
+            key = ('edgeLine' if a.slot in OFFENSE_LINE else 'edgeBack') if wide else 'inside'
+            scale = _field.yardsPerSecond(a.speed) / max(1e-6, _field.yardsPerSecond(NEUTRAL_RATING))
+            return max(0.05, engagedProfileSpeed(key, float(getattr(a, 'engagedSeconds', 0.0)) + ahead) * scale)
+        if t >= START_TIMES[-1] or a.engagedWith:
+            return None
         key = None
         if a.side == OFFENSE:
             if a.slot in OFFENSE_LINE and isinstance(job, PassBlock):

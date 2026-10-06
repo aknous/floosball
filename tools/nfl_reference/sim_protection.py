@@ -150,6 +150,8 @@ def analyse(outcome):
             blocks.append({'contact': contact, 'firstAt': first - t0, 'beat': beat[0] if beat else None,
                            'beatAt': beat[1] if beat else None, 'edge': abs(snapPos[r][1]) > box, 'after': after,
                            'rusher': r, 'level': level, 'levelAt': tl, 'endAt': frames[-1][0] - t0 + FS.STEP_SECONDS,
+                           'wide': abs(snapPos[r][1]) - box,
+                           'line': b in FS.OFFENSE_LINE,
                            'inContact': __import__('protection_report').inContact(
                                _p(b), _p(r), _p('qb'), first - t0 + FS.STEP_SECONDS, tl)})
     out['blocks'] = blocks

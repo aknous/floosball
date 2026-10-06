@@ -196,6 +196,30 @@ NFL 2.8 / 4.5 / 5.6) and the tackle stalls with him (2.4 deep at 1.5 s, NFL 3.7)
 drop at contact (4.2 yd/s at 1.0 s, 4.4 at 1.2). Next: `inContact` / `contactReport` in `protection_report.py`, how a pair
 moves while the block is on, both sides.
 
+### While the block is on (2026-10-06)
+
+`protection_report.inContact` / `contactReport`: from first contact until the rusher is level, how the pair moves, split
+by where the rusher lined up and who blocks him. NFL (BDB 2023, yd/s at contact -> +1.0 s): a tackle on a rusher 1+ yd
+outside him gives ground 1.3 -> 1.8 (his own speed 2.7 -> 2.9) while the rusher comes 3.2 -> 1.8 (speed 4.3 -> 2.8) and
+closes into his body (1.4 -> 0.8 yd apart); a back or tight end gives 0.4 -> 1.4 while the rusher comes 2.5 -> 1.4 (speed
+3.4 -> 2.6); inside, the blocker gives 0.9 -> 1.6 and the rusher comes ~2.0. In the NFL only 12% of edge blocks are on a
+rusher within a yard of his tackle, and backs or tight ends take 11% of the wide ones.
+
+Found in the sim, in order:
+- **Backs and tight ends took the wide end twice as often as the tackles did** (720 blocks against 401; NFL 1,556
+  against 13,005) **and stepped up into him** (-2.2 yd/s, the rusher pinned at 1.4 yd/s) -- `ProtectPocket` aimed at the
+  man's projected spot, the audit's defect. Now the line's ring rule under `DROPBACK_V2`.
+- **Neither rule for an engaged blocker is right.** "Drive into him" (the anchor) stalls the pair where it meets; "his
+  spot is on the ring" sends his legs AWAY from his man whenever the ring is behind him, and `CONTACT_ONE_WAY` counts only
+  a push into the other man, so he resists with nothing but his weight: a back gave ground at 2-2.7 yd/s while the rusher
+  came through at 4.5-5.8. The NFL is between: he pushes into the rusher while his feet keep giving ground, and the pair
+  settles to one speed (~1.8-2.0 yd/s) within a second.
+- **Built, not sufficient: an engaged pass blocker's own speed held to his role's measured pace** (`ENGAGED_PROFILES`):
+  the rusher still runs through backs (4.1-4.7 yd/s). It stays as the measured footwork pace; the missing piece is the
+  resistance.
+
+Pass harness at this point (800, `sim_protection.py`): sacks 8%, pressure 24% (NFL 32% by this tool's definition).
+
 ## Order of work
 
 1. **The passer** on the new clock, with the timed drop, the one pressure sense and the escape into space. This goes

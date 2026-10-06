@@ -631,7 +631,8 @@ def inContact(bPath, rPath, qPath, tFirst, tLevel, contactYards=1.5):
             gx, gy = q[1][0] - p[0], q[1][1] - p[1]
             gn = math.hypot(gx, gy) or 1e-6
             return (v[0] * gx + v[1] * gy) / gn
-        out[dt] = {'b': toward(b[1], vb), 'r': toward(r[1], vr), 'apart': apart, 'rs': math.hypot(*vr)}
+        out[dt] = {'b': toward(b[1], vb), 'r': toward(r[1], vr), 'apart': apart, 'rs': math.hypot(*vr),
+                   'bs': math.hypot(*vb)}
     return out
 
 
@@ -640,15 +641,19 @@ def contactReport(name, results):
     import statistics as st
     bl = [b for r in results for b in r.get('blocks', ()) if b.get('inContact')]
     print('== %s while the block is on (%d blocks)' % (name, len(bl)))
-    for edge in (True, False):
-        g = [b['inContact'] for b in bl if b['edge'] == edge]
+    for edge, lo, hi, line, label in ((True, 1.0, 99.0, True, 'edge 1+ yd outside his tackle, on a lineman'),
+                                      (True, 1.0, 99.0, False, 'edge 1+ yd outside his tackle, on a back or tight end'),
+                                      (True, -99.0, 1.0, None, 'edge within 1 yd of his tackle'),
+                                      (False, -99.0, 99.0, None, 'inside')):
+        g = [b['inContact'] for b in bl if b['edge'] == edge and lo <= (b.get('wide') if b.get('wide') is not None else 0.0) < hi
+             and (line is None or bool(b.get('line')) == line)]
         if not g:
             continue
-        print('  %s (%d)' % ('edge' if edge else 'inside', len(g)))
+        print('  %s (%d)' % (label, len(g)))
         for dt in CONTACT_TIMES:
             v = [x[dt] for x in g if dt in x]
             if len(v) < 20:
                 continue
-            print('    +%.1f s n %5d  blocker toward the passer %+.2f yd/s | rusher toward the passer %+.2f, rusher speed %.2f | apart %.2f' % (
-                dt, len(v), st.median(x['b'] for x in v), st.median(x['r'] for x in v),
+            print('    +%.1f s n %5d  blocker toward the passer %+.2f yd/s, blocker speed %.2f | rusher toward the passer %+.2f, rusher speed %.2f | apart %.2f' % (
+                dt, len(v), st.median(x['b'] for x in v), st.median(x.get('bs', 0.0) for x in v), st.median(x['r'] for x in v),
                 st.median(x['rs'] for x in v), st.median(x['apart'] for x in v)))
