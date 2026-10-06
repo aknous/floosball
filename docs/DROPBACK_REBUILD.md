@@ -334,6 +334,19 @@ Diagnosed first (`scratchpad away_and_presence.py`, 1,200 dropbacks):
 (2.3); sacks by QB presence 5.8 / 5.0 / 4.6% (the best passers sacked least); throwaways ~5-6% (NFL ~3-4); scrambles 9.5%
 of dropbacks (NFL 11.2). Open: interceptions high; tucked runs 0.8% of dropbacks (NFL ~4%, 39% of scrambles).
 
+### The switch (owner, 2026-10-06: *"ok it seems like our numbers are decent. not quite NFL numbers but reasonable"*, *"yes lets make the switch"*)
+
+`DROPBACK_V2` is now ON by default; `FLOOS_DROPBACK_V2=0` (or `light_game.py --set DROPBACK_V2=0`) is the old dropback,
+kept as the control. 30 light games each way, same seeds (`light_game.py --games 30`): sacks 6.1 -> 4.0% (NFL 7.0),
+completion 69.8 -> 62.1% (65), INT 2.6 -> 3.5% (2.3), yards per attempt 7.9 -> 6.6 (7.1); no crashes.
+
+Tests, flag off against flag on: `test_pocket` 6 -> 5 failures (one more passes); `test_scramble` 1 and `test_field_state`
+5 fail either way (pre-existing). NEW with the flag on: `test_physical_sacks` (3 pocket-move tests drive the move by
+stubbing the old time-to-pressure, `pocketThreat`, which the new passer's sense never reads, and expect a step over a yard
+where the new one is a body) and `test_passer` (calls the old `desire` thresholds directly with no picture, so it crashes
+in the new sense). Both test the OLD passer; not rewritten yet -- owner's call whether to pin them to the control or
+replace them with tests of the new passer.
+
 ## Order of work
 
 1. **The passer** on the new clock, with the timed drop, the one pressure sense and the escape into space. This goes

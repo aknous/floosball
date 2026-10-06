@@ -1953,7 +1953,9 @@ POCKET_STEP_IS_A_BODY = False   # OFF: the big slides are hiding the free last y
 # play's own timing -- and one principle per player. Stage 1 is the passer: the timed drop, reads on the routes rather
 # than on his set, one sense of pressure against one bar, a pocket step of one body that he takes only when it buys him
 # time, and an escape into ground that is actually there. Off until the owner has watched it in the Film Room.
-DROPBACK_V2 = _os.environ.get('FLOOS_DROPBACK_V2', '0') not in ('0', 'False')
+# ⚠️ ON (owner, 2026-10-06: *"ok it seems like our numbers are decent. not quite NFL numbers but reasonable"*, then
+# *"yes lets make the switch"*). `FLOOS_DROPBACK_V2=0` or `--set DROPBACK_V2=0` is the old dropback, kept as the control.
+DROPBACK_V2 = _os.environ.get('FLOOS_DROPBACK_V2', '1') not in ('0', 'False')
 DROP_STANCE_DEG = 65.0           # how far his hips have opened from downfield at the top of his drop (BDB 2023 `o`: ~60 gun, ~70 under centre)
 EDGE_ALIGN_OUTSIDE_TACKLE = 2.2  # yards outside his tackle a wide pass-rush end lines up (BDB 2023 edge rushers, median)
 BEHIND_HIS_MAN = 0.5             # yards behind a rusher, on his line to the passer, at which a block is over (`_releaseFromBehind`; the reference's `_where`)
