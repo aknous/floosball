@@ -1245,6 +1245,29 @@ the audit"*. Every pass-play rule for the blocker, rusher and passer, with what 
 what it compensates for and its grounding: `docs/PASS_PLAY_AUDIT.md` (the review copy: diagnosis, merged compensation
 chains, defects, what a one-principle-per-player rebuild replaces and keeps, questions) and the full inventories in
 `docs/audit/PASS_AUDIT_{BLOCKER,RUSHER,QUARTERBACK}.md`. **No pass-play engine change until the owner has reviewed it.**
+Owner, 2026-10-06: *"fix the plain defects first, then rebuild the dropback as a whole. NFL reference is a check that
+we're in the ballpark. the eye test should determine if its right."* The rebuild's plan: `docs/DROPBACK_REBUILD.md`.
+
+**The plain defects, fixed (2026-10-06).** (1) Every quarterback's `reaction` is his own (`addActor` set it before his
+attributes were written). (2) A rusher is one player: a caller passing `attrs` gets that player's attributes, speed,
+`(power + agility) / 2` hands (the run game's definition) and reaction, instead of one rating as power, speed and hands
+over another man's profile; `realroster_check.buildPass` passes them (no new draws, every seed is the same play).
+(3) The get-off is a head start on a down lineman's FIRST decision, not a zero `reaction` for the whole play.
+(4) A won move knocks a double-teamer's hands off too (`resolveGroupContact(clock=)`), and `_holdBlocks` does not draw a
+pair back while the hands are off. (5) The protection call chooses who goes unblocked when the front outnumbers the line
+(it was `zip` order). (6) The race to his man's path is timed with the speed his hips allow going back (`facingTop`).
+(7) Dead: `BLOCK_RATING`, the `bar` local in `_read`; stale comments on the strip and the timed drop fixed.
+Measured, same seeds: **pass** (3,000 dropbacks) sacks 5.67 -> 6.00%, pressure 27.6 -> 29.1%, pressure-to-sack 20.5 ->
+20.6%, completion 69.3 -> 69.1% -- inside the noise -- and sacks by pass rush poor / mid / elite 4.5 / 5.8 / 6.7 ->
+4.0 / 5.4 / 8.6%: the rush rating now reaches the field as a whole player. **Run** (3,000 carries, seed 7) ypc 3.54 ->
+4.26, stuffs 25.3 -> 23.9%, 20+ 1.7 -> 2.3%: the get-off, the front no longer seeing the field fresh every 0.05 s.
+⚠️ **Found by it, for the rebuild:** sacks by QB presence elite 4.9 -> 9.1%. Not the reaction (same plays, flat 0.325 s:
+8.4% against 8.8%); **46-48% of elite-presence dropbacks end in a scramble** (mid 17%, poor 8-10%), because the escape is
+his agility against a constant, and the whole-player rush now catches him behind the line. ⚠️ `test_pocket.py` goes from
+5 failures to 6: `testNoBlockHoldsForever` now passes, `testABeatenBlockerCannotRecoverHim` and
+`testAnEvenFrontHoldsButNotForever` now fail. Its fixture is deterministic (no rng) and the get-off alone moves it
+(bisected); at HEAD the same matchup sweep was already not monotonic ([3.1, 3.9, 3.6, 5.5, never]), so these clocks
+measure decision-cadence aliasing as much as the matchup. The rebuild replaces them with the reference timeline.
 
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The

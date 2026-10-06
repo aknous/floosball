@@ -341,6 +341,10 @@ class PlayState:
                         'creativity', 'xFactor', 'vision', 'armStrength', 'accuracy'):
                 if self.qb.get(key) is not None:
                     setattr(_qbA, key, float(self.qb[key]))
+            # ⚠️ AND HIS REACTION IS HIS OWN (the audit of 2026-10-05). `addActor` derives `reaction` from instinct
+            # when it builds him, which is before these are written, so every quarterback in the league escaped,
+            # stepped up and slid on the neutral 0.325 s whatever his instinct.
+            _qbA.reaction = _fs.reactionOf(float(getattr(_qbA, 'instinct', 80.0)))
         # ⚠️ THE RUSH'S OWN RATINGS HAVE TO REACH THE FIELD, or the front the caller
         # described is not the front that plays. The field aligned its line at a default
         # 80 whatever `defense['rushers']` said, so a great pass rush and a poor one
@@ -399,10 +403,26 @@ class PlayState:
             # attribute was already being passed in and was being spent on `power`/`speed`
             # alone. `passRush` is named in this file's own list of silently-inert attributes
             # three times; this is it.
-            a.power = a.speed = a.blocking = float(rushRatings[i])
+            spec = rushSpecs[i] if i < len(rushSpecs) else {}
+            # ⚠️ A RUSHER IS ONE PLAYER, NOT ONE NUMBER (the audit of 2026-10-05). The rating was written as his
+            # `power`, `speed` AND `blocking`, so one composite set his mass, his top speed, his push, his hands and
+            # his escape together -- while his agility, instinct and tackling came from a separately drawn profile,
+            # in the harness a different man. A caller that hands over the player (`attrs`) gets that player: every
+            # attribute his own, his speed his own, his hands the same `(power + agility) / 2` every defender in the
+            # run game has (`FieldState.align`), and his reaction from his own instinct. The rating alone is the
+            # fallback for a caller that only has a number.
+            pa = spec.get('attrs')
+            if pa:
+                for key, v in pa.items():
+                    setattr(a, key, float(v))
+                a.speed = float(spec.get('speed', a.speed))
+                a.blocking = (float(a.power) + float(a.agility)) / 2.0
+                a.reaction = _fs.reactionOf(float(a.instinct))
+            else:
+                a.power = a.blocking = float(rushRatings[i])
+                a.speed = float(spec.get('speed', rushRatings[i]))
             # `blocker: None` is the caller saying the protection has not accounted for
             # him. The field honours it, the same way it reads protection from `blocker`.
-            spec = rushSpecs[i] if i < len(rushSpecs) else {}
             a.unblocked = ('blocker' in spec and spec.get('blocker') is None)
 
         # ⚠️ AND PROTECTION HAS TO REACH IT TOO, FROM WHERE CALLERS ALREADY PUT IT.
@@ -2286,7 +2306,6 @@ def _read(state, concept, readCheckpoint):
     if not chain:
         return None, -1.0, -1e9
 
-    bar = concept.get('throwBar', DEFAULT_THROW_BAR)
     # One read per beat, and the question is yes or no. He is on exactly one man.
     at = min(max(0, readCheckpoint - 1), len(chain) - 1)
     r = chain[at]

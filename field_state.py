@@ -1568,10 +1568,25 @@ def _protectionCallFor(field) -> Dict[str, str]:
     if not line or not front:
         return {}
     spare = len(line) - len(front)
+    extra = sum(_m.copysign(1.0, m.y) for m in field.side(OFFENSE)
+                if m.slot not in OFFENSE_LINE and abs(m.y) > 0.5
+                and isJob(m, 'ProtectPocket', 'PassBlock'))
+    if spare < 0:
+        # ⚠️ MORE OF THEM THAN US: THE CALL CHOOSES WHO GOES UNACCOUNTED (the audit of 2026-10-05). `zip` simply dropped
+        # the front men last in y order, so the man left over was whoever stood furthest to one side, whatever the
+        # pairing cost. The mirror of the rule below: leave out the men whose absence gives the tightest pairing, and on
+        # a tie the ones on the side the extra blockers are on, who are there to pick them up.
+        import itertools
+        best = None
+        for out in itertools.combinations(range(len(front)), -spare):
+            kept = [d for i, d in enumerate(front) if i not in out]
+            cost = sum(abs(m.y - d.y) for m, d in zip(line, kept))
+            lean = -sum(front[i].y for i in out) * (1.0 if extra > 0 else -1.0 if extra < 0 else 0.0)
+            key = (round(cost, 3), lean)
+            if best is None or key < best[0]:
+                best = (key, kept)
+        front = best[1]
     if spare > 0:
-        extra = sum(_m.copysign(1.0, m.y) for m in field.side(OFFENSE)
-                    if m.slot not in OFFENSE_LINE and abs(m.y) > 0.5
-                    and isJob(m, 'ProtectPocket', 'PassBlock'))
         # ⚠️ THE UNCOVERED MAN IS WHOEVER LEAVES THE TIGHTEST PAIRING (2026-09-26). "The side the
         # extra blockers are not on" was the whole rule while all four rushers sat inside the
         # tackles, when every choice cost the same. With ends outside the tackles it slid the line
@@ -1685,8 +1700,8 @@ GUN_DROP_STEP_YARDS = 1.0        # one drop step: the called depths 3/5/7/9 are 
 # the routes, so it takes the same TIME from the gun as from under centre: a called drop of D yards (an under-centre
 # landing) takes (D - the under-centre snap depth) at the under-centre drop pace, and from the gun he spends that same time
 # backing away from where he caught it at the gun's pace. The two paces are the measured drop speeds -- the median
-# passer's depth between 0.5 and 2.0 s -- the motion itself, not an outcome: 3/5/7/9 come out at about 5.6/6.9/8.1/9.4
-# yards from the gun.
+# passer's depth between 0.5 and 2.0 s -- the motion itself, not an outcome: 3/5/7/9 come out at about 6.0/7.3/8.6/9.9
+# yards from the gun (caught at 5.0; the NFL's catch is 4.6).
 QB_DROP_TIMED = False   # OFF: his decisions run on a clock from his set (`held`); a 2 s retreat starts them late -- see the build plan
 UNDER_CENTRE_DROP_PACE = 3.0     # yd/s, the NFL under-centre passer between 0.5 and 2.0 s (1.7 -> 6.2 yards)
 GUN_DROP_PACE = 1.9              # yd/s, the NFL gun passer over the same window (4.8 -> 7.6 yards)
@@ -2818,18 +2833,29 @@ ENGAGE_AT_REACH = False           # ...and takes hold at arm's length, not from 
 HOLD_SHARES_MOMENTUM = True       # a held man carries his blocker along the grip (`_holdBlocks`)
 
 
+def facingTop(a, ux: float, uy: float) -> float:
+    """His top speed going this way with his hips where they are: what `Actor.moveToward` will let him run.
+
+    ⚠️ ONE CAP, OR THE RACE IS JUDGED WITH LEGS HE DOES NOT HAVE (the audit of 2026-10-05). A pass blocker's hips are
+    held on his man, so going back he runs at 45-60% of his top speed (`facingFactor`) -- and the race to his man's path
+    (`raceToHisPath`) timed him at full sprint."""
+    held = getattr(a, 'faceWant', None) is not None or not FACING_ONLY_WHEN_HELD
+    top = a.topSpeed
+    return top * facingFactor(getattr(a, 'fx', 1.0) * ux + getattr(a, 'fy', 0.0) * uy) if held else top
+
+
 def timeToSetAt(a, px: float, py: float) -> float:
     """How long until he is STANDING at (px, py): there, and stopped. From the speed he already has
     toward it, accelerating as he launches and braking as a planted cleat holds (the engine's own two
     rates) -- a man already running away from the spot first has to stop."""
     acc = max(1e-3, accelerationOf(a.agility, a.power))
     brk = max(1e-3, gripOf(a.agility) if GRIP_ENABLED else acc * MOMENTUM_DECEL_MULT)
-    top = max(0.1, a.topSpeed)
     dx, dy = px - a.x, py - a.y
     d = _m.hypot(dx, dy)
     if d < 1e-6:
         return _m.hypot(a.vxs, a.vys) / brk
     ux, uy = dx / d, dy / d
+    top = max(0.1, facingTop(a, ux, uy))
     v0 = a.vxs * ux + a.vys * uy
     t0 = 0.0
     if v0 < 0.0:                                  # going the other way: stop first
@@ -2898,7 +2924,11 @@ def raceToHisPath(a, d, at, qbPos, step: float = 0.1, edge: bool = False):
             gx, gy = qbPos[0] - px, qbPos[1] - py
             gn = max(1e-6, _m.hypot(gx, gy))
             px, py = px + gx / gn * BODY_RADIUS * 1.3, py + gy / gn * BODY_RADIUS * 1.3
-            mine = timeToSetAt(a, px, py) if setFirst else timeToCover(a, _m.hypot(px - a.x, py - a.y))
+            if setFirst:
+                mine = timeToSetAt(a, px, py)
+            else:
+                _d = _m.hypot(px - a.x, py - a.y)
+                mine = timeToCover(a, _d, toward=((px - a.x) / _d, (py - a.y) / _d) if _d > 1e-6 else None)
             if px <= a.x and mine <= timeToCover(judge, sGo):
                 return (px, py)
             sGo -= step
@@ -5429,14 +5459,15 @@ def distanceIn(a, seconds: float) -> float:
     return advance(v0, accelerationOf(a.agility, a.power), top, seconds)[0]
 
 
-def timeToCover(a, d: float) -> float:
+def timeToCover(a, d: float, toward=None) -> float:
     """How long this player needs to cover `d` yards from where he is, at the speed he is
-    already going. The exact inverse of `advance`, so the two cannot drift."""
+    already going. The exact inverse of `advance`, so the two cannot drift. With `toward` (a unit
+    direction) his top speed is the one his hips allow going that way (`facingTop`)."""
     d = max(0.0, d)
     if d <= 1e-9:
         return 0.0
     v0 = max(0.0, float(getattr(a, 'currentSpeed', 0.0)))
-    top = max(0.1, a.topSpeed)
+    top = max(0.1, facingTop(a, toward[0], toward[1]) if toward is not None else a.topSpeed)
     if LAUNCH_ENABLED:
         a0 = launchOf(a.agility, a.power)
         lo, hi = 0.0, d / max(0.1, v0 if v0 > 0.5 else 0.5) + 5.0
@@ -7266,7 +7297,7 @@ def resolveContact(a, b, shareA=1.0, shareB=1.0, hands=True) -> None:
     b.applyForce(-need * tx * held, -need * ty * held)
 
 
-def resolveGroupContact(man, blockers, primary=None, braceShare=None) -> None:
+def resolveGroupContact(man, blockers, primary=None, braceShare=None, clock=None) -> None:
     """A double team: the blockers on one man press against him as ONE body of their combined mass.
 
     The contact law above, with one side made of several men. Along the line from the blockers' centre of
@@ -7277,7 +7308,14 @@ def resolveGroupContact(man, blockers, primary=None, braceShare=None) -> None:
 
     `braceShare` ({slot: share}) splits one blocker's legs across several groups he is bracing in at once -- a field
     goal protector with a rusher in the seam either side of him (`_resolveSeams`).
+
+    ⚠️ A WON MOVE KNOCKS A DOUBLE-TEAMER'S HANDS OFF TOO (`PASS_BLOCK_TUG_OF_WAR`, the audit of 2026-10-05). `clock` is
+    the field's: a blocker whose `handsOffUntil` has not passed carries no share of the grip, so a move won against one
+    man of a double frees the rusher of that man's hands for the beat, exactly as it does one-on-one. Without it a move
+    against a double did nothing at all.
     """
+    def _hands(b):
+        return not (PASS_BLOCK_TUG_OF_WAR and clock is not None and getattr(b, 'handsOffUntil', -1.0) > clock)
     live = []
     for b in blockers:
         dx, dy = man.x - b.x, man.y - b.y
@@ -7289,7 +7327,7 @@ def resolveGroupContact(man, blockers, primary=None, braceShare=None) -> None:
             live.append((b, nx, ny))
     if len(live) < 2:
         for b, _nx, _ny in live:
-            resolveContact(b, man)
+            resolveContact(b, man, hands=_hands(b))
         return
     mg = sum(b.mass for b, _x, _y in live)
     gx = sum(b.mass * b.x for b, _x, _y in live) / mg
@@ -7347,7 +7385,7 @@ def resolveGroupContact(man, blockers, primary=None, braceShare=None) -> None:
     man.applyForce(md * an * nx, md * an * ny)
     # across it, one grip: Coulomb friction on the normal force the pair actually carries
     tx, ty = -ny, nx
-    grip = CONTACT_FRICTION * abs(mg * an - pg)
+    grip = CONTACT_FRICTION * abs(mg * an - pg) * sum(b.mass for b, _x, _y in live if _hands(b)) / mg
     tg = sum(b.forceX * tx + b.forceY * ty for b, _x, _y in live)
     tm = man.forceX * tx + man.forceY * ty
     at = (tg + tm) / (mg + md)
@@ -8738,8 +8776,9 @@ def _fumble(field, rb, holders) -> None:
         a.engagedWith, a.engagedSeconds = None, 0.0
 
 
-# ⚠️ THE STRIP-SACK. A sack on this field is a roll on the rusher's arrival (`initiative._survivesPressure`), not a
-# tackle through the pile, so the pile's fumble hazard never sees the quarterback. The hit does: how hard the rusher
+# ⚠️ THE STRIP-SACK. Written when a sack was a roll on the rusher's arrival (`initiative._survivesPressure`); with
+# `PHYSICAL_SACKS` a sack is a tackle through the pile, and this is the strip on the rusher's FIRST contact on the passer
+# (the pile's own fumble hazard is the carrier's, and the passer is not yet a runner). The hit: how hard the rusher
 # arrives (reduced mass x closing speed, the impulse `collide` would deliver) against the quarterback's hold on the
 # ball, doubled when he never saw the man coming -- arriving outside where he is looking, the blind side. NFL BDB 2021:
 # 6.0% of sacks end in a fumble. Like `FUMBLE_RATE`, the constant is anchored to that rate, not derived.
@@ -11927,8 +11966,9 @@ def armsOf(reach: float) -> float:
 # backfield on every play, they just shouldnt immediately know where the ball is going, that
 # knowledge is the reaction delay"*). Two different things were being run through one number.
 # Firing off the ball needs no diagnosis -- the snap is the cue and the intent was fixed before
-# it -- so `FRONT_GETOFF_SHARE` is 0.0 and a down lineman re-decides every slice. Finding the
-# BALL is the choice reaction, and `frontHasReadTheBall` is what gates it.
+# it -- so `FRONT_GETOFF_SHARE` is 0.0 and a down lineman's first decision comes on the snap. Finding the
+# BALL is the choice reaction, and `frontHasReadTheBall` is what gates it. ⚠️ It is a share of his FIRST decision's
+# delay only (`align`, at the snap): applied to `reaction` itself it zeroed his reaction for the whole play.
 FRONT_GETOFF_SHARE = 0.0         # a down lineman goes on the snap, not on a diagnosis
 SIMPLE_REACTION_SHARE = 0.5      # kept for the second level: keying movement vs diagnosing a play
 BALL_LENGTH = 0.306              # yards -- eleven inches of ball, the neutral zone between lines
@@ -13084,7 +13124,6 @@ PENETRATION_DEPTH = 5.0
 # protection level, which made protection look inert when it was simply always losing.
 # Real protection frequently holds for the whole drop. At 7 the pressure rate finally
 # responds: 99% at a poor line, 66% at an average one, 12% at a good one.
-BLOCK_RATING = 75.156              # a nameless lineman, league average
 
 # How wide a body is for the purpose of getting past it. Two bodies closer than this leave
 # no lane between them.
@@ -14043,13 +14082,18 @@ class FieldState:
         # stuffs 0.3% -> 1.8%). At 0.0 with the read gate the front's SHAPE moves properly:
         # p50 carry 1.7 -> 2.4 against a real 3.0 and the 4-6 yard band 4.9% -> 7.0%, with the
         # front taking **30% of all tackles**, more than any other unit.
-        _getOff = lambda slot: (FRONT_GETOFF_SHARE if slot in DEFENSE_LINE else 1.0)
+        #
+        # ⚠️ AND THE GET-OFF IS NOT HIS REACTION (the audit of 2026-10-05). The share was applied to `reaction` itself,
+        # so at 0.0 a down lineman's reaction was ZERO for the whole play: he re-decided every 0.05 s, read a pass set the
+        # instant one began (`ReadPlay(fast)`) and rolled a pass-rush move every 0.05 s. The owner's ruling is that he
+        # goes on the snap and does NOT instantly know where the ball is going. So he keeps his own `reaction`, and the
+        # get-off is a head start on his FIRST decision only, the way a press corner's key is (below, at the snap).
         for slot, (dx, dy) in DEFENSE_ALIGNMENT.items():
             if slot in techniques:
                 dx = CORNER_DEPTH_BY_TECHNIQUE.get(techniques[slot], dx)
             a = defAttrs.get(slot) or attrs.get(slot, {})
             self.addActor(slot, DEFENSE, self.los + dx, dy, a, defenseSpeeds.get(slot, 80.0),
-                          blockingDefault=_hands(a), reactionScale=_getOff(slot))
+                          blockingDefault=_hands(a))
             # ⚠️ WHO IS IN THE FRONT IS AN ALIGNMENT FACT, decided once at the snap. Read
             # from live position instead, a blitzing linebacker becomes "on the line" the
             # moment he crosses into the band — and the line's lane pairing then absorbs
@@ -14093,6 +14137,10 @@ class FieldState:
                 # gave a receiver who knew the snap count a two-and-a-half-yard head start.
                 if PRESS_KEY_SHARE < 1.0 and a.technique == 'press':
                     a.sinceDecision = a.reaction * (1.0 - PRESS_KEY_SHARE)
+                # ⚠️ A DOWN LINEMAN GOES ON THE SNAP (`FRONT_GETOFF_SHARE`): the snap is his cue, so his first
+                # decision comes that much sooner. After it he re-decides on his own reaction like anybody else.
+                if a.slot in DEFENSE_LINE:
+                    a.sinceDecision = a.reaction * (1.0 - FRONT_GETOFF_SHARE)
         self.giveBall('qb')
         return self
 
@@ -15017,7 +15065,7 @@ class FieldState:
                 if man is None or man.side != DEFENSE or len(blockers) < 2:
                     continue
                 first = self.actors.get(man.engagedWith) if not _isRunPlay(self) else None
-                resolveGroupContact(man, blockers, first)
+                resolveGroupContact(man, blockers, first, clock=self.clock)
                 grouped.add(manSlot)
                 grouped.update(b.slot for b in blockers)
         for slot, a in self.actors.items():
@@ -15828,12 +15876,18 @@ class FieldState:
         THROUGH each other, so a "blocked" man could simply walk round his blocker while still
         flagged as blocked. After everyone has moved, a pair that has drifted beyond reach is
         drawn back to it, the correction shared by mass. The only way out is `_gripFails`.
+
+        ⚠️ NO HANDS, NO HOLD (`PASS_BLOCK_TUG_OF_WAR`, the audit of 2026-10-05). For the beat after a won move the
+        blocker's hands are off his man (`handsOffUntil`): the contact carries no grip, and this is a grip, so it does not
+        draw the pair back either. Without it the rusher's won beat was undone after every slice.
         """
         for b in self.actors.values():
             if b.side != OFFENSE or not b.engagedWith:
                 continue
             d = self.actors.get(b.engagedWith)
             if d is None or d.engagedWith != b.slot:
+                continue
+            if PASS_BLOCK_TUG_OF_WAR and getattr(b, 'handsOffUntil', -1.0) > self.clock:
                 continue
             dx, dy = d.x - b.x, d.y - b.y
             far = _m.hypot(dx, dy)

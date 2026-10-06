@@ -333,11 +333,14 @@ def buildPass(rng):
     for j in range(4):
         d=rng.choice(P['TE'] if j<2 else P['RB'])         # DE<-TE, LB<-RB
         b=rng.choice(P['RB'])
+        # ⚠️ THE RUSHER IS THIS PLAYER, ALL OF HIM (the audit of 2026-10-05): his attributes go with his rating, or
+        # the field builds him from a different man's profile (`initiative`, `pa`).
         rushers.append({'name':f'r{j}','rating':d['passRush'],'speed':d['speed'],
-                        'blocker':b['blocking']})
+                        'blocker':b['blocking'],'attrs':defenderAttrs(d)})
     if rng.random()<0.25:
         d=rng.choice(P['RB'])
-        rushers.append({'name':'b','rating':d['passRush'],'speed':d['speed'],'blocker':None})
+        rushers.append({'name':'b','rating':d['passRush'],'speed':d['speed'],'blocker':None,
+                        'attrs':defenderAttrs(d)})
     covd={}
     for slot in recs:
         d=rng.choice(P['WR'] if slot!='te' else P['QB'])   # CB<-WR, S<-QB
