@@ -314,6 +314,26 @@ Traced over sacked dropbacks (`scratchpad late_answer.py`), three things, each f
 Open: throwaways ~11.5% of dropbacks (NFL ~3-4%), and the best-presence passers are sacked MORE (12.3% against 8.9%) --
 the agile escape-first passers being caught, the same inversion the old escape test had.
 
+### Throwaways and the elite-passer inversion (owner, 2026-10-06: *"fix the throwaways and the elite QB sack inversion"*)
+
+Diagnosed first (`scratchpad away_and_presence.py`, 1,200 dropbacks):
+- **113 of 123 throwaways came after ONE read**: out of time, the one man he had looked at covered, and the disciplined
+  passer gave up the down without looking at his outlet. Now, out of time with nobody open, he glances at every receiver
+  he can see (`canSee`) and throws to one who is open enough; only then does the reckless one force it and the disciplined
+  one throw it away (`_answerTheRush`). Throwaways 10.2 -> 3.1% of dropbacks.
+- **The inversion was all scrambles**: in-pocket sacks flat by presence (3.1 / 2.4 / 2.8%), sacks after a scramble 4.3 /
+  7.8 / 11.3%. NFL scrambles (BDB 2023, 744 `dropBackType` SCRAMBLE): run 39%, complete 22%, incomplete 31%, sack 6.5%,
+  INT 2%; the sim's ended in a sack 36-61% of the time and tucked runs were 0.3% of dropbacks. ⚠️ Tried first and
+  reverted: letting a runner leave when he first FEELS the pocket closing -- elite passers scrambled 55% and were sacked
+  after a scramble 20.5%; leaving earlier does not save him, the scramble itself fails. The fix is on the move: a
+  scrambler out of time decides on his REACTION, not once a read's length (~0.75 s, which let a chaser catch him between
+  decisions), in order -- an open man, a run into ground in front of him inside the tackles or out (`SCRAMBLE_DAYLIGHT_MIN`),
+  the ball away, and only then the sack (`_runDownDecision`). Sacks after a scramble 1.3 / 1.4 / 0.8% by presence.
+
+3,000 dropbacks: sacks 5.2% (NFL 7.0), pressure 28.9% (35), pressure to sack 17.9% (20), completion 62.7% (65), INT 4.2%
+(2.3); sacks by QB presence 5.8 / 5.0 / 4.6% (the best passers sacked least); throwaways ~5-6% (NFL ~3-4); scrambles 9.5%
+of dropbacks (NFL 11.2). Open: interceptions high; tucked runs 0.8% of dropbacks (NFL ~4%, 39% of scrambles).
+
 ## Order of work
 
 1. **The passer** on the new clock, with the timed drop, the one pressure sense and the escape into space. This goes

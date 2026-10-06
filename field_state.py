@@ -592,12 +592,26 @@ class Passer(Objective):
             pass
         return max(0.05, float(getattr(a, 'reaction', REACTION_SECONDS))) + motion
 
+    def _backsHimself(self, a) -> bool:
+        """He trusts his legs to get him out: agility, tilted by nerve (the old escape test)."""
+        return (max(0.0, min(1.0, (float(getattr(a, 'agility', 80.0)) - 60.0) / 40.0))
+                + PASSER_ESCAPE_NERVE * (flairOf(a) - 0.5) >= PASSER_ESCAPE_AGILITY)
+
     def _desireV2(self, a, pic, commit: bool) -> str:
         felt = self.felt(a, pic)
         bar = self.bar(a)
         if felt is None or felt > bar:
             return 'hold'
         if felt > self.outOfTime(a):
+            # ⚠️ A RUNNER LEAVES WHEN HE FEELS THE POCKET CLOSING, NOT WHEN IT HAS GONE (`DROPBACK_V2`). Deciding to run
+            # only once the pocket had run out (~0.6 s from contact) left him nothing to escape with: by presence the
+            # sacks after a scramble ran 4.3 / 7.8 / 11.3% (poor / mid / elite) against flat in-pocket sacks, the best
+            # passers scrambling most and caught most -- the inversion. A passer who backs himself to run and has ground
+            # goes now; everybody else gives ground and keeps working the read. (Every passer leaving at this moment, the
+            # first version, made 45% of dropbacks scrambles.)
+            # ⚠️ TRIED AND REVERTED: letting a runner leave here, when he first feels it -- elite-presence passers then
+            # scrambled on 55% of dropbacks and were sacked after a scramble 20.5% of the time. Leaving earlier does not
+            # save him; the scramble itself is what fails.
             return 'hold'                    # he feels it and gives ground (`_pocketMove`), still a passer
         _t, d = pocketThreat(pic, a)
         # ⚠️ RUNNING IS THE EXCEPTION, NOT HIS FIRST ANSWER (owner, 2026-10-06: *"yes take those two next"*). Out of time
@@ -606,9 +620,7 @@ class Passer(Objective):
         # A passer who has had a look gets rid of it (forced or thrown away, below); he runs first only if he backs
         # himself to -- the old test, agility and nerve -- AND there is ground. One who has not had a look yet has
         # nothing to throw, and runs if there is ground.
-        backsHimself = (max(0.0, min(1.0, (float(getattr(a, 'agility', 80.0)) - 60.0) / 40.0))
-                        + PASSER_ESCAPE_NERVE * (flairOf(a) - 0.5) >= PASSER_ESCAPE_AGILITY)
-        if (d is not None and (backsHimself or not self.answered)
+        if (d is not None and (self._backsHimself(a) or not self.answered)
                 and self._groundToEscape(a, pic, d) >= self._escapeBar(a)):
             if commit:
                 self.scrambling, self.scrambleAt = True, float(pic.clock)

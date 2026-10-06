@@ -1182,6 +1182,16 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                 if _laneThroughTheLine(st.field, _qb):
                     return _tuckAndRun(st, rng)
             # ⚠️ ON THE MOVE HE DECIDES ON HIS OWN CLOCK, from the moment he left the pocket.
+            if (_fs.DROPBACK_V2 and not st.busy(st.now) and _obj.ranOut(_qb, st.field)
+                    and st.now - laneLookAt >= max(0.05, _qb.reaction)):
+                # ⚠️ RUN DOWN ON THE MOVE, HE DECIDES ON HIS REACTION, NOT ON HIS NEXT READ (`DROPBACK_V2`). Deciding once
+                # a read's length (~0.75 s) a chased scrambler was caught between decisions, and he tucked it only outside
+                # the tackles with 5-10 yards of room: tucked runs were 0.3% of dropbacks, and 36-61% of scrambles ended in
+                # a sack. NFL scrambles (BDB 2023, 744): run 39%, complete 22%, incomplete 31%, sack 6.5%, INT 2%.
+                laneLookAt = st.now
+                done = _runDownDecision(st, _qb, _obj, concept, rng)
+                if done is not None:
+                    return done
             beat = int((st.now - _obj.scrambleAt + 1e-9) // readSecs)
             if beat < 1 or beat == scrambleBeat or st.busy(st.now):
                 continue
@@ -1423,6 +1433,34 @@ def _scrambleDecision(st, qb, passer, concept, rng):
         st.outcome, st.openness = 'throwaway', bestOpen
         return _out(st)
     return None
+
+
+def _runDownDecision(st, qb, passer, concept, rng):
+    """`DROPBACK_V2`: a scrambler out of time -- the chaser will be on him before he could look again and throw. In
+    order: a man who is open, a run into ground in front of him (inside the tackles or out), the ball away, and only with
+    none of those the sack. Returns the play's result, or None to keep going."""
+    best, bestOpen, bestSeen, bestScore = None, -1.0, -1e9, -1e9
+    for r in st.receivers:
+        if not _throwableOnTheRun(st, qb, r['slot']):
+            continue
+        o = _fieldOpenness(st, r['slot'])
+        if o is None:
+            continue
+        seen = _seenOpenness(st, o)
+        score = seen if _byWindow(concept) else _throwValue(st, r, seen)
+        if best is None or score > bestScore:
+            best, bestOpen, bestSeen, bestScore = r, o, seen, score
+    clears = best is not None and (bestSeen >= (concept.get('throwBar') or _windowHeTakes(st)) if _byWindow(concept)
+                                   else bestScore >= THROW_HOLD_VALUE)
+    if clears:
+        st.target, st.openness, st.forced = best, bestOpen, False
+        st.pressuredNow = True
+        return _resolveThrow(st, best, bestOpen, rng)
+    # the ground in front of him, inside the tackles or out: the minimum room a run wants (`SCRAMBLE_DAYLIGHT_MIN`)
+    if _daylight(st.field, qb) >= _fs.SCRAMBLE_DAYLIGHT_MIN or _groundStraightUp(st.field, qb) >= _fs.SCRAMBLE_DAYLIGHT_MIN:
+        return _tuckAndRun(st, rng)
+    st.outcome, st.openness = 'throwaway', bestOpen
+    return _out(st)
 
 
 def _outsideTheBox(fld, qb) -> bool:
@@ -1751,6 +1789,30 @@ def _answerTheRush(st, qb, passer, concept, rng, decided, want):
     if alt[0] is not None and (alt[2] >= bar if _byWindow(concept) else _worthThrowing(st, alt[0], alt[2], False)):
         st.target, st.openness, st.forced = alt[0], alt[1], False
         return _resolveThrow(st, alt[0], alt[1], rng)
+    if want in ('away', 'stand'):
+        # ⚠️ OUT OF TIME HE GLANCES AT EVERYBODY HE CAN SEE BEFORE HE GIVES UP THE DOWN (`DROPBACK_V2`). His best look so
+        # far is only the reads he has answered, and 113 of 123 throwaways came after ONE read -- the outlet and the hot
+        # read never looked at. Off his progression now, any man in his view who is open enough gets it (not forced);
+        # failing that, the reckless passer forces it to the best of them below and the disciplined one throws it away.
+        qbA = st.field.get('qb')
+        glance = None
+        for r in st.receivers:
+            m = st.field.get(r['slot'])
+            if m is None or qbA is None or not _fs.canSee(qbA, m):
+                continue
+            o = _fieldOpenness(st, r['slot'])
+            if o is None:
+                continue
+            seen = _seenOpenness(st, o)
+            if glance is None or seen > glance[2]:
+                glance = (r, o, seen)
+        if glance is not None:
+            ok = glance[2] >= bar if _byWindow(concept) else _worthThrowing(st, glance[0], glance[2], False)
+            if ok:
+                st.target, st.openness, st.forced = glance[0], glance[1], False
+                return _resolveThrow(st, glance[0], glance[1], rng)
+            if alt[0] is None or glance[2] > alt[2]:
+                alt = glance
     if want == 'escape':
         passer.scrambling, passer.scrambleAt = True, float(st.now)
         return None
