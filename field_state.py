@@ -473,6 +473,7 @@ class Passer(Objective):
     shownSince: float = 0.0                  # play-clock time his eyes settled where they are
 
     pocketSpot: Optional[Tuple[float, float]] = None   # where he has moved to in the pocket, once he has
+    dropPace: Optional[float] = None         # yd/s he takes his drop at (`QB_DROP_TIMED`); None: as fast as he can
 
     def _set(self, a, field) -> bool:
         return self.pocketSpot is not None or a.x <= field.los - self.depth + 0.5
@@ -488,16 +489,17 @@ class Passer(Objective):
         if self.pocketSpot is not None and _m.hypot(self.pocketSpot[0] - a.x, self.pocketSpot[1] - a.y) > 0.3:
             return None                      # still getting there: one move at a time
         here = self.pocketSpot or (a.x, a.y)
+        step = 2.0 * BODY_RADIUS if POCKET_STEP_IS_A_BODY else POCKET_STEP
         ry = d.y - a.y
         away = -1.0 if ry > 0.0 else 1.0
         lo, hi = sidelines(field)
         if abs(ry) >= POCKET_EDGE_WIDTH and d.x - a.x <= 1.0:
             # coming round the edge: up into the pocket, under the arc
-            tx = min(field.los - POCKET_FLOOR, here[0] + POCKET_STEP)
-            ty = here[1] + away * 0.3 * POCKET_STEP
+            tx = min(field.los - POCKET_FLOOR, here[0] + step)
+            ty = here[1] + away * 0.3 * step
         else:
             # coming through the front: slide away along his depth
-            tx, ty = here[0], here[1] + away * POCKET_STEP
+            tx, ty = here[0], here[1] + away * step
         ty = max(lo + 3.0, min(hi - 3.0, ty))
         if _m.hypot(tx - here[0], ty - here[1]) < 0.25:
             return None                      # nowhere left to go: he stands in
@@ -554,6 +556,11 @@ class Passer(Objective):
         to throw: 5.8 yd/s, as much of it up as out. A man who may have to set and throw in one step
         keeps his feet under him, so until somebody is on him he moves at a share of his speed
         (`SCRAMBLE_DRIFT_SHARE`); chased, he runs (`chased`, and `arrive` lets him run through)."""
+        if (QB_DROP_TIMED and self.dropPace and not self.scrambling and not self._set(a, field)
+                and a.heldTarget is not None and self.pocketSpot is None):
+            # ⚠️ HIS DROP AT ITS PACE (`QB_DROP_TIMED`)
+            d = _m.hypot(a.heldTarget[0] - a.x, a.heldTarget[1] - a.y)
+            return max(1e-3, d / self.dropPace)
         if not self.scrambling or not self._drifting() or a.heldTarget is None:
             return None
         d = _m.hypot(a.heldTarget[0] - a.x, a.heldTarget[1] - a.y)
@@ -1670,6 +1677,24 @@ SEAM_SPLIT = True                # ...and a man who wins his rep in a seam is th
 ARMS_ALWAYS_OUT = True           # part of a man's arms reaches whatever he is doing (`ARM_REACH_ALWAYS`)
 GUN_TAKES_A_DROP = True          # a passer in the gun lands no shorter than a step behind the catch (`offenseJob`)
 GUN_DROP_STEP_YARDS = 1.0        # one drop step: the called depths 3/5/7/9 are two steps a rung
+# ⚠️ THE DROP IS A RETREAT TIMED TO THE ROUTES, NOT A SPRINT TO A SPOT (owner, 2026-10-05: *"yes try 1 and 2"*;
+# `tools/nfl_reference/bdb_qbdrift.py`, BDB 2023 traditional dropbacks). The NFL passer from the gun goes back steadily --
+# 4.8 yards deep at 0.5 s, 5.5 at 1.0, 6.6 at 1.5, 7.6 at 2.0 -- and sets at a median 2.1 s, 7.7 deep; his depth at the
+# throw grows with when it comes (6.3 / 7.2 / 7.8 for throws at 1.5-2.0 / 2.0-2.5 / 2.5-3.0 s). Ours sprinted to the
+# called depth (or a step behind the catch) and stood there: 6.0 yards for every throw up to 2.5 s. A drop is married to
+# the routes, so it takes the same TIME from the gun as from under centre: a called drop of D yards (an under-centre
+# landing) takes (D - the under-centre snap depth) at the under-centre drop pace, and from the gun he spends that same time
+# backing away from where he caught it at the gun's pace. The two paces are the measured drop speeds -- the median
+# passer's depth between 0.5 and 2.0 s -- the motion itself, not an outcome: 3/5/7/9 come out at about 5.6/6.9/8.1/9.4
+# yards from the gun.
+QB_DROP_TIMED = False   # OFF: his decisions run on a clock from his set (`held`); a 2 s retreat starts them late -- see the build plan
+UNDER_CENTRE_DROP_PACE = 3.0     # yd/s, the NFL under-centre passer between 0.5 and 2.0 s (1.7 -> 6.2 yards)
+GUN_DROP_PACE = 1.9              # yd/s, the NFL gun passer over the same window (4.8 -> 7.6 yards)
+UNDER_CENTRE_SNAP_DEPTH = 1.4    # yards, the NFL under-centre passer's depth at the snap
+# ⚠️ ONCE SET HE ADJUSTS, HE DOES NOT RELOCATE: after his set the NFL passer moves 0.2 yards sideways before the throw (0.4
+# under pressure, when he steps up a fraction rather than going back); ours slid 1.2 (2.4), a 1.5-yard slide a move. One
+# move is one body's width.
+POCKET_STEP_IS_A_BODY = False   # OFF: the big slides are hiding the free last yard -- see the build plan
 RUSH_BEATEN_PER_REP = 0.042      # the NFL's (PFF) share of offensive-line reps beaten: the even-matchup scale
 RUSH_REP_SECONDS = 2.0           # ...over a rep this long after contact (NFL contact ~0.8s, throw ~2.8s)
 CONTACT_FOOTING = True           # a push fades with speed forward and brakes on grip backward (`_footing`)
@@ -13830,7 +13855,15 @@ def offenseJob(a, call, field):
             # spacing -- 3/5/7/9 yards are two steps a rung.
             caught = field.los - a.x
             depth = max(depth, caught + GUN_DROP_STEP_YARDS)
-        return Passer(depth=depth + drift)
+        pace = None
+        if QB_DROP_TIMED and field is not None:
+            caught = field.los - a.x
+            seconds = max(0.0, call.dropDepth - UNDER_CENTRE_SNAP_DEPTH) / UNDER_CENTRE_DROP_PACE
+            if caught > 2.0:
+                depth, pace = caught + GUN_DROP_PACE * seconds, GUN_DROP_PACE
+            else:
+                depth, pace = call.dropDepth, UNDER_CENTRE_DROP_PACE
+        return Passer(depth=depth + drift, dropPace=pace)
     scr = call.screen
     if isinstance(scr, dict):
         target, side = scr['target'], float(scr.get('side', 1.0))

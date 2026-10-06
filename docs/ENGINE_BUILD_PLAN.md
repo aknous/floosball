@@ -1227,6 +1227,17 @@ when the throw comes -- 6.3 / 7.2 / 7.8 / 7.9 yards for throws at 1.5-2.0 / 2.0-
 nothing is thrown before 1.5 s (30 of 4,741). The sim's is the called depths: 6.0 yards at 0.5 s and flat, 7.0 from
 2.5 s; at the throw 6.0 / 6.0 / 6.0 / 7.0 / 7.0 by the same windows; 17% thrown before 1.5 s (190 of 1,109); and after his
 set he slides 1.2 yards sideways (2.4 under pressure) against the NFL's 0.2 (0.4).
+**The retreat and the set, built, both OFF (owner: "yes try 1 and 2").** (1) `QB_DROP_TIMED`: a drop takes the same time
+from the gun as from under centre -- (D - 1.4) / 3.0 s for a called D -- and from the gun he spends it backing away from
+the catch at 1.9 yd/s (the measured paces), at that pace: 5.6/6.9/8.1/9.4 yards for 3/5/7/9. His depth over time came
+close (6.8 / 7.3 / 7.5 at 1.5 / 2.0 / 2.5 s, NFL 6.6 / 7.6 / 8.1) but sacks went to 19.6% and pressure to 50%: **his
+decisions run on a clock from his SET** (`held`: the read, `PASSER_AWAY_MIN_HELD` before a throwaway), which the sprint to
+depth started at ~0.3 s; set at ~2 s, he cannot even throw it away until ~3.2 s. The NFL passer reads during his drop and
+is ready as he hits his set. (2) `POCKET_STEP_IS_A_BODY`: a pocket move is one body's width, not a 1.5-yard slide --
+sideways after the set 1.2 -> 0.6 yd (NFL 0.2), pressured 2.4 -> 1.9 (0.4) -- but sacks 5.7 -> 9.1%: **the sim's big
+slides were hiding the free last yard** (the NFL passer barely moves because the rusher does not get the last yard on
+him). **These move together**: the decision clock off the set (he reads during the drop), the retreat, the line giving
+ground to the ring (`PASS_BLOCK_GIVES_GROUND_TO_THE_RING`), the small step -- and the last yard, which is still open.
 
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
