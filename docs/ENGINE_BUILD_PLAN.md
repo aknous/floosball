@@ -1239,6 +1239,13 @@ slides were hiding the free last yard** (the NFL passer barely moves because the
 him). **These move together**: the decision clock off the set (he reads during the drop), the retreat, the line giving
 ground to the ring (`PASS_BLOCK_GIVES_GROUND_TO_THE_RING`), the small step -- and the last yard, which is still open.
 
+### The pass play, audited (2026-10-05) -- `docs/PASS_PLAY_AUDIT.md`
+Owner: *"I feel like we're starting to chase our tail again. maybe this points to a more fundamental issue"* -- *"yes do
+the audit"*. Every pass-play rule for the blocker, rusher and passer, with what it does, the symptom it was added for,
+what it compensates for and its grounding: `docs/PASS_PLAY_AUDIT.md` (the review copy: diagnosis, merged compensation
+chains, defects, what a one-principle-per-player rebuild replaces and keeps, questions) and the full inventories in
+`docs/audit/PASS_AUDIT_{BLOCKER,RUSHER,QUARTERBACK}.md`. **No pass-play engine change until the owner has reviewed it.**
+
 ### Open
 1. **Punt vs FG block tests: built, OFF, owner's call** (`punt.BLOCK_SEES_IT_LATE`, `PUNT_SHARED_BLOCK_TEST`). The
    shared test's principle: until his reaction time has passed a rusher's hands are where he already put them. Measured
