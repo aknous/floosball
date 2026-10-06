@@ -489,7 +489,7 @@ function renderList() {
     const el = document.createElement('button');
     el.className = 'play'; el.setAttribute('role', 'listitem');
     el.setAttribute('aria-current', p === S.play);
-    el.innerHTML = `<span class="bar" style="background:${BAND_COLOR[band]}"></span><span class="what"><strong>${a}</strong><span>${b}</span></span><span class="seed num">#${p.seed}</span>`;
+    el.innerHTML = `<span class="bar" style="background:${BAND_COLOR[band]}"></span><span class="what"><strong>${a}</strong><span>${b}</span></span><span class="seed num">#${p.seed}${p.variant ? ' · new' : ''}</span>`;
     el.onclick = () => load(p);
     box.appendChild(el);
   }
@@ -904,7 +904,7 @@ function chyron(p) {
            r.sackedBy ? `sacked by ${U(r.sackedBy)}` : '', r.interceptedBy ? `picked by ${U(r.interceptedBy)}` : '',
            r.tackledBy ? `tackled by ${U(r.tackledBy)}` : '', `read ${r.reads ?? '–'}`].filter(Boolean).join(' · ');
   }
-  $('chyron').innerHTML = `<div class="tag" style="background:${color}">${p.kind} · ${p.band}</div><div class="copy"><h2>${head}</h2><p>${sub} · seed ${p.seed}</p></div>`;
+  $('chyron').innerHTML = `<div class="tag" style="background:${color}">${p.kind} · ${p.band}</div><div class="copy"><h2>${head}</h2><p>${sub} · seed ${p.seed}${p.variant ? ' · ' + p.variant : ''}</p></div>`;
 }
 function load(p) {
   S.play = p; S.t = 0; S.playing = false; setPlayIcon();

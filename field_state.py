@@ -474,13 +474,158 @@ class Passer(Objective):
 
     pocketSpot: Optional[Tuple[float, float]] = None   # where he has moved to in the pocket, once he has
     dropPace: Optional[float] = None         # yd/s he takes his drop at (`QB_DROP_TIMED`); None: as fast as he can
+    answered: bool = False                   # he has had the answer to his first read (`DROPBACK_V2`)
+    feltWindow: int = -1                     # the reaction window his felt pressure was last read in (`felt`)
+    feltValue: Optional[float] = None        # ...and what he felt then
+    steppedFrom: Optional[Tuple[str, ...]] = None   # the rushers he has already given a step to (`DROPBACK_V2`)
 
     def _set(self, a, field) -> bool:
         return self.pocketSpot is not None or a.x <= field.los - self.depth + 0.5
 
+    # ── `DROPBACK_V2`: one sense of pressure ─────────────────────────────────────
+    # ⚠️ THREE CLOCKS BECOME ONE (the audit of 2026-10-05). He started giving ground at 1.6 s of felt time
+    # (`POCKET_FEEL_SECONDS`), had to act at 1.10 +/- poise (`PASSER_PANIC_SECONDS`, read without his vision), and was
+    # "pressured" for the forced throw at 0.9 (`POCKET_PANIC_SECONDS`, read with it) -- three answers to one question,
+    # from two different readings. Now he reads it once per reaction window, through his vision (`pocketRead`), and
+    # holds that reading until his next look: a wrong picture he corrects, not a fresh guess every step. One bar,
+    # moved by his poise, at the point he starts to answer the rush -- the reference measured that response as
+    # football's (`bdb_protection.py --response`). Below it he answers, in order: a step if one buys him time, an
+    # escape if there is ground to escape into, the ball away once he has had a look, or standing in.
+    def felt(self, a, pic):
+        """How long he thinks he has, in seconds, held for his reaction time; None while he feels clean."""
+        real = getattr(pic, 'field', pic)
+        clock = float(getattr(real, 'clock', 0.0))
+        w = int(clock / max(0.05, float(getattr(a, 'reaction', REACTION_SECONDS))))
+        if w != self.feltWindow:
+            self.feltWindow = w
+            # what HE sees, whoever is asking: a blind-side man is not in it (`Picture`)
+            seen = real.pictureFor(a) if hasattr(real, 'pictureFor') else pic
+            self.feltValue = pocketRead(seen, a, sideRandom(real, 'qb', 'felt', w))
+        return self.feltValue
+
+    def bar(self, a) -> float:
+        poise = max(0.0, min(1.0, (float(getattr(a, 'poise', getattr(a, 'focus', 80.0))) - 60.0) / 40.0))
+        return POCKET_FEEL_SECONDS - PASSER_POISE_SECONDS * (poise - 0.5) * 2.0
+
+    def pressured(self, a, pic) -> bool:
+        """He feels he has to answer the rush (the one bar)."""
+        f = self.felt(a, pic)
+        return f is not None and f <= self.bar(a)
+
+    def _stepSpot(self, a, field, d):
+        """Where one step away from rusher `d` takes him, inside the pocket, or None if there is nowhere to go."""
+        here = self.pocketSpot or (a.x, a.y)
+        step = 2.0 * BODY_RADIUS if (POCKET_STEP_IS_A_BODY or DROPBACK_V2) else POCKET_STEP
+        ry = d.y - a.y
+        away = -1.0 if ry > 0.0 else 1.0
+        lo, hi = sidelines(field)
+        if abs(ry) >= POCKET_EDGE_WIDTH and d.x - a.x <= 1.0:
+            tx = min(field.los - POCKET_FLOOR, here[0] + step)     # coming round the edge: up, under the arc
+            ty = here[1] + away * 0.3 * step
+        else:
+            tx, ty = here[0], here[1] + away * step                # coming through the front: slide along his depth
+        ty = max(lo + 3.0, min(hi - 3.0, ty))
+        if _m.hypot(tx - here[0], ty - here[1]) < 0.25:
+            return None
+        return (tx, ty)
+
+    def _groundToEscape(self, a, field, d) -> float:
+        """⚠️ HE ESCAPES INTO GROUND THAT IS THERE (`DROPBACK_V2`). The yards he covers before anybody can meet him on
+        his best heading away from the man he feels -- out to the side and up, behind the line -- read the way the
+        open-field read is (`_contactTime`): a free defender closes at his speed, a blocked one is a body in the way,
+        his own men are bodies too. It replaces 'is he agile enough', which sent half the most athletic passers in the
+        league out of the pocket whatever was waiting for them (measured 2026-10-06: 46-48% of elite-presence
+        dropbacks)."""
+        vc = max(1.0, _field.yardsPerSecond(float(getattr(a, 'speed', 80.0))))
+        side = -1.0 if d.y > a.y else 1.0
+        if abs(d.y - a.y) < 0.5:
+            side = -1.0 if a.y > 0.0 else 1.0
+        speedOf = (field.rating if hasattr(field, 'rating')
+                   else (lambda slot, name, default=80.0: float(getattr(field.get(slot), name, default))))
+        men = []
+        for m in field.actors.values() if hasattr(field, 'actors') else ():
+            if m is a or m.slot == a.slot:
+                continue
+            if m.side == OFFENSE:
+                men.append((m.x, m.y, 0.0, 2.0 * BODY_RADIUS))
+            elif getattr(m, 'engagedWith', None) is not None:
+                men.append((m.x, m.y, 0.0, tacklerReach(m)))
+            else:
+                men.append((m.x, m.y, _field.yardsPerSecond(speedOf(m.slot, 'speed', 80.0)), tacklerReach(m)))
+        best = 0.0
+        for deg in (20.0, 35.0, 50.0, 65.0, 80.0, 95.0):
+            th = _m.radians(deg)
+            ux, uy = _m.cos(th), side * _m.sin(th)
+            t = 99.0
+            for mx, my, vd, reach in men:
+                tc = _contactTime(a.x - mx, a.y - my, ux, uy, vc, vd, reach)
+                if tc is not None and tc < t:
+                    t = tc
+            best = max(best, vc * t)
+        return best
+
+    def _escapeBar(self, a) -> float:
+        """The ground he wants before he leaves the pocket: less the quicker and bolder he is (the tuck's own rule)."""
+        mobility = max(0.0, min(1.0, ((float(getattr(a, 'speed', 80.0)) + float(getattr(a, 'agility', 80.0))) / 2.0
+                                      - 60.0) / 40.0))
+        will = 0.6 * mobility + 0.4 * flairOf(a)
+        return SCRAMBLE_DAYLIGHT_MAX - (SCRAMBLE_DAYLIGHT_MAX - SCRAMBLE_DAYLIGHT_MIN) * will
+
+    def outOfTime(self, a) -> float:
+        """⚠️ THE POCKET HAS RUN OUT WHEN HE COULD NOT LOOK AGAIN AND STILL GET A THROW OFF (`DROPBACK_V2`): his own
+        reaction plus the throwing motion. Not a fitted bar -- the two times it is made of are his and the arm's.
+        Answering the rush the moment he first FELT it (1.6 s out) sent 45% of dropbacks out of the pocket, four times
+        the NFL's 11% (BDB 2023 `dropBackType` SCRAMBLE): a passer who feels a man coming still has time to throw."""
+        motion = 0.30
+        try:
+            import initiative as _init
+            motion = float(getattr(_init, 'THROW_MOTION_SECONDS', motion))
+        except Exception:
+            pass
+        return max(0.05, float(getattr(a, 'reaction', REACTION_SECONDS))) + motion
+
+    def _desireV2(self, a, pic, commit: bool) -> str:
+        felt = self.felt(a, pic)
+        bar = self.bar(a)
+        if felt is None or felt > bar:
+            return 'hold'
+        if felt > self.outOfTime(a):
+            return 'hold'                    # he feels it and gives ground (`_pocketMove`), still a passer
+        _t, d = pocketThreat(pic, a)
+        if d is not None and self._groundToEscape(a, pic, d) >= self._escapeBar(a):
+            if commit:
+                self.scrambling, self.scrambleAt = True, float(pic.clock)
+            return 'escape'
+        if felt > self.outOfTime(a) * (1.0 - recklessOf(a)):
+            return 'stand'
+        return 'away' if self.answered else 'stand'
+
     def _pocketMove(self, a, field):
         """Give ground to the rush without leaving the pocket: step up under an edge rush, slide from a front
         one. Returns his new spot, or None to stay where he is."""
+        if DROPBACK_V2:
+            # ⚠️ THE SAME SENSE AS HIS WANT (`_desireV2`), AND ONE STEP PER MAN (`DROPBACK_V2`). He feels a rusher and
+            # gives him a step -- up under the edge, away from the front -- and does not keep stepping from the same man:
+            # repeated one-body steps carried him 2.5 yards sideways after his set under pressure, against the NFL's
+            # 0.4 (`bdb_qbdrift.py`). A new man coming is a new step.
+            if not self.pressured(a, field):
+                return None
+            _t, d = pocketThreat(field, a)
+            if d is None or d.slot in (self.steppedFrom or ()):
+                return None
+            if self.pocketSpot is not None and _m.hypot(self.pocketSpot[0] - a.x, self.pocketSpot[1] - a.y) > 0.3:
+                return None                  # still getting there: one move at a time
+            spot = self._stepSpot(a, field, d)
+            if spot is None:
+                return None
+            self.steppedFrom = tuple(self.steppedFrom or ()) + (d.slot,)
+            here = self.pocketSpot or (a.x, a.y)
+            self.pocketSpot = spot
+            real = getattr(field, 'field', field)
+            if hasattr(real, 'actors'):
+                real.moveLog = getattr(real, 'moveLog', []) + [
+                    (a.slot, d.slot, 'step up' if spot[0] > here[0] + 0.1 else 'pocket slide')]
+            return spot
         t, d = pocketThreat(field, a)
         if d is None or t > POCKET_FEEL_SECONDS:
             return None
@@ -556,7 +701,7 @@ class Passer(Objective):
         to throw: 5.8 yd/s, as much of it up as out. A man who may have to set and throw in one step
         keeps his feet under him, so until somebody is on him he moves at a share of his speed
         (`SCRAMBLE_DRIFT_SHARE`); chased, he runs (`chased`, and `arrive` lets him run through)."""
-        if (QB_DROP_TIMED and self.dropPace and not self.scrambling and not self._set(a, field)
+        if ((QB_DROP_TIMED or DROPBACK_V2) and self.dropPace and not self.scrambling and not self._set(a, field)
                 and a.heldTarget is not None and self.pocketSpot is None):
             # ⚠️ HIS DROP AT ITS PACE (`QB_DROP_TIMED`)
             d = _m.hypot(a.heldTarget[0] - a.x, a.heldTarget[1] - a.y)
@@ -581,6 +726,8 @@ class Passer(Objective):
         """
         if self.scrambling:
             return 'escape'
+        if DROPBACK_V2:
+            return self._desireV2(a, pic, commit)
         felt = pocketRead(pic, a)
         if felt is None:
             return 'hold'                    # he feels clean, so he works the read
@@ -618,7 +765,10 @@ class Passer(Objective):
         return 'away' if self.held >= PASSER_AWAY_MIN_HELD else 'stand'
 
     def target(self, a, field, at):
-        want = (self.desire(a, field, commit=True)
+        # ⚠️ UNDER `DROPBACK_V2` LEAVING THE POCKET IS THE READ LOOP'S ANSWER, NOT HIS FEET'S. Committed here, on any
+        # reaction tick, the escape came before he had asked whether anybody was open: 69% of dropbacks became
+        # scrambles. The loop answers the rush in order -- a man who is there, then the escape (`initiative`).
+        want = (self.desire(a, field, commit=not DROPBACK_V2)
                 if (self.scrambling or self._set(a, field)) else 'hold')
         if want == 'escape':
             # ⚠️ AWAY FROM THE NEAREST THREAT, NOT TO A SCRIPTED SPOT. Where the pocket is
@@ -650,8 +800,8 @@ class Passer(Objective):
                 # chased; he stops running only when no rusher is closing on him at all, so he does not
                 # slow down in front of a man who is still coming. Made sticky at first, which is wrong
                 # the other way -- traced, clear of every rusher he still ran flat out along the line.
-                felt = pocketRead(field, a)
-                if felt is not None and felt <= PASSER_PANIC_SECONDS:
+                felt = self.felt(a, field) if DROPBACK_V2 else pocketRead(field, a)
+                if felt is not None and felt <= (self.bar(a) if DROPBACK_V2 else PASSER_PANIC_SECONDS):
                     self.chased = True
                 elif felt is None:
                     self.chased = False
@@ -1710,6 +1860,11 @@ UNDER_CENTRE_SNAP_DEPTH = 1.4    # yards, the NFL under-centre passer's depth at
 # under pressure, when he steps up a fraction rather than going back); ours slid 1.2 (2.4), a 1.5-yard slide a move. One
 # move is one body's width.
 POCKET_STEP_IS_A_BODY = False   # OFF: the big slides are hiding the free last yard -- see the build plan
+# ⚠️ THE DROPBACK, REBUILT (owner, 2026-10-06; `docs/DROPBACK_REBUILD.md`). One clock -- time since the snap and the
+# play's own timing -- and one principle per player. Stage 1 is the passer: the timed drop, reads on the routes rather
+# than on his set, one sense of pressure against one bar, a pocket step of one body that he takes only when it buys him
+# time, and an escape into ground that is actually there. Off until the owner has watched it in the Film Room.
+DROPBACK_V2 = _os.environ.get('FLOOS_DROPBACK_V2', '0') not in ('0', 'False')
 RUSH_BEATEN_PER_REP = 0.042      # the NFL's (PFF) share of offensive-line reps beaten: the even-matchup scale
 RUSH_REP_SECONDS = 2.0           # ...over a rep this long after contact (NFL contact ~0.8s, throw ~2.8s)
 CONTACT_FOOTING = True           # a push fades with speed forward and brakes on grip backward (`_footing`)
@@ -13895,7 +14050,7 @@ def offenseJob(a, call, field):
             caught = field.los - a.x
             depth = max(depth, caught + GUN_DROP_STEP_YARDS)
         pace = None
-        if QB_DROP_TIMED and field is not None:
+        if (QB_DROP_TIMED or DROPBACK_V2) and field is not None:
             caught = field.los - a.x
             seconds = max(0.0, call.dropDepth - UNDER_CENTRE_SNAP_DEPTH) / UNDER_CENTRE_DROP_PACE
             if caught > 2.0:

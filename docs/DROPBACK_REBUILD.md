@@ -37,15 +37,18 @@ changes. That is the root of the passer chain (the audit's chain 6) and of the s
 - **The reads run on the routes**, not on his set: read *i* comes when receiver *i* has shown his route and the read
   before it has had its time (`readSecondsFor`). He can throw once his feet are under him at the top of the drop, which
   replaces "one read after the set" and `READ_WAITS_FOR_BREAK`.
-- **One sense of pressure.** One felt time-to-pressure, read through his vision and refreshed on his own reaction, against
-  one bar that his poise moves. Above it he works the read; below it he has to answer, in this order: throw to a man who
-  is there, step or slide if the pocket gives him room, escape if there is somewhere to go, throw it away, or stand in and
-  take it. This replaces `POCKET_FEEL_SECONDS`, `PASSER_PANIC_SECONDS` and `POCKET_PANIC_SECONDS`.
-- **He escapes into space, not on agility alone.** Today half of the most athletic passers scramble (measured
-  2026-10-06: 46-48% of elite-presence dropbacks), because the escape test is his agility against a constant. He leaves
-  the pocket when the pocket is gone and there is ground to run to; agility and nerve decide how early he sees it and
-  whether he trusts it.
-- **A pocket move is one step** (`POCKET_STEP_IS_A_BODY`), not a 1.5-yard slide.
+- **One sense of pressure, two moments in it.** One felt time-to-pressure, read through his vision from his own picture
+  and held for his reaction time (`Passer.felt`), replaces `POCKET_FEEL_SECONDS`, `PASSER_PANIC_SECONDS` and
+  `POCKET_PANIC_SECONDS`. *He feels it* below one bar his poise moves (`Passer.bar`, at the feel level the reference
+  showed was football's response): he gives that man one step and keeps working the read. *The pocket has run out* when
+  the man will be on him before he could look again and get a throw off -- his own reaction plus the throwing motion
+  (`Passer.outOfTime`), nothing fitted. Only then does he answer, in this order: the best man he has seen if he is open
+  enough, the escape if there is ground, the ball away once he has had a look, or standing in (`_answerTheRush`).
+  ⚠️ The first version answered the moment he felt it, 1.6 s out: 45% of dropbacks became scrambles.
+- **He escapes into ground that is there, not on agility alone** (`Passer._groundToEscape` against the tuck's own bar).
+  Before: 46-48% of elite-presence dropbacks scrambled, because the escape was his agility against a constant.
+- **A pocket move is one step, once per man** (one body, not a 1.5-yard slide). Repeated steps from the same man carried
+  him 2.5 yards sideways after his set under pressure, against the NFL's 0.4.
 - **A throwaway needs a look first**: no throwaway before his first read has been answered (replaces
   `PASSER_AWAY_MIN_HELD`).
 
@@ -82,6 +85,33 @@ changes. That is the root of the passer chain (the audit's chain 6) and of the s
 The protection call, the line split and stagger, the front's alignment, the 4.5-yard ring as a dimension, contact
 forming at contact, the contact law (rigid normal, one arrival impulse, friction, footing, one-way drive), bodies, the
 double team, physical sacks and the strip, the throwing motion, the timed release, and the scramble once he is out.
+
+## Stage 1, the passer: built (2026-10-06), under `DROPBACK_V2`
+
+Measured on the same 3,000 dropbacks as the defect-fix baseline (`tools/pass_quick.py 3000 777`):
+
+| | before | V2 passer | NFL |
+|---|---|---|---|
+| sack % | 6.00 | 7.60 | 7.0 |
+| pressure % | 29.1 | 29.5 | 35.0 |
+| pressure to sack % | 20.6 | 25.8 | 20.0 |
+| completion % | 69.1 | 64.0 | 65.0 |
+| INT % of attempts | 2.55 | 3.13 | 2.3 |
+| sacks by QB presence, poor / mid / elite | 6.0 / 4.8 / 9.1 | 8.5 / 8.0 / 5.4 | |
+| dropbacks that scramble (600, `v2diag`) | ~22 | 6.8 | 11.2 (BDB `dropBackType`) |
+
+The passer against the reference (`bdb_qbdrift.py`, gun): depth 6.0 / 6.8 / 7.5 yards at 1.0 / 1.5 / 2.0 s (NFL 5.5 /
+6.6 / 7.6); after his set he moves 0.2 yards sideways when clean and 0.4 under pressure (NFL 0.2 and 0.4).
+
+Open, seen in the measurement:
+- **The quick game is early**: 24% of throws leave before 1.5 s, against under 1% in the NFL. The release is timed to the
+  route's break, so this is the routes' timing, not the drop.
+- **Throwaways and tucked runs are rare** (0.3% each of dropbacks): a passer out of time almost always has ground to
+  escape into, and once out he throws on the run or is caught.
+- **Pressure to sack is high (25.8%)**: the blockers and rushers are still the old ones, which is stages 2 and 3.
+
+Film Room: `https://claude.ai/artifact/5u7azJ1uwE9tvT9RBsDPpM`, fifteen seeds taped both ways (`tools/viewer/export.py`
+kinds ending `-v2`).
 
 ## Order of work
 

@@ -1063,6 +1063,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
     st._arrivals = arrivals                 # the throwing motion keeps counting arrivals in the same window
     setAt, decided = None, 0
     waited, lastNow = 0.0, None
+    nextReadAt = None    # `DROPBACK_V2`: when his next read is due, on the clock from the snap
     hold = None          # (receiver, openness, forced, release time) -- he has picked his man
     scrambleBeat = 0     # decisions he has made on the move
     steppedUp = False    # he has decided whether to climb as he left the pocket
@@ -1203,17 +1204,49 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
         # his break, the clock toward his next read does not run.
         step = 0.0 if lastNow is None else st.now - lastNow
         lastNow = st.now
-        if READ_WAITS_FOR_BREAK and not st.pressuredNow:
-            nxt = int((held - waited + 1e-9) // readSecs)
-            if nxt >= 1 and nxt != decided and not _hasShownRoute(st, concept, nxt):
-                waited += step
-        readCheckpoint = int((held - waited + 1e-9) // readSecs)
-        if readCheckpoint < 1 or readCheckpoint == decided or st.busy(st.now):
-            continue
-        decided = readCheckpoint
-        st.round = readCheckpoint
-        _felt = _fs.pocketRead(st.field, _qb, rng)
-        st.pressuredNow = _felt is not None and _felt <= _fs.POCKET_PANIC_SECONDS
+        if (_fs.DROPBACK_V2 and isinstance(_obj, _fs.Passer) and not st.busy(st.now)
+                and _obj.pressured(_qb, st.field)):
+            # ⚠️ THE POCKET HAS RUN OUT AND HE ANSWERS NOW, NOT AT HIS NEXT READ (`DROPBACK_V2`). His want says
+            # 'hold' while a step still buys him time; past that he answers in order.
+            _w = _obj.desire(_qb, st.field)
+            if _w != 'hold':
+                done = _answerTheRush(st, _qb, _obj, concept, rng, decided, _w)
+                if done is not None:
+                    return done
+                if _obj.scrambling:
+                    continue
+        if _fs.DROPBACK_V2:
+            # ⚠️ THE READS RUN ON THE SNAP AND THE ROUTES, NOT ON HIS SET (`DROPBACK_V2`). His eyes are on his first
+            # read from the snap; a read is answered once its time has come -- a read's length after the snap, or
+            # after the read before it -- and the man has shown his route, and he can throw it only from the top of
+            # his drop (the `setAt` gate above). On the set clock a drop timed to the routes started every decision
+            # late: sacks 19.6% with `QB_DROP_TIMED` on.
+            if nextReadAt is None:
+                nextReadAt = start + readSecs
+            if st.now + 1e-9 < nextReadAt or st.busy(st.now):
+                continue
+            _press = _obj.pressured(_qb, st.field) if isinstance(_obj, _fs.Passer) else False
+            if READ_WAITS_FOR_BREAK and not _press and not _hasShownRoute(st, concept, decided + 1):
+                continue                          # the man he is on has not shown his route yet
+            readCheckpoint = decided + 1
+            nextReadAt = st.now + readSecs
+            decided = readCheckpoint
+            st.round = readCheckpoint
+            st.pressuredNow = _press
+            if isinstance(_obj, _fs.Passer):
+                _obj.answered = True
+        else:
+            if READ_WAITS_FOR_BREAK and not st.pressuredNow:
+                nxt = int((held - waited + 1e-9) // readSecs)
+                if nxt >= 1 and nxt != decided and not _hasShownRoute(st, concept, nxt):
+                    waited += step
+            readCheckpoint = int((held - waited + 1e-9) // readSecs)
+            if readCheckpoint < 1 or readCheckpoint == decided or st.busy(st.now):
+                continue
+            decided = readCheckpoint
+            st.round = readCheckpoint
+            _felt = _fs.pocketRead(st.field, _qb, rng)
+            st.pressuredNow = _felt is not None and _felt <= _fs.POCKET_PANIC_SECONDS
         best, bestOpen, bestSeen = _read(st, concept, readCheckpoint)
         # ⚠️ HE DOES NOT ALWAYS GET TO WAIT FOR AN OPEN MAN, and while he did,
         # EVERY throw was to one by construction — completions came out at 96-99%
@@ -1705,6 +1738,26 @@ def _rusherRating(state, slot) -> float:
     if a is None:
         return 80.0
     return (float(getattr(a, 'power', 80.0)) + float(getattr(a, 'speed', 80.0))) / 2.0
+
+
+def _answerTheRush(st, qb, passer, concept, rng, decided, want):
+    """`DROPBACK_V2`: the pocket has run out and no step buys him time. He answers in order -- the best man he has seen,
+    if he is open enough to throw to; the escape, if there is ground to escape into (`Passer._desireV2` said so); the
+    ball away, once he has had a look ('away'); otherwise he stands in and his next read forces it ('stand').
+    Returns the play's result, or None to play on."""
+    st.pressuredNow = True
+    bar = concept.get('throwBar') or _windowHeTakes(st)
+    alt = _bestLookSoFar(st, concept, max(1, decided)) if decided >= 1 else (None, -1.0, -1e9)
+    if alt[0] is not None and (alt[2] >= bar if _byWindow(concept) else _worthThrowing(st, alt[0], alt[2], False)):
+        st.target, st.openness, st.forced = alt[0], alt[1], False
+        return _resolveThrow(st, alt[0], alt[1], rng)
+    if want == 'escape':
+        passer.scrambling, passer.scrambleAt = True, float(st.now)
+        return None
+    if want == 'away':
+        st.outcome, st.openness = 'throwaway', alt[1]
+        return _out(st)
+    return None
 
 
 def _passerWant(state) -> str:

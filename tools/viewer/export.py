@@ -524,7 +524,16 @@ FS.FieldState.step = _step
 
 def _play(kind, seed):
     """A run, a pass, or a pass with its concept forced (`pass@Name`). A kind ending '-34' is played against a 3-4
-    defense (`run-34`, `sweep-34`, `pass-34`, `pass@Name-34`): the team's base and pass-rush fronts become its 3-4."""
+    defense (`run-34`, `sweep-34`, `pass-34`, `pass@Name-34`): the team's base and pass-rush fronts become its 3-4.
+    A kind ending '-v2' is played under the rebuilt dropback (`field_state.DROPBACK_V2`), so one seed can be watched both
+    ways (`pass-v2`, `pass@Name-v2`)."""
+    if kind.endswith('-v2'):
+        was = FS.DROPBACK_V2
+        FS.DROPBACK_V2 = True
+        try:
+            return _play(kind[:-3], seed)
+        finally:
+            FS.DROPBACK_V2 = was
     if kind.endswith('-34'):
         orig = RC.defenseFront
         RC.defenseFront = lambda sit, expects: RC.schemeFront(orig(sit, expects), "34")
@@ -668,7 +677,7 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
     for kind, seed in also:
         if (kind, seed) not in have:
             r, _x = _play(kind, seed)
-            picked.append((kind, ('fumble' if r.get('fumble') else runBand(r['yards'])) if kind.replace('-34', '') in ('run', 'sweep', 'goalline', 'sneak')
+            picked.append((kind, ('fumble' if r.get('fumble') else runBand(r['yards'])) if kind.replace('-v2', '').replace('-34', '') in ('run', 'sweep', 'goalline', 'sneak')
                            else puntBand(r) if (kind == 'punt' or kind.startswith('fake@'))
                            else fgBand(r) if kind in ('fg', 'xp') or kind.startswith('fgfake@') else koBand(r) if kind in KO_KINDS
                            else passBand(r), seed))
@@ -680,12 +689,13 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
             same = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in again.items()
                     if k in result}
             assert same == result, (kind, seed, 'replay diverged')
-        base_ = kind.replace('-34', '')
+        base_ = kind.replace('-v2', '').replace('-34', '')
         plays.append(tape.payload({'kind': base_ if base_ in ('run', 'punt', 'fg', 'ko') else 'run' if base_ in ('sweep', 'goalline', 'sneak') else 'fg' if kind == 'xp' or kind.startswith('fgfake@')
                                    else 'ko' if kind in KO_KINDS
                                    else 'punt' if kind.startswith('fake@')
                                    else 'pass', 'band': band,
                                    'seed': seed, 'result': result,
+                                   **({'variant': 'new dropback'} if kind.endswith('-v2') else {}),
                                    **({'forced': base_.split('@', 1)[1]} if '@' in base_ else {}),
                                    **extra}))
     return {'v': 2, 'step': FS.STEP_SECONDS, 'pool': pool,
