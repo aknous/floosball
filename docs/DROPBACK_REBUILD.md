@@ -447,6 +447,20 @@ argued, not measured. Paired, 3,000 dropbacks: interceptions **3.28 -> 2.65%** o
 (3.1), on a scramble 3.4% (3.0). Forced throws are still picked 6.5% (21% of throws). ⚠️ NOT YET RUN: the forced-throw
 gate on top of vision, and the sack split by passer presence under vision.
 
+**The passer's skills, split** (`LEAD_BY_INSTINCT`, `PLACE_BY_TOUCH`, `CARRY_JUDGMENT`, `MISS_BY_CAUSE`; owner;
+`docs/ATTRIBUTE_MODEL_NOTES.md`). Accuracy is mechanics; the lead is instinct; touch is derived (creativity tries,
+accuracy lands) and cuts placement fine and judges carry; an off-target throw misses by its cause (arm range, pressure x
+poise short or high, big arm x poor accuracy high, mechanics wide). NFL ball flight (`bdb_ball_flight.py`): from ten
+yards out NFL passers throw near flat-out at every depth like the sim (ground speed 19-22 yd/s), with only slightly more
+air on a deep ball at the same distance (35-40 yd 1.90 s, sim 1.75) -- so touch does not choose the flight. The sim
+throws no 40+ yard balls (NFL 6%) and lofts 5-10 yard throws over its own line (0.78 s, NFL 0.50). Paired: interceptions
+2.65% unchanged, completion 65.9 -> 66.7%; miss shape vs NFL now 10-20 yd incompletions short/long 63/36 (NFL 63/36),
+interceptions 67/32 (66/33). Each attribute forced 60 -> 100 on the same 1,500 dropbacks (on the PLAYED passer --
+forcing the database row is not the same thing):
+accuracy completion 60.8 -> 73.7%, INT 3.32 -> 1.81%; poise INT 3.58 -> 2.36% but sacks 5.8 -> 7.7%; creativity INT
+2.34 -> 2.04%; instinct completion 65.5 -> 66.1%, INT **2.68 -> 3.53%** (backwards), sacks 8.1 -> 2.8%. ⚠️ Open: why
+the better lead and the quicker reaction raise interceptions.
+
 ## Order of work
 
 1. **The passer** on the new clock, with the timed drop, the one pressure sense and the escape into space. This goes
