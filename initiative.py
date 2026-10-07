@@ -2121,6 +2121,16 @@ def _manGoal(d, field, react: float):
     return (m.x + m.vxs * react, m.y + m.vys * react)
 
 
+# ⚠️ A ZONE DEFENDER AND A SAFETY ARE GOING SOMEWHERE TOO (2026-10-06). The man-coverage read follows the defender's man
+# (`_manGoal`); everyone else was carried on in a straight line for his reaction, so a zone defender carrying a man and
+# a safety sliding to the threat in his lane ended nearer the ball than the passer projected -- measured at the release
+# against where the defender nearest the ball really got to: man coverage +0.10 yards, zone -0.45, deep help -1.15,
+# and the throws that were picked had been read with that defender 1.17 yards off the catch (0.34 in truth). A passer
+# reading a drop sees where the man is going, so for his reaction the projection heads him at the point his job is
+# taking him (`heldTarget`), then at the catch.
+READ_DEFENDER_HEADING = _os.environ.get('FLOOS_READ_HEADING', '1') not in ('0', 'False')
+
+
 def _closestBy(d, spot, secs: float, dt: float = 0.05, field=None) -> float:
     """How near this defender can be to `spot` after `secs`, as the passer judges it.
 
@@ -2140,6 +2150,8 @@ def _closestBy(d, spot, secs: float, dt: float = 0.05, field=None) -> float:
     man = _manGoal(d, field, min(react, secs))
     if man is not None:
         heading = man
+    elif READ_DEFENDER_HEADING and getattr(d, 'heldTarget', None) is not None:
+        heading = d.heldTarget
     while t < secs - 1e-9:
         h = min(dt, secs - t)
         goal = heading if t < react else spot

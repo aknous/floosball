@@ -405,6 +405,19 @@ NFL: completions in windows under 2 yards arrive on the away side 59% (was 50%, 
 ⚠️ The interceptions did not move because they are not shielding plays: 77% are led AHEAD of the receiver (NFL 47%) into a
 defender sitting in his path, a man he cannot put his body between, since the ball reaches the defender first.
 
+**The passer's read of zone and deep defenders** (`READ_DEFENDER_HEADING`, `FLOOS_READ_HEADING`). Interceptions by the
+NFL's own pressure charting (`tools/nfl_reference/bdb_pressure_int.py`, BDB 2023): clean throws picked 2.2%, pressured
+3.1%, on a scramble 3.0%; the sim 3.4 / 3.8 / 1.7%. The picks are made by defenders SQUARE to the throw (median 0.99) a
+third of a yard from the ball -- zone and deep defenders in the lane. Against where the defender nearest the ball really
+got to, the passer's projection at the release was right for man coverage (+0.10 yd) and short for zone (-0.45) and deep
+help (-1.15): only man coverage followed where the defender was going (`_manGoal`); everyone else ran on in a straight
+line for his reaction. Now the projection heads him at the point his job is taking him (`heldTarget`) for his reaction,
+then at the catch: zone -0.28, deep -0.34. Paired, 3,000 dropbacks: interceptions 3.30 -> 3.28%, completion 64.1 -> 65.0%,
+sacks 6.27 -> 6.50% (within the noise; the read changes when he throws). ⚠️ It does not move the picks because the picked
+throws were already read with that defender 1.1 yards off the catch: he saw him and threw. By kind of throw, CHOSEN throws
+are picked 2.3% (NFL clean 2.2%) and FORCED throws -- out of time or out of reads, to the best look -- 6.7% on 24% of
+throws (read p50 21, 6 on the picked ones). Forced throws at the NFL's pressured rate would put the total at ~2.4%.
+
 ## Order of work
 
 1. **The passer** on the new clock, with the timed drop, the one pressure sense and the escape into space. This goes
