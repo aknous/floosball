@@ -428,6 +428,25 @@ defender: 91% of the men who made a pick were in his clear view at the release (
 a completed ball. ⚠️ The open item is the read error itself -- a man in plain sight in the lane is read as loosely as one
 outside his eyes.
 
+**Where the play-maker stood in the passer's sight** (`tools/nfl_reference/bdb_qb_sight.py`, BDB 2021, 13,854 throws, 329
+interceptions). At the release, and 0.5 and 1.0 s before it, the interceptor stands where every other defender who plays
+the ball stands -- the same split by angle off the passer's facing (at the release 36% within 15 degrees, 49% at 15-45,
+13% at 45-90, 1.5% behind him, against 33/49/16/1.6 for the man nearest a caught ball) and by depth along the throw line.
+⚠️ The tracking carries body orientation, not gaze -- half a second out the passer's body is turned a median 55 degrees
+off his target -- so it cannot say what he SAW, and it cannot size a vision error. The sim, at the release: a quarter of
+throws go more than 67 degrees off his facing (NFL 35), and 13% of the men who play the ball are behind his eyes (NFL 1.6).
+
+**The passer's vision decides what he sees** (`PASSER_VISION`, `FLOOS_PASSER_VISION`, ON; owner: *"QBs have a vision
+attribute for this very thing ... theres also vision depth"*). The window is computed from where he BELIEVES each defender
+is (`_seeDefender`): in view, an error growing off his line of sight (1 degree of arc where he looks, 8 at the edge of his
+view) and in depth (6% of the range, more for a man well short of or past the spot he is focused on); only a man within
+30 degrees of his line of sight is read for where he is going; out of view, where he last saw him, carried on; never
+seen, not in it. `vision` scales every error 1.5x (60) to 0.5x (100). Held per look, not re-rolled. ⚠️ The sizes are
+argued, not measured. Paired, 3,000 dropbacks: interceptions **3.28 -> 2.65%** of throws, completion 65.0 -> 65.9%, sacks
+6.5 -> 6.1% of dropbacks, throwaways 3.9 -> 3.8%. By the NFL's pressure split: clean 2.5% (NFL 2.2), pressured 2.9%
+(3.1), on a scramble 3.4% (3.0). Forced throws are still picked 6.5% (21% of throws). ⚠️ NOT YET RUN: the forced-throw
+gate on top of vision, and the sack split by passer presence under vision.
+
 ## Order of work
 
 1. **The passer** on the new clock, with the timed drop, the one pressure sense and the escape into space. This goes

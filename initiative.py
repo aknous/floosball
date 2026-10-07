@@ -1413,7 +1413,7 @@ def _scrambleDecision(st, qb, passer, concept, rng):
         o = _fieldOpenness(st, r['slot'])
         if o is None:
             continue
-        seen = _seenOpenness(st, o)
+        seen = _seenOpenness(st, o, r['slot'])
         score = seen if _byWindow(concept) else _throwValue(st, r, seen)
         if best is None or score > bestScore:
             best, bestOpen, bestSeen, bestScore = r, o, seen, score
@@ -1454,7 +1454,7 @@ def _runDownDecision(st, qb, passer, concept, rng, mayGiveUp=True):
         o = _fieldOpenness(st, r['slot'])
         if o is None:
             continue
-        seen = _seenOpenness(st, o)
+        seen = _seenOpenness(st, o, r['slot'])
         score = seen if _byWindow(concept) else _throwValue(st, r, seen)
         if best is None or score > bestScore:
             best, bestOpen, bestSeen, bestScore = r, o, seen, score
@@ -1839,7 +1839,7 @@ def _answerTheRush(st, qb, passer, concept, rng, decided, want):
             o = _fieldOpenness(st, r['slot'])
             if o is None:
                 continue
-            seen = _seenOpenness(st, o)
+            seen = _seenOpenness(st, o, r['slot'])
             if glance is None or seen > glance[2]:
                 glance = (r, o, seen)
         if glance is not None:
@@ -2007,8 +2007,84 @@ def _survivesPressure(state, rusherRating: float, rng) -> bool:
 READ_BLINDNESS = 45.0             # points of openness he can misjudge a receiver by, at vision 60
 
 
-def _seenOpenness(state, actual):
+# ⚠️ HIS VISION DECIDES WHAT HE SEES, NOT HOW BLURRED THE TRUTH IS (owner, 2026-10-06: *"QBs have a vision attribute
+# for this very thing ... it shouldnt just be peripheral vision. theres also vision depth. seeing the receiver but not
+# seeing the linebacker underneath, or the safety behind"*). The window read every defender's TRUE position and then
+# added one gaussian to the answer (`READ_BLINDNESS`), the same for a linebacker squared up in the throwing lane as for a
+# safety behind his eyes, and re-rolled it every look -- so forcing it to "the best look he has had" took the maximum
+# of several independent draws, the one he happened to overrate. On the forced throws that were picked his projection
+# read a defender on the catch (window 6) and he saw 18, the same as the throws that were caught.
+#
+# Now the window is computed from where he BELIEVES each defender is:
+#   * a man in his view is placed with an error that grows with how far he is off the line of sight -- `VISION_CENTRAL_
+#     DEG` of arc where he is looking, `VISION_EDGE_DEG` at the edge of his field of view (`canSee`) -- and in DEPTH, along
+#     the line of sight, at `VISION_DEPTH_FRAC` of the range, more for a man well short of or past the spot he is focused
+#     on (the linebacker underneath the receiver, the safety over the top);
+#   * only a man near his line of sight (`VISION_HEADING_DEG`) is read for where he is going (`_manGoal`, `heldTarget`);
+#     one in his periphery is carried on as he is moving;
+#   * a man out of his view is where he last saw him, carried on at the speed he saw; one he never saw is not in it.
+# `vision` scales every error from `VISION_SKILL_HI` (vision 60) to `VISION_SKILL_LO` (vision 100), and widens the
+# view through `canSee`. An error is drawn once per look (`reaction`) and held until he looks again. ⚠️ THE SIZES ARE
+# ARGUED, NOT MEASURED: NFL tracking carries body orientation, not gaze, so it cannot say what a passer saw
+# (`tools/nfl_reference/bdb_qb_sight.py` -- interceptors stand where every other defender who plays the ball stands).
+PASSER_VISION = _os.environ.get('FLOOS_PASSER_VISION', '1') not in ('0', 'False')
+VISION_CENTRAL_DEG = 1.0         # lateral error, degrees of arc, for a man on his line of sight
+VISION_EDGE_DEG = 8.0            # ...and at the edge of his field of view
+VISION_DEPTH_FRAC = 0.06         # depth error, a share of the range, judged worse than direction
+VISION_HEADING_DEG = 30.0        # within this of his line of sight he reads where a man is going
+VISION_SKILL_HI = 1.5            # error scale at vision 60
+VISION_SKILL_LO = 0.5            # ...and at vision 100
+
+
+def _seeDefender(state, d, qb, look, focus, now):
+    """Where this passer believes defender `d` is, as a stand-in to project (or None: he does not know he is there),
+    and whether he reads where the man is going."""
+    import copy as _copy
+    fld = state.field
+    mem = state.__dict__.setdefault('_qbSaw', {})
+    if not _fs.canSee(qb, d):
+        seen = mem.get(d.slot)
+        if seen is None:
+            return None, False
+        x, y, vx, vy, t = seen
+        g = _copy.copy(d)
+        dt = max(0.0, now - t)
+        g.x, g.y, g.vxs, g.vys = x + vx * dt, y + vy * dt, vx, vy
+        g.currentSpeed = _math.hypot(vx, vy)
+        g.heldTarget = None
+        return g, False
+    mem[d.slot] = (d.x, d.y, d.vxs, d.vys, now)
+    rx, ry = d.x - qb.x, d.y - qb.y
+    rng_ = _math.hypot(rx, ry)
+    if rng_ < 1e-6:
+        return d, True
+    ux, uy = rx / rng_, ry / rng_
+    ln = _math.hypot(look[0], look[1]) or 1.0
+    off = _math.degrees(_math.acos(max(-1.0, min(1.0, (ux * look[0] + uy * look[1]) / ln))))
+    skill = max(0.0, min(1.0, (float(getattr(qb, 'vision', 80.0)) - 60.0) / 40.0))
+    scale = VISION_SKILL_HI + (VISION_SKILL_LO - VISION_SKILL_HI) * skill
+    half = _fs.SIGHT_HALF_NARROW + (_fs.SIGHT_HALF_WIDE - _fs.SIGHT_HALF_NARROW) * skill
+    share = max(0.0, min(1.0, off / max(1.0, half)))
+    latDeg = (VISION_CENTRAL_DEG + (VISION_EDGE_DEG - VISION_CENTRAL_DEG) * share) * scale
+    depthOff = abs(rng_ - focus) / max(1.0, focus)
+    depthSd = VISION_DEPTH_FRAC * rng_ * (1.0 + depthOff) * (1.0 + share) * scale
+    look_id = int(now / max(0.05, float(getattr(qb, 'reaction', 0.22))))
+    rr = _fs.sideRandom(fld, 'qb', 'see', d.slot, look_id)
+    if rr is None:
+        return d, off <= VISION_HEADING_DEG
+    lat = rr.gauss(0.0, rng_ * _math.tan(_math.radians(latDeg)))
+    dep = rr.gauss(0.0, depthSd)
+    g = _copy.copy(d)
+    g.x = d.x + ux * dep - uy * lat
+    g.y = d.y + uy * dep + ux * lat
+    return g, off <= VISION_HEADING_DEG
+
+
+def _seenOpenness(state, actual, slot=None):
     """What this passer THINKS a receiver's openness is."""
+    if PASSER_VISION and slot is not None and getattr(state, 'field', None) is not None:
+        believed = _fieldOpenness(state, slot, believed=True)
+        return actual if believed is None else believed
     v = float(state.qb.get('vision', state.qb.get('instinct', 78)))
     sight = max(0.0, min(1.0, (v - 60.0) / 40.0))
     spread = READ_BLINDNESS * (1.0 - sight)
@@ -2081,7 +2157,7 @@ WINDOW_AT_NEUTRAL = 34.0          # openness a league-average passer calls throw
 WINDOW_DISCIPLINE_SWING = 8.0     # ...and how much his discipline moves it
 
 
-def _fieldOpenness(state, slot):
+def _fieldOpenness(state, slot, believed=False):
     """How open the WINDOW is where the ball would meet him, in the model's shared units.
 
     ⚠️ THE WINDOW, NOT THE MAN. This read the gap to the nearest defender at the moment of the
@@ -2115,6 +2191,17 @@ def _fieldOpenness(state, slot):
     # through the throw (`FieldState.throw`), so ghosting the corner to the catch as if he were free
     # read a walled-off screen as covered, and the passer dumped it to the back instead on 27% of calls.
     walled = {d.engagedWith for d in fld.side(_fs.OFFENSE) if isinstance(d.objective, _fs.ScreenBlock)}
+    if believed and qb is not None:
+        look = _fs.lookOf(qb)
+        focus = _math.hypot(catch[0] - qb.x, catch[1] - qb.y)
+        gaps = []
+        for d in fld.side(_fs.DEFENSE):
+            if d.slot in walled:
+                continue
+            g, reads = _seeDefender(state, d, qb, look, focus, fld.clock)
+            if g is not None:
+                gaps.append(_closestBy(g, catch, secs, field=fld, readsHeading=reads))
+        return _cov.opennessFrom(min(gaps)) if gaps else _cov.OPENNESS_MAX
     gaps = [_closestBy(d, catch, secs, field=fld) for d in fld.side(_fs.DEFENSE) if d.slot not in walled]
     return _cov.opennessFrom(min(gaps)) if gaps else _cov.OPENNESS_MAX   # nobody at all: wide open
 
@@ -2153,7 +2240,7 @@ def _manGoal(d, field, react: float):
 READ_DEFENDER_HEADING = _os.environ.get('FLOOS_READ_HEADING', '1') not in ('0', 'False')
 
 
-def _closestBy(d, spot, secs: float, dt: float = 0.05, field=None) -> float:
+def _closestBy(d, spot, secs: float, dt: float = 0.05, field=None, readsHeading=True) -> float:
     """How near this defender can be to `spot` after `secs`, as the passer judges it.
 
     ⚠️ HE HAS A BODY. The first version let every defender sprint straight at the catch point at
@@ -2169,10 +2256,11 @@ def _closestBy(d, spot, secs: float, dt: float = 0.05, field=None) -> float:
     heading = (ghost.x + ghost.vxs * 10.0, ghost.y + ghost.vys * 10.0)
     t = 0.0
     react = float(getattr(d, 'reaction', 0.0))
-    man = _manGoal(d, field, min(react, secs))
+    reads = readsHeading
+    man = _manGoal(d, field, min(react, secs)) if reads else None
     if man is not None:
         heading = man
-    elif READ_DEFENDER_HEADING and getattr(d, 'heldTarget', None) is not None:
+    elif reads and READ_DEFENDER_HEADING and getattr(d, 'heldTarget', None) is not None:
         heading = d.heldTarget
     while t < secs - 1e-9:
         h = min(dt, secs - t)
@@ -2380,7 +2468,7 @@ def _bestLookSoFar(state, concept, readCheckpoint):
         if seen is None and r['slot'] in outlets and i > upTo:
             o = _fieldOpenness(state, r['slot'])
             if o is not None:
-                seen = _seenOpenness(state, o)
+                seen = _seenOpenness(state, o, r['slot'])
                 looks[r['slot']] = seen
         if seen is None or (i > upTo and r['slot'] not in outlets):
             continue
@@ -2496,7 +2584,7 @@ def _read(state, concept, readCheckpoint):
     # production never reaches, so no quarterback in the league had vision at all.
     if o is None:
         return None, -1.0, -1e9               # he is on a man who is not out yet
-    seen = _seenOpenness(state, o)
+    seen = _seenOpenness(state, o, r['slot'])
     if hasattr(state, 'looks'):
         state.looks[r['slot']] = seen
     return r, o, seen
