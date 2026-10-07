@@ -11,7 +11,7 @@ Usage: python tools/nfl_reference/bdb_ball_flight.py nfl [weeks] | sim [dropback
 import collections, csv, glob, math, os, random, re, statistics as st, sys
 
 D = '/Users/andrew/Projects/floosball/data/datasets/nfl-big-data-bowl-2021'
-BANDS = ((0, 5), (5, 10), (10, 15), (15, 20), (20, 30), (30, 99))
+BANDS = ((0, 5), (5, 10), (10, 15), (15, 20), (20, 25), (25, 30), (30, 35), (35, 40), (40, 99))
 
 
 def report(name, rows):

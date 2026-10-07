@@ -154,6 +154,39 @@ DISRUPT_YARDS = 2.899
 # throwing at a sprinting receiver's back is not a throw anybody makes -- but low enough that
 # a poor passer's ball is habitually behind the man.
 ANTICIPATION_FLOOR = 0.82
+# ⚠️ THE PASSER'S SKILLS, SPLIT (owner, 2026-10-07; `docs/ATTRIBUTE_MODEL_NOTES.md`). `accuracy` did two jobs and a third
+# skill did not exist. Now: ACCURACY is mechanics -- hitting the spot he aimed at, and a miss left or right. The LEAD --
+# where the receiver will be, his speed and depth judged -- is `instinct` (`LEAD_BY_INSTINCT`). TOUCH is derived, so a
+# dedicated attribute can replace it without changing what reads it: `creativity` decides whether he tries a finer
+# throw, `accuracy` whether it comes off (`touchOf`). ⚠️ NFL tracking says passers throw near flat-out from ten yards
+# out at every depth (ground speed 19-22 yd/s, the sim's too) and put only slightly more air under a deep ball at the
+# same distance (35-40 yards: 1.90 s against the sim's 1.75) -- so touch does NOT choose a different flight here. It
+# decides how fine he places the ball (`placeShareOf`) and how well he judges its carry (`CARRY_*`).
+import os as _os
+LEAD_BY_INSTINCT = _os.environ.get('FLOOS_LEAD_INSTINCT', '1') not in ('0', 'False')
+PLACE_BY_TOUCH = _os.environ.get('FLOOS_PLACE_TOUCH', '1') not in ('0', 'False')
+CARRY_JUDGMENT = _os.environ.get('FLOOS_CARRY', '1') not in ('0', 'False')
+MISS_BY_CAUSE = _os.environ.get('FLOOS_MISS_CAUSE', '1') not in ('0', 'False')
+CARRY_ERR_POOR = 0.030           # sd of his carry error, a share of the distance, at accuracy 60
+CARRY_ERR_FINE = 0.005           # ...and at accuracy 100
+
+
+def _norm(v) -> float:
+    return max(0.0, min(1.0, (float(v) - 60.0) / 40.0))
+
+
+def touchOf(qb):
+    """(will, skill): how far he will go from the plain throw (`creativity`) and how well it comes off (`accuracy`)."""
+    return _norm(qb.get('creativity', 80.0)), _norm(qb.get('accuracy', 80.0))
+
+
+def placeShareOf(qb) -> float:
+    """How far toward the receiver's far hand he cuts a placed ball: willing AND able, so the geometric mean of the
+    two halves of touch -- a passer with neither throws at the man's body."""
+    will, skill = touchOf(qb)
+    return _math.sqrt(will * skill)
+
+
 
 # ⚠️ A QUARTERBACK COULD NOT OVERTHROW, AND THAT DELETED HALF OF WHY INTERCEPTIONS HAPPEN
 # (owner, 2026-09-09, listing the causes: *"a bad throw by the QB, either under thrown and
@@ -2760,7 +2793,7 @@ def _resolveThrow(state, receiver, openness, rng):
         # cannot run down, and the one the trailing defender is standing in. A poor passer now
         # throws the interception the coverage model was already built to take, instead of
         # scattering harmlessly in a circle.
-        anticip = max(0.0, min(1.0, (qb.get('accuracy', 80.0) - 60.0) / 40.0))
+        anticip = max(0.0, min(1.0, (qb.get('instinct' if LEAD_BY_INSTINCT else 'accuracy', 80.0) - 60.0) / 40.0))
         # ⚠️ DRAWN ONCE AND REUSED. The re-lead loop below recomputes the aim from `pull`, so a
         # second draw there would have him leading his man by one error and throwing by another
         # -- the same lead-and-flight inconsistency that block already exists to close.
@@ -2812,7 +2845,15 @@ def _resolveThrow(state, receiver, openness, rng):
         # defender broke on the ball. The passer reads leverage: a defender who can reach the spot before the ball does
         # (he reacts to the throw, then runs) is in the window, and the ball goes to the far side from where he comes.
         best, bestT = None, None
-        for d in fld.side(_fs.DEFENSE):
+        _qbA = fld.get('qb')
+        _look = _fs.lookOf(_qbA) if _qbA is not None else None
+        _focus = _math.hypot(aimX - _qbA.x, aimY - _qbA.y) if _qbA is not None else 10.0
+        for d0 in fld.side(_fs.DEFENSE):
+            d = d0
+            if PLACE_BY_TOUCH and PASSER_VISION and _qbA is not None:
+                d, _reads = _seeDefender(state, d0, _qbA, _look, _focus, fld.clock)
+                if d is None:
+                    continue                                   # he does not know the man is there
             dx, dy = aimX - d.x, aimY - d.y
             gap = _math.hypot(dx, dy)
             run = gap - _fs.standingCatchReach(d)
@@ -2831,12 +2872,66 @@ def _resolveThrow(state, receiver, openness, rng):
             else:                                                   # standing on it: away across the throw
                 ux, uy = 0.0, (1.0 if aimY >= 0.0 else -1.0)
             hand = _fs.BODY_RADIUS + _fs.armsOf(getattr(rcv, 'reach', 80.0))
+            if PLACE_BY_TOUCH:
+                hand *= placeShareOf(qb)
             aimX, aimY = aimX + ux * hand, aimY + uy * hand
             state.placedAway = True
         if PLACE_LOG is not None:
             PLACE_LOG.append((best is not None, bestT, secs))
     state.intendedAir = aimX - fld.los           # where he MEANT it, before any miss (for measurement)
-    if miss > 0.0 and THROW_MISS_UNDERTHROWN:
+    _pq = fld.get('qb')
+    _frm = (_pq.x, _pq.y) if _pq is not None else (fld.los, 0.0)
+    _tx, _ty = aimX - _frm[0], aimY - _frm[1]
+    _td = max(1e-6, _math.hypot(_tx, _ty))
+    _ux, _uy = _tx / _td, _ty / _td                    # along the throw
+    if CARRY_JUDGMENT:
+        # ⚠️ HE CAN MISJUDGE THE BALL AS WELL AS THE MAN (owner, 2026-10-07: *"part of it is just misjudgement, same as
+        # overthrows"*). How far a throw of this speed and arc carries is judged, short or long, and a lofted ball is the
+        # harder one to judge -- its share of the flattest flight. Touch's skill half (`accuracy`) sets how finely.
+        _skill = touchOf(qb)[1]
+        _flat = _fs.flightSeconds(_td, arm)
+        _loft = max(1.0, secs / max(1e-6, _flat))
+        _sd = _td * (CARRY_ERR_POOR + (CARRY_ERR_FINE - CARRY_ERR_POOR) * _skill) * _loft
+        _cr = _fs.sideRandom(fld, 'qb', 'carry', round(fld.clock, 3))
+        if _cr is not None and _sd > 0.0:
+            _e = _cr.gauss(0.0, _sd)
+            aimX, aimY = aimX + _ux * _e, aimY + _uy * _e
+    if miss > 0.0 and MISS_BY_CAUSE:
+        # ⚠️ A MISS HAS A CAUSE, AND THE CAUSE IS AN ATTRIBUTE (owner, 2026-10-07: *"armstrength [shouldn't] be the only
+        # attribute for underthrows"*). Which way an off-target throw went was a uniform angle, with a high-or-low lean
+        # that read only the depth. Now, in order: SHORT because the throw used his arm's range (`armStrength`, the share
+        # of it, as before); under PRESSURE, with no room to step into it or off balance -- a pressure miss with the odds
+        # of his lacking poise, short or high evenly; LONG and high from too much on it, a big arm without control
+        # (`armStrength` x the lack of `accuracy`); otherwise WIDE, mechanics. The size of the miss is unchanged.
+        _mr = _fs.sideRandom(fld, 'qb', 'misscause', round(fld.clock, 3))
+        _roll = _mr.random if _mr is not None else rng.random
+        _v = _fs.releaseSpeed(arm)
+        _range = _v * _v / _fs.GRAVITY_YPSS
+        _poise = _norm(qb.get('poise', 80.0))
+        _armN = _norm(arm)
+        _acc = _norm(qb.get('accuracy', 80.0))
+        if _roll() < max(0.0, min(1.0, _td / _range)):
+            cause = 'short'
+        elif state.pressuredNow and _roll() < 1.0 - _poise:
+            cause = 'short' if _roll() < 0.5 else 'high'
+        elif _roll() < _armN * (1.0 - _acc):
+            cause = 'high'
+        else:
+            cause = 'wide'
+        if cause == 'short':
+            ang = _math.atan2(-_uy, -_ux)                    # back along the throw
+            ballZ = _fs.THROW_Z_CHEST
+            state.underthrown = True
+        elif cause == 'high':
+            ang = _math.atan2(_uy, _ux)                      # on past him
+            ballZ = _fs.THROW_Z_CHEST + _fs.THROW_Z_MISS * (0.5 + _roll()) * missScale
+            state.overthrown = True
+        else:
+            ang = _math.atan2(_ux, -_uy) if _roll() < 0.5 else _math.atan2(-_ux, _uy)   # either side of the line
+            ballZ = _fs.THROW_Z_CHEST + _fs.THROW_Z_MISS * (_roll() - 0.5) * missScale
+            ballZ = max(0.0, ballZ)
+        state.missCause = cause
+    if miss > 0.0 and THROW_MISS_UNDERTHROWN and not MISS_BY_CAUSE:
         # ⚠️ A DEEP MISS COMES UP SHORT, AND HOW OFTEN IS THE ARM'S (owner, 2026-09-27: *"these are the
         # most difficult throws to be on target, and I'd expect most to be underthrown and at risk of
         # interception"*). The miss went in a random direction, so of the off-target throws beyond 20
