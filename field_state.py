@@ -501,7 +501,23 @@ class Passer(Objective):
             self.feltWindow = w
             # what HE sees, whoever is asking: a blind-side man is not in it (`Picture`)
             seen = real.pictureFor(a) if hasattr(real, 'pictureFor') else pic
-            self.feltValue = pocketRead(seen, a, sideRandom(real, 'qb', 'felt', w))
+            if FEEL_HELD_PER_RUSHER:
+                # ⚠️ HIS MISJUDGMENT OF A MAN IS HIS, NOT A FRESH DRAW EVERY LOOK (2026-10-07). The error on how soon
+                # the rush gets home was redrawn every reaction window, so the pocket ran out the first time a draw
+                # dipped low -- and a QUICK reactor, drawing twice as often, felt a phantom rush sooner. Forced on the
+                # same plays, instinct 60 -> 100 with the lead held: sacks 8.1 -> 2.8%, interceptions 2.83 -> 4.11%, the
+                # extra picks thrown 0.75 s earlier out of the rush answers. He re-reads WHERE the man is every reaction;
+                # how far off he judges that man is drawn once per man per play.
+                best, who = _pocketClosest(seen, a)
+                if best is None:
+                    self.feltValue = None
+                else:
+                    v = float(getattr(a, 'vision', 80.0))
+                    spread = POCKET_BLIND_SECONDS * (1.0 - max(0.0, min(1.0, (v - 60.0) / 40.0)))
+                    rr = sideRandom(real, 'qb', 'felt', getattr(who, 'slot', who))
+                    self.feltValue = max(0.0, best + rr.gauss(0.0, spread)) if (rr is not None and spread > 1e-6) else best
+            else:
+                self.feltValue = pocketRead(seen, a, sideRandom(real, 'qb', 'felt', w))
         return self.feltValue
 
     def bar(self, a) -> float:
@@ -6842,6 +6858,12 @@ class BallInAir:
 # is merely occupied.
 POCKET_PANIC_SECONDS = 0.9       # inside this, he feels he has to do something
 POCKET_BLIND_SECONDS = 0.8       # seconds he can misjudge that by, at vision 60
+# ⚠️ OFF (2026-10-07): instinct now points the right way (60 -> 100: INT 3.61 -> 3.14%, sacks 8.9 -> 5.5%) but the league
+# gets worse -- paired over 3,000 dropbacks INT 2.65 -> 3.47% of throws, sacks 6.1 -> 7.1%. The redrawn error was an
+# accidental early warning: the lowest of many draws made every passer answer the rush early. Honest, he waits until it
+# has run out (`outOfTime`, his reaction + the throw, ~0.5-0.75 s), where the NFL leaves the pocket with the rush a
+# median 2.5 s away (`bdb_escape.py`). Turn on with the pocket clock fixed.
+FEEL_HELD_PER_RUSHER = _os.environ.get('FLOOS_FEEL_HELD', '0') not in ('0', 'False')   # see `Passer.felt`
 
 
 def pocketThreat(field, qb):

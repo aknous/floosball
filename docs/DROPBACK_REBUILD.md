@@ -461,6 +461,18 @@ accuracy completion 60.8 -> 73.7%, INT 3.32 -> 1.81%; poise INT 3.58 -> 2.36% bu
 2.34 -> 2.04%; instinct completion 65.5 -> 66.1%, INT **2.68 -> 3.53%** (backwards), sacks 8.1 -> 2.8%. ⚠️ Open: why
 the better lead and the quicker reaction raise interceptions.
 
+**Why instinct raised interceptions** (instinct 60 -> 100 split on the same plays). The LEAD is not it: with reaction held,
+a better lead adds completions and no picks (INT 2.80 -> 2.77%). REACTION is: INT 2.83 -> 4.11%, sacks 8.1 -> 2.8%. Ruled
+out: more pressure at the release (the quick passer is LESS pressured, 32% against 45%), more looks (median 2 either
+way), a stale read while holding a timing throw (held throws are 11-19% and less overrated). Played pair by pair, the
+picks only the quick passer throws go to a different man (42 of 54), 0.75 s earlier, 24 of 54 out of the rush answers,
+read at 39 against a truth of 7. Cause: the feel's error (`POCKET_BLIND_SECONDS`, ~0.4 s at vision 80) is redrawn every
+reaction window and the pocket runs out on the first low draw, so a quick reactor feels a phantom rush sooner. Held per
+rusher per play (`FEEL_HELD_PER_RUSHER`, built, **OFF**): instinct points the right way (INT 3.61 -> 3.14%, sacks 8.9 ->
+5.5%) but the league gets worse, paired INT 2.65 -> 3.47% of throws, sacks 6.1 -> 7.1%, throwaways 3.8 -> 2.7% -- the
+redrawn error was an accidental early warning, and honest, he waits until `outOfTime` (~0.5-0.75 s) where the NFL leaves
+the pocket with the rush a median 2.5 s away. ⚠️ Open: when the pocket runs out.
+
 ## Order of work
 
 1. **The passer** on the new clock, with the timed drop, the one pressure sense and the escape into space. This goes
