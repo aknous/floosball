@@ -1047,7 +1047,14 @@ FAKE_RUN_SELL_SECONDS = 0.3
 # ⚠️ THE RETURN TEAM IS NOT LOOKING AT THE BALL. At 1.5 reaction times every man was in pursuit by 0.4 s -- before the
 # up-back had taken a step -- and not one direct snap of 30 got back to the line. A hold-up man is jamming the man in
 # front of him and watching HIM; the rest are turning to set up the return. Designed, not measured.
-FAKE_READ = 3.0                  # a defender sees the fake this many of his reaction times after it shows
+# ⚠️ 1.5, FROM THE TRACKING (2026-10-07; `tools/nfl_reference/bdb_fake.py`, BDB 2022, 56 fakes): return men near the play
+# commit to the carrier a median 0.9 s after the snap, and on a direct snap the up-back has it at ~0.35-0.4 s -- so the
+# return team reacts about 0.5 s after the fake shows, ~1.5 reaction times, not 3. At 3.0 the direct snap converted 96%
+# (NFL 78%) and the pass 84% (67%); at 1.5, 76% and 62%. ⚠️ The punter run falls to 30% (NFL 52%) with it: he starts
+# fourteen yards deep and is run down behind the line, and NFL punter runs are often taken because he sees open grass,
+# which nothing here models -- its own item. ⚠️ The sim's kinematic commit time does not track this delay (1.7-2.6 s
+# across 0.5-3.0, against the NFL's 0.8): its return men are held in their punt jobs and blocks.
+FAKE_READ = 1.5                  # a defender sees the fake this many of his reaction times after it shows
 FAKE_FLAT_DEPTH = 4.0            # a wing leaking out: to the flat this far past the line...
 FAKE_FLAT_WIDTH = 9.0            # ...this far outside where he lined up
 
