@@ -473,6 +473,16 @@ rusher per play (`FEEL_HELD_PER_RUSHER`, built, **OFF**): instinct points the ri
 redrawn error was an accidental early warning, and honest, he waits until `outOfTime` (~0.5-0.75 s) where the NFL leaves
 the pocket with the rush a median 2.5 s away. ⚠️ Open: when the pocket runs out.
 
+**When the passer answers the rush** (`tools/nfl_reference/bdb_answer.py`, BDB 2023). At a PRESSURED throw the nearest
+rusher is 1.79 yd and 0.59 s away in the NFL, 1.41 yd and 0.69 s in the sim -- the pocket does not run out too late for
+throws. The "2.5 s away" was ESCAPES, where NFL rushers are close (2.92 yd) but slow to close (2.48 s; sim 0.76 s).
+Clean throws come out at 2.50 s in the NFL, 1.80 s in the sim. **The feel's error is now a share of how long he has**
+(`FEEL_ERR_PROPORTIONAL`, ON): the same 0.8 s at vision 60 at the moment he first feels it (1.6 s), smaller as the man
+closes -- time-to-contact is judged in proportion to the time itself. Paired, 3,000 dropbacks: sacks **6.1 -> 4.2%** of
+dropbacks, interceptions 2.65 -> 2.84% of throws, throwaways 3.8 -> 2.8%. Held per rusher on top of it: INT 3.41%, so
+held stays off. Forced 60 -> 100: instinct INT 2.76 -> 3.26% (was 2.68 -> 3.53, ~1 se now), sacks 6.2 -> 2.2%; poise
+INT 3.45 -> 2.79%, sacks 4.3 -> 5.3% (was 5.8 -> 7.7). ⚠️ Sacks now sit below the NFL's ~7%.
+
 ## Order of work
 
 1. **The passer** on the new clock, with the timed drop, the one pressure sense and the escape into space. This goes

@@ -512,8 +512,7 @@ class Passer(Objective):
                 if best is None:
                     self.feltValue = None
                 else:
-                    v = float(getattr(a, 'vision', 80.0))
-                    spread = POCKET_BLIND_SECONDS * (1.0 - max(0.0, min(1.0, (v - 60.0) / 40.0)))
+                    spread = _feelSpread(a, best)
                     rr = sideRandom(real, 'qb', 'felt', getattr(who, 'slot', who))
                     self.feltValue = max(0.0, best + rr.gauss(0.0, spread)) if (rr is not None and spread > 1e-6) else best
             else:
@@ -6858,6 +6857,22 @@ class BallInAir:
 # is merely occupied.
 POCKET_PANIC_SECONDS = 0.9       # inside this, he feels he has to do something
 POCKET_BLIND_SECONDS = 0.8       # seconds he can misjudge that by, at vision 60
+# ⚠️ HE MISJUDGES A MAN FAR OFF BY MORE THAN A MAN ON TOP OF HIM (2026-10-07). The error was a flat 0.8 s at vision 60
+# whether the rush was three seconds out or half a second out, and a man 0.6 s away misjudged by 0.4 s is not a passer
+# misreading the rush, it is a passer who cannot tell he is about to be hit. Time-to-contact is judged with an error in
+# proportion to the time itself, so it is a SHARE of how long he has -- the same 0.8 s at the moment he first feels the
+# rush (`POCKET_FEEL_SECONDS`), smaller as the man closes. NFL pressured throws leave with the rusher a median 0.59 s
+# away (`bdb_answer.py`); the sim's 0.69.
+FEEL_ERR_PROPORTIONAL = _os.environ.get('FLOOS_FEEL_PROP', '1') not in ('0', 'False')
+
+
+def _feelSpread(qb, best):
+    """The sd of his misjudgment of a rush `best` seconds away."""
+    v = float(getattr(qb, 'vision', 80.0))
+    blind = POCKET_BLIND_SECONDS * (1.0 - max(0.0, min(1.0, (v - 60.0) / 40.0)))
+    if FEEL_ERR_PROPORTIONAL:
+        return blind * max(0.0, float(best)) / POCKET_FEEL_SECONDS
+    return blind
 # ⚠️ OFF (2026-10-07): instinct now points the right way (60 -> 100: INT 3.61 -> 3.14%, sacks 8.9 -> 5.5%) but the league
 # gets worse -- paired over 3,000 dropbacks INT 2.65 -> 3.47% of throws, sacks 6.1 -> 7.1%. The redrawn error was an
 # accidental early warning: the lowest of many draws made every passer answer the rush early. Honest, he waits until it
@@ -6877,9 +6892,7 @@ def pocketRead(field, qb, rng=None):
     best, _who = _pocketClosest(field, qb)
     if best is None:
         return None
-    v = float(getattr(qb, 'vision', 80.0))
-    sight = max(0.0, min(1.0, (v - 60.0) / 40.0))
-    spread = POCKET_BLIND_SECONDS * (1.0 - sight)
+    spread = _feelSpread(qb, best)
     if rng is not None and spread > 1e-6:
         best = max(0.0, best + rng.gauss(0.0, spread))
     return best
