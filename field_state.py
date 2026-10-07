@@ -7540,6 +7540,18 @@ def unopposedStep(m):
 # beaten his block passed through the next blocker he met. `True` gives every unengaged pair a
 # body; `False` is the old field exactly.
 BODY_COLLISIONS = True
+# ⚠️ A TEAMMATE MAKES ROOM FOR THE MAN WITH THE BALL (owner, 2026-10-07, Film Room scramble 1005: *"the ball carriers own
+# team gets in their way. unless they're being pushed there by a defender or they just genuinely dont know theyre there,
+# I'd assume theyd try to make room for them"*). When the passer tucked it, every free protector became a lead blocker
+# whose spot is between his man and the ball -- in the carrier's lane by construction -- and a guard accelerating from
+# a standstill sat 0.8 yards in front of the quarterback until the quarterback ran up his back (6.8 -> 1.1 yd/s). An
+# unengaged teammate in the carrier's lane (inside two bodies' width of it), ahead of him and being closed on, who will
+# be run into within his own reaction and a step (`LANE_STEP_SECONDS`), moves his aim out of the lane on his side and
+# carries on with his job; once the carrier is past, the rule lets go. Not a man engaged with a defender (he is held
+# there), and not one who cannot know the carrier is there (`canSee`, which feels anybody inside `SIGHT_NEAR`).
+CLEAR_THE_LANE = _os.environ.get('FLOOS_CLEAR_LANE', '1') not in ('0', 'False')
+LANE_MARGIN = 0.15               # yards of daylight past two bodies' width that counts as out of his way
+LANE_STEP_SECONDS = 0.40         # ...and the time a step aside takes, on top of his reaction
 AVOID_LOOKAHEAD = 3.0     # yards ahead a man looks for a body in his way, at least...
 AVOID_LOOKAHEAD_SECONDS = 1.5   # ...or this long at the speed he is going, whichever is further
 AVOID_GOAL_YARDS = 1.5    # a body this near his goal IS his goal, and is not gone round
@@ -15581,6 +15593,8 @@ class FieldState:
                 a.heldTarget = self._defaultTarget(a, before)
             t = targets.get(slot) or a.heldTarget
             if t is not None:
+                if CLEAR_THE_LANE:
+                    t = self._clearTheLane(a, t)
                 plan[slot] = self._steerAround(a, t) if BODY_COLLISIONS else t
         # ⚠️ EVERY PLAYER RE-DECIDES ON HIS OWN CLOCK, AND BETWEEN DECISIONS HE RUNS AT A
         # STALE POINT. That is what reaction time IS -- not a discount on his speed, but how
@@ -15794,6 +15808,62 @@ class FieldState:
             self._resolveBodies(bodies, carrier)
             if BLOCKS_ARE_WALLS:
                 self._resolveBlockWalls(bodies)
+
+    def _clearTheLane(self, a, t):
+        """`CLEAR_THE_LANE`: his aim, moved out of the ball carrier's lane if the carrier is about to run into him."""
+        cs = self.ballCarrier
+        if not cs or cs == a.slot or self.ball is not None:
+            return t
+        c = self.get(cs)
+        if c is None or c.side != a.side or a.engagedWith or getattr(a, 'downFor', 0.0) > 0.0 or getattr(a, 'wrapping', None):
+            return t
+        # only a man RUNNING with it: a passer in his pocket is the man the blocking is for, not one to step aside from
+        cj = liveObjective(c)
+        if not (isinstance(cj, CarryTheBall) or (isinstance(cj, Passer) and cj.scrambling)):
+            return t
+        sp = _m.hypot(c.vxs, c.vys)
+        if sp < 1.0:
+            return t
+        hx, hy = c.vxs / sp, c.vys / sp
+        dx, dy = a.x - c.x, a.y - c.y
+        along = dx * hx + dy * hy
+        off = -dx * hy + dy * hx
+        clear = 2.0 * BODY_RADIUS + LANE_MARGIN
+        if along <= 0.0:
+            return t
+        # ⚠️ BY WHERE HE IS ABOUT TO GO, NOT ONLY HOW HE IS MOVING (1005): a guard running ahead at 5.6 yd/s found a man,
+        # braked and turned across the lane, and his velocity showed the collision only when there was no time left to
+        # step aside -- and the fullback came in from the side at 5.4 yd/s and was seen only once he was in the lane. So
+        # both his current velocity and the way his aim takes him are projected to the moment the carrier gets to him: in
+        # the lane, or across it, by then on either is a collision coming.
+        gx, gy = t[0] - a.x, t[1] - a.y
+        gn = _m.hypot(gx, gy)
+        msp = _m.hypot(a.vxs, a.vys)
+        ways = [(a.vxs, a.vys)] + ([(msp * gx / gn, msp * gy / gn)] if gn > 1e-6 else [])
+        horizon = float(getattr(a, 'reaction', REACTION_SECONDS)) + LANE_STEP_SECONDS
+        coming = False
+        for vx, vy in ways:
+            closing = sp - (vx * hx + vy * hy)
+            if closing <= 0.3:
+                continue
+            tc = max(0.0, along - 2.0 * BODY_RADIUS) / closing
+            if tc > horizon:
+                continue
+            offAt = off + (-vx * hy + vy * hx) * tc
+            if abs(offAt) < clear or offAt * off < 0.0 or abs(off) < clear:
+                coming = True
+                break
+        if not coming:
+            return t
+        if not canSee(a, c):
+            return t
+        # ⚠️ HE STEPS ASIDE FROM WHERE HE IS AND LETS HIM BY (1005). Pinning his aim a body's width off the carrier's
+        # line made him shadow the carrier, because the line moves every time the carrier cuts -- they finished 0.13 yards
+        # apart. He gets out of the lane on the side he is on (crossing it in front of the carrier to reach a man on the
+        # far side is the collision itself), from his own spot, and his job takes over again once the carrier is by.
+        side = 1.0 if off >= 0.0 else -1.0
+        need = max(0.0, clear - side * off) + LANE_MARGIN
+        return (a.x - hy * side * need, a.y + hx * side * need)
 
     def _steerAround(self, a, goal):
         """Aim him round the body in front of him instead of into it.

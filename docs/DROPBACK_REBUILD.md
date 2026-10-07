@@ -483,6 +483,20 @@ dropbacks, interceptions 2.65 -> 2.84% of throws, throwaways 3.8 -> 2.8%. Held p
 held stays off. Forced 60 -> 100: instinct INT 2.76 -> 3.26% (was 2.68 -> 3.53, ~1 se now), sacks 6.2 -> 2.2%; poise
 INT 3.45 -> 2.79%, sacks 4.3 -> 5.3% (was 5.8 -> 7.7). ⚠️ Sacks now sit below the NFL's ~7%.
 
+**A teammate makes room for the man with the ball** (`CLEAR_THE_LANE`, `FLOOS_CLEAR_LANE`, ON; owner, Film Room scramble
+1005). When the passer tucked it, every free protector became a lead blocker aiming between his man and the ball --
+in the carrier's lane by construction. On 1005 the right guard picked up a man, braked from 5.6 to 0.9 yd/s and turned
+across the lane in front of the quarterback while the fullback came in from the other side, and the quarterback, squeezed
+between them, went from 7.8 to ~1 yd/s. Now an unengaged teammate the carrier is about to run into -- in his lane or
+headed into it, by his current velocity OR the way his new aim takes him, within his reaction and a step -- steps aside
+on the side he is on, from his own spot, and his job resumes once the carrier is by. Not a man engaged with a defender,
+not one who cannot know the carrier is there (`canSee`), and only for a man RUNNING with the ball (a passer in his pocket
+is who the blocking is for). Three versions failed on the way: judged by velocity alone (the guard's turn came too late
+to see), the aim pinned a body's width off the carrier's line (he shadowed the carrier through every cut), and active in
+the pocket (it opened the protection). On 1005 the quarterback now runs clear at 7-8 yd/s. Run harness, seeds 7 and 8:
+ypc 3.87/3.89 -> 3.89/3.81, stuffs 23.7/25.0 -> 25.0/25.8% (inside one seed's noise, 0.21 ypc / 0.9 points); pass harness
+unchanged.
+
 ## Order of work
 
 1. **The passer** on the new clock, with the timed drop, the one pressure sense and the escape into space. This goes
