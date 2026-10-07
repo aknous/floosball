@@ -1318,6 +1318,9 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                 continue
             if bestSeen < _bar and forced:
                 best, bestOpen, bestSeen = _bestLookSoFar(st, concept, readCheckpoint)
+                if FORCED_THROW_BY_VALUE and best is not None and not _worthThrowing(st, best, bestSeen, False):
+                    st.outcome, st.openness = 'throwaway', bestOpen
+                    return _out(st)
             if best is not None and (bestSeen >= _bar or forced):
                 # ⚠️ THE THROW IS NOT THE END OF THE PLAY. Ball flight is its own ticks,
                 # the defence reacts during them, and a catch hands off into pursuit.
@@ -1795,6 +1798,22 @@ def _rusherRating(state, slot) -> float:
     return (float(getattr(a, 'power', 80.0)) + float(getattr(a, 'speed', 80.0))) / 2.0
 
 
+# ⚠️ A FORCED THROW HAS TO BEAT THROWING IT AWAY (owner, 2026-10-06: *"intereceptions and sacks are what i'm most worried
+# about keeping from getting too high"*). Out of time or out of reads with nobody clearing his bar, he threw to his best
+# look whatever it was: forced throws were 24% of throws and picked 6.7% (the picked ones read at 6, a defender standing
+# on the catch), against 3.1% for an NFL throw under pressure, while the throws he CHOSE were picked 2.3% (NFL clean
+# throws 2.2%). The engine already prices a throw against giving up the down (`_worthThrowing`, in expected points off
+# the NFL table, his discipline deciding what a pick costs him); a forced throw now has to pass it, or he throws it away
+# -- he still gets rid of it, so this is a throwaway, never a sack.
+# ⚠️ OFF, AND WHY (2026-10-06). Paired over 3,000 dropbacks it took throwaways 3.9 -> 6.5% of dropbacks and removed NOT
+# ONE interception (2.9% of dropbacks either way). The gate prices what he SEES, and on the forced throws that were
+# picked his own projection read the window at 6 (a defender on the catch) while he saw 18 -- the same as the throws
+# that were caught (16 -> 18) -- so it turned away throws that were caught 78% of the time and kept the picks. The read
+# error (`READ_BLINDNESS`, one gaussian on the window) is the same for every defender, and 91% of the men who made the
+# pick were in his clear view at the release. Turn this on once a man he can see is read as what he is.
+FORCED_THROW_BY_VALUE = _os.environ.get('FLOOS_FORCED_VALUE', '0') not in ('0', 'False')
+
+
 def _answerTheRush(st, qb, passer, concept, rng, decided, want):
     """`DROPBACK_V2`: the pocket has run out and no step buys him time. He answers in order -- the best man he has seen,
     if he is open enough to throw to; the escape, if there is ground to escape into (`Passer._desireV2` said so); the
@@ -1842,6 +1861,9 @@ def _answerTheRush(st, qb, passer, concept, rng, decided, want):
         # had beaten his block came at him -- free a median 1.25 s before the sack, 36 of 40 sacked passers having
         # answered a read. The reckless passer gets it out to the best man he has seen; the disciplined one throws it
         # away ('away'); with nobody seen at all he takes the hit.
+        if FORCED_THROW_BY_VALUE and not _worthThrowing(st, alt[0], alt[2], False):
+            st.outcome, st.openness = 'throwaway', alt[1]
+            return _out(st)
         st.target, st.openness, st.forced = alt[0], alt[1], True
         return _resolveThrow(st, alt[0], alt[1], rng)
     return None

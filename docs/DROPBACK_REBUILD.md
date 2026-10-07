@@ -418,6 +418,16 @@ throws were already read with that defender 1.1 yards off the catch: he saw him 
 are picked 2.3% (NFL clean 2.2%) and FORCED throws -- out of time or out of reads, to the best look -- 6.7% on 24% of
 throws (read p50 21, 6 on the picked ones). Forced throws at the NFL's pressured rate would put the total at ~2.4%.
 
+**A forced throw has to beat throwing it away** (`FORCED_THROW_BY_VALUE`, built, **OFF**). Forced throws -- out of time
+or out of reads, to the best look -- must pass `_worthThrowing` (expected points off the NFL table, a pick priced by his
+discipline) or he throws it away. Paired, 3,000 dropbacks: throwaways 3.9 -> 6.5% of dropbacks, interceptions 2.9% of
+dropbacks either way. On the forced throws, by how they ended: picked -- his projection 6, what he saw 18, value +1.56;
+caught -- 16, 18, +0.50; the ones the gate turned away were caught 78% and never picked. The gate prices what he SEES,
+and the read error (`READ_BLINDNESS` 45 at vision 60, ~22 at 80, one gaussian on the window) is the same for every
+defender: 91% of the men who made a pick were in his clear view at the release (`canSee`), against 87% of the men nearest
+a completed ball. ⚠️ The open item is the read error itself -- a man in plain sight in the lane is read as loosely as one
+outside his eyes.
+
 ## Order of work
 
 1. **The passer** on the new clock, with the timed drop, the one pressure sense and the escape into space. This goes
