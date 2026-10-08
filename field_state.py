@@ -11716,6 +11716,17 @@ SWEEP_LEAD_PACE = 0.4            # ...at this share of the runner's top speed or
 # him (`_sweepLead` takes over once he is). Only a patient back does it -- discipline over flair, the same split
 # `_sweepLead` reads -- and once he has chosen (committed, or turned up) he opens up.
 CARRIER_READING_PACE = True
+# ⚠️ IN TRAFFIC HE RUNS AT A SPEED HE CAN STILL CUT FROM (owner, 2026-10-07). Measured half a second before a run's first
+# contact (`tools/nfl_reference/bdb2019_seam.py`, BDB 2019): the tackler moved alike in both -- 3.0 yd/s NFL, 3.1 sim --
+# but the sim's runner sped up into him, 5.6 to 6.6 yd/s against the NFL's steady 5.0-5.1, from a man 4.8 yards off
+# against 2.8, so the two closed at 6.2 yd/s against 4.7 and the near head-on collision took the run (0.9 yards after a
+# free man's contact against 2.4). He now eases to the fastest speed that still leaves him a sidestep out of that man's
+# reach (`CarryTheBall._trafficSpeed`), from his own reaction and grip; where no speed would, he takes it on at speed.
+# ⚠️ BUILT AND OFF (2026-10-07): the runner reaches contact at the NFL's speed (6.6 -> 5.4 yd/s, NFL 5.1) and the run
+# gets WORSE -- ypc 3.85 -> 3.04, stuffs 25 -> 31.5%, yards after a free man's contact 1.6 -> 1.1 (NFL 2.4), contact behind
+# the line 24 -> 30%. Closing barely moves (6.8 -> 5.8, NFL 2.9): the tackler still heads into him. At NFL contact speeds
+# the sim's tackle gives a yard where the NFL gives 2.4, so the speed-up into contact was compensating for the tackle.
+CONTROL_IN_TRAFFIC = _os.environ.get('FLOOS_TRAFFIC_PACE', '0') not in ('0', 'False')
 # ⚠️ AT THE GOAL LINE HE HITS IT (owner, 2026-10-05: *"build 1 and 2"*; `bdb2019_goal_line.py`). NFL backs on runs snapped
 # inside the 3 meet the first tackler 0.8 s after the handoff going 4.0 yd/s (3.1 of it downhill) and carry the pile 1.1
 # yards on the runs that do not score. Ours reached the back of his own line, then read daylight that was never going to
@@ -12004,8 +12015,10 @@ class CarryTheBall(Objective):
         # ⚠️ AND WHILE HE IS READING AT THE SPEED OF THE PLAY (`CARRIER_READING_PACE`): `pace` only throttles a man
         # who is arriving, so without this the reading pace was computed and ignored -- measured byte-identical.
         read = self._readingSpeed(a, field)
+        ctl = self._trafficSpeed(a, field) if (CONTROL_IN_TRAFFIC and field.clock >= self.meshAt(field)) else None
         return ((field.clock < self.meshAt(field) and not withBall) or (self.following and FOLLOW_PACES)
-                or self.easing or (read is not None and read < a.topSpeed - 1e-6))
+                or self.easing or (read is not None and read < a.topSpeed - 1e-6)
+                or (ctl is not None and ctl < a.topSpeed - 1e-6))
 
     def _homeFree(self, a, pic) -> bool:
         """Does he believe he has broken free of the whole defense: past the front, nobody he can see level
@@ -12084,6 +12097,12 @@ class CarryTheBall(Objective):
         """
         at = self.meshAt(field)
         if field.clock >= at:
+            if CONTROL_IN_TRAFFIC and a.heldTarget is not None:
+                ctl = self._trafficSpeed(a, field)
+                read0 = self._readingSpeed(a, field)
+                if ctl is not None and ctl < a.topSpeed - 1e-6 and (read0 is None or ctl < read0):
+                    d = _m.hypot(a.heldTarget[0] - a.x, a.heldTarget[1] - a.y)
+                    return max(1e-3, d / max(0.5, ctl))
             read = self._readingSpeed(a, field)
             if read is not None and read < a.topSpeed - 1e-6 and a.heldTarget is not None:
                 d = _m.hypot(a.heldTarget[0] - a.x, a.heldTarget[1] - a.y)
@@ -12292,6 +12311,51 @@ class CarryTheBall(Objective):
             ux, uy = shoulderTheHit(field, a, ux, uy)
         self.easing = CARRIER_EASES_WHEN_CLEAR and self._homeFree(a, field)
         return (a.x + ux * RUN_AIM_DEPTH, a.y + uy * RUN_AIM_DEPTH)
+
+    def _trafficSpeed(self, a, field):
+        """`CONTROL_IN_TRAFFIC`: the fastest he can run and still sidestep the free man ahead of him, or None.
+
+        For each unblocked man ahead whose reach his line passes through: the sidestep is that reach plus a body less how
+        far off the line the man already is, and it takes his reaction plus the time to cover it sideways on his own grip
+        (`gripOf`, the timing `_comingFree` uses). The gap to the man has to last that long at their closing speed, which
+        bounds his own speed. Where no speed would leave him time, he does not slow: the hit is coming, and he takes it
+        with his momentum."""
+        if field.ballCarrier != a.slot or getattr(field, 'tossInFlight', None):
+            return None
+        if self.concept == 'sneak' or (GOAL_LINE_HITS_IT and atTheGoalLine(field)):
+            return None
+        sp = _m.hypot(a.vxs, a.vys)
+        if sp < 1.0:
+            return None
+        ux, uy = a.vxs / sp, a.vys / sp
+        react = float(getattr(a, 'reaction', REACTION_SECONDS))
+        g = gripOf(a.agility)
+        best = None
+        for d in field.side(DEFENSE):
+            if getattr(d, 'engagedWith', None) is not None or getattr(d, 'downFor', 0.0) > 0.0:
+                continue
+            if getattr(d, 'wrapping', None) == a.slot:
+                return None                              # somebody has him: nothing to control
+            rx, ry = d.x - a.x, d.y - a.y
+            along = rx * ux + ry * uy
+            if along <= 0.0:
+                continue                                 # behind him: running is the answer
+            off = abs(-rx * uy + ry * ux)
+            reach = tacklerReach(d) + BODY_RADIUS
+            step = reach - off
+            if step <= 0.0:
+                continue                                 # his line already clears this man
+            gap = along - reach
+            if gap <= 0.0:
+                continue                                 # on him already: no sidestep is possible
+            need = react + _m.sqrt(2.0 * step / max(1e-6, g))
+            # how fast the man closes along the line toward him
+            toward = -((d.vxs * rx + d.vys * ry) / max(1e-6, _m.hypot(rx, ry)))
+            v = gap / need - max(0.0, toward)
+            if v <= 1.0:
+                continue                                 # no speed buys the sidestep: he takes it on
+            best = v if best is None else min(best, v)
+        return best
 
     def _comingFree(self, a, field) -> bool:
         """Is an unblocked defender closing on him who will be on him before he can make a move -- his own reaction plus
