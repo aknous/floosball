@@ -80,13 +80,25 @@ def meeting(series, los, sx, offense, defense):
             closing = ((vd[0] - vc[0]) * -dx + (vd[1] - vc[1]) * -dy) / dd
             u1 = ((d1[0] - c1[0]), (d1[1] - c1[1]))
             n1 = math.hypot(*u1) or 1e-6
+            # both men's speeds as the gap closes through 6, 4 and 2 yards: who slows, and when
+            approach = {}
+            for kk in range(max(0, k - int(3.0 / DT)), k + 1):
+                cp, dp = pos(ts[kk], 'car'), pos(ts[kk], d)
+                if cp is None or dp is None:
+                    continue
+                gap = math.hypot(dp[0] - cp[0], dp[1] - cp[1])
+                for mark in (6.0, 4.0, 2.0):
+                    if mark not in approach and gap <= mark:
+                        a1, a2 = vel('car', kk), vel(d, kk)
+                        if a1 and a2:
+                            approach[mark] = (math.hypot(*a1), math.hypot(*a2))
             kb, ka = max(0, k - int(0.3 / DT)), min(len(ts) - 1, k + int(0.3 / DT))
             vb, va = vel('car', kb), vel('car', ka)
             return {'ang1': angleOff(c1[0], c1[1], vc1[0], vc1[1], d1[0], d1[1]),
                     'ang0': angleOff(c[0], c[1], vc[0], vc[1], p[0], p[1]),
                     'closing': closing, 'turn': turned(vc1, vc, (u1[0] / n1, u1[1] / n1)),
                     'dist1': n1, 'kept': (math.hypot(*va) / max(0.3, math.hypot(*vb))) if va and vb else None,
-                    'depth': (c[0] - los) * sx}
+                    'depth': (c[0] - los) * sx, 'approach': approach}
     return None
 
 
@@ -100,6 +112,11 @@ def report(name, rows):
                        ('closing', 'closing speed at the meeting (yd/s)'), ('turn', 'his turn in that second (deg, + away from him)'),
                        ('kept', 'speed kept through it (0.3 s after / before)'), ('after', 'yards after the meeting')):
         print('  %-62s %s' % (label, _q([r.get(key) for r in rows])))
+    for mark in (6.0, 4.0, 2.0):
+        g = [r['approach'][mark] for r in rows if mark in r.get('approach', {})]
+        if g:
+            print('  at %.0f yd apart: runner %s yd/s | tackler %s yd/s  (n %d)' % (
+                mark, _q([x[0] for x in g]), _q([x[1] for x in g]), len(g)))
     hd = [r for r in rows if r['ang1'] is not None and r['ang1'] < 30]
     if hd:
         print('  head on a second before (<30 deg): %d%% of meetings | at the meeting their angle %s | turned %s | kept %s' % (
