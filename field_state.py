@@ -10002,6 +10002,12 @@ def isReverse(call) -> bool:
             and getattr(call, 'reverseTo', None) in END_AROUND_CARRIERS)
 
 
+def _revBackSpot(los, ballY, gap):
+    """The back's half of the reverse's exchange: beside the receiver's spot, a step upfield of his path."""
+    m = reverseMesh(los, ballY, gap)
+    return (m[0] + HANDOFF_SIDE, m[1])
+
+
 def reverseMesh(los, ballY, gap):
     """Where the back gives the reverse: on the sweep's side of the ball, a receiver's split less how far he comes."""
     sgn = 1.0 if GAPS.get(gap, 0.0) >= 0.0 else -1.0
@@ -12029,9 +12035,9 @@ class CarryTheBall(Objective):
     _through: Optional[Tuple[float, float]] = None
     reverseTo: Optional[str] = None  # a reverse: once he has it he gives it to this receiver (`FieldState._exchange`)
     fromSlot: str = 'qb'             # who hands it to him: the quarterback, or on a reverse the back
-    _waiting: bool = False           # a man taking it through the mesh from a standing start, timing his go (`target`)
-    _gone: bool = False
-    _standingStart: Optional[bool] = None
+    turnWhy: str = ''                # why a sweep turned up: 'edge', 'block', 'ground' or 'width' (a record, for tracing)
+    _standingStart: Optional[bool] = None   # a reverse's receiver from a standing start builds into it (`_buildSpeed`)
+    revMesh: Optional[Tuple[float, float]] = None   # a back with a reverse to give runs through this spot to give it
 
     def intent(self, a, field) -> str:
         if field.clock < self.meshSeconds:
@@ -12112,12 +12118,12 @@ class CarryTheBall(Objective):
         # ⚠️ AND BEHIND A LEAD BLOCKER HE ARRIVES, he does not run through: pacing a step off the
         # blocker's heels is the point, and running through that spot is running up his back.
         withBall = SWEEP_GOES_WITH_THE_BALL and self.concept == 'sweep' and field.ballCarrier == a.slot
+        if self.reverseTo and self.revMesh is not None and withBall:
+            return True                            # paced through the reverse's exchange (`_revPace`)
         # ⚠️ AND WHILE HE IS READING AT THE SPEED OF THE PLAY (`CARRIER_READING_PACE`): `pace` only throttles a man
         # who is arriving, so without this the reading pace was computed and ignored -- measured byte-identical.
         read = self._readingSpeed(a, field)
         ctl = self._trafficSpeed(a, field) if (CONTROL_IN_TRAFFIC and field.clock >= self.meshAt(field)) else None
-        if self.throughMesh and self._standingStart and field.clock < self.meshAt(field) and not withBall:
-            return self._waiting                   # holding his spot until he goes, then running through
         return ((field.clock < self.meshAt(field) and not withBall) or (self.following and FOLLOW_PACES)
                 or self.easing or (read is not None and read < a.topSpeed - 1e-6)
                 or (ctl is not None and ctl < a.topSpeed - 1e-6))
@@ -12197,6 +12203,8 @@ class CarryTheBall(Objective):
         receiver "braked to a stop and caught the ball standing still". This is that failure one
         position over, and it had a constant bolted on instead of the hook.
         """
+        if self.reverseTo and self.revMesh is not None and field.ballCarrier == a.slot:
+            return self._revPace(a, field)
         at = self.meshAt(field)
         if field.clock >= at:
             if CONTROL_IN_TRAFFIC and a.heldTarget is not None:
@@ -12221,10 +12229,36 @@ class CarryTheBall(Objective):
             return None
         if self.throughMesh and self.mesh is not None:
             if self._standingStart:
-                return None                          # he waits, then goes flat out (`target`)
+                # he builds into it: the steady acceleration that brings him to the mesh just as the hander does
+                # (`_buildSpeed`), as a pace toward the point he is running through
+                tgt = a.heldTarget or self._throughPoint(a)
+                return max(1e-3, _field.distance(a.pos, tgt) / max(0.3, self._buildSpeed(a, field, at)))
             d0 = _field.distance(a.pos, self.mesh)
             return max(1e-3, (at - field.clock) * (d0 + END_AROUND_RUN_THROUGH) / max(0.2, d0))
         return max(1e-3, at - field.clock)
+
+    def _revPace(self, a, field):
+        """The back's pace through the reverse's exchange: steady to it, arriving as the receiver does."""
+        T = max(STEP_SECONDS, REVERSE_MESH_SECONDS - field.clock)
+        d = _field.distance(a.pos, self.revMesh)
+        v = a.currentSpeed
+        acc = 2.0 * (d - v * T) / (T * T)
+        want = max(1.0, min(a.topSpeed, v + acc * STEP_SECONDS))
+        tgt = a.heldTarget or self.revMesh
+        return max(1e-3, _field.distance(a.pos, tgt) / want)
+
+    def _buildSpeed(self, a, field, at):
+        """The speed he wants next step to reach the mesh at `at` under a steady acceleration from where he is.
+
+        ⚠️ MEASURED, AND IT IS NOT A SPRINT (Big Data Bowl 2019, every 0.2 s from the snap to the exchange). Reverse and
+        set end-around receivers build speed steadily, about 3 yd/s per second -- 0.5 yd/s at the snap to 6.7 at
+        2.1 s -- and take the ball at the top of it. Solved for here (d = v T + a T^2 / 2) rather than chosen, which on
+        the reverse's own geometry is 3.1 yd/s^2 and 6.6 yd/s at the mesh."""
+        T = max(STEP_SECONDS, at - field.clock)
+        d = _field.distance(a.pos, self.mesh)
+        v = a.currentSpeed
+        acc = max(0.0, 2.0 * (d - v * T) / (T * T))
+        return min(a.topSpeed, v + acc * STEP_SECONDS)
 
     def _throughPoint(self, a):
         """The aiming point beyond the mesh, fixed at the snap along his line to it."""
@@ -12263,23 +12297,23 @@ class CarryTheBall(Objective):
         # its 0.75 s -- a spot less than a yard in front of his quarterback, so he ran into him and was held there. On
         # an inside run the step to the mesh is what times him to the line; a sweep has no line to time, only width.
         withBall = SWEEP_GOES_WITH_THE_BALL and self.concept == 'sweep' and field.ballCarrier == a.slot
+        if self.reverseTo and self.revMesh is not None and field.ballCarrier == a.slot:
+            # ⚠️ THE BACK RUNS THROUGH THE EXCHANGE, NOT TO IT (2026-10-08). At a full-speed sweep he was out where the
+            # receiver lined up by the exchange; braked onto a spot, the front converged on it. NFL reverses meet 5.7 deep
+            # and 3.5 onto the sweep side, so the back's sweep runs through that, timed to it (`pace`).
+            sgn = 1.0 if GAPS.get(self.gap, 0.0) >= 0.0 else -1.0
+            return (self.revMesh[0], self.revMesh[1] + sgn * END_AROUND_RUN_THROUGH)
         if field.clock < self.meshAt(field) and not withBall:
             if self._drawSet(a, field):
                 return (a.x, a.y)
             if self.throughMesh and self.mesh is not None:
                 if self._standingStart is None:
                     self._standingStart = a.currentSpeed < 1.0 and self.fromSlot != 'qb'
-                if self._standingStart:
-                    # ⚠️ FROM A STANDING START HE TIMES HIS GO AND SPRINTS THROUGH (2026-10-08, the reverse). Paced to
-                    # arrive on time he jogged the whole way and took the ball at 3.5 yd/s; NFL receivers stand, go, and
-                    # take it at 5.6-6.8. He holds until a sprint from rest would bring him there as the hander does.
-                    # ⚠️ THE REVERSE ONLY: on an end-around the same sprint passed the quarterback before he was set
-                    # and missed the handoff 29 times in 300 (7 paced), so that receiver keeps the paced approach.
-                    d = _field.distance(a.pos, self.mesh)
-                    self._waiting = (not self._gone and field.clock + timeToCover(a, d) < self.meshAt(field) - 1e-6)
-                    if self._waiting:
-                        return (a.x, a.y)
-                    self._gone = True
+                # ⚠️ FROM A STANDING START HE BUILDS INTO IT (2026-10-08, the reverse; `_buildSpeed`). Paced at an even
+                # speed he jogged the whole way and took the ball at 3.5 yd/s; timed to stand and then sprint, he stood
+                # for a second (owner, Film Room: *"the receiver needs to be moving at the snap. right now it just stands
+                # still for a second"*). NFL receivers do neither: they accelerate steadily from the snap.
+                # ⚠️ THE REVERSE ONLY: the end-around's receiver keeps the paced approach timed to his quarterback.
                 return self._throughPoint(a)
             return self.meshPoint(a, field)
         self.tookIt = True
@@ -12328,6 +12362,7 @@ class CarryTheBall(Objective):
                 # crease (the lead blocker's own hunt-or-path split, from the other side of the ball).
                 return (lead.x - 1.0, lead.y - sgn * 1.0)
             crease = False
+            why = 'block'
             real = getattr(field, 'field', field)
             if SWEEP_TURNS_OFF_A_BLOCK and field.ballCarrier == a.slot and not getattr(real, 'tossInFlight', None):
                 # ⚠️ HE TURNS UP OFF HIS BLOCKS (owner, Film Room 2026-10-04: *"if the RB tries to follow the pulling blockers,
@@ -12340,6 +12375,13 @@ class CarryTheBall(Objective):
                 # open-field read takes the side of it that is open.
                 for m in field.side(OFFENSE):
                     if m.slot == a.slot or getattr(m, 'engagedWith', None) is None:
+                        continue
+                    if m.y * sgn <= 0.0:
+                        # ⚠️ ONLY A BLOCK ON THE SIDE HE IS GOING TO (owner, Film Room 2026-10-08: *"the WR takes the
+                        # handoff, stops, and immediately turns upfield instead of continuing wide around the other
+                        # side"*). An end-around crosses behind the whole line, so every interior block sat right in
+                        # front of him and he turned up off it 0.06 s after taking it, still on his own side of the ball
+                        # (157 of 282 in motion). The blocks he passes behind on the way across are the fake's.
                         continue
                     dx = m.x - a.x
                     # (he has to have REACHED the block: within two reaches of it, not four yards behind a block at the line)
@@ -12358,8 +12400,12 @@ class CarryTheBall(Objective):
                 react = float(getattr(a, 'reaction', REACTION_SECONDS))
                 later = (a.x + a.vxs * react, a.y + a.vys * react)
                 crease = bestGround(field, a) >= bestGround(field, a, at=later)
+                why = 'ground'
+            if self.reverseTo and field.ballCarrier == a.slot:
+                edge, crease = 0.0, False         # a back with a reverse to give carries the sweep on until he gives it
             if edge > 0.0 or crease or abs(a.y) >= SWEEP_AIM_WIDTH - 1.0:
                 self.turnedUp = True          # won the corner, found his crease, or ran out of field
+                self.turnWhy = 'edge' if edge > 0.0 else (why if crease else 'width')
                 if SWEEP_TURN_KEEPS_LANE:
                     # the edge read WAS the read: his lane is where he turns to -- where his momentum takes him while
                     # he turns -- not the gap five yards inside him
@@ -14809,7 +14855,9 @@ def offenseJob(a, call, field):
             if a.slot == 'qb':
                 return CarryTheBall(gap=call.gap, concept=call.concept, meshSeconds=0.0, committed=True)
             return CarryTheBall(gap=call.gap, concept=call.concept, mesh=mesh, meshSeconds=meshSecs,
-                                throughMesh=endAround, reverseTo=(call.reverseTo if isReverse(call) else None))
+                                throughMesh=endAround, reverseTo=(call.reverseTo if isReverse(call) else None),
+                                revMesh=(_revBackSpot(field.los, qb.y, call.gap)
+                                         if isReverse(call) and field is not None and qb is not None else None))
         if isReverse(call) and a.slot == call.reverseTo and field is not None and qb is not None:
             # he comes back against the sweep to the back's hands, then takes it to the far edge
             return CarryTheBall(gap=mirrorGap(call.gap), concept='sweep', mesh=reverseMesh(field.los, qb.y, call.gap),
@@ -15198,13 +15246,22 @@ class FieldState:
         job = liveObjective(q) if q is not None else None
         if (isinstance(job, CarryTheBall) and job.reverseTo and q.downFor <= 0.0
                 and self.actors.get(job.reverseTo) is not None):
-            # ⚠️ A REVERSE: THE BACK WHO HAS IT IS NOW THE MAN HANDING IT OFF, with the same exchange the quarterback
-            # makes (`HandOff`), to the receiver coming back across him
-            m = reverseMesh(self.los, self.actors['qb'].y if 'qb' in self.actors else 0.0, job.gap)
-            q.objective = HandOff(carrier=job.reverseTo, gap=job.gap, mesh=m, stand=(m[0] + HANDOFF_SIDE, m[1]),
-                                  meshSeconds=REVERSE_MESH_SECONDS)
-            q.heldTarget = None
-            job = q.objective
+            # ⚠️ A REVERSE IS HANDED OFF ON THE MOVE (owner, Film Room 2026-10-08). Turned into a man handing off at a spot,
+            # the back slowed onto it -- the whole front converged there and hit the receiver 0.9 s after he took it, and
+            # 131 of 300 never met at all. He keeps running his sweep and the receiver comes to him (`CarryTheBall.meetBack`);
+            # the ball changes hands when the two are within reach, and if the receiver has not come, the back keeps it.
+            wr = self.actors[job.reverseTo]
+            if not any(d.wrapping == q.slot for d in self.actors.values()):
+                if wr.downFor <= 0.0 and _field.distance(q.pos, wr.pos) <= HANDOFF_REACH:
+                    self.giveBall(job.reverseTo)
+                    sgn = 1.0 if GAPS.get(job.gap, 0.0) >= 0.0 else -1.0
+                    q.objective = FakeStretch(sideY=sgn * END_AROUND_FAKE_WIDTH, depth=max(1.0, self.los - q.x),
+                                              until=self.clock + 1.5)
+                    q.heldTarget = None
+                    return
+            if self.clock >= REVERSE_MESH_SECONDS + REVERSE_ABORT_SECONDS:
+                job.reverseTo = None              # nobody came: it is his sweep
+            return
         if not isinstance(job, HandOff) or q.downFor > 0.0:
             return
         if any(d.wrapping == q.slot for d in self.actors.values()):

@@ -90,6 +90,12 @@ def main(nGames=999):
             if take is None:
                 continue
             ct = frames[take][car]
+            # his speed every quarter second from the snap to the exchange: does he stand, jog, or build into it
+            curve = [frames[f][car][4] if car in frames.get(f, {}) else None
+                     for f in range(snap, take + 1, 2)]
+            # his path to the exchange: (depth behind the line, yards come across toward the ball) every 0.4 s
+            path = [(depth(frames[f][car][0]), abs(c0[1] - by) - abs(frames[f][car][1] - by))
+                    for f in range(snap, take + 1, 4) if car in frames.get(f, {})]
             cross = next((f for f in ids if f >= take and car in frames[f] and depth(frames[f][car][0]) <= 0.0), None)
             # a second after the exchange: the nearest defender to him, and the deepest defender in the backfield
             f1 = min(ids, key=lambda f: abs(f - (take + 10)))
@@ -103,7 +109,7 @@ def main(nGames=999):
                     deep1 = max(depth(v[0]) for v in ds)
             rows.append({'near1': near1[0] if near1 else None, 'near1Depth': near1[1] if near1 else None,
                          'deep1': deep1, 'carDepth1': depth(frames[f1][car][0]) if car in frames[f1] else None,
-                         'motionLead': motionLead, 'followed': followed, 'setWidth': setWidth, 'carMoved': carMoved,
+                         'curve': curve, 'path': path, 'motionLead': motionLead, 'followed': followed, 'setWidth': setWidth, 'carMoved': carMoved,
                          'towardBall': towardBall,
                          'pos': pos.get(car, '?'), 'depth0': depth(c0[0]), 'width0': abs(c0[1] - by), 'speed0': c0[4],
                          'tTake': (take - snap) / 10.0, 'depthTake': depth(ct[0]), 'acrossTake': abs(ct[1] - c0[1]),
@@ -112,6 +118,14 @@ def main(nGames=999):
                          'acrossCross': abs(frames[cross][car][1] - c0[1]) if cross else None,
                          'yds': float(p['PlayResult'] or 0),
                          'double': bool(re.search(r'first handoff|from \d+-|reverse .* to .* to', p['playDescription'], re.I))})
+    print('== his path to the exchange, every 0.4 s: (depth behind the line, yards come across toward the ball)')
+    for r in sorted(rows, key=lambda r: (r['double'], r['speed0'] > 3.0)):
+        print('  %-8s %s' % ('reverse' if r['double'] else 'motion' if r['speed0'] > 3.0 else 'set',
+                             ' '.join('(%.1f,%.1f)' % p for p in r['path'])))
+    print('== his speed from the snap to the exchange, every 0.2 s (yd/s)')
+    for r in sorted(rows, key=lambda r: (r['double'], r['speed0'] > 3.0)):
+        print('  %-8s %s | exchange at %.1f s' % ('reverse' if r['double'] else 'motion' if r['speed0'] > 3.0 else 'set',
+                                                ' '.join('%.1f' % v if v is not None else ' - ' for v in r['curve']), r['tTake']))
     for r in rows:
         if r['double']:
             print('== a true reverse: set %.1f wide %.1f deep, %.1f yd/s at the snap | second exchange at %.2f s, %.1f deep, '
