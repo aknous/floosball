@@ -1,0 +1,382 @@
+"""The forecast: how soon can a man be at a spot.
+
+`PLAYER_SKILLS_DESIGN.md`, layer 3. Every decision on a football field is a race -- the runner choosing a cut, the
+tackler choosing his speed, the blocker choosing whom to take, the pursuer choosing his angle -- and the engine answered
+that question four different ways (`field_state._contactTime`, `interceptSpot` / `pursuitSpot`, `timeToCover`,
+`raceToHisPath`), each with a different idea of what a man's body can do. This is one answer, built from the same
+physics the movement uses (`field_state.Actor.moveToward` / `_withinGrip`):
+
+  * he WANTS his velocity pointed at the spot at his top speed;
+  * the part of that change that adds speed along his line is his LAUNCH, fading to nothing at top speed
+    (`a = a0 * (1 - v / top)`); the part that brakes him or turns him is his GRIP; one budget for both;
+  * and until he can REACT to whatever he is answering, he holds the line he is on.
+
+Two implementations of the one answer:
+
+  * `simulate` steps a point mass through those legs at the engine's own step, under a family of steering laws a man
+    can actually run (`REFERENCE_LAWS`: straight at it, braking onto it, picking a line, bending at speed, holding his
+    speed down while he turns), and takes the soonest. It is the truth by construction -- the stepped legs match a real
+    actor on the field to 0.01 s at p90 -- and costs ~100x the closed form.
+  * `reachTime` answers it in closed form, as the soonest of the same kinds of plan (bend, stop and go, brake and turn,
+    plant and drive), and is what the skills call. ~25 us a call.
+
+⚠️ "HOW SOON HE COULD" IS A QUESTION ABOUT STEERING, NOT ONLY ABOUT LEGS. The engine's one steering law (aim at the
+spot every step) is pure pursuit, and a fast man with the spot inside his turning circle orbits it -- so the reference
+had to learn the laws a player actually uses (and each of them is something `moveToward` can execute, given the right
+aim). Each time it learned one the reference got faster, and the closed form had to learn the matching plan. When the
+skills steer, they should steer by the plan that won, or the forecast promises a cut the body never makes.
+
+Measured (`tools/forecast_check.py 2000 7`): closed form against reference p50 +0.03 s, p90 |error| 0.18 s, leaning
+slightly LATE for fast men turning hard (p90 0.43 s above 5 yd/s) -- conservative, the safe side for a race.
+
+`tools/forecast_check.py` is the forecast's own drill: thousands of random states, the closed form against the
+simulation and the simulation against a real actor moving on a field.
+
+Pure math, no imports from the engine: a caller builds a `Mover` from a player (`field_state.moverOf`), so this module
+can be tested, and reasoned about, on its own.
+"""
+import math
+from dataclasses import dataclass
+from typing import Callable, Optional, Tuple
+
+STEP = 0.0625          # the engine's physics step (`field_state.STEP_SECONDS`)
+HORIZON = 8.0          # seconds past which nobody is asked to be anywhere
+
+
+@dataclass
+class Mover:
+    """A man as the forecast sees him: where he is, how he is moving, and what his body can do."""
+    x: float
+    y: float
+    vx: float               # yards per second
+    vy: float
+    top: float              # top speed, yd/s
+    launch: float           # yd/s^2 off a standstill (`field_state.launchOf`), fading to 0 at top speed
+    grip: float             # yd/s^2 his planted foot can brake or turn him by (`field_state.gripOf`)
+    reaction: float = 0.0   # seconds he holds his line before he can answer something new
+
+    @property
+    def speed(self) -> float:
+        return math.hypot(self.vx, self.vy)
+
+
+# ── the truth: step the control law ───────────────────────────────────────────
+
+def _legs(vx, vy, ux, uy, cap, launch, grip, dt, top=None):
+    """One step's change of velocity toward running (ux, uy) at `cap`: `Actor._withinGrip`, exactly (the launch fades
+    against his TOP speed whatever the cap)."""
+    top = cap if top is None else top
+    dvx, dvy = ux * cap - vx, uy * cap - vy
+    sp = math.hypot(vx, vy)
+    g = grip * dt
+    a = launch * max(0.0, 1.0 - sp / max(0.1, top)) * dt
+    if sp < 1e-6:
+        n = math.hypot(dvx, dvy)
+        return (dvx / n * a, dvy / n * a) if n > a else (dvx, dvy)
+    ex, ey = vx / sp, vy / sp
+    along = dvx * ex + dvy * ey
+    px, py = dvx - along * ex, dvy - along * ey
+    along = min(along, a) if along > 0.0 else max(along, -g)
+    pn = math.hypot(px, py)
+    if pn > g:
+        px, py = px / pn * g, py / pn * g
+    rx, ry = along * ex + px, along * ey + py
+    n = math.hypot(rx, ry)
+    budget = max(g, a)
+    if n > budget:
+        rx, ry = rx / n * budget, ry / n * budget
+    return rx, ry
+
+
+REFERENCE_LAWS = ('through', 'arrive', 'line', 'bend', 'cap0.7', 'cap0.4')
+
+
+def simulate(m: Mover, px: float, py: float, within: float = 0.0, reaction: Optional[float] = None,
+             dt: float = STEP, horizon: float = HORIZON, mode: str = 'best') -> Optional[float]:
+    """Seconds until he is within `within` of (px, py), stepping the engine's own control law; None past `horizon`.
+
+    For `reaction` seconds (default his own) he holds the velocity he has, then goes for the spot -- `mode`:
+    'through' runs at it at full speed (`moveToward(arrive=False)`), 'arrive' brakes so he could stop on it
+    (`arrive=True`: no faster than `sqrt(2 grip d)`), 'line' picks the line to the spot when he can first answer and
+    runs it (`moveToward` aimed at a point far along that line), 'bend' turns toward it as tightly as his grip allows
+    without braking (each step aimed just far enough off his heading that the whole push is sideways), 'cap0.7' /
+    'cap0.4' run at it with his speed held under that share of what he started with -- braking WHILE he turns, which
+    spirals a fast man in on a spot behind him far sooner than braking first -- and 'best' is the soonest of them.
+
+    ⚠️ THE QUESTION IS HOW SOON HE COULD, AND ONE STEERING LAW DOES NOT ANSWER IT. Run through at full speed, a man
+    aimed at a spot close beside him overshoots, swings round and orbits it -- measured, 5-7 seconds to come within a
+    body's width of a spot a sane player reaches in two, by slowing down. The engine has both laws; the soonest he
+    could be there is the better of them.
+
+    ⚠️ AND BOTH OF THOSE RE-AIM EVERY STEP, which is pure pursuit: a fast man with the spot inside his turning circle
+    chases a bearing that swings faster than he can turn and goes round it. Picking a line and running it -- grip
+    taking out the speed across the line while he keeps the speed along it -- gets him there, measured, up to twice as
+    soon. That is the cut a defender makes onto an angle, and the engine's legs can already run it."""
+    if mode == 'best':
+        runs = [simulate(m, px, py, within, reaction, dt, horizon, k) for k in REFERENCE_LAWS]
+        return min((v for v in runs if v is not None), default=None)
+    react = m.reaction if reaction is None else reaction
+    x, y, vx, vy = m.x, m.y, m.vx, m.vy
+    t = 0.0
+    lineAim = None
+    capShare = float(mode[3:]) if mode.startswith('cap') else None
+    startSpeed = math.hypot(vx, vy)
+    while t < horizon:
+        if math.hypot(px - x, py - y) <= within:
+            return t
+        if t >= react - 1e-9:
+            if mode == 'line':
+                if lineAim is None:
+                    d0 = math.hypot(px - x, py - y) or 1e-9
+                    lineAim = ((px - x) / d0, (py - y) / d0)
+                dx, dy = px + lineAim[0] * 50.0 - x, py + lineAim[1] * 50.0 - y   # the line THROUGH the spot
+            else:
+                dx, dy = px - x, py - y
+            sp0 = math.hypot(vx, vy)
+            if mode == 'bend' and sp0 > 1e-6:
+                hx, hy = vx / sp0, vy / sp0
+                want = math.atan2(hx * dy - hy * dx, hx * dx + hy * dy)
+                phi = max(math.acos(min(1.0, sp0 / m.top)), math.asin(min(1.0, m.grip * dt / m.top)))
+                # all sideways until he is pointed at it (within a step's worth of turn): building speed earlier
+                # shares the push and widens the arc
+                if abs(want) > max(m.grip * dt / max(0.5, sp0), 0.02):
+                    a = phi if want > 0 else -phi
+                    dx, dy = hx * math.cos(a) - hy * math.sin(a), hx * math.sin(a) + hy * math.cos(a)
+            d = math.hypot(dx, dy) or 1e-9
+            if mode == 'arrive':
+                cap = min(m.top, math.sqrt(2.0 * m.grip * d))
+            elif capShare is not None:
+                cap = max(0.5, capShare * startSpeed)
+            else:
+                cap = m.top
+            ddx, ddy = _legs(vx, vy, dx / d, dy / d, cap, m.launch, m.grip, dt, m.top)
+            vx, vy = vx + ddx, vy + ddy
+            sp = math.hypot(vx, vy)
+            if sp > cap:
+                vx, vy = vx / sp * cap, vy / sp * cap
+        nx, ny = x + vx * dt, y + vy * dt
+        # swept: did he pass within reach during the step
+        sx, sy = nx - x, ny - y
+        ss = sx * sx + sy * sy
+        if ss > 1e-12:
+            k = max(0.0, min(1.0, ((px - x) * sx + (py - y) * sy) / ss))
+            if math.hypot(x + k * sx - px, y + k * sy - py) <= within:
+                return t + k * dt
+        x, y = nx, ny
+        t += dt
+    return None
+
+
+# ── the answer the skills ask: closed form ────────────────────────────────────
+
+def _launchDistance(t, s, top, k):
+    """Ground covered in `t` running straight from speed `s` under `a = a0 * (1 - v / top)` (k = a0 / top)."""
+    if k < 1e-9:
+        return s * t
+    return top * t - (top - s) * (1.0 - math.exp(-k * t)) / k
+
+
+def _launchTime(dist, s, top, launch):
+    """Seconds to cover `dist` running straight from speed `s` -- the inverse of `_launchDistance`, by Newton."""
+    if dist <= 0.0:
+        return 0.0
+    s = min(max(0.0, s), top)
+    k = launch / max(0.1, top)
+    t = dist / max(0.5, 0.5 * (s + top))
+    for _ in range(12):
+        f = _launchDistance(t, s, top, k) - dist
+        v = top - (top - s) * math.exp(-k * t)
+        if v < 1e-6:
+            t += 0.05
+            continue
+        step = f / v
+        t -= step
+        if t < 0.0:
+            t = 1e-3
+        if abs(step) < 1e-4:
+            break
+    return t
+
+
+BRAKE_SHARES = (1.0, 0.0)             # bend at the speed he has, or stop and go (in between is plant and drive)
+DRIVE_SHARES = (None, 0.5)            # plant and drive toward: flat out (None), or half the speed he has
+
+
+def _bendThenRun(x, y, ex, ey, s, px, py, within, g, top, launch):
+    """At speed `s` heading (ex, ey): bend toward the spot on the circle his grip holds at that speed (radius s^2 / g),
+    leave it on the tangent that points at the spot, and run. None if the spot is inside that circle.
+
+    Exact geometry, any angle: past a right angle this is a man looping round at speed rather than stopping, which
+    for a fast man going the wrong way is often the sooner of the two."""
+    dx, dy = px - x, py - y
+    L = math.hypot(dx, dy)
+    if L <= within:
+        return 0.0
+    if s < 1e-6:
+        return _launchTime(L - within, 0.0, top, launch)
+    side = 1.0 if ex * dy - ey * dx >= 0.0 else -1.0               # turn toward the spot (+1 left)
+    R = s * s / g
+    cx, cy = x - ey * side * R, y + ex * side * R                    # centre of the circle
+    d = math.hypot(px - cx, py - cy)
+    psi = math.atan2(py - cy, px - cx)
+    beta0 = math.atan2(y - cy, x - cx)
+    best = None
+    # the arc itself may bring him within reach -- a spot right beside a fast man, or just inside his circle
+    if d > 1e-9:
+        c = (R * R + d * d - within * within) / (2.0 * R * d)
+        if c <= 1.0:
+            delta = math.acos(max(-1.0, c))
+            sweep = ((psi - side * delta - beta0) * side) % (2.0 * math.pi)
+            best = R * sweep / s
+    if d >= R:
+        alpha = math.acos(min(1.0, R / d))
+        gamma = psi - side * alpha                                   # where he leaves the circle
+        sweep = ((gamma - beta0) * side) % (2.0 * math.pi)
+        straight = math.sqrt(max(0.0, d * d - R * R)) - within
+        t = R * sweep / s + (_launchTime(straight, s, top, launch) if straight > 0.0 else 0.0)
+        if best is None or t < best:
+            best = t
+    return best                                                      # None: inside the circle, and it never comes near
+
+
+def _plans(x, y, vx, vy, px, py, within, g, top, launch, turnAtOnce=True):
+    """Soonest of bend / brake-then-bend / brake-and-turn from this state (no reaction). See `reachTime`."""
+    L = math.hypot(px - x, py - y)
+    if L <= within:
+        return 0.0
+    sp = math.hypot(vx, vy)
+    if sp < 1e-6:
+        return _launchTime(L - within, 0.0, top, launch)
+    ex, ey = vx / sp, vy / sp
+    best = None
+    # straight on, braking: does the line he is on pass within reach? (time along it, braking from sp at g)
+    ax = (px - x) * ex + (py - y) * ey
+    lat = abs((py - y) * ex - (px - x) * ey)
+    if ax > 0.0 and lat <= within:
+        far = ax - math.sqrt(within * within - lat * lat)            # first point on his line within reach
+        if far <= 0.0:
+            return 0.0
+        if far < sp * sp / (2.0 * g):
+            best = (sp - math.sqrt(sp * sp - 2.0 * g * far)) / g
+        else:
+            best = far / sp
+    for share in BRAKE_SHARES:
+        s = sp * share
+        tb = (sp - s) / g
+        db = (sp * sp - s * s) / (2.0 * g)
+        t = _bendThenRun(x + ex * db, y + ey * db, ex, ey, s, px, py, within, g, top, launch)
+        if t is not None and (best is None or tb + t < best):
+            best = tb + t
+    if not turnAtOnce:
+        return best
+    ux, uy = (px - x) / L, (py - y) / L
+    along = vx * ux + vy * uy
+    perpx, perpy = vx - along * ux, vy - along * uy
+    back = min(0.0, along)
+    t1 = math.hypot(math.hypot(perpx, perpy), back) / g
+    keep = max(0.0, along)
+    x2 = x + (perpx + back * ux) * t1 * 0.5 + keep * ux * t1
+    y2 = y + (perpy + back * uy) * t1 * 0.5 + keep * uy * t1
+    # ⚠️ the drift: he comes out of it running parallel to the line he picked, off it by how far the sideways speed
+    # carried him while grip took it out -- so the rest is another bend onto the spot, not a free straight run at it
+    rest = _plans(x2, y2, keep * ux, keep * uy, px, py, within, g, top, launch, turnAtOnce=False)
+    if rest is not None:
+        t = t1 + rest
+        if best is None or t < best:
+            best = t
+    return best
+
+
+def reachTime(m: Mover, px: float, py: float, within: float = 0.0, reaction: Optional[float] = None) -> float:
+    """Seconds until he can be within `within` of (px, py): the soonest of the ways a man gets there.
+
+    His reaction first, on the line he holds. Then the ways to the spot, and a real one takes whichever is soonest:
+
+      * **bend**: swing his velocity round at the speed he has, his grip holding the curve (radius v^2 / grip), and
+        come out of it still running;
+      * **brake, then bend**: give up some speed so the curve is tight enough (`BRAKE_SHARES`) -- a spot close beside a
+        fast man is inside the circle his speed can bend on;
+      * **brake and turn at once**: grip takes out every part of his velocity pointing the wrong way, sideways and
+        backwards, while he keeps travelling it;
+      * **plant and drive**: for a man still carrying speed the wrong way, grip moves his whole velocity straight
+        toward the one he wants (running at the spot, flat out) -- braking the old direction and building the new one
+        in the same push -- until nothing of it is braking any more; then any of the above from there.
+
+    Each ends with a straight launch to the spot (`_launchTime`).
+
+    ⚠️ PLANT AND DRIVE IS THE CUT, AND IT IS WHY GRIP AND NOT LAUNCH BUILDS HIS SPEED OUT OF ONE. The engine's legs
+    (`_withinGrip`) cap only the part of the change ALONG his current heading by his launch; the part across it -- which
+    on a hard cut is most of the speed he is building in the new direction -- comes out of his grip, which does not fade
+    with speed. Brake-and-turn alone leaves that out and runs him late on every turn past a right angle.
+
+    ⚠️ THE CANDIDATES ARE THE MODEL, not a search for the best fit: each is a way a man can physically get there, and
+    the stepped reference (`simulate(mode='best')`) is the better of running through and braking onto the spot."""
+    react = m.reaction if reaction is None else reaction
+    x, y = m.x + m.vx * react, m.y + m.vy * react
+    L = math.hypot(px - x, py - y)
+    if L <= within:
+        return react
+    g = max(1e-6, m.grip)
+    best = _plans(x, y, m.vx, m.vy, px, py, within, g, m.top, m.launch)
+    # plant and drive -- toward running at the spot flat out, or under control at a share of the speed he has
+    for share in DRIVE_SHARES:
+        want = m.top if share is None else share * m.speed
+        wx, wy = (px - x) / L * want, (py - y) / L * want
+        dx, dy = wx - m.vx, wy - m.vy
+        n = math.hypot(dx, dy)
+        if n < 1e-6:
+            continue
+        hx, hy = dx / n, dy / n
+        # flat out: grip only until nothing of the change is braking (the rest is his launch); controlled: all of it
+        tA = (min(n, -(hx * m.vx + hy * m.vy)) if share is None else n) / g
+        if tA <= 1e-3:
+            continue
+        x1 = x + m.vx * tA + 0.5 * hx * g * tA * tA
+        y1 = y + m.vy * tA + 0.5 * hy * g * tA * tA
+        vx1, vy1 = m.vx + hx * g * tA, m.vy + hy * g * tA
+        # did he pass within reach on the way -- along the curve he runs, not its chord: the chord cuts the inside of
+        # the bend, which is the side the spot is on, and reads him there early
+        ox, oy = x, y
+        hit = None
+        for i in range(1, 5):
+            ti = tA * i / 4.0
+            cx, cy = x + m.vx * ti + 0.5 * hx * g * ti * ti, y + m.vy * ti + 0.5 * hy * g * ti * ti
+            sx, sy = cx - ox, cy - oy
+            ss = sx * sx + sy * sy
+            if ss > 1e-12:
+                k = max(0.0, min(1.0, ((px - ox) * sx + (py - oy) * sy) / ss))
+                if math.hypot(ox + k * sx - px, oy + k * sy - py) <= within:
+                    hit = tA * (i - 1 + k) / 4.0
+                    break
+            ox, oy = cx, cy
+        t = hit if hit is not None else tA + _plans(x1, y1, vx1, vy1, px, py, within, g, m.top, m.launch)
+        if t < best:
+            best = t
+    return react + best
+
+
+def interceptTime(m: Mover, path: Callable[[float], Tuple[float, float]], within: float = 0.0,
+                  reaction: Optional[float] = None, horizon: float = HORIZON, step: float = 0.05) -> Optional[float]:
+    """The soonest t at which he can be within `within` of `path(t)` -- a man moving on a known path -- or None.
+
+    Walks t forward until he can be there by then, then narrows it down. `reachTime` rises far more slowly than t for
+    a man who can catch the path at all, so the first crossing is the meeting."""
+    t = 0.0
+    prev = None
+    while t <= horizon:
+        p = path(t)
+        if reachTime(m, p[0], p[1], within, reaction) <= t:
+            if prev is None:
+                return t
+            lo, hi = prev, t
+            for _ in range(10):
+                mid = 0.5 * (lo + hi)
+                q = path(mid)
+                if reachTime(m, q[0], q[1], within, reaction) <= mid:
+                    hi = mid
+                else:
+                    lo = mid
+            return hi
+        prev = t
+        t += step
+    return None

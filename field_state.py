@@ -182,6 +182,23 @@ def launchAdvance(v0: float, a0: float, top: float, seconds: float):
     return top * seconds - (top - v0) * (1.0 - e) / k, top - (top - v0) * e
 
 
+def moverOf(m, field=None, reaction=None):
+    """A man as the forecast sees him (`forecast.Mover`): where he is, how he is moving, what his body can do.
+
+    Read through `field` when it is somebody's Picture, so a defender's forecast of a runner uses what that defender
+    believes about him -- his perceived position and velocity, and the scouting report (`Picture.rating`) for the
+    rest -- rather than the truth. `reaction` defaults to the man's own."""
+    import forecast as _fc
+    if field is not None and hasattr(field, 'rating'):
+        rate = lambda n, d: float(field.rating(m.slot, n, d))
+    else:
+        rate = lambda n, d: float(getattr(m, n, d))
+    ag, pw = rate('agility', 80.0), rate('power', 80.0)
+    return _fc.Mover(float(m.x), float(m.y), float(getattr(m, 'vxs', 0.0)), float(getattr(m, 'vys', 0.0)),
+                     top=rate('topSpeed', 8.0), launch=launchOf(ag, pw), grip=gripOf(ag),
+                     reaction=rate('reaction', 0.25) if reaction is None else float(reaction))
+
+
 def accelerationOf(agility: float, power: float) -> float:
     """Yards per second squared."""
     b = burstRating(agility, power)
