@@ -1988,6 +1988,25 @@ EDGE_ALIGN_OUTSIDE_TACKLE = 2.2  # yards outside his tackle a wide pass-rush end
 # sacked 17% of them and elite passers 10.1% against poor 3.8%; off, 12.2% scrambles, 13% sacked, 6.8% against 4.9%.
 EARLY_ESCAPE = False             # a passer who backs himself leaves when he feels the rush, after a look (`Passer._desireV2`)
 BEHIND_HIS_MAN = 0.5            # yards behind a rusher, on his line to the passer, at which a block is over (`_releaseFromBehind`; the reference's `_where`)
+BLOCK_BACK_COS = _m.cos(_m.radians(135.0))   # the rear quarter of a man: beyond 135 degrees off his facing (`blockedFromBehind`)
+BLOCKS_END_FROM_BEHIND = _os.environ.get('FLOOS_BLOCK_BEHIND', '1') == '1'   # ...and on any carry, on his line to the ball carrier (`_reformEngagements`)
+
+
+def blockedFromBehind(blocker, man) -> bool:
+    """Is the blocker `BEHIND_HIS_MAN` or more behind his man's back: against the way his hips face (`fx`, `fy`).
+    ⚠️ HIS BACK, NOT HIS LINE TO THE BALL (owner: *"the player they're blocking has their back turned to them"*). That is
+    what a block in the back is, and it needs nobody to have the ball: on a sweep the pitch is in the air when the
+    receiver's block on the corner went behind him."""
+    fx, fy = float(getattr(man, 'fx', 1.0)), float(getattr(man, 'fy', 0.0))
+    dx, dy = blocker.x - man.x, blocker.y - man.y
+    d = _m.hypot(dx, dy)
+    if d < 1e-6:
+        return False
+    # ⚠️ HIS BACK IS THE REAR QUARTER OF HIM, NOT ANYTHING BEHIND HIS HIPS (2026-10-08). Read as half a yard behind his
+    # facing, it ended 7.4 blocks an inside run, 88% of them at 105-135 degrees -- a blocker at his hip while he worked
+    # down the line, which is a legal block from the side -- and inside runs went 5.13 -> 3.39 ypc. A body is a front,
+    # two sides and a back; the back is beyond 135 degrees off the way he faces (the reported blocks were 142-159).
+    return (dx * fx + dy * fy) / d < BLOCK_BACK_COS
 # ⚠️ EACH ROLE STARTS A PLAY THE WAY THE NFL'S DOES (`DROPBACK_V2`; owner, 2026-10-06: *"yes we need role based
 # acceleration ramps. receivers running routes would start differently than lineman, and even the various routes would
 # require different acceleration ramps"*). Everybody launched off the same curve (`launchOf`, anchored to a back sprinting
@@ -14951,15 +14970,17 @@ def offenseJob(a, call, field):
             fake = 'B-left' if sgnE > 0.0 else 'B-right'
             if a.slot in OFFENSE_LINE:
                 return RunBlock(gapY=GAPS[fake], laneY=a.y, scheme='zone')
-            if a.slot in INLINE_MAN and abs(a.x - field.los) < INLINE_DEPTH and a.y * sgnE > 0.0:
-                ends = [d for d in field.side(DEFENSE) if d.slot in DEFENSE_LINE and d.onTheLine and d.y * sgnE > 0.0]
-                if ends:
-                    return RunBlock(gapY=GAPS.get(call.gap, 0.0), laneY=a.y,
-                                    man=max(ends, key=lambda d: d.y * sgnE).slot)
+            # ⚠️ THE MEN ON THE LINE BLOCK BY THEIR ORDINARY RULES (owner, Film Room 2026-10-08, end-around 5: *"the
+            # whole blocking scheme on play 5 just looks weird. the HB and TE dont block anyone. OL1 releases to go get
+            # the DL5 playing next to the DE"*). Special jobs for the inline men -- a kick-out on the end, then a lead to
+            # the edge, and the H-back leading into the fake -- took them off the men their alignment gives them, and the
+            # slide handed those men to the line: the tackle went through the H-back for the end and the other tackle
+            # climbed to a linebacker. Set on the line, the tight end and the H-back take the man on or outside them
+            # (`INLINE_MAN`, `INLINE_TAKES_THE_MAN_OUTSIDE`) like on any run.
             if a.slot == 'rb':
                 return FakeStretch(sideY=-sgnE * END_AROUND_FAKE_WIDTH)
-            if a.slot in BLOCKING_BACKS:
-                return LeadBlock(gapY=GAPS[fake])
+            if a.slot in BLOCKING_BACKS and abs(a.x - field.los) >= INLINE_DEPTH:
+                return LeadBlock(gapY=GAPS[fake])           # a back set off the line carries out the fake
         pinPull = (SWEEP_PIN_AND_PULL and call.concept == 'sweep' and field is not None
                    and not draw and not counter and not endAround)
         plan = sweepPullPlan(field, call.gap) if pinPull else None
@@ -16873,6 +16894,17 @@ class FieldState:
                 gone = True
                 if other is not None:
                     self._reengage[(a.slot, other.slot)] = self.clock + 99.0
+            # ⚠️ AND A BLOCK FROM BEHIND IS OVER ON A CARRY TOO (owner, Film Room 2026-10-08, sweep 1000: *"blockers
+            # stay engaged even when the player they're blocking has their back turned to them, which would be
+            # illegal"*). `_releaseFromBehind` ends it in the pocket; on a run, after a catch or on a return nothing did,
+            # so a receiver held a corner from 150 degrees behind him for a full second while the corner ran away at
+            # 2 yd/s. Half a yard or more behind his man's back (`blockedFromBehind`). The block ends and is not picked
+            # straight back up from there (`_reengage`). The pocket keeps its own rule (`_releaseFromBehind`).
+            pocket = (self.ballCarrier == 'qb' and not _isRunPlay(self) and not qbCarriesTheRun(self))
+            if (not gone and BLOCKS_END_FROM_BEHIND and a.side == OFFENSE and other is not None
+                    and other.side == DEFENSE and not pocket and blockedFromBehind(a, other)):
+                gone = True
+                self._reengage[(a.slot, other.slot)] = self.clock + float(getattr(a, 'reaction', REACTION_SECONDS))
             if gone:
                 if other is not None and other.engagedWith == a.slot:
                     other.engagedWith = None
