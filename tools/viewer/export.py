@@ -67,17 +67,33 @@ def runBand(y):
 
 
 # ── the plays ─────────────────────────────────────────────────────────────────
-def endAroundPlay(seed):
-    """An end-around between two real-roster teams (`--also endaround:3`): the receiver on the far side comes back
-    across behind the back's stretch fake the other way (`field_state.isEndAround`)."""
+def endAroundPlay(seed, motion=False):
+    """An end-around between two real-roster teams (`--also endaround:3`, in motion `--also jet:3`): the receiver on the
+    far side comes back across behind the back's stretch fake the other way (`field_state.isEndAround`)."""
     rng = random.Random(seed)
     off, dfn = RR.carry(rng)
     side = 'right' if rng.random() < 0.5 else 'left'
     gap, carrier = 'D-' + side, ('wr1' if side == 'right' else 'wr2')
-    off['call'] = (gap, 'sweep', 'end-around')
+    name = 'end-around in motion' if motion else 'end-around'
+    off['call'] = (gap, 'sweep', name)
     formation = rng.choice(FS.RUN_FORMATIONS)
-    return (I.resolveRun(off, dfn, gap=gap, concept='sweep', rng=rng, formation=formation, carrier=carrier),
-            {'gap': gap, 'formation': formation, 'concept': 'end-around', 'fieldConcept': 'sweep',
+    return (I.resolveRun(off, dfn, gap=gap, concept='sweep', rng=rng, formation=formation, carrier=carrier,
+                         motion=motion),
+            {'gap': gap, 'formation': formation, 'concept': name, 'fieldConcept': 'sweep',
+             'situation': _situation(off.get('situation')), 'expects': dfn.get('expects'), 'front': dfn.get('front')})
+
+
+def reversePlay(seed):
+    """A reverse between two real-roster teams (`--also reverse:3`): the back takes the sweep and hands it to the
+    receiver coming back the other way (`field_state.isReverse`)."""
+    rng = random.Random(seed)
+    off, dfn = RR.carry(rng)
+    side = 'right' if rng.random() < 0.5 else 'left'
+    gap, wr = 'D-' + side, ('wr2' if side == 'right' else 'wr1')
+    off['call'] = (gap, 'sweep', 'reverse')
+    formation = rng.choice(FS.RUN_FORMATIONS)
+    return (I.resolveRun(off, dfn, gap=gap, concept='sweep', rng=rng, formation=formation, reverseTo=wr),
+            {'gap': gap, 'formation': formation, 'concept': 'reverse', 'fieldConcept': 'sweep',
              'situation': _situation(off.get('situation')), 'expects': dfn.get('expects'), 'front': dfn.get('front')})
 
 
@@ -576,6 +592,10 @@ def _play(kind, seed):
         return runPlay(seed, sneak=True)
     if kind == 'endaround':
         return endAroundPlay(seed)
+    if kind == 'jet':
+        return endAroundPlay(seed, motion=True)
+    if kind == 'reverse':
+        return reversePlay(seed)
     if kind in ('kneel', 'spike'):
         return clockPlay(seed, kind)
     if kind == 'punt':
@@ -706,7 +726,7 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
     for kind, seed in also:
         if (kind, seed) not in have:
             r, _x = _play(kind, seed)
-            picked.append((kind, ('fumble' if r.get('fumble') else runBand(r['yards'])) if kind.replace('-v2', '').replace('-34', '') in ('run', 'sweep', 'goalline', 'sneak', 'endaround')
+            picked.append((kind, ('fumble' if r.get('fumble') else runBand(r['yards'])) if kind.replace('-v2', '').replace('-34', '') in ('run', 'sweep', 'goalline', 'sneak', 'endaround', 'jet', 'reverse')
                            else puntBand(r) if (kind == 'punt' or kind.startswith('fake@'))
                            else fgBand(r) if kind in ('fg', 'xp') or kind.startswith('fgfake@') else koBand(r) if kind in KO_KINDS
                            else kind if kind in ('kneel', 'spike')
@@ -720,7 +740,7 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
                     if k in result}
             assert same == result, (kind, seed, 'replay diverged')
         base_ = kind.replace('-v2', '').replace('-34', '')
-        plays.append(tape.payload({'kind': base_ if base_ in ('run', 'punt', 'fg', 'ko') else 'run' if base_ in ('sweep', 'goalline', 'sneak', 'endaround') else 'fg' if kind == 'xp' or kind.startswith('fgfake@')
+        plays.append(tape.payload({'kind': base_ if base_ in ('run', 'punt', 'fg', 'ko') else 'run' if base_ in ('sweep', 'goalline', 'sneak', 'endaround', 'jet', 'reverse') else 'fg' if kind == 'xp' or kind.startswith('fgfake@')
                                    else 'ko' if kind in KO_KINDS
                                    else 'clock' if kind in ('kneel', 'spike')
                                    else 'punt' if kind.startswith('fake@')

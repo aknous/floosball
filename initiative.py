@@ -653,7 +653,8 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
                concept: str = 'inside',
                yardsToEndzone: Optional[float] = None, observer=None,
                maxSeconds: float = 30.0, recorder=None, formation=None,
-               hashY: Optional[float] = None, carrier: Optional[str] = None, motion: bool = False) -> Dict:
+               hashY: Optional[float] = None, carrier: Optional[str] = None, motion: bool = False,
+               reverseTo: Optional[str] = None) -> Dict:
     """Run one carry, from the snap to the whistle, on one field. `carrier` names a receiver for an end-around
     (`field_state.isEndAround`: a sweep he carries); otherwise the back has it, or the quarterback on a sneak.
 
@@ -706,7 +707,7 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     if sneak and _fs.formationNamed(formation) is not None and _fs.formationNamed(formation).spots.get('qb', (-1.5, 0))[0] < -2.0:
         formation = 'i'
     field.assignRunObjectives(gap=gap, carrier=carrier, concept=concept, formation=formation,
-                              expects=_exp, front=defense.get('front'), motion=motion,
+                              expects=_exp, front=defense.get('front'), motion=motion, reverseTo=reverseTo,
                               coverage=(dict(_BASE_RUN_COVERAGE) if _exp else None),
                               rush=(tuple(_fs.DEFENSE_LINE[:4]) if _exp else None))
 
@@ -719,6 +720,9 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     out['outcome'] = 'run'
     out['concept'] = concept
     out['carrier'] = carrier
+    if reverseTo and field.ballCarrier == reverseTo:
+        out['carrier'] = reverseTo         # a reverse that reached him is his carry (`field_state.isReverse`)
+        out['handedFrom'] = carrier
     out['formation'] = _fs.formationNamed(formation).name if formation else 'i'
     return out
 

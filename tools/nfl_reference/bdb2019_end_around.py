@@ -112,6 +112,12 @@ def main(nGames=999):
                          'acrossCross': abs(frames[cross][car][1] - c0[1]) if cross else None,
                          'yds': float(p['PlayResult'] or 0),
                          'double': bool(re.search(r'first handoff|from \d+-|reverse .* to .* to', p['playDescription'], re.I))})
+    for r in rows:
+        if r['double']:
+            print('== a true reverse: set %.1f wide %.1f deep, %.1f yd/s at the snap | second exchange at %.2f s, %.1f deep, '
+                  'having come %.1f across, %.1f yd/s | crosses the line %.1f s later | %+.0f yards' % (
+                      r['width0'], r['depth0'], r['speed0'], r['tTake'], r['depthTake'], r['acrossTake'],
+                      r['speedTake'], r['tCross'] or -1, r['yds']))
     groups = (('all', rows), ('in motion at the snap (over 3 yd/s)', [r for r in rows if r['speed0'] > 3.0]),
               ('set at the snap', [r for r in rows if r['speed0'] <= 3.0]))
     for name, g in groups[1:]:
