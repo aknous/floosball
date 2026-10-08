@@ -178,6 +178,12 @@ class PhysicalResolver(_seam.PlayResolver):
         side = 'left' if self.rng.random() < 0.5 else 'right'
         gap = f"{RN._GAP_ON_FIELD.get(gapType, 'B')}-{side}"
         fieldConcept = _CONCEPT_ON_FIELD.get(concept, 'inside')
+        carrier = None
+        if getattr(play, 'trickPlay', None) == 'reverse':
+            # the play caller's reverse is an end-around on the field (`field_state.isEndAround`): the receiver on the
+            # far side comes back across and takes it to this edge
+            gap, fieldConcept = f'D-{side}', 'sweep'
+            carrier = 'wr1' if side == 'right' else 'wr2'
         keep = (RN.runSituation, RN.callRun)
         RN.runSituation = lambda _rng: sit
         RN.callRun = lambda _s, _rng: (gap, fieldConcept, concept)
@@ -188,9 +194,11 @@ class PhysicalResolver(_seam.PlayResolver):
         dfn['front'] = RC.schemeFront(dfn.get('front'), defensiveScheme(play.defense))
         r = I.resolveRun(off, dfn, gap=gap, concept=fieldConcept, rng=self.rng,
                          formation=self.rng.choice(FS.RUN_FORMATIONS),
-                         yardsToEndzone=sit['toEndzone'], hashY=sit['hashY'])
+                         yardsToEndzone=sit['toEndzone'], hashY=sit['hashY'], carrier=carrier)
         play.playType = PT.Run
-        play.runner = play.offense.rosterDict.get('qb' if r.get('carrier') == 'qb' else 'rb')
+        play.runner = play.offense.rosterDict.get(r.get('carrier') if r.get('carrier') in ('qb', 'wr1', 'wr2') else 'rb')
+        if carrier:
+            concept = 'endaround'
         play.isFumble = play.isFumbleLost = False
         play.yardage = min(int(round(r['yards'])), g.yardsToEndzone)
         play.isInBounds = not r.get('outOfBounds')

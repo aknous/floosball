@@ -653,8 +653,9 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
                concept: str = 'inside',
                yardsToEndzone: Optional[float] = None, observer=None,
                maxSeconds: float = 30.0, recorder=None, formation=None,
-               hashY: Optional[float] = None) -> Dict:
-    """Run one carry, from the snap to the whistle, on one field.
+               hashY: Optional[float] = None, carrier: Optional[str] = None) -> Dict:
+    """Run one carry, from the snap to the whistle, on one field. `carrier` names a receiver for an end-around
+    (`field_state.isEndAround`: a sweep he carries); otherwise the back has it, or the quarterback on a sneak.
 
     ⚠️ THERE IS NO LONGER A HANDOFF, and removing it is the point. A carry used to resolve
     the LINE here and then pass the carrier to `field.resolveCarrier` to finish, which put a
@@ -701,7 +702,7 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     # ⚠️ A SNEAK IS THE QUARTERBACK'S, FROM UNDER CENTRE (`field_state.QB_SNEAK`): from the gun it would be a different
     # play (a quarterback run with a read), so a sneak called from a gun or pistol set lines up in the I.
     sneak = _fs.QB_SNEAK and concept == 'sneak'
-    carrier = 'qb' if sneak else 'rb'
+    carrier = carrier or ('qb' if sneak else 'rb')
     if sneak and _fs.formationNamed(formation) is not None and _fs.formationNamed(formation).spots.get('qb', (-1.5, 0))[0] < -2.0:
         formation = 'i'
     field.assignRunObjectives(gap=gap, carrier=carrier, concept=concept, formation=formation,

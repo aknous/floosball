@@ -9948,6 +9948,27 @@ HANDOFF_ABORT_SECONDS = 1.0      # past the mesh with the ball still his, the QB
 # the quarterback's accuracy, caught if it comes down within his reach, and on the ground -- a live ball -- if it does
 # not or if he drops it. The times and the pace of the pitch are designed, not measured.
 SWEEP_TOSS = True
+# ⚠️ THE END-AROUND IS A SWEEP WITH A RECEIVER CARRYING IT (Big Data Bowl 2019: 16 tracked end-arounds and reverses,
+# every one by a wide receiver, `tools/nfl_reference/bdb2019_end_around.py`). He lines up 8.5 yards from the ball and
+# nearly on the line (0.85 deep), on the side AWAY from the play, and comes back across; the quarterback opens and meets
+# him on HIS side of the ball, 5.4 yards deep, having come only 5.5 of those 8.5 yards across, 1.6 s after the snap,
+# at 6.7 yd/s. From there it is the sweep: he stretches to the far edge (25 yards across from where he started when he
+# crosses the line, 2.7 s later) behind the same blocking. The misdirection is the flow: the line and the backfield
+# go one way before the ball does.
+END_AROUND_SPLIT = 8.45            # where he lines up, across from the ball
+END_AROUND_DEPTH = 0.85            # ...and behind the line
+END_AROUND_MESH_DEPTH = 5.4        # the exchange, behind the line
+END_AROUND_MESH_ACROSS = 5.5       # ...and how far he has come across from his own spot to make it
+END_AROUND_MESH_SECONDS = 1.6      # the rehearsed moment (he still times it to his quarterback, `meshAt`)
+END_AROUND_CARRIERS = ('wr1', 'wr2')
+END_AROUND_RUN_THROUGH = 3.0       # how far past the mesh he is aiming when he takes it (`CarryTheBall.throughMesh`)
+END_AROUND_FAKE_DEPTH = 3.5        # the back's stretch fake the other way (`FakeStretch`), behind the line
+END_AROUND_FAKE_WIDTH = 12.0       # ...toward this width
+END_AROUND_FAKE_SECONDS = 2.5      # ...and he carries it out until here
+
+
+def isEndAround(call) -> bool:
+    return call.kind == 'run' and call.concept == 'sweep' and call.carrier in END_AROUND_CARRIERS
 TOSS_AT = 0.35                   # seconds after the snap the quarterback has it turned and pitches
 TOSS_SPEED = 9.0                 # yd/s: a soft pitch, not a throw
 TOSS_Z = 1.1                     # it arrives about chest high
@@ -10099,6 +10120,9 @@ GAP_INTEGRITY_WIDTH = 3.4        # how far off his lane the ball can be before h
 GAP_INTEGRITY_SPENT = 1.5        # ...and how far past him it has to get before holding is moot
 
 
+FRONT_REREADS_THE_BALL = True      # a lineman re-reads, on his own reaction, when the ball changes hands (`FillGap._flow`)
+
+
 def frontHasReadTheBall(a, field) -> bool:
     """Has a down lineman found the ball yet?
 
@@ -10167,6 +10191,25 @@ class FillGap(Objective):
         c = field.ballCarrier
         key = (field.get('rb') if c == 'qb' and field.get('rb') is not None and not qbCarriesTheRun(field)
                else (field.get(c) if c else None))
+        if FRONT_REREADS_THE_BALL and key is not None:
+            # ⚠️ A NEW MAN WITH THE BALL IS A NEW READ (2026-10-08, the end-around). Keyed on the back, a lineman
+            # flowed with whoever had it the instant it changed hands, so a fake bought nothing: the front's first read
+            # lands about when an end-around's exchange does (1.3 s against 1.4), and from there it followed the
+            # receiver coming back as though it had known all along. Finding the ball again is the same choice
+            # reaction as finding it the first time (`frontHasReadTheBall`), so until he has had it he stays with his
+            # old key -- which is exactly the man the fake was for.
+            real = getattr(field, 'field', field)
+            prev = getattr(self, '_keySlot', None)
+            if prev is not None and key.slot != prev:
+                if (float(getattr(field, 'clock', 0.0)) - float(getattr(real, 'ballChangedAt', 0.0))
+                        < reactionOf(float(getattr(a, 'instinct', 80.0)))):
+                    old = field.get(prev)
+                    key = old if old is not None else key
+                elif self.flowOffset is not None and self.laneY is not None:
+                    # he picks the new man up from where he is, keeping his place in the front relative to him
+                    self.flowOffset = self.laneY - key.y - getattr(key, 'vys', 0.0) * FLOW_LEAD
+            if key.slot != prev and (prev is None or key is not field.get(prev)):
+                self._keySlot = key.slot
         if key is None or getattr(key, 'side', OFFENSE) != OFFENSE or key.x >= field.los - 0.5:
             return
         vy = getattr(key, 'vys', 0.0)
@@ -11942,6 +11985,11 @@ class CarryTheBall(Objective):
     # the line; nobody caught outside it has one. None is a handoff: the called gap is the lane.
     laneY: Optional[float] = None
     easing: bool = False             # he believes he is clear and has stopped spending his sprint (`_homeFree`)
+    # ⚠️ AN END-AROUND IS TAKEN ON THE RUN (BDB 2019: 6.7 yd/s at the exchange). Timed to arrive AT the mesh he braked
+    # onto it and took the ball at 0.3 yd/s, then restarted from a standstill five yards behind the line: 76% stuffed.
+    # He aims at a point beyond the mesh along his line instead, paced to pass the mesh when his quarterback is there.
+    throughMesh: bool = False
+    _through: Optional[Tuple[float, float]] = None
 
     def intent(self, a, field) -> str:
         if field.clock < self.meshSeconds:
@@ -12127,7 +12175,19 @@ class CarryTheBall(Objective):
                     d = _m.hypot(a.heldTarget[0] - a.x, a.heldTarget[1] - a.y)
                     return max(1e-3, d / max(0.5, eased))
             return None
+        if self.throughMesh and self.mesh is not None:
+            d0 = _field.distance(a.pos, self.mesh)
+            return max(1e-3, (at - field.clock) * (d0 + END_AROUND_RUN_THROUGH) / max(0.2, d0))
         return max(1e-3, at - field.clock)
+
+    def _throughPoint(self, a):
+        """The aiming point beyond the mesh, fixed at the snap along his line to it."""
+        if self._through is None:
+            dx, dy = self.mesh[0] - a.x, self.mesh[1] - a.y
+            d = _m.hypot(dx, dy) or 1.0
+            self._through = (self.mesh[0] + dx / d * END_AROUND_RUN_THROUGH,
+                             self.mesh[1] + dy / d * END_AROUND_RUN_THROUGH)
+        return self._through
 
     def target(self, a, field, at):
         self.easing = False
@@ -12160,6 +12220,8 @@ class CarryTheBall(Objective):
         if field.clock < self.meshAt(field) and not withBall:
             if self._drawSet(a, field):
                 return (a.x, a.y)
+            if self.throughMesh and self.mesh is not None:
+                return self._throughPoint(a)
             return self.meshPoint(a, field)
         self.tookIt = True
         # ⚠️ HE READS ONCE AND COMMITS. Re-reading every tick is not a read, it is a drift:
@@ -13461,6 +13523,26 @@ class HandOff(Objective):
         want = field.los - HANDOFF_FAKE_DEPTH
         return (want, a.y) if a.x > want + 0.15 else None
 
+class FakeStretch(Objective):
+    """A back carrying out a stretch fake without the ball: across behind the line toward `sideY`, as if it were his.
+
+    ⚠️ THE FAKE HAS TO GO ACROSS, BECAUSE THAT IS WHAT THE FRONT READS (`FillGap._flow`). A downhill fake moved nobody:
+    the front holds its gaps until the ball, or a back while the quarterback still has it, goes across behind the line --
+    so a back faking straight ahead left every man at home for the receiver coming back, the best possible spot to
+    defend an end-around. A stretch the other way drags the front across before the ball reverses, which is the play.
+    """
+    def __init__(self, sideY, depth=END_AROUND_FAKE_DEPTH, until=END_AROUND_FAKE_SECONDS):
+        self.sideY, self.depth, self.until = sideY, depth, until
+
+    def intent(self, a, field) -> str:
+        return 'fake'
+
+    def target(self, a, field, at):
+        if field.clock >= self.until:
+            return None
+        return (field.los - self.depth, self.sideY)
+
+
 @dataclass
 class Formation:
     """Where a side lines up, as DATA rather than a constant with exceptions carved out of it.
@@ -14232,6 +14314,13 @@ class OffenseCall:
     def align(self, field):
         """Formation is part of the call -- where a man STARTS is the script talking."""
         self.set().place(field, OFFENSE, self.aimY())
+        if isEndAround(self):
+            # the end-around's receiver sets in tight on the side away from the play (`END_AROUND_SPLIT`)
+            wr, qb = field.get(self.carrier), field.get('qb')
+            if wr is not None:
+                sgn = 1.0 if GAPS.get(self.gap, 0.0) >= 0.0 else -1.0
+                wr.x = field.los - END_AROUND_DEPTH
+                wr.y = (qb.y if qb is not None else 0.0) - sgn * END_AROUND_SPLIT
         if isinstance(self.screen, str):
             self.screen = screenCall(field, self.screen, self.routes)
 
@@ -14575,6 +14664,7 @@ def offenseJob(a, call, field):
         back = field.get(call.carrier) if field is not None else None
         qb = field.get('qb') if field is not None else None
         mesh = stand = None
+        endAround = False
         draw = call.concept == 'draw'
         meshSecs = MESH_SECONDS
         counter = call.concept == 'counter'
@@ -14609,8 +14699,15 @@ def offenseJob(a, call, field):
         # ⚠️ ONLY FROM BEHIND HIM (owner, 2026-10-03, Film Room sweep 5): from the gun the back stands BESIDE the
         # quarterback, on the side away from the play (`SHOTGUN`'s `awayFromAim`), so he crosses the quarterback's face
         # on his way out and takes a handoff on the move; a pitch there, across a yard and a half, looks wrong.
+        endAround = isEndAround(call) and qb is not None and back is not None
+        if endAround:
+            # the quarterback meets him on his own side of the ball and gives it from a step upfield of his path
+            sgn = 1.0 if GAPS.get(call.gap, 0.0) >= 0.0 else -1.0
+            mesh = (field.los - END_AROUND_MESH_DEPTH, qb.y - sgn * (END_AROUND_SPLIT - END_AROUND_MESH_ACROSS))
+            stand = (mesh[0] + HANDOFF_SIDE, mesh[1])
+            meshSecs = END_AROUND_MESH_SECONDS
         toss = (SWEEP_TOSS and call.concept == 'sweep' and qb is not None and back is not None
-                and not backIsBeside(qb.pos, back.pos))
+                and not endAround and not backIsBeside(qb.pos, back.pos))
         if toss:
             # ⚠️ THE PITCH IS A MESH TOO, AND HE TIMES IT (owner, 2026-10-04: *"yes lets try it"*). Sprinting from the snap
             # to a pitch led wherever he would be, he had the ball a yard and a half wider than an NFL back at the same
@@ -14628,12 +14725,32 @@ def offenseJob(a, call, field):
                 a.shows = 'ProtectPocket'          # he sets like a protector until he has it
             if a.slot == 'qb':
                 return CarryTheBall(gap=call.gap, concept=call.concept, meshSeconds=0.0, committed=True)
-            return CarryTheBall(gap=call.gap, concept=call.concept, mesh=mesh, meshSeconds=meshSecs)
+            return CarryTheBall(gap=call.gap, concept=call.concept, mesh=mesh, meshSeconds=meshSecs,
+                                throughMesh=endAround)
         if a.slot == 'qb':
             return HandOff(carrier=call.carrier, gap=call.gap, mesh=mesh, stand=stand,
                            meshSeconds=meshSecs, toss=toss)
+        if endAround and field is not None:
+            # ⚠️ THE END-AROUND IS MISDIRECTION, SO IT IS BLOCKED AS THE FAKE (2026-10-08). Blocked as a sweep to the play
+            # side, the line asked its tackle to reach the end outside him while the exchange came 1.5 s after the snap,
+            # twice a sweep's -- the end got free into the backfield and the receiver ran backwards from him: 76% of
+            # end-arounds stuffed. The backfield and the line go the OTHER way, an inside run to the side he came from,
+            # and the play-side man on the line kicks out the end man; the rest of the front is meant to chase the fake.
+            sgnE = 1.0 if GAPS.get(call.gap, 0.0) >= 0.0 else -1.0
+            fake = 'B-left' if sgnE > 0.0 else 'B-right'
+            if a.slot in OFFENSE_LINE:
+                return RunBlock(gapY=GAPS[fake], laneY=a.y, scheme='zone')
+            if a.slot in INLINE_MAN and abs(a.x - field.los) < INLINE_DEPTH and a.y * sgnE > 0.0:
+                ends = [d for d in field.side(DEFENSE) if d.slot in DEFENSE_LINE and d.onTheLine and d.y * sgnE > 0.0]
+                if ends:
+                    return RunBlock(gapY=GAPS.get(call.gap, 0.0), laneY=a.y,
+                                    man=max(ends, key=lambda d: d.y * sgnE).slot)
+            if a.slot == 'rb':
+                return FakeStretch(sideY=-sgnE * END_AROUND_FAKE_WIDTH)
+            if a.slot in BLOCKING_BACKS:
+                return LeadBlock(gapY=GAPS[fake])
         pinPull = (SWEEP_PIN_AND_PULL and call.concept == 'sweep' and field is not None
-                   and not draw and not counter)
+                   and not draw and not counter and not endAround)
         plan = sweepPullPlan(field, call.gap) if pinPull else None
         if a.slot in OFFENSE_LINE:
             if SWEEP_OUTSIDE_ZONE and call.concept == 'sweep' and not draw and not counter and plan is None:
@@ -14971,6 +15088,7 @@ class FieldState:
         if old is not None:
             old.hasBall = False
         self.ballCarrier = slot
+        self.ballChangedAt = getattr(self, 'clock', 0.0)     # when the front's key changed hands (`FillGap._flow`)
         new = self.actors.get(slot) if slot else None
         if new is not None:
             new.hasBall = True
@@ -15381,7 +15499,7 @@ class FieldState:
         # no run to slant at on a dropback, and the pass path leaves `shift` at its default.
         reader = self.get('lb')
         # ⚠️ HE READS THE BACKFIELD'S FLOW, WHICH IS WHAT A COUNTER LIES ABOUT (2026-09-26)
-        toward = GAPS.get(mirrorGap(gap) if concept == 'counter' else gap, 0.0) > 0.0
+        toward = GAPS.get(mirrorGap(gap) if (concept == 'counter' or carrier in END_AROUND_CARRIERS) else gap, 0.0) > 0.0
         shift = frontShiftRead(self.rng, getattr(reader, 'instinct', NEUTRAL_RATING)
                                if reader is not None else NEUTRAL_RATING, toward)
         self.callPlay(offense=OffenseCall(kind='run', concept=concept, gap=gap, carrier=carrier,
