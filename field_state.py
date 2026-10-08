@@ -13532,7 +13532,24 @@ PISTOL = Formation('pistol', {**OFFENSE_ALIGNMENT, 'qb': (-PISTOL_QB_DEPTH, 0.0)
 SHOTGUN = Formation('shotgun', {**OFFENSE_ALIGNMENT, 'qb': (-GUN_QB_DEPTH, 0.0),
                                 'rb': (-GUN_QB_DEPTH, GUN_BACK_OFFSET)},
                     awayFromAim=('rb',))
-FORMATIONS = {f.name: f for f in (PRO_SET, I_FORM, SINGLEBACK, PISTOL, SHOTGUN)}
+# ⚠️ THE VICTORY FORMATION (Big Data Bowl 2019, every kneel in weeks 1-6, `tools/nfl_reference/bdb2019_spike_kneel.py`):
+# the quarterback under centre (1.2 yd deep at the snap), seven teammates within 3 yards of him -- the line and two
+# up-backs at his hips -- both ends tight, and one man deep as a safety against a fumbled snap returned the other way.
+# Nothing in it is meant to block anybody: it is a wall round a man going down on one knee.
+VICTORY_QB_DEPTH = 1.2
+VICTORY_UPBACK = (-2.2, 1.5)          # each up-back: depth, and width either side of the quarterback
+VICTORY_SAFETY_DEPTH = 9.0
+VICTORY_SPLIT_SHARE = 0.8          # the line's splits, as a share of its normal ones
+VICTORY = Formation('victory', {**OFFENSE_ALIGNMENT, 'qb': (-VICTORY_QB_DEPTH, 0.0),
+                                'rb': (VICTORY_UPBACK[0], VICTORY_UPBACK[1]),
+                                'wr2': (VICTORY_UPBACK[0], -VICTORY_UPBACK[1]),
+                                'wr1': (-VICTORY_SAFETY_DEPTH, 0.0),
+                                # ⚠️ THE LINE CLOSES ITS SPLITS: seven men within 3 yards of him is the line shoulder to
+                                # shoulder, which at the normal splits leaves both tackles outside it
+                                **{s: (_olX(s), OFFENSE_ALIGNMENT[s][1] * VICTORY_SPLIT_SHARE) for s in ('ol1', 'ol2', 'ol3', 'ol4', 'ol5')},
+                                'hb': (_inlineX(), 6.0 * LINE_SPLIT * VICTORY_SPLIT_SHARE),
+                                'te': (_inlineX(), -6.0 * LINE_SPLIT * VICTORY_SPLIT_SHARE)})
+FORMATIONS = {f.name: f for f in (PRO_SET, I_FORM, SINGLEBACK, PISTOL, SHOTGUN, VICTORY)}
 RUN_FORMATIONS = ('i', 'singleback', 'pistol', 'shotgun')
 PASS_FORMATIONS = ('pro', 'singleback', 'pistol', 'shotgun')
 # ⚠️ A DROPBACK IS THROWN FROM THE GUN (2026-09-29, Big Data Bowl 2023: the median passer lines up

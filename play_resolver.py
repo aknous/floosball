@@ -159,6 +159,17 @@ class PlayResolver:
     def runPlay(self, play):
         raise NotImplementedError
 
+    # ⚠️ THE CLOCK PLAYS ARE OPTIONAL AND THE DEFAULT DOES NOTHING. A kneel and a spike were never
+    # behind the seam: `Play.kneel` / `Play.spike` set their own fields (-1 / 0 yards, the clock),
+    # and those stay the game's. A resolver that puts them on a field (`light_game`) overrides
+    # these to replace the yards; one that does not leaves the legacy play exactly as it was, and
+    # consumes no randomness doing it.
+    def kneelPlay(self, play):
+        return None
+
+    def spikePlay(self, play):
+        return None
+
 
 class LegacyResolver(PlayResolver):
     """The resolver that has always been running, reached through the seam.

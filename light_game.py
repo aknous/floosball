@@ -203,6 +203,33 @@ class PhysicalResolver(_seam.PlayResolver):
         return r
 
 
+    def _clockPlay(self, play, kind):
+        """A kneel or a spike on the field (`initiative.resolveKneel` / `resolveSpike`). The game has already
+        set the play and run its clock (`Play.kneel` / `Play.spike`); the field says where the ball is spotted."""
+        sit = self._situation(play, False)
+        keep = RN.runSituation
+        RN.runSituation = lambda _rng: sit
+        try:
+            off, dfn = RN.carry(self.rng)
+        finally:
+            RN.runSituation = keep
+        if kind == 'kneel':
+            r = I.resolveKneel(off, dfn, rng=self.rng)
+            play.yardage = int(round(r['yards']))
+        else:
+            r = I.resolveSpike(off, dfn, rng=self.rng)
+            play.yardage = 0
+        play._physical = {'kind': kind, 'outcome': kind, 'seconds': r.get('seconds'), 'clockOut': False,
+                          'sideline': False}
+        return r
+
+    def kneelPlay(self, play):
+        return self._clockPlay(play, 'kneel')
+
+    def spikePlay(self, play):
+        return self._clockPlay(play, 'spike')
+
+
 # ⚠️ WHO ON THE FIELD IS WHO ON THE ROSTER, for the defense. A player's defensive position comes from his offensive
 # one (QB->S, RB->LB, WR->CB, TE->DE); the second safety and the down linemen are nameless and credit nobody.
 _DEFENSE_SLOT_TO_ROSTER = {'s': 'qb', 'lb': 'rb', 'cb1': 'wr1', 'cb2': 'wr2', 'de': 'te'}

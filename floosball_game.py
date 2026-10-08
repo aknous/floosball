@@ -16888,6 +16888,7 @@ class Play():
         self.playResult = (downPlayResult(self.game.down + 1)
                            if self.game.down < self.game.gameRules.downsPerSeries
                            else PlayResult.TurnoverOnDowns)
+        _play_resolver.dispatch(self, 'spikePlay')
 
     def kneel(self):
         """QB kneels to drain the clock. Loses 1 yard, ~4 seconds of game time.
@@ -16917,6 +16918,7 @@ class Play():
         self.playResult = (downPlayResult(self.game.down + 1)
                            if self.game.down < self.game.gameRules.downsPerSeries
                            else PlayResult.TurnoverOnDowns)
+        _play_resolver.dispatch(self, 'kneelPlay')
 
     def calculateGapQuality(self, gapType: str, rbPower: int, rbAgility: int, blockingRating: int, defenseRunCoverage: int) -> float:
         """

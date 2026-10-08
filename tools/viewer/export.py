@@ -151,6 +151,15 @@ def xpPlay(seed):
                  'punterSkills': sorted(kicking.get('skills') or ())}
 
 
+def clockPlay(seed, kind):
+    """A kneel from the victory formation, or a spike from under centre, between two real-roster teams
+    (`--also kneel:2`, `--also spike:2`)."""
+    rng = random.Random(seed)
+    off, dfn = RR.carry(rng)
+    out = (I.resolveKneel if kind == 'kneel' else I.resolveSpike)(off, dfn, rng=rng)
+    return out, {'formation': out.get('formation'), 'concept': kind, 'situation': _situation(off.get('situation'))}
+
+
 KO_KINDS = ('ko', 'onside', 'pooch', 'squib', 'safety')
 
 
@@ -381,6 +390,8 @@ class Tape:
                 self.mark('fg result', carrier, how=move[5:])
             elif move == 'bad snap':
                 self.mark('bad snap', carrier)
+            elif move in ('kneel', 'spike'):
+                self.mark(move, carrier)
             elif move == 'toss':
                 pass                              # the pitch is marked when the ball goes up, below
             elif move == 'toss on the ground':
@@ -419,7 +430,7 @@ class Tape:
             if getattr(f, 'kickPlay', False):
                 if f.ball.frm == 'ls':
                     self.mark('snap', 'ls')
-            else:
+            elif not (self.events and self.events[-1]['kind'] == 'spike'):
                 self.mark('throw', 'qb')
         self._air = air
         lb = getattr(f, 'looseBall', None)
@@ -549,6 +560,8 @@ def _play(kind, seed):
         return runPlay(seed, goalLine=True)
     if kind == 'sneak':
         return runPlay(seed, sneak=True)
+    if kind in ('kneel', 'spike'):
+        return clockPlay(seed, kind)
     if kind == 'punt':
         return puntPlay(seed)
     if kind == 'fg':
@@ -606,7 +619,7 @@ def _skillsOf(field):
     for _c, _t, move in getattr(field, 'moveLog', []) or []:
         if move in _LOG_SKILLS:
             out.add(move)
-        elif move not in ('outOfBounds',):
+        elif move not in ('outOfBounds', 'kneel', 'spike'):
             out.add('move')
     note = getattr(field, 'catchNote', None)
     if note and note.get('kind') in _NOTE_SKILLS:
@@ -680,6 +693,7 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
             picked.append((kind, ('fumble' if r.get('fumble') else runBand(r['yards'])) if kind.replace('-v2', '').replace('-34', '') in ('run', 'sweep', 'goalline', 'sneak')
                            else puntBand(r) if (kind == 'punt' or kind.startswith('fake@'))
                            else fgBand(r) if kind in ('fg', 'xp') or kind.startswith('fgfake@') else koBand(r) if kind in KO_KINDS
+                           else kind if kind in ('kneel', 'spike')
                            else passBand(r), seed))
     plays = []
     for kind, band, seed in picked:
@@ -692,6 +706,7 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
         base_ = kind.replace('-v2', '').replace('-34', '')
         plays.append(tape.payload({'kind': base_ if base_ in ('run', 'punt', 'fg', 'ko') else 'run' if base_ in ('sweep', 'goalline', 'sneak') else 'fg' if kind == 'xp' or kind.startswith('fgfake@')
                                    else 'ko' if kind in KO_KINDS
+                                   else 'clock' if kind in ('kneel', 'spike')
                                    else 'punt' if kind.startswith('fake@')
                                    else 'pass', 'band': band,
                                    'seed': seed, 'result': result,

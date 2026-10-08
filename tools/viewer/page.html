@@ -242,11 +242,12 @@ const BANDS = {
   punt: ['return 20+', 'return', 'fair catch', 'downed', 'out of bounds', 'touchback', 'muffed', 'blocked', 'fake'],
   fg: ['good', 'wide', 'upright', 'short', 'blocked', 'fake'],
   ko: ['return 20+', 'return', 'touchback', 'muffed', 'out of bounds', 'onside kept', 'onside lost'],
+  clock: ['kneel', 'spike'],
 };
 const BAND_COLOR = { stuff: C.grip, short: '#c9a15b', medium: C.offense, long: '#bfe07a', breakaway: C.good,
   sack: C.grip, throwaway: '#8e9c94', scramble: '#e8a3f0', incomplete: '#c9a15b', 'complete <10': C.offense, 'complete 10+': C.good, interception: C.see,
   'return 20+': C.good, return: C.offense, 'fair catch': '#9fc3e8', downed: '#c9a15b', 'out of bounds': '#9fc3e8', touchback: '#8e9c94', muffed: C.grip, blocked: '#ff5a47', fake: '#e8a3f0',
-  good: C.good, wide: '#c9a15b', upright: '#e8a3f0', 'onside kept': '#9fc3e8', 'onside lost': '#ff5a47' };
+  good: C.good, wide: '#c9a15b', upright: '#e8a3f0', 'onside kept': '#9fc3e8', 'onside lost': '#ff5a47', kneel: '#8e9c94', spike: '#c9a15b' };
 const MOVE_NAME = { stiffArm: 'stiff arm', stiff_arm: 'stiff arm' };
 const EVENT = {
   block:          { c: C.contact, s: e => `${U(e.who)} engages ${U(e.on)}` },
@@ -292,6 +293,8 @@ const EVENT = {
   'feet out':     { c: '#9fc3e8', s: e => `${U(e.who)} comes down out of bounds` },
   outOfBounds:    { c: '#9fc3e8', s: e => `${U(e.who)} goes out of bounds` },
   throw:          { c: C.chalk,   s: e => `${U(e.who)} throws` },
+  kneel:          { c: '#8e9c94', s: e => `${U(e.who)} takes a knee` },
+  spike:          { c: '#c9a15b', s: e => `${U(e.who)} spikes it to stop the clock` },
   catch:          { c: C.good,    s: e => `${U(e.who)} makes the catch` },
   handoff:        { c: C.good,    s: e => `${U(e.who)} takes the ball` },
   pitch:          { c: C.chalk,   s: e => `${U(e.who)} pitches it to ${U(e.to)}` },
@@ -342,7 +345,7 @@ const OVERLAYS = [
 ];
 const U = s => (s || '').toUpperCase();
 const f1 = v => (v == null ? '–' : (+v).toFixed(1));
-const FORM = { i: 'I-form', singleback: 'Singleback', pistol: 'Pistol', shotgun: 'Shotgun', pro: 'Pro set' };
+const FORM = { i: 'I-form', singleback: 'Singleback', pistol: 'Pistol', shotgun: 'Shotgun', pro: 'Pro set', victory: 'Victory' };
 const form = p => FORM[p.formation] || '';
 
 // ── derive per-play indexes once ──────────────────────────────────────────
@@ -378,13 +381,13 @@ const S = { play: null, t: 0, playing: false, speed: 1, cam: 'follow', selected:
             skill: null, kind: 'all',
             bands: new Set([...BANDS.run.map(b => 'run|' + b), ...BANDS.pass.map(b => 'pass|' + b),
                             ...BANDS.punt.map(b => 'punt|' + b), ...BANDS.fg.map(b => 'fg|' + b),
-                            ...BANDS.ko.map(b => 'ko|' + b)]),
+                            ...BANDS.ko.map(b => 'ko|' + b), ...BANDS.clock.map(b => 'clock|' + b)]),
             camX: 0, camY: 0, zoom: 1 };
 const $ = id => document.getElementById(id);
 
 // ── play list ─────────────────────────────────────────────────────────────
 $('poolnote').textContent = `${PLAYS.length} plays`;
-const KINDS = [['all', 'All'], ['run', 'Runs'], ['pass', 'Passes'], ['punt', 'Punts'], ['fg', 'Field goals'], ['ko', 'Kickoffs']];
+const KINDS = [['all', 'All'], ['run', 'Runs'], ['pass', 'Passes'], ['punt', 'Punts'], ['fg', 'Field goals'], ['ko', 'Kickoffs'], ['clock', 'Clock plays']];
 const inKind = p => S.kind === 'all' || p.kind === S.kind;
 function renderKinds() {
   const box = $('kinds');
@@ -468,6 +471,8 @@ function playLine(p) {
   if (p.kind === 'ko') return koLine(r);
   if (p.kind === 'punt') return puntLine(r);
   if (p.kind === 'fg') return fgLine(r);
+  if (p.kind === 'clock') return [r.outcome === 'kneel' ? 'kneel · victory formation' : `spike · ${form(p)}`,
+                                  `${r.yards >= 0 ? '+' : ''}${f1(r.yards)} yds · ${f1(r.seconds)} s${p.situation ? ' · ' + situationLine(p) : ''}`];
   if (p.kind === 'run') {
     return [`${p.concept || 'run'} · ${gapLabel(p.gap)}`, `${r.yards >= 0 ? '+' : ''}${f1(r.yards)} yds${r.tackledBy ? ' · ' + U(r.tackledBy) : ''}${p.situation ? ' · ' + situationLine(p) : ''}`];
   }
@@ -481,7 +486,7 @@ function renderList() {
   const box = $('plays');
   box.innerHTML = '';
   let shown = 0;
-  for (const kind of ['run', 'pass', 'punt', 'fg', 'ko']) for (const band of BANDS[kind]) for (const p of PLAYS) {
+  for (const kind of ['run', 'pass', 'punt', 'fg', 'ko', 'clock']) for (const band of BANDS[kind]) for (const p of PLAYS) {
     if (p.kind !== kind || p.band !== band || !S.bands.has(kind + '|' + band) || !inKind(p)) continue;
     if (S.skill && !p.skills.has(S.skill)) continue;
     shown++;

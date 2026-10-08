@@ -722,6 +722,115 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     return out
 
 
+# ── the clock plays: a kneel and a spike ─────────────────────────────────────
+# ⚠️ MEASURED, NOT DESIGNED (Big Data Bowl 2019, weeks 1-6: 114 kneels and 10 spikes,
+# `tools/nfl_reference/bdb2019_spike_kneel.py`). Both are taken from under centre (1.2 and 1.46 yd deep at the snap);
+# a kneel goes down 0.8 s after the snap having drifted back to 1.37 yd, a spike is thrown into the turf at 0.5 s from
+# 1.51 yd; and NOBODY RUSHES either one -- in all 124 plays not one defender moved at the quarterback faster than
+# 2 yd/s in the first second, and the nearest stood 2.2 yards off him when it happened. The ball is spotted where he
+# goes down, which is the -1 the box score has always written.
+KNEEL_SECONDS = 0.8
+KNEEL_DRIFT = 0.17                     # how far back he settles before he goes down
+KNEEL_WHISTLE = 0.3                    # he stays down until it is blown
+SPIKE_SECONDS = 0.5
+SPIKE_DRIFT = 0.05
+SPIKE_FLIGHT = 0.12                    # from his hand to the turf, a yard in front of him
+CLOCK_PLAY_JITTER = 0.1                # the act lands within this of its median, either way
+
+
+class _Stand(_fs.Objective):
+    """Stand where you are: everybody on a kneel or a spike but the man taking it."""
+    def __init__(self, name):
+        self.name = name
+
+    def intent(self, a, field):
+        return self.name
+
+
+class _TakeTheSnap(_fs.Objective):
+    """The quarterback on a clock play: settle back off the centre to his spot, then the act."""
+    def __init__(self, spotX, act):
+        self.spotX, self.act, self.done = spotX, act, False
+
+    def intent(self, a, field):
+        return self.act if self.done else 'take the snap'
+
+    def target(self, a, field, at):
+        return None if self.done else (self.spotX, a.y)
+
+
+def _clockPlayField(offense, defense, rng, formation):
+    sit = offense.get('situation') or {}
+    yte = sit.get('toEndzone')
+    los = (_fs.GOAL_LINE - float(yte)) if yte is not None else PLAY_LOS
+    field = _fs.FieldState(lineOfScrimmage=los, rng=rng, hashY=sit.get('hashY', 0.0) or 0.0).align(
+        offenseSpeeds=offense.get('speeds'), defenseSpeeds=defense.get('speeds'),
+        attrs=offense.get('attrs'), defAttrs=defense.get('attrs'))
+    _stampSituation(field, sit)
+    _fs.formationNamed(formation).place(field, _fs.OFFENSE)
+    field.moveLog = []
+    for a in field.actors.values():
+        a.objective = _Stand('stand' if a.side == _fs.OFFENSE else 'hold')
+        a.assignment = None
+    return field, los
+
+
+def _runClockPlay(field, rng, act, seconds, drift, recorder):
+    qb = field.get('qb')
+    snapDepth = field.los - qb.x
+    qb.objective = _TakeTheSnap(field.los - snapDepth - drift, act)
+    if recorder is not None:
+        recorder.bind(field)
+        recorder.capture(field)
+        recorder.mark('snap', 'qb')
+    at = max(0.2, seconds + CLOCK_PLAY_JITTER * (2.0 * rng.random() - 1.0))
+    while field.clock < at - 1e-9:
+        field.step(min(_fs.STEP_SECONDS, at - field.clock))
+        if recorder is not None:
+            recorder.capture(field)
+    qb.objective.done = True
+    return qb
+
+
+def resolveKneel(offense: Dict, defense: Dict, rng=None, recorder=None) -> Dict:
+    """The quarterback takes the snap in the victory formation and goes down on one knee. The defense lets him."""
+    rng = rng or _random.Random()
+    field, los = _clockPlayField(offense, defense, rng, 'victory')
+    qb = _runClockPlay(field, rng, 'kneel', KNEEL_SECONDS, KNEEL_DRIFT, recorder)
+    qb.downFor = 1.0                       # on one knee: the Film Room draws him down
+    qb.vx = qb.vy = 0.0
+    field.moveLog.append(('qb', None, 'kneel'))
+    field.step(KNEEL_WHISTLE)              # the whistle: a beat of him on one knee, for the tape to see
+    if recorder is not None:
+        recorder.capture(field)
+        recorder.mark('kneel', 'qb')
+    yards = qb.x - los
+    return {'outcome': 'kneel', 'yards': yards, 'seconds': field.clock - KNEEL_WHISTLE, 'carrier': 'qb', 'formation': 'victory'}
+
+
+def resolveSpike(offense: Dict, defense: Dict, rng=None, recorder=None, formation='pro') -> Dict:
+    """The quarterback takes the snap from under centre and throws it straight into the ground: an incompletion
+    on purpose, to stop the clock."""
+    rng = rng or _random.Random()
+    field, los = _clockPlayField(offense, defense, rng, formation)
+    qb = _runClockPlay(field, rng, 'spike', SPIKE_SECONDS, SPIKE_DRIFT, recorder)
+    field.giveBall(None)
+    field.ball = _fs.BallInAir(frm='qb', to=None, at=(qb.x + 1.0, qb.y), seconds=SPIKE_FLIGHT, z=0.0,
+                               origin=(qb.x, qb.y), z0=_fs.THROW_Z_RELEASE, total=SPIKE_FLIGHT)
+    field.moveLog.append(('qb', None, 'spike'))
+    if recorder is not None:
+        recorder.mark('spike', 'qb')
+    while field.ball is not None and field.ball.seconds > 1e-9:
+        field.step(min(_fs.STEP_SECONDS, field.ball.seconds))
+        if recorder is not None:
+            recorder.capture(field)
+    field.ball = None
+    if recorder is not None:
+        recorder.capture(field)
+        recorder.mark('incomplete', 'qb')
+    return {'outcome': 'spike', 'yards': 0.0, 'seconds': field.clock, 'formation': formation}
+
+
 ARRIVAL_WINDOW_SECONDS = 0.75       # a rusher's arrival re-arms on this cadence of the play clock
 
 
