@@ -561,6 +561,31 @@ def _step(self, *args, **kw):
 
 
 FS.FieldState.step = _step
+_origPreSnap = FS.FieldState.runPreSnap
+
+
+def _preSnap(self):
+    """Tape the pre-snap motion too (`FieldState.runPreSnap`): the frames run from minus the motion to the snap."""
+    tape = _TAPE[0]
+    if tape is None:
+        return _origPreSnap(self)
+
+    def hook(f, event, who):
+        if tape.field is None:
+            tape.attach(f)
+        elif tape.field is f and event is None:
+            tape.capture()
+        if event is not None and tape.field is f:
+            tape.mark(event, who)
+
+    self.onPreSnapStep = hook
+    try:
+        return _origPreSnap(self)
+    finally:
+        self.onPreSnapStep = None
+
+
+FS.FieldState.runPreSnap = _preSnap
 
 
 def _play(kind, seed):

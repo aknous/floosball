@@ -9971,6 +9971,13 @@ END_AROUND_CARRIERS = ('wr1', 'wr2')
 END_AROUND_MOTION_SET = (0.85, 11.5)          # where he set before going in motion: depth, width
 END_AROUND_MOTION_SNAP = (2.5, 6.15)          # ...and where the snap catches him
 END_AROUND_MOTION_SPEED = 6.6                 # ...going this fast toward the ball
+# ⚠️ PRE-SNAP TIME (owner, 2026-10-08: *"we should also implement pre-snap time to make the receiver motion work. once
+# we get this working with real games we'll need to show pre-snap anyway"*). The motion is now RUN, on the field, before
+# the snap (`FieldState.runPreSnap`), instead of the play starting with him already where it would have left him. ⚠️ HE
+# RUNS IT ALL OUT, AND THAT IS NOT A CHOICE: from a standstill a receiver's own launch covers 5.6 yards in 1.3 s and
+# reaches 6.8 yd/s, which is the NFL's 5.8 yards, 1.3 s and 6.6 -- so the motion is him running from where he set at
+# the spot the snap catches him, and the quarterback snaps it when he gets there (`timeToCover`).
+PRE_SNAP_MOTION = True
 END_AROUND_MOTION_MESH = (3.2, 1.2)           # the exchange: depth, and width on his side of the ball
 END_AROUND_MOTION_MESH_SECONDS = 0.7
 # ⚠️ THE REVERSE: THE BACK TAKES THE SWEEP AND HANDS IT TO THE RECEIVER COMING BACK (owner, 2026-10-08; Big Data Bowl
@@ -14435,14 +14442,21 @@ class OffenseCall:
                 sgn = 1.0 if GAPS.get(self.gap, 0.0) >= 0.0 else -1.0
                 by = qb.y if qb is not None else 0.0
                 if self.motion:
-                    # the snap catches him in motion: at his snap spot, moving along the line from where he set
                     (d0, w0), (d1, w1) = END_AROUND_MOTION_SET, END_AROUND_MOTION_SNAP
-                    wr.x, wr.y = field.los - d1, by - sgn * w1
-                    dx, dy = (d0 - d1), sgn * (w0 - w1)
-                    d = _m.hypot(dx, dy) or 1.0
-                    wr.fx, wr.fy = dx / d, dy / d
-                    wr.vxs, wr.vys = wr.fx * END_AROUND_MOTION_SPEED, wr.fy * END_AROUND_MOTION_SPEED
-                    wr.vx, wr.vy = wr.vxs * STEP_SECONDS, wr.vys * STEP_SECONDS
+                    setPos, snapPos = (field.los - d0, by - sgn * w0), (field.los - d1, by - sgn * w1)
+                    if PRE_SNAP_MOTION:
+                        # he sets where he set; the motion itself is run before the snap (`FieldState.runPreSnap`)
+                        wr.x, wr.y = setPos
+                        wr.fx, wr.fy = 0.0, sgn
+                        field.motionPlan = (wr.slot, setPos, snapPos)
+                    else:
+                        # the snap catches him in motion: at his snap spot, moving along the line from where he set
+                        wr.x, wr.y = snapPos
+                        dx, dy = snapPos[0] - setPos[0], snapPos[1] - setPos[1]
+                        d = _m.hypot(dx, dy) or 1.0
+                        wr.fx, wr.fy = dx / d, dy / d
+                        wr.vxs, wr.vys = wr.fx * END_AROUND_MOTION_SPEED, wr.fy * END_AROUND_MOTION_SPEED
+                        wr.vx, wr.vy = wr.vxs * STEP_SECONDS, wr.vys * STEP_SECONDS
                 else:
                     wr.x = field.los - END_AROUND_DEPTH
                     wr.y = by - sgn * END_AROUND_SPLIT
@@ -15821,6 +15835,48 @@ class FieldState:
         self._advanceClock(dt)
         self.tick += 1
         return self
+
+    def runPreSnap(self) -> float:
+        """Run the motion before the snap; the snap is at clock 0, so it starts at minus however long it takes.
+
+        ⚠️ ONLY THE MAN IN MOTION MOVES, AND NOTHING ELSE RUNS. No engagements, no jams, no contact and no reads: the
+        line is two feet from the front and the step would pair them before the ball is snapped. The clock runs from
+        `-T` so that every rule written against time since the snap (the mesh, the read, the rush) keeps meaning what
+        it meant. Returns `T`.
+        """
+        plan = getattr(self, 'motionPlan', None)
+        if not plan:
+            return 0.0
+        slot, setPos, snapPos = plan
+        a = self.actors.get(slot)
+        if a is None:
+            return 0.0
+        dx, dy = snapPos[0] - setPos[0], snapPos[1] - setPos[1]
+        d = _m.hypot(dx, dy) or 1.0
+        T = timeToCover(a, d)
+        aim = (a.x + dx / d * (d + 10.0), a.y + dy / d * (d + 10.0))     # he runs through the spot, not to it
+        self.preSnap = True
+        self.clock = -T
+        onPre = getattr(self, 'onPreSnapStep', None)
+        if onPre is not None:
+            onPre(self, 'motion', slot)              # he is set, and goes
+        try:
+            while self.clock < -1e-9:
+                dt = min(STEP_SECONDS, -self.clock)
+                a.moveToward(aim, fraction=dt / _field.ROUND_SECONDS, arrive=False)
+                for o in self.actors.values():
+                    if o is not a:
+                        o.vx = o.vy = 0.0
+                self.clock += dt
+                self.tick += 1
+                if onPre is not None:
+                    onPre(self, None, None)
+        finally:
+            self.preSnap = False
+            self.clock = 0.0
+        if onPre is not None:
+            onPre(self, 'snap', 'ol3')
+        return T
 
     def advance(self, targets: Dict[str, Tuple[float, float]] = None,
                 fractions: Dict[str, float] = None,

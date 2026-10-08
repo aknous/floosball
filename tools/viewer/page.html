@@ -259,7 +259,8 @@ const EVENT = {
   'missed dive':  { c: '#93a39a', s: e => `${U(e.who)} dives at ${U(e.on)}'s legs and misses` },
   slide:          { c: '#9fc3e8', s: e => `${U(e.who)} slides and gives himself up` },
   stretch:        { c: '#f0d060', s: e => `${U(e.who)} reaches the ball out for the line` },
-  snap:           { c: C.chalk,   s: e => `${U(e.who)} snaps it back` },
+  snap:           { c: C.chalk,   s: e => e.who === 'ol3' ? 'the ball is snapped' : `${U(e.who)} snaps it back` },
+  motion:         { c: '#9fc3e8', s: e => `${U(e.who)} goes in motion` },
   'bad snap':     { c: '#c9a15b', s: e => `${U(e.who)}'s snap is off target` },
   fake:           { c: '#e8a3f0', s: e => (e.how || '').startsWith('fg ') ? `fake field goal: the holder ${e.how === 'fg pass' ? 'rises to throw' : 'keeps it'}`
                                          : `fake punt: ${e.how === 'snap' ? 'direct snap to the up-back' : e.how}` },
@@ -351,6 +352,7 @@ const form = p => FORM[p.formation] || '';
 // ── derive per-play indexes once ──────────────────────────────────────────
 for (const p of PLAYS) {
   p.dur = p.clock[p.clock.length - 1];
+  p.t0 = Math.min(0, p.clock[0] || 0);   // a play with pre-snap motion starts before the snap, at a negative clock
   p.idx = Object.fromEntries(p.slots.map((s, i) => [s, i]));
   p.intents = {};
   p.log = [];
@@ -912,15 +914,15 @@ function chyron(p) {
   $('chyron').innerHTML = `<div class="tag" style="background:${color}">${p.kind} · ${p.band}</div><div class="copy"><h2>${head}</h2><p>${sub} · seed ${p.seed}${p.variant ? ' · ' + p.variant : ''}</p></div>`;
 }
 function load(p) {
-  S.play = p; S.t = 0; S.playing = false; setPlayIcon();
+  S.play = p; S.t = p.t0; S.playing = false; setPlayIcon();
   if (S.selected && p.idx[S.selected] == null) S.selected = null;
-  const sc = $('scrub'); sc.max = p.dur; sc.step = 0.001;
+  const sc = $('scrub'); sc.min = p.t0; sc.max = p.dur; sc.step = 0.001;
   const ticks = $('ticks'); ticks.innerHTML = '';
   const log = $('log'); log.innerHTML = '';
   for (const e of p.log) {
     const ev = EVENT[e.kind], tt = p.clock[e.t] || 0, text = ev.s(e);
     const tk = document.createElement('button');
-    tk.className = 'tick'; tk.style.left = `${100 * tt / p.dur}%`; tk.style.background = ev.c;
+    tk.className = 'tick'; tk.style.left = `${100 * (tt - p.t0) / (p.dur - p.t0)}%`; tk.style.background = ev.c;
     tk.setAttribute('aria-label', `${tt.toFixed(2)} s: ${text}`);
     tk.onclick = () => seek(tt);
     tk.onmouseenter = ev2 => tip(ev2, `${tt.toFixed(2)} s · ${text}`); tk.onmouseleave = () => tip();
@@ -939,7 +941,7 @@ function tip(e, text) {
   el.textContent = text; el.hidden = false;
   el.style.left = `${e.clientX + 12}px`; el.style.top = `${e.clientY - 28}px`;
 }
-function seek(t) { S.t = Math.max(0, Math.min(S.play.dur, t)); S.playing = false; setPlayIcon(); draw(); inspect(); }
+function seek(t) { S.t = Math.max(S.play.t0, Math.min(S.play.dur, t)); S.playing = false; setPlayIcon(); draw(); inspect(); }
 function stepFrame(d) { const [i] = locate(S.play, S.t); const j = Math.max(0, Math.min(S.play.clock.length - 1, i + d + (d < 0 && S.t > S.play.clock[i] ? 1 : 0))); seek(S.play.clock[j]); }
 function setPlayIcon() {
   $('playIcon').innerHTML = S.playing ? '<path d="M3 2h4v12H3zM9 2h4v12H9z"/>' : '<path d="M4 2l10 6-10 6z"/>';
@@ -947,7 +949,7 @@ function setPlayIcon() {
 }
 function toggle() {
   if (!S.play) return;
-  if (!S.playing && S.t >= S.play.dur) S.t = 0;
+  if (!S.playing && S.t >= S.play.dur) S.t = S.play.t0;
   S.playing = !S.playing; setPlayIcon(); last = performance.now();
 }
 function nextPlay(d) {

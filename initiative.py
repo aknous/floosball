@@ -714,12 +714,15 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
     rb = field.get(carrier)
     if rb is None:
         return {'outcome': 'run', 'yards': 0.0, 'gap': gap, 'tackledBy': None}
+    preSnap = field.runPreSnap()                 # any motion, before the snap (`field_state.PRE_SNAP_MOTION`)
 
     out = carryUntilDown(field, carrier, rng, maxSeconds=maxSeconds,
                          recorder=recorder, observer=observer, gap=gap)
     out['outcome'] = 'run'
     out['concept'] = concept
     out['carrier'] = carrier
+    if preSnap:
+        out['preSnapSeconds'] = round(preSnap, 2)
     if reverseTo and field.ballCarrier == reverseTo:
         out['carrier'] = reverseTo         # a reverse that reached him is his carry (`field_state.isReverse`)
         out['handedFrom'] = carrier
