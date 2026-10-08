@@ -10009,16 +10009,23 @@ def isReverse(call) -> bool:
             and getattr(call, 'reverseTo', None) in END_AROUND_CARRIERS)
 
 
-def _revBackSpot(los, ballY, gap):
-    """The back's half of the reverse's exchange: beside the receiver's spot, a step upfield of his path."""
-    m = reverseMesh(los, ballY, gap)
-    return (m[0] + HANDOFF_SIDE, m[1])
+def reverseDepth(los, back) -> float:
+    """How deep the reverse is given: at the back's own depth, because he runs his sweep flat along it (owner, Film Room
+    2026-10-08: *"the fake should be a sweep to the side the receiver is coming from and the handoff between the RB and
+    WR needs to happen deeper"*) -- never shallower than the NFL's median exchange (`REVERSE_MESH_DEPTH`)."""
+    return max(REVERSE_MESH_DEPTH, los - back.x) if back is not None else REVERSE_MESH_DEPTH
 
 
-def reverseMesh(los, ballY, gap):
-    """Where the back gives the reverse: on the sweep's side of the ball, a receiver's split less how far he comes."""
+def _revBackSpot(los, ballY, gap, depth=REVERSE_MESH_DEPTH):
+    """The back's half of the reverse's exchange: on his flat sweep path, a step upfield of the receiver's."""
     sgn = 1.0 if GAPS.get(gap, 0.0) >= 0.0 else -1.0
-    return (los - REVERSE_MESH_DEPTH, ballY + sgn * (END_AROUND_SPLIT - REVERSE_MESH_ACROSS))
+    return (los - depth, ballY + sgn * (END_AROUND_SPLIT - REVERSE_MESH_ACROSS))
+
+
+def reverseMesh(los, ballY, gap, depth=REVERSE_MESH_DEPTH):
+    """Where the receiver takes the reverse: on the sweep's side of the ball, a step behind the back's path."""
+    bx, by = _revBackSpot(los, ballY, gap, depth)
+    return (bx - HANDOFF_SIDE, by)
 TOSS_AT = 0.35                   # seconds after the snap the quarterback has it turned and pitches
 TOSS_SPEED = 9.0                 # yd/s: a soft pitch, not a throw
 TOSS_Z = 1.1                     # it arrives about chest high
@@ -11224,8 +11231,30 @@ def _contactTime(wx, wy, ux, uy, vc, vd, r):
     return None
 
 
-def _groundModel(field, carrier):
-    """(men, his speed): every defender as he reads them for the open-field read -- position, closing speed, reach."""
+# ⚠️ A CUT COSTS TIME, AND THE GROUND READ DID NOT CHARGE IT (owner, Film Room 2026-10-08, end-arounds 6 and 7: the WR
+# *"slow down and just run into a defender thats being blocked at the line when they could use their speed to outrace
+# them"*). Every direction was scored as though he could run it at full speed from where he stood, so a cut back inside at
+# 110 degrees looked as cheap as carrying on outside -- and taking it, at 6 yd/s across the field, cost him nearly all of
+# it (6.0 -> 1.0 yd/s) while the man beside him shed his block. Turning is the grip budget (`gripOf`): changing his
+# velocity onto a new heading at speed takes the change of velocity over his grip, and for that long he is not running
+# the new way. Only the TURN is charged -- the part of the change beyond a straight speed-up or slow-down -- so a man
+# standing still pays nothing to pick a direction and a man already going that way pays nothing to keep going.
+GROUND_COUNTS_THE_TURN = _os.environ.get('FLOOS_TURN_COST', '1') == '1'
+
+
+def _turnDelay(carrier, vc, ux, uy) -> float:
+    """Seconds he spends turning onto (ux, uy) at speed `vc` from the way he is going now (`GROUND_COUNTS_THE_TURN`)."""
+    if not GROUND_COUNTS_THE_TURN:
+        return 0.0
+    vx, vy = float(getattr(carrier, 'vxs', 0.0)), float(getattr(carrier, 'vys', 0.0))
+    v0 = _m.hypot(vx, vy)
+    change = _m.hypot(vc * ux - vx, vc * uy - vy) - abs(vc - v0)
+    return max(0.0, change) / max(1e-6, gripOf(getattr(carrier, 'agility', 80.0)))
+
+
+def _groundModel(field, carrier, ahead=0.0):
+    """(men, his speed): every defender as he reads them for the open-field read -- position, closing speed, reach.
+    `ahead`: where each of them will be that many seconds on, going the way he is going (for a read from later)."""
     top = carrier.speed if not hasattr(field, 'rating') else field.rating(carrier.slot, 'speed')
     vc = max(1.0, _field.yardsPerSecond(top if top is not None else 80.0))
     men = []
@@ -11234,37 +11263,39 @@ def _groundModel(field, carrier):
         if d.engagedWith is not None:
             men.append((d.x, d.y, 0.0, tacklerReach(d)))
             continue
+        dx, dy = (d.x + float(getattr(d, 'vxs', 0.0)) * ahead, d.y + float(getattr(d, 'vys', 0.0)) * ahead)
         sp = field.rating(d.slot, 'speed') if hasattr(field, 'rating') else d.speed
         if d.slot in blockedSoon:
             # a block he trusts to land closes that man down: his speed goes, his body stays
             trust = blockedSoon[d.slot]
-            men.append((d.x, d.y, _field.yardsPerSecond(sp) * (1.0 - trust), tacklerReach(d)))
+            men.append((dx, dy, _field.yardsPerSecond(sp) * (1.0 - trust), tacklerReach(d)))
             continue
-        men.append((d.x, d.y, _field.yardsPerSecond(sp), tacklerReach(d)))
+        men.append((dx, dy, _field.yardsPerSecond(sp), tacklerReach(d)))
     return men, vc
 
 
-def _groundAlong(men, vc, cx, cy, ux, uy, horizon, sideLo, sideHi):
-    """Yards downfield he makes going (ux, uy) from (cx, cy) before the first contact, the sideline, or his horizon."""
-    t = horizon
+def _groundAlong(men, vc, cx, cy, ux, uy, horizon, sideLo, sideHi, delay=0.0):
+    """Yards downfield he makes going (ux, uy) from (cx, cy) before the first contact, the sideline, or his horizon.
+    `delay`: seconds he spends turning onto it first (`_turnDelay`), while everybody else keeps coming."""
+    t = max(0.0, horizon - delay)
     if uy > 1e-9:
         t = min(t, max(0.0, (sideHi - 1.0 - cy)) / (vc * uy))
     elif uy < -1e-9:
         t = min(t, max(0.0, (cy - (sideLo + 1.0))) / (vc * -uy))
     for tx, ty, vd, r in men:
-        tc = _contactTime(cx - tx, cy - ty, ux, uy, vc, vd, r)
+        tc = _contactTime(cx - tx, cy - ty, ux, uy, vc, vd, r + vd * delay)
         if tc is not None and tc < t:
             t = tc
     return ux * vc * t
 
 
-def bestGround(field, carrier, at=None) -> float:
+def bestGround(field, carrier, at=None, ahead=0.0) -> float:
     """The most ground he can make from `at` (default where he is) on any way forward -- the open-field read's score."""
     import math as _m
     sight = max(0.0, min(1.0, (float(getattr(carrier, 'vision', 80.0)) - 60.0) / 40.0))
     horizon = STEER_LOOKAHEAD * (0.55 + 0.45 * sight)
     lo, hi = sidelines(field)
-    men, vc = _groundModel(field, carrier)
+    men, vc = _groundModel(field, carrier, ahead)
     cx, cy = at if at is not None else (carrier.x, carrier.y)
     best = 0.0
     for i in range(STEER_BINS):
@@ -11272,7 +11303,7 @@ def bestGround(field, carrier, at=None) -> float:
         ux, uy = _m.cos(th), _m.sin(th)
         if ux < STEER_MIN_FORWARD:
             continue
-        best = max(best, _groundAlong(men, vc, cx, cy, ux, uy, horizon, lo, hi))
+        best = max(best, _groundAlong(men, vc, cx, cy, ux, uy, horizon, lo, hi, _turnDelay(carrier, vc, ux, uy)))
     return best
 
 
@@ -11298,7 +11329,7 @@ def _steerForGround(field, carrier, horizon, sideLo, sideHi, prefer):
     men, vc = _groundModel(field, carrier)
 
     def ground(ux, uy):
-        return _groundAlong(men, vc, cx, cy, ux, uy, horizon, sideLo, sideHi)
+        return _groundAlong(men, vc, cx, cy, ux, uy, horizon, sideLo, sideHi, _turnDelay(carrier, vc, ux, uy))
 
     best, bestG = (1.0, 0.0), -1e9
     scored = []
@@ -11790,7 +11821,7 @@ SWEEP_FOLLOWS_THE_LEAD = True    # a patient back stays on his leading blocker's
 # pursuit for the sideline. Once he has turned the corner he reads the ground at once (`_steerForGround`), as a
 # quarterback out of the pocket does: the bend is whatever the defense in front of him leaves.
 SWEEP_TURN_READS_GROUND = True
-SWEEP_TURNS_ON_GROUND = False     # ...and he turns up when stretching further would not buy him more ground (`CarryTheBall`)
+SWEEP_TURNS_ON_GROUND = _os.environ.get('FLOOS_SWEEP_GROUND', '1') == '1'   # ...and he turns up when stretching further would not buy him more ground (`CarryTheBall`)
 SWEEP_TURNS_OFF_A_BLOCK = True    # ...he turns up off a block right in front of him (`CarryTheBall`)
 # ⚠️ FIRST TRIED BEFORE THE DEFENSE FLOWED, AND IT DID NOTHING (400 sweeps): crossing heading 23 -> 24, ypc 5.48 -> 5.97.
 # Free to read the field, he still found the ground straight up it -- nothing in front of him was racing to the corner,
@@ -11956,6 +11987,19 @@ def turnDrift(a, sgn) -> float:
     """How far his momentum across the field carries him outward while he turns upfield."""
     lateral = max(0.0, a.vys * sgn)
     return lateral * lateral / (2.0 * max(1e-6, gripOf(a.agility)))
+
+
+def endOfTheLine(field, a, sgn) -> float:
+    """How wide the last body set in the front is on his side (`_FRONT_BODIES` within 3 yards of the line) -- the corner."""
+    everyone = field.everyone() if hasattr(field, 'everyone') else list(getattr(field, 'actors', {}).values())
+    return max(((m.y * sgn) for m in everyone if m.slot in _FRONT_BODIES
+                and abs(m.y) < SWEEP_AIM_WIDTH - 1.0 and abs(m.x - field.los) < 3.0 and m.slot != a.slot),
+               default=0.0)
+
+
+def outsideTheLine(field, a, sgn) -> bool:
+    """Is he past the end of the line on his side, a body clear of it."""
+    return a.y * sgn > endOfTheLine(field, a, sgn) + BODY_RADIUS
 
 
 def edgeIsWon(field, a, sgn) -> float:
@@ -12397,7 +12441,12 @@ class CarryTheBall(Objective):
                         crease = True
                         break
             if (SWEEP_TURNS_ON_GROUND and field.ballCarrier == a.slot and not getattr(real, 'tossInFlight', None)
-                    and _m.hypot(a.vxs, a.vys) > 1.0):
+                    and _m.hypot(a.vxs, a.vys) > 1.0 and outsideTheLine(field, a, sgn)):
+                # ⚠️ ONLY ONCE HE IS OUTSIDE THE END OF THE LINE (2026-10-08, `bdb2019_turn.py`). Read from the backfield
+                # it turned sweeps up 4.3 yards deep, a median 6.8 wide (NFL 11.4, 1.7 deep): from back there nothing is
+                # ever close, so the next beat never looks better. NFL backs who turn that early do it off a block right
+                # in front of them -- the block rule above. Past the end of the line he is in the open field, where this
+                # read is the read (end-around 3, owner: *"at around 3s they can make a cut upfield"*).
                 # ⚠️ HE STRETCHES ONLY WHILE GOING WIDER BUYS HIM SOMETHING (owner, Film Room 2026-10-04: *"it looks like the
                 # runner should cut upfield sooner ... if the RB tries to follow the pulling blockers, they would probably
                 # end up with more yards than stretching out. I feel like in the NFL sweeps stretch to the sideline because
@@ -12406,7 +12455,11 @@ class CarryTheBall(Objective):
                 # (`bestGround`) -- and turns up as soon as a beat more of stretching would not give him more of it.
                 react = float(getattr(a, 'reaction', REACTION_SECONDS))
                 later = (a.x + a.vxs * react, a.y + a.vys * react)
-                crease = bestGround(field, a) >= bestGround(field, a, at=later)
+                # ⚠️ THE BEAT HE STRETCHES IS NOT WASTED GROUND (2026-10-08): it carries him `later - now` upfield too, and
+                # comparing the two reads from where each starts called every beat of an upfield-angled stretch a loss
+                # ⚠️ AND THE DEFENSE MOVES DURING THAT BEAT TOO: read from later with everybody where they stood now, a
+                # corner closing on the alley looked as far off as he is now, and the next beat always looked better
+                crease = bestGround(field, a) >= (later[0] - a.x) + bestGround(field, a, at=later, ahead=react)
                 why = 'ground'
             if self.reverseTo and field.ballCarrier == a.slot:
                 edge, crease = 0.0, False         # a back with a reverse to give carries the sweep on until he gives it
@@ -14790,6 +14843,7 @@ class DefenseCall:
 
 
 LINE_SLIDE_ENABLED = True       # the line identifies the linebacker and slides to him (`_slideTheLine`)
+INLINE_TAKES_THE_MAN_OUTSIDE = _os.environ.get('FLOOS_INLINE_OUTSIDE', '1') == '1'   # a down lineman set outside an inline TE/HB is his (`_slideTheLine`)
 
 # ⚠️ AN INLINE BLOCKER'S MAN IS THE SECOND-LEVEL DEFENDER ALIGNED OVER HIM. For the tight end
 # that is the end (the league's position mapping says the same: the end covers the tight end);
@@ -14839,6 +14893,13 @@ def offenseJob(a, call, field):
         # quarterback, on the side away from the play (`SHOTGUN`'s `awayFromAim`), so he crosses the quarterback's face
         # on his way out and takes a handoff on the move; a pitch there, across a yard and a half, looks wrong.
         endAround = isEndAround(call) and qb is not None and back is not None
+        if isReverse(call) and qb is not None and back is not None and back is not qb:
+            # ⚠️ THE REVERSE'S BACK RUNS A SWEEP FLAT ALONG HIS OWN DEPTH (owner, Film Room 2026-10-08: it looked like an
+            # inside run). He takes it on that path a stride toward the sweep side, the quarterback opening to him
+            # there, and carries it on flat to the exchange (`revMesh`).
+            sgn = 1.0 if GAPS.get(call.gap, 0.0) >= 0.0 else -1.0
+            mesh = (back.x, qb.y + sgn * (HANDOFF_SIDE + 1.0))
+            stand = (back.x + 0.2, qb.y + sgn * 1.0)      # beside his path, as a sweep's quarterback stands (`SWEEP_QB_OPENS`)
         if endAround:
             # the quarterback meets him on his own side of the ball and gives it from a step upfield of his path
             sgn = 1.0 if GAPS.get(call.gap, 0.0) >= 0.0 else -1.0
@@ -14870,11 +14931,12 @@ def offenseJob(a, call, field):
                 return CarryTheBall(gap=call.gap, concept=call.concept, meshSeconds=0.0, committed=True)
             return CarryTheBall(gap=call.gap, concept=call.concept, mesh=mesh, meshSeconds=meshSecs,
                                 throughMesh=endAround, reverseTo=(call.reverseTo if isReverse(call) else None),
-                                revMesh=(_revBackSpot(field.los, qb.y, call.gap)
+                                revMesh=(_revBackSpot(field.los, qb.y, call.gap, reverseDepth(field.los, back))
                                          if isReverse(call) and field is not None and qb is not None else None))
         if isReverse(call) and a.slot == call.reverseTo and field is not None and qb is not None:
             # he comes back against the sweep to the back's hands, then takes it to the far edge
-            return CarryTheBall(gap=mirrorGap(call.gap), concept='sweep', mesh=reverseMesh(field.los, qb.y, call.gap),
+            return CarryTheBall(gap=mirrorGap(call.gap), concept='sweep',
+                                mesh=reverseMesh(field.los, qb.y, call.gap, reverseDepth(field.los, field.get('rb'))),
                                 meshSeconds=REVERSE_MESH_SECONDS, throughMesh=True, fromSlot='rb')
         if a.slot == 'qb':
             return HandOff(carrier=call.carrier, gap=call.gap, mesh=mesh, stand=stand,
@@ -15710,9 +15772,34 @@ class FieldState:
         # from where men STAND. Reading their jobs worked while the defense was told the play; once
         # it reads (`ReadPlay`) a linebacker's live job is his posture, and the count broke.
         front = [d for d in self.side(DEFENSE) if d.slot in DEFENSE_LINE and d.onTheLine]
+        moved = 0
+        if INLINE_TAKES_THE_MAN_OUTSIDE:
+            # ⚠️ A LINEMAN ALIGNED OUTSIDE THE TIGHT END IS THE TIGHT END'S (owner, Film Room 2026-10-08, the reverse:
+            # *"the o-lineman tries to block them through the TE/HB, but the TE/HB should be the one trying to block
+            # them"*). The slide sorted the whole front by width and handed it to the five linemen, so the widest down
+            # man -- set outside the tight end or the H-back on the line -- went to the tackle, who had to go through his
+            # own blocker to reach him. Blocking rules are by alignment: the man on or outside you is yours. The inline
+            # man takes him, and the backer he would have had joins the men the line slides to.
+            for b in self.side(OFFENSE):
+                job = liveObjective(b)
+                if (b.slot not in INLINE_MAN or not isinstance(job, RunBlock)
+                        or abs(b.x - self.los) >= INLINE_DEPTH):
+                    continue
+                sgn = 1.0 if b.y >= 0.0 else -1.0
+                outside = [d for d in front if d.y * sgn > b.y * sgn]
+                if not outside:
+                    continue
+                man = min(outside, key=lambda d: abs(d.y - b.y))
+                job.man = man.slot
+                front.remove(man)
+                taken.discard(INLINE_MAN[b.slot])
+                moved += 1
         loose = [d for d in self.side(DEFENSE)
                  if d.slot in SECOND_LEVEL and d.slot not in taken]
-        if len(loose) != 1 or len(front) + 1 != len(line):
+        if moved:
+            if len(front) + len(loose) != len(line):
+                return
+        elif len(loose) != 1 or len(front) + 1 != len(line):
             return
         targets = sorted(front + loose, key=lambda d: d.y)
         for o, d in zip(line, targets):
