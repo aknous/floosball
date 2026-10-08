@@ -29,6 +29,11 @@ def _kin(cx, cy, cvx, cvy, tx, ty, tvx, tvy):
     return (cs, ts, closing, ang)
 
 
+def _q3(v):
+    v = sorted(x for x in v if x is not None)
+    return 'p25 %+.1f p50 %+.1f p75 %+.1f' % (v[len(v) // 4], v[len(v) // 2], v[3 * len(v) // 4]) if v else '-'
+
+
 def report(name, rows):
     n = len(rows)
     print('== %s: %d runs | stuffed %.1f%% | ypc %.2f | no contact before the end %.0f%%' % (
@@ -47,6 +52,13 @@ def report(name, rows):
                 100 * sum(1 for r in g if r['yds'] <= 0) / len(g), st.median(r['after'] for r in g),
                 100 * sum(1 for r in g if r['free']) // len(g),
                 ' '.join('%s %d%%' % (k, 100 * v // len(g)) for k, v in collections.Counter(r['grp'] for r in g).most_common())))
+    for lbl, f in (('free', lambda r: r['free']), ('blocked', lambda r: not r['free'])):
+        g = [r for r in c if f(r) and r.get('ddepth') is not None]
+        st_ = [r for r in g if r['yds'] <= 0]
+        if g:
+            print('  %-7s contact: the defender %s yd past the line, the runner %s | on stuffed runs: defender %s, runner %s' % (
+                lbl, _q3([r['ddepth'] for r in g]), _q3([r['depth'] for r in g]),
+                _q3([r['ddepth'] for r in st_]), _q3([r['depth'] for r in st_])))
     print('  yards after contact, by closing speed at contact:')
     for lo, hi in ((-99, 2.0), (2.0, 4.0), (4.0, 6.0), (6.0, 99)):
         for lbl, f in (('free', lambda r: r['free']), ('blocked', lambda r: not r['free'])):
@@ -134,7 +146,7 @@ def nfl(nGames=999):
                     hx, hy = fr[f][hit][0], fr[f][hit][1]
                     tvx, tvy = (hx - fr[g0][hit][0]) * 10.0, (hy - fr[g0][hit][1]) * 10.0
                     row.update(kin=_kin(cx, cy, cvx, cvy, hx, hy, tvx, tvy))
-                row.update(t=(f - hand) / 10.0, depth=depth, grp=GROUP.get(pos.get(hit, ''), 'other'), free=free,
+                row.update(ddepth=(fr[f][hit][0] - los) * sx, t=(f - hand) / 10.0, depth=depth, grp=GROUP.get(pos.get(hit, ''), 'other'), free=free,
                            after=p['yards'] - depth, toDown=((ev['tackle'] - f) / 10.0) if 'tackle' in ev else None)
                 break
             rows.append(row)
@@ -172,7 +184,7 @@ def sim(n=2000, seed=7):
                             free = False
                             break
                     grp = 'line' if d.slot.startswith('dl') else ('linebacker' if d.slot in ('lb', 'de') else 'back')
-                    rec['hit'] = dict(t=self.clock - rec['hand'], depth=c.x - self.los, grp=grp, free=free,
+                    rec['hit'] = dict(ddepth=d.x - self.los, t=self.clock - rec['hand'], depth=c.x - self.los, grp=grp, free=free,
                                       kin=_kin(*rec['pre'].get('rb', (c.x, c.y, c.vxs, c.vys)),
                                                *rec['pre'].get(d.slot, (d.x, d.y, d.vxs, d.vys))))
                     break
@@ -187,7 +199,7 @@ def sim(n=2000, seed=7):
         gap, concept = (off['call'][0], off['call'][1]) if off.get('call') else (FS.GAP_ORDER[i % 6], 'inside')
         r = I.resolveRun(off, dfn, gap=gap, concept=concept, rng=rng, formation=rng.choice(FS.RUN_FORMATIONS))
         h = rec.get('hit')
-        rows.append({'kin': h.get('kin') if h else None,
+        rows.append({'ddepth': h.get('ddepth') if h else None, 'kin': h.get('kin') if h else None,
                      't': h['t'] if h else None, 'depth': h['depth'] if h else None, 'grp': h['grp'] if h else None,
                      'free': h['free'] if h else None, 'after': (r['yards'] - h['depth']) if h else None,
                      'yds': r['yards']})
