@@ -3787,7 +3787,11 @@ class PursueBall(Objective):
         objective paid this lesson once already (`CarryTheBall.arrive`). Waiting on the line
         for a ball that has not reached it is a spot to hold, and there he does brake -- and so he
         does when the carrier is coming straight at him (`breakingDown`)."""
-        return self.holding or breakingDown(a, field)
+        return self.holding or breakingDown(a, field) or approachUnderControl(a, field)
+
+    def pace(self, a, field):
+        """Under control while the ball comes at him (`approachPace`); otherwise he runs."""
+        return approachPace(a, field)
 
     def target(self, a, field, at):
         # ⚠️ THE FIRST OBJECTIVE TO DECIDE FROM A PICTURE RATHER THAN FROM THE FIELD. It is
@@ -3977,7 +3981,9 @@ class LastLine(Objective):
         from a sprint. The mirror is a deadline, like the back's own mesh (`CarryTheBall.pace`):
         be in the lane when the ball gets here, and keep the legs to go either way until then.
         """
-        if not LAST_LINE_PACED or self.attacking:
+        if self.attacking:
+            return approachPace(a, field)        # he comes downhill under control (`APPROACH_CONTROL`)
+        if not LAST_LINE_PACED:
             return None
         who = getattr(field, 'ballCarrier', None)
         c = field.get(who) if who else None
@@ -4006,7 +4012,7 @@ class LastLine(Objective):
     def arrive(self, a, field) -> bool:
         """He holds his cushion as a spot, and attacks THROUGH the ball (see `PursueBall.arrive`) --
         unless the ball is coming straight at him, when he breaks down (`breakingDown`)."""
-        return not self.attacking or breakingDown(a, field)
+        return not self.attacking or breakingDown(a, field) or approachUnderControl(a, field)
 
     def reach(self) -> float:
         return LAST_LINE_CUSHION if self.cushion is None else self.cushion
@@ -5122,6 +5128,61 @@ PILE_JOIN_WRAPS = True           # a tackler reaching a carrier someone already 
 LAST_LINE_INSIDE_OUT = False     # the last man attacks the ball from inside out (`LastLine.target`)
 BREAKDOWN_ENABLED = False        # a tackler facing an oncoming carrier gathers instead of running through (`breakingDown`)
 BREAKDOWN_REACTIONS = 2.0        # ...once they would meet within this many of his reaction times
+# ⚠️ A TACKLER COMES AT A RUNNER UNDER CONTROL, AND IT IS A SPEED, NOT A LAST-SECOND BRAKE (owner, 2026-10-08: *"yea lets
+# try the tacklers approach"*; `bdb2019_open_field.py`, 1,370 NFL open-field meetings with a free tackler). From twelve
+# yards apart to two the NFL tackler holds about 40% of his own top speed (0.37 / 0.40 / 0.40 / 0.43 at 12 / 6 / 4 / 2
+# yards, his top being the fastest he ran on any run in six weeks, p50 9.1 yd/s): he is already broken down when the
+# runner is still twelve yards off, so he is balanced to go either way when the runner picks one. Ours ran it at twice
+# that (defensive backs 0.64-0.84) and met the runner square and flat out. While the ball carrier is coming at him --
+# he is ahead of the runner's heading -- and inside `APPROACH_RANGE`, he runs at most `APPROACH_SHARE` of his top speed.
+# It only ever caps: a man slower than that is not hurried, and a man chasing from the side or behind runs.
+# ⚠️ BUILT AND OFF, MEASURED (2026-10-08, same 1500 runs; baseline inside 3.36 / 20.8%, sweeps 4.59 / 31.6%; NFL 3.90 /
+# 19.3, 4.73 / 25.8). Capped whenever the runner comes at him, the deep backs approached at the NFL's 0.40 of top speed
+# and sweeps went to 7.68 ypc: the runner still came at 6.8-7.5 yd/s against the NFL's 5.0-5.5, so a tackler under
+# control lost every race. With the runner's own traffic pace on as well (`CONTROL_IN_TRAFFIC`) both sides close at NFL
+# speed and runs collapse (2.69 / 30.4%, sweeps 46% stuffed): at those speeds the tackle gives too few yards after
+# contact. Restricted to a man who has already won his race (below), it almost never applies -- at 40% he never has.
+# THE GAP IS EVERYONE'S SPEED: on NFL run plays a free tackler's fastest moment of the play is 5.2 yd/s, ours 7.0.
+APPROACH_CONTROL = _os.environ.get('FLOOS_APPROACH', '0') == '1'
+APPROACH_SHARE = 0.40
+APPROACH_RANGE = 12.0
+
+
+def approachUnderControl(a, field) -> bool:
+    """Is he a free man the ball carrier is coming at, inside `APPROACH_RANGE` (`APPROACH_CONTROL`)?"""
+    if not APPROACH_CONTROL or getattr(a, 'engagedWith', None):
+        return False
+    who = getattr(field, 'ballCarrier', None)
+    c = field.get(who) if who else None
+    if c is None or c is a or getattr(c, 'side', None) == getattr(a, 'side', None):
+        return False
+    rx, ry = a.x - c.x, a.y - c.y
+    d = _m.hypot(rx, ry)
+    if d < 1e-6 or d > APPROACH_RANGE:
+        return False
+    cvx, cvy = getattr(c, 'vxs', 0.0), getattr(c, 'vys', 0.0)
+    cs = _m.hypot(cvx, cvy)
+    if cs < 1.0 or (cvx * rx + cvy * ry) < 0.0:           # ahead of the way the runner is going
+        return False
+    # ⚠️ ONLY WHILE HE HAS HIM: under control he still gets to his spot before the runner does. A man racing for the
+    # angle -- a pursuer cutting a sweep off at the sideline -- is ahead of the runner too, and slowing him there handed
+    # the runner the corner (sweeps 4.59 -> 7.68 ypc). Breaking down is for a man who has won the race, not one in it.
+    tgt = getattr(a, 'heldTarget', None)
+    if tgt is None:
+        return True
+    tDef = _m.hypot(tgt[0] - a.x, tgt[1] - a.y) / max(0.5, APPROACH_SHARE * a.topSpeed)
+    tRun = _m.hypot(tgt[0] - c.x, tgt[1] - c.y) / cs
+    return tDef <= tRun
+
+
+def approachPace(a, field):
+    """The pace (seconds to his aiming point) that holds him at `APPROACH_SHARE` of his top speed, or None."""
+    if not approachUnderControl(a, field):
+        return None
+    tgt = getattr(a, 'heldTarget', None)
+    if tgt is None:
+        return None
+    return max(1e-3, _m.hypot(tgt[0] - a.x, tgt[1] - a.y) / max(0.5, APPROACH_SHARE * a.topSpeed))
 HEAD_TURN_DEGREES = 110.0        # how far his eyes can get from his hips: the neck's ~80 and the eyes' ~30
 SIGHT_NEAR = 3.2                 # this close and you feel him, whichever way you are facing
 SIGHT_HALF_NARROW = 62.0         # half-angle of awareness at vision 60, in degrees
