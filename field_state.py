@@ -10850,6 +10850,80 @@ def aboutToBeBlocked(field, carrier) -> dict:
     return out
 
 
+# ⚠️ A RUNNER TAKES A FREE MAN ON A SHOULDER, NOT SQUARE (owner, 2026-10-07: *"seems like its too easy to tackle
+# runners"*). When contact cannot be avoided, every way forward ends in that man's arms, so the most ground before
+# contact was straight at him -- and the back ran square into him at full speed. Measured at first contact against NFL
+# runs (`tools/nfl_reference/bdb2019_first_contact.py`, BDB 2019): the free tackler was square in the runner's path (within
+# 45 degrees of it) 60% of the time against 22%, closing at 6.8 yd/s against 2.9, with the runner at 6.6 yd/s against
+# 5.1 -- and the near head-on collision took his momentum, so the run ended 0.9 yards later where an NFL back went on
+# 2.4. When an unblocked man will meet him within his reaction and a sidestep (the timing `_comingFree` already uses),
+# square in his path, he turns his line just far enough to put that man `SHOULDER_ANGLE` off it, on the side away from
+# him, and takes the hit on a shoulder. How much speed the turn costs him is his own cutting (`gripOf`).
+# ⚠️ BUILT AND OFF (2026-10-07). It turns the runner on 434 of 600 carries and the contact barely changes: square hits
+# 60 -> 54% (NFL 22), closing 6.8 -> 6.4 yd/s (NFL 2.9), stuffs and ypc inside the noise. Turned within a second of the
+# hit, he is re-aimed at by the tackler on his next read and met square on the new line, and the turn costs him speed.
+# NFL runners are hit from the side (70%) because of the lane they run, not a late swerve: the seam between defenders.
+SHOULDER_THE_HIT = _os.environ.get('FLOOS_SHOULDER', '0') not in ('0', 'False')
+SHOULDER_ANGLE = 45.0            # degrees off his line: from here the tackler is coming from the side, not in his path
+
+
+def shoulderTheHit(field, carrier, ux, uy):
+    """`SHOULDER_THE_HIT`: his heading, turned off a free man who would meet him square in his path."""
+    real = getattr(field, 'field', field)
+    if any(getattr(d, 'wrapping', None) == carrier.slot for d in real.side(DEFENSE)):
+        return (ux, uy)                                  # somebody already has him
+    vc = max(1.0, _m.hypot(carrier.vxs, carrier.vys))
+    react = float(getattr(carrier, 'reaction', REACTION_SECONDS))
+    g = gripOf(carrier.agility)
+    best = None
+    for d in field.side(DEFENSE):
+        if getattr(d, 'engagedWith', None) is not None or getattr(d, 'downFor', 0.0) > 0.0:
+            continue
+        rx, ry = d.x - carrier.x, d.y - carrier.y
+        dist = _m.hypot(rx, ry)
+        if dist < 1e-6:
+            continue
+        cosA = (rx * ux + ry * uy) / dist
+        if cosA < _m.cos(_m.radians(SHOULDER_ANGLE)):
+            continue                                     # not in his path: already a hit from the side
+        reach = tacklerReach(d)
+        vd = _m.hypot(d.vxs, d.vys)
+        tc = _contactTime(carrier.x - d.x, carrier.y - d.y, ux, uy, vc, vd, reach)
+        if tc is None or tc > react + _m.sqrt(2.0 * reach / g):
+            continue
+        if best is None or tc < best[0]:
+            best = (tc, rx / dist, ry / dist)
+    if best is None:
+        return (ux, uy)
+    _tc, dx, dy = best
+    side = dx * -uy + dy * ux                            # >0: the man is to his left
+    turn = -1.0 if side > 0.0 else 1.0                   # away from him
+    if abs(side) < 1e-3:
+        turn = 1.0 if (field.los is None or carrier.y <= 0.0) else -1.0   # dead on: toward the middle of the field
+    # put the man SHOULDER_ANGLE off the new line: rotate the line about the man's bearing
+    bearing = _m.atan2(dy, dx)
+    th = bearing + turn * _m.radians(SHOULDER_ANGLE)
+    nx, ny = _m.cos(th), _m.sin(th)
+    if nx < STEER_MIN_FORWARD:
+        return (ux, uy)                                  # the shoulder would have him running backward: he takes it
+    sideLo, sideHi = sidelines(field)
+    if not (sideLo + 1.0 <= carrier.y + ny * 2.0 <= sideHi - 1.0):
+        return (ux, uy)
+    return (nx, ny)
+
+
+def _shoulderToward(field, carrier, spot):
+    """An aiming point, turned off a free man the way `shoulderTheHit` turns a heading (the press and the follow)."""
+    dx, dy = spot[0] - carrier.x, spot[1] - carrier.y
+    d = _m.hypot(dx, dy)
+    if d < 1e-6:
+        return spot
+    ux, uy = shoulderTheHit(field, carrier, dx / d, dy / d)
+    if (ux, uy) == (dx / d, dy / d):
+        return spot
+    return (carrier.x + ux * max(d, 2.0), carrier.y + uy * max(d, 2.0))
+
+
 def steerCarrier(field, carrier, calledGapY=None, prefer=None):
     """The direction he actually runs: most downfield of the ways that are not shut.
 
@@ -12173,11 +12247,12 @@ class CarryTheBall(Objective):
         spot = followPoint(field, a)
         self.following = spot is not None
         if spot is not None:
-            return spot
+            return _shoulderToward(field, a, spot) if SHOULDER_THE_HIT else spot
         if not self.committed:
             # ⚠️ HE PRESSES THE CALLED HOLE. Before the read he runs straight through his gap --
             # that is what pressing is, and it is what brings him to the line at speed.
-            return (field.los + RUN_THROUGH_YARDS, GAPS.get(self.gap, a.y))
+            spot = (field.los + RUN_THROUGH_YARDS, GAPS.get(self.gap, a.y))
+            return _shoulderToward(field, a, spot) if SHOULDER_THE_HIT else spot
         # ⚠️ AIM THROUGH THE HOLE, NOT AT IT. A target ON the gap is a point he arrives at
         # and stops on -- `moveToward` zeroes his velocity there -- so the back pulled up in
         # the hole every carry and the line phase ended with him standing still. He runs
@@ -12213,6 +12288,8 @@ class CarryTheBall(Objective):
             self.goingOut = True
             return out
         ux, uy = steerCarrier(field, a, self._laneAt(a), prefer=self._lane(a, field))
+        if SHOULDER_THE_HIT:
+            ux, uy = shoulderTheHit(field, a, ux, uy)
         self.easing = CARRIER_EASES_WHEN_CLEAR and self._homeFree(a, field)
         return (a.x + ux * RUN_AIM_DEPTH, a.y + uy * RUN_AIM_DEPTH)
 
