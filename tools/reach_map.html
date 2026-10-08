@@ -1,0 +1,678 @@
+<title>Reach Map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root {
+  color-scheme: dark;
+  --ink: #0b100d;
+  --panel: #111915;
+  --rule: #25332b;
+  --text: #e3ebe5;
+  --muted: #a3b3a9;
+  --faint: #7f9187;
+  --chalk: #eef2ea;
+  --man: #f2b34a;
+  --early: #ea7fd8;
+  --late: #7cb7e6;
+  --display: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", sans-serif;
+  --body: "Barlow", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+html, body { background: var(--ink); color: var(--text); }
+body { font-family: var(--body); font-size: 14px; line-height: 1.5; }
+.wrap { max-width: 1240px; margin: 0 auto; padding-block: 24px 40px; padding-inline: 20px; display: flex; flex-direction: column; gap: 18px; }
+header { display: flex; flex-direction: column; gap: 6px; }
+h1 { font-family: var(--display); font-weight: 700; font-size: 34px; letter-spacing: 0.01em; margin: 0; line-height: 1.05; text-wrap: balance; }
+.lede { color: var(--muted); max-width: 70ch; margin: 0; }
+.lede b { color: var(--text); font-weight: 600; }
+.layout { display: grid; grid-template-columns: 300px 1fr; gap: 20px; align-items: start; }
+@media (max-width: 860px) { .layout { grid-template-columns: 1fr; } }
+aside { display: flex; flex-direction: column; gap: 16px; }
+.panel { background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 14px 14px 12px; display: flex; flex-direction: column; gap: 12px; }
+.label { font-family: var(--display); font-weight: 600; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--faint); }
+.ctl { display: flex; flex-direction: column; gap: 4px; }
+.ctl .row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.ctl .name { color: var(--text); font-weight: 500; }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 13px; }
+.ctl .num { color: var(--chalk); }
+.ctl .sub { color: var(--faint); font-size: 12px; }
+input[type=range] { width: 100%; accent-color: var(--man); }
+input[type=range]:focus-visible, button:focus-visible { outline: 2px solid var(--man); outline-offset: 2px; }
+.seg { display: flex; border: 1px solid var(--rule); border-radius: 5px; overflow: hidden; }
+.seg button { flex: 1; background: transparent; color: var(--muted); border: 0; border-right: 1px solid var(--rule); padding: 7px 6px; font-family: var(--display); font-weight: 600; font-size: 14px; letter-spacing: 0.04em; cursor: pointer; }
+.seg button:last-child { border-right: 0; }
+.seg button[aria-pressed="true"] { background: #1d2a22; color: var(--chalk); }
+.seg button:hover { color: var(--chalk); }
+.readout dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
+.readout dt { color: var(--faint); }
+.readout dd { margin: 0; text-align: right; }
+.readout .via { color: var(--muted); font-size: 12px; text-align: right; grid-column: 1 / -1; margin-top: -3px; }
+.readout .hint { color: var(--faint); font-size: 12px; }
+.stage { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.canvasBox { position: relative; width: 100%; aspect-ratio: 32 / 28; max-width: 100%; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; background: #0e1611; }
+canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+.legend { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.legend canvas { width: 260px; height: 12px; border-radius: 2px; cursor: default; }
+.legend .ticks { display: flex; justify-content: space-between; width: 260px; color: var(--faint); font-size: 11px; }
+.legend .col { display: flex; flex-direction: column; gap: 3px; }
+.stats { display: flex; gap: 22px; flex-wrap: wrap; }
+.stat { display: flex; flex-direction: column; }
+.stat .v { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 18px; color: var(--chalk); }
+.stat .k { color: var(--faint); font-size: 12px; }
+.notes { color: var(--muted); max-width: 72ch; display: flex; flex-direction: column; gap: 8px; }
+.notes p { margin: 0; }
+.notes b { color: var(--text); font-weight: 600; }
+.port { color: var(--faint); font-size: 12px; }
+.port.bad { color: var(--early); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Reach Map</h1>
+    <p class="lede">One player at the dot, running <b>to the right</b> at the speed you set. Every spot around them is colored by how soon they can be within reach of it: the engine's forecast (<span class="num">forecast.reachTime</span>), the stepped reference it is checked against, or the gap between them. The lines are half-second isochrones.</p>
+  </header>
+
+  <div class="layout">
+    <aside>
+      <div class="panel">
+        <span class="label">View</span>
+        <div class="seg" role="group" aria-label="View">
+          <button id="vForecast" aria-pressed="true">Forecast</button>
+          <button id="vReference" aria-pressed="false">Reference</button>
+          <button id="vDiff" aria-pressed="false">Difference</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <span class="label">The player</span>
+        <div class="ctl">
+          <div class="row"><label class="name" for="speedNow">Running at</label><span class="num" id="speedNowV"></span></div>
+          <input type="range" id="speedNow" min="0" max="10.8" step="0.1">
+        </div>
+        <div class="ctl">
+          <div class="row"><label class="name" for="speedRating">Speed rating</label><span class="num" id="speedRatingV"></span></div>
+          <input type="range" id="speedRating" min="60" max="100" step="1">
+          <span class="sub" id="topV"></span>
+        </div>
+        <div class="ctl">
+          <div class="row"><label class="name" for="agility">Agility</label><span class="num" id="agilityV"></span></div>
+          <input type="range" id="agility" min="60" max="100" step="1">
+          <span class="sub" id="gripV"></span>
+        </div>
+        <div class="ctl">
+          <div class="row"><label class="name" for="power">Power</label><span class="num" id="powerV"></span></div>
+          <input type="range" id="power" min="60" max="100" step="1">
+          <span class="sub" id="launchV"></span>
+        </div>
+        <div class="ctl">
+          <div class="row"><label class="name" for="reaction">Reaction</label><span class="num" id="reactionV"></span></div>
+          <input type="range" id="reaction" min="0" max="0.5" step="0.01">
+          <span class="sub">how long they hold their line before they can answer</span>
+        </div>
+        <div class="ctl">
+          <span class="name">Within reach</span>
+          <div class="seg" role="group" aria-label="Within reach">
+            <button id="w03" aria-pressed="false">0.3 yd, a body</button>
+            <button id="w10" aria-pressed="true">1 yd, a tackle</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel readout" aria-live="polite">
+        <span class="label">At the cursor</span>
+        <div id="readout"><span class="hint">Point at the field to read a spot.</span></div>
+      </div>
+    </aside>
+
+    <section class="stage">
+      <div class="canvasBox"><canvas id="field" aria-label="Reach map"></canvas></div>
+      <div class="legend">
+        <div class="col">
+          <canvas id="legendBar" width="260" height="12"></canvas>
+          <div class="ticks" id="legendTicks"></div>
+        </div>
+        <span class="sub" id="legendNote" style="color:var(--faint);font-size:12px"></span>
+      </div>
+      <div class="stats" id="stats"></div>
+      <div class="notes">
+        <p><b>The dashed circles</b> are the tightest bend the player's grip holds at the speed they are running (radius = speed² / grip). A spot inside one of them is close but awkward: they have to give up speed to get there, which is the slow pocket beside a fast player.</p>
+        <p><b>The hollow dot</b> is where their reaction carries them before they can answer anything. Everything is measured from the moment they are asked, so a long reaction pushes the whole map forward along their line.</p>
+        <p><b>The reference</b> steps the engine's own legs under six steering laws (aim at it, brake onto it, pick a line, bend at speed, turn at 70% speed, turn at 40% speed) and takes the soonest. <b>Difference</b> shows the forecast minus the reference: pink where the forecast promises more than the legs deliver, blue where it is cautious.</p>
+        <p class="port" id="port"></p>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+const D = __REACH_DATA__;
+const B = D.body, STEP = B.step;
+const LAWS = D.forecast.laws;
+const LAW_NAMES = { through: 'aim at it', arrive: 'brake onto it', line: 'pick a line', bend: 'bend at speed', 'cap0.7': 'turn at 70% speed', 'cap0.4': 'turn at 40% speed' };
+const HORIZON = 6.0;
+const GRID = { x0: -10, x1: 22, y0: -14, y1: 14, step: 0.5 };
+
+// ── the body (field.yardsPerSecond, field_state.gripOf / launchOf) ──
+const clamp01 = t => Math.max(0, Math.min(1, t));
+const topOf = s => Math.max(0, B.speedFloor + (Math.max(0, Math.min(100, s)) - 60) * (B.speedCeil - B.speedFloor) / 40);
+const gripOf = ag => B.gripFloor + (B.gripCeil - B.gripFloor) * clamp01((ag - 60) / 40);
+const launchOf = (ag, pw) => B.launchFloor + (B.launchCeil - B.launchFloor) * clamp01((B.burstAgility * ag + B.burstPower * pw - 60) / 40);
+const pmod = (a, m) => ((a % m) + m) % m;
+
+// ── forecast.py, ported line for line ──
+function legs(vx, vy, ux, uy, cap, launch, grip, dt, top) {
+  const dvx = ux * cap - vx, dvy = uy * cap - vy;
+  const sp = Math.hypot(vx, vy);
+  const g = grip * dt;
+  const a = launch * Math.max(0, 1 - sp / Math.max(0.1, top)) * dt;
+  if (sp < 1e-6) {
+    const n = Math.hypot(dvx, dvy);
+    return n > a ? [dvx / n * a, dvy / n * a] : [dvx, dvy];
+  }
+  const ex = vx / sp, ey = vy / sp;
+  let along = dvx * ex + dvy * ey;
+  let px = dvx - along * ex, py = dvy - along * ey;
+  along = along > 0 ? Math.min(along, a) : Math.max(along, -g);
+  const pn = Math.hypot(px, py);
+  if (pn > g) { px = px / pn * g; py = py / pn * g; }
+  let rx = along * ex + px, ry = along * ey + py;
+  const n = Math.hypot(rx, ry), budget = Math.max(g, a);
+  if (n > budget) { rx = rx / n * budget; ry = ry / n * budget; }
+  return [rx, ry];
+}
+
+function simulateLaw(m, px, py, within, mode) {
+  const react = m.reaction;
+  let x = m.x, y = m.y, vx = m.vx, vy = m.vy, t = 0;
+  let lineAim = null;
+  const capShare = mode.startsWith('cap') ? parseFloat(mode.slice(3)) : null;
+  const startSpeed = Math.hypot(vx, vy);
+  while (t < HORIZON) {
+    if (Math.hypot(px - x, py - y) <= within) return t;
+    if (t >= react - 1e-9) {
+      let dx, dy;
+      if (mode === 'line') {
+        if (lineAim === null) { const d0 = Math.hypot(px - x, py - y) || 1e-9; lineAim = [(px - x) / d0, (py - y) / d0]; }
+        dx = px + lineAim[0] * 50 - x; dy = py + lineAim[1] * 50 - y;
+      } else { dx = px - x; dy = py - y; }
+      const sp0 = Math.hypot(vx, vy);
+      if (mode === 'bend' && sp0 > 1e-6) {
+        const hx = vx / sp0, hy = vy / sp0;
+        const want = Math.atan2(hx * dy - hy * dx, hx * dx + hy * dy);
+        const phi = Math.max(Math.acos(Math.min(1, sp0 / m.top)), Math.asin(Math.min(1, m.grip * STEP / m.top)));
+        if (Math.abs(want) > Math.max(m.grip * STEP / Math.max(0.5, sp0), 0.02)) {
+          const a = want > 0 ? phi : -phi;
+          dx = hx * Math.cos(a) - hy * Math.sin(a); dy = hx * Math.sin(a) + hy * Math.cos(a);
+        }
+      }
+      const d = Math.hypot(dx, dy) || 1e-9;
+      let cap;
+      if (mode === 'arrive') cap = Math.min(m.top, Math.sqrt(2 * m.grip * d));
+      else if (capShare !== null) cap = Math.max(0.5, capShare * startSpeed);
+      else cap = m.top;
+      const dv = legs(vx, vy, dx / d, dy / d, cap, m.launch, m.grip, STEP, m.top);
+      vx += dv[0]; vy += dv[1];
+      const sp = Math.hypot(vx, vy);
+      if (sp > cap) { vx = vx / sp * cap; vy = vy / sp * cap; }
+    }
+    const nx = x + vx * STEP, ny = y + vy * STEP;
+    const sx = nx - x, sy = ny - y, ss = sx * sx + sy * sy;
+    if (ss > 1e-12) {
+      const k = Math.max(0, Math.min(1, ((px - x) * sx + (py - y) * sy) / ss));
+      if (Math.hypot(x + k * sx - px, y + k * sy - py) <= within) return t + k * STEP;
+    }
+    x = nx; y = ny; t += STEP;
+  }
+  return null;
+}
+
+function simulateBest(m, px, py, within) {
+  let best = null, law = null;
+  for (const k of LAWS) {
+    const v = simulateLaw(m, px, py, within, k);
+    if (v !== null && (best === null || v < best)) { best = v; law = k; }
+  }
+  return { t: best, law };
+}
+
+function launchDistance(t, s, top, k) { return k < 1e-9 ? s * t : top * t - (top - s) * (1 - Math.exp(-k * t)) / k; }
+function launchTime(dist, s, top, launch) {
+  if (dist <= 0) return 0;
+  s = Math.min(Math.max(0, s), top);
+  const k = launch / Math.max(0.1, top);
+  let t = dist / Math.max(0.5, 0.5 * (s + top));
+  for (let i = 0; i < 12; i++) {
+    const f = launchDistance(t, s, top, k) - dist;
+    const v = top - (top - s) * Math.exp(-k * t);
+    if (v < 1e-6) { t += 0.05; continue; }
+    const st = f / v;
+    t -= st;
+    if (t < 0) t = 1e-3;
+    if (Math.abs(st) < 1e-4) break;
+  }
+  return t;
+}
+
+function bendThenRun(x, y, ex, ey, s, px, py, within, g, top, launch) {
+  const dx = px - x, dy = py - y, L = Math.hypot(dx, dy);
+  if (L <= within) return 0;
+  if (s < 1e-6) return launchTime(L - within, 0, top, launch);
+  const side = ex * dy - ey * dx >= 0 ? 1 : -1;
+  const R = s * s / g;
+  const cx = x - ey * side * R, cy = y + ex * side * R;
+  const d = Math.hypot(px - cx, py - cy);
+  const psi = Math.atan2(py - cy, px - cx), beta0 = Math.atan2(y - cy, x - cx);
+  let best = null;
+  if (d > 1e-9) {
+    const c = (R * R + d * d - within * within) / (2 * R * d);
+    if (c <= 1) {
+      const delta = Math.acos(Math.max(-1, c));
+      best = R * pmod((psi - side * delta - beta0) * side, 2 * Math.PI) / s;
+    }
+  }
+  if (d >= R) {
+    const alpha = Math.acos(Math.min(1, R / d));
+    const sweep = pmod((psi - side * alpha - beta0) * side, 2 * Math.PI);
+    const straight = Math.sqrt(Math.max(0, d * d - R * R)) - within;
+    const t = R * sweep / s + (straight > 0 ? launchTime(straight, s, top, launch) : 0);
+    if (best === null || t < best) best = t;
+  }
+  return best;
+}
+
+const SHARE_PLAN = { 1: 'bend at speed', 0: 'stop and go' };
+
+function plans(x, y, vx, vy, px, py, within, g, top, launch, turnAtOnce = true) {
+  const L = Math.hypot(px - x, py - y);
+  if (L <= within) return { t: 0, plan: 'in reach' };
+  const sp = Math.hypot(vx, vy);
+  if (sp < 1e-6) return { t: launchTime(L - within, 0, top, launch), plan: 'stop and go' };
+  const ex = vx / sp, ey = vy / sp;
+  let best = null, plan = null;
+  const ax = (px - x) * ex + (py - y) * ey;
+  const lat = Math.abs((py - y) * ex - (px - x) * ey);
+  if (ax > 0 && lat <= within) {
+    const far = ax - Math.sqrt(within * within - lat * lat);
+    if (far <= 0) return { t: 0, plan: 'straight on' };
+    best = far < sp * sp / (2 * g) ? (sp - Math.sqrt(sp * sp - 2 * g * far)) / g : far / sp;
+    plan = 'straight on';
+  }
+  for (const share of D.forecast.brakeShares) {
+    const s = sp * share, tb = (sp - s) / g, db = (sp * sp - s * s) / (2 * g);
+    const t = bendThenRun(x + ex * db, y + ey * db, ex, ey, s, px, py, within, g, top, launch);
+    if (t !== null && (best === null || tb + t < best)) { best = tb + t; plan = SHARE_PLAN[share] || 'brake, then bend'; }
+  }
+  if (!turnAtOnce) return best === null ? null : { t: best, plan };
+  const ux = (px - x) / L, uy = (py - y) / L;
+  const along = vx * ux + vy * uy;
+  const perpx = vx - along * ux, perpy = vy - along * uy;
+  const back = Math.min(0, along);
+  const t1 = Math.hypot(Math.hypot(perpx, perpy), back) / g;
+  const keep = Math.max(0, along);
+  const x2 = x + (perpx + back * ux) * t1 * 0.5 + keep * ux * t1;
+  const y2 = y + (perpy + back * uy) * t1 * 0.5 + keep * uy * t1;
+  const rest = plans(x2, y2, keep * ux, keep * uy, px, py, within, g, top, launch, false);
+  if (rest !== null) {
+    const t = t1 + rest.t;
+    if (best === null || t < best) { best = t; plan = 'brake and turn'; }
+  }
+  return { t: best, plan };
+}
+
+function reachTime(m, px, py, within) {
+  const react = m.reaction;
+  const x = m.x + m.vx * react, y = m.y + m.vy * react;
+  const L = Math.hypot(px - x, py - y);
+  if (L <= within) return { t: react, plan: 'in reach after the reaction' };
+  const g = Math.max(1e-6, m.grip);
+  const speed = Math.hypot(m.vx, m.vy);
+  let { t: best, plan } = plans(x, y, m.vx, m.vy, px, py, within, g, m.top, m.launch);
+  for (const share of D.forecast.driveShares) {
+    const want = share === null ? m.top : share * speed;
+    const wx = (px - x) / L * want, wy = (py - y) / L * want;
+    const dx = wx - m.vx, dy = wy - m.vy, n = Math.hypot(dx, dy);
+    if (n < 1e-6) continue;
+    const hx = dx / n, hy = dy / n;
+    const tA = (share === null ? Math.min(n, -(hx * m.vx + hy * m.vy)) : n) / g;
+    if (tA <= 1e-3) continue;
+    const x1 = x + m.vx * tA + 0.5 * hx * g * tA * tA, y1 = y + m.vy * tA + 0.5 * hy * g * tA * tA;
+    const vx1 = m.vx + hx * g * tA, vy1 = m.vy + hy * g * tA;
+    let ox = x, oy = y, hit = null;
+    for (let i = 1; i < 5; i++) {
+      const ti = tA * i / 4;
+      const cx = x + m.vx * ti + 0.5 * hx * g * ti * ti, cy = y + m.vy * ti + 0.5 * hy * g * ti * ti;
+      const sx = cx - ox, sy = cy - oy, ss = sx * sx + sy * sy;
+      if (ss > 1e-12) {
+        const k = Math.max(0, Math.min(1, ((px - ox) * sx + (py - oy) * sy) / ss));
+        if (Math.hypot(ox + k * sx - px, oy + k * sy - py) <= within) { hit = tA * (i - 1 + k) / 4; break; }
+      }
+      ox = cx; oy = cy;
+    }
+    const t = hit !== null ? hit : tA + plans(x1, y1, vx1, vy1, px, py, within, g, m.top, m.launch).t;
+    if (t < best) { best = t; plan = share === null ? 'plant and drive' : 'plant and drive, half speed'; }
+  }
+  return { t: react + best, plan };
+}
+
+// ── state ──
+const S = Object.assign({ view: 'forecast' }, D.check.state);
+const ids = ['speedNow', 'speedRating', 'agility', 'power', 'reaction'];
+const el = id => document.getElementById(id);
+function mover() {
+  const top = topOf(S.speedRating);
+  return { x: 0, y: 0, vx: Math.min(S.speedNow, top), vy: 0, top, launch: launchOf(S.agility, S.power), grip: gripOf(S.agility), reaction: S.reaction };
+}
+
+let FC = null, REF = null, NX = 0, NY = 0;
+function computeGrids() {
+  const m = mover();
+  NX = Math.round((GRID.x1 - GRID.x0) / GRID.step) + 1;
+  NY = Math.round((GRID.y1 - GRID.y0) / GRID.step) + 1;
+  FC = new Float32Array(NX * NY); REF = new Float32Array(NX * NY);
+  for (let j = 0; j < NY; j++) {
+    const y = GRID.y0 + j * GRID.step;
+    for (let i = 0; i < NX; i++) {
+      const x = GRID.x0 + i * GRID.step;
+      FC[j * NX + i] = reachTime(m, x, y, S.within).t;
+      const r = simulateBest(m, x, y, S.within).t;
+      REF[j * NX + i] = r === null ? Infinity : r;
+    }
+  }
+}
+
+// ── color ──
+const RAMP = [[0, '#f7e27a'], [0.5, '#f2b34a'], [1, '#ec8e45'], [1.5, '#e06a4f'], [2, '#c9536b'], [2.5, '#a14a86'], [3, '#74469a'], [3.5, '#4b3f8f'], [4, '#2f3570'], [5, '#1c2244']];
+const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+const RAMP_RGB = RAMP.map(([v, h]) => [v, hex(h)]);
+function rampColor(t) {
+  if (!isFinite(t)) return [18, 24, 22];
+  if (t <= RAMP_RGB[0][0]) return RAMP_RGB[0][1];
+  for (let i = 1; i < RAMP_RGB.length; i++) {
+    if (t <= RAMP_RGB[i][0]) {
+      const [v0, c0] = RAMP_RGB[i - 1], [v1, c1] = RAMP_RGB[i], f = (t - v0) / (v1 - v0);
+      return c0.map((c, k) => Math.round(c + (c1[k] - c) * f));
+    }
+  }
+  return RAMP_RGB[RAMP_RGB.length - 1][1];
+}
+const NEUTRAL = [24, 32, 28], EARLY = hex('#ea7fd8'), LATE = hex('#7cb7e6');
+function diffColor(d) {
+  if (!isFinite(d)) return [18, 24, 22];
+  const f = Math.min(1, Math.abs(d) / 0.5), c = d < 0 ? EARLY : LATE;
+  return NEUTRAL.map((n, k) => Math.round(n + (c[k] - n) * f));
+}
+
+// ── isochrones: marching squares ──
+function segmentsAt(vals, level) {
+  const segs = [];
+  const V = (i, j) => { const v = vals[j * NX + i]; return isFinite(v) ? v : 99; };
+  const lerp = (a, b) => (level - a) / (b - a);
+  for (let j = 0; j < NY - 1; j++) for (let i = 0; i < NX - 1; i++) {
+    const a = V(i, j), b = V(i + 1, j), c = V(i + 1, j + 1), d = V(i, j + 1);
+    const idx = (a < level ? 1 : 0) | (b < level ? 2 : 0) | (c < level ? 4 : 0) | (d < level ? 8 : 0);
+    if (idx === 0 || idx === 15) continue;
+    const E = {
+      s: [i + lerp(a, b), j], e: [i + 1, j + lerp(b, c)], n: [i + lerp(d, c), j + 1], w: [i, j + lerp(a, d)],
+    };
+    const pairs = { 1: ['w', 's'], 2: ['s', 'e'], 3: ['w', 'e'], 4: ['e', 'n'], 5: ['w', 'n', 's', 'e'], 6: ['s', 'n'], 7: ['w', 'n'],
+      8: ['n', 'w'], 9: ['n', 's'], 10: ['s', 'w', 'n', 'e'], 11: ['n', 'e'], 12: ['e', 'w'], 13: ['e', 's'], 14: ['s', 'w'] }[idx];
+    for (let k = 0; k < pairs.length; k += 2) segs.push([E[pairs[k]], E[pairs[k + 1]]]);
+  }
+  return segs;
+}
+
+// ── drawing ──
+const cv = el('field'), ctx = cv.getContext('2d');
+const off = document.createElement('canvas'), octx = off.getContext('2d');
+let W = 0, H = 0, DPR = 1, hover = null;
+const toPx = (x, y) => [(x - GRID.x0) / (GRID.x1 - GRID.x0) * W, (GRID.y1 - y) / (GRID.y1 - GRID.y0) * H];
+const gridToPx = (gi, gj) => toPx(GRID.x0 + gi * GRID.step, GRID.y0 + gj * GRID.step);
+
+function resize() {
+  const r = cv.getBoundingClientRect();
+  DPR = window.devicePixelRatio || 1;
+  W = r.width; H = r.height;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  draw();
+}
+
+function currentValues() {
+  if (S.view === 'forecast') return FC;
+  if (S.view === 'reference') return REF;
+  const out = new Float32Array(NX * NY);
+  for (let k = 0; k < out.length; k++) out[k] = isFinite(REF[k]) ? FC[k] - REF[k] : NaN;
+  return out;
+}
+
+function draw() {
+  if (!FC || !W) return;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const vals = currentValues();
+  off.width = NX; off.height = NY;
+  const img = octx.createImageData(NX, NY);
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+    const v = vals[j * NX + i];
+    const c = S.view === 'diff' ? diffColor(v) : rampColor(v);
+    const p = ((NY - 1 - j) * NX + i) * 4;
+    img.data[p] = c[0]; img.data[p + 1] = c[1]; img.data[p + 2] = c[2]; img.data[p + 3] = 255;
+  }
+  octx.putImageData(img, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  const half = 0.5 * GRID.step / (GRID.x1 - GRID.x0) * W, halfY = 0.5 * GRID.step / (GRID.y1 - GRID.y0) * H;
+  ctx.drawImage(off, -half, -halfY, W + 2 * half, H + 2 * halfY);
+
+  // yard grid
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(238,242,234,0.10)';
+  ctx.fillStyle = 'rgba(238,242,234,0.45)';
+  ctx.font = '11px "IBM Plex Mono", ui-monospace, monospace';
+  for (let x = -10; x <= 22; x += 5) {
+    const [px] = toPx(x, 0);
+    ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, H); ctx.stroke();
+    if (x !== 0) ctx.fillText((x > 0 ? '+' : '') + x, px + 3, H - 6);
+  }
+  for (let y = -10; y <= 10; y += 5) {
+    const [, py] = toPx(0, y);
+    ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(W, py); ctx.stroke();
+  }
+
+  // isochrones (time views only)
+  if (S.view !== 'diff') {
+    for (let level = 0.5; level <= 5.0001; level += 0.5) {
+      const major = Math.abs(level - Math.round(level)) < 1e-6;
+      ctx.strokeStyle = major ? 'rgba(238,242,234,0.85)' : 'rgba(238,242,234,0.35)';
+      ctx.lineWidth = major ? 1.4 : 0.8;
+      const segs = segmentsAt(vals, level);
+      ctx.beginPath();
+      let label = null, labelScore = Infinity;
+      for (const [a, b] of segs) {
+        const [ax, ay] = gridToPx(a[0], a[1]), [bx, by] = gridToPx(b[0], b[1]);
+        ctx.moveTo(ax, ay); ctx.lineTo(bx, by);
+        if (major) {
+          const fx = GRID.x0 + 0.5 * (a[0] + b[0]) * GRID.step, fy = GRID.y0 + 0.5 * (a[1] + b[1]) * GRID.step;
+          const sc = fx > 0 ? Math.abs(fy - 0.55 * fx) : Infinity;
+          if (sc < labelScore) { labelScore = sc; label = [0.5 * (ax + bx), 0.5 * (ay + by)]; }
+        }
+      }
+      ctx.stroke();
+      if (major && label) {
+        const txt = level.toFixed(0) + ' s';
+        ctx.font = '600 12px "IBM Plex Mono", ui-monospace, monospace';
+        const w = ctx.measureText(txt).width;
+        ctx.fillStyle = 'rgba(11,16,13,0.78)';
+        ctx.fillRect(label[0] - w / 2 - 4, label[1] - 9, w + 8, 17);
+        ctx.fillStyle = '#eef2ea';
+        ctx.fillText(txt, label[0] - w / 2, label[1] + 4);
+      }
+    }
+  }
+
+  // the man, his reaction drift and his turning circles
+  const m = mover(), sp = Math.hypot(m.vx, m.vy);
+  const rx = m.vx * m.reaction;
+  if (sp > 0.05) {
+    const R = sp * sp / m.grip;
+    ctx.setLineDash([5, 5]);
+    ctx.strokeStyle = 'rgba(238,242,234,0.55)';
+    ctx.lineWidth = 1.2;
+    for (const side of [1, -1]) {
+      const [cx, cy] = toPx(rx, side * R);
+      const rpx = R / (GRID.x1 - GRID.x0) * W;
+      ctx.beginPath(); ctx.arc(cx, cy, rpx, 0, 2 * Math.PI); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+  const [mx, my] = toPx(0, 0);
+  if (rx > 0.05) {
+    const [gx, gy] = toPx(rx, 0);
+    ctx.strokeStyle = 'rgba(242,179,74,0.7)'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(gx, gy); ctx.stroke();
+    ctx.beginPath(); ctx.arc(gx, gy, 5, 0, 2 * Math.PI); ctx.stroke();
+  }
+  if (sp > 0.05) {
+    const [ax, ay] = toPx(sp * 0.4, 0);
+    ctx.strokeStyle = '#f2b34a'; ctx.fillStyle = '#f2b34a'; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(ax, ay); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ax + 7, ay); ctx.lineTo(ax - 2, ay - 5); ctx.lineTo(ax - 2, ay + 5); ctx.closePath(); ctx.fill();
+  }
+  ctx.fillStyle = '#f2b34a'; ctx.strokeStyle = '#0b100d'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(mx, my, 6, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+
+  if (hover) {
+    const [hx, hy] = toPx(hover.x, hover.y);
+    const rpx = S.within / (GRID.x1 - GRID.x0) * W;
+    ctx.strokeStyle = '#eef2ea'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(hx, hy, Math.max(3, rpx), 0, 2 * Math.PI); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(hx - 4, hy); ctx.lineTo(hx + 4, hy); ctx.moveTo(hx, hy - 4); ctx.lineTo(hx, hy + 4); ctx.stroke();
+  }
+}
+
+// ── legend, stats, readout ──
+function drawLegend() {
+  const lc = el('legendBar'), l = lc.getContext('2d');
+  const ticks = el('legendTicks');
+  for (let x = 0; x < 260; x++) {
+    const c = S.view === 'diff' ? diffColor(-0.5 + x / 259) : rampColor(x / 259 * 5);
+    l.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; l.fillRect(x, 0, 1, 12);
+  }
+  if (S.view === 'diff') {
+    ticks.innerHTML = '<span>0.5 s early</span><span>agree</span><span>0.5 s late</span>';
+    el('legendNote').textContent = 'forecast minus reference';
+  } else {
+    ticks.innerHTML = ['0', '1', '2', '3', '4', '5 s'].map(t => `<span>${t}</span>`).join('');
+    el('legendNote').textContent = S.view === 'forecast' ? 'seconds to reach, the forecast' : 'seconds to reach, the stepped reference';
+  }
+}
+
+function q(arr, p) { if (!arr.length) return NaN; const s = arr.slice().sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; }
+function drawStats() {
+  const diffs = [];
+  let early = 0;
+  for (let k = 0; k < FC.length; k++) if (isFinite(REF[k])) { const d = FC[k] - REF[k]; diffs.push(Math.abs(d)); if (d < -0.2) early++; }
+  const fmt = v => isFinite(v) ? v.toFixed(2) + ' s' : '–';
+  el('stats').innerHTML = [
+    ['Forecast vs reference, median gap', fmt(q(diffs, 0.5))],
+    ['90th percentile gap', fmt(q(diffs, 0.9))],
+    ['Spots forecast 0.2 s+ too early', diffs.length ? (100 * early / diffs.length).toFixed(1) + '%' : '–'],
+  ].map(([k, v]) => `<div class="stat"><span class="v">${v}</span><span class="k">${k}</span></div>`).join('');
+}
+
+function readout() {
+  const box = el('readout');
+  if (!hover) { box.innerHTML = '<span class="hint">Point at the field to read a spot.</span>'; return; }
+  const m = mover();
+  const f = reachTime(m, hover.x, hover.y, S.within), r = simulateBest(m, hover.x, hover.y, S.within);
+  const ahead = hover.x >= 0 ? `${hover.x.toFixed(1)} yd ahead` : `${(-hover.x).toFixed(1)} yd behind`;
+  const side = Math.abs(hover.y) < 0.05 ? 'on their line' : `${Math.abs(hover.y).toFixed(1)} yd ${hover.y > 0 ? 'left' : 'right'}`;
+  const gap = r.t === null ? null : f.t - r.t;
+  const gapTxt = gap === null ? '–' : (gap >= 0 ? '+' : '') + gap.toFixed(2) + ' s';
+  const gapNote = gap === null ? 'reference did not arrive in 6 s' : Math.abs(gap) < 0.05 ? 'agree' : gap < 0 ? 'forecast promises more' : 'forecast is cautious';
+  box.innerHTML = `<dl>
+    <dt>Spot</dt><dd class="num">${ahead}, ${side}</dd>
+    <dt>Forecast</dt><dd class="num">${f.t.toFixed(2)} s</dd><dd class="via">${f.plan}</dd>
+    <dt>Reference</dt><dd class="num">${r.t === null ? '> 6 s' : r.t.toFixed(2) + ' s'}</dd><dd class="via">${r.law ? LAW_NAMES[r.law] : ""}</dd>
+    <dt>Difference</dt><dd class="num">${gapTxt}</dd><dd class="via">${gapNote}</dd>
+  </dl>`;
+}
+
+function portCheck() {
+  const c = D.check, save = Object.assign({}, S);
+  Object.assign(S, c.state);
+  const m = mover();
+  let k = 0, fMax = 0, rMax = 0, rMiss = 0;
+  for (let y = c.grid.y0; y <= c.grid.y1 + 1e-9; y += c.grid.step) {
+    for (let x = c.grid.x0; x <= c.grid.x1 + 1e-9; x += c.grid.step) {
+      fMax = Math.max(fMax, Math.abs(reachTime(m, x, y, c.state.within).t - c.forecast[k]));
+      const r = simulateBest(m, x, y, c.state.within).t, pr = c.reference[k];
+      if ((r === null) !== (pr === null)) rMiss++;
+      else if (r !== null) rMax = Math.max(rMax, Math.abs(r - pr));
+      k++;
+    }
+  }
+  Object.assign(S, save);
+  const ok = fMax < 0.002 && rMax < 0.002 && rMiss === 0;
+  const p = el('port');
+  p.classList.toggle('bad', !ok);
+  p.textContent = `Port check against the Python forecast (default player, ${k} spots): largest forecast gap ${fMax.toFixed(4)} s, largest reference gap ${rMax.toFixed(4)} s${rMiss ? `, ${rMiss} spots disagree on arriving at all` : ''}. ${ok ? 'The page is running the engine’s numbers.' : 'The page has drifted from forecast.py; rebuild it with tools/forecast_map.py.'}`;
+}
+
+// ── controls ──
+function syncLabels() {
+  const m = mover();
+  el('speedNow').max = m.top.toFixed(1);
+  if (S.speedNow > m.top) S.speedNow = m.top;
+  for (const id of ids) el(id).value = S[id];
+  el('speedNowV').textContent = S.speedNow.toFixed(1) + ' yd/s';
+  el('speedRatingV').textContent = S.speedRating.toFixed(0);
+  el('topV').textContent = `top speed ${m.top.toFixed(1)} yd/s`;
+  el('agilityV').textContent = S.agility.toFixed(0);
+  el('gripV').textContent = `grip ${m.grip.toFixed(1)} yd/s²: braking and turning`;
+  el('powerV').textContent = S.power.toFixed(0);
+  el('launchV').textContent = `launch ${m.launch.toFixed(1)} yd/s² from a standstill (with agility)`;
+  el('reactionV').textContent = S.reaction.toFixed(2) + ' s';
+}
+
+let pending = false;
+function refresh() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => { pending = false; syncLabels(); computeGrids(); draw(); drawLegend(); drawStats(); readout(); });
+}
+for (const id of ids) el(id).addEventListener('input', e => { S[id] = parseFloat(e.target.value); refresh(); });
+function setView(v) {
+  S.view = v;
+  for (const [id, key] of [['vForecast', 'forecast'], ['vReference', 'reference'], ['vDiff', 'diff']]) el(id).setAttribute('aria-pressed', String(key === v));
+  draw(); drawLegend();
+}
+el('vForecast').onclick = () => setView('forecast');
+el('vReference').onclick = () => setView('reference');
+el('vDiff').onclick = () => setView('diff');
+function setWithin(w) {
+  S.within = w;
+  el('w03').setAttribute('aria-pressed', String(w < 0.5));
+  el('w10').setAttribute('aria-pressed', String(w > 0.5));
+  refresh();
+}
+el('w03').onclick = () => setWithin(0.3);
+el('w10').onclick = () => setWithin(1.0);
+
+cv.addEventListener('mousemove', e => {
+  const r = cv.getBoundingClientRect();
+  hover = { x: GRID.x0 + (e.clientX - r.left) / r.width * (GRID.x1 - GRID.x0), y: GRID.y1 - (e.clientY - r.top) / r.height * (GRID.y1 - GRID.y0) };
+  draw(); readout();
+});
+cv.addEventListener('mouseleave', () => { hover = null; draw(); readout(); });
+cv.addEventListener('click', e => {
+  const r = cv.getBoundingClientRect();
+  hover = { x: GRID.x0 + (e.clientX - r.left) / r.width * (GRID.x1 - GRID.x0), y: GRID.y1 - (e.clientY - r.top) / r.height * (GRID.y1 - GRID.y0) };
+  draw(); readout();
+});
+
+window.addEventListener('resize', resize);
+syncLabels();
+computeGrids();
+hover = { x: 3.0, y: 5.0 };
+resize(); drawLegend(); drawStats(); readout(); portCheck();
+</script>
