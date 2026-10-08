@@ -112,6 +112,20 @@ canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
           <span class="sub">how long they hold their line before they can answer</span>
         </div>
         <div class="ctl">
+          <div class="row"><label class="name" for="face">Hips face</label><span class="num" id="faceV"></span></div>
+          <input type="range" id="face" min="-180" max="180" step="5">
+          <span class="sub">0 is the way they are running, 180 a backpedal</span>
+        </div>
+        <div class="ctl">
+          <span class="name">Hips</span>
+          <div class="seg" role="group" aria-label="Hips">
+            <button id="hOpen" aria-pressed="true">Free</button>
+            <button id="hHeld" aria-pressed="false">Held</button>
+            <button id="hBest" aria-pressed="false">Best</button>
+          </div>
+          <span class="sub" id="hipsNote"></span>
+        </div>
+        <div class="ctl">
           <span class="name">Within reach</span>
           <div class="seg" role="group" aria-label="Within reach">
             <button id="w03" aria-pressed="false">0.3 yd, a body</button>
@@ -139,6 +153,7 @@ canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
       <div class="notes">
         <p><b>The dashed circles</b> are the tightest bend the player's grip holds at the speed they are running (radius = speed² / grip). A spot inside one of them is close but awkward: they have to give up speed to get there, which is the slow pocket beside a fast player.</p>
         <p><b>The hollow dot</b> is where their reaction carries them before they can answer anything. Everything is measured from the moment they are asked, so a long reaction pushes the whole map forward along their line.</p>
+        <p><b>The white bar</b> is the player's hips (shoulders, in the tracking). Held, their top speed is capped by the angle between their hips and the line to the spot, and driving backward is weaker; free, the hips turn to follow the feet. Best takes the sooner of the two, which is a corner's decision to turn and run.</p>
         <p><b>The reference</b> steps the engine's own legs under six steering laws (aim at it, brake onto it, pick a line, bend at speed, turn at 70% speed, turn at 40% speed) and takes the soonest. <b>Difference</b> shows the forecast minus the reference: pink where the forecast promises more than the legs deliver, blue where it is cautious.</p>
         <p class="port" id="port"></p>
       </div>
@@ -160,19 +175,25 @@ const topOf = s => Math.max(0, B.speedFloor + (Math.max(0, Math.min(100, s)) - 6
 const gripOf = ag => B.gripFloor + (B.gripCeil - B.gripFloor) * clamp01((ag - 60) / 40);
 const launchOf = (ag, pw) => B.launchFloor + (B.launchCeil - B.launchFloor) * clamp01((B.burstAgility * ag + B.burstPower * pw - 60) / 40);
 const pmod = (a, m) => ((a % m) + m) % m;
+const turnRateOf = ag => Math.max(60, B.turnDeg + (ag - 80) * B.turnSwing) * Math.PI / 180;
+const FACE_EXP = Math.log((B.facingLateral - B.facingBack) / (1 - B.facingBack)) / Math.log(0.5);
+const facingFactor = c => B.facingBack + (1 - B.facingBack) * Math.pow(clamp01((c + 1) * 0.5), FACE_EXP);
+const launchShare = (fx, fy, ux, uy) => { const b = -(fx * ux + fy * uy); return b > 0 ? 1 - (1 - B.backLaunch) * b : 1; };
 const sweepOf = a => { const s = pmod(a, 2 * Math.PI); return s > 2 * Math.PI - 1e-9 ? 0 : s; };
 
 // ── forecast.py, ported line for line ──
-function legs(vx, vy, ux, uy, cap, launch, grip, dt, top) {
+function legs(vx, vy, ux, uy, cap, launch, grip, dt, top, share) {
   const dvx = ux * cap - vx, dvy = uy * cap - vy;
   const sp = Math.hypot(vx, vy);
   const g = grip * dt;
-  const a = launch * Math.max(0, 1 - sp / Math.max(0.1, top)) * dt;
+  let a = launch * Math.max(0, 1 - sp / Math.max(0.1, top)) * dt;
   if (sp < 1e-6) {
     const n = Math.hypot(dvx, dvy);
+    if (share && n > 1e-9) a *= share(dvx / n, dvy / n);
     return n > a ? [dvx / n * a, dvy / n * a] : [dvx, dvy];
   }
   const ex = vx / sp, ey = vy / sp;
+  if (share) a *= share(ex, ey);
   let along = dvx * ex + dvy * ey;
   let px = dvx - along * ex, py = dvy - along * ey;
   along = along > 0 ? Math.min(along, a) : Math.max(along, -g);
@@ -184,9 +205,12 @@ function legs(vx, vy, ux, uy, cap, launch, grip, dt, top) {
   return [rx, ry];
 }
 
-function simulateLaw(m, px, py, within, mode) {
+function simulateLaw(m, px, py, within, mode, hips) {
   const react = m.reaction;
   let x = m.x, y = m.y, vx = m.vx, vy = m.vy, t = 0;
+  const held = hips === 'held';
+  let fx = m.fx, fy = m.fy;
+  const share = (ux, uy) => launchShare(fx, fy, ux, uy);
   let lineAim = null;
   const capShare = mode.startsWith('cap') ? parseFloat(mode.slice(3)) : null;
   const startSpeed = Math.hypot(vx, vy);
@@ -213,10 +237,17 @@ function simulateLaw(m, px, py, within, mode) {
       if (mode === 'arrive') cap = Math.min(m.top, Math.sqrt(2 * m.grip * d));
       else if (capShare !== null) cap = Math.max(0.5, capShare * startSpeed);
       else cap = m.top;
-      const dv = legs(vx, vy, dx / d, dy / d, cap, m.launch, m.grip, STEP, m.top);
+      if (held) cap = Math.min(cap, m.top * facingFactor(fx * dx / d + fy * dy / d));
+      const dv = legs(vx, vy, dx / d, dy / d, cap, m.launch, m.grip, STEP, m.top, share);
       vx += dv[0]; vy += dv[1];
       const sp = Math.hypot(vx, vy);
       if (sp > cap) { vx = vx / sp * cap; vy = vy / sp * cap; }
+      if (!held && Math.hypot(vx, vy) > 1e-6) {
+        let fa = Math.atan2(fy, fx);
+        const diff = pmod(Math.atan2(vy, vx) - fa + Math.PI, 2 * Math.PI) - Math.PI;
+        fa += Math.max(-m.turnRate * STEP, Math.min(m.turnRate * STEP, diff));
+        fx = Math.cos(fa); fy = Math.sin(fa);
+      }
     }
     const nx = x + vx * STEP, ny = y + vy * STEP;
     const sx = nx - x, sy = ny - y, ss = sx * sx + sy * sy;
@@ -229,13 +260,14 @@ function simulateLaw(m, px, py, within, mode) {
   return null;
 }
 
-function simulateBest(m, px, py, within) {
-  let best = null, law = null;
-  for (const k of LAWS) {
-    const v = simulateLaw(m, px, py, within, k);
-    if (v !== null && (best === null || v < best)) { best = v; law = k; }
+function simulateBest(m, px, py, within, hips) {
+  const modes = hips === 'best' ? ['held', 'open'] : [hips];
+  let best = null, law = null, how = null;
+  for (const h of modes) for (const k of LAWS) {
+    const v = simulateLaw(m, px, py, within, k, h);
+    if (v !== null && (best === null || v < best)) { best = v; law = k; how = h; }
   }
-  return { t: best, law };
+  return { t: best, law, hips: how };
 }
 
 function launchDistance(t, s, top, k) { return k < 1e-9 ? s * t : top * t - (top - s) * (1 - Math.exp(-k * t)) / k; }
@@ -322,7 +354,31 @@ function plans(x, y, vx, vy, px, py, within, g, top, launch, turnAtOnce = true) 
   return { t: best, plan };
 }
 
-function reachTime(m, px, py, within) {
+function reachTime(m, px, py, within, hips) {
+  if (hips === 'best') {
+    const a = reachTime(m, px, py, within, 'held'), b = reachTime(m, px, py, within, 'open');
+    return a.t <= b.t ? a : b;
+  }
+  const react = m.reaction;
+  const x = m.x + m.vx * react, y = m.y + m.vy * react;
+  const L = Math.hypot(px - x, py - y);
+  if (L <= within) return { t: react, plan: 'in reach after the reaction', hips };
+  const ux = (px - x) / L, uy = (py - y) / L;
+  let cosA = m.fx * ux + m.fy * uy;
+  if (hips === 'held') {
+    const mm = Object.assign({}, m, { top: m.top * facingFactor(cosA), launch: m.launch * launchShare(m.fx, m.fy, ux, uy) });
+    return Object.assign(reachTimeFree(mm, px, py, within), { hips });
+  }
+  const sp = Math.hypot(m.vx, m.vy);
+  if (sp > 0.5) cosA = (m.fx * m.vx + m.fy * m.vy) / sp;
+  const phi = Math.acos(Math.max(-1, Math.min(1, cosA)));
+  let lost = 0;
+  if (phi > Math.PI / 2) lost = (phi / Math.max(1e-6, m.turnRate)) * (1 - B.backLaunch) * (1 - Math.sin(phi)) / phi;
+  const r = reachTimeFree(m, px, py, within);
+  return { t: r.t + lost, plan: r.plan, hips };
+}
+
+function reachTimeFree(m, px, py, within) {
   const react = m.reaction;
   const x = m.x + m.vx * react, y = m.y + m.vy * react;
   const L = Math.hypot(px - x, py - y);
@@ -358,12 +414,13 @@ function reachTime(m, px, py, within) {
 }
 
 // ── state ──
-const S = Object.assign({ view: 'forecast' }, D.check.state);
-const ids = ['speedNow', 'speedRating', 'agility', 'power', 'reaction'];
+const S = Object.assign({ view: 'forecast' }, D.checks[0].state);
+const ids = ['speedNow', 'speedRating', 'agility', 'power', 'reaction', 'face'];
 const el = id => document.getElementById(id);
 function mover() {
-  const top = topOf(S.speedRating);
-  return { x: 0, y: 0, vx: Math.min(S.speedNow, top), vy: 0, top, launch: launchOf(S.agility, S.power), grip: gripOf(S.agility), reaction: S.reaction };
+  const top = topOf(S.speedRating), fa = S.face * Math.PI / 180;
+  return { x: 0, y: 0, vx: Math.min(S.speedNow, top), vy: 0, top, launch: launchOf(S.agility, S.power), grip: gripOf(S.agility),
+           reaction: S.reaction, fx: Math.cos(fa), fy: Math.sin(fa), turnRate: turnRateOf(S.agility) };
 }
 
 let FC = null, REF = null, NX = 0, NY = 0;
@@ -376,8 +433,8 @@ function computeGrids() {
     const y = GRID.y0 + j * GRID.step;
     for (let i = 0; i < NX; i++) {
       const x = GRID.x0 + i * GRID.step;
-      FC[j * NX + i] = reachTime(m, x, y, S.within).t;
-      const r = simulateBest(m, x, y, S.within).t;
+      FC[j * NX + i] = reachTime(m, x, y, S.within, S.hips).t;
+      const r = simulateBest(m, x, y, S.within, S.hips).t;
       REF[j * NX + i] = r === null ? Infinity : r;
     }
   }
@@ -538,6 +595,15 @@ function draw() {
     ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(ax, ay); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(ax + 7, ay); ctx.lineTo(ax - 2, ay - 5); ctx.lineTo(ax - 2, ay + 5); ctx.closePath(); ctx.fill();
   }
+  {
+    const fl = 1.6, [hx, hy] = toPx(m.fx * fl, m.fy * fl);
+    ctx.strokeStyle = '#eef2ea'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(hx, hy); ctx.stroke();
+    const [lx, ly] = toPx(-m.fy * 0.7, m.fx * 0.7), [rx2, ry2] = toPx(m.fy * 0.7, -m.fx * 0.7);
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(rx2, ry2); ctx.stroke();
+    ctx.lineCap = 'butt';
+  }
   ctx.fillStyle = '#f2b34a'; ctx.strokeStyle = '#0b100d'; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.arc(mx, my, 6, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
 
@@ -584,7 +650,8 @@ function readout() {
   const box = el('readout');
   if (!hover) { box.innerHTML = '<span class="hint">Point at the field to read a spot.</span>'; return; }
   const m = mover();
-  const f = reachTime(m, hover.x, hover.y, S.within), r = simulateBest(m, hover.x, hover.y, S.within);
+  const f = reachTime(m, hover.x, hover.y, S.within, S.hips), r = simulateBest(m, hover.x, hover.y, S.within, S.hips);
+  const hipsWord = h => h === 'held' ? 'hips held' : 'hips turned to run';
   const ahead = hover.x >= 0 ? `${hover.x.toFixed(1)} yd ahead` : `${(-hover.x).toFixed(1)} yd behind`;
   const side = Math.abs(hover.y) < 0.05 ? 'on their line' : `${Math.abs(hover.y).toFixed(1)} yd ${hover.y > 0 ? 'left' : 'right'}`;
   const gap = r.t === null ? null : f.t - r.t;
@@ -592,31 +659,34 @@ function readout() {
   const gapNote = gap === null ? 'reference did not arrive in 6 s' : Math.abs(gap) < 0.05 ? 'agree' : gap < 0 ? 'forecast promises more' : 'forecast is cautious';
   box.innerHTML = `<dl>
     <dt>Spot</dt><dd class="num">${ahead}, ${side}</dd>
-    <dt>Forecast</dt><dd class="num">${f.t.toFixed(2)} s</dd><dd class="via">${f.plan}</dd>
-    <dt>Reference</dt><dd class="num">${r.t === null ? '> 6 s' : r.t.toFixed(2) + ' s'}</dd><dd class="via">${r.law ? LAW_NAMES[r.law] : ""}</dd>
+    <dt>Forecast</dt><dd class="num">${f.t.toFixed(2)} s</dd><dd class="via">${S.hips === 'best' ? hipsWord(f.hips) + ', ' : ''}${f.plan}</dd>
+    <dt>Reference</dt><dd class="num">${r.t === null ? '> 6 s' : r.t.toFixed(2) + ' s'}</dd><dd class="via">${r.law ? (S.hips === 'best' ? hipsWord(r.hips) + ', ' : '') + LAW_NAMES[r.law] : ""}</dd>
     <dt>Difference</dt><dd class="num">${gapTxt}</dd><dd class="via">${gapNote}</dd>
   </dl>`;
 }
 
 function portCheck() {
-  const c = D.check, save = Object.assign({}, S);
-  Object.assign(S, c.state);
-  const m = mover();
+  const save = Object.assign({}, S);
   let k = 0, fMax = 0, rMax = 0, rMiss = 0;
-  for (let y = c.grid.y0; y <= c.grid.y1 + 1e-9; y += c.grid.step) {
-    for (let x = c.grid.x0; x <= c.grid.x1 + 1e-9; x += c.grid.step) {
-      fMax = Math.max(fMax, Math.abs(reachTime(m, x, y, c.state.within).t - c.forecast[k]));
-      const r = simulateBest(m, x, y, c.state.within).t, pr = c.reference[k];
-      if ((r === null) !== (pr === null)) rMiss++;
-      else if (r !== null) rMax = Math.max(rMax, Math.abs(r - pr));
-      k++;
+  for (const c of D.checks) {
+    Object.assign(S, c.state);
+    const m = mover();
+    let i = 0;
+    for (let y = c.grid.y0; y <= c.grid.y1 + 1e-9; y += c.grid.step) {
+      for (let x = c.grid.x0; x <= c.grid.x1 + 1e-9; x += c.grid.step) {
+        fMax = Math.max(fMax, Math.abs(reachTime(m, x, y, c.state.within, c.state.hips).t - c.forecast[i]));
+        const r = simulateBest(m, x, y, c.state.within, c.state.hips).t, pr = c.reference[i];
+        if ((r === null) !== (pr === null)) rMiss++;
+        else if (r !== null) rMax = Math.max(rMax, Math.abs(r - pr));
+        i++; k++;
+      }
     }
   }
   Object.assign(S, save);
   const ok = fMax < 0.002 && rMax < 0.002 && rMiss === 0;
   const p = el('port');
   p.classList.toggle('bad', !ok);
-  p.textContent = `Port check against the Python forecast (default player, ${k} spots): largest forecast gap ${fMax.toFixed(4)} s, largest reference gap ${rMax.toFixed(4)} s${rMiss ? `, ${rMiss} spots disagree on arriving at all` : ''}. ${ok ? 'The page is running the engine’s numbers.' : 'The page has drifted from forecast.py; rebuild it with tools/forecast_map.py.'}`;
+  p.textContent = `Port check against the Python forecast (a free player and a held backpedal, ${k} spots): largest forecast gap ${fMax.toFixed(4)} s, largest reference gap ${rMax.toFixed(4)} s${rMiss ? `, ${rMiss} spots disagree on arriving at all` : ''}. ${ok ? 'The page is running the engine’s numbers.' : 'The page has drifted from forecast.py; rebuild it with tools/forecast_map.py.'}`;
 }
 
 // ── controls ──
@@ -633,6 +703,10 @@ function syncLabels() {
   el('powerV').textContent = S.power.toFixed(0);
   el('launchV').textContent = `launch ${m.launch.toFixed(1)} yd/s² from a standstill (with agility)`;
   el('reactionV').textContent = S.reaction.toFixed(2) + ' s';
+  el('faceV').textContent = (S.face > 0 ? '+' : '') + S.face.toFixed(0) + '\u00b0';
+  el('hipsNote').textContent = S.hips === 'held' ? `held: top speed capped by the angle to the spot (${(100 * B.facingLateral).toFixed(0)}% square, ${(100 * B.facingBack).toFixed(0)}% backward)`
+    : S.hips === 'best' ? 'the sooner of holding the hips and turning them to run'
+    : 'free: the hips turn to follow the feet';
 }
 
 let pending = false;
@@ -656,6 +730,14 @@ function setWithin(w) {
   el('w10').setAttribute('aria-pressed', String(w > 0.5));
   refresh();
 }
+function setHips(h) {
+  S.hips = h;
+  for (const [id, key] of [['hOpen', 'open'], ['hHeld', 'held'], ['hBest', 'best']]) el(id).setAttribute('aria-pressed', String(key === h));
+  refresh();
+}
+el('hOpen').onclick = () => setHips('open');
+el('hHeld').onclick = () => setHips('held');
+el('hBest').onclick = () => setHips('best');
 el('w03').onclick = () => setWithin(0.3);
 el('w10').onclick = () => setWithin(1.0);
 

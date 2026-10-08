@@ -194,9 +194,13 @@ def moverOf(m, field=None, reaction=None):
     else:
         rate = lambda n, d: float(getattr(m, n, d))
     ag, pw = rate('agility', 80.0), rate('power', 80.0)
+    fx, fy = getattr(m, 'fx', None), getattr(m, 'fy', None)
     return _fc.Mover(float(m.x), float(m.y), float(getattr(m, 'vxs', 0.0)), float(getattr(m, 'vys', 0.0)),
                      top=rate('topSpeed', 8.0), launch=launchOf(ag, pw), grip=gripOf(ag),
-                     reaction=rate('reaction', 0.25) if reaction is None else float(reaction))
+                     reaction=rate('reaction', 0.25) if reaction is None else float(reaction),
+                     fx=None if fx is None else float(fx), fy=None if fy is None else float(fy),
+                     held=getattr(m, 'faceWant', None) is not None, turnRate=turnRateOf(ag),
+                     facingBack=FACING_BACKWARD, facingLateral=FACING_LATERAL, backLaunch=BACKWARD_LAUNCH_SHARE)
 
 
 def accelerationOf(agility: float, power: float) -> float:
@@ -226,9 +230,24 @@ def accelerationOf(agility: float, power: float) -> float:
 # and `secondsLostToTurn` were modelling the same physics with a one-off charge; keeping both
 # charges the same reversal twice. Facing is the honest version -- the cost is not a moment, it
 # is every step you spend pointed the wrong way, and it ends when your hips catch up.
-FACING_BACKWARD = 0.45           # share of top speed running at his own goal line
-FACING_LATERAL = 0.60            # ...and shuffling square
-FACING_EXP = 1.9                 # shapes the curve between them (derived, see facingFactor)
+# ⚠️ MEASURED, AND THE OLD CAPS WERE THE 90TH PERCENTILE, NOT THE CAPACITY (`tools/nfl_reference/bdb_hips.py`,
+# BDB 2021, three weeks, 2026-10-08). Speed as a share of a man's own top, at an angle between his facing and his
+# travel HELD for half a second (so a glitch in the facing chip cannot count), top 1% of frames: defensive backs
+# 0.97 running forward, 0.74 square, 0.58-0.61 backpedalling; linebackers 0.97 / 0.69 / 0.57-0.61. Relative to
+# forward that is ~0.75 square and ~0.60 back, where these read 0.60 and 0.45 -- which is what a player USUALLY
+# runs there (the 90th percentile: 0.55 / 0.43), not what he can. ⚠️ The straight-back bins (150-180) are
+# contaminated -- some players' facing reads 180 deg wrong for whole stretches, and receivers "backpedal" at 90% of
+# top there -- so the backward figure is read from 120-150. ⚠️ `o` is the shoulder pads, not the hips.
+FACING_BACKWARD = 0.60           # share of top speed running at his own goal line
+FACING_LATERAL = 0.75            # ...and shuffling square
+# shapes the curve between them so it passes through FACING_LATERAL at 90 deg (see facingFactor)
+FACING_EXP = _m.log((FACING_LATERAL - FACING_BACKWARD) / (1.0 - FACING_BACKWARD)) / _m.log(0.5)
+# ⚠️ AND HE CANNOT DRIVE BACKWARDS AS HARD AS FORWARDS (same measurement): pushing off toward his back is ~75% of
+# pushing forward (defensive backs 4.9-5.7 against 7.0-7.1 yd/s^2, top 1%), while pushing SIDEWAYS is as strong as
+# forward (6.8-7.0) -- so only the backward half of his launch is scaled, and only his launch: braking a forward run
+# is grip and stays strong. It bites only when his hips are held away from where he is going (a backpedal start);
+# a man whose hips follow his feet is never launching behind himself.
+BACKWARD_LAUNCH_SHARE = 0.75
 FACING_TURN_DEG = 360.0          # degrees a second he can rotate his hips, at agility 80
 FACING_TURN_SWING = 6.0          # ...per point of agility either side of it
 
@@ -4900,11 +4919,13 @@ class Actor:
         if LAUNCH_ENABLED:
             # launch fades with speed: hard off the mark, nothing left at top gear
             accel = launchOf(self.agility, self.power) * max(0.0, 1.0 - sp / max(0.1, self.topSpeed))
+        fx, fy = getattr(self, 'fx', None), getattr(self, 'fy', None)
         if sp < 1e-6:
             n = _m.hypot(dvx, dvy)
-            room = accel * seconds
+            room = accel * seconds * self._launchShare(fx, fy, dvx / n, dvy / n) if n > 1e-9 else 0.0
             return (dvx / n * room, dvy / n * room) if n > room else (dvx, dvy)
         ex, ey = self.vxs / sp, self.vys / sp
+        accel *= self._launchShare(fx, fy, ex, ey)
         along = dvx * ex + dvy * ey
         px, py = dvx - along * ex, dvy - along * ey
         along = min(along, accel * seconds) if along > 0.0 else max(along, -grip)
@@ -4920,6 +4941,15 @@ class Actor:
         if n > budget:
             rx, ry = rx / n * budget, ry / n * budget
         return rx, ry
+
+    @staticmethod
+    def _launchShare(fx, fy, ux, uy):
+        """How much of his launch drives him along (ux, uy): all of it ahead or to the side, `BACKWARD_LAUNCH_SHARE`
+        straight behind his facing."""
+        if fx is None or fy is None:
+            return 1.0
+        back = -(fx * ux + fy * uy)
+        return 1.0 - (1.0 - BACKWARD_LAUNCH_SHARE) * back if back > 0.0 else 1.0
 
     def stride(self) -> float:
         """Finish a deferred step: integrate every force on him, then move.

@@ -54,15 +54,42 @@ class Mover:
     launch: float           # yd/s^2 off a standstill (`field_state.launchOf`), fading to 0 at top speed
     grip: float             # yd/s^2 his planted foot can brake or turn him by (`field_state.gripOf`)
     reaction: float = 0.0   # seconds he holds his line before he can answer something new
+    # ── his hips (`field_state` facing layer). None: no facing model, he runs as if his hips always follow his feet.
+    fx: Optional[float] = None          # which way he faces (unit vector)
+    fy: Optional[float] = None
+    held: bool = False                  # his job holds his hips there (a backpedal, a shuffle, a drop)
+    turnRate: float = 2.0 * math.pi     # radians a second his hips come round (`turnRateOf`)
+    facingBack: float = 0.60            # share of his top speed running straight behind his facing (`FACING_BACKWARD`)
+    facingLateral: float = 0.75         # ...and square to it (`FACING_LATERAL`)
+    backLaunch: float = 0.75            # share of his launch driving straight behind his facing (`BACKWARD_LAUNCH_SHARE`)
 
     @property
     def speed(self) -> float:
         return math.hypot(self.vx, self.vy)
 
+    @property
+    def hasHips(self) -> bool:
+        return self.fx is not None and self.fy is not None
+
+
+def facingFactor(m: Mover, cosAngle: float) -> float:
+    """Share of his top speed with his facing this far off where he is going (`field_state.facingFactor`)."""
+    exp = math.log((m.facingLateral - m.facingBack) / (1.0 - m.facingBack)) / math.log(0.5)
+    t = max(0.0, min(1.0, (cosAngle + 1.0) * 0.5))
+    return m.facingBack + (1.0 - m.facingBack) * t ** exp
+
+
+def launchShare(m: Mover, fx, fy, ux, uy) -> float:
+    """How much of his launch drives him along (ux, uy) facing (fx, fy) (`Actor._launchShare`)."""
+    if fx is None:
+        return 1.0
+    back = -(fx * ux + fy * uy)
+    return 1.0 - (1.0 - m.backLaunch) * back if back > 0.0 else 1.0
+
 
 # ── the truth: step the control law ───────────────────────────────────────────
 
-def _legs(vx, vy, ux, uy, cap, launch, grip, dt, top=None):
+def _legs(vx, vy, ux, uy, cap, launch, grip, dt, top=None, share=None):
     """One step's change of velocity toward running (ux, uy) at `cap`: `Actor._withinGrip`, exactly (the launch fades
     against his TOP speed whatever the cap)."""
     top = cap if top is None else top
@@ -72,8 +99,12 @@ def _legs(vx, vy, ux, uy, cap, launch, grip, dt, top=None):
     a = launch * max(0.0, 1.0 - sp / max(0.1, top)) * dt
     if sp < 1e-6:
         n = math.hypot(dvx, dvy)
+        if share is not None and n > 1e-9:
+            a *= share(dvx / n, dvy / n)
         return (dvx / n * a, dvy / n * a) if n > a else (dvx, dvy)
     ex, ey = vx / sp, vy / sp
+    if share is not None:
+        a *= share(ex, ey)
     along = dvx * ex + dvy * ey
     px, py = dvx - along * ex, dvy - along * ey
     along = min(along, a) if along > 0.0 else max(along, -g)
@@ -92,7 +123,7 @@ REFERENCE_LAWS = ('through', 'arrive', 'line', 'bend', 'cap0.7', 'cap0.4')
 
 
 def simulate(m: Mover, px: float, py: float, within: float = 0.0, reaction: Optional[float] = None,
-             dt: float = STEP, horizon: float = HORIZON, mode: str = 'best') -> Optional[float]:
+             dt: float = STEP, horizon: float = HORIZON, mode: str = 'best', hips: str = 'open') -> Optional[float]:
     """Seconds until he is within `within` of (px, py), stepping the engine's own control law; None past `horizon`.
 
     For `reaction` seconds (default his own) he holds the velocity he has, then goes for the spot -- `mode`:
@@ -112,9 +143,18 @@ def simulate(m: Mover, px: float, py: float, within: float = 0.0, reaction: Opti
     chases a bearing that swings faster than he can turn and goes round it. Picking a line and running it -- grip
     taking out the speed across the line while he keeps the speed along it -- gets him there, measured, up to twice as
     soon. That is the cut a defender makes onto an angle, and the engine's legs can already run it."""
-    if mode == 'best':
-        runs = [simulate(m, px, py, within, reaction, dt, horizon, k) for k in REFERENCE_LAWS]
+    if hips == 'best':
+        runs = [simulate(m, px, py, within, reaction, dt, horizon, mode, h) for h in ('held', 'open')]
         return min((v for v in runs if v is not None), default=None)
+    if mode == 'best':
+        runs = [simulate(m, px, py, within, reaction, dt, horizon, k, hips) for k in REFERENCE_LAWS]
+        return min((v for v in runs if v is not None), default=None)
+    # ⚠️ HIPS, as the engine moves them (`Actor.moveToward` / `_place`): HELD, his facing stays where his job holds it
+    # and caps his top speed by the angle to where he is going; OPEN, his job has let go, the cap is gone and his
+    # facing comes round toward where he is going at his turn rate. Either way, launching behind his facing is weaker.
+    held = m.hasHips and hips == 'held'
+    fx, fy = (m.fx, m.fy) if m.hasHips else (None, None)
+    share = (lambda ux, uy: launchShare(m, fx, fy, ux, uy)) if m.hasHips else None
     react = m.reaction if reaction is None else reaction
     x, y, vx, vy = m.x, m.y, m.vx, m.vy
     t = 0.0
@@ -149,11 +189,21 @@ def simulate(m: Mover, px: float, py: float, within: float = 0.0, reaction: Opti
                 cap = max(0.5, capShare * startSpeed)
             else:
                 cap = m.top
-            ddx, ddy = _legs(vx, vy, dx / d, dy / d, cap, m.launch, m.grip, dt, m.top)
+            if held:
+                cap = min(cap, m.top * facingFactor(m, fx * dx / d + fy * dy / d))
+            ddx, ddy = _legs(vx, vy, dx / d, dy / d, cap, m.launch, m.grip, dt, m.top, share)
             vx, vy = vx + ddx, vy + ddy
             sp = math.hypot(vx, vy)
             if sp > cap:
                 vx, vy = vx / sp * cap, vy / sp * cap
+        if m.hasHips and not held and t >= react - 1e-9 and math.hypot(vx, vy) > 1e-6:
+            # ⚠️ his hips follow his FEET -- the way he is actually moving, not where he is aiming (`Actor._place`
+            # turns them toward the displacement); aimed at the spot instead, a man still carrying speed the other way
+            # turned his hips five times too fast and the reference ran 0.06 s off the real actor
+            fa, wa = math.atan2(fy, fx), math.atan2(vy, vx)
+            diff = (wa - fa + math.pi) % (2.0 * math.pi) - math.pi
+            fa += max(-m.turnRate * dt, min(m.turnRate * dt, diff))
+            fx, fy = math.cos(fa), math.sin(fa)
         nx, ny = x + vx * dt, y + vy * dt
         # swept: did he pass within reach during the step
         sx, sy = nx - x, ny - y
@@ -292,7 +342,47 @@ def _plans(x, y, vx, vy, px, py, within, g, top, launch, turnAtOnce=True):
     return best
 
 
-def reachTime(m: Mover, px: float, py: float, within: float = 0.0, reaction: Optional[float] = None) -> float:
+def reachTime(m: Mover, px: float, py: float, within: float = 0.0, reaction: Optional[float] = None,
+              hips: str = 'open') -> float:
+    """Seconds until he can be within `within` of (px, py). `hips` matters only for a man with a facing (`Mover.fx`):
+    'held' keeps his hips where his job holds them, 'open' lets them go, 'best' is the sooner -- which is the flip
+    decision itself (a corner compares the two). See `_reachTime` for the plans.
+
+    HELD: his top speed is capped by the angle between his facing and the line to the spot, and his launch scaled by
+    how far behind his facing that line points -- both read once, on that line, which is where he is going.
+    OPEN: the plans as for a free man, plus what driving behind his hips costs while they come round: his launch
+    is short by `1 - backLaunch` times how far behind him he is driving, averaged over the turn, for as long as the
+    turn takes. Small -- ~0.04 s for a full flip at 360 deg/s -- and the tracking agrees: a real flip barely costs
+    speed (defensive backs 3.9 -> 3.7 -> 3.9 yd/s through it, `bdb_hips.py`)."""
+    if not m.hasHips:
+        return _reachTime(m, px, py, within, reaction)
+    if hips == 'best':
+        return min(reachTime(m, px, py, within, reaction, 'held'), reachTime(m, px, py, within, reaction, 'open'))
+    react = m.reaction if reaction is None else reaction
+    x, y = m.x + m.vx * react, m.y + m.vy * react
+    L = math.hypot(px - x, py - y)
+    if L <= within:
+        return react
+    ux, uy = (px - x) / L, (py - y) / L
+    cosA = m.fx * ux + m.fy * uy
+    if hips == 'held':
+        mm = Mover(m.x, m.y, m.vx, m.vy, top=m.top * facingFactor(m, cosA),
+                   launch=m.launch * launchShare(m, m.fx, m.fy, ux, uy), grip=m.grip, reaction=m.reaction)
+        return _reachTime(mm, px, py, within, reaction)
+    # the lag that costs him launch is between his hips and his FEET (they follow his travel), so read it against
+    # his velocity -- or, standing, against the way he will launch
+    sp = m.speed
+    if sp > 0.5:
+        cosA = (m.fx * m.vx + m.fy * m.vy) / sp
+    phi = math.acos(max(-1.0, min(1.0, cosA)))
+    lost = 0.0
+    if phi > math.pi / 2.0:
+        avgShort = (1.0 - m.backLaunch) * (1.0 - math.sin(phi)) / phi
+        lost = (phi / max(1e-6, m.turnRate)) * avgShort
+    return _reachTime(m, px, py, within, reaction) + lost
+
+
+def _reachTime(m: Mover, px: float, py: float, within: float = 0.0, reaction: Optional[float] = None) -> float:
     """Seconds until he can be within `within` of (px, py): the soonest of the ways a man gets there.
 
     His reaction first, on the line he holds. Then the ways to the spot, and a real one takes whichever is soonest:
@@ -361,7 +451,8 @@ def reachTime(m: Mover, px: float, py: float, within: float = 0.0, reaction: Opt
 
 
 def interceptTime(m: Mover, path: Callable[[float], Tuple[float, float]], within: float = 0.0,
-                  reaction: Optional[float] = None, horizon: float = HORIZON, step: float = 0.05) -> Optional[float]:
+                  reaction: Optional[float] = None, horizon: float = HORIZON, step: float = 0.05,
+                  hips: str = 'open') -> Optional[float]:
     """The soonest t at which he can be within `within` of `path(t)` -- a man moving on a known path -- or None.
 
     Walks t forward until he can be there by then, then narrows it down. `reachTime` rises far more slowly than t for
@@ -370,14 +461,14 @@ def interceptTime(m: Mover, path: Callable[[float], Tuple[float, float]], within
     prev = None
     while t <= horizon:
         p = path(t)
-        if reachTime(m, p[0], p[1], within, reaction) <= t:
+        if reachTime(m, p[0], p[1], within, reaction, hips) <= t:
             if prev is None:
                 return t
             lo, hi = prev, t
             for _ in range(10):
                 mid = 0.5 * (lo + hi)
                 q = path(mid)
-                if reachTime(m, q[0], q[1], within, reaction) <= mid:
+                if reachTime(m, q[0], q[1], within, reaction, hips) <= mid:
                     hi = mid
                 else:
                     lo = mid
