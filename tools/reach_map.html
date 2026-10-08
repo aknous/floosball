@@ -160,6 +160,7 @@ const topOf = s => Math.max(0, B.speedFloor + (Math.max(0, Math.min(100, s)) - 6
 const gripOf = ag => B.gripFloor + (B.gripCeil - B.gripFloor) * clamp01((ag - 60) / 40);
 const launchOf = (ag, pw) => B.launchFloor + (B.launchCeil - B.launchFloor) * clamp01((B.burstAgility * ag + B.burstPower * pw - 60) / 40);
 const pmod = (a, m) => ((a % m) + m) % m;
+const sweepOf = a => { const s = pmod(a, 2 * Math.PI); return s > 2 * Math.PI - 1e-9 ? 0 : s; };
 
 // ── forecast.py, ported line for line ──
 function legs(vx, vy, ux, uy, cap, launch, grip, dt, top) {
@@ -269,12 +270,12 @@ function bendThenRun(x, y, ex, ey, s, px, py, within, g, top, launch) {
     const c = (R * R + d * d - within * within) / (2 * R * d);
     if (c <= 1) {
       const delta = Math.acos(Math.max(-1, c));
-      best = R * pmod((psi - side * delta - beta0) * side, 2 * Math.PI) / s;
+      best = R * sweepOf((psi - side * delta - beta0) * side) / s;
     }
   }
   if (d >= R) {
     const alpha = Math.acos(Math.min(1, R / d));
-    const sweep = pmod((psi - side * alpha - beta0) * side, 2 * Math.PI);
+    const sweep = sweepOf((psi - side * alpha - beta0) * side);
     const straight = Math.sqrt(Math.max(0, d * d - R * R)) - within;
     const t = R * sweep / s + (straight > 0 ? launchTime(straight, s, top, launch) : 0);
     if (best === null || t < best) best = t;
@@ -296,7 +297,7 @@ function plans(x, y, vx, vy, px, py, within, g, top, launch, turnAtOnce = true) 
   if (ax > 0 && lat <= within) {
     const far = ax - Math.sqrt(within * within - lat * lat);
     if (far <= 0) return { t: 0, plan: 'straight on' };
-    best = far < sp * sp / (2 * g) ? (sp - Math.sqrt(sp * sp - 2 * g * far)) / g : far / sp;
+    best = launchTime(far, sp, top, launch);
     plan = 'straight on';
   }
   for (const share of D.forecast.brakeShares) {

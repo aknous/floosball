@@ -202,6 +202,13 @@ BRAKE_SHARES = (1.0, 0.0)             # bend at the speed he has, or stop and go
 DRIVE_SHARES = (None, 0.5)            # plant and drive toward: flat out (None), or half the speed he has
 
 
+def _sweep(a):
+    """An angle swept forward, in [0, 2 pi). ⚠️ A spot dead ahead sweeps ZERO, and rounding can land that a hair under
+    zero, which a plain modulo wraps to a full loop -- so anything within a hair of 2 pi is zero."""
+    a = a % (2.0 * math.pi)
+    return 0.0 if a > 2.0 * math.pi - 1e-9 else a
+
+
 def _bendThenRun(x, y, ex, ey, s, px, py, within, g, top, launch):
     """At speed `s` heading (ex, ey): bend toward the spot on the circle his grip holds at that speed (radius s^2 / g),
     leave it on the tangent that points at the spot, and run. None if the spot is inside that circle.
@@ -226,12 +233,12 @@ def _bendThenRun(x, y, ex, ey, s, px, py, within, g, top, launch):
         c = (R * R + d * d - within * within) / (2.0 * R * d)
         if c <= 1.0:
             delta = math.acos(max(-1.0, c))
-            sweep = ((psi - side * delta - beta0) * side) % (2.0 * math.pi)
+            sweep = _sweep((psi - side * delta - beta0) * side)
             best = R * sweep / s
     if d >= R:
         alpha = math.acos(min(1.0, R / d))
         gamma = psi - side * alpha                                   # where he leaves the circle
-        sweep = ((gamma - beta0) * side) % (2.0 * math.pi)
+        sweep = _sweep((gamma - beta0) * side)
         straight = math.sqrt(max(0.0, d * d - R * R)) - within
         t = R * sweep / s + (_launchTime(straight, s, top, launch) if straight > 0.0 else 0.0)
         if best is None or t < best:
@@ -249,17 +256,15 @@ def _plans(x, y, vx, vy, px, py, within, g, top, launch, turnAtOnce=True):
         return _launchTime(L - within, 0.0, top, launch)
     ex, ey = vx / sp, vy / sp
     best = None
-    # straight on, braking: does the line he is on pass within reach? (time along it, braking from sp at g)
+    # straight on: does the line he is on pass within reach? Then he runs it, building speed as he goes
+    # ⚠️ this used to coast him at the speed he had (and brake him short of it), which put every spot dead ahead late
     ax = (px - x) * ex + (py - y) * ey
     lat = abs((py - y) * ex - (px - x) * ey)
     if ax > 0.0 and lat <= within:
         far = ax - math.sqrt(within * within - lat * lat)            # first point on his line within reach
         if far <= 0.0:
             return 0.0
-        if far < sp * sp / (2.0 * g):
-            best = (sp - math.sqrt(sp * sp - 2.0 * g * far)) / g
-        else:
-            best = far / sp
+        best = _launchTime(far, sp, top, launch)
     for share in BRAKE_SHARES:
         s = sp * share
         tb = (sp - s) / g
