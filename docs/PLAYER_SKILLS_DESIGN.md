@@ -37,7 +37,7 @@ achieve -- choose*. Rules multiply with situations; skills do not.
 | **Forecast** | where anyone can be, and when | **Scattered.** Four different predictors that disagree (below) |
 | **Value** | what each side is trying to achieve | **Missing.** Each objective scores its own way |
 | **Skills** | how he chooses, from what he sees, using forecast and value | **Partial.** The runner's open-field read is close; the rest are triggers |
-| **Assignments** | what the play asks of him | **Built, overreaching.** Jobs carry decisions that should be the skill's |
+| **Coaching** | what makes eleven men one unit | **Built, overreaching.** Mixed in with rules that only stand in for missing skills |
 
 Constraints stay constraints: physics, the rules of football (no block in the back) and what a man can see are not
 behaviour and are not up for retirement.
@@ -60,8 +60,11 @@ agree about the world.
 
 ### Value: one currency
 
-**Expected yards for the ball** -- the offense maximises it, the defense minimises it. Every skill scores its options
-in it:
+**Expected yards for the ball** -- the offense maximises it, the defense minimises it. That is the primary objective,
+and **the game situation overrides it with something more specific** at times (owner): *gain at least X* -- the
+first-down line, the goal line -- and *gain X, then get out of bounds* when the clock matters. An override changes what
+an option is worth (two yards that reach the sticks beat five that stay in bounds with the clock running), not how the
+skill chooses. The game already hands the field both (`firstDownX`, `clockOut`). Every skill scores its options in it:
 
 - a runner: yards before contact, plus what he keeps through the hit (`GROUND_COUNTS_THE_HIT`, already built);
 - a tackler: the runner's best expected yards against where the tackler chooses to be;
@@ -81,7 +84,7 @@ result:
 |---|---|
 | vision | how far ahead and how wide he reads (horizon, field of view) |
 | instinct | his reaction time and his read error |
-| discipline | how much he trusts the assignment over his own read |
+| discipline | how much he trusts his coaching over his own read |
 | creativity / flair | how willing he is to take a high-variance option (a move, a cutback) |
 | agility, speed, burst, power | the body: grip, top speed, launch, contact |
 | tackling, blocking, hands | the contest physics |
@@ -99,16 +102,30 @@ of what they will decide. That is enough for the emergent behaviours we have bee
 - **Glancing contact** -- the currency counts what he keeps through the hit.
 - **Turning upfield** -- one decision, "the best direction now", in place of three triggers.
 
-### Assignments: goals, not choreography
+### Two layers of behaviour: skills, and coaching (owner)
 
-A play says where the ball is going and who has whom first: *carry it to the left edge*, *you have the man on or
-outside you*, *you have the C gap*, *you are the force player*. The skill does the rest. An assignment is a PRIOR on
-the choice (discipline decides how much it weighs), not a script. The end-around then needs no blocking of its own:
-"the ball is going around the left edge" is enough.
+1. **Basic football skills** -- what one man can do: read space and run to daylight, take a pursuit angle, break down
+   and tackle, get a hat on a man and sustain the block, shed it, protect the ball.
+2. **Coached behaviours** -- what makes eleven men play as a cohesive unit: gap responsibility, the force player keeping
+   the runner inside him, pursuit lanes, blocking schemes (zone, gap, pin and pull), "the man on or outside you", a
+   backer not running into the backfield before the ball, who has whom on a slide.
+
+A play is coaching: it says where the ball is going and who has whom -- *carry it to the left edge*, *you have the C
+gap*, *you are the force player* -- and the skills do the rest. Coaching is a PRIOR on a skill's choice (discipline
+decides how much it weighs: the disciplined man keeps his gap when the ball looks to be elsewhere, and is right more
+often than not), never a script. The end-around then needs no blocking of its own: "the ball is going around the left
+edge" plus the line's own rules is enough.
+
+**This is also how the existing rules get sorted.** A rule that is a skill becomes part of that skill; a rule that is
+coaching stays, as a prior the skills respect; a rule that is neither -- the engine standing in for a skill it did not
+have (a fixed 40% approach speed, "turn up when the edge is won", a 14.04-yard cushion) -- is retired once the skill
+covers it.
 
 ## Drills: how a skill is trained
 
-Players learn skills in drills before they run plays, and so should the engine. A drill is a field with only the men it
+Players learn skills in drills before they run plays, and so should the engine. **Individual drills train the skills;
+unit drills train the coaching** -- an inside-run drill (the line, the backs and the front seven) or a team pursuit drill
+is where gap responsibility and pursuit lanes are seen to work, once the skills under them hold. A drill is a field with only the men it
 needs, a scripted start, many reps across attributes, and a few measured outcomes -- each viewable in the Film Room as
 its own kind. A skill is not put on a full play until its drill looks like football to the eye and its numbers sit near
 the NFL's where tracking can speak.
@@ -124,6 +141,8 @@ the NFL's where tracking can speak.
 | **1 v 1 run block** | lineman vs down lineman, assigned direction | Block (drive, reach, seal), Shed | displacement, time held, legal throughout | `bdb2020_block_angle.py` (front 64% / back 4% at the handoff) |
 | **1 v 1 pass rush** | tackle vs edge rusher, passer at depth | PassBlock, RushPasser | time to pressure, win share | `DROPBACK_REBUILD.md` references |
 | **Gap fit** | linebacker vs a back pressing two gaps | Fit / Read | gap filled, depth at contact | to measure |
+| **Inside run (unit)** | the line, a back and the front seven, assigned gaps | coaching: run fits, the slide, combo blocks | every gap fitted, who makes contact where | `bdb2019_first_contact.py`, `bdb2019_seam.py` |
+| **Team pursuit (unit)** | a runner breaking out, eleven defenders flowing | coaching: pursuit lanes, the force player | lanes held, no cutback lane left open | to measure |
 
 The drill harness is a thin layer over `FieldState`: place the men, give them objectives, step, record. Most of it
 exists in pieces (`realrun_check`, `light_game`, the Film Room export); what is missing is the isolation -- a field with
@@ -152,7 +171,7 @@ Each skill, once it holds in its drill and on full plays, retires the triggers i
 3. **Carry and Tackle** as skills, in that drill, until it looks like football; then on full runs, retiring their
    triggers.
 4. **Pursuit and the sideline** drills, the same way.
-5. **Blocking** -- 1 v 1 run block, lead block, Oklahoma -- then run plays' assignments rewritten as goals.
+5. **Blocking** -- 1 v 1 run block, lead block, Oklahoma -- then the inside-run unit drill, and run plays' coaching rewritten as goals.
 6. **Pass game** skills (rush, protect, cover, route, catch) last; `DROPBACK_REBUILD.md` is already moving that way.
 
 ⚠️ **DO NOT TUNE ANYTHING UNTIL A LAYER IS SETTLED** (`ACTOR_MODEL.md`'s rule). Every tuned number above a layer that
@@ -160,8 +179,8 @@ changes is a number that will have to be re-tuned.
 
 ## Settled with the owner (2026-10-08)
 
-1. **Currency: expected yards now.** Situation comes in as goals on top of it -- "get out of bounds", "the first-down
-   line is here" -- which the game already hands the field (`clockOut`, `firstDownX`). Win probability is a later step.
+1. **Objective: yards first; the situation overrides it with something more specific** -- gain at least X for the
+   first down or the touchdown, gain X before going out of bounds (`firstDownX`, `clockOut`). Win probability later.
 2. **Anticipation: everyone anticipates where others CAN be** (the forecast). **Predicting what another man will
    DECIDE is experience** -- owner: *"thats sort of an experience factor, which is something we dont really have. but it
    fits into the new attribute model ... and experience is something that grows as a player plays games"*. Skills take
@@ -170,8 +189,7 @@ changes is a number that will have to be re-tuned.
    runner commits to it.
 3. **Drills are a test bed only** -- owner: *"purely a test bed to make sure the skills and behaviors we're modeling look
    right"*. Not part of the game a fan sees.
-4. **Which rules survive: decided case by case.** As each skill reaches a rule, it is sorted -- real coaching that
-   players are taught and that skills should respect (gap responsibility, the force player keeping the runner inside,
-   a backer not running into the backfield before the ball) stays as an assignment prior; a rule that exists because a
-   skill was missing (a fixed 40% approach speed, "turn up when the edge is won", a 14.04-yard cushion) is retired
-   when the skill covers it. Proposed with reasons, the owner decides.
+4. **Two layers: skills, then coaching** (owner: *"the first being the basic football skills, and the second being
+   coached behaviors which make the players play as a cohesive unit"*). Existing rules are sorted into one or the other
+   as each skill reaches them, or retired as the engine standing in for a missing skill. Proposed with reasons, the
+   owner decides.
