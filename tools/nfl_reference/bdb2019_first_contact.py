@@ -47,6 +47,14 @@ def report(name, rows):
                 100 * sum(1 for r in g if r['yds'] <= 0) / len(g), st.median(r['after'] for r in g),
                 100 * sum(1 for r in g if r['free']) // len(g),
                 ' '.join('%s %d%%' % (k, 100 * v // len(g)) for k, v in collections.Counter(r['grp'] for r in g).most_common())))
+    print('  yards after contact, by closing speed at contact:')
+    for lo, hi in ((-99, 2.0), (2.0, 4.0), (4.0, 6.0), (6.0, 99)):
+        for lbl, f in (('free', lambda r: r['free']), ('blocked', lambda r: not r['free'])):
+            g = [r for r in c if f(r) and r.get('kin') and lo <= r['kin'][2] < hi]
+            if len(g) >= 15:
+                print('    closing %4s-%-4s yd/s %-7s %5.1f%% of runs | after contact p50 %4.1f yd | stuffed %5.1f%%' % (
+                    '<' if lo < -90 else '%.0f' % lo, ('%.0f' % hi) if hi < 90 else '+', lbl, 100 * len(g) / n,
+                    st.median(r['after'] for r in g), 100 * sum(1 for r in g if r['yds'] <= 0) / len(g)))
     for lbl, f in (('free', lambda r: r['free']), ('blocked', lambda r: not r['free'])):
         g = [r for r in c if f(r) and r.get('kin')]
         if g:

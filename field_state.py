@@ -8529,6 +8529,7 @@ TACKLE_QUALITY_CEILING = 1.45    # squared up, set, in his path
 # multiplier and a centring point. The answer is an ARM: he can get one on the runner and he has
 # no body behind it. The puncher's chance needs no floor because the arm IS the puncher's chance.
 ARM_ONLY_TACKLE = 0.25           # share of a full tackle a man reduced to one arm delivers
+ARM_HIT_MASS = _os.environ.get('FLOOS_ARM_HIT', '1') not in ('0', 'False')   # see `contestCarrier`
 # ⚠️ `BREAK_YARDS_BOUGHT` AND `BREAK_SPEED_COST` ARE DELETED with them -- a flat 2.5-yard
 # teleport for the beaten tackler and a flat 5% off the carrier, both now paid by the impulse
 # the collision actually delivered.
@@ -8624,7 +8625,7 @@ def closestApproach(a0, a1, b0, b1):
 # removes the closing SPEED once, costs him the momentum it took, and lets him run on. Whether
 # anybody is still holding him afterwards is the one thing physics here does not simulate, and
 # is therefore the one thing left to a roll.
-def collide(tackler, carrier) -> float:
+def collide(tackler, carrier, share: float = 1.0) -> float:
     """Exchange momentum along the line between them.
 
     Returns `(impulse delivered, momentum still sliding across him)`.
@@ -8646,7 +8647,8 @@ def collide(tackler, carrier) -> float:
     closing = vd - vc
     if closing <= 0.0:
         return (0.0, 0.0)
-    md, mc = tackler.mass, carrier.mass
+    # `share`: the part of him that is on the carrier -- all of him free, an arm when a blocker still has him (`ARM_HIT_MASS`)
+    md, mc = tackler.mass * max(1e-6, share), carrier.mass
     common = (md * vd + mc * vc) / (md + mc)
     tackler.vxs += (common - vd) * nx
     tackler.vys += (common - vd) * ny
@@ -8884,7 +8886,15 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         # decides over time whether he goes down or gets out of it (owner, 2026-09-23: *"head on
         # collisions probably resolve the fastest. if the tackle is approaching from the side,
         # that would take longer to slow the runner down"*).
-        impulse, slip = collide(a, rb)
+        if ARM_HIT_MASS and gripShare(a, rb) < 1.0 - 1e-9:
+            # ⚠️ A BLOCKED MAN HITS WITH AN ARM, NOT HIS BODY (2026-10-07). His grip was scaled to the arm a blocker leaves
+            # him (`gripShare`) but the collision took his whole mass, so a runner meeting an engaged defender lost the
+            # momentum of a full tackler: measured against NFL runs (`bdb2019_first_contact.py`), a first contact by a
+            # blocked man left 1.2-1.4 yards after it at closing speeds under 4 yd/s against the NFL's 2.2-2.5, and the run
+            # was stuffed 38-41% against 19-22%. Only the part of him on the carrier hits him.
+            impulse, slip = collide(a, rb, share=gripShare(a, rb))
+        else:
+            impulse, slip = collide(a, rb)
         hitShare = 0.0 if (impulse + slip) <= 0.0 else impulse / (impulse + slip)
         a.wrapping = rb.slot
         a.bracedFor = sawItComing(rb, a)          # a man he saw coming meets two hands on the ball (`fumbleHazard`)
