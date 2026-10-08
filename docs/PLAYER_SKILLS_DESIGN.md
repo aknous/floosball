@@ -158,12 +158,20 @@ Each skill, once it holds in its drill and on full plays, retires the triggers i
 ⚠️ **DO NOT TUNE ANYTHING UNTIL A LAYER IS SETTLED** (`ACTOR_MODEL.md`'s rule). Every tuned number above a layer that
 changes is a number that will have to be re-tuned.
 
-## Open questions for the owner
+## Settled with the owner (2026-10-08)
 
-1. **Currency**: expected yards first, win probability later -- or win probability from the start?
-2. **How smart**: one-level prediction (others can be anywhere they can reach) -- or should a sharp player predict what
-   the other will *decide* (instinct buys the deeper read)?
-3. **Drills in the game**: drills as an engine-only test bed -- or something players and fans could see (a training
-   camp, a practice report)?
-4. **What survives as assignment**: which coaching rules are real football structure to keep as priors (gap
-   responsibility, force player, leverage), and which are the engine compensating?
+1. **Currency: expected yards now.** Situation comes in as goals on top of it -- "get out of bounds", "the first-down
+   line is here" -- which the game already hands the field (`clockOut`, `firstDownX`). Win probability is a later step.
+2. **Anticipation: everyone anticipates where others CAN be** (the forecast). **Predicting what another man will
+   DECIDE is experience** -- owner: *"thats sort of an experience factor, which is something we dont really have. but it
+   fits into the new attribute model ... and experience is something that grows as a player plays games"*. Skills take
+   an anticipation input that today is "where can he be" for everybody, and later deepens with an `experience`
+   attribute (grows with games played; `ATTRIBUTE_MODEL_NOTES.md`) -- a veteran starting to answer a cut before the
+   runner commits to it.
+3. **Drills are a test bed only** -- owner: *"purely a test bed to make sure the skills and behaviors we're modeling look
+   right"*. Not part of the game a fan sees.
+4. **Which rules survive: decided case by case.** As each skill reaches a rule, it is sorted -- real coaching that
+   players are taught and that skills should respect (gap responsibility, the force player keeping the runner inside,
+   a backer not running into the backfield before the ball) stays as an assignment prior; a rule that exists because a
+   skill was missing (a fixed 40% approach speed, "turn up when the edge is won", a 14.04-yard cushion) is retired
+   when the skill covers it. Proposed with reasons, the owner decides.

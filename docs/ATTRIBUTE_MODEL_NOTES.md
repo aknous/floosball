@@ -56,3 +56,13 @@ What it touches (why it is its own project): player generation, development and 
 (`(skill*3 + playMaking + xFactor)/5`), what fans see on a profile, card effects that read attributes, the front
 office's valuations, the live legacy engine (`floosball_game.py`), the database columns, and back-fitting base
 attributes onto every existing player. Design doc first.
+
+## Experience (owner, 2026-10-08)
+
+Predicting what another player will DECIDE -- not just where he can be -- is experience: *"thats sort of an experience
+factor, which is something we dont really have. but it fits into the new attribute model ... and experience is something
+that grows as a player plays games"*. An `experience` attribute that grows with games played, and that deepens a
+player's anticipation in the skills model (`PLAYER_SKILLS_DESIGN.md`): everyone forecasts where others CAN be; an
+experienced player starts answering what they are about to do -- a veteran tackler reacting to the cut before the runner
+commits to it. Unlike the other attributes it is earned on the field rather than generated, which also makes it a story
+a fan can follow.
