@@ -9961,6 +9961,18 @@ END_AROUND_MESH_DEPTH = 5.4        # the exchange, behind the line
 END_AROUND_MESH_ACROSS = 5.5       # ...and how far he has come across from his own spot to make it
 END_AROUND_MESH_SECONDS = 1.6      # the rehearsed moment (he still times it to his quarterback, `meshAt`)
 END_AROUND_CARRIERS = ('wr1', 'wr2')
+# ⚠️ IN MOTION (owner, 2026-10-08: *"sending the receiver in motion before the snap so they are closer to the
+# handoff"*). Four of the sixteen tracked NFL end-arounds were run with him moving at the snap, and they are a
+# different play: he sets 11.5 yards wide, starts 1.3 s before the snap and has come 5.8 yards across by it, so the
+# ball is snapped with him 6.15 wide and 2.5 deep, running at 6.6 yd/s toward the ball -- and the exchange comes 0.7 s
+# after the snap, 3.2 deep, at 7.8 yd/s, against 1.7 s, 5.7 deep and 6.5 from a standing start. ⚠️ THE ENGINE HAS NO
+# PRE-SNAP CLOCK, so the motion is where it leaves him: the play starts with him at that spot and that speed. The man
+# across from him barely travels (1.3 yd), so the defense stays where it lined up.
+END_AROUND_MOTION_SET = (0.85, 11.5)          # where he set before going in motion: depth, width
+END_AROUND_MOTION_SNAP = (2.5, 6.15)          # ...and where the snap catches him
+END_AROUND_MOTION_SPEED = 6.6                 # ...going this fast toward the ball
+END_AROUND_MOTION_MESH = (3.2, 1.2)           # the exchange: depth, and width on his side of the ball
+END_AROUND_MOTION_MESH_SECONDS = 0.7
 END_AROUND_RUN_THROUGH = 3.0       # how far past the mesh he is aiming when he takes it (`CarryTheBall.throughMesh`)
 END_AROUND_FAKE_DEPTH = 3.5        # the back's stretch fake the other way (`FakeStretch`), behind the line
 END_AROUND_FAKE_WIDTH = 12.0       # ...toward this width
@@ -14299,6 +14311,7 @@ class OffenseCall:
     # the blockers let their men go. The caller names the kind ('wr' | 'rb'); `align` works out the
     # rest from where the formation put everybody (`screenCall`). None is every other pass.
     screen: Optional[object] = None
+    motion: bool = False                   # an end-around's receiver is in motion at the snap (`END_AROUND_MOTION_*`)
 
     def aimY(self) -> float:
         gapY = GAPS.get(self.gap, 0.0)
@@ -14319,8 +14332,19 @@ class OffenseCall:
             wr, qb = field.get(self.carrier), field.get('qb')
             if wr is not None:
                 sgn = 1.0 if GAPS.get(self.gap, 0.0) >= 0.0 else -1.0
-                wr.x = field.los - END_AROUND_DEPTH
-                wr.y = (qb.y if qb is not None else 0.0) - sgn * END_AROUND_SPLIT
+                by = qb.y if qb is not None else 0.0
+                if self.motion:
+                    # the snap catches him in motion: at his snap spot, moving along the line from where he set
+                    (d0, w0), (d1, w1) = END_AROUND_MOTION_SET, END_AROUND_MOTION_SNAP
+                    wr.x, wr.y = field.los - d1, by - sgn * w1
+                    dx, dy = (d0 - d1), sgn * (w0 - w1)
+                    d = _m.hypot(dx, dy) or 1.0
+                    wr.fx, wr.fy = dx / d, dy / d
+                    wr.vxs, wr.vys = wr.fx * END_AROUND_MOTION_SPEED, wr.fy * END_AROUND_MOTION_SPEED
+                    wr.vx, wr.vy = wr.vxs * STEP_SECONDS, wr.vys * STEP_SECONDS
+                else:
+                    wr.x = field.los - END_AROUND_DEPTH
+                    wr.y = by - sgn * END_AROUND_SPLIT
         if isinstance(self.screen, str):
             self.screen = screenCall(field, self.screen, self.routes)
 
@@ -14703,9 +14727,13 @@ def offenseJob(a, call, field):
         if endAround:
             # the quarterback meets him on his own side of the ball and gives it from a step upfield of his path
             sgn = 1.0 if GAPS.get(call.gap, 0.0) >= 0.0 else -1.0
-            mesh = (field.los - END_AROUND_MESH_DEPTH, qb.y - sgn * (END_AROUND_SPLIT - END_AROUND_MESH_ACROSS))
+            if call.motion:
+                mesh = (field.los - END_AROUND_MOTION_MESH[0], qb.y - sgn * END_AROUND_MOTION_MESH[1])
+                meshSecs = END_AROUND_MOTION_MESH_SECONDS
+            else:
+                mesh = (field.los - END_AROUND_MESH_DEPTH, qb.y - sgn * (END_AROUND_SPLIT - END_AROUND_MESH_ACROSS))
+                meshSecs = END_AROUND_MESH_SECONDS
             stand = (mesh[0] + HANDOFF_SIDE, mesh[1])
-            meshSecs = END_AROUND_MESH_SECONDS
         toss = (SWEEP_TOSS and call.concept == 'sweep' and qb is not None and back is not None
                 and not endAround and not backIsBeside(qb.pos, back.pos))
         if toss:
@@ -15484,7 +15512,7 @@ class FieldState:
             d.objective = ReadPlay(passJob=passJob, runJob=runJob, posture=posture)
 
     def assignRunObjectives(self, gap='B-right', carrier='rb', concept='inside', formation=None,
-                            expects=None, coverage=None, rush=None, front=None):
+                            expects=None, coverage=None, rush=None, front=None, motion=False):
         """Call a run. ⚠️ A THIN CALLER NOW -- it builds the script and `callPlay` hands it out,
         so the per-position logic lives in `offenseJob`/`defenseJob` where each player reads it
         for himself."""
@@ -15503,7 +15531,7 @@ class FieldState:
         shift = frontShiftRead(self.rng, getattr(reader, 'instinct', NEUTRAL_RATING)
                                if reader is not None else NEUTRAL_RATING, toward)
         self.callPlay(offense=OffenseCall(kind='run', concept=concept, gap=gap, carrier=carrier,
-                                          formation=formationNamed(formation)),
+                                          formation=formationNamed(formation), motion=bool(motion)),
                       defense=defenseCallFor(front, expects=expects or 'run', reads=expects is not None,
                                           shift=shift,
                                           coverage=dict(coverage or {}),

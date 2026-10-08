@@ -63,6 +63,22 @@ def main(nGames=999):
             if car not in frames[snap]:
                 continue
             c0 = frames[snap][car]
+            # ⚠️ MOTION: where he SET before the snap (the `line_set` event, else the first frame), how long before the
+            # snap he started moving (first frame over 1.5 yd/s), and the man across from him when he set -- does that
+            # defender travel with him before the snap (man coverage) or stay put (zone)
+            setF = ev.get('line_set', ids[0])
+            if car in frames[setF]:
+                cs = frames[setF][car]
+                mov = next((f for f in ids if setF <= f <= snap and car in frames[f] and frames[f][car][4] > 1.5), None)
+                motionLead = (snap - mov) / 10.0 if mov is not None else 0.0
+                ds = [(x, v) for x, v in frames[setF].items() if x != 'ball' and v[2] != off]
+                mate = min(ds, key=lambda xv: math.hypot(xv[1][0] - cs[0], xv[1][1] - cs[1]))[0] if ds else None
+                followed = (abs(frames[snap][mate][1] - frames[setF][mate][1]) if mate in frames[snap] else None)
+                setWidth, carMoved = abs(cs[1] - by), abs(c0[1] - cs[1])
+                towardBall = (abs(c0[1] - by) < abs(cs[1] - by))
+            else:
+                motionLead = followed = setWidth = carMoved = None
+                towardBall = None
             take = None
             for f in ids:
                 if f < snap or car not in frames[f] or 'ball' not in frames[f]:
@@ -87,6 +103,8 @@ def main(nGames=999):
                     deep1 = max(depth(v[0]) for v in ds)
             rows.append({'near1': near1[0] if near1 else None, 'near1Depth': near1[1] if near1 else None,
                          'deep1': deep1, 'carDepth1': depth(frames[f1][car][0]) if car in frames[f1] else None,
+                         'motionLead': motionLead, 'followed': followed, 'setWidth': setWidth, 'carMoved': carMoved,
+                         'towardBall': towardBall,
                          'pos': pos.get(car, '?'), 'depth0': depth(c0[0]), 'width0': abs(c0[1] - by), 'speed0': c0[4],
                          'tTake': (take - snap) / 10.0, 'depthTake': depth(ct[0]), 'acrossTake': abs(ct[1] - c0[1]),
                          'speedTake': ct[4],
@@ -94,6 +112,19 @@ def main(nGames=999):
                          'acrossCross': abs(frames[cross][car][1] - c0[1]) if cross else None,
                          'yds': float(p['PlayResult'] or 0),
                          'double': bool(re.search(r'first handoff|from \d+-|reverse .* to .* to', p['playDescription'], re.I))})
+    groups = (('all', rows), ('in motion at the snap (over 3 yd/s)', [r for r in rows if r['speed0'] > 3.0]),
+              ('set at the snap', [r for r in rows if r['speed0'] <= 3.0]))
+    for name, g in groups[1:]:
+        if not g:
+            continue
+        print('== %s: %d plays | moving toward the ball %d' % (name, len(g), sum(1 for r in g if r['towardBall'])))
+        for key, label in (('setWidth', 'width from the ball when he set (yd)'), ('motionLead', 'motion started before the snap (s)'),
+                           ('carMoved', 'across the field he moved before the snap (yd)'), ('width0', 'width at the snap (yd)'),
+                           ('depth0', 'depth at the snap (yd)'), ('speed0', 'speed at the snap (yd/s)'),
+                           ('followed', 'the man across from him, how far he moved with him (yd)'),
+                           ('tTake', 'snap to the exchange (s)'), ('depthTake', 'depth at the exchange (yd)'),
+                           ('speedTake', 'speed at the exchange (yd/s)'), ('yds', 'yards')):
+            print('  %-55s %s' % (label, q([r[key] for r in g])))
     print('== end arounds / reverses: %d | positions %s | true reverses (two exchanges) %d' % (
         len(rows), dict(collections.Counter(r['pos'] for r in rows)), sum(r['double'] for r in rows)))
     for key, label in (('depth0', 'depth at the snap (yd)'), ('width0', 'width from the ball at the snap (yd)'),
