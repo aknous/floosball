@@ -11259,6 +11259,23 @@ def _contactTime(wx, wy, ux, uy, vc, vd, r):
 # the new way. Only the TURN is charged -- the part of the change beyond a straight speed-up or slow-down -- so a man
 # standing still pays nothing to pick a direction and a man already going that way pays nothing to keep going.
 GROUND_COUNTS_THE_TURN = _os.environ.get('FLOOS_TURN_COST', '1') == '1'
+# ⚠️ A TACKLER HAS TO SEE THE CUT BEFORE HE CAN ANSWER IT (owner, Film Room 2026-10-08, run 1069: *"ball carriers should
+# be doing what they can to avoid head on contact and make contact be as glancing as possible to not lose momentum"*).
+# The read had every free defender close on whatever way the runner chose from the instant he chose it, so with a safety
+# coming straight at him every direction met him equally soon, the read scored them all zero, and the runner held his
+# line into the hit. A defender re-aims on his own reaction (`reactionOf`, his instinct): until then he carries on the
+# way he is going, and the ground a late cut buys is exactly the yards his momentum takes him past the spot.
+GROUND_TACKLER_REACTS = _os.environ.get('FLOOS_TACKLER_REACTS', '0') == '1'
+# ⚠️ THE HIT IS PART OF THE WAY HE CHOOSES (owner, 2026-10-08, run 1069: *"make contact be as glancing as possible to not
+# lose momentum"*). The read scored a direction by the yards before the first contact and nothing after, so a line that
+# met the safety square and a line that met him at the hip were worth the same -- and once every line met him, the runner
+# held the one he was on, which was the square one. Measured (`bdb2019_open_field.py`): sim open-field meetings were head
+# on a second before 51% of the time against the NFL's 29%, and the runner kept 70% of his speed through them against 90%.
+# A collision takes the part of his velocity driving INTO the man (along the line between them) and leaves the rest, so a
+# direction is now worth its yards before contact plus the forward part of what he keeps, carried for as long as a tackle
+# takes: 1.2 s, the NFL's median from a free man's first contact to the whistle (`bdb2019_first_contact.py`).
+GROUND_COUNTS_THE_HIT = _os.environ.get('FLOOS_GROUND_HIT', '1') == '1'
+CONTACT_CARRY_SECONDS = 1.2   # built, OFF: inert (open-field meetings identical)
 
 
 def _turnDelay(carrier, vc, ux, uy) -> float:
@@ -11282,12 +11299,17 @@ def _groundModel(field, carrier, ahead=0.0):
         if d.engagedWith is not None:
             men.append((d.x, d.y, 0.0, tacklerReach(d)))
             continue
-        dx, dy = (d.x + float(getattr(d, 'vxs', 0.0)) * ahead, d.y + float(getattr(d, 'vys', 0.0)) * ahead)
+        vx, vy = float(getattr(d, 'vxs', 0.0)), float(getattr(d, 'vys', 0.0))
+        dx, dy = (d.x + vx * ahead, d.y + vy * ahead)
         sp = field.rating(d.slot, 'speed') if hasattr(field, 'rating') else d.speed
         if d.slot in blockedSoon:
             # a block he trusts to land closes that man down: his speed goes, his body stays
             trust = blockedSoon[d.slot]
             men.append((dx, dy, _field.yardsPerSecond(sp) * (1.0 - trust), tacklerReach(d)))
+            continue
+        if GROUND_TACKLER_REACTS:
+            inst = field.rating(d.slot, 'instinct') if hasattr(field, 'rating') else getattr(d, 'instinct', 80.0)
+            men.append((dx, dy, _field.yardsPerSecond(sp), tacklerReach(d), vx, vy, reactionOf(float(inst))))
             continue
         men.append((dx, dy, _field.yardsPerSecond(sp), tacklerReach(d)))
     return men, vc
@@ -11301,11 +11323,51 @@ def _groundAlong(men, vc, cx, cy, ux, uy, horizon, sideLo, sideHi, delay=0.0):
         t = min(t, max(0.0, (sideHi - 1.0 - cy)) / (vc * uy))
     elif uy < -1e-9:
         t = min(t, max(0.0, (cy - (sideLo + 1.0))) / (vc * -uy))
-    for tx, ty, vd, r in men:
-        tc = _contactTime(cx - tx, cy - ty, ux, uy, vc, vd, r + vd * delay)
+    hit = None
+    for m in men:
+        tx, ty, vd, r = m[0], m[1], m[2], m[3]
+        if len(m) > 4:
+            tc = _contactAfterReaction(cx, cy, ux, uy, vc, delay, tx, ty, m[4], m[5], vd, r, m[6])
+            if tc is not None:
+                tc -= delay                       # running time on the new heading before he is met
+        else:
+            tc = _contactTime(cx - tx, cy - ty, ux, uy, vc, vd, r + vd * delay)
         if tc is not None and tc < t:
-            t = tc
-    return ux * vc * t
+            t = max(0.0, tc)
+            hit = (tx, ty, vd)
+    ground = ux * vc * t
+    if GROUND_COUNTS_THE_HIT and hit is not None and hit[2] > 0.0:
+        # where they meet, and the line from him to his tackler there: the tackler comes from where he is now
+        mx, my = cx + ux * vc * t, cy + uy * vc * t
+        nx, ny = hit[0] - mx, hit[1] - my
+        nn = _m.hypot(nx, ny)
+        if nn > 1e-6:
+            nx, ny = nx / nn, ny / nn
+            into = max(0.0, ux * nx + uy * ny) * vc          # the part of his run driving into the man
+            keptX = ux * vc - into * nx
+            ground += max(0.0, keptX) * CONTACT_CARRY_SECONDS
+    return ground
+
+
+def _contactAfterReaction(cx, cy, ux, uy, vc, delay, tx, ty, tvx, tvy, vd, r, react):
+    """When a free defender meets a runner who turns onto (ux, uy) now (`delay` seconds of turning first, then `vc`),
+    if the defender holds his own line for `react` seconds before he can answer it, then closes at `vd` (`GROUND_TACKLER_REACTS`).
+    Seconds from now, or None."""
+    def runner(t):
+        run = max(0.0, t - delay) * vc
+        return cx + ux * run, cy + uy * run
+    # while he has not reacted: he is where his own run takes him, and they meet only if the paths cross
+    n = max(1, int(react / 0.05))
+    for i in range(n + 1):
+        t = react * i / n
+        px, py = runner(t)
+        if _m.hypot(px - (tx + tvx * t), py - (ty + tvy * t)) <= r:
+            return t
+    # then he closes from where his momentum put him, as the read always had him close
+    rx, ry = runner(react)
+    left = max(0.0, delay - react)                # turning time the runner still has to spend
+    tc = _contactTime(rx - (tx + tvx * react), ry - (ty + tvy * react), ux, uy, vc, vd, r + vd * left)
+    return None if tc is None else react + tc
 
 
 def bestGround(field, carrier, at=None, ahead=0.0) -> float:
