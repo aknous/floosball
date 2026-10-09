@@ -27,7 +27,11 @@ import forecast as F
 # ⚠️ MEASURED: tackled catches in the NFL gain a mean 2.05 yards after first contact, median 1.4 (BDB 2021,
 # `tools/nfl_reference/bdb_after_contact.py`). The mean, because value is an expectation.
 AFTER_CONTACT_YARDS = 2.0
-TACKLE_REACH = 1.0               # yards: a defender this close can get his hands on him (an arm, two half-bodies)
+# How close a defender must get to have his hands on him: the ENGINE'S reach, not a round number -- two half-bodies and
+# the defender's arms (`field_state.reachBetween`), ~1.2 yd. ⚠️ At a round 1.0 the carrier planned lines that the
+# defender "just missed" by a yard and was tackled on them at 0.9 (the Drill Room, head-on at 8 yd). A dive reaches a
+# yard further (`DIVE_EXTRA_REACH`) at worse odds; that is the Tackle skill's to weigh, not value's.
+TACKLE_REACH = 1.2               # default when the caller does not pass each defender's own
 HEADINGS = tuple(range(-90, 91, 15))   # degrees off straight downfield (+x); he does not plan to run backwards
 PATH_SECONDS = 4.0
 PATH_STEP = 0.0625
@@ -47,7 +51,7 @@ class Line:
     meetAt: Optional[Tuple[float, float]]   # where the first defender meets him, if one does
     meetSeconds: Optional[float]
     by: Optional[int]            # index of that defender
-    ends: str                    # 'met', 'sideline', 'goal' or 'clear' (nobody arrives inside PATH_SECONDS)
+    ends: str                    # 'met', 'dive', 'sideline', 'goal' or 'clear' (nobody arrives inside PATH_SECONDS)
 
 
 def path(m: F.Mover, heading: float, seconds: float = PATH_SECONDS, dt: float = PATH_STEP) -> List[Tuple[float, float, float]]:
@@ -67,25 +71,66 @@ def path(m: F.Mover, heading: float, seconds: float = PATH_SECONDS, dt: float = 
     return out
 
 
-def lineValue(carrier: F.Mover, heading: float, defenders: Sequence[F.Mover], field: Field) -> Line:
-    """What one line is worth: the yards before the first defender can meet him, the sideline or the goal."""
+# ⚠️ A DIVE REACHES FURTHER THAN HANDS, AND IT IS A CHANCE, NOT A CERTAINTY (the Drill Room, head-on at 8 yd: a carrier
+# was told a line was clear and was dived on from 1.5 yd). The engine's dive starts up to `DIVE_EXTRA_REACH` (1 yd) past
+# arm's reach and holds in proportion to how much of the diver gets there (`field_state.tripOdds`): all of him at arm's
+# length, none at the full extra yard. Value reads the middle of that band: a defender who can only get within half a
+# dive holds there with the engine's odds at half his body and equal men -- `0.5 h / (0.5 h + b)` with h = b, a third.
+# ⚠️ AND A DIVE IS HIS LAST RESORT: a defender who can get his hands on the line does that instead (the engine's own
+# rule, `contestCarrier`), so the dive is only the threat of a man who cannot.
+DIVE_HALF = 0.5                  # yards past arm's reach: half the dive band
+DIVE_ODDS = 1.0 / 3.0            # what a half-reach dive holds between equal men
+
+
+def lineValue(carrier: F.Mover, heading: float, defenders: Sequence[F.Mover], field: Field,
+              reaches: Optional[Sequence[float]] = None, diveOdds: Optional[Sequence[float]] = None) -> Line:
+    """What one line is worth: the yards before the first defender can get his hands on him, the sideline or the goal
+    -- and where a defender can only DIVE at him, the tackle there weighted by the dive's odds, plus the rest of the line
+    (that defender on the ground) weighted by its miss. `reaches`: each defender's arm reach (default `TACKLE_REACH`);
+    `diveOdds`: each one's half-reach dive odds (default `DIVE_ODDS`)."""
+    reaches = list(reaches) if reaches else [TACKLE_REACH] * len(defenders)
+    diveOdds = list(diveOdds) if diveOdds else [DIVE_ODDS] * len(defenders)
     pts = path(carrier, heading)
+    # each defender's first hands-on moment and first half-dive moment along the line, as indexes into `pts`
+    hands, dives = [], []
+    for k, d in enumerate(defenders):
+        h = dv = None
+        for i, (t, x, y) in enumerate(pts):
+            if dv is None and F.reachTime(d, x, y, reaches[k] + DIVE_HALF) <= t:
+                dv = i
+            if F.reachTime(d, x, y, reaches[k]) <= t:
+                h = i
+                break
+        hands.append(h)
+        dives.append(None if h is not None else dv)
+    return _scan(carrier, heading, pts, 0, defenders, hands, dives, diveOdds, set(), field)
+
+
+def _scan(carrier, heading, pts, start, defenders, hands, dives, diveOdds, down, field) -> Line:
     x0 = carrier.x
-    for t, x, y in pts:
+    for i in range(start, len(pts)):
+        t, x, y = pts[i]
         if x >= field.goalX:
             return Line(heading, field.goalX - x0, None, None, None, 'goal')
         if abs(y) >= field.halfWidth:
             return Line(heading, x - x0, (x, y), t, None, 'sideline')
-        for k, d in enumerate(defenders):
-            if F.reachTime(d, x, y, TACKLE_REACH) <= t:
+        for k in range(len(defenders)):
+            if k in down:
+                continue
+            if hands[k] == i:
                 return Line(heading, x - x0 + AFTER_CONTACT_YARDS, (x, y), t, k, 'met')
+            if dives[k] == i:
+                p = diveOdds[k]
+                rest = _scan(carrier, heading, pts, i + 1, defenders, hands, dives, diveOdds, down | {k}, field)
+                yards = p * (x - x0 + AFTER_CONTACT_YARDS) + (1.0 - p) * rest.yards
+                return Line(heading, yards, (x, y), t, k, 'dive')
     t, x, y = pts[-1]
     return Line(heading, x - x0, None, None, None, 'clear')
 
 
 def expectedYards(carrier: F.Mover, defenders: Sequence[F.Mover], field: Field = None,
-                  headings: Sequence[float] = HEADINGS) -> Tuple[Line, List[Line]]:
+                  headings: Sequence[float] = HEADINGS, reaches: Optional[Sequence[float]] = None) -> Tuple[Line, List[Line]]:
     """The state's value -- its best line -- and every line it compared."""
     field = field or Field()
-    lines = [lineValue(carrier, h, defenders, field) for h in headings]
+    lines = [lineValue(carrier, h, defenders, field, reaches) for h in headings]
     return max(lines, key=lambda l: l.yards), lines

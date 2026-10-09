@@ -365,7 +365,21 @@ function plans(x, y, vx, vy, px, py, within, g, top, launch, turnAtOnce = true) 
   return { t: best, plan };
 }
 
+// the soonest he is within reach while still coasting on his line, inside his reaction (`forecast._coastReach`)
+function coastReach(m, px, py, within, react) {
+  const dx = m.x - px, dy = m.y - py, c = dx * dx + dy * dy - within * within;
+  if (c <= 0) return 0;
+  const a = m.vx * m.vx + m.vy * m.vy;
+  if (a < 1e-12 || react <= 0) return null;
+  const b = 2 * (m.vx * dx + m.vy * dy), disc = b * b - 4 * a * c;
+  if (disc < 0) return null;
+  const t = (-b - Math.sqrt(disc)) / (2 * a);
+  return t >= 0 && t <= react ? t : null;
+}
+
 function reachTime(m, px, py, within, hips) {
+  const coast = coastReach(m, px, py, within, m.reaction);
+  if (coast !== null) return { t: coast, plan: 'on the line he is already running', hips };
   if (hips === 'best') {
     const a = reachTime(m, px, py, within, 'held'), b = reachTime(m, px, py, within, 'open');
     return a.t <= b.t ? a : b;

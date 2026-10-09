@@ -353,6 +353,28 @@ def _plans(x, y, vx, vy, px, py, within, g, top, launch, turnAtOnce=True):
     return best
 
 
+def _coastReach(m: Mover, px: float, py: float, within: float, react: float) -> Optional[float]:
+    """The soonest he is within reach while he is still coasting on his line, inside his reaction -- or None.
+
+    ⚠️ THE CLOSED FORM USED TO ASK ONLY WHERE THE COAST ENDS. A defender whose current line runs across the spot passes
+    within reach of it before he can react to anything, and the plans (which all start from the end of the coast) never
+    saw it: in the Drill Room a carrier was told a line was clear that ran straight through the defender's path, and
+    was tackled on it a step later. The stepped reference always checked the coast; now the closed form does."""
+    dx, dy = m.x - px, m.y - py
+    c = dx * dx + dy * dy - within * within
+    if c <= 0.0:
+        return 0.0
+    a = m.vx * m.vx + m.vy * m.vy
+    if a < 1e-12 or react <= 0.0:
+        return None
+    b = 2.0 * (m.vx * dx + m.vy * dy)
+    disc = b * b - 4.0 * a * c
+    if disc < 0.0:
+        return None
+    t = (-b - math.sqrt(disc)) / (2.0 * a)
+    return t if 0.0 <= t <= react else None
+
+
 def reachTime(m: Mover, px: float, py: float, within: float = 0.0, reaction: Optional[float] = None,
               hips: str = 'open') -> float:
     """Seconds until he can be within `within` of (px, py). `hips` matters only for a man with a facing (`Mover.fx`):
@@ -365,6 +387,9 @@ def reachTime(m: Mover, px: float, py: float, within: float = 0.0, reaction: Opt
     is short by `1 - backLaunch` times how far behind him he is driving, averaged over the turn, for as long as the
     turn takes. Small -- ~0.04 s for a full flip at 360 deg/s -- and the tracking agrees: a real flip barely costs
     speed (defensive backs 3.9 -> 3.7 -> 3.9 yd/s through it, `bdb_hips.py`)."""
+    coast = _coastReach(m, px, py, within, m.reaction if reaction is None else reaction)
+    if coast is not None:
+        return coast
     if not m.hasHips:
         return _reachTime(m, px, py, within, reaction)
     if hips == 'best':
