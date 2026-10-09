@@ -4668,6 +4668,8 @@ class Actor:
     # the speed he chooses to run at, None for flat out. ⚠️ A skill's hook, not a rule: a runner slowing into a hard cut,
     # a tackler breaking down. Nothing in the engine sets it yet; the drills use it to hold an entry speed.
     chosenSpeed: Optional[float] = None
+    # a drill's dummy: a body that stands where it is put, collides like anyone, and never tackles or blocks
+    dummy: bool = False
     bodyControl: float = 80.0                # how fast he settles after working near his limit
     imbalance: float = 0.0                   # how far off balance he is (1 = his feet go, `BALANCE_FALL_AT` = he is down)
     slipLeft: float = 0.0                    # seconds his feet are still gone
@@ -8995,8 +8997,8 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
     # contact and house calls went 3.2% to 14.7%. He is skipped until he has actually left.
     attempted = attempted if attempted is not None else set()
     for slot, a in field.actors.items():
-        if a.side != DEFENSE:
-            continue
+        if a.side != DEFENSE or a.dummy:
+            continue                          # a drill's dummy is a body in the way, not a tackler
         if a.wrapping or a.downFor > 0.0 or a.shedding > 0.0:
             continue                          # already on him, on the ground, or regathering
         near, when = closestApproach(rbWas, rb.pos, before.get(slot, a.pos), a.pos)

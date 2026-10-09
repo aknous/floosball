@@ -51,7 +51,7 @@ class Line:
     meetAt: Optional[Tuple[float, float]]   # where the first defender meets him, if one does
     meetSeconds: Optional[float]
     by: Optional[int]            # index of that defender
-    ends: str                    # 'met', 'dive', 'sideline', 'goal' or 'clear' (nobody arrives inside PATH_SECONDS)
+    ends: str                    # 'met', 'dive', 'blocked', 'sideline', 'goal' or 'clear' (nobody arrives inside PATH_SECONDS)
 
 
 def path(m: F.Mover, heading: float, seconds: float = PATH_SECONDS, dt: float = PATH_STEP) -> List[Tuple[float, float, float]]:
@@ -83,7 +83,8 @@ DIVE_ODDS = 1.0 / 3.0            # what a half-reach dive holds between equal me
 
 
 def lineValue(carrier: F.Mover, heading: float, defenders: Sequence[F.Mover], field: Field,
-              reaches: Optional[Sequence[float]] = None, diveOdds: Optional[Sequence[float]] = None) -> Line:
+              reaches: Optional[Sequence[float]] = None, diveOdds: Optional[Sequence[float]] = None,
+              obstacles: Optional[Sequence[Tuple[float, float, float]]] = None) -> Line:
     """What one line is worth: the yards before the first defender can get his hands on him, the sideline or the goal
     -- and where a defender can only DIVE at him, the tackle there weighted by the dive's odds, plus the rest of the line
     (that defender on the ground) weighted by its miss. `reaches`: each defender's arm reach (default `TACKLE_REACH`);
@@ -103,10 +104,10 @@ def lineValue(carrier: F.Mover, heading: float, defenders: Sequence[F.Mover], fi
                 break
         hands.append(h)
         dives.append(None if h is not None else dv)
-    return _scan(carrier, heading, pts, 0, defenders, hands, dives, diveOdds, set(), field)
+    return _scan(carrier, heading, pts, 0, defenders, hands, dives, diveOdds, set(), field, obstacles or ())
 
 
-def _scan(carrier, heading, pts, start, defenders, hands, dives, diveOdds, down, field) -> Line:
+def _scan(carrier, heading, pts, start, defenders, hands, dives, diveOdds, down, field, obstacles=()) -> Line:
     x0 = carrier.x
     for i in range(start, len(pts)):
         t, x, y = pts[i]
@@ -114,6 +115,11 @@ def _scan(carrier, heading, pts, start, defenders, hands, dives, diveOdds, down,
             return Line(heading, field.goalX - x0, None, None, None, 'goal')
         if abs(y) >= field.halfWidth:
             return Line(heading, x - x0, (x, y), t, None, 'sideline')
+        # ⚠️ A BODY IN THE WAY ENDS THE LINE THERE (run drills, owner 2026-10-08): a man standing on it -- a lineman, a
+        # dummy -- is not a tackler but he is not air either; the line is worth only the yards up to him
+        for ox, oy, orad in obstacles:
+            if (x - ox) ** 2 + (y - oy) ** 2 <= orad * orad:
+                return Line(heading, x - x0, (x, y), t, None, 'blocked')
         for k in range(len(defenders)):
             if k in down:
                 continue
@@ -121,7 +127,7 @@ def _scan(carrier, heading, pts, start, defenders, hands, dives, diveOdds, down,
                 return Line(heading, x - x0 + AFTER_CONTACT_YARDS, (x, y), t, k, 'met')
             if dives[k] == i:
                 p = diveOdds[k]
-                rest = _scan(carrier, heading, pts, i + 1, defenders, hands, dives, diveOdds, down | {k}, field)
+                rest = _scan(carrier, heading, pts, i + 1, defenders, hands, dives, diveOdds, down | {k}, field, obstacles)
                 yards = p * (x - x0 + AFTER_CONTACT_YARDS) + (1.0 - p) * rest.yards
                 return Line(heading, yards, (x, y), t, k, 'dive')
     t, x, y = pts[-1]
@@ -129,8 +135,10 @@ def _scan(carrier, heading, pts, start, defenders, hands, dives, diveOdds, down,
 
 
 def expectedYards(carrier: F.Mover, defenders: Sequence[F.Mover], field: Field = None,
-                  headings: Sequence[float] = HEADINGS, reaches: Optional[Sequence[float]] = None) -> Tuple[Line, List[Line]]:
-    """The state's value -- its best line -- and every line it compared."""
+                  headings: Sequence[float] = HEADINGS, reaches: Optional[Sequence[float]] = None,
+                  obstacles: Optional[Sequence[Tuple[float, float, float]]] = None) -> Tuple[Line, List[Line]]:
+    """The state's value -- its best line -- and every line it compared. `obstacles`: bodies in the way, (x, y,
+    centre-to-centre distance at which he runs into them)."""
     field = field or Field()
-    lines = [lineValue(carrier, h, defenders, field, reaches) for h in headings]
+    lines = [lineValue(carrier, h, defenders, field, reaches, obstacles=obstacles) for h in headings]
     return max(lines, key=lambda l: l.yards), lines

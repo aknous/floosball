@@ -254,9 +254,9 @@ def tackleDrill(i, mark=None):
         rb.push = 0.95
     else:
         rb.objective = FS.CarryTheBall(tookIt=True, committed=True, meshSeconds=0.0, laneY=0.0)   # already has it
+        rb.push = FS.BALANCE_SAFE_SHARE              # the engine's carrier never chooses how hard to push
     ss.objective = SK.Tackle(goalX=110.0) if tk == 'skill' else FS.PursueBall()
-    if tk == 'skill':
-        ss.push = 0.95
+    ss.push = 0.95 if tk == 'skill' else FS.BALANCE_SAFE_SHARE
     got = {}
 
     def contest(before, slice_):
@@ -291,10 +291,92 @@ def tackleDrill(i, mark=None):
     return result, {'valueReads': reads}
 
 
+# ── run plays against dummies (owner, 2026-10-08) ───────────────────────────────────────────────────────────────────
+# *"we need to set up dummies in certain places. for example, a sweep run play where the runner has to start in the
+# backfield and run a sweep and the defender starts at either a linebacker or safety position. same with runs up the
+# middle, set up dummies for the lineman and some other defenders that the runner has to navigate and have the
+# defender pursue them"* -- *"having stationary traffic will help see how the runner navigates it"*. The engine's own
+# alignment (`FieldState.align`), the quarterback, receivers and corners taken off, every other man a DUMMY
+# (`Actor.dummy`: stands where he lines up, collides like anyone, never tackles or blocks) except the back and one live
+# defender -- the linebacker over the right side or the safety. The back has it at his alignment and runs the call to
+# the line: the sweep around the edge outside the tight end and H-back, or the inside run through the B gap. Then he
+# reads (the Carry skill) or runs the engine's own read (`CarryTheBall`).
+RUN_PLAYS = {
+    # call: (waypoints of the called path to the line, where the call ends and he reads, engine gap, engine concept)
+    'sweep': ([(27.0, 6.0), (29.5, 7.8)], 29.0, 'D-right', 'sweep'),
+    'inside': ([(28.0, 2.2), (29.6, 2.2)], 29.3, 'B-right', 'inside'),
+}
+RUN_DEFENDERS = ('lb', 's2')           # the linebacker over the right side, or the safety on that side
+RUN_SECONDS = 6.0
+
+
+def runConfigs():
+    return [(play, dfn, who, tk) for tk in TACKLE_TACKLERS for who in TACKLE_CARRIERS for play in RUN_PLAYS
+            for dfn in RUN_DEFENDERS]
+
+
+def runDrill(i, mark=None):
+    import random
+    import football_skills as SK
+    play, dfn, who, tk = runConfigs()[i % len(runConfigs())]
+    track, untilX, gap, concept = RUN_PLAYS[play]
+    rng = random.Random(2000 + i % (len(RUN_PLAYS) * len(RUN_DEFENDERS)))
+    was = FS.BALANCE_ENABLED
+    FS.BALANCE_ENABLED = who == 'skill' or tk == 'skill'
+    try:
+        f = FS.FieldState(30.0).align()
+        for s in ('qb', 'wr1', 'wr2', 'cb1', 'cb2'):
+            del f.actors[s]
+        for s, a in f.actors.items():
+            a.objective = None
+            a.dummy = s not in ('rb', dfn)
+        rb, d = f.get('rb'), f.get(dfn)
+        f.ballCarrier = 'rb'
+        tx, ty = track[0]
+        n = math.hypot(tx - rb.x, ty - rb.y) or 1.0
+        _launch(rb, 3.0 * (tx - rb.x) / n, 3.0 * (ty - rb.y) / n)      # moving off the handoff
+        d.fx, d.fy = -1.0, 0.0                                         # square to the line
+        # the engine's own men never choose how hard to push, so with balance on for a skill they use the careful
+        # share and keep their feet -- the before picture stays the before picture
+        if who == 'skill':
+            rb.objective = SK.Carry(goalX=110.0, track=track, trackUntilX=untilX)
+            rb.push = 0.95
+        else:
+            rb.objective = FS.CarryTheBall(gap=gap, concept=concept, meshSeconds=0.0, committed=False, tookIt=True)
+            rb.push = FS.BALANCE_SAFE_SHARE
+        d.objective = SK.Tackle(goalX=110.0) if tk == 'skill' else FS.PursueBall()
+        d.push = 0.95 if tk == 'skill' else FS.BALANCE_SAFE_SHARE
+        got = {}
+
+        def contest(before, slice_):
+            if got:
+                return
+            w, _m, _t = FS.contestCarrier(f, rng, before, carrierSlot='rb')
+            if w is None:
+                w = FS.holdCarrier(f, rng, 'rb', before, f.sliceSeconds)
+            if w is not None:
+                got['by'] = w
+                if mark:
+                    mark('tackle', w, on='rb')
+
+        balance = {s: [0] for s in f.actors}
+        while f.clock < RUN_SECONDS and not got and abs(rb.y) < FS.FIELD_HALF_WIDTH:
+            f.step(onStep=contest)
+            for s, a in f.actors.items():
+                balance[s].append(round(100 * a.imbalance))
+        out = 'tackle' if got else 'out' if abs(rb.y) >= FS.FIELD_HALF_WIDTH else 'missed'
+        result = {'drill': 'run', 'play': play, 'defender': dfn, 'carrier': who, 'tackler': tk, 'outcome': out,
+                  'yards': round(rb.x - 30.0, 1), 'tackler_': got.get('by'), 'seconds': round(f.clock, 2), 'who': 'rb',
+                  'slips': rb.slips, 'falls': rb.falls}
+        return result, {'balance': balance}
+    finally:
+        FS.BALANCE_ENABLED = was
+
+
 def play(name, i, mark=None):
-    return cutDrill(i, mark) if name == 'cut' else tackleDrill(i, mark) if name == 'tackle' else flipDrill(i, mark)
+    return {'cut': cutDrill, 'tackle': tackleDrill, 'run': runDrill}.get(name, flipDrill)(i, mark)
 
 
 def allDrills():
     return ([('cut', i) for i in range(len(cutConfigs()))] + [('flip', i) for i in range(len(flipConfigs()))]
-            + [('tackle', i) for i in range(len(tackleConfigs()))])
+            + [('tackle', i) for i in range(len(tackleConfigs()))] + [('run', i) for i in range(len(runConfigs()))])

@@ -479,6 +479,8 @@ function koLine(r) {
 }
 function drillLine(r) {
   const push = `push ${Math.round(r.push * 100)}%`;
+  if (r.drill === 'run') return [`${r.carrier === 'skill' ? 'Carry skill' : 'current carrier'} vs ${r.tackler === 'skill' ? 'Tackle skill' : 'current tackler'} · ${r.play === 'sweep' ? 'sweep right' : 'inside, B gap'} · live ${r.defender === 'lb' ? 'linebacker' : 'safety'}`,
+                                 `${r.outcome === 'tackle' ? 'tackled' : r.outcome === 'out' ? 'out of bounds' : 'not tackled'} at ${r.yards >= 0 ? '+' : ''}${f1(r.yards)} yds past the line`];
   if (r.drill === 'tackle') return [`${r.carrier === 'skill' ? 'Carry skill' : 'current carrier'} vs ${r.tackler === 'skill' ? 'Tackle skill' : 'current tackler'} · ${f1(r.distance)} yds off, ${r.angle === 0 ? 'head-on' : r.angle === 90 ? 'from the side' : r.angle + '° off his line'} · carrier at ${f1(r.speed)} yd/s`,
                                     `${r.outcome === 'tackle' ? 'tackled' : r.outcome === 'out' ? 'out of bounds' : 'not tackled'} after ${f1(r.yards)} yds · value at the start ${f1(r.valueAtStart)} yds`];
   if (r.drill === 'cut') return [`${r.technique === 'plant' ? 'planted' : 'rounded'} cut · ${r.angle}° from ${f1(r.entry)} yd/s${r.technique === 'plant' ? `, planted at ${f1(r.speedAtCut)}` : ''} · ${push}`,
@@ -777,7 +779,7 @@ function draw() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (let k = 0; k < n; k++) {
     const slot = p.slots[k], info = p.info[slot], fl = fr[k * F + 6];
-    const X = sx(pos[k][0]), Y = sy(pos[k][1]), color = info.side === 'offense' ? C.offense : C.defense;
+    const X = sx(pos[k][0]), Y = sy(pos[k][1]), color = info.dummy ? '#7d8a83' : info.side === 'offense' ? C.offense : C.defense;
     const faceDeg = fr[k * F + 2], ang = -faceDeg * Math.PI / 180;
     hits.push([slot, X, Y]);
     ctx.save(); ctx.translate(X, Y);
@@ -922,7 +924,8 @@ function chyron(p) {
   let head, sub;
   if (p.kind === 'drill') {
     [head, sub] = drillLine(r);
-    if (r.drill === 'tackle') sub += ` · the dashed arrow is the carrier's best line by value, re-read every quarter second, with what it is worth`;
+    if (r.drill === 'run') sub += ` · every gray player is a dummy: a body that stands where it lined up and never tackles`;
+    else if (r.drill === 'tackle') sub += ` · the dashed arrow is the carrier's best line by value, re-read every quarter second, with what it is worth`;
     else sub += ` · the ring is the imbalance: amber fills toward a slip at 1.0, red toward a fall at 1.6`
          + (r.flipAt != null ? ` · hips open at ${f1(r.flipAt)} s` : '') + (r.breakAt != null ? ` · route breaks at ${f1(r.breakAt)} s` : '');
   } else if (p.kind === 'fg') {

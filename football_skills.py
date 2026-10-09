@@ -26,6 +26,7 @@ CARRY_SWITCH_YARDS = 1.0
 # grounded in `bdb_route_breaks.py` and `bdb_envelope.py`).
 CUT_TURN_SECONDS = 0.6
 AIM_YARDS = 30.0                 # how far down his chosen line he aims (the 'pick a line' steering law)
+CARRY_HEADINGS = tuple(range(-90, 91, 10))   # finer than value's default: a gap between two linemen is narrow
 
 
 def _wrap(a):
@@ -44,24 +45,43 @@ class Carry(FS.Objective):
     ⚠️ FIRST VERSION. Contact is value's flat 2 yards, he runs at every line flat out, he plans against defenders who
     forecast where he CAN be (not what he will do), and nobody blocks for him. Each of those is a later piece."""
 
-    def __init__(self, goalX: float = 110.0):
+    def __init__(self, goalX: float = 110.0, track=None, trackUntilX: float = None):
         self.goalX = goalX
+        # ⚠️ THE CALL IS COACHING, ON TOP OF THE SKILL: a called run's path to the line (`track`, waypoints) is followed
+        # until he reaches `trackUntilX`, then he reads -- the play's design gets him to the line, the skill takes over
+        self.track = list(track or [])
+        self.trackUntilX = trackUntilX
         self.heading = None          # degrees off downfield, the line he is on
         self.since = None            # play-clock seconds he has been on it
         self.worth = None            # what that line was worth when he last looked
         self.lines = []              # every line he compared, the last time
 
     def _defenders(self, pic):
-        """The defenders he can see, as he sees them, and how close each must get to have hands on him."""
-        seen = [s for s in pic.side(FS.DEFENSE) if not getattr(s, 'engagedWith', None)]
-        return ([FS.moverOf(s, pic) for s in seen],
-                [2.0 * FS.BODY_RADIUS + FS.armsOf(pic.rating(s.slot, 'reach', 80.0)) for s in seen])
+        """The defenders he can see who can tackle him, as he sees them, and how close each must get to have hands on
+        him -- and every other body, as an obstacle."""
+        me = pic.viewer.slot
+        live, obstacles = [], []
+        for s in pic.everyone():
+            if s.slot == me:
+                continue
+            standing = pic.rating(s.slot, 'dummy', 0.0) > 0.5
+            if s.side == FS.DEFENSE and not standing and not getattr(s, 'engagedWith', None):
+                live.append(s)
+            else:
+                obstacles.append((s.x, s.y, 2.0 * FS.BODY_RADIUS))
+        return ([FS.moverOf(s, pic) for s in live],
+                [2.0 * FS.BODY_RADIUS + FS.armsOf(pic.rating(s.slot, 'reach', 80.0)) for s in live], obstacles)
 
     def target(self, a, pic, at):
+        if self.track and (self.trackUntilX is None or a.x < self.trackUntilX):
+            while len(self.track) > 1 and (a.x - self.track[0][0]) ** 2 + (a.y - self.track[0][1]) ** 2 < 1.0:
+                self.track.pop(0)                           # reached that waypoint: on to the next
+            a.chosenSpeed = None
+            return self.track[0]
         me = FS.moverOf(a, pic, reaction=0.0)               # he is deciding now: no reaction to hold through
-        defs, reaches = self._defenders(pic)
+        defs, reaches, obstacles = self._defenders(pic)
         fld = V.Field(goalX=self.goalX, halfWidth=FS.FIELD_HALF_WIDTH)
-        best, self.lines = V.expectedYards(me, defs, fld, reaches=reaches)
+        best, self.lines = V.expectedYards(me, defs, fld, headings=CARRY_HEADINGS, reaches=reaches, obstacles=obstacles)
         if self.heading is None:
             self.heading, self.worth, self.since = best.heading, best.yards, pic.clock
         else:
@@ -71,7 +91,7 @@ class Carry(FS.Objective):
             # been pursuing it for a quarter of a second and dived on him a step later (the Drill Room, head-on at 8).
             seen = max(0.0, pic.clock - self.since)
             onIt = [dataclasses.replace(d, reaction=max(0.0, d.reaction - seen)) for d in defs]
-            cur = V.lineValue(me, self.heading, onIt, fld, reaches)
+            cur = V.lineValue(me, self.heading, onIt, fld, reaches, obstacles=obstacles)
             if best.yards > cur.yards + CARRY_SWITCH_YARDS:
                 self.heading, self.worth, self.since = best.heading, best.yards, pic.clock
             else:
@@ -94,6 +114,8 @@ class Carry(FS.Objective):
         return False
 
     def intent(self, a, field):
+        if self.track and (self.trackUntilX is None or a.x < self.trackUntilX):
+            return 'running the call'
         if self.heading is None:
             return 'reading'
         return 'cutting' if a.chosenSpeed is not None else 'running his line'

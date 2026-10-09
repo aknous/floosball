@@ -532,7 +532,7 @@ def _profile(a):
             'xFactor', 'tackling', 'blocking', 'hands', 'reach')
     live = FS.liveObjective(a) if a.objective else None
     outer = a.objective
-    out = {'side': a.side, 'mass': round(a.mass),
+    out = {'side': a.side, 'mass': round(a.mass), 'dummy': bool(getattr(a, 'dummy', False)),
            'job': type(live).__name__ if live is not None else '',
            # the wrapper he reads through (ReadPlay, DrawBlock, CheckRelease), when there is one
            'wrap': type(outer).__name__ if outer is not None and outer is not live else '',
