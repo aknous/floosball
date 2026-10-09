@@ -4665,6 +4665,9 @@ class Actor:
     gripOffset: Optional[Tuple[float, float]] = None   # where on the carrier he is hanging
     downFor: float = 0.0                     # seconds still on the ground
     push: float = 1.0                        # share of his grip he is willing to use (`BALANCE_ENABLED`)
+    # the speed he chooses to run at, None for flat out. ⚠️ A skill's hook, not a rule: a runner slowing into a hard cut,
+    # a tackler breaking down. Nothing in the engine sets it yet; the drills use it to hold an entry speed.
+    chosenSpeed: Optional[float] = None
     bodyControl: float = 80.0                # how fast he settles after working near his limit
     imbalance: float = 0.0                   # how far off balance he is (1 = his feet go, `BALANCE_FALL_AT` = he is down)
     slipLeft: float = 0.0                    # seconds his feet are still gone
@@ -4859,6 +4862,8 @@ class Actor:
         cap = self.topSpeed * facingFactor(self.fx * ux + self.fy * uy) if held else self.topSpeed
         if getattr(self, 'startCap', None) is not None:
             cap = min(cap, self.startCap)     # how his role starts a play (`FieldState._startCap`)
+        if self.chosenSpeed is not None:
+            cap = min(cap, self.chosenSpeed)  # the speed he has chosen to run at
         if False:
             prev = _m.atan2(self.vy, self.vx)
             want = _m.atan2(dy, dx)

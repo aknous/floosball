@@ -4,7 +4,8 @@ the game (owner, 2026-10-08: *"purely a test bed to make sure the skills and beh
 Each drill is a tiny field stepped by the engine's own physics, so the Film Room tapes it like any play. Balance is
 switched on inside a drill (`field_state.BALANCE_ENABLED`) and restored after.
 
-  cut   -- a runner at speed reaches a cone and cuts, at 30 to 150 degrees, at three push levels and two entry speeds.
+  cut   -- a runner at speed reaches a cone and cuts, at 30 to 150 degrees, at three push levels and three entry speeds
+           (4, 6, 8 yd/s), held to the cone so the cut happens at that speed.
            The careful man (push 0.85) turns wider and keeps his feet; the aggressive one turns tighter and risks them.
   flip  -- a corner backpedals with his hips held on the receiver, who runs a go, a post or a comeback; once the
            receiver is on him the corner opens his hips and runs. Three push levels, two backpedal speeds.
@@ -17,7 +18,7 @@ import field_state as FS
 
 CUT_ANGLES = (30, 45, 60, 90, 120, 150)
 PUSHES = (0.85, 0.95, 1.0)
-CUT_ENTRY = (6.0, 8.0)
+CUT_ENTRY = (4.0, 6.0, 8.0)       # held to the cone (`Actor.chosenSpeed`), so the cut happens at this speed
 FLIP_ROUTES = ('go', 'post', 'comeback')
 FLIP_BACKPEDAL = (2.5, 4.0)
 CUT_SECONDS = 3.5
@@ -93,6 +94,7 @@ def cutDrill(i, mark=None):
         a = f.get('rb')
         _launch(a, entry, 0.0)
         a.push = push
+        a.chosenSpeed = entry                         # held at the entry speed until the cone
         cone = (40.0, 0.0)
         r = math.radians(ang)
         cut = (cone[0] + 25.0 * math.cos(r), cone[1] + 25.0 * math.sin(r))
@@ -101,13 +103,16 @@ def cutDrill(i, mark=None):
         def targets():
             if state['cut'] is None and a.x >= cone[0] - 0.3:
                 state['cut'] = f.clock
+                state['speedAtCut'] = a.currentSpeed
+                a.chosenSpeed = None                  # then flat out, as the engine's steering asks today
             return {'rb': cut if state['cut'] is not None else (cone[0] + 10.0, 0.0)}
 
         balance, peak = _run(f, CUT_SECONDS, targets, mark, lambda: None)
         # how tight the cut was: the furthest he ran past the cone along his old line
         result = {'drill': 'cut', 'angle': ang, 'push': push, 'entry': entry, 'outcome': _outcome(a),
                   'slips': a.slips, 'falls': a.falls, 'peak': round(peak['rb'], 2), 'seconds': round(f.clock, 2),
-                  'cutAt': round(state['cut'], 2) if state['cut'] is not None else None, 'who': 'rb'}
+                  'cutAt': round(state['cut'], 2) if state['cut'] is not None else None, 'who': 'rb',
+                  'speedAtCut': round(state.get('speedAtCut', 0.0), 2)}
         return result, {'balance': balance, 'cones': [list(cone)]}
     finally:
         FS.BALANCE_ENABLED = was
