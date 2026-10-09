@@ -173,7 +173,7 @@ input[type=range] { width: 100%; accent-color: var(--offense); margin: 0; }
 
 <div class="app">
   <aside class="list" aria-label="Plays">
-    <div class="brand"><h1>Film Room</h1><span id="poolnote"></span></div>
+    <div class="brand"><h1 id="roomName">Film Room</h1><span id="poolnote"></span></div>
     <div class="kinds" id="kinds" role="tablist" aria-label="Kind of play"></div>
     <div class="filters">
       <div class="chips" id="bandChips" aria-label="Outcomes"></div>
@@ -366,6 +366,8 @@ for (const p of PLAYS) {
     else if (e.kind === 'job') (p.jobs[e.who] ||= []).push([e.t, e.to, e.read]);   // on the player card, not the log
     else if (EVENT[e.kind]) p.log.push(e);
   }
+  // a drill's fall is logged by name; the tape's generic "goes down" for the same moment would say it twice
+  p.log = p.log.filter(e => !(e.kind === 'on the ground' && p.log.some(f => f.kind === 'fall' && f.who === e.who && Math.abs(f.t - e.t) <= 1)));
   p.skills = new Set(p.log.filter(e => SKILL[e.kind]).map(e => e.kind));
   // who each blocker was given: the pass-protection call, or the run scheme's named man
   p.assign = {};
@@ -378,6 +380,7 @@ for (const p of PLAYS) {
   p.xRange = [lo, hi];
   p.throwAt = (p.log.find(e => e.kind === 'throw') || {}).t;
 }
+if (DOC.drills) document.getElementById('roomName').textContent = 'Drill Room';
 const countOf = {};
 for (const c of DOC.counts) countOf[c.kind + '|' + c.band] = c.n;
 
@@ -641,6 +644,7 @@ function drawField(p) {
     ctx.beginPath(); ctx.moveTo(sx(gx), sy(m - 3.08)); ctx.lineTo(sx(gx), sy(m + 3.08)); ctx.stroke();
     for (const py of [m - 3.08, m + 3.08]) { ctx.beginPath(); ctx.arc(sx(gx), sy(py), Math.max(2, 0.2 * scale), 0, Math.PI * 2); ctx.fill(); }
   }
+  if (p.kind === 'drill') return;            // open grass: no line of scrimmage, no marker
   const los = p.los / 10;
   ctx.lineWidth = 2.5;
   ctx.strokeStyle = C.los; ctx.beginPath(); ctx.moveTo(sx(los), yT); ctx.lineTo(sx(los), yB); ctx.stroke();
