@@ -9068,6 +9068,9 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
                 left = max(0.0, GOAL_LINE - rb.x) / rbSpeed
                 if left > 0.0 and interceptWhen(a, rb, horizon=min(6.0, left)) is not None:
                     continue
+        elif keepsClosing(a, rb, near, held=PILE_JOIN_WRAPS and any(
+                d is not a and d.wrapping == rb.slot for d in field.side(DEFENSE))):
+            continue                          # still gaining: he takes him with his body, a step from now
         attempted.add(slot)
         held = PILE_JOIN_WRAPS and any(d is not a and d.wrapping == rb.slot for d in field.side(DEFENSE))
         # He tries something before contact -- a move that only rescues an already-lost rep is a
@@ -9578,6 +9581,42 @@ LEG_TACKLE_BELOW_LEVERAGE = 0.5
 # a chaser only matching his speed never gets his body there at all. So the race is his closing speed against the
 # carrier's legs, and nothing in it is a new number.
 LEG_BODY_NEVER = 99.0
+# how far ahead the forecast looks for his body getting to the man: a search bound, not a tuned value -- NFL one-man
+# tackles from behind are over inside 1.1 s at p90 (`bdb_after_contact.py`), so a body that is not there by two seconds
+# is not coming
+LEG_BODY_HORIZON = 2.0
+
+
+# ⚠️ FROM BEHIND, A MAN STILL GAINING KEEPS CLOSING AND TAKES HIM WITH HIS BODY (owner, 2026-10-09: *"if a defender is
+# closing from behind, do they attempt to continue closing to make a full tackle or do they always dive at the feet?"*).
+# Nobody chose: the moment a chaser's hands could reach he grabbed, so every tackle from behind began at arm's length
+# with only his hands on the legs (`legShare`) -- the weakest moment there is -- and that window decided most of them
+# (first man 64% from behind against the NFL's 82%). The question is the forecast's: CAN he get his body onto the man
+# before he next re-decides (`forecast.interceptTime` to body contact, inside his `reaction`)? Then he keeps running
+# and takes him with his body; if not -- matched speed, or the man going past him -- he takes the legs now, while his
+# hands can still reach. Nothing in it is a new number.
+# ⚠️ "WHILE THE GAP IS STILL CLOSING" WAS TRIED AND IS WRONG: most contacts from behind in the drills are a runner
+# passing a defender, whose closing speed collapses as the man goes by (7.3 -> 1.6 yd/s over 0.6 s), so waiting for the
+# gap to stop closing waited for the worst moment there is -- hands only, nothing left to close with -- and every one
+# broke free (40 of 40). A constant-closing estimate of the body's arrival was tried too; the forecast knows he is
+# accelerating and turning, which is the difference between a chase and a pass-by.
+BEHIND_CLOSE_FOR_BODY = _os.environ.get('FLOOS_BEHIND_CLOSE', '1') not in ('0', 'False')
+
+
+def keepsClosing(a, rb, near: float, held: bool = False) -> bool:
+    """From behind and within arm's reach: does he hold off grabbing because his body can be on the man before he next
+    re-decides (the forecast's intercept to body contact)?"""
+    if not (BEHIND_CLOSE_FOR_BODY and balanceTackle() and LEG_TACKLE) or held or a.engagedWith is not None:
+        return False
+    if tackleLeverage(a, rb) >= LEG_TACKLE_BELOW_LEVERAGE:
+        return False
+    if near - 2.0 * BODY_RADIUS <= 0.0:
+        return False                          # his body is there: take him
+    import forecast as _fc
+    cx, cy, vx, vy = rb.x, rb.y, rb.vxs, rb.vys
+    t = _fc.interceptTime(moverOf(a, reaction=0.0), lambda tt: (cx + vx * tt, cy + vy * tt),
+                          within=2.0 * BODY_RADIUS, horizon=float(getattr(a, 'reaction', 0.3)))
+    return t is not None
 
 
 def legShare(a) -> float:
@@ -9588,17 +9627,19 @@ def legShare(a) -> float:
 
 
 def bodyInSeconds(a, rb, gap: float) -> float:
-    """How long a man who has his hands on the carrier's legs from `gap` yards takes to get his body onto them: the
-    rest of the way to body contact at the speed he is gaining on him, or never."""
-    dx, dy = rb.x - a.x, rb.y - a.y
-    d = _m.hypot(dx, dy)
-    if d < 1e-9:
+    """How long a man who has his hands on the carrier's legs from `gap` yards takes to get his body onto them -- the
+    forecast's intercept to body contact (`forecast.interceptTime`), the same one `keepsClosing` asks -- or never.
+
+    ⚠️ NOT THE GAP OVER HIS CLOSING SPEED. That said 0.16 s for a man running across the carrier's path who could not
+    turn his body onto him inside two seconds (the forecast's answer) -- the drills' contacts from behind are mostly a
+    defender reaching back as the runner crosses behind him, not one running him down."""
+    if gap - 2.0 * BODY_RADIUS <= 0.0:
         return 0.0
-    closing = ((a.vxs - rb.vxs) * dx + (a.vys - rb.vys) * dy) / d
-    left = max(0.0, gap - 2.0 * BODY_RADIUS)
-    if left <= 0.0:
-        return 0.0
-    return left / closing if closing > 1e-3 else LEG_BODY_NEVER
+    import forecast as _fc
+    cx, cy, vx, vy = rb.x, rb.y, rb.vxs, rb.vys
+    t = _fc.interceptTime(moverOf(a, reaction=0.0), lambda tt: (cx + vx * tt, cy + vy * tt),
+                          within=2.0 * BODY_RADIUS, horizon=LEG_BODY_HORIZON)
+    return LEG_BODY_NEVER if t is None else t
 
 
 def legAnchor(a, carrier, speed: float) -> float:

@@ -131,6 +131,13 @@ more than 10-25 points: most of a tackle is chance.
   whole body faster, which at full speed is nearly nothing, while pulling one leg out of a hand is the stride's own
   swing. Fought on footing, 5% broke free from behind; on leg strength, 36% (first man makes it 64% against the NFL's
   82%) -- past the NFL by about as much as it was short. A waist wrap is still fought on his footing.
+- **From behind, a man who can get his body there keeps closing** (owner, 2026-10-09, `keepsClosing`): within arm's
+  reach from behind he holds off grabbing while the forecast says his body can be on the man before he next
+  re-decides, and takes the legs with his hands only once it cannot. The arm window (`bodyInSeconds`) reads the same
+  forecast. ⚠️ Two versions failed first: grabbing on "the gap still closing" waited for the worst moment (40 of 40
+  broke free), and timing the body off his closing speed credited a man running ACROSS the carrier's path with getting
+  there in 0.16 s. The drills' contacts from behind are mostly that -- a defender reaching back as the runner crosses
+  behind him -- not a pursuit.
 - **The Oklahoma drill** (`drills.okDrill`): a 3- or 5-yard lane of CONES (owner: the first version walled it with the
   engine's own players made dummies, and they moved and the quarterback chased), the back and a set linebacker 5 or 7
   yards apart, average / power / scat backs. Both skills read the cones as their field's edge (`halfWidth`) and

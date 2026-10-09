@@ -299,7 +299,11 @@ class Tackle(FS.Objective):
             # on his course where hands can get on him (`forecast.interceptTime`), and only lead him if there is none.
             self.heading, self.chasing = None, False
             me = FS.moverOf(a, pic, reaction=0.0)
-            t = F.interceptTime(me, lambda tt: (cx + car.vxs * tt, cy + car.vys * tt), within=reach, horizon=2.0)
+            # ⚠️ AT HIS BODY, NOT HIS FINGERTIPS (2026-10-09). Aimed to be within arm's reach, a chaser stopped gaining
+            # right there -- the gap stopped closing, so he was left reaching for the ankles with his hands only
+            # (`field_state.keepsClosing`, `legShare`). He runs through the man; reach is only where he CAN grab.
+            t = F.interceptTime(me, lambda tt: (cx + car.vxs * tt, cy + car.vys * tt), within=2.0 * FS.BODY_RADIUS,
+                                horizon=2.0)
             if t is not None:
                 return (cx + car.vxs * t, cy + car.vys * t)
             return (cx + car.vxs * 0.4, cy + car.vys * 0.4)
@@ -332,7 +336,8 @@ class Tackle(FS.Objective):
             # ⚠️ EVERY LINE IS AN ESCAPE, SO THE JOB IS TO MAKE UP GROUND. Value cannot rank lines the carrier gets clear
             # on whatever he does -- they tie -- and a tie picked a heading off the end of the list. A man who cannot cut
             # him off runs him down: the soonest point on his course he can reach (`forecast.interceptTime`).
-            t = F.interceptTime(me, lambda tt: (cx + car.vxs * tt, cy + car.vys * tt), within=reach, horizon=8.0)
+            t = F.interceptTime(me, lambda tt: (cx + car.vxs * tt, cy + car.vys * tt), within=2.0 * FS.BODY_RADIUS,
+                                horizon=8.0)
             self.heading = None
             self.chasing = True
             if t is not None:

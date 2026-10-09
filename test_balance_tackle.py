@@ -243,10 +243,17 @@ class BalanceTackle(unittest.TestCase):
     def testHisHandsGetThereBeforeHisBody(self):
         f, rb, s = _held(lev=0.0)
         s.x, s.y = rb.x - 1.0, rb.y                    # hands on him at arm's length
-        s.vxs, rb.vxs = 7.0, 6.0                        # gaining a yard a second
-        self.assertAlmostEqual(FS.bodyInSeconds(s, rb, 1.0), (1.0 - 2 * FS.BODY_RADIUS) / 1.0)
-        s.vxs = 6.0                                     # only matching him: his body never gets there
+        s.fx, s.fy = 1.0, 0.0
+        s.vxs, s.vys, rb.vxs, rb.vys = 7.0, 0.0, 6.0, 0.0   # running him down, a yard a second faster
+        s.currentSpeed, rb.currentSpeed = 7.0, 6.0
+        t = FS.bodyInSeconds(s, rb, 1.0)
+        self.assertGreater(t, 0.0)
+        self.assertLess(t, 1.0)                         # the forecast: he gets his body onto him
+        self.assertTrue(FS.keepsClosing(s, rb, 1.0) or t > s.reaction)
+        s.vxs, s.vys, s.fx, s.fy = 0.0, -7.0, 0.0, -1.0  # running across his path, away from him
+        s.currentSpeed = 7.0
         self.assertEqual(FS.bodyInSeconds(s, rb, 1.0), FS.LEG_BODY_NEVER)
+        self.assertFalse(FS.keepsClosing(s, rb, 1.0))   # so he takes the legs now, while his hands still reach
 
     def testUntilHisBodyArrivesItIsAnArm(self):
         f, rb, s = _held(lev=0.0)
