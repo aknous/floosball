@@ -229,7 +229,10 @@ TACKLE_SECONDS = 5.0
 # ⚠️ ONLY THE CARRY SKILL NOW (owner: clean out the drills not using the new carry model). The engine's CarryTheBall
 # was the before picture; 'engine' still runs it if added back here.
 TACKLE_CARRIERS = ('skill',)
-TACKLE_TACKLERS = ('engine', 'skill')   # the engine's PursueBall today, or the Tackle skill (`football_skills.Tackle`)
+# ⚠️ ONLY THE SKILLS WHERE A SKILL IS BUILT (owner, 2026-10-08: *"I'm only interested in seeing drills for the skills
+# we're modeling. if we dont have a skill build yet then using the existing one is fine"*). Carry and Tackle both
+# exist, so the drills are Carry against Tackle; 'engine' (CarryTheBall / PursueBall) still runs if added back.
+TACKLE_TACKLERS = ('skill',)
 VALUE_EVERY = 4                     # steps between value reads (a quarter second)
 
 
