@@ -55,13 +55,22 @@ class HoldHips(FS.Objective):
         return 'backpedal' if self.held else 'turn and run'
 
 
+# ⚠️ TRIMMED TO WHAT THE CARRY SKILL DOES (owner, 2026-10-08: *"we dont need all of those cut drills in there, just one
+# per speed and angle is fine"*): the planted cut at the skill's push. The rounded cut and the other push levels made
+# their point (a hard cut at speed slips; a planted one keeps its feet) and stay available through these constants.
+CUT_SHOWN = (('plant',), (0.95,))     # (techniques, pushes) the Drill Room shows
+
+
 def cutConfigs():
-    return [(ang, push, entry, tech) for tech in CUT_TECHNIQUES for entry in CUT_ENTRY for ang in CUT_ANGLES
-            for push in PUSHES]
+    techs, pushes = CUT_SHOWN
+    return [(ang, push, entry, tech) for tech in techs for entry in CUT_ENTRY for ang in CUT_ANGLES for push in pushes]
+
+
+FLIP_PUSHES = (0.95,)                 # one push level: the three showed the same thing (the corner keeps his feet)
 
 
 def flipConfigs():
-    return [(route, push, bp) for route in FLIP_ROUTES for bp in FLIP_BACKPEDAL for push in PUSHES]
+    return [(route, push, bp) for route in FLIP_ROUTES for bp in FLIP_BACKPEDAL for push in FLIP_PUSHES]
 
 
 def _launch(a, vx, vy, face=None):
@@ -217,7 +226,9 @@ TACKLE_ANGLE = (0, 30, 45)          # where the tackler starts, degrees off the 
 TACKLER_START_SPEED = 4.0           # he is already moving, toward the carrier's lane a second ahead of him
 TACKLE_CARRIER_SPEED = (5.0, 7.0)
 TACKLE_SECONDS = 5.0
-TACKLE_CARRIERS = ('engine', 'skill')   # the engine's CarryTheBall today, or the Carry skill (`football_skills.Carry`)
+# ⚠️ ONLY THE CARRY SKILL NOW (owner: clean out the drills not using the new carry model). The engine's CarryTheBall
+# was the before picture; 'engine' still runs it if added back here.
+TACKLE_CARRIERS = ('skill',)
 TACKLE_TACKLERS = ('engine', 'skill')   # the engine's PursueBall today, or the Tackle skill (`football_skills.Tackle`)
 VALUE_EVERY = 4                     # steps between value reads (a quarter second)
 
