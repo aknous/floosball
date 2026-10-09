@@ -308,16 +308,33 @@ class Carry(FS.Objective):
 # ── Tackle ────────────────────────────────────────────────────────────────────────────────────────────────────────
 TACKLE_HEADINGS = tuple(range(-75, 76, 15))   # his lines, degrees either side of the bearing to the carrier
 TACKLE_CLOSE_YARDS = 3.0                     # inside this he goes to the man himself
-# ⚠️ CLOSE ENOUGH, A DEFENDER PLAYS THE MAN: HE MIRRORS (owner, 2026-10-09: build the mirroring a juke turns against him).
-# Out in space he takes the line that leaves the runner's best answer least (the lookahead below) -- which covers both
-# sides, so nothing fools it, and in the drills a defender drifted toward the real cut while the runner jabbed. Square
-# to a runner coming at him, a defender shuffles with him: each time he re-decides he goes where the runner will be by
-# his NEXT decision (the runner's position plus his velocity x this defender's reaction), so his lateral motion follows
-# the runner's a reaction late. That is what a juke beats. MEASURED (BDB 2021, `bdb_juke.py`, four weeks): with a
-# defender in front within six yards, his lateral velocity across the line between them follows the runner's with a
-# correlation of ~0.8, at ~70% of it, strongest 0.3-0.6 s later -- a reaction time. The six yards is that window; the
-# NFL's jukes come at a median 3.6 yd (p25 2.1, p75 4.9).
-MIRROR_YARDS = 6.0
+# ⚠️ FACE TO FACE, A DEFENDER READS THE RUNNER AND COMMITS -- THE GOALKEEPER (owner, 2026-10-09: *"defenders probably
+# expect the runner will cut one way or the other. its like in soccer with penalty shots ... the keeper has to be ready
+# to move either direction and is reading the runner on which way to commit to"*; *"a runners agility decides how well
+# it can sell the fake"*). Out in space he takes the line that leaves the runner's best answer least (the lookahead
+# below) -- which covers both sides, so nothing fooled it. A mirror (follow the runner a reaction late) was tried next and
+# never engaged: a closing defender was inside three yards by his first decision. Now, with the runner coming at him
+# within `READ_YARDS`:
+#   * READY: he breaks down and closes on where the runner IS -- not leading him to a side;
+#   * THE MOMENT: he commits when the meeting is within his reaction plus a cut's time -- not before;
+#   * READ: then the cue is the runner's lateral motion across the line between them, as he sees it (his instinct is
+#     the error in that, `field_state.readError`), clear at `READ_CUE` yd/s -- where the tracking calls a man balanced
+#     -- scaled by his discipline from half that (jumpy) to half again (patient); with no clear cue he commits to his
+#     PRIOR -- the side the runner's best line goes, by the runner's own value, as he sees him;
+#   * COMMITTED: he goes to intercept the runner's best line on that side, and may change sides only on a later read,
+#     his momentum already going the wrong way.
+# A juke is a false cue: the jab's lateral speed (the runner's grip, so his AGILITY sells it) clears the defender's
+# threshold and he commits the wrong way. MEASURED (BDB 2021, `bdb_commit.py`, four weeks): from ready, defenders commit
+# at a median 3.8 yd from the runner (p25 2.6, p75 5.1), 0.7 s before they meet, and to the wrong side 16% of the time
+# -- 26% when they commit only 2-3 yd away. `READ_YARDS` is that measurement's window.
+READ_YARDS = 8.0
+READ_CUE = 1.0                   # yd/s across: the tracking's "ready" (`bdb_commit.READY_SPEED`)
+
+
+def readCue(a) -> float:
+    """How clear the runner's lateral motion must be before he commits to it: his discipline, half to one and a half."""
+    t = max(0.0, min(1.0, (float(getattr(a, 'discipline', 80.0)) - 60.0) / 40.0))
+    return READ_CUE * (0.5 + t)
 # ⚠️ BREAK DOWN TO THE SPEED AT WHICH HE CAN TURN SQUARE IN THE TIME THE CARRIER CAN CUT: `grip x CUT_TURN_SECONDS /
 # (pi/2)` -- the planted-cut rule, read from the other side of the ball. With a grip of 8 that is ~3.1 yd/s, and the
 # tracking measured real head-on tacklers arriving at 3.2 (BDB 2021, `bdb_tackle.py`; the sim's flew in at 6.1). A
@@ -325,6 +342,7 @@ MIRROR_YARDS = 6.0
 TACKLE_SQUARE_RADIANS = math.pi / 2.0
 TACKLE_HEAD_ON_COS = 0.5                     # the carrier is coming at him: his travel within 60 deg of the tackler
 STEP_AHEAD_MIN = 0.15                        # the shortest decision interval he looks ahead by
+SIDE_HEADINGS = tuple(range(-90, 91, 15))    # the runner's lines he weighs when guessing a side (value's own spread)
 PURSUIT_HORIZON = 6.0                        # how far down the carrier's course he looks for the pursuit point
 PURSUIT_STEP = 0.1
 
@@ -382,7 +400,70 @@ class Tackle(FS.Objective):
         self.heading = None
         self.worth = None            # the carrier's best answer to his line, in yards
         self.chasing = False         # no line of his changes what the carrier gets: he is running him down
-        self.mirroring = False       # square to a runner coming at him, he is shuffling with him (`MIRROR_YARDS`)
+        self.side = None             # face to face: the side he has committed to (+1 / -1 across), None while ready
+        self.committedAt = None      # play clock when he committed
+        self.reading = False         # face to face with a runner coming at him (`READ_YARDS`)
+
+    def _readAndCommit(self, a, pic, car, d, reach):
+        """Face to face: ready, read, commit (`READ_YARDS`). Returns where he goes."""
+        self.heading, self.chasing, self.reading = None, False, True
+        cx, cy = car.x, car.y
+        ux, uy = (cx - a.x) / max(1e-6, d), (cy - a.y) / max(1e-6, d)   # from him to the runner
+        nx, ny = -uy, ux                                                  # across
+        cue = car.vxs * nx + car.vys * ny                                 # the runner's lateral motion, as he sees it
+        closing = (a.vxs - car.vxs) * ux + (a.vys - car.vys) * uy
+        meet = (d - reach) / closing if closing > 0.1 else 99.0
+        react = float(getattr(a, 'reaction', 0.3))
+        # ⚠️ HE WAITS FOR THE MOMENT, THEN READS. Committing on the first clear cue, the sim's defender went at a median
+        # 7.3 yd and was wrong 3 times in 7 -- a runner drifts across early while he picks his line -- where the NFL's
+        # commit at 3.8 yd, 0.7 s before they meet, wrong 16% (`bdb_commit.py`). So he holds until the meeting is within
+        # his reaction plus a cut's time, and there goes with the cue if it is clear, his prior if not; after that a
+        # clear cue the other way can still turn him, his momentum already committed.
+        if meet <= react + CUT_TURN_SECONDS:
+            if abs(cue) >= readCue(a):
+                side = 1 if cue > 0 else -1
+                if self.side != side:
+                    self.side, self.committedAt = side, pic.clock  # a clear cue: he goes with it
+            elif self.side is None:
+                self.side, self.committedAt = self._priorSide(a, pic, car, nx, ny), pic.clock   # no cue: his guess
+        if self.side is None:
+            return (cx, cy)                                     # ready: closing on where he IS
+        # committed: intercept the runner's best line on that side
+        line = self._bestLineOnSide(a, pic, car, nx, ny, self.side, reach)
+        sp = max(0.5, math.hypot(car.vxs, car.vys))
+        h = math.radians(line)
+        vx, vy = sp * math.cos(h), sp * math.sin(h)
+        me = FS.moverOf(a, pic, reaction=0.0)
+        t = F.interceptTime(me, lambda tt: (cx + vx * tt, cy + vy * tt), within=2.0 * FS.BODY_RADIUS, horizon=2.0)
+        t = 0.5 if t is None else t
+        return (cx + vx * t, cy + vy * t)
+
+    def _sideLines(self, a, pic, car, nx, ny, side):
+        cm = FS.moverOf(car, pic)
+        out = []
+        for h in SIDE_HEADINGS:
+            r = math.radians(h)
+            if (math.cos(r) * nx + math.sin(r) * ny) * side > 0.0:
+                out.append(h)
+        return cm, out
+
+    def _bestLineOnSide(self, a, pic, car, nx, ny, side, reach):
+        cm, heads = self._sideLines(a, pic, car, nx, ny, side)
+        if not heads:
+            return math.degrees(math.atan2(car.vys, car.vxs))
+        fld = V.Field(goalX=self.goalX, halfWidth=self.halfWidth)
+        best, _ = V.expectedYards(dataclasses.replace(cm, reaction=0.0), [FS.moverOf(a, pic)], fld,
+                                  headings=heads, reaches=[reach])
+        return best.heading
+
+    def _priorSide(self, a, pic, car, nx, ny):
+        """His guess with no cue: the side the runner's best line goes, by the runner's own value as he sees him."""
+        reach = 2.0 * FS.BODY_RADIUS + FS.armsOf(getattr(a, 'reach', 80.0))
+        fld = V.Field(goalX=self.goalX, halfWidth=self.halfWidth)
+        cm = dataclasses.replace(FS.moverOf(car, pic), reaction=0.0)
+        best, _ = V.expectedYards(cm, [FS.moverOf(a, pic)], fld, headings=SIDE_HEADINGS, reaches=[reach])
+        r = math.radians(best.heading)
+        return 1 if (math.cos(r) * nx + math.sin(r) * ny) >= 0.0 else -1
 
     def target(self, a, pic, at):
         car = pic.carrier()
@@ -401,6 +482,12 @@ class Tackle(FS.Objective):
             a.chosenSpeed = math.sqrt(square * square + 2.0 * g * max(0.0, d - reach - 1.0))
         else:
             a.chosenSpeed = None
+        if toMe > TACKLE_HEAD_ON_COS and d <= READ_YARDS:
+            got = self._readAndCommit(a, pic, car, d, reach)
+            if got is not None:
+                return got
+        else:
+            self.reading, self.side = False, None
         if d <= TACKLE_CLOSE_YARDS:
             # ⚠️ THE LAST YARDS ARE AN INTERCEPTION, NOT A LEAD. Aimed a fixed 0.2 s ahead of him, a tackler two yards off
             # a carrier crossing at 8.5 yd/s ended up behind him (the Drill Room, 8 yd at 45 deg): go to the soonest point
@@ -415,11 +502,6 @@ class Tackle(FS.Objective):
             if t is not None:
                 return (cx + car.vxs * t, cy + car.vys * t)
             return (cx + car.vxs * 0.4, cy + car.vys * 0.4)
-        if toMe > TACKLE_HEAD_ON_COS and d <= MIRROR_YARDS:
-            self.heading, self.chasing, self.mirroring = None, False, True
-            T = max(STEP_AHEAD_MIN, float(getattr(a, 'reaction', 0.3)))
-            return (cx + car.vxs * T, cy + car.vys * T)     # where he will be when I next decide
-        self.mirroring = False
         fld = V.Field(goalX=self.goalX, halfWidth=self.halfWidth)
         cm = FS.moverOf(car, pic)
         me = FS.moverOf(a, pic, reaction=0.0)
@@ -468,5 +550,7 @@ class Tackle(FS.Objective):
 
     def intent(self, a, field):
         if self.heading is None:
-            return 'running him down' if self.chasing else 'mirroring' if self.mirroring else 'closing'
+            if self.reading:
+                return 'ready' if self.side is None else 'committed'
+            return 'running him down' if self.chasing else 'closing'
         return 'breaking down' if a.chosenSpeed is not None else 'taking his angle'

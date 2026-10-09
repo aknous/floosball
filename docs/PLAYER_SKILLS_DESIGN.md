@@ -336,13 +336,17 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   the next second 20% of the time from 0-2 yd, 32% from 2-3, ~45% from 3-6. **Mirroring is real**: a defender in front
   within six yards follows the runner's lateral velocity (across the line between them) with correlation ~0.8, at
   ~70% of it, strongest 0.3-0.6 s later.
-- **The Tackle skill mirrors** (`MIRROR_YARDS` 6): square to a runner coming at him, he goes where the runner will be
-  by his next decision. With it, a drill juke that had been tackled at 5 yd went 40 untouched. ⚠️ OPEN: measured the
-  NFL's way in the juke drill (`sim_mirror.py`) the sim's defender barely mirrors -- correlation ~0, slope ~0, against
-  0.8 / 0.7 -- because a closing defender spends most of the window inside `TACKLE_CLOSE_YARDS`, where the intercept
-  re-aims only once per reaction. And in the juke drill a shifty back gets round a set defender with a plain cut, so
-  nobody needs to juke; the only back who tried was the one with no flair and no agility, because his plain options
-  were worst.
+- **The Tackle skill reads and commits, like a goalkeeper** (owner, `READ_YARDS` 8, `readCue`): face to face, he is
+  READY (closes on where the runner is), and at the MOMENT -- the meeting within his reaction plus a cut's time -- he
+  commits to the side the runner's lateral motion shows if it is clear (1 yd/s, scaled by discipline 0.5-1.5x), or to
+  his prior (the side of the runner's best line by value) if not, then intercepts the runner's best line on that side;
+  a later clear cue can still turn him. A juke is the false cue, sold by the runner's agility (the jab's lateral speed
+  is his grip). ⚠️ Mirroring (follow the runner a reaction late) was built first and never engaged -- the closing
+  defender was inside three yards by his first decision -- and committing on the first clear cue went at 7.3 yd,
+  wrong 3 of 7, against the NFL's 3.8. **NFL commits measured** (`bdb_commit.py`, from a ready state): a median 3.8 yd
+  (p25 2.6, p75 5.1), 0.7 s before they meet, wrong side 16% (26% at 2-3 yd). Sim now (`sim_commit.py`): 4.7 yd, 0.7 s
+  before -- the timing matches; the wrong-side rate is 3 of 5, too few to read. ⚠️ OPEN: in the juke drill nobody
+  needs to juke -- the defender reads right and the runner tears out of the wrap.
 - **The stiff arm** (next): pure strength -- an arm pushing the defender's body off before his arms are on, loading
   his balance, one hand on the ball.
 - **An arsenal by rating** (owner, the end goal): *"the higher rated a player is the more moves that player has. so low
