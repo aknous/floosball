@@ -145,9 +145,13 @@ more than 10-25 points: most of a tackle is chance.
 - **The pursuit drill** (`drills.chaseDrill`, owner, 2026-10-09): the back carries straight at 5.5 or 6.5 yd/s, the
   tackler starts 3 or 5 yd behind, straight or 1.5 to one side, already running; the forecast's catch time is in the
   result. ⚠️ At 7 yd/s the chaser could not close: his sprint fades (8.4 -> 7.5 yd/s, `SPRINT_FATIGUE`) and he trailed
-  at 1.2 yd for five seconds. ⚠️ OPEN: a runner who veers away is caught ALONGSIDE, not from behind, and a chaser
-  still facing downfield reads as side-on, so `squareWrap` gives him an arm and the runner drags free -- where the NFL
-  says squareness barely matters from the side (78% turned away vs 80% chest on) and mostly matters head-on.
+  at 1.2 yd for five seconds. **On the sideline** (owner): the back carries 2 yd inside it with the chaser 0.75 or 1.5
+  yd to the infield side, so veering away takes him out of bounds; in open grass he veered off and was caught
+  alongside. Every rep now ends tackled or out of bounds.
+- **Squareness matters head-on, not alongside** (owner, `frontnessOf`): it counts in proportion to how head-on he
+  met the man (from leverage: 1 in his path, 0 alongside or behind). Charged at every angle, a chaser who caught a
+  runner alongside, still facing down the field, got an arm and was dragged off -- where the NFL says facing the man
+  is worth 8 points from the front and 2 from the side.
 - **The Oklahoma drill** (`drills.okDrill`): a 3- or 5-yard lane of CONES (owner: the first version walled it with the
   engine's own players made dummies, and they moved and the quarterback chased), the back and a set linebacker 5 or 7
   yards apart, average / power / scat backs. Both skills read the cones as their field's edge (`halfWidth`) and

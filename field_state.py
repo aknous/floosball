@@ -4678,7 +4678,8 @@ class Actor:
     gripLow: bool = False                    # (a tackler) his hold is on the carrier's legs, from behind (`LEG_TACKLE`)
     lift: float = 0.0                        # (a tackler) the upward share of the force between them; + = he got under
     bodyInLeft: float = 0.0                  # (a leg grab) seconds until his body is on the legs, not just his hands
-    square: float = 1.0                      # (a tackler) the share of his force through the carrier's centre
+    square: float = 1.0                      # (a tackler) how square he is on the carrier, chest on the line to him
+    frontness: float = 1.0                   # (a tackler) how head-on he met him: 1 in his path, 0 alongside or behind
     bodyControl: float = 80.0                # how fast he settles after working near his limit
     imbalance: float = 0.0                   # how far off balance he is (1 = his feet go, `BALANCE_FALL_AT` = he is down)
     slipLeft: float = 0.0                    # seconds his feet are still gone
@@ -9166,6 +9167,7 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         if balanceTackle():
             # where they meet: read before the collision, while each man is still arriving
             a.square = squareOn(a, rb)
+            a.frontness = frontnessOf(lev)
             a.lift = liftShare(padDrop(rng, a, carrier=False), padDrop(rng, rb, carrier=True, sawIt=sawItComing(rb, a)))
         if ARM_HIT_MASS and gripShare(a, rb) < 1.0 - 1e-9:
             # ⚠️ A BLOCKED MAN HITS WITH AN ARM, NOT HIS BODY (2026-10-07). His grip was scaled to the arm a blocker leaves
@@ -9733,12 +9735,27 @@ def squareOn(a, rb) -> float:
     return max(0.0, (fx * dx + fy * dy) / (n * d))
 
 
+# ⚠️ SQUARENESS MATTERS HEAD-ON, NOT ALONGSIDE (owner, 2026-10-09: *"make squareness matter mostly head-on"*). The NFL:
+# a defender facing the man makes it 73% against 65% turned away from the FRONT, but 80% against 78% from the SIDE
+# (`bdb_contact_break_factors.py`). Charged at every angle, a chaser who caught a runner alongside -- still facing
+# down the field, so "side-on" -- got an arm and was dragged off in the pursuit drill. Meeting a man in his path, a
+# tackler who is not square has only his arms in front of him; coming alongside, he turns into the man as he wraps. So
+# squareness counts in proportion to how head-on he met him (`frontness`, read off `tackleLeverage`: 1 in his path,
+# 0 alongside or behind).
+def frontnessOf(lev: float) -> float:
+    """How head-on a contact is, from leverage: 1 in the carrier's path, 0 alongside him or behind."""
+    return max(0.0, min(1.0, (lev - 0.5) / 0.5))
+
+
 def squareWrap(a) -> float:
     """How much of a full wrap a tackler gets for how square he is: his body behind his arms square on, an arm
-    (`ARM_ONLY_TACKLE`, the blocked man's share) side-on. A leg grab and the meter off are a full wrap."""
-    if not balanceTackle() or a.gripLow:
+    (`ARM_ONLY_TACKLE`, the blocked man's share) side-on -- counted as far as he met the man head-on (`frontness`).
+    A leg grab and the meter off are a full wrap."""
+    if not balanceTackle() or getattr(a, 'gripLow', False):
         return 1.0
-    return ARM_ONLY_TACKLE + (1.0 - ARM_ONLY_TACKLE) * max(0.0, min(1.0, a.square))
+    front = max(0.0, min(1.0, getattr(a, 'frontness', 1.0)))
+    square = 1.0 - front * (1.0 - max(0.0, min(1.0, a.square)))
+    return ARM_ONLY_TACKLE + (1.0 - ARM_ONLY_TACKLE) * square
 
 
 def footWeight(m, upward: float) -> float:

@@ -509,8 +509,13 @@ def okDrill(i, mark=None):
 # (`catchAt`, its intercept to body contact), so the drill is about HOW he takes him, not whether he gets there.
 CHASE_PACE = (5.5, 6.5)            # the back's pace, yd/s: slow enough that a faster man can run him down -- at 7 the chaser's sprint fades (8.4 -> 7.5 yd/s, `SPRINT_FATIGUE`) and he trails at 1.2 yd forever
 CHASE_GAP = (3.0, 5.0)             # yards behind him at the start
-CHASE_OFFSET = (0.0, 1.5)          # yards to one side: straight behind, or a pursuit angle
+CHASE_OFFSET = (0.75, 1.5)         # yards to the infield side: always between him and the open field, so the sideline boxes him in
 CHASE_TACKLER = 's'
+# ⚠️ ON THE SIDELINE (owner, 2026-10-09: *"the drill should also have a sideline where the runner cant veer away without
+# going out of bounds"*). In open grass the back sensed the chaser and veered off, so he was caught alongside rather than
+# run down from behind. Now he carries this far inside the sideline with the chaser on the infield side: veering away
+# takes him out of bounds.
+CHASE_SIDELINE_GAP = 2.0
 CHASE_START_SPEED = 7.0            # the tackler is already in his pursuit
 CHASE_SECONDS = 6.0
 CHASE_HORIZON = 4.0                # the forecast must have him catching up inside this
@@ -548,9 +553,9 @@ def chaseDrill(i, mark=None):
         rb, d = f.get('rb'), f.get(CHASE_TACKLER)
         for s in [s for s in f.actors if s not in ('rb', CHASE_TACKLER)]:
             del f.actors[s]
-        x0 = 30.0
-        rb.x, rb.y = x0, 0.0
-        d.x, d.y = x0 - gap, off
+        x0, y0 = 30.0, FS.FIELD_HALF_WIDTH - CHASE_SIDELINE_GAP
+        rb.x, rb.y = x0, y0
+        d.x, d.y = x0 - gap, y0 - off                                  # the infield side
         f.ballCarrier = 'rb'
         _launch(rb, pace, 0.0)
         _launch(d, CHASE_START_SPEED, 0.0)
@@ -558,8 +563,8 @@ def chaseDrill(i, mark=None):
         rb.objective = _PacedCarry(inner, pace)
         d.objective = SK.Tackle(goalX=110.0)
         rb.push = d.push = SKILL_PUSH
-        rb.heldTarget, d.heldTarget = (rb.x + 20.0, 0.0), (rb.x, rb.y)
-        catch = F.interceptTime(FS.moverOf(d, reaction=0.0), lambda t: (rb.x + pace * t, rb.y),
+        rb.heldTarget, d.heldTarget = (rb.x + 20.0, y0), (rb.x, rb.y)
+        catch = F.interceptTime(FS.moverOf(d, reaction=0.0), lambda t: (rb.x + pace * t, y0),
                                 within=2.0 * FS.BODY_RADIUS, horizon=CHASE_HORIZON)
         got = {}
 
@@ -585,7 +590,7 @@ def chaseDrill(i, mark=None):
                 grabbedAt['bodyIn'] = round(d.bodyInLeft, 2)
             for s, a in f.actors.items():
                 balance[s].append(round(100 * a.imbalance))
-        out = 'tackle' if got else 'missed'
+        out = 'tackle' if got else 'out' if abs(rb.y) >= FS.FIELD_HALF_WIDTH else 'missed'
         result = {'drill': 'chase', 'pace': pace, 'gap': gap, 'offset': off, 'outcome': out,
                   'yards': round(rb.x - x0, 1), 'madeTackle': got.get('by'), 'seconds': round(f.clock, 2),
                   'catchAt': None if catch is None else round(catch, 2), 'grabGap': grabbedAt.get('gap'),

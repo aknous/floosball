@@ -267,6 +267,18 @@ class BalanceTackle(unittest.TestCase):
         s.bodyInLeft = 0.0
         self.assertAlmostEqual(torn, FS.gripBreakRate(rb, s, [s]) / FS.ARM_ONLY_TACKLE)   # an arm tears off sooner
 
+    def testSquarenessMattersHeadOnNotAlongside(self):
+        # NFL: facing the man is worth 73% vs 65% from the front, 80% vs 78% from the side
+        f, rb, s = _held()
+        s.square = 0.0                                  # side-on
+        s.frontness = 1.0                               # meeting him in his path: only his arms in front of him
+        self.assertAlmostEqual(FS.squareWrap(s), FS.ARM_ONLY_TACKLE)
+        s.frontness = 0.0                               # alongside: he turns into the man as he wraps
+        self.assertAlmostEqual(FS.squareWrap(s), 1.0)
+        self.assertAlmostEqual(FS.frontnessOf(1.0), 1.0)
+        self.assertAlmostEqual(FS.frontnessOf(0.5), 0.0)
+        self.assertAlmostEqual(FS.frontnessOf(0.0), 0.0)
+
     def testALegIsTornFreeByLegStrengthAtAnySpeed(self):
         # pulling a leg out of a hand is the stride's own swing; the footing fade is about pushing his body faster
         f, rb, s = _held(lev=0.0)
