@@ -36,6 +36,7 @@ def main(weeks):
     out = collections.defaultdict(list)              # (dist, ang) -> [reached?]
     speeds = collections.defaultdict(list)
     motion = collections.defaultdict(list)          # (dist, frames on) -> (runner speed, runner across, defender speed)
+    sideline = collections.defaultdict(list)        # dist -> (yards to the sideline on his escape side, reached?)
     for w in weeks:
         df = pd.read_csv(os.path.join(D, 'week%d.csv' % w),
                          usecols=['x', 'y', 's', 'dir', 'event', 'nflId', 'frameId', 'gameId', 'playId', 'team',
@@ -95,6 +96,16 @@ def main(weeks):
                                 break
                         out[(D0, A0)].append(got)
                         speeds[(D0, A0)].append(sp)
+                        # the sideline on his ESCAPE side -- away from the defender (the near one when he is head on)
+                        across = (d.x - c.x) * -cvy / sp + (d.y - c.y) * cvx / sp
+                        toLeft, toRight = 53.3 - c.y, c.y                # field y runs 0..53.3
+                        # his left (+y when he runs +x) is the side the across vector points at with cvx > 0
+                        leftIsDefender = (across > 0) == (cvx >= 0)
+                        if abs(across) < 1.0:
+                            escape = min(toLeft, toRight)
+                        else:
+                            escape = toRight if leftIsDefender else toLeft
+                        sideline[D0].append((escape, got))
                         # both men over the next second: the runner's speed and how much of it goes across his
                         # starting line, the defender's speed (the shape a drill rep should have)
                         for k in (5, 10):
@@ -115,6 +126,15 @@ def main(weeks):
                 print('   %4.0f yd, %2.0f deg off his line: n %4d  reached %3.0f%%   (runner p50 %.1f yd/s)' % (
                     D0, A0, len(g), 100.0 * sum(g) / len(g), sorted(speeds[(D0, A0)])[len(g) // 2]))
     import statistics as st
+    print('\n== the sideline on his escape side (away from the defender), yards (p25 p50 p75), and reached by band')
+    for D0 in DISTANCES:
+        g = sideline[D0]
+        if len(g) >= 8:
+            q = st.quantiles([x[0] for x in g], n=4)
+            near = [x[1] for x in g if x[0] < q[1]]
+            far = [x[1] for x in g if x[0] >= q[1]]
+            print('   %4.0f yd: %.1f %.1f %.1f   reached: closer than p50 %3.0f%%, farther %3.0f%%   (n %d)' % (
+                D0, q[0], q[1], q[2], 100.0 * sum(near) / max(1, len(near)), 100.0 * sum(far) / max(1, len(far)), len(g)))
     print('\n== over the next second (p50): the runner\'s speed / across his starting line, the defender\'s speed')
     for D0 in DISTANCES:
         for k in (5, 10):

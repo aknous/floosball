@@ -225,6 +225,13 @@ TACKLE_DISTANCE = (5.0, 8.0, 12.0)
 TACKLE_ANGLE = (0, 30, 45)          # where the tackler starts, degrees off the carrier's line (0 = straight ahead)
 TACKLER_START_SPEED = 4.0           # he is already moving, toward the carrier's lane a second ahead of him
 TACKLE_CARRIER_SPEED = (5.0, 7.0)
+# ⚠️ ON A FIELD WITH A SIDELINE (owner, 2026-10-09: *"add a sideline to the tackle drill"*). In open grass the runner turned
+# away from a lone defender twice as sharply as the NFL's (~40 deg against 21-27 in the first second) and the defender
+# got a hand on him 2 of 6 from five yards against the NFL's 63-70% -- with the whole field his to use, running around
+# the man was simply right. A real lone defender plays a runner with a sideline on the side he is not covering: in the
+# NFL's lone-defender approaches it sits a median 12.8 yd away on the escape side (p25 7.6, p75 16.7;
+# `bdb_one_on_one.py`). So the runner starts that far inside it, the defender on the field side of him.
+TACKLE_SIDELINE_YARDS = 12.0
 TACKLE_SECONDS = 5.0
 # ⚠️ ONLY THE CARRY SKILL NOW (owner: clean out the drills not using the new carry model). The engine's CarryTheBall
 # was the before picture; 'engine' still runs it if added back here.
@@ -250,13 +257,14 @@ def tackleDrill(i, mark=None):
     per = len(TACKLE_CARRIER_SPEED) * len(TACKLE_DISTANCE) * len(TACKLE_ANGLE)
     rng = random.Random(1000 + (i % per))       # the same dice for every pairing of the same setup
     f = FS.FieldState(30.0)
-    f.addActor('rb', FS.OFFENSE, 35.0, 0.0, {'agility': 82.0, 'power': 78.0}, speed=85.0)
+    y0 = -(FS.FIELD_HALF_WIDTH - TACKLE_SIDELINE_YARDS)   # the sideline on his escape side, away from the defender
+    f.addActor('rb', FS.OFFENSE, 35.0, y0, {'agility': 82.0, 'power': 78.0}, speed=85.0)
     r = math.radians(ang)
-    tx, ty = 35.0 + dist * math.cos(r), dist * math.sin(r)
+    tx, ty = 35.0 + dist * math.cos(r), y0 + dist * math.sin(r)
     f.addActor('ss', FS.DEFENSE, tx, ty, {'agility': 80.0, 'power': 80.0, 'tackling': 80.0}, speed=86.0)
     rb, ss = f.get('rb'), f.get('ss')
     _launch(rb, spd, 0.0)
-    lx, ly = rb.x + spd * 1.0 - ss.x, 0.0 - ss.y
+    lx, ly = rb.x + spd * 1.0 - ss.x, y0 - ss.y
     n = math.hypot(lx, ly) or 1.0
     # ⚠️ FACING THE MAN WITH THE BALL (owner, 2026-10-09: *"the defender starts not even looking at the runner and has to
     # spend the first moments orienting themselves"*). His hips took his velocity, and that velocity is toward the
