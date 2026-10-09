@@ -53,7 +53,8 @@ FS.FieldState.step = step
 tally = collections.defaultdict(lambda: collections.Counter())
 for s in range(SEEDS):
     offset[0] = s
-    for kind, n in (('tackle', len(D.tackleConfigs())), ('run', len(D.runConfigs()))):
+    for kind, n in (('tackle', len(D.tackleConfigs())), ('run', len(D.runConfigs())),
+                    ('oklahoma', len(D.okConfigs()))):
         for i in range(n):
             cur.update(first=None, wrapped=set())
             log0 = None

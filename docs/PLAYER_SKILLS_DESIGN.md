@@ -122,6 +122,13 @@ more than 10-25 points: most of a tackle is chance.
   version that did had side tackles failing 33% against the NFL's 20%, where the NFL says squareness barely matters
   from the side. Side-on a man gets an arm on him without his body behind it (`ARM_ONLY_TACKLE`, the blocked man's
   share), so his grip and pull are weaker and the carrier tears out more often: slipping past him.
+- **From behind, his hands get there before his body** (`bodyInSeconds`, `legShare`). A chaser's hands reach the legs at
+  arm's length and his body is on them only at body contact, closing that gap at the speed he is still gaining; until
+  then what is on the legs is an arm (`ARM_ONLY_TACKLE`) and the carrier can tear it off. A chaser who only matches his
+  speed never gets his body there. With the whole weight anchored from the first touch, the first man made it 100% from
+  behind against the NFL's 82%.
+- **The Oklahoma drill** (`drills.okDrill`): a 3- or 5-yard lane walled by standing bodies, the back and a set
+  linebacker 5 or 7 yards apart, average / power / scat backs -- the head-on contact no other drill makes.
 - ⚠️ **Both meters on one clock**: each man's feet are charged with his load from the step before. Charged with
   this step's, the tackler's went one step sooner by bookkeeping and every even contest went to the carrier.
 - **One force, both meters.** Each man's balance takes it against what keeps HIM up (`holdLoadOf`, `tacklerLoadOf`);

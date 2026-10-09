@@ -240,6 +240,26 @@ class BalanceTackle(unittest.TestCase):
         s.fx, s.fy = 0.0, 1.0                           # side-on
         self.assertAlmostEqual(FS.squareOn(s, rb), 0.0, places=6)
 
+    def testHisHandsGetThereBeforeHisBody(self):
+        f, rb, s = _held(lev=0.0)
+        s.x, s.y = rb.x - 1.0, rb.y                    # hands on him at arm's length
+        s.vxs, rb.vxs = 7.0, 6.0                        # gaining a yard a second
+        self.assertAlmostEqual(FS.bodyInSeconds(s, rb, 1.0), (1.0 - 2 * FS.BODY_RADIUS) / 1.0)
+        s.vxs = 6.0                                     # only matching him: his body never gets there
+        self.assertEqual(FS.bodyInSeconds(s, rb, 1.0), FS.LEG_BODY_NEVER)
+
+    def testUntilHisBodyArrivesItIsAnArm(self):
+        f, rb, s = _held(lev=0.0)
+        s.gripLow, s.bodyInLeft = True, 0.3
+        arm = FS.legAnchor(s, rb, 6.0)
+        s.bodyInLeft = 0.0
+        self.assertAlmostEqual(arm, FS.ARM_ONLY_TACKLE * FS.legAnchor(s, rb, 6.0))
+        s.bodyInLeft = 0.3
+        self.assertGreater(FS.gripBreakRate(rb, s, [s]), 0.0)
+        torn = FS.gripBreakRate(rb, s, [s])
+        s.bodyInLeft = 0.0
+        self.assertAlmostEqual(torn, FS.gripBreakRate(rb, s, [s]) / FS.ARM_ONLY_TACKLE)   # an arm tears off sooner
+
     def testOffItIsTheDiceAgain(self):
         was = FS.BALANCE_TACKLE
         FS.BALANCE_TACKLE = False

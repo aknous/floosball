@@ -408,10 +408,88 @@ def runDrill(i, mark=None):
         FS.BALANCE_ENABLED = was
 
 
+# ── the Oklahoma drill (owner, 2026-10-09) ───────────────────────────────────────────────────────────────────────
+# *"maybe make the oklahoma drill where the runner and tackler can only operate in a narrow space"*. A lane walled by
+# standing bodies (`Actor.dummy`), the back at one end and the tackler at the other, facing each other: nowhere to go
+# but through him, so every contact is head-on -- the case the other drills never make (the NFL's first man makes it
+# 68% from the front, `bdb_contact_break_factors.py`). The back takes it at a jog; the tackler starts square and set.
+# It plays the tackling model out: who gets lower (`padDrop`), how square (`squareOn`), whose force wins, the wrestle.
+OK_WIDTHS = (3.0, 5.0)             # yards between the walls
+OK_DISTANCE = (5.0, 7.0)           # yards between the back and the tackler at the start
+# the back's body: what the contest reads -- power to lower his shoulder and fight, agility to keep his feet
+OK_BACKS = {'average': {}, 'power back': {'power': 95.0, 'agility': 72.0}, 'scatback': {'power': 65.0, 'agility': 95.0}}
+OK_TACKLER = 'lb'
+OK_START_SPEED = 2.0               # the back takes it at a jog off the handoff
+OK_WALL_SPACING = 0.9              # yards between wall bodies: 0.2 of daylight, less than a man is wide
+OK_SECONDS = 4.0
+
+
+def okConfigs():
+    return [(w, d, back) for w in OK_WIDTHS for d in OK_DISTANCE for back in OK_BACKS]
+
+
+def okDrill(i, mark=None):
+    import random
+    import football_skills as SK
+    w, dist, back = okConfigs()[i % len(okConfigs())]
+    rng = random.Random(3000 + i)
+    was = FS.BALANCE_ENABLED
+    FS.BALANCE_ENABLED = True
+    try:
+        f = FS.FieldState(30.0).align()
+        rb, d = f.get('rb'), f.get(OK_TACKLER)
+        x0, xEnd = 25.0, 25.0 + dist + 4.0
+        walls = [a for s, a in sorted(f.actors.items()) if s not in ('rb', OK_TACKLER)]
+        per = len(walls) // 2
+        for k, a in enumerate(walls):
+            side = 1.0 if k < per else -1.0
+            a.objective, a.dummy = None, True
+            a.x = x0 - 1.0 + OK_WALL_SPACING * (k % per)
+            a.y = side * (w / 2.0 + FS.BODY_RADIUS)
+            _launch(a, 0.0, 0.0, face=(0.0, -side))
+        for k, v in OK_BACKS[back].items():
+            setattr(rb, k, v)
+        rb.x, rb.y = x0, 0.0
+        d.x, d.y = x0 + dist, 0.0
+        f.ballCarrier = 'rb'
+        _launch(rb, OK_START_SPEED, 0.0)
+        _launch(d, 0.0, 0.0, face=(-1.0, 0.0))                       # square to him, set
+        rb.objective = SK.Carry(goalX=110.0)
+        d.objective = SK.Tackle(goalX=110.0)
+        rb.push = d.push = SKILL_PUSH
+        got = {}
+
+        def contest(before, slice_):
+            if got:
+                return
+            who, _m, _t = FS.contestCarrier(f, rng, before, carrierSlot='rb')
+            if who is None:
+                who = FS.holdCarrier(f, rng, 'rb', before, f.sliceSeconds)
+            if who is not None:
+                got['by'] = who
+                if mark:
+                    mark('tackle', who, on='rb')
+
+        balance = {s: [0] for s in f.actors}
+        while (not got and rb.x < xEnd
+               and (f.clock < OK_SECONDS or (f.clock < OK_SECONDS + 3.0 and _beingTackled(f, rb)))):
+            f.step(onStep=contest)
+            for s, a in f.actors.items():
+                balance[s].append(round(100 * a.imbalance))
+        out = 'tackle' if got else 'missed'
+        result = {'drill': 'oklahoma', 'width': w, 'distance': dist, 'back': back, 'outcome': out,
+                  'yards': round(rb.x - x0, 1), 'madeTackle': got.get('by'), 'seconds': round(f.clock, 2),
+                  'who': 'rb', 'slips': rb.slips, 'falls': rb.falls, 'through': rb.x >= xEnd}
+        return result, {'balance': balance}
+    finally:
+        FS.BALANCE_ENABLED = was
+
+
 def play(name, i, mark=None):
-    return {'cut': cutDrill, 'tackle': tackleDrill, 'run': runDrill}.get(name, flipDrill)(i, mark)
+    return {'cut': cutDrill, 'tackle': tackleDrill, 'run': runDrill, 'oklahoma': okDrill}.get(name, flipDrill)(i, mark)
 
 
 def allDrills():
     return ([('cut', i) for i in range(len(cutConfigs()))] + [('flip', i) for i in range(len(flipConfigs()))]
-            + [('tackle', i) for i in range(len(tackleConfigs()))] + [('run', i) for i in range(len(runConfigs()))])
+            + [('tackle', i) for i in range(len(tackleConfigs()))] + [('run', i) for i in range(len(runConfigs()))]
+            + [('oklahoma', i) for i in range(len(okConfigs()))])

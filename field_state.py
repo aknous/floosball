@@ -4677,6 +4677,7 @@ class Actor:
     legsHeld: bool = False                   # a man has his legs: he cannot step under himself to recover
     gripLow: bool = False                    # (a tackler) his hold is on the carrier's legs, from behind (`LEG_TACKLE`)
     lift: float = 0.0                        # (a tackler) the upward share of the force between them; + = he got under
+    bodyInLeft: float = 0.0                  # (a leg grab) seconds until his body is on the legs, not just his hands
     square: float = 1.0                      # (a tackler) the share of his force through the carrier's centre
     bodyControl: float = 80.0                # how fast he settles after working near his limit
     imbalance: float = 0.0                   # how far off balance he is (1 = his feet go, `BALANCE_FALL_AT` = he is down)
@@ -9154,6 +9155,9 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         # collisions probably resolve the fastest. if the tackle is approaching from the side,
         # that would take longer to slow the runner down"*).
         rbV0, aV0 = (rb.vxs, rb.vys), (a.vxs, a.vys)
+        a.bodyInLeft = 0.0
+        if balanceTackle() and LEG_TACKLE and lev < LEG_TACKLE_BELOW_LEVERAGE:
+            a.bodyInLeft = bodyInSeconds(a, rb, _m.hypot(rb.x - a.x, rb.y - a.y))
         if balanceTackle():
             # where they meet: read before the collision, while each man is still arriving
             a.square = squareOn(a, rb)
@@ -9565,10 +9569,43 @@ LEG_TACKLE = _os.environ.get('FLOOS_LEG_TACKLE', '1') not in ('0', 'False')
 LEG_TACKLE_BELOW_LEVERAGE = 0.5
 
 
+# ⚠️ HIS HANDS GET THERE BEFORE HIS BODY (2026-10-09, the from-behind grab). A leg grab anchored with his whole weight
+# the moment his hands arrived, so from behind the carrier toppled before he could pull free, and the drills' first man
+# made it 100% of the time from behind against the NFL's 82% (`bdb_contact_break_factors.py`). A chaser's hands reach
+# the legs at arm's length (`reachBetween`, ~1.0 yd centre to centre) and his body is on them only at body contact
+# (two `BODY_RADIUS`, 0.7): it closes that gap at the speed he is still gaining on the man. Until it does, what is on
+# the legs is an arm -- `ARM_ONLY_TACKLE`, the blocked man's share -- and the carrier can tear it off (`gripBreakRate`);
+# a chaser only matching his speed never gets his body there at all. So the race is his closing speed against the
+# carrier's legs, and nothing in it is a new number.
+LEG_BODY_NEVER = 99.0
+
+
+def legShare(a) -> float:
+    """How much of a leg grabber is on the legs: his arm until his body arrives (`bodyInLeft`), all of him after."""
+    if not getattr(a, 'gripLow', False) or getattr(a, 'bodyInLeft', 0.0) <= 0.0:
+        return 1.0
+    return ARM_ONLY_TACKLE
+
+
+def bodyInSeconds(a, rb, gap: float) -> float:
+    """How long a man who has his hands on the carrier's legs from `gap` yards takes to get his body onto them: the
+    rest of the way to body contact at the speed he is gaining on him, or never."""
+    dx, dy = rb.x - a.x, rb.y - a.y
+    d = _m.hypot(dx, dy)
+    if d < 1e-9:
+        return 0.0
+    closing = ((a.vxs - rb.vxs) * dx + (a.vys - rb.vys) * dy) / d
+    left = max(0.0, gap - 2.0 * BODY_RADIUS)
+    if left <= 0.0:
+        return 0.0
+    return left / closing if closing > 1e-3 else LEG_BODY_NEVER
+
+
 def legAnchor(a, carrier, speed: float) -> float:
-    """The force a man holding the carrier's legs anchors them with: his mass (what of him is on the carrier) on his own
-    grip on the ground at the speed he is being dragged, as good as his tackling."""
-    return (a.mass * gripShare(a, carrier) * gripAt(a.agility, speed) * (float(a.tackling) / NEUTRAL_RATING))
+    """The force a man holding the carrier's legs anchors them with: his mass (what of him is on the carrier, and on
+    the legs -- `legShare`) on his own grip on the ground at the speed he is being dragged, as good as his tackling."""
+    return (a.mass * gripShare(a, carrier) * legShare(a) * gripAt(a.agility, speed)
+            * (float(a.tackling) / NEUTRAL_RATING))
 
 
 # ⚠️ HOW A TACKLE IS WON: LOW MAN, SQUARE, AND FORCE (owner, 2026-10-09):
@@ -10206,7 +10243,7 @@ def gripBreakRate(rb, a, holders) -> float:
             fight *= _footing(rb, vx / sp, vy / sp)
     others = sum(h.gripDrive for h in holders if h is not a) if PILE_SHARES_FIGHT else 0.0
     mine = fight * fight / (fight + others) if others > 0.0 else fight
-    return GRIP_BREAK_RATE * mine / max(1e-6, a.gripHold)
+    return GRIP_BREAK_RATE * mine / max(1e-6, a.gripHold * legShare(a))
 
 
 def holdCarrier(field, rng, carrierSlot, before, dt):
@@ -10265,6 +10302,8 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
         for a in list(holders):
             a._settleBalance(a.holdLoad, dt)
             a.holdLoad = tacklerLoadOf(rb, a, holders)
+            if a.bodyInLeft > 0.0:
+                a.bodyInLeft = max(0.0, a.bodyInLeft - dt)    # his body coming in behind his hands (`legShare`)
             if a.slipLeft > 0.0 and rb.slipLeft <= 0.0:
                 _loseGrip(rb, a)
                 a.imbalance, a.slipLeft = 0.0, 0.0
