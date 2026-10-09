@@ -364,6 +364,22 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   (p25 2.6, p75 5.1), 0.7 s before they meet, wrong side 16% (26% at 2-3 yd). Sim now (`sim_commit.py`): 4.7 yd, 0.7 s
   before -- the timing matches; the wrong-side rate is 3 of 5, too few to read. ⚠️ OPEN: in the juke drill nobody
   needs to juke -- the defender reads right and the runner tears out of the wrap.
+- **The breakdown caps his CLOSING, not his getting across** (owner, 2026-10-09: *"start on the defender"*; built).
+  Traced in the juke drill, the runner did not cut at him: from nine yards he angled away at ~45 deg, 3.2-3.8 yd/s
+  across, while the defender -- broken down to square speed in TOTAL, ~2.5 yd/s -- could not go with him, and was left
+  beside and behind. **The tracking** (`bdb_leverage.py`, BDB 2021, four weeks, 17,259 frames of a defender in front
+  within 8 yd): his speed ACROSS follows the runner's (p50 0.4 against a runner going across at 0-1 yd/s, 2.2-2.8 at
+  3-4, 4.0-4.9 at 5+), while his CLOSING speed holds at 0.5-3 yd/s whatever the runner does, so his total climbs from
+  2.8 to 5.8. The breakdown is about not overrunning a cut, which is speed AT the runner, so it now caps only the part
+  of his course toward him (`Tackle._capClosing`, `closeCap`), and READY he mirrors -- closing at square speed and going
+  across at the runner's lateral speed as he sees it -- rather than aiming at where the runner is.
+  ⚠️ **It moved the drills only a little** (tackle drill tackles 3 -> 5 of 18, Oklahoma 10 -> 9, juke 3 -> 1; first
+  wraps now come from further in front) because the bigger gaps are elsewhere, measured by every drill's FIRST wrap
+  (`wrap_survey`): **no contact at all in 13 of 18 tackle drill reps** (head-on from 5 yd he commits on his prior at
+  once, guesses wrong, reads the real cut half a second later, dives from ~2.2 yd and misses); and **once he has a
+  hand on him, the first man makes it 52% from the side and 33% from behind, against the NFL's 80% and 82%** -- side
+  wraps lost as a level wrestle the runner's balance wins, from behind hands-only grabs torn off. No first wrap in the
+  drills comes from in front.
 - **The stiff arm** (next): pure strength -- an arm pushing the defender's body off before his arms are on, loading
   his balance, one hand on the ball.
 - **An arsenal by rating** (owner, the end goal): *"the higher rated a player is the more moves that player has. so low

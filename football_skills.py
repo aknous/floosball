@@ -381,6 +381,7 @@ class Carry(FS.Objective):
 # ── Tackle ────────────────────────────────────────────────────────────────────────────────────────────────────────
 TACKLE_HEADINGS = tuple(range(-75, 76, 15))   # his lines, degrees either side of the bearing to the carrier
 TACKLE_CLOSE_YARDS = 3.0                     # inside this he goes to the man himself
+AIM_SECONDS_AHEAD = 1.0                      # ready: he aims where his mirroring course puts him in this long
 # ⚠️ FACE TO FACE, A DEFENDER READS THE RUNNER AND COMMITS -- THE GOALKEEPER (owner, 2026-10-09: *"defenders probably
 # expect the runner will cut one way or the other. its like in soccer with penalty shots ... the keeper has to be ready
 # to move either direction and is reading the runner on which way to commit to"*; *"a runners agility decides how well
@@ -413,6 +414,13 @@ def readCue(a) -> float:
 # tracking measured real head-on tacklers arriving at 3.2 (BDB 2021, `bdb_tackle.py`; the sim's flew in at 6.1). A
 # check on the rule, not the number it was fitted to.
 TACKLE_SQUARE_RADIANS = math.pi / 2.0
+# ⚠️ THE BREAKDOWN LIMITS HOW FAST HE CLOSES, NOT HOW FAST HE GETS ACROSS (owner, 2026-10-09: start on the defender --
+# plain cuts beat him two in three in the juke drill). Capped at square speed in TOTAL, he could not go across with a
+# runner angling away at 3-4 yd/s and was left behind him. The tracking (`bdb_leverage.py`, BDB 2021, four weeks, a
+# defender in front within 8 yd): his speed ACROSS follows the runner's -- p50 0.4 against a runner going across at
+# 0-1 yd/s, 2.2-2.8 at 3-4, 4.0-4.9 at 5+ -- while his CLOSING speed stays at 0.5-3 yd/s whatever the runner does, so his
+# total climbs 2.8 -> 5.8. The breakdown is about not overrunning a cut, which is the speed AT him. So it caps the
+# component of his course toward the runner (`_capClosing`), and the across part is free.
 TACKLE_HEAD_ON_COS = 0.5                     # the carrier is coming at him: his travel within 60 deg of the tackler
 STEP_AHEAD_MIN = 0.15                        # the shortest decision interval he looks ahead by
 SIDE_HEADINGS = tuple(range(-90, 91, 15))    # the runner's lines he weighs when guessing a side (value's own spread)
@@ -476,6 +484,7 @@ class Tackle(FS.Objective):
         self.side = None             # face to face: the side he has committed to (+1 / -1 across), None while ready
         self.committedAt = None      # play clock when he committed
         self.reading = False         # face to face with a runner coming at him (`READ_YARDS`)
+        self.closeCap = None         # coming at him: the most he may close at (his breakdown), None to run free
 
     def _readAndCommit(self, a, pic, car, d, reach):
         """Face to face: ready, read, commit (`READ_YARDS`). Returns where he goes."""
@@ -499,17 +508,24 @@ class Tackle(FS.Objective):
                     self.side, self.committedAt = side, pic.clock  # a clear cue: he goes with it
             elif self.side is None:
                 self.side, self.committedAt = self._priorSide(a, pic, car, nx, ny), pic.clock   # no cue: his guess
+        sp = math.hypot(a.vxs, a.vys)
+        g = FS.gripAt(a.agility, sp) * max(0.05, min(1.0, a.push))
+        square = g * CUT_TURN_SECONDS / TACKLE_SQUARE_RADIANS
         if self.side is None:
-            return (cx, cy)                                     # ready: closing on where he IS
+            # ⚠️ READY, HE MIRRORS: closing at his breakdown speed and going across with the runner as he sees him go
+            # (the tracking: across p50 0.4 / 2.2-2.8 / 4.0-4.9 against a runner going across at 0-1 / 3-4 / 5+ yd/s,
+            # `bdb_leverage.py`). Aimed at where the runner IS, he went across only as fast as the bearing turned, and a
+            # runner angling away left him behind before the moment to commit came.
+            self.closeCap = square
+            vx, vy = ux * square + nx * cue, uy * square + ny * cue
+            return (a.x + vx * AIM_SECONDS_AHEAD, a.y + vy * AIM_SECONDS_AHEAD)
         # ⚠️ COMMITTED, HE GETS ACROSS -- HE DOES NOT CHARGE. Driving flat out at the cut-off point he kept closing at
         # 4-5 yd/s, slid past behind the runner and reached with his hands (leverage ~0.2), and plain cuts beat him 8 of
         # 12 in the juke drill. The NFL's committed defenders come forward at a median 2.0 yd/s and go ACROSS at 2.7-3.1
         # (`bdb_commit.py`): the runner can still cut back, so he stays where he can turn with him -- square speed, the
         # same rule as his breakdown -- and with his cut-off point to the side, that speed goes across. Meeting from
         # behind is rare there (13%) and mostly fails (27% made).
-        sp = math.hypot(a.vxs, a.vys)
-        g = FS.gripAt(a.agility, sp) * max(0.05, min(1.0, a.push))
-        a.chosenSpeed = g * CUT_TURN_SECONDS / TACKLE_SQUARE_RADIANS
+        self.closeCap = square
         # committed: intercept the runner's best line on that side
         line = self._bestLineOnSide(a, pic, car, nx, ny, self.side, reach)
         sp = max(0.5, math.hypot(car.vxs, car.vys))
@@ -548,6 +564,26 @@ class Tackle(FS.Objective):
         return 1 if (math.cos(r) * nx + math.sin(r) * ny) >= 0.0 else -1
 
     def target(self, a, pic, at):
+        self.closeCap = None
+        out = self._target(a, pic, at)
+        car = pic.carrier()
+        if out is not None and car is not None:
+            self._capClosing(a, out, car)
+        return out
+
+    def _capClosing(self, a, out, car):
+        """His speed toward the runner held to `closeCap` (`_capClosing` rule above): a course straight at him runs
+        at the cap, a course across runs free."""
+        if self.closeCap is None:
+            a.chosenSpeed = None
+            return
+        tx, ty = out[0] - a.x, out[1] - a.y
+        dx, dy = car.x - a.x, car.y - a.y
+        tn, dn = math.hypot(tx, ty), math.hypot(dx, dy)
+        c = (tx * dx + ty * dy) / (tn * dn) if tn > 1e-6 and dn > 1e-6 else 1.0
+        a.chosenSpeed = self.closeCap / c if c > self.closeCap / max(self.closeCap, a.topSpeed) else None
+
+    def _target(self, a, pic, at):
         car = pic.carrier()
         if car is None:
             return None
@@ -569,9 +605,7 @@ class Tackle(FS.Objective):
             # his read -- the distance the two of them close in his reaction plus a cut's time (`_readAndCommit`).
             react = float(getattr(a, 'reaction', 0.3))
             readAt = (cs + square) * (react + CUT_TURN_SECONDS) if d <= READ_YARDS + 2.0 else 1.0
-            a.chosenSpeed = math.sqrt(square * square + 2.0 * g * max(0.0, d - reach - readAt))
-        else:
-            a.chosenSpeed = None
+            self.closeCap = math.sqrt(square * square + 2.0 * g * max(0.0, d - reach - readAt))
         if toMe > TACKLE_HEAD_ON_COS and d <= READ_YARDS:
             got = self._readAndCommit(a, pic, car, d, reach)
             if got is not None:
@@ -595,8 +629,8 @@ class Tackle(FS.Objective):
         fld = V.Field(goalX=self.goalX, halfWidth=self.halfWidth)
         cm = FS.moverOf(car, pic)
         me = FS.moverOf(a, pic, reaction=0.0)
-        if a.chosenSpeed is not None:
-            me = dataclasses.replace(me, top=min(me.top, a.chosenSpeed))
+        if self.closeCap is not None:
+            me = dataclasses.replace(me, top=min(me.top, self.closeCap))
         # ⚠️ ONE DECISION AHEAD, AGAINST A PURSUER WHO RE-AIMS. Scored as a fixed path he never left, every line he could
         # take looked the same -- the carrier simply runs away from a man who will not adjust -- and the tie sent him
         # off the first line on the list, away from the play (the Drill Room, 8 yd at 45 deg). He re-decides every
