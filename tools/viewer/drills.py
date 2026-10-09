@@ -20,11 +20,18 @@ CUT_ANGLES = (30, 45, 60, 90, 120, 150)
 PUSHES = (0.85, 0.95, 1.0)
 CUT_ENTRY = (4.0, 6.0, 8.0)       # held to the cone (`Actor.chosenSpeed`), so the cut happens at this speed
 # HOW he cuts. 'round': reaches the cone at speed and turns on his grip -- an arc of radius speed^2 / grip, the engine's
-# steering today. 'plant': sinks and brakes into the cone so he arrives at PLANT_SPEED, where the same grip turns him
-# on a radius of about half a yard -- a corner, not a curve -- then drives out. ⚠️ How late he brakes and how much
-# speed he carries into the plant is TECHNIQUE: the route-running / carrying skill's choice, which this drill fixes.
+# steering today. 'plant': brakes into the cone to the speed at which the turn takes CUT_TURN_SECONDS on his grip --
+# `grip x seconds / angle` -- then drives out. So a gentle cut keeps its speed and a hard one sinks deep.
+# ⚠️ GROUNDED, BOTH WAYS (`tools/nfl_reference/bdb_route_breaks.py`, four weeks of labelled routes): receivers keep
+# ~100% of their speed through 35-55 deg breaks, 90% at 55-75, 73% at 75-105, 43% at 105-135, and nearly stop past
+# 135; the rule gives 6.1 / 4.6 / 3.1 / 2.3 yd/s at 45 / 60 / 90 / 120 deg against the measured 5.6 / 4.7 / 3.5 / 1.9.
+# And 0.6 s is not fitted to that: it is the p99 unbroken spell real players hold above 85% of their limit
+# (`bdb_envelope.py`) -- a cut is planned to fit inside what the feet will hold. (A first version planted every cut
+# at 2 yd/s, and a 45 deg cut from 6 sank to half speed for nothing.)
+# ⚠️ How late he brakes and how long a turn he allows himself is TECHNIQUE -- the route-running / carrying skill's
+# choice, which this drill fixes at the league's measured behaviour.
 CUT_TECHNIQUES = ('round', 'plant')
-PLANT_SPEED = 2.0
+CUT_TURN_SECONDS = 0.6
 FLIP_ROUTES = ('go', 'post', 'comeback')
 FLIP_BACKPEDAL = (2.5, 4.0)
 CUT_SECONDS = 3.5
@@ -111,9 +118,11 @@ def cutDrill(i, mark=None):
             if tech == 'plant' and state['cut'] is None:
                 # brake so he arrives at the cone at PLANT_SPEED: the fastest he can be going at this distance and
                 # still get there, on the grip he is willing to use
-                d = max(0.0, cone[0] - a.x)
+                d = max(0.0, cone[0] - 0.3 - a.x)              # to where the cut starts
                 g = FS.gripAt(a.agility, a.currentSpeed) * a.push
-                a.chosenSpeed = min(entry, math.sqrt(PLANT_SPEED ** 2 + 2.0 * g * d))
+                plant = min(entry, g * CUT_TURN_SECONDS / math.radians(ang))
+                state['plantSpeed'] = plant
+                a.chosenSpeed = min(entry, math.sqrt(plant ** 2 + 2.0 * g * d))
             if state['cut'] is None and a.x >= cone[0] - 0.3:
                 state['cut'] = f.clock
                 state['speedAtCut'] = a.currentSpeed
