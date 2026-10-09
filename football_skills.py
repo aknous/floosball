@@ -308,6 +308,16 @@ class Carry(FS.Objective):
 # ── Tackle ────────────────────────────────────────────────────────────────────────────────────────────────────────
 TACKLE_HEADINGS = tuple(range(-75, 76, 15))   # his lines, degrees either side of the bearing to the carrier
 TACKLE_CLOSE_YARDS = 3.0                     # inside this he goes to the man himself
+# ⚠️ CLOSE ENOUGH, A DEFENDER PLAYS THE MAN: HE MIRRORS (owner, 2026-10-09: build the mirroring a juke turns against him).
+# Out in space he takes the line that leaves the runner's best answer least (the lookahead below) -- which covers both
+# sides, so nothing fools it, and in the drills a defender drifted toward the real cut while the runner jabbed. Square
+# to a runner coming at him, a defender shuffles with him: each time he re-decides he goes where the runner will be by
+# his NEXT decision (the runner's position plus his velocity x this defender's reaction), so his lateral motion follows
+# the runner's a reaction late. That is what a juke beats. MEASURED (BDB 2021, `bdb_juke.py`, four weeks): with a
+# defender in front within six yards, his lateral velocity across the line between them follows the runner's with a
+# correlation of ~0.8, at ~70% of it, strongest 0.3-0.6 s later -- a reaction time. The six yards is that window; the
+# NFL's jukes come at a median 3.6 yd (p25 2.1, p75 4.9).
+MIRROR_YARDS = 6.0
 # ⚠️ BREAK DOWN TO THE SPEED AT WHICH HE CAN TURN SQUARE IN THE TIME THE CARRIER CAN CUT: `grip x CUT_TURN_SECONDS /
 # (pi/2)` -- the planted-cut rule, read from the other side of the ball. With a grip of 8 that is ~3.1 yd/s, and the
 # tracking measured real head-on tacklers arriving at 3.2 (BDB 2021, `bdb_tackle.py`; the sim's flew in at 6.1). A
@@ -372,6 +382,7 @@ class Tackle(FS.Objective):
         self.heading = None
         self.worth = None            # the carrier's best answer to his line, in yards
         self.chasing = False         # no line of his changes what the carrier gets: he is running him down
+        self.mirroring = False       # square to a runner coming at him, he is shuffling with him (`MIRROR_YARDS`)
 
     def target(self, a, pic, at):
         car = pic.carrier()
@@ -404,6 +415,11 @@ class Tackle(FS.Objective):
             if t is not None:
                 return (cx + car.vxs * t, cy + car.vys * t)
             return (cx + car.vxs * 0.4, cy + car.vys * 0.4)
+        if toMe > TACKLE_HEAD_ON_COS and d <= MIRROR_YARDS:
+            self.heading, self.chasing, self.mirroring = None, False, True
+            T = max(STEP_AHEAD_MIN, float(getattr(a, 'reaction', 0.3)))
+            return (cx + car.vxs * T, cy + car.vys * T)     # where he will be when I next decide
+        self.mirroring = False
         fld = V.Field(goalX=self.goalX, halfWidth=self.halfWidth)
         cm = FS.moverOf(car, pic)
         me = FS.moverOf(a, pic, reaction=0.0)
@@ -452,5 +468,5 @@ class Tackle(FS.Objective):
 
     def intent(self, a, field):
         if self.heading is None:
-            return 'running him down' if self.chasing else 'closing'
+            return 'running him down' if self.chasing else 'mirroring' if self.mirroring else 'closing'
         return 'breaking down' if a.chosenSpeed is not None else 'taking his angle'

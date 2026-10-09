@@ -330,6 +330,19 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   heading: it takes the line that leaves the runner's BEST ANSWER least, which covers both sides, so in the drills the
   defender drifted toward the real cut while the runner jabbed. Real defenders bite because they MIRROR -- shuffle
   their hips with the runner's lateral motion to stay square -- and a juke turns that against them.
+- **NFL jukes, measured** (`bdb_juke.py`, BDB 2021 catches, four weeks, 747 jukes = a quick reversal of lateral
+  velocity with a defender in front): a median **3.6 yd** from the man (p25 2.1, p75 4.9), at **5.1 yd/s** (p25 4.1,
+  p75 6.3) -- moderate speed, the grip limit. **Close quarters are harder** (owner): the man never got within a yard in
+  the next second 20% of the time from 0-2 yd, 32% from 2-3, ~45% from 3-6. **Mirroring is real**: a defender in front
+  within six yards follows the runner's lateral velocity (across the line between them) with correlation ~0.8, at
+  ~70% of it, strongest 0.3-0.6 s later.
+- **The Tackle skill mirrors** (`MIRROR_YARDS` 6): square to a runner coming at him, he goes where the runner will be
+  by his next decision. With it, a drill juke that had been tackled at 5 yd went 40 untouched. ⚠️ OPEN: measured the
+  NFL's way in the juke drill (`sim_mirror.py`) the sim's defender barely mirrors -- correlation ~0, slope ~0, against
+  0.8 / 0.7 -- because a closing defender spends most of the window inside `TACKLE_CLOSE_YARDS`, where the intercept
+  re-aims only once per reaction. And in the juke drill a shifty back gets round a set defender with a plain cut, so
+  nobody needs to juke; the only back who tried was the one with no flair and no agility, because his plain options
+  were worst.
 - **The stiff arm** (next): pure strength -- an arm pushing the defender's body off before his arms are on, loading
   his balance, one hand on the ball.
 - **An arsenal by rating** (owner, the end goal): *"the higher rated a player is the more moves that player has. so low

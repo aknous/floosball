@@ -600,12 +600,87 @@ def chaseDrill(i, mark=None):
         FS.BALANCE_ENABLED = was
 
 
+# ── the juke drill (2026-10-09) ──────────────────────────────────────────────────────────────────────────────────
+# One on one in the open field, head-on: the back running at a set pace straight at a defender squared up in front of
+# him, so the defender mirrors and the back has a juke to choose (`football_skills.Carry._considerJuke`). The NFL's
+# jukes come at a median 3.6 yards from the man and 5.1 yd/s (`bdb_juke.py`), so the start puts him outside that and
+# lets them close into it. Three backs: the shifty one (agility and flair), the average one, and a power back who never
+# tries anything (flair low, so his margin is three yards).
+JUKE_PACE = (5.0, 6.5)
+JUKE_GAP = (5.0, 7.0)
+JUKE_DEFENDER_SPEED = 1.5         # he comes to meet the man, under control: NFL closing speed at a juke p50 6.1 yd/s (`bdb_juke.py`)
+JUKE_BACKS = {'shifty': {'agility': 95.0, 'creativity': 95.0, 'xFactor': 95.0},
+              'average': {},
+              'power, no flair': {'power': 95.0, 'agility': 70.0, 'creativity': 60.0, 'xFactor': 60.0}}
+JUKE_SECONDS = 4.0
+
+
+def jukeConfigs():
+    return [(pace, gap, back) for pace in JUKE_PACE for gap in JUKE_GAP for back in JUKE_BACKS]
+
+
+def jukeDrill(i, mark=None):
+    import random
+    import football_skills as SK
+    pace, gap, back = jukeConfigs()[i % len(jukeConfigs())]
+    rng = random.Random(5000 + i)
+    was = FS.BALANCE_ENABLED
+    FS.BALANCE_ENABLED = True
+    try:
+        f = FS.FieldState(30.0).align()
+        rb, d = f.get('rb'), f.get('s')
+        for s in [s for s in f.actors if s not in ('rb', 's')]:
+            del f.actors[s]
+        for k, v in JUKE_BACKS[back].items():
+            setattr(rb, k, v)
+        x0 = 30.0
+        rb.x, rb.y = x0, 0.0
+        d.x, d.y = x0 + gap, 0.0
+        f.ballCarrier = 'rb'
+        _launch(rb, pace, 0.0)
+        _launch(d, -JUKE_DEFENDER_SPEED, 0.0, face=(-1.0, 0.0))
+        carry = SK.Carry(goalX=110.0)
+        rb.objective = _PacedCarry(carry, pace)
+        d.objective = SK.Tackle(goalX=110.0)
+        rb.push = d.push = SKILL_PUSH
+        rb.heldTarget, d.heldTarget = (rb.x + 20.0, 0.0), (rb.x, rb.y)
+        got = {}
+
+        def contest(before, slice_):
+            if got:
+                return
+            who, _m, _t = FS.contestCarrier(f, rng, before, carrierSlot='rb')
+            if who is None:
+                who = FS.holdCarrier(f, rng, 'rb', before, f.sliceSeconds)
+            if who is not None:
+                got['by'] = who
+                if mark:
+                    mark('tackle', who, on='rb')
+
+        balance = {s: [0] for s in f.actors}
+        while (not got and abs(rb.y) < FS.FIELD_HALF_WIDTH
+               and (f.clock < JUKE_SECONDS or (f.clock < JUKE_SECONDS + 3.0 and _beingTackled(f, rb)))):
+            f.step(onStep=contest)
+            for s, a in f.actors.items():
+                balance[s].append(round(100 * a.imbalance))
+        jukes = carry.jukes
+        out = 'tackle' if got else 'out' if abs(rb.y) >= FS.FIELD_HALF_WIDTH else 'missed'
+        result = {'drill': 'juke', 'pace': pace, 'gap': gap, 'back': back, 'outcome': out,
+                  'yards': round(rb.x - x0, 1), 'madeTackle': got.get('by'), 'seconds': round(f.clock, 2),
+                  'jukes': len(jukes), 'jukedAt': None if not jukes else round(jukes[0][0], 2),
+                  'who': 'rb', 'slips': rb.slips, 'falls': rb.falls}
+        return result, {'balance': balance}
+    finally:
+        FS.BALANCE_ENABLED = was
+
+
 def play(name, i, mark=None):
     return {'cut': cutDrill, 'tackle': tackleDrill, 'run': runDrill, 'oklahoma': okDrill,
-            'chase': chaseDrill}.get(name, flipDrill)(i, mark)
+            'chase': chaseDrill, 'juke': jukeDrill}.get(name, flipDrill)(i, mark)
 
 
 def allDrills():
     return ([('cut', i) for i in range(len(cutConfigs()))] + [('flip', i) for i in range(len(flipConfigs()))]
             + [('tackle', i) for i in range(len(tackleConfigs()))] + [('run', i) for i in range(len(runConfigs()))]
-            + [('oklahoma', i) for i in range(len(okConfigs()))] + [('chase', i) for i in range(len(chaseConfigs()))])
+            + [('oklahoma', i) for i in range(len(okConfigs()))] + [('chase', i) for i in range(len(chaseConfigs()))]
+            + [('juke', i) for i in range(len(jukeConfigs()))])
