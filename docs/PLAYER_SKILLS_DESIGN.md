@@ -418,6 +418,37 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   from in front** (course 108-161 deg), **and the first man makes it 45% against the NFL's 70%** -- so in a real
   head-on meeting the sim's tackler is too WEAK, and the Oklahoma drill's 89% was its setup. ⚠️ One difference left:
   the drill's back holds his pace into contact (5.3 / 6.5) where the NFL's has slowed to 3.8 by then.
+- **The combine: the body, timed against the NFL's** (owner, 2026-10-09: *"are there any agility drills we can create
+  and have players run through and time to make sure they match what we'd expect an nfl player would perform in the
+  same drill?"*; built, `drills.combineDrill`, reference `tools/nfl_reference/combine_reference.py` on the public
+  nflverse combine table, 2000 on, local copy in data/datasets). The 40, the 20-yard shuttle (5-10-5) and the 3-cone --
+  the only agility drills with standard public times. Ladder drills were left out (they time FOOT placement, and the
+  body has no feet) and so was a zigzag (no NFL standard to time it against). A man is placed by PERCENTILE: speed,
+  agility and power all at the league's pth (ratings ~61 / 77 / 91 at p10 / 50 / 90, the same at every position) is
+  judged against the NFL's time at that percentile for his position.
+  **MEASURED -- THE BODY IS SLOW, AND THAT IS A GAME-WIDE FINDING, NOT A DRILL ONE:**
+
+  | | rating 61 (p10) | 77 (p50) | 91 (p90) |
+  |---|---|---|---|
+  | 40, sim | 7.64 | 5.93 | 4.99 |
+  | 40, NFL RB | 4.75 | 4.57 | 4.41 |
+  | shuttle, sim (push 0.85) | 6.33 | 5.41 | 4.93 |
+  | shuttle, NFL RB | 4.51 | 4.29 | 4.09 |
+
+  Three causes, from the 40 traced: **top speed** -- rating 77 runs 8.04 yd/s where a 4.57 forty peaks near 10
+  (`field.SPEED_FLOOR_YPS` 6.0 / `_CEIL_` 10.8 were set in September to widen the league's SPREAD against per-frame
+  game speeds -- p10 4.46 / p50 6.72 / p90 9.13 -- which are speeds at any moment, not a man's top; the same file notes a
+  carrier at full sprint peaks at a median 9.99); **the start** -- ten yards at ~1.9 s, against the ~1.5-1.6 s the
+  combine's ten-yard split usually reads (not in this table); **the sprint reserve fades him inside the 40**, top 8.04 ->
+  7.3 by the line, where real sprinters are still at peak at 40 yards. And **every position runs the same time at the
+  same rating**: the body has one mapping, and the league's ratings sit at the same percentiles at every position, so
+  a median tight end is exactly as fast as a median receiver -- the NFL's medians are 0.25 s apart.
+  ⚠️ **OWNER CALL, NOT CHANGED**: the speed scale, launch and sprint reserve set every chase, every pursuit angle and
+  every open-field result in the engine, so moving them is a rebalance of the whole game.
+  ⚠️ The shuttle is run at the safe push (0.85 of grip), as every drill is; at full push it is 0.3-0.4 s faster and still
+  slow. A line is touched with the body `COMBINE_TOUCH_YARDS` (0.5) short of it -- an assumption.
+  ⚠️ The 3-cone is built and left out of the Drill Room: rounding a cone at speed needs the curve planned (a course-
+  running skill, close to route running), and aimed straight at each turning point he swings wide and circles them.
 - **The stiff arm** (next): pure strength -- an arm pushing the defender's body off before his arms are on, loading
   his balance, one hand on the ball.
 - **An arsenal by rating** (owner, the end goal): *"the higher rated a player is the more moves that player has. so low

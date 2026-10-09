@@ -588,6 +588,183 @@ def alleyDrill(i, mark=None):
         FS.BALANCE_ENABLED = was
 
 
+# ── the combine: the body, timed against the NFL's (owner, 2026-10-09) ──────────────────────────────────────────
+# *"are there any agility drills we can create and have players run through and time to make sure they match what we'd
+# expect an nfl player would perform in the same drill?"* The three with standardized public times
+# (`tools/nfl_reference/combine_reference.py`, nflverse, 2000 on): the 40-yard dash (launch and top speed), the 20-yard
+# shuttle, 5-10-5 (two stops and reversals: braking and grip) and the 3-cone L-drill (cuts and turns round cones at
+# speed). They test the BODY -- launch, top speed, grip, turning -- that every skill sits on, so there is no skill here:
+# the athlete runs the course as fast as his body allows, with the same planted-cut speed rule the Carry skill uses.
+# A man is placed by PERCENTILE: one whose speed, agility and power all sit at the league's pth percentile for his
+# position (ratings p10 ~61, p50 ~77, p90 ~91 at every position in a live league) should run the NFL's pth-percentile
+# time for that position. ⚠️ Two assumptions, stated: a line is TOUCHED with the hand while the body is
+# `COMBINE_TOUCH_YARDS` short of it (an arm's reach down to the ground), and he runs at full push (a fresh body in a
+# timed drill, not a man saving his legs in a game).
+COMBINE_PERCENTILES = (10, 50, 90)
+COMBINE_RATING = {10: 61.0, 50: 77.0, 90: 91.0}      # the league's speed/agility/power at that percentile, every position
+COMBINE_POSITIONS = (('rb', 'RB'), ('wr1', 'WR'), ('te', 'TE'), ('qb', 'QB'))
+# ⚠️ THE 3-CONE IS BUILT AND LEFT OUT: running a tight curve round a cone is a skill (close to route running), not the
+# body, and aimed straight at each turning point at the speed he carries his turning circle is wider than the 0.75-yd
+# clearance -- he swings wide and circles points before reaching them (11 s against the NFL's 7.1). Add 'cone' back
+# once a course-running skill plans the curve.
+COMBINE_DRILLS = ('forty', 'shuttle')
+COMBINE_TOUCH_YARDS = 0.5
+COMBINE_PUSH = SKILL_PUSH          # the safe share, as every drill: the tracking says nobody runs above it for long
+COMBINE_CONE_CLEAR = 0.75          # how wide of a cone's centre he runs round it: his body and the cone
+COMBINE_WAYPOINT_YARDS = 0.4       # within this of a turning point he is round it and runs at the next
+COMBINE_SECONDS = 12.0
+
+
+_NFL_COMBINE = {}
+
+
+def nflCombineTime(event, pos, pct):
+    """The NFL's time at this percentile for this position (`combine_reference`), or None without the local data."""
+    if 'table' not in _NFL_COMBINE:
+        try:
+            import os, sys
+            sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'nfl_reference'))
+            import combine_reference
+            _NFL_COMBINE['table'] = combine_reference.table()
+        except Exception:
+            _NFL_COMBINE['table'] = None
+    t = _NFL_COMBINE['table']
+    # the reference is TIMES, where p10 is the fastest tenth; a man at the league's 90th percentile of rating is the fast
+    # one, so he is judged against the NFL's 10th percentile of time
+    return None if t is None else t.get(pos, {}).get(event, {}).get(100 - pct)
+
+
+def combineConfigs():
+    return [(drill, slot, pos, pct) for drill in COMBINE_DRILLS for slot, pos in COMBINE_POSITIONS
+            for pct in COMBINE_PERCENTILES]
+
+
+def _combineCourse(drill, x0):
+    """[(point, kind)]: 'touch' -- stop on it and reverse; 'round' -- a cone to run round; 'finish' -- the line he is
+    timed through, crossed along (dx, dy). Field x is downfield; the shuttle runs across."""
+    T, R = COMBINE_TOUCH_YARDS, COMBINE_CONE_CLEAR
+    if drill == 'forty':
+        return [((x0 + 40.0, 0.0), 'finish', (1.0, 0.0))]
+    if drill == 'shuttle':
+        # straddling the middle line: 5 one way, touch; 10 back, touch; 5 back through the middle
+        return [((x0, 5.0 - T), 'touch', None), ((x0, -5.0 + T), 'touch', None), ((x0, 0.0), 'finish', (0.0, 1.0))]
+    # the 3-cone: cone 1 at the start, cone 2 five yards on, cone 3 five yards to his right of it. To cone 2 and touch,
+    # back to cone 1 and touch, to cone 2 and round it to his right, round cone 3, back round cone 2 and home through
+    # cone 1.
+    bx, cx, cy = x0 + 5.0, x0 + 5.0, -5.0
+    return [((bx - T, 0.0), 'touch', None), ((x0 + T, 0.0), 'touch', None),
+            ((bx + R, 0.0), 'round', None), ((cx + R, cy - R), 'round', None), ((cx - R, cy - R), 'round', None),
+            ((cx - R, cy + R), 'round', None), ((bx - R, 0.0 + R), 'round', None),
+            ((x0, R), 'finish', (-1.0, 0.0))]
+
+
+class _RunTheCourse(FS.Objective):
+    """A combine drill's only job: run the course flat out. The drill hands him the point; this says whether to stop on
+    it (a line to touch) or run at it (a cone, the finish)."""
+
+    def __init__(self):
+        self.stop = False
+
+    def target(self, a, field, at):
+        return None
+
+    def arrive(self, a, field):
+        return self.stop
+
+    def facing(self, a, field, at):
+        return None
+
+    def intent(self, a, field):
+        return 'running the drill'
+
+
+def combineDrill(i, mark=None):
+    drill, slot, pos, pct = combineConfigs()[i % len(combineConfigs())]
+    was = FS.BALANCE_ENABLED
+    FS.BALANCE_ENABLED = True
+    try:
+        f = FS.FieldState(30.0)
+        r = COMBINE_RATING[pct]
+        x0 = 30.0
+        f.addActor(slot, FS.OFFENSE, x0, 0.0, {'agility': r, 'power': r}, speed=r)
+        a = f.get(slot)
+        a.push = COMBINE_PUSH
+        _launch(a, 0.0, 0.0, face=(1.0, 0.0))            # from his stance, facing downfield
+        a.objective = _RunTheCourse()
+        course = _combineCourse(drill, x0)
+        st = {'leg': 0, 'done': None, 'touches': []}
+        cones = []
+        if drill == 'shuttle':
+            cones = [[x0, 5.0], [x0, 0.0], [x0, -5.0]]
+        elif drill == 'cone':
+            cones = [[x0, 0.0], [x0 + 5.0, 0.0], [x0 + 5.0, -5.0]]
+        else:
+            cones = [[x0, 0.0], [x0 + 40.0, 0.0]]
+
+        def turnAt(k):
+            """How far he turns at leg k's point, onto the next leg."""
+            if k + 1 >= len(course):
+                return 0.0
+            (px, py), _kind, _d = course[k]
+            (qx, qy), _k2, _d2 = course[k + 1]
+            prev = (a.vxs, a.vys) if k == st['leg'] else None
+            ax, ay = (px - a.x, py - a.y) if prev is None else prev
+            h0, h1 = math.atan2(ay, ax), math.atan2(qy - py, qx - px)
+            return abs((h1 - h0 + math.pi) % (2.0 * math.pi) - math.pi)
+
+        def targets():
+            if st['done'] is not None:
+                return {}
+            (px, py), kind, _d = course[st['leg']]
+            dist = math.hypot(px - a.x, py - a.y)
+            sp = math.hypot(a.vxs, a.vys)
+            if kind == 'touch' and dist <= 0.1:              # the arrival braking has him stopped on it
+                st['touches'].append(round(f.clock, 2))
+                st['leg'] += 1
+            elif kind == 'round' and dist <= COMBINE_WAYPOINT_YARDS:
+                st['leg'] += 1
+            (px, py), kind, _d = course[st['leg']]
+            a.objective.stop = kind == 'touch'
+            a.chosenSpeed = None
+            if kind == 'round':
+                # the planted-cut rule, as the Carry skill takes a cut: arrive at the speed at which the turn onto the
+                # next leg takes `CUT_TURN_SECONDS` on his grip, braking on that grip to get there
+                turn = turnAt(st['leg'])
+                if turn > 1e-3:
+                    g = FS.gripAt(a.agility, sp) * max(0.05, min(1.0, a.push))
+                    plant = g * CUT_TURN_SECONDS / turn
+                    d = max(0.0, math.hypot(px - a.x, py - a.y) - COMBINE_WAYPOINT_YARDS)
+                    a.chosenSpeed = math.sqrt(plant * plant + 2.0 * g * d)
+            if kind == 'finish':
+                dx, dy = _d
+                return {slot: (px + dx * 20.0, py + dy * 20.0)}
+            return {slot: (px, py)}
+
+        balance = {slot: [0]}
+        prev = (a.x, a.y, f.clock)
+        while f.clock < COMBINE_SECONDS and st['done'] is None:
+            f.step(targets=targets())
+            balance[slot].append(round(100 * a.imbalance))
+            (px, py), kind, d = course[st['leg']]
+            if kind == 'finish':
+                dx, dy = d
+                was0 = (prev[0] - px) * dx + (prev[1] - py) * dy
+                now = (a.x - px) * dx + (a.y - py) * dy
+                if was0 < 0.0 <= now:
+                    st['done'] = prev[2] + (f.clock - prev[2]) * (-was0) / max(1e-9, now - was0)
+            prev = (a.x, a.y, f.clock)
+            if mark and a.slips:
+                pass
+        result = {'drill': 'combine', 'event': drill, 'position': pos, 'percentile': pct, 'rating': r,
+                  'time': None if st['done'] is None else round(st['done'], 2), 'touches': st['touches'],
+                  'nfl': None if nflCombineTime(drill, pos, pct) is None else round(nflCombineTime(drill, pos, pct), 2),
+                  'outcome': _outcome(a), 'slips': a.slips, 'falls': a.falls, 'who': slot,
+                  'seconds': round(f.clock, 2)}
+        return result, {'balance': balance, 'cones': cones}
+    finally:
+        FS.BALANCE_ENABLED = was
+
+
 # ── the pursuit drill (owner, 2026-10-09) ────────────────────────────────────────────────────────────────────────
 # *"add a pursuit drill where the tackler chases from behind, but they have to start at a reasonable distance where
 # they can close the gap"*. Every contact from behind the other drills made was a defender reaching back as the runner
@@ -765,11 +942,13 @@ def jukeDrill(i, mark=None):
 
 def play(name, i, mark=None):
     return {'cut': cutDrill, 'tackle': tackleDrill, 'run': runDrill, 'oklahoma': okDrill,
-            'chase': chaseDrill, 'juke': jukeDrill, 'alley': alleyDrill}.get(name, flipDrill)(i, mark)
+            'chase': chaseDrill, 'juke': jukeDrill, 'alley': alleyDrill,
+            'combine': combineDrill}.get(name, flipDrill)(i, mark)
 
 
 def allDrills():
     return ([('cut', i) for i in range(len(cutConfigs()))] + [('flip', i) for i in range(len(flipConfigs()))]
             + [('tackle', i) for i in range(len(tackleConfigs()))] + [('run', i) for i in range(len(runConfigs()))]
             + [('oklahoma', i) for i in range(len(okConfigs()))] + [('chase', i) for i in range(len(chaseConfigs()))]
-            + [('juke', i) for i in range(len(jukeConfigs()))] + [('alley', i) for i in range(len(alleyConfigs()))])
+            + [('juke', i) for i in range(len(jukeConfigs()))] + [('alley', i) for i in range(len(alleyConfigs()))]
+            + [('combine', i) for i in range(len(combineConfigs()))])

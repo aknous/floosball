@@ -487,6 +487,8 @@ function drillLine(r) {
                                   `${r.outcome === 'tackle' ? 'tackled' : r.outcome === 'out' ? 'out of bounds' : 'not tackled'} after ${f1(r.yards)} yds · ${r.jukes ? `juked at ${f1(r.jukedAt)} s` : 'no juke'}`];
   if (r.drill === 'chase') return [`pursuit on the sideline · from ${f1(r.gap)} yds behind${r.offset ? `, ${f1(r.offset)} to one side` : ''} · back at ${f1(r.pace)} yd/s`,
                                    `${r.outcome === 'tackle' ? 'tackled' : r.outcome === 'out' ? 'out of bounds' : 'not tackled'} after ${f1(r.yards)} yds${r.catchAt != null ? ` · forecast catch at ${f1(r.catchAt)} s` : ''}${r.grabGap != null ? ` · grabbed from ${f1(r.grabGap)} yds` : ''}`];
+  if (r.drill === 'combine') return [`combine · ${r.event === 'forty' ? '40-yard dash' : r.event === 'shuttle' ? '20-yard shuttle (5-10-5)' : '3-cone'} · ${r.position} at the league's ${r.percentile}th percentile (rating ${r.rating})`,
+                                     `${r.time != null ? (+r.time).toFixed(2) + ' s' : 'did not finish'}${r.nfl != null ? ` · NFL ${r.position} p${r.percentile} ${(+r.nfl).toFixed(2)} s` : ''}${r.slips ? ` · slipped ${r.slips}` : ''}`];
   if (r.drill === 'alley') return [`tackling in space · ${f1(r.width)}-yd alley · ${r.back} at ${f1(r.pace)} yd/s, defender coming`,
                                    `${r.outcome === 'tackle' ? 'tackled' : r.through ? 'through him' : 'not tackled'} after ${f1(r.yards)} yds`];
   if (r.drill === 'oklahoma') return [`Oklahoma · ${f1(r.width)}-yd lane · ${f1(r.distance)} yds apart · ${r.back}`,
