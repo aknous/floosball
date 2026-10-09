@@ -4678,6 +4678,7 @@ class Actor:
     gripLow: bool = False                    # (a tackler) his hold is on the carrier's legs, from behind (`LEG_TACKLE`)
     lift: float = 0.0                        # (a tackler) the upward share of the force between them; + = he got under
     bodyInLeft: float = 0.0                  # (a leg grab) seconds until his body is on the legs, not just his hands
+    handShare: float = 1.0                   # (a leg grab) how much of his hand got the ankle: 0 fingertips, 1 a full grip
     square: float = 1.0                      # (a tackler) how square he is on the carrier, chest on the line to him
     frontness: float = 1.0                   # (a tackler) how head-on he met him: 1 in his path, 0 alongside or behind
     bodyControl: float = 80.0                # how fast he settles after working near his limit
@@ -9161,15 +9162,20 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         # collisions probably resolve the fastest. if the tackle is approaching from the side,
         # that would take longer to slow the runner down"*).
         rbV0, aV0 = (rb.vxs, rb.vys), (a.vxs, a.vys)
-        a.bodyInLeft = 0.0
+        a.bodyInLeft, a.handShare = 0.0, 1.0
         if balanceTackle() and LEG_TACKLE and lev < LEG_TACKLE_BELOW_LEVERAGE:
             a.bodyInLeft = bodyInSeconds(a, rb, _m.hypot(rb.x - a.x, rb.y - a.y))
+            if a.bodyInLeft > 0.0:
+                a.handShare = handShareOf(near, upright)      # only his hands: how much of them got the ankle
+        handsOnly = a.bodyInLeft > 0.0
         if balanceTackle():
             # where they meet: read before the collision, while each man is still arriving
             a.square = squareOn(a, rb)
             a.frontness = frontnessOf(lev)
             a.lift = liftShare(padDrop(rng, a, carrier=False), padDrop(rng, rb, carrier=True, sawIt=sawItComing(rb, a)))
-        if ARM_HIT_MASS and gripShare(a, rb) < 1.0 - 1e-9:
+        if handsOnly:
+            impulse, slip = collide(a, rb, share=ARM_ONLY_TACKLE)   # his hands are on him, his body is not
+        elif ARM_HIT_MASS and gripShare(a, rb) < 1.0 - 1e-9:
             # ⚠️ A BLOCKED MAN HITS WITH AN ARM, NOT HIS BODY (2026-10-07). His grip was scaled to the arm a blocker leaves
             # him (`gripShare`) but the collision took his whole mass, so a runner meeting an engaged defender lost the
             # momentum of a full tackler: measured against NFL runs (`bdb2019_first_contact.py`), a first contact by a
@@ -9206,6 +9212,9 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             f = a.gripDrive * a.lift
             rb.jolt(hitJolt(rb, rb.vxs - rbV0[0], rb.vys - rbV0[1], footWeight(rb, f)))
             a.jolt(hitJolt(a, a.vxs - aV0[0], a.vys - aV0[1], footWeight(a, -f)))
+            if handsOnly:
+                # the trip: his foot passing the hand at their relative speed, held back mid-stride
+                rb.jolt(tripJolt(rb, a, _m.hypot(rbV0[0] - aV0[0], rbV0[1] - aV0[1])))
         if not PILE_ENABLED and _m.hypot(rb.vxs, rb.vys) < TACKLE_DOWN_SPEED:
             _bringDown(field, a, rb)          # the hit alone stopped him: head on
             return (slot, None, when)
@@ -9619,7 +9628,17 @@ def keepsClosing(a, rb, near: float, held: bool = False) -> bool:
         return False
     if near - 2.0 * BODY_RADIUS <= 0.0:
         return False                          # his body is there: take him
-    return bodyStillComing(a, rb)
+    if bodyStillComing(a, rb):
+        return True
+    # ⚠️ HANDS ONLY, HE REACHES WHERE THE MAN PASSES CLOSEST. His body is not coming, so what he can get is a hand on the
+    # ankle, and how much of it he gets is how deep inside his reach the ankle passes (`handShareOf`). Grabbing the
+    # instant it came into reach caught it at the very edge -- fingertips, 0.09 and 0.29 of a grip in the drills -- so
+    # a trip could never happen. While the gap is still closing, the ankle is still coming to him.
+    dx, dy = rb.x - a.x, rb.y - a.y
+    d = _m.hypot(dx, dy)
+    if d < 1e-9:
+        return False
+    return ((a.vxs - rb.vxs) * dx + (a.vys - rb.vys) * dy) / d > 0.0
 
 
 def bodyStillComing(a, rb) -> bool:
@@ -9628,6 +9647,32 @@ def bodyStillComing(a, rb) -> bool:
     if not (BEHIND_CLOSE_FOR_BODY and balanceTackle()):
         return False
     return bodyInSeconds(a, rb, _m.hypot(rb.x - a.x, rb.y - a.y)) < LEG_BODY_NEVER
+
+
+# ⚠️ AN ANKLE REACH IS A TRIP OR A GRAB, AND WHICH DEPENDS ON THE SITUATION (owner, 2026-10-09: *"how fast the runner is
+# doing, how much of a hold the defender has. sometimes its just a trip up, other times the defender legitimately grabs
+# at an ankle and the runner falls over"*). A hand on an ankle mid-stride holds back the foot that should land under
+# him, and his body goes on over a missing step: a jolt to his balance like a hit, delivered at the feet -- the speed
+# his foot was passing the hand at (their relative velocity), on ONE foot of his two (`TRIP_FOOT_SHARE`, half his
+# base), as much of it as the hand got (`handShare`: from fingertips at the edge of his reach to a full grip at body
+# contact, the geometry of where the hand caught him). A firm hand at speed trips him; fingertips, or a jog, barely
+# register, and then it is the hold that decides it -- the topple (`legAnchor`) or tearing free (`gripBreakRate`). And a
+# hand is not a body: a hands-only reach hits with an arm (`ARM_ONLY_TACKLE`), as a blocked man does, not his whole
+# mass, because the bodies never met.
+TRIP_FOOT_SHARE = 0.5            # one foot of the two he stands on: geometry, not a tuned value
+
+
+def handShareOf(near: float, upright: float) -> float:
+    """How much of a reaching hand gets the ankle: none at the edge of his reach, all of it at body contact."""
+    span = upright - 2.0 * BODY_RADIUS
+    if span <= 1e-6:
+        return 1.0
+    return max(0.0, min(1.0, (upright - near) / span))
+
+
+def tripJolt(rb, a, relSpeed: float) -> float:
+    """The trip: a hand holding back one foot mid-stride, as a jolt to his balance (`hitJolt` at the feet)."""
+    return hitJolt(rb, relSpeed, 0.0) * TRIP_FOOT_SHARE * max(0.0, min(1.0, getattr(a, 'handShare', 1.0)))
 
 
 def legShare(a) -> float:

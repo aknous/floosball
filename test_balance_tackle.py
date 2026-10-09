@@ -3,6 +3,7 @@
 The hold's pull loads his balance against `carrierBalance`; the hit jolts it by the velocity it forced on him; held, a
 slip is a fall; the knock-down dice roll is retired wherever the meter is on."""
 import logging
+import math
 import unittest
 
 logging.disable(logging.CRITICAL)
@@ -278,6 +279,29 @@ class BalanceTackle(unittest.TestCase):
         self.assertAlmostEqual(FS.frontnessOf(1.0), 1.0)
         self.assertAlmostEqual(FS.frontnessOf(0.5), 0.0)
         self.assertAlmostEqual(FS.frontnessOf(0.0), 0.0)
+
+    def testAnAnkleReachIsATripOrAGripByTheSituation(self):
+        # owner: "how fast the runner is doing, how much of a hold the defender has"
+        f, rb, s = _held(lev=0.0)
+        s.handShare = 1.0
+        fast, slow = FS.tripJolt(rb, s, 8.0), FS.tripJolt(rb, s, 2.0)
+        self.assertGreater(fast, slow)                  # at speed a hand on the ankle trips him
+        self.assertAlmostEqual(fast, FS.hitJolt(rb, 8.0, 0.0) * FS.TRIP_FOOT_SHARE)
+        s.handShare = 0.1
+        self.assertLess(FS.tripJolt(rb, s, 8.0), fast)  # fingertips barely register
+        self.assertAlmostEqual(FS.handShareOf(1.0, 1.0), 0.0)                  # at the edge of his reach
+        self.assertAlmostEqual(FS.handShareOf(2 * FS.BODY_RADIUS, 1.0), 1.0)   # at body contact
+
+    def testHandsOnlyHeReachesWhereTheManPassesClosest(self):
+        f, rb, s = _held(lev=0.0)
+        s.x, s.y = rb.x - 0.6, rb.y + 0.9               # behind and to the side, inside his reach
+        s.fx, s.fy, s.vxs, s.vys = 0.0, -1.0, 0.0, -7.0   # running across the man's path: his body is not coming
+        rb.vxs, rb.vys = 6.0, 0.0
+        near = math.hypot(rb.x - s.x, rb.y - s.y)
+        self.assertFalse(FS.bodyStillComing(s, rb))
+        self.assertTrue(FS.keepsClosing(s, rb, near))   # the ankle is still coming to him
+        s.vys = 7.0                                     # running away from him: the gap is opening -- reach now
+        self.assertFalse(FS.keepsClosing(s, rb, near))
 
     def testALegIsTornFreeByLegStrengthAtAnySpeed(self):
         # pulling a leg out of a hand is the stride's own swing; the footing fade is about pushing his body faster

@@ -148,6 +148,14 @@ more than 10-25 points: most of a tackle is chance.
   at 1.2 yd for five seconds. **On the sideline** (owner): the back carries 2 yd inside it with the chaser 0.75 or 1.5
   yd to the infield side, so veering away takes him out of bounds; in open grass he veered off and was caught
   alongside. Every rep now ends tackled or out of bounds.
+- **An ankle reach is a trip or a grab, by the situation** (owner: *"how fast the runner is doing, how much of a hold
+  the defender has. sometimes its just a trip up, other times the defender legitimately grabs at an ankle and the
+  runner falls over"*; `tripJolt`, `handShareOf`). A hand holding back one foot mid-stride is a hit at the feet: the
+  speed the foot passed the hand at, on one foot of two, as much as the hand got (fingertips at the edge of his reach,
+  a full grip at body contact). A hands-only reach hits with an arm, not his body. With his body not coming, he
+  reaches where the man passes closest. ⚠️ Measured in the crossing reaches the drills make: the runner passes
+  1.07-1.28 yd away against a 1.35 reach -- 0.14-0.43 of a hand, jolts 0.13-0.37 -- so those stay near-misses; a full
+  hand at 6.5 yd/s is ~0.9, a trip for a man already off balance.
 - **Squareness matters head-on, not alongside** (owner, `frontnessOf`): it counts in proportion to how head-on he
   met the man (from leverage: 1 in his path, 0 alongside or behind). Charged at every angle, a chaser who caught a
   runner alongside, still facing down the field, got an arm and was dragged off -- where the NFL says facing the man
