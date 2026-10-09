@@ -82,16 +82,42 @@ DIVE_HALF = 0.5                  # yards past arm's reach: half the dive band
 DIVE_ODDS = 1.0 / 3.0            # what a half-reach dive holds between equal men
 
 
+def trackPath(m: F.Mover, waypoints: Sequence[Tuple[float, float]], then: float = 0.0,
+              seconds: float = PATH_SECONDS, dt: float = PATH_STEP) -> List[Tuple[float, float, float]]:
+    """Where he is at each step if he runs a called path: through each waypoint in turn (moving on within a yard of
+    it), then flat out along `then` (degrees off downfield) -- a sweep's arc and its turn up the field."""
+    left = list(waypoints)
+    x, y, vx, vy, t = m.x, m.y, m.vx, m.vy, 0.0
+    share = (lambda a, b: F.launchShare(m, m.fx, m.fy, a, b)) if m.hasHips else None
+    out = [(0.0, x, y)]
+    while t < seconds:
+        while left and (x - left[0][0]) ** 2 + (y - left[0][1]) ** 2 < 1.0:
+            left.pop(0)
+        if left:
+            dx, dy = left[0][0] - x, left[0][1] - y
+            n = math.hypot(dx, dy) or 1e-9
+            ux, uy = dx / n, dy / n
+        else:
+            r = math.radians(then)
+            ux, uy = math.cos(r), math.sin(r)
+        if t >= m.reaction - 1e-9:
+            ddx, ddy = F._legs(vx, vy, ux, uy, m.top, m.launch, m.gripAt, dt, m.top, share)
+            vx, vy = vx + ddx, vy + ddy
+        x, y, t = x + vx * dt, y + vy * dt, t + dt
+        out.append((t, x, y))
+    return out
+
+
 def lineValue(carrier: F.Mover, heading: float, defenders: Sequence[F.Mover], field: Field,
               reaches: Optional[Sequence[float]] = None, diveOdds: Optional[Sequence[float]] = None,
-              obstacles: Optional[Sequence[Tuple[float, float, float]]] = None) -> Line:
+              obstacles: Optional[Sequence[Tuple[float, float, float]]] = None, pts=None) -> Line:
     """What one line is worth: the yards before the first defender can get his hands on him, the sideline or the goal
     -- and where a defender can only DIVE at him, the tackle there weighted by the dive's odds, plus the rest of the line
     (that defender on the ground) weighted by its miss. `reaches`: each defender's arm reach (default `TACKLE_REACH`);
     `diveOdds`: each one's half-reach dive odds (default `DIVE_ODDS`)."""
     reaches = list(reaches) if reaches else [TACKLE_REACH] * len(defenders)
     diveOdds = list(diveOdds) if diveOdds else [DIVE_ODDS] * len(defenders)
-    pts = path(carrier, heading)
+    pts = pts if pts is not None else path(carrier, heading)
     # each defender's first hands-on moment and first half-dive moment along the line, as indexes into `pts`
     hands, dives = [], []
     for k, d in enumerate(defenders):
@@ -132,6 +158,12 @@ def _scan(carrier, heading, pts, start, defenders, hands, dives, diveOdds, down,
                 return Line(heading, yards, (x, y), t, k, 'dive')
     t, x, y = pts[-1]
     return Line(heading, x - x0, None, None, None, 'clear')
+
+
+def trackValue(carrier: F.Mover, waypoints: Sequence[Tuple[float, float]], defenders: Sequence[F.Mover],
+               field: Field, reaches=None, diveOdds=None, obstacles=None, then: float = 0.0) -> Line:
+    """What a called path is worth (`trackPath`), by the same rules as a line: the call is scored, not assumed."""
+    return lineValue(carrier, then, defenders, field, reaches, diveOdds, obstacles, pts=trackPath(carrier, waypoints, then))
 
 
 def expectedYards(carrier: F.Mover, defenders: Sequence[F.Mover], field: Field = None,

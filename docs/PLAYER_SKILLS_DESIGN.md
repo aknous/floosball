@@ -208,6 +208,27 @@ Each skill, once it holds in its drill and on full plays, retires the triggers i
 ⚠️ **DO NOT TUNE ANYTHING UNTIL A LAYER IS SETTLED** (`ACTOR_MODEL.md`'s rule). Every tuned number above a layer that
 changes is a number that will have to be re-tuned.
 
+## Every skill is made better or worse by the player's attributes (owner, 2026-10-08)
+
+*"we need to make sure all these skills we build uses runner attributes to make them better or worse at the skill"* --
+and *"some backs just dont read as well and stick to the called line more than others"*. A skill with no attribute in
+it is a rule. Each skill lists what it reads:
+
+| Skill | Attribute | What it changes |
+|---|---|---|
+| Carry | speed, agility, power | top speed, grip (cuts, planting), launch |
+| Carry | push (trait) | how much of his grip he will use: tighter cuts against the risk of a slip |
+| Carry | instinct | how accurately he sees each defender (`readError`): a poor reader can miss the better line |
+| Carry | discipline | how much he trusts the call (`callMargin`: 1 yd to leave it at 60, 3 at 100) |
+| Carry | reaction | how often he re-reads |
+| Tackle | speed, agility, power | top speed, grip, launch -- his angle and how he breaks down |
+| Tackle | reach | arm length: how close he must get |
+| Tackle | instinct, reaction | what he sees of the carrier, how often he re-reads |
+| Tackle | tackling | whether the contact holds (the engine's contest) |
+
+⚠️ Gaps, to close as each skill is reworked: the Tackle skill's angle has no skill term of its own beyond what he sees;
+`vision` is unused by Carry; moves (juke, stutter, stiff arm, spin) are contact dice, not Carry choices.
+
 ## Settled with the owner (2026-10-08)
 
 1. **Objective: yards first; the situation overrides it with something more specific** -- gain at least X for the

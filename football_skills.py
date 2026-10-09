@@ -27,6 +27,19 @@ CARRY_SWITCH_YARDS = 1.0
 CUT_TURN_SECONDS = 0.6
 AIM_YARDS = 30.0                 # how far down his chosen line he aims (the 'pick a line' steering law)
 CARRY_HEADINGS = tuple(range(-90, 91, 10))   # finer than value's default: a gap between two linemen is narrow
+# ⚠️ HOW MUCH HE TRUSTS THE CALL IS HIS DISCIPLINE (owner, 2026-10-08: *"some backs just dont read as well and stick to
+# the called line more than others"*; the design's settled rule -- coaching is a prior on the skill's choice, weighted
+# by discipline). To leave the call another line must beat it by `CARRY_SWITCH_YARDS` x (1 + CALL_TRUST_K x his
+# discipline share): a yard at discipline 60, three at 100. How WELL he reads is already his instinct -- the error in
+# what he sees of each defender (`field_state.readError`) -- so a poor reader can simply not see the better line.
+# ⚠️ Starting values, judged in the Drill Room, not fitted.
+CALL_TRUST_K = 2.0
+
+
+def callMargin(a) -> float:
+    """How much better than the call another line must look before he leaves it."""
+    t = max(0.0, min(1.0, (float(getattr(a, 'discipline', 80.0)) - 60.0) / 40.0))
+    return CARRY_SWITCH_YARDS * (1.0 + CALL_TRUST_K * t)
 
 
 def _wrap(a):
@@ -47,12 +60,16 @@ class Carry(FS.Objective):
 
     def __init__(self, goalX: float = 110.0, track=None, trackUntilX: float = None):
         self.goalX = goalX
-        # ⚠️ THE CALL IS COACHING, ON TOP OF THE SKILL: a called run's path to the line (`track`, waypoints) is followed
-        # until he reaches `trackUntilX`, then he reads -- the play's design gets him to the line, the skill takes over
+        # ⚠️ THE CALL IS COACHING, ON TOP OF THE SKILL: a called run's path to the line (`track`, waypoints, then up the
+        # field) is his default until `trackUntilX` -- and he READS while he runs it (owner, 2026-10-08), leaving it the
+        # moment another line is clearly better (`CARRY_SWITCH_YARDS`). Followed blind to the line, a sweep back met the
+        # linebacker he had been able to see flowing to the edge all along, three yards off, every option already gone.
         self.track = list(track or [])
         self.trackUntilX = trackUntilX
         self.heading = None          # degrees off downfield, the line he is on
         self.since = None            # play-clock seconds he has been on it
+        self.callWorth = None        # what the call was worth, the last time he read it
+        self.leftCall = None         # when he left it for something better, if he did
         self.worth = None            # what that line was worth when he last looked
         self.lines = []              # every line he compared, the last time
 
@@ -73,15 +90,21 @@ class Carry(FS.Objective):
                 [2.0 * FS.BODY_RADIUS + FS.armsOf(pic.rating(s.slot, 'reach', 80.0)) for s in live], obstacles)
 
     def target(self, a, pic, at):
-        if self.track and (self.trackUntilX is None or a.x < self.trackUntilX):
-            while len(self.track) > 1 and (a.x - self.track[0][0]) ** 2 + (a.y - self.track[0][1]) ** 2 < 1.0:
-                self.track.pop(0)                           # reached that waypoint: on to the next
-            a.chosenSpeed = None
-            return self.track[0]
         me = FS.moverOf(a, pic, reaction=0.0)               # he is deciding now: no reaction to hold through
         defs, reaches, obstacles = self._defenders(pic)
         fld = V.Field(goalX=self.goalX, halfWidth=FS.FIELD_HALF_WIDTH)
         best, self.lines = V.expectedYards(me, defs, fld, headings=CARRY_HEADINGS, reaches=reaches, obstacles=obstacles)
+        if self.track and (self.trackUntilX is None or a.x < self.trackUntilX):
+            while len(self.track) > 1 and (a.x - self.track[0][0]) ** 2 + (a.y - self.track[0][1]) ** 2 < 1.0:
+                self.track.pop(0)                           # reached that waypoint: on to the next
+            call = V.trackValue(me, self.track, defs, fld, reaches, obstacles=obstacles)
+            self.callWorth = call.yards
+            if best.yards <= call.yards + callMargin(a):
+                a.chosenSpeed = None
+                return self.track[0]                        # the call is still as good as anything he sees
+            self.track = []                                 # off the call: he reads from here
+            self.leftCall = pic.clock
+            self.heading, self.worth, self.since = best.heading, best.yards, pic.clock
         if self.heading is None:
             self.heading, self.worth, self.since = best.heading, best.yards, pic.clock
         else:

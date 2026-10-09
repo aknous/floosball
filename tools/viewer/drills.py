@@ -318,23 +318,26 @@ def tackleDrill(i, mark=None):
 RUN_PLAYS = {
     # call: (waypoints of the called path to the line, where the call ends and he reads, engine gap, engine concept)
     'sweep': ([(27.0, 6.0), (29.5, 7.8)], 29.0, 'D-right', 'sweep'),
-    'inside': ([(28.0, 2.2), (29.6, 2.2)], 29.3, 'B-right', 'inside'),
+    # the middle of the B gap: halfway between the guard (y 1.52) and the tackle (y 3.10), where neither body is in the way
+    'inside': ([(28.0, 2.31), (29.6, 2.31)], 29.3, 'B-right', 'inside'),
 }
 RUN_DEFENDERS = ('lb', 's2')           # the linebacker over the right side, or the safety on that side
+# the back: how well he reads (instinct, his read error) and how much he trusts the call (discipline, `callMargin`)
+RUN_BACKS = {'average': (80.0, 80.0), 'reader': (95.0, 65.0), 'by the book': (65.0, 95.0)}   # (instinct, discipline)
 RUN_SECONDS = 6.0
 
 
 def runConfigs():
-    return [(play, dfn, who, tk) for tk in TACKLE_TACKLERS for who in TACKLE_CARRIERS for play in RUN_PLAYS
-            for dfn in RUN_DEFENDERS]
+    return [(play, dfn, who, tk, back) for tk in TACKLE_TACKLERS for who in TACKLE_CARRIERS for play in RUN_PLAYS
+            for dfn in RUN_DEFENDERS for back in RUN_BACKS]
 
 
 def runDrill(i, mark=None):
     import random
     import football_skills as SK
-    play, dfn, who, tk = runConfigs()[i % len(runConfigs())]
+    play, dfn, who, tk, back = runConfigs()[i % len(runConfigs())]
     track, untilX, gap, concept = RUN_PLAYS[play]
-    rng = random.Random(2000 + i % (len(RUN_PLAYS) * len(RUN_DEFENDERS)))
+    rng = random.Random(2000 + (i // len(RUN_BACKS)) % (len(RUN_PLAYS) * len(RUN_DEFENDERS)))   # same dice per setup
     was = FS.BALANCE_ENABLED
     FS.BALANCE_ENABLED = who == 'skill' or tk == 'skill'
     try:
@@ -345,6 +348,7 @@ def runDrill(i, mark=None):
             a.objective = None
             a.dummy = s not in ('rb', dfn)
         rb, d = f.get('rb'), f.get(dfn)
+        rb.instinct, rb.discipline = RUN_BACKS[back]
         f.ballCarrier = 'rb'
         tx, ty = track[0]
         n = math.hypot(tx - rb.x, ty - rb.y) or 1.0
@@ -379,7 +383,10 @@ def runDrill(i, mark=None):
             for s, a in f.actors.items():
                 balance[s].append(round(100 * a.imbalance))
         out = 'tackle' if got else 'out' if abs(rb.y) >= FS.FIELD_HALF_WIDTH else 'missed'
+        leftAt = getattr(rb.objective, 'leftCall', None)
         result = {'drill': 'run', 'play': play, 'defender': dfn, 'carrier': who, 'tackler': tk, 'outcome': out,
+                  'back': back,
+                  'leftCall': None if leftAt is None else round(leftAt, 2),
                   'yards': round(rb.x - 30.0, 1), 'tackler_': got.get('by'), 'seconds': round(f.clock, 2), 'who': 'rb',
                   'slips': rb.slips, 'falls': rb.falls}
         return result, {'balance': balance}
