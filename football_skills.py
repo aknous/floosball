@@ -140,6 +140,7 @@ class Carry(FS.Objective):
         self.hole = None             # the gap his line goes through, if it threads one (`holeOn`)
         self.juke = None             # a juke under way: the fake heading, when the jab ends, the real line
         self.jukes = []              # (clock, defender slot) for every juke he has thrown
+        self.lastJuke = None         # (clock, juke's best yards, the bar it had to clear, its heading, how it ends)
         self.slots = []              # the slots of the live defenders, as `_defenders` returned them
         self.lines = []              # every line he compared, the last time
 
@@ -192,28 +193,34 @@ class Carry(FS.Objective):
         bend = math.degrees(FS.gripAt(a.agility, sp) * max(0.05, min(1.0, a.push)) * jab / sp)
         meJ = dataclasses.replace(me, reaction=jab)        # the jab is time spent not going anywhere useful
         top, topFake = None, None
-        for side in (-1.0, 1.0):
+        for h in linesInView(a, CARRY_HEADINGS):
+            off = _wrap(math.radians(h - cur))
+            if abs(off) < math.radians(JUKE_MIN_CUT_DEGREES):
+                continue                                    # a juke's real cut goes sideways
+            side = -1.0 if off > 0.0 else 1.0               # the jab goes the other way
             fake = cur + side * bend
-            # ⚠️ A FOOLED MAN MOVES THE WRONG WAY; HE DOES NOT MERELY WAIT. Scored as a defender who only reacts later,
-            # a juke never beat a plain cut in the open field -- any new line already charges him a full reaction, and
-            # the jab costs the runner the same time back -- and in a head-on test it was chosen at no speed at all.
-            # During the jab he runs at where the runner seems to be going (the fake course, to their meeting time),
-            # and only then owes a reaction to the real cut.
-            fr = math.radians(fake)
-            px, py = a.x + sp * math.cos(fr) * best.meetSeconds, a.y + sp * math.sin(fr) * best.meetSeconds
+            # ⚠️ A FOOLED MAN COMMITS TO A CUT, NOT TO A LEAN (owner, 2026-10-09: *"it should be a cut that will buy more
+            # space if it works"*). Scored as a man following the jab's lean -- 13-24 deg off the runner's line -- the
+            # fooled defender barely went the wrong way, and every juke the runner weighed in the juke drill scored
+            # worse than his plain line (4 yards against 20). A reader commits to a SIDE (the Tackle skill's
+            # `_readAndCommit`): he goes to cut off the runner's cut that way. So the fooled man runs, through the jab,
+            # at the runner's mirrored cut -- the real one, the other way -- and only then owes a reaction to the real
+            # line. That is the space a juke buys.
+            mirror = math.radians(cur - math.degrees(off))
+            px = a.x + sp * math.cos(mirror) * best.meetSeconds
+            py = a.y + sp * math.sin(mirror) * best.meetSeconds
             toward = math.degrees(math.atan2(py - d.y, px - d.x))
             pts = V.path(dataclasses.replace(d, reaction=0.0), toward, seconds=jab)
             (t1, x1, y1), (t2, x2, y2) = pts[-2], pts[-1]
             fooled = list(defs)
             fooled[k] = dataclasses.replace(d, x=x2, y=y2, vx=(x2 - x1) / (t2 - t1), vy=(y2 - y1) / (t2 - t1),
                                             reaction=d.reaction + jab)
-            for h in linesInView(a, CARRY_HEADINGS):
-                off = _wrap(math.radians(h - cur))
-                if abs(off) < math.radians(JUKE_MIN_CUT_DEGREES) or off * side > 0.0:
-                    continue                                # the real cut goes the OTHER way from the jab
-                ln = V.lineValue(meJ, h, fooled, fld, reaches, obstacles=obstacles, plant=CUT_TURN_SECONDS)
-                if top is None or ln.yards > top.yards:
-                    top, topFake = ln, fake
+            ln = V.lineValue(meJ, h, fooled, fld, reaches, obstacles=obstacles, plant=CUT_TURN_SECONDS)
+            if top is None or ln.yards > top.yards:
+                top, topFake = ln, fake
+        # what he weighed, for the viewer and the measurements: the juke's best line against the bar it had to clear
+        self.lastJuke = (pic.clock, None if top is None else top.yards, baseline + jukeMargin(a),
+                         None if top is None else top.heading, None if top is None else top.ends)
         if top is None or top.yards <= baseline + jukeMargin(a):
             return None
         return {'fake': topFake, 'until': pic.clock + jab, 'line': top, 'on': self.slots[k]}
