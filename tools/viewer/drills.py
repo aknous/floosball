@@ -265,12 +265,12 @@ def tackleDrill(i, mark=None):
     f.ballCarrier = 'rb'
     if who == 'skill':
         rb.objective = SK.Carry(goalX=110.0)
-        rb.push = 0.95
+        rb.push = SKILL_PUSH
     else:
         rb.objective = FS.CarryTheBall(tookIt=True, committed=True, meshSeconds=0.0, laneY=0.0)   # already has it
         rb.push = FS.BALANCE_SAFE_SHARE              # the engine's carrier never chooses how hard to push
     ss.objective = SK.Tackle(goalX=110.0) if tk == 'skill' else FS.PursueBall()
-    ss.push = 0.95 if tk == 'skill' else FS.BALANCE_SAFE_SHARE
+    ss.push = SKILL_PUSH if tk == 'skill' else FS.BALANCE_SAFE_SHARE
     got = {}
 
     def contest(before, slice_):
@@ -326,6 +326,12 @@ RUN_DEFENDERS = ('lb', 's2')           # the linebacker over the right side, or 
 # the back: how well he reads (instinct, his read error) and how much he trusts the call (discipline, `callMargin`)
 RUN_BACKS = {'average': (80.0, 80.0), 'reader': (95.0, 65.0), 'by the book': (65.0, 95.0)}   # (instinct, discipline)
 RUN_SECONDS = 6.0
+# How much of his grip a Carry or Tackle skill player is willing to use in the tackle and run drills (`Actor.push`).
+# ⚠️ 0.95 WAS CARRIED OVER FROM THE CUT DRILL, where it shows the planted cut at the limit, and it is not what players
+# do: under 1% of fast frames sit above 80% of a player's own limit, and the most aggressive tenth reach it 2-5% of the
+# time (BDB 2021, `bdb_envelope.py`). Every drill back and tackler arrived at the wrap 0.9-1.5 off balance, so the jolt
+# decided every contact. Until push is a player trait, the drills use the share below which nothing builds.
+SKILL_PUSH = FS.BALANCE_SAFE_SHARE
 
 
 def _beingTackled(f, rb):
@@ -363,12 +369,12 @@ def runDrill(i, mark=None):
         # share and keep their feet -- the before picture stays the before picture
         if who == 'skill':
             rb.objective = SK.Carry(goalX=110.0, track=track, trackUntilX=untilX)
-            rb.push = 0.95
+            rb.push = SKILL_PUSH
         else:
             rb.objective = FS.CarryTheBall(gap=gap, concept=concept, meshSeconds=0.0, committed=False, tookIt=True)
             rb.push = FS.BALANCE_SAFE_SHARE
         d.objective = SK.Tackle(goalX=110.0) if tk == 'skill' else FS.PursueBall()
-        d.push = 0.95 if tk == 'skill' else FS.BALANCE_SAFE_SHARE
+        d.push = SKILL_PUSH if tk == 'skill' else FS.BALANCE_SAFE_SHARE
         got = {}
 
         def contest(before, slice_):

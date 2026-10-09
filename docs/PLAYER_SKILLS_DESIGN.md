@@ -90,6 +90,22 @@ contact. ⚠️ Open: every drill contact is now a tackle (13 of 13), where the 
 it 68% from the front, 80% from the side, 82% from behind (`bdb_contact_break.py`). The way out is tearing free
 (`gripBreakRate`, ~1/s at parity) inside a topple that takes ~0.1-0.4 s -- the break-free chance is that race.
 
+**The break-free chance, looked at (2026-10-09).**
+- What the NFL says decides it (`bdb_contact_break_factors.py`, 2,341 first contacts): almost nothing alone -- 75-83%
+  made across carrier speed, 69-81% across weight -- except a big momentum edge (carrier/defender weight x speed 2-4x:
+  63%, 4x+: 61%, against 83% even) and a defender arriving fast (closing 6+ yd/s: 70%). Mostly chance, with two
+  gradients.
+- The sim's escape rate at the wrap measured **0.0-0.27 a second**, not the ~1 the constant reads as: the carrier's
+  fight goes through his footing, and at speed a man has almost no leg drive left (`_footing`). The old dice
+  knock-down ran at ~1/s, so the two rolls made a ~17% break rate; the meter's topple is faster and the race is gone.
+- The drills had every skill player pushing at 0.95 of his grip, which the tracking says nobody does (<1% of fast
+  frames above 80% of a player's own limit), so both men reached the wrap 0.9-1.5 off balance and the jolt decided
+  everything. Now `drills.SKILL_PUSH` = the safe share, until push is a player trait. Tackles: 15 of 15, p50 0.56 s.
+- ⚠️ Tried and reverted: loading the tackler's own meter with the carrier's leg drive. By Newton's third law the grip
+  carries ONE force acting on both men, so each man's load is that force over what keeps HIM up -- and then where
+  the leverage advantage lives (the pull, or the tackler's set base), what a both-slip step means, and what makes a
+  set front tackler stronger are choices for the owner, not for a fit.
+
 ### Forecast: one answer to "how soon can he be there"
 
 Every decision on a football field is a race, and the engine answers that question four ways:
