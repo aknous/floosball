@@ -301,7 +301,7 @@ def tackleDrill(i, mark=None):
     result = {'drill': 'tackle', 'distance': dist, 'angle': ang, 'speed': spd, 'carrier': who, 'tackler': tk, 'outcome': out,
               'slips': rb.slips, 'falls': rb.falls, 'reachBy': None if reachBy is None else round(reachBy, 2),
               'yards': round(rb.x - x0, 1), 'valueAtStart': round(start.yards, 1), 'bestLineAtStart': start.heading,
-              'tackler': got.get('by'), 'seconds': round(f.clock, 2), 'who': 'rb'}
+              'madeTackle': got.get('by'), 'seconds': round(f.clock, 2), 'who': 'rb'}
     return result, {'valueReads': reads}
 
 
