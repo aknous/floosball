@@ -312,6 +312,30 @@ Each skill, once it holds in its drill and on full plays, retires the triggers i
 ⚠️ **DO NOT TUNE ANYTHING UNTIL A LAYER IS SETTLED** (`ACTOR_MODEL.md`'s rule). Every tuned number above a layer that
 changes is a number that will have to be re-tuned.
 
+## Moves are Carry choices (owner, 2026-10-09)
+
+*"let's make moves like jukes and stiff arms Carry choices"*; *"the juke needs to be a quick movement, so its based on
+the runners agility, stiff arm is pure strength"*. A move is one more option Carry scores with value, against his best
+plain line, taken only past a margin his flair sets (`jukeMargin`); a runner who chooses his moves does not also get the
+engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
+
+- **The juke** (built): real motion, not a perception trick -- a lean toward the fake for one of the defender's
+  reactions (as the runner reads him), as far as his grip turns him at speed (`grip x jab / speed`), then a planted
+  cut at least `JUKE_MIN_CUT_DEGREES` (45) the other way. Its value has the fooled defender running at the fake course
+  for the jab, then owing a reaction. ⚠️ **The grip limit falls out**: a sideways cut at a sprint must brake first, so
+  in a head-on test the juke is chosen at 7-8 yd/s and not at 9 (owner: *"theyd have to be running slow enough to keep
+  their grip"*); at a jog a plain sharp cut does the same job. ⚠️ Two first versions: the fake as a mirror of the real
+  cut was nearly backward and planting into it stopped him; and valuing the fooled defender as one who only reacts
+  later never beat a plain cut. ⚠️ **OPEN -- THE TACKLE SKILL CANNOT BE JUKED.** It does not chase the runner's
+  heading: it takes the line that leaves the runner's BEST ANSWER least, which covers both sides, so in the drills the
+  defender drifted toward the real cut while the runner jabbed. Real defenders bite because they MIRROR -- shuffle
+  their hips with the runner's lateral motion to stay square -- and a juke turns that against them.
+- **The stiff arm** (next): pure strength -- an arm pushing the defender's body off before his arms are on, loading
+  his balance, one hand on the ball.
+- **An arsenal by rating** (owner, the end goal): *"the higher rated a player is the more moves that player has. so low
+  rated players have one or zero moves, high rated have 2-4"* -- the owned-skills shape (`skills.skillCount`, quality
+  decides how many, identity which), widened from today's 0-3. Each Carry move is something a player has or does not.
+
 ## Every skill is made better or worse by the player's attributes (owner, 2026-10-08)
 
 *"we need to make sure all these skills we build uses runner attributes to make them better or worse at the skill"* --

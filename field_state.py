@@ -9080,8 +9080,11 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         # He tries something before contact -- a move that only rescues an already-lost rep is a
         # consolation prize. ⚠️ NOT WHILE SOMEBODY HAS HIM: a man being held cannot cut, spin or
         # hurdle, and the jukes that let a wrapped runner shake the next tackler were free escapes.
-        move, burst = (None, 0.0) if held else electMove(rb, a, rng, lev=tackleLeverage(a, rb),
-                                                          dive=(near > upright))
+        # ⚠️ A RUNNER WHO CHOOSES HIS MOVES DOES NOT ALSO GET THE DICE ONES (the Carry skill, owner 2026-10-09): his
+        # juke is real motion he chose, and a roll on top would give him a second, free move at every contact
+        chooses = getattr(getattr(rb, 'objective', None), 'choosesMoves', False)
+        move, burst = (None, 0.0) if (held or chooses) else electMove(rb, a, rng, lev=tackleLeverage(a, rb),
+                                                                       dive=(near > upright))
         if move is not None:
             rb.setSpeed(min(rb.topSpeed, rb.currentSpeed * burst))
             if move == 'juke':

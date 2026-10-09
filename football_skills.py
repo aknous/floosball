@@ -60,6 +60,27 @@ def holeOn(x, y, heading, obstacles):
     return None if best is None else (best[1], best[2])
 
 
+# ⚠️ THE JUKE IS A CHOICE, MADE WITH THE SAME VALUE AS EVERY LINE (owner, 2026-10-09: *"let's make moves like jukes and
+# stiff arms Carry choices"*; *"the juke needs to be a quick movement, so its based on the runners agility"*). It was a
+# dice roll at contact (`field_state.electMove`): flair to try, the best attribute to pick it, a roll to land it, and a
+# burst or a stumble granted. Now it is real motion. A defender re-reads the runner every reaction time (the Tackle
+# skill) and aims at what he SEES; a juke shows him a JAB one way -- the runner really plants and steps that way -- for
+# one of that defender's reactions, so his next read commits him to it, and then cuts the other way, which costs him a
+# whole new reaction. Agility is all of it: his grip sets how much the jab shows in that time and how fast he plants
+# back (`gripAt`, the planted cut). Whether the defender bites is the defender's own reading and reaction, not a roll.
+# WHEN: only when the man would be on him before he could see an ordinary cut -- his meeting time inside his reaction
+# plus the time a cut takes (`CUT_TURN_SECONDS`) -- and with room for the jab before it. Earlier a plain cut does it.
+# WHETHER: the juke's line is scored as value scores any line, the defender owing his reaction from the END of the jab
+# and the runner spending the jab not going anywhere useful; he takes it only if it beats his best plain line by a
+# margin his flair sets (`jukeMargin`: a yard for the showman, three for the man who never tries anything).
+JUKE_MIN_CUT_DEGREES = 45.0      # a juke goes SIDEWAYS -- halfway there at least; a 20 deg change at speed is a weave
+
+
+def jukeMargin(a) -> float:
+    """How much better than his best plain line a juke must look before he tries it: his flair."""
+    return CARRY_SWITCH_YARDS * (1.0 + CALL_TRUST_K * (1.0 - FS.flairOf(a)))
+
+
 def callMargin(a) -> float:
     """How much better than the call another line must look before he leaves it."""
     t = max(0.0, min(1.0, (float(getattr(a, 'discipline', 80.0)) - 60.0) / 40.0))
@@ -117,7 +138,12 @@ class Carry(FS.Objective):
         self.leftCall = None         # when he left it for something better, if he did
         self.worth = None            # what that line was worth when he last looked
         self.hole = None             # the gap his line goes through, if it threads one (`holeOn`)
+        self.juke = None             # a juke under way: the fake heading, when the jab ends, the real line
+        self.jukes = []              # (clock, defender slot) for every juke he has thrown
+        self.slots = []              # the slots of the live defenders, as `_defenders` returned them
         self.lines = []              # every line he compared, the last time
+
+    choosesMoves = True          # the engine's dice moves (`electMove`) are not his: he chooses his own
 
     def _defenders(self, pic):
         """The defenders he can see who can tackle him, as he sees them, and how close each must get to have hands on
@@ -132,6 +158,7 @@ class Carry(FS.Objective):
                 live.append(s)
             else:
                 obstacles.append((s.x, s.y, 2.0 * FS.BODY_RADIUS))
+        self.slots = [s.slot for s in live]
         return ([FS.moverOf(s, pic) for s in live],
                 [2.0 * FS.BODY_RADIUS + FS.armsOf(pic.rating(s.slot, 'reach', 80.0)) for s in live], obstacles)
 
@@ -139,7 +166,66 @@ class Carry(FS.Objective):
         self.heading, self.worth, self.since = line.heading, line.yards, clock
         self.hole = holeOn(a.x, a.y, line.heading, obstacles)
 
+    def _jab(self, a):
+        """Step the jab: a lean toward the fake at speed -- no plant, the plant is the real cut."""
+        h = math.radians(self.juke['fake'])
+        a.chosenSpeed = None
+        return (a.x + AIM_YARDS * math.cos(h), a.y + AIM_YARDS * math.sin(h))
+
+    def _considerJuke(self, a, pic, me, defs, reaches, obstacles, fld, best, baseline):
+        """A juke at the man about to meet him, if one beats his best plain line by his flair's margin."""
+        if best.ends not in ('met', 'dive') or best.by is None or best.meetSeconds is None:
+            return None
+        k = best.by
+        if k >= len(self.slots) or any(slot == self.slots[k] and pic.clock - t < 1.0 for t, slot in self.jukes):
+            return None                                     # not the same man twice in a breath
+        d = defs[k]
+        jab = d.reaction                                    # one of HIS reactions, as the runner reads him
+        if not (jab <= best.meetSeconds <= d.reaction + CUT_TURN_SECONDS):
+            return None                                     # too late for a jab, or early enough for a plain cut
+        cur = math.degrees(math.atan2(a.vys, a.vxs)) if math.hypot(a.vxs, a.vys) > 0.5 else (self.heading or 0.0)
+        # ⚠️ THE JAB IS A LEAN, NOT A REVERSAL. Mirrored, a big real cut made a fake 100-110 deg off his line -- nearly
+        # backward -- and planting into it stopped him for the whole jab, so the safety walked up and tackled him for
+        # 1-3 yards (sweep vs the safety, three times). A jab bends his path toward the fake only as far as his grip can
+        # turn him at speed inside the jab (`grip x jab / speed`), without braking: agility is how far the fake goes.
+        sp = max(0.5, math.hypot(a.vxs, a.vys))
+        bend = math.degrees(FS.gripAt(a.agility, sp) * max(0.05, min(1.0, a.push)) * jab / sp)
+        meJ = dataclasses.replace(me, reaction=jab)        # the jab is time spent not going anywhere useful
+        top, topFake = None, None
+        for side in (-1.0, 1.0):
+            fake = cur + side * bend
+            # ⚠️ A FOOLED MAN MOVES THE WRONG WAY; HE DOES NOT MERELY WAIT. Scored as a defender who only reacts later,
+            # a juke never beat a plain cut in the open field -- any new line already charges him a full reaction, and
+            # the jab costs the runner the same time back -- and in a head-on test it was chosen at no speed at all.
+            # During the jab he runs at where the runner seems to be going (the fake course, to their meeting time),
+            # and only then owes a reaction to the real cut.
+            fr = math.radians(fake)
+            px, py = a.x + sp * math.cos(fr) * best.meetSeconds, a.y + sp * math.sin(fr) * best.meetSeconds
+            toward = math.degrees(math.atan2(py - d.y, px - d.x))
+            pts = V.path(dataclasses.replace(d, reaction=0.0), toward, seconds=jab)
+            (t1, x1, y1), (t2, x2, y2) = pts[-2], pts[-1]
+            fooled = list(defs)
+            fooled[k] = dataclasses.replace(d, x=x2, y=y2, vx=(x2 - x1) / (t2 - t1), vy=(y2 - y1) / (t2 - t1),
+                                            reaction=d.reaction + jab)
+            for h in linesInView(a, CARRY_HEADINGS):
+                off = _wrap(math.radians(h - cur))
+                if abs(off) < math.radians(JUKE_MIN_CUT_DEGREES) or off * side > 0.0:
+                    continue                                # the real cut goes the OTHER way from the jab
+                ln = V.lineValue(meJ, h, fooled, fld, reaches, obstacles=obstacles, plant=CUT_TURN_SECONDS)
+                if top is None or ln.yards > top.yards:
+                    top, topFake = ln, fake
+        if top is None or top.yards <= baseline + jukeMargin(a):
+            return None
+        return {'fake': topFake, 'until': pic.clock + jab, 'line': top, 'on': self.slots[k]}
+
     def target(self, a, pic, at):
+        if self.juke is not None:
+            if pic.clock < self.juke['until']:
+                return self._jab(a)                         # selling it
+            line, self.juke = self.juke['line'], None
+            self.track = []
+            self.hole = None
+            self.heading, self.worth, self.since = line.heading, line.yards, pic.clock
         me = FS.moverOf(a, pic, reaction=0.0)               # he is deciding now: no reaction to hold through
         defs, reaches, obstacles = self._defenders(pic)
         fld = V.Field(goalX=self.goalX, halfWidth=self.halfWidth)
@@ -179,6 +265,15 @@ class Carry(FS.Objective):
                 self._take(a, best, pic.clock, obstacles)
             else:
                 self.worth = cur.yards
+        if not (self.track and (self.trackUntilX is None or a.x < self.trackUntilX)):
+            j = self._considerJuke(a, pic, me, defs, reaches, obstacles, fld, best, max(best.yards, self.worth or 0.0))
+            if j is not None:
+                self.juke = j
+                self.jukes.append((pic.clock, j['on']))
+                real = getattr(pic, 'field', None)
+                if real is not None:
+                    real.moveLog = getattr(real, 'moveLog', []) + [(a.slot, j['on'], 'juke')]
+                return self._jab(a)
         h = math.radians(self.heading)
         if self.hole is not None:
             h = math.atan2(self.hole[1] - a.y, self.hole[0] - a.x)     # at the hole, whatever the step did to him
@@ -201,6 +296,8 @@ class Carry(FS.Objective):
         return False
 
     def intent(self, a, field):
+        if self.juke is not None:
+            return 'juking'
         if self.track and (self.trackUntilX is None or a.x < self.trackUntilX):
             return 'running the call'
         if self.heading is None:
