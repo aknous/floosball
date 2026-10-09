@@ -9213,7 +9213,13 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         a.gripMass = a.mass * gripShare(a, rb)
         dx, dy = a.x - rb.x, a.y - rb.y
         dd = _m.hypot(dx, dy) or 1.0
-        a.gripOffset = (dx / dd * TACKLE_CONTACT_YARDS, dy / dd * TACKLE_CONTACT_YARDS)
+        # ⚠️ HANDS ONLY, HE HOLDS AT ARM'S LENGTH (2026-10-09). Every grab snapped him to body contact, so a man with only
+        # a hand on an ankle (`legShare`: an arm) was dragged along chest to the runner's back -- a body contact that was
+        # not one, and one the NFL's first-contact count (centres within a yard) would never see. Measured on that count,
+        # the sim's body contacts from behind are made 5 of 6 (the NFL's 85%); every miss from behind was this reach. He
+        # holds where his hand got him, and closes to contact when his body arrives (`bodyInLeft`, `holdCarrier`).
+        hold = max(TACKLE_CONTACT_YARDS, dd) if handsOnly and GRAB_AT_REACH else TACKLE_CONTACT_YARDS
+        a.gripOffset = (dx / dd * hold, dy / dd * hold)
         a.x, a.y = rb.x + a.gripOffset[0], rb.y + a.gripOffset[1]
         rb.heldV = (rb.vxs, rb.vys)
         if balanceTackle():
@@ -9673,6 +9679,7 @@ def bodyStillComing(a, rb) -> bool:
 # hand is not a body: a hands-only reach hits with an arm (`ARM_ONLY_TACKLE`), as a blocked man does, not his whole
 # mass, because the bodies never met.
 TRIP_FOOT_SHARE = 0.5            # one foot of the two he stands on: geometry, not a tuned value
+GRAB_AT_REACH = True             # a hands-only grab holds at arm's length until his body arrives
 
 
 def handShareOf(near: float, upright: float) -> float:
@@ -10487,6 +10494,10 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
             a.holdLoad = tacklerLoadOf(rb, a, holders)
             if a.bodyInLeft > 0.0:
                 a.bodyInLeft = max(0.0, a.bodyInLeft - dt)    # his body coming in behind his hands (`legShare`)
+                if a.bodyInLeft <= 0.0 and a.gripOffset is not None:
+                    gx, gy = a.gripOffset                     # arrived: from arm's length to his body on the man
+                    gn = _m.hypot(gx, gy) or 1.0
+                    a.gripOffset = (gx / gn * TACKLE_CONTACT_YARDS, gy / gn * TACKLE_CONTACT_YARDS)
             if a.slipLeft > 0.0 and rb.slipLeft <= 0.0:
                 _loseGrip(rb, a)
                 a.imbalance, a.slipLeft = 0.0, 0.0

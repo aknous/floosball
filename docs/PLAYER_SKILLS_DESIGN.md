@@ -473,6 +473,19 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   `bdb_envelope.py`). The two measurements disagree; possible causes are tracking smoothing at 10 Hz, games rarely
   asking for a true maximum stop, or the shuttle's touch assumption. More grip only partly restores coverage (an even
   rep 6.0 -> 3.7 yd at x1.4), so the two are not one fix.
+- **From behind, measured on the NFL's own count** (owner, 2026-10-09: *"from behind needs work obviously, but I feel
+  like we're close elsewhere"*). The NFL (`bdb_contact_break_factors.py`, eight weeks): from behind the first man makes
+  it 80% when the runner is under 3 yd/s and 86-87% at any speed above, and the runner is down a median **0.6 s**
+  after contact at every speed (0.8 from the front or side) -- a man reached from behind goes down fast almost
+  regardless of speed, so it is not mainly a speed-driven topple. The sim's 22-27% from behind was two artifacts of the
+  comparison and one inconsistency in the model: (1) the survey took the first WRAP, at arm's length (1.0-1.4 yd), where
+  the NFL counts the first defender whose centre comes within a yard -- bodies touching; (2) it scored a push out of
+  bounds as a miss, where the NFL credits the defender named on "pushed ob"; (3) a hands-only grab (`legShare`: an arm)
+  SNAPPED him to body contact, so he was dragged chest to the runner's back while counted as an arm. Now a hands-only
+  grab holds at the distance his hand got him (`GRAB_AT_REACH`) and closes when his body arrives. Measured on the NFL's
+  count (`sim_contact1yd`): **from behind 5 of 7 made (71%; NFL 85%)**, side 62% (79%), front 84% (70%), small samples.
+  The ankle reach itself -- a beaten defender's hand torn off as the runner goes by -- is unchanged and not something
+  the tracking can see (it never brings the centres within a yard).
 - **The stiff arm** (next): pure strength -- an arm pushing the defender's body off before his arms are on, loading
   his balance, one hand on the ball.
 - **An arsenal by rating** (owner, the end goal): *"the higher rated a player is the more moves that player has. so low

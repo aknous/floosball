@@ -26,6 +26,11 @@ sys.path.insert(0, os.path.dirname(__file__))
 from bdb_contact_break import D, CONTACT_YARDS, initialLast, tacklersOf, side
 
 
+def st2q(xs):
+    import statistics as _st
+    return '-' if len(xs) < 4 else '%.1f %.1f %.1f' % tuple(_st.quantiles(xs, n=4))
+
+
 def main(weeks):
     plays = pd.read_csv(os.path.join(D, 'plays.csv'), usecols=['gameId', 'playId', 'playDescription', 'passResult'])
     plays = plays[plays['passResult'] == 'C']
@@ -111,7 +116,7 @@ def main(weeks):
                 drive = (dvx * lx + dvy * ly) / n
                 rows.append(dict(side=side(bearing), made=(il in named) if il else False, cs=float(c['s']),
                                  closing=closing, wc=wc, wd=wd, sq=sq, course=course, drive=drive, bearing=bearing,
-                                 ds=float(d['s']), back=back,
+                                 ds=float(d['s']), back=back, dur=(int(end) - fr) / 10.0,
                                  dh=(hc - hd) if hc and hd else None,
                                  mom=(wc * c['s']) / max(1e-6, wd * d['s']) if wc and wd and d['s'] > 0.1 else None))
                 break
@@ -153,6 +158,18 @@ def main(weeks):
         g = [r['drive'] for r in rows if r['side'] == sd]
         if len(g) >= 4:
             print('   %-6s %5.1f %5.1f %5.1f' % ((sd,) + tuple(st.quantiles(g, n=4))))
+    print('\n== FROM BEHIND, by the carrier\'s speed at contact (owner, 2026-10-09: *"they topple them over"*): the first '
+          'man\'s rate, and how long the play lasted after contact when he made it (p25 p50 p75, s)')
+    for lo, hi in ((0, 3), (3, 5), (5, 7), (7, 12)):
+        g = [r for r in rows if r['side'] == 'behind' and lo <= r['cs'] < hi]
+        if len(g) >= 20:
+            dm = [r['dur'] for r in g if r['made']]
+            q = st2q(dm)
+            print('   carrier %2d-%-2d yd/s n %4d  made %3.0f%%  down after %s' % (
+                lo, hi, len(g), 100.0 * sum(r['made'] for r in g) / len(g), q))
+    for sd in ('front', 'side', 'behind'):
+        dm = [r['dur'] for r in rows if r['side'] == sd and r['made']]
+        print('   %-6s made: down after %s s' % (sd, st2q(dm)))
     print('\n== WHAT A CONTACT LOOKS LIKE, by angle (p25 p50 p75): for setting up a drill')
     import statistics as st2
     for sd in ('front', 'side', 'behind'):
