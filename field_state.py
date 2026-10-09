@@ -140,6 +140,45 @@ def gripOf(agility: float) -> float:
     return GRIP_FLOOR_YPSS + (GRIP_CEIL_YPSS - GRIP_FLOOR_YPSS) * t
 
 
+# ⚠️ GRIP FADES WITH SPEED, and it did not (`tools/nfl_reference/bdb_envelope.py`, BDB 2021, four weeks, 2026-10-08).
+# The top 0.1% of turning and braking acceleration, by speed band: defensive backs turn at 8.5-8.6 yd/s^2 under
+# 4 yd/s, 8.2 at 4-6, 8.0 at 6-8 and 6.9 past 8, and brake at 9.0-9.1 / 8.4 / 7.8 / 7.6; linebackers and receivers
+# the same shape. Roughly a fifth of the redirecting a man can do at a jog is gone at full speed -- a foot is on the
+# ground for less time, so it delivers less impulse. Speeding up already faded (`launchOf` x (1 - v / top)); this is
+# the other half. Read against his speed in yards per second, not as a share of his top, because the mechanism is
+# contact time, which is speed itself. `gripOf` stays the rating's number (at a jog); `gripAt` is what he has now.
+GRIP_FADES_WITH_SPEED = True
+GRIP_SPEED_FADE = 0.20           # share of his grip gone at full speed
+GRIP_FADE_FROM_YPS = 4.0         # ...fading from this speed
+GRIP_FADE_TO_YPS = 9.0           # ...to this one, and no further
+
+
+# ⚠️ A CAP USED TO TAKE SPEED AWAY IN ONE STEP. `stride` clipped every velocity to the step's cap -- top speed, the
+# facing cap on held hips, `arrive`'s braking law, a pace -- so a man at 9.5 yd/s whose cap fell to 6.6 lost 2.9 yd/s
+# in 1/16 s, 46 yd/s^2, five times what his feet can do, and a collision's push was erased the same way (the open
+# question in `_integrateForces`). With his feet free the clip is not needed at all: his legs already aim at the cap and
+# brake toward it at his grip (`_withinGrip`), so without it the excess bleeds off at the rate his feet can actually
+# take it -- and asking for more than that becomes something the engine can see, which is what balance is built on.
+# ⚠️ ONLY WITH HIS FEET FREE. An engaged or wrapping man's speed belongs to the contact models (`resolveContact`, the
+# pile), whose legs are not on `_withinGrip`; they keep the clip.
+CAP_BLEEDS_AT_GRIP = True
+
+
+def capBleeds(m) -> bool:
+    """Does speed above his cap bleed off at his grip (feet free) rather than vanish at once?"""
+    return (CAP_BLEEDS_AT_GRIP and GRIP_ENABLED and not getattr(m, 'engagedWith', None)
+            and not getattr(m, 'wrapping', None))
+
+
+def gripAt(agility: float, speed: float) -> float:
+    """His grip at this speed: `gripOf`, less the share a faster stride cannot put into the ground."""
+    g = gripOf(agility)
+    if not GRIP_FADES_WITH_SPEED:
+        return g
+    t = max(0.0, min(1.0, (float(speed) - GRIP_FADE_FROM_YPS) / (GRIP_FADE_TO_YPS - GRIP_FADE_FROM_YPS)))
+    return g * (1.0 - GRIP_SPEED_FADE * t)
+
+
 # ⚠️ A RUNNER LAUNCHES HARD AND FADES; A CONSTANT RATE CANNOT (owner, 2026-09-24: *"look at the
 # launch rate from a standstill too"*). Sprint acceleration falls as speed rises -- the standard
 # model is `a = a0 * (1 - v / top)` -- so the rate above had to sit below the measured peak
@@ -200,7 +239,9 @@ def moverOf(m, field=None, reaction=None):
                      reaction=rate('reaction', 0.25) if reaction is None else float(reaction),
                      fx=None if fx is None else float(fx), fy=None if fy is None else float(fy),
                      held=getattr(m, 'faceWant', None) is not None, turnRate=turnRateOf(ag),
-                     facingBack=FACING_BACKWARD, facingLateral=FACING_LATERAL, backLaunch=BACKWARD_LAUNCH_SHARE)
+                     facingBack=FACING_BACKWARD, facingLateral=FACING_LATERAL, backLaunch=BACKWARD_LAUNCH_SHARE,
+                     gripFade=GRIP_SPEED_FADE if GRIP_FADES_WITH_SPEED else 0.0, gripFadeFrom=GRIP_FADE_FROM_YPS,
+                     gripFadeTo=GRIP_FADE_TO_YPS)
 
 
 def accelerationOf(agility: float, power: float) -> float:
@@ -3358,7 +3399,7 @@ def timeToSetAt(a, px: float, py: float) -> float:
     toward it, accelerating as he launches and braking as a planted cleat holds (the engine's own two
     rates) -- a man already running away from the spot first has to stop."""
     acc = max(1e-3, accelerationOf(a.agility, a.power))
-    brk = max(1e-3, gripOf(a.agility) if GRIP_ENABLED else acc * MOMENTUM_DECEL_MULT)
+    brk = max(1e-3, gripAt(a.agility, _m.hypot(a.vxs, a.vys)) if GRIP_ENABLED else acc * MOMENTUM_DECEL_MULT)
     dx, dy = px - a.x, py - a.y
     d = _m.hypot(dx, dy)
     if d < 1e-6:
@@ -4869,7 +4910,7 @@ class Actor:
                 if pace:
                     cap = min(cap, d / max(seconds, pace))
                 else:
-                    brake = gripOf(self.agility) if GRIP_ENABLED else accel * MOMENTUM_DECEL_MULT
+                    brake = gripAt(self.agility, _m.hypot(self.vxs, self.vys)) if GRIP_ENABLED else accel * MOMENTUM_DECEL_MULT
                     cap = min(cap, (2.0 * brake * d) ** 0.5)
             dvx, dvy = ux * cap - self.vxs, uy * cap - self.vys
             n = _m.hypot(dvx, dvy)
@@ -4915,7 +4956,7 @@ class Actor:
         (`gripOf`), and the whole by the grip -- a foot in the ground has one budget.
         """
         sp = _m.hypot(self.vxs, self.vys)
-        grip = gripOf(self.agility) * seconds
+        grip = gripAt(self.agility, sp) * seconds
         if LAUNCH_ENABLED:
             # launch fades with speed: hard off the mark, nothing left at top gear
             accel = launchOf(self.agility, self.power) * max(0.0, 1.0 - sp / max(0.1, self.topSpeed))
@@ -4965,7 +5006,7 @@ class Actor:
         self._pending = None
         seconds, cap, ux, uy, d, arrive = pend
         sp = self._integrateForces(seconds)
-        if sp > cap and sp > 1e-9:
+        if sp > cap and sp > 1e-9 and not capBleeds(self):
             self.vxs, self.vys = self.vxs / sp * cap, self.vys / sp * cap
             sp = cap
         self.currentSpeed = sp
@@ -7649,7 +7690,7 @@ def unopposedStep(m):
     vx = m.vxs + m.forceX / mass * seconds
     vy = m.vys + m.forceY / mass * seconds
     sp = (vx * vx + vy * vy) ** 0.5
-    if sp > cap and sp > 1e-9:
+    if sp > cap and sp > 1e-9 and not capBleeds(m):
         vx, vy = vx / sp * cap, vy / sp * cap
         sp = cap
     step = sp * seconds
@@ -11111,7 +11152,7 @@ def shoulderTheHit(field, carrier, ux, uy):
         return (ux, uy)                                  # somebody already has him
     vc = max(1.0, _m.hypot(carrier.vxs, carrier.vys))
     react = float(getattr(carrier, 'reaction', REACTION_SECONDS))
-    g = gripOf(carrier.agility)
+    g = gripAt(carrier.agility, vc)
     best = None
     for d in field.side(DEFENSE):
         if getattr(d, 'engagedWith', None) is not None or getattr(d, 'downFor', 0.0) > 0.0:
@@ -11393,7 +11434,7 @@ def _turnDelay(carrier, vc, ux, uy) -> float:
     vx, vy = float(getattr(carrier, 'vxs', 0.0)), float(getattr(carrier, 'vys', 0.0))
     v0 = _m.hypot(vx, vy)
     change = _m.hypot(vc * ux - vx, vc * uy - vy) - abs(vc - v0)
-    return max(0.0, change) / max(1e-6, gripOf(getattr(carrier, 'agility', 80.0)))
+    return max(0.0, change) / max(1e-6, gripAt(getattr(carrier, 'agility', 80.0), v0))
 
 
 def _groundModel(field, carrier, ahead=0.0):
@@ -11760,7 +11801,7 @@ class LeadBlock(Objective):
             # ⚠️ HE STARTS HIS TURN BY WHERE HIS MOMENTUM WILL CARRY HIM (`turnDrift`, as the back's sweep does). The second
             # puller, clear of the pin and running free at 5.5-6 yd/s, reached his turn and could only bend wide on his
             # grip: he drifted outside behind the line until 2.2 s and blocked nobody (`puller_one.py`).
-            early = (_m.hypot(a.vxs, a.vys) ** 2 / (2.0 * max(1e-6, gripOf(a.agility)))) if PULL_TURN_LEADS else 0.0
+            early = (_m.hypot(a.vxs, a.vys) ** 2 / (2.0 * max(1e-6, gripAt(a.agility, _m.hypot(a.vxs, a.vys))))) if PULL_TURN_LEADS else 0.0
             if abs(a.y - self.gapY) > PULL_TURN_WIDTH + early:
                 return (self._pullDepth(a, field), self.gapY)
             self.pulled = True
@@ -12175,7 +12216,7 @@ _FRONT_BODIES = frozenset(('ol1', 'ol2', 'ol3', 'ol4', 'ol5', 'dl1', 'dl2', 'dl3
 def turnDrift(a, sgn) -> float:
     """How far his momentum across the field carries him outward while he turns upfield."""
     lateral = max(0.0, a.vys * sgn)
-    return lateral * lateral / (2.0 * max(1e-6, gripOf(a.agility)))
+    return lateral * lateral / (2.0 * max(1e-6, gripAt(a.agility, _m.hypot(a.vxs, a.vys))))
 
 
 def endOfTheLine(field, a, sgn) -> float:
@@ -12201,7 +12242,7 @@ def edgeIsWon(field, a, sgn) -> float:
     worst = 99.0
     deep = None
     if SWEEP_EDGE_AT_THE_CORNER:
-        deep = max(2.0 * BODY_RADIUS, a.currentSpeed ** 2 / max(1e-6, gripOf(a.agility)))
+        deep = max(2.0 * BODY_RADIUS, a.currentSpeed ** 2 / max(1e-6, gripAt(a.agility, a.currentSpeed)))
         # ⚠️ AND THE CORNER IS OUTSIDE THE END OF THE LINE. Counting only the men near enough to squeeze him, a runner
         # whose whole front was engaged read the edge as his at two yards wide -- inside his own tackle -- and turned up
         # into the line's blocks. The corner is outside the last bodies that aligned in the front, on his side.
@@ -12755,7 +12796,7 @@ class CarryTheBall(Objective):
             return None
         ux, uy = a.vxs / sp, a.vys / sp
         react = float(getattr(a, 'reaction', REACTION_SECONDS))
-        g = gripOf(a.agility)
+        g = gripAt(a.agility, sp)
         best = None
         for d in field.side(DEFENSE):
             if getattr(d, 'engagedWith', None) is not None or getattr(d, 'downFor', 0.0) > 0.0:
@@ -12786,7 +12827,7 @@ class CarryTheBall(Objective):
     def _comingFree(self, a, field) -> bool:
         """Is an unblocked defender closing on him who will be on him before he can make a move -- his own reaction plus
         a sidestep out of that man's reach on his grip (`PATIENCE_ENDS_ON_A_FREE_MAN`)?"""
-        g = gripOf(a.agility)
+        g = gripAt(a.agility, _m.hypot(a.vxs, a.vys))
         react = float(getattr(a, 'reaction', REACTION_SECONDS))
         for d in field.side(DEFENSE):
             if getattr(d, 'engagedWith', None) is not None or getattr(d, 'downFor', 0.0) > 0.0:

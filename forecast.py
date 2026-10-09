@@ -62,6 +62,14 @@ class Mover:
     facingBack: float = 0.60            # share of his top speed running straight behind his facing (`FACING_BACKWARD`)
     facingLateral: float = 0.75         # ...and square to it (`FACING_LATERAL`)
     backLaunch: float = 0.75            # share of his launch driving straight behind his facing (`BACKWARD_LAUNCH_SHARE`)
+    # ── his grip fades with speed (`field_state.gripAt`); 0 = the same grip at any speed
+    gripFade: float = 0.0
+    gripFadeFrom: float = 4.0
+    gripFadeTo: float = 9.0
+
+    def gripAt(self, speed: float) -> float:
+        t = max(0.0, min(1.0, (speed - self.gripFadeFrom) / max(1e-6, self.gripFadeTo - self.gripFadeFrom)))
+        return self.grip * (1.0 - self.gripFade * t)
 
     @property
     def speed(self) -> float:
@@ -95,7 +103,7 @@ def _legs(vx, vy, ux, uy, cap, launch, grip, dt, top=None, share=None):
     top = cap if top is None else top
     dvx, dvy = ux * cap - vx, uy * cap - vy
     sp = math.hypot(vx, vy)
-    g = grip * dt
+    g = (grip(sp) if callable(grip) else grip) * dt
     a = launch * max(0.0, 1.0 - sp / max(0.1, top)) * dt
     if sp < 1e-6:
         n = math.hypot(dvx, dvy)
@@ -176,26 +184,25 @@ def simulate(m: Mover, px: float, py: float, within: float = 0.0, reaction: Opti
             if mode == 'bend' and sp0 > 1e-6:
                 hx, hy = vx / sp0, vy / sp0
                 want = math.atan2(hx * dy - hy * dx, hx * dx + hy * dy)
-                phi = max(math.acos(min(1.0, sp0 / m.top)), math.asin(min(1.0, m.grip * dt / m.top)))
+                gNow = m.gripAt(sp0)
+                phi = max(math.acos(min(1.0, sp0 / m.top)), math.asin(min(1.0, gNow * dt / m.top)))
                 # all sideways until he is pointed at it (within a step's worth of turn): building speed earlier
                 # shares the push and widens the arc
-                if abs(want) > max(m.grip * dt / max(0.5, sp0), 0.02):
+                if abs(want) > max(gNow * dt / max(0.5, sp0), 0.02):
                     a = phi if want > 0 else -phi
                     dx, dy = hx * math.cos(a) - hy * math.sin(a), hx * math.sin(a) + hy * math.cos(a)
             d = math.hypot(dx, dy) or 1e-9
             if mode == 'arrive':
-                cap = min(m.top, math.sqrt(2.0 * m.grip * d))
+                cap = min(m.top, math.sqrt(2.0 * m.gripAt(math.hypot(vx, vy)) * d))
             elif capShare is not None:
                 cap = max(0.5, capShare * startSpeed)
             else:
                 cap = m.top
             if held:
                 cap = min(cap, m.top * facingFactor(m, fx * dx / d + fy * dy / d))
-            ddx, ddy = _legs(vx, vy, dx / d, dy / d, cap, m.launch, m.grip, dt, m.top, share)
+            ddx, ddy = _legs(vx, vy, dx / d, dy / d, cap, m.launch, m.gripAt, dt, m.top, share)
             vx, vy = vx + ddx, vy + ddy
-            sp = math.hypot(vx, vy)
-            if sp > cap:
-                vx, vy = vx / sp * cap, vy / sp * cap
+            # ⚠️ NO CLIP: speed over the cap bleeds off at his grip, as the engine's free feet now do (`capBleeds`)
         if m.hasHips and not held and t >= react - 1e-9 and math.hypot(vx, vy) > 1e-6:
             # ⚠️ his hips follow his FEET -- the way he is actually moving, not where he is aiming (`Actor._place`
             # turns them toward the displacement); aimed at the spot instead, a man still carrying speed the other way
@@ -367,7 +374,8 @@ def reachTime(m: Mover, px: float, py: float, within: float = 0.0, reaction: Opt
     cosA = m.fx * ux + m.fy * uy
     if hips == 'held':
         mm = Mover(m.x, m.y, m.vx, m.vy, top=m.top * facingFactor(m, cosA),
-                   launch=m.launch * launchShare(m, m.fx, m.fy, ux, uy), grip=m.grip, reaction=m.reaction)
+                   launch=m.launch * launchShare(m, m.fx, m.fy, ux, uy), grip=m.grip, reaction=m.reaction,
+                   gripFade=m.gripFade, gripFadeFrom=m.gripFadeFrom, gripFadeTo=m.gripFadeTo)
         return _reachTime(mm, px, py, within, reaction)
     # the lag that costs him launch is between his hips and his FEET (they follow his travel), so read it against
     # his velocity -- or, standing, against the way he will launch
@@ -411,7 +419,9 @@ def _reachTime(m: Mover, px: float, py: float, within: float = 0.0, reaction: Op
     L = math.hypot(px - x, py - y)
     if L <= within:
         return react
-    g = max(1e-6, m.grip)
+    # ⚠️ the grip he has at the speed he is going, held for the whole plan: a cut is decided at speed, and a man
+    # slowing into it gains a little back (`gripAt`), so this leans late, the safe side for a race
+    g = max(1e-6, m.gripAt(m.speed))
     best = _plans(x, y, m.vx, m.vy, px, py, within, g, m.top, m.launch)
     # plant and drive -- toward running at the spot flat out, or under control at a share of the speed he has
     for share in DRIVE_SHARES:

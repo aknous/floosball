@@ -32,15 +32,44 @@ achieve -- choose*. Rules multiply with situations; skills do not.
 
 | Layer | What it is | State today |
 |---|---|---|
-| **Body** | what a man can physically do | **Built.** Launch, grip, turning, facing, mass, collisions, tackle physics, catching, ball flight |
+| **Body** | what a man can physically do | **Built, balance missing.** Launch, grip (fading with speed), turning, facing (from tracking), mass, collisions, tackle physics, catching, ball flight. **No balance**: asking for more than he has costs nothing (below) |
 | **Senses** | what he knows | **Built.** Field of view, read error by distance and motion, reaction time, the Picture |
-| **Forecast** | where anyone can be, and when | **Scattered.** Four different predictors that disagree (below) |
+| **Forecast** | where anyone can be, and when | **Built, not wired.** `forecast.reachTime` (with hips); the four old predictors still decide |
 | **Value** | what each side is trying to achieve | **Missing.** Each objective scores its own way |
 | **Skills** | how he chooses, from what he sees, using forecast and value | **Partial.** The runner's open-field read is close; the rest are triggers |
 | **Coaching** | what makes eleven men one unit | **Built, overreaching.** Mixed in with rules that only stand in for missing skills |
 
 Constraints stay constraints: physics, the rules of football (no block in the back) and what a man can see are not
 behaviour and are not up for retirement.
+
+### Body: balance, and what it costs to ask too much (owner, 2026-10-08)
+
+Owner: *"if a runner tries to cut but they lose their footing, or if a defender is trying to meet the runner but the
+runner jukes, and the defender falls trying to change course, or a corner falling attempting to cover a receiver, since
+it requires coordination with backpedaling and switching direction"*. Today the legs simply deliver the most they can:
+a man who asks for a cut sharper than his grip turns as sharply as physics allows, at no risk, so a reckless player
+and a disciplined one are identical at the limit. Balance makes the limit a risk instead of a wall.
+
+- **Demand against capacity.** Each step, the change of velocity he asks for against what his grip delivers. Inside it,
+  nothing. Past it, the excess goes onto an **imbalance** that recovers over time (body control).
+- **Consequences scale with it**: a **slip** (grip collapses for a moment; speed and time lost) or a **fall** (down
+  for the fall plus getting up). Contact adds to it (`carrierBalance` already resists a tackler); weather lowers grip,
+  which moves the line.
+- **The skill side**: how much of his limit a man is willing to use -- a body-control or push trait, in the new
+  attribute model. The forecast answers both a safe time (inside his push) and an all-out time with its risk.
+
+**Measured first** (`tools/nfl_reference/bdb_envelope.py`, `bdb_falls.py`, BDB 2021, four weeks):
+- The envelope: total acceleration at p99.9 ~9-10 yd/s^2 slow, ~7.5-8 at top speed; turning and braking each lose
+  ~20% from a jog to full speed (built: `gripAt`). Each player's own limit: median 9.0 (p10 7.7, p90 10).
+- Players rarely run near their own limit: ~1% of fast frames above 80% of it, 0.3% above 90% -- and they differ
+  8-10x (the most conservative tenth 0.4-0.5%, the most aggressive 2-5%), which is the push trait, real and wide.
+- Untouched falls cannot be labelled from two-dimensional shoulder tracking (a defender giving up on a long touchdown
+  looks the same), so only a bound: ~0.4-1.6 a game among skill players and defenders. The clear candidates share a
+  shape -- the half second before, travel turning ~200 deg/s (a normal frame 27) while braking ~7 yd/s^2.
+- ⚠️ **The fall RATE must emerge** (from push x hazard), never be fitted to that bound; the bound is a sanity check.
+
+Prerequisite, built 2026-10-08: **a cap no longer removes speed in one step** (`capBleeds`) -- speed above a cap
+bleeds off at grip, so excess demand is something the engine can see.
 
 ### Forecast: one answer to "how soon can he be there"
 
@@ -165,8 +194,10 @@ Each skill, once it holds in its drill and on full plays, retires the triggers i
 
 ## Order
 
-1. **Forecast** -- `reachTime`, replacing the four predictors behind a flag; byte-identical where it can be, measured
-   where it cannot.
+1. **Forecast** -- `reachTime`, built and drilled (`tools/forecast_check.py`, the Reach Map); replacing the four
+   predictors behind a flag is still to do. ✅ hips (facing, held / open) from tracking.
+1b. **Balance** -- imbalance from excess demand, slips and falls, the push trait; the forecast's safe and all-out
+   times. Before the skills, because every skill pushes against it.
 2. **The drill harness** and the first drill, the **open-field tackle**, in the Film Room.
 3. **Carry and Tackle** as skills, in that drill, until it looks like football; then on full runs, retiring their
    triggers.

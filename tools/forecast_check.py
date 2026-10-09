@@ -80,7 +80,9 @@ def mover(s, top=None):
     return F.Mover(0.0, 0.0, s['vx'], s['vy'], top=top if top is not None else s['top'],
                    launch=FS.launchOf(s['ag'], s['pw']), grip=FS.gripOf(s['ag']), reaction=s['react'],
                    fx=s['fx'], fy=s['fy'], held=s['held'], turnRate=FS.turnRateOf(s['ag']),
-                   facingBack=FS.FACING_BACKWARD, facingLateral=FS.FACING_LATERAL, backLaunch=FS.BACKWARD_LAUNCH_SHARE)
+                   facingBack=FS.FACING_BACKWARD, facingLateral=FS.FACING_LATERAL, backLaunch=FS.BACKWARD_LAUNCH_SHARE,
+                   gripFade=FS.GRIP_SPEED_FADE if FS.GRIP_FADES_WITH_SPEED else 0.0, gripFadeFrom=FS.GRIP_FADE_FROM_YPS,
+                   gripFadeTo=FS.GRIP_FADE_TO_YPS)
 
 
 def main(n=4000, seed=7):
