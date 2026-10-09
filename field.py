@@ -60,8 +60,25 @@ ROUND_SECONDS = 0.75
 # makes the whole league faster. 10.8 is the fastest human speed in the tracking sample, so
 # attribute 100 is now a real ceiling rather than an extrapolation, and the league's actual
 # 73-90 lands at 7.56 to 9.60 -- a 2.04-yard spread where it used to be 0.65.
-SPEED_FLOOR_YPS = 6.0       # yards per second at attribute 60
-SPEED_CEIL_YPS = 10.8       # ...and at 100, which is the fastest speed real tracking records
+# ⚠️ RE-ANCHORED TO THE COMBINE (owner, 2026-10-09: *"lets try to match to the combine"*; *"I remember working on the
+# speed previously and setting that rule. but it was to fix gaps in the model at the time"*). The September anchor
+# above matched the league's SPREAD to per-frame game speeds -- how fast men move at any moment -- which is not a man's
+# top, so the median player topped out at 8.04 yd/s and ran a 5.93 forty where the NFL's median back runs 4.57.
+# Top speed and launch are now solved TOGETHER from the combine, a man at the league's pth percentile of rating (65 /
+# 80 / 93 at p10 / 50 / 90 among ROSTERED players, every position -- not the 73-90 the note above assumes) running the NFL's pth-percentile forty for QB/RB/WR/TE pooled (4.86 / 4.58 /
+# 4.41, nflverse, 2000 on) AND its ten-yard split (1.71 / 1.61 / 1.55, from the 2026 combine's splits: split = 0.06 +
+# 0.338 x forty, residual 0.026 s, n 69 skill players; `combine_reference.py`, `bdb_top_speed.py`). Under the launch
+# model (`field_state.launchOf`, acceleration fading to nothing at top speed) those two times fix both numbers: top
+# 9.78 / 10.37 / 10.77 yd/s (20.0 / 21.2 / 22.0 mph) and launch 12.7 / 14.3 / 15.5 yd/s^2 -- straight lines in rating,
+# so attribute 100 lands at 11.0 yd/s, the fastest speed real tracking records.
+# ⚠️ THE SPREAD IS NARROWER THAN SEPTEMBER'S, AND THAT IS THE COMBINE'S: p10 to p90 of the league is 9.78 to 10.77 yd/s, a
+# 1.0 yd/s band, where the September scale made it 6.6 to 9.7. The combine's forties span 4.41 to 4.86 at those
+# percentiles, and that spread is what this reproduces.
+# The tops sit ~0.6 yd/s above in-game peaks (receivers p50 9.70, corners 9.87): a game rarely gives a man a straight
+# sprint long enough to reach his top. In-game peaks alone could not be used -- at the slow end they are too low to
+# run their own forty at any launch (a rating-61 man at 8.07 cannot cover 40 in 4.86).
+SPEED_FLOOR_YPS = 9.60      # yards per second at attribute 60
+SPEED_CEIL_YPS = 11.01      # ...and at 100
 
 
 def yardsPerSecond(speed: float) -> float:

@@ -23,31 +23,26 @@ import unittest
 import field as F
 import routes as R
 
-SLOW, MID, FAST = 72.0, 80.0, 88.0          # the real in-game range is 71-91
+# the rostered league's p10 / p50 / p90 speed rating (2026-10-09; the old 72 / 80 / 88 assumed a 71-91 league, and on
+# the combine's speed scale 88 against 80 is a 0.3 yd/s difference -- a p75 against the median, not "faster")
+SLOW, MID, FAST = 65.0, 80.0, 93.0
 
 
 class MovementIsFree(unittest.TestCase):
     def testFasterPlayersCoverMoreGround(self):
         self.assertGreater(F.yardsPerSecond(FAST), F.yardsPerSecond(SLOW))
 
-    def testTheSPREADIsTheOneRealTrackingMeasured(self):
-        """⚠️ THIS USED TO PIN THE ENDPOINTS (9.0 at attribute 100, 7.0 at 60) AND THE ENDPOINTS
-        ARE NOT THE THING THAT MATTERS. The league does not use the 60-100 scale -- after the
-        parity remap every player sits between 73 and 90 -- so those endpoints produced a
-        REALIZED spread of 7.75 to 8.40 yd/s, a 0.65-yard band for the entire league, and
-        nothing ever caught anybody.
-
-        ⚠️ SO IT ASSERTS THE REALIZED SPREAD AGAINST REAL TRACKING INSTEAD. Measured over
-        `ngs_highlights`, skill positions and the front seven peak at p10 4.46 / p50 6.72 /
-        p90 9.13 with a maximum of 10.75 yd/s. The old constants fail this: their fastest
-        possible player was slower than the real 90th percentile."""
-        top = F.SPEED_CEIL_YPS
-        self.assertLessEqual(top, 11.0, 'faster than any speed real tracking records')
-        self.assertGreaterEqual(top, 10.0, 'the fastest player alive must clear the real p90')
-        lo = F.yardsPerSecond(73)
-        hi = F.yardsPerSecond(90)
-        self.assertGreater(hi - lo, 1.5,
-                           f'the league is one speed: {lo:.2f} to {hi:.2f} yd/s')
+    def testTopSpeedIsTheCombines(self):
+        """⚠️ THE SCALE IS THE COMBINE'S (owner, 2026-10-09: *"lets try to match to the combine"*). It was pinned to a
+        SPREAD against per-frame game speeds (p10 4.46 / p50 6.72 / p90 9.13 -- how fast men move at any moment, not
+        their top), which made the median player top out at 8.0 yd/s and run a 5.9 forty. Now a man at the rostered
+        league's p10 / p50 / p90 rating (65 / 80 / 93) has the top speed that, with his launch, runs the NFL's forty AND
+        ten-yard split at that percentile: 9.78 / 10.37 / 10.77 yd/s (`field.SPEED_FLOOR_YPS`, `combine_reference.py`).
+        The fastest man alive tops out near what real tracking records."""
+        for rating, top in ((65, 9.78), (80, 10.37), (93, 10.77)):
+            self.assertAlmostEqual(F.yardsPerSecond(rating), top, delta=0.08)
+        self.assertLessEqual(F.SPEED_CEIL_YPS, 11.2, 'faster than any speed real tracking records')
+        self.assertGreaterEqual(F.SPEED_CEIL_YPS, 10.8, 'the fastest player alive must reach the tracked maximum')
 
 
 class PursuitIsInterceptionNotAFootrace(unittest.TestCase):

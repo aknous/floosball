@@ -230,8 +230,11 @@ LAUNCH_ENABLED = True
 # model reaches that at a0 = 10.67, 1.525x the line above, so the whole line scales by that
 # (floor 4.7 -> 7.2, ceiling 9.2 -> 14.0). The combine agrees in direction: its 10-yard splits
 # need a launch this hard or harder.
-LAUNCH_FLOOR_YPSS = 7.2          # launch from a standstill at burst 60
-LAUNCH_CEIL_YPSS = 14.0          # ...and at 100
+# ⚠️ RE-ANCHORED TO THE COMBINE (owner, 2026-10-09): solved with top speed from the forty and its ten-yard split
+# (`field.SPEED_FLOOR_YPS`): 12.7 / 14.3 / 15.5 yd/s^2 at ratings 65 / 80 / 93, the rostered league's p10 / 50 / 90. The back's-mesh anchor above (63% of top
+# at an I-formation mesh) set 10.7 at burst 80, which with the old tops ran a 5.93 forty.
+LAUNCH_FLOOR_YPSS = 12.2         # launch from a standstill at burst 60
+LAUNCH_CEIL_YPSS = 16.15         # ...and at 100
 
 
 def launchOf(agility: float, power: float) -> float:
@@ -4577,7 +4580,10 @@ def advance(v0: float, accel: float, top: float, seconds: float):
 SPRINT_FATIGUE = True
 CRITICAL_SPEED_SHARE = 0.88      # the share of his top a man can hold (NFL long carries plateau at 85-92% of peak)
 CARRIER_EASES_WHEN_CLEAR = True  # a carrier who believes he is clear stops sprinting, as much as his discipline lets him (`CarryTheBall._homeFree`)
-SPRINT_RESERVE_YARDS = 2.0       # yards he can run above that before it is spent (~2s at 1.1 yd/s above it)
+# ⚠️ SIZED SO A FORTY DOES NOT FADE (owner, 2026-10-09, the combine): a full-effort forty from a standstill runs 2.9
+# yards above 0.88 of his top at every rating, and a sprinter is still at his peak at forty yards, so the reserve covers
+# it and the fade starts after. It was 2.0, which faded every forty from ~3 s.
+SPRINT_RESERVE_YARDS = 3.0       # yards he can run above that before it is spent
 
 
 @dataclass

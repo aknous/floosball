@@ -93,12 +93,19 @@ class HeStretchesThenTurnsUp(unittest.TestCase):
         self.assertLessEqual(sealed, free, 'sealing the corner made him turn up later')
 
     def testAnInsideRunDoesNotStretch(self):
+        # ⚠️ WHILE HE PRESSES THE HOLE, NOT AT A FIXED CLOCK (2026-10-09). This read his width at 2.25 s against half a
+        # sweep's stretch, and on the combine's speed scale he covers more ground in that time: the same press-then-bounce
+        # (C gap at ~4.5 yd, then a cut outside it) reached 8.5 yd where the slower back reached 6.3. A bounce after the
+        # read is not a stretch; pressing his hole, he stays inside half a sweep's width.
         f = _field(concept='inside')
         rb = f.get('rb')
-        for _ in range(3):
+        pressed = 0
+        for _ in range(5):
             f.advance()
-        # not stretching: short of half a sweep's stretch (it was a flat 7.0, which the narrower bodies' bounce reaches)
-        self.assertLess(abs(rb.y), FS.SWEEP_AIM_WIDTH / 2.0)
+            if rb.objective.intent(rb, f) == 'press':
+                pressed += 1
+                self.assertLess(abs(rb.y), FS.SWEEP_AIM_WIDTH / 2.0)
+        self.assertGreater(pressed, 0, 'he never pressed the hole')
 
     def testHeGivesUpOnHisOwnWidthNotTheDefendersPosition(self):
         """⚠️ THE FIRST BUILD TURNED HIM UP WHENEVER ANYBODY WAS OUTSIDE HIM -- but a corner

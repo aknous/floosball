@@ -449,6 +449,30 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   slow. A line is touched with the body `COMBINE_TOUCH_YARDS` (0.5) short of it -- an assumption.
   ⚠️ The 3-cone is built and left out of the Drill Room: rounding a cone at speed needs the curve planned (a course-
   running skill, close to route running), and aimed straight at each turning point he swings wide and circles them.
+- **The body now runs the combine** (owner, 2026-10-09: *"lets try to match to the combine"*; *"keep the combine speeds
+  and rework the tests"*). Top speed and launch are solved TOGETHER from the forty and its ten-yard split -- the splits
+  from the 2026 combine (`combine_official_splits.csv`, array-carpenter/nfl-draft-data, local only): split = 0.06 +
+  0.338 x forty, residual 0.026 s -- for a man at the rostered league's p10 / p50 / p90 rating (65 / 80 / 93; the "73-90"
+  in `field.py`'s September note is stale) against the NFL's pooled QB/RB/WR/TE forty at that percentile (4.86 / 4.58 /
+  4.41). Result: top **9.78 / 10.37 / 10.77 yd/s** (`field.SPEED_FLOOR_YPS` 9.60 -> `_CEIL_` 11.01), launch **12.7 /
+  14.3 / 15.5 yd/s^2** (`LAUNCH_FLOOR_YPSS` 12.2 -> `_CEIL_` 16.15), and the sprint reserve **3.0 yd** so a forty does
+  not fade. The forty now runs 4.91 / 4.65 / 4.45 against 4.86 / 4.58 / 4.41 (was 7.64 / 5.93 / 4.99). In-game peaks
+  (`bdb_top_speed.py`: receivers p50 9.70, corners 9.87) sit ~0.6 below: a game rarely gives a straight sprint long
+  enough, and at the slow end they are too low to run their own forty at any launch.
+  ⚠️ **The spread is the combine's, and narrower**: p10 to p90 is 1.0 yd/s, where September's scale made it 3.3.
+  Tests built on the wide spread were reworked to the real percentiles (`test_field`'s SLOW/MID/FAST are 65/80/93 and
+  the spread test pins the combine fit; the standing-defender intercept is level with the runner; time to top speed is
+  read off the launch model; the inside run is judged while he presses his hole).
+  ⚠️ **OPEN -- MAN COVERAGE CAME APART** (three `ManCoverageIsLeverage` tests): the receiver now reaches an off corner
+  ~1.5 s in, before he has flipped his hips; they tangle within a yard, the receiver steers round him outside, the corner
+  follows him wide (to 26 yd) and is run past inside -- even and faster-corner reps end ~6 yd apart, where the old
+  speeds held a 1-2 yd hip pocket. `CoverMan`'s backpedal-and-flip timing belongs to the old speeds; that is a coverage
+  skill to build, not a test to relax.
+  ⚠️ **OPEN -- GRIP**: the shuttle still runs 0.2-0.3 s slow at full effort, and grip x1.3 (8.5-12.4 yd/s^2) matches it
+  -- but today's 6.5-9.5 was fitted to the hardest braking and turning in game tracking (~9 yd/s^2 at the top 0.1%,
+  `bdb_envelope.py`). The two measurements disagree; possible causes are tracking smoothing at 10 Hz, games rarely
+  asking for a true maximum stop, or the shuttle's touch assumption. More grip only partly restores coverage (an even
+  rep 6.0 -> 3.7 yd at x1.4), so the two are not one fix.
 - **The stiff arm** (next): pure strength -- an arm pushing the defender's body off before his arms are on, loading
   his balance, one hand on the ball.
 - **An arsenal by rating** (owner, the end goal): *"the higher rated a player is the more moves that player has. so low

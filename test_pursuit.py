@@ -133,10 +133,15 @@ class ThePlanAndTheLegsAreOneModel(unittest.TestCase):
 
     def testAStandingDefenderCannotMakeACatchHeCouldMakeAtSpeed(self):
         """The whole point: acceleration is real, so a man who has not started running has a
-        genuinely worse angle than the same man at full stride."""
-        d, rb = self._pair(5.0, 4.0, dsp=98.0, rsp=80.0, atSpeed=1.0)
+        genuinely worse angle than the same man at full stride.
+
+        ⚠️ LEVEL WITH HIM, NOT BEHIND (2026-10-09). On the combine's speed scale a 98 is 0.55 yd/s faster than an 80, not
+        1.3, so from five yards BEHIND even a man at full stride cannot close inside the solver's six seconds -- the
+        geometry, not the claim, belonged to the September scale. Level with the runner and six yards aside, he cuts
+        him off at speed and never from a standstill."""
+        d, rb = self._pair(10.0, 6.0, dsp=98.0, rsp=80.0, atSpeed=1.0)
         self.assertIsNotNone(FS.interceptWhen(d, rb))
-        slow, rb2 = self._pair(5.0, 4.0, dsp=98.0, rsp=80.0, atSpeed=0.2)
+        slow, rb2 = self._pair(10.0, 6.0, dsp=98.0, rsp=80.0, atSpeed=0.2)
         self.assertIsNone(FS.interceptWhen(slow, rb2), 'acceleration is not being paid for')
 
     def testTheAnswerAgreesWithWhatHeCanActuallyRun(self):

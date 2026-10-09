@@ -370,10 +370,17 @@ class BurstIsNotSpeed(unittest.TestCase):
         p90, so a constant rate has to sit below that and top speed arrives in roughly two to
         two and a half seconds. The old floor of 1.0s would need an acceleration no human
         produces even as a peak."""
-        for speed in (72.0, 80.0, 90.0):
+        # ⚠️ MEASURED ON THE LAUNCH HE RUNS WITH (2026-10-09). This divided top speed by `accelerationOf`, a constant rate
+        # the engine keeps only for leg drive into contact; running from a standstill is `launchOf`, which fades to
+        # nothing at top speed, so "time to top" is the time to 95% of it. With the combine's top speeds that constant
+        # quotient read 2.80 s at speed 90 while the legs actually get there in ~2.1.
+        for speed in (65.0, 80.0, 93.0):
             f = FS.FieldState(30.0).align(offenseSpeeds={'wr1': speed})
             a = f.get('wr1')
-            t = a.topSpeed / FS.accelerationOf(a.agility, a.power)
+            a0, top = FS.launchOf(a.agility, a.power), a.ratedTop
+            t = 0.0
+            while FS.launchAdvance(0.0, a0, top, t)[1] < 0.95 * top:
+                t += 0.01
             self.assertTrue(1.8 <= t <= 2.8, f'{t:.2f}s to top speed at speed {speed}')
 
 

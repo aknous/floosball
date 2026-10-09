@@ -596,12 +596,12 @@ def alleyDrill(i, mark=None):
 # speed). They test the BODY -- launch, top speed, grip, turning -- that every skill sits on, so there is no skill here:
 # the athlete runs the course as fast as his body allows, with the same planted-cut speed rule the Carry skill uses.
 # A man is placed by PERCENTILE: one whose speed, agility and power all sit at the league's pth percentile for his
-# position (ratings p10 ~61, p50 ~77, p90 ~91 at every position in a live league) should run the NFL's pth-percentile
+# position (rostered players' ratings p10 65, p50 80, p90 93 at every position in a live league) should run the NFL's pth-percentile
 # time for that position. ⚠️ Two assumptions, stated: a line is TOUCHED with the hand while the body is
 # `COMBINE_TOUCH_YARDS` short of it (an arm's reach down to the ground), and he runs at full push (a fresh body in a
 # timed drill, not a man saving his legs in a game).
 COMBINE_PERCENTILES = (10, 50, 90)
-COMBINE_RATING = {10: 61.0, 50: 77.0, 90: 91.0}      # the league's speed/agility/power at that percentile, every position
+COMBINE_RATING = {10: 65.0, 50: 80.0, 90: 93.0}      # rostered players' speed at that percentile (every position alike)
 COMBINE_POSITIONS = (('rb', 'RB'), ('wr1', 'WR'), ('te', 'TE'), ('qb', 'QB'))
 # ⚠️ THE 3-CONE IS BUILT AND LEFT OUT: running a tight curve round a cone is a skill (close to route running), not the
 # body, and aimed straight at each turning point at the speed he carries his turning circle is wider than the 0.75-yd
@@ -609,7 +609,7 @@ COMBINE_POSITIONS = (('rb', 'RB'), ('wr1', 'WR'), ('te', 'TE'), ('qb', 'QB'))
 # once a course-running skill plans the curve.
 COMBINE_DRILLS = ('forty', 'shuttle')
 COMBINE_TOUCH_YARDS = 0.5
-COMBINE_PUSH = SKILL_PUSH          # the safe share, as every drill: the tracking says nobody runs above it for long
+COMBINE_PUSH = 1.0                 # all out: a four-second timed drill on a fresh body, not a man saving his legs in a game
 COMBINE_CONE_CLEAR = 0.75          # how wide of a cone's centre he runs round it: his body and the cone
 COMBINE_WAYPOINT_YARDS = 0.4       # within this of a turning point he is round it and runs at the next
 COMBINE_SECONDS = 12.0
