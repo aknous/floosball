@@ -4676,6 +4676,8 @@ class Actor:
     holdLoad: float = 0.0
     legsHeld: bool = False                   # a man has his legs: he cannot step under himself to recover
     gripLow: bool = False                    # (a tackler) his hold is on the carrier's legs, from behind (`LEG_TACKLE`)
+    lift: float = 0.0                        # (a tackler) the upward share of the force between them; + = he got under
+    square: float = 1.0                      # (a tackler) the share of his force through the carrier's centre
     bodyControl: float = 80.0                # how fast he settles after working near his limit
     imbalance: float = 0.0                   # how far off balance he is (1 = his feet go, `BALANCE_FALL_AT` = he is down)
     slipLeft: float = 0.0                    # seconds his feet are still gone
@@ -9151,7 +9153,11 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         # decides over time whether he goes down or gets out of it (owner, 2026-09-23: *"head on
         # collisions probably resolve the fastest. if the tackle is approaching from the side,
         # that would take longer to slow the runner down"*).
-        rbV0 = (rb.vxs, rb.vys)
+        rbV0, aV0 = (rb.vxs, rb.vys), (a.vxs, a.vys)
+        if balanceTackle():
+            # where they meet: read before the collision, while each man is still arriving
+            a.square = squareOn(a, rb)
+            a.lift = liftShare(padDrop(rng, a, carrier=False), padDrop(rng, rb, carrier=True, sawIt=sawItComing(rb, a)))
         if ARM_HIT_MASS and gripShare(a, rb) < 1.0 - 1e-9:
             # ⚠️ A BLOCKED MAN HITS WITH AN ARM, NOT HIS BODY (2026-10-07). His grip was scaled to the arm a blocker leaves
             # him (`gripShare`) but the collision took his whole mass, so a runner meeting an engaged defender lost the
@@ -9162,17 +9168,16 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         else:
             impulse, slip = collide(a, rb)
         hitShare = 0.0 if (impulse + slip) <= 0.0 else impulse / (impulse + slip)
-        if balanceTackle():
-            rb.jolt(hitJolt(rb, rb.vxs - rbV0[0], rb.vys - rbV0[1]))
         a.wrapping = rb.slot
+        a.holdLoad = 0.0                          # his side of the meter starts with the hold (`holdCarrier`)
         a.gripLow = LEG_TACKLE and balanceTackle() and lev < LEG_TACKLE_BELOW_LEVERAGE
         a.bracedFor = sawItComing(rb, a)          # a man he saw coming meets two hands on the ball (`fumbleHazard`)
-        a.gripHold = gripHold(a, rb, lev, hitShare)
+        a.gripHold = gripHold(a, rb, lev, hitShare) * squareWrap(a)
         # ⚠️ THE HIT IS PAID ONCE. The collision already took the carrier's momentum; what a tackler
         # drives the pile back with afterwards is his legs, not the impact again. Counting the hit in
         # the sustained push drove nearly every pile backward at once. The hit stays in `gripHold`,
         # which is what takes the runner's legs -- a big hit knocks a man off his feet sooner.
-        a.gripDrive = gripHold(a, rb, lev, 0.0)
+        a.gripDrive = gripHold(a, rb, lev, 0.0) * squareWrap(a)
         # ⚠️ ONLY THE PART OF HIM THAT IS ON THE CARRIER LOADS HIM. A man a blocker still has gets an
         # arm out -- his grip was already scaled for it, but his whole body was being hung on the
         # back, so blocked linemen made 61% of all tackles by dragging runners down. An arm tackle
@@ -9183,6 +9188,13 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         a.gripOffset = (dx / dd * TACKLE_CONTACT_YARDS, dy / dd * TACKLE_CONTACT_YARDS)
         a.x, a.y = rb.x + a.gripOffset[0], rb.y + a.gripOffset[1]
         rb.heldV = (rb.vxs, rb.vys)
+        if balanceTackle():
+            # the hit jolts both men, each on the weight he has left on his feet: the man underneath takes it braced
+            if a.gripLow:
+                a.lift, a.square = 0.0, 1.0
+            f = a.gripDrive * a.lift
+            rb.jolt(hitJolt(rb, rb.vxs - rbV0[0], rb.vys - rbV0[1], footWeight(rb, f)))
+            a.jolt(hitJolt(a, a.vxs - aV0[0], a.vys - aV0[1], footWeight(a, -f)))
         if not PILE_ENABLED and _m.hypot(rb.vxs, rb.vys) < TACKLE_DOWN_SPEED:
             _bringDown(field, a, rb)          # the hit alone stopped him: head on
             return (slot, None, when)
@@ -9559,18 +9571,138 @@ def legAnchor(a, carrier, speed: float) -> float:
     return (a.mass * gripShare(a, carrier) * gripAt(a.agility, speed) * (float(a.tackling) / NEUTRAL_RATING))
 
 
+# ⚠️ HOW A TACKLE IS WON: LOW MAN, SQUARE, AND FORCE (owner, 2026-10-09):
+#   *"the tackler gets advantage by getting lower than the runner and driving through them, getting under their centre
+#   of gravity ... if they meet at about the same height, then its just physics, whoever has the most force wins. and
+#   then if the runner is lower, then they are more likely to win"*; *"if they arent able to square up the runner at
+#   their approach angle then the runner has a better chance of slipping past them"*; *"some tackles are just pure
+#   strength ... can the tackler wrestle them down or can the runner use their legs to break free"*.
+# Checked against the tracking first (BDB 2021, eight weeks, ~4,400 first contacts, `bdb_contact_break_factors.py`):
+#   the shorter man -- naturally lower -- wins (carrier 4+ in shorter: first man makes it 73%; 2+ in taller: 83-84%);
+#   a defender facing the man makes it more at every angle (front 65 -> 69 -> 73%, side 78 -> 80, behind 82 -> 86);
+#   momentum wins (even 84%, carrier 2-4x: 67%, 4x+: 60%). All three as stated, and none moves it more than 10-25
+#   points -- most of a tackle is chance, which here is where the pads meet.
+#
+# THE PHYSICS. Two bodies in contact push along the line between their centres. A man who gets his centre lower than
+# the other's drives UP through him: the force has a vertical part, and the grip a man's feet get from the ground is
+# his weight on them -- so the low man takes weight off the high man's feet and puts it on his own (`liftShare`,
+# `footWeight`). That is the leverage, and it is the same law that already decides who keeps his feet. At the same
+# height there is no vertical part and it is force against force. SQUARE IS THE WRAP, NOT THE FORCE: a force off his
+# centre still stops his centre in full (Newton's second law does not care where it lands; off-centre only adds spin),
+# and a first version that let only `square` of it reach him had side tackles failing 33% of the time against the NFL's
+# 20% -- where the NFL says squareness barely matters from the side (78% turned away, 80% chest on). What a man who is
+# not square loses is his body behind his arms: side-on he gets an arm on the carrier, `ARM_ONLY_TACKLE` of a full
+# wrap, exactly as a blocked man does (`gripShare`), so his grip and his pull are weaker and the carrier tears out of
+# the arms more often -- that is slipping past him. The force is ONE force on both men
+# (Newton's third law): each man's balance takes it against what keeps HIM up, and whoever's feet go first has lost --
+# the carrier is down, or the tackler has lost him (`tacklerLoadOf`). When it is even, the wrestle decides: the
+# carrier's legs tearing at the tackler's arms (`gripBreakRate`), the tackler's pull taking his feet.
+#
+# ⚠️ PAD LEVEL IS DRAWN AT CONTACT, and that draw is where the chance the tracking shows comes from. How low a man gets
+# is set by his technique and whether he is under control, and the last stride decides the rest. A tackler: his
+# `tackling`, and the share of his speed he is NOT spending on running (a man flying in cannot get low -- the NFL's
+# defenders closing at 6+ yd/s make it 70%). A carrier: his `power`, lowering his shoulder -- only into a man he saw
+# coming (`sawItComing`). A leg grab from behind (`LEG_TACKLE`) is the extreme of getting under him and keeps its own
+# rule.
+# ⚠️ TWO NUMBERS WITH NO TRACKING BEHIND THEM (contact height is not in two-dimensional data), set by argument and to
+# be judged against the break rates and gradients above, not tuned to them:
+PAD_DROP_MAX = 0.30              # of his standing centre-of-mass height: a man driving from his hit position, hips sunk
+PAD_SPREAD = 0.25                # the last stride, as a share of that range: two sigma covers a man's whole range
+
+
+def _padDraw(rng, mean):
+    """0..1 of a man's range of getting low: his technique's mean, and the last stride."""
+    if rng is None:
+        return max(0.0, min(1.0, mean))
+    u = rng.random() + rng.random() - 1.0           # triangular, sd sqrt(1/6)
+    return max(0.0, min(1.0, mean + PAD_SPREAD * u / 0.4082))
+
+
+def padDrop(rng, a, carrier: bool, sawIt: bool = True) -> float:
+    """How far below his standing centre of mass a man meets the other, in yards."""
+    if carrier:
+        mean = (max(0.0, min(1.0, (float(a.power) - 60.0) / 40.0)) if sawIt else 0.0)
+    else:
+        tech = max(0.0, min(1.0, (float(a.tackling) - 60.0) / 40.0))
+        control = max(0.0, 1.0 - _m.hypot(a.vxs, a.vys) / max(0.1, a.topSpeed))
+        mean = tech * control
+    return CENTER_OF_MASS_YARDS * PAD_DROP_MAX * _padDraw(rng, mean)
+
+
+def liftShare(tacklerDrop: float, carrierDrop: float) -> float:
+    """The vertical share of the force between them, along the line between their centres: + the tackler is under
+    the carrier and drives up through him, - the carrier is under the tackler."""
+    dh = tacklerDrop - carrierDrop
+    return dh / _m.hypot(dh, TACKLE_CONTACT_YARDS)
+
+
+def squareOn(a, rb) -> float:
+    """How square he is on the man: his chest on the line to the carrier, 1 facing him, 0 side-on."""
+    fx, fy = getattr(a, 'fx', None), getattr(a, 'fy', None)
+    dx, dy = rb.x - a.x, rb.y - a.y
+    n, d = _m.hypot(fx or 0.0, fy or 0.0), _m.hypot(dx, dy)
+    if fx is None or n < 1e-6 or d < 1e-6:
+        return 1.0
+    return max(0.0, (fx * dx + fy * dy) / (n * d))
+
+
+def squareWrap(a) -> float:
+    """How much of a full wrap a tackler gets for how square he is: his body behind his arms square on, an arm
+    (`ARM_ONLY_TACKLE`, the blocked man's share) side-on. A leg grab and the meter off are a full wrap."""
+    if not balanceTackle() or a.gripLow:
+        return 1.0
+    return ARM_ONLY_TACKLE + (1.0 - ARM_ONLY_TACKLE) * max(0.0, min(1.0, a.square))
+
+
+def footWeight(m, upward: float) -> float:
+    """The share of his weight still on his feet with `upward` force lifting him (negative presses him down): the
+    grip his feet get, and so what keeps him up, goes with it."""
+    return max(0.1, 1.0 - upward / max(1e-6, m.mass * GRAVITY_YPSS))
+
+
+def _force(a, rb, sp):
+    return legAnchor(a, rb, sp) if a.gripLow else a.gripDrive
+
+
 def holdLoadOf(rb, holders) -> float:
-    """The share of what keeps him upright that the men holding him take, over his `carrierBalance`: a waist wrap's
-    pull (`gripDrive`), or a leg grab's anchor (`legAnchor`), which turns him over."""
+    """The share of what keeps him upright that the men holding him take: each man's force -- a waist wrap's pull, a
+    leg grab's anchor (`legAnchor`) -- over his `carrierBalance` on the weight still on his feet (`footWeight`: a man
+    under him lifts it off)."""
     sp = _m.hypot(*(rb.heldV if rb.heldV is not None else (rb.vxs, rb.vys)))
-    pull = sum(legAnchor(a, rb, sp) if a.gripLow else a.gripDrive for a in holders)
-    return pull / max(1e-6, carrierBalance(rb))
+    through = sum(_force(a, rb, sp) for a in holders)
+    lifted = sum(_force(a, rb, sp) * (0.0 if a.gripLow else a.lift) for a in holders)
+    return through / max(1e-6, carrierBalance(rb) * footWeight(rb, lifted))
 
 
-def hitJolt(rb, dvx, dvy) -> float:
-    """A hit's load on his balance: the velocity it forced on him, as seconds of working at his limit to absorb it."""
-    perMass = carrierBalance(rb) / max(1e-6, rb.mass)
+def tacklerLoadOf(rb, a, holders) -> float:
+    """The same force on the tackler (Newton's third law), against what keeps HIM up: his body on the weight on his
+    feet (a man under the carrier is pressed down and grips better; one the carrier got under is lifted), or his
+    anchor at the legs."""
+    sp = _m.hypot(*(rb.heldV if rb.heldV is not None else (rb.vxs, rb.vys)))
+    f = _force(a, rb, sp)
+    keep = legAnchor(a, rb, sp) if a.gripLow else carrierBalance(a) * footWeight(a, -f * a.lift)
+    return f / max(1e-6, keep)
+
+
+def hitJolt(rb, dvx, dvy, weight: float = 1.0) -> float:
+    """A hit's load on a man's balance: the velocity it forced on him, as seconds of working at his limit to absorb
+    it -- his limit on the share of his weight still on his feet (`footWeight`). The carrier's or the tackler's: the
+    collision moves both, and both have feet."""
+    perMass = carrierBalance(rb) * max(0.1, weight) / max(1e-6, rb.mass)
     return BALANCE_FILL_PER_SECOND * _m.hypot(dvx, dvy) / max(1e-6, perMass)
+
+
+def _loseGrip(rb, a):
+    """He has lost the carrier: from behind or the side he is dragged off his feet, from in front he regathers."""
+    ahead = 1.0
+    if a.gripOffset is not None and rb.heldV is not None:
+        ahead = a.gripOffset[0] * rb.heldV[0] + a.gripOffset[1] * rb.heldV[1]
+    a.wrapping, a.gripHold = None, 0.0
+    a.setSpeed(0.0)                  # his momentum went into the man he lost
+    if ahead <= 0.0:
+        a.downFor = GET_UP_SECONDS
+    else:
+        a.shedding = max(a.shedding, SHED_RECOVERY_SECONDS)
 MOVES_THROUGH_CONTACT = ('stiff arm', 'spin')
 CENTER_OF_MASS_YARDS = 1.1       # about a metre up on a standing man
 GRAVITY_YPSS = 10.73             # 9.81 m/s^2 in yards
@@ -10122,20 +10254,31 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
         rb.heldV = None
         rb.pileBest, rb.pileStall = None, 0.0
         return None
-    rates = {a.slot: gripBreakRate(rb, a, holders) for a in holders}
     falling = getattr(rb, 'fallLeft', None) is not None      # legs gone: nothing to tear free with
+    if balanceTackle() and not falling:
+        # ⚠️ THE TACKLER'S FEET, SETTLED HERE: a man hanging on the carrier does not steer himself (`_advanceOnce`).
+        # Both feet gone in one step is both men on the ground, and that is a tackle.
+        # ⚠️ ON THE SAME CLOCK AS THE CARRIER'S: his feet are charged in his own step with the load set here the step
+        # before (`holdLoad`), so the tackler's are charged with HIS load from the step before too. Charged with this
+        # step's, every even contest went to the carrier -- 200 of 200 in `test_balance_tackle` -- because the
+        # tackler's feet went one step sooner by bookkeeping alone.
+        for a in list(holders):
+            a._settleBalance(a.holdLoad, dt)
+            a.holdLoad = tacklerLoadOf(rb, a, holders)
+            if a.slipLeft > 0.0 and rb.slipLeft <= 0.0:
+                _loseGrip(rb, a)
+                a.imbalance, a.slipLeft = 0.0, 0.0
+                holders.remove(a)
+        if not holders:
+            rb.heldV = None
+            rb.pileBest, rb.pileStall = None, 0.0
+            rb.holdLoad, rb.legsHeld = 0.0, False
+            return None
+    rates = {a.slot: gripBreakRate(rb, a, holders) for a in holders}
     for a in ([] if falling else list(holders)):
         lam = rates[a.slot]
         if rng is not None and rng.random() < 1.0 - _m.exp(-lam * dt):
-            ahead = 1.0
-            if a.gripOffset is not None and rb.heldV is not None:
-                ahead = a.gripOffset[0] * rb.heldV[0] + a.gripOffset[1] * rb.heldV[1]
-            a.wrapping, a.gripHold = None, 0.0
-            a.setSpeed(0.0)                  # his momentum went into the man he lost
-            if ahead <= 0.0:
-                a.downFor = GET_UP_SECONDS
-            else:
-                a.shedding = max(a.shedding, SHED_RECOVERY_SECONDS)
+            _loseGrip(rb, a)
             holders.remove(a)
     if not holders:
         rb.heldV = None

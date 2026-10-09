@@ -106,6 +106,32 @@ it 68% from the front, 80% from the side, 82% from behind (`bdb_contact_break.py
   the leverage advantage lives (the pull, or the tackler's set base), what a both-slip step means, and what makes a
   set front tackler stronger are choices for the owner, not for a fit.
 
+**How a tackle is won: low man, square, force** (owner, 2026-10-09; built). The owner's model, checked against the
+tracking first (`bdb_contact_break_factors.py`, eight weeks, ~4,400 first contacts): the shorter man -- naturally lower
+-- wins (carrier 4+ in shorter: first man makes it 73%; 2+ in taller: 83-84%); a defender facing the man makes it more
+at every angle (front 65 -> 73%, side 78 -> 80%, behind 82 -> 86%); momentum wins (even 84%, 4x+ 60%). None moves it
+more than 10-25 points: most of a tackle is chance.
+- **Pad level is drawn at contact** (`padDrop`), and that draw is the chance. A tackler gets low by his `tackling` and
+  the share of his speed he is not spending running; a carrier by his `power`, lowering his shoulder only into a man he
+  saw coming.
+- **Leverage is lift.** Bodies in contact push centre to centre (`liftShare`): a man whose centre is lower drives up
+  through the other, taking weight off his feet and putting it on his own (`footWeight`) -- and grip is weight on the
+  feet, so the same balance law decides it.
+- **Square is the wrap** (`squareOn`, his chest on the line to the man; `squareWrap`). A force off the carrier's centre
+  still stops his centre in full -- off-centre only adds spin -- so squareness does not discount the force: a first
+  version that did had side tackles failing 33% against the NFL's 20%, where the NFL says squareness barely matters
+  from the side. Side-on a man gets an arm on him without his body behind it (`ARM_ONLY_TACKLE`, the blocked man's
+  share), so his grip and pull are weaker and the carrier tears out more often: slipping past him.
+- ⚠️ **Both meters on one clock**: each man's feet are charged with his load from the step before. Charged with
+  this step's, the tackler's went one step sooner by bookkeeping and every even contest went to the carrier.
+- **One force, both meters.** Each man's balance takes it against what keeps HIM up (`holdLoadOf`, `tacklerLoadOf`);
+  the hit jolts both on the weight each has left. Whoever's feet go first loses -- the carrier is down, or the tackler
+  has lost him; both in one step is a tackle. Even, the wrestle decides (`gripBreakRate`: the carrier's legs against
+  the tackler's arms).
+- ⚠️ Two numbers have no tracking behind them (contact height is not in 2-D data), set by argument and judged against
+  the rates above, not tuned: `PAD_DROP_MAX` 0.30 of standing centre-of-mass height (a man driving from his hit
+  position), `PAD_SPREAD` 0.25 of that range (two sigma covers a man's whole range).
+
 ### Forecast: one answer to "how soon can he be there"
 
 Every decision on a football field is a race, and the engine answers that question four ways:

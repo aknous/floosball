@@ -5,7 +5,12 @@ reference only). The same contacts as `bdb_contact_break.py` (the first defender
 - the angle he came from (bearing off the carrier's heading: front < 60, side, behind > 120 deg);
 - the carrier's speed at contact, and the defender's CLOSING speed along the line between them;
 - the carrier's MOMENTUM against the defender's (weight x speed, from players.csv);
-- the weight ratio alone.
+- the weight ratio alone;
+- HEIGHT, carrier minus defender (inches): the shorter man is naturally lower, a proxy for the owner's "low man wins"
+  (2026-10-09) -- contact height itself is not in two-dimensional tracking;
+- SQUARED UP: the defender's facing (`o`) against the bearing from him to the carrier, as a cosine (1 = his chest on
+  the man, 0 = side-on, negative = turned away) -- the owner's "if they arent able to square up the runner at their
+  approach angle then the runner has a better chance of slipping past them".
 
 ⚠️ "Not named" is an UPPER BOUND on broken tackles: a man within a yard may have been passing, blocked, or simply not
 credited. Read the gradients, not the level. Usage: python tools/nfl_reference/bdb_contact_break_factors.py [weeks]"""
@@ -20,13 +25,21 @@ def main(weeks):
     plays = pd.read_csv(os.path.join(D, 'plays.csv'), usecols=['gameId', 'playId', 'playDescription', 'passResult'])
     plays = plays[plays['passResult'] == 'C']
     desc = {(r.gameId, r.playId): r.playDescription for r in plays.itertuples()}
-    wt = {int(r.nflId): float(r.weight) for r in pd.read_csv(os.path.join(D, 'players.csv')).itertuples()
-          if str(r.weight).replace('.', '').isdigit()}
+    pl = pd.read_csv(os.path.join(D, 'players.csv'))
+    wt = {int(r.nflId): float(r.weight) for r in pl.itertuples() if str(r.weight).replace('.', '').isdigit()}
+
+    def inches(h):
+        h = str(h)
+        if '-' in h:
+            f, i = h.split('-')
+            return 12 * int(f) + int(i)
+        return int(h) if h.isdigit() else None
+    ht = {int(r.nflId): inches(r.height) for r in pl.itertuples()}
     rows = []
     for w in weeks:
         df = pd.read_csv(os.path.join(D, 'week%d.csv' % w),
-                         usecols=['x', 'y', 's', 'dir', 'event', 'nflId', 'displayName', 'frameId', 'gameId', 'playId',
-                                  'team', 'position'])
+                         usecols=['x', 'y', 's', 'o', 'dir', 'event', 'nflId', 'displayName', 'frameId', 'gameId',
+                                  'playId', 'team', 'position'])
         for (gid, pid), p in df.groupby(['gameId', 'playId'], sort=False):
             k = (gid, pid)
             if k not in desc:
@@ -75,8 +88,14 @@ def main(weeks):
                 bearing = math.degrees(math.acos(max(-1.0, min(1.0, (hx * -lx + hy * -ly) / n))))
                 il = initialLast(d['displayName'])
                 wc, wd = wt.get(int(cid)), wt.get(int(d['nflId']))
+                hc, hd = ht.get(int(cid)), ht.get(int(d['nflId']))
+                sq = None
+                if d['o'] == d['o']:
+                    orad = math.radians(d['o'])
+                    sq = (math.sin(orad) * lx + math.cos(orad) * ly) / n      # his facing on the line to the carrier
                 rows.append(dict(side=side(bearing), made=(il in named) if il else False, cs=float(c['s']),
-                                 closing=closing, wc=wc, wd=wd,
+                                 closing=closing, wc=wc, wd=wd, sq=sq,
+                                 dh=(hc - hd) if hc and hd else None,
                                  mom=(wc * c['s']) / max(1e-6, wd * d['s']) if wc and wd and d['s'] > 0.1 else None))
                 break
         print('  week %d: %d contacts' % (w, len(rows)), flush=True)
@@ -98,6 +117,15 @@ def main(weeks):
         r['wr'] = r['wc'] / r['wd'] if r['wc'] and r['wd'] else None
     table('weight, carrier / defender', 'wr', [0.6, 0.85, 0.95, 1.05, 1.15, 1.6])
     table('momentum, carrier / defender (weight x speed)', 'mom', [0, 0.5, 0.8, 1.25, 2, 4, 100])
+    table('height, carrier minus defender (inches)', 'dh', [-12, -4, -2, 0, 2, 4, 12])
+    table('squared up: his facing on the line to the carrier (cosine)', 'sq', [-1.01, 0.0, 0.5, 0.8, 0.95, 1.01])
+    print('\n== squared up, within each angle')
+    for sd in ('front', 'side', 'behind'):
+        for lo, hi in ((-1.01, 0.5), (0.5, 0.9), (0.9, 1.01)):
+            g = [r for r in rows if r['side'] == sd and r['sq'] is not None and lo <= r['sq'] < hi]
+            if len(g) >= 30:
+                print('   %-6s facing %5.2f-%-5.2f n %4d  first man makes it %4.0f%%' % (
+                    sd, lo, hi, len(g), 100.0 * sum(r['made'] for r in g) / len(g)))
 
 
 if __name__ == '__main__':

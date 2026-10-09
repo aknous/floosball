@@ -66,14 +66,17 @@ class BalanceTackle(unittest.TestCase):
 
     def testAHardHoldTakesHimDownWithNoDice(self):
         f, rb, s = _held(lev=1.0)
+        s.body = 'ol'                                   # a lineman's base, which holds: this is the carrier's side
         s.gripDrive = 1.5 * FS.carrierBalance(rb)
         self.assertIsNotNone(_secondsToDown(f, rb))
 
     def testOffBalanceGoesDownSooner(self):
         f, rb, s = _held(lev=1.0)
+        s.body = 'ol'
         s.gripDrive = 1.2 * FS.carrierBalance(rb)
         settled = _secondsToDown(f, rb)
         f, rb, s = _held(lev=1.0)
+        s.body = 'ol'
         s.gripDrive = 1.2 * FS.carrierBalance(rb)
         rb.imbalance = 0.6                             # he was cutting when it hit
         mid = _secondsToDown(f, rb)
@@ -141,6 +144,101 @@ class BalanceTackle(unittest.TestCase):
         rb.fallLeft = FS.FALL_SECONDS
         FS.holdCarrier(f, _Rng(), 'rb', {m.slot: m.pos for m in f.actors.values()}, 0.05)
         self.assertEqual(rb.holdLoad, 0.0)
+
+    # ── leverage (owner, 2026-10-09): low man, square, force ───────────────────────────────────────────────────
+    def _even(self, lev=1.0):
+        f, rb, s = _held(lev=lev)
+        s.body, s.agility, s.power = 'rb', rb.agility, rb.power      # the same body: only leverage differs
+        s.gripDrive = 1.2 * FS.carrierBalance(rb)
+        return f, rb, s
+
+    def _whoWins(self, f, rb, s, limit=3.0):
+        dt, t = 1.0 / 16.0, 0.0
+        while t < limit:
+            before = {m.slot: m.pos for m in f.actors.values()}
+            rb._settleBalance(rb.holdLoad, dt)
+            who = FS.holdCarrier(f, _Rng(), 'rb', before, dt)
+            if who is not None:
+                return 'tackler'
+            if s.wrapping is None:
+                return 'carrier'
+            t += dt
+        return None
+
+    def testTheForceRunsCentreToCentre(self):
+        self.assertAlmostEqual(FS.liftShare(0.2, 0.2), 0.0)
+        self.assertGreater(FS.liftShare(0.3, 0.0), 0.0)            # the tackler is under him
+        self.assertLess(FS.liftShare(0.0, 0.3), 0.0)               # the carrier is under the tackler
+        self.assertAlmostEqual(FS.liftShare(0.3, 0.0), -FS.liftShare(0.0, 0.3))
+
+    def testLiftTakesWeightOffHisFeet(self):
+        f, rb, s = _held()
+        self.assertLess(FS.footWeight(rb, 500.0), 1.0)
+        self.assertGreater(FS.footWeight(rb, -500.0), 1.0)
+        self.assertAlmostEqual(FS.footWeight(rb, 0.0), 1.0)
+
+    def testTheLowManWins(self):
+        f, rb, s = self._even()
+        s.lift = FS.liftShare(0.3, 0.0)
+        self.assertEqual(self._whoWins(f, rb, s), 'tackler')
+        f, rb, s = self._even()
+        s.lift = FS.liftShare(0.0, 0.3)
+        self.assertEqual(self._whoWins(f, rb, s), 'carrier')
+
+    def testSideOnHeSlidesPast(self):
+        # side-on a man gets his arms on the carrier without his body behind them (`squareWrap`), so the carrier tears
+        # out of them more often in the wrestle -- the one place the dice are, so it is a rate over many contests
+        import random
+
+        def breaks(square):
+            n = 0
+            for seed in range(200):
+                f, rb, s = self._even()
+                s.square = square
+                s.gripHold = s.gripDrive = 1.2 * FS.carrierBalance(rb) * FS.squareWrap(s)
+                rng, dt, t = random.Random(seed), 1.0 / 16.0, 0.0
+                while t < 3.0:
+                    before = {m.slot: m.pos for m in f.actors.values()}
+                    rb._settleBalance(rb.holdLoad, dt)
+                    if FS.holdCarrier(f, rng, 'rb', before, dt) is not None:
+                        break
+                    if s.wrapping is None:
+                        n += 1
+                        break
+                    t += dt
+            return n
+        self.assertGreater(breaks(0.2), breaks(1.0))
+
+    def testSquareWrapRunsFromAnArmToAFullWrap(self):
+        f, rb, s = _held()
+        s.square = 1.0
+        self.assertAlmostEqual(FS.squareWrap(s), 1.0)
+        s.square = 0.0
+        self.assertAlmostEqual(FS.squareWrap(s), FS.ARM_ONLY_TACKLE)
+        s.gripLow = True
+        self.assertAlmostEqual(FS.squareWrap(s), 1.0)              # at the legs it is the anchor
+
+    def testAManFlyingInCannotGetLow(self):
+        f, rb, s = _held()
+        s.tackling = 100.0
+        s.vxs, s.vys = s.topSpeed, 0.0
+        self.assertAlmostEqual(FS.padDrop(None, s, carrier=False), 0.0)
+        s.vxs = 0.0
+        self.assertAlmostEqual(FS.padDrop(None, s, carrier=False),
+                               FS.CENTER_OF_MASS_YARDS * FS.PAD_DROP_MAX)
+
+    def testHeLowersHisShoulderOnlyForAManHeSaw(self):
+        f, rb, s = _held()
+        rb.power = 100.0
+        self.assertGreater(FS.padDrop(None, rb, carrier=True, sawIt=True), 0.0)
+        self.assertAlmostEqual(FS.padDrop(None, rb, carrier=True, sawIt=False), 0.0)
+
+    def testSquareIsHisChestOnTheMan(self):
+        f, rb, s = _held()
+        s.fx, s.fy = 1.0, 0.0                           # facing up the field, the man ahead of him
+        self.assertAlmostEqual(FS.squareOn(s, rb), 1.0)
+        s.fx, s.fy = 0.0, 1.0                           # side-on
+        self.assertAlmostEqual(FS.squareOn(s, rb), 0.0, places=6)
 
     def testOffItIsTheDiceAgain(self):
         was = FS.BALANCE_TACKLE
