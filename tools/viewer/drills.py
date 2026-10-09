@@ -146,8 +146,11 @@ def flipDrill(i, mark=None):
     FS.BALANCE_ENABLED = True
     try:
         f = FS.FieldState(30.0)
-        f.addActor('cb1', FS.DEFENSE, 40.0, 0.0, {'agility': 80.0, 'power': 75.0}, speed=88.0)
-        f.addActor('wr1', FS.OFFENSE, 32.0, 1.5, {'agility': 80.0, 'power': 75.0}, speed=88.0)
+        # ⚠️ OUTSIDE LEVERAGE: the corner shades a yard outside him (+y is the sideline), as man coverage lines up. With
+        # the corner head-up and the receiver a yard and a half outside, an inside break ran straight through the
+        # corner's body -- 0.7 s of the two pressed together on the post and the comeback, the receiver slowed to 1.8
+        f.addActor('cb1', FS.DEFENSE, 40.0, 1.0, {'agility': 80.0, 'power': 75.0}, speed=88.0)
+        f.addActor('wr1', FS.OFFENSE, 32.0, 0.0, {'agility': 80.0, 'power': 75.0}, speed=88.0)
         cb, wr = f.get('cb1'), f.get('wr1')
         _launch(cb, bp, 0.0, face=(-1.0, 0.0))            # backpedalling, eyes on the receiver
         _launch(wr, 7.5, 0.0)
@@ -158,23 +161,29 @@ def flipDrill(i, mark=None):
 
         def wrTarget():
             if route == 'go':
-                return (75.0, 1.5)
+                return (75.0, 0.0)
             if route == 'post':
                 if state['break'] is None and wr.x >= cb.x - 2.0:
                     state['break'] = f.clock
-                return (75.0, -14.0) if state['break'] is not None else (75.0, 1.5)
+                return (75.0, -15.5) if state['break'] is not None else (75.0, 0.0)
             if state['break'] is None and wr.x >= 52.0:
                 state['break'] = f.clock
-            return (48.0, 5.0) if state['break'] is not None else (75.0, 1.5)
+            return (48.0, 4.0) if state['break'] is not None else (75.0, 0.0)
 
         def targets():
             if state['flip'] is None and wr.x >= cb.x - 1.0:
                 state['flip'] = f.clock
                 cb.objective.held = False
             if state['flip'] is None:
-                aim = (cb.x + 6.0, 0.0)                     # keep backpedalling, square to him
+                aim = (cb.x + 6.0, 1.0)                     # keep backpedalling, square to him, on his outside
             else:
                 aim = (wr.x + wr.vxs * 0.4, wr.y + wr.vys * 0.4)
+                # ⚠️ PLAY HIS HIP, NOT HIS BODY: close to him, aim a yard off his shoulder on the corner's own side --
+                # aimed at the man himself, a trailing corner runs into him on any route that turns back
+                dx, dy = cb.x - wr.x, cb.y - wr.y
+                n = math.hypot(dx, dy)
+                if n < 2.5 and n > 1e-6:
+                    aim = (aim[0] + dx / n * 1.0, aim[1] + dy / n * 1.0)
             return {'cb1': aim, 'wr1': wrTarget()}
 
         balance, peak = _run(f, FLIP_SECONDS, targets, mark, lambda: None)
