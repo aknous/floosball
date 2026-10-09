@@ -140,7 +140,10 @@ def main(weeks):
                                                   float(m['y'].iloc[0]) - cp[fr2][1]) <= CONTACT_YARDS:
                         touched = True
                         break
-                jukes.append(dict(dist=dd, closing=closing, speed=sp, beat=not touched))
+                low = min(math.hypot(*cv[f2]) for f2 in range(a, b + 1) if f2 in cv)
+                before = math.hypot(*cv[a])
+                jukes.append(dict(dist=dd, closing=closing, speed=sp, beat=not touched, low=low, before=before,
+                                  after=math.hypot(*cv[b])))
         print('  week %d: %d jukes' % (w, len(jukes)), flush=True)
 
     print('\n== jukes after the catch with a defender in front within %.0f yd: %d' % (LOOK_YARDS, len(jukes)))
@@ -150,6 +153,17 @@ def main(weeks):
         q[0], q[1], q[4], q[6], q[8]))
     sp = [j['speed'] for j in jukes]
     print('   runner speed going into it: p25 %.1f  p50 %.1f  p75 %.1f yd/s' % tuple(st.quantiles(sp, n=4)))
+    print('   speed 0.3 s before the reversal: p25 %.1f  p50 %.1f  p75 %.1f yd/s' % tuple(
+        st.quantiles([j['before'] for j in jukes], n=4)))
+    print('   LOWEST speed through the move:   p10 %.1f  p25 %.1f  p50 %.1f  p75 %.1f yd/s' % (
+        st.quantiles([j['low'] for j in jukes], n=10)[0], *st.quantiles([j['low'] for j in jukes], n=4)))
+    print('   speed 0.3 s after:               p25 %.1f  p50 %.1f  p75 %.1f yd/s' % tuple(
+        st.quantiles([j['after'] for j in jukes], n=4)))
+    for lo, hi in ((0, 2), (2, 3.5), (3.5, 5), (5, 20)):
+        g = [j for j in jukes if lo <= j['low'] < hi]
+        if len(g) >= 20:
+            print('     slowed to %.1f-%.1f yd/s: n %4d  the man never got within a yard in the next second %3.0f%%' % (
+                lo, hi, len(g), 100.0 * sum(j['beat'] for j in g) / len(g)))
     cl = [j['closing'] for j in jukes]
     print('   closing speed: p25 %.1f  p50 %.1f  p75 %.1f yd/s' % tuple(st.quantiles(cl, n=4)))
     for lo, hi in ((0, 2), (2, 3), (3, 4), (4, 6), (6, 8.01)):

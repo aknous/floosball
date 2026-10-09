@@ -73,7 +73,14 @@ def holeOn(x, y, heading, obstacles):
 # WHETHER: the juke's line is scored as value scores any line, the defender owing his reaction from the END of the jab
 # and the runner spending the jab not going anywhere useful; he takes it only if it beats his best plain line by a
 # margin his flair sets (`jukeMargin`: a yard for the showman, three for the man who never tries anything).
-JUKE_MIN_CUT_DEGREES = 45.0      # a juke goes SIDEWAYS -- halfway there at least; a 20 deg change at speed is a weave
+CUTBACK_DONE_DEGREES = 15.0      # round onto the juke's real line: within this of it, he reads again
+# ⚠️ A JUKE IS A REVERSAL OF HIS SIDEWAYS SPEED, NOT A CUT ANGLE. A first rule asked the real cut to be 45 deg off his
+# line, and at 7.5 yd/s that cut had to brake to 2.4 first -- slow, costly, and nothing like the tracking, where a juke
+# reverses lateral speed by ~1.5-2 yd/s each way at ~5 yd/s and costs half a yard a second (`bdb_juke.py`: lowest speed
+# through it p50 4.9 against 5.5 before) -- about 20 deg each way, a quick lean (owner: *"its usually just a head
+# fake/quick lean one way"*). So the real line must carry him sideways the other way at least `JUKE_LATERAL_MIN`, the
+# measurement's own definition; the angle that takes falls out of his speed.
+JUKE_LATERAL_MIN = 1.5           # yd/s across his line, the other way (`bdb_juke.LATERAL_MIN`)
 
 
 def jukeMargin(a) -> float:
@@ -141,6 +148,7 @@ class Carry(FS.Objective):
         self.juke = None             # a juke under way: the fake heading, when the jab ends, the real line
         self.jukes = []              # (clock, defender slot) for every juke he has thrown
         self.lastJuke = None         # (clock, juke's best yards, the bar it had to clear, its heading, how it ends)
+        self.cutback = None          # the real line of a juke, held until he is round onto it
         self.slots = []              # the slots of the live defenders, as `_defenders` returned them
         self.lines = []              # every line he compared, the last time
 
@@ -195,8 +203,8 @@ class Carry(FS.Objective):
         top, topFake = None, None
         for h in linesInView(a, CARRY_HEADINGS):
             off = _wrap(math.radians(h - cur))
-            if abs(off) < math.radians(JUKE_MIN_CUT_DEGREES):
-                continue                                    # a juke's real cut goes sideways
+            if abs(sp * math.sin(off)) < JUKE_LATERAL_MIN:
+                continue                                    # a juke's real cut carries him sideways the other way
             side = -1.0 if off > 0.0 else 1.0               # the jab goes the other way
             fake = cur + side * bend
             # ⚠️ A FOOLED MAN COMMITS TO A CUT, NOT TO A LEAN (owner, 2026-10-09: *"it should be a cut that will buy more
@@ -233,6 +241,21 @@ class Carry(FS.Objective):
             self.track = []
             self.hole = None
             self.heading, self.worth, self.since = line.heading, line.yards, pic.clock
+            # ⚠️ THE CUTBACK IS PART OF THE MOVE: he holds it until he is round onto it (owner, 2026-10-09: the drill jukes
+            # looked like a plain cut, no fake and no cut back). Re-reading as usual the moment the jab ended, he was
+            # already moving the fake way, the fake side's line scored better, and he took it -- the jab became a cut
+            # toward the fake and the cutback never happened (tackle drill 12: leaning to +16, real cut -50, ran on to
+            # +50). Committed to the real line until his course is within `CUTBACK_DONE_DEGREES` of it.
+            self.cutback = line.heading
+        if self.cutback is not None:
+            h = math.radians(self.cutback)
+            sp = math.hypot(a.vxs, a.vys)
+            turn = abs(_wrap(h - math.atan2(a.vys, a.vxs))) if sp > 0.5 else 0.0
+            if turn > math.radians(CUTBACK_DONE_DEGREES):
+                plant = FS.gripAt(a.agility, sp) * max(0.05, min(1.0, a.push)) * CUT_TURN_SECONDS / max(1e-3, turn)
+                a.chosenSpeed = plant if plant < sp else None
+                return (a.x + AIM_YARDS * math.cos(h), a.y + AIM_YARDS * math.sin(h))
+            self.cutback = None                             # round onto it: he reads again from here
         me = FS.moverOf(a, pic, reaction=0.0)               # he is deciding now: no reaction to hold through
         defs, reaches, obstacles = self._defenders(pic)
         fld = V.Field(goalX=self.goalX, halfWidth=self.halfWidth)
@@ -305,6 +328,8 @@ class Carry(FS.Objective):
     def intent(self, a, field):
         if self.juke is not None:
             return 'juking'
+        if self.cutback is not None:
+            return 'cutting back'
         if self.track and (self.trackUntilX is None or a.x < self.trackUntilX):
             return 'running the call'
         if self.heading is None:

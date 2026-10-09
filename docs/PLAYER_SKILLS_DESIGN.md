@@ -321,7 +321,9 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
 
 - **The juke** (built): real motion, not a perception trick -- a lean toward the fake for one of the defender's
   reactions (as the runner reads him), as far as his grip turns him at speed (`grip x jab / speed`), then a planted
-  cut at least `JUKE_MIN_CUT_DEGREES` (45) the other way. Its value has the fooled defender running at the fake course
+  cut that carries him sideways the other way at least `JUKE_LATERAL_MIN` (1.5 yd/s, the measurement's definition --
+  a reversal of lateral speed, ~20 deg each way at 5 yd/s; a 45 deg rule braked him to 2.4 yd/s), held until he is round
+  onto it (`cutback`: re-reading the moment the jab ended, he took the fake side's line and never cut back). Its value has the fooled defender running at the fake course
   for the jab, then owing a reaction. ⚠️ **The grip limit falls out**: a sideways cut at a sprint must brake first, so
   in a head-on test the juke is chosen at 7-8 yd/s and not at 9 (owner: *"theyd have to be running slow enough to keep
   their grip"*); at a jog a plain sharp cut does the same job. ⚠️ Two first versions: the fake as a mirror of the real

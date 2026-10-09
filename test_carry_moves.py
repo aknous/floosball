@@ -59,17 +59,21 @@ class TheJuke(unittest.TestCase):
     def testHeChoosesHisOwnMoves(self):
         self.assertTrue(SK.Carry.choosesMoves)
 
-    def testAtFullSpeedHeCannotJuke(self):
-        # owner: "theyd have to be running slow enough to keep their grip" -- a sideways cut at a sprint has to brake
-        # first, on his grip, and the defender sees it coming. Not a speed cap: the value of the planted cut.
-        self.assertIsNotNone(_jukeAt(7.0))
-        self.assertIsNone(_jukeAt(9.0))
+    def testTheFasterHeGoesTheSmallerTheFake(self):
+        # owner: "theyd have to be running slow enough to keep their grip". A juke is a quick lean (the tracking: lateral
+        # speed reversed by ~1.5-2 yd/s at ~5 yd/s), so the grip limit is the SIZE of the fake: his grip turns him
+        # through `grip x jab / speed`, less the faster he goes. Not a speed cap.
+        slow, fast = _jukeAt(7.0), _jukeAt(9.0)
+        self.assertIsNotNone(slow)
+        if fast is not None:
+            self.assertLess(abs(fast['fake']), abs(slow['fake']))
 
     def testTheJabIsALeanNotAReversal(self):
         j = _jukeAt(7.0)
         cur = 0.0
         self.assertLess(abs(j['fake'] - cur), 45.0)                       # a lean toward the fake
-        self.assertGreaterEqual(abs(j['line'].heading - cur), SK.JUKE_MIN_CUT_DEGREES)   # a sideways real cut
+        self.assertGreaterEqual(7.0 * abs(math.sin(math.radians(j['line'].heading - cur))) + 1e-9,
+                                SK.JUKE_LATERAL_MIN)                              # carries him sideways the other way
         self.assertLess((j['fake'] - cur) * (j['line'].heading - cur), 0.0)              # the other way
 
 
