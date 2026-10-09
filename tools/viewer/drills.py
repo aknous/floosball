@@ -19,6 +19,12 @@ import field_state as FS
 CUT_ANGLES = (30, 45, 60, 90, 120, 150)
 PUSHES = (0.85, 0.95, 1.0)
 CUT_ENTRY = (4.0, 6.0, 8.0)       # held to the cone (`Actor.chosenSpeed`), so the cut happens at this speed
+# HOW he cuts. 'round': reaches the cone at speed and turns on his grip -- an arc of radius speed^2 / grip, the engine's
+# steering today. 'plant': sinks and brakes into the cone so he arrives at PLANT_SPEED, where the same grip turns him
+# on a radius of about half a yard -- a corner, not a curve -- then drives out. ⚠️ How late he brakes and how much
+# speed he carries into the plant is TECHNIQUE: the route-running / carrying skill's choice, which this drill fixes.
+CUT_TECHNIQUES = ('round', 'plant')
+PLANT_SPEED = 2.0
 FLIP_ROUTES = ('go', 'post', 'comeback')
 FLIP_BACKPEDAL = (2.5, 4.0)
 CUT_SECONDS = 3.5
@@ -43,7 +49,8 @@ class HoldHips(FS.Objective):
 
 
 def cutConfigs():
-    return [(ang, push, entry) for entry in CUT_ENTRY for ang in CUT_ANGLES for push in PUSHES]
+    return [(ang, push, entry, tech) for tech in CUT_TECHNIQUES for entry in CUT_ENTRY for ang in CUT_ANGLES
+            for push in PUSHES]
 
 
 def flipConfigs():
@@ -85,7 +92,7 @@ def _outcome(a):
 
 
 def cutDrill(i, mark=None):
-    ang, push, entry = cutConfigs()[i % len(cutConfigs())]
+    ang, push, entry, tech = cutConfigs()[i % len(cutConfigs())]
     was = FS.BALANCE_ENABLED
     FS.BALANCE_ENABLED = True
     try:
@@ -101,6 +108,12 @@ def cutDrill(i, mark=None):
         state = {'cut': None}
 
         def targets():
+            if tech == 'plant' and state['cut'] is None:
+                # brake so he arrives at the cone at PLANT_SPEED: the fastest he can be going at this distance and
+                # still get there, on the grip he is willing to use
+                d = max(0.0, cone[0] - a.x)
+                g = FS.gripAt(a.agility, a.currentSpeed) * a.push
+                a.chosenSpeed = min(entry, math.sqrt(PLANT_SPEED ** 2 + 2.0 * g * d))
             if state['cut'] is None and a.x >= cone[0] - 0.3:
                 state['cut'] = f.clock
                 state['speedAtCut'] = a.currentSpeed
@@ -109,7 +122,7 @@ def cutDrill(i, mark=None):
 
         balance, peak = _run(f, CUT_SECONDS, targets, mark, lambda: None)
         # how tight the cut was: the furthest he ran past the cone along his old line
-        result = {'drill': 'cut', 'angle': ang, 'push': push, 'entry': entry, 'outcome': _outcome(a),
+        result = {'drill': 'cut', 'angle': ang, 'push': push, 'entry': entry, 'technique': tech, 'outcome': _outcome(a),
                   'slips': a.slips, 'falls': a.falls, 'peak': round(peak['rb'], 2), 'seconds': round(f.clock, 2),
                   'cutAt': round(state['cut'], 2) if state['cut'] is not None else None, 'who': 'rb',
                   'speedAtCut': round(state.get('speedAtCut', 0.0), 2)}

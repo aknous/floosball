@@ -479,7 +479,7 @@ function koLine(r) {
 }
 function drillLine(r) {
   const push = `push ${Math.round(r.push * 100)}%`;
-  if (r.drill === 'cut') return [`cut drill · ${r.angle}° at ${f1(r.speedAtCut != null ? r.speedAtCut : r.entry)} yd/s · ${push}`,
+  if (r.drill === 'cut') return [`${r.technique === 'plant' ? 'planted' : 'rounded'} cut · ${r.angle}° from ${f1(r.entry)} yd/s${r.technique === 'plant' ? `, planted at ${f1(r.speedAtCut)}` : ''} · ${push}`,
                                  `${r.outcome} · peak imbalance ${f1(r.peak)}`];
   return [`flip drill · ${r.route} · backpedal ${f1(r.backpedal)} yd/s · ${push}`,
           `${r.outcome} · peak imbalance ${f1(r.peak)} · ${f1(r.separation)} yds apart at the end`];
