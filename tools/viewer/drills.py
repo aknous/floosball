@@ -258,7 +258,14 @@ def tackleDrill(i, mark=None):
     _launch(rb, spd, 0.0)
     lx, ly = rb.x + spd * 1.0 - ss.x, 0.0 - ss.y
     n = math.hypot(lx, ly) or 1.0
-    _launch(ss, TACKLER_START_SPEED * lx / n, TACKLER_START_SPEED * ly / n)
+    # ⚠️ FACING THE MAN WITH THE BALL (owner, 2026-10-09: *"the defender starts not even looking at the runner and has to
+    # spend the first moments orienting themselves"*). His hips took his velocity, and that velocity is toward the
+    # runner's lane a second ahead -- mostly SIDEWAYS for a man 30-45 deg off it -- so he started turned up to ~105 deg
+    # away from the runner, often with the runner outside his field of view. A defender playing a ball carrier is
+    # looking at him; he moves toward the lane with his eyes and hips on the man, as every other drill starts him.
+    fx, fy = rb.x - ss.x, rb.y - ss.y
+    fn = math.hypot(fx, fy) or 1.0
+    _launch(ss, TACKLER_START_SPEED * lx / n, TACKLER_START_SPEED * ly / n, face=(fx / fn, fy / fn))
     import forecast as F
     reach0 = 2.0 * FS.BODY_RADIUS + FS.armsOf(getattr(ss, 'reach', 80.0))
     reachBy = F.interceptTime(FS.moverOf(ss, f, reaction=0.0), lambda t: (rb.x + spd * t, 0.0), within=reach0, horizon=4.0)
