@@ -200,9 +200,74 @@ def flipDrill(i, mark=None):
 BALANCE_SAFE_WR = 0.85     # the receiver runs his route inside his limit, so the drill is about the corner
 
 
+# ── the open-field tackle: one carrier, one tackler, open grass ─────────────────────────────────────────────────────
+# The classic 1-on-1. The carrier has it in space at a speed; the tackler starts some yards off him at an angle --
+# ahead (head-on), off his shoulder, or level with him from the side -- standing, square to him. Both run the
+# ENGINE'S CURRENT behaviour (`CarryTheBall` in the open field, `PursueBall`), the tackle decided each step by the
+# engine's own contest (`contestCarrier` / `holdCarrier`), so this is the picture the Carry and Tackle skills are
+# built against. Value (`value.expectedYards`) is read along the way: what the carrier's best line was worth, and
+# which line it was.
+TACKLE_DISTANCE = (8.0, 12.0)
+TACKLE_ANGLE = (0, 45, 90)          # where the tackler starts, degrees off the carrier's line (0 = straight ahead)
+TACKLE_CARRIER_SPEED = (5.0, 7.0)
+TACKLE_SECONDS = 5.0
+VALUE_EVERY = 4                     # steps between value reads (a quarter second)
+
+
+def tackleConfigs():
+    return [(dist, ang, spd) for spd in TACKLE_CARRIER_SPEED for dist in TACKLE_DISTANCE for ang in TACKLE_ANGLE]
+
+
+def tackleDrill(i, mark=None):
+    import random
+    import value as V
+    dist, ang, spd = tackleConfigs()[i % len(tackleConfigs())]
+    rng = random.Random(1000 + i)
+    f = FS.FieldState(30.0)
+    f.addActor('rb', FS.OFFENSE, 35.0, 0.0, {'agility': 82.0, 'power': 78.0}, speed=85.0)
+    r = math.radians(ang)
+    tx, ty = 35.0 + dist * math.cos(r), dist * math.sin(r)
+    f.addActor('ss', FS.DEFENSE, tx, ty, {'agility': 80.0, 'power': 80.0, 'tackling': 80.0}, speed=86.0)
+    rb, ss = f.get('rb'), f.get('ss')
+    _launch(rb, spd, 0.0)
+    d = math.hypot(rb.x - ss.x, rb.y - ss.y)
+    ss.fx, ss.fy = (rb.x - ss.x) / d, (rb.y - ss.y) / d      # square to him
+    f.ballCarrier = 'rb'
+    rb.objective = FS.CarryTheBall(tookIt=True, committed=True, laneY=0.0)
+    ss.objective = FS.PursueBall()
+    got = {}
+
+    def contest(before, slice_):
+        if got:
+            return
+        who, _move, _when = FS.contestCarrier(f, rng, before, carrierSlot='rb')
+        if who is None:
+            who = FS.holdCarrier(f, rng, 'rb', before, f.sliceSeconds)
+        if who is not None:
+            got['by'] = who
+            if mark:
+                mark('tackle', who, on='rb')
+
+    fieldV = V.Field(goalX=110.0, halfWidth=FS.FIELD_HALF_WIDTH)
+    start = V.expectedYards(FS.moverOf(rb, f), [FS.moverOf(ss, f)], fieldV)[0]
+    reads, x0, n = [], rb.x, 0
+    while f.clock < TACKLE_SECONDS and not got and abs(rb.y) < FS.FIELD_HALF_WIDTH:
+        if n % VALUE_EVERY == 0:
+            best = V.expectedYards(FS.moverOf(rb, f), [FS.moverOf(ss, f)], fieldV)[0]
+            reads.append([n, round(best.heading), round(best.yards, 1)])
+        f.step(onStep=contest)
+        n += 1
+    out = 'tackle' if got else 'out' if abs(rb.y) >= FS.FIELD_HALF_WIDTH else 'missed'
+    result = {'drill': 'tackle', 'distance': dist, 'angle': ang, 'speed': spd, 'outcome': out,
+              'yards': round(rb.x - x0, 1), 'valueAtStart': round(start.yards, 1), 'bestLineAtStart': start.heading,
+              'tackler': got.get('by'), 'seconds': round(f.clock, 2), 'who': 'rb'}
+    return result, {'valueReads': reads}
+
+
 def play(name, i, mark=None):
-    return cutDrill(i, mark) if name == 'cut' else flipDrill(i, mark)
+    return cutDrill(i, mark) if name == 'cut' else tackleDrill(i, mark) if name == 'tackle' else flipDrill(i, mark)
 
 
 def allDrills():
-    return [('cut', i) for i in range(len(cutConfigs()))] + [('flip', i) for i in range(len(flipConfigs()))]
+    return ([('cut', i) for i in range(len(cutConfigs()))] + [('flip', i) for i in range(len(flipConfigs()))]
+            + [('tackle', i) for i in range(len(tackleConfigs()))])
