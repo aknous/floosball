@@ -18,7 +18,9 @@ import value as V
 import drills as D
 
 
-def _jukeAt(speed, meet=0.9):
+def _jukeAt(speed, meet=0.9, anyWorth=True):
+    """The juke he would throw at a man meeting him in `meet` seconds. `anyWorth`: the best juke whatever it is worth
+    against his plain line -- the SHAPE of the move, which these tests pin, apart from whether value takes it."""
     f = FS.FieldState(30.0).align()
     for s in [s for s in f.actors if s not in ('rb', 's')]:
         del f.actors[s]
@@ -37,7 +39,13 @@ def _jukeAt(speed, meet=0.9):
     fld = V.Field()
     best, _ = V.expectedYards(me, defs, fld, headings=SK.linesInView(rb, SK.CARRY_HEADINGS), reaches=reaches,
                               obstacles=obstacles, plant=SK.CUT_TURN_SECONDS)
-    return c._considerJuke(rb, pic, me, defs, reaches, obstacles, fld, best, best.yards)
+    was = SK.jukeMargin
+    if anyWorth:
+        SK.jukeMargin = lambda a: -1e9
+    try:
+        return c._considerJuke(rb, pic, me, defs, reaches, obstacles, fld, best, best.yards)
+    finally:
+        SK.jukeMargin = was
 
 
 class TheJuke(unittest.TestCase):
@@ -75,6 +83,29 @@ class TheJuke(unittest.TestCase):
         self.assertGreaterEqual(7.0 * abs(math.sin(math.radians(j['line'].heading - cur))) + 1e-9,
                                 SK.JUKE_LATERAL_MIN)                              # carries him sideways the other way
         self.assertLess((j['fake'] - cur) * (j['line'].heading - cur), 0.0)              # the other way
+
+    def testTheCutbackDoesNotBrake(self):
+        # owner, 2026-10-09: *"fix the cutback speed"*. The tracking's juke keeps its speed through the reversal
+        # (`bdb_juke.py`: along his line p50 5.7 yd/s through it), so the cutback asks for no braking: no chosen speed,
+        # and an aim close enough to his course that his top speed along it still covers his speed.
+        f = FS.FieldState(30.0).align()
+        for s in [s for s in f.actors if s not in ('rb', 's')]:
+            del f.actors[s]
+        rb = f.get('rb')
+        rb.x, rb.y = 30.0, 0.0
+        D._launch(rb, 7.0, -1.5)
+        f.ballCarrier = 'rb'
+        c = SK.Carry(goalX=110.0)
+        rb.objective = c
+        c.cutback = 30.0
+        tx, ty = c.target(rb, FS.Picture(f, rb), None)
+        self.assertIsNone(rb.chosenSpeed)
+        aim = math.atan2(ty - rb.y, tx - rb.x)
+        cur = math.atan2(rb.vys, rb.vxs)
+        sp = math.hypot(rb.vxs, rb.vys)
+        self.assertGreater(aim, cur)                                                    # round toward the real line
+        self.assertGreaterEqual(rb.topSpeed * math.cos(aim - cur) + 1e-6, sp)           # without braking
+        self.assertEqual(c.intent(rb, f), 'cutting back')
 
 
 if __name__ == '__main__':

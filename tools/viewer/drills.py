@@ -526,6 +526,7 @@ class _PacedCarry:
 
     def __init__(self, inner, pace):
         self.inner, self.pace = inner, pace
+        inner.pace = pace                    # the skill knows its ceiling: a cutback aims round it without braking
 
     def __getattr__(self, k):
         return getattr(self.inner, k)

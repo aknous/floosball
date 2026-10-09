@@ -26,6 +26,7 @@ CONTACT_YARDS = 1.0
 BEAT_SECONDS = 1.0
 MIRROR_YARDS = 6.0
 LAGS = tuple(range(0, 11))     # frames, to a second
+PROFILE = tuple(range(-8, 9))  # frames either side of the reversal, for the shape of the move
 
 
 def vel(r):
@@ -142,8 +143,13 @@ def main(weeks):
                         break
                 low = min(math.hypot(*cv[f2]) for f2 in range(a, b + 1) if f2 in cv)
                 before = math.hypot(*cv[a])
+                # the shape of the move: lateral speed at each frame around the reversal, the fake side negative, and
+                # speed along his line through it
+                sign = -1.0 if latA > 0 else 1.0
+                prof = {k: (sign * (cv[fr + k][0] * -hy + cv[fr + k][1] * hx), cv[fr + k][0] * hx + cv[fr + k][1] * hy)
+                        for k in PROFILE if fr + k in cv}
                 jukes.append(dict(dist=dd, closing=closing, speed=sp, beat=not touched, low=low, before=before,
-                                  after=math.hypot(*cv[b])))
+                                  after=math.hypot(*cv[b]), prof=prof))
         print('  week %d: %d jukes' % (w, len(jukes)), flush=True)
 
     print('\n== jukes after the catch with a defender in front within %.0f yd: %d' % (LOOK_YARDS, len(jukes)))
@@ -164,6 +170,16 @@ def main(weeks):
         if len(g) >= 20:
             print('     slowed to %.1f-%.1f yd/s: n %4d  the man never got within a yard in the next second %3.0f%%' % (
                 lo, hi, len(g), 100.0 * sum(j['beat'] for j in g) / len(g)))
+    print('   the move, frame by frame (lateral speed, the fake side negative; speed along his line):')
+    for k in PROFILE:
+        lat = [j['prof'][k][0] for j in jukes if k in j['prof']]
+        al = [j['prof'][k][1] for j in jukes if k in j['prof']]
+        if len(lat) >= 20:
+            ql, qa = st.quantiles(lat, n=4), st.quantiles(al, n=4)
+            print('     %+.1f s: lateral p25 %+.1f  p50 %+.1f  p75 %+.1f   along p50 %.1f' % (k / 10.0, ql[0], ql[1], ql[2], qa[1]))
+    rate = [(j['prof'][1][0] - j['prof'][-1][0]) / 0.2 for j in jukes if 1 in j['prof'] and -1 in j['prof']]
+    print('   lateral acceleration through the reversal (+-0.1 s): p25 %.1f  p50 %.1f  p75 %.1f yd/s2' % tuple(
+        st.quantiles(rate, n=4)))
     cl = [j['closing'] for j in jukes]
     print('   closing speed: p25 %.1f  p50 %.1f  p75 %.1f yd/s' % tuple(st.quantiles(cl, n=4)))
     for lo, hi in ((0, 2), (2, 3), (3, 4), (4, 6), (6, 8.01)):

@@ -324,7 +324,22 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   cut that carries him sideways the other way at least `JUKE_LATERAL_MIN` (1.5 yd/s, the measurement's definition --
   a reversal of lateral speed, ~20 deg each way at 5 yd/s; a 45 deg rule braked him to 2.4 yd/s), held until he is round
   onto it (`cutback`: re-reading the moment the jab ended, he took the fake side's line and never cut back). Its value has the fooled defender running at the fake course
-  for the jab, then owing a reaction. ⚠️ **The grip limit falls out**: a sideways cut at a sprint must brake first, so
+  for the jab, then owing a reaction.
+  ⚠️ **THE CUTBACK IS NOT PLANTED, AND IT IS FORECAST AS IT RUNS** (owner, 2026-10-09: *"fix the cutback speed"*). The
+  tracking's juke keeps its speed: lateral speed comes back at **p50 5.9 yd/s2** (p25 5.4, p75 6.6) while speed along
+  his line holds at ~5.7 through the reversal and eases to ~4.8 after (`bdb_juke.py`, the move frame by frame). The
+  cutback braked for a planted cut AND aimed at the real line -- whose velocity points 30-40 deg off his course, so its
+  share along it is below his speed and the rest is braking -- so the lateral came back at ~5 yd/s2 while he slowed
+  7.75 -> 6.44, and the man he faked reached him mid-turn in every drill rep. Now he aims only as far round as his top
+  speed (or a drill's pace) still covers his speed along his course, so his grip goes sideways. Measured over the
+  drills' jukes: lateral back at **5.7 yd/s2**, speed held 7.3-7.8, reversal **1.7-4.7 yd** from the man (NFL p50 3.6).
+  The VALUE was wrong the same way: it scored the jab as holding his line, then a planted cut -- the jab really carries
+  him ~1.5-2 yd/s the wrong way, which the reversal must cancel first. The jab is now run out on his legs and the real
+  line scored from its end, so the window to consider one includes the jab (`jab + reaction + CUT_TURN_SECONDS`).
+  ⚠️ **Honestly forecast, the juke is RARE**: 4 in the drills, all a back running across the field (a sweep) faking
+  further outside and cutting up, all beating the man. Head-on, his plain cut already clears the defender or meets
+  only a dive, and where he weighs a juke it scores 4-7 yd against 19-21 for the plain cut -- the plain cut is too
+  good against this defender, which is the open question below, not the move. ⚠️ **The grip limit falls out**: a sideways cut at a sprint must brake first, so
   in a head-on test the juke is chosen at 7-8 yd/s and not at 9 (owner: *"theyd have to be running slow enough to keep
   their grip"*); at a jog a plain sharp cut does the same job. ⚠️ Two first versions: the fake as a mirror of the real
   cut was nearly backward and planting into it stopped him; and valuing the fooled defender as one who only reacts

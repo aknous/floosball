@@ -74,6 +74,7 @@ def holeOn(x, y, heading, obstacles):
 # and the runner spending the jab not going anywhere useful; he takes it only if it beats his best plain line by a
 # margin his flair sets (`jukeMargin`: a yard for the showman, three for the man who never tries anything).
 CUTBACK_DONE_DEGREES = 15.0      # round onto the juke's real line: within this of it, he reads again
+CUTBACK_MIN_AIM_DEGREES = 10.0   # at top speed there is no aim that turns him without braking: the least he aims round
 # ⚠️ A JUKE IS A REVERSAL OF HIS SIDEWAYS SPEED, NOT A CUT ANGLE. A first rule asked the real cut to be 45 deg off his
 # line, and at 7.5 yd/s that cut had to brake to 2.4 first -- slow, costly, and nothing like the tracking, where a juke
 # reverses lateral speed by ~1.5-2 yd/s each way at ~5 yd/s and costs half a yard a second (`bdb_juke.py`: lowest speed
@@ -149,6 +150,7 @@ class Carry(FS.Objective):
         self.jukes = []              # (clock, defender slot) for every juke he has thrown
         self.lastJuke = None         # (clock, juke's best yards, the bar it had to clear, its heading, how it ends)
         self.cutback = None          # the real line of a juke, held until he is round onto it
+        self.pace = None             # a ceiling on his speed set from outside (a drill's pace), if any
         self.slots = []              # the slots of the live defenders, as `_defenders` returned them
         self.lines = []              # every line he compared, the last time
 
@@ -190,7 +192,13 @@ class Carry(FS.Objective):
             return None                                     # not the same man twice in a breath
         d = defs[k]
         jab = d.reaction                                    # one of HIS reactions, as the runner reads him
-        if not (jab <= best.meetSeconds <= d.reaction + CUT_TURN_SECONDS):
+        # ⚠️ THE WINDOW INCLUDES THE JAB. A juke works because the real cut comes too late for him to answer: the
+        # defender owes a reaction plus a cut from the END of the jab, so the move has room while he would meet the
+        # runner inside jab + reaction + a cut. Bounded at reaction + a cut alone it was thrown only once the man was
+        # nearly on him, and forecast honestly (the lean, then the reversal) the move could never finish there --
+        # in the tracking the reversal itself comes at p50 3.6 yd from the defender, p90 7.1 (`bdb_juke.py`). Earlier
+        # than that a plain cut does it, and the value comparison below is what says so.
+        if not (jab <= best.meetSeconds <= jab + d.reaction + CUT_TURN_SECONDS):
             return None                                     # too late for a jab, or early enough for a plain cut
         cur = math.degrees(math.atan2(a.vys, a.vxs)) if math.hypot(a.vxs, a.vys) > 0.5 else (self.heading or 0.0)
         # ⚠️ THE JAB IS A LEAN, NOT A REVERSAL. Mirrored, a big real cut made a fake 100-110 deg off his line -- nearly
@@ -199,7 +207,13 @@ class Carry(FS.Objective):
         # turn him at speed inside the jab (`grip x jab / speed`), without braking: agility is how far the fake goes.
         sp = max(0.5, math.hypot(a.vxs, a.vys))
         bend = math.degrees(FS.gripAt(a.agility, sp) * max(0.05, min(1.0, a.push)) * jab / sp)
-        meJ = dataclasses.replace(me, reaction=jab)        # the jab is time spent not going anywhere useful
+        # ⚠️ THE JUKE IS FORECAST AS IT RUNS: the lean, then the reversal from wherever the lean leaves him (owner,
+        # 2026-10-09: *"fix the cutback speed"*). It was scored as a man who held his line through the jab and then made
+        # a planted cut -- but the jab really carries him ~2 yd/s sideways the wrong way, and the cutback has to cancel
+        # that before it goes anywhere, so every juke looked better in the plan than it ran and he threw it with too
+        # little room: the man he faked reached him mid-turn in every drill rep. Now the jab is run out on his own legs
+        # (`value.path` at the fake heading), and the real line is scored from its end -- unplanted, as the cutback
+        # runs -- against the defenders where the jab leaves them, with the yards the jab itself gained added back.
         top, topFake = None, None
         for h in linesInView(a, CARRY_HEADINGS):
             off = _wrap(math.radians(h - cur))
@@ -207,6 +221,12 @@ class Carry(FS.Objective):
                 continue                                    # a juke's real cut carries him sideways the other way
             side = -1.0 if off > 0.0 else 1.0               # the jab goes the other way
             fake = cur + side * bend
+            jp = V.path(dataclasses.replace(me, reaction=0.0), fake, seconds=jab)
+            (u1, jx1, jy1), (u2, jx2, jy2) = jp[-2], jp[-1]
+            jvx, jvy = (jx2 - jx1) / (u2 - u1), (jy2 - jy1) / (u2 - u1)
+            jsp = math.hypot(jvx, jvy) or 1e-9
+            meCut = dataclasses.replace(me, x=jx2, y=jy2, vx=jvx, vy=jvy, reaction=0.0,
+                                        fx=None if me.fx is None else jvx / jsp, fy=None if me.fy is None else jvy / jsp)
             # ⚠️ A FOOLED MAN COMMITS TO A CUT, NOT TO A LEAN (owner, 2026-10-09: *"it should be a cut that will buy more
             # space if it works"*). Scored as a man following the jab's lean -- 13-24 deg off the runner's line -- the
             # fooled defender barely went the wrong way, and every juke the runner weighed in the juke drill scored
@@ -220,10 +240,15 @@ class Carry(FS.Objective):
             toward = math.degrees(math.atan2(py - d.y, px - d.x))
             pts = V.path(dataclasses.replace(d, reaction=0.0), toward, seconds=jab)
             (t1, x1, y1), (t2, x2, y2) = pts[-2], pts[-1]
-            fooled = list(defs)
+            # everyone where the jab leaves them: the fooled man on his way to the wrong cut, owing a whole reaction
+            # to the real one from here; the rest carried on as they were going
+            fooled = [dataclasses.replace(o, x=o.x + o.vx * jab, y=o.y + o.vy * jab,
+                                          reaction=max(0.0, o.reaction - jab)) for o in defs]
             fooled[k] = dataclasses.replace(d, x=x2, y=y2, vx=(x2 - x1) / (t2 - t1), vy=(y2 - y1) / (t2 - t1),
-                                            reaction=d.reaction + jab)
-            ln = V.lineValue(meJ, h, fooled, fld, reaches, obstacles=obstacles, plant=CUT_TURN_SECONDS)
+                                            reaction=d.reaction)
+            ln = V.lineValue(meCut, h, fooled, fld, reaches, obstacles=obstacles)
+            ln = dataclasses.replace(ln, yards=ln.yards + (jx2 - me.x),
+                                     meetSeconds=None if ln.meetSeconds is None else ln.meetSeconds + jab)
             if top is None or ln.yards > top.yards:
                 top, topFake = ln, fake
         # what he weighed, for the viewer and the measurements: the juke's best line against the bar it had to clear
@@ -252,9 +277,25 @@ class Carry(FS.Objective):
             sp = math.hypot(a.vxs, a.vys)
             turn = abs(_wrap(h - math.atan2(a.vys, a.vxs))) if sp > 0.5 else 0.0
             if turn > math.radians(CUTBACK_DONE_DEGREES):
-                plant = FS.gripAt(a.agility, sp) * max(0.05, min(1.0, a.push)) * CUT_TURN_SECONDS / max(1e-3, turn)
-                a.chosenSpeed = plant if plant < sp else None
-                return (a.x + AIM_YARDS * math.cos(h), a.y + AIM_YARDS * math.sin(h))
+                # ⚠️ THE CUTBACK IS NOT PLANTED (owner, 2026-10-09: *"fix the cutback speed"*). It braked for a planted cut
+                # -- down to the speed that turns him in `CUT_TURN_SECONDS` -- which spent half his grip shedding speed
+                # instead of reversing his sideways motion: 7.75 -> 6.44 yd/s with the lateral coming back at ~5 yd/s2,
+                # and the man he faked reached him mid-turn. The tracking's juke keeps its speed and puts the grip into
+                # the reversal: lateral back at p50 5.9 yd/s2 (p25 5.4, p75 6.6) while speed along his line holds at 5.7
+                # through it and eases to ~4.8 after (`bdb_juke.py`, the move frame by frame) -- what his whole grip
+                # sideways gives at speed, nothing spent braking.
+                # ⚠️ AND AIMING AT THE REAL LINE BRAKES HIM ANYWAY: the velocity it asks for points 30-40 deg off the
+                # way he is going, so its share along his course is LESS than his speed and the difference is braking
+                # (measured: 7.5 -> 7.0 yd/s and the lateral back at only ~5 yd/s2 with the plant gone). He aims instead
+                # just far enough round that his top speed along his course still covers his speed -- the change asked of
+                # his feet is then sideways, and his whole grip goes into it.
+                a.chosenSpeed = None
+                cur = math.atan2(a.vys, a.vxs)
+                side = 1.0 if _wrap(h - cur) > 0.0 else -1.0
+                top = a.topSpeed if self.pace is None else min(a.topSpeed, self.pace)
+                lean = math.acos(min(1.0, sp / top)) if top > sp else 0.0
+                aim = cur + side * min(turn, max(math.radians(CUTBACK_MIN_AIM_DEGREES), lean))
+                return (a.x + AIM_YARDS * math.cos(aim), a.y + AIM_YARDS * math.sin(aim))
             self.cutback = None                             # round onto it: he reads again from here
         me = FS.moverOf(a, pic, reaction=0.0)               # he is deciding now: no reaction to hold through
         defs, reaches, obstacles = self._defenders(pic)
