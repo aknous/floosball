@@ -5047,7 +5047,12 @@ class Actor:
         # ⚠️ ONE FOOT, ONE BUDGET -- AND IT IS THE BIGGER OF THE TWO. Off a standstill the launch
         # can exceed the grip (a sprint start drives harder than a cut can redirect), and clipping
         # it to the grip would undo the launch; turning and braking stay inside the grip above.
-        budget = max(grip, accel * seconds)
+        # ⚠️ BRAKING AND TURNING SHARE THE GRIP; THE LAUNCH ONLY ADDS SPEED (2026-10-09). Clipped to the bigger of the two
+        # whatever he asked for, a man braking hard and turning at once was allowed both at full grip -- ~1.4x it -- and
+        # with the combine's launch (12-16 yd/s^2 against a grip of 6.5-9.5) the clip stopped binding: defenders in the
+        # tackle sample reversed through their read at 1.2-1.3 of their safe share, came into contact already slipping,
+        # and were knocked down or bounced off (the broken angled contacts). Speeding up keeps the launch's budget.
+        budget = max(grip, accel * seconds) if along > 0.0 else grip
         if n > budget:
             rx, ry = rx / n * budget, ry / n * budget
         if BALANCE_ENABLED:
