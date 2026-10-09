@@ -14,9 +14,19 @@ and its perpendicular ACROSS. Followed until they are closest (or the whistle):
 - the runner PASSES on the side of him he is on, across the axis, where they are closest -- read only when they were at
   least PASS_YARDS apart there (a man who ran into him did not pass on a side);
 - WRONG: he committed one way and the runner passed the other.
-Two thresholds, so the answer does not hinge on one. Usage: python tools/nfl_reference/bdb_commit.py [weeks]"""
+Two thresholds, so the answer does not hinge on one.
+
+AFTER HE COMMITS (owner, 2026-10-09: what does a real defender do next -- keep coming, or get across?): for every
+encounter where he committed from ready, including the ones the runner ran into (those are the tackles), his speed
+TOWARD the runner and ACROSS 0.3 and 0.5 s after the commit; where he was when they first came within CONTACT_YARDS
+-- in FRONT of the runner, beside him, or BEHIND (bearing off the runner's heading, as `bdb_contact_break.py`); and
+whether he made the tackle (named in the play-by-play).
+Usage: python tools/nfl_reference/bdb_commit.py [weeks]"""
 import math, os, statistics as st, sys
 import pandas as pd
+
+sys.path.insert(0, os.path.dirname(__file__))
+from bdb_contact_break import initialLast, tacklersOf
 
 D = '/Users/andrew/Projects/floosball/data/datasets/nfl-big-data-bowl-2021'
 START_YARDS = 8.0
@@ -25,6 +35,7 @@ COMMIT_SPEEDS = (1.5, 2.5)
 HOLD = 2                 # frames (0.2 s)
 READY_SPEED = 1.0        # yd/s across: balanced, not yet going either way
 PASS_YARDS = 1.0
+CONTACT_YARDS = 1.0
 
 
 def vel(s, d):
@@ -33,13 +44,14 @@ def vel(s, d):
 
 
 def main(weeks):
-    plays = pd.read_csv(os.path.join(D, 'plays.csv'), usecols=['gameId', 'playId', 'passResult'])
+    plays = pd.read_csv(os.path.join(D, 'plays.csv'), usecols=['gameId', 'playId', 'passResult', 'playDescription'])
     keep = {(r.gameId, r.playId) for r in plays.itertuples() if r.passResult == 'C'}
+    desc = {(r.gameId, r.playId): r.playDescription for r in plays.itertuples()}
     rows = []
     for w in weeks:
         df = pd.read_csv(os.path.join(D, 'week%d.csv' % w),
                          usecols=['x', 'y', 's', 'dir', 'event', 'nflId', 'frameId', 'gameId', 'playId', 'team',
-                                  'position'])
+                                  'position', 'displayName'])
         for (gid, pid), p in df.groupby(['gameId', 'playId'], sort=False):
             if (gid, pid) not in keep:
                 continue
@@ -93,13 +105,27 @@ def main(weeks):
                 c, m = car.loc[fr], me.loc[fr]
                 rx, ry = c['x'] - m['x'], c['y'] - m['y']
                 mvx, mvy = vel(float(m['s']), float(m['dir']))
-                track.append((fr, math.hypot(rx, ry), rx * nx + ry * ny, mvx * nx + mvy * ny, float(m['s'])))
+                cvx, cvy = vel(float(c['s']), float(c['dir']))
+                dd = math.hypot(rx, ry)
+                # his bearing off the runner's heading: 0 = in front of him, 180 = behind
+                cs = math.hypot(cvx, cvy)
+                bearing = (math.degrees(math.acos(max(-1.0, min(1.0, (-rx * cvx - ry * cvy) / (dd * cs)))))
+                           if dd > 1e-6 and cs > 0.5 else None)
+                lx, ly = rx / dd if dd > 1e-6 else ux, ry / dd if dd > 1e-6 else uy
+                track.append((fr, dd, rx * nx + ry * ny, mvx * nx + mvy * ny, float(m['s']),
+                              mvx * lx + mvy * ly, bearing))
             if len(track) < 4:
                 continue
             k = min(range(len(track)), key=lambda i: track[i][1])
             closest = track[k]
             passed = None if closest[1] < PASS_YARDS else (1 if closest[2] > 0 else -1)
-            row = {'closest': closest[1], 'passed': passed, 'start': d0}
+            name = me['displayName'].iloc[0] if 'displayName' in me else None
+            il = initialLast(name) if name else None
+            row = {'closest': closest[1], 'passed': passed, 'start': d0,
+                   'made': (il in tacklersOf(desc.get((gid, pid), ''))) if il else False}
+            touch = next((t for t in track if t[1] <= CONTACT_YARDS), None)
+            row['touch'] = None if touch is None or touch[6] is None else (
+                'front' if touch[6] < 60 else 'behind' if touch[6] > 120 else 'side')
             for thr in COMMIT_SPEEDS:
                 commit, ready = None, False
                 for i in range(k + 1):
@@ -110,8 +136,9 @@ def main(weeks):
                         continue
                     sign = 1 if v > 0 else -1
                     if all(i + h <= k and track[i + h][3] * sign >= thr for h in range(HOLD)):
+                        after = {h: (track[i + h][5], track[i + h][3] * sign) for h in (3, 5) if i + h < len(track)}
                         commit = (track[i][1], (track[k][0] - track[i][0]) / 10.0, sign, track[i][4],
-                                  track[max(0, i - 3)][4])
+                                  track[max(0, i - 3)][4], after)
                         break
                 row[thr] = commit
             rows.append(row)
@@ -141,6 +168,25 @@ def main(weeks):
             if len(g) >= 15:
                 print('        committed %.0f-%.0f yd away: n %4d  wrong %3.0f%%' % (
                     lo, hi, len(g), 100.0 * sum(1 for r in g if r[thr][2] != r['passed']) / len(g)))
+    print('\n== AFTER HE COMMITS (from ready, at 1.5 yd/s across), every encounter -- passed on a side or ran into')
+    com = [r for r in rows if r[COMMIT_SPEEDS[0]] is not None]
+    for h in (3, 5):
+        pts = [r[COMMIT_SPEEDS[0]][5][h] for r in com if h in r[COMMIT_SPEEDS[0]][5]]
+        if len(pts) >= 10:
+            fw = [p[0] for p in pts]
+            ac = [p[1] for p in pts]
+            print('   %.1f s after: n %d  speed toward the runner p25 %.1f p50 %.1f p75 %.1f | across, his way, p25 %.1f '
+                  'p50 %.1f p75 %.1f yd/s' % (h / 10.0, len(pts), *st.quantiles(fw, n=4), *st.quantiles(ac, n=4)))
+    for label, pool in (('committed from ready', com), ('every first defender', rows)):
+        t = [r for r in pool if r['touch'] is not None]
+        if not t:
+            continue
+        print('   %s, where he was when they first came within %.0f yd (n %d):' % (label, CONTACT_YARDS, len(t)))
+        for where in ('front', 'side', 'behind'):
+            g = [r for r in t if r['touch'] == where]
+            if g:
+                print('      %-6s %4.0f%%   he made the tackle %3.0f%%' % (where, 100.0 * len(g) / len(t),
+                                                                       100.0 * sum(r['made'] for r in g) / len(g)))
     ran = [r for r in rows if r['passed'] is None]
     for thr in COMMIT_SPEEDS:
         print('   ran into him, he had committed (%.1f): %d of %d' % (thr, sum(1 for r in ran if r[thr]), len(ran)))

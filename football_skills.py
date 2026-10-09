@@ -435,7 +435,15 @@ class Tackle(FS.Objective):
                 self.side, self.committedAt = self._priorSide(a, pic, car, nx, ny), pic.clock   # no cue: his guess
         if self.side is None:
             return (cx, cy)                                     # ready: closing on where he IS
-        a.chosenSpeed = None                                    # committed: he drives
+        # ⚠️ COMMITTED, HE GETS ACROSS -- HE DOES NOT CHARGE. Driving flat out at the cut-off point he kept closing at
+        # 4-5 yd/s, slid past behind the runner and reached with his hands (leverage ~0.2), and plain cuts beat him 8 of
+        # 12 in the juke drill. The NFL's committed defenders come forward at a median 2.0 yd/s and go ACROSS at 2.7-3.1
+        # (`bdb_commit.py`): the runner can still cut back, so he stays where he can turn with him -- square speed, the
+        # same rule as his breakdown -- and with his cut-off point to the side, that speed goes across. Meeting from
+        # behind is rare there (13%) and mostly fails (27% made).
+        sp = math.hypot(a.vxs, a.vys)
+        g = FS.gripAt(a.agility, sp) * max(0.05, min(1.0, a.push))
+        a.chosenSpeed = g * CUT_TURN_SECONDS / TACKLE_SQUARE_RADIANS
         # committed: intercept the runner's best line on that side
         line = self._bestLineOnSide(a, pic, car, nx, ny, self.side, reach)
         sp = max(0.5, math.hypot(car.vxs, car.vys))
