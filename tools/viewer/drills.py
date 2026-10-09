@@ -607,7 +607,7 @@ def chaseDrill(i, mark=None):
 # lets them close into it. Three backs: the shifty one (agility and flair), the average one, and a power back who never
 # tries anything (flair low, so his margin is three yards).
 JUKE_PACE = (5.0, 6.5)
-JUKE_GAP = (5.0, 7.0)
+JUKE_GAP = (8.0, 11.0)          # far enough for ready, read and commit to play out: the NFL encounters start within 8 (`bdb_commit.py`)
 JUKE_DEFENDER_SPEED = 1.5         # he comes to meet the man, under control: NFL closing speed at a juke p50 6.1 yd/s (`bdb_juke.py`)
 JUKE_BACKS = {'shifty': {'agility': 95.0, 'creativity': 95.0, 'xFactor': 95.0},
               'average': {},

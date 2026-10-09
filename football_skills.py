@@ -435,6 +435,7 @@ class Tackle(FS.Objective):
                 self.side, self.committedAt = self._priorSide(a, pic, car, nx, ny), pic.clock   # no cue: his guess
         if self.side is None:
             return (cx, cy)                                     # ready: closing on where he IS
+        a.chosenSpeed = None                                    # committed: he drives
         # committed: intercept the runner's best line on that side
         line = self._bestLineOnSide(a, pic, car, nx, ny, self.side, reach)
         sp = max(0.5, math.hypot(car.vxs, car.vys))
@@ -486,7 +487,15 @@ class Tackle(FS.Objective):
         toMe = ((a.x - cx) * car.vxs + (a.y - cy) * car.vys) / max(1e-6, cs * d) if cs > 0.5 and d > 1e-6 else -1.0
         if toMe > TACKLE_HEAD_ON_COS:
             square = g * CUT_TURN_SECONDS / TACKLE_SQUARE_RADIANS
-            a.chosenSpeed = math.sqrt(square * square + 2.0 * g * max(0.0, d - reach - 1.0))
+            # ⚠️ SET BY THE TIME HE HAS TO READ, NOT A YARD FROM CONTACT (2026-10-09). Broken down to arrive square a yard
+            # short, he was still closing at 6-7 yd/s at the moment he committed, could not move across to the side he
+            # read, and arrived beside and behind the runner reaching -- the hands-only leg grab the runner tore off at
+            # 5 a second (the juke drill: plain cuts beat him 8 of 12). The NFL's defenders are nearly set when they
+            # commit: a median 2.7 yd/s (p25 1.9, p75 3.6; `bdb_commit.py`). So he reaches square speed by the moment of
+            # his read -- the distance the two of them close in his reaction plus a cut's time (`_readAndCommit`).
+            react = float(getattr(a, 'reaction', 0.3))
+            readAt = (cs + square) * (react + CUT_TURN_SECONDS) if d <= READ_YARDS + 2.0 else 1.0
+            a.chosenSpeed = math.sqrt(square * square + 2.0 * g * max(0.0, d - reach - readAt))
         else:
             a.chosenSpeed = None
         if toMe > TACKLE_HEAD_ON_COS and d <= READ_YARDS:

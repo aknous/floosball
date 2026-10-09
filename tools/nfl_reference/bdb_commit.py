@@ -93,7 +93,7 @@ def main(weeks):
                 c, m = car.loc[fr], me.loc[fr]
                 rx, ry = c['x'] - m['x'], c['y'] - m['y']
                 mvx, mvy = vel(float(m['s']), float(m['dir']))
-                track.append((fr, math.hypot(rx, ry), rx * nx + ry * ny, mvx * nx + mvy * ny))
+                track.append((fr, math.hypot(rx, ry), rx * nx + ry * ny, mvx * nx + mvy * ny, float(m['s'])))
             if len(track) < 4:
                 continue
             k = min(range(len(track)), key=lambda i: track[i][1])
@@ -110,7 +110,8 @@ def main(weeks):
                         continue
                     sign = 1 if v > 0 else -1
                     if all(i + h <= k and track[i + h][3] * sign >= thr for h in range(HOLD)):
-                        commit = (track[i][1], (track[k][0] - track[i][0]) / 10.0, sign)
+                        commit = (track[i][1], (track[k][0] - track[i][0]) / 10.0, sign, track[i][4],
+                                  track[max(0, i - 3)][4])
                         break
                 row[thr] = commit
             rows.append(row)
@@ -133,6 +134,8 @@ def main(weeks):
         print('      distance to the runner when he committed: p25 %.1f  p50 %.1f  p75 %.1f yd' % tuple(qd))
         print('      seconds before they were closest:          p25 %.1f  p50 %.1f  p75 %.1f s' % tuple(ql))
         print('      committed to the WRONG side: %d of %d (%.0f%%)' % (wrong, len(com), 100.0 * wrong / len(com)))
+        print('      his speed when he committed: p25 %.1f  p50 %.1f  p75 %.1f yd/s;  0.3 s before: p50 %.1f' % (
+            *st.quantiles([r[thr][3] for r in com], n=4), st.median([r[thr][4] for r in com])))
         for lo, hi in ((0, 2), (2, 3), (3, 4), (4, 8.01)):
             g = [r for r in com if lo <= r[thr][0] < hi]
             if len(g) >= 15:

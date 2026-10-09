@@ -24,7 +24,7 @@ def step(self, *a, **k):
         gap = math.hypot(rb.x - d.x, rb.y - d.y)
         if o.side is not None and cur.get('commit') is None:
             ux, uy = (rb.x - d.x) / max(1e-6, gap), (rb.y - d.y) / max(1e-6, gap)
-            cur['commit'] = (self.clock, gap, o.side, (-uy, ux))
+            cur['commit'] = (self.clock, gap, o.side, (-uy, ux), math.hypot(d.vxs, d.vys))
         if cur.get('closest') is None or gap < cur['closest'][1]:
             cur['closest'] = (self.clock, gap, rb.x - d.x, rb.y - d.y)
     return out
@@ -41,10 +41,12 @@ for kind, n in (('juke', len(D.jukeConfigs())), ('tackle', len(D.tackleConfigs()
             continue
         nx, ny = c[3]
         passed = 1 if cl[2] * nx + cl[3] * ny > 0 else -1
-        rows.append(dict(dist=c[1], lead=cl[0] - c[0], wrong=passed != c[2]))
+        rows.append(dict(dist=c[1], lead=cl[0] - c[0], wrong=passed != c[2], speed=c[4]))
 print('== the sim\'s commits where the runner passed him on a side: %d' % len(rows))
 if len(rows) >= 4:
     print('   distance when he committed: p25 %.1f  p50 %.1f  p75 %.1f yd' % tuple(st.quantiles([r['dist'] for r in rows], n=4)))
     print('   seconds before they were closest: p25 %.1f  p50 %.1f  p75 %.1f s' % tuple(st.quantiles([r['lead'] for r in rows], n=4)))
+    print('   his speed when he committed: p25 %.1f  p50 %.1f  p75 %.1f yd/s' % tuple(
+        st.quantiles([r['speed'] for r in rows], n=4)))
     print('   committed to the WRONG side: %d of %d (%.0f%%)' % (sum(r['wrong'] for r in rows), len(rows),
                                                              100.0 * sum(r['wrong'] for r in rows) / len(rows)))
