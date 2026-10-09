@@ -10236,7 +10236,13 @@ def gripBreakRate(rb, a, holders) -> float:
     him -- the same ratio form as the trip, no constant saying where parity is: alone, full strength.
     """
     fight = carrierFight(rb)
-    if PILE_FIGHT_FOOTING:
+    # ⚠️ A LEG IS TORN OUT OF A HAND BY HIS STRIDE, NOT BY HIS FOOTING (owner, 2026-10-09: *"use leg strength for
+    # tearing free of a leg grab"*). The footing fade says how much MORE a man can push his whole body forward, and at
+    # full speed that is nearly nothing -- which left a back almost no way to shake an arm off his ankle (from behind,
+    # 5% broke free against the NFL's ~18%). Pulling one leg out of a hand is the stride's own swing, there at any
+    # speed, so a leg grab is fought with his leg strength whole.
+    legGrab = balanceTackle() and getattr(a, 'gripLow', False)
+    if PILE_FIGHT_FOOTING and not legGrab:
         vx, vy = getattr(rb, 'vxs', 0.0), getattr(rb, 'vys', 0.0)
         sp = _m.hypot(vx, vy)
         if sp > 1e-6:

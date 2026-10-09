@@ -127,8 +127,15 @@ more than 10-25 points: most of a tackle is chance.
   then what is on the legs is an arm (`ARM_ONLY_TACKLE`) and the carrier can tear it off. A chaser who only matches his
   speed never gets his body there. With the whole weight anchored from the first touch, the first man made it 100% from
   behind against the NFL's 82%.
-- **The Oklahoma drill** (`drills.okDrill`): a 3- or 5-yard lane walled by standing bodies, the back and a set
-  linebacker 5 or 7 yards apart, average / power / scat backs -- the head-on contact no other drill makes.
+  ⚠️ **A leg is torn free by leg strength, at any speed** (owner, 2026-10-09): the footing fade is about pushing his
+  whole body faster, which at full speed is nearly nothing, while pulling one leg out of a hand is the stride's own
+  swing. Fought on footing, 5% broke free from behind; on leg strength, 36% (first man makes it 64% against the NFL's
+  82%) -- past the NFL by about as much as it was short. A waist wrap is still fought on his footing.
+- **The Oklahoma drill** (`drills.okDrill`): a 3- or 5-yard lane of CONES (owner: the first version walled it with the
+  engine's own players made dummies, and they moved and the quarterback chased), the back and a set linebacker 5 or 7
+  yards apart, average / power / scat backs. Both skills read the cones as their field's edge (`halfWidth`) and
+  neither man can step past them; the tackler is already reading the runner at the whistle (with nothing to do before
+  his first decision the engine drifted him backward and he spun a full circle).
 - ⚠️ **Both meters on one clock**: each man's feet are charged with his load from the step before. Charged with
   this step's, the tackler's went one step sooner by bookkeeping and every even contest went to the carrier.
 - **One force, both meters.** Each man's balance takes it against what keeps HIM up (`holdLoadOf`, `tacklerLoadOf`);

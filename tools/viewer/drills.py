@@ -409,10 +409,14 @@ def runDrill(i, mark=None):
 
 
 # ── the Oklahoma drill (owner, 2026-10-09) ───────────────────────────────────────────────────────────────────────
-# *"maybe make the oklahoma drill where the runner and tackler can only operate in a narrow space"*. A lane walled by
-# standing bodies (`Actor.dummy`), the back at one end and the tackler at the other, facing each other: nowhere to go
-# but through him, so every contact is head-on -- the case the other drills never make (the NFL's first man makes it
-# 68% from the front, `bdb_contact_break_factors.py`). The back takes it at a jog; the tackler starts square and set.
+# *"maybe make the oklahoma drill where the runner and tackler can only operate in a narrow space"*. A lane of cones,
+# the back at one end and the tackler at the other, facing each other: nowhere to go but through him, so every contact
+# is head-on -- the case the other drills never make (the NFL's first man makes it 68% from the front,
+# `bdb_contact_break_factors.py`). The back takes it at a jog; the tackler starts square and set, already reading him.
+# ⚠️ CONES, NOT BODIES (owner, 2026-10-09: *"the players on the sides move, and the QB even chases the runner. can you
+# just make these cones that the players have to stay inside?"*). The lane was walled with the engine's own players
+# made dummies, and the quarterback's own job ran anyway. Now nobody else is on the field: both skills read the cones as
+# the edge of their field (`halfWidth`), and neither man can step past them.
 # It plays the tackling model out: who gets lower (`padDrop`), how square (`squareOn`), whose force wins, the wrestle.
 OK_WIDTHS = (3.0, 5.0)             # yards between the walls
 OK_DISTANCE = (5.0, 7.0)           # yards between the back and the tackler at the start
@@ -420,7 +424,7 @@ OK_DISTANCE = (5.0, 7.0)           # yards between the back and the tackler at t
 OK_BACKS = {'average': {}, 'power back': {'power': 95.0, 'agility': 72.0}, 'scatback': {'power': 65.0, 'agility': 95.0}}
 OK_TACKLER = 'lb'
 OK_START_SPEED = 2.0               # the back takes it at a jog off the handoff
-OK_WALL_SPACING = 0.9              # yards between wall bodies: 0.2 of daylight, less than a man is wide
+OK_CONE_SPACING = 1.0              # yards between the cones the page draws along each edge
 OK_SECONDS = 4.0
 
 
@@ -438,15 +442,12 @@ def okDrill(i, mark=None):
     try:
         f = FS.FieldState(30.0).align()
         rb, d = f.get('rb'), f.get(OK_TACKLER)
+        for s in [s for s in f.actors if s not in ('rb', OK_TACKLER)]:
+            del f.actors[s]
         x0, xEnd = 25.0, 25.0 + dist + 4.0
-        walls = [a for s, a in sorted(f.actors.items()) if s not in ('rb', OK_TACKLER)]
-        per = len(walls) // 2
-        for k, a in enumerate(walls):
-            side = 1.0 if k < per else -1.0
-            a.objective, a.dummy = None, True
-            a.x = x0 - 1.0 + OK_WALL_SPACING * (k % per)
-            a.y = side * (w / 2.0 + FS.BODY_RADIUS)
-            _launch(a, 0.0, 0.0, face=(0.0, -side))
+        edge = w / 2.0
+        cones = [[x0 - 1.0 + OK_CONE_SPACING * k, side * edge] for side in (1.0, -1.0)
+                 for k in range(int((xEnd - x0 + 1.0) / OK_CONE_SPACING) + 1)]
         for k, v in OK_BACKS[back].items():
             setattr(rb, k, v)
         rb.x, rb.y = x0, 0.0
@@ -454,8 +455,20 @@ def okDrill(i, mark=None):
         f.ballCarrier = 'rb'
         _launch(rb, OK_START_SPEED, 0.0)
         _launch(d, 0.0, 0.0, face=(-1.0, 0.0))                       # square to him, set
-        rb.objective = SK.Carry(goalX=110.0)
-        d.objective = SK.Tackle(goalX=110.0)
+        rb.objective = SK.Carry(goalX=110.0, halfWidth=edge)
+        d.objective = SK.Tackle(goalX=110.0, halfWidth=edge)
+        # ⚠️ SET AND READING HIM FROM THE WHISTLE (owner: *"at the start of the drill, the defender does a full spin
+        # around"*). His first decision waits his reaction time, and with nothing to do before it the engine drifted
+        # him backward and his hips turned with the drift -- a full circle. He is already playing the man.
+        d.heldTarget = (rb.x, rb.y)
+        rb.heldTarget = (rb.x + 5.0, 0.0)
+
+        def inside(a):
+            lim = edge - FS.BODY_RADIUS                              # his body inside the cones
+            if abs(a.y) > lim:
+                a.y = math.copysign(lim, a.y)
+                a.vys = 0.0
+                a.currentSpeed = math.hypot(a.vxs, a.vys)
         rb.push = d.push = SKILL_PUSH
         got = {}
 
@@ -474,13 +487,15 @@ def okDrill(i, mark=None):
         while (not got and rb.x < xEnd
                and (f.clock < OK_SECONDS or (f.clock < OK_SECONDS + 3.0 and _beingTackled(f, rb)))):
             f.step(onStep=contest)
+            inside(rb)
+            inside(d)
             for s, a in f.actors.items():
                 balance[s].append(round(100 * a.imbalance))
         out = 'tackle' if got else 'missed'
         result = {'drill': 'oklahoma', 'width': w, 'distance': dist, 'back': back, 'outcome': out,
                   'yards': round(rb.x - x0, 1), 'madeTackle': got.get('by'), 'seconds': round(f.clock, 2),
                   'who': 'rb', 'slips': rb.slips, 'falls': rb.falls, 'through': rb.x >= xEnd}
-        return result, {'balance': balance}
+        return result, {'balance': balance, 'cones': cones}
     finally:
         FS.BALANCE_ENABLED = was
 

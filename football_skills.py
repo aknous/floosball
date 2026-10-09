@@ -102,8 +102,9 @@ class Carry(FS.Objective):
     ⚠️ FIRST VERSION. Contact is value's flat 2 yards, he runs at every line flat out, he plans against defenders who
     forecast where he CAN be (not what he will do), and nobody blocks for him. Each of those is a later piece."""
 
-    def __init__(self, goalX: float = 110.0, track=None, trackUntilX: float = None):
+    def __init__(self, goalX: float = 110.0, track=None, trackUntilX: float = None, halfWidth: float = None):
         self.goalX = goalX
+        self.halfWidth = FS.FIELD_HALF_WIDTH if halfWidth is None else halfWidth   # the sideline, or a drill's cones
         # ⚠️ THE CALL IS COACHING, ON TOP OF THE SKILL: a called run's path to the line (`track`, waypoints, then up the
         # field) is his default until `trackUntilX` -- and he READS while he runs it (owner, 2026-10-08), leaving it the
         # moment another line is clearly better (`CARRY_SWITCH_YARDS`). Followed blind to the line, a sweep back met the
@@ -141,7 +142,7 @@ class Carry(FS.Objective):
     def target(self, a, pic, at):
         me = FS.moverOf(a, pic, reaction=0.0)               # he is deciding now: no reaction to hold through
         defs, reaches, obstacles = self._defenders(pic)
-        fld = V.Field(goalX=self.goalX, halfWidth=FS.FIELD_HALF_WIDTH)
+        fld = V.Field(goalX=self.goalX, halfWidth=self.halfWidth)
         best, self.lines = V.expectedYards(me, defs, fld, headings=linesInView(a, CARRY_HEADINGS), reaches=reaches,
                                            obstacles=obstacles, plant=CUT_TURN_SECONDS)
         if self.track and (self.trackUntilX is None or a.x < self.trackUntilX):
@@ -268,8 +269,9 @@ class Tackle(FS.Objective):
     ⚠️ FIRST VERSION. He looks one decision ahead, assumes the carrier holds his course until then, and plans against
     where the carrier CAN go, not where he will (experience, later)."""
 
-    def __init__(self, goalX: float = 110.0):
+    def __init__(self, goalX: float = 110.0, halfWidth: float = None):
         self.goalX = goalX
+        self.halfWidth = FS.FIELD_HALF_WIDTH if halfWidth is None else halfWidth
         self.heading = None
         self.worth = None            # the carrier's best answer to his line, in yards
         self.chasing = False         # no line of his changes what the carrier gets: he is running him down
@@ -301,7 +303,7 @@ class Tackle(FS.Objective):
             if t is not None:
                 return (cx + car.vxs * t, cy + car.vys * t)
             return (cx + car.vxs * 0.4, cy + car.vys * 0.4)
-        fld = V.Field(goalX=self.goalX, halfWidth=FS.FIELD_HALF_WIDTH)
+        fld = V.Field(goalX=self.goalX, halfWidth=self.halfWidth)
         cm = FS.moverOf(car, pic)
         me = FS.moverOf(a, pic, reaction=0.0)
         if a.chosenSpeed is not None:
@@ -335,7 +337,7 @@ class Tackle(FS.Objective):
             self.chasing = True
             if t is not None:
                 return (cx + car.vxs * t, cy + car.vys * t)
-            return pursuitPoint(me, cx, cy, car.vxs, car.vys, reach)
+            return pursuitPoint(me, cx, cy, car.vxs, car.vys, reach, halfWidth=self.halfWidth)
         self.chasing = False
         h = math.radians(self.heading)
         return (a.x + AIM_YARDS * math.cos(h), a.y + AIM_YARDS * math.sin(h))

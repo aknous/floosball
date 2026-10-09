@@ -260,6 +260,17 @@ class BalanceTackle(unittest.TestCase):
         s.bodyInLeft = 0.0
         self.assertAlmostEqual(torn, FS.gripBreakRate(rb, s, [s]) / FS.ARM_ONLY_TACKLE)   # an arm tears off sooner
 
+    def testALegIsTornFreeByLegStrengthAtAnySpeed(self):
+        # pulling a leg out of a hand is the stride's own swing; the footing fade is about pushing his body faster
+        f, rb, s = _held(lev=0.0)
+        s.gripLow = True
+        rb.vxs = 1.0
+        slow = FS.gripBreakRate(rb, s, [s])
+        rb.vxs = rb.topSpeed
+        self.assertAlmostEqual(FS.gripBreakRate(rb, s, [s]), slow)
+        s.gripLow = False                               # a waist wrap is still fought on his footing
+        self.assertLess(FS.gripBreakRate(rb, s, [s]), slow)
+
     def testOffItIsTheDiceAgain(self):
         was = FS.BALANCE_TACKLE
         FS.BALANCE_TACKLE = False
