@@ -66,10 +66,14 @@ class Mover:
     gripFade: float = 0.0
     gripFadeFrom: float = 4.0
     gripFadeTo: float = 9.0
+    # ── how much of his grip he is willing to use (`Actor.push`, balance): 0.85 is the careful man who never slips,
+    # 1.0 all-out. ⚠️ The forecast answers as if he KEEPS HIS FEET: an all-out time is the soonest he can be there if
+    # the slip does not come, not a promise that it will not (`field_state.BALANCE_*` decides that)
+    push: float = 1.0
 
     def gripAt(self, speed: float) -> float:
         t = max(0.0, min(1.0, (speed - self.gripFadeFrom) / max(1e-6, self.gripFadeTo - self.gripFadeFrom)))
-        return self.grip * (1.0 - self.gripFade * t)
+        return self.grip * (1.0 - self.gripFade * t) * max(0.05, min(1.0, self.push))
 
     @property
     def speed(self) -> float:
@@ -375,7 +379,7 @@ def reachTime(m: Mover, px: float, py: float, within: float = 0.0, reaction: Opt
     if hips == 'held':
         mm = Mover(m.x, m.y, m.vx, m.vy, top=m.top * facingFactor(m, cosA),
                    launch=m.launch * launchShare(m, m.fx, m.fy, ux, uy), grip=m.grip, reaction=m.reaction,
-                   gripFade=m.gripFade, gripFadeFrom=m.gripFadeFrom, gripFadeTo=m.gripFadeTo)
+                   gripFade=m.gripFade, gripFadeFrom=m.gripFadeFrom, gripFadeTo=m.gripFadeTo, push=m.push)
         return _reachTime(mm, px, py, within, reaction)
     # the lag that costs him launch is between his hips and his FEET (they follow his travel), so read it against
     # his velocity -- or, standing, against the way he will launch

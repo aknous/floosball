@@ -271,7 +271,8 @@ def moverOf(m, field=None, reaction=None):
                      held=getattr(m, 'faceWant', None) is not None, turnRate=turnRateOf(ag),
                      facingBack=FACING_BACKWARD, facingLateral=FACING_LATERAL, backLaunch=BACKWARD_LAUNCH_SHARE,
                      gripFade=GRIP_SPEED_FADE if GRIP_FADES_WITH_SPEED else 0.0, gripFadeFrom=GRIP_FADE_FROM_YPS,
-                     gripFadeTo=GRIP_FADE_TO_YPS)
+                     gripFadeTo=GRIP_FADE_TO_YPS,
+                     push=float(getattr(m, 'push', 1.0)) if BALANCE_ENABLED else 1.0)
 
 
 def accelerationOf(agility: float, power: float) -> float:

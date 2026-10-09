@@ -126,6 +126,14 @@ canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
           <span class="sub" id="hipsNote"></span>
         </div>
         <div class="ctl">
+          <span class="name">Push</span>
+          <div class="seg" role="group" aria-label="Push">
+            <button id="pCareful" aria-pressed="false">Careful</button>
+            <button id="pAllOut" aria-pressed="true">All-out</button>
+          </div>
+          <span class="sub" id="pushNote"></span>
+        </div>
+        <div class="ctl">
           <span class="name">Within reach</span>
           <div class="seg" role="group" aria-label="Within reach">
             <button id="w03" aria-pressed="false">0.3 yd, a body</button>
@@ -154,6 +162,7 @@ canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
         <p><b>The dashed circles</b> are the tightest bend the player's grip holds at the speed they are running (radius = speed² / grip). A spot inside one of them is close but awkward: they have to give up speed to get there, which is the slow pocket beside a fast player.</p>
         <p><b>The hollow dot</b> is where their reaction carries them before they can answer anything. Everything is measured from the moment they are asked, so a long reaction pushes the whole map forward along their line.</p>
         <p><b>The white bar</b> is the player's hips (shoulders, in the tracking). Held, their top speed is capped by the angle between their hips and the line to the spot, and driving backward is weaker; free, the hips turn to follow the feet. Best takes the sooner of the two, which is a corner's decision to turn and run.</p>
+        <p><b>Push</b> is how much of their grip the player is willing to use. Careful never slips and turns wider; all-out turns tightest, and the times assume they keep their feet, which on a hard cut at speed they may not (the Drill Room shows when).</p>
         <p><b>The reference</b> steps the engine's own legs under six steering laws (aim at it, brake onto it, pick a line, bend at speed, turn at 70% speed, turn at 40% speed) and takes the soonest. <b>Difference</b> shows the forecast minus the reference: pink where the forecast promises more than the legs deliver, blue where it is cautious.</p>
         <p class="port" id="port"></p>
       </div>
@@ -176,6 +185,8 @@ const gripOf = ag => B.gripFloor + (B.gripCeil - B.gripFloor) * clamp01((ag - 60
 const launchOf = (ag, pw) => B.launchFloor + (B.launchCeil - B.launchFloor) * clamp01((B.burstAgility * ag + B.burstPower * pw - 60) / 40);
 const pmod = (a, m) => ((a % m) + m) % m;
 const turnRateOf = ag => Math.max(60, B.turnDeg + (ag - 80) * B.turnSwing) * Math.PI / 180;
+// his grip at this speed (it fades from a jog to full speed) times the share of it he is willing to use
+const gripNow = (m, sp) => m.grip * (1 - B.gripFade * clamp01((sp - B.gripFadeFrom) / (B.gripFadeTo - B.gripFadeFrom))) * Math.max(0.05, Math.min(1, m.push));
 const FACE_EXP = Math.log((B.facingLateral - B.facingBack) / (1 - B.facingBack)) / Math.log(0.5);
 const facingFactor = c => B.facingBack + (1 - B.facingBack) * Math.pow(clamp01((c + 1) * 0.5), FACE_EXP);
 const launchShare = (fx, fy, ux, uy) => { const b = -(fx * ux + fy * uy); return b > 0 ? 1 - (1 - B.backLaunch) * b : 1; };
@@ -185,7 +196,7 @@ const sweepOf = a => { const s = pmod(a, 2 * Math.PI); return s > 2 * Math.PI - 
 function legs(vx, vy, ux, uy, cap, launch, grip, dt, top, share) {
   const dvx = ux * cap - vx, dvy = uy * cap - vy;
   const sp = Math.hypot(vx, vy);
-  const g = grip * dt;
+  const g = (typeof grip === 'function' ? grip(sp) : grip) * dt;
   let a = launch * Math.max(0, 1 - sp / Math.max(0.1, top)) * dt;
   if (sp < 1e-6) {
     const n = Math.hypot(dvx, dvy);
@@ -226,22 +237,22 @@ function simulateLaw(m, px, py, within, mode, hips) {
       if (mode === 'bend' && sp0 > 1e-6) {
         const hx = vx / sp0, hy = vy / sp0;
         const want = Math.atan2(hx * dy - hy * dx, hx * dx + hy * dy);
-        const phi = Math.max(Math.acos(Math.min(1, sp0 / m.top)), Math.asin(Math.min(1, m.grip * STEP / m.top)));
-        if (Math.abs(want) > Math.max(m.grip * STEP / Math.max(0.5, sp0), 0.02)) {
+        const gN = gripNow(m, sp0);
+        const phi = Math.max(Math.acos(Math.min(1, sp0 / m.top)), Math.asin(Math.min(1, gN * STEP / m.top)));
+        if (Math.abs(want) > Math.max(gN * STEP / Math.max(0.5, sp0), 0.02)) {
           const a = want > 0 ? phi : -phi;
           dx = hx * Math.cos(a) - hy * Math.sin(a); dy = hx * Math.sin(a) + hy * Math.cos(a);
         }
       }
       const d = Math.hypot(dx, dy) || 1e-9;
       let cap;
-      if (mode === 'arrive') cap = Math.min(m.top, Math.sqrt(2 * m.grip * d));
+      if (mode === 'arrive') cap = Math.min(m.top, Math.sqrt(2 * gripNow(m, Math.hypot(vx, vy)) * d));
       else if (capShare !== null) cap = Math.max(0.5, capShare * startSpeed);
       else cap = m.top;
       if (held) cap = Math.min(cap, m.top * facingFactor(fx * dx / d + fy * dy / d));
-      const dv = legs(vx, vy, dx / d, dy / d, cap, m.launch, m.grip, STEP, m.top, share);
+      const dv = legs(vx, vy, dx / d, dy / d, cap, m.launch, v => gripNow(m, v), STEP, m.top, share);
       vx += dv[0]; vy += dv[1];
-      const sp = Math.hypot(vx, vy);
-      if (sp > cap) { vx = vx / sp * cap; vy = vy / sp * cap; }
+      // no clip: speed over the cap bleeds off at his grip (the engine's `capBleeds`)
       if (!held && Math.hypot(vx, vy) > 1e-6) {
         let fa = Math.atan2(fy, fx);
         const diff = pmod(Math.atan2(vy, vx) - fa + Math.PI, 2 * Math.PI) - Math.PI;
@@ -383,7 +394,7 @@ function reachTimeFree(m, px, py, within) {
   const x = m.x + m.vx * react, y = m.y + m.vy * react;
   const L = Math.hypot(px - x, py - y);
   if (L <= within) return { t: react, plan: 'in reach after the reaction' };
-  const g = Math.max(1e-6, m.grip);
+  const g = Math.max(1e-6, gripNow(m, Math.hypot(m.vx, m.vy)));
   const speed = Math.hypot(m.vx, m.vy);
   let { t: best, plan } = plans(x, y, m.vx, m.vy, px, py, within, g, m.top, m.launch);
   for (const share of D.forecast.driveShares) {
@@ -420,7 +431,7 @@ const el = id => document.getElementById(id);
 function mover() {
   const top = topOf(S.speedRating), fa = S.face * Math.PI / 180;
   return { x: 0, y: 0, vx: Math.min(S.speedNow, top), vy: 0, top, launch: launchOf(S.agility, S.power), grip: gripOf(S.agility),
-           reaction: S.reaction, fx: Math.cos(fa), fy: Math.sin(fa), turnRate: turnRateOf(S.agility) };
+           reaction: S.reaction, fx: Math.cos(fa), fy: Math.sin(fa), turnRate: turnRateOf(S.agility), push: S.push };
 }
 
 let FC = null, REF = null, NX = 0, NY = 0;
@@ -571,7 +582,7 @@ function draw() {
   const m = mover(), sp = Math.hypot(m.vx, m.vy);
   const rx = m.vx * m.reaction;
   if (sp > 0.05) {
-    const R = sp * sp / m.grip;
+    const R = sp * sp / gripNow(m, sp);
     ctx.setLineDash([5, 5]);
     ctx.strokeStyle = 'rgba(238,242,234,0.55)';
     ctx.lineWidth = 1.2;
@@ -686,7 +697,7 @@ function portCheck() {
   const ok = fMax < 0.002 && rMax < 0.002 && rMiss === 0;
   const p = el('port');
   p.classList.toggle('bad', !ok);
-  p.textContent = `Port check against the Python forecast (a free player and a held backpedal, ${k} spots): largest forecast gap ${fMax.toFixed(4)} s, largest reference gap ${rMax.toFixed(4)} s${rMiss ? `, ${rMiss} spots disagree on arriving at all` : ''}. ${ok ? 'The page is running the engine’s numbers.' : 'The page has drifted from forecast.py; rebuild it with tools/forecast_map.py.'}`;
+  p.textContent = `Port check against the Python forecast (a free player, a held backpedal and a careful player, ${k} spots): largest forecast gap ${fMax.toFixed(4)} s, largest reference gap ${rMax.toFixed(4)} s${rMiss ? `, ${rMiss} spots disagree on arriving at all` : ''}. ${ok ? 'The page is running the engine’s numbers.' : 'The page has drifted from forecast.py; rebuild it with tools/forecast_map.py.'}`;
 }
 
 // ── controls ──
@@ -699,10 +710,13 @@ function syncLabels() {
   el('speedRatingV').textContent = S.speedRating.toFixed(0);
   el('topV').textContent = `top speed ${m.top.toFixed(1)} yd/s`;
   el('agilityV').textContent = S.agility.toFixed(0);
-  el('gripV').textContent = `grip ${m.grip.toFixed(1)} yd/s²: braking and turning`;
+  el('gripV').textContent = `grip ${m.grip.toFixed(1)} yd/s² at a jog, ${(m.grip * (1 - B.gripFade)).toFixed(1)} at full speed: braking and turning`;
   el('powerV').textContent = S.power.toFixed(0);
   el('launchV').textContent = `launch ${m.launch.toFixed(1)} yd/s² from a standstill (with agility)`;
   el('reactionV').textContent = S.reaction.toFixed(2) + ' s';
+  el('pushNote').textContent = S.push < 1
+    ? `uses ${Math.round(100 * S.push)}% of their grip: never slips, turns wider`
+    : 'uses all of their grip: the soonest, if they keep their feet';
   el('faceV').textContent = (S.face > 0 ? '+' : '') + S.face.toFixed(0) + '\u00b0';
   el('hipsNote').textContent = S.hips === 'held' ? `held: top speed capped by the angle to the spot (${(100 * B.facingLateral).toFixed(0)}% square, ${(100 * B.facingBack).toFixed(0)}% backward)`
     : S.hips === 'best' ? 'the sooner of holding the hips and turning them to run'
@@ -735,6 +749,14 @@ function setHips(h) {
   for (const [id, key] of [['hOpen', 'open'], ['hHeld', 'held'], ['hBest', 'best']]) el(id).setAttribute('aria-pressed', String(key === h));
   refresh();
 }
+function setPush(v) {
+  S.push = v;
+  el('pCareful').setAttribute('aria-pressed', String(v < 1));
+  el('pAllOut').setAttribute('aria-pressed', String(v >= 1));
+  refresh();
+}
+el('pCareful').onclick = () => setPush(B.safePush);
+el('pAllOut').onclick = () => setPush(1.0);
 el('hOpen').onclick = () => setHips('open');
 el('hHeld').onclick = () => setHips('held');
 el('hBest').onclick = () => setHips('best');

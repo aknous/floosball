@@ -15,7 +15,9 @@ import forecast as F
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-DEFAULT = dict(speedRating=85.0, agility=80.0, power=80.0, speedNow=7.0, reaction=0.22, within=1.0, face=0.0, hips='open')
+DEFAULT = dict(speedRating=85.0, agility=80.0, power=80.0, speedNow=7.0, reaction=0.22, within=1.0, face=0.0, hips='open',
+               push=1.0)
+CAREFUL = dict(DEFAULT, push=0.85)
 # a backpedalling corner: hips square to his own goal line, held there by his job
 HELD = dict(DEFAULT, speedNow=3.0, face=180.0, hips='held')
 CHECK_GRID = dict(x0=-10.0, x1=22.0, y0=-14.0, y1=14.0, step=1.0)
@@ -27,7 +29,9 @@ def pythonGrids(d):
     m = F.Mover(0.0, 0.0, d['speedNow'], 0.0, top=top, launch=FS.launchOf(d['agility'], d['power']),
                 grip=FS.gripOf(d['agility']), reaction=d['reaction'], fx=math.cos(fa), fy=math.sin(fa),
                 held=d['hips'] == 'held', turnRate=FS.turnRateOf(d['agility']), facingBack=FS.FACING_BACKWARD,
-                facingLateral=FS.FACING_LATERAL, backLaunch=FS.BACKWARD_LAUNCH_SHARE)
+                facingLateral=FS.FACING_LATERAL, backLaunch=FS.BACKWARD_LAUNCH_SHARE,
+                gripFade=FS.GRIP_SPEED_FADE if FS.GRIP_FADES_WITH_SPEED else 0.0, gripFadeFrom=FS.GRIP_FADE_FROM_YPS,
+                gripFadeTo=FS.GRIP_FADE_TO_YPS, push=d['push'])
     g = CHECK_GRID
     fc, ref = [], []
     y = g['y0']
@@ -44,7 +48,7 @@ def pythonGrids(d):
 
 def main(out):
     checks = []
-    for st in (DEFAULT, HELD):
+    for st in (DEFAULT, HELD, CAREFUL):
         fc, ref = pythonGrids(st)
         checks.append(dict(state=st, grid=CHECK_GRID, forecast=fc, reference=ref))
     data = dict(
@@ -54,7 +58,9 @@ def main(out):
                   burstAgility=FS.BURST_AGILITY_WEIGHT, burstPower=FS.BURST_POWER_WEIGHT,
                   reactionNeutral=FS.REACTION_SECONDS, step=F.STEP,
                   facingBack=FS.FACING_BACKWARD, facingLateral=FS.FACING_LATERAL,
-                  backLaunch=FS.BACKWARD_LAUNCH_SHARE, turnDeg=FS.FACING_TURN_DEG, turnSwing=FS.FACING_TURN_SWING),
+                  backLaunch=FS.BACKWARD_LAUNCH_SHARE, turnDeg=FS.FACING_TURN_DEG, turnSwing=FS.FACING_TURN_SWING,
+                  gripFade=FS.GRIP_SPEED_FADE if FS.GRIP_FADES_WITH_SPEED else 0.0, gripFadeFrom=FS.GRIP_FADE_FROM_YPS,
+                  gripFadeTo=FS.GRIP_FADE_TO_YPS, safePush=FS.BALANCE_SAFE_SHARE),
         forecast=dict(brakeShares=list(F.BRAKE_SHARES), driveShares=list(F.DRIVE_SHARES),
                       laws=list(F.REFERENCE_LAWS)),
         checks=checks,
