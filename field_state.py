@@ -4677,6 +4677,7 @@ class Actor:
     legsHeld: bool = False                   # a man has his legs: he cannot step under himself to recover
     gripLow: bool = False                    # (a tackler) his hold is on the carrier's legs, from behind (`LEG_TACKLE`)
     lift: float = 0.0                        # (a tackler) the upward share of the force between them; + = he got under
+    lowShare: float = 0.0                    # (a tackler) how far under him he got: 0 level or higher, 1 into his thighs
     bodyInLeft: float = 0.0                  # (a leg grab) seconds until his body is on the legs, not just his hands
     handShare: float = 1.0                   # (a leg grab) how much of his hand got the ankle: 0 fingertips, 1 a full grip
     square: float = 1.0                      # (a tackler) how square he is on the carrier, chest on the line to him
@@ -9175,7 +9176,8 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             # where they meet: read before the collision, while each man is still arriving
             a.square = squareOn(a, rb)
             a.frontness = frontnessOf(lev)
-            a.lift = liftShare(padDrop(rng, a, carrier=False), padDrop(rng, rb, carrier=True, sawIt=sawItComing(rb, a)))
+            dropT, dropC = padDrop(rng, a, carrier=False), padDrop(rng, rb, carrier=True, sawIt=sawItComing(rb, a))
+            a.lift, a.lowShare = liftShare(dropT, dropC), lowShareOf(dropT, dropC)
         if handsOnly:
             impulse, slip = collide(a, rb, share=ARM_ONLY_TACKLE)   # his hands are on him, his body is not
         elif ARM_HIT_MASS and gripShare(a, rb) < 1.0 - 1e-9:
@@ -9211,7 +9213,7 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         if balanceTackle():
             # the hit jolts both men, each on the weight he has left on his feet: the man underneath takes it braced
             if a.gripLow:
-                a.lift, a.square = 0.0, 1.0
+                a.lift, a.square, a.lowShare = 0.0, 1.0, 0.0
             f = a.gripDrive * a.lift
             rb.jolt(hitJolt(rb, rb.vxs - rbV0[0], rb.vys - rbV0[1], footWeight(rb, f)))
             a.jolt(hitJolt(a, a.vxs - aV0[0], a.vys - aV0[1], footWeight(a, -f)))
@@ -9812,8 +9814,25 @@ def footWeight(m, upward: float) -> float:
     return max(0.1, 1.0 - upward / max(1e-6, m.mass * GRAVITY_YPSS))
 
 
+# ⚠️ LOW, HE DRIVES THROUGH HIM; LEVEL, HE HAS TO WRESTLE HIM DOWN (owner, 2026-10-09: *"driving through them when they
+# can get low, but standing the runner up and wrestling them down is also possible, but more difficult"*). The lift alone
+# could not tell those apart: at the deepest pad level it takes only ~12% of the weight off the runner's feet, because a
+# tackler's drive is small beside a body's weight, so in the juke drill a side wrap 0.1 under him was a wrestle the
+# heavier runner won. Driving through is the low man's legs going up and back through the runner's hips, BELOW his
+# centre of mass, so his feet go from under him -- the leg grab's mechanism (`legAnchor`) from in front or beside,
+# driving rather than anchoring. So a waist wrap's force is the drive at the legs in the share of his range he got
+# under the runner (`lowShare`: how much lower his centre is, over the most he can drop -- all of it puts his shoulder
+# into the runner's thighs), and the wrap's pull (`gripDrive`) for the rest: decisive well under, a wrestle level.
+def lowShareOf(tacklerDrop: float, carrierDrop: float) -> float:
+    """How far under the runner the tackler got, 0..1: his centre's drop below the runner's, over his whole range."""
+    return max(0.0, min(1.0, (tacklerDrop - carrierDrop) / max(1e-6, CENTER_OF_MASS_YARDS * PAD_DROP_MAX)))
+
+
 def _force(a, rb, sp):
-    return legAnchor(a, rb, sp) if a.gripLow else a.gripDrive
+    if a.gripLow:
+        return legAnchor(a, rb, sp)
+    low = max(0.0, min(1.0, getattr(a, 'lowShare', 0.0)))
+    return a.gripDrive if low <= 0.0 else (1.0 - low) * a.gripDrive + low * legAnchor(a, rb, sp)
 
 
 def holdLoadOf(rb, holders) -> float:
@@ -9832,7 +9851,12 @@ def tacklerLoadOf(rb, a, holders) -> float:
     anchor at the legs."""
     sp = _m.hypot(*(rb.heldV if rb.heldV is not None else (rb.vxs, rb.vys)))
     f = _force(a, rb, sp)
-    keep = legAnchor(a, rb, sp) if a.gripLow else carrierBalance(a) * footWeight(a, -f * a.lift)
+    if a.gripLow:
+        keep = legAnchor(a, rb, sp)
+    else:
+        low = max(0.0, min(1.0, getattr(a, 'lowShare', 0.0)))
+        body = carrierBalance(a) * footWeight(a, -f * a.lift)
+        keep = (1.0 - low) * body + low * legAnchor(a, rb, sp)   # driving low he is planted, as the anchor is
     return f / max(1e-6, keep)
 
 
