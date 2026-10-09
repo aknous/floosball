@@ -74,6 +74,20 @@ def holeOn(x, y, heading, obstacles):
 # and the runner spending the jab not going anywhere useful; he takes it only if it beats his best plain line by a
 # margin his flair sets (`jukeMargin`: a yard for the showman, three for the man who never tries anything).
 CUTBACK_DONE_DEGREES = 15.0      # round onto the juke's real line: within this of it, he reads again
+# ⚠️ WITH A MAN IN FRONT HE SETS HIM UP; HE DOES NOT RUN FLAT OUT AT HIM (owner, 2026-10-09: *"build the runner slowing down
+# with a defender in front"*). He took his best line at full launch, which on the combine's launch put him at 8-9.6 yd/s
+# a second later, and a lone defender got a hand on him 2 of 6 from five yards against the NFL's 63-70%. The tracking
+# (`bdb_runner_setup.py`, BDB 2021, eight weeks) says the defender is the cause: at 4.5-6 yd/s an NFL runner in OPEN
+# field gains 1.9 yd/s over the next second, and with a lone defender in front 0.4-0.9; at 6-7.5 the open runner still
+# gains 1.2 where one with a man in front holds or slows. With a man 2 to 14 yd in front he holds a median 5.1-5.8 yd/s
+# (p25 ~4.6, p75 ~6.6) -- whatever the distance. So he holds the speed at which a CUT either way is still his: the
+# Carry skill's own planted-cut rule (`grip x CUT_TURN_SECONDS / angle`) for a cut of `SETUP_CUT_DEGREES` -- enough to
+# take him off the man's line -- on his own grip. An average back sets up at ~4.9 yd/s and a quick one faster; once
+# the man is behind him (out of `SETUP_FRONT_COS`) he opens up. The NFL's 5.1-5.8 is the check, not the target.
+SETUP_ENABLED = True
+SETUP_CUT_DEGREES = 45.0         # the cut he keeps in hand: off the man's line, either way
+SETUP_YARDS = 14.0               # a man in front this close sets him up (the tracking: the same speed from 2 to 14 yd)
+SETUP_FRONT_COS = 0.5            # in front: within 60 deg of the way he is going (`bdb_runner_setup.py`'s front)
 CUTBACK_MIN_AIM_DEGREES = 10.0   # at top speed there is no aim that turns him without braking: the least he aims round
 # ⚠️ A JUKE IS A REVERSAL OF HIS SIDEWAYS SPEED, NOT A CUT ANGLE. A first rule asked the real cut to be 45 deg off his
 # line, and at 7.5 yd/s that cut had to brake to 2.4 first -- slow, costly, and nothing like the tracking, where a juke
@@ -259,6 +273,34 @@ class Carry(FS.Objective):
         return {'fake': topFake, 'until': pic.clock + jab, 'line': top, 'on': self.slots[k]}
 
     def target(self, a, pic, at):
+        out = self._target(a, pic, at)
+        self._setUp(a, pic)
+        return out
+
+    def _setUp(self, a, pic):
+        """With a live man in front of him, no faster than the speed he can still cut at (`SETUP_CUT_DEGREES`)."""
+        if not SETUP_ENABLED:
+            return
+        sp = math.hypot(a.vxs, a.vys)
+        if sp < 0.5:
+            return
+        ex, ey = a.vxs / sp, a.vys / sp
+        front = False
+        for d in pic.side(FS.DEFENSE):
+            if pic.rating(d.slot, 'dummy', 0.0) > 0.5 or getattr(d, 'engagedWith', None):
+                continue                                    # the live defenders `_defenders` reads, as he sees them
+            dx, dy = d.x - a.x, d.y - a.y
+            dd = math.hypot(dx, dy)
+            if 1e-6 < dd <= SETUP_YARDS and (dx * ex + dy * ey) / dd >= SETUP_FRONT_COS:
+                front = True
+                break
+        if not front:
+            return
+        g = FS.gripAt(a.agility, sp) * max(0.05, min(1.0, a.push))
+        cap = g * CUT_TURN_SECONDS / math.radians(SETUP_CUT_DEGREES)
+        a.chosenSpeed = cap if a.chosenSpeed is None else min(a.chosenSpeed, cap)
+
+    def _target(self, a, pic, at):
         if self.juke is not None:
             if pic.clock < self.juke['until']:
                 return self._jab(a)                         # selling it
@@ -403,6 +445,7 @@ AIM_SECONDS_AHEAD = 1.0                      # ready: he aims where his mirrorin
 # -- 26% when they commit only 2-3 yd away. `READ_YARDS` is that measurement's window.
 READ_YARDS = 8.0
 READ_CUE = 1.0                   # yd/s across: the tracking's "ready" (`bdb_commit.READY_SPEED`)
+GUESS_WITHOUT_CUE = False        # with no cue he stays ready rather than guessing a side (`_readAndCommit`)
 
 
 def readCue(a) -> float:
@@ -506,8 +549,16 @@ class Tackle(FS.Objective):
                 side = 1 if cue > 0 else -1
                 if self.side != side:
                     self.side, self.committedAt = side, pic.clock  # a clear cue: he goes with it
-            elif self.side is None:
+            elif self.side is None and GUESS_WITHOUT_CUE:
                 self.side, self.committedAt = self._priorSide(a, pic, car, nx, ny), pic.clock   # no cue: his guess
+            # ⚠️ NO CUE, NO COMMIT (2026-10-09, getting a hand on him). With no lateral motion to read he committed to his
+            # PRIOR -- the side of the runner's best line by the runner's own value -- and a runner who reads the man in
+            # front of him simply took the other side: head on at five yards he guessed the field side at the first look,
+            # the back went to the sideline, and the defender dived from 2.3 yd and missed. A keeper goes either way and
+            # commits on the shooter's cue (owner: *"the keeper has to be ready to move either direction and is reading the
+            # runner on which way to commit to"*); the NFL's committed defenders are wrong 16% (`bdb_commit.py`), which a
+            # coin flip against a reading runner is not. Without a cue he stays READY -- mirroring, closing at his
+            # breakdown -- and inside `TACKLE_CLOSE_YARDS` the intercept to the body takes over. A jab is still a cue.
         sp = math.hypot(a.vxs, a.vys)
         g = FS.gripAt(a.agility, sp) * max(0.05, min(1.0, a.push))
         square = g * CUT_TURN_SECONDS / TACKLE_SQUARE_RADIANS

@@ -486,6 +486,26 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   count (`sim_contact1yd`): **from behind 5 of 7 made (71%; NFL 85%)**, side 62% (79%), front 84% (70%), small samples.
   The ankle reach itself -- a beaten defender's hand torn off as the runner goes by -- is unchanged and not something
   the tracking can see (it never brings the centres within a yard).
+- **Getting a hand on him: a lone defender, measured; the runner sets him up; the defender does not guess** (owner,
+  2026-10-09). The NFL's lone defender (nobody else within 12 yd, `bdb_one_on_one.py`) gets within a yard of the
+  runner 63-70% from 5 yd, 42-62% from 8, 11-58% from 12 (n 9-43 a cell). The tackle drill now has a SIDELINE where the
+  NFL's lone defender has one: 12 yd away on the runner's escape side, the NFL's median (`TACKLE_SIDELINE_YARDS`); in
+  open grass the runner had turned away twice as sharply as the NFL's (~40 deg against 21-27), and with it his
+  sideways speed matches (2.0-2.4 against 1.9-2.6 yd/s). The defender now starts FACING the runner (he took his
+  velocity's direction, up to ~105 deg away).
+  **The runner sets the man up** (`SETUP_ENABLED`, `Carry._setUp`): with a live defender within 14 yd in front of him he
+  holds the speed at which a 45-deg cut is still his on his own grip (the planted-cut rule) and opens up once the man
+  is behind him. The tracking says the defender causes it (`bdb_runner_setup.py`): at 4.5-6 yd/s an NFL runner gains
+  1.9 yd/s over the next second in open field and 0.4-0.9 with a lone defender in front; with a man 2-14 yd in front
+  he holds a median 5.1-5.8. The drill's runner now holds 4.2-5.1 half a second in (it launched to 7.3-8.7).
+  **The defender does not commit without a cue** (`GUESS_WITHOUT_CUE` False): with no lateral motion to read he had
+  committed to the runner's best line by the runner's own value, and a reading runner took the other side -- head on at
+  five yards he guessed, the back went the other way, and he dived from 2.3 yd. A keeper commits on the shooter's cue.
+  ⚠️ **Neither moves the counts measurably, and the counts cannot judge it**: reached 6 -> 8 of 18 (NFL ~57% would give
+  10); Oklahoma 12 -> 9 of 12 (closer to the NFL's 70% head on), juke drill 4 -> 2, alley 6 -> 5. With six reps a
+  distance, a defender who truly reached the runner 57% of the time comes up with 7 or fewer of 18 about one time in
+  eight, so the drill cannot tell a weak tackler from a normal one. The trace still shows the remaining failure: he
+  reads the runner's cut and goes the right way, but late, and gets only a hand at arm's length that is torn off.
 - **The stiff arm** (next): pure strength -- an arm pushing the defender's body off before his arms are on, loading
   his balance, one hand on the ball.
 - **An arsenal by rating** (owner, the end goal): *"the higher rated a player is the more moves that player has. so low
