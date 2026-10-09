@@ -92,6 +92,13 @@ def main(weeks):
                 hx, hy = math.sin(ch), math.cos(ch)
                 bearing = math.degrees(math.acos(max(-1.0, min(1.0, (hx * -lx + hy * -ly) / n))))
                 il = initialLast(d['displayName'])
+                back = None
+                if fr - 10 in car.index:
+                    c0 = car.loc[fr - 10]
+                    m0 = dfn[(dfn['frameId'] == fr - 10) & (dfn['nflId'] == d['nflId'])]
+                    if not m0.empty:
+                        back = (math.hypot(float(m0['x'].iloc[0]) - c0['x'], float(m0['y'].iloc[0]) - c0['y']),
+                                float(c0['s']), float(m0['s'].iloc[0]))
                 wc, wd = wt.get(int(cid)), wt.get(int(d['nflId']))
                 hc, hd = ht.get(int(cid)), ht.get(int(d['nflId']))
                 sq = None
@@ -104,6 +111,7 @@ def main(weeks):
                 drive = (dvx * lx + dvy * ly) / n
                 rows.append(dict(side=side(bearing), made=(il in named) if il else False, cs=float(c['s']),
                                  closing=closing, wc=wc, wd=wd, sq=sq, course=course, drive=drive, bearing=bearing,
+                                 ds=float(d['s']), back=back,
                                  dh=(hc - hd) if hc and hd else None,
                                  mom=(wc * c['s']) / max(1e-6, wd * d['s']) if wc and wd and d['s'] > 0.1 else None))
                 break
@@ -145,6 +153,18 @@ def main(weeks):
         g = [r['drive'] for r in rows if r['side'] == sd]
         if len(g) >= 4:
             print('   %-6s %5.1f %5.1f %5.1f' % ((sd,) + tuple(st.quantiles(g, n=4))))
+    print('\n== WHAT A CONTACT LOOKS LIKE, by angle (p25 p50 p75): for setting up a drill')
+    import statistics as st2
+    for sd in ('front', 'side', 'behind'):
+        g = [r for r in rows if r['side'] == sd]
+        b = [r['back'] for r in g if r['back'] is not None]
+        if len(g) < 4 or len(b) < 4:
+            continue
+        print('   %-6s carrier %4.1f %4.1f %4.1f | defender %4.1f %4.1f %4.1f yd/s at contact' % (
+            (sd,) + tuple(st2.quantiles([r['cs'] for r in g], n=4)) + tuple(st2.quantiles([r['ds'] for r in g], n=4))))
+        print('          a second before: %4.1f %4.1f %4.1f yd apart, carrier %4.1f %4.1f %4.1f, defender %4.1f %4.1f %4.1f yd/s'
+              % (tuple(st2.quantiles([x[0] for x in b], n=4)) + tuple(st2.quantiles([x[1] for x in b], n=4))
+                 + tuple(st2.quantiles([x[2] for x in b], n=4))))
     print('\n== squared up, within each angle')
     for sd in ('front', 'side', 'behind'):
         for lo, hi in ((-1.01, 0.5), (0.5, 0.9), (0.9, 1.01)):

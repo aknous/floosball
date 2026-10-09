@@ -407,6 +407,17 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   runner whose feet are caught while his body runs on should go over in proportion to his own momentum, which the
   anchor does not see. Front: 89% against 70%, all nine from the Oklahoma drill's narrow lane, where the runner has
   nowhere to go -- not yet a like-for-like comparison.
+- **The alley drill: tackling in space, head on** (owner, 2026-10-09: *"is there a better drill for the front tackle?
+  because other drills just have the runner angling to the side and avoiding head on collisions"*; built,
+  `drills.alleyDrill`). The NFL's front contact (`bdb_contact_break_factors.py`, eight weeks, the new "what a contact
+  looks like"): a second before it the two are p50 **6.4 yd** apart (p25 4.8, p75 7.9), the carrier at **5.3 yd/s**
+  (3.7-6.5) and the defender at **4.5** (3.2-5.9); at contact 3.8 and 3.0; and only a quarter are dead head on (course
+  135-180), the rest a man arriving in the runner's path up to 135 deg off. The Oklahoma drill is none of that -- a back
+  jogging at 2 yd/s into a man standing still, in a lane he cannot leave. The alley starts both at those speeds, 12 yd
+  apart, inside cones 8 or 12 yd apart: room for a move, not for running around him. **Measured: 11 of 12 reps meet
+  from in front** (course 108-161 deg), **and the first man makes it 45% against the NFL's 70%** -- so in a real
+  head-on meeting the sim's tackler is too WEAK, and the Oklahoma drill's 89% was its setup. ⚠️ One difference left:
+  the drill's back holds his pace into contact (5.3 / 6.5) where the NFL's has slowed to 3.8 by then.
 - **The stiff arm** (next): pure strength -- an arm pushing the defender's body off before his arms are on, loading
   his balance, one hand on the ball.
 - **An arsenal by rating** (owner, the end goal): *"the higher rated a player is the more moves that player has. so low

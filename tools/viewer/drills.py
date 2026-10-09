@@ -500,6 +500,94 @@ def okDrill(i, mark=None):
         FS.BALANCE_ENABLED = was
 
 
+# ── the alley drill: tackling in space, head on (owner, 2026-10-09) ─────────────────────────────────────────────
+# *"is there a better drill for the front tackle? because other drills just have the runner angling to the side and
+# avoiding head on collisions"*. The Oklahoma drill is head on but nothing like a real one: a back jogging at 2 yd/s into
+# a man standing still, in a lane he cannot leave, so every contact is forced. The NFL's front contact (BDB 2021, eight
+# weeks, `bdb_contact_break_factors.py`): a second before it they are p50 6.4 yd apart (p25 4.8, p75 7.9), the carrier
+# at 5.3 yd/s (3.7-6.5) and the defender at 4.5 (3.2-5.9) -- both at speed, coming together -- and only a quarter are
+# dead head on: the rest meet up to 135 deg off, a man arriving in the runner's path. So here both start at that speed,
+# far enough apart to be ~6 yd apart a second out, in an ALLEY of cones wide enough to make a move in and not to run
+# around him at those speeds: tackling in space between the numbers and the sideline.
+ALLEY_WIDTHS = (8.0, 12.0)         # yards between the cones
+ALLEY_PACE = (5.3, 6.5)            # the back's pace, yd/s: the NFL's median and upper quartile a second before contact
+ALLEY_DEFENDER_SPEED = 4.5         # the defender coming at him: the NFL's median a second before contact
+ALLEY_DISTANCE = 12.0              # yards apart at the start: ~6 a second out at those closing speeds
+ALLEY_BACKS = OK_BACKS
+ALLEY_TACKLER = 's'
+ALLEY_SECONDS = 4.0
+
+
+def alleyConfigs():
+    return [(w, pace, back) for w in ALLEY_WIDTHS for pace in ALLEY_PACE for back in ALLEY_BACKS]
+
+
+def alleyDrill(i, mark=None):
+    import random
+    import football_skills as SK
+    w, pace, back = alleyConfigs()[i % len(alleyConfigs())]
+    rng = random.Random(6000 + i)
+    was = FS.BALANCE_ENABLED
+    FS.BALANCE_ENABLED = True
+    try:
+        f = FS.FieldState(30.0).align()
+        rb, d = f.get('rb'), f.get(ALLEY_TACKLER)
+        for s in [s for s in f.actors if s not in ('rb', ALLEY_TACKLER)]:
+            del f.actors[s]
+        x0 = 25.0
+        xEnd = x0 + ALLEY_DISTANCE + 6.0
+        edge = w / 2.0
+        cones = [[x0 - 1.0 + OK_CONE_SPACING * k, side * edge] for side in (1.0, -1.0)
+                 for k in range(int((xEnd - x0 + 1.0) / OK_CONE_SPACING) + 1)]
+        for k, v in ALLEY_BACKS[back].items():
+            setattr(rb, k, v)
+        rb.x, rb.y = x0, 0.0
+        d.x, d.y = x0 + ALLEY_DISTANCE, 0.0
+        f.ballCarrier = 'rb'
+        _launch(rb, pace, 0.0)
+        _launch(d, -ALLEY_DEFENDER_SPEED, 0.0, face=(-1.0, 0.0))
+        rb.objective = _PacedCarry(SK.Carry(goalX=110.0, halfWidth=edge), pace)
+        d.objective = SK.Tackle(goalX=110.0, halfWidth=edge)
+        d.heldTarget = (rb.x, rb.y)
+        rb.heldTarget = (rb.x + 5.0, 0.0)
+
+        def inside(a):
+            lim = edge - FS.BODY_RADIUS                              # his body inside the cones
+            if abs(a.y) > lim:
+                a.y = math.copysign(lim, a.y)
+                a.vys = 0.0
+                a.currentSpeed = math.hypot(a.vxs, a.vys)
+        rb.push = d.push = SKILL_PUSH
+        got = {}
+
+        def contest(before, slice_):
+            if got:
+                return
+            who, _m, _t = FS.contestCarrier(f, rng, before, carrierSlot='rb')
+            if who is None:
+                who = FS.holdCarrier(f, rng, 'rb', before, f.sliceSeconds)
+            if who is not None:
+                got['by'] = who
+                if mark:
+                    mark('tackle', who, on='rb')
+
+        balance = {s: [0] for s in f.actors}
+        while (not got and rb.x < xEnd
+               and (f.clock < ALLEY_SECONDS or (f.clock < ALLEY_SECONDS + 3.0 and _beingTackled(f, rb)))):
+            f.step(onStep=contest)
+            inside(rb)
+            inside(d)
+            for s, a in f.actors.items():
+                balance[s].append(round(100 * a.imbalance))
+        out = 'tackle' if got else 'missed'
+        result = {'drill': 'alley', 'width': w, 'pace': pace, 'back': back, 'outcome': out,
+                  'yards': round(rb.x - x0, 1), 'madeTackle': got.get('by'), 'seconds': round(f.clock, 2),
+                  'who': 'rb', 'slips': rb.slips, 'falls': rb.falls, 'through': rb.x >= xEnd}
+        return result, {'balance': balance, 'cones': cones}
+    finally:
+        FS.BALANCE_ENABLED = was
+
+
 # ── the pursuit drill (owner, 2026-10-09) ────────────────────────────────────────────────────────────────────────
 # *"add a pursuit drill where the tackler chases from behind, but they have to start at a reasonable distance where
 # they can close the gap"*. Every contact from behind the other drills made was a defender reaching back as the runner
@@ -677,11 +765,11 @@ def jukeDrill(i, mark=None):
 
 def play(name, i, mark=None):
     return {'cut': cutDrill, 'tackle': tackleDrill, 'run': runDrill, 'oklahoma': okDrill,
-            'chase': chaseDrill, 'juke': jukeDrill}.get(name, flipDrill)(i, mark)
+            'chase': chaseDrill, 'juke': jukeDrill, 'alley': alleyDrill}.get(name, flipDrill)(i, mark)
 
 
 def allDrills():
     return ([('cut', i) for i in range(len(cutConfigs()))] + [('flip', i) for i in range(len(flipConfigs()))]
             + [('tackle', i) for i in range(len(tackleConfigs()))] + [('run', i) for i in range(len(runConfigs()))]
             + [('oklahoma', i) for i in range(len(okConfigs()))] + [('chase', i) for i in range(len(chaseConfigs()))]
-            + [('juke', i) for i in range(len(jukeConfigs()))])
+            + [('juke', i) for i in range(len(jukeConfigs()))] + [('alley', i) for i in range(len(alleyConfigs()))])
