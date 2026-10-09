@@ -506,6 +506,15 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   distance, a defender who truly reached the runner 57% of the time comes up with 7 or fewer of 18 about one time in
   eight, so the drill cannot tell a weak tackler from a normal one. The trace still shows the remaining failure: he
   reads the runner's cut and goes the right way, but late, and gets only a hand at arm's length that is torn off.
+- **Widened, the defender gets there as often as the NFL's** (owner, 2026-10-09: *"ok try widening the tackle drill"*;
+  `drills.tackleSampleRep`, not shown in the Drill Room). 180 reps drawn across the ranges the NFL's lone-defender
+  approaches span -- distance within a yard of 5 / 8 / 12, angle 0-55 deg, the runner at 4-7 yd/s, the defender moving
+  at 2-5, the sideline 7.6-16.7 yd away on the escape side, both men's ratings 65-93 -- each with its own dice. Reached
+  (within a yard, or tackled): **5 yd 68% (95% 56-79) against the NFL's 67% (57-75); 8 yd 58% (46-70) against 54%
+  (42-66); 12 yd 45% (33-58) against 42% (29-56)**. The 18 fixed reps were simply unrepresentative.
+  ⚠️ One lead, not a finding: by angle (all distances pooled) the sim's defender gets there 77% head on and 43% at 35-55
+  deg, where the NFL's runs ~44% head on and ~58-61% at 30-45 -- the other way, but the NFL's head-on cells hold only 34
+  approaches between them.
 - **The stiff arm** (next): pure strength -- an arm pushing the defender's body off before his arms are on, loading
   his balance, one hand on the ball.
 - **An arsenal by rating** (owner, the end goal): *"the higher rated a player is the more moves that player has. so low

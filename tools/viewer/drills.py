@@ -251,17 +251,56 @@ def tackleConfigs():
 
 def tackleDrill(i, mark=None):
     import random
-    import value as V
-    import football_skills as SK
     dist, ang, spd, who, tk = tackleConfigs()[i % len(tackleConfigs())]
     per = len(TACKLE_CARRIER_SPEED) * len(TACKLE_DISTANCE) * len(TACKLE_ANGLE)
     rng = random.Random(1000 + (i % per))       # the same dice for every pairing of the same setup
+    return tackleRep(dist, ang, spd, rng, mark=mark, who=who, tk=tk)
+
+
+# ── the tackle drill, widened: a measurement sample (owner, 2026-10-09: *"ok try widening the tackle drill"*) ──────────
+# Six reps a distance cannot tell a weak tackler from a normal one: at the NFL's ~57% a defender comes up with 7 or fewer
+# of 18 about one time in eight. The sample draws reps across the ranges the NFL's lone-defender approaches span
+# (`bdb_one_on_one.py`): distance within a yard of 5 / 8 / 12, angle off the runner's line 0-55 deg, the runner at
+# 4-7 yd/s (the NFL's p50 at that frame is 4.5-6), the defender already moving at 2-5, the sideline on the escape side
+# 7.6-16.7 yd away (the NFL's p25-p75), and both men's ratings across the league's rostered p10-p90 (65-93). Each rep
+# has its own dice. Not shown in the Drill Room -- a measurement, not a film.
+TACKLE_SAMPLE_DISTANCES = (5.0, 8.0, 12.0)
+
+
+def tackleSampleConfig(k):
+    """The kth rep of the widened sample: (dist, ang, spd, rbAttrs, rbSpeed, tkAttrs, tkSpeed, tkStart, sideline)."""
+    import random
+    r = random.Random(77000 + k)
+    dist = TACKLE_SAMPLE_DISTANCES[k % len(TACKLE_SAMPLE_DISTANCES)] + r.uniform(-1.0, 1.0)
+    rating = lambda: r.uniform(65.0, 93.0)
+    rbA = {'agility': rating(), 'power': rating()}
+    tkA = {'agility': rating(), 'power': rating(), 'tackling': rating()}
+    return (dist, r.uniform(0.0, 55.0), r.uniform(4.0, 7.0), rbA, rating(), tkA, rating(), r.uniform(2.0, 5.0),
+            r.uniform(7.6, 16.7))
+
+
+def tackleSampleRep(k):
+    import random
+    dist, ang, spd, rbA, rbS, tkA, tkS, tkStart, side = tackleSampleConfig(k)
+    return tackleRep(dist, ang, spd, random.Random(91000 + k), rbAttrs=rbA, rbSpeed=rbS, tkAttrs=tkA, tkSpeed=tkS,
+                     tkStart=tkStart, sideline=side)
+
+
+def tackleRep(dist, ang, spd, rng, mark=None, who='skill', tk='skill', rbAttrs=None, rbSpeed=85.0, tkAttrs=None,
+              tkSpeed=86.0, tkStart=None, sideline=None):
+    """One tackle-drill rep: the carrier at `spd` yd/s, a lone tackler `dist` yd away `ang` deg off his line, on the
+    field side of him, the sideline `sideline` yd away on the other."""
+    import value as V
+    import football_skills as SK
+    rbAttrs = rbAttrs or {'agility': 82.0, 'power': 78.0}
+    tkAttrs = tkAttrs or {'agility': 80.0, 'power': 80.0, 'tackling': 80.0}
+    tkStart = TACKLER_START_SPEED if tkStart is None else tkStart
     f = FS.FieldState(30.0)
-    y0 = -(FS.FIELD_HALF_WIDTH - TACKLE_SIDELINE_YARDS)   # the sideline on his escape side, away from the defender
-    f.addActor('rb', FS.OFFENSE, 35.0, y0, {'agility': 82.0, 'power': 78.0}, speed=85.0)
+    y0 = -(FS.FIELD_HALF_WIDTH - (TACKLE_SIDELINE_YARDS if sideline is None else sideline))   # the sideline on his escape side
+    f.addActor('rb', FS.OFFENSE, 35.0, y0, dict(rbAttrs), speed=rbSpeed)
     r = math.radians(ang)
     tx, ty = 35.0 + dist * math.cos(r), y0 + dist * math.sin(r)
-    f.addActor('ss', FS.DEFENSE, tx, ty, {'agility': 80.0, 'power': 80.0, 'tackling': 80.0}, speed=86.0)
+    f.addActor('ss', FS.DEFENSE, tx, ty, dict(tkAttrs), speed=tkSpeed)
     rb, ss = f.get('rb'), f.get('ss')
     _launch(rb, spd, 0.0)
     lx, ly = rb.x + spd * 1.0 - ss.x, y0 - ss.y
@@ -273,7 +312,7 @@ def tackleDrill(i, mark=None):
     # looking at him; he moves toward the lane with his eyes and hips on the man, as every other drill starts him.
     fx, fy = rb.x - ss.x, rb.y - ss.y
     fn = math.hypot(fx, fy) or 1.0
-    _launch(ss, TACKLER_START_SPEED * lx / n, TACKLER_START_SPEED * ly / n, face=(fx / fn, fy / fn))
+    _launch(ss, tkStart * lx / n, tkStart * ly / n, face=(fx / fn, fy / fn))
     import forecast as F
     reach0 = 2.0 * FS.BODY_RADIUS + FS.armsOf(getattr(ss, 'reach', 80.0))
     reachBy = F.interceptTime(FS.moverOf(ss, f, reaction=0.0), lambda t: (rb.x + spd * t, 0.0), within=reach0, horizon=4.0)
@@ -305,19 +344,22 @@ def tackleDrill(i, mark=None):
     reach = [2.0 * FS.BODY_RADIUS + FS.armsOf(getattr(ss, 'reach', 80.0))]
     start = V.expectedYards(FS.moverOf(rb, f), [FS.moverOf(ss, f)], fieldV, reaches=reach)[0]
     reads, x0, n = [], rb.x, 0
+    closest = math.hypot(rb.x - ss.x, rb.y - ss.y)
     while (not got and abs(rb.y) < FS.FIELD_HALF_WIDTH
            and (f.clock < TACKLE_SECONDS or (f.clock < TACKLE_SECONDS + 3.0 and _beingTackled(f, rb)))):
         if n % VALUE_EVERY == 0:
             best = V.expectedYards(FS.moverOf(rb, f), [FS.moverOf(ss, f)], fieldV, reaches=reach)[0]
             reads.append([n, round(best.heading), round(best.yards, 1)])
         f.step(onStep=contest)
+        closest = min(closest, math.hypot(rb.x - ss.x, rb.y - ss.y))
         n += 1
     FS.BALANCE_ENABLED = was
     out = 'tackle' if got else 'out' if abs(rb.y) >= FS.FIELD_HALF_WIDTH else 'missed'
     result = {'drill': 'tackle', 'distance': dist, 'angle': ang, 'speed': spd, 'carrier': who, 'tackler': tk, 'outcome': out,
               'slips': rb.slips, 'falls': rb.falls, 'reachBy': None if reachBy is None else round(reachBy, 2),
               'yards': round(rb.x - x0, 1), 'valueAtStart': round(start.yards, 1), 'bestLineAtStart': start.heading,
-              'madeTackle': got.get('by'), 'seconds': round(f.clock, 2), 'who': 'rb'}
+              'madeTackle': got.get('by'), 'seconds': round(f.clock, 2), 'who': 'rb',
+              'closest': round(closest, 2), 'reached': closest <= 1.0 or bool(got)}
     return result, {'valueReads': reads}
 
 
