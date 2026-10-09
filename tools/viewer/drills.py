@@ -233,7 +233,7 @@ def tackleDrill(i, mark=None):
     d = math.hypot(rb.x - ss.x, rb.y - ss.y)
     ss.fx, ss.fy = (rb.x - ss.x) / d, (rb.y - ss.y) / d      # square to him
     f.ballCarrier = 'rb'
-    rb.objective = FS.CarryTheBall(tookIt=True, committed=True, laneY=0.0)
+    rb.objective = FS.CarryTheBall(tookIt=True, committed=True, meshSeconds=0.0, laneY=0.0)   # already has it
     ss.objective = FS.PursueBall()
     got = {}
 
