@@ -9055,6 +9055,8 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             opening = sx * (rb.vxs - a.vxs) + sy * (rb.vys - a.vys) > 0.0
             if not opening or a.engagedWith is not None:
                 continue
+            if bodyStillComing(a, rb):
+                continue                      # the gap opened for a beat, but running still gets him there
             if DIVE_ONLY_WHEN_OUTRUN:
                 # ⚠️ OPENING NOW IS NOT OUT OF REACH (2026-09-30). "The gap is opening" read this instant's
                 # velocities, and near the line the diver was moving at ~30% of his top -- just off a block or
@@ -9592,9 +9594,12 @@ LEG_BODY_HORIZON = 2.0
 # Nobody chose: the moment a chaser's hands could reach he grabbed, so every tackle from behind began at arm's length
 # with only his hands on the legs (`legShare`) -- the weakest moment there is -- and that window decided most of them
 # (first man 64% from behind against the NFL's 82%). The question is the forecast's: CAN he get his body onto the man
-# before he next re-decides (`forecast.interceptTime` to body contact, inside his `reaction`)? Then he keeps running
-# and takes him with his body; if not -- matched speed, or the man going past him -- he takes the legs now, while his
-# hands can still reach. Nothing in it is a new number.
+# (`forecast.interceptTime` to body contact, `bodyStillComing`)? Then he keeps running and takes him with his body; if
+# not -- matched speed, or the man going past him -- he takes the legs now, while his hands can still reach. The same
+# question decides a dive (owner: a dive is the last resort): he lays out only once running will not get him there.
+# ⚠️ AND NOT "BEFORE HE NEXT RE-DECIDES": a first version gave the body only his `reaction` to arrive, and in the
+# pursuit drill a chaser 0.5 s from the man grabbed with his hands from 0.9 yd anyway -- he re-decides again then, and
+# waiting costs nothing while the forecast still has him getting there. Nothing in it is a new number.
 # ⚠️ "WHILE THE GAP IS STILL CLOSING" WAS TRIED AND IS WRONG: most contacts from behind in the drills are a runner
 # passing a defender, whose closing speed collapses as the man goes by (7.3 -> 1.6 yd/s over 0.6 s), so waiting for the
 # gap to stop closing waited for the worst moment there is -- hands only, nothing left to close with -- and every one
@@ -9612,11 +9617,15 @@ def keepsClosing(a, rb, near: float, held: bool = False) -> bool:
         return False
     if near - 2.0 * BODY_RADIUS <= 0.0:
         return False                          # his body is there: take him
-    import forecast as _fc
-    cx, cy, vx, vy = rb.x, rb.y, rb.vxs, rb.vys
-    t = _fc.interceptTime(moverOf(a, reaction=0.0), lambda tt: (cx + vx * tt, cy + vy * tt),
-                          within=2.0 * BODY_RADIUS, horizon=float(getattr(a, 'reaction', 0.3)))
-    return t is not None
+    return bodyStillComing(a, rb)
+
+
+def bodyStillComing(a, rb) -> bool:
+    """Does the forecast still have him getting his body onto the man by running (`LEG_BODY_HORIZON`)? Then neither a
+    hands-only grab nor a dive is his last resort yet. Balance mode only: the engine's own men keep the old rules."""
+    if not (BEHIND_CLOSE_FOR_BODY and balanceTackle()):
+        return False
+    return bodyInSeconds(a, rb, _m.hypot(rb.x - a.x, rb.y - a.y)) < LEG_BODY_NEVER
 
 
 def legShare(a) -> float:

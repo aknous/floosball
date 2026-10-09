@@ -138,6 +138,16 @@ more than 10-25 points: most of a tackle is chance.
   broke free), and timing the body off his closing speed credited a man running ACROSS the carrier's path with getting
   there in 0.16 s. The drills' contacts from behind are mostly that -- a defender reaching back as the runner crosses
   behind him -- not a pursuit.
+- **A dive and a hands-only grab are both the last resort** (`bodyStillComing`): while the forecast still has his body
+  getting to the man, he keeps running. In the pursuit drill a chaser dove from 1.7 yd the instant the runner veered
+  (the gap "opened" for a beat), missed, and was on the ground; and one 0.5 s from the man grabbed with his hands
+  because the body horizon was his reaction time.
+- **The pursuit drill** (`drills.chaseDrill`, owner, 2026-10-09): the back carries straight at 5.5 or 6.5 yd/s, the
+  tackler starts 3 or 5 yd behind, straight or 1.5 to one side, already running; the forecast's catch time is in the
+  result. ⚠️ At 7 yd/s the chaser could not close: his sprint fades (8.4 -> 7.5 yd/s, `SPRINT_FATIGUE`) and he trailed
+  at 1.2 yd for five seconds. ⚠️ OPEN: a runner who veers away is caught ALONGSIDE, not from behind, and a chaser
+  still facing downfield reads as side-on, so `squareWrap` gives him an arm and the runner drags free -- where the NFL
+  says squareness barely matters from the side (78% turned away vs 80% chest on) and mostly matters head-on.
 - **The Oklahoma drill** (`drills.okDrill`): a 3- or 5-yard lane of CONES (owner: the first version walled it with the
   engine's own players made dummies, and they moved and the quarterback chased), the back and a set linebacker 5 or 7
   yards apart, average / power / scat backs. Both skills read the cones as their field's edge (`halfWidth`) and

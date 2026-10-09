@@ -483,6 +483,8 @@ function drillLine(r) {
                                  `${r.outcome === 'tackle' ? 'tackled' : r.outcome === 'out' ? 'out of bounds' : 'not tackled'} at ${r.yards >= 0 ? '+' : ''}${f1(r.yards)} yds past the line · ${r.leftCall != null ? `left the call at ${f1(r.leftCall)} s` : 'stayed on the call'}`];
   if (r.drill === 'tackle') return [`${r.carrier === 'skill' ? 'Carry skill' : 'current carrier'} vs ${r.tackler === 'skill' ? 'Tackle skill' : 'current tackler'} · ${f1(r.distance)} yds off, ${r.angle === 0 ? 'head-on' : r.angle === 90 ? 'from the side' : r.angle + '° off his line'} · carrier at ${f1(r.speed)} yd/s`,
                                     `${r.outcome === 'tackle' ? 'tackled' : r.outcome === 'out' ? 'out of bounds' : 'not tackled'} after ${f1(r.yards)} yds · value at the start ${f1(r.valueAtStart)} yds`];
+  if (r.drill === 'chase') return [`pursuit · from ${f1(r.gap)} yds behind${r.offset ? `, ${f1(r.offset)} to one side` : ''} · back at ${f1(r.pace)} yd/s`,
+                                   `${r.outcome === 'tackle' ? 'tackled' : 'not tackled'} after ${f1(r.yards)} yds${r.catchAt != null ? ` · forecast catch at ${f1(r.catchAt)} s` : ''}${r.grabGap != null ? ` · grabbed from ${f1(r.grabGap)} yds` : ''}`];
   if (r.drill === 'oklahoma') return [`Oklahoma · ${f1(r.width)}-yd lane · ${f1(r.distance)} yds apart · ${r.back}`,
                                       `${r.outcome === 'tackle' ? 'tackled' : r.through ? 'through him' : 'not tackled'} after ${f1(r.yards)} yds`];
   if (r.drill === 'cut') return [`${r.technique === 'plant' ? 'planted' : 'rounded'} cut · ${r.angle}° from ${f1(r.entry)} yd/s${r.technique === 'plant' ? `, planted at ${f1(r.speedAtCut)}` : ''} · ${push}`,

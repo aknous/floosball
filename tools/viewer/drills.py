@@ -500,11 +500,107 @@ def okDrill(i, mark=None):
         FS.BALANCE_ENABLED = was
 
 
+# ── the pursuit drill (owner, 2026-10-09) ────────────────────────────────────────────────────────────────────────
+# *"add a pursuit drill where the tackler chases from behind, but they have to start at a reasonable distance where
+# they can close the gap"*. Every contact from behind the other drills made was a defender reaching back as the runner
+# crossed behind him -- never a man running another down -- so the keep-closing choice (`field_state.keepsClosing`) had
+# nothing to show. Here the back carries straight down the field at a set pace and the tackler starts behind him,
+# already running, faster: directly behind or a little to one side. Each setup is one the forecast says he can close
+# (`catchAt`, its intercept to body contact), so the drill is about HOW he takes him, not whether he gets there.
+CHASE_PACE = (5.5, 6.5)            # the back's pace, yd/s: slow enough that a faster man can run him down -- at 7 the chaser's sprint fades (8.4 -> 7.5 yd/s, `SPRINT_FATIGUE`) and he trails at 1.2 yd forever
+CHASE_GAP = (3.0, 5.0)             # yards behind him at the start
+CHASE_OFFSET = (0.0, 1.5)          # yards to one side: straight behind, or a pursuit angle
+CHASE_TACKLER = 's'
+CHASE_START_SPEED = 7.0            # the tackler is already in his pursuit
+CHASE_SECONDS = 6.0
+CHASE_HORIZON = 4.0                # the forecast must have him catching up inside this
+
+
+class _PacedCarry:
+    """The Carry skill, held to a pace: every decision is his, but never faster than the drill's speed."""
+
+    def __init__(self, inner, pace):
+        self.inner, self.pace = inner, pace
+
+    def __getattr__(self, k):
+        return getattr(self.inner, k)
+
+    def target(self, a, pic, at):
+        out = self.inner.target(a, pic, at)
+        a.chosenSpeed = self.pace if a.chosenSpeed is None else min(a.chosenSpeed, self.pace)
+        return out
+
+
+def chaseConfigs():
+    return [(pace, gap, off) for pace in CHASE_PACE for gap in CHASE_GAP for off in CHASE_OFFSET]
+
+
+def chaseDrill(i, mark=None):
+    import random
+    import football_skills as SK
+    import forecast as F
+    pace, gap, off = chaseConfigs()[i % len(chaseConfigs())]
+    rng = random.Random(4000 + i)
+    was = FS.BALANCE_ENABLED
+    FS.BALANCE_ENABLED = True
+    try:
+        f = FS.FieldState(30.0).align()
+        rb, d = f.get('rb'), f.get(CHASE_TACKLER)
+        for s in [s for s in f.actors if s not in ('rb', CHASE_TACKLER)]:
+            del f.actors[s]
+        x0 = 30.0
+        rb.x, rb.y = x0, 0.0
+        d.x, d.y = x0 - gap, off
+        f.ballCarrier = 'rb'
+        _launch(rb, pace, 0.0)
+        _launch(d, CHASE_START_SPEED, 0.0)
+        inner = SK.Carry(goalX=110.0)
+        rb.objective = _PacedCarry(inner, pace)
+        d.objective = SK.Tackle(goalX=110.0)
+        rb.push = d.push = SKILL_PUSH
+        rb.heldTarget, d.heldTarget = (rb.x + 20.0, 0.0), (rb.x, rb.y)
+        catch = F.interceptTime(FS.moverOf(d, reaction=0.0), lambda t: (rb.x + pace * t, rb.y),
+                                within=2.0 * FS.BODY_RADIUS, horizon=CHASE_HORIZON)
+        got = {}
+
+        def contest(before, slice_):
+            if got:
+                return
+            who, _m, _t = FS.contestCarrier(f, rng, before, carrierSlot='rb')
+            if who is None:
+                who = FS.holdCarrier(f, rng, 'rb', before, f.sliceSeconds)
+            if who is not None:
+                got['by'] = who
+                if mark:
+                    mark('tackle', who, on='rb')
+
+        balance = {s: [0] for s in f.actors}
+        grabbedAt = {}
+        while (not got and abs(rb.y) < FS.FIELD_HALF_WIDTH
+               and (f.clock < CHASE_SECONDS or (f.clock < CHASE_SECONDS + 3.0 and _beingTackled(f, rb)))):
+            f.step(onStep=contest)
+            if d.wrapping == 'rb' and 'gap' not in grabbedAt:
+                grabbedAt['gap'] = round(math.hypot(rb.x - d.x, rb.y - d.y), 2)
+                grabbedAt['legs'] = bool(d.gripLow)
+                grabbedAt['bodyIn'] = round(d.bodyInLeft, 2)
+            for s, a in f.actors.items():
+                balance[s].append(round(100 * a.imbalance))
+        out = 'tackle' if got else 'missed'
+        result = {'drill': 'chase', 'pace': pace, 'gap': gap, 'offset': off, 'outcome': out,
+                  'yards': round(rb.x - x0, 1), 'madeTackle': got.get('by'), 'seconds': round(f.clock, 2),
+                  'catchAt': None if catch is None else round(catch, 2), 'grabGap': grabbedAt.get('gap'),
+                  'grabBodyIn': grabbedAt.get('bodyIn'), 'who': 'rb', 'slips': rb.slips, 'falls': rb.falls}
+        return result, {'balance': balance}
+    finally:
+        FS.BALANCE_ENABLED = was
+
+
 def play(name, i, mark=None):
-    return {'cut': cutDrill, 'tackle': tackleDrill, 'run': runDrill, 'oklahoma': okDrill}.get(name, flipDrill)(i, mark)
+    return {'cut': cutDrill, 'tackle': tackleDrill, 'run': runDrill, 'oklahoma': okDrill,
+            'chase': chaseDrill}.get(name, flipDrill)(i, mark)
 
 
 def allDrills():
     return ([('cut', i) for i in range(len(cutConfigs()))] + [('flip', i) for i in range(len(flipConfigs()))]
             + [('tackle', i) for i in range(len(tackleConfigs()))] + [('run', i) for i in range(len(runConfigs()))]
-            + [('oklahoma', i) for i in range(len(okConfigs()))])
+            + [('oklahoma', i) for i in range(len(okConfigs()))] + [('chase', i) for i in range(len(chaseConfigs()))])
