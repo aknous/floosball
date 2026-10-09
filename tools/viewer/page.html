@@ -479,7 +479,7 @@ function koLine(r) {
 }
 function drillLine(r) {
   const push = `push ${Math.round(r.push * 100)}%`;
-  if (r.drill === 'tackle') return [`${r.carrier === 'skill' ? 'Carry skill' : 'current carrier'} · tackler ${f1(r.distance)} yds off, ${r.angle === 0 ? 'head-on' : r.angle === 90 ? 'from the side' : r.angle + '° off his line'} · carrier at ${f1(r.speed)} yd/s`,
+  if (r.drill === 'tackle') return [`${r.carrier === 'skill' ? 'Carry skill' : 'current carrier'} vs ${r.tackler === 'skill' ? 'Tackle skill' : 'current tackler'} · ${f1(r.distance)} yds off, ${r.angle === 0 ? 'head-on' : r.angle === 90 ? 'from the side' : r.angle + '° off his line'} · carrier at ${f1(r.speed)} yd/s`,
                                     `${r.outcome === 'tackle' ? 'tackled' : r.outcome === 'out' ? 'out of bounds' : 'not tackled'} after ${f1(r.yards)} yds · value at the start ${f1(r.valueAtStart)} yds`];
   if (r.drill === 'cut') return [`${r.technique === 'plant' ? 'planted' : 'rounded'} cut · ${r.angle}° from ${f1(r.entry)} yd/s${r.technique === 'plant' ? `, planted at ${f1(r.speedAtCut)}` : ''} · ${push}`,
                                  `${r.outcome} · peak imbalance ${f1(r.peak)}`];

@@ -207,25 +207,34 @@ BALANCE_SAFE_WR = 0.85     # the receiver runs his route inside his limit, so th
 # engine's own contest (`contestCarrier` / `holdCarrier`), so this is the picture the Carry and Tackle skills are
 # built against. Value (`value.expectedYards`) is read along the way: what the carrier's best line was worth, and
 # which line it was.
-TACKLE_DISTANCE = (8.0, 12.0)
-TACKLE_ANGLE = (0, 45, 90)          # where the tackler starts, degrees off the carrier's line (0 = straight ahead)
+# ⚠️ EVERY SETUP MUST BE MAKEABLE (owner: *"some of the tackle drills are impossible for the defender to make the
+# tackle, they start from too far away"*). Checked with the forecast: from the side (90 deg or more) a tackler level
+# with an equal-speed runner who is already going never reaches him, standing or moving, at any distance. With the
+# tackler already moving toward the carrier's lane -- as a defender in a play is -- every head-on to 45 deg setup is
+# reachable in 0.4-1.3 s. Each rep records that soonest reach (`result['reachBy']`).
+TACKLE_DISTANCE = (5.0, 8.0, 12.0)
+TACKLE_ANGLE = (0, 30, 45)          # where the tackler starts, degrees off the carrier's line (0 = straight ahead)
+TACKLER_START_SPEED = 4.0           # he is already moving, toward the carrier's lane a second ahead of him
 TACKLE_CARRIER_SPEED = (5.0, 7.0)
 TACKLE_SECONDS = 5.0
 TACKLE_CARRIERS = ('engine', 'skill')   # the engine's CarryTheBall today, or the Carry skill (`football_skills.Carry`)
+TACKLE_TACKLERS = ('engine', 'skill')   # the engine's PursueBall today, or the Tackle skill (`football_skills.Tackle`)
 VALUE_EVERY = 4                     # steps between value reads (a quarter second)
 
 
 def tackleConfigs():
-    return [(dist, ang, spd, who) for who in TACKLE_CARRIERS for spd in TACKLE_CARRIER_SPEED for dist in TACKLE_DISTANCE
-            for ang in TACKLE_ANGLE]
+    # tackler outermost, so the reps that existed before the Tackle skill keep their seeds
+    return [(dist, ang, spd, who, tk) for tk in TACKLE_TACKLERS for who in TACKLE_CARRIERS for spd in TACKLE_CARRIER_SPEED
+            for dist in TACKLE_DISTANCE for ang in TACKLE_ANGLE]
 
 
 def tackleDrill(i, mark=None):
     import random
     import value as V
     import football_skills as SK
-    dist, ang, spd, who = tackleConfigs()[i % len(tackleConfigs())]
-    rng = random.Random(1000 + (i % (len(tackleConfigs()) // len(TACKLE_CARRIERS))))   # the same dice for both carriers
+    dist, ang, spd, who, tk = tackleConfigs()[i % len(tackleConfigs())]
+    per = len(TACKLE_CARRIER_SPEED) * len(TACKLE_DISTANCE) * len(TACKLE_ANGLE)
+    rng = random.Random(1000 + (i % per))       # the same dice for every pairing of the same setup
     f = FS.FieldState(30.0)
     f.addActor('rb', FS.OFFENSE, 35.0, 0.0, {'agility': 82.0, 'power': 78.0}, speed=85.0)
     r = math.radians(ang)
@@ -233,15 +242,21 @@ def tackleDrill(i, mark=None):
     f.addActor('ss', FS.DEFENSE, tx, ty, {'agility': 80.0, 'power': 80.0, 'tackling': 80.0}, speed=86.0)
     rb, ss = f.get('rb'), f.get('ss')
     _launch(rb, spd, 0.0)
-    d = math.hypot(rb.x - ss.x, rb.y - ss.y)
-    ss.fx, ss.fy = (rb.x - ss.x) / d, (rb.y - ss.y) / d      # square to him
+    lx, ly = rb.x + spd * 1.0 - ss.x, 0.0 - ss.y
+    n = math.hypot(lx, ly) or 1.0
+    _launch(ss, TACKLER_START_SPEED * lx / n, TACKLER_START_SPEED * ly / n)
+    import forecast as F
+    reach0 = 2.0 * FS.BODY_RADIUS + FS.armsOf(getattr(ss, 'reach', 80.0))
+    reachBy = F.interceptTime(FS.moverOf(ss, f, reaction=0.0), lambda t: (rb.x + spd * t, 0.0), within=reach0, horizon=4.0)
     f.ballCarrier = 'rb'
     if who == 'skill':
         rb.objective = SK.Carry(goalX=110.0)
         rb.push = 0.95
     else:
         rb.objective = FS.CarryTheBall(tookIt=True, committed=True, meshSeconds=0.0, laneY=0.0)   # already has it
-    ss.objective = FS.PursueBall()
+    ss.objective = SK.Tackle(goalX=110.0) if tk == 'skill' else FS.PursueBall()
+    if tk == 'skill':
+        ss.push = 0.95
     got = {}
 
     def contest(before, slice_):
@@ -256,7 +271,7 @@ def tackleDrill(i, mark=None):
                 mark('tackle', who, on='rb')
 
     was = FS.BALANCE_ENABLED
-    FS.BALANCE_ENABLED = who == 'skill'      # the skill chooses how hard to push; the engine's carrier never has
+    FS.BALANCE_ENABLED = who == 'skill' or tk == 'skill'   # a skill chooses how hard to push; the engine's men never have
     fieldV = V.Field(goalX=110.0, halfWidth=FS.FIELD_HALF_WIDTH)
     reach = [2.0 * FS.BODY_RADIUS + FS.armsOf(getattr(ss, 'reach', 80.0))]
     start = V.expectedYards(FS.moverOf(rb, f), [FS.moverOf(ss, f)], fieldV, reaches=reach)[0]
@@ -269,8 +284,8 @@ def tackleDrill(i, mark=None):
         n += 1
     FS.BALANCE_ENABLED = was
     out = 'tackle' if got else 'out' if abs(rb.y) >= FS.FIELD_HALF_WIDTH else 'missed'
-    result = {'drill': 'tackle', 'distance': dist, 'angle': ang, 'speed': spd, 'carrier': who, 'outcome': out,
-              'slips': rb.slips, 'falls': rb.falls,
+    result = {'drill': 'tackle', 'distance': dist, 'angle': ang, 'speed': spd, 'carrier': who, 'tackler': tk, 'outcome': out,
+              'slips': rb.slips, 'falls': rb.falls, 'reachBy': None if reachBy is None else round(reachBy, 2),
               'yards': round(rb.x - x0, 1), 'valueAtStart': round(start.yards, 1), 'bestLineAtStart': start.heading,
               'tackler': got.get('by'), 'seconds': round(f.clock, 2), 'who': 'rb'}
     return result, {'valueReads': reads}
