@@ -4672,6 +4672,8 @@ class Actor:
     dummy: bool = False
     # the last defender to have his hands on him this play: a carrier who goes down after that is down (`DOWN_BY_CONTACT`)
     touchedBy: Optional[str] = None
+    # the share of his balance the men holding him take, added to what his own steering asks (`BALANCE_TACKLE`)
+    holdLoad: float = 0.0
     bodyControl: float = 80.0                # how fast he settles after working near his limit
     imbalance: float = 0.0                   # how far off balance he is (1 = his feet go, `BALANCE_FALL_AT` = he is down)
     slipLeft: float = 0.0                    # seconds his feet are still gone
@@ -5016,7 +5018,7 @@ class Actor:
             n = _m.hypot(dvx, dvy)
             room = accel * seconds * self._launchShare(fx, fy, dvx / n, dvy / n) if n > 1e-9 else 0.0
             if BALANCE_ENABLED:
-                self._settleBalance(0.0, seconds)
+                self._settleBalance(self.holdLoad, seconds)
             return (dvx / n * room, dvy / n * room) if n > room else (dvx, dvy)
         ex, ey = self.vxs / sp, self.vys / sp
         accel *= self._launchShare(fx, fy, ex, ey)
@@ -5038,8 +5040,21 @@ class Actor:
             # what his feet asked of the ground: the braking and the turning (adding speed is his launch, not his grip)
             al = rx * ex + ry * ey
             used = _m.hypot(rx - al * ex, ry - al * ey) if al >= 0.0 else _m.hypot(rx, ry)
-            self._settleBalance(used / max(1e-9, ground), seconds)
+            # ⚠️ HELD, THE PULL IS HIS FEET'S WHOLE LOAD, NOT AN ADDITION. The pile sets his velocity every step, so his
+            # legs were always at their limit steering back toward where he wanted to go, and that steering IS the
+            # tackler's pull seen a second time: counted both ways, every wrap took his feet in a step (all twelve
+            # drill tackles 0.44 s after first contact -- the fall and nothing else). What he spent cutting before the
+            # hit is already in the meter.
+            self._settleBalance(self.holdLoad if self.holdLoad > 0.0 else used / max(1e-9, ground), seconds)
         return rx, ry
+
+    def jolt(self, amount):
+        """A hit's share of his balance, all at once (`BALANCE_TACKLE`): his feet go if it carries him past the line."""
+        was = self.imbalance
+        self.imbalance += max(0.0, amount)
+        if was < 1.0 <= self.imbalance:
+            self.slips += 1
+            self.slipLeft = SLIP_SECONDS
 
     def _settleBalance(self, share, seconds):
         """Fill or drain his imbalance for a step in which he used `share` of the grip the ground offered, and slip or
@@ -9133,6 +9148,7 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         # decides over time whether he goes down or gets out of it (owner, 2026-09-23: *"head on
         # collisions probably resolve the fastest. if the tackle is approaching from the side,
         # that would take longer to slow the runner down"*).
+        rbV0 = (rb.vxs, rb.vys)
         if ARM_HIT_MASS and gripShare(a, rb) < 1.0 - 1e-9:
             # ⚠️ A BLOCKED MAN HITS WITH AN ARM, NOT HIS BODY (2026-10-07). His grip was scaled to the arm a blocker leaves
             # him (`gripShare`) but the collision took his whole mass, so a runner meeting an engaged defender lost the
@@ -9143,6 +9159,8 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         else:
             impulse, slip = collide(a, rb)
         hitShare = 0.0 if (impulse + slip) <= 0.0 else impulse / (impulse + slip)
+        if balanceTackle():
+            rb.jolt(hitJolt(rb, rb.vxs - rbV0[0], rb.vys - rbV0[1]))
         a.wrapping = rb.slot
         a.bracedFor = sawItComing(rb, a)          # a man he saw coming meets two hands on the ball (`fumbleHazard`)
         a.gripHold = gripHold(a, rb, lev, hitShare)
@@ -9491,6 +9509,40 @@ FALL_TAKES_TIME = _os.environ.get('FLOOS_FALL_TAKES_TIME', '1') not in ('0', 'Fa
 # up and keeps going. "Hands on him" is a wrap (`holdCarrier`) or a move made through the man (`MOVES_THROUGH_CONTACT`);
 # a juke, a hurdle or a missed dive never touched him.
 DOWN_BY_CONTACT = _os.environ.get('FLOOS_DOWN_BY_CONTACT', '1') not in ('0', 'False')
+# ⚠️ A TACKLE WORKS ON HIS BALANCE (owner, 2026-10-08: *"shouldnt tackles be something that work against the runners
+# balance meter?"*). The knock-down was a dice roll at `GRIP_BREAK_RATE x pull / carrierBalance` a second, beside the
+# balance meter and blind to it: a back caught mid-cut was no easier to bring down than one running straight, and a
+# single wrap ran on ~1.1 s with the back still making 5-8 yd/s, where the NFL's one-man tackles end 0.6 s and 0.5 yd
+# after first contact (p90 1.3 s / 3.1 yd; BDB 2021, `bdb_after_contact.py`, one defender within a yard). Now, with
+# the meter on (`BALANCE_ENABLED`), the tackle IS the meter:
+#   * THE HOLD: the men on him pull with their drive (`gripDrive`) against what keeps him upright under a tackler
+#     (`carrierBalance`, mass x burst x agility); while they have him that share is his feet's load, and the meter's
+#     own law fills or drains it. One meter, so the balance he spent cutting before the hit is already spent.
+#     ⚠️ A CHECK, NOT A FIT: per unit of his mass `carrierBalance` is ~3.8 yd/s^2, and the pull that tips a man over his
+#     base -- g x half his width over the height of his centre of mass, 10.73 x 0.35 / 1.1 -- is 3.4.
+#   * THE HIT: the change of velocity the collision forced on him (`collide`), absorbed at that same limit, is that many
+#     seconds of working at it -- `BALANCE_FILL_PER_SECOND x dv / (carrierBalance / mass)`, all at once (`Actor.jolt`).
+#     Head on it takes most of his speed and his feet with it; from behind, a little.
+#   * HELD, A SLIP IS A FALL: his feet are gone and there is a man on him; untouched he would get them back.
+#   * THE DICE ROLL FOR THE KNOCK-DOWN IS RETIRED where the meter is on. Tearing free (`gripBreakRate`) and the stalled
+#     pile (forward progress) are unchanged.
+# ⚠️ Off in games while `BALANCE_ENABLED` is: the engine's men never choose how hard to push.
+BALANCE_TACKLE = _os.environ.get('FLOOS_BALANCE_TACKLE', '1') not in ('0', 'False')
+
+
+def balanceTackle() -> bool:
+    return BALANCE_TACKLE and BALANCE_ENABLED
+
+
+def holdLoadOf(rb, holders) -> float:
+    """The share of what keeps him upright that the men holding him take: their pull over his `carrierBalance`."""
+    return sum(a.gripDrive for a in holders) / max(1e-6, carrierBalance(rb))
+
+
+def hitJolt(rb, dvx, dvy) -> float:
+    """A hit's load on his balance: the velocity it forced on him, as seconds of working at his limit to absorb it."""
+    perMass = carrierBalance(rb) / max(1e-6, rb.mass)
+    return BALANCE_FILL_PER_SECOND * _m.hypot(dvx, dvy) / max(1e-6, perMass)
 MOVES_THROUGH_CONTACT = ('stiff arm', 'spin')
 CENTER_OF_MASS_YARDS = 1.1       # about a metre up on a standing man
 GRAVITY_YPSS = 10.73             # 9.81 m/s^2 in yards
@@ -9960,7 +10012,9 @@ def _drivePile(field, rng, rb, holders, before, dt):
         for m in holders:
             m.setSpeed(0.0)
         return tackler.slot
-    lam = GRIP_BREAK_RATE * sum(a.gripDrive for a in holders) / max(1e-6, carrierBalance(rb))
+    if balanceTackle():
+        return None                          # his balance takes him down (`BALANCE_TACKLE`), not a roll
+    lam = GRIP_BREAK_RATE * holdLoadOf(rb, holders)
     if rng is not None and rng.random() < 1.0 - _m.exp(-lam * dt):
         if FALL_TAKES_TIME:
             rb.fallLeft, rb.fallBy = FALL_SECONDS, first.slot
@@ -10016,6 +10070,12 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
     holders = [a for a in field.side(DEFENSE) if a.wrapping == carrierSlot]
     if holders:
         rb.touchedBy = holders[0].slot
+    rb.holdLoad = holdLoadOf(rb, holders) if (holders and balanceTackle()) else 0.0
+    if (holders and balanceTackle() and rb.slipLeft > 0.0 and getattr(rb, 'fallLeft', None) is None
+            and rb.downFor <= 0.0):
+        # held, his feet going is him going down: the fall on his momentum, then the tackle (`_drivePile`)
+        rb.fallLeft, rb.fallBy = (FALL_SECONDS if FALL_TAKES_TIME else 1e-9), holders[0].slot
+        rb.imbalance, rb.slipLeft = 0.0, 0.0
     if DOWN_BY_CONTACT and rb.downFor > 0.0 and getattr(rb, 'fallLeft', None) is None and rb.touchedBy:
         # ⚠️ ON THE GROUND AFTER CONTACT IS DOWN. Lost his feet while held, the pile used to carry a man already on the
         # ground on at running pace (the Drill Room, inside B gap vs the safety: down and still moving a yard and more).

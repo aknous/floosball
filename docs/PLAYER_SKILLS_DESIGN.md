@@ -71,6 +71,16 @@ and a disciplined one are identical at the limit. Balance makes the limit a risk
 Prerequisite, built 2026-10-08: **a cap no longer removes speed in one step** (`capBleeds`) -- speed above a cap
 bleeds off at grip, so excess demand is something the engine can see.
 
+**A tackle works on the same meter** (owner, 2026-10-08, built: `BALANCE_TACKLE`, on wherever balance is). The knock-down
+was a dice roll beside the meter and blind to it. Now: the hit jolts it by the velocity the collision forced on him
+(`hitJolt`); while held, the tacklers' pull over `carrierBalance` is his feet's load, filled or drained by the meter's
+own law; held, a slip is a fall; and down by contact makes any fall after a defender's hands a tackle. `carrierBalance`
+per unit mass (~3.8 yd/s^2) agrees with the pull that tips a man over his base (g x half-width / centre-of-mass height,
+3.4) -- a check, not a fit. Measured in the drills: tackles end 0.44-1.0 s after first contact (NFL one-defender tackles
+p50 0.6, p90 1.3, `bdb_after_contact.py`), most at the fall itself because the drill backs come in off balance from
+hard cuts. ⚠️ Open: a defender who grabs from behind at the carrier's own speed has the weakest grip and is dragged
+(tackle drill 13, 15 yards / 3.1 s) -- the back's legs out-push the pull, so neither the meter nor the brake ends it.
+
 ### Forecast: one answer to "how soon can he be there"
 
 Every decision on a football field is a race, and the engine answers that question four ways:
