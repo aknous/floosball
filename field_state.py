@@ -9215,8 +9215,10 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             if a.gripLow:
                 a.lift, a.square, a.lowShare = 0.0, 1.0, 0.0
             f = a.gripDrive * a.lift
-            rb.jolt(hitJolt(rb, rb.vxs - rbV0[0], rb.vys - rbV0[1], footWeight(rb, f)))
-            a.jolt(hitJolt(a, a.vxs - aV0[0], a.vys - aV0[1], footWeight(a, -f)))
+            ux, uy = unbracedDv(rbV0, (rb.vxs - rbV0[0], rb.vys - rbV0[1]), a.bracedFor)
+            rb.jolt(hitJolt(rb, ux, uy, footWeight(rb, f)))
+            ux, uy = unbracedDv(aV0, (a.vxs - aV0[0], a.vys - aV0[1]), True)
+            a.jolt(hitJolt(a, ux, uy, footWeight(a, -f)))
             if handsOnly:
                 # the trip: his foot passing the hand at their relative speed, held back mid-stride
                 rb.jolt(tripJolt(rb, a, _m.hypot(rbV0[0] - aV0[0], rbV0[1] - aV0[1])))
@@ -9858,6 +9860,36 @@ def tacklerLoadOf(rb, a, holders) -> float:
         body = carrierBalance(a) * footWeight(a, -f * a.lift)
         keep = (1.0 - low) * body + low * legAnchor(a, rb, sp)   # driving low he is planted, as the anchor is
     return f / max(1e-6, keep)
+
+
+# ⚠️ A MAN TAKES A HIT ALONG HIS OWN LINE BRACED; ACROSS IT, OR FROM BEHIND, HE CANNOT (owner, 2026-10-09: *"I would
+# expect the defender to carry momentum into the hit. that definitely seems like a miss to not have momentum be a
+# factor"*). The hit's jolt was the velocity it forced on each man, whatever its direction, so the two loads were set by
+# the impulse alone -- equal and opposite -- and a tackler driving into a runner at six yards a second paid for it
+# exactly as the runner did. The tracking says otherwise (`bdb_contact_break_factors.py`, BDB 2021, eight weeks, 4,416
+# first contacts): the first man makes it 59% moving away from the carrier and 87% driving into him at 6+ yd/s, and
+# 88% running with him (course within 30 deg) against 58% meeting him head on -- while their CLOSING speed, which is
+# what a symmetric collision turns on, moves it not at all (71-82%). What decides it is which man is set for the
+# force: the one slowing along his own line of travel is leaning into it, the way a man braking is, while one pushed
+# across his line or shoved on from behind has his body carried past his feet. So the part of the hit that slows a man
+# along his own line does not upset his balance -- if he saw it coming; the tackler always has -- and the rest does.
+# The tackler's momentum is carried into the hit as the runner's unbraced push.
+BRACED_HIT = _os.environ.get('FLOOS_BRACED_HIT', '1') not in ('0', 'False')
+
+
+def unbracedDv(v0, dv, braced: bool):
+    """The part of a hit's velocity change a man cannot take on his feet: all of it, or -- braced -- all but the part
+    that slows him along his own line of travel."""
+    if not (BRACED_HIT and braced):
+        return dv
+    sp = _m.hypot(v0[0], v0[1])
+    if sp < 1e-6:
+        return dv
+    ex, ey = v0[0] / sp, v0[1] / sp
+    along = dv[0] * ex + dv[1] * ey
+    if along >= 0.0:
+        return dv                                       # it speeds him up: nothing to lean into
+    return (dv[0] - along * ex, dv[1] - along * ey)     # the braking part is taken on his base
 
 
 def hitJolt(rb, dvx, dvy, weight: float = 1.0) -> float:

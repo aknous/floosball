@@ -380,6 +380,33 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   hand on him, the first man makes it 52% from the side and 33% from behind, against the NFL's 80% and 82%** -- side
   wraps lost as a level wrestle the runner's balance wins, from behind hands-only grabs torn off. No first wrap in the
   drills comes from in front.
+- **The tackler carries his momentum into the hit: a hit along a man's own line is taken braced** (owner, 2026-10-09:
+  *"I would expect the defender to carry momentum into the hit. that definitely seems like a miss to not have momentum
+  be a factor"*; built, `BRACED_HIT`, `unbracedDv`). The owner's first guess was the pursuit angle -- the defender
+  arriving at the wrong angle, unable to drive through -- and **the angle is not it**: measured at the first wrap with
+  the velocities from just before it (`sim_approach`), the sim's defenders arrive from where the NFL's do (front / side
+  / behind 30 / 40 / 30%, the NFL's 22 / 41 / 37%). What was wrong is what the angle buys, and it ran backwards: the
+  sim's first man made it 89 / 33 / 22% where the NFL's makes it **70 / 79 / 85%** (`bdb_contact_break_factors.py`, eight
+  weeks, 4,416 first contacts, now with the APPROACH). The NFL's gradients: **running with him** (course within 30 deg)
+  88% against 58% meeting him dead head on, and **his own speed into the runner** 59% moving away to 87% at 6+ yd/s --
+  while their **closing** speed, the one a symmetric collision turns on, moves it not at all (71-82%). So the asymmetry
+  is which man is set for the force. The hit's jolt was the velocity it forced on each man whatever its direction,
+  equal and opposite, so a tackler driving in paid exactly what the runner did. Now the part of the hit that SLOWS a
+  man along his own line is taken on his base -- if he saw it coming; the tackler always has -- and the rest (a push
+  across his line, a shove on from behind) loads his balance. Measured: **side 33 -> 75%** (NFL 79%); front 89% and
+  behind 22% unchanged; drills tackle 5 -> 6 of 18, juke 1 -> 4 of 12, Oklahoma 9 -> 10, pursuit 2 of 8.
+  ⚠️ **Tried and reverted: the grip's leverage scale** (`TACKLE_QUALITY_FLOOR` 0.68 behind -> `_CEILING` 1.45 in his
+  path), which looks like a double count of squareness now that `squareWrap` exists. Held flat at its alongside value
+  it moved the WRONG way (front 89 -> 100%, side 75 -> 67%) and left behind unchanged, because from behind it is a leg
+  grab and the leg grab does not use that grip.
+  ⚠️ **OPEN -- FROM BEHIND, 22% AGAINST 85%.** Most of the sim's from-behind first contacts are a beaten defender
+  reaching for an ankle with his hands only, slower than the runner (juke 10: 5.3 against 6.6 yd/s), and torn off in
+  ~0.3 s -- arguably right, and the NFL's 85% is mostly a pursuer who caught up (course within 45 deg, 87% of its
+  behind contacts, driving in at a median 5.8 yd/s). But a full leg grab from behind loads the runner only ~0.45 of
+  what keeps him up, under the 0.85 his meter fills at, so it can never topple him: it waits on the escape dice. A
+  runner whose feet are caught while his body runs on should go over in proportion to his own momentum, which the
+  anchor does not see. Front: 89% against 70%, all nine from the Oklahoma drill's narrow lane, where the runner has
+  nowhere to go -- not yet a like-for-like comparison.
 - **The stiff arm** (next): pure strength -- an arm pushing the defender's body off before his arms are on, loading
   his balance, one hand on the ball.
 - **An arsenal by rating** (owner, the end goal): *"the higher rated a player is the more moves that player has. so low

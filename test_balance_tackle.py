@@ -314,6 +314,29 @@ class BalanceTackle(unittest.TestCase):
         s.gripLow = False                               # a waist wrap is still fought on his footing
         self.assertLess(FS.gripBreakRate(rb, s, [s]), slow)
 
+    def testAHitAlongHisOwnLineIsTakenBraced(self):
+        # owner, 2026-10-09: *"I would expect the defender to carry momentum into the hit"*. The NFL's first man makes
+        # it 59% moving away from the carrier and 87% driving into him at 6+ yd/s, while closing speed -- what a
+        # symmetric collision turns on -- moves it not at all. A man slowing along his own line leans into it; a push
+        # across him, or a shove from behind, carries his body past his feet.
+        v0 = (6.0, 0.0)
+        self.assertEqual(FS.unbracedDv(v0, (-3.0, 0.0), True), (0.0, 0.0))        # slowed head on, braced: nothing
+        self.assertEqual(FS.unbracedDv(v0, (-3.0, 0.0), False), (-3.0, 0.0))      # he never saw it: all of it
+        ux, uy = FS.unbracedDv(v0, (-2.0, 2.5), True)
+        self.assertAlmostEqual(ux, 0.0)
+        self.assertAlmostEqual(uy, 2.5)                                            # the push across him is not braced
+        self.assertEqual(FS.unbracedDv(v0, (1.5, 0.5), True), (1.5, 0.5))         # shoved on from behind: all of it
+
+    def testTheBracedHitLoadsTheRunnerMoreThanTheManDrivingIntoHim(self):
+        # a tackler running across him at speed: the tackler slows along his own line (braced), the runner is pushed
+        # across his (not) -- so the same impulse costs the runner more
+        rbV0, aV0 = (6.0, 0.0), (0.0, 5.0)
+        rbDv, aDv = (0.0, 2.5), (0.0, -2.5)                                         # equal and opposite
+        carrierUnbraced = math.hypot(*FS.unbracedDv(rbV0, rbDv, True))
+        tacklerUnbraced = math.hypot(*FS.unbracedDv(aV0, aDv, True))
+        self.assertGreater(carrierUnbraced, tacklerUnbraced)
+        self.assertAlmostEqual(tacklerUnbraced, 0.0)
+
     def testOffItIsTheDiceAgain(self):
         was = FS.BALANCE_TACKLE
         FS.BALANCE_TACKLE = False

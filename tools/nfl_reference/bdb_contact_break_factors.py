@@ -11,6 +11,11 @@ reference only). The same contacts as `bdb_contact_break.py` (the first defender
 - SQUARED UP: the defender's facing (`o`) against the bearing from him to the carrier, as a cosine (1 = his chest on
   the man, 0 = side-on, negative = turned away) -- the owner's "if they arent able to square up the runner at their
   approach angle then the runner has a better chance of slipping past them".
+- APPROACH (owner, 2026-10-09: *"I also wonder if the issue is the pursuit angle, the defender is approaching at the
+  wrong angle and isnt able to make solid contact and drive through the runner, and instead has to resort to bring
+  them down with their arms"*): the angle between his course and the carrier's (180 = head-on, 90 = across him, 0 =
+  running alongside the same way), and his own speed INTO the carrier (his velocity on the line to him -- driving
+  through, against arriving alongside).
 
 ⚠️ "Not named" is an UPPER BOUND on broken tackles: a man within a yard may have been passing, blocked, or simply not
 credited. Read the gradients, not the level. Usage: python tools/nfl_reference/bdb_contact_break_factors.py [weeks]"""
@@ -93,8 +98,12 @@ def main(weeks):
                 if d['o'] == d['o']:
                     orad = math.radians(d['o'])
                     sq = (math.sin(orad) * lx + math.cos(orad) * ly) / n      # his facing on the line to the carrier
+                course = None
+                if c['s'] > 0.5 and d['s'] > 0.5:
+                    course = math.degrees(math.acos(max(-1.0, min(1.0, (cvx * dvx + cvy * dvy) / (c['s'] * d['s'])))))
+                drive = (dvx * lx + dvy * ly) / n
                 rows.append(dict(side=side(bearing), made=(il in named) if il else False, cs=float(c['s']),
-                                 closing=closing, wc=wc, wd=wd, sq=sq,
+                                 closing=closing, wc=wc, wd=wd, sq=sq, course=course, drive=drive, bearing=bearing,
                                  dh=(hc - hd) if hc and hd else None,
                                  mom=(wc * c['s']) / max(1e-6, wd * d['s']) if wc and wd and d['s'] > 0.1 else None))
                 break
@@ -119,6 +128,23 @@ def main(weeks):
     table('momentum, carrier / defender (weight x speed)', 'mom', [0, 0.5, 0.8, 1.25, 2, 4, 100])
     table('height, carrier minus defender (inches)', 'dh', [-12, -4, -2, 0, 2, 4, 12])
     table('squared up: his facing on the line to the carrier (cosine)', 'sq', [-1.01, 0.0, 0.5, 0.8, 0.95, 1.01])
+    table('APPROACH: his course against the carrier\'s (deg; 180 head-on, 0 alongside)', 'course',
+          [0, 30, 60, 90, 120, 150, 181])
+    table('APPROACH: his own speed into the carrier (yd/s)', 'drive', [-6, 0, 1, 2, 3, 4, 6, 12])
+    print('\n== APPROACH, within each angle: share of that angle\'s contacts, and the first man\'s rate')
+    for sd in ('front', 'side', 'behind'):
+        g0 = [r for r in rows if r['side'] == sd and r['course'] is not None]
+        for lo, hi in ((0, 45), (45, 90), (90, 135), (135, 181)):
+            g = [r for r in g0 if lo <= r['course'] < hi]
+            if len(g) >= 20:
+                print('   %-6s course %3.0f-%-3.0f n %4d (%3.0f%% of %s)  first man makes it %4.0f%%' % (
+                    sd, lo, hi, len(g), 100.0 * len(g) / len(g0), sd, 100.0 * sum(r['made'] for r in g) / len(g)))
+    print('\n== the defender\'s own speed into the carrier, within each angle (p25 p50 p75)')
+    import statistics as st
+    for sd in ('front', 'side', 'behind'):
+        g = [r['drive'] for r in rows if r['side'] == sd]
+        if len(g) >= 4:
+            print('   %-6s %5.1f %5.1f %5.1f' % ((sd,) + tuple(st.quantiles(g, n=4))))
     print('\n== squared up, within each angle')
     for sd in ('front', 'side', 'behind'):
         for lo, hi in ((-1.01, 0.5), (0.5, 0.9), (0.9, 1.01)):
