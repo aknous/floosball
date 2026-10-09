@@ -4674,6 +4674,8 @@ class Actor:
     touchedBy: Optional[str] = None
     # the share of his balance the men holding him take, added to what his own steering asks (`BALANCE_TACKLE`)
     holdLoad: float = 0.0
+    legsHeld: bool = False                   # a man has his legs: he cannot step under himself to recover
+    gripLow: bool = False                    # (a tackler) his hold is on the carrier's legs, from behind (`LEG_TACKLE`)
     bodyControl: float = 80.0                # how fast he settles after working near his limit
     imbalance: float = 0.0                   # how far off balance he is (1 = his feet go, `BALANCE_FALL_AT` = he is down)
     slipLeft: float = 0.0                    # seconds his feet are still gone
@@ -5062,7 +5064,8 @@ class Actor:
         was = self.imbalance
         if share > BALANCE_SAFE_SHARE:
             self.imbalance += BALANCE_FILL_PER_SECOND * (share - BALANCE_SAFE_SHARE) / (1.0 - BALANCE_SAFE_SHARE) * seconds
-        else:
+        elif not self.legsHeld:
+            # ⚠️ NOT WITH HIS LEGS HELD: recovering is stepping under himself, and those are the legs a man has hold of
             rate = BALANCE_RECOVER_PER_SECOND * max(0.2, 1.0 + (self.bodyControl - 80.0) * BALANCE_RECOVER_SWING)
             self.imbalance = max(0.0, self.imbalance - rate * seconds)
         if self.slipLeft > 0.0:
@@ -9162,6 +9165,7 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         if balanceTackle():
             rb.jolt(hitJolt(rb, rb.vxs - rbV0[0], rb.vys - rbV0[1]))
         a.wrapping = rb.slot
+        a.gripLow = LEG_TACKLE and balanceTackle() and lev < LEG_TACKLE_BELOW_LEVERAGE
         a.bracedFor = sawItComing(rb, a)          # a man he saw coming meets two hands on the ball (`fumbleHazard`)
         a.gripHold = gripHold(a, rb, lev, hitShare)
         # ⚠️ THE HIT IS PAID ONCE. The collision already took the carrier's momentum; what a tackler
@@ -9534,9 +9538,33 @@ def balanceTackle() -> bool:
     return BALANCE_TACKLE and BALANCE_ENABLED
 
 
+# ⚠️ FROM BEHIND HE GOES FOR THE LEGS, AND TOPPLES HIM RATHER THAN HOLDING HIM (owner, 2026-10-08: *"pull them down by
+# the legs. they're not trying to restrain them from behind, usually they topple them over"*). Graded as a weak wrap
+# from behind, a man who caught the back at his own speed hung on him for 15 yards and 3.1 s (tackle drill 13) --
+# the back's legs out-pushed the pull and nothing in the meter or the brake could end it, where the NFL's one-man
+# tackles from behind end 0.6 s after first contact (p90 1.1; `bdb_after_contact.py`). A grab at the legs is not a
+# brake: he plants and becomes an ANCHOR at the carrier's feet -- his mass on his own grip on the ground, as good as
+# his tackling -- and that force acts a full centre-of-mass height below the carrier's centre of mass, so it turns
+# him over instead of slowing him. And with his legs held the carrier cannot step under himself to recover
+# (`Actor.legsHeld`): his way out is tearing them free (`gripBreakRate`) before his momentum takes him over.
+# A wrap at the waist is at his centre of mass -- no lever -- so it restrains and keeps the pull above.
+# "From behind" is the engine's own line for it: leverage under a half, behind the carrier's line (`contestCarrier`).
+LEG_TACKLE = _os.environ.get('FLOOS_LEG_TACKLE', '1') not in ('0', 'False')
+LEG_TACKLE_BELOW_LEVERAGE = 0.5
+
+
+def legAnchor(a, carrier, speed: float) -> float:
+    """The force a man holding the carrier's legs anchors them with: his mass (what of him is on the carrier) on his own
+    grip on the ground at the speed he is being dragged, as good as his tackling."""
+    return (a.mass * gripShare(a, carrier) * gripAt(a.agility, speed) * (float(a.tackling) / NEUTRAL_RATING))
+
+
 def holdLoadOf(rb, holders) -> float:
-    """The share of what keeps him upright that the men holding him take: their pull over his `carrierBalance`."""
-    return sum(a.gripDrive for a in holders) / max(1e-6, carrierBalance(rb))
+    """The share of what keeps him upright that the men holding him take, over his `carrierBalance`: a waist wrap's
+    pull (`gripDrive`), or a leg grab's anchor (`legAnchor`), which turns him over."""
+    sp = _m.hypot(*(rb.heldV if rb.heldV is not None else (rb.vxs, rb.vys)))
+    pull = sum(legAnchor(a, rb, sp) if a.gripLow else a.gripDrive for a in holders)
+    return pull / max(1e-6, carrierBalance(rb))
 
 
 def hitJolt(rb, dvx, dvy) -> float:
@@ -10070,7 +10098,10 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
     holders = [a for a in field.side(DEFENSE) if a.wrapping == carrierSlot]
     if holders:
         rb.touchedBy = holders[0].slot
-    rb.holdLoad = holdLoadOf(rb, holders) if (holders and balanceTackle()) else 0.0
+    # already going down, there is nothing left to load: the fall is under way (`_drivePile`)
+    loading = bool(holders) and balanceTackle() and getattr(rb, 'fallLeft', None) is None
+    rb.holdLoad = holdLoadOf(rb, holders) if loading else 0.0
+    rb.legsHeld = loading and any(a.gripLow for a in holders)
     if (holders and balanceTackle() and rb.slipLeft > 0.0 and getattr(rb, 'fallLeft', None) is None
             and rb.downFor <= 0.0):
         # held, his feet going is him going down: the fall on his momentum, then the tackle (`_drivePile`)

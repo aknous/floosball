@@ -109,6 +109,39 @@ class BalanceTackle(unittest.TestCase):
         FS.holdCarrier(f, _Rng(), 'rb', {m.slot: m.pos for m in f.actors.values()}, 0.05)
         self.assertEqual(rb.holdLoad, 0.0)
 
+    def testFromBehindHeGoesForTheLegsAndTopplesHim(self):
+        # the drill-13 grab: from behind at the carrier's own speed, the weakest wrap there is. As a restraint he is
+        # carried; at the legs he is an anchor and the carrier goes over
+        f, rb, s = _held(lev=0.0)
+        s.gripDrive = 0.5 * FS.carrierBalance(rb)      # as a pull, well inside what keeps him up
+        s.gripLow = True
+        t = _secondsToDown(f, rb)
+        self.assertIsNotNone(t)
+        self.assertLess(t, 1.3)                         # NFL one-man tackles from behind: p90 1.1 s
+
+    def testTheAnchorIsHisWeightOnHisGrip(self):
+        f, rb, s = _held(lev=0.0)
+        s.gripLow = True
+        want = s.mass * FS.gripShare(s, rb) * FS.gripAt(s.agility, 6.0) * s.tackling / FS.NEUTRAL_RATING
+        self.assertAlmostEqual(FS.legAnchor(s, rb, 6.0), want)
+        self.assertAlmostEqual(FS.holdLoadOf(rb, [s]), want / FS.carrierBalance(rb))
+
+    def testWithHisLegsHeldHeCannotRecover(self):
+        f, rb, s = _held(lev=0.0)
+        s.gripLow = True
+        FS.holdCarrier(f, _Rng(), 'rb', {m.slot: m.pos for m in f.actors.values()}, 0.05)
+        self.assertTrue(rb.legsHeld)
+        rb.imbalance = 0.5
+        rb._settleBalance(0.0, 0.5)                     # nothing asked of him, and still no recovery
+        self.assertAlmostEqual(rb.imbalance, 0.5)
+
+    def testGoingDownTheLoadStops(self):
+        f, rb, s = _held(lev=0.0)
+        s.gripLow = True
+        rb.fallLeft = FS.FALL_SECONDS
+        FS.holdCarrier(f, _Rng(), 'rb', {m.slot: m.pos for m in f.actors.values()}, 0.05)
+        self.assertEqual(rb.holdLoad, 0.0)
+
     def testOffItIsTheDiceAgain(self):
         was = FS.BALANCE_TACKLE
         FS.BALANCE_TACKLE = False

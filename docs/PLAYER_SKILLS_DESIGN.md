@@ -78,8 +78,17 @@ own law; held, a slip is a fall; and down by contact makes any fall after a defe
 per unit mass (~3.8 yd/s^2) agrees with the pull that tips a man over his base (g x half-width / centre-of-mass height,
 3.4) -- a check, not a fit. Measured in the drills: tackles end 0.44-1.0 s after first contact (NFL one-defender tackles
 p50 0.6, p90 1.3, `bdb_after_contact.py`), most at the fall itself because the drill backs come in off balance from
-hard cuts. ⚠️ Open: a defender who grabs from behind at the carrier's own speed has the weakest grip and is dragged
-(tackle drill 13, 15 yards / 3.1 s) -- the back's legs out-push the pull, so neither the meter nor the brake ends it.
+hard cuts.
+
+**From behind he goes for the legs and topples him** (owner, 2026-10-08: *"they're not trying to restrain them from
+behind, usually they topple them over"*; `LEG_TACKLE`). A man who caught the back at his own speed was graded as the
+weakest wrap and dragged 15 yards over 3.1 s (tackle drill 13). Now a grab from behind the carrier's line is on his
+legs: the tackler plants and is an ANCHOR -- his mass on his own grip, as good as his tackling (`legAnchor`) -- a full
+centre-of-mass height below the carrier's centre of mass, so it turns him over rather than braking him; and with his
+legs held he cannot step under himself, so his balance does not recover. Drill 13 now goes down 0.62 s after first
+contact. ⚠️ Open: every drill contact is now a tackle (13 of 13), where the NFL's first man to reach the catcher makes
+it 68% from the front, 80% from the side, 82% from behind (`bdb_contact_break.py`). The way out is tearing free
+(`gripBreakRate`, ~1/s at parity) inside a topple that takes ~0.1-0.4 s -- the break-free chance is that race.
 
 ### Forecast: one answer to "how soon can he be there"
 
