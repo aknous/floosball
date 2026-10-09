@@ -4670,6 +4670,8 @@ class Actor:
     chosenSpeed: Optional[float] = None
     # a drill's dummy: a body that stands where it is put, collides like anyone, and never tackles or blocks
     dummy: bool = False
+    # the last defender to have his hands on him this play: a carrier who goes down after that is down (`DOWN_BY_CONTACT`)
+    touchedBy: Optional[str] = None
     bodyControl: float = 80.0                # how fast he settles after working near his limit
     imbalance: float = 0.0                   # how far off balance he is (1 = his feet go, `BALANCE_FALL_AT` = he is down)
     slipLeft: float = 0.0                    # seconds his feet are still gone
@@ -9069,6 +9071,8 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             # the viewer's log reads this: a move was invisible on the tape, so a runner who beat
             # a tackler looked like a man the tackler simply let go (owner, 2026-09-27)
             field.moveLog = getattr(field, 'moveLog', []) + [(rb.slot, a.slot, move)]
+            if move in MOVES_THROUGH_CONTACT:
+                rb.touchedBy = slot           # a stiff arm or a spin is through the man's hands, not round them
             return (None, move, when)
         # Both men back to the moment of contact: the tackle happens where they met, not where the
         # rest of the step would have carried them (the viewer showed the tackler past his man).
@@ -9481,6 +9485,13 @@ PILE_FIGHT_FOOTING = _os.environ.get('FLOOS_PILE_FIGHT_FOOTING', '1') not in ('0
 # drops about a metre, which takes sqrt(2h/g) -- and he travels on his momentum the whole way, legs no longer driving,
 # the tacklers still dragging, no grip to break. He lands with the same forward reach every tackle gets (`_bringDown`).
 FALL_TAKES_TIME = _os.environ.get('FLOOS_FALL_TAKES_TIME', '1') not in ('0', 'False')
+# ⚠️ DOWN BY CONTACT (owner, 2026-10-08, the Drill Room: a linebacker held the back, lost him and went down, and the
+# back -- off balance from fighting the hold -- fell a step later, got up and ran on). The rule of the game: a carrier
+# who goes to the ground after a defender has had his hands on him is down where he lands; one who falls untouched gets
+# up and keeps going. "Hands on him" is a wrap (`holdCarrier`) or a move made through the man (`MOVES_THROUGH_CONTACT`);
+# a juke, a hurdle or a missed dive never touched him.
+DOWN_BY_CONTACT = _os.environ.get('FLOOS_DOWN_BY_CONTACT', '1') not in ('0', 'False')
+MOVES_THROUGH_CONTACT = ('stiff arm', 'spin')
 CENTER_OF_MASS_YARDS = 1.1       # about a metre up on a standing man
 GRAVITY_YPSS = 10.73             # 9.81 m/s^2 in yards
 FALL_SECONDS = (2.0 * CENTER_OF_MASS_YARDS / GRAVITY_YPSS) ** 0.5
@@ -10003,6 +10014,19 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
     if rb is None:
         return None
     holders = [a for a in field.side(DEFENSE) if a.wrapping == carrierSlot]
+    if holders:
+        rb.touchedBy = holders[0].slot
+    if DOWN_BY_CONTACT and rb.downFor > 0.0 and getattr(rb, 'fallLeft', None) is None and rb.touchedBy:
+        # ⚠️ ON THE GROUND AFTER CONTACT IS DOWN. Lost his feet while held, the pile used to carry a man already on the
+        # ground on at running pace (the Drill Room, inside B gap vs the safety: down and still moving a yard and more).
+        tackler = holders[0] if holders else field.get(rb.touchedBy)
+        if tackler is not None:
+            if rb.pileBest is not None:
+                rb.x = max(rb.x, rb.pileBest)
+            _bringDown(field, tackler, rb)
+            for m in holders:
+                m.setSpeed(0.0)
+            return tackler.slot
     if not holders:
         rb.heldV = None
         rb.pileBest, rb.pileStall = None, 0.0

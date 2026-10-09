@@ -34,12 +34,56 @@ CARRY_HEADINGS = tuple(range(-90, 91, 10))   # finer than value's default: a gap
 # what he sees of each defender (`field_state.readError`) -- so a poor reader can simply not see the better line.
 # ⚠️ Starting values, judged in the Drill Room, not fitted.
 CALL_TRUST_K = 2.0
+# ⚠️ A LINE THROUGH A HOLE IS THE HOLE, NOT THE BEARING (owner, 2026-10-08: on the sweep vs the safety the back cut back
+# inside, nearly stopped, then went back outside -- a hesitation). The cutback threaded the backside B gap; planting
+# for it moved him half a yard, and the SAME bearing from there ran into the guard, so the line he had picked was
+# suddenly blocked and he swapped it. A runner picks the hole and runs at it: the line is anchored at its tightest
+# squeeze between bodies within `HOLE_LOOK_YARDS`, where it passes within `HOLE_CLEARANCE` of one, and his line is
+# the path through that point, then on along the bearing.
+HOLE_LOOK_YARDS = 8.0
+HOLE_CLEARANCE = 1.0
+HOLE_STEP = 0.25
+
+
+def holeOn(x, y, heading, obstacles):
+    """The tightest point between bodies on the straight line from (x, y) along `heading`, or None if it passes none."""
+    h = math.radians(heading)
+    ux, uy = math.cos(h), math.sin(h)
+    best = None
+    d = HOLE_STEP
+    while d <= HOLE_LOOK_YARDS + 1e-9:
+        px, py = x + ux * d, y + uy * d
+        room = min((math.hypot(px - ox, py - oy) - r for ox, oy, r in obstacles), default=None)
+        if room is not None and room < HOLE_CLEARANCE and (best is None or room < best[0]):
+            best = (room, px, py)
+        d += HOLE_STEP
+    return None if best is None else (best[1], best[2])
 
 
 def callMargin(a) -> float:
     """How much better than the call another line must look before he leaves it."""
     t = max(0.0, min(1.0, (float(getattr(a, 'discipline', 80.0)) - 60.0) / 40.0))
     return CARRY_SWITCH_YARDS * (1.0 + CALL_TRUST_K * t)
+
+
+def linesInView(a, headings):
+    """The lines he can see down: within his field of view of where he is looking (`field_state.canSee`'s cone, so
+    his `vision` sets how wide it is -- 62 deg either side at 60, 105 at 100).
+
+    ⚠️ HE DOES NOT PLAN INTO WHAT HE CANNOT SEE (owner, 2026-10-08: the sweep vs the safety, a hesitation). A man is only
+    in his picture once he is in view, so the backside linemen behind his shoulder did not exist when he chose: the
+    cutback through them looked open, he planted for it, turned, saw the guard and went back the way he came. Space he
+    has not looked at is unknown, not empty -- he has to turn his head first, and a back with vision has less to turn."""
+    if not FS.SIGHT_ENABLED:
+        return tuple(headings)
+    fx, fy = FS.lookOf(a)
+    if math.hypot(fx, fy) < 1e-6:
+        return tuple(headings)
+    look = math.atan2(fy, fx)
+    skill = max(0.0, min(1.0, (float(getattr(a, 'vision', 80.0)) - 60.0) / 40.0))
+    half = math.radians(FS.SIGHT_HALF_NARROW + (FS.SIGHT_HALF_WIDE - FS.SIGHT_HALF_NARROW) * skill)
+    seen = tuple(h for h in headings if abs(_wrap(math.radians(h) - look)) <= half)
+    return seen or (min(headings, key=lambda h: abs(_wrap(math.radians(h) - look))),)
 
 
 def _wrap(a):
@@ -71,6 +115,7 @@ class Carry(FS.Objective):
         self.callWorth = None        # what the call was worth, the last time he read it
         self.leftCall = None         # when he left it for something better, if he did
         self.worth = None            # what that line was worth when he last looked
+        self.hole = None             # the gap his line goes through, if it threads one (`holeOn`)
         self.lines = []              # every line he compared, the last time
 
     def _defenders(self, pic):
@@ -89,24 +134,29 @@ class Carry(FS.Objective):
         return ([FS.moverOf(s, pic) for s in live],
                 [2.0 * FS.BODY_RADIUS + FS.armsOf(pic.rating(s.slot, 'reach', 80.0)) for s in live], obstacles)
 
+    def _take(self, a, line, clock, obstacles):
+        self.heading, self.worth, self.since = line.heading, line.yards, clock
+        self.hole = holeOn(a.x, a.y, line.heading, obstacles)
+
     def target(self, a, pic, at):
         me = FS.moverOf(a, pic, reaction=0.0)               # he is deciding now: no reaction to hold through
         defs, reaches, obstacles = self._defenders(pic)
         fld = V.Field(goalX=self.goalX, halfWidth=FS.FIELD_HALF_WIDTH)
-        best, self.lines = V.expectedYards(me, defs, fld, headings=CARRY_HEADINGS, reaches=reaches, obstacles=obstacles)
+        best, self.lines = V.expectedYards(me, defs, fld, headings=linesInView(a, CARRY_HEADINGS), reaches=reaches,
+                                           obstacles=obstacles, plant=CUT_TURN_SECONDS)
         if self.track and (self.trackUntilX is None or a.x < self.trackUntilX):
             while len(self.track) > 1 and (a.x - self.track[0][0]) ** 2 + (a.y - self.track[0][1]) ** 2 < 1.0:
                 self.track.pop(0)                           # reached that waypoint: on to the next
-            call = V.trackValue(me, self.track, defs, fld, reaches, obstacles=obstacles)
+            call = V.trackValue(me, self.track, defs, fld, reaches, obstacles=obstacles, plant=CUT_TURN_SECONDS)
             self.callWorth = call.yards
             if best.yards <= call.yards + callMargin(a):
                 a.chosenSpeed = None
                 return self.track[0]                        # the call is still as good as anything he sees
             self.track = []                                 # off the call: he reads from here
             self.leftCall = pic.clock
-            self.heading, self.worth, self.since = best.heading, best.yards, pic.clock
+            self._take(a, best, pic.clock, obstacles)
         if self.heading is None:
-            self.heading, self.worth, self.since = best.heading, best.yards, pic.clock
+            self._take(a, best, pic.clock, obstacles)
         else:
             # ⚠️ A DEFENDER OWES A REACTION ONLY TO WHAT HE HAS NOT SEEN. The line he is already on has been in front of
             # them since he took it, so what they still owe on it is what is left of their reaction since then -- a new
@@ -114,12 +164,23 @@ class Carry(FS.Objective):
             # been pursuing it for a quarter of a second and dived on him a step later (the Drill Room, head-on at 8).
             seen = max(0.0, pic.clock - self.since)
             onIt = [dataclasses.replace(d, reaction=max(0.0, d.reaction - seen)) for d in defs]
-            cur = V.lineValue(me, self.heading, onIt, fld, reaches, obstacles=obstacles)
+            if self.hole is not None:
+                hx, hy = self.hole
+                h0 = math.radians(self.heading)
+                if (hx - a.x) * math.cos(h0) + (hy - a.y) * math.sin(h0) < 0.5:
+                    self.hole = None                        # through it: on along his line
+            if self.hole is not None:
+                cur = V.trackValue(me, [self.hole], onIt, fld, reaches, obstacles=obstacles, then=self.heading,
+                                   plant=CUT_TURN_SECONDS)
+            else:
+                cur = V.lineValue(me, self.heading, onIt, fld, reaches, obstacles=obstacles, plant=CUT_TURN_SECONDS)
             if best.yards > cur.yards + CARRY_SWITCH_YARDS:
-                self.heading, self.worth, self.since = best.heading, best.yards, pic.clock
+                self._take(a, best, pic.clock, obstacles)
             else:
                 self.worth = cur.yards
         h = math.radians(self.heading)
+        if self.hole is not None:
+            h = math.atan2(self.hole[1] - a.y, self.hole[0] - a.x)     # at the hole, whatever the step did to him
         # the cut: how far his line is off the way he is going, and so how fast he can take it
         sp = math.hypot(a.vxs, a.vys)
         turn = abs(_wrap(h - math.atan2(a.vys, a.vxs))) if sp > 0.5 else 0.0
@@ -128,6 +189,8 @@ class Carry(FS.Objective):
             a.chosenSpeed = plant if plant < sp else None
         else:
             a.chosenSpeed = None
+        if self.hole is not None:
+            return self.hole
         return (a.x + AIM_YARDS * math.cos(h), a.y + AIM_YARDS * math.sin(h))
 
     def facing(self, a, field, at):
@@ -154,6 +217,30 @@ TACKLE_CLOSE_YARDS = 3.0                     # inside this he goes to the man hi
 TACKLE_SQUARE_RADIANS = math.pi / 2.0
 TACKLE_HEAD_ON_COS = 0.5                     # the carrier is coming at him: his travel within 60 deg of the tackler
 STEP_AHEAD_MIN = 0.15                        # the shortest decision interval he looks ahead by
+PURSUIT_HORIZON = 6.0                        # how far down the carrier's course he looks for the pursuit point
+PURSUIT_STEP = 0.1
+
+
+def pursuitPoint(me, cx, cy, vx, vy, reach, halfWidth=FS.FIELD_HALF_WIDTH):
+    """Where a man who cannot catch the carrier runs: the point on his course he would be least late to.
+
+    ⚠️ A BEATEN DEFENDER CHASES (owner, 2026-10-08: *"if a defender gets beat, they just seem to run off"*). Once the
+    carrier is past him every line leaves the carrier the same yards, and the tie sent him off the end of the list at a
+    wide angle from the ball. The NFL's passed defenders keep after it -- losing ~1.2 yd/s on the carrier but back
+    within a yard of him before the whistle 52% of the time (BDB 2021, `bdb_repursuit.py`) -- because a carrier who
+    cuts, slows or is turned gives the chaser the ground back. So he runs at the point on the carrier's course where
+    his arrival trails the carrier's by least: the angle that closes the most if anything slows the man down."""
+    best = None
+    t = PURSUIT_STEP
+    while t <= PURSUIT_HORIZON + 1e-9:
+        px, py = cx + vx * t, cy + vy * t
+        if abs(py) >= halfWidth:
+            py = math.copysign(halfWidth - 0.5, py)     # he goes out there: be at the sideline
+        late = F.reachTime(me, px, py, within=reach) - t
+        if best is None or late < best[0]:
+            best = (late, px, py)
+        t += PURSUIT_STEP
+    return best[1], best[2]
 
 
 def _meetOnPath(cpath, dpath, reach, x0, fld):
@@ -185,6 +272,7 @@ class Tackle(FS.Objective):
         self.goalX = goalX
         self.heading = None
         self.worth = None            # the carrier's best answer to his line, in yards
+        self.chasing = False         # no line of his changes what the carrier gets: he is running him down
 
     def target(self, a, pic, at):
         car = pic.carrier()
@@ -207,7 +295,7 @@ class Tackle(FS.Objective):
             # ⚠️ THE LAST YARDS ARE AN INTERCEPTION, NOT A LEAD. Aimed a fixed 0.2 s ahead of him, a tackler two yards off
             # a carrier crossing at 8.5 yd/s ended up behind him (the Drill Room, 8 yd at 45 deg): go to the soonest point
             # on his course where hands can get on him (`forecast.interceptTime`), and only lead him if there is none.
-            self.heading = None
+            self.heading, self.chasing = None, False
             me = FS.moverOf(a, pic, reaction=0.0)
             t = F.interceptTime(me, lambda tt: (cx + car.vxs * tt, cy + car.vys * tt), within=reach, horizon=2.0)
             if t is not None:
@@ -226,7 +314,7 @@ class Tackle(FS.Objective):
         T = max(STEP_AHEAD_MIN, float(getattr(a, 'reaction', 0.3)))
         carNext = dataclasses.replace(cm, x=cm.x + cm.vx * T, y=cm.y + cm.vy * T, reaction=0.0)
         bearing = math.degrees(math.atan2(cy - a.y, cx - a.x))
-        best = None
+        best, worst = None, None
         for off in TACKLE_HEADINGS:
             pts = V.path(me, bearing + off, seconds=T)
             (t1, x1, y1), (t2, x2, y2) = pts[-2], pts[-1]
@@ -234,15 +322,21 @@ class Tackle(FS.Objective):
             line = V.expectedYards(carNext, [meNext], fld, reaches=[reach])[0]
             if best is None or line.yards < best[0] - 1e-6:
                 best = (line.yards, bearing + off, line.ends)
+            worst = line.yards if worst is None else max(worst, line.yards)
         self.worth, self.heading, ends = best
-        if ends in ('clear', 'goal'):
+        # ⚠️ A TIE IS NOT A CHOICE. When no line he can take changes what the carrier gets by a yard -- the carrier is
+        # past him -- the cheapest line is noise, and it ran him off at a wide angle: he chases instead.
+        if ends in ('clear', 'goal') or worst - best[0] < CARRY_SWITCH_YARDS:
             # ⚠️ EVERY LINE IS AN ESCAPE, SO THE JOB IS TO MAKE UP GROUND. Value cannot rank lines the carrier gets clear
             # on whatever he does -- they tie -- and a tie picked a heading off the end of the list. A man who cannot cut
             # him off runs him down: the soonest point on his course he can reach (`forecast.interceptTime`).
             t = F.interceptTime(me, lambda tt: (cx + car.vxs * tt, cy + car.vys * tt), within=reach, horizon=8.0)
+            self.heading = None
+            self.chasing = True
             if t is not None:
-                self.heading = None
                 return (cx + car.vxs * t, cy + car.vys * t)
+            return pursuitPoint(me, cx, cy, car.vxs, car.vys, reach)
+        self.chasing = False
         h = math.radians(self.heading)
         return (a.x + AIM_YARDS * math.cos(h), a.y + AIM_YARDS * math.sin(h))
 
@@ -254,5 +348,5 @@ class Tackle(FS.Objective):
 
     def intent(self, a, field):
         if self.heading is None:
-            return 'running him down' if (self.worth or 0.0) > 20.0 else 'closing'
+            return 'running him down' if self.chasing else 'closing'
         return 'breaking down' if a.chosenSpeed is not None else 'taking his angle'

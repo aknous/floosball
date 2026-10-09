@@ -290,7 +290,8 @@ def tackleDrill(i, mark=None):
     reach = [2.0 * FS.BODY_RADIUS + FS.armsOf(getattr(ss, 'reach', 80.0))]
     start = V.expectedYards(FS.moverOf(rb, f), [FS.moverOf(ss, f)], fieldV, reaches=reach)[0]
     reads, x0, n = [], rb.x, 0
-    while f.clock < TACKLE_SECONDS and not got and abs(rb.y) < FS.FIELD_HALF_WIDTH:
+    while (not got and abs(rb.y) < FS.FIELD_HALF_WIDTH
+           and (f.clock < TACKLE_SECONDS or (f.clock < TACKLE_SECONDS + 3.0 and _beingTackled(f, rb)))):
         if n % VALUE_EVERY == 0:
             best = V.expectedYards(FS.moverOf(rb, f), [FS.moverOf(ss, f)], fieldV, reaches=reach)[0]
             reads.append([n, round(best.heading), round(best.yards, 1)])
@@ -325,6 +326,10 @@ RUN_DEFENDERS = ('lb', 's2')           # the linebacker over the right side, or 
 # the back: how well he reads (instinct, his read error) and how much he trusts the call (discipline, `callMargin`)
 RUN_BACKS = {'average': (80.0, 80.0), 'reader': (95.0, 65.0), 'by the book': (65.0, 95.0)}   # (instinct, discipline)
 RUN_SECONDS = 6.0
+
+
+def _beingTackled(f, rb):
+    return getattr(rb, 'fallLeft', None) is not None or any(d.wrapping == rb.slot for d in f.side(FS.DEFENSE))
 
 
 def runConfigs():
@@ -378,7 +383,10 @@ def runDrill(i, mark=None):
                     mark('tackle', w, on='rb')
 
         balance = {s: [0] for s in f.actors}
-        while f.clock < RUN_SECONDS and not got and abs(rb.y) < FS.FIELD_HALF_WIDTH:
+        # ⚠️ A TACKLE UNDER WAY FINISHES. Stopped at the bell, a back being brought down at 5.9 s was scored a miss
+        # (sweep vs the linebacker, the reader): the drill runs on while somebody has him or he is going down.
+        while (not got and abs(rb.y) < FS.FIELD_HALF_WIDTH
+               and (f.clock < RUN_SECONDS or (f.clock < RUN_SECONDS + 3.0 and _beingTackled(f, rb)))):
             f.step(onStep=contest)
             for s, a in f.actors.items():
                 balance[s].append(round(100 * a.imbalance))

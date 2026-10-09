@@ -37,6 +37,25 @@ PATH_SECONDS = 4.0
 PATH_STEP = 0.0625
 
 
+def _cap(m: F.Mover, vx, vy, ux, uy, plant):
+    """The speed he runs at this step toward (ux, uy): flat out, or -- `plant` seconds given -- held down to the speed
+    at which the rest of the turn takes `plant` on his grip (the Carry skill's planted cut, `football_skills`).
+
+    ⚠️ VALUE MUST FORECAST THE CUT HE WILL MAKE. Rounded on his grip at speed, a 120 deg cutback looked faster in the
+    plan than it ran, so the back took it, planted, found it worse than promised and went back the way he came -- the
+    owner's hesitation on the sweep vs the safety (2026-10-08)."""
+    if plant is None:
+        return m.top
+    sp = math.hypot(vx, vy)
+    if sp < 0.5:
+        return m.top
+    turn = abs((math.atan2(uy, ux) - math.atan2(vy, vx) + math.pi) % (2.0 * math.pi) - math.pi)
+    if turn < 1e-3:
+        return m.top
+    held = m.gripAt(sp) * plant / turn
+    return held if held < sp else m.top
+
+
 @dataclass
 class Field:
     """The parts of the field value reads: where the goal line is and how wide the field is."""
@@ -54,7 +73,8 @@ class Line:
     ends: str                    # 'met', 'dive', 'blocked', 'sideline', 'goal' or 'clear' (nobody arrives inside PATH_SECONDS)
 
 
-def path(m: F.Mover, heading: float, seconds: float = PATH_SECONDS, dt: float = PATH_STEP) -> List[Tuple[float, float, float]]:
+def path(m: F.Mover, heading: float, seconds: float = PATH_SECONDS, dt: float = PATH_STEP,
+         plant: Optional[float] = None) -> List[Tuple[float, float, float]]:
     """Where he is at each step if he commits to running `heading` flat out: his own legs (`forecast._legs`), aimed at
     a point far down that line, after his reaction holds his current line. [(t, x, y), ...]"""
     r = math.radians(heading)
@@ -64,7 +84,7 @@ def path(m: F.Mover, heading: float, seconds: float = PATH_SECONDS, dt: float = 
     out = [(0.0, x, y)]
     while t < seconds:
         if t >= m.reaction - 1e-9:
-            ddx, ddy = F._legs(vx, vy, ux, uy, m.top, m.launch, m.gripAt, dt, m.top, share)
+            ddx, ddy = F._legs(vx, vy, ux, uy, _cap(m, vx, vy, ux, uy, plant), m.launch, m.gripAt, dt, m.top, share)
             vx, vy = vx + ddx, vy + ddy
         x, y, t = x + vx * dt, y + vy * dt, t + dt
         out.append((t, x, y))
@@ -83,7 +103,8 @@ DIVE_ODDS = 1.0 / 3.0            # what a half-reach dive holds between equal me
 
 
 def trackPath(m: F.Mover, waypoints: Sequence[Tuple[float, float]], then: float = 0.0,
-              seconds: float = PATH_SECONDS, dt: float = PATH_STEP) -> List[Tuple[float, float, float]]:
+              seconds: float = PATH_SECONDS, dt: float = PATH_STEP,
+              plant: Optional[float] = None) -> List[Tuple[float, float, float]]:
     """Where he is at each step if he runs a called path: through each waypoint in turn (moving on within a yard of
     it), then flat out along `then` (degrees off downfield) -- a sweep's arc and its turn up the field."""
     left = list(waypoints)
@@ -101,7 +122,7 @@ def trackPath(m: F.Mover, waypoints: Sequence[Tuple[float, float]], then: float 
             r = math.radians(then)
             ux, uy = math.cos(r), math.sin(r)
         if t >= m.reaction - 1e-9:
-            ddx, ddy = F._legs(vx, vy, ux, uy, m.top, m.launch, m.gripAt, dt, m.top, share)
+            ddx, ddy = F._legs(vx, vy, ux, uy, _cap(m, vx, vy, ux, uy, plant), m.launch, m.gripAt, dt, m.top, share)
             vx, vy = vx + ddx, vy + ddy
         x, y, t = x + vx * dt, y + vy * dt, t + dt
         out.append((t, x, y))
@@ -110,14 +131,15 @@ def trackPath(m: F.Mover, waypoints: Sequence[Tuple[float, float]], then: float 
 
 def lineValue(carrier: F.Mover, heading: float, defenders: Sequence[F.Mover], field: Field,
               reaches: Optional[Sequence[float]] = None, diveOdds: Optional[Sequence[float]] = None,
-              obstacles: Optional[Sequence[Tuple[float, float, float]]] = None, pts=None) -> Line:
+              obstacles: Optional[Sequence[Tuple[float, float, float]]] = None, pts=None,
+              plant: Optional[float] = None) -> Line:
     """What one line is worth: the yards before the first defender can get his hands on him, the sideline or the goal
     -- and where a defender can only DIVE at him, the tackle there weighted by the dive's odds, plus the rest of the line
     (that defender on the ground) weighted by its miss. `reaches`: each defender's arm reach (default `TACKLE_REACH`);
     `diveOdds`: each one's half-reach dive odds (default `DIVE_ODDS`)."""
     reaches = list(reaches) if reaches else [TACKLE_REACH] * len(defenders)
     diveOdds = list(diveOdds) if diveOdds else [DIVE_ODDS] * len(defenders)
-    pts = pts if pts is not None else path(carrier, heading)
+    pts = pts if pts is not None else path(carrier, heading, plant=plant)
     # each defender's first hands-on moment and first half-dive moment along the line, as indexes into `pts`
     hands, dives = [], []
     for k, d in enumerate(defenders):
@@ -161,16 +183,19 @@ def _scan(carrier, heading, pts, start, defenders, hands, dives, diveOdds, down,
 
 
 def trackValue(carrier: F.Mover, waypoints: Sequence[Tuple[float, float]], defenders: Sequence[F.Mover],
-               field: Field, reaches=None, diveOdds=None, obstacles=None, then: float = 0.0) -> Line:
+               field: Field, reaches=None, diveOdds=None, obstacles=None, then: float = 0.0,
+               plant: Optional[float] = None) -> Line:
     """What a called path is worth (`trackPath`), by the same rules as a line: the call is scored, not assumed."""
-    return lineValue(carrier, then, defenders, field, reaches, diveOdds, obstacles, pts=trackPath(carrier, waypoints, then))
+    return lineValue(carrier, then, defenders, field, reaches, diveOdds, obstacles,
+                     pts=trackPath(carrier, waypoints, then, plant=plant))
 
 
 def expectedYards(carrier: F.Mover, defenders: Sequence[F.Mover], field: Field = None,
                   headings: Sequence[float] = HEADINGS, reaches: Optional[Sequence[float]] = None,
-                  obstacles: Optional[Sequence[Tuple[float, float, float]]] = None) -> Tuple[Line, List[Line]]:
+                  obstacles: Optional[Sequence[Tuple[float, float, float]]] = None,
+                  plant: Optional[float] = None) -> Tuple[Line, List[Line]]:
     """The state's value -- its best line -- and every line it compared. `obstacles`: bodies in the way, (x, y,
     centre-to-centre distance at which he runs into them)."""
     field = field or Field()
-    lines = [lineValue(carrier, h, defenders, field, reaches, obstacles=obstacles) for h in headings]
+    lines = [lineValue(carrier, h, defenders, field, reaches, obstacles=obstacles, plant=plant) for h in headings]
     return max(lines, key=lambda l: l.yards), lines
