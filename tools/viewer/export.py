@@ -321,7 +321,8 @@ class Tape:
             lk = FS.lookOf(a)
             flags = ((1 if a.engagedWith else 0) | (2 if a.wrapping else 0)
                      | (4 if a.downFor > 0.0 else 0) | (8 if a.shedding > 0.0 else 0)
-                     | (16 if f.ballCarrier == slot else 0))
+                     | (16 if f.ballCarrier == slot else 0)
+                     | (32 if getattr(a, 'slipLeft', 0.0) > 0.0 else 0))
             other = a.wrapping or a.engagedWith
             row.extend((round(rx(a.x) * 10), round(ry(a.y) * 10),
                         round(math.degrees(math.atan2(sg * a.fy, sg * a.fx))),
@@ -588,6 +589,12 @@ def _preSnap(self):
 FS.FieldState.runPreSnap = _preSnap
 
 
+def _drill(kind, seed):
+    import drills as _D
+    tape = _TAPE[0]
+    return _D.play(kind[len('drill'):], seed, mark=tape.mark if tape is not None else None)
+
+
 def _play(kind, seed):
     """A run, a pass, or a pass with its concept forced (`pass@Name`). A kind ending '-34' is played against a 3-4
     defense (`run-34`, `sweep-34`, `pass-34`, `pass@Name-34`): the team's base and pass-rush fronts become its 3-4.
@@ -607,6 +614,8 @@ def _play(kind, seed):
             return _play(kind[:-3], seed)
         finally:
             RC.defenseFront = orig
+    if kind.startswith('drill'):
+        return _drill(kind, seed)
     if kind == 'run':
         return runPlay(seed)
     if kind == 'sweep':
@@ -775,6 +784,21 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
                                    **({'forced': base_.split('@', 1)[1]} if '@' in base_ else {}),
                                    **extra}))
     return {'v': 2, 'step': FS.STEP_SECONDS, 'pool': pool,
+            'gaps': [[g, FS.frontGapY(g)] for g in FS.FRONT_GAP_LADDER],
+            'counts': [{'kind': k, 'band': b, 'n': n} for (k, b), n in sorted(counts.items())],
+            'plays': plays}
+
+
+def exportDrills():
+    """Every drill, taped: the Drill Room's document (`tools/viewer/drills.py`)."""
+    import drills as _D
+    plays, counts = [], {}
+    for name, i in _D.allDrills():
+        tape, result, extra = record('drill' + name, i)
+        band = result['outcome']
+        counts[('drill', band)] = counts.get(('drill', band), 0) + 1
+        plays.append(tape.payload({'kind': 'drill', 'band': band, 'seed': i, 'result': result, **extra}))
+    return {'v': 2, 'step': FS.STEP_SECONDS, 'pool': len(plays), 'drills': True,
             'gaps': [[g, FS.frontGapY(g)] for g in FS.FRONT_GAP_LADDER],
             'counts': [{'kind': k, 'band': b, 'n': n} for (k, b), n in sorted(counts.items())],
             'plays': plays}

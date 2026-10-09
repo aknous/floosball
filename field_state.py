@@ -163,6 +163,36 @@ GRIP_FADE_TO_YPS = 9.0           # ...to this one, and no further
 # pile), whose legs are not on `_withinGrip`; they keep the clip.
 CAP_BLEEDS_AT_GRIP = True
 
+# ── BALANCE: what it costs to ask for more than the ground will give (owner, 2026-10-08) ─────────────────────────────
+# *"if a runner tries to cut but they lose their footing, or if a defender is trying to meet the runner but the runner
+# jukes, and the defender falls trying to change course, or a corner falling attempting to cover a receiver"*. Without
+# this the legs simply deliver the most they can, so a reckless man and a careful one are identical at the limit.
+#   PUSH: the share of his grip he is willing to use (`Actor.push`). At 0.85 he turns wider and never slips; at 1.0 he
+#   turns tighter and takes the risk. ⚠️ A trait, and the tracking says a real one: players spend ~1% of their fast
+#   running above 80% of their own limit, and the most aggressive tenth ten times as much as the most careful
+#   (`tools/nfl_reference/bdb_envelope.py`).
+#   IMBALANCE fills while he works above `BALANCE_SAFE_SHARE` of what the ground offers NOW, and drains when he eases,
+#   faster with body control. Past 1 he SLIPS: his grip collapses for a moment. A man who keeps fighting it -- still
+#   asking for the cut -- fills on to `BALANCE_FALL_AT` and FALLS (down for the fall and getting up).
+# ⚠️ OFF IN GAMES until the skills that choose how hard to push exist: with every man's steering still "aim straight at
+# it", turning it on would only hand the field slips nobody decided to risk. The drills turn it on.
+# ⚠️ STARTING VALUES, JUDGED IN THE DRILLS, NOT FITTED: the safe share is the edge of the band the tracking says players
+# stay inside; the fill is "half a second at the very limit"; the recovery "a second to settle"; the slip a third of
+# his grip for a third of a second -- the fill since grounded, below. The untouched-fall bound (~0.4-1.6 a game, `bdb_falls.py`) is a sanity check on
+# what emerges, never a target.
+BALANCE_ENABLED = False
+BALANCE_SAFE_SHARE = 0.85          # of the grip the ground offers now; below it nothing builds
+# ⚠️ GROUNDED, AND THE FIRST GUESS FAILED IT: real players stay above 85% of their own limit for p50 0.2 / p99 0.6-0.7 /
+# max ~1.0 s (`bdb_envelope.py`, unbroken spells, four weeks, every position group alike) -- healthy men, every week. A
+# slip cannot come inside what they routinely do, so at the very limit it comes just past the longest real spell
+# (~0.9 s). The first value (2.0, a slip at 0.5 s) slipped every hard cut in the drill.
+BALANCE_FILL_PER_SECOND = 1.1      # imbalance a second at the very limit (so a slip after ~0.9 s there)
+BALANCE_RECOVER_PER_SECOND = 1.0   # drained a second while he is inside the safe share, at body control 80
+BALANCE_RECOVER_SWING = 0.02       # ...per point of body control either side of 80
+BALANCE_FALL_AT = 1.6              # imbalance at which a slip becomes a fall
+SLIP_SECONDS = 0.30                # how long his feet are gone
+SLIP_GRIP_SHARE = 0.35             # ...and how much grip is left while they are
+
 
 def capBleeds(m) -> bool:
     """Does speed above his cap bleed off at his grip (feet free) rather than vanish at once?"""
@@ -4633,6 +4663,12 @@ class Actor:
     gripDrive: float = 0.0                   # his legs driving the pile back, without the hit
     gripOffset: Optional[Tuple[float, float]] = None   # where on the carrier he is hanging
     downFor: float = 0.0                     # seconds still on the ground
+    push: float = 1.0                        # share of his grip he is willing to use (`BALANCE_ENABLED`)
+    bodyControl: float = 80.0                # how fast he settles after working near his limit
+    imbalance: float = 0.0                   # how far off balance he is (1 = his feet go, `BALANCE_FALL_AT` = he is down)
+    slipLeft: float = 0.0                    # seconds his feet are still gone
+    slips: int = 0
+    falls: int = 0
     heldV: Optional[Tuple[float, float]] = None        # a held carrier's velocity, step to step
     pileBest: Optional[float] = None                   # farthest downfield he got while held (forward progress)
     pileStall: float = 0.0                             # seconds the pile has not moved forward
@@ -4957,6 +4993,11 @@ class Actor:
         """
         sp = _m.hypot(self.vxs, self.vys)
         grip = gripAt(self.agility, sp) * seconds
+        ground = grip                                   # what the ground will take this step
+        if BALANCE_ENABLED:
+            if self.slipLeft > 0.0:
+                ground = grip = grip * SLIP_GRIP_SHARE  # his feet are gone
+            grip = grip * max(0.05, min(1.0, self.push))
         if LAUNCH_ENABLED:
             # launch fades with speed: hard off the mark, nothing left at top gear
             accel = launchOf(self.agility, self.power) * max(0.0, 1.0 - sp / max(0.1, self.topSpeed))
@@ -4964,6 +5005,8 @@ class Actor:
         if sp < 1e-6:
             n = _m.hypot(dvx, dvy)
             room = accel * seconds * self._launchShare(fx, fy, dvx / n, dvy / n) if n > 1e-9 else 0.0
+            if BALANCE_ENABLED:
+                self._settleBalance(0.0, seconds)
             return (dvx / n * room, dvy / n * room) if n > room else (dvx, dvy)
         ex, ey = self.vxs / sp, self.vys / sp
         accel *= self._launchShare(fx, fy, ex, ey)
@@ -4981,7 +5024,31 @@ class Actor:
         budget = max(grip, accel * seconds)
         if n > budget:
             rx, ry = rx / n * budget, ry / n * budget
+        if BALANCE_ENABLED:
+            # what his feet asked of the ground: the braking and the turning (adding speed is his launch, not his grip)
+            al = rx * ex + ry * ey
+            used = _m.hypot(rx - al * ex, ry - al * ey) if al >= 0.0 else _m.hypot(rx, ry)
+            self._settleBalance(used / max(1e-9, ground), seconds)
         return rx, ry
+
+    def _settleBalance(self, share, seconds):
+        """Fill or drain his imbalance for a step in which he used `share` of the grip the ground offered, and slip or
+        fall when it crosses the line (`BALANCE_ENABLED`)."""
+        was = self.imbalance
+        if share > BALANCE_SAFE_SHARE:
+            self.imbalance += BALANCE_FILL_PER_SECOND * (share - BALANCE_SAFE_SHARE) / (1.0 - BALANCE_SAFE_SHARE) * seconds
+        else:
+            rate = BALANCE_RECOVER_PER_SECOND * max(0.2, 1.0 + (self.bodyControl - 80.0) * BALANCE_RECOVER_SWING)
+            self.imbalance = max(0.0, self.imbalance - rate * seconds)
+        if self.slipLeft > 0.0:
+            self.slipLeft = max(0.0, self.slipLeft - seconds)
+        if self.imbalance >= BALANCE_FALL_AT and self.downFor <= 0.0:
+            self.falls += 1
+            self.downFor = FALL_SECONDS + GET_UP_SECONDS
+            self.imbalance, self.slipLeft = 0.0, 0.0
+        elif was < 1.0 <= self.imbalance:
+            self.slips += 1
+            self.slipLeft = SLIP_SECONDS
 
     @staticmethod
     def _launchShare(fx, fy, ux, uy):

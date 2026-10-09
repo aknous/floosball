@@ -243,11 +243,13 @@ const BANDS = {
   fg: ['good', 'wide', 'upright', 'short', 'blocked', 'fake'],
   ko: ['return 20+', 'return', 'touchback', 'muffed', 'out of bounds', 'onside kept', 'onside lost'],
   clock: ['kneel', 'spike'],
+  drill: ['clean', 'slip', 'fall'],
 };
 const BAND_COLOR = { stuff: C.grip, short: '#c9a15b', medium: C.offense, long: '#bfe07a', breakaway: C.good,
   sack: C.grip, throwaway: '#8e9c94', scramble: '#e8a3f0', incomplete: '#c9a15b', 'complete <10': C.offense, 'complete 10+': C.good, interception: C.see,
   'return 20+': C.good, return: C.offense, 'fair catch': '#9fc3e8', downed: '#c9a15b', 'out of bounds': '#9fc3e8', touchback: '#8e9c94', muffed: C.grip, blocked: '#ff5a47', fake: '#e8a3f0',
-  good: C.good, wide: '#c9a15b', upright: '#e8a3f0', 'onside kept': '#9fc3e8', 'onside lost': '#ff5a47', kneel: '#8e9c94', spike: '#c9a15b' };
+  good: C.good, wide: '#c9a15b', upright: '#e8a3f0', 'onside kept': '#9fc3e8', 'onside lost': '#ff5a47', kneel: '#8e9c94', spike: '#c9a15b',
+  clean: C.good, slip: '#f0b44a', fall: '#ff5a47' };
 const MOVE_NAME = { stiffArm: 'stiff arm', stiff_arm: 'stiff arm' };
 const EVENT = {
   block:          { c: C.contact, s: e => `${U(e.who)} engages ${U(e.on)}` },
@@ -255,6 +257,8 @@ const EVENT = {
   wrap:           { c: C.grip,    s: e => `${U(e.who)} wraps up ${U(e.on)}` },
   'grip broken':  { c: '#ffa27f', s: e => `${U(e.who)} loses his grip on ${U(e.off)}` },
   'on the ground':{ c: '#93a39a', s: e => `${U(e.who)} goes down` },
+  slip:           { c: '#f0b44a', s: e => `${U(e.who)} loses their footing` },
+  fall:           { c: '#ff5a47', s: e => `${U(e.who)} falls` },
   move:           { c: '#f0d060', s: e => `${U(e.who)} beats ${U(e.on)} with a ${MOVE_NAME[e.move] || e.move}` },
   'missed dive':  { c: '#93a39a', s: e => `${U(e.who)} dives at ${U(e.on)}'s legs and misses` },
   slide:          { c: '#9fc3e8', s: e => `${U(e.who)} slides and gives himself up` },
@@ -380,16 +384,18 @@ for (const c of DOC.counts) countOf[c.kind + '|' + c.band] = c.n;
 // ── state ─────────────────────────────────────────────────────────────────
 const S = { play: null, t: 0, playing: false, speed: 1, cam: 'follow', selected: null,
             show: Object.fromEntries(OVERLAYS.map(o => [o[0], o[3]])),
-            skill: null, kind: 'all',
+            skill: null, kind: DOC.drills ? 'drill' : 'all',
             bands: new Set([...BANDS.run.map(b => 'run|' + b), ...BANDS.pass.map(b => 'pass|' + b),
                             ...BANDS.punt.map(b => 'punt|' + b), ...BANDS.fg.map(b => 'fg|' + b),
-                            ...BANDS.ko.map(b => 'ko|' + b), ...BANDS.clock.map(b => 'clock|' + b)]),
+                            ...BANDS.ko.map(b => 'ko|' + b), ...BANDS.clock.map(b => 'clock|' + b),
+                            ...BANDS.drill.map(b => 'drill|' + b)]),
             camX: 0, camY: 0, zoom: 1 };
 const $ = id => document.getElementById(id);
 
 // ── play list ─────────────────────────────────────────────────────────────
 $('poolnote').textContent = `${PLAYS.length} plays`;
-const KINDS = [['all', 'All'], ['run', 'Runs'], ['pass', 'Passes'], ['punt', 'Punts'], ['fg', 'Field goals'], ['ko', 'Kickoffs'], ['clock', 'Clock plays']];
+const KINDS = DOC.drills ? [['drill', 'Drills']]
+  : [['all', 'All'], ['run', 'Runs'], ['pass', 'Passes'], ['punt', 'Punts'], ['fg', 'Field goals'], ['ko', 'Kickoffs'], ['clock', 'Clock plays']];
 const inKind = p => S.kind === 'all' || p.kind === S.kind;
 function renderKinds() {
   const box = $('kinds');
@@ -468,8 +474,16 @@ function koLine(r) {
   const air = r.style === 'squib' ? `${f1(r.speed)} yd/s along the ground` : `${f1(r.hang)} s hang`;
   return [`${what} · ${air} · ${r.returnCall || ''} return`, `${how} · ${r.possession} ball at their ${f1(r.startYardLine)}`];
 }
+function drillLine(r) {
+  const push = `push ${Math.round(r.push * 100)}%`;
+  if (r.drill === 'cut') return [`cut drill · ${r.angle}° at ${f1(r.entry)} yd/s · ${push}`,
+                                 `${r.outcome} · peak imbalance ${f1(r.peak)}`];
+  return [`flip drill · ${r.route} · backpedal ${f1(r.backpedal)} yd/s · ${push}`,
+          `${r.outcome} · peak imbalance ${f1(r.peak)} · ${f1(r.separation)} yds apart at the end`];
+}
 function playLine(p) {
   const r = p.result;
+  if (p.kind === 'drill') return drillLine(r);
   if (p.kind === 'ko') return koLine(r);
   if (p.kind === 'punt') return puntLine(r);
   if (p.kind === 'fg') return fgLine(r);
@@ -488,7 +502,7 @@ function renderList() {
   const box = $('plays');
   box.innerHTML = '';
   let shown = 0;
-  for (const kind of ['run', 'pass', 'punt', 'fg', 'ko', 'clock']) for (const band of BANDS[kind]) for (const p of PLAYS) {
+  for (const kind of ['run', 'pass', 'punt', 'fg', 'ko', 'clock', 'drill']) for (const band of BANDS[kind]) for (const p of PLAYS) {
     if (p.kind !== kind || p.band !== band || !S.bands.has(kind + '|' + band) || !inKind(p)) continue;
     if (S.skill && !p.skills.has(S.skill)) continue;
     shown++;
@@ -581,7 +595,9 @@ function camera(p, i, a, snap) {
   if (ball) { tx = ball.x; ty = ball.y; }
   else {
     const f = p.frames[i]; let k = p.slots.findIndex((s, n) => f[n * F + 6] & 16);
-    if (k < 0) k = p.idx.qb; [tx, ty] = at(p, k, i, a);
+    // nobody has the ball: a drill follows its subject, a play its quarterback
+    if (k < 0) k = (p.result && p.idx[p.result.who] != null) ? p.idx[p.result.who] : (p.idx.qb ?? 0);
+    [tx, ty] = at(p, k, i, a);
   }
   tx += 4;                                  // lead the play: more field ahead than behind
   const lim = HALF + 2 - H / 2 / scale;
@@ -728,6 +744,12 @@ function draw() {
     }
   }
 
+  // a drill's cones
+  for (const [cx, cy] of (p.cones || [])) {
+    const X = sx(cx), Y = sy(cy);
+    ctx.fillStyle = '#f08a3c'; ctx.beginPath(); ctx.moveTo(X, Y - 7); ctx.lineTo(X + 5, Y + 4); ctx.lineTo(X - 5, Y + 4); ctx.closePath(); ctx.fill();
+  }
+
   // what the selected man believes
   if (S.show.perception && S.selected && p.idx[S.selected] != null) drawPerception(p, i, pos, r);
 
@@ -763,6 +785,14 @@ function draw() {
         ctx.beginPath(); ctx.moveTo(Math.cos(la) * r * 0.6, Math.sin(la) * r * 0.6); ctx.lineTo(Math.cos(la) * len, Math.sin(la) * len); ctx.stroke();
         ctx.setLineDash([]);
         ctx.fillStyle = 'rgba(246,238,200,0.95)'; ctx.beginPath(); ctx.arc(Math.cos(la) * len, Math.sin(la) * len, 2.2, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    if (fl & 32) { ctx.setLineDash([2, 2]); ctx.strokeStyle = '#f0b44a'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(0, 0, r + 4, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
+    if (p.balance && p.balance[slot]) {
+      const m = (p.balance[slot][Math.min(i, p.balance[slot].length - 1)] || 0) / 100;
+      if (m > 0.01) {
+        ctx.strokeStyle = m >= 1 ? '#ff5a47' : '#f0b44a'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(0, 0, r + 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, m / 1.6)); ctx.stroke();
       }
     }
     if (slot === S.selected) { ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, r + 5, 0, Math.PI * 2); ctx.stroke(); }
@@ -871,7 +901,11 @@ function inspect() {
 function chyron(p) {
   const r = p.result, color = BAND_COLOR[p.band];
   let head, sub;
-  if (p.kind === 'fg') {
+  if (p.kind === 'drill') {
+    [head, sub] = drillLine(r);
+    sub += ` · the ring is the imbalance: amber fills toward a slip at 1.0, red toward a fall at 1.6`
+         + (r.flipAt != null ? ` · hips open at ${f1(r.flipAt)} s` : '') + (r.breakAt != null ? ` · route breaks at ${f1(r.breakAt)} s` : '');
+  } else if (p.kind === 'fg') {
     [head] = fgLine(r);
     const wind = r.wind ? Math.hypot(r.wind[0], r.wind[1]) * 2.045 : 0;
     sub = [`${r.outcome}`, r.blockedBy ? `blocked by ${U(r.blockedBy)}` : '',

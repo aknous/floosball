@@ -16,12 +16,14 @@ sys.path.insert(0, HERE)
 import export  # noqa: E402
 
 
-def build(out=None, **opts):
-    doc = export.export(**opts)
+def build(out=None, drills=False, **opts):
+    doc = export.exportDrills() if drills else export.export(**opts)
     data = json.dumps(doc, separators=(',', ':')).replace('</', '<\\/')
     page = open(os.path.join(HERE, 'page.html')).read()
     html = page.replace('/*__PLAYS__*/null', data)
-    out = out or os.path.join(HERE, 'field_viewer.html')
+    if drills:
+        html = html.replace('<title>Film Room</title>', '<title>Drill Room</title>', 1)
+    out = out or os.path.join(HERE, 'drill_room.html' if drills else 'field_viewer.html')
     with open(out, 'w') as fh:
         fh.write(html)
     print(f"{len(doc['plays'])} plays -> {out} ({os.path.getsize(out) / 1e6:.1f} MB)")
@@ -30,4 +32,4 @@ def build(out=None, **opts):
 
 if __name__ == '__main__':
     args = sys.argv[1:]
-    build(next((a for a in args if a.endswith('.html')), None), **export.options(args))
+    build(next((a for a in args if a.endswith('.html')), None), drills='--drills' in args, **export.options(args))

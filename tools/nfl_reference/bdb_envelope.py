@@ -41,8 +41,8 @@ def load(weeks):
     sp = df['s'].replace(0, np.nan)
     along = (ax * vx + ay * vy) / sp
     across = np.abs(-ax * vy + ay * vx) / sp
-    return pd.DataFrame(dict(ok=ok, nflId=df['nflId'], position=df['position'], s=df['s'],
-                             total=np.hypot(ax, ay), along=along, across=across))[ok]
+    return pd.DataFrame(dict(ok=ok, nflId=df['nflId'], position=df['position'], s=df['s'], key=key,
+                             frame=df['frameId'], total=np.hypot(ax, ay), along=along, across=across))[ok]
 
 
 def main(weeks):
@@ -71,6 +71,31 @@ def main(weeks):
         per = gg.assign(hot=share > 0.8).groupby('nflId')['hot'].mean()
         print('   ...per player, share above 80%%: p10 %.2f%%  p50 %.2f%%  p90 %.2f%%  (how much players differ)' % (
             100 * per.quantile(0.1), 100 * per.quantile(0.5), 100 * per.quantile(0.9)))
+        # how LONG he stays there: unbroken runs of frames above a share of his own limit (any speed), per play
+        g2 = g.join(lim, on='nflId')
+        g2 = g2[g2['lim'] > 3.0]
+        for thr in (0.7, 0.85):
+            hot = (g2['total'] / g2['lim'] > thr).to_numpy()
+            k = g2['key'].to_numpy()
+            fr = g2['frame'].to_numpy()
+            runs, n = [], 0
+            for j in range(len(hot)):
+                cont = j > 0 and k[j] == k[j - 1] and fr[j] == fr[j - 1] + 1
+                if hot[j] and cont and n:
+                    n += 1
+                elif hot[j]:
+                    if n:
+                        runs.append(n)
+                    n = 1
+                else:
+                    if n:
+                        runs.append(n)
+                    n = 0
+            if n:
+                runs.append(n)
+            r = np.asarray(runs) * DT
+            print('   unbroken time above %d%% of his own limit: p50 %.1f  p90 %.1f  p99 %.1f  max %.1f s  (%d spells)' % (
+                round(100 * thr), np.quantile(r, 0.5), np.quantile(r, 0.9), np.quantile(r, 0.99), r.max(), len(r)))
 
 
 if __name__ == '__main__':

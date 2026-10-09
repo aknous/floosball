@@ -1,0 +1,172 @@
+"""Drills: one skill on open grass, the way players train it -- a test bed for the body and the skills, never part of
+the game (owner, 2026-10-08: *"purely a test bed to make sure the skills and behaviors we're modeling look right"*).
+
+Each drill is a tiny field stepped by the engine's own physics, so the Film Room tapes it like any play. Balance is
+switched on inside a drill (`field_state.BALANCE_ENABLED`) and restored after.
+
+  cut   -- a runner at speed reaches a cone and cuts, at 30 to 150 degrees, at three push levels and two entry speeds.
+           The careful man (push 0.85) turns wider and keeps his feet; the aggressive one turns tighter and risks them.
+  flip  -- a corner backpedals with his hips held on the receiver, who runs a go, a post or a comeback; once the
+           receiver is on him the corner opens his hips and runs. Three push levels, two backpedal speeds.
+
+Each returns `(result, extra)` the way `export._play` does: `result['outcome']` is the band (clean / slip / fall) and
+`extra['balance']` is every man's imbalance by frame, for the meter ring the page draws."""
+import math
+
+import field_state as FS
+
+CUT_ANGLES = (30, 45, 60, 90, 120, 150)
+PUSHES = (0.85, 0.95, 1.0)
+CUT_ENTRY = (6.0, 8.0)
+FLIP_ROUTES = ('go', 'post', 'comeback')
+FLIP_BACKPEDAL = (2.5, 4.0)
+CUT_SECONDS = 3.5
+FLIP_SECONDS = 4.0
+
+
+class HoldHips(FS.Objective):
+    """A drill's only job for a defender: keep his hips where the drill says until it lets go of them."""
+
+    def __init__(self, face):
+        self.face = face
+        self.held = True
+
+    def facing(self, a, field, at):
+        return self.face if self.held else None
+
+    def target(self, a, field, at):
+        return None
+
+    def intent(self, a, field):
+        return 'backpedal' if self.held else 'turn and run'
+
+
+def cutConfigs():
+    return [(ang, push, entry) for entry in CUT_ENTRY for ang in CUT_ANGLES for push in PUSHES]
+
+
+def flipConfigs():
+    return [(route, push, bp) for route in FLIP_ROUTES for bp in FLIP_BACKPEDAL for push in PUSHES]
+
+
+def _launch(a, vx, vy, face=None):
+    a.vxs, a.vys = vx, vy
+    a.currentSpeed = math.hypot(vx, vy)
+    sp = a.currentSpeed
+    if face is not None:
+        a.fx, a.fy = face
+    elif sp > 1e-6:
+        a.fx, a.fy = vx / sp, vy / sp
+
+
+def _run(f, seconds, targetsOf, mark, watch):
+    """Step the drill field, recording every man's imbalance and marking each slip and fall as it happens."""
+    balance = {s: [round(100 * a.imbalance)] for s, a in f.actors.items()}
+    seen = {s: (a.slips, a.falls) for s, a in f.actors.items()}
+    peak = {s: 0.0 for s in f.actors}
+    while f.clock < seconds:
+        f.step(targets=targetsOf())
+        watch()
+        for s, a in f.actors.items():
+            balance[s].append(round(100 * a.imbalance))
+            peak[s] = max(peak[s], a.imbalance)
+            sl, fa = seen[s]
+            if a.slips > sl and mark:
+                mark('slip', s)
+            if a.falls > fa and mark:
+                mark('fall', s)
+            seen[s] = (a.slips, a.falls)
+    return balance, peak
+
+
+def _outcome(a):
+    return 'fall' if a.falls else 'slip' if a.slips else 'clean'
+
+
+def cutDrill(i, mark=None):
+    ang, push, entry = cutConfigs()[i % len(cutConfigs())]
+    was = FS.BALANCE_ENABLED
+    FS.BALANCE_ENABLED = True
+    try:
+        f = FS.FieldState(30.0)
+        f.addActor('rb', FS.OFFENSE, 34.0, 0.0, {'agility': 80.0, 'power': 80.0}, speed=85.0)
+        a = f.get('rb')
+        _launch(a, entry, 0.0)
+        a.push = push
+        cone = (40.0, 0.0)
+        r = math.radians(ang)
+        cut = (cone[0] + 25.0 * math.cos(r), cone[1] + 25.0 * math.sin(r))
+        state = {'cut': None}
+
+        def targets():
+            if state['cut'] is None and a.x >= cone[0] - 0.3:
+                state['cut'] = f.clock
+            return {'rb': cut if state['cut'] is not None else (cone[0] + 10.0, 0.0)}
+
+        balance, peak = _run(f, CUT_SECONDS, targets, mark, lambda: None)
+        # how tight the cut was: the furthest he ran past the cone along his old line
+        result = {'drill': 'cut', 'angle': ang, 'push': push, 'entry': entry, 'outcome': _outcome(a),
+                  'slips': a.slips, 'falls': a.falls, 'peak': round(peak['rb'], 2), 'seconds': round(f.clock, 2),
+                  'cutAt': round(state['cut'], 2) if state['cut'] is not None else None, 'who': 'rb'}
+        return result, {'balance': balance, 'cones': [list(cone)]}
+    finally:
+        FS.BALANCE_ENABLED = was
+
+
+def flipDrill(i, mark=None):
+    route, push, bp = flipConfigs()[i % len(flipConfigs())]
+    was = FS.BALANCE_ENABLED
+    FS.BALANCE_ENABLED = True
+    try:
+        f = FS.FieldState(30.0)
+        f.addActor('cb1', FS.DEFENSE, 40.0, 0.0, {'agility': 80.0, 'power': 75.0}, speed=88.0)
+        f.addActor('wr1', FS.OFFENSE, 32.0, 1.5, {'agility': 80.0, 'power': 75.0}, speed=88.0)
+        cb, wr = f.get('cb1'), f.get('wr1')
+        _launch(cb, bp, 0.0, face=(-1.0, 0.0))            # backpedalling, eyes on the receiver
+        _launch(wr, 7.5, 0.0)
+        cb.push, wr.push = push, BALANCE_SAFE_WR
+        cb.objective = HoldHips((-1.0, 0.0))
+        cb.faceWant = (-1.0, 0.0)
+        state = {'flip': None, 'break': None}
+
+        def wrTarget():
+            if route == 'go':
+                return (75.0, 1.5)
+            if route == 'post':
+                if state['break'] is None and wr.x >= cb.x - 2.0:
+                    state['break'] = f.clock
+                return (75.0, -14.0) if state['break'] is not None else (75.0, 1.5)
+            if state['break'] is None and wr.x >= 52.0:
+                state['break'] = f.clock
+            return (48.0, 5.0) if state['break'] is not None else (75.0, 1.5)
+
+        def targets():
+            if state['flip'] is None and wr.x >= cb.x - 1.0:
+                state['flip'] = f.clock
+                cb.objective.held = False
+            if state['flip'] is None:
+                aim = (cb.x + 6.0, 0.0)                     # keep backpedalling, square to him
+            else:
+                aim = (wr.x + wr.vxs * 0.4, wr.y + wr.vys * 0.4)
+            return {'cb1': aim, 'wr1': wrTarget()}
+
+        balance, peak = _run(f, FLIP_SECONDS, targets, mark, lambda: None)
+        result = {'drill': 'flip', 'route': route, 'push': push, 'backpedal': bp, 'outcome': _outcome(cb),
+                  'slips': cb.slips, 'falls': cb.falls, 'peak': round(peak['cb1'], 2), 'seconds': round(f.clock, 2),
+                  'flipAt': round(state['flip'], 2) if state['flip'] is not None else None,
+                  'breakAt': round(state['break'], 2) if state['break'] is not None else None,
+                  'separation': round(math.hypot(wr.x - cb.x, wr.y - cb.y), 2), 'who': 'cb1'}
+        return result, {'balance': balance}
+    finally:
+        FS.BALANCE_ENABLED = was
+
+
+BALANCE_SAFE_WR = 0.85     # the receiver runs his route inside his limit, so the drill is about the corner
+
+
+def play(name, i, mark=None):
+    return cutDrill(i, mark) if name == 'cut' else flipDrill(i, mark)
+
+
+def allDrills():
+    return [('cut', i) for i in range(len(cutConfigs()))] + [('flip', i) for i in range(len(flipConfigs()))]
