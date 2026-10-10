@@ -70,7 +70,7 @@ class Line:
     meetAt: Optional[Tuple[float, float]]   # where the first defender meets him, if one does
     meetSeconds: Optional[float]
     by: Optional[int]            # index of that defender
-    ends: str                    # 'met', 'dive', 'blocked', 'sideline', 'goal' or 'clear' (nobody arrives inside PATH_SECONDS)
+    ends: str                    # 'met', 'hands', 'dive', 'blocked', 'sideline', 'goal' or 'clear' (nobody inside PATH_SECONDS)
 
 
 def path(m: F.Mover, heading: float, seconds: float = PATH_SECONDS, dt: float = PATH_STEP,
@@ -100,6 +100,24 @@ def path(m: F.Mover, heading: float, seconds: float = PATH_SECONDS, dt: float = 
 # rule, `contestCarrier`), so the dive is only the threat of a man who cannot.
 DIVE_HALF = 0.5                  # yards past arm's reach: half the dive band
 DIVE_ODDS = 1.0 / 3.0            # what a half-reach dive holds between equal men
+# ⚠️ HANDS ARE NOT A BODY (2026-10-09, the sidestep at contact; `field_state.HANDS_FIRST_ANY_ANGLE`). The engine now
+# holds a man with his body only once it is on him (`BODY_ON_YARDS`, 0.9); a defender who can only get his hands there
+# holds him with an arm, `ARM_ONLY_TACKLE` of a wrap, which a runner going by tears out of -- and he takes the man with
+# his body instead only when it gets there before the man is out of his hands' reach (`bodyBeatsTheHands`). Value read
+# every hand in reach as the end of the line, so a runner could not see that a line slipping past a man at arm's length
+# was worth anything, and had no reason to choose it -- the sidestep. When the caller passes each defender's body reach
+# (`bodies`), the ladder is the engine's: his body on the line is the tackle there; failing that, his hands are a chance
+# -- what an arm holds between equal men, in the same ratio form as the dive (`a h / (a h + b)` with h = b, a = 0.25:
+# a fifth) -- with the rest of the line, that man beaten, weighted by its miss; failing that, the dive.
+HANDS_ODDS = 0.25 / 1.25
+# ⚠️ A TORN-OFF HAND IS NOT A MAN ON THE GROUND. A missed dive leaves him lying there, and value took him out of the line;
+# a hand the runner tears off does not -- from in front he regathers and comes again (`field_state._loseGrip`:
+# `SHED_RECOVERY_SECONDS`), from beside or behind he is pulled off his feet and gets up (`GET_UP_SECONDS`). Taking him out
+# as for a dive made every slip look like a clean break, and a runner who knew hands from bodies was tackled MORE (41%
+# of the widened sample against 35%): the alley safety whose hand came off ran him down from behind. He rejoins the line
+# from where he grabbed, standing, after that long. Pure module: the engine's two numbers, mirrored and pinned by a test.
+HANDS_MISS_FRONT_SECONDS = 0.35
+HANDS_MISS_BEHIND_SECONDS = 1.0
 
 
 def trackPath(m: F.Mover, waypoints: Sequence[Tuple[float, float]], then: float = 0.0,
@@ -132,16 +150,17 @@ def trackPath(m: F.Mover, waypoints: Sequence[Tuple[float, float]], then: float 
 def lineValue(carrier: F.Mover, heading: float, defenders: Sequence[F.Mover], field: Field,
               reaches: Optional[Sequence[float]] = None, diveOdds: Optional[Sequence[float]] = None,
               obstacles: Optional[Sequence[Tuple[float, float, float]]] = None, pts=None,
-              plant: Optional[float] = None) -> Line:
+              plant: Optional[float] = None, bodies: Optional[Sequence[float]] = None) -> Line:
     """What one line is worth: the yards before the first defender can get his hands on him, the sideline or the goal
     -- and where a defender can only DIVE at him, the tackle there weighted by the dive's odds, plus the rest of the line
     (that defender on the ground) weighted by its miss. `reaches`: each defender's arm reach (default `TACKLE_REACH`);
-    `diveOdds`: each one's half-reach dive odds (default `DIVE_ODDS`)."""
+    `diveOdds`: each one's half-reach dive odds (default `DIVE_ODDS`); `bodies`: each one's body-on distance -- given,
+    a man who can only get his hands on the line is a chance (`HANDS_ODDS`), not the end of it."""
     reaches = list(reaches) if reaches else [TACKLE_REACH] * len(defenders)
     diveOdds = list(diveOdds) if diveOdds else [DIVE_ODDS] * len(defenders)
     pts = pts if pts is not None else path(carrier, heading, plant=plant)
-    # each defender's first hands-on moment and first half-dive moment along the line, as indexes into `pts`
-    hands, dives = [], []
+    # each defender's tackle along the line, and the chance before it (hands, or a half-dive), as indexes into `pts`
+    hands, dives, odds, kinds, again = [], [], [], [], []
     for k, d in enumerate(defenders):
         h = dv = None
         for i, (t, x, y) in enumerate(pts):
@@ -150,12 +169,47 @@ def lineValue(carrier: F.Mover, heading: float, defenders: Sequence[F.Mover], fi
             if F.reachTime(d, x, y, reaches[k]) <= t:
                 h = i
                 break
-        hands.append(h)
-        dives.append(None if h is not None else dv)
-    return _scan(carrier, heading, pts, 0, defenders, hands, dives, diveOdds, set(), field, obstacles or ())
+        met, chance, p, kind = h, (None if h is not None else dv), diveOdds[k], 'dive'
+        if bodies and h is not None:
+            # his hands are on the line at `h`: his body takes him only if it gets there before the man is out of reach
+            met = None
+            for i in range(h, len(pts)):
+                t, x, y = pts[i]
+                if F.reachTime(d, x, y, bodies[k]) <= t:
+                    met = i
+                    break
+                if F.reachTime(d, x, y, reaches[k]) > t:
+                    break                                   # out of his hands' reach first
+            if met is None:
+                chance, p, kind = h, HANDS_ODDS, 'hands'
+                again.append(_rejoin(d, pts, h, bodies[k]))
+        if len(again) < k + 1:
+            again.append(None)
+        hands.append(met)
+        dives.append(chance)
+        odds.append(p)
+        kinds.append(kind)
+    return _scan(carrier, heading, pts, 0, defenders, hands, dives, odds, set(), field, obstacles or (), kinds,
+                 again if bodies else None)
 
 
-def _scan(carrier, heading, pts, start, defenders, hands, dives, diveOdds, down, field, obstacles=()) -> Line:
+def _rejoin(d, pts, h, body):
+    """Where a man whose hand was torn off at `pts[h]` gets his body on the runner again, as an index, or None."""
+    th, xh, yh = pts[h]
+    i1 = h + 1 if h + 1 < len(pts) else h
+    vx, vy = pts[i1][1] - xh, pts[i1][2] - yh
+    ahead = (d.x - xh) * vx + (d.y - yh) * vy > 0.0           # he met him from in front of where he was going
+    m = F.Mover(**{**d.__dict__, 'x': xh, 'y': yh, 'vx': 0.0, 'vy': 0.0,
+                   'reaction': HANDS_MISS_FRONT_SECONDS if ahead else HANDS_MISS_BEHIND_SECONDS})
+    for j in range(h + 1, len(pts)):
+        t, x, y = pts[j]
+        if F.reachTime(m, x, y, body) <= t - th:
+            return j
+    return None
+
+
+def _scan(carrier, heading, pts, start, defenders, hands, dives, diveOdds, down, field, obstacles=(),
+          kinds=None, again=None) -> Line:
     x0 = carrier.x
     for i in range(start, len(pts)):
         t, x, y = pts[i]
@@ -175,27 +229,36 @@ def _scan(carrier, heading, pts, start, defenders, hands, dives, diveOdds, down,
                 return Line(heading, x - x0 + AFTER_CONTACT_YARDS, (x, y), t, k, 'met')
             if dives[k] == i:
                 p = diveOdds[k]
-                rest = _scan(carrier, heading, pts, i + 1, defenders, hands, dives, diveOdds, down | {k}, field, obstacles)
+                if again is not None and kinds and kinds[k] == 'hands' and again[k] is not None:
+                    # the hand came off and he comes again: his body is his next contact (`HANDS_MISS_*`)
+                    h2, d2 = list(hands), list(dives)
+                    h2[k], d2[k] = again[k], None
+                    rest = _scan(carrier, heading, pts, i + 1, defenders, h2, d2, diveOdds, down, field, obstacles,
+                                 kinds, again)
+                else:
+                    rest = _scan(carrier, heading, pts, i + 1, defenders, hands, dives, diveOdds, down | {k}, field,
+                                 obstacles, kinds, again)
                 yards = p * (x - x0 + AFTER_CONTACT_YARDS) + (1.0 - p) * rest.yards
-                return Line(heading, yards, (x, y), t, k, 'dive')
+                return Line(heading, yards, (x, y), t, k, kinds[k] if kinds else 'dive')
     t, x, y = pts[-1]
     return Line(heading, x - x0, None, None, None, 'clear')
 
 
 def trackValue(carrier: F.Mover, waypoints: Sequence[Tuple[float, float]], defenders: Sequence[F.Mover],
                field: Field, reaches=None, diveOdds=None, obstacles=None, then: float = 0.0,
-               plant: Optional[float] = None) -> Line:
+               plant: Optional[float] = None, bodies=None) -> Line:
     """What a called path is worth (`trackPath`), by the same rules as a line: the call is scored, not assumed."""
     return lineValue(carrier, then, defenders, field, reaches, diveOdds, obstacles,
-                     pts=trackPath(carrier, waypoints, then, plant=plant))
+                     pts=trackPath(carrier, waypoints, then, plant=plant), bodies=bodies)
 
 
 def expectedYards(carrier: F.Mover, defenders: Sequence[F.Mover], field: Field = None,
                   headings: Sequence[float] = HEADINGS, reaches: Optional[Sequence[float]] = None,
                   obstacles: Optional[Sequence[Tuple[float, float, float]]] = None,
-                  plant: Optional[float] = None) -> Tuple[Line, List[Line]]:
+                  plant: Optional[float] = None, bodies: Optional[Sequence[float]] = None) -> Tuple[Line, List[Line]]:
     """The state's value -- its best line -- and every line it compared. `obstacles`: bodies in the way, (x, y,
     centre-to-centre distance at which he runs into them)."""
     field = field or Field()
-    lines = [lineValue(carrier, h, defenders, field, reaches, obstacles=obstacles, plant=plant) for h in headings]
+    lines = [lineValue(carrier, h, defenders, field, reaches, obstacles=obstacles, plant=plant, bodies=bodies)
+             for h in headings]
     return max(lines, key=lambda l: l.yards), lines

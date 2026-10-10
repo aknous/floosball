@@ -567,6 +567,24 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   body could not reach and were wrapped on them -- body contacts 138 -> 184, head on back to ~91%. His forecast of the
   defender (`forecast.reachTime` along the line) underrates the defender this skill now is; that is the next piece
   before the sidestep can be a choice.
+- **The runner's forecast of the defender, made honest** (owner, 2026-10-09: *"yes go with that"*; `football_skills`
+  `SETUP_IN_PLAN`, `REACTION_BY_PHASE`, `CARRY_KNOWS_HANDS`; `value` `HANDS_ODDS`, `HANDS_MISS_*`). Traced on the reps
+  the hands-knowledge build lost, three errors, each a planning/execution mismatch: (1) **he planned at his launch and
+  ran at his set-up speed** -- scored every line accelerating to 6.4 yd/s, then held 4.7 because a man was in front of
+  him, so he expected to be past a defender a beat before he was; he now plans at the speed he will run; (2) **a new
+  line was charged the defender's whole reaction**, where the engine's man answers at his next look (`sinceDecision >=
+  reaction`): half a reaction on average, `(r - seen)^2 / 2r` for a line taken `seen` ago; (3) **a torn-off hand was
+  scored like a missed dive**, the man gone for good, where the engine's regathers from in front in 0.35 s and comes
+  again. Widened sample, the runner's side (360 reps, tackled / mean yards): neither 46% / 24.6; set-up speed alone
+  **35% / 28.2** (paired: 82 reps saved, 43 lost, p < 0.001); all four 38% / 26.9 (against set-up alone 41 lost / 30
+  saved, p ~0.2: neutral). First-contact make rates, all four: 90-120 deg 75% (NFL 59), 120-150 80% (52), 150-180 73%
+  (56), all 76% (79).
+  ⚠️ **OPEN, where this paused.** The hands knowledge does not yet produce a measurable sidestep -- it is neutral, kept
+  because each piece is argued. The alley drill went back to 35 of 41 made (it was 22 with the engine change alone):
+  the runner now avoids the man rather than slipping him at arm's length, so the alley's head-on brush is gone again.
+  The tackle drill: runner escapes 35 of 41 (29 before). Remaining suspects: the forecast's defender is the best
+  interceptor he COULD be at full speed, while the real one breaks down to the speed he can cut at (`_capClosing`);
+  and only a body counts after a torn-off hand (a second hand is not scored).
 - **The stiff arm** (later, owner 2026-10-09 chose the sidestep first): pure strength. Grounded in the combine bench
   (nflverse, QB/RB/WR/TE/FB, 1RM by Epley from reps at 225 lb): one arm holds **0.67 of his body weight at power 60 to
   1.00 at 100** (p10/p50/p90 0.71 / 0.81 / 0.94) -- about what a defender's feet push back with, so a fair contest.

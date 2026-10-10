@@ -12,6 +12,7 @@ learned, spent to rescue a contest he already lost. This one is how every player
 skills the owner asked for on 2026-10-08. The two meet later: an owned skill is something a base skill can reach for."""
 import dataclasses
 import math
+import os
 
 import field_state as FS
 import forecast as F
@@ -89,6 +90,11 @@ SETUP_CUT_DEGREES = 45.0         # the cut he keeps in hand: off the man's line,
 SETUP_YARDS = 14.0               # a man in front this close sets him up (the tracking: the same speed from 2 to 14 yd)
 SETUP_FRONT_COS = 0.5            # in front: within 60 deg of the way he is going (`bdb_runner_setup.py`'s front)
 CUTBACK_MIN_AIM_DEGREES = 10.0   # at top speed there is no aim that turns him without braking: the least he aims round
+# ⚠️ AND HE PLANS AT THAT SPEED (2026-10-09, the sidestep). The cap was laid on after he chose his line, so he scored
+# every line running it at his launch -- 6.4 yd/s two tenths later -- and then ran it at 4.7. Planned that way, he was
+# past a man a beat before he really was: a line slipping a defender at arm's length looked clear of his body, and the
+# body got there. The plan runs at the speed he will hold while a man is in front of him.
+SETUP_IN_PLAN = os.environ.get('FLOOS_SETUP_PLAN', '1') not in ('0', 'False')
 # ⚠️ A JUKE IS A REVERSAL OF HIS SIDEWAYS SPEED, NOT A CUT ANGLE. A first rule asked the real cut to be 45 deg off his
 # line, and at 7.5 yd/s that cut had to brake to 2.4 first -- slow, costly, and nothing like the tracking, where a juke
 # reverses lateral speed by ~1.5-2 yd/s each way at ~5 yd/s and costs half a yard a second (`bdb_juke.py`: lowest speed
@@ -96,6 +102,31 @@ CUTBACK_MIN_AIM_DEGREES = 10.0   # at top speed there is no aim that turns him w
 # fake/quick lean one way"*). So the real line must carry him sideways the other way at least `JUKE_LATERAL_MIN`, the
 # measurement's own definition; the angle that takes falls out of his speed.
 JUKE_LATERAL_MIN = 1.5           # yd/s across his line, the other way (`bdb_juke.LATERAL_MIN`)
+
+
+# ⚠️ A DEFENDER ANSWERS A CHANGE AT HIS NEXT LOOK, NOT A WHOLE REACTION LATER (2026-10-09, the sidestep). He re-decides
+# every reaction time and holds his last target in between (`field_state`: `sinceDecision >= a.reaction`), so a change
+# the runner makes now lands somewhere in that cycle and is answered at his next look -- half a reaction later on
+# average, with nothing the runner can see to say which. The forecast charged every new line the whole reaction: a
+# defender closing at 5 yd/s from 2.8 yd was frozen to the end in the runner's plan, and in the tackle drill he picked a
+# line 20 deg off -- nearly the way he was already moving -- as slipping the man's body, and was wrapped on it 0.3 s
+# later, the defender turning onto him inside a tenth. A line taken `seen` ago is owed what is left of that expectation,
+# `(r - seen)^2 / 2r` (a uniform phase), nothing once a whole reaction has passed.
+REACTION_BY_PHASE = os.environ.get('FLOOS_REACTION_PHASE', '1') not in ('0', 'False')
+# ⚠️ HE KNOWS A HAND IS NOT A BODY (the sidestep at contact): with every grab hands-first (`field_state.HANDS_FIRST_ANY_ANGLE`)
+# what ends his run is a man's body getting on him, and a line that slips past at arm's length is worth its miss
+# (`value.HANDS_ODDS`). Without the honest reaction above it made him worse -- he planned lines a frozen defender could
+# not get his body on, and was wrapped on them.
+CARRY_KNOWS_HANDS = os.environ.get('FLOOS_CARRY_HANDS', '1') not in ('0', 'False')
+
+
+def owedReaction(r: float, seen: float = 0.0) -> float:
+    """What of his reaction a defender still owes a runner's line taken `seen` seconds ago, as the runner can expect it."""
+    if not REACTION_BY_PHASE:
+        return max(0.0, r - seen)
+    if r <= 0.0 or seen >= r:
+        return 0.0
+    return (r - seen) ** 2 / (2.0 * r)
 
 
 def jukeMargin(a) -> float:
@@ -167,6 +198,7 @@ class Carry(FS.Objective):
         self.pace = None             # a ceiling on his speed set from outside (a drill's pace), if any
         self.slots = []              # the slots of the live defenders, as `_defenders` returned them
         self.lines = []              # every line he compared, the last time
+        self.bodies = None           # each live defender's body-on distance, when grabs are hands-first (`_defenders`)
 
     choosesMoves = True          # the engine's dice moves (`electMove`) are not his: he chooses his own
 
@@ -184,6 +216,7 @@ class Carry(FS.Objective):
             else:
                 obstacles.append((s.x, s.y, 2.0 * FS.BODY_RADIUS))
         self.slots = [s.slot for s in live]
+        self.bodies = [FS.BODY_ON_YARDS] * len(live) if (FS.HANDS_FIRST_ANY_ANGLE and CARRY_KNOWS_HANDS) else None
         return ([FS.moverOf(s, pic) for s in live],
                 [2.0 * FS.BODY_RADIUS + FS.armsOf(pic.rating(s.slot, 'reach', 80.0)) for s in live], obstacles)
 
@@ -199,7 +232,7 @@ class Carry(FS.Objective):
 
     def _considerJuke(self, a, pic, me, defs, reaches, obstacles, fld, best, baseline):
         """A juke at the man about to meet him, if one beats his best plain line by his flair's margin."""
-        if best.ends not in ('met', 'dive') or best.by is None or best.meetSeconds is None:
+        if best.ends not in ('met', 'hands', 'dive') or best.by is None or best.meetSeconds is None:
             return None
         k = best.by
         if k >= len(self.slots) or any(slot == self.slots[k] and pic.clock - t < 1.0 for t, slot in self.jukes):
@@ -260,7 +293,7 @@ class Carry(FS.Objective):
                                           reaction=max(0.0, o.reaction - jab)) for o in defs]
             fooled[k] = dataclasses.replace(d, x=x2, y=y2, vx=(x2 - x1) / (t2 - t1), vy=(y2 - y1) / (t2 - t1),
                                             reaction=d.reaction)
-            ln = V.lineValue(meCut, h, fooled, fld, reaches, obstacles=obstacles)
+            ln = V.lineValue(meCut, h, fooled, fld, reaches, obstacles=obstacles, bodies=self.bodies)
             ln = dataclasses.replace(ln, yards=ln.yards + (jx2 - me.x),
                                      meetSeconds=None if ln.meetSeconds is None else ln.meetSeconds + jab)
             if top is None or ln.yards > top.yards:
@@ -279,11 +312,17 @@ class Carry(FS.Objective):
 
     def _setUp(self, a, pic):
         """With a live man in front of him, no faster than the speed he can still cut at (`SETUP_CUT_DEGREES`)."""
+        cap = self._setUpCap(a, pic)
+        if cap is not None:
+            a.chosenSpeed = cap if a.chosenSpeed is None else min(a.chosenSpeed, cap)
+
+    def _setUpCap(self, a, pic):
+        """The speed he holds with a live man in front of him, or None."""
         if not SETUP_ENABLED:
-            return
+            return None
         sp = math.hypot(a.vxs, a.vys)
         if sp < 0.5:
-            return
+            return None
         ex, ey = a.vxs / sp, a.vys / sp
         front = False
         for d in pic.side(FS.DEFENSE):
@@ -295,10 +334,9 @@ class Carry(FS.Objective):
                 front = True
                 break
         if not front:
-            return
+            return None
         g = FS.gripAt(a.agility, sp) * max(0.05, min(1.0, a.push))
-        cap = g * CUT_TURN_SECONDS / math.radians(SETUP_CUT_DEGREES)
-        a.chosenSpeed = cap if a.chosenSpeed is None else min(a.chosenSpeed, cap)
+        return g * CUT_TURN_SECONDS / math.radians(SETUP_CUT_DEGREES)
 
     def _target(self, a, pic, at):
         if self.juke is not None:
@@ -340,14 +378,19 @@ class Carry(FS.Objective):
                 return (a.x + AIM_YARDS * math.cos(aim), a.y + AIM_YARDS * math.sin(aim))
             self.cutback = None                             # round onto it: he reads again from here
         me = FS.moverOf(a, pic, reaction=0.0)               # he is deciding now: no reaction to hold through
+        cap = self._setUpCap(a, pic) if SETUP_IN_PLAN else None
+        if cap is not None:
+            me = dataclasses.replace(me, top=min(me.top, cap))      # the speed he will run it at (`SETUP_IN_PLAN`)
         defs, reaches, obstacles = self._defenders(pic)
         fld = V.Field(goalX=self.goalX, halfWidth=self.halfWidth)
-        best, self.lines = V.expectedYards(me, defs, fld, headings=linesInView(a, CARRY_HEADINGS), reaches=reaches,
-                                           obstacles=obstacles, plant=CUT_TURN_SECONDS)
+        fresh = [dataclasses.replace(d, reaction=owedReaction(d.reaction)) for d in defs]
+        best, self.lines = V.expectedYards(me, fresh, fld, headings=linesInView(a, CARRY_HEADINGS), reaches=reaches,
+                                           obstacles=obstacles, plant=CUT_TURN_SECONDS, bodies=self.bodies)
         if self.track and (self.trackUntilX is None or a.x < self.trackUntilX):
             while len(self.track) > 1 and (a.x - self.track[0][0]) ** 2 + (a.y - self.track[0][1]) ** 2 < 1.0:
                 self.track.pop(0)                           # reached that waypoint: on to the next
-            call = V.trackValue(me, self.track, defs, fld, reaches, obstacles=obstacles, plant=CUT_TURN_SECONDS)
+            call = V.trackValue(me, self.track, fresh, fld, reaches, obstacles=obstacles, plant=CUT_TURN_SECONDS,
+                                bodies=self.bodies)
             self.callWorth = call.yards
             if best.yards <= call.yards + callMargin(a):
                 a.chosenSpeed = None
@@ -363,7 +406,7 @@ class Carry(FS.Objective):
             # line costs them all of it. Charged in full on every read, his own line looked clear to a defender who had
             # been pursuing it for a quarter of a second and dived on him a step later (the Drill Room, head-on at 8).
             seen = max(0.0, pic.clock - self.since)
-            onIt = [dataclasses.replace(d, reaction=max(0.0, d.reaction - seen)) for d in defs]
+            onIt = [dataclasses.replace(d, reaction=owedReaction(d.reaction, seen)) for d in defs]
             if self.hole is not None:
                 hx, hy = self.hole
                 h0 = math.radians(self.heading)
@@ -371,9 +414,10 @@ class Carry(FS.Objective):
                     self.hole = None                        # through it: on along his line
             if self.hole is not None:
                 cur = V.trackValue(me, [self.hole], onIt, fld, reaches, obstacles=obstacles, then=self.heading,
-                                   plant=CUT_TURN_SECONDS)
+                                   plant=CUT_TURN_SECONDS, bodies=self.bodies)
             else:
-                cur = V.lineValue(me, self.heading, onIt, fld, reaches, obstacles=obstacles, plant=CUT_TURN_SECONDS)
+                cur = V.lineValue(me, self.heading, onIt, fld, reaches, obstacles=obstacles, plant=CUT_TURN_SECONDS,
+                                  bodies=self.bodies)
             if best.yards > cur.yards + CARRY_SWITCH_YARDS:
                 self._take(a, best, pic.clock, obstacles)
             else:
