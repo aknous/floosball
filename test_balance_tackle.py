@@ -367,6 +367,38 @@ class BalanceTackle(unittest.TestCase):
         self.assertGreater(carrierUnbraced, tacklerUnbraced)
         self.assertAlmostEqual(tacklerUnbraced, 0.0)
 
+    def testFromInFrontHisHandsGetThereBeforeHisBodyToo(self):
+        # head on, half the NFL's broken contacts are a brush: hands on him for a beat, and the runner goes by
+        f, rb, s = _held(lev=1.0)
+        s.gripLow, s.bodyInLeft = False, 0.3            # a waist grab, his body not on the man yet
+        arm = FS._force(s, rb, 6.0)
+        torn = FS.gripBreakRate(rb, s, [s])
+        s.bodyInLeft = 0.0
+        self.assertAlmostEqual(arm, FS.ARM_ONLY_TACKLE * FS._force(s, rb, 6.0))     # an arm pulls as an arm
+        self.assertAlmostEqual(torn, FS.gripBreakRate(rb, s, [s]) / FS.ARM_ONLY_TACKLE)   # and tears off sooner
+        self.assertTrue(FS.handsFirst(1.0) and FS.handsFirst(0.0))
+
+    def testHisBodyIsOnTheManAtTheDistanceAWrapHoldsHim(self):
+        f, rb, s = _held()
+        self.assertAlmostEqual(FS.BODY_ON_YARDS, FS.TACKLE_CONTACT_YARDS)
+        self.assertEqual(FS.bodyInSeconds(s, rb, FS.TACKLE_CONTACT_YARDS - 0.05), 0.0)
+
+    def testAManGoingPastIsGoneBeforeHisBodyCanTurnAndChaseHim(self):
+        # alley drill: a safety meeting a back head on, hands in reach at 1.1 yd, chased him instead of taking him
+        f, rb, s = _held(lev=1.0)
+        rb.x, rb.y, rb.vxs, rb.vys = 40.0, 0.0, 5.0, 0.0
+        s.x, s.y = rb.x - 0.1, rb.y + 1.05              # just past level, to the side, inside his hands
+        s.fx, s.fy, s.vxs, s.vys = -1.0, 0.0, -3.0, 0.0  # coming the other way
+        s.currentSpeed = 3.0
+        s.wrapping, s.engagedWith = None, None
+        self.assertLess(FS.reachLeftSeconds(s, rb), 0.3)
+        self.assertFalse(FS.bodyBeatsTheHands(s, rb))   # however a chase from behind would end
+        self.assertFalse(FS.keepsClosing(s, rb, 1.09))  # so he takes him with his hands, now
+        # a chaser gaining on him from behind keeps him in reach as he closes: he still takes him with his body
+        s.x, s.y = rb.x - 1.0, rb.y
+        s.fx, s.fy, s.vxs, s.vys, s.currentSpeed = 1.0, 0.0, 6.0, 0.0, 6.0
+        self.assertTrue(FS.bodyBeatsTheHands(s, rb))
+
     def testOffItIsTheDiceAgain(self):
         was = FS.BALANCE_TACKLE
         FS.BALANCE_TACKLE = False

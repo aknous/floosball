@@ -545,8 +545,35 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   (the stop-on-a-spot braking law, relative to the runner). The NFL's pursuers are 0.3 yd/s faster than the runner a
   second before contact from behind, 0.9 at it. Pursuit drill 2 -> 4 of 8. ⚠️ The pursuit drill's paces (5.5 / 6.5)
   predate the combine speeds: the chaser now tops out near 10, so it pits a sprinter against a jogger.
-- **The stiff arm** (next): pure strength -- an arm pushing the defender's body off before his arms are on, loading
-  his balance, one hand on the ball.
+- **Head on, a hand is not a body** (owner, 2026-10-09: *"look at why head-on tackles are too strong"*;
+  `HANDS_FIRST_ANY_ANGLE`, `BODY_ON_YARDS`, `bodyBeatsTheHands`). How an NFL contact goes, isolated, in the half second
+  after first contact (`bdb_contact_break_factors.py`, HOW A CONTACT GOES): head-on (course 90-180) broken contacts keep
+  the defender within a yard a median **0.1 s** and **52% are only a brush**, the runner SPEEDING UP past him (3.0 ->
+  3.4 yd/s); made ones keep him there 0.4 s. The sim wrapped 68 of 70 head-on contacts and held 96%: any hand that
+  reached him from in front or the side was a full wrap on the spot, snapped from arm's length to body contact. Three
+  changes, each argued before measuring: (1) the from-behind rule -- keep closing while the body can get there, else a
+  hands-only grab (`ARM_ONLY_TACKLE`, held at arm's length) the runner tears out of -- applies at every angle; (2) his
+  body is "on the man" at the distance a wrap holds him (`TACKLE_CONTACT_YARDS`, 0.9), not shoulder to shoulder (0.7) --
+  with (1) alone, side tackles fell to 54% because men passing 0.8 off counted as hands only; (3) he waits for his body
+  only while it beats the man out of his hands' reach -- "can his body ever get there" said yes to a runner going past
+  (turn and chase him down two seconds later), so an alley safety with his hands in reach at 1.1 yd chased instead of
+  grabbing. Widened sample (first body contacts, made / NFL isolated): 30-60 deg 62 -> 93% (81), 60-90 71 -> 79% (70),
+  90-120 94 -> 86% (59), 120-150 100 -> 70% (52), side 78 -> 83% (82), all 81 -> 82%. The alley drill went 85% -> 54%
+  made -- the NFL's head-on rate -- as hands-only grabs at the runner's side are torn off; hands-only grabs in the
+  sample hold 11% (n 53).
+  ⚠️ **OPEN, the runner does not know it yet.** Carry's value still reads any hand in reach as the end of a line, so he
+  never chooses the slip. Teaching it (`value.lineValue` with each defender's body reach: body = the tackle, hands = a
+  chance at `0.25 / 1.25`, the dive's ratio form) was built and BACKED OUT: runners planned lines the forecast said a
+  body could not reach and were wrapped on them -- body contacts 138 -> 184, head on back to ~91%. His forecast of the
+  defender (`forecast.reachTime` along the line) underrates the defender this skill now is; that is the next piece
+  before the sidestep can be a choice.
+- **The stiff arm** (later, owner 2026-10-09 chose the sidestep first): pure strength. Grounded in the combine bench
+  (nflverse, QB/RB/WR/TE/FB, 1RM by Epley from reps at 225 lb): one arm holds **0.67 of his body weight at power 60 to
+  1.00 at 100** (p10/p50/p90 0.71 / 0.81 / 0.94) -- about what a defender's feet push back with, so a fair contest.
+  Worked as physics it is a SIDE move: a man closing head on at ~5 yd/s covers the arm's stroke (~0.35 yd) in ~0.07 s
+  and is pushed back along his own line (braced, `BRACED_HIT`), while one closing from the side at 1-2 yd/s spends
+  0.2-0.35 s on the end of it pushed across his line, and his feet go. So it beats side tackles, not head-on ones --
+  and the side make rate was the low one when this was decided.
 - **An arsenal by rating** (owner, the end goal): *"the higher rated a player is the more moves that player has. so low
   rated players have one or zero moves, high rated have 2-4"* -- the owned-skills shape (`skills.skillCount`, quality
   decides how many, identity which), widened from today's 0-3. Each Carry move is something a player has or does not.

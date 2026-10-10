@@ -26,6 +26,9 @@ sys.path.insert(0, os.path.dirname(__file__))
 from bdb_contact_break import D, CONTACT_YARDS, initialLast, tacklersOf, side
 
 
+HOLD_LOOK = 5          # frames after first contact to read how it went (0.5 s)
+
+
 def st2q(xs):
     import statistics as _st
     return '-' if len(xs) < 4 else '%.1f %.1f %.1f' % tuple(_st.quantiles(xs, n=4))
@@ -102,6 +105,21 @@ def main(weeks):
                 hx, hy = math.sin(ch), math.cos(ch)
                 bearing = math.degrees(math.acos(max(-1.0, min(1.0, (hx * -lx + hy * -ly) / n))))
                 il = initialLast(d['displayName'])
+                # how the contact went in the next HOLD_LOOK frames: how long THIS defender stayed within CONTACT_YARDS
+                # (a wrap holds him there; a brush, a stiff arm or a sidestep does not), and the carrier's speed at the end
+                stay, held, cAfter = 0, True, None
+                for k in range(1, HOLD_LOOK + 1):
+                    if fr + k not in car.index:
+                        break
+                    ck = car.loc[fr + k]
+                    dk = dfn[(dfn['frameId'] == fr + k) & (dfn['nflId'] == d['nflId'])]
+                    if dk.empty:
+                        break
+                    if held and math.hypot(float(dk['x'].iloc[0]) - ck['x'], float(dk['y'].iloc[0]) - ck['y']) <= CONTACT_YARDS:
+                        stay += 1
+                    else:
+                        held = False
+                    cAfter = float(ck['s'])
                 back = None
                 if fr - 10 in car.index:
                     c0 = car.loc[fr - 10]
@@ -122,6 +140,7 @@ def main(weeks):
                 rows.append(dict(side=side(bearing), made=(il in named) if il else False, cs=float(c['s']),
                                  closing=closing, wc=wc, wd=wd, sq=sq, course=course, drive=drive, bearing=bearing,
                                  ds=float(d['s']), back=back, dur=(int(end) - fr) / 10.0, help=help_,
+                                 stay=stay / 10.0, cAfter=cAfter,
                                  dh=(hc - hd) if hc and hd else None,
                                  mom=(wc * c['s']) / max(1e-6, wd * d['s']) if wc and wd and d['s'] > 0.1 else None))
                 break
@@ -178,6 +197,21 @@ def main(weeks):
         g = [r for r in rows if r['help'] >= 5.0 and r['course'] is not None and lo <= r['course'] < hi]
         if len(g) >= 15:
             print('   help 5+ yd, course %3d-%-3d: n %4d  made %3.0f%%' % (lo, hi, len(g), 100.0 * sum(r['made'] for r in g) / len(g)))
+    print('\n== HOW A CONTACT GOES, ISOLATED (nobody else within 5 yd), by the defender\'s course: how long he stays within '
+          '%.0f yd of the carrier in the next %.1f s (a wrap holds him there), and the carrier\'s speed at contact and after'
+          % (CONTACT_YARDS, HOLD_LOOK / 10.0))
+    for lo, hi in ((0, 30), (30, 90), (90, 181)):
+        for madeIt in (True, False):
+            g = [r for r in rows if r['help'] >= 5.0 and r['course'] is not None and lo <= r['course'] < hi
+                 and r['made'] == madeIt]
+            if len(g) < 15:
+                continue
+            brief = sum(1 for r in g if r['stay'] <= 0.1) / len(g)
+            after = [r['cAfter'] for r in g if r['cAfter'] is not None]
+            print('   course %3d-%-3d %-6s n %4d  stayed within a yard: %s s   only a brush (<=0.1 s) %3.0f%%   carrier '
+                  '%.1f -> %.1f yd/s' % (lo, hi, 'made' if madeIt else 'broken', len(g), st2q([r['stay'] for r in g]),
+                                         100.0 * brief, sorted(r['cs'] for r in g)[len(g) // 2],
+                                         sorted(after)[len(after) // 2] if after else float('nan')))
     print('\n== FROM BEHIND, by the carrier\'s speed at contact (owner, 2026-10-09: *"they topple them over"*): the first '
           'man\'s rate, and how long the play lasted after contact when he made it (p25 p50 p75, s)')
     for lo, hi in ((0, 3), (3, 5), (5, 7), (7, 12)):

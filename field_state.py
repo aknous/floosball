@@ -9179,7 +9179,7 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         # that would take longer to slow the runner down"*).
         rbV0, aV0 = (rb.vxs, rb.vys), (a.vxs, a.vys)
         a.bodyInLeft, a.handShare = 0.0, 1.0
-        if balanceTackle() and LEG_TACKLE and lev < LEG_TACKLE_BELOW_LEVERAGE:
+        if balanceTackle() and handsFirst(lev):
             a.bodyInLeft = bodyInSeconds(a, rb, _m.hypot(rb.x - a.x, rb.y - a.y))
             if a.bodyInLeft > 0.0:
                 a.handShare = handShareOf(near, upright)      # only his hands: how much of them got the ankle
@@ -9231,14 +9231,19 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         rb.heldV = (rb.vxs, rb.vys)
         if balanceTackle():
             # the hit jolts both men, each on the weight he has left on his feet: the man underneath takes it braced
+            a.bodyLift = None
             if a.gripLow:
                 a.lift, a.square, a.lowShare = 0.0, 1.0, 0.0
+            elif handsOnly:
+                # hands at his waist, no body on him yet: nothing is low or high until it gets there (`holdCarrier`)
+                a.bodyLift = (a.lift, a.lowShare)
+                a.lift, a.lowShare = 0.0, 0.0
             f = a.gripDrive * a.lift
             ux, uy = unbracedDv(rbV0, (rb.vxs - rbV0[0], rb.vys - rbV0[1]), a.bracedFor)
             rb.jolt(hitJolt(rb, ux, uy, footWeight(rb, f)))
             ux, uy = unbracedDv(aV0, (a.vxs - aV0[0], a.vys - aV0[1]), True)
             a.jolt(hitJolt(a, ux, uy, footWeight(a, -f)))
-            if handsOnly:
+            if handsOnly and a.gripLow:
                 # the trip: his foot passing the hand at their relative speed, held back mid-stride
                 rb.jolt(tripJolt(rb, a, _m.hypot(rbV0[0] - aV0[0], rbV0[1] - aV0[1])))
         if not PILE_ENABLED and _m.hypot(rb.vxs, rb.vys) < TACKLE_DOWN_SPEED:
@@ -9609,6 +9614,27 @@ def balanceTackle() -> bool:
 # "From behind" is the engine's own line for it: leverage under a half, behind the carrier's line (`contestCarrier`).
 LEG_TACKLE = _os.environ.get('FLOOS_LEG_TACKLE', '1') not in ('0', 'False')
 LEG_TACKLE_BELOW_LEVERAGE = 0.5
+# ⚠️ ...AND FROM IN FRONT AND THE SIDE (owner, 2026-10-09: *"look at why head-on tackles are too strong"*, then the
+# sidestep at contact). Only a grab from behind waited for the body: a defender whose hands reached the carrier from in
+# front or the side was given a full wrap on the spot, snapped from arm's length to body contact -- so a runner passing
+# at the edge of his reach was tackled exactly like one he squared up, and head-on contacts held 96% in the widened
+# tackle sample against the NFL's ~57% (`bdb_contact_break_factors.py`). The NFL's head-on failures are mostly not
+# broken wraps: half are a brush, the defender within a yard for 0.1 s and the runner SPEEDING UP past him (3.0 -> 3.4
+# yd/s), where its made tackles keep him there 0.4 s. A body that never gets there cannot hold anybody. The same two
+# rules now apply at every angle: he keeps running while the forecast still has his body getting onto the man
+# (`keepsClosing`), and if it will not, he grabs with his hands -- an arm, `ARM_ONLY_TACKLE` of a wrap (`legShare`),
+# held at arm's length -- which a runner going by tears out of. At the waist, not the ankle: no trip (`tripJolt`).
+HANDS_FIRST_ANY_ANGLE = _os.environ.get('FLOOS_HANDS_FIRST', '1') not in ('0', 'False')
+# ⚠️ HIS BODY IS ON THE MAN AT THE DISTANCE A WRAP HOLDS HIM, NOT SHOULDER TO SHOULDER. Arrival was two `BODY_RADIUS`
+# (0.7), while a wrap holds the carrier at `TACKLE_CONTACT_YARDS` (0.9) -- so a man whose body passed 0.8 from the
+# carrier was close enough to be holding him and was still graded as only his hands. With every angle hands-first that
+# took side tackles to 54% (NFL 79%). 0.9 is the engine's own hold, and the NFL's first contact is a yard.
+BODY_ON_YARDS = TACKLE_CONTACT_YARDS
+
+
+def handsFirst(lev: float) -> bool:
+    """Does a grab at this leverage wait for his body, and hold with only his hands until it gets there?"""
+    return LEG_TACKLE and (lev < LEG_TACKLE_BELOW_LEVERAGE or HANDS_FIRST_ANY_ANGLE)
 
 
 # ⚠️ HIS HANDS GET THERE BEFORE HIS BODY (2026-10-09, the from-behind grab). A leg grab anchored with his whole weight
@@ -9650,11 +9676,11 @@ def keepsClosing(a, rb, near: float, held: bool = False) -> bool:
     re-decides (the forecast's intercept to body contact)?"""
     if not (BEHIND_CLOSE_FOR_BODY and balanceTackle() and LEG_TACKLE) or held or a.engagedWith is not None:
         return False
-    if tackleLeverage(a, rb) >= LEG_TACKLE_BELOW_LEVERAGE:
+    if not handsFirst(tackleLeverage(a, rb)):
         return False
-    if near - 2.0 * BODY_RADIUS <= 0.0:
+    if near - BODY_ON_YARDS <= 0.0:
         return False                          # his body is there: take him
-    if bodyStillComing(a, rb):
+    if (bodyBeatsTheHands(a, rb) if HANDS_FIRST_ANY_ANGLE else bodyStillComing(a, rb)):
         return True
     # ⚠️ HANDS ONLY, HE REACHES WHERE THE MAN PASSES CLOSEST. His body is not coming, so what he can get is a hand on the
     # ankle, and how much of it he gets is how deep inside his reach the ankle passes (`handShareOf`). Grabbing the
@@ -9665,6 +9691,40 @@ def keepsClosing(a, rb, near: float, held: bool = False) -> bool:
     if d < 1e-9:
         return False
     return ((a.vxs - rb.vxs) * dx + (a.vys - rb.vys) * dy) / d > 0.0
+
+
+# ⚠️ HIS BODY HAS TO GET THERE BEFORE THE MAN IS GONE FROM HIS HANDS (2026-10-09, alley drill). "Still coming" asked
+# whether the forecast could get his body onto the man at all within `LEG_BODY_HORIZON` -- and for a runner going PAST
+# him it always can: by turning round and running him down from behind two seconds later. So a safety meeting a back
+# head on, his hands in reach of him at 1.1 yards, did not take him and chased him instead -- the alley drill's misses
+# went from one rep in ten to four. Waiting is right only while the body arrives before the hands lose him: a chaser
+# gaining from behind keeps the man in reach as he closes, so he still waits; a back going by leaves it in a beat.
+def bodyBeatsTheHands(a, rb) -> bool:
+    """Does the forecast get his body onto the man before the man, on his present line, is out of his hands' reach?"""
+    if not (BEHIND_CLOSE_FOR_BODY and balanceTackle()):
+        return False
+    t = bodyInSeconds(a, rb, _m.hypot(rb.x - a.x, rb.y - a.y))
+    if t >= LEG_BODY_NEVER:
+        return False
+    return t <= reachLeftSeconds(a, rb)
+
+
+def reachLeftSeconds(a, rb) -> float:
+    """How long the man stays inside this defender's reach on both men's present lines (`LEG_BODY_HORIZON` if he does
+    not leave it)."""
+    rx, ry = rb.x - a.x, rb.y - a.y
+    wx, wy = rb.vxs - a.vxs, rb.vys - a.vys
+    R = reachBetween(a, rb)
+    ww = wx * wx + wy * wy
+    if ww < 1e-9:
+        return LEG_BODY_HORIZON
+    b = rx * wx + ry * wy
+    c = rx * rx + ry * ry - R * R
+    disc = b * b - ww * c
+    if disc < 0.0:
+        return 0.0                            # his line never brings the man inside his reach
+    t = (-b + disc ** 0.5) / ww               # when the man leaves the circle
+    return max(0.0, min(LEG_BODY_HORIZON, t))
 
 
 def bodyStillComing(a, rb) -> bool:
@@ -9691,7 +9751,7 @@ GRAB_AT_REACH = True             # a hands-only grab holds at arm's length until
 
 def handShareOf(near: float, upright: float) -> float:
     """How much of a reaching hand gets the ankle: none at the edge of his reach, all of it at body contact."""
-    span = upright - 2.0 * BODY_RADIUS
+    span = upright - BODY_ON_YARDS
     if span <= 1e-6:
         return 1.0
     return max(0.0, min(1.0, (upright - near) / span))
@@ -9703,10 +9763,13 @@ def tripJolt(rb, a, relSpeed: float) -> float:
 
 
 def legShare(a) -> float:
-    """How much of a leg grabber is on the legs: his arm until his body arrives (`bodyInLeft`), all of him after."""
-    if not getattr(a, 'gripLow', False) or getattr(a, 'bodyInLeft', 0.0) <= 0.0:
+    """How much of a grabber is on the man: his arm until his body arrives (`bodyInLeft`), all of him after -- at the
+    legs, or at any angle (`HANDS_FIRST_ANY_ANGLE`)."""
+    if getattr(a, 'bodyInLeft', 0.0) <= 0.0:
         return 1.0
-    return ARM_ONLY_TACKLE
+    if getattr(a, 'gripLow', False) or HANDS_FIRST_ANY_ANGLE:
+        return ARM_ONLY_TACKLE
+    return 1.0
 
 
 def bodyInSeconds(a, rb, gap: float) -> float:
@@ -9716,12 +9779,12 @@ def bodyInSeconds(a, rb, gap: float) -> float:
     ⚠️ NOT THE GAP OVER HIS CLOSING SPEED. That said 0.16 s for a man running across the carrier's path who could not
     turn his body onto him inside two seconds (the forecast's answer) -- the drills' contacts from behind are mostly a
     defender reaching back as the runner crosses behind him, not one running him down."""
-    if gap - 2.0 * BODY_RADIUS <= 0.0:
+    if gap - BODY_ON_YARDS <= 0.0:
         return 0.0
     import forecast as _fc
     cx, cy, vx, vy = rb.x, rb.y, rb.vxs, rb.vys
     t = _fc.interceptTime(moverOf(a, reaction=0.0), lambda tt: (cx + vx * tt, cy + vy * tt),
-                          within=2.0 * BODY_RADIUS, horizon=LEG_BODY_HORIZON)
+                          within=BODY_ON_YARDS, horizon=LEG_BODY_HORIZON)
     return LEG_BODY_NEVER if t is None else t
 
 
@@ -9867,7 +9930,8 @@ def _force(a, rb, sp):
     if a.gripLow:
         return legAnchor(a, rb, sp)
     low = max(0.0, min(1.0, getattr(a, 'lowShare', 0.0)))
-    return a.gripDrive if low <= 0.0 else (1.0 - low) * a.gripDrive + low * legAnchor(a, rb, sp)
+    drive = a.gripDrive * legShare(a)            # an arm until his body is on the man
+    return drive if low <= 0.0 else (1.0 - low) * drive + low * legAnchor(a, rb, sp)
 
 
 # ⚠️ A TACKLER WHO LOSES HIS FEET HANGS ON (owner, 2026-10-09: *"have the tackler hang on when he slips"*). He let go:
@@ -10546,6 +10610,9 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
                     gx, gy = a.gripOffset                     # arrived: from arm's length to his body on the man
                     gn = _m.hypot(gx, gy) or 1.0
                     a.gripOffset = (gx / gn * TACKLE_CONTACT_YARDS, gy / gn * TACKLE_CONTACT_YARDS)
+                    if getattr(a, 'bodyLift', None) is not None:
+                        a.lift, a.lowShare = a.bodyLift       # his body on him: where the pads met counts now
+                        a.bodyLift = None
             if a.slipLeft > 0.0 and rb.slipLeft <= 0.0:
                 if HANG_ON:
                     # off his feet, he hangs on: his weight is the runner's to carry now (`HANG_ON`)
