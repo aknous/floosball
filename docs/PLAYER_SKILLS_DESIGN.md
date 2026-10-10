@@ -532,6 +532,19 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   ⚠️ **OPEN**: head on now runs high (90-100% at 90-150 deg against the NFL's 52-59) and the angled wrap low (62% at
   30-60 deg against 81); the sample has no contacts at 0-30 deg or from behind (that is the pursuit drill). The
   pad-level draw (`PAD_DROP_MAX`, `PAD_SPREAD`) has no tracking behind it and makes the runner lower most of the time.
+- **Getting low costs the runner speed too** (owner, 2026-10-09: *"look at the pad level draw"*; `PAD_SYMMETRIC`). The
+  tackler's drop was his technique x the share of his top speed he is NOT using, the carrier's his power at any speed --
+  a back at 7 yd/s sank his hips like a standing one. Both now pay the speed cost. Body wraps: runner lower 74 / tackler
+  lower 49 -> 54 / 64; made 79% -> 82% (NFL isolated 82%). The low man still decides a lot (80% made with the runner
+  lower, 98% with the tackler lower). Head on stays too strong (94% at 90-120 deg against 59) -- not a pad-level effect.
+- **Running a man down, he arrives at a speed he can turn onto him with** (owner, 2026-10-09: *"the defender completely
+  overshoots the runner, gets in front of them and never touches them"*; `Tackle._capArrival`, `PURSUIT_ARRIVES`). From
+  behind a back on a 5.5 yd/s pace the chaser came up at 9.6 aimed at the soonest point his body could meet the man's
+  course -- ahead of him at that speed -- drew level 1.2 yd off, could not turn in, and ran on past. When the runner is
+  not coming at him he now holds to the runner's speed plus what his grip sheds over the gap left before body contact
+  (the stop-on-a-spot braking law, relative to the runner). The NFL's pursuers are 0.3 yd/s faster than the runner a
+  second before contact from behind, 0.9 at it. Pursuit drill 2 -> 4 of 8. ⚠️ The pursuit drill's paces (5.5 / 6.5)
+  predate the combine speeds: the chaser now tops out near 10, so it pits a sprinter against a jogger.
 - **The stiff arm** (next): pure strength -- an arm pushing the defender's body off before his arms are on, loading
   his balance, one hand on the ball.
 - **An arsenal by rating** (owner, the end goal): *"the higher rated a player is the more moves that player has. so low
