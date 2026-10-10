@@ -9768,6 +9768,13 @@ def legAnchor(a, carrier, speed: float) -> float:
 # ⚠️ TWO NUMBERS WITH NO TRACKING BEHIND THEM (contact height is not in two-dimensional data), set by argument and to
 # be judged against the break rates and gradients above, not tuned to them:
 PAD_DROP_MAX = 0.30              # of his standing centre-of-mass height: a man driving from his hit position, hips sunk
+# ⚠️ GETTING LOW COSTS SPEED FOR BOTH MEN (2026-10-09, owner: *"look at the pad level draw"*). The tackler's drop was his
+# technique x the share of his top speed he is NOT using, the carrier's his power at ANY speed -- so a back at 7 yd/s
+# sank his hips as well as a standing one, and the runner came out lower in ~78% of body wraps. A man cannot run near
+# his top and sink his hips at once whoever he is; the carrier's drop now pays the same speed cost (`PAD_SYMMETRIC`).
+# Measured on the widened tackle sample's body wraps: runner lower 74 / tackler lower 49 -> 54 / 64, made 79% -> 82%
+# (NFL isolated 82%). The low man still decides a lot -- made 80% with the runner lower, 98% with the tackler lower.
+PAD_SYMMETRIC = _os.environ.get('FLOOS_PAD_SYMMETRIC', '1') not in ('0', 'False')
 PAD_SPREAD = 0.25                # the last stride, as a share of that range: two sigma covers a man's whole range
 
 
@@ -9781,7 +9788,11 @@ def _padDraw(rng, mean):
 
 def padDrop(rng, a, carrier: bool, sawIt: bool = True) -> float:
     """How far below his standing centre of mass a man meets the other, in yards."""
-    if carrier:
+    if carrier and PAD_SYMMETRIC:
+        tech = max(0.0, min(1.0, (float(a.power) - 60.0) / 40.0))
+        control = max(0.0, 1.0 - _m.hypot(a.vxs, a.vys) / max(0.1, a.topSpeed))
+        mean = tech * control if sawIt else 0.0
+    elif carrier:
         mean = (max(0.0, min(1.0, (float(a.power) - 60.0) / 40.0)) if sawIt else 0.0)
     else:
         tech = max(0.0, min(1.0, (float(a.tackling) - 60.0) / 40.0))
