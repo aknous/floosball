@@ -4685,6 +4685,7 @@ class Actor:
     lift: float = 0.0                        # (a tackler) the upward share of the force between them; + = he got under
     lowShare: float = 0.0                    # (a tackler) how far under him he got: 0 level or higher, 1 into his thighs
     bodyInLeft: float = 0.0                  # (a leg grab) seconds until his body is on the legs, not just his hands
+    hanging: bool = False                    # wrapped, off his feet and holding on: dead weight on the carrier (`HANG_ON`)
     handShare: float = 1.0                   # (a leg grab) how much of his hand got the ankle: 0 fingertips, 1 a full grip
     square: float = 1.0                      # (a tackler) how square he is on the carrier, chest on the line to him
     frontness: float = 1.0                   # (a tackler) how head-on he met him: 1 in his path, 0 alongside or behind
@@ -9202,6 +9203,7 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             impulse, slip = collide(a, rb)
         hitShare = 0.0 if (impulse + slip) <= 0.0 else impulse / (impulse + slip)
         a.wrapping = rb.slot
+        a.hanging = False
         a.holdLoad = 0.0                          # his side of the meter starts with the hold (`holdCarrier`)
         a.gripLow = LEG_TACKLE and balanceTackle() and lev < LEG_TACKLE_BELOW_LEVERAGE
         a.bracedFor = sawItComing(rb, a)          # a man he saw coming meets two hands on the ball (`fumbleHazard`)
@@ -9849,10 +9851,37 @@ def lowShareOf(tacklerDrop: float, carrierDrop: float) -> float:
 
 
 def _force(a, rb, sp):
+    if getattr(a, 'hanging', False):
+        return hangForce(a)
     if a.gripLow:
         return legAnchor(a, rb, sp)
     low = max(0.0, min(1.0, getattr(a, 'lowShare', 0.0)))
     return a.gripDrive if low <= 0.0 else (1.0 - low) * a.gripDrive + low * legAnchor(a, rb, sp)
+
+
+# ⚠️ A TACKLER WHO LOSES HIS FEET HANGS ON (owner, 2026-10-09: *"have the tackler hang on when he slips"*). He let go:
+# by Newton's third law the one force between them loads both men's balance, whoever has less goes first, and a tackler
+# whose feet went RELEASED the runner -- so in the widened tackle sample a clean side wrap that had taken the runner from
+# 5.4 to 2.1 yd/s ended with the tackler's meter at 1.0, the runner's at 0.45, and the runner walking away. That made a
+# wrap from the side or behind roughly a balance coin flip, where the NFL's first man makes it ~80% isolated
+# (`bdb_contact_break_factors.py`). A man whose feet go while he is wrapped goes down HOLDING ON: nothing holds him up
+# but the runner, so the share of him that is on the carrier (`gripMass`) hangs its weight on the runner's balance
+# (`hangForce`). The runner still gets out by tearing free of the arms (`gripBreakRate`), now carrying him.
+# ⚠️ AND THE LOW MAN STILL WINS MORE OFTEN, NOT ALWAYS (owner, 2026-10-09, choosing this over a release when the runner
+# got under him). That release was tried: the pad-level draw puts the runner LOWER in ~78% of body wraps -- a tackler's
+# drop shrinks with his speed, a runner lowers his shoulder at any speed -- so it released almost every slipping tackler
+# and took the make rate back to 67%. The NFL's nearest proxy says the low man is worth ~10 points, not the contest
+# (first man 73% against a carrier 4+ in shorter, 83-84% against one 2+ in taller). Leverage now works through the
+# loads: a runner under the tackler presses his own feet down (`footWeight`) and lifts the tackler's, so the tackler's
+# feet go first and the runner, still on his, has longer to tear out of the arms (`gripBreakRate`).
+# Measured on the widened tackle sample's first body contacts: 67% -> 79% made (NFL isolated 82%).
+HANG_ON = True
+
+
+def hangForce(a) -> float:
+    """A tackler off his feet but still holding: the weight of what of him is on the carrier, which only the carrier now
+    holds up -- in the units `carrierBalance` speaks (mass x yd/s^2)."""
+    return a.gripMass * GRAVITY_YPSS
 
 
 def holdLoadOf(rb, holders) -> float:
@@ -9924,6 +9953,7 @@ def _loseGrip(rb, a):
     if a.gripOffset is not None and rb.heldV is not None:
         ahead = a.gripOffset[0] * rb.heldV[0] + a.gripOffset[1] * rb.heldV[1]
     a.wrapping, a.gripHold = None, 0.0
+    a.hanging = False
     a.setSpeed(0.0)                  # his momentum went into the man he lost
     if ahead <= 0.0:
         a.downFor = GET_UP_SECONDS
@@ -10495,6 +10525,8 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
         # step's, every even contest went to the carrier -- 200 of 200 in `test_balance_tackle` -- because the
         # tackler's feet went one step sooner by bookkeeping alone.
         for a in list(holders):
+            if getattr(a, 'hanging', False):
+                continue                                      # his feet are gone already: nothing of his to keep up
             a._settleBalance(a.holdLoad, dt)
             a.holdLoad = tacklerLoadOf(rb, a, holders)
             if a.bodyInLeft > 0.0:
@@ -10504,9 +10536,14 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
                     gn = _m.hypot(gx, gy) or 1.0
                     a.gripOffset = (gx / gn * TACKLE_CONTACT_YARDS, gy / gn * TACKLE_CONTACT_YARDS)
             if a.slipLeft > 0.0 and rb.slipLeft <= 0.0:
-                _loseGrip(rb, a)
-                a.imbalance, a.slipLeft = 0.0, 0.0
-                holders.remove(a)
+                if HANG_ON:
+                    # off his feet, he hangs on: his weight is the runner's to carry now (`HANG_ON`)
+                    a.hanging = True
+                    a.imbalance, a.slipLeft, a.holdLoad = 0.0, 0.0, 0.0
+                else:
+                    _loseGrip(rb, a)
+                    a.imbalance, a.slipLeft = 0.0, 0.0
+                    holders.remove(a)
         if not holders:
             rb.heldV = None
             rb.pileBest, rb.pileStall = None, 0.0

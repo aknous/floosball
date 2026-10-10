@@ -182,9 +182,39 @@ class BalanceTackle(unittest.TestCase):
         f, rb, s = self._even()
         s.lift = FS.liftShare(0.3, 0.0)
         self.assertEqual(self._whoWins(f, rb, s), 'tackler')
+
+    def testTheLowRunnerGetsOutMoreOften(self):
+        # owner, 2026-10-09: *"if the runner is lower, then they are more likely to win"* -- MORE LIKELY. A tackler whose feet
+        # go hangs on (`HANG_ON`), so a runner under him no longer wins by the tackler's slip alone: he wins by tearing out
+        # of the arms (the dice) while his own feet hold, and getting under the man gives him longer to do it
+        import random
+
+        def breaks(lift):
+            n = 0
+            for seed in range(200):
+                f, rb, s = self._even()
+                s.lift = lift
+                rng, dt, t = random.Random(seed), 1.0 / 16.0, 0.0
+                while t < 3.0:
+                    before = {m.slot: m.pos for m in f.actors.values()}
+                    rb._settleBalance(rb.holdLoad, dt)
+                    if FS.holdCarrier(f, rng, 'rb', before, dt) is not None:
+                        break
+                    if s.wrapping is None:
+                        n += 1
+                        break
+                    t += dt
+            return n
+        self.assertGreater(breaks(FS.liftShare(0.0, 0.3)), breaks(FS.liftShare(0.3, 0.0)))
+
+    def testATacklerWhoLosesHisFeetHangsOn(self):
+        # owner, 2026-10-09: *"have the tackler hang on when he slips"* -- his weight is the runner's to carry
         f, rb, s = self._even()
-        s.lift = FS.liftShare(0.0, 0.3)
-        self.assertEqual(self._whoWins(f, rb, s), 'carrier')
+        s.slipLeft = 0.3
+        FS.holdCarrier(f, None, 'rb', {m.slot: m.pos for m in f.actors.values()}, 1.0 / 16.0)
+        self.assertEqual(s.wrapping, 'rb')
+        self.assertTrue(s.hanging)
+        self.assertAlmostEqual(FS._force(s, rb, 0.0), s.gripMass * FS.GRAVITY_YPSS)
 
     def testSideOnHeSlidesPast(self):
         # side-on a man gets his arms on the carrier without his body behind them (`squareWrap`), so the carrier tears

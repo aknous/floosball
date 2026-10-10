@@ -515,6 +515,23 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   ⚠️ One lead, not a finding: by angle (all distances pooled) the sim's defender gets there 77% head on and 43% at 35-55
   deg, where the NFL's runs ~44% head on and ~58-61% at 30-45 -- the other way, but the NFL's head-on cells hold only 34
   approaches between them.
+- **Make rates on the widened sample, and two fixes** (owner, 2026-10-09: *"could this just be defects in how the drills
+  work? its all 1 on 1, but the rates youre looking at are probably with a full defense"*). The NFL's first man is NOT
+  helped by the defense around him: split by the nearest OTHER defender at the moment of contact (decided before the
+  outcome, unlike `bdb_contact_break_solo.py`'s split) he makes it 75% with help within 3 yd and **84% with nobody within
+  8** -- isolated, ~82% (front ~71, side ~82, behind ~88; by course 0-30 deg 92%, 30-60 81, 60-90 70, 90-120 59,
+  120-150 52, 150-180 56). On the sample's first body contacts (360 reps, `make_sample`) the sim made 62%. Traced:
+  (1) **defenders arrived already slipping** -- the movement step let braking and turning each use the full grip once
+  the combine's launch exceeded it, so a man reversing through his read reached 1.2-1.3 of his safe share (fixed:
+  braking and turning share one grip, the launch only adds speed; 62 -> 67%); (2) **a tackler whose feet went let go**,
+  so a clean side wrap was a balance coin flip -- now he HANGS ON (`HANG_ON`, `hangForce`: the weight of what of him is
+  on the carrier, which only the carrier holds up), and the runner gets out only by tearing free of the arms (67 ->
+  **79%**, NFL isolated 82%; side 80% against 82). ⚠️ A release when the runner got under the tackler was tried (the
+  owner's low man) and undid it: the pad-level draw puts the runner lower in ~78% of body wraps. The owner chose to
+  let leverage work through the loads instead -- the low runner gets out MORE OFTEN (`testTheLowRunnerGetsOutMoreOften`).
+  ⚠️ **OPEN**: head on now runs high (90-100% at 90-150 deg against the NFL's 52-59) and the angled wrap low (62% at
+  30-60 deg against 81); the sample has no contacts at 0-30 deg or from behind (that is the pursuit drill). The
+  pad-level draw (`PAD_DROP_MAX`, `PAD_SPREAD`) has no tracking behind it and makes the runner lower most of the time.
 - **The stiff arm** (next): pure strength -- an arm pushing the defender's body off before his arms are on, loading
   his balance, one hand on the ball.
 - **An arsenal by rating** (owner, the end goal): *"the higher rated a player is the more moves that player has. so low

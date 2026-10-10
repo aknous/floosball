@@ -88,6 +88,11 @@ def main(weeks):
                 if dd[j] > CONTACT_YARDS:
                     continue
                 d = near.loc[j]
+                # the nearest OTHER defender to the carrier at the moment of contact: decided before anything
+                # happens, so a split on it is not conditioned on how the contact went (`bdb_contact_break_solo.py`'s
+                # split was, and its 'alone' row kept mostly the successes)
+                others = dd.drop(j)
+                help_ = float(others.min()) if len(others) else 99.0
                 ch, dh = math.radians(c['dir']), math.radians(d['dir'])
                 cvx, cvy = c['s'] * math.sin(ch), c['s'] * math.cos(ch)
                 dvx, dvy = d['s'] * math.sin(dh), d['s'] * math.cos(dh)
@@ -116,7 +121,7 @@ def main(weeks):
                 drive = (dvx * lx + dvy * ly) / n
                 rows.append(dict(side=side(bearing), made=(il in named) if il else False, cs=float(c['s']),
                                  closing=closing, wc=wc, wd=wd, sq=sq, course=course, drive=drive, bearing=bearing,
-                                 ds=float(d['s']), back=back, dur=(int(end) - fr) / 10.0,
+                                 ds=float(d['s']), back=back, dur=(int(end) - fr) / 10.0, help=help_,
                                  dh=(hc - hd) if hc and hd else None,
                                  mom=(wc * c['s']) / max(1e-6, wd * d['s']) if wc and wd and d['s'] > 0.1 else None))
                 break
@@ -158,6 +163,21 @@ def main(weeks):
         g = [r['drive'] for r in rows if r['side'] == sd]
         if len(g) >= 4:
             print('   %-6s %5.1f %5.1f %5.1f' % ((sd,) + tuple(st.quantiles(g, n=4))))
+    print('\n== ONE ON ONE AT THE MOMENT OF CONTACT (owner, 2026-10-09: *"its all 1 on 1, but the rates youre looking at '
+          'are probably with a full defense"*): the first man\'s rate by how far the nearest OTHER defender is at contact')
+    for lo, hi in ((0, 3), (3, 5), (5, 8), (8, 99.1)):
+        g = [r for r in rows if lo <= r['help'] < hi]
+        if len(g) >= 20:
+            cells = []
+            for sd in ('front', 'side', 'behind'):
+                h = [r for r in g if r['side'] == sd]
+                cells.append('%s %3.0f%% (n %4d)' % (sd, 100.0 * sum(r['made'] for r in h) / max(1, len(h)), len(h)))
+            print('   help %2.0f-%-3.0f yd away: n %4d  made %3.0f%%   %s' % (
+                lo, hi if hi < 99 else 99, len(g), 100.0 * sum(r['made'] for r in g) / len(g), '  '.join(cells)))
+    for lo, hi in ((0, 30), (30, 60), (60, 90), (90, 120), (120, 150), (150, 181)):
+        g = [r for r in rows if r['help'] >= 5.0 and r['course'] is not None and lo <= r['course'] < hi]
+        if len(g) >= 15:
+            print('   help 5+ yd, course %3d-%-3d: n %4d  made %3.0f%%' % (lo, hi, len(g), 100.0 * sum(r['made'] for r in g) / len(g)))
     print('\n== FROM BEHIND, by the carrier\'s speed at contact (owner, 2026-10-09: *"they topple them over"*): the first '
           'man\'s rate, and how long the play lasted after contact when he made it (p25 p50 p75, s)')
     for lo, hi in ((0, 3), (3, 5), (5, 7), (7, 12)):
