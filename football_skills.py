@@ -424,6 +424,16 @@ class Carry(FS.Objective):
 TACKLE_HEADINGS = tuple(range(-75, 76, 15))   # his lines, degrees either side of the bearing to the carrier
 TACKLE_CLOSE_YARDS = 3.0                     # inside this he goes to the man himself
 AIM_SECONDS_AHEAD = 1.0                      # ready: he aims where his mirroring course puts him in this long
+# ⚠️ RUNNING A MAN DOWN, HE ARRIVES AT A SPEED HE CAN TURN ONTO HIM WITH (owner, 2026-10-09: *"in these sideline pursuit
+# drills 2 and 4, the defender completely overshoots the runner, gets in front of them and never touches them"*). From
+# behind and inside a back on a 5.5 yd/s pace, the chaser came up at 9.6 aimed at the soonest point his body could meet
+# the man's course -- AHEAD of him, at that speed -- drew level 1.2 yd off, could not turn in on his grip, and ran on in
+# front of him while the back stepped out. Nothing held his speed: the breakdown is for a man coming AT him
+# (`_capClosing`). The NFL's pursuers are barely faster than the man at the end: from behind, a second before contact
+# 5.9 against 5.6 yd/s, and 6.4 against 5.5 at it (`bdb_contact_break_factors.py`). So when the runner is not coming at
+# him he holds to the runner's speed plus what his grip can shed over the gap left before his body is on the man -- the
+# braking law the engine already uses to stop on a spot, taken relative to the runner. Loose far off, it binds at the end.
+PURSUIT_ARRIVES = True
 # ⚠️ FACE TO FACE, A DEFENDER READS THE RUNNER AND COMMITS -- THE GOALKEEPER (owner, 2026-10-09: *"defenders probably
 # expect the runner will cut one way or the other. its like in soccer with penalty shots ... the keeper has to be ready
 # to move either direction and is reading the runner on which way to commit to"*; *"a runners agility decides how well
@@ -620,7 +630,21 @@ class Tackle(FS.Objective):
         car = pic.carrier()
         if out is not None and car is not None:
             self._capClosing(a, out, car)
+            if self.closeCap is None:
+                self._capArrival(a, car)
         return out
+
+    def _capArrival(self, a, car):
+        """Running a man down, no faster than he can still come off by braking before his body reaches him: the
+        runner's speed plus what his grip sheds over the gap left (`PURSUIT_ARRIVES`)."""
+        if not PURSUIT_ARRIVES:
+            return
+        sp = math.hypot(a.vxs, a.vys)
+        g = FS.gripAt(a.agility, sp) * max(0.05, min(1.0, a.push))
+        gap = max(0.0, math.hypot(car.x - a.x, car.y - a.y) - 2.0 * FS.BODY_RADIUS)
+        cap = math.hypot(car.vxs, car.vys) + math.sqrt(2.0 * g * gap)
+        if cap < a.topSpeed:
+            a.chosenSpeed = cap if a.chosenSpeed is None else min(a.chosenSpeed, cap)
 
     def _capClosing(self, a, out, car):
         """His speed toward the runner held to `closeCap` (`_capClosing` rule above): a course straight at him runs
