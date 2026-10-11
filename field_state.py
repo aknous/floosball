@@ -5033,7 +5033,7 @@ class Actor:
             n = _m.hypot(dvx, dvy)
             room = accel * seconds * self._launchShare(fx, fy, dvx / n, dvy / n) if n > 1e-9 else 0.0
             if BALANCE_ENABLED:
-                self._settleBalance(self.holdLoad, seconds)
+                self._balanceStep(self.holdLoad, seconds)
             return (dvx / n * room, dvy / n * room) if n > room else (dvx, dvy)
         ex, ey = self.vxs / sp, self.vys / sp
         accel *= self._launchShare(fx, fy, ex, ey)
@@ -5065,7 +5065,7 @@ class Actor:
             # tackler's pull seen a second time: counted both ways, every wrap took his feet in a step (all twelve
             # drill tackles 0.44 s after first contact -- the fall and nothing else). What he spent cutting before the
             # hit is already in the meter.
-            self._settleBalance(self.holdLoad if self.holdLoad > 0.0 else used / max(1e-9, ground), seconds)
+            self._balanceStep(self.holdLoad if self.holdLoad > 0.0 else used / max(1e-9, ground), seconds)
         return rx, ry
 
     def jolt(self, amount):
@@ -5073,6 +5073,44 @@ class Actor:
         was = self.imbalance
         self.imbalance += max(0.0, amount)
         if was < 1.0 <= self.imbalance:
+            self.slips += 1
+            self.slipLeft = SLIP_SECONDS
+
+    def _balanceStep(self, share, seconds):
+        """His balance for this step: held, the topple (`HELD_TOPPLE`); otherwise the measured meter."""
+        if HELD_TOPPLE and self.holdLoad > 0.0:
+            self._toppleBalance(self.holdLoad, seconds)
+            return
+        self.toppleV = 0.0
+        self._settleBalance(share, seconds)
+
+    def _toppleBalance(self, load, seconds):
+        """Held: the pull past his tipping pull (`load` above 1, `holdLoadOf`) carries his body over his feet at the
+        excess force over his mass; he falls once it is past the edge of his base. The meter reads the same scale as
+        `_settleBalance`: `BALANCE_FALL_AT` is his body over the edge, a slip is on the way there."""
+        was = self.imbalance
+        edge = BODY_RADIUS
+        tip = getattr(self, 'tipPerMass', None) or carrierBalance(self) / max(1e-6, self.mass)
+        excess = (load - 1.0) * tip
+        d = self.imbalance / BALANCE_FALL_AT * edge
+        w = getattr(self, 'toppleV', 0.0)
+        if excess > 0.0:
+            w += excess * seconds
+            d += w * seconds
+        else:
+            w = 0.0
+            if not self.legsHeld:
+                rate = BALANCE_RECOVER_PER_SECOND * max(0.2, 1.0 + (self.bodyControl - 80.0) * BALANCE_RECOVER_SWING)
+                d = max(0.0, d - rate * seconds * edge / BALANCE_FALL_AT)
+        self.toppleV = w
+        self.imbalance = BALANCE_FALL_AT * d / edge
+        if self.slipLeft > 0.0:
+            self.slipLeft = max(0.0, self.slipLeft - seconds)
+        if self.imbalance >= BALANCE_FALL_AT and self.downFor <= 0.0:
+            self.falls += 1
+            self.downFor = FALL_SECONDS + GET_UP_SECONDS
+            self.imbalance, self.slipLeft, self.toppleV = 0.0, 0.0, 0.0
+        elif was < 1.0 <= self.imbalance:
             self.slips += 1
             self.slipLeft = SLIP_SECONDS
 
@@ -9951,6 +9989,25 @@ def _force(a, rb, sp):
 # feet go first and the runner, still on his, has longer to tear out of the arms (`gripBreakRate`).
 # Measured on the widened tackle sample's first body contacts: 67% -> 79% made (NFL isolated 82%).
 HANG_ON = True
+# ⚠️ HELD, A SLIP IS A STUMBLE, NOT A FALL (owner, 2026-10-11, the yards after contact). A held carrier whose feet
+# slipped went straight into a fall, where an untouched man who slips stumbles and falls only if he keeps losing it
+# (`BALANCE_FALL_AT`) -- feet sliding under a pull are not a body toppling. On the replay scorecard the hit takes the
+# right speed out of him (NFL and sim within 0.1-0.7 yd/s 0.3 s after first contact) but 37-49% of NFL runners are
+# still going a second after it against the sim's 14%. One law for everyone: still going at +0.5 s head on / side 81 /
+# 71 -> 92 / 79% (NFL 88 / 78), and every scorecard block moved a little toward the NFL.
+# ⚠️ HE TOPPLES AT THE PACE AN EXCESS PULL CAN TIP A BODY (owner, 2026-10-11; `HELD_TOPPLE`, `Actor._toppleBalance`).
+# The stumble alone barely moved the second half second (still going at +1.0 s 14 -> 16-20%): the meter went from slip
+# to fall as fast as it had reached the slip, because its fill rises in a straight line with the load past 85% of what
+# his feet hold -- calibrated on untouched running near that limit, and nothing grounds it at the two or three times
+# the limit a tackler's pull reaches. Held, the pull past what keeps him up (`carrierBalance`, the tipping pull) drives
+# his body over his feet at the excess force over his mass; he is going once it has carried him past the edge of his
+# base (`BODY_RADIUS`). Distance under constant acceleration grows as the square of the time, so a pull just over his
+# limit takes a long time to tip him and a big one tips him fast, but not in proportion. Untouched running keeps its
+# measured meter. Measured (replay scorecard, every defender on the field): wrap to down p50 ~0.55 -> 0.87 s, still
+# going a second after first contact head on / side / behind 20 / 16 / 16 -> 29 / 26 / 23% (NFL 48 / 44 / 38), yards
+# after first contact 1.8 / 1.3 / 1.7 -> 2.2 / 1.4 / 2.1 (NFL 2.0 / 2.6 / 2.3). The side stays short: a side hit takes
+# too much speed out of him (4.7 against 5.4 yd/s 0.3 s after contact), which no balance law touches.
+HELD_TOPPLE = _os.environ.get('FLOOS_HELD_TOPPLE', '1') not in ('0', 'False')
 
 
 def hangForce(a) -> float:
@@ -9966,7 +10023,9 @@ def holdLoadOf(rb, holders) -> float:
     sp = _m.hypot(*(rb.heldV if rb.heldV is not None else (rb.vxs, rb.vys)))
     through = sum(_force(a, rb, sp) for a in holders)
     lifted = sum(_force(a, rb, sp) * (0.0 if a.gripLow else a.lift) for a in holders)
-    return through / max(1e-6, carrierBalance(rb) * footWeight(rb, lifted))
+    keep = carrierBalance(rb) * footWeight(rb, lifted)
+    rb.tipPerMass = keep / max(1e-6, rb.mass)      # his tipping pull per unit mass, for the topple (`HELD_TOPPLE`)
+    return through / max(1e-6, keep)
 
 
 def tacklerLoadOf(rb, a, holders) -> float:
@@ -10571,10 +10630,11 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
     loading = bool(holders) and balanceTackle() and getattr(rb, 'fallLeft', None) is None
     rb.holdLoad = holdLoadOf(rb, holders) if loading else 0.0
     rb.legsHeld = loading and any(a.gripLow for a in holders)
-    if (holders and balanceTackle() and rb.slipLeft > 0.0 and getattr(rb, 'fallLeft', None) is None
-            and rb.downFor <= 0.0):
-        # held, his feet going is him going down: the fall on his momentum, then the tackle (`_drivePile`)
+    if holders and balanceTackle() and getattr(rb, 'fallLeft', None) is None and rb.downFor > 0.0:
+        # his balance went past the fall line (`BALANCE_FALL_AT`, `_settleBalance`), held: the fall on his momentum,
+        # then the tackle (`_drivePile`) -- the same fall an untouched man takes, with the tackler on him
         rb.fallLeft, rb.fallBy = (FALL_SECONDS if FALL_TAKES_TIME else 1e-9), holders[0].slot
+        rb.downFor = 0.0
         rb.imbalance, rb.slipLeft = 0.0, 0.0
     if DOWN_BY_CONTACT and rb.downFor > 0.0 and getattr(rb, 'fallLeft', None) is None and rb.touchedBy:
         # ⚠️ ON THE GROUND AFTER CONTACT IS DOWN. Lost his feet while held, the pile used to carry a man already on the

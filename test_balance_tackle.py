@@ -88,11 +88,41 @@ class BalanceTackle(unittest.TestCase):
         s.gripDrive = 0.5 * FS.carrierBalance(rb)
         self.assertIsNone(_secondsToDown(f, rb, limit=2.0))
 
-    def testHeldASlipIsAFall(self):
+    def testHeldASlipIsAStumbleAndTheFallLineIsAFall(self):
+        # one balance law for everyone (2026-10-11): feet sliding under a pull are not a body toppling
         f, rb, s = _held()
         rb.slipLeft = FS.SLIP_SECONDS
         FS.holdCarrier(f, _Rng(), 'rb', {m.slot: m.pos for m in f.actors.values()}, 0.05)
+        self.assertIsNone(getattr(rb, 'fallLeft', None))
+        # past the fall line (`_settleBalance` puts him down), held: the fall on his momentum, then the tackle
+        f, rb, s = _held()
+        rb.downFor = FS.FALL_SECONDS + FS.GET_UP_SECONDS
+        FS.holdCarrier(f, _Rng(), 'rb', {m.slot: m.pos for m in f.actors.values()}, 0.05)
         self.assertIsNotNone(getattr(rb, 'fallLeft', None))
+        self.assertEqual(rb.downFor, 0.0)
+
+    def testHeldHeTopplesAtThePaceTheExcessPullCanTipHim(self):
+        was = FS.HELD_TOPPLE
+        FS.HELD_TOPPLE = True
+        try:
+            def toFall(load, dt=1.0 / 16.0):
+                f, rb, s = _held()
+                rb.tipPerMass = FS.carrierBalance(rb) / rb.mass
+                rb.holdLoad, rb.imbalance, rb.toppleV, t = load, 0.0, 0.0, 0.0
+                while rb.downFor <= 0.0 and t < 5.0:
+                    rb._balanceStep(load, dt)
+                    t += dt
+                return t if rb.downFor > 0.0 else None
+            self.assertIsNone(toFall(0.95))                 # under his tipping pull he is not tipped
+            slow, fast = toFall(1.5), toFall(3.0)
+            self.assertGreater(slow, fast)
+            # the edge of his base under constant excess acceleration: t = sqrt(2 r / a), not proportional to the load
+            f, rb, s = _held()
+            tip = FS.carrierBalance(rb) / rb.mass
+            for load, t in ((1.5, slow), (3.0, fast)):
+                self.assertAlmostEqual(t, (2.0 * FS.BODY_RADIUS / ((load - 1.0) * tip)) ** 0.5, delta=0.13)
+        finally:
+            FS.HELD_TOPPLE = was
 
     def testTheHitJoltGrowsWithWhatItTookAndBalanceResistsIt(self):
         f, rb, s = _held()

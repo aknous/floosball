@@ -674,6 +674,21 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   2.9 / 2.3. ⚠️ **Blocking is the gap, not the contact model** (owner: *"we havent revisited the blocking skill yet"*):
   a kick-return block knows no play, gap or man, and blocking has not been rebuilt as a skill the way carrying and
   tackling were. Until it is, these blocks measure blocking first, and they are its test.
+- **The yards after contact: a held runner topples, he does not drop** (owner, 2026-10-11). The contact-model
+  ablation (`--set`, sixteen layers switched off one at a time on the catch blocks): six layers matter and each pulls
+  toward the NFL (the balance tackle itself, fall takes time, grab from behind, hands first, leg tackle, the chaser
+  closing for the body); eight do almost nothing there (braced hit, hang on, pad levels and their speed cost, dive reach
+  share, missed-lunge stretch, two pile rules) -- kept, to re-check on runs once blocking exists (owner). The open-field
+  gap was the yards after the moment, and split it was all AFTER first contact (before it the sim matches the NFL), with
+  nearly every sim play ending exactly 0.6 s after contact: the hit's speed loss matched the NFL for 0.3 s, then nine
+  falls in ten began within ~0.1 s of the wrap. Two changes, both physics: a held slip is a stumble, not a fall, as for
+  everyone (`HELD_SLIP_IS_FALL` removed); and a held runner TOPPLES (`HELD_TOPPLE`, `Actor._toppleBalance`) -- the pull
+  past his tipping pull drives his body over his feet at the excess force over his mass, and he goes once it is past the
+  edge of his base, instead of the untouched meter's straight-line fill extrapolated to two or three times its limit.
+  Wrap to down p50 ~0.55 -> 0.87 s; still going a second after contact 14% -> 23-29% (NFL 37-48); scorecard against the
+  old baseline: side tackled 70 -> 64% (NFL 66), side yards 4.3 -> 4.7 (5.4), behind yards 2.8 -> 3.4 (3.6), group yards
+  2.6 -> 2.9 (2.9); behind / group tackled now 61 / 71% (NFL 66 / 76) and head-on yards 6.4 (5.6). ⚠️ Open: the SIDE hit
+  takes too much speed (4.7 against 5.4 yd/s 0.3 s after contact).
 - **The stiff arm** (later, owner 2026-10-09 chose the sidestep first): pure strength. Grounded in the combine bench
   (nflverse, QB/RB/WR/TE/FB, 1RM by Epley from reps at 225 lb): one arm holds **0.67 of his body weight at power 60 to
   1.00 at 100** (p10/p50/p90 0.71 / 0.81 / 0.94) -- about what a defender's feet push back with, so a fair contest.
