@@ -9216,6 +9216,7 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         # collisions probably resolve the fastest. if the tackle is approaching from the side,
         # that would take longer to slow the runner down"*).
         rbV0, aV0 = (rb.vxs, rb.vys), (a.vxs, a.vys)
+        heldBefore = any(d is not a and d.wrapping == rb.slot for d in field.side(DEFENSE))
         a.bodyInLeft, a.handShare = 0.0, 1.0
         if balanceTackle() and handsFirst(lev):
             a.bodyInLeft = bodyInSeconds(a, rb, _m.hypot(rb.x - a.x, rb.y - a.y))
@@ -9284,6 +9285,14 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             if handsOnly and a.gripLow:
                 # the trip: his foot passing the hand at their relative speed, held back mid-stride
                 rb.jolt(tripJolt(rb, a, _m.hypot(rbV0[0] - aV0[0], rbV0[1] - aV0[1])))
+        if HIT_OVER_TIME and PILE_ENABLED:
+            # the speed the hit takes reaches him over the contact, not in this step (`HIT_OVER_TIME`, `holdCarrier`)
+            dvx, dvy = rb.vxs - rbV0[0], rb.vys - rbV0[1]
+            pend = getattr(rb, 'hitPending', None) if heldBefore else None
+            rb.hitPending = (dvx + (pend[0] if pend else 0.0), dvy + (pend[1] if pend else 0.0))
+            rb.vxs, rb.vys = rbV0
+            rb.currentSpeed = _m.hypot(rb.vxs, rb.vys)
+            rb.heldV = rbV0
         if not PILE_ENABLED and _m.hypot(rb.vxs, rb.vys) < TACKLE_DOWN_SPEED:
             _bringDown(field, a, rb)          # the hit alone stopped him: head on
             return (slot, None, when)
@@ -10008,6 +10017,19 @@ HANG_ON = True
 # after first contact 1.8 / 1.3 / 1.7 -> 2.2 / 1.4 / 2.1 (NFL 2.0 / 2.6 / 2.3). The side stays short: a side hit takes
 # too much speed out of him (4.7 against 5.4 yd/s 0.3 s after contact), which no balance law touches.
 HELD_TOPPLE = _os.environ.get('FLOOS_HELD_TOPPLE', '1') not in ('0', 'False')
+# ⚠️ A HIT REACHES THE RUNNER OVER THE CONTACT, NOT IN ONE STEP (2026-10-11, the side hit's yards after contact;
+# `tools/nfl_reference/bdb_hit_transfer.py`). `collide` is perfectly inelastic with the tackler's whole body, so the two
+# men's closing speed along the line between them went to zero in the step they met, every time. Tracked, it does not:
+# 0.3 s after the first frame two centres are within a yard the pair are still closing at ~60% of the speed they came
+# together at, ~35-40% at 0.6 s -- the same at 0.7 yd, when the bodies are touching -- a decay that holds a time
+# constant of ~0.6 s at both marks. Bodies give, pads compress, arms wrap and the tackler's legs drive through it. And
+# the runner took 1.1 of that collision's speed change from in front and the front side within 0.3 s, where the NFL's
+# runners took 0.5 and 0.3. The collision still decides HOW MUCH (shared by mass, as before) and loads both men's
+# balance at once; only the velocity change is delivered over time, the share of what is left at the pace the
+# tracking's closing speed fades (`HIT_CONTACT_SECONDS`). A runner who tears free before it has all arrived keeps the
+# rest: the tackler never finished the hit.
+HIT_OVER_TIME = _os.environ.get('FLOOS_HIT_OVER_TIME', '1') not in ('0', 'False')
+HIT_CONTACT_SECONDS = 0.6
 
 
 def hangForce(a) -> float:
@@ -10650,6 +10672,7 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
     if not holders:
         rb.heldV = None
         rb.pileBest, rb.pileStall = None, 0.0
+        rb.hitPending = None
         return None
     falling = getattr(rb, 'fallLeft', None) is not None      # legs gone: nothing to tear free with
     if balanceTackle() and not falling:
@@ -10686,6 +10709,7 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
             rb.heldV = None
             rb.pileBest, rb.pileStall = None, 0.0
             rb.holdLoad, rb.legsHeld = 0.0, False
+            rb.hitPending = None
             return None
     rates = {a.slot: gripBreakRate(rb, a, holders) for a in holders}
     for a in ([] if falling else list(holders)):
@@ -10696,7 +10720,17 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
     if not holders:
         rb.heldV = None
         rb.pileBest, rb.pileStall = None, 0.0
+        rb.hitPending = None                  # torn free: what was left of the hit never arrives
         return None
+    pend = getattr(rb, 'hitPending', None)
+    if HIT_OVER_TIME and pend is not None:
+        # the hit arriving: the share of what is left of it that reaches him this step (`HIT_OVER_TIME`)
+        k = 1.0 - _m.exp(-dt / HIT_CONTACT_SECONDS)
+        hv = rb.heldV if rb.heldV is not None else (rb.vxs, rb.vys)
+        rb.heldV = (hv[0] + pend[0] * k, hv[1] + pend[1] * k)
+        rb.hitPending = (pend[0] * (1.0 - k), pend[1] * (1.0 - k))
+        if _m.hypot(*rb.hitPending) < 0.01:
+            rb.hitPending = None
     if PILE_ENABLED:
         return _drivePile(field, rng, rb, holders, before, dt)
     prev = before.get(carrierSlot, rb.pos)

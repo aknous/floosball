@@ -698,6 +698,23 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   still goes down too soon (23% still going a second after contact, NFL 45%). And faster runners escape more: tackled
   side 64 -> 59%, behind 62 -> 58%, group 72 -> 70% (NFL 66 / 66 / 76). Kept (owner) -- the behaviour is the NFL's, and
   keeping a wrong one because it offsets another error is how the cancelling errors came about.
+- **A hit reaches the runner over the contact, not in one step** (owner, 2026-10-11; `HIT_OVER_TIME`,
+  `bdb_hit_transfer.py` / `hit_transfer_sim.py`). Side-on the runner's downfield speed went 3.1 -> 1.7 in the 0.3 s after
+  contact against the NFL's 3.7 -> 3.4, and almost all of it was lost in the collision step (4.4 -> 2.7; head on only
+  4.6 -> 3.7). Tried first and reverted: the pile braked a side tackler's whole drive straight back AND shoved across
+  with it again -- correcting that moved side yards after contact only 1.4 -> 1.6 and pushed head on past the NFL. The
+  measurement that found it: velocity 0.2 s before the first frame within a yard to 0.3 s after, along the line between
+  them, over what a full-mass sticking collision gives. The NFL's runners took 0.50 / 0.28 / -0.43 / -0.77 of it (hit
+  from 0-45 / 45-90 / 90-135 / 135-180 deg off his heading) and the pair were STILL closing at ~60% of their speed
+  0.3 s on, ~35-40% at 0.6 s, the same counted at 0.7 yd -- a fade with a ~0.6 s time constant. The sim took 1.12 / 1.10
+  / 0.64 / -0.14 and closed to zero in the step. Now the collision still decides how much (by mass) and jolts both
+  balances at once, but the velocity change reaches him at the measured pace (`HIT_CONTACT_SECONDS` 0.6), and a runner
+  who tears free keeps what had not arrived. Shares now 0.69 / 0.53 / 0.01 / -0.45. Side yards after contact 1.4 -> 2.1
+  (NFL 2.5), +0.3 s downfield 1.7 -> 3.0 (3.3). Scorecard off -> on: side tackled 59 -> 62% (66), out 36 -> 33%, yards
+  4.8 -> 5.5 (5.4); behind 57 -> 58% (66), yards 3.4 -> 3.8 (3.6); head on yards 6.4 -> 6.9 (5.6), reach 68 -> 64%
+  (78); group yards 3.1 -> 3.8 (2.9). ⚠️ Open: head on and group now give up too many yards, which the over-strong hit
+  had hidden -- the lead is that head-on runners reach the tackler at 5.0 yd/s against the NFL's 4.2; contacts over
+  1.2 s are still 15-20% against 26-37%.
 - **The stiff arm** (later, owner 2026-10-09 chose the sidestep first): pure strength. Grounded in the combine bench
   (nflverse, QB/RB/WR/TE/FB, 1RM by Epley from reps at 225 lb): one arm holds **0.67 of his body weight at power 60 to
   1.00 at 100** (p10/p50/p90 0.71 / 0.81 / 0.94) -- about what a defender's feet push back with, so a fair contest.
