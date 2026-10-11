@@ -500,6 +500,17 @@ PURSUIT_ARRIVES = True
 READ_YARDS = 8.0
 READ_CUE = 1.0                   # yd/s across: the tracking's "ready" (`bdb_commit.READY_SPEED`)
 GUESS_WITHOUT_CUE = False        # with no cue he stays ready rather than guessing a side (`_readAndCommit`)
+# ⚠️ COMMITTED, HE PICKS HIS SPOT AT THE SPEED HE WILL RUN TO IT (2026-10-10, the runner's cut). His cut-off point was the
+# soonest he could reach the runner's line flat out -- forward, toward the runner -- and then his breakdown held his
+# speed toward the runner to square speed (`_capClosing`), so nearly all of that heading was capped: he moved at 2.9
+# yd/s to a spot that needed 7.8 and never got there. A runner cutting 45 deg away 0.6-1.1 s out was tackled 16% of
+# the time (30 deg: 36%; his own line 76%), the defender reaching within a yard under a quarter of the time -- where the
+# NFL's lone head-on defender still reaches a runner who cuts 15-30 deg away 66% of the time and 30-45 deg 53%
+# (`bdb_headon_cut.py`). The same mismatch the runner had (`SETUP_IN_PLAN`): he now picks the soonest point he reaches
+# running it as he will, flat out across and at his breakdown toward the man. The runner is coming to him, so that point
+# is further along the runner's line and more to his side, and the speed goes across -- what the NFL's committed
+# defenders do: forward ~2.0 yd/s, across 2.7-3.1 (`bdb_commit.py`).
+COMMIT_AT_CAP = os.environ.get('FLOOS_COMMIT_AT_CAP', '1') not in ('0', 'False')
 
 
 def readCue(a) -> float:
@@ -637,9 +648,28 @@ class Tackle(FS.Objective):
         h = math.radians(line)
         vx, vy = sp * math.cos(h), sp * math.sin(h)
         me = FS.moverOf(a, pic, reaction=0.0)
-        t = F.interceptTime(me, lambda tt: (cx + vx * tt, cy + vy * tt), within=2.0 * FS.BODY_RADIUS, horizon=2.0)
+        t = None
+        if COMMIT_AT_CAP:
+            t = self._interceptAtCap(me, a.x, a.y, cx, cy, vx, vy, square, ux, uy)
+        if t is None:
+            t = F.interceptTime(me, lambda tt: (cx + vx * tt, cy + vy * tt), within=2.0 * FS.BODY_RADIUS, horizon=2.0)
         t = 0.5 if t is None else t
         return (cx + vx * t, cy + vy * t)
+
+    def _interceptAtCap(self, me, ax, ay, cx, cy, vx, vy, cap, ux, uy, horizon=2.0, step=0.05):
+        """The soonest moment his body can be on the runner's line running to it as he will: his speed toward the man held
+        to `cap` the way `_capClosing` holds it (`cap / cos` of his heading off the bearing to the man), flat out across."""
+        tt = 0.0
+        while tt <= horizon + 1e-9:
+            px, py = cx + vx * tt, cy + vy * tt
+            dx, dy = px - ax, py - ay
+            dn = math.hypot(dx, dy)
+            c = (dx * ux + dy * uy) / dn if dn > 1e-6 else 1.0
+            top = me.top if c <= cap / max(cap, me.top) else min(me.top, cap / c)
+            if F.reachTime(dataclasses.replace(me, top=top), px, py, 2.0 * FS.BODY_RADIUS) <= tt:
+                return tt
+            tt += step
+        return None
 
     def _sideLines(self, a, pic, car, nx, ny, side):
         cm = FS.moverOf(car, pic)

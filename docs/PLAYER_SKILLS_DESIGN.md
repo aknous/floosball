@@ -585,6 +585,21 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   The tackle drill: runner escapes 35 of 41 (29 before). Remaining suspects: the forecast's defender is the best
   interceptor he COULD be at full speed, while the real one breaks down to the speed he can cut at (`_capClosing`);
   and only a body counts after a torn-off hand (a second hand is not scored).
+- **Why the runner never slipped a head-on man, and the defender who could not follow a cut** (owner, 2026-10-10).
+  At the runner's reads 0.4-1.2 s before head-on contact, 0 of his 17 lines slipped the defender in almost every rep:
+  the forecast's defender is the best he COULD be. Forced onto a line 30 / 45 / 60 deg away 0.6-1.1 s out, the runner
+  was tackled 36% / 16% / 15% against 76% on his own line -- the real defender could not follow. The NFL says he
+  should (`bdb_headon_cut.py`, BDB 2021 weeks 1-8, 521 lone head-on approaches in that window): he still gets within a
+  yard 74% when the runner holds his line, 66% on a 15-30 deg cut away, 53% on 30-45 (45+: 9 cases); and runners
+  rarely cut that hard there (5% turn 30+). So the pessimistic forecast was hiding a weak defender, and teaching the
+  runner to cut first would have made head-on tackles far too weak. Traced: committed, the defender aimed at the
+  soonest point on the runner's line FLAT OUT -- forward, toward the man -- and his breakdown then held that heading to
+  2.9 yd/s against the 7.8 the point needed. He now picks it at the speed he will run (`COMMIT_AT_CAP`,
+  `Tackle._interceptAtCap`). Forced cuts reached within a yard: 30 deg ~25% -> 61%, 45 deg <25% -> 36% (still weak).
+  First contacts made: 90-120 deg 75 -> 84% (n 19), 120-150 80 -> 73%, 150-180 73 -> 60% (NFL 59 / 52 / 56); from
+  the side 77 -> 70% (NFL 82); all 76 -> 69% (79). Runner tackled per rep unchanged (38 -> 39%).
+  ⚠️ **OPEN**: side tackles dropped -- committed wider, he arrives beside a runner who did not cut instead of square;
+  45 deg cuts still beat him too often.
 - **The stiff arm** (later, owner 2026-10-09 chose the sidestep first): pure strength. Grounded in the combine bench
   (nflverse, QB/RB/WR/TE/FB, 1RM by Epley from reps at 225 lb): one arm holds **0.67 of his body weight at power 60 to
   1.00 at 100** (p10/p50/p90 0.71 / 0.81 / 0.94) -- about what a defender's feet push back with, so a fair contest.
