@@ -10,8 +10,11 @@ carrier (within 60 deg of his heading), coming the other way (course 90+ deg off
 - the CUT: how far the carrier's direction turns over the next CUT_LOOK frames, signed AWAY from the defender's side;
 - contact: that defender within CONTACT_YARDS of him at any frame before the play ends;
 - made: that defender named among the play-by-play's tacklers.
-Usage: python tools/nfl_reference/bdb_headon_cut.py [weeks]  (prints one row per approach; `--sum FILE...` totals)"""
-import math, os, sys
+Usage: python tools/nfl_reference/bdb_headon_cut.py [weeks]  (prints one row per approach; `--sum FILE...` totals;
+`--states OUT weeks...` writes each approach's starting state for the replay scorecard, `tools/viewer/replay_scorecard.py`)
+
+⚠️ THE STATES ARE NFL DATA: they go under `data/datasets/` (git-excluded) and are never committed."""
+import json, math, os, sys
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -20,6 +23,20 @@ from bdb_contact_break import D, CONTACT_YARDS, initialLast, tacklersOf
 ISOLATED = 5.0
 CUT_LOOK = 5           # frames: 0.5 s
 WINDOW = (0.6, 1.1)    # seconds to the meeting, as in the engine experiment
+DRIVE_MIN = 1.0        # yd/s of his own speed toward the carrier: he is coming at him, not across
+STATES = '/Users/andrew/Projects/floosball/data/datasets/derived/headon_states.jsonl'
+HALF_WIDTH = 160.0 / 6.0   # 26.67: half of 53.3 yd
+
+
+def toSim(x, y, deg, s, o, left):
+    """A tracking point in the sim's frame: x yards from the offense's own goal line toward the one it attacks, y across
+    from the middle of the field; velocity and facing the same way (tracking `dir`/`o` are clockwise from +y)."""
+    vx, vy = s * math.sin(math.radians(deg)), s * math.cos(math.radians(deg))
+    fx, fy = (math.sin(math.radians(o)), math.cos(math.radians(o))) if o == o else (None, None)
+    if left:
+        return dict(x=110.0 - x, y=HALF_WIDTH - y, vx=-vx, vy=-vy, fx=None if fx is None else -fx,
+                    fy=None if fy is None else -fy)
+    return dict(x=x - 10.0, y=y - HALF_WIDTH, vx=vx, vy=vy, fx=fx, fy=fy)
 
 
 def rowsFor(weeks):
@@ -28,8 +45,8 @@ def rowsFor(weeks):
     desc = {(r.gameId, r.playId): r.playDescription for r in plays.itertuples()}
     for w in weeks:
         df = pd.read_csv(os.path.join(D, 'week%d.csv' % w),
-                         usecols=['x', 'y', 's', 'dir', 'event', 'nflId', 'displayName', 'frameId', 'gameId',
-                                  'playId', 'team', 'position'])
+                         usecols=['x', 'y', 's', 'o', 'dir', 'event', 'nflId', 'displayName', 'frameId', 'gameId',
+                                  'playId', 'team', 'position', 'playDirection'])
         for (gid, pid), p in df.groupby(['gameId', 'playId'], sort=False):
             k = (gid, pid)
             if k not in desc:
@@ -101,7 +118,14 @@ def rowsFor(weeks):
                         break
                 il = initialLast(d['displayName'])
                 made = bool(il and il in named)
-                yield (away, int(contact), int(made), n, float(c['s']), float(d['s']), gid, pid)
+                drive = -(dvx * lx + dvy * ly) / n                     # his own speed toward the carrier
+                left = str(c['playDirection']) == 'left'
+                state = dict(gameId=int(gid), playId=int(pid), week=w, carrier=int(cid), defender=int(d['nflId']),
+                             rb=toSim(c['x'], c['y'], c['dir'], c['s'], c['o'], left),
+                             ss=toSim(d['x'], d['y'], d['dir'], d['s'], d['o'], left),
+                             seconds=(int(end) - fr) / 10.0, contact=int(contact), made=int(made), turn=away,
+                             drive=drive, gap=n)
+                yield (away, int(contact), int(made), n, float(c['s']), float(d['s']), gid, pid, drive), state
                 break                                               # the first such moment on the play
 
 
@@ -124,10 +148,20 @@ if __name__ == '__main__':
         for f in sys.argv[2:]:
             for line in open(f):
                 p = line.split()
-                if len(p) == 8:
-                    rows.append((float(p[0]), int(p[1]), int(p[2])))
+                if len(p) in (8, 9):
+                    rows.append((float(p[0]), int(p[1]), int(p[2]), float(p[8]) if len(p) == 9 else None))
         summarize(rows)
+        if rows and rows[0][3] is not None:
+            print('\n...only where he is coming at the carrier himself (his own speed toward him >= %.0f yd/s):' % DRIVE_MIN)
+            summarize([r for r in rows if r[3] >= DRIVE_MIN])
+    elif len(sys.argv) > 2 and sys.argv[1] == '--states':
+        out = sys.argv[2]
+        weeks = [int(a) for a in sys.argv[3:]] or list(range(1, 9))
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        with open(out, 'w') as fh:
+            for _row, state in rowsFor(weeks):
+                fh.write(json.dumps(state) + '\n')
     else:
         weeks = [int(a) for a in sys.argv[1:]] or list(range(1, 9))
-        for r in rowsFor(weeks):
-            print('%.1f %d %d %.2f %.2f %.2f %d %d' % r, flush=True)
+        for r, _state in rowsFor(weeks):
+            print('%.1f %d %d %.2f %.2f %.2f %d %d %.2f' % r, flush=True)

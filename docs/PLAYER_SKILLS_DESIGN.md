@@ -624,6 +624,19 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   where the NFL's that-defender-made-it is ~50% (a floor: teammates take some). So the per-contact make rate that read
   "head-on too strong" was selection: the sim's head-on defender reaches too rarely and holds too well when he does.
   Anticipation widens the reach gap a little, since it is the runner avoiding him.
+- **The NFL replay scorecard** (owner, 2026-10-11: *"we're trying to measure something against an incomplete system ...
+  maybe we just need to create more situations to measure"*; `drills.replayRep`, `tools/viewer/replay_scorecard.py`,
+  `bdb_headon_cut.py --states`). Step back first: chasing the per-contact make rate was steering by a number that
+  moves with WHICH contacts happen, and the invented drill starts were not the NFL's (a sample defender could begin a
+  rep running sideways, its runners came faster and from further off). Patching the Tackle skill's modes one at a time
+  (two experiments, A: hold the read once started, B: aim at the meeting point when it is near) moved reach 35 -> 38%
+  and both were reverted. Now each NFL head-on approach (480, BDB 2021 weeks 1-8, lone defender coming at the carrier,
+  meeting 0.6-1.1 s off) is REPLAYED: the runner and defender start where they were, moving and facing as they were,
+  every rating league-average, and the sim plays it out. Baseline (`e670220`): reached within a yard NFL 75% / sim 47%;
+  tackled NFL 50% (a floor -- teammates take some) / sim 39%; made once reached 63% / 82%; the runner held his line
+  37% / 16% and cut 15+ away 13% / 30%. Case by case the sim barely separates the situations (reached where the NFL
+  defender did 48%, where he did not 43%). 69 of 480 replays end in a touchdown: with one defender, nobody is behind him.
+  ⚠️ The states are NFL data, under `data/datasets/derived/` (git-excluded), never committed.
 - **The stiff arm** (later, owner 2026-10-09 chose the sidestep first): pure strength. Grounded in the combine bench
   (nflverse, QB/RB/WR/TE/FB, 1RM by Epley from reps at 225 lb): one arm holds **0.67 of his body weight at power 60 to
   1.00 at 100** (p10/p50/p90 0.71 / 0.81 / 0.94) -- about what a defender's feet push back with, so a fair contest.

@@ -363,6 +363,75 @@ def tackleRep(dist, ang, spd, rng, mark=None, who='skill', tk='skill', rbAttrs=N
     return result, {'valueReads': reads}
 
 
+# ── NFL replays: a rep started from a real moment (owner, 2026-10-11) ───────────────────────────────────────────────
+# *"it kind of sounds like we're trying to measure something against an incomplete system ... maybe we just need to
+# create more situations to measure"*. The drills invent their starts, and an invented start is not the NFL's: the
+# widened tackle sample's defender could begin the rep running sideways, its runners came faster and from further off,
+# and whenever sim and NFL disagreed nobody could say whether the defender was wrong or the drill was. A replay starts
+# from the tracking itself (`tools/nfl_reference/bdb_headon_cut.py --states`): the runner and the defender where they
+# were, moving and facing as they were, the real sideline -- and the sim plays it out with its own skills, so each NFL
+# outcome has a sim twin from the same moment. The ratings are NOT the NFL's (nothing there is ours to read): every man
+# is league-average (`REPLAY_RATING`), so a replay measures the skills, not the roster.
+# ⚠️ The states are NFL data: they live under `data/datasets/` (git-excluded) and are never committed.
+REPLAY_RATING = 80.0
+REPLAY_SECONDS = 5.0
+
+
+def replayRep(state, mark=None):
+    """One NFL moment played out by the sim: the Carry skill against the Tackle skill, one on one.
+    Returns the outcome, whether the defender got within a yard, and how far the runner turned over the first 0.5 s
+    (signed away from the side the defender was on, as `bdb_headon_cut.py` measures it)."""
+    import random
+    import football_skills as SK
+    r0, s0 = state['rb'], state['ss']
+    rng = random.Random(int(state['gameId']) * 10000 + int(state['playId']))
+    f = FS.FieldState(max(1.0, r0['x'] - 5.0))
+    attrs = {k: REPLAY_RATING for k in ('agility', 'power', 'tackling', 'reach', 'vision', 'instinct', 'discipline')}
+    f.addActor('rb', FS.OFFENSE, r0['x'], r0['y'], dict(attrs), speed=REPLAY_RATING)
+    f.addActor('ss', FS.DEFENSE, s0['x'], s0['y'], dict(attrs), speed=REPLAY_RATING)
+    rb, ss = f.get('rb'), f.get('ss')
+    for a, st in ((rb, r0), (ss, s0)):
+        face = (st['fx'], st['fy']) if st.get('fx') is not None else None
+        _launch(a, st['vx'], st['vy'], face=face)
+    f.ballCarrier = 'rb'
+    rb.objective = SK.Carry(goalX=FS.GOAL_LINE)
+    ss.objective = SK.Tackle(goalX=FS.GOAL_LINE)
+    rb.push = ss.push = SKILL_PUSH
+    got = {}
+
+    def contest(before, slice_):
+        if got:
+            return
+        who, _move, _when = FS.contestCarrier(f, rng, before, carrierSlot='rb')
+        if who is None:
+            who = FS.holdCarrier(f, rng, 'rb', before, f.sliceSeconds)
+        if who is not None:
+            got['by'] = who
+            if mark:
+                mark('tackle', who, on='rb')
+
+    was = FS.BALANCE_ENABLED
+    FS.BALANCE_ENABLED = True
+    h0 = math.atan2(rb.vys, rb.vxs)
+    sp0 = math.hypot(rb.vxs, rb.vys) or 1.0
+    away = -1.0 if (rb.vxs / sp0 * (ss.y - rb.y) - rb.vys / sp0 * (ss.x - rb.x)) > 0.0 else 1.0
+    turn, x0 = None, rb.x
+    closest = math.hypot(rb.x - ss.x, rb.y - ss.y)
+    while (not got and abs(rb.y) < FS.FIELD_HALF_WIDTH and rb.x < FS.GOAL_LINE
+           and (f.clock < REPLAY_SECONDS or (f.clock < REPLAY_SECONDS + 3.0 and _beingTackled(f, rb)))):
+        f.step(onStep=contest)
+        closest = min(closest, math.hypot(rb.x - ss.x, rb.y - ss.y))
+        if turn is None and f.clock >= 0.5 - 1e-9:
+            h1 = math.atan2(rb.vys, rb.vxs)
+            turn = math.degrees((h1 - h0 + math.pi) % (2.0 * math.pi) - math.pi) * away
+    FS.BALANCE_ENABLED = was
+    out = ('tackle' if got else 'out' if abs(rb.y) >= FS.FIELD_HALF_WIDTH else 'touchdown' if rb.x >= FS.GOAL_LINE
+           else 'missed')
+    return {'outcome': out, 'reached': closest <= 1.0 or bool(got), 'closest': round(closest, 2),
+            'turn': None if turn is None else round(turn, 1), 'yards': round(rb.x - x0, 1),
+            'seconds': round(f.clock, 2)}
+
+
 # ── run plays against dummies (owner, 2026-10-08) ───────────────────────────────────────────────────────────────────
 # *"we need to set up dummies in certain places. for example, a sweep run play where the runner has to start in the
 # backfield and run a sweep and the defender starts at either a linebacker or safety position. same with runs up the
