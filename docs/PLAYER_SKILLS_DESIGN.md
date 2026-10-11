@@ -689,6 +689,15 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   old baseline: side tackled 70 -> 64% (NFL 66), side yards 4.3 -> 4.7 (5.4), behind yards 2.8 -> 3.4 (3.6), group yards
   2.6 -> 2.9 (2.9); behind / group tackled now 61 / 71% (NFL 66 / 76) and head-on yards 6.4 (5.6). ⚠️ Open: the SIDE hit
   takes too much speed (4.7 against 5.4 yd/s 0.3 s after contact).
+- **A man in front stops a runner speeding up; it does not slow him** (owner, 2026-10-11; `SETUP_HOLDS`,
+  `bdb_setup_pressure.py`). On side moments the sim runner reached first contact at 5.1 yd/s against the NFL's 5.6: the
+  set-up cap bound in 57% of side replays and braked him 6.4 -> 4.9. The NFL's runners with a man in front hold their
+  speed at every speed (change over 0.5 s +0.01 / +0.06 / +0.03 at 4.5-6 / 6-7.5 / 7.5+ yd/s; a pursuer closing as well
+  costs ~0.2), so the cap is now the higher of his cut speed and the speed he has. Side speed at contact 5.1 -> 6.0 (NFL
+  5.6), +0.3 s 4.7 -> 5.4 (5.2). But the yards after contact did NOT move (side 1.4 against 2.6): side-on, a held runner
+  still goes down too soon (23% still going a second after contact, NFL 45%). And faster runners escape more: tackled
+  side 64 -> 59%, behind 62 -> 58%, group 72 -> 70% (NFL 66 / 66 / 76). Kept (owner) -- the behaviour is the NFL's, and
+  keeping a wrong one because it offsets another error is how the cancelling errors came about.
 - **The stiff arm** (later, owner 2026-10-09 chose the sidestep first): pure strength. Grounded in the combine bench
   (nflverse, QB/RB/WR/TE/FB, 1RM by Epley from reps at 225 lb): one arm holds **0.67 of his body weight at power 60 to
   1.00 at 100** (p10/p50/p90 0.71 / 0.81 / 0.94) -- about what a defender's feet push back with, so a fair contest.

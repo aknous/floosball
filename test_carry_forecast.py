@@ -88,6 +88,14 @@ class CarryForecast(unittest.TestCase):
         cap = carry._setUpCap(rb, pic)
         self.assertIsNotNone(cap)
         self.assertLess(cap, rb.topSpeed)
+        # a man in front stops him speeding up; it does not slow him (`SETUP_HOLDS`, the NFL's runners hold their speed)
+        self.assertAlmostEqual(cap, 6.0)
+        was = SK.SETUP_HOLDS
+        SK.SETUP_HOLDS = False
+        try:
+            self.assertLess(carry._setUpCap(rb, pic), 6.0)       # the old cap braked him to his cut speed
+        finally:
+            SK.SETUP_HOLDS = was
 
 
 if __name__ == '__main__':

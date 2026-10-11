@@ -95,6 +95,14 @@ CUTBACK_MIN_AIM_DEGREES = 10.0   # at top speed there is no aim that turns him w
 # past a man a beat before he really was: a line slipping a defender at arm's length looked clear of his body, and the
 # body got there. The plan runs at the speed he will hold while a man is in front of him.
 SETUP_IN_PLAN = os.environ.get('FLOOS_SETUP_PLAN', '1') not in ('0', 'False')
+# ⚠️ A MAN IN FRONT STOPS HIM SPEEDING UP; IT DOES NOT SLOW HIM DOWN (owner, 2026-10-11). The set-up was a cap at the
+# speed a cut is still his (~4.9 yd/s), so a runner already at 6.4 was BRAKED to it -- on the replay scorecard's side
+# moments the cap bound in 57% of replays before first contact, 6.4 -> 4.9 yd/s, most of why the side ran a yard short
+# after the moment. The NFL's runners with a man in front hold their speed at every speed (`bdb_setup_pressure.py`,
+# BDB 2021 weeks 1-4, change over the next 0.5 s: +0.01 / +0.06 / +0.03 at 4.5-6 / 6-7.5 / 7.5+ yd/s), and a man
+# closing from the side as well slows them only ~0.2. The "5.1-5.8 yd/s" the set-up was grounded on was where they
+# ARE, not a speed they brake to. He may still pick up to his cut speed when slower; faster, he holds.
+SETUP_HOLDS = os.environ.get('FLOOS_SETUP_HOLDS', '1') not in ('0', 'False')
 # ⚠️ A JUKE IS A REVERSAL OF HIS SIDEWAYS SPEED, NOT A CUT ANGLE. A first rule asked the real cut to be 45 deg off his
 # line, and at 7.5 yd/s that cut had to brake to 2.4 first -- slow, costly, and nothing like the tracking, where a juke
 # reverses lateral speed by ~1.5-2 yd/s each way at ~5 yd/s and costs half a yard a second (`bdb_juke.py`: lowest speed
@@ -375,7 +383,8 @@ class Carry(FS.Objective):
         if not front:
             return None
         g = FS.gripAt(a.agility, sp) * max(0.05, min(1.0, a.push))
-        return g * CUT_TURN_SECONDS / math.radians(SETUP_CUT_DEGREES)
+        cut = g * CUT_TURN_SECONDS / math.radians(SETUP_CUT_DEGREES)
+        return max(cut, sp) if SETUP_HOLDS else cut
 
     def _target(self, a, pic, at):
         if self.juke is not None:
