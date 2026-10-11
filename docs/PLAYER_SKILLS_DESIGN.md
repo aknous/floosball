@@ -609,6 +609,21 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   (NFL 82), all 69 -> 78% (79); forced cuts reached within a yard 30 deg 61 -> 64% (NFL 53-66), 45 deg 36 -> 44% (53).
   Head on rose again (90-120 / 120-150 / 150-180: 85 / 75 / 80% against 59 / 52 / 56): the defender now answers a
   runner well, and what is missing is the runner's own move -- next, teaching him the cut.
+- **The first piece of experience: a runner reads the man coming at him breaking down** (owner, 2026-10-10, choosing
+  it over a learned margin; `ANTICIPATE_BREAKDOWN`, `anticipation`, `value.approachReach`). Forced 45 deg cuts showed
+  the forecast's defender on the cut line with a median 0.46-0.75 s to spare where the real one got there 44% of the
+  time: not reaction timing (half a reaction cannot close half a second) but the defender's behaviour -- he comes at a
+  man face to face at his breakdown (`_capClosing`) and goes for the body only inside `TACKLE_CLOSE_YARDS`. The runner
+  now reads a face-to-face defender within `READ_YARDS + 2` that way, as much of it as his VISION gives (none at 60, the
+  plain forecast; all at 100). Runner tackled per rep 41% -> 36%, mean yards 26.1 -> 27.9. How often he cuts barely
+  moved (turns in the 0.6-1.1 s window, toward / held / 15-30 / 30-45 away: 28/48/16/8% -> 30/47/17/7%; NFL
+  48/37/10/3%) -- it made his choices better, not more frequent.
+  ⚠️ **OPEN, AND IT REFRAMES THE HEAD-ON WORK: the head-on defender reaches the runner far less often than the NFL's.**
+  Measured on the same window as `bdb_headon_cut.py` (`sim_headon_cut` in the scratch tools), the defender gets within
+  a yard 25-49% of the time against the NFL's 66-76% at every turn class, and the runner is tackled 36-44% per approach
+  where the NFL's that-defender-made-it is ~50% (a floor: teammates take some). So the per-contact make rate that read
+  "head-on too strong" was selection: the sim's head-on defender reaches too rarely and holds too well when he does.
+  Anticipation widens the reach gap a little, since it is the runner avoiding him.
 - **The stiff arm** (later, owner 2026-10-09 chose the sidestep first): pure strength. Grounded in the combine bench
   (nflverse, QB/RB/WR/TE/FB, 1RM by Epley from reps at 225 lb): one arm holds **0.67 of his body weight at power 60 to
   1.00 at 100** (p10/p50/p90 0.71 / 0.81 / 0.94) -- about what a defender's feet push back with, so a fair contest.

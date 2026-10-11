@@ -118,6 +118,23 @@ REACTION_BY_PHASE = os.environ.get('FLOOS_REACTION_PHASE', '1') not in ('0', 'Fa
 # (`value.HANDS_ODDS`). Without the honest reaction above it made him worse -- he planned lines a frozen defender could
 # not get his body on, and was wrapped on them.
 CARRY_KNOWS_HANDS = os.environ.get('FLOOS_CARRY_HANDS', '1') not in ('0', 'False')
+# ⚠️ A RUNNER WHO HAS SEEN IT BEFORE KNOWS THE MAN COMING AT HIM WILL BREAK DOWN (owner, 2026-10-10: option 1, the first
+# piece of "experience" -- predicting what another man will DO, which the forecast deliberately does not). His forecast
+# had every defender at his best: flat out to the exact spot. Forced onto a line 45 deg away from a head-on man 0.6-1.1 s
+# out, it put that defender on the line with a median 0.46-0.75 s to spare in every rep -- and the real one got there
+# only 44% of the time: he comes at a man face to face at his breakdown (`Tackle._capClosing`) and goes for the body only
+# inside `TACKLE_CLOSE_YARDS`, so a cut beats him in a way no line the runner scored could show. So the runner never
+# chose the cut. He now reads a face-to-face defender within his reading distance as the Tackle skill runs (`value.
+# approachReach`) -- as much of it as his VISION gives him, none at 60 (the plain forecast, the man at his best) to all of
+# it at 100. Vision is how much of the field he takes in, and was unused by Carry.
+ANTICIPATE_BREAKDOWN = os.environ.get('FLOOS_ANTICIPATE', '1') not in ('0', 'False')
+
+
+def anticipation(a) -> float:
+    """How much of a defender's breakdown a runner reads into his forecast: his vision, none at 60 to all at 100."""
+    if not ANTICIPATE_BREAKDOWN:
+        return 0.0
+    return max(0.0, min(1.0, (float(getattr(a, 'vision', 80.0)) - 60.0) / 40.0))
 
 
 def owedReaction(r: float, seen: float = 0.0) -> float:
@@ -199,6 +216,7 @@ class Carry(FS.Objective):
         self.slots = []              # the slots of the live defenders, as `_defenders` returned them
         self.lines = []              # every line he compared, the last time
         self.bodies = None           # each live defender's body-on distance, when grabs are hands-first (`_defenders`)
+        self.approach = None         # how he reads each live defender coming at him (`_approaches`)
 
     choosesMoves = True          # the engine's dice moves (`electMove`) are not his: he chooses his own
 
@@ -217,8 +235,29 @@ class Carry(FS.Objective):
                 obstacles.append((s.x, s.y, 2.0 * FS.BODY_RADIUS))
         self.slots = [s.slot for s in live]
         self.bodies = [FS.BODY_ON_YARDS] * len(live) if (FS.HANDS_FIRST_ANY_ANGLE and CARRY_KNOWS_HANDS) else None
+        self.approach = self._approaches(pic, live)
         return ([FS.moverOf(s, pic) for s in live],
                 [2.0 * FS.BODY_RADIUS + FS.armsOf(pic.rating(s.slot, 'reach', 80.0)) for s in live], obstacles)
+
+    def _approaches(self, pic, live):
+        """For each live defender: how the runner reads him coming at him face to face (`value.approachReach`), or None."""
+        a = pic.viewer
+        share = anticipation(a)
+        sp = math.hypot(a.vxs, a.vys)
+        if share <= 0.0 or sp < 0.5:
+            return None
+        out = []
+        for d in live:
+            dx, dy = d.x - a.x, d.y - a.y
+            dd = math.hypot(dx, dy)
+            if dd < 1e-6 or dd > READ_YARDS + 2.0 or (dx * a.vxs + dy * a.vys) / (dd * sp) <= TACKLE_HEAD_ON_COS:
+                out.append(None)                            # not face to face: he comes as he can
+                continue
+            dsp = math.hypot(d.vxs, d.vys)
+            g = FS.gripAt(pic.rating(d.slot, 'agility', 80.0), dsp)
+            cap = g * CUT_TURN_SECONDS / TACKLE_SQUARE_RADIANS          # his breakdown: the Tackle skill's `square`
+            out.append((cap, -dx / dd, -dy / dd, TACKLE_CLOSE_YARDS, share))
+        return out
 
     def _take(self, a, line, clock, obstacles):
         self.heading, self.worth, self.since = line.heading, line.yards, clock
@@ -385,12 +424,13 @@ class Carry(FS.Objective):
         fld = V.Field(goalX=self.goalX, halfWidth=self.halfWidth)
         fresh = [dataclasses.replace(d, reaction=owedReaction(d.reaction)) for d in defs]
         best, self.lines = V.expectedYards(me, fresh, fld, headings=linesInView(a, CARRY_HEADINGS), reaches=reaches,
-                                           obstacles=obstacles, plant=CUT_TURN_SECONDS, bodies=self.bodies)
+                                           obstacles=obstacles, plant=CUT_TURN_SECONDS, bodies=self.bodies,
+                                           approach=self.approach)
         if self.track and (self.trackUntilX is None or a.x < self.trackUntilX):
             while len(self.track) > 1 and (a.x - self.track[0][0]) ** 2 + (a.y - self.track[0][1]) ** 2 < 1.0:
                 self.track.pop(0)                           # reached that waypoint: on to the next
             call = V.trackValue(me, self.track, fresh, fld, reaches, obstacles=obstacles, plant=CUT_TURN_SECONDS,
-                                bodies=self.bodies)
+                                bodies=self.bodies, approach=self.approach)
             self.callWorth = call.yards
             if best.yards <= call.yards + callMargin(a):
                 a.chosenSpeed = None
@@ -414,10 +454,10 @@ class Carry(FS.Objective):
                     self.hole = None                        # through it: on along his line
             if self.hole is not None:
                 cur = V.trackValue(me, [self.hole], onIt, fld, reaches, obstacles=obstacles, then=self.heading,
-                                   plant=CUT_TURN_SECONDS, bodies=self.bodies)
+                                   plant=CUT_TURN_SECONDS, bodies=self.bodies, approach=self.approach)
             else:
                 cur = V.lineValue(me, self.heading, onIt, fld, reaches, obstacles=obstacles, plant=CUT_TURN_SECONDS,
-                                  bodies=self.bodies)
+                                  bodies=self.bodies, approach=self.approach)
             if best.yards > cur.yards + CARRY_SWITCH_YARDS:
                 self._take(a, best, pic.clock, obstacles)
             else:

@@ -55,6 +55,23 @@ class CarryForecast(unittest.TestCase):
         finally:
             SK.REACTION_BY_PHASE = was
 
+    def testHisVisionReadsTheManComingAtHimBreakingDown(self):
+        # a defender eight yards off, coming at him: read as he really comes, he is slower to a spot to the runner's side
+        d = F.Mover(x=8.0, y=0.0, vx=-3.0, vy=0.0, top=10.0, launch=14.0, grip=8.0, reaction=0.2)
+        cap = 8.0 * SK.CUT_TURN_SECONDS / SK.TACKLE_SQUARE_RADIANS
+        plain = F.reachTime(d, 1.0, 2.5, FS.BODY_ON_YARDS)
+        self.assertAlmostEqual(V.approachReach(d, 1.0, 2.5, FS.BODY_ON_YARDS, None), plain)
+        read = V.approachReach(d, 1.0, 2.5, FS.BODY_ON_YARDS, (cap, -1.0, 0.0, SK.TACKLE_CLOSE_YARDS, 1.0))
+        half = V.approachReach(d, 1.0, 2.5, FS.BODY_ON_YARDS, (cap, -1.0, 0.0, SK.TACKLE_CLOSE_YARDS, 0.5))
+        self.assertGreater(read, plain)
+        self.assertAlmostEqual(half, plain + 0.5 * (read - plain))
+        # vision is how much of it he reads
+        class _A:
+            vision = 60.0
+        self.assertAlmostEqual(SK.anticipation(_A()), 0.0)
+        _A.vision = 100.0
+        self.assertAlmostEqual(SK.anticipation(_A()), 1.0)
+
     def testHePlansAtTheSpeedHeWillRun(self):
         f = FS.FieldState(30.0).align()
         rb = f.get('rb')
