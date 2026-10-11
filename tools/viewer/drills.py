@@ -381,7 +381,9 @@ def replayRep(state, mark=None, everyone=False):
     """One NFL moment played out by the sim: the Carry skill against the Tackle skill, one on one -- or, `everyone`,
     with every other defender who was on the field there too, each running the Tackle skill (owner, 2026-10-11: a lone
     NFL defender has nobody within 5 yd, but his teammates are still out there hemming the runner in).
-    Returns the outcome, whether THE defender (the one the moment is about) got within a yard and made the tackle, and
+    Returns the outcome, whether THE defender (the one the moment is about) got within a yard and made the tackle (`made`:
+    he brought the runner down; `inOn`: he was holding him as he went down, which is what the NFL's play-by-play
+    credits -- a shared tackle names every man in it), and
     how far the runner turned over the first 0.5 s (signed away from the side that defender was on, as
     `bdb_headon_cut.py` measures it)."""
     import random
@@ -419,6 +421,8 @@ def replayRep(state, mark=None, everyone=False):
             who = FS.holdCarrier(f, rng, 'rb', before, f.sliceSeconds)
         if who is not None:
             got['by'] = who
+            # in on it: everyone holding him as he went down, as the NFL's play-by-play names every man in a shared tackle
+            got['inOn'] = {d.slot for d in f.side(FS.DEFENSE) if d.wrapping == 'rb'} | {who}
             if mark:
                 mark('tackle', who, on='rb')
 
@@ -439,9 +443,14 @@ def replayRep(state, mark=None, everyone=False):
     FS.BALANCE_ENABLED = was
     out = ('tackle' if got else 'out' if abs(rb.y) >= FS.FIELD_HALF_WIDTH else 'touchdown' if rb.x >= FS.GOAL_LINE
            else 'missed')
+    # pushed out: the NFL's play-by-play credits the man who drove him out of bounds as the tackler, and from the side or
+    # behind that is a quarter of the plays its defender reached -- holding him, or on him, as he went out
+    pushedOut = out == 'out' and (ss.wrapping == 'rb' or math.hypot(rb.x - ss.x, rb.y - ss.y) <= 1.0)
     return {'outcome': out, 'reached': closest <= 1.0 or got.get('by') == 'ss', 'closest': round(closest, 2),
+            'pushedOut': pushedOut,
             'turn': None if turn is None else round(turn, 1), 'yards': round(rb.x - x0, 1),
-            'seconds': round(f.clock, 2), 'by': got.get('by'), 'made': got.get('by') == 'ss'}
+            'seconds': round(f.clock, 2), 'by': got.get('by'), 'made': got.get('by') == 'ss',
+            'inOn': 'ss' in got.get('inOn', ())}
 
 
 REPLAY_SLOT = (('CB', 'cb'), ('SS', 's'), ('FS', 's'), ('S', 's'), ('DB', 's'), ('MLB', 'lb'), ('ILB', 'lb'),

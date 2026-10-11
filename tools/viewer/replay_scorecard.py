@@ -3,9 +3,12 @@ and the two put side by side -- one table, measured after every change, so a fix
 shows at once (owner, 2026-10-11).
 
 The NFL side is what really happened from that moment (`tools/nfl_reference/bdb_headon_cut.py --states`): did that
-defender get within a yard of the carrier, and was he named among the tacklers. ⚠️ "Made" is a FLOOR there --
-teammates arrive and take tackles the replay's lone defender has to make himself -- so read reach as the clean
-comparison and tackles as a bound.
+defender get within a yard of the carrier, and was he named among the tacklers. ⚠️ BEING NAMED IS NOT BRINGING HIM
+DOWN (2026-10-11). The play-by-play names every man in a shared tackle, AND the man who pushed him out of bounds -- from
+the side or behind, a quarter of the plays its defender reached ended out of bounds with him named. So the sim's side
+of that row is `credited`: he was holding the runner as he went down (`inOn`), or holding or on him as he went out
+(`pushedOut`). Read the old way, against the sim's single tackler, it showed a ~20-point finishing gap from the side and
+behind that was the counting, not the tackling.
 
 The situations (`tools/nfl_reference/bdb_approach_states.py`): a lone defender closing with the meeting 0.6-1.1 s off,
 HEAD ON (in front, coming the other way), from the SIDE, or from BEHIND -- one block each -- and GROUP moments, every
@@ -82,13 +85,13 @@ def scorecard(pairs, title='HEAD ON'):
     sr = sum(r['reached'] for _, r in pairs)
     nm = sum(s['made'] for s, _ in pairs)
     st = sum(r['outcome'] == 'tackle' for _, r in pairs)
-    sm = sum(bool(r.get('made', r['outcome'] == 'tackle')) for _, r in pairs)
+    credited = lambda r: bool(r.get('inOn', r.get('made', r['outcome'] == 'tackle')) or r.get('pushedOut'))
+    sm = sum(credited(r) for _, r in pairs)
     print('                       NFL          sim')
     print('  defender within 1 yd %s         %s' % (pct(nr, n), pct(sr, n)))
-    print('  he made the tackle   %s (floor) %s' % (pct(nm, n), pct(sm, n)))
-    print('  made once reached    %s         %s' % (pct(sum(s['made'] for s, _ in pairs if s['contact']), nr),
-                                                    pct(sum(bool(r.get('made', r['outcome'] == 'tackle'))
-                                                            for _, r in pairs if r['reached']), sr)))
+    print('  credited with it     %s         %s  (in on the tackle, or put him out)' % (pct(nm, n), pct(sm, n)))
+    print('  credited once reached %s        %s' % (pct(sum(s['made'] for s, _ in pairs if s['contact']), nr),
+                                                    pct(sum(credited(r) for _, r in pairs if r['reached']), sr)))
     if 'tackled' in pairs[0][0]:
         print('  tackled by anyone    %s         %s' % (pct(sum(s['tackled'] for s, _ in pairs), n), pct(st, n)))
         print('  out of bounds        %s         %s' % (pct(sum(s['ended'] == 'out_of_bounds' for s, _ in pairs), n),
@@ -202,7 +205,8 @@ def summary(pairs, kinds):
         else:
             sr = [r for _, r in g if r['reached']]
             nr = [s for s, _ in g if s['contact']]
-            out[kind] = dict(n=n, reach=len(sr) / n, madeReached=sum(bool(r.get('made')) for r in sr) / max(1, len(sr)),
+            out[kind] = dict(n=n, reach=len(sr) / n,
+                             madeReached=sum(bool(r.get('inOn') or r.get('pushedOut')) for r in sr) / max(1, len(sr)),
                              tackled=sum(r['outcome'] == 'tackle' for _, r in g) / n,
                              out=sum(r['outcome'] == 'out' for _, r in g) / n, yards=st.median(r['yards'] for _, r in g),
                              nflReach=len(nr) / n, nflMadeReached=sum(s['made'] for s in nr) / max(1, len(nr)),

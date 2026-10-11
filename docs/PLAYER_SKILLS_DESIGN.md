@@ -715,6 +715,15 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   (78); group yards 3.1 -> 3.8 (2.9). ⚠️ Open: head on and group now give up too many yards, which the over-strong hit
   had hidden -- the lead is that head-on runners reach the tackler at 5.0 yd/s against the NFL's 4.2; contacts over
   1.2 s are still 15-20% against 26-37%.
+- **The side and behind "finishing gap" was the counting, not the tackling** (2026-10-11). The scorecard's NFL
+  "made" is the defender being NAMED in the play-by-play, which names every man in a shared tackle and the man who
+  pushed the runner out of bounds; the sim's was the one man who brought him down. Split the same way, once the
+  defender reached him (NFL / sim, `--every 4`): from the side, tackle with him in on it 53 / 62%, a teammate's tackle
+  16 / 12%, out with him on the runner 24 / 17%, out with nobody on him 5 / 6% -- credited 77 / 79%; from behind 60 /
+  58, 11 / 10, 23 / 16, 4 / 9 -- credited 83 / 74% (and 4% of sim chasers lose him outright, NFL ~0); HEAD ON 56 / 83,
+  31 / 13, 7 / 1, 5 / 1 -- credited 63 / 84%. The scorecard now credits `inOn` (holding him as he went down) or
+  `pushedOut`. So side matches, behind is a few points short, and the real outlier is head on: the sim's first man
+  finishes alone where the NFL's often only slows him for a teammate.
 - **The stiff arm** (later, owner 2026-10-09 chose the sidestep first): pure strength. Grounded in the combine bench
   (nflverse, QB/RB/WR/TE/FB, 1RM by Epley from reps at 225 lb): one arm holds **0.67 of his body weight at power 60 to
   1.00 at 100** (p10/p50/p90 0.71 / 0.81 / 0.94) -- about what a defender's feet push back with, so a fair contest.
