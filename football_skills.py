@@ -505,7 +505,6 @@ class Carry(FS.Objective):
 
 
 # ── Tackle ────────────────────────────────────────────────────────────────────────────────────────────────────────
-TACKLE_HEADINGS = tuple(range(-75, 76, 15))   # his lines, degrees either side of the bearing to the carrier
 TACKLE_CLOSE_YARDS = 3.0                     # inside this he goes to the man himself
 AIM_SECONDS_AHEAD = 1.0                      # ready: he aims where his mirroring course puts him in this long
 # ⚠️ RUNNING A MAN DOWN, HE ARRIVES AT A SPEED HE CAN TURN ONTO HIM WITH (owner, 2026-10-09: *"in these sideline pursuit
@@ -597,7 +596,6 @@ TACKLE_SQUARE_RADIANS = math.pi / 2.0
 # total climbs 2.8 -> 5.8. The breakdown is about not overrunning a cut, which is the speed AT him. So it caps the
 # component of his course toward the runner (`_capClosing`), and the across part is free.
 TACKLE_HEAD_ON_COS = 0.5                     # the carrier is coming at him: his travel within 60 deg of the tackler
-STEP_AHEAD_MIN = 0.15                        # the shortest decision interval he looks ahead by
 SIDE_HEADINGS = tuple(range(-90, 91, 15))    # the runner's lines he weighs when guessing a side (value's own spread)
 PURSUIT_HORIZON = 6.0                        # how far down the carrier's course he looks for the pursuit point
 PURSUIT_STEP = 0.1
@@ -638,23 +636,18 @@ def _meetOnPath(cpath, dpath, reach, x0, fld):
 
 
 class Tackle(FS.Objective):
-    """Take the line that leaves the carrier the fewest yards, and arrive able to turn.
+    """Get his body on the carrier, and arrive able to turn.
 
-    Every reaction time: for each line he could run (`TACKLE_HEADINGS` around the bearing to the carrier), where both
-    men will be when he next decides, and what the carrier's best line is worth from there against him pursuing as soon
-    as he can (`value.expectedYards`) -- and he takes the line that leaves the carrier least. Leverage is not a rule here: a line that keeps him between the carrier and open grass is
-    simply the one the carrier can do least against. Coming at a carrier who is coming at him, he breaks down
-    (`Actor.chosenSpeed`) so he can still turn with a cut; from behind or the side he runs. Inside
-    `TACKLE_CLOSE_YARDS` he goes to the man, and the engine's contest decides the tackle or the dive.
-
-    ⚠️ FIRST VERSION. He looks one decision ahead, assumes the carrier holds his course until then, and plans against
-    where the carrier CAN go, not where he will (experience, later)."""
+    Every reaction time. Face to face with a carrier coming at him (`READ_YARDS`), he breaks down (`Actor.chosenSpeed`),
+    reads him and commits to a side (`_readAndCommit`). Otherwise -- and inside `TACKLE_CLOSE_YARDS` whatever the angle --
+    he goes to the soonest point his body can meet the carrier running his line as he can (`runnerAlong`), and runs him
+    down if there is none. Running a man down, he arrives at a speed he can turn onto him with (`_capArrival`). The
+    engine's contest decides the tackle or the dive."""
 
     def __init__(self, goalX: float = 110.0, halfWidth: float = None):
         self.goalX = goalX
         self.halfWidth = FS.FIELD_HALF_WIDTH if halfWidth is None else halfWidth
         self.heading = None
-        self.worth = None            # the carrier's best answer to his line, in yards
         self.chasing = False         # no line of his changes what the carrier gets: he is running him down
         self.side = None             # face to face: the side he has committed to (+1 / -1 across), None while ready
         self.committedAt = None      # play clock when he committed
@@ -844,59 +837,22 @@ class Tackle(FS.Objective):
             if t is not None:
                 return at(t)
             return at(0.4)
-        fld = V.Field(goalX=self.goalX, halfWidth=self.halfWidth)
-        cm = FS.moverOf(car, pic)
+        # ⚠️ NO LOOK-AHEAD (owner, 2026-10-11: *"is it possible what we have is overkill and can be simplified?"*). Out
+        # in space he used to try `TACKLE_HEADINGS` around the bearing, each scored by the carrier's best answer from
+        # where both men would be at his next decision -- a search inside a search that was ~95% of a replay's cost with
+        # every defender on the field. Judged on the replay scorecard (sampled, every defender on the field), going to
+        # the soonest point his body meets the carrier did as well or better: within a yard head on / side / behind
+        # 75 / 75 / 82% -> 69 / 79 / 84% (NFL 78 / 76 / 85), tackled by anyone 94 / 72 / 69 -> 93 / 70 / 67 (NFL 88 / 66 /
+        # 66), yards after p50 5.1 / 3.9 / 2.5 -> 5.9 / 4.3 / 2.8 (NFL 5.6 / 5.4 / 3.6), group unchanged -- and the whole
+        # sampled scorecard ran in 93 s. The carrier running his line as he can (`runnerAlong`); no point, he pursues.
+        self.heading = None
         me = FS.moverOf(a, pic, reaction=0.0)
-        if self.closeCap is not None:
-            me = dataclasses.replace(me, top=min(me.top, self.closeCap))
-        # ⚠️ ONE DECISION AHEAD, AGAINST A PURSUER WHO RE-AIMS. Scored as a fixed path he never left, every line he could
-        # take looked the same -- the carrier simply runs away from a man who will not adjust -- and the tie sent him
-        # off the first line on the list, away from the play (the Drill Room, 8 yd at 45 deg). He re-decides every
-        # reaction time, so each line is worth what the carrier's best answer is worth from where they will both be
-        # when he next decides, against him pursuing as soon as he can (`value.expectedYards`, the carrier's own read).
-        T = max(STEP_AHEAD_MIN, float(getattr(a, 'reaction', 0.3)))
-        carNext = dataclasses.replace(cm, x=cm.x + cm.vx * T, y=cm.y + cm.vy * T, reaction=0.0)
-        bearing = math.degrees(math.atan2(cy - a.y, cx - a.x))
-        best, worst = None, None
-        # ⚠️ THE SAME DECISION, FOR LESS (2026-10-11, the replay scorecard's cost: this look-ahead was ~95% of a replay
-        # with every defender on the field). The carrier's paths do not depend on the line HE takes, so they are run once,
-        # not once per line; and a line is worth the carrier's BEST answer to it, so once any answer already beats the
-        # best line so far by `CARRY_SWITCH_YARDS` it can neither be chosen nor leave the lines tied -- the rest of its
-        # answers change nothing and are not scored. Exact: the replays come out identical.
-        carPaths = [(h, V.path(carNext, h)) for h in V.HEADINGS]
-        for off in TACKLE_HEADINGS:
-            pts = V.path(me, bearing + off, seconds=T)
-            (t1, x1, y1), (t2, x2, y2) = pts[-2], pts[-1]
-            meNext = dataclasses.replace(me, x=x2, y=y2, vx=(x2 - x1) / (t2 - t1), vy=(y2 - y1) / (t2 - t1), reaction=0.0)
-            cut = None if best is None else best[0] + CARRY_SWITCH_YARDS
-            line, beaten = None, False
-            for h, cp in carPaths:
-                ln = V.lineValue(carNext, h, [meNext], fld, reaches=[reach], pts=cp)
-                if line is None or ln.yards > line.yards:
-                    line = ln                                   # the first best, as `expectedYards` keeps it
-                if cut is not None and line.yards >= cut:
-                    beaten = True
-                    break
-            if not beaten and (best is None or line.yards < best[0] - 1e-6):
-                best = (line.yards, bearing + off, line.ends)
-            worst = line.yards if worst is None else max(worst, line.yards)
-        self.worth, self.heading, ends = best
-        # ⚠️ A TIE IS NOT A CHOICE. When no line he can take changes what the carrier gets by a yard -- the carrier is
-        # past him -- the cheapest line is noise, and it ran him off at a wide angle: he chases instead.
-        if ends in ('clear', 'goal') or worst - best[0] < CARRY_SWITCH_YARDS:
-            # ⚠️ EVERY LINE IS AN ESCAPE, SO THE JOB IS TO MAKE UP GROUND. Value cannot rank lines the carrier gets clear
-            # on whatever he does -- they tie -- and a tie picked a heading off the end of the list. A man who cannot cut
-            # him off runs him down: the soonest point on his course he can reach (`forecast.interceptTime`).
-            t = F.interceptTime(me, lambda tt: (cx + car.vxs * tt, cy + car.vys * tt), within=2.0 * FS.BODY_RADIUS,
-                                horizon=8.0)
-            self.heading = None
-            self.chasing = True
-            if t is not None:
-                return (cx + car.vxs * t, cy + car.vys * t)
-            return pursuitPoint(me, cx, cy, car.vxs, car.vys, reach, halfWidth=self.halfWidth)
-        self.chasing = False
-        h = math.radians(self.heading)
-        return (a.x + AIM_YARDS * math.cos(h), a.y + AIM_YARDS * math.sin(h))
+        at = runnerAlong(FS.moverOf(car, pic), math.degrees(math.atan2(car.vys, car.vxs)), cx, cy, car.vxs, car.vys)
+        t = F.interceptTime(me, at, within=2.0 * FS.BODY_RADIUS, horizon=8.0)
+        self.chasing = t is None
+        if t is not None:
+            return at(t)
+        return pursuitPoint(me, cx, cy, car.vxs, car.vys, reach, halfWidth=self.halfWidth)
 
     def facing(self, a, field, at):
         return None
@@ -908,5 +864,5 @@ class Tackle(FS.Objective):
         if self.heading is None:
             if self.reading:
                 return 'ready' if self.side is None else 'committed'
-            return 'running him down' if self.chasing else 'closing'
-        return 'breaking down' if a.chosenSpeed is not None else 'taking his angle'
+            return 'running him down' if self.chasing else ('breaking down' if a.chosenSpeed is not None else 'closing')
+        return 'taking his angle'

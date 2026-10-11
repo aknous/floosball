@@ -654,6 +654,16 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   everyone there: head-on made once reached 82% against 65%, the yards after a little short everywhere, and how the
   runner turns. ⚠️ A replay with everyone costs ~8 s against ~1 s alone -- the skills' forecasts are a search per
   decision in plain Python, and that has to come down before these skills can run whole games.
+- **Simplifying, judged by the scorecard** (owner, 2026-10-11: *"is it possible what we have is overkill and can be
+  simplified?"*). The rule: remove or simplify one piece, re-run the scorecard; if it gets no worse, the simpler version
+  stays. First the cost. Profiled with every defender on the field, ~95% of a replay was the Tackle skill's look-ahead
+  and nearly all of that `forecast.reachTime`; two exact speed-ups (`forecast.canReachBy`'s quick no, and a lighter
+  look-ahead) took a replay from 7.25 to 2.0 s with identical results (`7cdbd98`). Then **the look-ahead itself is
+  GONE**: out in space a defender goes to the soonest point his body meets the carrier running his line as he can.
+  Sampled scorecard, every defender on the field, look-ahead / none / NFL: within a yard head on 75 / 69 / 78, side 75 /
+  79 / 76, behind 82 / 84 / 85; tackled by anyone 94 / 93 / 88, 72 / 70 / 66, 69 / 67 / 66; yards after p50 5.1 / 5.9 /
+  5.6, 3.9 / 4.3 / 5.4, 2.5 / 2.8 / 3.6; group unchanged. Drills: alley identical; tackle drill defender 16 -> 20 of 41;
+  chase drill 16 -> 9 out of bounds, 9 -> 13 missed. The whole sampled scorecard (~1,000 replays) now runs in 93 s.
 - **The stiff arm** (later, owner 2026-10-09 chose the sidestep first): pure strength. Grounded in the combine bench
   (nflverse, QB/RB/WR/TE/FB, 1RM by Epley from reps at 225 lb): one arm holds **0.67 of his body weight at power 60 to
   1.00 at 100** (p10/p50/p90 0.71 / 0.81 / 0.94) -- about what a defender's feet push back with, so a fair contest.
