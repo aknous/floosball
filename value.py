@@ -120,6 +120,14 @@ HANDS_MISS_FRONT_SECONDS = 0.35
 HANDS_MISS_BEHIND_SECONDS = 1.0
 
 
+def approachWithin(d: F.Mover, x: float, y: float, within: float, ap, t: float) -> bool:
+    """`approachReach(...) <= t`, with the exact quick no (`forecast.canReachBy`): the anticipated time is never
+    sooner than the plain one."""
+    if not F.canReachBy(d, x, y, within, t):
+        return False
+    return ap is None or approachReach(d, x, y, within, ap) <= t
+
+
 def approachReach(d: F.Mover, x: float, y: float, within: float, ap) -> float:
     """When a defender can be within `within` of (x, y), anticipating how he comes at a man face to face (`ap`, or None
     for the plain forecast): his speed TOWARD the man held to his breakdown `cap` (the Tackle skill's `_capClosing`:
@@ -189,9 +197,9 @@ def lineValue(carrier: F.Mover, heading: float, defenders: Sequence[F.Mover], fi
         h = dv = None
         ap = approach[k] if approach else None
         for i, (t, x, y) in enumerate(pts):
-            if dv is None and F.reachTime(d, x, y, reaches[k] + DIVE_HALF) <= t:
+            if dv is None and F.canReachBy(d, x, y, reaches[k] + DIVE_HALF, t):
                 dv = i
-            if approachReach(d, x, y, reaches[k], ap) <= t:
+            if approachWithin(d, x, y, reaches[k], ap, t):
                 h = i
                 break
         met, chance, p, kind = h, (None if h is not None else dv), diveOdds[k], 'dive'
@@ -200,10 +208,10 @@ def lineValue(carrier: F.Mover, heading: float, defenders: Sequence[F.Mover], fi
             met = None
             for i in range(h, len(pts)):
                 t, x, y = pts[i]
-                if approachReach(d, x, y, bodies[k], ap) <= t:
+                if approachWithin(d, x, y, bodies[k], ap, t):
                     met = i
                     break
-                if approachReach(d, x, y, reaches[k], ap) > t:
+                if not approachWithin(d, x, y, reaches[k], ap, t):
                     break                                   # out of his hands' reach first
             if met is None:
                 chance, p, kind = h, HANDS_ODDS, 'hands'
@@ -228,7 +236,7 @@ def _rejoin(d, pts, h, body):
                    'reaction': HANDS_MISS_FRONT_SECONDS if ahead else HANDS_MISS_BEHIND_SECONDS})
     for j in range(h + 1, len(pts)):
         t, x, y = pts[j]
-        if F.reachTime(m, x, y, body) <= t - th:
+        if F.canReachBy(m, x, y, body, t - th):
             return j
     return None
 

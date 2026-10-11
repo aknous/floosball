@@ -858,12 +858,26 @@ class Tackle(FS.Objective):
         carNext = dataclasses.replace(cm, x=cm.x + cm.vx * T, y=cm.y + cm.vy * T, reaction=0.0)
         bearing = math.degrees(math.atan2(cy - a.y, cx - a.x))
         best, worst = None, None
+        # ⚠️ THE SAME DECISION, FOR LESS (2026-10-11, the replay scorecard's cost: this look-ahead was ~95% of a replay
+        # with every defender on the field). The carrier's paths do not depend on the line HE takes, so they are run once,
+        # not once per line; and a line is worth the carrier's BEST answer to it, so once any answer already beats the
+        # best line so far by `CARRY_SWITCH_YARDS` it can neither be chosen nor leave the lines tied -- the rest of its
+        # answers change nothing and are not scored. Exact: the replays come out identical.
+        carPaths = [(h, V.path(carNext, h)) for h in V.HEADINGS]
         for off in TACKLE_HEADINGS:
             pts = V.path(me, bearing + off, seconds=T)
             (t1, x1, y1), (t2, x2, y2) = pts[-2], pts[-1]
             meNext = dataclasses.replace(me, x=x2, y=y2, vx=(x2 - x1) / (t2 - t1), vy=(y2 - y1) / (t2 - t1), reaction=0.0)
-            line = V.expectedYards(carNext, [meNext], fld, reaches=[reach])[0]
-            if best is None or line.yards < best[0] - 1e-6:
+            cut = None if best is None else best[0] + CARRY_SWITCH_YARDS
+            line, beaten = None, False
+            for h, cp in carPaths:
+                ln = V.lineValue(carNext, h, [meNext], fld, reaches=[reach], pts=cp)
+                if line is None or ln.yards > line.yards:
+                    line = ln                                   # the first best, as `expectedYards` keeps it
+                if cut is not None and line.yards >= cut:
+                    beaten = True
+                    break
+            if not beaten and (best is None or line.yards < best[0] - 1e-6):
                 best = (line.yards, bearing + off, line.ends)
             worst = line.yards if worst is None else max(worst, line.yards)
         self.worth, self.heading, ends = best

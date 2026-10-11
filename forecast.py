@@ -375,6 +375,35 @@ def _coastReach(m: Mover, px: float, py: float, within: float, react: float) -> 
     return t if 0.0 <= t <= react else None
 
 
+def canReachBy(m: Mover, px: float, py: float, within: float, t: float) -> bool:
+    """`reachTime(m, px, py, within) <= t`, answered at once wherever the point is plainly too far.
+
+    ⚠️ EXACT, NOT AN APPROXIMATION (2026-10-11, the replay scorecard's cost). However he gets there -- holding his line
+    through his reaction, bending, braking, planting -- he never moves faster than the faster of the speed he has and his
+    top speed, so a point further off than that speed for `t` seconds (plus his reach) is out of his reach by `t`, and
+    nothing the plans compute can say otherwise. Nearly every question a line's forecast asks is such a point: profiled,
+    `reachTime` was 3.25 million calls in twelve replays with every defender on the field, ~95% of their time."""
+    # through his reaction he holds his line at the velocity he has (`_reachTime`): after it he is where that leaves him,
+    # with only the time left to go anywhere else
+    sp = math.hypot(m.vx, m.vy)
+    react = m.reaction
+    if t < react:
+        if math.hypot(px - m.x, py - m.y) - within > sp * max(0.0, t) + 1e-9:
+            return False
+    else:
+        vmax = max(m.top, sp)
+        rx, ry = m.x + m.vx * react, m.y + m.vy * react
+        # ⚠️ "WITHIN REACH BY t" IS ANY MOMENT UP TO t: if his reaction's line passes within reach of the point he is
+        # already there, wherever it then leaves him -- only the full calculation can answer that one
+        sx, sy = rx - m.x, ry - m.y
+        ss = sx * sx + sy * sy
+        u = 0.0 if ss < 1e-12 else max(0.0, min(1.0, ((px - m.x) * sx + (py - m.y) * sy) / ss))
+        if (math.hypot(px - (m.x + sx * u), py - (m.y + sy * u)) > within + 1e-9
+                and math.hypot(px - rx, py - ry) - within > vmax * (t - react) + 1e-9):
+            return False
+    return reachTime(m, px, py, within) <= t
+
+
 def reachTime(m: Mover, px: float, py: float, within: float = 0.0, reaction: Optional[float] = None,
               hips: str = 'open') -> float:
     """Seconds until he can be within `within` of (px, py). `hips` matters only for a man with a facing (`Mover.fx`):
