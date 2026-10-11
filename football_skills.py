@@ -511,6 +511,33 @@ GUESS_WITHOUT_CUE = False        # with no cue he stays ready rather than guessi
 # is further along the runner's line and more to his side, and the speed goes across -- what the NFL's committed
 # defenders do: forward ~2.0 yd/s, across 2.7-3.1 (`bdb_commit.py`).
 COMMIT_AT_CAP = os.environ.get('FLOOS_COMMIT_AT_CAP', '1') not in ('0', 'False')
+# ⚠️ HE AIMS AT THE RUNNER AS THE RUNNER CAN RUN, NOT AT THE SPEED HE HAPPENS TO HAVE (2026-10-10, side tackles). Both
+# the committed cut-off and the last-yards intercept forecast the runner on his CURRENT velocity -- and a runner holding
+# his set-up speed with a man in front of him opens up the moment that man is beside him (`Carry._setUp`): traced, 4.6 ->
+# 6.0 yd/s across the meeting, the defender's body forecast to arrive in 0.16 s and never arriving, and a hand on an
+# ankle from behind torn off. He now aims along the runner's line with the runner's own legs (`value.path`: his launch
+# up to his top), the forecast's "where he CAN be" -- the same physics every other read in the skill uses.
+AIM_AT_RUNNER_LAUNCH = os.environ.get('FLOOS_AIM_RUNNER_LAUNCH', '1') not in ('0', 'False')
+
+
+def runnerAlong(cm, heading, cx, cy, vx, vy, seconds=V.PATH_SECONDS):
+    """Where the runner is `tt` seconds on, along `heading` (degrees): on his own legs (`AIM_AT_RUNNER_LAUNCH`), or at
+    the velocity (vx, vy)."""
+    if not AIM_AT_RUNNER_LAUNCH or math.hypot(vx, vy) < 0.5:
+        return lambda tt: (cx + vx * tt, cy + vy * tt)       # standing, he has no line to open up along
+    pts = V.path(dataclasses.replace(cm, x=cx, y=cy, reaction=0.0), heading, seconds=seconds)
+
+    def at(tt):
+        if tt <= 0.0:
+            return pts[0][1], pts[0][2]
+        for (t1, x1, y1), (t2, x2, y2) in zip(pts, pts[1:]):
+            if tt <= t2:
+                f = (tt - t1) / max(1e-9, t2 - t1)
+                return x1 + (x2 - x1) * f, y1 + (y2 - y1) * f
+        (t1, x1, y1), (t2, x2, y2) = pts[-2], pts[-1]
+        f = (tt - t2) / max(1e-9, t2 - t1)
+        return x2 + (x2 - x1) * f, y2 + (y2 - y1) * f
+    return at
 
 
 def readCue(a) -> float:
@@ -648,20 +675,21 @@ class Tackle(FS.Objective):
         h = math.radians(line)
         vx, vy = sp * math.cos(h), sp * math.sin(h)
         me = FS.moverOf(a, pic, reaction=0.0)
+        at = runnerAlong(FS.moverOf(car, pic), line, cx, cy, vx, vy)
         t = None
         if COMMIT_AT_CAP:
-            t = self._interceptAtCap(me, a.x, a.y, cx, cy, vx, vy, square, ux, uy)
+            t = self._interceptAtCap(me, a.x, a.y, at, square, ux, uy)
         if t is None:
-            t = F.interceptTime(me, lambda tt: (cx + vx * tt, cy + vy * tt), within=2.0 * FS.BODY_RADIUS, horizon=2.0)
+            t = F.interceptTime(me, at, within=2.0 * FS.BODY_RADIUS, horizon=2.0)
         t = 0.5 if t is None else t
-        return (cx + vx * t, cy + vy * t)
+        return at(t)
 
-    def _interceptAtCap(self, me, ax, ay, cx, cy, vx, vy, cap, ux, uy, horizon=2.0, step=0.05):
+    def _interceptAtCap(self, me, ax, ay, at, cap, ux, uy, horizon=2.0, step=0.05):
         """The soonest moment his body can be on the runner's line running to it as he will: his speed toward the man held
         to `cap` the way `_capClosing` holds it (`cap / cos` of his heading off the bearing to the man), flat out across."""
         tt = 0.0
         while tt <= horizon + 1e-9:
-            px, py = cx + vx * tt, cy + vy * tt
+            px, py = at(tt)
             dx, dy = px - ax, py - ay
             dn = math.hypot(dx, dy)
             c = (dx * ux + dy * uy) / dn if dn > 1e-6 else 1.0
@@ -770,11 +798,12 @@ class Tackle(FS.Objective):
             # ⚠️ AT HIS BODY, NOT HIS FINGERTIPS (2026-10-09). Aimed to be within arm's reach, a chaser stopped gaining
             # right there -- the gap stopped closing, so he was left reaching for the ankles with his hands only
             # (`field_state.keepsClosing`, `legShare`). He runs through the man; reach is only where he CAN grab.
-            t = F.interceptTime(me, lambda tt: (cx + car.vxs * tt, cy + car.vys * tt), within=2.0 * FS.BODY_RADIUS,
-                                horizon=2.0)
+            at = runnerAlong(FS.moverOf(car, pic), math.degrees(math.atan2(car.vys, car.vxs)), cx, cy,
+                             car.vxs, car.vys)
+            t = F.interceptTime(me, at, within=2.0 * FS.BODY_RADIUS, horizon=2.0)
             if t is not None:
-                return (cx + car.vxs * t, cy + car.vys * t)
-            return (cx + car.vxs * 0.4, cy + car.vys * 0.4)
+                return at(t)
+            return at(0.4)
         fld = V.Field(goalX=self.goalX, halfWidth=self.halfWidth)
         cm = FS.moverOf(car, pic)
         me = FS.moverOf(a, pic, reaction=0.0)
