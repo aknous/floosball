@@ -479,6 +479,15 @@ function koLine(r) {
 }
 function drillLine(r) {
   const push = `push ${Math.round(r.push * 100)}%`;
+  if (r.drill === 'replay') {
+    const from = r.situation === 'headon' ? 'head on' : r.situation === 'side' ? 'from the side' : 'from behind';
+    const nfl = r.nflEnded === 'tackle' ? (r.nflMade ? 'tackled by that defender' : 'tackled by a teammate')
+      : r.nflEnded === 'out_of_bounds' ? 'out of bounds' : r.nflEnded === 'touchdown' ? 'touchdown' : (r.nflEnded || 'ended');
+    const sim = r.outcome === 'tackle' ? (r.madeBy === 'ss' ? 'tackled by that defender' : 'tackled by a teammate')
+      : r.outcome === 'out' ? 'out of bounds' : 'not tackled';
+    return [`NFL replay · catch, a defender closing ${from} · ${r.defenders} defenders on the field, every player league-average`,
+            `sim: ${sim}, ${r.yards >= 0 ? '+' : ''}${f1(r.yards)} yds · NFL: ${nfl}, ${r.nflYards >= 0 ? '+' : ''}${f1(r.nflYards)} yds`];
+  }
   if (r.drill === 'run') return [`${r.play === 'sweep' ? 'sweep right' : 'inside, B gap'} · live ${r.defender === 'lb' ? 'linebacker' : 'safety'} · ${r.back || 'average'} back`,
                                  `${r.outcome === 'tackle' ? 'tackled' : r.outcome === 'out' ? 'out of bounds' : 'not tackled'} at ${r.yards >= 0 ? '+' : ''}${f1(r.yards)} yds past the line · ${r.leftCall != null ? `left the call at ${f1(r.leftCall)} s` : 'stayed on the call'}`];
   if (r.drill === 'tackle') return [`${r.carrier === 'skill' ? 'Carry skill' : 'current carrier'} vs ${r.tackler === 'skill' ? 'Tackle skill' : 'current tackler'} · ${f1(r.distance)} yds off, ${r.angle === 0 ? 'head-on' : r.angle === 90 ? 'from the side' : r.angle + '° off his line'} · carrier at ${f1(r.speed)} yd/s · sideline 12 yds away`,

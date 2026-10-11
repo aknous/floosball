@@ -1223,10 +1223,43 @@ def jukeDrill(i, mark=None):
         FS.BALANCE_ENABLED = was
 
 
+# ── NFL replays in the Drill Room (owner, 2026-10-11: *"I want to see it in the viewer"*) ───────────────────────────
+# A fixed sample of the replay scorecard's catch moments -- head on, from the side, from behind, every defender on the
+# field -- taped like any drill, with what the NFL play did beside what the sim did. ⚠️ The starts are NFL tracking: a
+# Drill Room built with them carries licensed data, so it is for looking at locally, never committed or published.
+REPLAY_FILM_PER_KIND = 10
+REPLAY_FILM_STATES = '/Users/andrew/Projects/floosball/data/datasets/derived/approach_states.jsonl'
+
+
+def replayFilmConfigs():
+    import json as _json
+    import os as _os
+    if not _os.path.exists(REPLAY_FILM_STATES):
+        return []
+    states = [_json.loads(l) for l in open(REPLAY_FILM_STATES)]
+    out = []
+    for kind in ('headon', 'side', 'behind'):
+        g = [x for x in states if x['kind'] == kind and x['drive'] >= 1.0]
+        step = max(1, len(g) // REPLAY_FILM_PER_KIND)
+        out += g[::step][:REPLAY_FILM_PER_KIND]
+    return out
+
+
+def replayFilmDrill(i, mark=None):
+    s = replayFilmConfigs()[i]
+    r = replayRep(s, mark=mark, everyone=True)
+    out = r['outcome'] if r['outcome'] in ('tackle', 'out') else 'missed'
+    result = {'drill': 'replay', 'situation': s['kind'], 'outcome': out, 'yards': r['yards'], 'seconds': r['seconds'],
+              'madeBy': r['by'], 'defenders': 1 + len(s.get('others') or []), 'who': 'rb',
+              'nflEnded': s.get('ended'), 'nflYards': round(s['yards'], 1) if s.get('yards') is not None else None,
+              'nflMade': bool(s.get('made')), 'gameId': s['gameId'], 'playId': s['playId']}
+    return result, {}
+
+
 def play(name, i, mark=None):
     return {'cut': cutDrill, 'tackle': tackleDrill, 'run': runDrill, 'oklahoma': okDrill,
             'chase': chaseDrill, 'juke': jukeDrill, 'alley': alleyDrill,
-            'combine': combineDrill}.get(name, flipDrill)(i, mark)
+            'combine': combineDrill, 'replay': replayFilmDrill}.get(name, flipDrill)(i, mark)
 
 
 def allDrills():
@@ -1234,4 +1267,5 @@ def allDrills():
             + [('tackle', i) for i in range(len(tackleConfigs()))] + [('run', i) for i in range(len(runConfigs()))]
             + [('oklahoma', i) for i in range(len(okConfigs()))] + [('chase', i) for i in range(len(chaseConfigs()))]
             + [('juke', i) for i in range(len(jukeConfigs()))] + [('alley', i) for i in range(len(alleyConfigs()))]
-            + [('combine', i) for i in range(len(combineConfigs()))])
+            + [('combine', i) for i in range(len(combineConfigs()))]
+            + [('replay', i) for i in range(len(replayFilmConfigs()))])
