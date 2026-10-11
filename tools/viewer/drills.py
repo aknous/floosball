@@ -377,10 +377,13 @@ REPLAY_RATING = 80.0
 REPLAY_SECONDS = 5.0
 
 
-def replayRep(state, mark=None):
-    """One NFL moment played out by the sim: the Carry skill against the Tackle skill, one on one.
-    Returns the outcome, whether the defender got within a yard, and how far the runner turned over the first 0.5 s
-    (signed away from the side the defender was on, as `bdb_headon_cut.py` measures it)."""
+def replayRep(state, mark=None, everyone=False):
+    """One NFL moment played out by the sim: the Carry skill against the Tackle skill, one on one -- or, `everyone`,
+    with every other defender who was on the field there too, each running the Tackle skill (owner, 2026-10-11: a lone
+    NFL defender has nobody within 5 yd, but his teammates are still out there hemming the runner in).
+    Returns the outcome, whether THE defender (the one the moment is about) got within a yard and made the tackle, and
+    how far the runner turned over the first 0.5 s (signed away from the side that defender was on, as
+    `bdb_headon_cut.py` measures it)."""
     import random
     import football_skills as SK
     r0, s0 = state['rb'], state['ss']
@@ -397,6 +400,15 @@ def replayRep(state, mark=None):
     rb.objective = SK.Carry(goalX=FS.GOAL_LINE)
     ss.objective = SK.Tackle(goalX=FS.GOAL_LINE)
     rb.push = ss.push = SKILL_PUSH
+    taken = {'ss'}
+    for d in (state.get('others') or []) if everyone else []:
+        slot = _replaySlot(d.get('position'), taken)
+        taken.add(slot)
+        f.addActor(slot, FS.DEFENSE, d['x'], d['y'], dict(attrs), speed=REPLAY_RATING)
+        o = f.get(slot)
+        _launch(o, d['vx'], d['vy'], face=(d['fx'], d['fy']) if d.get('fx') is not None else None)
+        o.objective = SK.Tackle(goalX=FS.GOAL_LINE)
+        o.push = SKILL_PUSH
     got = {}
 
     def contest(before, slice_):
@@ -427,9 +439,9 @@ def replayRep(state, mark=None):
     FS.BALANCE_ENABLED = was
     out = ('tackle' if got else 'out' if abs(rb.y) >= FS.FIELD_HALF_WIDTH else 'touchdown' if rb.x >= FS.GOAL_LINE
            else 'missed')
-    return {'outcome': out, 'reached': closest <= 1.0 or bool(got), 'closest': round(closest, 2),
+    return {'outcome': out, 'reached': closest <= 1.0 or got.get('by') == 'ss', 'closest': round(closest, 2),
             'turn': None if turn is None else round(turn, 1), 'yards': round(rb.x - x0, 1),
-            'seconds': round(f.clock, 2)}
+            'seconds': round(f.clock, 2), 'by': got.get('by'), 'made': got.get('by') == 'ss'}
 
 
 REPLAY_SLOT = (('CB', 'cb'), ('SS', 's'), ('FS', 's'), ('S', 's'), ('DB', 's'), ('MLB', 'lb'), ('ILB', 'lb'),

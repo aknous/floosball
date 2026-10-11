@@ -11,7 +11,8 @@ The situations (`tools/nfl_reference/bdb_approach_states.py`): a lone defender c
 HEAD ON (in front, coming the other way), from the SIDE, or from BEHIND -- one block each -- and GROUP moments, every
 defender within 10 yd of the carrier with at least two near him (`bdb_group_states.py`, `drills.replayGroup`), no
 blockers on either side's ledger: the NFL plays had them and the replays do not.
-Usage: python tools/viewer/replay_scorecard.py [--procs N] [--kinds headon,side,behind,group]"""
+Usage: python tools/viewer/replay_scorecard.py [--procs N] [--kinds headon,side,behind,group] [--everyone]
+[--every N]  (every Nth moment of each kind: with everyone on the field a replay costs ~8 s against ~1 s alone)"""
 import json, os, sys
 from multiprocessing import Pool
 
@@ -28,11 +29,15 @@ TURNS = ((-180, -10, 'toward him'), (-10, 15, 'held his line'), (15, 30, '15-30 
          (45, 181, '45+ away'))
 
 
-def _one(state):
+EVERYONE = False         # replay the lone-defender moments with every defender on the field (`--everyone`)
+
+
+def _one(job):
+    state, everyone = job
     import logging
     logging.disable(logging.CRITICAL)
     import drills as D
-    return state, (D.replayGroup(state) if state.get('kind') == 'group' else D.replayRep(state))
+    return state, (D.replayGroup(state) if state.get('kind') == 'group' else D.replayRep(state, everyone=everyone))
 
 
 def pct(x, n):
@@ -48,11 +53,19 @@ def scorecard(pairs, title='HEAD ON'):
     sr = sum(r['reached'] for _, r in pairs)
     nm = sum(s['made'] for s, _ in pairs)
     st = sum(r['outcome'] == 'tackle' for _, r in pairs)
+    sm = sum(bool(r.get('made', r['outcome'] == 'tackle')) for _, r in pairs)
     print('                       NFL          sim')
     print('  defender within 1 yd %s         %s' % (pct(nr, n), pct(sr, n)))
-    print('  tackled              %s (floor) %s' % (pct(nm, n), pct(st, n)))
+    print('  he made the tackle   %s (floor) %s' % (pct(nm, n), pct(sm, n)))
     print('  made once reached    %s         %s' % (pct(sum(s['made'] for s, _ in pairs if s['contact']), nr),
-                                                    pct(sum(r['outcome'] == 'tackle' for _, r in pairs if r['reached']), sr)))
+                                                    pct(sum(bool(r.get('made', r['outcome'] == 'tackle'))
+                                                            for _, r in pairs if r['reached']), sr)))
+    if 'tackled' in pairs[0][0]:
+        print('  tackled by anyone    %s         %s' % (pct(sum(s['tackled'] for s, _ in pairs), n), pct(st, n)))
+        print('  out of bounds        %s         %s' % (pct(sum(s['ended'] == 'out_of_bounds' for s, _ in pairs), n),
+                                                        pct(sum(r['outcome'] == 'out' for _, r in pairs), n)))
+        print('  yards after p25/50/75  %s   %s' % (quart([s['yards'] for s, _ in pairs]),
+                                                    quart([r['yards'] for _, r in pairs])))
     print('\n  by the runner\'s turn over 0.5 s (each side its own runner\'s turn):')
     print('                   NFL share  reached  made  |  sim share  reached  tackled')
     for lo, hi, name in TURNS:
@@ -108,12 +121,23 @@ def main(argv):
     path = next((a for a in argv if not a.startswith('--') and a not in values), STATES)
     procs = int(argv[argv.index('--procs') + 1]) if '--procs' in argv else 3
     kinds = argv[argv.index('--kinds') + 1].split(',') if '--kinds' in argv else KINDS
+    everyone = '--everyone' in argv
+    if everyone:
+        print('(lone-defender moments replayed WITH every defender on the field)\n')
     states = [json.loads(l) for l in open(path)]
     states = [s for s in states if s['drive'] >= DRIVE_MIN and s.get('kind', 'headon') in kinds]
     if 'group' in kinds and os.path.exists(GROUP_STATES):
         states += [json.loads(l) for l in open(GROUP_STATES)]
+    every = int(argv[argv.index('--every') + 1]) if '--every' in argv else 1
+    if every > 1:
+        states = [st for k in kinds for st in [x for x in states if x.get('kind', 'headon') == k][::every]]
+        print('(every %dth moment: %d replays)\n' % (every, len(states)))
+    pairs = []
     with Pool(procs) as pool:
-        pairs = pool.map(_one, states, chunksize=8)
+        for i, pair in enumerate(pool.imap_unordered(_one, [(st, everyone) for st in states], chunksize=4)):
+            pairs.append(pair)
+            if (i + 1) % 50 == 0:
+                print('  ... %d of %d' % (i + 1, len(states)), file=sys.stderr, flush=True)
     for kind in kinds:
         g = [(s, r) for s, r in pairs if s.get('kind', 'headon') == kind]
         if kind == 'group':

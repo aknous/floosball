@@ -646,6 +646,14 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   4+: 83 / 86), out of bounds 20 / 14%, touchdown 4 / 4%, yards after p50 2.7 / 2.4. ⚠️ **So with the defense around
   him, the sim matches; one on one it does not.** A "lone" NFL defender still has teammates 5+ yd off hemming the runner
   in, and the 1-on-1 replay removes them -- the next version replays the lone moments WITH every defender on the field.
+- **...and with every defender on the field, the reach gap is gone** (owner, 2026-10-11; `replayRep(everyone=True)`,
+  `--everyone`, sampled `--every 4`, 544 moments; BDB 2021 tracks no defensive linemen, so 6-9 others). Defender within a
+  yard, NFL / 1-on-1 / everyone: head on 78 / 50 / 75%, side 76 / 50 / 75%, behind 85 / 67 / 82%. Tackled by anyone 88 /
+  41 / 94%, 66 / 34 / 72%, 66 / 43 / 69%. Yards after p50 5.6 / 21.5 / 5.1, 5.4 / 6.1 / 3.9, 3.6 / 3.4 / 2.5. ⚠️ **The
+  two days of "the head-on defender reaches too rarely" were the missing teammates**, not the Tackle skill. Still off with
+  everyone there: head-on made once reached 82% against 65%, the yards after a little short everywhere, and how the
+  runner turns. ⚠️ A replay with everyone costs ~8 s against ~1 s alone -- the skills' forecasts are a search per
+  decision in plain Python, and that has to come down before these skills can run whole games.
 - **The stiff arm** (later, owner 2026-10-09 chose the sidestep first): pure strength. Grounded in the combine bench
   (nflverse, QB/RB/WR/TE/FB, 1RM by Epley from reps at 225 lb): one arm holds **0.67 of his body weight at power 60 to
   1.00 at 100** (p10/p50/p90 0.71 / 0.81 / 0.94) -- about what a defender's feet push back with, so a fair contest.

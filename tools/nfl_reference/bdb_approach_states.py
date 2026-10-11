@@ -7,8 +7,10 @@ carrier) is closing on the carrier with the meeting 0.6-1.1 s off (distance over
   carrier's) -- the same moments as `bdb_headon_cut.py`;
 - SIDE: beside him (60-120 deg off his heading);
 - BEHIND: chasing him (more than 120 deg off it).
-One moment per play per kind. For each: both men in the sim's frame (`bdb_headon_cut.toSim`), and what really happened
-from there -- that defender within CONTACT_YARDS of the carrier, and named among the tacklers.
+One moment per play per kind. For each: both men in the sim's frame (`bdb_headon_cut.toSim`), every OTHER defender on
+the field there too (`others`, with his NFL position -- a lone defender is alone within ISOLATED yards, not on the
+field), and what really happened from there: that defender within CONTACT_YARDS of the carrier, named among the
+tacklers, how the play ended and the yards after the moment.
 
 ⚠️ THE STATES ARE NFL DATA: they go under `data/datasets/` (git-excluded) and are never committed.
 Usage: python tools/nfl_reference/bdb_approach_states.py OUT [weeks]"""
@@ -46,9 +48,11 @@ def statesFor(weeks):
             named = tacklersOf(desc[k])
             ev = p[p['event'].notna()]
             catch = ev[ev['event'] == 'pass_outcome_caught']['frameId'].min()
-            end = ev[ev['event'].isin(['tackle', 'out_of_bounds', 'touchdown'])]['frameId'].min()
-            if pd.isna(catch) or pd.isna(end):
+            endEv = ev[ev['event'].isin(['tackle', 'out_of_bounds', 'touchdown'])]
+            if pd.isna(catch) or endEv.empty:
                 continue
+            end = int(endEv['frameId'].min())
+            how = str(endEv.sort_values('frameId')['event'].iloc[0])
             ball = p[(p['team'] == 'football') & (p['frameId'] == catch)]
             ppl = p[p['nflId'].notna()]
             at = ppl[ppl['frameId'] == catch]
@@ -113,11 +117,17 @@ def statesFor(weeks):
                 il = initialLast(d['displayName'])
                 left = str(c['playDirection']) == 'left'
                 done.add(kind)
+                cE = car.loc[end] if end in car.index else car.iloc[-1]
+                x0 = toSim(c['x'], c['y'], c['dir'], c['s'], c['o'], left)['x']
+                x1 = toSim(cE['x'], cE['y'], cE['dir'], cE['s'], cE['o'], left)['x']
+                others = [dict(toSim(r.x, r.y, r.dir, r.s, r.o, left), nflId=int(r.nflId), position=str(r.position))
+                          for r in near.itertuples() if int(r.nflId) != int(d['nflId'])]
                 yield dict(kind=kind, gameId=int(gid), playId=int(pid), week=w, carrier=int(cid),
                            defender=int(d['nflId']), rb=toSim(c['x'], c['y'], c['dir'], c['s'], c['o'], left),
                            ss=toSim(d['x'], d['y'], d['dir'], d['s'], d['o'], left), seconds=(int(end) - fr) / 10.0,
                            contact=int(contact), made=int(bool(il and il in named)), turn=away,
-                           drive=-(dvx * lx + dvy * ly) / n, gap=n)
+                           drive=-(dvx * lx + dvy * ly) / n, gap=n, position=str(d['position']), others=others,
+                           ended=how, tackled=int(how == 'tackle'), yards=x1 - x0)
 
 
 if __name__ == '__main__':
