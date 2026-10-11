@@ -664,6 +664,16 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   79 / 76, behind 82 / 84 / 85; tackled by anyone 94 / 93 / 88, 72 / 70 / 66, 69 / 67 / 66; yards after p50 5.1 / 5.9 /
   5.6, 3.9 / 4.3 / 5.4, 2.5 / 2.8 / 3.6; group unchanged. Drills: alley identical; tackle drill defender 16 -> 20 of 41;
   chase drill 16 -> 9 out of bounds, 9 -> 13 missed. The whole sampled scorecard (~1,000 replays) now runs in 93 s.
+- **Run plays on the scorecard** (owner, 2026-10-11: *"add the run-play situations first"*, before simplifying the
+  contact model, which also decides runs at the line; `bdb2019_run_states.py`, `drills.replayRun`, `--kinds
+  run_handoff,run_open`). BDB 2019 (2017 weeks 1-6, every player tracked): 4,029 designed runs from the HANDOFF and
+  999 moments 2+ yd PAST THE LINE with a defender closing, every player in (the quarterback out), the offense blocking
+  with the GENERIC `ReturnBlock` -- the play's assignments are not in the data. Sampled every 4: from the handoff ypc NFL
+  4.49 / sim 1.05, median 3.0 / 0.1, stuffed 19 / 49%, 10+ yd 11 / 4%, first contact 1.3 / 1.0 s after the handoff at
+  +0.2 / -1.0 yd past the line; past the line, that defender within a yard 81 / 91%, tackled 86 / 96%, yards after p50
+  2.9 / 2.3. ⚠️ **Blocking is the gap, not the contact model** (owner: *"we havent revisited the blocking skill yet"*):
+  a kick-return block knows no play, gap or man, and blocking has not been rebuilt as a skill the way carrying and
+  tackling were. Until it is, these blocks measure blocking first, and they are its test.
 - **The stiff arm** (later, owner 2026-10-09 chose the sidestep first): pure strength. Grounded in the combine bench
   (nflverse, QB/RB/WR/TE/FB, 1RM by Epley from reps at 225 lb): one arm holds **0.67 of his body weight at power 60 to
   1.00 at 100** (p10/p50/p90 0.71 / 0.81 / 0.94) -- about what a defender's feet push back with, so a fair contest.

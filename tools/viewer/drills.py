@@ -513,6 +513,82 @@ def replayGroup(state, mark=None):
             'yards': round(rb.x - x0, 1), 'seconds': round(f.clock, 2), 'defenders': len(slots)}
 
 
+REPLAY_OFFENSE_SLOT = (('T', 'ol'), ('G', 'ol'), ('C', 'ol'), ('OT', 'ol'), ('OG', 'ol'), ('TE', 'te'), ('WR', 'wr'),
+                       ('FB', 'hb'), ('RB', 'hb'), ('HB', 'hb'), ('QB', 'qb'))
+
+
+def replayRun(state, mark=None):
+    """One NFL run moment with every player on the field (`bdb2019_run_states.py`): the carrier on the Carry skill, every
+    defender on the Tackle skill, every other offensive player blocking for him with `ReturnBlock` -- a generic block
+    (pick a man coming for the ball and get between them), not the play's real assignments, which the replay does not
+    know. Returns the run's yards from the line, how it ended, first contact (seconds and yards past the line), and for
+    a past-the-line moment whether the defender it is about got within a yard."""
+    import random
+    import football_skills as SK
+    rng = random.Random(int(state['gameId']) * 10000 + int(state['playId']) + (7 if state['kind'] == 'run_open' else 0))
+    los = state['los']
+    f = FS.FieldState(los)
+    attrs = {k: REPLAY_RATING for k in ('agility', 'power', 'tackling', 'reach', 'vision', 'instinct', 'discipline',
+                                        'blocking')}
+    taken, slotOf = set(), {}
+    for m in state['men']:
+        if m['carrier']:
+            slot = 'rb'
+        elif m['offense']:
+            base = next((s for p, s in REPLAY_OFFENSE_SLOT if m['position'].upper() == p), 'wr')
+            k = 1
+            while '%s%d' % (base, k) in taken:
+                k += 1
+            slot = '%s%d' % (base, k)
+        else:
+            slot = _replaySlot(m['position'], taken)
+        taken.add(slot)
+        slotOf[m['nflId']] = slot
+        f.addActor(slot, FS.OFFENSE if m['offense'] else FS.DEFENSE, m['x'], m['y'], dict(attrs), speed=REPLAY_RATING)
+        a = f.get(slot)
+        _launch(a, m['vx'], m['vy'], face=(m['fx'], m['fy']))
+        a.push = SKILL_PUSH
+        if m['carrier']:
+            a.objective = SK.Carry(goalX=FS.GOAL_LINE)
+        elif m['offense']:
+            a.objective = FS.ReturnBlock(gapY=m['y'])
+        else:
+            a.objective = SK.Tackle(goalX=FS.GOAL_LINE)
+    rb = f.get('rb')
+    f.ballCarrier = 'rb'
+    got = {}
+
+    def contest(before, slice_):
+        if got:
+            return
+        who, _move, _when = FS.contestCarrier(f, rng, before, carrierSlot='rb')
+        if who is None:
+            who = FS.holdCarrier(f, rng, 'rb', before, f.sliceSeconds)
+        if who is not None:
+            got['by'] = who
+            if mark:
+                mark('tackle', who, on='rb')
+
+    was = FS.BALANCE_ENABLED
+    FS.BALANCE_ENABLED = True
+    x0 = rb.x
+    focus = slotOf.get(state.get('focus'))
+    first, focusMin = None, 99.0
+    while (not got and abs(rb.y) < FS.FIELD_HALF_WIDTH and rb.x < FS.GOAL_LINE
+           and (f.clock < REPLAY_SECONDS or (f.clock < REPLAY_SECONDS + 3.0 and _beingTackled(f, rb)))):
+        f.step(onStep=contest)
+        if first is None and any(math.hypot(d.x - rb.x, d.y - rb.y) <= 1.0 for d in f.side(FS.DEFENSE)):
+            first = (round(f.clock, 2), round(rb.x - los, 1))
+        if focus:
+            d = f.get(focus)
+            focusMin = min(focusMin, math.hypot(d.x - rb.x, d.y - rb.y))
+    FS.BALANCE_ENABLED = was
+    out = ('tackle' if got else 'out' if abs(rb.y) >= FS.FIELD_HALF_WIDTH else 'touchdown' if rb.x >= FS.GOAL_LINE
+           else 'missed')
+    return {'outcome': out, 'yards': round(rb.x - los, 1), 'after': round(rb.x - x0, 1), 'firstContact': first,
+            'reached': (focusMin <= 1.0 or got.get('by') == focus) if focus else None, 'seconds': round(f.clock, 2)}
+
+
 # ── run plays against dummies (owner, 2026-10-08) ───────────────────────────────────────────────────────────────────
 # *"we need to set up dummies in certain places. for example, a sweep run play where the runner has to start in the
 # backfield and run a sweep and the defender starts at either a linebacker or safety position. same with runs up the

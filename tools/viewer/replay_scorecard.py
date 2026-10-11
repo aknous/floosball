@@ -10,7 +10,10 @@ comparison and tackles as a bound.
 The situations (`tools/nfl_reference/bdb_approach_states.py`): a lone defender closing with the meeting 0.6-1.1 s off,
 HEAD ON (in front, coming the other way), from the SIDE, or from BEHIND -- one block each -- and GROUP moments, every
 defender within 10 yd of the carrier with at least two near him (`bdb_group_states.py`, `drills.replayGroup`), no
-blockers on either side's ledger: the NFL plays had them and the replays do not.
+blockers on either side's ledger: the NFL plays had them and the replays do not. And RUN plays (2017, BDB 2019,
+`bdb2019_run_states.py`, `drills.replayRun`): from the HANDOFF, and from the first moment the carrier is 2+ yd PAST
+THE LINE with a defender closing -- every player on the field, the offense blocking with a GENERIC block (`ReturnBlock`),
+not the play's assignments.
 Usage: python tools/viewer/replay_scorecard.py [--procs N] [--kinds headon,side,behind,group] [--everyone]
 [--every N]  (every Nth moment of each kind: with everyone on the field a replay costs ~8 s against ~1 s alone)"""
 import json, os, sys
@@ -21,7 +24,8 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 STATES = '/Users/andrew/Projects/floosball/data/datasets/derived/approach_states.jsonl'
 GROUP_STATES = '/Users/andrew/Projects/floosball/data/datasets/derived/group_states.jsonl'
-KINDS = ('headon', 'side', 'behind', 'group')
+RUN_STATES = '/Users/andrew/Projects/floosball/data/datasets/derived/run_states.jsonl'
+KINDS = ('headon', 'side', 'behind', 'group', 'run_handoff', 'run_open')
 TITLES = {'headon': 'HEAD ON (in front, coming the other way)', 'side': 'FROM THE SIDE (60-120 deg off his heading)',
           'behind': 'FROM BEHIND (chasing him)'}
 DRIVE_MIN = 1.0          # the defender coming at the carrier himself (`bdb_headon_cut.DRIVE_MIN`)
@@ -37,7 +41,12 @@ def _one(job):
     import logging
     logging.disable(logging.CRITICAL)
     import drills as D
-    return state, (D.replayGroup(state) if state.get('kind') == 'group' else D.replayRep(state, everyone=everyone))
+    kind = state.get('kind')
+    if kind == 'group':
+        return state, D.replayGroup(state)
+    if kind in ('run_handoff', 'run_open'):
+        return state, D.replayRun(state)
+    return state, D.replayRep(state, everyone=everyone)
 
 
 def pct(x, n):
@@ -116,6 +125,45 @@ def groupCard(pairs):
     print()
 
 
+def runCard(pairs, kind):
+    import statistics as st
+    n = len(pairs)
+    if not n:
+        return
+    if kind == 'run_handoff':
+        print('== RUN, FROM THE HANDOFF: %d NFL runs replayed, every player, generic blocking\n' % n)
+        ny, sy = [s['yards'] for s, _ in pairs], [r['yards'] for _, r in pairs]
+        print('                         NFL       sim')
+        print('  yards per carry        %5.2f     %5.2f' % (st.mean(ny), st.mean(sy)))
+        print('  yards p25/50/75     %s  %s' % (quart(ny), quart(sy)))
+        print('  stuffed (<= 0)         %s      %s' % (pct(sum(s['stuffed'] for s, _ in pairs), n),
+                                                       pct(sum(r['yards'] <= 0 for _, r in pairs), n)))
+        print('  10+ yards              %s      %s' % (pct(sum(y >= 10 for y in ny), n), pct(sum(y >= 10 for y in sy), n)))
+        nf = [s['firstContact'] for s, _ in pairs if s['firstContact']]
+        sf = [r['firstContact'] for _, r in pairs if r['firstContact']]
+        print('  first contact, s after the handoff p25/50/75  %s  %s' % (quart([a for a, b in nf]),
+                                                                          quart([a for a, b in sf])))
+        print('  first contact, yd past the line    p25/50/75  %s  %s' % (quart([b for a, b in nf]),
+                                                                          quart([b for a, b in sf])))
+        print('  yards after first contact p50      %5.1f            %5.1f' % (
+            st.median([s['yards'] - s['firstContact'][1] for s, _ in pairs if s['firstContact']]),
+            st.median([r['yards'] - r['firstContact'][1] for _, r in pairs if r['firstContact']])))
+    else:
+        print('== RUN, PAST THE LINE (2+ yd, a defender closing): %d NFL moments replayed\n' % n)
+        print('                         NFL       sim')
+        print('  that defender within 1 yd  %s     %s' % (pct(sum(s['contact'] for s, _ in pairs), n),
+                                                         pct(sum(bool(r['reached']) for _, r in pairs), n)))
+        print('  ended in a tackle          %s     %s' % (pct(sum(s['ended'] == 'tackle' for s, _ in pairs), n),
+                                                         pct(sum(r['outcome'] == 'tackle' for _, r in pairs), n)))
+        print('  yards after p25/50/75   %s %s' % (quart([s['after'] for s, _ in pairs]),
+                                                  quart([r['after'] for _, r in pairs])))
+    outs = {}
+    for _, r in pairs:
+        outs[r['outcome']] = outs.get(r['outcome'], 0) + 1
+    print('  sim outcomes:', outs)
+    print()
+
+
 def main(argv):
     values = {argv[i + 1] for i, a in enumerate(argv[:-1]) if a.startswith('--')}
     path = next((a for a in argv if not a.startswith('--') and a not in values), STATES)
@@ -128,6 +176,8 @@ def main(argv):
     states = [s for s in states if s['drive'] >= DRIVE_MIN and s.get('kind', 'headon') in kinds]
     if 'group' in kinds and os.path.exists(GROUP_STATES):
         states += [json.loads(l) for l in open(GROUP_STATES)]
+    if any(k.startswith('run') for k in kinds) and os.path.exists(RUN_STATES):
+        states += [st for st in map(json.loads, open(RUN_STATES)) if st['kind'] in kinds]
     every = int(argv[argv.index('--every') + 1]) if '--every' in argv else 1
     if every > 1:
         states = [st for k in kinds for st in [x for x in states if x.get('kind', 'headon') == k][::every]]
@@ -142,6 +192,8 @@ def main(argv):
         g = [(s, r) for s, r in pairs if s.get('kind', 'headon') == kind]
         if kind == 'group':
             groupCard(g)
+        elif kind.startswith('run'):
+            runCard(g, kind)
         else:
             scorecard(g, TITLES.get(kind, kind))
 
