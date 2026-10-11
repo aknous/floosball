@@ -15,7 +15,10 @@ blockers on either side's ledger: the NFL plays had them and the replays do not.
 THE LINE with a defender closing -- every player on the field, the offense blocking with a GENERIC block (`ReturnBlock`),
 not the play's assignments.
 Usage: python tools/viewer/replay_scorecard.py [--procs N] [--kinds headon,side,behind,group] [--everyone]
-[--every N]  (every Nth moment of each kind: with everyone on the field a replay costs ~8 s against ~1 s alone)"""
+[--every N]  (every Nth moment of each kind)
+[--set NAME=VALUE,...]  (an engine constant in `field_state` or `football_skills` for this run -- to switch a piece off
+                         and see what it does; true/false/numbers)
+[--json OUT]  (a summary per kind, for tables across runs)"""
 import json, os, sys
 from multiprocessing import Pool
 
@@ -36,10 +39,27 @@ TURNS = ((-180, -10, 'toward him'), (-10, 15, 'held his line'), (15, 30, '15-30 
 EVERYONE = False         # replay the lone-defender moments with every defender on the field (`--everyone`)
 
 
+def _apply(sets):
+    """Set engine constants for this process (`--set`): NAME=VALUE, in `field_state` or else `football_skills`."""
+    import field_state as FS
+    import football_skills as SK
+    for item in sets:
+        name, val = item.split('=', 1)
+        v = {'true': True, 'false': False, '1': True, '0': False}.get(val.lower())
+        if v is None:
+            v = float(val)
+        mod = FS if hasattr(FS, name) else SK if hasattr(SK, name) else None
+        if mod is None:
+            raise SystemExit('--set: no constant %s in field_state or football_skills' % name)
+        setattr(mod, name, v)
+
+
 def _one(job):
-    state, everyone = job
+    state, everyone, sets = job
     import logging
     logging.disable(logging.CRITICAL)
+    if sets:
+        _apply(sets)
     import drills as D
     kind = state.get('kind')
     if kind == 'group':
@@ -164,6 +184,33 @@ def runCard(pairs, kind):
     print()
 
 
+def summary(pairs, kinds):
+    """Per kind: the sim's numbers, and the NFL's beside them."""
+    import statistics as st
+    out = {}
+    for kind in kinds:
+        g = [(s, r) for s, r in pairs if s.get('kind', 'headon') == kind]
+        if not g:
+            continue
+        n = len(g)
+        if kind == 'group':
+            out[kind] = dict(n=n, reach=sum(r['reached'] for _, r in g) / n, tackled=sum(r['outcome'] == 'tackle' for _, r in g) / n,
+                             yards=st.median(r['yards'] for _, r in g), nflReach=sum(s['reached'] for s, _ in g) / n,
+                             nflTackled=sum(s['tackled'] for s, _ in g) / n, nflYards=st.median(s['yards'] for s, _ in g))
+        elif kind.startswith('run'):
+            continue
+        else:
+            sr = [r for _, r in g if r['reached']]
+            nr = [s for s, _ in g if s['contact']]
+            out[kind] = dict(n=n, reach=len(sr) / n, madeReached=sum(bool(r.get('made')) for r in sr) / max(1, len(sr)),
+                             tackled=sum(r['outcome'] == 'tackle' for _, r in g) / n,
+                             out=sum(r['outcome'] == 'out' for _, r in g) / n, yards=st.median(r['yards'] for _, r in g),
+                             nflReach=len(nr) / n, nflMadeReached=sum(s['made'] for s in nr) / max(1, len(nr)),
+                             nflTackled=sum(s.get('tackled', 0) for s, _ in g) / n,
+                             nflYards=st.median(s.get('yards', 0.0) for s, _ in g))
+    return out
+
+
 def main(argv):
     values = {argv[i + 1] for i, a in enumerate(argv[:-1]) if a.startswith('--')}
     path = next((a for a in argv if not a.startswith('--') and a not in values), STATES)
@@ -182,12 +229,17 @@ def main(argv):
     if every > 1:
         states = [st for k in kinds for st in [x for x in states if x.get('kind', 'headon') == k][::every]]
         print('(every %dth moment: %d replays)\n' % (every, len(states)))
+    sets = [x for x in argv[argv.index('--set') + 1].split(',') if x] if '--set' in argv else []
+    if sets:
+        print('(with %s)\n' % ', '.join(sets))
     pairs = []
     with Pool(procs) as pool:
-        for i, pair in enumerate(pool.imap_unordered(_one, [(st, everyone) for st in states], chunksize=4)):
+        for i, pair in enumerate(pool.imap_unordered(_one, [(st, everyone, sets) for st in states], chunksize=4)):
             pairs.append(pair)
             if (i + 1) % 50 == 0:
                 print('  ... %d of %d' % (i + 1, len(states)), file=sys.stderr, flush=True)
+    if '--json' in argv:
+        json.dump(summary(pairs, kinds), open(argv[argv.index('--json') + 1], 'w'), indent=1)
     for kind in kinds:
         g = [(s, r) for s, r in pairs if s.get('kind', 'headon') == kind]
         if kind == 'group':
