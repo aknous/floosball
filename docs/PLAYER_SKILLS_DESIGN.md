@@ -637,6 +637,15 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   37% / 16% and cut 15+ away 13% / 30%. Case by case the sim barely separates the situations (reached where the NFL
   defender did 48%, where he did not 43%). 69 of 480 replays end in a touchdown: with one defender, nobody is behind him.
   ⚠️ The states are NFL data, under `data/datasets/derived/` (git-excluded), never committed.
+- **More situations on the scorecard** (owner, 2026-10-11: *"add more situations to the scorecard first"*, 1-on-1
+  slices first, then several defenders). `bdb_approach_states.py` adds lone defenders from the SIDE (1,132) and from
+  BEHIND (564); `bdb_group_states.py` the moments with two or more defenders near the carrier (1,800), every defender
+  within 10 yd replayed with the Tackle skill and no blockers (`drills.replayGroup`). Defender within a yard, NFL /
+  sim: head on 75 / 47%, side 77 / 52%, behind 87 / 68%; the sim's runner steps out of bounds in 31% of side and 28% of
+  behind replays. GROUP: a defender within a yard 85 / 91%, ended in a tackle 77 / 78% (2 defenders 67 / 62, 3: 76 / 79,
+  4+: 83 / 86), out of bounds 20 / 14%, touchdown 4 / 4%, yards after p50 2.7 / 2.4. ⚠️ **So with the defense around
+  him, the sim matches; one on one it does not.** A "lone" NFL defender still has teammates 5+ yd off hemming the runner
+  in, and the 1-on-1 replay removes them -- the next version replays the lone moments WITH every defender on the field.
 - **The stiff arm** (later, owner 2026-10-09 chose the sidestep first): pure strength. Grounded in the combine bench
   (nflverse, QB/RB/WR/TE/FB, 1RM by Epley from reps at 225 lb): one arm holds **0.67 of his body weight at power 60 to
   1.00 at 100** (p10/p50/p90 0.71 / 0.81 / 0.94) -- about what a defender's feet push back with, so a fair contest.
