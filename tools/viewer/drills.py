@@ -432,6 +432,75 @@ def replayRep(state, mark=None):
             'seconds': round(f.clock, 2)}
 
 
+REPLAY_SLOT = (('CB', 'cb'), ('SS', 's'), ('FS', 's'), ('S', 's'), ('DB', 's'), ('MLB', 'lb'), ('ILB', 'lb'),
+               ('OLB', 'lb'), ('LB', 'lb'), ('DE', 'de'), ('DT', 'dl'), ('NT', 'dl'), ('DL', 'dl'))
+
+
+def _replaySlot(position, taken):
+    """The engine slot for an NFL defender (his body follows it, `field_state.massOf`), numbered to be unique."""
+    base = next((slot for pos, slot in REPLAY_SLOT if str(position).upper() == pos), 's')
+    k = 1
+    while '%s%d' % (base, k) in taken:
+        k += 1
+    return '%s%d' % (base, k)
+
+
+def replayGroup(state, mark=None):
+    """One NFL moment with several defenders near the carrier, played out by the sim: the Carry skill against every one
+    of them running the Tackle skill, no blockers (`bdb_group_states.py`). Returns the outcome, the yards after the
+    moment and whether any defender got within a yard."""
+    import random
+    import football_skills as SK
+    r0 = state['rb']
+    rng = random.Random(int(state['gameId']) * 10000 + int(state['playId']))
+    f = FS.FieldState(max(1.0, r0['x'] - 5.0))
+    attrs = {k: REPLAY_RATING for k in ('agility', 'power', 'tackling', 'reach', 'vision', 'instinct', 'discipline')}
+    f.addActor('rb', FS.OFFENSE, r0['x'], r0['y'], dict(attrs), speed=REPLAY_RATING)
+    slots = []
+    for d in state['defenders']:
+        slot = _replaySlot(d.get('position'), set(slots))
+        slots.append(slot)
+        f.addActor(slot, FS.DEFENSE, d['x'], d['y'], dict(attrs), speed=REPLAY_RATING)
+        a = f.get(slot)
+        _launch(a, d['vx'], d['vy'], face=(d['fx'], d['fy']) if d.get('fx') is not None else None)
+        a.objective = SK.Tackle(goalX=FS.GOAL_LINE)
+        a.push = SKILL_PUSH
+    rb = f.get('rb')
+    _launch(rb, r0['vx'], r0['vy'], face=(r0['fx'], r0['fy']) if r0.get('fx') is not None else None)
+    f.ballCarrier = 'rb'
+    rb.objective = SK.Carry(goalX=FS.GOAL_LINE)
+    rb.push = SKILL_PUSH
+    got = {}
+
+    def contest(before, slice_):
+        if got:
+            return
+        who, _move, _when = FS.contestCarrier(f, rng, before, carrierSlot='rb')
+        if who is None:
+            who = FS.holdCarrier(f, rng, 'rb', before, f.sliceSeconds)
+        if who is not None:
+            got['by'] = who
+            if mark:
+                mark('tackle', who, on='rb')
+
+    was = FS.BALANCE_ENABLED
+    FS.BALANCE_ENABLED = True
+    x0 = rb.x
+
+    def nearest():
+        return min(math.hypot(rb.x - f.get(s).x, rb.y - f.get(s).y) for s in slots)
+    closest = nearest()
+    while (not got and abs(rb.y) < FS.FIELD_HALF_WIDTH and rb.x < FS.GOAL_LINE
+           and (f.clock < REPLAY_SECONDS or (f.clock < REPLAY_SECONDS + 3.0 and _beingTackled(f, rb)))):
+        f.step(onStep=contest)
+        closest = min(closest, nearest())
+    FS.BALANCE_ENABLED = was
+    out = ('tackle' if got else 'out' if abs(rb.y) >= FS.FIELD_HALF_WIDTH else 'touchdown' if rb.x >= FS.GOAL_LINE
+           else 'missed')
+    return {'outcome': out, 'reached': closest <= 1.0 or bool(got), 'closest': round(closest, 2),
+            'yards': round(rb.x - x0, 1), 'seconds': round(f.clock, 2), 'defenders': len(slots)}
+
+
 # ── run plays against dummies (owner, 2026-10-08) ───────────────────────────────────────────────────────────────────
 # *"we need to set up dummies in certain places. for example, a sweep run play where the runner has to start in the
 # backfield and run a sweep and the defender starts at either a linebacker or safety position. same with runs up the

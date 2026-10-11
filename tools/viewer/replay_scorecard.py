@@ -5,14 +5,24 @@ shows at once (owner, 2026-10-11).
 The NFL side is what really happened from that moment (`tools/nfl_reference/bdb_headon_cut.py --states`): did that
 defender get within a yard of the carrier, and was he named among the tacklers. ⚠️ "Made" is a FLOOR there --
 teammates arrive and take tackles the replay's lone defender has to make himself -- so read reach as the clean
-comparison and tackles as a bound. Usage: python tools/viewer/replay_scorecard.py [STATES] [--procs N]"""
+comparison and tackles as a bound.
+
+The situations (`tools/nfl_reference/bdb_approach_states.py`): a lone defender closing with the meeting 0.6-1.1 s off,
+HEAD ON (in front, coming the other way), from the SIDE, or from BEHIND -- one block each -- and GROUP moments, every
+defender within 10 yd of the carrier with at least two near him (`bdb_group_states.py`, `drills.replayGroup`), no
+blockers on either side's ledger: the NFL plays had them and the replays do not.
+Usage: python tools/viewer/replay_scorecard.py [--procs N] [--kinds headon,side,behind,group]"""
 import json, os, sys
 from multiprocessing import Pool
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
-STATES = '/Users/andrew/Projects/floosball/data/datasets/derived/headon_states.jsonl'
+STATES = '/Users/andrew/Projects/floosball/data/datasets/derived/approach_states.jsonl'
+GROUP_STATES = '/Users/andrew/Projects/floosball/data/datasets/derived/group_states.jsonl'
+KINDS = ('headon', 'side', 'behind', 'group')
+TITLES = {'headon': 'HEAD ON (in front, coming the other way)', 'side': 'FROM THE SIDE (60-120 deg off his heading)',
+          'behind': 'FROM BEHIND (chasing him)'}
 DRIVE_MIN = 1.0          # the defender coming at the carrier himself (`bdb_headon_cut.DRIVE_MIN`)
 TURNS = ((-180, -10, 'toward him'), (-10, 15, 'held his line'), (15, 30, '15-30 away'), (30, 45, '30-45 away'),
          (45, 181, '45+ away'))
@@ -22,16 +32,18 @@ def _one(state):
     import logging
     logging.disable(logging.CRITICAL)
     import drills as D
-    return state, D.replayRep(state)
+    return state, (D.replayGroup(state) if state.get('kind') == 'group' else D.replayRep(state))
 
 
 def pct(x, n):
     return '%3.0f%%' % (100.0 * x / n) if n else '   -'
 
 
-def scorecard(pairs):
+def scorecard(pairs, title='HEAD ON'):
     n = len(pairs)
-    print('NFL head-on approaches replayed: %d (defender coming at the carrier, meeting 0.6-1.1 s off)\n' % n)
+    if not n:
+        return
+    print('== %s: %d NFL moments replayed (defender coming at the carrier, meeting 0.6-1.1 s off)\n' % (title, n))
     nr = sum(s['contact'] for s, _ in pairs)
     sr = sum(r['reached'] for _, r in pairs)
     nm = sum(s['made'] for s, _ in pairs)
@@ -57,16 +69,57 @@ def scorecard(pairs):
     for _, r in pairs:
         outs[r['outcome']] = outs.get(r['outcome'], 0) + 1
     print('  sim outcomes:', outs)
+    print()
+
+
+def quart(xs):
+    import statistics as st
+    return '-' if len(xs) < 4 else '%5.1f %5.1f %5.1f' % tuple(st.quantiles(xs, n=4))
+
+
+def groupCard(pairs):
+    n = len(pairs)
+    if not n:
+        return
+    print('== GROUP (two or more defenders near him, all within 10 yd in): %d NFL moments replayed, no blockers\n' % n)
+    print('                         NFL                    sim')
+    for label, nfl, sim in (
+            ('a defender within 1 yd', lambda s: s['reached'], lambda r: r['reached']),
+            ('ended in a tackle', lambda s: s['tackled'], lambda r: r['outcome'] == 'tackle'),
+            ('out of bounds', lambda s: s['ended'] == 'out_of_bounds', lambda r: r['outcome'] == 'out'),
+            ('touchdown', lambda s: s['ended'] == 'touchdown', lambda r: r['outcome'] == 'touchdown')):
+        print('  %-22s %s                   %s' % (label, pct(sum(bool(nfl(s)) for s, _ in pairs), n),
+                                                  pct(sum(bool(sim(r)) for _, r in pairs), n)))
+    print('  yards after p25/50/75  %s      %s' % (quart([s['yards'] for s, _ in pairs]),
+                                                  quart([r['yards'] for _, r in pairs])))
+    print('\n  by how many defenders:      NFL tackle  yards p50  |  sim tackle  yards p50')
+    import statistics as st
+    for lo, hi, name in ((2, 3, '2'), (3, 4, '3'), (4, 99, '4+')):
+        g = [(s, r) for s, r in pairs if lo <= len(s['defenders']) < hi]
+        if g:
+            print('  %-4s n %4d                %s     %5.1f    |     %s     %5.1f' % (
+                name, len(g), pct(sum(s['tackled'] for s, _ in g), len(g)), st.median([s['yards'] for s, _ in g]),
+                pct(sum(r['outcome'] == 'tackle' for _, r in g), len(g)), st.median([r['yards'] for _, r in g])))
+    print()
 
 
 def main(argv):
-    path = next((a for a in argv if not a.startswith('--') and not a.isdigit()), STATES)
+    values = {argv[i + 1] for i, a in enumerate(argv[:-1]) if a.startswith('--')}
+    path = next((a for a in argv if not a.startswith('--') and a not in values), STATES)
     procs = int(argv[argv.index('--procs') + 1]) if '--procs' in argv else 3
+    kinds = argv[argv.index('--kinds') + 1].split(',') if '--kinds' in argv else KINDS
     states = [json.loads(l) for l in open(path)]
-    states = [s for s in states if s['drive'] >= DRIVE_MIN]
+    states = [s for s in states if s['drive'] >= DRIVE_MIN and s.get('kind', 'headon') in kinds]
+    if 'group' in kinds and os.path.exists(GROUP_STATES):
+        states += [json.loads(l) for l in open(GROUP_STATES)]
     with Pool(procs) as pool:
         pairs = pool.map(_one, states, chunksize=8)
-    scorecard(pairs)
+    for kind in kinds:
+        g = [(s, r) for s, r in pairs if s.get('kind', 'headon') == kind]
+        if kind == 'group':
+            groupCard(g)
+        else:
+            scorecard(g, TITLES.get(kind, kind))
 
 
 if __name__ == '__main__':
