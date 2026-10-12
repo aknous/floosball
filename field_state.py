@@ -7092,7 +7092,8 @@ def deflectVolume(a) -> Tuple[float, float, float]:
 # and an overthrow he is running under can come down into his hands.
 CATCH_ALONG_PATH = _os.environ.get('FLOOS_CATCH_PATH', '1') not in ('0', 'False')
 CATCH_PATH_STEP = 0.02           # seconds between the points on the ball's remaining path that are tried
-CATCH_PATH_MAX = 0.6             # ...and the longest it is followed past its spot
+CATCH_PATH_MAX = 0.6             # ...and the longest it is followed past its spot (and, `CATCH_PATH_BEFORE`, before it)
+CATCH_PATH_BEFORE = _os.environ.get('FLOOS_CATCH_BEFORE', '1') not in ('0', 'False')
 
 
 def _groundSeconds(b) -> float:
@@ -7114,23 +7115,49 @@ def _carryToCatch(field):
     vz0 = b._vz0()
     field._arrivalAtSpot = dict(at=tuple(b.at), z=float(b.z), r=(r.x, r.y), rv=(r.vxs, r.vys))
     end = min(CATCH_PATH_MAX, _groundSeconds(b))
-    best, bestEx = 0.0, None
-    t = 0.0
-    while t <= end + 1e-9:
+
+    def excess(t):
+        """How far outside his standing reach the ball is at `t` seconds from its spot (None: past any hand of his)."""
         tt = T + t
         bx, by = b.origin[0] + vx * tt, b.origin[1] + vy * tt
         bz = b.z0 + vz0 * tt - 0.5 * GRAVITY_YPSS * tt * tt
-        gap = _m.hypot(r.x + r.vxs * t - bx, r.y + r.vys * t - by)
+        if bz < 0.0:
+            return None                                  # on the grass
         reach = standingReachAt(r, bz, JUMP_FOR_BALL)
-        if reach >= 0.0:
-            ex = gap - reach
+        if reach < 0.0:
+            return None
+        return _m.hypot(r.x + r.vxs * t - bx, r.y + r.vys * t - by) - reach
+
+    best, bestEx = 0.0, None
+    t = 0.0
+    while t <= end + 1e-9:
+        ex = excess(t)
+        if ex is not None:
             if ex <= 0.0:
                 best, bestEx = t, ex
                 break
             if bestEx is None or ex < bestEx - 1e-9:
                 best, bestEx = t, ex
         t += CATCH_PATH_STEP
-    if best <= 0.0:
+    # ⚠️ AND BEFORE IT, FOR A BALL HE COULD NOT REACH AT ITS SPOT (2026-10-12, the throwing machine). A ball thrown long
+    # has its spot PAST him and passes over him on the way there, so a search that starts at the spot never tries the
+    # high-point catch as it goes over his head -- now that 13% of 30-45 yd throws come down 3+ yd past the receiver,
+    # the common case. Only when the spot itself is out of his reach, the stretch of path before it is tried too, and
+    # the point taken is where the ball is deepest inside his reach (as it goes over him), not the edge where it first
+    # came in. ⚠️ The clock cannot run back, so that catch is settled at the spot's time with the earlier geometry --
+    # everyone carried back along his own course, as the search forward carries them on.
+    spotEx = excess(0.0)
+    if CATCH_PATH_BEFORE and (spotEx is None or spotEx > 0.0):
+        back, backEx = None, None
+        t = -CATCH_PATH_STEP
+        while t >= -min(CATCH_PATH_MAX, T) - 1e-9:
+            ex = excess(t)
+            if ex is not None and ex <= 0.0 and (backEx is None or ex < backEx):
+                back, backEx = t, ex
+            t -= CATCH_PATH_STEP
+        if back is not None:
+            best, bestEx = back, backEx
+    if best == 0.0:
         return
     tt = T + best
     for a in field.actors.values():                     # everyone carried on his own course to that moment
@@ -7139,7 +7166,8 @@ def _carryToCatch(field):
     field.ball = BallInAir(frm=b.frm, to=b.to, at=(b.origin[0] + vx * tt, b.origin[1] + vy * tt), seconds=0.0,
                            z=max(0.0, b.z0 + vz0 * tt - 0.5 * GRAVITY_YPSS * tt * tt), contested=b.contested,
                            origin=b.origin, z0=b.z0, total=tt)
-    field.clock += best
+    if best > 0.0:
+        field.clock += best
 
 
 def resolveArrival(field, rng):

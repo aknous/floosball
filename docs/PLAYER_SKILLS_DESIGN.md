@@ -978,6 +978,20 @@ sound right"*): drop, read (hi-lo), pocket, placement, catch-point, routes on ai
     short ones. Pitch-and-catch 93 -> 84% caught: 90 / 84 / 67% at 15-20 / 20-30 / 30-45 yd against the NFL's open 89 / 81
     / 70. ⚠️ Open: 45-70 yd 17% against 36% -- the NFL tail triples at the longest throws and an error in proportion to
     the throw does not; small sample, possibly the deliberate deep shot.
+  - **Height comes out of the carry, so it gets no rule of its own.** An error up or down at the release and an error in
+    carry are one error: a ball released high passes him high and lands long. The engine moves the landing along the
+    ball's own arc, so the height as it passes him follows (`throw_machine.py` now reads it there, not at the landing):
+    standing targets, p10 / p50 / p90, 10-20 yd 0.80 / 1.13 / 1.37 yd, 30-45 yd short-hop / 1.32 / 2.19, 45-70 yd short-hop
+    / 1.44 / 3.21 (17% over his reach). No NFL height to check it against; it implies ~0.5 deg up/down against 1.0 across.
+  - **The catch tries the path BEFORE an unreachable spot** (`CATCH_PATH_BEFORE`, ON). An overthrow's spot is past him and
+    it passed over him on the way; the catch only ever searched from the spot on, so the high-point catch of a long
+    ball could not happen. When the spot is out of his reach, the 0.6 s before it is tried too and the point taken is
+    where the ball is deepest inside his reach (as it goes over him); the clock cannot run back, so it is settled at the
+    spot's time with everyone carried back along his course. Pitch-and-catch: out of reach 48 -> 8. ⚠️ It made the
+    carry error's x3 too small (30-45 yd caught 82%, NFL 70) -- that size had been set against a catch that could not
+    play an overthrow -- so the carry is re-sized to **x5**: pitch-and-catch 9% of 30-45 yd balls 3+ yd past (NFL 13),
+    caught 88 / 82 / 69% at 15-20 / 20-30 / 30-45 (NFL 89 / 81 / 70). The go drill at set releases reads 21% past; it
+    over-weights the deep shot.
 
 ## Every skill is made better or worse by the player's attributes (owner, 2026-10-08)
 

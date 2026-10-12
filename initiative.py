@@ -184,7 +184,12 @@ CARRY_ERR_FINE = 0.005           # ...and at accuracy 100
 # 0-2% at every size). Pitch-and-catch then catches 90 / 84 / 67% at 15-20 / 20-30 / 30-45 yd against the NFL's open
 # 89 / 81 / 70. ⚠️ Open: 45-70 yd reads 17% past against the NFL's 36% -- the tail triples there in the NFL and this
 # error, proportional to the throw, does not; small sample, and possibly the deliberate deep shot.
-CARRY_ERR_SCALE = float(_os.environ.get("FLOOS_CARRY_SCALE", "3.0"))
+# ⚠️ RE-SIZED TO x5 once the catch could play an overthrow as it passes over him (`CATCH_PATH_BEFORE`): x3 had been sized
+# against a catch that never tried it, and with it on, 30-45 yd balls were caught 82% (NFL 70). Read now in the
+# pitch-and-catch drill -- the engine's own passer, every route, natural timing, the population closest to the NFL's open
+# throws -- x5 puts 9% of 30-45 yd balls 3+ yd past (NFL 13) and catches 88 / 82 / 69% at 15-20 / 20-30 / 30-45 yd
+# (NFL 89 / 81 / 70). The go-route drill at set releases reads 21% past there; it over-weights the deep shot.
+CARRY_ERR_SCALE = float(_os.environ.get("FLOOS_CARRY_SCALE", "5.0"))
 
 
 def _norm(v) -> float:
