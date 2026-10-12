@@ -8844,8 +8844,16 @@ TACKLE_CONTACT_YARDS = 0.9       # how close two men are once one has hold of th
 # ⚠️ `TACKLE_AT_EVEN` AND `TACKLE_SWING` ARE DELETED (§14.1d). They were the two tuned numbers
 # doing all of the work in a contest that contained neither man's mass nor either man's
 # velocity. `tackleOdds` computes the odds from the collision instead.
-TACKLE_QUALITY_FLOOR = 0.68      # a dive from behind with nothing left
-TACKLE_QUALITY_CEILING = 1.45    # squared up, set, in his path
+# ⚠️ A WRAP HOLDS THE SAME WHEREVER HE IS ON THE MAN (owner, 2026-10-11, the head-on defender). The hold was scaled by
+# leverage, 0.68 directly behind the runner to 1.45 squared up in his path, so a head-on wrap was twice as hard to get
+# out of as one from behind. The tracking runs the other way or not at all: on the replay scorecard's moments the
+# NFL's first man is credited 64% head on, 77% from the side and 83% from behind, and within each situation it does not
+# move with how square he was (head on 61-64% from turned away to chest-on), the angle between their courses, his
+# speed into the runner or the runner's move just before (`bdb_first_contact_hold.py`). Held at its old alongside
+# value -- tried once on the drills and reverted (front 89 -> 100%), now measured on the replays: behind credited once
+# reached 77 -> 83% (NFL 82), tackled 60 -> 65% (66), head on tackled 93 -> 88% (88), yards within 0.2 everywhere.
+# `leverage` stays in the signatures below for their callers; it no longer scales the hold.
+TACKLE_QUALITY = 1.065
 # ⚠️ `TACKLE_FLOOR`, `BLOCKED_TACKLE_RELIEF` AND `BLOCKED_AT_EVEN` ARE DELETED, and one number
 # replaces all three. They were three fitted answers to one physical question -- how much of a
 # tackler is left when a blocker has hold of him -- asked as a probability floor, a relief
@@ -9014,14 +9022,14 @@ def gripHold(tackler, carrier, leverage: float, hitShare: float = 0.0) -> float:
 
     ⚠️ WHAT THE OLD SINGLE ROLL CALLED `hold`, KEPT AS A FORCE. Three things a solid tackle needs
     (owner, 2026-09-11): square to the runner, body free to drive, arms free to wrap. Square is
-    `leverage`; body and arms are `armsCommit` -- a man still engaged with a blocker gets one arm on
+    `squareWrap` at the call sites (`leverage` no longer scales it: `TACKLE_QUALITY`); body and arms are
+    `armsCommit` -- a man still engaged with a blocker gets one arm on
     him, `ARM_ONLY_TACKLE` of a full one. The hit adds by how much of the carrier's motion it took.
     ⚠️ `tackleQuality`'s other half, "how much of the tick he had left", is gone with the tick.
     """
     committed = gripShare(tackler, carrier)
-    quality = TACKLE_QUALITY_FLOOR + (TACKLE_QUALITY_CEILING - TACKLE_QUALITY_FLOOR) * leverage
     return (tackler.mass * accelerationOf(tackler.agility, tackler.power) * committed
-            * (float(tackler.tackling) / NEUTRAL_RATING) * quality * (1.0 + hitShare))
+            * (float(tackler.tackling) / NEUTRAL_RATING) * TACKLE_QUALITY * (1.0 + hitShare))
 
 
 def carrierFight(carrier) -> float:

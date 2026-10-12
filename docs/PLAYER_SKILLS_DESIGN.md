@@ -743,6 +743,14 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   behind reach 80 -> 82% (85), credited 74 -> 77% (82), tackled 58 -> 60% (66), yards 3.8 -> 3.6 (3.56); group yards
   3.80 -> 3.65 (2.89). ⚠️ Open: two or more hard turns a play 54% against the NFL's 11% (late, near contact); and with
   the meeting now right, head on the first man finishes 88% where the NFL's is credited 65% -- the contact itself.
+- **A wrap holds the same wherever he is on the man** (owner, 2026-10-11; `TACKLE_QUALITY`, `bdb_first_contact_hold.py`).
+  The hold was scaled 0.68 directly behind the runner to 1.45 squared up in his path. The tracking, split on the replay
+  moments: the NFL's first man is credited 64% head on, 77% side, 83% behind, and within a situation it does not move
+  with how square he was, the courses, his speed into the runner, the runner's move in the last 0.3 s, or a blocker on
+  him (8% of head-on first contacts, 2% otherwise). Held flat at its old alongside value (1.065): behind credited once
+  reached 77 -> 83% (82), tackled 60 -> 65% (66); head on tackled 93 -> 88% (88); side and yards within noise. ⚠️ Open:
+  head on the first man is still credited 84% against 64%, and none of those tracking factors explains the NFL's --
+  the NFL film in the Drill Room is for looking at what does.
 - **The stiff arm** (later, owner 2026-10-09 chose the sidestep first): pure strength. Grounded in the combine bench
   (nflverse, QB/RB/WR/TE/FB, 1RM by Epley from reps at 225 lb): one arm holds **0.67 of his body weight at power 60 to
   1.00 at 100** (p10/p50/p90 0.71 / 0.81 / 0.94) -- about what a defender's feet push back with, so a fair contest.
