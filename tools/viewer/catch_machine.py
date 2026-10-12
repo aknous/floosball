@@ -245,8 +245,10 @@ def routeRep(route, kind, along, across, z, seed, align='wide', attrs=None, rele
             secs = nxt
             if done:
                 break
-        info.update(release=self.clock, flight=secs, head=head, settled=n < SETTLED_SPEED * 0.1,
-                    dist=math.hypot(aim[0] - src[0], aim[1] - src[1]))
+        dist = math.hypot(aim[0] - src[0], aim[1] - src[1])
+        info.update(release=self.clock, flight=secs, head=head, settled=n < SETTLED_SPEED * 0.1, dist=dist,
+                    # 1: the throw runs along his run, 0: across it (`bdb2026_catch_by_route`'s filter)
+                    cosRun=abs((aim[0] - src[0]) * head[0] + (aim[1] - src[1]) * head[1]) / max(1e-6, dist))
         return origThrow(self, frm, to, aim, secs, z=zt)
 
     zt = z
@@ -348,6 +350,7 @@ def routeSummary(rows, label):
     print('    across, within 0.5 yd along:          ' + '  '.join(
         '%.2f..%.2f %s' % (lo, hi, _rate([r for r in chest if lo <= r['finalAcross'] < hi and abs(r['finalAlong']) < 0.5]))
         for lo, hi in ((0.0, 0.25), (0.25, 0.5), (0.5, 1.0), (1.0, 1.5), (1.5, 2.0), (2.0, 3.0))))
+    byFamily(rows)
     moved = [r for r in rows if r['kind'] != 'height' and r.get('finalAlong') is not None]
     print('  he closed: planned offset -> arrived offset (median), by planned size: ' + '  '.join(
         '%.1f->%.2f' % (s, _med([math.hypot(r['finalAlong'], r['finalAcross']) for r in moved
@@ -355,6 +358,28 @@ def routeSummary(rows, label):
         for s in (0.5, 1.0, 1.5, 2.0, 3.0)))
     print('  flight s p50 by family: ' + ', '.join('%s %.2f' % (n, _med([r['flight'] for r in g if r.get('flight')]))
                                                  for n, g in fams))
+
+
+def byFamily(rows):
+    """Where it arrived, by route family, beside the NFL's open throws read the same way (`bdb2026_catch_by_route`):
+    ahead / behind on throws that cross his run, wide on throws along it -- the tracking's own filters."""
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'nfl_reference'))
+    import bdb2026_catch_by_route as N
+    fam = {rt: name for name, rts in ROUTE_FAMILIES for rt in rts}
+    mine = [dict(family=fam.get(r['route']), caught=r['how'] == 'caught', along=r['finalAlong'], across=r['finalAcross'],
+                 cosRun=r.get('cosRun', 0.0)) for r in rows
+            if r['z'] == CHEST_Z and r.get('finalAlong') is not None and fam.get(r['route'])]
+    nfl = N.rows()
+    names = [n for n, _ in N.FAMILIES] + ['all']
+    print('  by route family, where it arrived (machine | NFL 2023 open under %.0f yd; along on throws crossing his run, '
+          'wide on throws along it):' % N.MAX_YARDS)
+    print('    %-16s ' % 'ball' + ' '.join('%23s' % n for n in names))
+    tm = [N.table(mine, n if n != 'all' else None) for n in names]
+    tn = [N.table(nfl, n if n != 'all' else None) for n in names]
+    for key in [('along', lo, hi) for lo, hi in N.ALONG_BINS] + [('across', lo, hi) for lo, hi in N.ACROSS_BINS]:
+        name = '%s %+.2f..%+.2f' % key if key[0] == 'along' else 'wide %.2f..%.2f' % key[1:]
+        print('    %-16s ' % name + ' '.join('%11s|%-11s' % (N.cell(a[key]).strip(), N.cell(b[key]).strip())
+                                             for a, b in zip(tm, tn)))
 
 
 def _rate(g):

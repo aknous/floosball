@@ -1066,9 +1066,23 @@ sound right"*): drop, read (hi-lo), pocket, placement, catch-point, routes on ai
   - ⚠️ **Open.** A hitch works back toward the passer (-173 degrees) where the NFL's settles and drifts inside (+76);
     the go does not fade outside (NFL -3.1 yd at 3.5 s); a whip from a wide split is caught 70% (83 before); a crosser
     or flat is "ready" from its release, so the passer throws them at 1.05 s; the NFL's deep-break stems run 7.0
-    against the engine's 7.8. The catch machine's tails moved with the routes (behind 2-3 yd 69 -> 37%, behind
-    1.5-2 68 -> 55%, ahead 1-3 38 -> 45%, wide 2-3 31 -> 47%; within a yard unchanged at 93-96%) and need re-reading
-    against the NFL's arrival tables -- crossers caught behind them most of all (1.5 yd behind 91 -> 22%).
+    against the engine's 7.8.
+- **The catch machine re-read against the NFL by route family** (2026-10-12; `bdb2026_catch_by_route.py`, and
+  `catch_machine.py routes` prints the same table beside it). ⚠️ Each bin on the throws that can say it: the tracking's
+  landing is where the ball comes DOWN, and a caught ball runs on past his hands along the throw, so ahead / behind is
+  read on throws that cross his run and wide on throws along it (as the 2021 arrival was). ⚠️ That corrects the wide
+  reference above (94 / 90 / 70 / 48%): it counted balls also off along his run. Held on him along it (within 0.5 yd,
+  as the machine's bins are) the NFL catches 94 / 95 / 86 / 60% at 0-0.5 / 0.5-1 / 1-1.5 / 1.5-2 yd wide (10-20 yd).
+  - **The route work moved only tails the NFL cannot see.** Behind a crosser 1.5+ yd fell to ~20%, but a throw across
+    his run lands more than a yard behind him almost never (3 in the 2023 set). Where there is NFL data the machine
+    reads close: 0.5-1 yd behind 91% (NFL 77 on 13), on him 93 (91), 0.5-1 ahead 94 (88), 1-3 ahead 46 (53 on 19).
+  - **The one-handed hold, re-sized** (`ONE_HAND_DROP_EXPONENT`, 0.7; was the square root). At 1-1.5 yd wide the
+    machine caught 74% against the NFL's 86% (85 throws) -- a one-handed drop near 14%, not the independent-hands 24%.
+    The drop is now the two-handed one to the 0.7: 6% -> 14%. A fitted number where the square root was derived. After:
+    wide 94 / 95 / 91 / 85 / 75 / 22% at 0-0.25 / 0.25-0.5 / 0.5-1 / 1-1.5 / 1.5-2 / 2-3 yd (NFL 95 / 93 / 94 / 86 / 62
+    on 16 / 25 on 4). Pitch-and-catch 86 -> 89% caught (10-20 / 20-30 yd 90 / 88%, NFL open 89 / 81); go drill 95 / 85
+    / 67 / 48% (NFL 89 / 81 / 70 / 37). ⚠️ 1.5-2 yd wide rose with it (64 -> 75%, NFL 62 on 16), and pitch-and-catch at
+    20-30 yd now reads 7 points over the NFL.
 
 ## Every skill is made better or worse by the player's attributes (owner, 2026-10-08)
 

@@ -7086,7 +7086,15 @@ def standingReachAt(a, z: float, jump: bool = False) -> float:
 # ⚠️ AND THE ONE-HANDED HOLD IS NOT A NEW NUMBER. Two hands on a ball are two chances to keep it: it is lost only when
 # both lose it. So if each hand alone loses a ball with chance q, two hands lose it with q*q -- and the two-handed drop is
 # the one the engine already has (`DROP_AT_EVEN`, less his hands). One hand drops sqrt of it: 6% -> 24%.
+# ⚠️ RE-READ, THE NFL HOLDS A ONE-HANDED BALL BETTER THAN TWO INDEPENDENT HANDS SAY (2026-10-12, the catch machine against
+# `bdb2026_catch_by_route.py`). The 94 / 90 / 70 / 48% above counted every ball in each wide bin, including ones that
+# were also ahead of or behind him; held on him along his run (within 0.5 yd, as the machine's bins are) the same
+# throws are caught 94 / 95 / 86 / 60% at 0-0.5 / 0.5-1 / 1-1.5 / 1.5-2 yd wide, and the machine read 75% at 1-1.5 yd
+# (85 NFL throws). 86% there is a one-handed drop near 14%, not 24%: the hands are not independent. The drop is the
+# two-handed one raised to `ONE_HAND_DROP_EXPONENT` -- 6% -> 14% -- a fitted number where the square root was a derived
+# one. Past ~1.5 yd the dive's cost decides it and that bin already matched.
 CATCH_HOLD_BY_HANDS = _os.environ.get('FLOOS_CATCH_HANDS', '1') not in ('0', 'False')
+ONE_HAND_DROP_EXPONENT = float(_os.environ.get('FLOOS_ONE_HAND_EXP', '0.7'))   # was 0.5, the independent-hands sqrt
 
 
 def twoHandReach(a, z: float, jump: bool = False) -> float:
@@ -7106,7 +7114,7 @@ def oneHandExtraDrop(a, gap: float, z: float, jump: bool, skill: float) -> float
     if not (CATCH_REACH_BY_BODY and CATCH_HOLD_BY_HANDS) or gap <= twoHandReach(a, z, jump):
         return 0.0
     two = max(0.005, DROP_AT_EVEN - (float(skill) - 80.0) * 0.004)
-    return _m.sqrt(two) - two
+    return two ** ONE_HAND_DROP_EXPONENT - two
 
 
 def catchStretch(a, z: float, gap: float, jump: bool = True) -> float:
