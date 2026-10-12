@@ -108,3 +108,8 @@ data/avatars/
 # Social-media crest exports. Regenerate with tools_export_crests.py — 1.3MB of
 # derived artwork does not belong in the repo when the generator is right here.
 exports/
+
+# Viewer pages built with NFL Big Data Bowl tracking (licensed, local reference only): the Drill Room's replay moments
+# and the NFL Film. Rebuild with tools/viewer/build.py --drills and tools/viewer/nfl_film.py; never commit or publish.
+tools/viewer/drill_room.html
+tools/viewer/nfl_film.html

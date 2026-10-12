@@ -243,13 +243,13 @@ const BANDS = {
   fg: ['good', 'wide', 'upright', 'short', 'blocked', 'fake'],
   ko: ['return 20+', 'return', 'touchback', 'muffed', 'out of bounds', 'onside kept', 'onside lost'],
   clock: ['kneel', 'spike'],
-  drill: ['clean', 'slip', 'fall', 'tackle', 'missed', 'out'],
+  drill: ['clean', 'slip', 'fall', 'tackle', 'missed', 'out', 'nfl'],
 };
 const BAND_COLOR = { stuff: C.grip, short: '#c9a15b', medium: C.offense, long: '#bfe07a', breakaway: C.good,
   sack: C.grip, throwaway: '#8e9c94', scramble: '#e8a3f0', incomplete: '#c9a15b', 'complete <10': C.offense, 'complete 10+': C.good, interception: C.see,
   'return 20+': C.good, return: C.offense, 'fair catch': '#9fc3e8', downed: '#c9a15b', 'out of bounds': '#9fc3e8', touchback: '#8e9c94', muffed: C.grip, blocked: '#ff5a47', fake: '#e8a3f0',
   good: C.good, wide: '#c9a15b', upright: '#e8a3f0', 'onside kept': '#9fc3e8', 'onside lost': '#ff5a47', kneel: '#8e9c94', spike: '#c9a15b',
-  clean: C.good, slip: '#f0b44a', fall: '#ff5a47', tackle: C.defense, missed: C.good, out: '#9fc3e8' };
+  clean: C.good, slip: '#f0b44a', fall: '#ff5a47', tackle: C.defense, missed: C.good, out: '#9fc3e8', nfl: '#e8c39f' };
 const MOVE_NAME = { stiffArm: 'stiff arm', stiff_arm: 'stiff arm' };
 const EVENT = {
   block:          { c: C.contact, s: e => `${U(e.who)} engages ${U(e.on)}` },
@@ -479,6 +479,12 @@ function koLine(r) {
 }
 function drillLine(r) {
   const push = `push ${Math.round(r.push * 100)}%`;
+  if (r.drill === 'nfl') {
+    const nfl = r.nflEnded === 'tackle' ? (r.nflMade ? 'tackled by that defender' : 'tackled by a teammate')
+      : r.nflEnded === 'out_of_bounds' ? 'out of bounds' : r.nflEnded === 'touchdown' ? 'touchdown' : (r.nflEnded || 'ended');
+    return [`NFL tracking · catch, a defender closing head on · the real play (week ${r.week}), every player on the field`,
+            `first contact at ${f1(r.contactAt)} s · ${r.apart ? 'the runner came off him' : 'he stayed on the runner'} · ${nfl}, ${r.nflYards >= 0 ? '+' : ''}${f1(r.nflYards)} yds`];
+  }
   if (r.drill === 'replay') {
     const from = r.situation === 'headon' ? 'head on' : r.situation === 'side' ? 'from the side' : 'from behind';
     const nfl = r.nflEnded === 'tackle' ? (r.nflMade ? 'tackled by that defender' : 'tackled by a teammate')
@@ -922,7 +928,7 @@ function inspect() {
   }
   el.innerHTML = `
     <div class="who"><span class="disc" style="background:${color}">${U(slot)}</span>
-      <div><h3>${U(slot)}</h3><p>${info.side} · ${job(jobAt(p, slot, i) || info.job)} · ${info.mass} lb</p></div></div>
+      <div><h3>${U(slot)}${info.name ? ' · ' + info.name : ''}</h3><p>${info.side} · ${job(jobAt(p, slot, i) || info.job)} · ${info.mass} lb</p></div></div>
     ${given(p, slot, info)}
     <div class="states">${states.map(s => `<span class="state">${s}</span>`).join('')}</div>
     <div class="kv"><div><span class="label">Speed now</span><span>${(fr[k * F + 3] / 10).toFixed(1)} yd/s</span></div>
@@ -945,7 +951,7 @@ function chyron(p) {
     [head, sub] = drillLine(r);
     if (r.drill === 'run') sub += ` · every gray player is a dummy: a body that stands where it lined up and never tackles`;
     else if (r.drill === 'tackle') sub += ` · the dashed arrow is the carrier's best line by value, re-read every quarter second, with what it is worth`;
-    else sub += ` · the ring is the imbalance: amber fills toward a slip at 1.0, red toward a fall at 1.6`
+    else if (r.drill !== 'nfl') sub += ` · the ring is the imbalance: amber fills toward a slip at 1.0, red toward a fall at 1.6`
          + (r.flipAt != null ? ` · hips open at ${f1(r.flipAt)} s` : '') + (r.breakAt != null ? ` · route breaks at ${f1(r.breakAt)} s` : '');
   } else if (p.kind === 'fg') {
     [head] = fgLine(r);
