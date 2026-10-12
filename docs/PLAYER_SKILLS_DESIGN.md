@@ -849,6 +849,17 @@ sound right"*): drop, read (hi-lo), pocket, placement, catch-point, routes on ai
     (15-20 yd fastest quarter 87% vs 94-95%). Receivers sorted by their catch rate on their OTHER balls (leave one out):
     surest third 96 / 96 / 94% slow / mid / fast, least sure third 90 / 92 / 86% -- the engine's direction, on ~80 balls
     a cell, so not a size.
+  - **How far his arm is out decides how many hands are on it** (`CATCH_HOLD_BY_HANDS`, ON; `twoHandReach`,
+    `oneHandExtraDrop`). Inside his reach every ball was held alike (the flat `DROP_AT_EVEN`), so the catch was flat to his
+    reach and fell off a cliff at the dive. His far hand comes from the far shoulder, so both hands reach a ball only out to
+    ~1.0 yd from his middle; past that, standing or diving, it is one hand. A ball is lost only when both hands lose it, so
+    one hand drops the square root of the two-handed rate (6% -> 24%) -- no new number. Route arrivals, across, after:
+    94 / 94 / 89 / 77 / 40 / 0% at 0-0.25 / 0.25-0.5 / 0.5-1 / 1-1.5 / 1.5-2 / 2-3 yd (before 94 / 94 / 91 / 90 / 52 / 0;
+    NFL 94 at 0-0.5, then 90 / 70 / 48 / 0). ⚠️ The far shoulder is assumed a shoulder-width further off in EVERY
+    direction; for a ball straight ahead or behind both shoulders are about equally far, so this is harsh along his run
+    (behind 1-1.5 yd 60 -> 40%). ⚠️ Open: ahead 1-3 yd 28% against the NFL's 68% -- the catch is decided at one instant,
+    where the ball meets the ground plan, and a receiver running under a ball that is still coming down gets no later
+    chance at it.
 
 ## Every skill is made better or worse by the player's attributes (owner, 2026-10-08)
 

@@ -6692,6 +6692,38 @@ def standingReachAt(a, z: float, jump: bool = False) -> float:
     return CATCH_SHOULDER_HALF + STANDING_CATCH_STEP + _m.sqrt(arm * arm - dz * dz)
 
 
+# ⚠️ HOW FAR HIS ARM IS OUT DECIDES HOW MANY HANDS ARE ON IT, AND A CATCH WITH ONE HAND IS LOST MORE (2026-10-11, the
+# catch machine). Inside his standing reach every ball was held alike: the chest and the fingertips both dropped at
+# `DROP_AT_EVEN`, so the catch rate was flat out to his reach and fell off a cliff at the dive. The NFL slopes from ~1 yd
+# (BDB 2026, open throws along his run, 10-20 yd: 94 / 90 / 70 / 48% at 0-0.5 / 0.5-1 / 1-1.5 / 1.5-2 yd wide). That
+# yard is geometry: his FAR hand comes from the far shoulder, a shoulder-width further off, so both hands reach a ball
+# only out to about 1.0 yd from his middle (`twoHandReach`), and from there to his full reach it is one hand.
+# ⚠️ AND THE ONE-HANDED HOLD IS NOT A NEW NUMBER. Two hands on a ball are two chances to keep it: it is lost only when
+# both lose it. So if each hand alone loses a ball with chance q, two hands lose it with q*q -- and the two-handed drop is
+# the one the engine already has (`DROP_AT_EVEN`, less his hands). One hand drops sqrt of it: 6% -> 24%.
+CATCH_HOLD_BY_HANDS = _os.environ.get('FLOOS_CATCH_HANDS', '1') not in ('0', 'False')
+
+
+def twoHandReach(a, z: float, jump: bool = False) -> float:
+    """How far from his middle both his hands get to a ball at height `z` without leaving his feet: the far hand's arm,
+    from the far shoulder, after his step. -1 when both hands cannot reach that height together."""
+    arm = catchArm(a)
+    top = catchShoulderZ(a) + (leapOf(a) if jump and JUMP_FOR_BALL else 0.0)
+    low = CATCH_CROUCH_SHOULDER_Z
+    dz = 0.0 if low <= z <= top else (low - z if z < low else z - top)
+    if dz > arm:
+        return -1.0
+    return STANDING_CATCH_STEP + _m.sqrt(arm * arm - dz * dz) - CATCH_SHOULDER_HALF
+
+
+def oneHandExtraDrop(a, gap: float, z: float, jump: bool, skill: float) -> float:
+    """What playing it with one hand adds to his drop chance: 0 when both hands reach it."""
+    if not (CATCH_REACH_BY_BODY and CATCH_HOLD_BY_HANDS) or gap <= twoHandReach(a, z, jump):
+        return 0.0
+    two = max(0.005, DROP_AT_EVEN - (float(skill) - 80.0) * 0.004)
+    return _m.sqrt(two) - two
+
+
 def catchStretch(a, z: float, gap: float, jump: bool = True) -> float:
     """How much harder this ball is than one on the numbers. 0.0 is right at him.
 
@@ -7083,6 +7115,7 @@ def _resolveArrival(field, rng):
         # still had. Both coming down with it is a simultaneous catch, the offense's.
         share = max(0.0, min(1.0, (catchRadius(best) - dD) / max(1e-6, catchRadius(best))))
         drop = DROP_AT_EVEN + CONTEST_REACH_SCALE * share - (r.hands - 80.0) * 0.004 + stretchR
+        drop += oneHandExtraDrop(r, dR, z, jumpR, r.hands)
         if diveR:
             drop += diveLandingCost(r, shareR)
         if jumpR:
@@ -7121,6 +7154,7 @@ def _resolveArrival(field, rng):
         drop = DROP_AT_EVEN + CONTEST_REACH_SCALE * share - (r.hands - 80.0) * 0.004
     else:
         drop = (CONTEST_DROP if contested else DROP_AT_EVEN) - (r.hands - 80.0) * 0.004
+    drop += oneHandExtraDrop(r, dR, z, jumpR, r.hands)     # a dive past his arm is one hand too
     drop += stretchR
     if diveR:
         drop += diveLandingCost(r, shareR)
