@@ -258,7 +258,9 @@ def routeRep(route, kind, along, across, z, seed, align='wide', attrs=None, rele
         out = origArrival(field, rr)
         b, r = field.ball, field.get(rec)
         if b is not None and r is not None:
-            hx, hy = _heading(r, info.get('head', (1.0, 0.0)))
+            # his run is where his route was taking him when the ball went up: a man who turns back for a short ball is
+            # moving toward it by the time it arrives, and his own velocity would read the ball as ahead of him
+            hx, hy = info.get('head') or _heading(r, (1.0, 0.0))
             # where it was against him when it reached its spot -- the NFL's arrival -- and, if the catch was played
             # further along the ball's path (`field_state.CATCH_ALONG_PATH`), where he played it
             spot = getattr(field, '_arrivalAtSpot', None)
@@ -272,7 +274,7 @@ def routeRep(route, kind, along, across, z, seed, align='wide', attrs=None, rele
                         playedGap=math.hypot(cx, cy), carried=round(b.total - info.get('flight', b.total), 2),
                         faceVsRun=round(math.degrees(math.acos(max(-1.0, min(1.0, (r.fx * hx + r.fy * hy)
                                                                                / max(1e-6, math.hypot(r.fx, r.fy)))))), 0),
-                        speedAtCatch=math.hypot(r.vxs, r.vys))
+                        speedAtCatch=math.hypot(r.vxs, r.vys), posture=getattr(r, 'catchPosture', None))
         return out
 
     FS.FieldState.throw, FS._resolveArrival = machine, arrival

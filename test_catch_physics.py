@@ -98,7 +98,7 @@ expect('...and one a full body past him costs the momentum',
 
 print("\n6. One function, both men -- only the BODY differs")
 src = open(FS.__file__).read()
-expect('the receiver goes through it', 'catchDifficulty(r, b.at, ballSpeed, r.hands)' in src)
+expect('the receiver goes through it', 'catchDifficulty(r, b.at, ballSpeed, r.hands' in src)
 expect('the defender goes through the same one',
        'catchDifficulty(best, b.at, ballSpeed, best.ballSkills)' in src)
 expect('ball speed is read from the ball, not assumed', '_bv = b.vel()' in src)

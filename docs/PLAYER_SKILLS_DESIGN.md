@@ -880,6 +880,27 @@ sound right"*): drop, read (hi-lo), pocket, placement, catch-point, routes on ai
     verticals 0.5-1 / 1-1.5 yd behind 96 / 69% (NFL 86 / 88), crossers 96 / 73% (NFL 82 / 57), breaking out and
     settling within a few points. It is right on crossers and wrong on verticals -- and on a vertical underthrow the ball
     is travelling his way, toward him, while on a crosser thrown behind it is not.
+  - **How he takes it is a choice** (`CATCH_TECHNIQUE`, ON; `catchPosture`). NFL 2018 verticals within 3 yd of the
+    receiver, by his shoulder pads against his run at the arrival (`bdb_vertical_catch.py`, open): chest down his run
+    26% caught 55%, half turned 51% caught 88%, turned back 23% caught 88% (speed lost 0.5 / 0.7 / 1.5 yd/s); ball as
+    close (under 0.5 yd): 81 / 96 / 92%. Running a route (3+ yd/s), he OPENS his shoulders to the ball (up to
+    `TORSO_TURN_DEG`, free) unless reaching it takes his top speed -- then chest down his run, over the shoulder, held at
+    the one-hand rate; a ball coming down short of him TURNS him back (hips round past the shoulders' turn, the
+    backpedal's speed cost). Set, he squares up as his route has him.
+  - ⚠️ **Challenged: the momentum cost now applies only to a ball from behind his chest** (owner, 2026-10-12: *"feel
+    free to challenge old rules ... if the NFL data contradicts it"*). It charged his drift away from the ball whatever
+    way he faced (owner rule, 2026-09-10); squared up to it, a drift away makes the ball softer -- NFL turned-back
+    receivers, still moving ~5 yd/s, catch 88-92% of balls behind them, where this charged them to 46%. Reaching back
+    across his body, or over his shoulder, it stands. Machine, by where the ball reached him along his run, after:
+    verticals 0.5-1 / 1-1.5 yd behind 94 / 70% (was 65 / 34, NFL 86 / 88), crossers 96 / 71% (was 79 / 49, NFL 82 / 57
+    -- now a little easy), on him 92-95% on every route type (NFL 89-98). ⚠️ First tries that did not hold: deciding the
+    posture every tick (a ball right on him flipped on the read noise and went over his shoulder half the time), and
+    "chest down if he must speed up" (fired on 50% of crossers -- a man coming out of his break is always speeding up).
+  - ⚠️ **Still open: balls 0.5-1 yd ahead are ~10 points too easy on every route type** (93-97% against the NFL's
+    85-86%), and on verticals the two NFL sets disagree about the target (2023 landing 65%, 2021 arrival ~85%). The
+    chest-down catch is now rare (1% of vertical balls against the NFL's 26%), because ahead of him in the NFL the two
+    techniques split about evenly and catch about equally (open, 0.25-1 yd ahead: 85% / 84%) -- what decides which
+    one a receiver uses is not in the ball's position, and is not measured yet.
 
 ## Every skill is made better or worse by the player's attributes (owner, 2026-10-08)
 

@@ -1230,7 +1230,14 @@ class RunRoute(Objective):
 
     def facing(self, a, field, at):
         """His hips: down his path, except on a route that stops at the break (hitch, curl,
-        comeback, stick, checkdown, screen), where he turns and squares up to the passer."""
+        comeback, stick, checkdown, screen), where he turns and squares up to the passer.
+        Once he is playing a ball thrown to him, how he takes it decides them (`catchPosture`)."""
+        if CATCH_TECHNIQUE and self.eyesOnBall(a, field):
+            hips = catchPosture(a, field)
+            if hips is not None:
+                return hips
+            if a.catchPosture in ('downfield', 'open'):
+                return None
         spec = _routes.ROUTE_TREE.get(self.route or '') or {}
         if self.brokeOn is None or self.drilling or spec.get('after') is not None:
             return None
@@ -2790,6 +2797,93 @@ def _reachAroundBody(p, q, c, radius) -> float:
     theta = _m.acos(max(-1.0, min(1.0, (px * qx + py * qy) / (dp * dq))))
     arc = max(0.0, theta - _m.acos(radius / dp) - _m.acos(radius / dq))
     return _m.sqrt(dp * dp - radius * radius) + _m.sqrt(dq * dq - radius * radius) + radius * arc
+
+
+# ⚠️ HOW HE TAKES THE BALL IS A CHOICE, AND IT COSTS EITHER WAY (owner, 2026-10-12: *"vertical routes also have a
+# few ways the receiver could catch it, over the shoulder like you said or over their head where they're running
+# forward but their upper body is turned back to the ball"*). NFL 2018, every vertical (go / post / corner / wheel)
+# ball within 3 yd of the receiver, his shoulder pads against his run at the arrival (`bdb_vertical_catch.py`), open:
+#   chest down his run, head turned    26% of balls, ball from 124 deg off his chest, caught 55%, speed lost 0.5 yd/s
+#   half turned                        51%,          from  74 deg,                    caught 88%,              0.7
+#   turned back to the ball            23%,          from  21 deg,                    caught 88%,              1.5
+# and with the ball as close (nearest it came, under 0.5 yd): 81 / 96 / 92%; 0.5-1 yd: 41 / 75 / 78%. So:
+#   * His SHOULDERS turn to the ball up to `TORSO_TURN_DEG` off his run at no real cost (0.7 against 0.5 yd/s): he
+#     opens up whenever he is not running flat out to get there -- when he would be easing off anyway.
+#   * Needing all of his pace (the spot as far as his current speed takes him in the time it has left, or further),
+#     he keeps his chest down his path and takes it over his shoulder.
+#   * A ball that will come down short of him turns him back: shoulders square to it, hips round past the
+#     shoulders' turn -- and hips held off his run is the speed it costs (`facingFactor`, the backpedal's own rule).
+# ⚠️ AT THE CATCH, a ball coming from behind his chest is one he cannot see into his hands: the one-handed hold
+# (`oneHandExtraDrop`'s rate). The head-turned rate on a ball right on him, 81%, sits on the engine's one-hand hold.
+CATCH_TECHNIQUE = _os.environ.get('FLOOS_CATCH_TECHNIQUE', '1') not in ('0', 'False')
+TORSO_TURN_DEG = 90.0            # how far his shoulders turn off his run with his hips still going: the NFL's half
+                                 # turned class runs 45-110 deg at no more speed lost than chest-down (0.7 vs 0.5 yd/s)
+CATCH_POSTURE_MIN_SPEED = 3.0    # yd/s: below this he is not running a route, he is set (the NFL measure's own cut)
+CHEST_HEIGHT_Z = 1.2             # the height his reach is judged at for the choice (`THROW_Z_CHEST`)
+
+
+def _rotateToward(ux, uy, tx, ty, maxDeg):
+    """(ux, uy) turned toward (tx, ty) by at most `maxDeg`."""
+    a0, a1 = _m.atan2(uy, ux), _m.atan2(ty, tx)
+    d = (a1 - a0 + _m.pi) % (2.0 * _m.pi) - _m.pi
+    lim = _m.radians(maxDeg)
+    d = max(-lim, min(lim, d))
+    return _m.cos(a0 + d), _m.sin(a0 + d)
+
+
+def catchPosture(a, field):
+    """Decide how he takes the ball thrown to him: sets `a.catchPosture` ('downfield' | 'open' | 'turned') and
+    `a.torso` (where his chest points), and returns where his hips must point, or None (they follow his feet)."""
+    b = field.ball
+    if b is None:
+        return None
+    sp = _m.hypot(a.vxs, a.vys)
+    run = (a.vxs / sp, a.vys / sp) if sp > 1.0 else (a.fx, a.fy)
+    fx, fy = b.origin[0] - b.at[0], b.origin[1] - b.at[1]           # where the ball comes from
+    fn = _m.hypot(fx, fy)
+    frm = (fx / fn, fy / fn) if fn > 1e-6 else (-run[0], -run[1])
+    sight = max(0.0, min(1.0, (float(getattr(a, 'vision', 80.0)) - 60.0) / 40.0))
+    at = perceivedArrival(a, b, sight)
+    dx, dy = at[0] - a.x, at[1] - a.y
+    ahead = dx * run[0] + dy * run[1]
+    # how fast he must run to get his hands to it: the spot, less the reach of his hands, in the time it has left
+    need = max(0.0, _m.hypot(dx, dy) - standingReachAt(a, CHEST_HEIGHT_Z)) / max(1e-3, b.seconds)
+    # ⚠️ DECIDED ONCE, WHEN HE PICKS IT UP, and changed after only to turn back for a ball coming down short. Read every
+    # tick off a ball he is still judging (`perceivedArrival`), a ball placed right on him -- the pace he needs equal to
+    # the pace he has -- flipped between the two on the noise, half the time ending over his shoulder.
+    if sp < CATCH_POSTURE_MIN_SPEED and a.catchPosture is None:
+        a.torso = None
+        return None                                   # set, not running: he squares up as his route has him
+    if ahead < 0.0:
+        a.catchPosture = 'turned'
+    elif a.catchPosture is None:
+        # chest down his run only for a ball out in front of him that takes everything his legs have: one he can reach
+        # at less than his top speed, he opens up to
+        a.catchPosture = 'downfield' if (ahead > 0.0 and need >= a.topSpeed) else 'open'
+    if a.catchPosture == 'downfield':
+        a.torso = run
+        return None
+    if a.catchPosture == 'open':
+        a.torso = _rotateToward(run[0], run[1], frm[0], frm[1], TORSO_TURN_DEG)
+        return None
+    a.torso = frm
+    # his hips come round as far as the shoulders cannot: the ball's angle off his run past the shoulders' turn
+    off = _m.degrees(_m.acos(max(-1.0, min(1.0, run[0] * frm[0] + run[1] * frm[1]))))
+    if off <= TORSO_TURN_DEG:
+        return None
+    return _rotateToward(run[0], run[1], frm[0], frm[1], off - TORSO_TURN_DEG)
+
+
+def overShoulderExtraDrop(a, b, skill: float) -> float:
+    """What a ball coming from behind his chest adds to his drop chance: the one-hand hold (`CATCH_TECHNIQUE`)."""
+    torso = getattr(a, 'torso', None)
+    if not CATCH_TECHNIQUE or torso is None:
+        return 0.0
+    fx, fy = b.origin[0] - b.at[0], b.origin[1] - b.at[1]
+    if torso[0] * fx + torso[1] * fy >= 0.0:
+        return 0.0
+    two = max(0.005, DROP_AT_EVEN - (float(skill) - 80.0) * 0.004)
+    return _m.sqrt(two) - two
 
 
 def playTheBall(a, field, mine=False):
@@ -4699,6 +4793,8 @@ class Actor:
     pileStall: float = 0.0                             # seconds the pile has not moved forward
     ballStretch: float = 0.0                           # yards he is reaching the ball out past his body (`stretchFor`)
     faceWant: Optional[Tuple[float, float]] = None   # a facing his objective asked for
+    catchPosture: Optional[str] = None               # how he is taking a ball thrown to him (`catchPosture`)
+    torso: Optional[Tuple[float, float]] = None      # where his chest points while he does
     # ⚠️ WHERE HE IS LOOKING IS NOT WHERE HIS HIPS POINT (owner, 2026-09-26: *"the receivers arent
     # looking towards the QB when they make their catch"*). One direction did both jobs, so a
     # receiver running a go route faced downfield with the ball dropping over his shoulder. The hips
@@ -6779,7 +6875,13 @@ CATCH_HARD_PER_YDS = 0.030       # ...drop added per yd/s past it, at the WORST 
 CATCH_AWAY_PER_YDS = 0.060       # drop added per yd/s of his own velocity carrying him off it
 
 
-def catchDifficulty(a, at, ballSpeed: float, skill: float) -> float:
+def squaredToBall(a, b) -> bool:
+    """Is his chest facing the way the ball comes from (his `torso` once he is playing it, else his hips)."""
+    t = getattr(a, 'torso', None) or (getattr(a, 'fx', 1.0), getattr(a, 'fy', 0.0))
+    return t[0] * (b.origin[0] - b.at[0]) + t[1] * (b.origin[1] - b.at[1]) >= 0.0
+
+
+def catchDifficulty(a, at, ballSpeed: float, skill: float, away: bool = True) -> float:
     """How much harder the PHYSICS makes securing this ball, 0 upward.
 
     ⚠️ ONE FUNCTION FOR BOTH MEN. A receiver catching and a defender picking it off are the same
@@ -6799,10 +6901,15 @@ def catchDifficulty(a, at, ballSpeed: float, skill: float) -> float:
     # band (0.076, charged on 44% of them) against 0.008 for balls one to two yards off. Reaching
     # back begins at the edge of his body and is fully against his momentum a body's width past it.
     reach = max(0.0, min(1.0, (n - BODY_RADIUS) / BODY_RADIUS))
-    away = 0.0 if n < 1e-6 else max(0.0, -((a.vxs * dx + a.vys * dy) / n)) * reach
+    # ⚠️ ONLY A BALL COMING FROM BEHIND HIS CHEST (2026-10-12, `CATCH_TECHNIQUE`). Reaching back across his body for
+    # a ball behind a crosser, or for one over his shoulder, his momentum carries his hands off it. Squared up to it --
+    # turned back for a short ball -- the same drift away makes the ball come into his hands SOFTER, not harder: NFL
+    # receivers turned back to a vertical ball, still moving ~5 yd/s, catch 88-92% of balls behind them
+    # (`bdb_vertical_catch.py`) where this charged them to 46%. The caller says which (`squaredToBall`).
+    awayCost = 0.0 if (n < 1e-6 or not away) else max(0.0, -((a.vxs * dx + a.vys * dy) / n)) * reach
     q = max(0.0, min(1.0, (float(skill) - 60.0) / 40.0))
     hard = max(0.0, float(ballSpeed) - CATCH_CLEAN_SPEED) * (1.0 - q)
-    return CATCH_AWAY_PER_YDS * away + CATCH_HARD_PER_YDS * hard
+    return CATCH_AWAY_PER_YDS * awayCost + CATCH_HARD_PER_YDS * hard
 
 
 PICK_AT_EVEN = 0.550              # a defender first to the ball, at even skill
@@ -7178,12 +7285,12 @@ def _resolveArrival(field, rng):
         # still had. Both coming down with it is a simultaneous catch, the offense's.
         share = max(0.0, min(1.0, (catchRadius(best) - dD) / max(1e-6, catchRadius(best))))
         drop = DROP_AT_EVEN + CONTEST_REACH_SCALE * share - (r.hands - 80.0) * 0.004 + stretchR
-        drop += oneHandExtraDrop(r, dR, z, jumpR, r.hands)
+        drop += max(oneHandExtraDrop(r, dR, z, jumpR, r.hands), overShoulderExtraDrop(r, b, r.hands))
         if diveR:
             drop += diveLandingCost(r, shareR)
         if jumpR:
             drop += jumpLandingCost(r, z)
-        drop += catchDifficulty(r, b.at, ballSpeed, r.hands)
+        drop += catchDifficulty(r, b.at, ballSpeed, r.hands, away=not (CATCH_TECHNIQUE and squaredToBall(r, b)))
         holdR = 1.0 - max(0.01, min(0.95, drop))
         pick = (PICK_AT_EVEN + (best.ballSkills - r.hands) * PICK_SWING - stretchD * 0.30) \
             * squareToBall(best, b.at, (-_bv[0], -_bv[1])) ** PICK_FACING_EXP
@@ -7217,13 +7324,14 @@ def _resolveArrival(field, rng):
         drop = DROP_AT_EVEN + CONTEST_REACH_SCALE * share - (r.hands - 80.0) * 0.004
     else:
         drop = (CONTEST_DROP if contested else DROP_AT_EVEN) - (r.hands - 80.0) * 0.004
-    drop += oneHandExtraDrop(r, dR, z, jumpR, r.hands)     # a dive past his arm is one hand too
+    drop += max(oneHandExtraDrop(r, dR, z, jumpR, r.hands),        # a dive past his arm is one hand too
+                overShoulderExtraDrop(r, b, r.hands))
     drop += stretchR
     if diveR:
         drop += diveLandingCost(r, shareR)
     if jumpR:
         drop += jumpLandingCost(r, z)
-    drop += catchDifficulty(r, b.at, ballSpeed, r.hands)
+    drop += catchDifficulty(r, b.at, ballSpeed, r.hands, away=not (CATCH_TECHNIQUE and squaredToBall(r, b)))
     if rng.random() < max(0.01, min(0.95, drop)):
         return ('incomplete', best.slot if contested else None, dR, dD)
     return ('complete', b.to, dR, dD)
