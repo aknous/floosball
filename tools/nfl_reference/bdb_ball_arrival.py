@@ -98,7 +98,8 @@ def main(weeks):
     report(rows)
 
 
-CROSSING = 0.5             # |cos| between the flight and his run under this: the ball crosses his path
+CROSSING = float(os.environ.get('ARRIVAL_CROSSING', '0.5'))   # |cos| flight vs run under this: it crosses his path
+INLINE = float(os.environ.get('ARRIVAL_INLINE', '0.5'))       # ...over this: it comes along his run
 ACROSS = ((0.0, 0.25), (0.25, 0.5), (0.5, 1.0), (1.0, 1.5), (1.5, 2.0), (2.0, 3.0))
 
 
@@ -114,14 +115,14 @@ def report(rows):
             print('    %4.2f to %4.2f yd wide: n %4d, caught %3.0f%%, YAC p50 %s' % (
                 lo, hi, len(o), 100.0 * len(cc) / len(o), ('%.1f' % st.median(yac)) if len(yac) >= 10 else '-'))
     print('  TIMING-SAFE: ahead/behind only where the ball crosses his run (|cos| < %.1f), wide only where it comes along'
-          ' it (|cos| > %.1f); open, within %.0f yd:' % (CROSSING, 1.0 - CROSSING, REACH))
+          ' it (|cos| > %.1f); open, within %.0f yd:' % (CROSSING, INLINE, REACH))
     base = [r for r in mv if r['sep'] >= OPEN_YARDS and r['dR'] <= REACH and r.get('flightCos') is not None]
     cr = [r for r in base if r['flightCos'] < CROSSING]
     for lo, hi in BINS:
         o = [r for r in cr if lo <= r['along'] < hi]
         if len(o) >= 10:
             print('    along %5.2f to %5.2f: n %4d, caught %3.0f%%' % (lo, hi, len(o), 100.0 * sum(r['res'] == 'C' for r in o) / len(o)))
-    al = [r for r in base if r['flightCos'] > 1.0 - CROSSING]
+    al = [r for r in base if r['flightCos'] > INLINE]
     for lo, hi in ACROSS:
         o = [r for r in al if lo <= abs(r['across']) < hi]
         if len(o) >= 10:
