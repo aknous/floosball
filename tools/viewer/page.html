@@ -534,8 +534,13 @@ function renderList() {
   const box = $('plays');
   box.innerHTML = '';
   let shown = 0;
-  for (const kind of ['run', 'pass', 'punt', 'fg', 'ko', 'clock', 'drill']) for (const band of BANDS[kind]) for (const p of PLAYS) {
-    if (p.kind !== kind || p.band !== band || !S.bands.has(kind + '|' + band) || !inKind(p)) continue;
+  // a paired film (the NFL Film: each real play, then the sim's replay of it) keeps its own order; otherwise by outcome
+  const ordered = DOC.paired ? PLAYS
+    : ['run', 'pass', 'punt', 'fg', 'ko', 'clock', 'drill'].flatMap(kind => BANDS[kind].flatMap(band =>
+        PLAYS.filter(p => p.kind === kind && p.band === band)));
+  for (const p of ordered) {
+    const band = p.band;
+    if (!S.bands.has(p.kind + '|' + band) || !inKind(p)) continue;
     if (S.skill && !p.skills.has(S.skill)) continue;
     shown++;
     const [a, b] = playLine(p);

@@ -158,13 +158,15 @@ def main(nApart=20, nHeld=8):
                 left = str(car['playDirection'].iloc[0]) == 'left'
                 picked[key].append((s, _nflTape(p, s, start, end, left, first, apart)))
     plays = []
-    for s, nfl in picked['apart'] + picked['held']:
+    for n, (s, nfl) in enumerate(picked['apart'] + picked['held'], 1):
+        sim = _simTape(s)
+        nfl['seed'] = sim['seed'] = n                    # the pair's number, shown on both
         plays.append(nfl)
-        plays.append(_simTape(s))
+        plays.append(sim)
     counts = {}
     for p in plays:
         counts[('drill', p['band'])] = counts.get(('drill', p['band']), 0) + 1
-    doc = {'v': 2, 'step': FS.STEP_SECONDS, 'pool': len(plays), 'drills': True,
+    doc = {'v': 2, 'step': FS.STEP_SECONDS, 'pool': len(plays), 'drills': True, 'paired': True,
            'gaps': [[g, FS.frontGapY(g)] for g in FS.FRONT_GAP_LADDER],
            'counts': [{'kind': k, 'band': b, 'n': n} for (k, b), n in sorted(counts.items())], 'plays': plays}
     data = json.dumps(doc, separators=(',', ':')).replace('</', '<\\/')
