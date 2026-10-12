@@ -958,6 +958,14 @@ sound right"*): drop, read (hi-lo), pocket, placement, catch-point, routes on ai
     its own break: projected against actual, 0.02-0.4 yd at every horizon to 2 s. Released at 1.0 s, the moving-target
     miss: dig 5.1 -> 1.2 yd (along his run -4.5 -> -0.7), quick out 2.4 -> 0.7, post -1.6 -> -0.2 along, go -2.3 -> -1.2.
     Pitch-and-catch 79 -> 81% caught (off target 126 -> 98).
+  - **The release angle replaces the dice** (`RELEASE_ERROR`, ON at `RELEASE_ERR_DEG` 1.0). The NFL brackets the angle
+    (0.8-0.9 deg with the constant hands-against-chip offset taken out, 1.1-1.2 with all of the deep landing scatter
+    put on the throw); 1.0 is the middle. Standing targets: wide 0.6-0.7 deg median at every distance. Go routes with
+    the receiver adjusting: 30-45 yd caught 70% (NFL 70% open), 45-70 yd 65% (NFL 37%). Pitch-and-catch 81 -> 93%
+    caught, nothing out of reach: every remaining miss there had been a dice miss. ⚠️ **Two gaps it exposes**: (1) the
+    DISTANCE error (`CARRY_JUDGMENT`) tops out near +2.5 yd at p90 on deep balls where the NFL lands 3+ yd past the
+    receiver on 13% of open throws at 30-45 yd and 37% at 45-70 -- the deep incompletion is mostly an overthrow;
+    (2) no pressure term (the dice charged pressured and forced throws).
 
 ## Every skill is made better or worse by the player's attributes (owner, 2026-10-08)
 

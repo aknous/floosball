@@ -2292,8 +2292,15 @@ THROW_MISS_REF_YARDS = 19.5      # ...and by the old fixed amount at the median 
 # in-flight adjustment in it. RELEASE_ERR_PER_POINT: how much one accuracy point moves it, sized so the sim's 32
 # starters spread as much as the NFL's (split-half true between-passer sd 0.088 deg on a 1.25 median, 7%, against a
 # starter accuracy sd of 11.2 points).
-RELEASE_ERROR = _os.environ.get('FLOOS_RELEASE_ERROR', '0') not in ('0', 'False')
-RELEASE_ERR_DEG = float(_os.environ.get('FLOOS_RELEASE_DEG', '1.5'))
+# ⚠️ ON, AT 1.0 DEG (2026-10-12, the throwing machine). The NFL brackets it rather than measuring it: its landing
+# scatter across the throw is ~constant in YARDS at 10-26 yd (median 0.37-0.41: hands against the chip, and the
+# receiver's adjustment), so it is no angle there; at 34 / 46 yd (0.50 / 0.62) it is ~1.1-1.2 deg sigma if all of it
+# were the throw, ~0.8-0.9 with the constant offset (the quickest throws') taken out. 1.0 is the middle; the first
+# guess, 1.5, sat above the bracket. Like for like (go routes, the receiver adjusting) it catches 70% at 30-45 yd,
+# the NFL's 70%. ⚠️ NO PRESSURE TERM YET: the dice charged a pressured or forced throw (`coverage.onTargetChance`);
+# this does not, so under a rush the release is as clean as in the drills. Settle before the light games.
+RELEASE_ERROR = _os.environ.get('FLOOS_RELEASE_ERROR', '1') not in ('0', 'False')
+RELEASE_ERR_DEG = float(_os.environ.get('FLOOS_RELEASE_DEG', '1.0'))
 RELEASE_ERR_PER_POINT = float(_os.environ.get('FLOOS_RELEASE_PER_POINT', '0.0063'))
 
 
