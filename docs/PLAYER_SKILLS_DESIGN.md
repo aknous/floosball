@@ -901,6 +901,15 @@ sound right"*): drop, read (hi-lo), pocket, placement, catch-point, routes on ai
     chest-down catch is now rare (1% of vertical balls against the NFL's 26%), because ahead of him in the NFL the two
     techniques split about evenly and catch about equally (open, 0.25-1 yd ahead: 85% / 84%) -- what decides which
     one a receiver uses is not in the ball's position, and is not measured yet.
+  - **What decides it, measured** (`bdb_vertical_catch.py` `whoDecides` / `speedShare`, 1,455 catchable vertical balls):
+    chest-down rises with his speed (25-32% under 8 yd/s, 59% above), the ball leading him (17% behind -> 66% 1-3 yd
+    ahead), hang time (30% under 2 s, ~50% over) and depth -- and it is half the RECEIVER (split-half 0.45; his share
+    20 / 38 / 67% p10 / p50 / p90). Against his own season top speed (p50 9.7 yd/s): 26-31% under 0.8 of it, 43% at
+    0.8-0.9, 67% above. **Built** (owner: *"what about instinct?"*): chest down when the ball leads his pace and he runs
+    at `CHEST_DOWN_SPEED_SHARE` (0.70, which calls the NFL's 38%) of his top speed or more, `instinct` moving that 0.80
+    (60) to 0.60 (100) -- the man who reads the flight early stays at speed. The rule is right on 66% of NFL balls
+    against 62% for "always open". Machine, verticals: chest-down on balls 0.25-1 yd ahead 15 / 31 / 43% at instinct
+    60 / 80 / 100; held 72% chest-down against 86-91% opened (NFL, ball as close: 81 / 96%); 0.5-1 yd ahead 93 -> 82%.
 
 ## Every skill is made better or worse by the player's attributes (owner, 2026-10-08)
 

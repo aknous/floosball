@@ -2819,7 +2819,16 @@ CATCH_TECHNIQUE = _os.environ.get('FLOOS_CATCH_TECHNIQUE', '1') not in ('0', 'Fa
 TORSO_TURN_DEG = 90.0            # how far his shoulders turn off his run with his hips still going: the NFL's half
                                  # turned class runs 45-110 deg at no more speed lost than chest-down (0.7 vs 0.5 yd/s)
 CATCH_POSTURE_MIN_SPEED = 3.0    # yd/s: below this he is not running a route, he is set (the NFL measure's own cut)
-CHEST_HEIGHT_Z = 1.2             # the height his reach is judged at for the choice (`THROW_Z_CHEST`)
+# ⚠️ WHEN HE KEEPS HIS CHEST DOWN IS HALF HIS OWN HABIT, AND THE HABIT IS HIS READ (owner, 2026-10-12: *"what about
+# instinct?"*). NFL 2018 verticals, catchable balls (`bdb_vertical_catch.py`): chest-down 26-31% under 0.8 of his own
+# top speed, 43% at 0.8-0.9, 67% above -- and a receiver's share in half his balls predicts the other half at 0.45, his
+# share running 20 / 38 / 67% (p10 / p50 / p90). Chest down when the ball leads his pace and he is running at
+# `CHEST_DOWN_SPEED_SHARE` of his top speed calls the NFL's 38% at 0.70 (36%), and it is right on 66% of balls against
+# 62% for "always open up" -- the rest is the man. A receiver who reads the flight early (`instinct`) trusts it and stays
+# at speed: 0.80 of top at instinct 60 (~23%), 0.60 at 100 (~47%). The rule cannot reach the NFL's 67% receiver: only
+# ~58% of these balls lead him at all.
+CHEST_DOWN_SPEED_SHARE = 0.70
+CHEST_DOWN_PER_INSTINCT = 0.005
 
 
 def _rotateToward(ux, uy, tx, ty, maxDeg):
@@ -2846,8 +2855,7 @@ def catchPosture(a, field):
     at = perceivedArrival(a, b, sight)
     dx, dy = at[0] - a.x, at[1] - a.y
     ahead = dx * run[0] + dy * run[1]
-    # how fast he must run to get his hands to it: the spot, less the reach of his hands, in the time it has left
-    need = max(0.0, _m.hypot(dx, dy) - standingReachAt(a, CHEST_HEIGHT_Z)) / max(1e-3, b.seconds)
+    leads = ahead - sp * b.seconds                     # + : it comes down past where his own pace takes him
     # ⚠️ DECIDED ONCE, WHEN HE PICKS IT UP, and changed after only to turn back for a ball coming down short. Read every
     # tick off a ball he is still judging (`perceivedArrival`), a ball placed right on him -- the pace he needs equal to
     # the pace he has -- flipped between the two on the noise, half the time ending over his shoulder.
@@ -2857,9 +2865,9 @@ def catchPosture(a, field):
     if ahead < 0.0:
         a.catchPosture = 'turned'
     elif a.catchPosture is None:
-        # chest down his run only for a ball out in front of him that takes everything his legs have: one he can reach
-        # at less than his top speed, he opens up to
-        a.catchPosture = 'downfield' if (ahead > 0.0 and need >= a.topSpeed) else 'open'
+        # chest down his run for a ball leading him while he is near his top speed; how near is his read (`instinct`)
+        cut = CHEST_DOWN_SPEED_SHARE - CHEST_DOWN_PER_INSTINCT * (float(getattr(a, 'instinct', 80.0)) - 80.0)
+        a.catchPosture = 'downfield' if (leads > 0.0 and sp >= cut * a.topSpeed) else 'open'
     if a.catchPosture == 'downfield':
         a.torso = run
         return None

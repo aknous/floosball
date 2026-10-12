@@ -46,10 +46,14 @@ def main(weeks):
     plays = plays[plays['passResult'].isin(['C', 'I', 'IN'])]
     info = {(r.gameId, r.playId): r for r in plays.itertuples()}
     rows = []
+    tops = {}
     for w in weeks:
         df = pd.read_csv(os.path.join(D, 'week%d.csv' % w),
                          usecols=['x', 'y', 's', 'o', 'dir', 'event', 'nflId', 'frameId', 'gameId', 'playId', 'team',
                                   'position', 'playDirection', 'route'])
+        # his top speed: the season's highest weekly 99.5th percentile (a single frame's max carries tracking spikes)
+        for pid_, q in df[df['position'].isin(['WR', 'TE', 'RB'])].groupby('nflId')['s'].quantile(0.995).items():
+            tops[int(pid_)] = max(tops.get(int(pid_), 0.0), float(q))
         for (gid, pid), p in df.groupby(['gameId', 'playId'], sort=False):
             pl = info.get((gid, pid))
             if pl is None:
@@ -101,11 +105,80 @@ def main(weeks):
             sign = -1.0 if str(t['playDirection']) == 'left' else 1.0
             depth = (bx - float(pl.absoluteYardlineNumber)) * sign
             sep = float((((foes['x'] - tx) ** 2 + (foes['y'] - ty) ** 2) ** 0.5).min())
-            rows.append(dict(res=pl.passResult, route=str(t['route']), twist=twist, frm=frm, along=along,
+            fwd = p[p['event'] == 'pass_forward']['frameId'].min()
+            hang = (arr - int(fwd)) / 10.0 if fwd == fwd else None
+            ballFromRun = None
+            if not prevB.empty:
+                ballFromRun = angleBetween(mx, my, float(prevB['x'].iloc[0]) - bx, float(prevB['y'].iloc[0]) - by)
+            rows.append(dict(nflId=int(t['nflId']), hang=hang, ballFromRun=ballFromRun, speed=float(t['s']),
+                             res=pl.passResult, route=str(t['route']), twist=twist, frm=frm, along=along,
                              across=abs(across), closest=near[0] if near else None, closestAlong=near[1] if near else None,
                              sBefore=sB, sAfter=sA, depth=depth, sep=sep))
         print('week %d: %d throws' % (w, len(rows)), flush=True)
+    for r in rows:
+        r['top'] = tops.get(r['nflId'])
     report(rows)
+    whoDecides(rows)
+    speedShare(rows)
+
+
+def speedShare(rows):
+    """The rule the engine uses -- chest down when the ball is coming down ahead of him and he is running at least a
+    share c of his own top speed -- read for which c gives the NFL's chest-down share, and how often it calls the
+    technique right."""
+    g = [r for r in rows if r['closest'] is not None and r['closest'] < 1.0 and r['twist'] < 110.0 and r.get('top')]
+    down = [r['twist'] < 45.0 for r in g]
+    share = [r['speed'] / r['top'] for r in g]
+    print('\nSPEED SHARE: %d catchable balls; his speed / his top speed at the arrival p10/p50/p90 %.2f / %.2f / %.2f; '
+          'top speeds p50 %.1f yd/s' % (len(g), *[sorted(share)[int(q * (len(share) - 1))] for q in (0.1, 0.5, 0.9)],
+                                       st.median(r['top'] for r in g)))
+    print('  chest-down share by speed share: ' + '  '.join(
+        '%.1f-%.1f %.0f%%/%d' % (lo, hi, 100.0 * sum(d for d, x in zip(down, share) if lo <= x < hi)
+                                 / max(1, sum(lo <= x < hi for x in share)), sum(lo <= x < hi for x in share))
+        for lo, hi in ((0.0, 0.6), (0.6, 0.7), (0.7, 0.8), (0.8, 0.9), (0.9, 1.5))))
+    for c in (0.5, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95):
+        pred = [(r['along'] > 0.0 and x >= c) for r, x in zip(g, share)]
+        print('  c %.2f: rule calls chest-down on %.0f%% (NFL %.0f%%), agrees with what he did on %.0f%%'
+              % (c, 100.0 * sum(pred) / len(pred), 100.0 * sum(down) / len(down),
+                 100.0 * sum(p == d for p, d in zip(pred, down)) / len(pred)))
+
+
+def whoDecides(rows):
+    """What separates chest-down-his-run from half-turned on catchable balls: each candidate, binned, with the share of
+    those balls taken chest-down; and whether it is the RECEIVER (split-half: does his share in one half of his balls
+    predict the other)."""
+    g = [r for r in rows if r['closest'] is not None and r['closest'] < 1.0 and r['twist'] < 110.0]
+    down = lambda r: r['twist'] < 45.0
+    print('\nWHAT DECIDES IT: catchable balls (closest under 1 yd) taken chest-down vs half turned, n %d, chest-down %.0f%%'
+          % (len(g), 100.0 * sum(down(r) for r in g) / len(g)))
+    for key, label, edges in (('speed', 'his speed at the arrival (yd/s)', (3, 5, 6, 7, 8, 12)),
+                              ('sBefore', 'his speed 0.5 s before', (0, 5, 6, 7, 8, 12)),
+                              ('hang', 'ball in the air (s)', (0, 1.0, 1.5, 2.0, 2.5, 5)),
+                              ('depth', 'yards downfield', (-5, 10, 20, 30, 40, 70)),
+                              ('along', 'ball along his run at the arrival (+ ahead)', (-3, -0.5, 0, 0.5, 1.0, 3)),
+                              ('ballFromRun', 'ball comes from, off his run (deg)', (0, 120, 140, 160, 170, 181))):
+        cells = []
+        for lo, hi in zip(edges[:-1], edges[1:]):
+            b = [r for r in g if r.get(key) is not None and lo <= r[key] < hi]
+            if len(b) >= 15:
+                cells.append('%g-%g: %.0f%% of %d (caught %.0f / %.0f%%)' % (
+                    lo, hi, 100.0 * sum(down(r) for r in b) / len(b), len(b),
+                    100.0 * sum(r['res'] == 'C' for r in b if down(r)) / max(1, sum(down(r) for r in b)),
+                    100.0 * sum(r['res'] == 'C' for r in b if not down(r)) / max(1, sum(not down(r) for r in b))))
+        print('  %s:\n    ' % label + '\n    '.join(cells))
+    by = {}
+    for r in g:
+        by.setdefault(r['nflId'], []).append(down(r))
+    pairs = [(sum(v[0::2]) / len(v[0::2]), sum(v[1::2]) / len(v[1::2])) for v in by.values() if len(v) >= 10]
+    if len(pairs) >= 8:
+        a, b = [x for x, _ in pairs], [y for _, y in pairs]
+        ma, mb = st.mean(a), st.mean(b)
+        cov = sum((x - ma) * (y - mb) for x, y in pairs) / (len(pairs) - 1)
+        print('  THE RECEIVER: %d receivers with 10+ such balls; split-half correlation of their chest-down share %.2f '
+              '(0 = no personal style, 1 = all style); his share p10/p50/p90 %.0f / %.0f / %.0f%%'
+              % (len(pairs), cov / max(1e-9, st.stdev(a) * st.stdev(b)),
+                 *[100.0 * sorted(sum(v) / len(v) for v in by.values() if len(v) >= 10)[int(q * (len(pairs) - 1))]
+                   for q in (0.1, 0.5, 0.9)]))
 
 
 def rate(g):
