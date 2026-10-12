@@ -2393,6 +2393,21 @@ def routeStartSpeed(key: str, t: float, a) -> float:
     return startProfileSpeed(key, max(0.0, t + ROUTE_GETOFF_PER_SD * routeSkillZ(a)), START_MEDIANS)
 
 
+# ⚠️ THE PASSER WAITS FOR THE SNAP (owner, 2026-10-12, watching pitch and catch: *"the receiver and the QB do not start to
+# move at the same time as if the ball was snapped"*). Nothing held the quarterback, so he dropped from the instant the
+# play began -- in the gun, before the ball could have reached him: 0.25 yd gone by 0.25 s, where his receiver first
+# moved at 0.56. The NFL has it the other way (BDB 2021, traditional dropbacks, from the ball moving): in the gun the
+# passer first moves at a median 0.7 s and his receivers at 0.6; under centre 0.3 and 0.4. His curve is the NFL MEDIAN,
+# not the p90 the line and the rush run on: it is when the ball gets to him, not a talent he can exceed. Gun 3,252 /
+# under centre 670 dropbacks, four weeks.
+PASSER_START_CURVE = _os.environ.get('FLOOS_PASSER_START', '1') not in ('0', 'False')
+PASSER_GUN_DEPTH = 2.0           # yd behind the line at the snap: deeper is a shotgun snap
+PASSER_START_PROFILES = {
+    'qbGun':   (0.02, 0.06, 0.16, 0.35, 0.59, 0.88, 1.46, 1.94, 2.22, 2.17),
+    'qbUnder': (0.47, 0.92, 1.47, 1.98, 2.46, 2.90, 3.56, 3.92, 4.00, 3.72),
+}
+
+
 # the sim's route tree onto the NFL's route labels
 ROUTE_START = {
     'screen': 'SCREEN', 'nowScreen': 'SCREEN', 'rbScreen': 'SCREEN', 'flat': 'FLAT', 'whip': 'FLAT',
@@ -7418,6 +7433,11 @@ def resolveArrival(field, rng):
     field._arrivalAtSpot = None
     if CATCH_ALONG_PATH and getattr(field, 'ball', None) is not None:
         _carryToCatch(field)
+    # where the ball and its receiver met, kept for the film (`export.Tape.reach`); it decides nothing
+    b, rr = getattr(field, 'ball', None), None
+    rr = field.get(b.to) if b is not None else None
+    field.arrivalPoint = (dict(ball=(b.at[0], b.at[1], float(getattr(b, 'z', 1.2))), r=(rr.x, rr.y), to=b.to)
+                          if b is not None and rr is not None else None)
     out = _resolveArrival(field, rng)
     if CATCH_NEEDS_FEET_IN and out[0] in ('intercepted', 'complete') and out[1]:
         who = field.get(out[1])
@@ -17688,10 +17708,17 @@ class FieldState:
             self._snapAt = self.clock
             for m in self.actors.values():
                 m.snapY = m.y
+                m.snapX = m.x
         t = self.clock - self._snapAt
+        job = liveObjective(a)
+        if (PASSER_START_CURVE and ROLE_START_CURVES and t < START_TIMES[-1] and self.ball is None
+                and a.side == OFFENSE and isinstance(job, Passer) and self.ballCarrier == a.slot
+                and not _isRunPlay(self)):
+            # the snap reaches him before he can drop (`PASSER_START_CURVE`)
+            gun = self.los - float(getattr(a, 'snapX', a.x)) > PASSER_GUN_DEPTH
+            return max(0.05, startProfileSpeed('qbGun' if gun else 'qbUnder', t + ahead, PASSER_START_PROFILES))
         if self.ball is not None or self.ballCarrier == a.slot or _isRunPlay(self):
             return None                      # passing plays only, for now: runs are measured separately
-        job = liveObjective(a)
         if ENGAGED_PACE and a.engagedWith and a.side == OFFENSE and isinstance(job, (PassBlock, ProtectPocket)):
             # his feet while his hands are on a man (`ENGAGED_PROFILES`)
             man = self.get(a.engagedWith)

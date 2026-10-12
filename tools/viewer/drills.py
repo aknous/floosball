@@ -1266,6 +1266,9 @@ def replayFilmDrill(i, mark=None):
 
 
 def play(name, i, mark=None):
+    if name == 'pitch':
+        import pass_drills as _P
+        return _P.pitchDrill(i, mark)
     return {'cut': cutDrill, 'tackle': tackleDrill, 'run': runDrill, 'oklahoma': okDrill,
             'chase': chaseDrill, 'juke': jukeDrill, 'alley': alleyDrill,
             'combine': combineDrill, 'replay': replayFilmDrill}.get(name, flipDrill)(i, mark)
@@ -1277,4 +1280,10 @@ def allDrills():
             + [('oklahoma', i) for i in range(len(okConfigs()))] + [('chase', i) for i in range(len(chaseConfigs()))]
             + [('juke', i) for i in range(len(jukeConfigs()))] + [('alley', i) for i in range(len(alleyConfigs()))]
             + [('combine', i) for i in range(len(combineConfigs()))]
-            + [('replay', i) for i in range(len(replayFilmConfigs()))])
+            + [('replay', i) for i in range(len(replayFilmConfigs()))] + _pitchDrills())
+
+
+def _pitchDrills():
+    """Pitch and catch: a passer and one receiver, every route from a wide and a slot split (`pass_drills.pitchDrill`)."""
+    import pass_drills as _P
+    return [('pitch', i) for i in range(len(_P.pitchConfigs()))]

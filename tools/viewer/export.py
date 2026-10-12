@@ -43,6 +43,7 @@ import realrun_check as RR        # noqa: E402
 
 RC.VERBOSE = False
 NONE = 32767
+FIELDS = 9                       # numbers per man per frame: x, y, facing, speed, aim x, aim y, flags, other, look
 PERCEPTION_EVERY = 4              # steps between perception samples (0.25s at 0.0625s)
 
 RUN_BANDS = (('stuff', lambda y: y <= 0.0), ('short', lambda y: y < 5.0),
@@ -349,6 +350,25 @@ class Tape:
         if (len(self.frames) - 1) % PERCEPTION_EVERY == 0:
             self._perceive()
 
+    def reach(self, who):
+        """How he got his hands to the ball: where it met him (`field.arrivalPoint`, the engine's own catch point, which
+        the film's frames straddle -- the ball travels a yard between two of them), as the ball's offset from his body
+        in tape units (`off`, x / y, and height in tenths of a yard), and what reached it -- both hands, one hand, or a
+        dive -- by the engine's reach (`field_state.twoHandReach`, `standingCatchReach`). The page draws his arms out
+        to it and brings it in to his body."""
+        f = self.field
+        pt = getattr(f, 'arrivalPoint', None) if f is not None else None
+        a = f.actors.get(who) if f is not None else None
+        if not pt or pt.get('to') != who or a is None:
+            return {}
+        (bx, by, bz), (rx_, ry_) = pt['ball'], pt['r']
+        gap = math.hypot(bx - rx_, by - ry_)
+        hands = 'dive' if gap > FS.standingCatchReach(a) else 'two' if gap <= FS.twoHandReach(a, bz) else 'one'
+        # in the tape's frame: a turnover would have rotated the field (`capture`)
+        ox = f.realX(bx) - f.realX(rx_)
+        oy = f.realY(by) - f.realY(ry_)
+        return {'off': [round(ox * 10), round(oy * 10), round(bz * 10)], 'hands': hands, 'gap': round(gap, 2)}
+
     def mark(self, kind, who=None, **extra):
         e = {'t': len(self.frames) - 1, 'kind': kind}
         if who is not None:
@@ -389,7 +409,10 @@ class Tape:
                 self.mark('takes pitch', f.ballCarrier)
                 self._pitched = False
             elif f.ballCarrier:
-                self.mark('catch' if self._thrown else 'handoff', f.ballCarrier)
+                if self._thrown:
+                    self.mark('catch', f.ballCarrier, **self.reach(f.ballCarrier))
+                else:
+                    self.mark('handoff', f.ballCarrier)
         self._carrier = f.ballCarrier
         moves = getattr(f, 'moveLog', [])
         for carrier, tackler, move in moves[getattr(self, '_moves', 0):]:
@@ -667,7 +690,10 @@ def record(kind, seed):
     # a ball that falls incomplete ends the play on the step it arrives, so its note is read at the whistle
     note = getattr(tape.field, 'catchNote', None) if tape.field is not None else None
     if note is not None and note is not getattr(tape, '_note', None):
-        tape.mark(note['kind'], note.get('by'), **{k: v for k, v in note.items() if k in ('on', 'how')})
+        extra = {k: v for k, v in note.items() if k in ('on', 'how')}
+        if note['kind'] == 'dropped' and note.get('by'):
+            extra.update(tape.reach(note['by']))          # his hands got there: draw them on the ball he lost
+        tape.mark(note['kind'], note.get('by'), **extra)
     # a ball fallen on ends the play inside the loose-ball loop, so the tape never sees it go: say so at the whistle
     if fum and not any(e['kind'] == 'recovery' for e in tape.events):
         tape.mark('recovery', fum.get('recoveredBy'), how=fum.get('recovery'))

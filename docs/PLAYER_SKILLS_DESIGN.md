@@ -1084,6 +1084,23 @@ sound right"*): drop, read (hi-lo), pocket, placement, catch-point, routes on ai
     / 67 / 48% (NFL 89 / 81 / 70 / 37). ⚠️ 1.5-2 yd wide rose with it (64 -> 75%, NFL 62 on 16), and pitch-and-catch at
     20-30 yd now reads 7 points over the NFL.
 
+- **The passer waits for the snap** (owner, 2026-10-12, watching pitch and catch in the Drill Room: *"the receiver
+  and the QB do not start to move at the same time as if the ball was snapped"*; `PASSER_START_CURVE`). Nothing held
+  the quarterback, so he dropped from the first instant -- in the gun, before the ball could have reached him: 0.25 yd
+  gone by 0.25 s, his receiver's first move at 0.56. The NFL has it the other way (BDB 2021, traditional dropbacks,
+  from the ball moving, first 0.25 yd): gun passer 0.7 s and his receivers 0.6; under centre 0.3 and 0.4. He now runs
+  the NFL's MEDIAN start curve, gun or under centre by his depth at the snap -- not the p90 the line and the rush run
+  on, as this is when the ball reaches him -- on every passing play. After: receiver 0.50-0.56 s, passer 0.69.
+  - **The drill now drops like a game** (`pass_drills.pitchRep`): its passer is the game's own (`offenseJob`, the
+    call's depth and the gun's steady 1.9 yd/s retreat); it had its own sprint to a fixed depth. With both, the deep
+    routes are held to 2.5-3.2 s and thrown 18-40 yd where they went at 1.1-1.3 s for 6-9: pitch and catch by distance
+    caught 90 / 87 / 71 / 48% at 10-20 / 20-30 / 30-45 / 45-70 yd (NFL open 89 / 81 / 70 / 37), 3+ yd off at 45-70 33%
+    (NFL 33-36% past him). Overall 89 -> 81%, all of it the deep balls the drill now actually throws.
+  - **A caught rep runs on a second** on the engine's own carry, so the film ends with the ball in his hands rather
+    than out at the fingertip where the catch was made (owner: *"where the ball ends up ... is often shown away from
+    the actual body of the receiver"*); the Drill Room names the catch: both hands, one hand, or a dive, and how far
+    from his body.
+
 ## Every skill is made better or worse by the player's attributes (owner, 2026-10-08)
 
 *"we need to make sure all these skills we build uses runner attributes to make them better or worse at the skill"* --

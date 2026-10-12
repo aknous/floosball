@@ -243,13 +243,14 @@ const BANDS = {
   fg: ['good', 'wide', 'upright', 'short', 'blocked', 'fake'],
   ko: ['return 20+', 'return', 'touchback', 'muffed', 'out of bounds', 'onside kept', 'onside lost'],
   clock: ['kneel', 'spike'],
-  drill: ['clean', 'slip', 'fall', 'tackle', 'missed', 'out', 'nfl'],
+  drill: ['clean', 'slip', 'fall', 'tackle', 'missed', 'out', 'nfl', 'caught', 'dropped', 'incomplete'],
 };
 const BAND_COLOR = { stuff: C.grip, short: '#c9a15b', medium: C.offense, long: '#bfe07a', breakaway: C.good,
   sack: C.grip, throwaway: '#8e9c94', scramble: '#e8a3f0', incomplete: '#c9a15b', 'complete <10': C.offense, 'complete 10+': C.good, interception: C.see,
   'return 20+': C.good, return: C.offense, 'fair catch': '#9fc3e8', downed: '#c9a15b', 'out of bounds': '#9fc3e8', touchback: '#8e9c94', muffed: C.grip, blocked: '#ff5a47', fake: '#e8a3f0',
   good: C.good, wide: '#c9a15b', upright: '#e8a3f0', 'onside kept': '#9fc3e8', 'onside lost': '#ff5a47', kneel: '#8e9c94', spike: '#c9a15b',
-  clean: C.good, slip: '#f0b44a', fall: '#ff5a47', tackle: C.defense, missed: C.good, out: '#9fc3e8', nfl: '#e8c39f' };
+  clean: C.good, slip: '#f0b44a', fall: '#ff5a47', tackle: C.defense, missed: C.good, out: '#9fc3e8', nfl: '#e8c39f',
+  caught: C.good, dropped: '#f0b44a' };
 const MOVE_NAME = { stiffArm: 'stiff arm', stiff_arm: 'stiff arm' };
 const EVENT = {
   block:          { c: C.contact, s: e => `${U(e.who)} engages ${U(e.on)}` },
@@ -374,6 +375,8 @@ for (const p of PLAYS) {
   if (p.protection) Object.assign(p.assign, p.protection);
   for (const s of p.slots) if (p.info[s].man && p.info[s].side === 'offense') p.assign[s] ||= p.info[s].man;
   p.seeKeys = Object.keys(p.perception).map(Number).sort((a, b) => a - b);
+  // how each catch (or drop) was reached: the ball's offset from his body where it met him, and what got there
+  p.reaches = p.events.filter(e => e.off && e.hands && (e.kind === 'catch' || e.kind === 'dropped'));
   let lo = Infinity, hi = -Infinity;
   for (const fr of p.frames) for (let k = 0; k < p.slots.length; k++) { const x = fr[k * F] / 10; if (x < lo) lo = x; if (x > hi) hi = x; }
   for (const b of p.ball) if (b) { lo = Math.min(lo, b[3] / 10); hi = Math.max(hi, b[3] / 10); }
@@ -493,6 +496,13 @@ function drillLine(r) {
       : r.outcome === 'out' ? 'out of bounds' : 'not tackled';
     return [`NFL replay · catch, a defender closing ${from} · ${r.defenders} defenders on the field, every player league-average`,
             `sim: ${sim}, ${r.yards >= 0 ? '+' : ''}${f1(r.yards)} yds · NFL: ${nfl}, ${r.nflYards >= 0 ? '+' : ''}${f1(r.nflYards)} yds`];
+  }
+  if (r.drill === 'pitch') {
+    const hands = r.hands === 'dive' ? ' on a dive' : r.hands ? ` with ${r.hands === 'one hand' ? 'one hand' : 'both hands'}` : '';
+    const how = r.outcome === 'caught' ? `caught${hands}` : r.outcome === 'dropped' ? `dropped${hands}`
+      : r.why === 'offTarget' || r.why === 'off target' ? 'off target' : (r.why || 'incomplete');
+    return [`pitch and catch · ${r.label} from a ${r.align === 'slot' ? 'slot' : 'wide'} split · quarterback and receiver both rated ${Math.round(r.rating)}`,
+            `${how}${r.missBy != null ? `, ${f1(r.missBy)} yds from his body` : ''}${r.release != null ? ` · thrown at ${f1(r.release)} s` : ''}${r.flight != null ? `, ${f1(r.flight)} s in the air` : ''}${r.air != null ? ` · ${f1(r.air)} air yds` : ''}`];
   }
   if (r.drill === 'run') return [`${r.play === 'sweep' ? 'sweep right' : 'inside, B gap'} · live ${r.defender === 'lb' ? 'linebacker' : 'safety'} · ${r.back || 'average'} back`,
                                  `${r.outcome === 'tackle' ? 'tackled' : r.outcome === 'out' ? 'out of bounds' : 'not tackled'} at ${r.yards >= 0 ? '+' : ''}${f1(r.yards)} yds past the line · ${r.leftCall != null ? `left the call at ${f1(r.leftCall)} s` : 'stayed on the call'}`];
@@ -701,6 +711,56 @@ function football(x, y, size, angle) {
   ctx.beginPath(); ctx.moveTo(-size * 0.35, 0); ctx.lineTo(size * 0.35, 0); ctx.stroke(); ctx.restore();
 }
 
+// ── a catch, drawn with hands: arms out to the ball as it arrives, a hand on it where it met him (the engine's own
+// catch point and reach), then the ball brought in to his chest. One arm from the near shoulder for a one-handed ball.
+const REACH_BEFORE = 0.25, TUCK_SECONDS = 0.3;
+function reachPose(p, k, i, a, pos, r, ang) {
+  const slot = p.slots[k];
+  for (const e of p.reaches) {
+    if (e.who !== slot) continue;
+    const tc = p.clock[Math.min(e.t, p.clock.length - 1)], drop = e.kind === 'dropped';
+    if (S.t < tc - REACH_BEFORE || S.t > tc + (drop ? 1.0 : TUCK_SECONDS)) continue;
+    // where it met him, in pixels from his centre (the ball rides up the screen by its height, as in flight)
+    const lift = z => z * scale * 0.55;
+    const met = [e.off[0] / 10 * scale, -e.off[1] / 10 * scale - lift(e.off[2] / 10)];
+    let ball, carry = false;
+    if (S.t < tc) {
+      const b = ballAt(p, i, a);
+      if (!b) continue;
+      const bx = sx(b.x) - sx(pos[k][0]), by = sy(b.y) - lift(b.z) - sy(pos[k][1]);
+      const d = Math.hypot(bx, by), reach = Math.hypot(met[0], met[1]) + 0.15 * scale;
+      if (d > reach * 2.5) continue;                       // not near him yet
+      const h = Math.min(d, reach) / (d || 1);
+      ball = [bx * h, by * h];                              // his hands, reaching toward it
+    } else if (drop) {
+      ball = met;
+    } else {
+      const u = Math.min(1, (S.t - tc) / TUCK_SECONDS), ease = u * u * (3 - 2 * u);
+      const chest = [Math.cos(ang) * r * 0.9, Math.sin(ang) * r * 0.9];
+      ball = [met[0] + (chest[0] - met[0]) * ease, met[1] + (chest[1] - met[1]) * ease];
+      carry = true;
+    }
+    // shoulders square to his hips; one hand comes from the shoulder nearer the ball
+    const px = -Math.sin(ang), py = Math.cos(ang), sh = r * 0.8;
+    const shoulders = [[px * sh, py * sh], [-px * sh, -py * sh]];
+    const near = (ball[0] - shoulders[0][0]) ** 2 + (ball[1] - shoulders[0][1]) ** 2
+               <= (ball[0] - shoulders[1][0]) ** 2 + (ball[1] - shoulders[1][1]) ** 2 ? 0 : 1;
+    return { hand: ball, from: e.hands === 'one' ? [shoulders[near]] : shoulders, carry, drop, hands: e.hands };
+  }
+  return null;
+}
+function drawReach(pose, r, color) {
+  const w = Math.max(2, r * 0.22);
+  for (const [x, y] of pose.from) {
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#0b100d'; ctx.lineWidth = w + 2.5; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(pose.hand[0], pose.hand[1]); ctx.stroke();
+    ctx.strokeStyle = color; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(pose.hand[0], pose.hand[1]); ctx.stroke();
+  }
+  ctx.fillStyle = C.chalk; ctx.strokeStyle = '#0b100d'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(pose.hand[0], pose.hand[1], Math.max(2.5, r * 0.28), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.lineCap = 'butt';
+}
+
 function draw() {
   const p = S.play; if (!p || !W) return;
   const [i, a] = locate(p, S.t);
@@ -850,7 +910,10 @@ function draw() {
     const label = slot.replace(/^(ol|dl)(\d)$/, '$1$2');
     if (r >= 10) { ctx.fillStyle = '#0b100d'; ctx.font = `700 ${Math.round(r * 0.78)}px ${css('--display')}`; if (!(fl & 4)) ctx.fillText(U(label), 0, 1); }
     else { ctx.fillStyle = C.text; ctx.font = `600 11px ${css('--display')}`; ctx.fillText(U(label), 0, -r - 7); }
-    if (fl & 16) football(Math.cos(ang) * r * 0.9, Math.sin(ang) * r * 0.9, Math.max(4, r * 0.55), ang);
+    const pose = p.reaches.length ? reachPose(p, k, i, a, pos, r, ang) : null;
+    if (pose) drawReach(pose, r, color);
+    if (pose && pose.carry) football(pose.hand[0], pose.hand[1], Math.max(4, r * 0.55), ang);
+    else if (fl & 16) football(Math.cos(ang) * r * 0.9, Math.sin(ang) * r * 0.9, Math.max(4, r * 0.55), ang);
     if (S.show.intent) {
       const it = intentAt(p, slot, i);
       if (it) { ctx.font = `500 11px ${css('--body')}`; ctx.fillStyle = 'rgba(227,235,229,0.85)'; ctx.fillText(it, 0, r + (r >= 10 ? 9 : 16)); }
@@ -956,6 +1019,7 @@ function chyron(p) {
     [head, sub] = drillLine(r);
     if (r.drill === 'run') sub += ` · every gray player is a dummy: a body that stands where it lined up and never tackles`;
     else if (r.drill === 'tackle') sub += ` · the dashed arrow is the carrier's best line by value, re-read every quarter second, with what it is worth`;
+    else if (r.drill === 'pitch') sub += ` · no defenders: the passer takes the shotgun snap, drops, reads his man and throws; the receiver runs the route, plays the ball and runs on a second after the catch`;
     else if (r.drill !== 'nfl') sub += ` · the ring is the imbalance: amber fills toward a slip at 1.0, red toward a fall at 1.6`
          + (r.flipAt != null ? ` · hips open at ${f1(r.flipAt)} s` : '') + (r.breakAt != null ? ` · route breaks at ${f1(r.breakAt)} s` : '');
   } else if (p.kind === 'fg') {

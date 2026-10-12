@@ -12,7 +12,8 @@ measure 75+ on the QB decision replay) complete 93% short and 81% intermediate.
 
 Every man is league-average (`RATING`) unless a drill sweeps one. Usage:
     python tools/viewer/pass_drills.py [--reps N]       per-route table
-The Drill Room shows one rep of each route (`pitchConfigs`, `pitchDrill`, `drills.allDrills`)."""
+    python tools/viewer/pass_drills.py --man [--reps N] against one man corner, press and off, beside the NFL
+The Drill Room shows one rep of each route from each alignment (`pitchDrill`, registered in `drills.play`)."""
 import json, logging, math, os, random, sys
 from multiprocessing import Pool
 
@@ -25,7 +26,10 @@ LOS = 30.0                      # the line, own 30: room for every route and not
 QB_DEPTH = 5.0                  # in the gun
 WIDE_Y = 12.0                   # split of a wide receiver from the ball (yd); the slot is SLOT_Y
 SLOT_Y = 5.0
-DROP_DEPTH = {'short': 6.0, 'medium': 7.0, 'long': 8.0, 'deep': 9.0}   # the playbook's gun drops, by route tier
+# the playbook's called drop for a route of each tier (`initiative_resolver._dropbackDepth`: 0 / 2 / 4 / 6 steps)
+CALL_DEPTH = {'short': 3.0, 'medium': 5.0, 'long': 7.0, 'deep': 9.0}
+SEP_TIMES = (0.5, 1.0, 1.5, 2.0, 2.5, 3.0)   # receiver to his corner at these times (`bdb2026_man_separation.TIMES`)
+AFTER_CATCH_SECONDS = 1.0        # he runs on this long after a catch, so the film shows it in his hands
 SKIP_ROUTES = ('screen', 'nowScreen', 'rbScreen')     # a screen is a different play: blockers out in front
 ATTRS = ('agility', 'power', 'tackling', 'reach', 'vision', 'instinct', 'discipline', 'creativity', 'xFactor', 'hands',
          'ballSkills', 'poise', 'focus', 'speed')
@@ -36,8 +40,11 @@ def pitchConfigs():
     return [(name, align) for name in R.ROUTE_TREE if name not in SKIP_ROUTES for align in ('wide', 'slot')]
 
 
-def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None):
-    """One throw to one receiver on air. Returns what happened, read off the engine's own outcome."""
+def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None, cbAttrs=None):
+    """One throw to one receiver on air -- or, with `cover` ('press' / 'off'), against one corner in man coverage, lined
+    up as a game lines him up (head-up on his man at `CORNER_DEPTH_BY_TECHNIQUE`, `CoverMan` on him). Returns what
+    happened, read off the engine's own outcome, and with a corner how far apart the two were (`SEP_TIMES`, the
+    throw, the catch)."""
     import field_state as FS
     import initiative as I
     import routes as R
@@ -53,9 +60,20 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None):
         setattr(qb, k, float((qbAttrs or {}).get(k, RATING)))
     qb.reaction = FS.reactionOf(float(qb.instinct))
     tier = R.ROUTE_TREE[route]['tier']
-    qb.objective = FS.Passer(depth=DROP_DEPTH.get(tier, 7.0))
+    # the game's own passer for this drop (`field_state.offenseJob`): the call's depth, and from the gun a steady retreat
+    qb.objective = FS.offenseJob(qb, FS.OffenseCall(kind='pass', routes={rec: route},
+                                                    dropDepth=CALL_DEPTH.get(tier, 5.0)), f)
     wr.objective = FS.RunRoute(route=route, stemY=y)
+    cb = None
+    if cover:
+        f.addActor('cb1', FS.DEFENSE, LOS + FS.CORNER_DEPTH_BY_TECHNIQUE[cover], y, dict(base, **(cbAttrs or {})),
+                   speed=float((cbAttrs or {}).get('speed', RATING)))
+        cb = f.get('cb1')
+        cb.technique = cover
+        cb.fx, cb.fy = -1.0, 0.0                       # facing the ball, as `align` stands the defence
+        cb.objective = FS.CoverMan(mark=rec)
     f.ballCarrier = 'qb'
+    seps = []
     concept = {'receivers': {rec: {'route': route}}, 'order': [rec], 'patience': 1}
     qbDict = {k: float(getattr(qb, k, RATING)) for k in ('armStrength', 'accuracy', 'vision', 'instinct', 'poise',
                                                          'discipline', 'focus', 'creativity', 'xFactor', 'speed',
@@ -79,6 +97,12 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None):
         b = field.ball
         got['arrival'] = dict(kind=out[0], dR=round(out[2], 2) if out[2] is not None else None, at=round(field.clock, 2),
                               z=round(float(getattr(b, 'z', 0.0)), 2) if b is not None else None)
+        r0 = field.get(rec)
+        if out[2] is not None and r0 is not None and b is not None:
+            # how he got to it: both hands, one hand at full stretch, or a dive past his standing reach
+            z = float(getattr(b, 'z', 0.0))
+            got['arrival']['hands'] = ('dive' if out[2] > FS.standingCatchReach(r0)
+                                       else 'two hands' if out[2] <= FS.twoHandReach(r0, z) else 'one hand')
         r = field.get(rec)
         if b is not None and r is not None:
             got['arrival'].update(ballX=round(b.at[0], 2), ballY=round(b.at[1], 2), rx=round(r.x, 2), ry=round(r.y, 2))
@@ -91,17 +115,41 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None):
         q = f.get('qb')
         got.setdefault('qbAt', (round(q.x, 2), round(q.y, 2)))
 
+    origStep = FS.FieldState.step
+
+    def logged(self, *a, **k):
+        out = origStep(self, *a, **k)
+        if self is f and cb is not None:
+            seps.append((round(f.clock, 3), math.hypot(wr.x - cb.x, wr.y - cb.y)))
+        return out
+
+    FS.FieldState.step = logged
     I.PlayState = lambda *a, **k: st
     I._pocketContest = lambda *a, **k: None
-    I.carryUntilDown = lambda *a, **k: {'yards': 0.0, 'seconds': 0.0}
+    # ⚠️ AFTER THE CATCH HE RUNS ON A MOMENT, ON THE ENGINE'S OWN CARRY (owner, 2026-10-12, watching the Drill Room: *"where
+    # the ball ends up at the end of the drill rep is often shown away from the actual body of the receiver"*). The rep
+    # stopped on the frame of the catch, and a catch is made where the ball first meets his hand -- up to a yard from his
+    # middle with both hands, more with one -- so the film ended with the ball out at his fingertips. A second of carry
+    # brings it in and shows him tuck it and go; the drill's yards are still the catch's.
+    origCarry = I.carryUntilDown
+    I.carryUntilDown = lambda field, carrier, rng, *a, **k: dict(
+        origCarry(field, carrier, rng, maxSeconds=AFTER_CATCH_SECONDS), yards=0.0)
     FS._resolveArrival, FS.BallInAir.__init__ = arrival, ball
     was = FS.BALANCE_ENABLED
     try:
         out = I.resolve({'qb': qbDict}, {}, concept, st.depth, rng=rng, maxSeconds=8.0)
     finally:
         I.PlayState, I._pocketContest, I.carryUntilDown, FS._resolveArrival, FS.BallInAir.__init__ = saved
+        FS.FieldState.step = origStep
         FS.BALANCE_ENABLED = was
     note = getattr(f, 'catchNote', None) or {}
+    sepAt = lambda t: (min(seps, key=lambda s_: abs(s_[0] - t))[1] if seps and t is not None and t <= seps[-1][0] + 1e-6
+                       else None)
+    coverInfo = {}
+    if cb is not None:
+        coverInfo = dict(cover=cover, sepThrow=sepAt(got.get('release')), sepCatch=sepAt((got.get('arrival') or {}).get('at')),
+                         **{'sep%.1f' % t: sepAt(t) for t in SEP_TIMES})
+        coverInfo = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in coverInfo.items()}
     arr = got.get('arrival') or {}
     return {'drill': 'pitch', 'route': route, 'align': align, 'outcome': out['outcome'],
             'why': note.get('kind') if out['outcome'] != 'complete' else 'caught',
@@ -110,9 +158,88 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None):
             'air': round(out['airYards'], 1) if out.get('airYards') is not None else
                    (round(got['aimedAt'][0] - LOS, 1) if got.get('aimedAt') else None),
             'missBy': arr.get('dR'), 'ballZ': arr.get('z'), 'overthrown': out.get('overthrown'),
-            'throwQuality': out.get('throwQuality'), 'who': rec,
+            'hands': arr.get('hands'),
+            'throwQuality': out.get('throwQuality'), 'who': rec, **coverInfo,
             # where it came down against where he was, along and across the throw (`bdb2026_throw_scatter.py`'s measure)
             **_scatter(got.get('qbAt'), arr)}
+
+
+def pitchDrill(i, mark=None):
+    """The Drill Room's pitch and catch (`drills.play('pitch', i)`): one rep of each route from `pitchConfigs`, the
+    engine's passer dropping, reading his man, timing the throw and letting it go, and the receiver running the route
+    and playing the ball -- nobody else on the field. The tape is taken off the field as it steps (`export._step`), the
+    ball's flight with it. `outcome` is the Drill Room's band: caught, dropped, or incomplete (off target, out of
+    bounds, never thrown)."""
+    route, align = pitchConfigs()[i % len(pitchConfigs())]
+    res = pitchRep(route, align, PITCH_DRILL_SEED + i, mark=mark)
+    band = 'caught' if res['outcome'] == 'complete' else 'dropped' if res.get('why') == 'dropped' else 'incomplete'
+    import routes as R
+    res.update(outcome=band, result=res['outcome'], label=R.ROUTE_TREE[route].get('label', route), rating=RATING)
+    return res, {}
+
+
+PITCH_DRILL_SEED = 5000
+
+
+# the engine's routes under the NFL's labels (`bdb2026_man_separation`)
+NFL_LABEL = {'slant': 'SLANT', 'shallowCross': 'CROSS', 'drag': 'CROSS', 'dig': 'IN', 'quickOut': 'OUT',
+             'squareOut': 'OUT', 'hitch': 'HITCH', 'curl': 'HITCH', 'stick': 'HITCH', 'comeback': 'HITCH',
+             'corner': 'CORNER', 'post': 'POST', 'go': 'GO', 'seam': 'GO', 'flat': 'FLAT'}
+
+
+def _manRep(args):
+    logging.disable(logging.CRITICAL)
+    route, cover, seed = args
+    try:
+        return pitchRep(route, 'wide', seed, cover=cover)
+    except Exception as e:
+        return dict(route=route, cover=cover, outcome='error', why=repr(e)[:160])
+
+
+def manReport(reps):
+    """MAN: every route from a wide split against one corner, pressed and off, beside the NFL's targeted wide receivers
+    in man coverage (`bdb2026_man_separation.py`): separation from his man at each of SEP_TIMES and at the throw (yd,
+    medians), when it was thrown, and how often it was caught."""
+    import pandas as pd
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'nfl_reference'))
+    import bdb2026_man_separation as M
+    nfl = pd.read_json(M.OUT, lines=True)
+    nfl = nfl[nfl['pos'] == 'WR']
+    routes = [r for r in NFL_LABEL]
+    jobs = [(route, cover, 9000 + 37 * k + i) for i, route in enumerate(routes) for cover in ('press', 'off')
+            for k in range(reps)]
+    with Pool(3) as p:
+        rows = p.map(_manRep, jobs, chunksize=4)
+    errs = [r for r in rows if r.get('outcome') == 'error']
+    if errs:
+        print('errors:', len(errs), errs[0]['why'])
+    med = lambda v: '%5.2f' % (sorted(v)[len(v) // 2]) if v else '    -'
+    print('MAN COVERAGE, one corner on one wide receiver, everyone rated %.0f, beside NFL targeted WRs in man (2023)'
+          % RATING)
+    print('  separation from his man (yd, medians) | %-5s' % 'n' + ' '.join('%6s' % ('%.1f s' % t) for t in SEP_TIMES)
+          + ' | throw  at s | caught  picked  broken up')
+    for route in routes:
+        for cover in ('press', 'off'):
+            g = [r for r in rows if r.get('route') == route and r.get('cover') == cover and r.get('outcome') != 'error']
+            h = nfl[(nfl['route'] == NFL_LABEL[route]) & (nfl['press'] == (cover == 'press'))]
+            n = len(g)
+            if not n:
+                continue
+            cells = ' '.join('%6s' % med([r['sep%.1f' % t] for r in g if r.get('sep%.1f' % t) is not None])
+                             for t in SEP_TIMES)
+            print('  %-12s %-5s engine           | %-5d' % (route, cover, n) + cells
+                  + ' | %s  %4.1f | %4.0f%%  %4.0f%%  %4.0f%%' % (
+                      med([r['sepThrow'] for r in g if r.get('sepThrow') is not None]),
+                      sorted(r['release'] for r in g if r.get('release'))[n // 2] if any(r.get('release') for r in g) else 0,
+                      100.0 * sum(r['outcome'] == 'complete' for r in g) / n,
+                      100.0 * sum(r['outcome'] == 'interception' for r in g) / n,
+                      100.0 * sum(r.get('why') == 'broken up' for r in g) / n))
+            if len(h) >= 15:
+                cells = ' '.join('%6s' % ('%6.2f' % h['sep%.1f' % t].dropna().median()
+                                          if h['sep%.1f' % t].notna().sum() >= 10 else '-') for t in SEP_TIMES)
+                print('  %-12s %-5s NFL %-12s | %-5d' % ('', '', NFL_LABEL[route], len(h)) + cells
+                      + ' | %5.2f  %4.1f | %4.0f%%' % (h['sepThrow'].median(), h['thrownAt'].median(),
+                                                     100.0 * (h['res'] == 'C').mean()))
 
 
 def _scatter(qbAt, arr):
@@ -256,6 +383,9 @@ if __name__ == '__main__':
             with open(sys.argv[sys.argv.index('--json') + 1], 'w') as fh:
                 for r in rows:
                     fh.write(json.dumps(r) + '\n')
+        sys.exit(0)
+    if '--man' in sys.argv:
+        manReport(reps)
         sys.exit(0)
     jobs = [(route, align, 1000 * k + i) for i, (route, align) in enumerate(pitchConfigs()) for k in range(reps)]
     with Pool(3) as p:
