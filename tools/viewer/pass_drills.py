@@ -88,6 +88,8 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None):
         origBall(self, *a, **k)
         got.setdefault('release', round(f.clock, 2))
         got.setdefault('aimedAt', (round(self.at[0], 2), round(self.at[1], 2)))
+        q = f.get('qb')
+        got.setdefault('qbAt', (round(q.x, 2), round(q.y, 2)))
 
     I.PlayState = lambda *a, **k: st
     I._pocketContest = lambda *a, **k: None
@@ -108,7 +110,23 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None):
             'air': round(out['airYards'], 1) if out.get('airYards') is not None else
                    (round(got['aimedAt'][0] - LOS, 1) if got.get('aimedAt') else None),
             'missBy': arr.get('dR'), 'ballZ': arr.get('z'), 'overthrown': out.get('overthrown'),
-            'throwQuality': out.get('throwQuality'), 'who': rec}
+            'throwQuality': out.get('throwQuality'), 'who': rec,
+            # where it came down against where he was, along and across the throw (`bdb2026_throw_scatter.py`'s measure)
+            **_scatter(got.get('qbAt'), arr)}
+
+
+def _scatter(qbAt, arr):
+    if not qbAt or arr.get('ballX') is None:
+        return {}
+    bx, by, rx, ry = arr['ballX'], arr['ballY'], arr['rx'], arr['ry']
+    fx, fy = bx - qbAt[0], by - qbAt[1]
+    fn = math.hypot(fx, fy)
+    if fn < 1.0:
+        return {}
+    fx, fy = fx / fn, fy / fn
+    dx, dy = bx - rx, by - ry
+    return {'dist': round(fn, 2), 'miss': round(math.hypot(dx, dy), 2), 'long': round(dx * fx + dy * fy, 2),
+            'wide': round(abs(-dx * fy + dy * fx), 2)}
 
 
 def _rep(args):
