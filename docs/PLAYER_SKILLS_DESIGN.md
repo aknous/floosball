@@ -751,6 +751,19 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   reached 77 -> 83% (82), tackled 60 -> 65% (66); head on tackled 93 -> 88% (88); side and yards within noise. ⚠️ Open:
   head on the first man is still credited 84% against 64%, and none of those tracking factors explains the NFL's --
   the NFL film in the Drill Room is for looking at what does.
+- **The NFL Film** (owner, 2026-10-11; `tools/viewer/nfl_film.py`, git-ignored `nfl_film.html`): 28 head-on replay
+  moments where the first man reached the runner (20 where the two came apart, 8 where he held), the tracking drawn with
+  every player on the field, each followed by the sim's replay of the same moment. Owner: most pairs match well.
+- **Defenders forecast the runner the way he runs** (owner, 2026-10-11, the NFL Film: *"the rest of the defense ...
+  completely overshoot the runner and end up sort of orbiting the runner"*; `TACKLE_FORECASTS_SETUP`, `setUpCap`,
+  `runnerMover`). The launch forecast (`AIM_AT_RUNNER_LAUNCH`) read every runner as about to sprint, while the runner's
+  set-up rule holds his speed as long as any man is in front of him. Pair #3 (2018090900 / 1260): someone was always in
+  front, the runner held 5.0-5.2 yd/s for 4.8 s, and every pursuer aimed 20-30 yd ahead of him and looped back; he
+  gained 21.3 yd (NFL 4.2). One set-up rule now serves both, and the forecast caps him at the speed he will hold: #3 ->
+  8.0 yd, the first man's tackle. Scorecard (NFL): head on reach 77 -> 78% (78), tackled 88 -> 94% (88), yards 6.60 ->
+  6.10 (5.56); side tackled 58 -> 62% (66), yards 5.40 -> 4.80 (5.36); behind tackled 65 -> 67% (66); group yards
+  3.70 -> 3.50 (2.89). Owner: *"this looks much better"*. ⚠️ Head on now tackles too often (94 vs 88%) and the first
+  man is credited 87% against 65%: the head-on contact, with nothing masking it.
 - **The stiff arm** (later, owner 2026-10-09 chose the sidestep first): pure strength. Grounded in the combine bench
   (nflverse, QB/RB/WR/TE/FB, 1RM by Epley from reps at 225 lb): one arm holds **0.67 of his body weight at power 60 to
   1.00 at 100** (p10/p50/p90 0.71 / 0.81 / 0.94) -- about what a defender's feet push back with, so a fair contest.

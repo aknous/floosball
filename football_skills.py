@@ -376,26 +376,7 @@ class Carry(FS.Objective):
 
     def _setUpCap(self, a, pic):
         """The speed he holds with a live man in front of him, or None."""
-        if not SETUP_ENABLED:
-            return None
-        sp = math.hypot(a.vxs, a.vys)
-        if sp < 0.5:
-            return None
-        ex, ey = a.vxs / sp, a.vys / sp
-        front = False
-        for d in pic.side(FS.DEFENSE):
-            if pic.rating(d.slot, 'dummy', 0.0) > 0.5 or getattr(d, 'engagedWith', None):
-                continue                                    # the live defenders `_defenders` reads, as he sees them
-            dx, dy = d.x - a.x, d.y - a.y
-            dd = math.hypot(dx, dy)
-            if 1e-6 < dd <= SETUP_YARDS and (dx * ex + dy * ey) / dd >= SETUP_FRONT_COS:
-                front = True
-                break
-        if not front:
-            return None
-        g = FS.gripAt(a.agility, sp) * max(0.05, min(1.0, a.push))
-        cut = g * CUT_TURN_SECONDS / math.radians(SETUP_CUT_DEGREES)
-        return max(cut, sp) if SETUP_HOLDS else cut
+        return setUpCap(a, pic, a.agility, a.push)
 
     def _target(self, a, pic, at):
         a.turnGrip = None                                   # a full turn unless this read chooses a bend
@@ -593,6 +574,55 @@ COMMIT_AT_CAP = os.environ.get('FLOOS_COMMIT_AT_CAP', '1') not in ('0', 'False')
 AIM_AT_RUNNER_LAUNCH = os.environ.get('FLOOS_AIM_RUNNER_LAUNCH', '1') not in ('0', 'False')
 
 
+def setUpCap(car, pic, agility, push):
+    """The speed a carrier holds with a live man in front of him (`Carry._setUp`), or None -- one definition, read by the
+    runner himself and by the defenders forecasting him (`TACKLE_FORECASTS_SETUP`)."""
+    if not SETUP_ENABLED:
+        return None
+    sp = math.hypot(car.vxs, car.vys)
+    if sp < 0.5:
+        return None
+    ex, ey = car.vxs / sp, car.vys / sp
+    front = False
+    for d in pic.side(FS.DEFENSE):
+        if pic.rating(d.slot, 'dummy', 0.0) > 0.5 or getattr(d, 'engagedWith', None):
+            continue                                        # the live defenders, as this picture sees them
+        dx, dy = d.x - car.x, d.y - car.y
+        dd = math.hypot(dx, dy)
+        if 1e-6 < dd <= SETUP_YARDS and (dx * ex + dy * ey) / dd >= SETUP_FRONT_COS:
+            front = True
+            break
+    if not front:
+        return None
+    g = FS.gripAt(agility, sp) * max(0.05, min(1.0, push))
+    cut = g * CUT_TURN_SECONDS / math.radians(SETUP_CUT_DEGREES)
+    return max(cut, sp) if SETUP_HOLDS else cut
+
+
+# ⚠️ A DEFENDER FORECASTS THE RUNNER AS THE RUNNER RUNS: HOLDING HIS SPEED WHILE A MAN IS IN FRONT OF HIM (owner, 2026-10-11,
+# the NFL Film: *"the way the rest of the defense tries to approach the runner is strange, it looks like they completely
+# overshoot the runner and end up sort of orbiting the runner"*; *"if the rest of the defenders approached properly then
+# the gain would have been less"*). The launch forecast (`AIM_AT_RUNNER_LAUNCH`) answered a lone defender at the meeting
+# -- the runner opens up the moment the man in front of him is beside him -- but it read every runner as about to
+# sprint, while the runner's own set-up rule holds his speed as long as ANY man is in front of him (`setUpCap`). Pair #3
+# (2018090900 / 1260): a defender was always in front, so the runner held 5.0-5.2 yd/s for 4.8 s (top 10.3), while
+# every pursuer led him as if he were sprinting -- aim points 20-30 yd off him, through the spot he never reached, then
+# a loop back -- and he gained 21.3 yd where the NFL's gained 4.2. Now the forecast caps him at the speed he will
+# hold; with nobody in front of him he is forecast on his own legs as before. The carrier's push is not something a
+# defender can see, so he reads it at the safe share every carrier's grip is drawn against (`BALANCE_SAFE_SHARE`).
+TACKLE_FORECASTS_SETUP = os.environ.get('FLOOS_TACKLE_FORECASTS_SETUP', '1') not in ('0', 'False')
+
+
+def runnerMover(car, pic):
+    """The carrier as a defender forecasts him: his body, at the speed he will hold with a man in front of him."""
+    cm = FS.moverOf(car, pic)
+    if TACKLE_FORECASTS_SETUP:
+        cap = setUpCap(car, pic, pic.rating(car.slot, 'agility', 80.0), FS.BALANCE_SAFE_SHARE)
+        if cap is not None:
+            cm = dataclasses.replace(cm, top=min(cm.top, cap))
+    return cm
+
+
 def runnerAlong(cm, heading, cx, cy, vx, vy, seconds=V.PATH_SECONDS):
     """Where the runner is `tt` seconds on, along `heading` (degrees): on his own legs (`AIM_AT_RUNNER_LAUNCH`), or at
     the velocity (vx, vy)."""
@@ -742,7 +772,7 @@ class Tackle(FS.Objective):
         h = math.radians(line)
         vx, vy = sp * math.cos(h), sp * math.sin(h)
         me = FS.moverOf(a, pic, reaction=0.0)
-        at = runnerAlong(FS.moverOf(car, pic), line, cx, cy, vx, vy)
+        at = runnerAlong(runnerMover(car, pic), line, cx, cy, vx, vy)
         t = None
         if COMMIT_AT_CAP:
             t = self._interceptAtCap(me, a.x, a.y, at, square, ux, uy)
@@ -865,7 +895,7 @@ class Tackle(FS.Objective):
             # ⚠️ AT HIS BODY, NOT HIS FINGERTIPS (2026-10-09). Aimed to be within arm's reach, a chaser stopped gaining
             # right there -- the gap stopped closing, so he was left reaching for the ankles with his hands only
             # (`field_state.keepsClosing`, `legShare`). He runs through the man; reach is only where he CAN grab.
-            at = runnerAlong(FS.moverOf(car, pic), math.degrees(math.atan2(car.vys, car.vxs)), cx, cy,
+            at = runnerAlong(runnerMover(car, pic), math.degrees(math.atan2(car.vys, car.vxs)), cx, cy,
                              car.vxs, car.vys)
             t = F.interceptTime(me, at, within=2.0 * FS.BODY_RADIUS, horizon=2.0)
             if t is not None:
@@ -881,7 +911,7 @@ class Tackle(FS.Objective):
         # sampled scorecard ran in 93 s. The carrier running his line as he can (`runnerAlong`); no point, he pursues.
         self.heading = None
         me = FS.moverOf(a, pic, reaction=0.0)
-        at = runnerAlong(FS.moverOf(car, pic), math.degrees(math.atan2(car.vys, car.vxs)), cx, cy, car.vxs, car.vys)
+        at = runnerAlong(runnerMover(car, pic), math.degrees(math.atan2(car.vys, car.vxs)), cx, cy, car.vxs, car.vys)
         t = F.interceptTime(me, at, within=2.0 * FS.BODY_RADIUS, horizon=8.0)
         self.chasing = t is None
         if t is not None:
