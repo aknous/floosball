@@ -75,6 +75,14 @@ def _throw(f, st, receiver, rng, release, rec):
         b, r, q = field.ball, field.get(rec), field.get('qb')
         got.update(at=tuple(b.at), z=float(b.z), origin=tuple(b.origin), r=(r.x, r.y), rv=(r.vxs, r.vys),
                    flight=b.total, clock=field.clock)
+        # the ball's height as it passes him: the moment its run along the throw reaches his, on its own arc (past its
+        # landing spot it keeps falling; below the grass it hit the ground short of him)
+        ox, oy = b.origin
+        fx, fy = b.at[0] - ox, b.at[1] - oy
+        fn = max(1e-6, (fx * fx + fy * fy) ** 0.5)
+        frac = ((r.x - ox) * fx + (r.y - oy) * fy) / (fn * fn)
+        t = max(0.0, frac) * b.total
+        got['zAtHim'] = b.z0 + b._vz0() * t - 0.5 * FS.GRAVITY_YPSS * t * t
         return ('incomplete', None, 99.0, 99.0)
 
     FS.resolveArrival, I.carryUntilDown = arrival, (lambda *a, **k: {'yards': 0.0, 'seconds': 0.0})
@@ -99,7 +107,8 @@ def _miss(got, heading=None):
     fx, fy = fx / fn, fy / fn
     dx, dy = bx - rx, by - ry
     out = dict(dist=round(fn, 2), miss=round(math.hypot(dx, dy), 2), long=round(dx * fx + dy * fy, 2),
-               wide=round(-dx * fy + dy * fx, 2), z=round(got['z'], 2), flight=round(got['flight'], 2))
+               wide=round(-dx * fy + dy * fx, 2), z=round(got['z'], 2), flight=round(got['flight'], 2),
+               zAtHim=round(got['zAtHim'], 2))
     if heading is not None:
         hx, hy = heading
         out.update(ahead=round(dx * hx + dy * hy, 2), across=round(-dx * hy + dy * hx, 2))
@@ -163,6 +172,15 @@ def standSummary(rows, label):
                      q([abs(r['wide']) for r in g], 0.5), q([abs(r['wide']) for r in g], 0.9),
                      q([r['long'] for r in g], 0.1), q([r['long'] for r in g], 0.9),
                      q([r['z'] for r in g], 0.1), q([r['z'] for r in g], 0.5), q([r['z'] for r in g], 0.9)))
+    print('  height of the ball as it passes him (yd; chest 1.2, top of his standing reach ~2.55, knee 0.55), by throw '
+          'distance: p10 / p50 / p90 | over his reach (>2.55) / at his feet (<0.55) / hits the grass short of him')
+    for lo, hi in ((10, 20), (20, 30), (30, 45), (45, 70)):
+        g = [r for r in rows if 'zAtHim' in r and lo <= r['dist'] < hi]
+        if g:
+            z = [r['zAtHim'] for r in g]
+            print('    %2d-%2d yd: %5.2f / %5.2f / %5.2f | %3.0f%% / %3.0f%% / %3.0f%%' % (
+                lo, hi, q(z, 0.1), q(z, 0.5), q(z, 0.9), 100.0 * sum(v > 2.55 for v in z) / len(z),
+                100.0 * sum(0.0 <= v < 0.55 for v in z) / len(z), 100.0 * sum(v < 0.0 for v in z) / len(z)))
     print('  by throw distance, all targets: wide as an angle p50 / p90 (deg): ' + '  '.join(
         '%d-%d yd %.2f / %.2f' % (lo, hi, q([math.degrees(math.atan2(abs(r['wide']), r['dist'])) for r in rows
                                              if 'miss' in r and lo <= r['dist'] < hi], 0.5),
