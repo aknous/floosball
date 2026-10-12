@@ -867,6 +867,19 @@ sound right"*): drop, read (hi-lo), pocket, placement, catch-point, routes on ai
     him), 2-3 yd wide 0 -> 27% (NFL in line 0%, crossing 18%), 1-3 yd AHEAD only 28 -> 32% (NFL 68%). ⚠️ The ahead gap is
     his reach, not the ball: a ball that crosses in front of him moves away faster than he closes, and his reach is the
     same in every direction -- a man running forward reaches with both hands and a lunge, sideways with one arm.
+  - **Split by route type** (2023, open throws, the ball within 0.5 yd of his line, by where it reached him along his
+    run): the ahead gap is on VERTICALS (0.5-1 yd ahead: NFL 65%, sim 93%) and crossers 1-1.5 yd (NFL 43% on 23; the
+    2021 crossing set says 73% on 44); behind is too hard everywhere, worst on verticals (1-1.5 yd behind: sim 34%, NFL
+    88%). The "1-3 yd ahead" bin was mostly balls near 1 yd in the NFL and full of 2-3 yd balls in the machine.
+  - ⚠️ **Tried and reverted: reach and hold in his facing frame.** Both hands reach 1.16 yd straight ahead, one hand
+    1.37 to the side, the shoulders turning 90 degrees off the hips for a ball behind. It moved nothing (tables within a
+    point or two): on a crosser a ball 1-1.5 yd ahead keeps crossing and the path rule catches it ~0.03 s later at ~1.1
+    yd to his front-side -- in effect he runs into it. Grading the hold by the arm's extension made a ball 0.5-1 yd to
+    his side 80% against the NFL's flat 90%: the NFL holds a two-handed ball as well at the end of the far arm.
+  - **The behind gap is the momentum cost** (`CATCH_AWAY_PER_YDS`, his own velocity away from the ball). With it at 0:
+    verticals 0.5-1 / 1-1.5 yd behind 96 / 69% (NFL 86 / 88), crossers 96 / 73% (NFL 82 / 57), breaking out and
+    settling within a few points. It is right on crossers and wrong on verticals -- and on a vertical underthrow the ball
+    is travelling his way, toward him, while on a crosser thrown behind it is not.
 
 ## Every skill is made better or worse by the player's attributes (owner, 2026-10-08)
 

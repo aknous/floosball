@@ -270,6 +270,8 @@ def routeRep(route, kind, along, across, z, seed, align='wide', attrs=None, rele
             cx, cy = b.at[0] - r.x, b.at[1] - r.y
             info.update(finalAlong=dx * hx + dy * hy, finalAcross=abs(-dx * hy + dy * hx), arriveZ=float(b.z),
                         playedGap=math.hypot(cx, cy), carried=round(b.total - info.get('flight', b.total), 2),
+                        faceVsRun=round(math.degrees(math.acos(max(-1.0, min(1.0, (r.fx * hx + r.fy * hy)
+                                                                               / max(1e-6, math.hypot(r.fx, r.fy)))))), 0),
                         speedAtCatch=math.hypot(r.vxs, r.vys))
         return out
 
