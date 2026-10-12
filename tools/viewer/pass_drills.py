@@ -41,7 +41,7 @@ def pitchConfigs():
     return [(name, align) for name in R.ROUTE_TREE if name not in SKIP_ROUTES for align in ('wide', 'slot')]
 
 
-def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None, cbAttrs=None):
+def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None, cbAttrs=None, gap=None, lever=0.0):
     """One throw to one receiver on air -- or, with `cover` ('press' / 'off'), against one corner in man coverage, lined
     up as a game lines him up (head-up on his man at `CORNER_DEPTH_BY_TECHNIQUE`, `CoverMan` on him). Returns what
     happened, read off the engine's own outcome, and with a corner how far apart the two were (`SEP_TIMES`, the
@@ -55,7 +55,8 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None
     rec = 'wr1'
     y = WIDE_Y if align == 'wide' else SLOT_Y
     f.addActor('qb', FS.OFFENSE, LOS - QB_DEPTH, 0.0, dict(base, **(qbAttrs or {})), speed=RATING)
-    f.addActor(rec, FS.OFFENSE, LOS - 0.5, y, dict(base, **(attrs or {})), speed=RATING)
+    f.addActor(rec, FS.OFFENSE, LOS - 0.5, y, dict(base, **(attrs or {})),
+               speed=float((attrs or {}).get('speed', RATING)))
     qb, wr = f.get('qb'), f.get(rec)
     for k in ('armStrength', 'accuracy', 'vision', 'instinct', 'poise', 'discipline', 'focus', 'creativity', 'xFactor'):
         setattr(qb, k, float((qbAttrs or {}).get(k, RATING)))
@@ -71,7 +72,9 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None
         # past the line, with its receivers ON the line, where the NFL's line up 1.3 yd behind it (BDB 2026, 2023,
         # targeted WRs at the snap, median) -- so a game's press corner is 1.0 yd off his man (NFL 2.0) and its off
         # corner 6.0 (NFL 5.3). The drill compares the coverage, so it starts from the NFL's alignment.
-        f.addActor('cb1', FS.DEFENSE, wr.x + MAN_GAP[cover], y, dict(base, **(cbAttrs or {})),
+        inward = -1.0 if y > 0.0 else 1.0
+        f.addActor('cb1', FS.DEFENSE, wr.x + (MAN_GAP[cover] if gap is None else gap), y + inward * lever,
+                   dict(base, **(cbAttrs or {})),
                    speed=float((cbAttrs or {}).get('speed', RATING)))
         cb = f.get('cb1')
         cb.technique = cover
@@ -192,11 +195,37 @@ NFL_LABEL = {'slant': 'SLANT', 'shallowCross': 'CROSS', 'drag': 'CROSS', 'dig': 
              'corner': 'CORNER', 'post': 'POST', 'go': 'GO', 'seam': 'GO', 'flat': 'FLAT'}
 
 
+MAN_SPREAD = 6.0                 # sd of each attribute, receiver and corner, around RATING (`_manRep`)
+MAN_SPREAD_ATTRS = ('speed', 'agility', 'power', 'instinct', 'discipline', 'vision', 'reach')
+_NFL_ALIGN = {}
+
+
+def _nflAlignment(cover, rng):
+    """One NFL alignment for this coverage: (yd deeper than his receiver, yd shaded inside), drawn from the targeted
+    wide receivers' (`bdb2026_man_separation`)."""
+    if not _NFL_ALIGN:
+        import pandas as pd
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'nfl_reference'))
+        import bdb2026_man_separation as M
+        nfl = pd.read_json(M.OUT, lines=True)
+        nfl = nfl[nfl['pos'] == 'WR']
+        for c, press in (('press', True), ('off', False)):
+            g = nfl[nfl['press'] == press]
+            _NFL_ALIGN[c] = list(zip(g['depthGap'].tolist(), g['leverage'].tolist()))
+    return rng.choice(_NFL_ALIGN[cover])
+
+
 def _manRep(args):
+    """⚠️ EVERY REP IS A DIFFERENT MATCHUP. With two identical men at one alignment a route is fixed up to the throw,
+    so twenty reps were one trajectory and a small change swung the table chaotically. Each rep draws its receiver and
+    corner (`MAN_SPREAD` about `RATING`) and an NFL alignment, so the medians are over a population, like the NFL's."""
     logging.disable(logging.CRITICAL)
     route, cover, seed = args
+    rng = random.Random(seed * 7919 + 17)
+    draw = lambda: {k: max(55.0, min(99.0, rng.gauss(RATING, MAN_SPREAD))) for k in MAN_SPREAD_ATTRS}
+    gap, lever = _nflAlignment(cover, rng)
     try:
-        return pitchRep(route, 'wide', seed, cover=cover)
+        return pitchRep(route, 'wide', seed, cover=cover, attrs=draw(), cbAttrs=draw(), gap=gap, lever=lever)
     except Exception as e:
         return dict(route=route, cover=cover, outcome='error', why=repr(e)[:160])
 

@@ -1138,18 +1138,35 @@ no defenders, to see throws on the move.
     by 3 yd, in 0.0). ⚠️ **The go's fade is built and OFF** (`routes.GO_FADES`): the NFL's go fades outside against
     either coverage (1.4 by 3 yd, 4.4 by 12), but the longer path arrived ~2 yd short of a ball led for a straight go
     and off man went 45% -> 10% caught, 50% broken up (NFL 33% caught).
-  - **Where it stands** (20 reps a row, engine / NFL, separation at the throw; caught):
-    off -- hitch 2.89 / 2.85 (80 / 70%), slant 3.27 / 2.87 (80 / 66%), quick out 2.37 / 2.78, go 1.40 / 1.36 (45 /
-    33%), dig 1.32 / 2.74 (90 / 55%), post 0.52 / 2.09 (75 / 53%), corner 0.40 / 1.86 (70 / 46%);
-    press -- corner 1.19 / 1.15, post 1.47 / 1.16, go 2.01 / 1.23, hitch 1.98 / 1.12, dig 1.74 / 1.18, slant 0.39 /
-    1.41 (broken up 0% where it was 60%).
-  - ⚠️ **Open.** (1) The press corner sits 0.6-0.8 yd from his man at 1.5 s (NFL 0.9-1.2): he mirrors the release
-    laterally almost perfectly before he turns, where the NFL's lets it go (0.85 yd to the side by 3 yd). (2) Off
-    against a post, corner or dig he is 0.4-1.3 yd off at the throw (NFL 1.9-2.7) and they are still caught 70-90%:
-    close but not making the play. (3) The press hitch and curl run away from him at the stop (3+ yd at 3 s, NFL
-    1.0): the stop read is off-coverage only. (4) The slant against off is a yard loose at the throw; crossers against
-    off are 0.9 yd at 2-2.5 s (NFL 2.7-2.9) and the drag is picked 25%. (5) Deep throws against off are led 4-8 yd
-    past a receiver who cannot run under them -- with or without the fade, a passer item.
+  - **The press corner, second pass.**
+    - **He takes the other shade of a release** (`MAN_PRESS_SHADES`, 1.0 yd): square and aimed at his man's line he
+      matched the step outside one for one and was head-up 1.5 yd later; read the release and sit on the side the
+      receiver left (NFL 0.4 yd to the side by 1 yd up, 0.85 by 3).
+    - **He paces against his man, not the point he aims at**: the hip was stored from the aiming point, which is led a
+      reaction on, so he believed himself level with a hip 1.5 yd ahead of him and ran on top (1.5 yd deeper at 1.5 s,
+      NFL 0.75). And he does not pace at all while his man runs off the line he matched to -- measured along it, a
+      break made him slow to 4 yd/s exactly when he had to drive.
+    - **A turned corner reads the stop** (`MAN_TURNED_READS_STOP`): playing the hip of a man who came back to the ball
+      put him downfield of him (press hitch 3.1 yd off at 3.0 s, NFL 1.0). On a stop, or his man turning back, he
+      squares and drives with his running cushion.
+    - **Within a stride he feels the break** (`MAN_FEELS_THE_BREAK`, `FieldState._feelsTheBreak`; 2.2 yd, 15 degrees):
+      a new look at once, no sooner than a simple reaction after the last, like a blocker mirroring by feel.
+  - **Every rep is a different matchup** (`pass_drills._manRep`): two identical men at one alignment make a route fixed
+    up to the throw, so twenty reps were one trajectory and the table swung chaotically on small changes. Each rep now
+    draws its receiver and corner (sd `MAN_SPREAD` 6 about 80) and an alignment from the NFL's targeted receivers'
+    (gap and shade, press or off).
+  - **Where it stands** (30 reps a row, engine / NFL, separation at the throw):
+    press -- slant 1.52 / 1.41, square out 1.30 / 1.26, hitch 1.26 / 1.12, comeback 1.20 / 1.12, curl 1.40, post
+    1.25 / 1.16, seam 1.34 / 1.23, dig 1.44 / 1.18, go 0.91 / 1.23, corner 0.66 / 1.15, quick out 2.02 / 1.21 (the
+    NFL's press outs that turn inside 1.3 s); at 1.0 / 1.5 s every press row reads 1.2-1.7 / 0.8-1.4 (NFL 1.3-1.4 /
+    0.9-1.3).
+    off -- go 1.40 / 1.36, corner 1.75 / 1.86, hitch 3.20 / 2.85, drag 2.65 / 3.05 (picked 7%, was 25%), post 1.58 /
+    2.09, slant 4.06 / 2.87, quick out 3.58 / 2.78, dig 1.31 / 2.74, square out 1.38 / 2.78, curl 1.62 / 2.85.
+  - ⚠️ **Open.** (1) **Catch rates run high at NFL-like separation**: short routes caught 77-97% where the NFL's are
+    40-70% -- the contest at the catch point, not the coverage. (2) Press quick out a yard loose; press go and corner
+    tight late (0.6-0.9). (3) Off: the quick routes (slant, quick out) loose by a yard, the breaking intermediates
+    (dig, square out, curl, comeback) a yard and more tight. (4) The shallow cross against off 5.5 yd at the throw
+    (NFL 3.05). (5) Deep throws against off led 4-8 yd past a receiver who cannot run under them -- a passer item.
 
 ## Every skill is made better or worse by the player's attributes (owner, 2026-10-08)
 

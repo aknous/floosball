@@ -9115,6 +9115,12 @@ MAN_PLAYS_THE_HIP = _os.environ.get('FLOOS_MAN_PLAYS_HIP', '1') not in ('0', 'Fa
 MAN_MATCHES_SPEED = _os.environ.get('FLOOS_MAN_MATCHES_SPEED', '1') not in ('0', 'False')   # (`CoverMan.cruise`)
 MAN_MATCH_GAIN = 1.5             # yd/s more (or less) he runs per yard he is behind (ahead of) his man's hip
 MAN_HIP_AIM_YARDS = 1.5          # he steers at a point this far on along his man's line from the hip
+MAN_TURNED_READS_STOP = _os.environ.get('FLOOS_MAN_TURNED_STOP', '1') not in ('0', 'False')   # (`CoverMan.target`)
+MAN_PRESS_SHADES = _os.environ.get('FLOOS_MAN_PRESS_SHADES', '1') not in ('0', 'False')
+MAN_PRESS_SHADE_YARDS = float(_os.environ.get('FLOOS_MAN_PRESS_SHADE', '1.0'))   # the other shade of a release, square
+MAN_FEELS_THE_BREAK = _os.environ.get('FLOOS_MAN_FEELS', '1') not in ('0', 'False')   # (`FieldState._feelsTheBreak`)
+MAN_FEEL_YARDS = float(_os.environ.get('FLOOS_MAN_FEEL_YARDS', '2.2'))   # within a stride of his man
+MAN_FEEL_DEGREES = 15.0          # his man turned this far off the line he last read
 MAN_RELEASE_READ_YPS = 0.5       # his man's speed across the field at which he has released to a side (`hipSide`)
 MAN_TRAIL_YARDS = 0.5            # turned, he runs this far behind his man along his line...
 MAN_HIP_YARDS = 1.1              # ...and this far to the side he is on
@@ -9197,6 +9203,12 @@ class CoverMan(Objective):
         if hip is None or speed < 0.5:
             return None
         ux, uy = self.heading
+        # ⚠️ ONLY WHILE HIS MAN RUNS THE LINE HE IS MATCHED TO (2026-10-12, press). Measured along the old line, a man
+        # breaking off it left his hip "behind" the corner, and the corner slowed to 4 yd/s in the half second before
+        # his next look -- exactly when he had to drive (press quick out 2.4 yd off at 2.0 s, NFL 1.1). Off the line, he
+        # runs flat out until he has seen where his man went.
+        if (getattr(r, 'vxs', 0.0) * ux + getattr(r, 'vys', 0.0) * uy) < MAN_BREAK_COS * speed:
+            return None
         # ⚠️ ON THE MAN AS HE IS NOW, NOT WHERE HE WAS AT THE LAST LOOK: a hip point left standing at his last decision
         # was passed within the reaction, and he slowed to it, then sprinted to the next one (pace 4.1 -> 9.5 -> 7.0).
         hx, hy = r.x + hip[0], r.y + hip[1]
@@ -9399,6 +9411,18 @@ class CoverMan(Objective):
             # it: off man, hitches, he is coming forward a median 0.2 s after the stop (BDB 2026, 2023, 71% of 280 seen
             # to the catch). He reads it when his man has shed most of the speed he showed, and drives.
             self.hold, self.holdHeading = self.cushion, (ux, uy)
+        elif (MAN_TURNED_READS_STOP and self.turned and self.peak >= MAN_STOP_FROM_YPS
+              and (n < MAN_STOP_SHARE * self.peak or (self.holdHeading is not None and ux * self.holdHeading[0]
+                                                      + uy * self.holdHeading[1] < 0.0))):
+            # ⚠️ AND A MAN HE IS RUNNING WITH CAN STOP TOO (2026-10-12, press). The stop read was for a corner still
+            # square; turned and running with a hitch, a curl or a comeback, he kept playing his man's hip -- and once his
+            # man came back to the ball, "behind him along his line" was DOWNFIELD of him, so the corner ran on away
+            # (press hitch 3.1 yd off at 3.0 s, NFL 1.0). He squares up and drives, with his running cushion, on the
+            # line his man was running.
+            self.turned = False
+            self.hold = self.cushion
+            if self.holdHeading is None or n >= MAN_STOP_SHARE * self.peak:
+                self.holdHeading = (ux, uy)
         self.peak = max(self.peak, n)
         if (self.hold0 is not None and self.holdFrom is not None and not self.turned
                 and self.hold is not None and self.hold > self.cushion and MAN_OFF_SQUEEZE):
@@ -9464,14 +9488,28 @@ class CoverMan(Objective):
                 sgn = 1.0 if side > 0.0 else -1.0 if side < 0.0 else (1.0 if self.leverage >= 0.0 else -1.0)
             tx = mx - ux * MAN_TRAIL_YARDS + px * sgn * MAN_HIP_YARDS
             ty = my - uy * MAN_TRAIL_YARDS + py * sgn * MAN_HIP_YARDS
-            # kept as where his hip is FROM him: the point is on a man who keeps running (`cruise`)
-            self._hip = (tx - r.x, ty - r.y)
+            # kept as where his hip is FROM him: the point is on a man who keeps running (`cruise`). ⚠️ From the man,
+            # not from the point he is aimed at -- that is led a reaction on (`MAN_LEADS_WHEN_TURNED`), and paced against
+            # it he believed himself level with a hip a yard and a half ahead of him and ran on top (1.5 yd deeper at
+            # 1.5 s, NFL 0.75).
+            self._hip = (tx - mx, ty - my)
             if MAN_MATCHES_SPEED:
                 # the point is where he means to BE; he runs through it at his man's speed (`cruise`), so aim on past it
                 tx, ty = tx + ux * MAN_HIP_AIM_YARDS, ty + uy * MAN_HIP_AIM_YARDS
             return (tx, ty)
         tx = mx + ux * keep + px * lev
         ty = my + uy * keep + py * lev
+        if MAN_PRESS_SHADES and self.hipSide is None and getattr(a, 'technique', '') == 'press' and self.peak > 0.0:
+            vyr = getattr(r, 'vys', 0.0)
+            if abs(vyr) >= MAN_RELEASE_READ_YPS:
+                self.hipSide = -1.0 if vyr > 0.0 else 1.0
+        if MAN_PRESS_SHADES and self.hipSide is not None and getattr(a, 'technique', '') == 'press':
+            # ⚠️ A PRESS CORNER DOES NOT MIRROR A RELEASE; HE TAKES THE OTHER SHADE (2026-10-12, press). Square to him and
+            # aiming at his line, he matched the receiver's step outside one for one and was still head-up a yard and a
+            # half later (0.2 yd to the side at 1.5 s), where the NFL's lets him go and sits on the side the receiver
+            # left: 0.4 yd to the side by 1 yd up, 0.85 by 3 (`bdb2026_man_separation`). Read the release, play the
+            # other shade of him -- the side he will run with him on (`hipSide`).
+            ty += self.hipSide * MAN_PRESS_SHADE_YARDS
         # ⚠️ A `max(a.x, tx)` DEPTH FLOOR WAS TRIED HERE AND IS WRONG. The legacy lookup
         # carried one and `CoverMan` deliberately does not: at the snap an off corner is
         # already SIX YARDS DOWNFIELD of his receiver, so a floor at his own x pins him where
@@ -18029,6 +18067,14 @@ class FieldState:
                 # the contact is a reflex, like going round a body, so his aim follows his man every
                 # slice; the picture he decides everything else from is still the one he last took.
                 a.heldTarget = self._defaultTarget(a, before)
+            elif MAN_FEELS_THE_BREAK and self._feelsTheBreak(a):
+                # ⚠️ A CORNER IN HIS MAN'S HIP POCKET FEELS HIM BREAK (2026-10-12, press). Re-reading only on his own clock,
+                # a reaction apart on a picture a reaction old, he ran at an upfield point for half a second while a quick
+                # out curved away from him (2.4 yd off at 2.0 s, NFL 1.1). Within reach of his man and on a simple key, a
+                # break is a new look at once -- no sooner than a simple reaction after the last one (`PRESS_KEY_SHARE`).
+                a.picture = Picture(self, a)
+                a.heldTarget = self._defaultTarget(a, before)
+                a.sinceDecision = 0.0
             t = targets.get(slot) or a.heldTarget
             if t is not None:
                 if CLEAR_THE_LANE:
@@ -19644,6 +19690,22 @@ class FieldState:
             a.engagedWith, near.engagedWith = near.slot, a.slot
             self._collide(a, near)
             a.engagedSeconds = near.engagedSeconds = 0.0
+
+    def _feelsTheBreak(self, a) -> bool:
+        """Is he a man-coverage defender within `MAN_FEEL_YARDS` of his man, whose man has turned more than
+        `MAN_FEEL_DEGREES` off the line he last read, a simple reaction or more after his last look."""
+        o = liveObjective(a)
+        if not isinstance(o, CoverMan) or o.heading is None or self.ball is not None:
+            return False
+        r = self.actors.get(o.mark)
+        if r is None or a.sinceDecision < PRESS_KEY_SHARE * float(a.reaction or 0.0):
+            return False
+        if (r.x - a.x) ** 2 + (r.y - a.y) ** 2 > MAN_FEEL_YARDS * MAN_FEEL_YARDS:
+            return False
+        v = _m.hypot(r.vxs, r.vys)
+        if v < MAN_STOP_FROM_YPS * MAN_STOP_SHARE:
+            return False
+        return (r.vxs * o.heading[0] + r.vys * o.heading[1]) < v * _m.cos(_m.radians(MAN_FEEL_DEGREES))
 
     def _defaultTarget(self, a: Actor, before=None) -> Optional[Tuple[float, float]]:
         """Where he goes if nobody said otherwise."""
