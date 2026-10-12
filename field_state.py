@@ -1123,6 +1123,9 @@ class RunRoute(Objective):
     tracking: bool = False
     drilling: bool = False                   # the passer is scrambling and he has seen it
     window: Optional[Tuple[float, float]] = None   # where a settle route has sat down (`_settleWindow`)
+    release: Optional[Tuple[float, float, float]] = None   # his stem's lean: (y sign, across per yard up, most across)
+    lane: float = 0.0                        # how far across his release had taken him at the break
+    releaseRead: bool = False                # he reads it once, at his first look (`stemY` is usually set by the call)
 
     def isTiming(self) -> bool:
         """A timing route: run with his back to the ball, which is thrown to meet him as he turns.
@@ -1392,6 +1395,9 @@ class RunRoute(Objective):
         spec = _routes.ROUTE_TREE.get(self.route or '')
         if self.stemY is None:
             self.stemY = a.y
+        if not self.releaseRead:
+            self.releaseRead = True
+            self.release = self._readRelease(a, field, spec)
         now = field.clock
         spot = self.aim(a.x, a.speed, field.los, now, bounds=sidelines(field), marks=fieldMarks(field), y=a.y)
         # ⚠️ FROM THE RELEASE, NOT THE BREAK: a checkdown is usually thrown before he gets to his
@@ -1400,6 +1406,33 @@ class RunRoute(Objective):
             self.window = self._settleWindow(a, field, spot)
             return self.window
         return spot
+
+    def _readRelease(self, a, field, spec):
+        """His stem's lean, read at the snap (`routes._PRESS_RELEASE`, `routes._FADE`): the press release if a man is
+        standing on him (within `ROUTE_PRESS_YARDS` in front, `ROUTE_PRESS_WIDTH` either side), else the route's own fade."""
+        if not spec or 'depth' in spec:
+            return None
+        rel = None
+        if spec.get('pressRelease') is not None:
+            for d in field.actors.values():
+                if (getattr(d, 'side', None) == DEFENSE and 0.0 < d.x - a.x <= ROUTE_PRESS_YARDS
+                        and abs(d.y - a.y) <= ROUTE_PRESS_WIDTH):
+                    rel = spec['pressRelease']
+                    break
+        if rel is None:
+            rel = spec.get('fade')
+        if rel is None:
+            return None
+        side, rate, most = rel
+        inside = -1.0 if self.stemY > 0 else 1.0
+        return ((inside if side == 'in' else -inside), float(rate), float(most))
+
+    def _laneY(self, d: float) -> float:
+        """Where across the field his stem runs `d` yards past the line: his alignment, leaned by his release."""
+        if self.release is None:
+            return self.stemY
+        sgn, rate, most = self.release
+        return self.stemY + sgn * min(most, rate * max(0.0, d))
 
     def aim(self, x: float, speed: float, los: float, now: float, bounds=None, marks=None, y=None):
         """The route's aiming point, kept short of the end line (`marks`, see `_routeDepth`)."""
@@ -1487,9 +1520,14 @@ class RunRoute(Objective):
                 # set to break a yard off the line swung a yard outside first. The stem points on up the field, and
                 # the break comes on reaching his depth (`breakDue`).
                 if ROUTE_RUN_THROUGH and spec.get('after') is not None and not spec.get('settle'):
+                    if self.release is not None:
+                        # a lean is a line he runs, so he aims a little way along it rather than at its far end
+                        at = min(depth + ROUTE_RUN_ON_YARDS, x - los + ROUTE_RELEASE_LOOK)
+                        return (los + at, self._laneY(at))
                     return (los + depth + ROUTE_RUN_ON_YARDS, self.stemY)
-                return (los + depth, self.stemY)
+                return (los + depth, self._laneY(depth))
             self.brokeOn = now
+            self.lane = self._laneY(depth) - self.stemY
         inside = -1.0 if self.stemY > 0 else 1.0
         brk = spec.get('break')
         after = spec.get('after')
@@ -1502,7 +1540,7 @@ class RunRoute(Objective):
             # ⚠️ ITS DIRECTION FROM WHERE HE IS, NOT A POINT ON THE LINE FROM THE BREAK (2026-10-12, route running). Run
             # as a curve (`ROUTE_CURVES`), the turn carries him off the line drawn from the break point, and steering
             # back to a point on it ran the wrong angle -- a corner set at 48 degrees from upfield ran 69.
-            ox, oy = (x, y) if (ROUTE_CURVES and y is not None) else (los + depth, self.stemY)
+            ox, oy = (x, y) if (ROUTE_CURVES and y is not None) else (los + depth, self.stemY + self.lane)
             tx = ox + ROUTE_RUN_ON_YARDS * down / n
             ty = oy + ROUTE_RUN_ON_YARDS * side * across / n
             level = spec.get('levelAt')
@@ -1526,7 +1564,7 @@ class RunRoute(Objective):
             return (tx, ty)
         lateral = {'out': -inside, 'in': inside, 'across': inside * 1.4,
                    'back': -inside * ROUTE_BACK_LATERAL, 'straight': 0.0}.get(brk, 0.0)
-        breakY = self.stemY + lateral * self.breakYards
+        breakY = self.stemY + self.lane + lateral * self.breakYards
         beyond = max(0.0, now - self.brokeOn)          # seconds since the break
         # ⚠️ `TIER_YARDS` ALREADY MEANS "WHERE THE BALL IS CAUGHT", so depth gained after
         # the break is on top of a number that already included it. At the old rates a
@@ -1596,7 +1634,8 @@ class RunRoute(Objective):
         ghost = _copy.copy(a)
         ghost.clearForces()
         route = RunRoute(route=self.route, stemY=a.y if self.stemY is None else self.stemY,
-                         breakYards=self.breakYards, brokeOn=self.brokeOn, window=self.window)
+                         breakYards=self.breakYards, brokeOn=self.brokeOn, window=self.window,
+                         release=self.release, lane=self.lane, releaseRead=self.releaseRead)
         now = field.clock
         # ⚠️ THE COPY RE-AIMS WHEN THE MAN DOES. A real receiver steers at his held point until his
         # next decision, one reaction apart; a copy re-aiming every 50ms turned the corner up to a
@@ -6550,6 +6589,9 @@ ROUTE_BACK_RATE = 0.55           # how quickly he covers that ground once he has
 # keeps climbing, and both used to. Scaled by depth rather than fixed, so it means the same
 # thing to a screen and to a comeback.
 ROUTE_CARRY_SHARE = 0.45
+ROUTE_PRESS_YARDS = 2.5          # a defender this close in front of him at the snap is pressing him (`RunRoute._readRelease`)
+ROUTE_PRESS_WIDTH = 1.5          # ...and no further than this to either side
+ROUTE_RELEASE_LOOK = 3.0         # yards up his lean that he aims, while he is leaning
 ROUTE_RUN_ON_YARDS = 40.0       # how far down a running route's direction he aims -- far enough never to arrive
 ROUTE_SIDELINE_ROOM = 1.5       # and he stays this far inside the sideline
 ROUTE_SIDELINE_TURN = 1.0       # ...turning up it once his route's angle has brought him this close
@@ -9063,7 +9105,27 @@ COVER_BREAK_SIGHT = 0.55         # a turned corner needs this much sight to find
 COVER_FLIP_MARGIN = 0.70         # how close to outrunning his backpedal before he turns
 MAN_LEVERAGE_YARDS = 1.0         # how far to one side he shades when he has leverage
 MAN_DECLARED_SPEED = 1.5         # yd/s below which a receiver has not told him anything yet
+MAN_READS_THE_STOP = _os.environ.get('FLOOS_MAN_READS_STOP', '1') not in ('0', 'False')   # (`CoverMan.target`)
+MAN_STOP_FROM_YPS = 4.0          # a man who has shown this much speed...
+MAN_STOP_SHARE = 0.5             # ...and is down to this share of it has stopped: the break
+MAN_FLIP_ON_THREAT = _os.environ.get('FLOOS_MAN_FLIP_ON_THREAT', '1') not in ('0', 'False')   # (`CoverMan.facing`)
+MAN_OFF_SQUEEZE = _os.environ.get('FLOOS_MAN_SQUEEZE', '1') not in ('0', 'False')
+MAN_OFF_SQUEEZE_FLOOR = float(_os.environ.get('FLOOS_MAN_SQUEEZE_FLOOR', '2.0'))   # yd: as close as he squeezes before the break
+MAN_PLAYS_THE_HIP = _os.environ.get('FLOOS_MAN_PLAYS_HIP', '1') not in ('0', 'False')   # (`CoverMan.target`, turned)
+MAN_MATCHES_SPEED = _os.environ.get('FLOOS_MAN_MATCHES_SPEED', '1') not in ('0', 'False')   # (`CoverMan.cruise`)
+MAN_MATCH_GAIN = 1.5             # yd/s more (or less) he runs per yard he is behind (ahead of) his man's hip
+MAN_HIP_AIM_YARDS = 1.5          # he steers at a point this far on along his man's line from the hip
+MAN_RELEASE_READ_YPS = 0.5       # his man's speed across the field at which he has released to a side (`hipSide`)
+MAN_TRAIL_YARDS = 0.5            # turned, he runs this far behind his man along his line...
+MAN_HIP_YARDS = 1.1              # ...and this far to the side he is on
+MAN_OFF_LEADS = _os.environ.get('FLOOS_MAN_OFF_LEADS', '1') not in ('0', 'False')   # (`CoverMan.target`)
+MAN_OFF_SQUEEZE_SHARE = float(_os.environ.get('FLOOS_MAN_SQUEEZE_SHARE', str(6.0 / 5.3)))   # his cushion decays over this share of itself in his man's run
 PRESS_OPENS_ON_RELEASE = True    # a press corner opens on a vertical release (`CoverMan.facing`)
+# ⚠️ A PRESS CORNER IS ONE WHO WAS CALLED TO PRESS, NOT ONE WHO HAPPENS TO STAND INSIDE HIS CUSHION (2026-10-12, the man
+# drill). Lined up at the NFL's two yards off his man (`bdb2026_man_separation`: press median 2.0 yd deeper), he was outside
+# the 1.5-yard cushion the rule read, never opened on the release, and sat on the receiver like an off corner who had
+# started too close (0.5 yd off at 1.5 s, NFL 1.2).
+PRESS_BY_TECHNIQUE = _os.environ.get('FLOOS_PRESS_BY_TECHNIQUE', '1') not in ('0', 'False')
 PRESS_KEY_SHARE = 0.5            # a press corner's first read, as a share of his reaction (simple vs choice)
 MAN_LEADS_WHEN_TURNED = True     # a turned man-coverage defender aims where his man will be (`CoverMan.target`)
 
@@ -9104,6 +9166,42 @@ class CoverMan(Objective):
     turned: bool = False             # has he given up his eyes and turned to run
     hold: Optional[float] = None     # the cushion he is playing -- remembered, not re-read
     holdHeading: Optional[Tuple[float, float]] = None
+    peak: float = 0.0                # the fastest he has seen his man run this route (`MAN_READS_THE_STOP`)
+    hold0: Optional[float] = None    # the cushion he lined up with (`MAN_OFF_SQUEEZE_YARDS`)
+    holdFrom: Optional[Tuple[float, float]] = None   # ...and where his man stood when he first read him
+    hipSide: Optional[float] = None  # which side of his man he runs with him, across the field (+y / -y), once turned
+
+    def _onHip(self, field) -> bool:
+        return (MAN_PLAYS_THE_HIP and MAN_MATCHES_SPEED and self.turned and field.ballCarrier != self.mark
+                and field.ball is None)
+
+    def arrive(self, a, field) -> bool:
+        """Running with his man he does not brake onto the point on his hip: it moves at his man's speed, and stopping on
+        it every look left him a yard further behind each time (`cruise` sets his speed instead)."""
+        return not self._onHip(field)
+
+    def cruise(self, a, field):
+        """Running with his man, the speed he runs at: his man's own, and a little more or less to close on his hip
+        (`MAN_MATCHES_SPEED`). None -- flat out -- otherwise.
+
+        ⚠️ HE MATCHES HIS MAN; HE DOES NOT CHASE A POINT (2026-10-12, the man drill). Aimed at a spot on his man's hip and
+        braking to stand on it -- the engine's rule for any target -- he slowed every look as he got near a point that
+        was running away at 7.8 yd/s, and a press corner ended 3.8 yd behind on a go (NFL 1.2)."""
+        if not self._onHip(field):
+            return None
+        r = field.actors.get(self.mark)
+        if r is None:
+            return None
+        hip = getattr(self, '_hip', None)
+        speed = _m.hypot(getattr(r, 'vxs', 0.0), getattr(r, 'vys', 0.0))
+        if hip is None or speed < 0.5:
+            return None
+        ux, uy = self.heading
+        # ⚠️ ON THE MAN AS HE IS NOW, NOT WHERE HE WAS AT THE LAST LOOK: a hip point left standing at his last decision
+        # was passed within the reaction, and he slowed to it, then sprinted to the next one (pace 4.1 -> 9.5 -> 7.0).
+        hx, hy = r.x + hip[0], r.y + hip[1]
+        behind = (hx - a.x) * ux + (hy - a.y) * uy        # + the hip is ahead of him along his man's line
+        return max(0.5, speed + MAN_MATCH_GAIN * behind)
 
     def intent(self, a, field) -> str:
         if self._playingBall(a, field) is not None:
@@ -9166,6 +9264,15 @@ class CoverMan(Objective):
                 return None
             return (dx / n, dy / n) if n > 1e-6 else None
         ux, uy = self.heading
+        if MAN_FLIP_ON_THREAT and self.holdHeading is not None:
+            # ⚠️ HE OPENS FOR A MAN ABOUT TO GET ON TOP OF HIM, NOT FOR ANY MAN RUNNING (2026-10-12, the man drill). How
+            # fast his man was closing was read along the man's own line of travel, which is just his speed -- so a
+            # receiver cutting outside on a quick out read as a vertical threat, and the corner turned and ran downfield
+            # as he broke away under him (4.6 yd off at the catch, NFL 2.8). It is read along the line his cushion is
+            # kept on (`holdHeading`, downfield for an off corner): a man breaking off it is no longer gaining depth on
+            # him, and a man running by him a yard to the side still is. (Read along the line BETWEEN them, a man
+            # passing beside him read as no threat at all, and the corner backpedalled until he was beaten.)
+            ux, uy = self.holdHeading
         have = (a.x - mx) * ux + (a.y - my) * uy
         vR = getattr(r, 'vxs', 0.0) * ux + getattr(r, 'vys', 0.0) * uy
         # ⚠️ A PRESS CORNER HAS NO CUSHION TO BACKPEDAL FOR (2026-09-28). The rule below turns a man
@@ -9177,7 +9284,8 @@ class CoverMan(Objective):
         # for two seconds. A press corner opens and runs as soon as the release is vertical; he
         # mirrors an inside or outside release rather than open on a slant.
         rvx, rvy = getattr(r, 'vxs', 0.0), getattr(r, 'vys', 0.0)
-        if (PRESS_OPENS_ON_RELEASE and have < self.cushion - 1e-6
+        pressed = have < self.cushion - 1e-6 or (PRESS_BY_TECHNIQUE and getattr(a, 'technique', '') == 'press')
+        if (PRESS_OPENS_ON_RELEASE and pressed
                 and rvx >= MAN_DECLARED_SPEED and rvx > abs(rvy)):
             self.turned = True
             self.hold = self.cushion
@@ -9278,10 +9386,39 @@ class CoverMan(Objective):
             self.hold = have
         elif self.hold is None:
             self.hold, self.holdHeading = max(self.cushion, have), (ux, uy)
+            self.hold0, self.holdFrom = self.hold, (mx, my)
         elif self.holdHeading is not None and (ux * self.holdHeading[0]
                                                + uy * self.holdHeading[1]) < MAN_BREAK_COS:
             # he broke: the cushion was against the old line, and on the new one he drives
             self.hold, self.holdHeading = self.cushion, (ux, uy)
+        elif (MAN_READS_THE_STOP and self.hold > self.cushion and not self.turned
+              and self.peak >= MAN_STOP_FROM_YPS and n < MAN_STOP_SHARE * self.peak):
+            # ⚠️ A STOP IS A BREAK TOO (2026-10-12, the man drill). Only a change of direction reset his cushion, and a
+            # hitch, a curl or a stick does not change direction -- it stops. The off corner kept backpedalling at 4.5 yd/s
+            # as his man sat down and came back to the ball, and was seven yards off him at the catch. The NFL's drives on
+            # it: off man, hitches, he is coming forward a median 0.2 s after the stop (BDB 2026, 2023, 71% of 280 seen
+            # to the catch). He reads it when his man has shed most of the speed he showed, and drives.
+            self.hold, self.holdHeading = self.cushion, (ux, uy)
+        self.peak = max(self.peak, n)
+        if (self.hold0 is not None and self.holdFrom is not None and not self.turned
+                and self.hold is not None and self.hold > self.cushion and MAN_OFF_SQUEEZE):
+            # ⚠️ AN OFF CORNER LETS HIS CUSHION GO; HE DOES NOT RUN TO KEEP IT (2026-10-12, the man drill). He kept the
+            # cushion he lined up with all the way to the break, backpedalling at 4.5 yd/s to hold six yards -- so a
+            # hitch stopped in front of a man still bailing, and every quick route broke four yards off him. The NFL's off
+            # man gives a share of each yard his receiver runs (BDB 2026, 2023, off man, before the break): his cushion
+            # decays over the man's run, from ~5.3 yd to 3.9 / 2.5 / 1.2 as he runs 1.8 / 4.4 / 7.6 yd -- e^(-run / 6.0) of
+            # it -- and at the floor (`cushion`) he opens and runs with him. ⚠️ The 6.0 is for the NFL's 5.3-yard cushion,
+            # and it scales with his own (`MAN_OFF_SQUEEZE_SHARE` of it): a fixed length had a corner lined up 6.4 deep
+            # aiming FORWARD at the start -- the decay ran faster than his man -- and standing still until the man was
+            # on him.
+            hx, hy = self.holdHeading or (ux, uy)
+            run = max(0.0, (mx - self.holdFrom[0]) * hx + (my - self.holdFrom[1]) * hy)
+            # ⚠️ AND IT STOPS SHORT OF HIM: squeezed to his running cushion (1.5 yd) and played a reaction on, he sat on
+            # the man's line and a dig or a slant cut straight into his body. The NFL's off corner is still 2.5-3 yd
+            # off at a quick break and ~2 at a deep one (`bdb2026_man_separation.breakReport`): the squeeze ends at
+            # `MAN_OFF_SQUEEZE_FLOOR`, and from there his turn (`facing`) or the break takes over.
+            self.hold = max(self.cushion, MAN_OFF_SQUEEZE_FLOOR, min(self.hold, self.hold0 * _m.exp(
+                -run / (MAN_OFF_SQUEEZE_SHARE * self.hold0))))
         keep = max(self.cushion, self.hold)
         # ⚠️ RUNNING WITH HIM, HE AIMS WHERE HIS MAN WILL BE WHEN HE NEXT LOOKS (2026-09-28). The
         # point sat a cushion ahead of where the receiver WAS, and he re-aims only once a reaction:
@@ -9292,6 +9429,47 @@ class CoverMan(Objective):
         if MAN_LEADS_WHEN_TURNED and self.turned:
             lead = leadSeconds(a, field)
             mx, my = mx + vx * lead, my + vy * lead
+        elif MAN_OFF_LEADS and self.hold is not None and self.hold > self.cushion:
+            # ⚠️ AN OFF CORNER KEEPS HIS CUSHION ON WHERE HIS MAN IS, NOT WHERE HE SAW HIM (2026-10-12, the man drill). He
+            # looks once a reaction, and a receiver at route speed is a yard and a half on from that picture by the time
+            # he acts on it -- so he kept his cushion against a man who was no longer there, sat, and lost five yards of
+            # it by 2.0 s where the NFL's lose four. Off his man and still holding a cushion he plays him a reaction on
+            # along his line (only along it: across it he mirrors, and leading there pulls him off every break).
+            lead = leadSeconds(a, field)
+            along = vx * ux + vy * uy
+            mx, my = mx + ux * along * lead, my + uy * along * lead
+        if MAN_PLAYS_THE_HIP and self.turned:
+            # ⚠️ RUNNING WITH HIM HE PLAYS HIS HIP, NOT A POINT ON HIS LINE (2026-10-12, the man drill). Turned, he aimed a
+            # cushion AHEAD of his man along the man's own line -- in the path of any route that bends -- so a post or a
+            # dig cut into his body, the receiver steered round him and ran on straight, and the ball thrown to the route
+            # landed three yards from him (off man, post / dig / corner caught 0%). At the throw the NFL's man is a step
+            # behind his receiver and a body to his side (BDB 2026, 2023, along his run p50 -0.2 / -0.6 / -1.0 yd on a go
+            # / post / corner, 1.0-1.25 yd to the side): `MAN_TRAIL_YARDS` behind, `MAN_HIP_YARDS` to the side he is on.
+            # ⚠️ AND IT IS ONE HIP, CHOSEN WHEN HE TURNS (2026-10-12): read from the side he was on at each look, a
+            # receiver whose release swung back in left him a hair outside, he took the outside hip, and ran on away
+            # from a man coming back under him (3.6 yd off at the throw). The NFL's press corner trails on the inside of
+            # a go 86% of the time, and on the outside of a slant 85% -- away from the side his man released to. Across
+            # the FIELD, so his man's lean cannot flip it. It is read off the release, not off where he stands: he sees
+            # his man a reaction late, and mirroring a man stepping outside he is already level with where he last saw
+            # him. With no release to read, the side he is on.
+            if self.hipSide is None:
+                vy = getattr(r, 'vys', 0.0)
+                dy = a.y - my
+                self.hipSide = (-1.0 if vy > 0.0 else 1.0) if abs(vy) >= MAN_RELEASE_READ_YPS else (
+                    (1.0 if dy > 0.0 else -1.0) if dy != 0.0 else (1.0 if self.leverage >= 0.0 else -1.0))
+            side = (a.x - mx) * px + (a.y - my) * py
+            if abs(py) > 0.3:
+                sgn = 1.0 if py * self.hipSide > 0.0 else -1.0
+            else:
+                sgn = 1.0 if side > 0.0 else -1.0 if side < 0.0 else (1.0 if self.leverage >= 0.0 else -1.0)
+            tx = mx - ux * MAN_TRAIL_YARDS + px * sgn * MAN_HIP_YARDS
+            ty = my - uy * MAN_TRAIL_YARDS + py * sgn * MAN_HIP_YARDS
+            # kept as where his hip is FROM him: the point is on a man who keeps running (`cruise`)
+            self._hip = (tx - r.x, ty - r.y)
+            if MAN_MATCHES_SPEED:
+                # the point is where he means to BE; he runs through it at his man's speed (`cruise`), so aim on past it
+                tx, ty = tx + ux * MAN_HIP_AIM_YARDS, ty + uy * MAN_HIP_AIM_YARDS
+            return (tx, ty)
         tx = mx + ux * keep + px * lev
         ty = my + uy * keep + py * lev
         # ⚠️ A `max(a.x, tx)` DEPTH FLOOR WAS TRIED HERE AND IS WRONG. The legacy lookup
@@ -17903,12 +18081,16 @@ class FieldState:
                 share *= SHED_STRIDE
                 a.shedding = max(0.0, a.shedding - step)
             wantArrive, wantPace = True, None
+            live = liveObjective(a) if a.objective is not None else None
             if a.objective is not None:
                 if hasattr(a.objective, 'arrive'):
                     try:
                         wantArrive = a.objective.arrive(a, self)
                     except Exception:
                         wantArrive = True
+                elif isinstance(live, CoverMan):
+                    # a wrapped coverage job (`ReadRun`) still runs with his man the way he covers him
+                    wantArrive = live.arrive(a, self)
                 if hasattr(a.objective, 'pace'):
                     try:
                         wantPace = a.objective.pace(a, self)
@@ -17916,9 +18098,10 @@ class FieldState:
                         wantPace = None
             a.startCap = self._startCap(a, sliceSeconds) if DROPBACK_V2 else None
             a.paceCap = None
-            if a.objective is not None and hasattr(a.objective, 'cruise'):
+            pacer = a.objective if hasattr(a.objective, 'cruise') else live
+            if pacer is not None and hasattr(pacer, 'cruise'):
                 try:
-                    a.paceCap = a.objective.cruise(a, self)
+                    a.paceCap = pacer.cruise(a, self)
                 except Exception:
                     a.paceCap = None
             a.moveToward(t, share * slice_ * a.jamShare, arrive=wantArrive, pace=wantPace,

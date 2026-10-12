@@ -368,6 +368,34 @@ if NFL_ROUTE_SHAPES:
     for _name, _d in _NFL_LEVEL_AT.items():
         ROUTE_TREE[_name]['levelAt'] = _d
 
+# ⚠️ AGAINST PRESS HE RELEASES TO A SIDE, AND THE GO FADES (2026-10-12, corner coverage). Every stem ran straight up his
+# alignment, so a pressed receiver ran into the corner's chest and the corner sat on top of him (0.5 yd off at 1.5 s, NFL
+# 1.2): nothing put the receiver to one side of his man. NFL man coverage, targeted wide receivers (BDB 2026, 2023,
+# `bdb2026_man_separation`), lateral yards off his alignment when he first reaches each depth: against press he steps
+# OUTSIDE on the go, the hitch family and the outs (go 2.3 by 3 yd, 3.5 by 5, 3.8 by 8; hitch 1.9 / 3.2 / 3.9; out 1.8 /
+# 2.9) and INSIDE on the in, the corner and the post (in 1.3 / 2.3 / 3.4; corner 1.7 / 2.4 / 3.7; post 0.7 / 1.3). Off
+# coverage gives him no reason to (hitch 0.2 by 3 yd, in 0.0, post 0.1) -- except the go, which fades outside whatever is
+# over him (1.4 by 3, 2.4 by 5, 3.5 by 8, 4.4 by 12). Each is (side, yards across per yard up, most across): near enough a
+# straight line out to where it levels. A slant and a crosser break before a release would show.
+PRESS_RELEASES = _os.environ.get('FLOOS_PRESS_RELEASE', '1') not in ('0', 'False')
+_PRESS_RELEASE = {
+    'go': ('out', 0.72, 3.8), 'seam': ('out', 0.72, 3.8),
+    'hitch': ('out', 0.65, 3.9), 'curl': ('out', 0.65, 3.9), 'comeback': ('out', 0.65, 3.9),
+    'quickOut': ('out', 0.60, 2.9), 'squareOut': ('out', 0.60, 2.9),
+    'dig': ('in', 0.44, 3.5), 'stick': ('in', 0.44, 3.5), 'corner': ('in', 0.52, 3.8), 'post': ('in', 0.26, 1.4),
+}
+# ⚠️ THE FADE IS BUILT AND OFF: a go that fades runs a longer path to the same depth, arrives ~2 yd short of a ball led
+# for a straight go, and the trailing corner reached it (off man, caught 45% -> 10%, broken up 0% -> 50%; NFL 33%
+# caught). It wants the passer's lead and the corner's trail read against it together -- an open route item.
+GO_FADES = _os.environ.get('FLOOS_GO_FADES', '0') not in ('0', 'False')
+_FADE = {'go': ('out', 0.45, 4.4)}
+if PRESS_RELEASES:
+    for _name, _rel in _PRESS_RELEASE.items():
+        ROUTE_TREE[_name]['pressRelease'] = _rel
+if GO_FADES:
+    for _name, _rel in _FADE.items():
+        ROUTE_TREE[_name]['fade'] = _rel
+
 ROUTES_BY_TIER = {}
 for _name, _spec in ROUTE_TREE.items():
     ROUTES_BY_TIER.setdefault(_spec['tier'], []).append(_name)

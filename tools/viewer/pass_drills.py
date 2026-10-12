@@ -28,6 +28,7 @@ WIDE_Y = 12.0                   # split of a wide receiver from the ball (yd); t
 SLOT_Y = 5.0
 # the playbook's called drop for a route of each tier (`initiative_resolver._dropbackDepth`: 0 / 2 / 4 / 6 steps)
 CALL_DEPTH = {'short': 3.0, 'medium': 5.0, 'long': 7.0, 'deep': 9.0}
+MAN_GAP = {'press': 2.0, 'off': 5.3}   # yd deeper than his receiver at the snap (NFL medians, `bdb2026_man_separation`)
 SEP_TIMES = (0.5, 1.0, 1.5, 2.0, 2.5, 3.0)   # receiver to his corner at these times (`bdb2026_man_separation.TIMES`)
 AFTER_CATCH_SECONDS = 1.0        # he runs on this long after a catch, so the film shows it in his hands
 SKIP_ROUTES = ('screen', 'nowScreen', 'rbScreen')     # a screen is a different play: blockers out in front
@@ -66,7 +67,11 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None
     wr.objective = FS.RunRoute(route=route, stemY=y)
     cb = None
     if cover:
-        f.addActor('cb1', FS.DEFENSE, LOS + FS.CORNER_DEPTH_BY_TECHNIQUE[cover], y, dict(base, **(cbAttrs or {})),
+        # ⚠️ AGAINST HIS RECEIVER AT THE NFL'S GAP, NOT THE GAME'S DEPTH (`MAN_GAP`): a game stands him a fixed depth
+        # past the line, with its receivers ON the line, where the NFL's line up 1.3 yd behind it (BDB 2026, 2023,
+        # targeted WRs at the snap, median) -- so a game's press corner is 1.0 yd off his man (NFL 2.0) and its off
+        # corner 6.0 (NFL 5.3). The drill compares the coverage, so it starts from the NFL's alignment.
+        f.addActor('cb1', FS.DEFENSE, wr.x + MAN_GAP[cover], y, dict(base, **(cbAttrs or {})),
                    speed=float((cbAttrs or {}).get('speed', RATING)))
         cb = f.get('cb1')
         cb.technique = cover

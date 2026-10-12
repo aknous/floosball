@@ -781,6 +781,8 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
 artificial obstacles that the receivers have to get around or the QB has to avoid with their pass. once we get the
 actual throwing and catching right, we can move on to adding a defender."* Drills to come (owner: *"all those drills
 sound right"*): drop, read (hi-lo), pocket, placement, catch-point, routes on air / against man / against zone.
+Requested (owner, 2026-10-12): a **scramble drill** for quarterbacks -- he rolls out of the pocket and throws on the run,
+no defenders, to see throws on the move.
 
 - **The QB decision replay** (`tools/viewer/qb_replay.py`, `bdb_pass_states.py`, BDB 2023): every NFL dropback with all
   22 men on their real paths (the QB's body too, owner's option A) and the engine passer deciding. The window bar is too
@@ -1100,6 +1102,54 @@ sound right"*): drop, read (hi-lo), pocket, placement, catch-point, routes on ai
     than out at the fingertip where the catch was made (owner: *"where the ball ends up ... is often shown away from
     the actual body of the receiver"*); the Drill Room names the catch: both hands, one hand, or a dive, and how far
     from his body.
+
+- **Corner coverage: one corner on one receiver, read against the NFL's man coverage** (owner, 2026-10-12, *"start on
+  corner coverage"*; order: the off corner's read and break, press technique, then the drag). Reference:
+  `tools/nfl_reference/bdb2026_man_separation.py` (BDB 2026, the 2023 season, PFF's man label, targeted wide
+  receivers; his man is the coverage player closest to him from 0.5 s to the throw, press when within 2.5 yd at the
+  snap). It reads separation at 0.5-3.0 s and at the throw, how much deeper than him his man is and how fast he gives
+  ground, where his man is at the throw (along his run and to the side), and at the break, the cushion and how long
+  the man takes to drive. Drill: `pass_drills.py --man` prints every route, press and off, beside it.
+  - **The drill lines up at the NFL's gap** (`MAN_GAP`): press 2.0 yd deeper than his receiver, off 5.3 (NFL medians).
+    A game stands its corner a fixed depth past the line with its receivers on it, where the NFL's receivers line up
+    1.3 yd behind it -- so a game's press corner is 1.0 yd off his man and its off corner 6.0. Open for games.
+  - **The off corner reads the stop** (`MAN_READS_THE_STOP`): a receiver who has run at 4+ yd/s and drops under half of
+    it has broken, and the corner drives -- the cushion he was keeping goes to his running one. **He gives a share of
+    every yard his man runs** (`MAN_OFF_SQUEEZE`, `hold0 * exp(-run / (1.13 * hold0))`, fitted on the NFL's off
+    corners) and stops at 2 yd (`MAN_OFF_SQUEEZE_FLOOR`): squeezed to 1.5 he sat on his man's line, and a dig cut
+    into his body. **He keeps it against where his man is now** (`MAN_OFF_LEADS`): kept against the picture, a
+    reaction old, he sat while his man closed. **He turns for a man about to get deeper than him** (`MAN_FLIP_ON_THREAT`,
+    read along his cushion line): read along the man's own run, a quick out breaking away under him read as a vertical
+    threat and he turned and ran.
+  - **Running with him he plays the hip and matches his speed** (`MAN_PLAYS_THE_HIP`, `MAN_MATCHES_SPEED`). Turned, he
+    aimed a cushion AHEAD of his man on his man's line -- in the path of anything that bends -- and post / dig / corner
+    against off were caught 0%. He now runs `MAN_TRAIL_YARDS` (0.5) behind and `MAN_HIP_YARDS` (1.1) to one side (NFL
+    at the throw: -0.2 / -0.6 / -1.0 yd along a go / post / corner, 1.0-1.25 to the side), at his man's speed plus
+    `MAN_MATCH_GAIN` (1.5 yd/s) per yard behind. ⚠️ Braking onto a point that runs at 7.8 yd/s left him further behind
+    every look, so `arrive` is off while he trails. ⚠️ The hip rides with his man (an offset from him, not a point
+    left where he was at the last look -- that made his pace hunt 4 -> 9.5 -> 7 yd/s). ⚠️ It is ONE hip, chosen when he
+    turns, away from the side his man released to (NFL: inside a go's outside release 86%, outside a slant 85%); read
+    each look, a release that swung back in put him outside and he ran away from his man.
+  - **A press corner is one called to press** (`PRESS_BY_TECHNIQUE`): at the NFL's 2 yd he was outside the 1.5 yd the
+    open-on-release rule read.
+  - **Against press the receiver releases to a side** (`routes.PRESS_RELEASES`, `RunRoute._readRelease`): a defender
+    within 2.5 yd in front at the snap and he leans his stem at the NFL's angle -- outside on the go, hitch family and
+    outs (go 2.3 yd across by 3 yd up, 3.5 by 5), inside on the in, corner and post. Off coverage he does not (hitch 0.2
+    by 3 yd, in 0.0). ⚠️ **The go's fade is built and OFF** (`routes.GO_FADES`): the NFL's go fades outside against
+    either coverage (1.4 by 3 yd, 4.4 by 12), but the longer path arrived ~2 yd short of a ball led for a straight go
+    and off man went 45% -> 10% caught, 50% broken up (NFL 33% caught).
+  - **Where it stands** (20 reps a row, engine / NFL, separation at the throw; caught):
+    off -- hitch 2.89 / 2.85 (80 / 70%), slant 3.27 / 2.87 (80 / 66%), quick out 2.37 / 2.78, go 1.40 / 1.36 (45 /
+    33%), dig 1.32 / 2.74 (90 / 55%), post 0.52 / 2.09 (75 / 53%), corner 0.40 / 1.86 (70 / 46%);
+    press -- corner 1.19 / 1.15, post 1.47 / 1.16, go 2.01 / 1.23, hitch 1.98 / 1.12, dig 1.74 / 1.18, slant 0.39 /
+    1.41 (broken up 0% where it was 60%).
+  - ⚠️ **Open.** (1) The press corner sits 0.6-0.8 yd from his man at 1.5 s (NFL 0.9-1.2): he mirrors the release
+    laterally almost perfectly before he turns, where the NFL's lets it go (0.85 yd to the side by 3 yd). (2) Off
+    against a post, corner or dig he is 0.4-1.3 yd off at the throw (NFL 1.9-2.7) and they are still caught 70-90%:
+    close but not making the play. (3) The press hitch and curl run away from him at the stop (3+ yd at 3 s, NFL
+    1.0): the stop read is off-coverage only. (4) The slant against off is a yard loose at the throw; crossers against
+    off are 0.9 yd at 2-2.5 s (NFL 2.7-2.9) and the drag is picked 25%. (5) Deep throws against off are led 4-8 yd
+    past a receiver who cannot run under them -- with or without the fade, a passer item.
 
 ## Every skill is made better or worse by the player's attributes (owner, 2026-10-08)
 
