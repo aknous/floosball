@@ -724,6 +724,25 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   31 / 13, 7 / 1, 5 / 1 -- credited 63 / 84%. The scorecard now credits `inOn` (holding him as he went down) or
   `pushedOut`. So side matches, behind is a few points short, and the real outlier is head on: the sim's first man
   finishes alone where the NFL's often only slows him for a teammate.
+- **He bends onto his line; he does not cut onto it** (owner, 2026-10-11; `CARRY_BENDS`, `bdb_headon_line.py`,
+  `headon_line_sim.py`, `carry_decisions.py`). The owner, watching the head-on replays: the runner angles away, so head
+  on becomes side or chase contact. Measured: the sim's runner turned 10 / 18 deg off his line at 0.25 / 0.5 s where
+  the NFL's bends 3 / 9 (the total by 1-1.5 s was the same, ~16-21), and every sim runner turned at his grip -- 8.1
+  yd/s^2 sideways at each play's hardest (p50) against the NFL's 4.8 head on, 3.5-3.7 side and behind, with 2.1-2.5
+  typical. The Carry skill aimed straight down its chosen line every read, so the movement turned him as hard as his
+  feet allowed. Two things tried and dropped on the way: the runner does NOT wait after the catch (the NFL's start
+  bending 0.3 s after the moment whether the catch was just before or a second before), and making the FIRST read hold
+  his course (it alone was free of `CARRY_SWITCH_YARDS`, and took a line 32 deg off his course for +0.8 yd) took away
+  the swerve and the bend with it -- the runner either held his course or cut, side and behind reach fell 68 -> 63 /
+  73 -> 67%; reverted. Now the turn onto his line is spread over the time he has: until a defender would get hands on
+  him on his current course (the read's own `meetSeconds`), or the read's horizon with nobody there -- the gentlest turn
+  that has him on it in time, capped in `Actor._withinGrip` for an objective that `bends`; a defender arriving leaves
+  little time and that is still a hard cut, planted past his grip. Head on: turn at 0.25 / 0.5 / 0.75 s -10 / -18 / -12
+  -> -6 / -13 / -16 (NFL -3 / -9 / -15), hardest sideways 8.1 -> 7.0 (4.8). Scorecard off -> on (NFL): head-on reach
+  64 -> 74% (78), yards 6.90 -> 6.55 (5.56); side yards 5.5 -> 5.3 (5.36), tackled 62 -> 59% (66, within noise);
+  behind reach 80 -> 82% (85), credited 74 -> 77% (82), tackled 58 -> 60% (66), yards 3.8 -> 3.6 (3.56); group yards
+  3.80 -> 3.65 (2.89). ⚠️ Open: two or more hard turns a play 54% against the NFL's 11% (late, near contact); and with
+  the meeting now right, head on the first man finishes 88% where the NFL's is credited 65% -- the contact itself.
 - **The stiff arm** (later, owner 2026-10-09 chose the sidestep first): pure strength. Grounded in the combine bench
   (nflverse, QB/RB/WR/TE/FB, 1RM by Epley from reps at 225 lb): one arm holds **0.67 of his body weight at power 60 to
   1.00 at 100** (p10/p50/p90 0.71 / 0.81 / 0.94) -- about what a defender's feet push back with, so a fair contest.

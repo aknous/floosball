@@ -103,6 +103,16 @@ SETUP_IN_PLAN = os.environ.get('FLOOS_SETUP_PLAN', '1') not in ('0', 'False')
 # closing from the side as well slows them only ~0.2. The "5.1-5.8 yd/s" the set-up was grounded on was where they
 # ARE, not a speed they brake to. He may still pick up to his cut speed when slower; faster, he holds.
 SETUP_HOLDS = os.environ.get('FLOOS_SETUP_HOLDS', '1') not in ('0', 'False')
+# ⚠️ HE TURNS ONTO HIS LINE ONLY AS HARD AS THE NEAREST DEFENDER MAKES HIM (2026-10-11, the head-on defender;
+# `bdb_headon_line.py`). Every change of line was taken at the hardest turn his feet allow: on the replay scorecard's
+# catch moments the sim's runner turned at 8.1 yd/s^2 sideways (each play's hardest, p50; 3.5 typical) -- his grip --
+# where the NFL's turns at 4.8 / 3.7 / 3.5 head on / side / behind (2.1-2.5 typical) and saves the hard cut for
+# contact. So head on he swerved 10 / 18 deg in the first 0.25 / 0.5 s where the NFL's bends 3 / 9, and the defender
+# reached him 57% against 75%. Now the turn onto his line is spread over the time he has: the time until a defender
+# would get his hands on him if he held his course (the value read's own `meetSeconds`), or the read's horizon
+# (`value.PATH_SECONDS`) with nobody there -- the gentlest turn that gets him onto it in time. A defender arriving
+# leaves little time, and that is a hard cut, planted when even his grip will not do it.
+CARRY_BENDS = os.environ.get('FLOOS_CARRY_BENDS', '1') not in ('0', 'False')
 # ⚠️ A JUKE IS A REVERSAL OF HIS SIDEWAYS SPEED, NOT A CUT ANGLE. A first rule asked the real cut to be 45 deg off his
 # line, and at 7.5 yd/s that cut had to brake to 2.4 first -- slow, costly, and nothing like the tracking, where a juke
 # reverses lateral speed by ~1.5-2 yd/s each way at ~5 yd/s and costs half a yard a second (`bdb_juke.py`: lowest speed
@@ -227,6 +237,7 @@ class Carry(FS.Objective):
         self.approach = None         # how he reads each live defender coming at him (`_approaches`)
 
     choosesMoves = True          # the engine's dice moves (`electMove`) are not his: he chooses his own
+    bends = True                 # his turns are capped at the bend he chose (`CARRY_BENDS`, `Actor._withinGrip`)
 
     def _defenders(self, pic):
         """The defenders he can see who can tackle him, as he sees them, and how close each must get to have hands on
@@ -387,6 +398,7 @@ class Carry(FS.Objective):
         return max(cut, sp) if SETUP_HOLDS else cut
 
     def _target(self, a, pic, at):
+        a.turnGrip = None                                   # a full turn unless this read chooses a bend
         if self.juke is not None:
             if pic.clock < self.juke['until']:
                 return self._jab(a)                         # selling it
@@ -486,6 +498,19 @@ class Carry(FS.Objective):
         # the cut: how far his line is off the way he is going, and so how fast he can take it
         sp = math.hypot(a.vxs, a.vys)
         turn = abs(_wrap(h - math.atan2(a.vys, a.vxs))) if sp > 0.5 else 0.0
+        if CARRY_BENDS and turn > 1e-3:
+            # the gentlest turn that has him on his line before a defender could have hands on him on his course
+            course = math.degrees(math.atan2(a.vys, a.vxs))
+            held = V.lineValue(me, course, fresh, fld, reaches, obstacles=obstacles, bodies=self.bodies,
+                               approach=self.approach)
+            time = held.meetSeconds if held.meetSeconds is not None else V.PATH_SECONDS
+            need = sp * turn / max(1e-3, time)                 # sideways acceleration: speed x turn rate
+            if need < FS.gripAt(a.agility, sp) * max(0.05, min(1.0, a.push)):
+                a.turnGrip = need
+                a.chosenSpeed = None
+                if self.hole is not None:
+                    return self.hole
+                return (a.x + AIM_YARDS * math.cos(h), a.y + AIM_YARDS * math.sin(h))
         if turn > 1e-3:
             plant = FS.gripAt(a.agility, sp) * max(0.05, min(1.0, a.push)) * CUT_TURN_SECONDS / turn
             a.chosenSpeed = plant if plant < sp else None

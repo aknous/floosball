@@ -5041,8 +5041,12 @@ class Actor:
         px, py = dvx - along * ex, dvy - along * ey
         along = min(along, accel * seconds) if along > 0.0 else max(along, -grip)
         pn = _m.hypot(px, py)
-        if pn > grip:
-            px, py = px / pn * grip, py / pn * grip
+        turn = grip
+        bend = getattr(self, 'turnGrip', None)
+        if bend is not None and getattr(self.objective, 'bends', False):
+            turn = min(grip, bend * seconds)            # he turns only as hard as he has chosen to (`CARRY_BENDS`)
+        if pn > turn:
+            px, py = px / pn * turn, py / pn * turn
         rx, ry = along * ex + px, along * ey + py
         n = _m.hypot(rx, ry)
         # ⚠️ ONE FOOT, ONE BUDGET -- AND IT IS THE BIGGER OF THE TWO. Off a standstill the launch
