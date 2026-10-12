@@ -6654,6 +6654,44 @@ def jumpCeiling(a) -> float:
     return reachCeiling(a) + (leapOf(a) if JUMP_FOR_BALL else 0.0)
 
 
+# ⚠️ HIS REACH IS AN ARM FROM A SHOULDER, NOT A BOX (2026-10-11, the catch machine: `tools/viewer/catch_machine.py`).
+# The catch read width (`standingCatchReach`) and height (`reachCeiling` / `jumpCeiling`) separately, so a ball high AND
+# wide was in reach when no arm gets there: standing, a ball 2 yd up-and-out from his chest was caught 88-92% against a
+# body that reaches 1.92 yd at that angle. And over his top it was a cost per yard rather than the end of his hand
+# (`STRETCH_HIGH`), so a ball 11 ft up was caught 58% when a combine-median receiver's fingertips top out near 10.6 ft.
+# Now each shoulder is a point and the hand reaches an arm's length from it: the shoulders sit half a shoulder-width
+# either side of his middle (`CATCH_SHOULDER_HALF`, combine: half the wingspan less the arm, 38.4 - 32.0 in), at his
+# standing top less his arm (so the old `reachCeiling` is still his fingertips straight up), free to shift by his step
+# sideways, to drop to a crouch, or to rise by his jump. Past that standing envelope the only way to it is a dive, and a
+# dive is a man going horizontal: it reaches no higher than his shoulders stood.
+CATCH_REACH_BY_BODY = _os.environ.get('FLOOS_CATCH_BODY', '1') not in ('0', 'False')
+CATCH_SHOULDER_HALF = 6.4 / 36.0     # yd: half the wingspan less the arm (combine wide receivers, p50)
+CATCH_CROUCH_SHOULDER_Z = 0.75       # yd: shoulders in a half squat leaning to the ball, ~45% of standing height
+
+
+def catchArm(a) -> float:
+    """Shoulder to fingertips, straight."""
+    return catchArms(a) - CATCH_SHOULDER_HALF
+
+
+def catchShoulderZ(a) -> float:
+    """How high his shoulders are, standing: his fingertips straight up, less his arm."""
+    return reachCeiling(a) - catchArm(a)
+
+
+def standingReachAt(a, z: float, jump: bool = False) -> float:
+    """How far from his middle, across the ground, he gets a hand to a ball at height `z` without leaving his feet
+    sideways (a jump is allowed when `jump`): a straight arm from a shoulder that can shift by his step, crouch, or rise.
+    -1 when no hand of his reaches that height at all."""
+    arm = catchArm(a)
+    top = catchShoulderZ(a) + (leapOf(a) if jump and JUMP_FOR_BALL else 0.0)
+    low = CATCH_CROUCH_SHOULDER_Z
+    dz = 0.0 if low <= z <= top else (low - z if z < low else z - top)
+    if dz > arm:
+        return -1.0
+    return CATCH_SHOULDER_HALF + STANDING_CATCH_STEP + _m.sqrt(arm * arm - dz * dz)
+
+
 def catchStretch(a, z: float, gap: float, jump: bool = True) -> float:
     """How much harder this ball is than one on the numbers. 0.0 is right at him.
 
@@ -6662,6 +6700,14 @@ def catchStretch(a, z: float, gap: float, jump: bool = True) -> float:
     intercepted, and a tall corner really does take one away from a short receiver.
     `jump`: he goes up for it (`jumpCeiling`); False is what he reaches standing.
     """
+    if CATCH_REACH_BY_BODY:
+        easy = standingReachAt(a, z, jump)
+        if easy < 0.0 or (gap > easy and z > catchShoulderZ(a)):
+            return 99.0                     # past his hand, and too high to dive for
+        out = max(0.0, gap - easy) * STRETCH_WIDE
+        if z < REACH_LOW:
+            out += (REACH_LOW - z) * STRETCH_LOW
+        return out
     easy = standingCatchReach(a) if CATCH_REACH_BY_WINGSPAN else catchRadius(a) * CATCH_EASY_SHARE
     out = max(0.0, gap - easy) * STRETCH_WIDE
     top = jumpCeiling(a) if jump else reachCeiling(a)
@@ -6963,11 +7009,13 @@ def _resolveArrival(field, rng):
     # being able to play the ball -- an overthrow lands in a cylinder both men are standing in
     # and neither can touch, which is exactly the play a fan sees as sailing over everyone.
     hitComing = best is not None and dD <= DIVE_HIT_YARDS
-    jumpR = JUMP_FOR_BALL and z > reachCeiling(r)
+    jumpR = JUMP_FOR_BALL and (z > reachCeiling(r) if not CATCH_REACH_BY_BODY
+                               else z > catchShoulderZ(r) and dR > standingReachAt(r, z, False))
     if jumpR and not receiverGoesUp(r, hitComing):
         jumpR = False                         # he will not go up into the hit: he plays it from the ground
         field.moveLog = getattr(field, 'moveLog', []) + [(r.slot, best.slot, 'stays down')]
-    jumpD = JUMP_FOR_BALL and best is not None and z > reachCeiling(best)
+    jumpD = JUMP_FOR_BALL and best is not None and (z > reachCeiling(best) if not CATCH_REACH_BY_BODY
+                                                    else z > catchShoulderZ(best) and dD > standingReachAt(best, z, False))
     stretchR = catchStretch(r, z, dR, jump=jumpR)
     stretchD = catchStretch(best, z, dD, jump=jumpD) if best is not None else 99.0
     # ⚠️ AND HE HAS TO HAVE SEEN IT. A timing ball that arrives before he has turned to it hits
@@ -6979,15 +7027,18 @@ def _resolveArrival(field, rng):
     reachD = (layoutReach(best) if DIVING_CATCH else catchRadius(best)) if best is not None else 0.0
     canR = seen and dR <= reachR and stretchR < 1.0
     canD = best is not None and dD <= reachD and stretchD < 1.0
-    diveR = DIVING_CATCH and canR and dR > standingCatchReach(r)
+    standR = standingReachAt(r, z, jumpR) if CATCH_REACH_BY_BODY else standingCatchReach(r)
+    diveR = DIVING_CATCH and canR and dR > standR
     shareR = 0.0
     if diveR:
-        stand = standingCatchReach(r)
+        stand = standR
         share = shareR = (dR - stand) / max(1e-6, reachR - stand)
         if not receiverDives(r, share, best is not None and dD <= DIVE_HIT_YARDS):
             canR, diveR = False, False        # he pulls up short of it
             field.moveLog = getattr(field, 'moveLog', []) + [(r.slot, best.slot if best else None, 'pulls up')]
-    diveD = DIVING_CATCH and canD and dD > standingCatchReach(best)
+    standD0 = ((standingReachAt(best, z, jumpD) if CATCH_REACH_BY_BODY else standingCatchReach(best))
+               if best is not None else 0.0)
+    diveD = DIVING_CATCH and canD and dD > standD0
     if diveD and not defenderDives(field, best, r):
         canD, diveD = False, False            # he stays on his feet for the tackle and lets the ball go
     field._arrivalDives = (r.slot if diveR else None, best.slot if diveD else None)
@@ -7019,7 +7070,7 @@ def _resolveArrival(field, rng):
         if jumpD:
             chance -= jumpLandingCost(best, z)
         if diveD:
-            standD = standingCatchReach(best)
+            standD = standD0
             chance -= diveLandingCost(best, (dD - standD) / max(1e-6, reachD - standD))
         if rng.random() < max(0.02, min(0.85, chance)):
             return ('intercepted', best.slot, dR, dD)
@@ -7044,7 +7095,7 @@ def _resolveArrival(field, rng):
         if jumpD:
             pick -= jumpLandingCost(best, z)
         if diveD:
-            standD = standingCatchReach(best)
+            standD = standD0
             pick -= diveLandingCost(best, (dD - standD) / max(1e-6, reachD - standD))
         holdD = max(0.0, min(0.85, pick))
         late = abs(lateR) / CATCH_SECURE_SECONDS

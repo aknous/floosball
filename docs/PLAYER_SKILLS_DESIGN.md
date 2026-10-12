@@ -825,6 +825,30 @@ sound right"*): drop, read (hi-lo), pocket, placement, catch-point, routes on ai
   - **Passers differ little.** Per passer (32 with 60+ open throws of 10-30 yd), median landing angle 1.09 / 1.26 /
     1.39 deg p10 / p50 / p90; split-half, the TRUE between-passer sd is 0.088 deg (7%), the rest sampling noise. So
     `RELEASE_ERR_PER_POINT` sizes one accuracy point so the sim's 32 starters (sd 11.2 points) spread 7%.
+- **The catch machine** (`tools/viewer/catch_machine.py`, owner 2026-10-11: *"make sure receivers catch balls correctly
+  separately from making sure QBs are able to throw"*). No passer error: the machine puts the ball where the drill says.
+  `stand`: a ring around a standing receiver's chest, every angle out to 2.5 yd, read against a combine-median body.
+  `routes`: every route, the passer picking the moment and the machine the spot (behind / ahead / wide / high / low;
+  verticals also released at 1.6 / 2.4 / 3.2 s). `speed`: the ball on his numbers at 12-30 yd/s, by `hands`.
+  - ⚠️ **It corrects two earlier readings.** The lateral catch is NOT flat to 1.5 yd: BDB 2026 (2023 season, open
+    throws along his run, so frame timing cannot fake a lateral miss) catches 94 / 90 / 70 / 48 / 0% at 0-0.5 / 0.5-1 /
+    1-1.5 / 1.5-2 / 2-3 yd wide at 10-20 yd, falling with depth (30-45 yd: 83 / 68 / 33 / 0%). The 2021 "94% at 1.5-2"
+    was 18 throws. And deep incompletions are largely balls landing 3+ yd PAST him (13% of open throws at 30-45 yd, 37% at
+    45-70, caught 0-2%), which the across-only measure could not see -- so the deep ball is partly the throw.
+  - **Reach from the body** (`CATCH_REACH_BY_BODY`, ON; `standingReachAt`). The catch read width and height separately
+    (a box), so standing, a ball 2 yd up-and-out was caught 88-92% against an arm that reaches 1.92 there, and over his
+    top it was a cost per yard: a ball 11 ft up caught 58%. Now a straight arm (`catchArm`: half the wingspan less
+    `CATCH_SHOULDER_HALF`, 6.4 in) from a shoulder at his standing top less the arm, free to shift a step, crouch
+    (`CATCH_CROUCH_SHOULDER_Z`) or rise by his jump; past that only a dive, no higher than his shoulders. Standing ring
+    after: 2 yd up-right 0%, 2.5 yd up 0%, lateral unchanged (1.37 yd both). Route balls unchanged (none high and wide).
+    ⚠️ Open: the engine's leap at 80 is 0.68 yd (24 in, `leapOf` x timing) against a combine-median vertical of 35.5 in.
+  - **Ball speed by hands** (owner: *"different hand skill ratings would have a harder time catching high velocity
+    passes"*). The engine already has it (`catchDifficulty`, `CATCH_HARD_PER_YDS` past `CATCH_CLEAN_SPEED` 23.5 yd/s,
+    scaled by 1 - hands): standing, hands 60 catches 82-88% to 18 yd/s and 70% at 30; hands 100 98-100% throughout;
+    hands 80 92-96% to 24, 84-86% at 27-30. NFL, open on-target throws by speed quartile within distance: nearly flat
+    (15-20 yd fastest quarter 87% vs 94-95%). Receivers sorted by their catch rate on their OTHER balls (leave one out):
+    surest third 96 / 96 / 94% slow / mid / fast, least sure third 90 / 92 / 86% -- the engine's direction, on ~80 balls
+    a cell, so not a size.
 
 ## Every skill is made better or worse by the player's attributes (owner, 2026-10-08)
 

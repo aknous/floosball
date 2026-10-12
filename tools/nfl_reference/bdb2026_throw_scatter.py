@@ -56,8 +56,8 @@ def main(weeks):
             last_f = path['frame_id'].iloc[-1]
             defs = po[(po['nfl_id'] != tid) & (po['frame_id'] == last_f)]
             sep = float((((defs['x'] - rx) ** 2 + (defs['y'] - ry) ** 2) ** 0.5).min()) if len(defs) else 99.0
-            rows.append(dict(qb=int(qb['nfl_id'].iloc[0]), qbName=str(qb['player_name'].iloc[0]), res=sp.pass_result, dist=fn, miss=math.hypot(dx, dy), long=dx * fx + dy * fy,
-                             wide=abs(-dx * fy + dy * fx), alongRun=alongRun, cosRun=cosRun, speed=sp_, sep=sep,
+            rows.append(dict(tid=int(tid), qb=int(qb['nfl_id'].iloc[0]), qbName=str(qb['player_name'].iloc[0]), res=sp.pass_result, dist=fn, miss=math.hypot(dx, dy), long=dx * fx + dy * fy,
+                             wide=abs(-dx * fy + dy * fx), alongRun=alongRun, cosRun=cosRun, flight=len(path) / 10.0, speed=sp_, sep=sep,
                              route=str(sp.route_of_targeted_receiver)))
         print('week %d: %d throws' % (w, len(rows)), flush=True)
     report(rows)

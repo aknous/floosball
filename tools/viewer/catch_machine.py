@@ -144,6 +144,51 @@ def standSummary(rows, label):
         for a in RING_ANGLES))
 
 
+# ── stage 3: ball speed, by hands ────────────────────────────────────────────────────────────────────────────────
+# A standing receiver, the ball on his numbers from SPEED_YARDS away, the machine setting how fast it comes (horizontal
+# yd/s, which is what the NFL can give: distance / flight time) and his `hands` swept. Read against the NFL's open, on-target
+# throws by speed quartile within a distance (`bdb2026_throw_scatter.py` rows, flight = output frames / 10).
+SPEED_YARDS = 15.0
+SPEEDS = (12.0, 15.0, 18.0, 21.0, 24.0, 27.0, 30.0)
+HANDS = (60.0, 70.0, 80.0, 90.0, 100.0)
+
+
+def speedRep(speed, hands, seed, yards=SPEED_YARDS):
+    FS, rng, f, base = _setup(seed)
+    mx = P.LOS - 5.0
+    f.addActor('qb', FS.OFFENSE, mx, 0.0, dict(base), speed=P.RATING)
+    f.addActor('wr1', FS.OFFENSE, mx + yards, 0.0, dict(base, hands=hands), speed=P.RATING)
+    qb, wr = f.get('qb'), f.get('wr1')
+    qb.objective, wr.objective = FS.Objective(), FS.Objective()
+    wr.fx, wr.fy = -1.0, 0.0
+    f.ballCarrier = 'qb'
+    f.throw('qb', 'wr1', (wr.x, wr.y), yards / speed, z=CHEST_Z)
+    v = f.ball.velAt(f.ball.total)
+    while f.ball is not None and f.ball.seconds > 1e-9:
+        f.step(min(FS.STEP_SECONDS, f.ball.seconds))
+    out = FS.resolveArrival(f, rng)
+    return dict(stage='speed', speed=speed, hands=hands, caught=out[0] == 'complete',
+                arrive=round(math.sqrt(v[0] ** 2 + v[1] ** 2 + v[2] ** 2), 1))
+
+
+def _speedJob(args):
+    logging.disable(logging.CRITICAL)
+    return speedRep(*args)
+
+
+def speedSummary(rows):
+    print('CATCH MACHINE, ball speed: standing, ball on his numbers from %.0f yd (%d balls)' % (SPEED_YARDS, len(rows)))
+    print('  caught %% by horizontal ball speed (yd/s; arrival speed incl. the drop in brackets) and his hands')
+    print('  %-14s ' % 'speed' + ' '.join('%8s' % ('hands %d' % h) for h in HANDS))
+    for v in SPEEDS:
+        g0 = [r for r in rows if r['speed'] == v]
+        cells = []
+        for h in HANDS:
+            g = [r for r in g0 if r['hands'] == h]
+            cells.append('%7.0f%%' % (100.0 * sum(r['caught'] for r in g) / len(g)))
+        print('  %4.0f (%4.1f)    ' % (v, g0[0]['arrive']) + ' '.join(cells))
+
+
 # ── stage 2: routes ──────────────────────────────────────────────────────────────────────────────────────────────
 ROUTE_FAMILIES = (('crossing', ('shallowCross', 'drag', 'slant', 'dig')),
                   ('vertical', ('go', 'seam', 'post', 'corner', 'wheel', 'postCorner')),
@@ -327,6 +372,11 @@ if __name__ == '__main__':
         with Pool(3) as p:
             rows = [r for r in p.map(_standJob, jobs, chunksize=16) if r is not None]
         standSummary(rows, ', '.join('%s %.0f' % kv for kv in attrs.items()) or 'everyone rated %.0f' % P.RATING)
+    elif stage == 'speed':
+        jobs = [(v, h, 3000 * k + 17 * i + j) for i, v in enumerate(SPEEDS) for j, h in enumerate(HANDS) for k in range(reps)]
+        with Pool(3) as p:
+            rows = p.map(_speedJob, jobs, chunksize=32)
+        speedSummary(rows)
     elif stage == 'routes':
         routes = [r for _n, rs in ROUTE_FAMILIES for r in rs]
         vertical = dict(ROUTE_FAMILIES)['vertical']
