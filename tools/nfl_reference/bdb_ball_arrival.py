@@ -7,6 +7,7 @@ offensive player nearest the ball (no target column); the ball's offset from him
 and ACROSS it, with his heading read twice: at the arrival, and HEADING_LEAD frames before it (before he has adjusted to
 the ball). Reported for receivers moving over MOVING yd/s: where balls arrive, and -- for throws with no defender near
 him (OPEN_YARDS) and the ball within REACH of him -- how often they are caught at each spot.
+⚠️ HEIGHT IS NOT TRACKED (2-D tracking): high and low balls cannot be measured here.
 Usage: python tools/nfl_reference/bdb_ball_arrival.py [weeks]"""
 import math, os, statistics as st, sys
 import pandas as pd
@@ -16,8 +17,12 @@ ARRIVAL_EVENTS = ('pass_arrived', 'pass_outcome_caught', 'pass_outcome_incomplet
 HEADING_LEAD = 5           # frames (0.5 s) before the arrival: his line before he adjusted to the ball
 MOVING = 3.0
 OPEN_YARDS = 3.0
-REACH = 2.0
-BINS = ((-9.0, -1.0), (-1.0, -0.5), (-0.5, -0.25), (-0.25, 0.25), (0.25, 0.5), (0.5, 9.0))
+REACH = 3.0
+BINS = ((-3.0, -2.0), (-2.0, -1.5), (-1.5, -1.0), (-1.0, -0.5), (-0.5, -0.25), (-0.25, 0.25), (0.25, 0.5), (0.5, 1.0),
+        (1.0, 3.0))
+SPEEDS = ((3.0, 5.0), (5.0, 7.0), (7.0, 12.0))
+END_EVENTS = ('tackle', 'out_of_bounds', 'touchdown', 'fumble')
+AFTER = 5                  # frames (0.5 s) after the arrival: what the catch cost his stride
 
 
 def offsets(bx, by, tx, ty, deg):
@@ -35,7 +40,7 @@ def main(weeks):
     for w in weeks:
         df = pd.read_csv(os.path.join(D, 'week%d.csv' % w),
                          usecols=['x', 'y', 's', 'dir', 'event', 'nflId', 'frameId', 'gameId', 'playId', 'team',
-                                  'position'])
+                                  'position', 'playDirection'])
         for (gid, pid), p in df.groupby(['gameId', 'playId'], sort=False):
             res = result.get((gid, pid))
             if res is None:
@@ -68,13 +73,59 @@ def main(weeks):
             alongB = None
             if not before.empty and before['dir'].iloc[0] == before['dir'].iloc[0] and float(before['s'].iloc[0]) > MOVING:
                 alongB, _ = offsets(bx, by, tx, ty, float(before['dir'].iloc[0]))
-            rows.append(dict(res=res, sep=sep, dR=dR, speed=float(t['s']), along=along, across=across, alongB=alongB))
+            me = p[p['nflId'] == t['nflId']].drop_duplicates('frameId').set_index('frameId')
+            sB = float(me.loc[arr - HEADING_LEAD]['s']) if (arr - HEADING_LEAD) in me.index else None
+            sA = float(me.loc[arr + AFTER]['s']) if (arr + AFTER) in me.index else None
+            yac = None
+            if res == 'C':
+                endEv = p[p['event'].isin(END_EVENTS) & (p['frameId'] > arr)]['frameId']
+                if len(endEv) and int(endEv.min()) in me.index:
+                    sign = -1.0 if str(p['playDirection'].iloc[0]) == 'left' else 1.0
+                    yac = (float(me.loc[int(endEv.min())]['x']) - tx) * sign
+            # the ball's flight direction over the last 0.2 s: the arrival frame is only good to a frame, and the ball
+            # covers ~2 yd of its own line in one -- so an offset ALONG the flight is partly timing, ACROSS it is not
+            prevB = p[(p['team'] == 'football') & (p['frameId'] == arr - 2)]
+            flightCos = None
+            if not prevB.empty:
+                fx, fy = bx - float(prevB['x'].iloc[0]), by - float(prevB['y'].iloc[0])
+                fn = math.hypot(fx, fy)
+                if fn > 0.5:
+                    h = math.radians(float(t['dir']))
+                    flightCos = abs((fx * math.sin(h) + fy * math.cos(h)) / fn)
+            rows.append(dict(res=res, sep=sep, dR=dR, speed=float(t['s']), along=along, across=across, alongB=alongB,
+                             sBefore=sB, sAfter=sA, yac=yac, flightCos=flightCos))
         print('week %d: %d throws' % (w, len(rows)), flush=True)
     report(rows)
 
 
+CROSSING = 0.5             # |cos| between the flight and his run under this: the ball crosses his path
+ACROSS = ((0.0, 0.25), (0.25, 0.5), (0.5, 1.0), (1.0, 1.5), (1.5, 2.0), (2.0, 3.0))
+
+
 def report(rows):
     mv = [r for r in rows if r['speed'] > MOVING]
+    op = [r for r in mv if r['sep'] >= OPEN_YARDS and r['dR'] <= REACH and abs(r['along']) <= 0.5]
+    print('  off to his side (|across|, the ball within half a yard of him along his run), open, within %.0f yd:' % REACH)
+    for lo, hi in ACROSS:
+        o = [r for r in op if lo <= abs(r['across']) < hi]
+        if len(o) >= 10:
+            cc = [r for r in o if r['res'] == 'C']
+            yac = [r['yac'] for r in cc if r['yac'] is not None]
+            print('    %4.2f to %4.2f yd wide: n %4d, caught %3.0f%%, YAC p50 %s' % (
+                lo, hi, len(o), 100.0 * len(cc) / len(o), ('%.1f' % st.median(yac)) if len(yac) >= 10 else '-'))
+    print('  TIMING-SAFE: ahead/behind only where the ball crosses his run (|cos| < %.1f), wide only where it comes along'
+          ' it (|cos| > %.1f); open, within %.0f yd:' % (CROSSING, 1.0 - CROSSING, REACH))
+    base = [r for r in mv if r['sep'] >= OPEN_YARDS and r['dR'] <= REACH and r.get('flightCos') is not None]
+    cr = [r for r in base if r['flightCos'] < CROSSING]
+    for lo, hi in BINS:
+        o = [r for r in cr if lo <= r['along'] < hi]
+        if len(o) >= 10:
+            print('    along %5.2f to %5.2f: n %4d, caught %3.0f%%' % (lo, hi, len(o), 100.0 * sum(r['res'] == 'C' for r in o) / len(o)))
+    al = [r for r in base if r['flightCos'] > 1.0 - CROSSING]
+    for lo, hi in ACROSS:
+        o = [r for r in al if lo <= abs(r['across']) < hi]
+        if len(o) >= 10:
+            print('    wide  %4.2f to %4.2f: n %4d, caught %3.0f%%' % (lo, hi, len(o), 100.0 * sum(r['res'] == 'C' for r in o) / len(o)))
     print('NFL, %d throws, %d to a receiver moving over %.0f yd/s at the arrival' % (len(rows), len(mv), MOVING))
     for key, label in (('along', 'his heading at the arrival'), ('alongB', 'his heading %.1f s before it' % (HEADING_LEAD / 10.0))):
         g = [r for r in mv if r.get(key) is not None]
@@ -85,9 +136,20 @@ def report(rows):
             b = [r for r in g if lo <= r[key] < hi]
             o = [r for r in op if lo <= r[key] < hi]
             if b:
-                print('    %5.2f to %5.2f: %5d balls (%3.0f%%) | open, within %.0f yd of him: n %4d, caught %s'
+                cells = []
+                for slo, shi in SPEEDS:
+                    os_ = [r for r in o if slo <= (r['sBefore'] if r['sBefore'] is not None else r['speed']) < shi]
+                    cells.append('%s' % (('%3.0f%%/%-4d' % (100.0 * sum(r['res'] == 'C' for r in os_) / len(os_), len(os_)))
+                                          if len(os_) >= 15 else '  -/%-4d' % len(os_)))
+                cc = [r for r in o if r['res'] == 'C']
+                lost = [r['sBefore'] - r['sAfter'] for r in cc if r['sBefore'] is not None and r['sAfter'] is not None]
+                yac = [r['yac'] for r in cc if r['yac'] is not None]
+                print('    %5.2f to %5.2f: %5d balls (%3.0f%%) | open, within %.0f yd: n %4d, caught %s | by his speed '
+                      '3-5 / 5-7 / 7+: %s | caught: speed lost over the catch p50 %s, YAC p50 %s'
                       % (lo, hi, len(b), 100.0 * len(b) / len(g), REACH, len(o),
-                         ('%3.0f%%' % (100.0 * sum(r['res'] == 'C' for r in o) / len(o))) if len(o) >= 10 else '  - '))
+                         ('%3.0f%%' % (100.0 * sum(r['res'] == 'C' for r in o) / len(o))) if len(o) >= 10 else '  - ',
+                         ' / '.join(cells), ('%+.1f' % st.median(lost)) if len(lost) >= 10 else '  - ',
+                         ('%.1f' % st.median(yac)) if len(yac) >= 10 else '  - '))
 
 
 if __name__ == '__main__':
