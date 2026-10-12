@@ -1051,6 +1051,7 @@ class Dropback(Objective):
 
 
 ROUTE_RUN_THROUGH = _os.environ.get('FLOOS_ROUTE_RUN_THROUGH', '1') not in ('0', 'False')
+GHOST_START_CURVE = _os.environ.get('FLOOS_GHOST_START_CURVE', '1') not in ('0', 'False')
 
 
 @dataclass
@@ -1489,6 +1490,17 @@ class RunRoute(Objective):
                                   marks=fieldMarks(field), y=ghost.y)
                 nextLook += cadence
             h = min(dt, seconds - t)
+            # ⚠️ THE COPY SPEEDS UP AS THE MAN DOES (2026-10-12, the throwing machine). It carried the start-of-play cap
+            # he had at the moment of the projection (`startCap`, his role's speed-up curve) and never let it rise, so a
+            # receiver projected 1.0 s into his route ran the whole flight at 5.4 yd/s while the real one reached 9+: a
+            # ball thrown then landed 1.6 yd behind him after one second and 5.5 after two. The cap is his role's own
+            # curve read at the time the copy has reached (`FieldState._startCap`, `ahead`).
+            # ⚠️ AT THE COPY'S OWN MOMENT AND ITS OWN BREAK: `_startCap` judges both off the real man (the play clock
+            # now, his route's `brokeOn`), so asked for later it never lets the curve end.
+            if GHOST_START_CURVE and DROPBACK_V2 and hasattr(field, '_startCap'):
+                snap = getattr(field, '_snapAt', None)
+                late = snap is not None and (field.clock - snap) + t + h >= START_TIMES[-1]
+                ghost.startCap = None if (late or route.brokeOn is not None) else field._startCap(ghost, t + h)
             ghost.moveToward(aimAt, fraction=h / _field.ROUND_SECONDS, arrive=route.arrive(ghost, field))
             t += h
         return (ghost.x, ghost.y), route.brokeOn

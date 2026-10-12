@@ -950,6 +950,14 @@ sound right"*): drop, read (hi-lo), pocket, placement, catch-point, routes on ai
     1.6-2.8 s: slant / dig / quick out / curl -0.3..+0.3 yd (were -0.4..-1.3), post / go -0.2..-0.6 (were -1.4..-2.7; the
     rest is the dice's short misses). Pitch-and-catch 77 -> 79% caught. ⚠️ Open: released at 1.0 s, before he has broken
     or reached speed, the passer's projection is still far off (a dig lands 5.6 yd behind and 2.5-3 across).
+  - **The passer's projection froze the receiver's start-up** (`GHOST_START_CURVE`, ON; `RunRoute._ghost`). The copy
+    of the receiver the passer runs forward carried the speed cap his role's start curve gave him at that moment
+    (`startCap`) and never let it rise -- and `_startCap` judges the curve's end and his break off the REAL man, so even
+    asked for later it never let go. A receiver projected 1.0 s into his route ran the flight at 5.4 yd/s while the real
+    one reached 9+: 1.6 yd behind after one second, 5.5 after two. Now the copy reads the curve at its own moment and
+    its own break: projected against actual, 0.02-0.4 yd at every horizon to 2 s. Released at 1.0 s, the moving-target
+    miss: dig 5.1 -> 1.2 yd (along his run -4.5 -> -0.7), quick out 2.4 -> 0.7, post -1.6 -> -0.2 along, go -2.3 -> -1.2.
+    Pitch-and-catch 79 -> 81% caught (off target 126 -> 98).
 
 ## Every skill is made better or worse by the player's attributes (owner, 2026-10-08)
 
