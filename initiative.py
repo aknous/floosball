@@ -176,6 +176,15 @@ CARRY_JUDGMENT = _os.environ.get('FLOOS_CARRY', '1') not in ('0', 'False')
 MISS_BY_CAUSE = _os.environ.get('FLOOS_MISS_CAUSE', '1') not in ('0', 'False')
 CARRY_ERR_POOR = 0.030           # sd of his carry error, a share of the distance, at accuracy 60
 CARRY_ERR_FINE = 0.005           # ...and at accuracy 100
+# ⚠️ THE CARRY ERROR WAS A THIRD OF ITS SIZE (2026-10-12, the throwing machine; `bdb2026_distance_error.py`). With the
+# dice gone nothing else made a big miss, and deep balls were caught far too often. NFL open throws land 3+ yd PAST the
+# receiver on 0-3% inside 30 yd, 13% at 30-45, ~36% at 45-70 (66 throws), and almost never 3+ yd short -- the miss
+# runs one way. Swept in the go-route drill (receiver adjusting, measured the NFL's way), x3 lands 30-45 yd on 13% and
+# 20-30 on 1%, and the one-sided shape comes on its own: the receiver comes back for the short ones (3+ yd short stays
+# 0-2% at every size). Pitch-and-catch then catches 90 / 84 / 67% at 15-20 / 20-30 / 30-45 yd against the NFL's open
+# 89 / 81 / 70. ⚠️ Open: 45-70 yd reads 17% past against the NFL's 36% -- the tail triples there in the NFL and this
+# error, proportional to the throw, does not; small sample, and possibly the deliberate deep shot.
+CARRY_ERR_SCALE = float(_os.environ.get("FLOOS_CARRY_SCALE", "3.0"))
 
 
 def _norm(v) -> float:
@@ -3043,7 +3052,7 @@ def _resolveThrow(state, receiver, openness, rng):
         _skill = touchOf(qb)[1]
         _flat = _fs.flightSeconds(_td, arm)
         _loft = max(1.0, secs / max(1e-6, _flat))
-        _sd = _td * (CARRY_ERR_POOR + (CARRY_ERR_FINE - CARRY_ERR_POOR) * _skill) * _loft
+        _sd = _td * (CARRY_ERR_POOR + (CARRY_ERR_FINE - CARRY_ERR_POOR) * _skill) * _loft * CARRY_ERR_SCALE
         _cr = _fs.sideRandom(fld, 'qb', 'carry', round(fld.clock, 3))
         if _cr is not None and _sd > 0.0:
             _e = _cr.gauss(0.0, _sd)

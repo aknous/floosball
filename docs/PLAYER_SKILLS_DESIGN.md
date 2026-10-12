@@ -966,6 +966,18 @@ sound right"*): drop, read (hi-lo), pocket, placement, catch-point, routes on ai
     DISTANCE error (`CARRY_JUDGMENT`) tops out near +2.5 yd at p90 on deep balls where the NFL lands 3+ yd past the
     receiver on 13% of open throws at 30-45 yd and 37% at 45-70 -- the deep incompletion is mostly an overthrow;
     (2) no pressure term (the dice charged pressured and forced throws).
+  - **The distance error, measured** (`bdb2026_distance_error.py`, 2023, open throws, the landing against the receiver
+    along the throw): a core the same size in yards to 30 yd (IQR 1.3-1.6 -- where his hands meet it, not the throw)
+    and, past it, a tail that runs ONE way: 3+ yd past him 0-3% inside 30 yd, 13% at 30-45, 33-36% at 45-70 (66 throws),
+    3+ yd short 2-5%; past-3+ balls are caught 0-6%. Crossing throws (no timing) agree where they reach (19% past at 30-45,
+    42 throws). Overthrown deep balls went further and hung longer (39 yd / 2.10 s against 35 / 1.80 within 1 yd) and
+    missed further across too (0.86 against 0.37 yd): bigger misses, not only long ones.
+  - **The carry error x3** (`CARRY_ERR_SCALE` 3.0, the existing rule -- distance x accuracy x loft -- resized). Swept in
+    the go-route drill measured the NFL's way: x1 / 3 / 6 put 4 / 13 / 27% past 3+ at 30-45 yd (NFL 13) and 7 / 17 / 28% at
+    45-70 (NFL 36), 3+ yd short 0-2% at every size -- the one-sided shape comes on its own, the receiver comes back for the
+    short ones. Pitch-and-catch 93 -> 84% caught: 90 / 84 / 67% at 15-20 / 20-30 / 30-45 yd against the NFL's open 89 / 81
+    / 70. ⚠️ Open: 45-70 yd 17% against 36% -- the NFL tail triples at the longest throws and an error in proportion to
+    the throw does not; small sample, possibly the deliberate deep shot.
 
 ## Every skill is made better or worse by the player's attributes (owner, 2026-10-08)
 
