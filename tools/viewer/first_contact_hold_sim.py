@@ -18,7 +18,7 @@ def one(s):
     import field_state as FS, drills as D
     from bdb_contact_break import CONTACT_YARDS
     from bdb_first_contact_hold import APART_YARDS
-    rec = {'lost': 0}
+    rec = {'lost': 0, 'prev': None}
     orig, origLose = FS.FieldState.step, FS._loseGrip
 
     def lose(rb, a, *k, **kw):
@@ -27,12 +27,24 @@ def one(s):
         return origLose(rb, a, *k, **kw)
 
     def step(self, *a, **k):
-        out = orig(self, *a, **k)
         rb, ss = self.get('rb'), self.get('ss')
+        before = ((rb.x, rb.y, rb.vxs, rb.vys), (ss.x, ss.y, ss.vxs, ss.vys))
+        rec.setdefault('hist', []).append((self.clock, math.atan2(rb.vys, rb.vxs), math.hypot(rb.vxs, rb.vys)))
+        lx, ly = rb.x - ss.x, rb.y - ss.y
+        ln = math.hypot(lx, ly) or 1.0
+        squareNow = (ss.fx * lx + ss.fy * ly) / ln
+        out = orig(self, *a, **k)
         d = math.hypot(rb.x - ss.x, rb.y - ss.y)
         if 'first' not in rec:
             if d <= CONTACT_YARDS:
                 rec['first'], rec['x0'] = self.clock, rb.x
+                from bdb_first_contact_hold import approachOf
+                rec['course'], rec['drive'] = approachOf(*before)     # just before the step that brought them together
+                rec['square'] = squareNow
+                h1 = rec['hist'][-1]
+                h0 = min(rec['hist'], key=lambda x: abs(x[0] - (h1[0] - 0.3)))
+                rec['late'] = (abs(math.degrees((h1[1] - h0[1] + math.pi) % (2.0 * math.pi) - math.pi))
+                               if h0[2] > 1.0 and h1[2] > 1.0 else None)
         elif 'apart' not in rec and d > APART_YARDS:
             rec['apart'] = self.clock
         if 'first' in rec and 'wrapped' not in rec and ss.wrapping == 'rb':
@@ -52,7 +64,8 @@ def one(s):
     return dict(kind=s['kind'], apart=apart, apartAt=rec['apart'] - rec['first'] if apart else None,
                 after=None,
                 secs=r['seconds'] - rec['first'], how=howOf(ended, credited), wrapped=rec.get('wrapped', 'none'),
-                lost=rec['lost'], x0=rec['x0'], yards=r['yards'], start=s['rb']['x'])
+                lost=rec['lost'], x0=rec['x0'], yards=r['yards'], start=s['rb']['x'], course=rec.get('course'),
+                drive=rec.get('drive'), late=rec.get('late'), square=rec.get('square'))
 
 
 if __name__ == '__main__':
