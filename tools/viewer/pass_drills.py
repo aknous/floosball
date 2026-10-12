@@ -129,6 +129,87 @@ def _scatter(qbAt, arr):
             'wide': round(abs(-dx * fy + dy * fx), 2)}
 
 
+# ── ACCURACY: the throw alone, at a distance the drill chooses ───────────────────────────────────────────────────────
+# A receiver on a go route from wide, nobody else, and the ball released at a set moment (`ACCURACY_RELEASES`) rather
+# than when the passer decides -- so the throws come out at 10 to 45+ yards and the scatter can be read against the
+# NFL's at the same distance (`bdb2026_throw_scatter.py`: where the ball came down against the target at that moment,
+# along and across the throw). The throw itself is the engine's (`initiative._resolveThrow`: the lead, the flight, the
+# error, the catch). The QB is set at ACCURACY_DROP and does not move once he is.
+ACCURACY_RELEASES = (0.8, 1.2, 1.6, 2.0, 2.4, 2.8, 3.2, 3.6)
+ACCURACY_DROP = 7.0
+
+
+def accuracyRep(release, seed, qbAttrs=None, attrs=None, route='go'):
+    import field_state as FS
+    import initiative as I
+    rng = random.Random(seed)
+    f = FS.FieldState(lineOfScrimmage=LOS, rng=rng, hashY=0.0)
+    base = {k: RATING for k in ATTRS}
+    rec = 'wr1'
+    f.addActor('qb', FS.OFFENSE, LOS - QB_DEPTH, 0.0, dict(base, **(qbAttrs or {})), speed=RATING)
+    f.addActor(rec, FS.OFFENSE, LOS - 0.5, WIDE_Y, dict(base, **(attrs or {})), speed=RATING)
+    qb, wr = f.get('qb'), f.get(rec)
+    for k in ('armStrength', 'accuracy', 'vision', 'instinct', 'poise', 'discipline', 'focus', 'creativity', 'xFactor'):
+        setattr(qb, k, float((qbAttrs or {}).get(k, RATING)))
+    qb.reaction = FS.reactionOf(float(qb.instinct))
+    qb.objective = FS.Passer(depth=ACCURACY_DROP)
+    wr.objective = FS.RunRoute(route=route, stemY=WIDE_Y)
+    f.ballCarrier = 'qb'
+    qbDict = {k: float(getattr(qb, k, RATING)) for k in ('armStrength', 'accuracy', 'vision', 'instinct', 'poise',
+                                                         'discipline', 'focus', 'creativity', 'xFactor', 'speed',
+                                                         'agility', 'power')}
+    st = I.PlayState.__new__(I.PlayState)
+    receiver = dict(route=route, slot=rec, jamRoundsLost=0, cushionPenalty=0.0, jamResolved=False)
+    st.__dict__.update(dict(rng=rng, concept={'receivers': {rec: {'route': route}}, 'order': [rec], 'patience': 1},
+                            depth=ACCURACY_DROP, round=0, ballOut=None, outcome=None, target=None, openness=None,
+                            sackedBy=None, coverageCall='man', zoneCall=False, carrierMoves=[], pressured=False,
+                            pressuredNow=False, forced=False, looks={}, yac=None, sepAtCatch=None, airYards=None,
+                            tackleSeconds=None, flight=None, ballFlight=None, throwQuality=None, overthrown=False,
+                            contested=None, tackledBy=None, interceptedBy=None, pursuitSlots=[], pressures=0,
+                            busyUntil=0.0, now=0.0, receivers=[receiver], qb=qbDict, defenders={}, los=LOS, field=f,
+                            blitzers=[], varied=None))
+    got = {}
+    origArrival, origBall, origCarry = FS._resolveArrival, FS.BallInAir.__init__, I.carryUntilDown
+
+    def arrival(field, rr):
+        out = origArrival(field, rr)
+        b, r = field.ball, field.get(rec)
+        got['arrival'] = dict(kind=out[0], at=round(field.clock, 2), ballX=b.at[0], ballY=b.at[1], rx=r.x, ry=r.y,
+                              z=float(getattr(b, 'z', 0.0)))
+        return out
+
+    def ball(self, *a, **k):
+        origBall(self, *a, **k)
+        q = f.get('qb')
+        got.setdefault('qbAt', (q.x, q.y))
+        got.setdefault('release', round(f.clock, 2))
+
+    FS._resolveArrival, FS.BallInAir.__init__ = arrival, ball
+    I.carryUntilDown = lambda *a, **k: {'yards': 0.0, 'seconds': 0.0}
+    try:
+        while f.clock + 1e-9 < release:
+            f.step()
+        st.now = f.clock
+        out = I._resolveThrow(st, receiver, 96.0, rng)
+    finally:
+        FS._resolveArrival, FS.BallInAir.__init__, I.carryUntilDown = origArrival, origBall, origCarry
+    arr = got.get('arrival') or {}
+    return dict({'drill': 'accuracy', 'route': route, 'releaseAt': release, 'outcome': out['outcome'],
+                 'why': (getattr(f, 'catchNote', None) or {}).get('kind') if out['outcome'] != 'complete' else 'caught',
+                 'flight': round(arr['at'] - got['release'], 2) if arr.get('at') is not None and got.get('release') else None,
+                 'ballZ': round(arr['z'], 2) if arr.get('z') is not None else None},
+                **_scatter(got.get('qbAt'), {k: arr.get(k) for k in ('ballX', 'ballY', 'rx', 'ry')}))
+
+
+def _accRep(args):
+    logging.disable(logging.CRITICAL)
+    release, seed = args
+    try:
+        return accuracyRep(release, seed)
+    except Exception as e:
+        return {'outcome': 'error', 'why': repr(e)[:160], 'releaseAt': release}
+
+
 def _rep(args):
     logging.disable(logging.CRITICAL)
     route, align, seed = args
@@ -160,6 +241,22 @@ def summary(rows):
 
 if __name__ == '__main__':
     reps = int(sys.argv[sys.argv.index('--reps') + 1]) if '--reps' in sys.argv else 30
+    if '--accuracy' in sys.argv:
+        jobs = [(t, 7000 * k + i) for i, t in enumerate(ACCURACY_RELEASES) for k in range(reps)]
+        with Pool(3) as p:
+            rows = p.map(_accRep, jobs, chunksize=8)
+        errs = [r for r in rows if r['outcome'] == 'error']
+        if errs:
+            print('errors:', len(errs), errs[0]['why'])
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'nfl_reference'))
+        import bdb2026_throw_scatter as T
+        good = [dict(r, res='C' if r['outcome'] == 'complete' else 'I', sep=99.0) for r in rows if r.get('dist')]
+        T.report(good, 'ACCURACY drill (go route, set releases, no defenders)')
+        if '--json' in sys.argv:
+            with open(sys.argv[sys.argv.index('--json') + 1], 'w') as fh:
+                for r in rows:
+                    fh.write(json.dumps(r) + '\n')
+        sys.exit(0)
     jobs = [(route, align, 1000 * k + i) for i, (route, align) in enumerate(pitchConfigs()) for k in range(reps)]
     with Pool(3) as p:
         rows = p.map(_rep, jobs, chunksize=8)

@@ -55,11 +55,44 @@ def main(weeks):
             last_f = path['frame_id'].iloc[-1]
             defs = po[(po['nfl_id'] != tid) & (po['frame_id'] == last_f)]
             sep = float((((defs['x'] - rx) ** 2 + (defs['y'] - ry) ** 2) ** 0.5).min()) if len(defs) else 99.0
-            rows.append(dict(res=sp.pass_result, dist=fn, miss=math.hypot(dx, dy), long=dx * fx + dy * fy,
+            rows.append(dict(qb=int(qb['nfl_id'].iloc[0]), qbName=str(qb['player_name'].iloc[0]), res=sp.pass_result, dist=fn, miss=math.hypot(dx, dy), long=dx * fx + dy * fy,
                              wide=abs(-dx * fy + dy * fx), alongRun=alongRun, speed=sp_, sep=sep,
                              route=str(sp.route_of_targeted_receiver)))
         print('week %d: %d throws' % (w, len(rows)), flush=True)
     report(rows)
+    perPasser(rows)
+    import json
+    with open('/Users/andrew/Projects/floosball/data/datasets/derived/throw_scatter_2023.jsonl', 'w') as fh:
+        for r in rows:
+            fh.write(json.dumps(r) + '\n')
+
+
+def perPasser(rows, lo=10.0, hi=30.0, minN=60):
+    """How much throwing scatter differs between passers: each one's wide miss (across the throw) on open throws of
+    lo-hi yd, as an angle (wide / distance), for passers with at least minN of them."""
+    by = {}
+    for r in rows:
+        if r['sep'] >= OPEN_YARDS and lo <= r['dist'] < hi:
+            by.setdefault((r['qb'], r['qbName']), []).append(math.degrees(math.atan2(r['wide'], r['dist'])))
+    meds = sorted((st.median(v), k[1], len(v)) for k, v in by.items() if len(v) >= minN)
+    if not meds:
+        return
+    vals = [m for m, _n, _c in meds]
+    print('per passer (%d with %d+ open throws of %.0f-%.0f yd): median wide miss as an angle p10/p50/p90 %.2f / %.2f / '
+          '%.2f deg | tightest %s %.2f, loosest %s %.2f' % (len(meds), minN, lo, hi, *[vals[int(q * (len(vals) - 1))]
+          for q in (0.1, 0.5, 0.9)], meds[0][1], meds[0][0], meds[-1][1], meds[-1][0]))
+    # Split-half: each passer's throws alternately into two halves; the covariance of the two halves' medians across
+    # passers is the TRUE between-passer variance (sampling noise is independent between halves and drops out).
+    halves = [(st.median(v[0::2]), st.median(v[1::2])) for v in by.values() if len(v) >= minN]
+    if len(halves) >= 5:
+        a, b = [h[0] for h in halves], [h[1] for h in halves]
+        ma, mb = st.mean(a), st.mean(b)
+        cov = sum((x - ma) * (y - mb) for x, y in zip(a, b)) / (len(a) - 1)
+        print('  split-half: true between-passer sd of the median angle %.3f deg (observed sd %.3f, reliability %.2f)'
+              % (math.sqrt(max(0.0, cov)), st.pstdev(vals), cov / max(1e-9, st.stdev(a) * st.stdev(b))))
+    allA = [math.degrees(math.atan2(r['wide'], r['dist'])) for r in rows if r['sep'] >= OPEN_YARDS and lo <= r['dist'] < hi]
+    print('  league, every such throw: wide miss as an angle p25/50/75/90 %.2f %.2f %.2f %.2f deg' % (
+        *st.quantiles(allA, n=4), sorted(allA)[int(0.9 * (len(allA) - 1))]))
 
 
 def report(rows, label='NFL'):

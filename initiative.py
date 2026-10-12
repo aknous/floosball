@@ -2272,6 +2272,25 @@ THROW_BY_VALUE = False
 THROW_MISS_UNDERTHROWN = True    # a miss near the limit of his arm comes up short (share = throw / his max range)
 THROW_MISS_BY_DISTANCE = True    # an off-target throw misses by an angle, so by more the further it goes
 THROW_MISS_REF_YARDS = 19.5      # ...and by the old fixed amount at the median throw (measured over 707 throws)
+# ⚠️ A THROW MISSES BY AN ANGLE AT RELEASE, NOT BY A ROLLED DISTANCE (2026-10-11, the throw's execution error). The
+# off-target dice (`coverage.onTargetChance`, then a miss of 1.2-3.4 yards scaled by `max(distance, tier yards)`) priced
+# every throw by its route TIER, so a go route released at 12 yards missed like a 27-yard bomb and a short throw was the
+# hardest to complete (accuracy drill: caught 59% at 10-20 yd, 92% at 45-70, against the NFL's 89% and 37%). Here the
+# ball leaves his hand off line by theta ~ N(0, sigma) across the throw, so the lateral miss is distance x tan(theta)
+# along the REAL throw. How far it carries stays `CARRY_JUDGMENT`; the lead stays `pull`.
+# sigma is the release's own scatter, read from where NFL balls came down around an open target (BDB 2026, 2023
+# season, `bdb2026_throw_scatter.py`) through the accuracy drill, which measures the same landing with the receiver's
+# in-flight adjustment in it. RELEASE_ERR_PER_POINT: how much one accuracy point moves it, sized so the sim's 32
+# starters spread as much as the NFL's (split-half true between-passer sd 0.088 deg on a 1.25 median, 7%, against a
+# starter accuracy sd of 11.2 points).
+RELEASE_ERROR = _os.environ.get('FLOOS_RELEASE_ERROR', '0') not in ('0', 'False')
+RELEASE_ERR_DEG = float(_os.environ.get('FLOOS_RELEASE_DEG', '1.5'))
+RELEASE_ERR_PER_POINT = float(_os.environ.get('FLOOS_RELEASE_PER_POINT', '0.0063'))
+
+
+def releaseErrorDeg(accuracy):
+    """The sd of the release angle across the throw, in degrees, for this accuracy (80 is the league's neutral)."""
+    return RELEASE_ERR_DEG * max(0.3, 1.0 + RELEASE_ERR_PER_POINT * (80.0 - float(accuracy)))
 THROW_WINDOW_EDGES = (0.0, 10.0, 20.0, 30.0, 40.0, 55.0, 75.0, 97.0)
 THROW_DEPTH_BANDS = (('short', -99.0, 6.0), ('mid', 6.0, 15.0), ('deep', 15.0, 999.0))
 # What a throw produces in THIS engine, by the window he reads and the depth of the catch point:
@@ -2856,7 +2875,7 @@ def _resolveThrow(state, receiver, openness, rng):
     rcv = fld.get(receiver['slot'])
     arm = qb.get('armStrength', qb.get('accuracy', 80.0))
     secs = _fs.flightSeconds(air, arm)      # provisional: the aim point needs a flight time
-    onTarget = rng.random() < _cov.onTargetChance(
+    onTarget = RELEASE_ERROR or rng.random() < _cov.onTargetChance(
         qb.get('accuracy', 80.0), air, state.forced, duressSkill=qb.get('poise', 80.0),
         pressured=bool(state.pressuredNow))
     miss = 0.0 if onTarget else (1.2 + rng.random() * 2.2)
@@ -3013,6 +3032,12 @@ def _resolveThrow(state, receiver, openness, rng):
         if _cr is not None and _sd > 0.0:
             _e = _cr.gauss(0.0, _sd)
             aimX, aimY = aimX + _ux * _e, aimY + _uy * _e
+    if RELEASE_ERROR:
+        _rr = _fs.sideRandom(fld, 'qb', 'release', round(fld.clock, 3))
+        _th = (_rr.gauss if _rr is not None else rng.gauss)(0.0, _math.radians(releaseErrorDeg(qb.get('accuracy', 80.0))))
+        _lat = _td * _math.tan(_th)
+        aimX, aimY = aimX - _uy * _lat, aimY + _ux * _lat
+        state.releaseAngle = _math.degrees(_th)
     if miss > 0.0 and MISS_BY_CAUSE:
         # ⚠️ A MISS HAS A CAUSE, AND THE CAUSE IS AN ATTRIBUTE (owner, 2026-10-07: *"armstrength [shouldn't] be the only
         # attribute for underthrows"*). Which way an off-target throw went was a uniform angle, with a high-or-low lean

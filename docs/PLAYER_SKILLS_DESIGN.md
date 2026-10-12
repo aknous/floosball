@@ -805,6 +805,26 @@ sound right"*): drop, read (hi-lo), pocket, placement, catch-point, routes on ai
   83 / 77 / 29% -> 89 / 92 / 43% (NFL 92 / 88 / 94 thin), 1-3 yd ahead 20 -> 32% (68), caught 68 -> 70%. The same
   reach applies to every catch, defenders' included. ⚠️ Open: past ~1.5 yd it is the dive (43% declined, 16% past his
   1.9-yd layout).
+- **A throw misses by an angle at release** (2026-10-11, `RELEASE_ERROR`, OFF; `releaseErrorDeg`). The old miss was a
+  dice roll priced by the route TIER (`onTargetChance(air = tier yards)`, then 1.2-3.4 yd x `max(distance, tier)` /
+  19.5), so a go route released at 12 yd missed like a 27-yard bomb. The accuracy drill (`pass_drills.py --accuracy`:
+  one go route, the ball released at set moments so throws come out 10-70 yd) read it inverted: caught 59 / 66 / 75 /
+  92% at 10-20 / 20-30 / 30-45 / 45-70 yd against the NFL's open-throw 89 / 81 / 70 / 37% (`bdb2026_throw_scatter.py`,
+  BDB 2026 analytics, 2023 season, 6,333 open throws). The switch replaces the dice with theta ~ N(0, sigma) across the
+  REAL throw; carry (`CARRY_JUDGMENT`) and the lead (`pull`) stay. Off target nearly vanishes (85 of 480 -> 13 at 1.5
+  deg), because the receiver runs a lateral miss down.
+  - ⚠️ **Its size cannot be read off tracking.** The landing has the receiver's adjustment in it, and the drill's
+    receiver runs down anything on a long ball (at 2.25 deg, the ball left him p50 0.22 yd at 45-70 yd, caught 94%). The
+    route's own line does not isolate it either (`bdb2026_release_line.py`): NFL go balls land 2-5 yd off the line he was
+    running at release and he moves 2-4 yd to get them, but the line drifts (fades to the sideline on deep balls, bends
+    inside on shorter ones) and placement mixes in, so the spread is route and intent, not release.
+  - **What the NFL does say:** the residual ("left", ball against him at the landing, across the throw) is ~0.4 yd at
+    every distance, p90 0.90 / 1.01 / 1.53 / 2.24 -- it GROWS with distance, where the drill's shrinks (1.13 / 0.75 /
+    0.48 / 0.30 at 1.5 deg). And deep open throws fail with the ball near him: 45-70 yd, left p50 0.42, caught 42%. The
+    deep ball is a CATCH problem first; the drill drops 23% at 10-20 yd and 2% at 45-70, the NFL the other way.
+  - **Passers differ little.** Per passer (32 with 60+ open throws of 10-30 yd), median landing angle 1.09 / 1.26 /
+    1.39 deg p10 / p50 / p90; split-half, the TRUE between-passer sd is 0.088 deg (7%), the rest sampling noise. So
+    `RELEASE_ERR_PER_POINT` sizes one accuracy point so the sim's 32 starters (sd 11.2 points) spread 7%.
 
 ## Every skill is made better or worse by the player's attributes (owner, 2026-10-08)
 
