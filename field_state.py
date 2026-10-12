@@ -1050,6 +1050,9 @@ class Dropback(Objective):
         return (want, a.y) if a.x > want + 0.15 else None
 
 
+ROUTE_RUN_THROUGH = _os.environ.get('FLOOS_ROUTE_RUN_THROUGH', '1') not in ('0', 'False')
+
+
 @dataclass
 class RunRoute(Objective):
     """Run a route from the tree, breaking once and carrying on.
@@ -1242,6 +1245,20 @@ class RunRoute(Objective):
         if self.brokeOn is None or self.drilling or spec.get('after') is not None:
             return None
         return self.look(a, field, at)
+
+    def arrive(self, a, field) -> bool:
+        """Does he brake to stand on his target, or run through it.
+
+        ⚠️ A ROUTE THAT KEEPS GOING DOES NOT STOP AT ITS BREAK (2026-10-12, the catch machine). RunRoute never said, so
+        every stem took the movement default -- stand on the point -- and a go route braked from 9.9 yd/s to 1.2 at its
+        break 27 yards down the field before running on: a deep receiver was at 47% of his top speed when the ball came
+        down, where the NFL's are at ~9 yd/s. Only a route that stops at its break (a hitch, a curl, a comeback, a
+        stick -- no `after`) or settles stands on it; the rest run through, and a cut costs what the turn costs. Once he
+        is playing the ball the deadline is the ball's (`pace`), as before."""
+        if not ROUTE_RUN_THROUGH or self.eyesOnBall(a, field) or self.drilling:
+            return True
+        spec = _routes.ROUTE_TREE.get(self.route or '') or {}
+        return spec.get('after') is None or bool(spec.get('settle'))
 
     def pace(self, a, field):
         """How long he has to get there -- the ball's own flight, once he has seen it."""
@@ -1472,7 +1489,7 @@ class RunRoute(Objective):
                                   marks=fieldMarks(field), y=ghost.y)
                 nextLook += cadence
             h = min(dt, seconds - t)
-            ghost.moveToward(aimAt, fraction=h / _field.ROUND_SECONDS)
+            ghost.moveToward(aimAt, fraction=h / _field.ROUND_SECONDS, arrive=route.arrive(ghost, field))
             t += h
         return (ghost.x, ghost.y), route.brokeOn
 
@@ -2828,6 +2845,10 @@ CATCH_POSTURE_MIN_SPEED = 3.0    # yd/s: below this he is not running a route, h
 # at speed: 0.80 of top at instinct 60 (~23%), 0.60 at 100 (~47%). The rule cannot reach the NFL's 67% receiver: only
 # ~58% of these balls lead him at all.
 CHEST_DOWN_SPEED_SHARE = 0.70
+# ⚠️ TRIED AND TAKEN OUT: a long ball (2+ s in the air) taken chest-down at speed whether it leads him or not. NFL
+# chest-down by hang is 30% under 1.5 s and ~50-55% beyond -- a split, half of it the man. A yes/no rule cannot make a
+# split: once deep receivers ran at speed (`RunRoute.arrive`) it took 95% of 45-70 yd balls chest-down against the
+# NFL's 59% at 30+, and vertical balls right on him fell to 81% caught (NFL 89).
 CHEST_DOWN_PER_INSTINCT = 0.005
 
 

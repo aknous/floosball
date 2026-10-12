@@ -922,6 +922,15 @@ sound right"*): drop, read (hi-lo), pocket, placement, catch-point, routes on ai
     0-0.5 / 0.5-1 / 1-1.5 yd, NFL 83 / 68 / 33), because the sim's deep receivers seldom take it chest-down: 15% at
     30-45 yd and ~0% at 45-70 against the NFL's 59% at 30+. The rule wants the ball LEADING his pace, and the machine's
     balls are placed on him or short; the NFL keeps the chest down on deep balls whatever their placement.
+  - ⚠️ **ROUTE BUG: a route that keeps going braked to a stop at its break** (`RunRoute.arrive`, `ROUTE_RUN_THROUGH`,
+    ON). RunRoute never said whether to stand on its target, so every stem took the movement default -- arrive -- and
+    a go route braked from 9.9 yd/s to 1.2 at its break 27 yd downfield before running on: deep receivers were at 47%
+    of their top speed when the ball came down (NFL ~9 yd/s). Now only a route that stops (no `after`) or settles
+    stands on its break; the rest run through and a cut costs what the turn costs (go holds 9-10 yd/s, a post dips to
+    8.1, a dig to 5.4, a curl still stops). Tracking the ball keeps the ball's deadline. The passer's projection
+    (`_ghost`) uses the same rule. ⚠️ This changes every route in every game; the route and passer tests are unchanged
+    off and on, but the light games and QB measures are not re-measured yet. With it, chest-down by depth 23 / 18 / 36 /
+    18% at 0-20 / 20-30 / 30-45 / 45-70 yd (NFL 26-32% inside 30, 59% at 30-60); vertical on him 87% (NFL 89).
 
 ## Every skill is made better or worse by the player's attributes (owner, 2026-10-08)
 
