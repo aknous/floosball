@@ -2882,16 +2882,37 @@ def catchPosture(a, field):
     return _rotateToward(run[0], run[1], frm[0], frm[1], off - TORSO_TURN_DEG)
 
 
+# ⚠️ OVER THE SHOULDER IS ONLY HARD WHEN THE BALL DROPS IN STEEPLY (2026-10-12, `bdb_deep_catch.py`). This first held
+# every over-the-shoulder ball at the one-hand rate, off the head-turned 81% -- a figure that mixed every depth. Inside
+# the chest-down catch (2018, open, the ball within 1 yd of him at its closest) the hold rides how steeply the ball falls
+# (the same drag-free estimate the NFL can give, atan(g T / 2 / (air / T)) -- the engine's own balls fall like NFL ones
+# at every distance, `tools/viewer/fall_angles.py`): under 12 deg 91%, 12-20 90%, 20-30 77%, 30+ 63% -- and at the same
+# fall his speed hardly matters (flat balls ~90% at any speed). A high ball dropping in over his shoulder is the hard
+# catch; a flat one is held like any other. The half-turned and turned-back catches barely move with depth (92 -> 83%).
+# The ends are the measured bins: flat to `OVER_SHOULDER_FLAT_DEG`, the 30+ bin's 63% at `OVER_SHOULDER_STEEP_DEG`
+# (its middle); a straight line between, which lands 25 deg on 77% -- the 20-30 bin, as a check.
+OVER_SHOULDER_FLAT_DEG = 15.0
+OVER_SHOULDER_STEEP_DEG = 35.0
+OVER_SHOULDER_STEEP_DROP = 0.28       # 91% -> 63%
+
+
+def ballFallDeg(b) -> float:
+    """How steeply the ball comes down, by the NFL's estimate: a drag-free arc of this flight over this ground."""
+    T = max(1e-3, b.total)
+    air = _m.hypot(b.at[0] - b.origin[0], b.at[1] - b.origin[1])
+    return _m.degrees(_m.atan2(GRAVITY_YPSS * T / 2.0, max(0.1, air / T)))
+
+
 def overShoulderExtraDrop(a, b, skill: float) -> float:
-    """What a ball coming from behind his chest adds to his drop chance: the one-hand hold (`CATCH_TECHNIQUE`)."""
+    """What a ball coming from behind his chest adds to his drop chance, by how steeply it falls (`CATCH_TECHNIQUE`)."""
     torso = getattr(a, 'torso', None)
     if not CATCH_TECHNIQUE or torso is None:
         return 0.0
     fx, fy = b.origin[0] - b.at[0], b.origin[1] - b.at[1]
     if torso[0] * fx + torso[1] * fy >= 0.0:
         return 0.0
-    two = max(0.005, DROP_AT_EVEN - (float(skill) - 80.0) * 0.004)
-    return _m.sqrt(two) - two
+    share = (ballFallDeg(b) - OVER_SHOULDER_FLAT_DEG) / (OVER_SHOULDER_STEEP_DEG - OVER_SHOULDER_FLAT_DEG)
+    return OVER_SHOULDER_STEEP_DROP * max(0.0, min(1.0, share))
 
 
 def playTheBall(a, field, mine=False):

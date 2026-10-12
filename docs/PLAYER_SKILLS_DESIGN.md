@@ -910,6 +910,18 @@ sound right"*): drop, read (hi-lo), pocket, placement, catch-point, routes on ai
     (60) to 0.60 (100) -- the man who reads the flight early stays at speed. The rule is right on 66% of NFL balls
     against 62% for "always open". Machine, verticals: chest-down on balls 0.25-1 yd ahead 15 / 31 / 43% at instinct
     60 / 80 / 100; held 72% chest-down against 86-91% opened (NFL, ball as close: 81 / 96%); 0.5-1 yd ahead 93 -> 82%.
+  - **Deep balls: the depth effect is the over-the-shoulder catch dropping in steeply** (`bdb_deep_catch.py`, 2018, 6,990
+    open throws, the ball within 1 yd of him at its closest). By depth 0-10 / 10-20 / 20-30 / 30-60 yd: chest down 90 /
+    81 / 75 / 47%, half turned 92 / 90 / 93 / 83, turned back 91 / 91 / 94 / -. Inside chest-down: by hang <0.8 / 0.8-1.3
+    / 1.3-2 / 2+ s 92 / 89 / 71 / 53%; by fall (estimated, drag-free arc) <12 / 12-20 / 20-30 / 30+ deg 91 / 90 / 77 /
+    63%; speed hardly matters at the same fall. The engine's balls hang and fall like the NFL's at every distance
+    (`tools/viewer/fall_angles.py`: 30-45 yd 1.68 s / 23 deg against 1.60 / 23). **Built**: the over-the-shoulder hold
+    rides the fall (`ballFallDeg`, `OVER_SHOULDER_*`): two-handed to 15 deg, 63% at 35, a straight line between (25 deg
+    lands on the 20-30 bin's 77%, a check). Replaces the flat one-hand hold, which mixed every depth: the machine's
+    chest-down catches 72 -> 85%. ⚠️ **The deep gap stays** (30-45 yd, by how far to his side: sim 93 / 88 / 74% at
+    0-0.5 / 0.5-1 / 1-1.5 yd, NFL 83 / 68 / 33), because the sim's deep receivers seldom take it chest-down: 15% at
+    30-45 yd and ~0% at 45-70 against the NFL's 59% at 30+. The rule wants the ball LEADING his pace, and the machine's
+    balls are placed on him or short; the NFL keeps the chest down on deep balls whatever their placement.
 
 ## Every skill is made better or worse by the player's attributes (owner, 2026-10-08)
 
