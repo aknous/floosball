@@ -775,6 +775,37 @@ engine's dice moves (`Carry.choosesMoves` turns `electMove` off for him).
   rated players have one or zero moves, high rated have 2-4"* -- the owned-skills shape (`skills.skillCount`, quality
   decides how many, identity which), widened from today's 0-3. Each Carry move is something a player has or does not.
 
+## The passing game, basics first (owner, 2026-10-11)
+
+*"start with the basics, just route running for receivers, passing, and catching, no defenders yet. we can put some
+artificial obstacles that the receivers have to get around or the QB has to avoid with their pass. once we get the
+actual throwing and catching right, we can move on to adding a defender."* Drills to come (owner: *"all those drills
+sound right"*): drop, read (hi-lo), pocket, placement, catch-point, routes on air / against man / against zone.
+
+- **The QB decision replay** (`tools/viewer/qb_replay.py`, `bdb_pass_states.py`, BDB 2023): every NFL dropback with all
+  22 men on their real paths (the QB's body too, owner's option A) and the engine passer deciding. The window bar is too
+  strict (committed by the NFL release on 36% of throws; the NFL's own throws score a median 25 on the engine's window
+  measure against a bar of 34, and the measure ranks them correctly -- NFL completion 30 / 51 / 71 / 76 / 85 / 91% from
+  the 0-10 band up). The dormant value decision (`THROW_BY_VALUE`) swings the other way (76% of throws on the first
+  read), and its outcome table, measured in the sim, completes short throws far below the NFL (open 56% vs 93%) and
+  tight deep ones far above (42% vs 19%). Parked for the basics.
+- **Pitch and catch on air** (`tools/viewer/pass_drills.py`): a QB and one receiver, nobody else, every route from wide
+  and slot. At first 68% caught -- 17% dropped, 16% off target; deep routes 27-47%; the "10-12 yard" routes (curl, dig,
+  square-out, comeback) thrown at 17 yd because they sit in the 'long' tier.
+- **Where the ball arrives decides the drops, and the NFL says how much** (`bdb_ball_arrival.py`, BDB 2021, 8,598
+  throws). ⚠️ The arrival is tagged to a frame and the ball covers ~2 yd of its own line in one, so an offset along the
+  flight is partly timing: ahead / behind is read only on throws crossing his run, wide only on throws along it. Open
+  throws, within 3 yd: on him ~88-92%, wide 89 / 92 / 88% to 0.5 / 1 / 1.5 yd (1.5-2 yd 94% on 18), ahead 0.5-1 yd
+  86%, 1-3 yd 68%, behind 0.5-1 yd 71% (on 17 -- the owner's instinct that a ball behind him is harder holds, on thin
+  data). Height is not tracked. A ball behind him costs little stride and no YAC; one well ahead costs ~2 yd of YAC.
+- **The catching arm is a straight arm** (owner, 2026-10-11; `CATCH_REACH_BY_WINGSPAN`, `catchArms`). The catch read
+  `armsOf`, the arm a man HOLDS somebody with (bent, 0.53 yd at 80), so a receiver reached 0.88 yd from his middle; half
+  a combine wide receiver's wingspan is 1.01 / 1.07 / 1.11 yd (p5 / p50 / p95), mapped across `reach`. And a ball inside
+  his standing reach costs nothing extra -- the stretch is the dive band's cost. Drill: 0.5-1 / 1-1.5 / 1.5-2 yd wide
+  83 / 77 / 29% -> 89 / 92 / 43% (NFL 92 / 88 / 94 thin), 1-3 yd ahead 20 -> 32% (68), caught 68 -> 70%. The same
+  reach applies to every catch, defenders' included. ⚠️ Open: past ~1.5 yd it is the dive (43% declined, 16% past his
+  1.9-yd layout).
+
 ## Every skill is made better or worse by the player's attributes (owner, 2026-10-08)
 
 *"we need to make sure all these skills we build uses runner attributes to make them better or worse at the skill"* --

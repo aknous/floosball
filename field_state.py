@@ -6497,8 +6497,32 @@ DIVE_GROUND_SECONDS = 1.0        # a full layout: on the ground, then up and mov
 DIVE_HELP_YARDS = 10.0           # a teammate this close across, and at or past the receiver's depth, is help behind him
 
 
+# ⚠️ A CATCH IS MADE WITH A STRAIGHT ARM, NOT THE ARM A MAN HOLDS SOMEBODY WITH (2026-10-11, the drops on air;
+# `bdb_ball_arrival.py`, `tools/viewer/pass_drills.py`). The catch read `armsOf` -- "how far past his own body a man can
+# HOLD somebody", arms bent, 0.40-0.65 yd -- so a receiver rated 80 reached 0.88 yd from the middle of his body to his
+# fingertips. Measured, a wide receiver's half wingspan (the combine, `combine_official_splits.csv`) is 36.2 / 38.4 /
+# 39.9 in at p5 / p50 / p95 -- 1.01 / 1.07 / 1.11 yd -- and that IS the reach from his middle to his fingertips, so the
+# body is already in it. Mapped across `reach` the way every attribute here is, 60 -> p5 and 100 -> p95.
+# ⚠️ AND INSIDE THAT REACH A BALL COSTS HIM NOTHING EXTRA. The stretch charge began at 30% of his whole envelope
+# (`CATCH_EASY_SHARE`, ~0.62 yd), well inside his own arms, while the tracking holds the catch rate flat at ~90% from
+# on the numbers out to 1.5 yd to his side (BDB 2021, open throws; 1.5-2 yd 94% on 18) -- a ball he reaches standing is
+# a ball he catches. The stretch is the dive band's cost now, past his standing reach.
+# On the drill (no defenders) before: 1-1.5 yd from him caught 69% (19% dropped standing), 1.5-2 yd 17%, 2+ yd none.
+CATCH_REACH_BY_WINGSPAN = _os.environ.get('FLOOS_CATCH_WINGSPAN', '1') not in ('0', 'False')
+CATCH_HALF_SPAN_FLOOR = 72.41 / 72.0     # yd, half a p5 wide receiver's wingspan (inches / 2 / 36)
+CATCH_HALF_SPAN_CEIL = 79.85 / 72.0      # ...and a p95's
+
+
+def catchArms(a) -> float:
+    """From the middle of his body to his fingertips, arm straight out for the ball: half his wingspan."""
+    t = max(0.0, min(1.0, (float(getattr(a, 'reach', 80.0)) - 60.0) / 40.0))
+    return CATCH_HALF_SPAN_FLOOR + (CATCH_HALF_SPAN_CEIL - CATCH_HALF_SPAN_FLOOR) * t
+
+
 def standingCatchReach(a) -> float:
     """How far from the ball he can play it without leaving his feet: his body, his arms, a step."""
+    if CATCH_REACH_BY_WINGSPAN:
+        return catchArms(a) + STANDING_CATCH_STEP
     return BODY_RADIUS + armsOf(getattr(a, 'reach', 80.0)) + STANDING_CATCH_STEP
 
 
@@ -6638,7 +6662,8 @@ def catchStretch(a, z: float, gap: float, jump: bool = True) -> float:
     intercepted, and a tall corner really does take one away from a short receiver.
     `jump`: he goes up for it (`jumpCeiling`); False is what he reaches standing.
     """
-    out = max(0.0, gap - catchRadius(a) * CATCH_EASY_SHARE) * STRETCH_WIDE
+    easy = standingCatchReach(a) if CATCH_REACH_BY_WINGSPAN else catchRadius(a) * CATCH_EASY_SHARE
+    out = max(0.0, gap - easy) * STRETCH_WIDE
     top = jumpCeiling(a) if jump else reachCeiling(a)
     if z > top:
         out += (z - top) * STRETCH_HIGH
