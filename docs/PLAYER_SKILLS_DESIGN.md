@@ -860,6 +860,13 @@ sound right"*): drop, read (hi-lo), pocket, placement, catch-point, routes on ai
     (behind 1-1.5 yd 60 -> 40%). ⚠️ Open: ahead 1-3 yd 28% against the NFL's 68% -- the catch is decided at one instant,
     where the ball meets the ground plan, and a receiver running under a ball that is still coming down gets no later
     chance at it.
+  - **The ball does not stop at its spot** (`CATCH_ALONG_PATH`, ON; `_carryToCatch`). The catch is made at the first
+    moment on the rest of the ball's arc, spot to grass (`CATCH_PATH_MAX` 0.6 s), that it is inside his standing reach,
+    everyone carried on his own course and the play clock moved on; else where it came closest (a dive). By where it
+    was against him at its spot, chest balls: 1.5-2 / 2-3 yd behind 6 / 0% -> 39 / 27% (a short ball keeps coming to
+    him), 2-3 yd wide 0 -> 27% (NFL in line 0%, crossing 18%), 1-3 yd AHEAD only 28 -> 32% (NFL 68%). ⚠️ The ahead gap is
+    his reach, not the ball: a ball that crosses in front of him moves away faster than he closes, and his reach is the
+    same in every direction -- a man running forward reaches with both hands and a lunge, sideways with one arm.
 
 ## Every skill is made better or worse by the player's attributes (owner, 2026-10-08)
 

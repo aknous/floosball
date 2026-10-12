@@ -6913,6 +6913,66 @@ def deflectVolume(a) -> Tuple[float, float, float]:
     return (rad, high, max(0.0, low - 0.20))
 
 
+# ⚠️ THE BALL DOES NOT STOP AT ITS SPOT (2026-10-11, the catch machine). The catch was settled at the one instant the
+# ball reached the point it was thrown to, so a ball a yard or two past him was out of reach for good -- while the ball
+# itself flies on, falling, until it hits the ground, and he is running. Caught by where it reached him, 1-3 yd ahead:
+# 28% against the NFL's 68% (BDB 2021, crossing throws, timing-safe). Now the catch is made at the FIRST moment on the
+# rest of its path, spot to grass, that the ball is inside his standing reach (`standingReachAt`, a jump allowed), with
+# him and every defender carried on their own course; and if it never is, at the moment it comes closest, which is
+# where a dive is decided. The play clock moves on to that moment. A short ball keeps coming toward him after its spot,
+# and an overthrow he is running under can come down into his hands.
+CATCH_ALONG_PATH = _os.environ.get('FLOOS_CATCH_PATH', '1') not in ('0', 'False')
+CATCH_PATH_STEP = 0.02           # seconds between the points on the ball's remaining path that are tried
+CATCH_PATH_MAX = 0.6             # ...and the longest it is followed past its spot
+
+
+def _groundSeconds(b) -> float:
+    """Seconds after its spot until the ball reaches the grass, on its own arc."""
+    vz = b._vz0() - GRAVITY_YPSS * b.total            # vertical speed at the spot
+    z = float(b.z)
+    disc = vz * vz + 2.0 * GRAVITY_YPSS * z
+    return max(0.0, (vz + _m.sqrt(max(0.0, disc))) / GRAVITY_YPSS)
+
+
+def _carryToCatch(field):
+    """Move the arrival to the moment on the ball's remaining path he can first play it (see `CATCH_ALONG_PATH`)."""
+    b = field.ball
+    r = field.get(b.to) if b is not None else None
+    if b is None or r is None:
+        return
+    T = b.total
+    vx, vy = (b.at[0] - b.origin[0]) / max(1e-6, T), (b.at[1] - b.origin[1]) / max(1e-6, T)
+    vz0 = b._vz0()
+    field._arrivalAtSpot = dict(at=tuple(b.at), z=float(b.z), r=(r.x, r.y), rv=(r.vxs, r.vys))
+    end = min(CATCH_PATH_MAX, _groundSeconds(b))
+    best, bestEx = 0.0, None
+    t = 0.0
+    while t <= end + 1e-9:
+        tt = T + t
+        bx, by = b.origin[0] + vx * tt, b.origin[1] + vy * tt
+        bz = b.z0 + vz0 * tt - 0.5 * GRAVITY_YPSS * tt * tt
+        gap = _m.hypot(r.x + r.vxs * t - bx, r.y + r.vys * t - by)
+        reach = standingReachAt(r, bz, JUMP_FOR_BALL)
+        if reach >= 0.0:
+            ex = gap - reach
+            if ex <= 0.0:
+                best, bestEx = t, ex
+                break
+            if bestEx is None or ex < bestEx - 1e-9:
+                best, bestEx = t, ex
+        t += CATCH_PATH_STEP
+    if best <= 0.0:
+        return
+    tt = T + best
+    for a in field.actors.values():                     # everyone carried on his own course to that moment
+        if a.downFor <= 0.0:
+            a.x, a.y = a.x + a.vxs * best, a.y + a.vys * best
+    field.ball = BallInAir(frm=b.frm, to=b.to, at=(b.origin[0] + vx * tt, b.origin[1] + vy * tt), seconds=0.0,
+                           z=max(0.0, b.z0 + vz0 * tt - 0.5 * GRAVITY_YPSS * tt * tt), contested=b.contested,
+                           origin=b.origin, z0=b.z0, total=tt)
+    field.clock += best
+
+
 def resolveArrival(field, rng):
     """Who comes down with it -- and a catch made out of bounds is no catch.
 
@@ -6923,6 +6983,9 @@ def resolveArrival(field, rng):
     who came down with it stands, not on the ball -- a receiver with his feet in can catch one
     over the sideline. Applied after the contest, so every other catch draws exactly what it did.
     """
+    field._arrivalAtSpot = None
+    if CATCH_ALONG_PATH and getattr(field, 'ball', None) is not None:
+        _carryToCatch(field)
     out = _resolveArrival(field, rng)
     if CATCH_NEEDS_FEET_IN and out[0] in ('intercepted', 'complete') and out[1]:
         who = field.get(out[1])

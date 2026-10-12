@@ -259,8 +259,17 @@ def routeRep(route, kind, along, across, z, seed, align='wide', attrs=None, rele
         b, r = field.ball, field.get(rec)
         if b is not None and r is not None:
             hx, hy = _heading(r, info.get('head', (1.0, 0.0)))
-            dx, dy = b.at[0] - r.x, b.at[1] - r.y
+            # where it was against him when it reached its spot -- the NFL's arrival -- and, if the catch was played
+            # further along the ball's path (`field_state.CATCH_ALONG_PATH`), where he played it
+            spot = getattr(field, '_arrivalAtSpot', None)
+            if spot:
+                (sx, sy), (px, py) = spot['at'], spot['r']
+            else:
+                (sx, sy), (px, py) = b.at, (r.x, r.y)
+            dx, dy = sx - px, sy - py
+            cx, cy = b.at[0] - r.x, b.at[1] - r.y
             info.update(finalAlong=dx * hx + dy * hy, finalAcross=abs(-dx * hy + dy * hx), arriveZ=float(b.z),
+                        playedGap=math.hypot(cx, cy), carried=round(b.total - info.get('flight', b.total), 2),
                         speedAtCatch=math.hypot(r.vxs, r.vys))
         return out
 
