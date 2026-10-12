@@ -992,6 +992,83 @@ sound right"*): drop, read (hi-lo), pocket, placement, catch-point, routes on ai
     play an overthrow -- so the carry is re-sized to **x5**: pitch-and-catch 9% of 30-45 yd balls 3+ yd past (NFL 13),
     caught 88 / 82 / 69% at 15-20 / 20-30 / 30-45 (NFL 89 / 81 / 70). The go drill at set releases reads 21% past; it
     over-weights the deep shot.
+- **Route running, read off the NFL's routes** (2026-10-12; `tools/nfl_reference/bdb_route_shapes.py`,
+  `tools/viewer/route_shapes_sim.py`). One reading on both sides: where the receiver is and how fast at fixed times
+  from the BALL MOVING (the start curves' zero), downfield from where he lined up and inside of it; and where his route
+  TURNS (`turnOf`: half his speed toward the route's side, held 0.3 s; a hitch, when he stops coming downfield). NFL:
+  BDB 2021 wide receivers split 8+ yd with a FREE RELEASE (nobody within 5 yd at the snap or 2 yd through the first
+  1.5 s) -- the drill has no defenders. ⚠️ Press made almost no difference (1.0 s: 1.5-1.8 yd either way), so coverage
+  is not why NFL routes are slower. ⚠️ The tracking stops at the throw, so a late moment holds only routes still
+  running; the third table holds the one population thrown at 3.0 s or later.
+  - **What it found.** (1) The release was the NFL's 90th percentile for every man: 2.8 / 6.0 yd from his alignment at
+    1.0 / 1.5 s, against the NFL's p90 2.8 / 5.8 and median 1.6 / 4.2. (2) Every route ran flat out -- 9.5-10 yd/s by
+    2.5 s -- where the NFL runs a go at 7.8. (3) Every long route (dig, square out, curl, comeback, post, corner) broke
+    at the tier's 17 yd, the quick out, hitch and stick at 8.25; the NFL turns a quick out at 4.0 yd from his alignment,
+    a hitch stops at 5.8, a deep out 11.7, a curl 12.2, a dig 12.4, a post 14.1, a corner 14.4, a slant 3.9. (4) Flats
+    and crossers ran a stem; the NFL's angle off the line from the release (turn at 0.3 / 0.8 yd, 60 / 53 degrees).
+  - **The release is the route-running skill** (owner: *"scale by rating"*, then *"there should be a derived route
+    running skill"*; `ROUTE_START_BY_RATING`, `routeStartSpeed`, `routeSkillOf`). A route runner runs the NFL's MEDIAN
+    start curve, shifted by a get-off of `ROUTE_GETOFF_PER_SD` (0.05 s) per standard deviation of the player's derived
+    `routeRunning` (now carried onto the field; derived the player's way when a drill has none), centred on the league's
+    wide receivers (p50 79, sd 6.2). The line and the rush keep the p90. ⚠️ Sized by the RECEIVER's spread, not the
+    routes': a first build mapped rating 80 -> 93 onto the median -> p90 of single routes, about four times the real
+    gap between receivers -- that p90 is mostly play-to-play noise. Split in halves of his routes a receiver's release
+    repeats (r 0.65 with top speed taken out, 156 receivers) at a true spread of 0.20 / 0.30 yd at 1.0 / 1.5 s, which is
+    0.05 s of get-off at both; and it is barely his speed (corr +0.15 with his top). After, all 80s: go 1.6 / 4.2 yd at
+    1.0 / 1.5 s (NFL 1.6 / 4.2), post 1.9 / 4.7 (1.9 / 4.8), slant 1.5 / 3.6 (1.5 / 3.7); skill 71 / 79 / 87 (the
+    league's p10 / 50 / 90) on a go 1.33 / 1.58 / 1.85 yd at 1.0 s and 3.74 / 4.12 / 4.49 at 1.5 s (NFL p90 - p10
+    receiver 0.50 / 0.77). ⚠️ The derived skill is 30% speed by its formula and correlates 0.70 with speed in the
+    league; the NFL's release correlates 0.15 with top speed.
+  - **The pace** (`ROUTE_PACE`, `routePace`, `RunRoute.cruise`). A route is run at a speed of its own, nearly the same
+    for every man: free-release go / post / corner / cross at 3.0 s run 7.9 / 7.7 / 8.0 yd/s for the slow / middle /
+    fast third by top speed (9.3 / 9.8 / 10.3), pooled slope 0.18 -- `ROUTE_PACE_YPS` 7.8 + 0.18 x (his top - the
+    median's) + `ROUTE_PACE_SKILL_YPS` 0.24 per standard deviation of route-running skill (a receiver's pace repeats
+    beyond his top speed, r 0.37, true spread 0.24 yd/s; skill 71 / 79 / 87 runs 7.49 / 7.80 / 8.11). Out of a break
+    across the field (slant, in, dig, out, flat) 6.0 for everybody (slope -0.08, n 414; not a receiver trait either, r
+    -0.06). Off once he is playing a ball thrown to him, and on the scramble drill. The passer's copy runs at it too.
+    ⚠️ How much speed he carries into a break is NOT a receiver trait (split-half r -0.04, 97 receivers), so the skill
+    leaves the break to his grip.
+  - **Per-route depths and angles** (owner: *"per-route NFL depths"*; `routes.NFL_ROUTE_SHAPES`: `breakDepth`, `after`,
+    `levelAt`). Each route breaks at its own depth, set so the same turn reading of the engine's route lands on the
+    NFL's, and runs off it at the NFL's angle. The tier stays what the legacy resolver and the coverage clock read; the
+    physical route no longer breaks at it. Engine against NFL, yards from alignment @ seconds, angle after: slant 4.2 @
+    1.60 / +61 (3.9 @ 1.40 / +61), quick out 4.8 @ 1.6 / -68 (4.0 @ 1.5 / -68), deep out 11.4 @ 2.6 / -73 (11.7 @ 2.6 /
+    -74), dig 12.6 @ 2.8 / +73 (12.4 @ 2.7 / +73), post 14.4 @ 2.8 / +55 (14.1 @ 2.8 / +55), corner 14.3 @ 2.8 / -48
+    (14.4 @ 2.9 / -48), hitch 5.7 @ 2.2 (5.8 @ 2.3), curl 12.2 @ 3.0 (12.2 @ 3.0), cross 1.0 @ 0.8 / +53 (0.8 @ 0.8 /
+    +53), flat 0.4 @ 0.6 / -60 (0.3 @ 0.6 / -60). ⚠️ Authored, with no label to read: the comeback (15), the stick
+    (read as a hitch), where the shallow cross and the drag flatten (4 / 6; the NFL's CROSS mixes shallow and deep), and
+    the flat's flattening (4).
+  - **The break is a planted curve.** Steered straight at a direction 70 degrees off his travel, his foot spent itself
+    braking along the chord: a dig came out at 2.4 yd/s against the NFL's 6.2. On a route he turns at his grip and
+    keeps his speed (`ROUTE_CURVES`, `Actor._curveToward`), and slows before the break only to the speed his grip can
+    turn it in `ROUTE_CUT_SECONDS` (1.0 -- a 73-degree turn at grip 8 is the NFL's 6.2; `RunRoute.routeCap`). Dig and
+    deep out now come out at 6.0 (NFL 6.2-6.4), post and corner carry 7.8 (7.0-7.3). ⚠️ A break of 80 degrees or more
+    is planted on the runner's hard cut (0.6 s) and not curved: curved, a 90-degree whip swung five yards and was
+    dropped half the time from a wide split.
+  - **Four route bugs it exposed.** (1) A route's far aiming point clamped only sideways at the sideline swung the
+    angle downfield -- an out set at 68 degrees ran 45, the old corner ran nearly straight; the line now runs to the
+    boundary and turns up it (`ROUTE_SIDELINE_TURN`). (2) A route that runs through its break aimed AT the break
+    point, so he passed it before his next look and swung back to it -- a slant went a yard outside first; the stem
+    now aims through. (3) The break waited for his next look, a reaction late, so a route's depth could only be set on
+    a three-yard grid; the break is part of the route and comes on getting there (`ROUTE_BREAK_ON_DEPTH`, `breakDue`),
+    in the passer's copy as well. (4) The start curve let go at the break, so a crosser breaking at the release
+    launched to 5.3 yd/s at 0.5 s (NFL 1.3); by rating it holds its 1.5 s.
+  - **The passer leads a tracked ball for the speed he has left** (`LEAD_TO_HIS_SPEED`; `project(thrown=True)`). Led at
+    the route's pace, a deep ball was one the receiver could always run under once he saw it: the go drill's 3+ yd
+    overthrows fell from a quarter of deep balls to 3%. On a route he tracks in flight the copy runs flat out from a
+    reaction after the release. Go drill after, caught 92 / 82 / 66 / 47% at 10-20 / 20-30 / 30-45 / 45-70 yd (NFL open
+    89 / 81 / 70 / 37; before the route work 87 at 20-30, 67, 60); 3+ yd away 0 / 2 / 20 / 33% (NFL past him 0-3 / 0-3
+    / 13 / 33-36). `CARRY_ERR_SCALE` stays x5.
+  - **Pitch and catch after**: caught 83 -> 86%, off target 48 -> 15 of 1140; 10-20 / 20-30 yd caught 86 / 85% (NFL
+    89 / 81). Air yards are the routes' own now: slant 5.6-6.0 (was ~10), quick out 6.4-7.1 (~14), hitch ~5 (8.8), curl
+    11.8 (17), deep out 12-13 (22), dig 13-14 (23). No throw in it travels 30+ yd any more; the deep ball is the go
+    drill's.
+  - ⚠️ **Open.** A hitch works back toward the passer (-173 degrees) where the NFL's settles and drifts inside (+76);
+    the go does not fade outside (NFL -3.1 yd at 3.5 s); a whip from a wide split is caught 70% (83 before); a crosser
+    or flat is "ready" from its release, so the passer throws them at 1.05 s; the NFL's deep-break stems run 7.0
+    against the engine's 7.8. The catch machine's tails moved with the routes (behind 2-3 yd 69 -> 37%, behind
+    1.5-2 68 -> 55%, ahead 1-3 38 -> 45%, wide 2-3 31 -> 47%; within a yard unchanged at 93-96%) and need re-reading
+    against the NFL's arrival tables -- crossers caught behind them most of all (1.5 yd behind 91 -> 22%).
 
 ## Every skill is made better or worse by the player's attributes (owner, 2026-10-08)
 
@@ -1010,6 +1087,10 @@ it is a rule. Each skill lists what it reads:
 | Tackle | reach | arm length: how close he must get |
 | Tackle | instinct, reaction | what he sees of the carrier, how often he re-reads |
 | Tackle | tackling | whether the contact holds (the engine's contest) |
+| Route | routeRunning (derived) | his release (0.05 s of get-off per sd) and his pace (0.24 yd/s per sd) |
+| Route | speed | a little of his pace (0.18 yd/s per yd/s of top), and 30% of the derived skill |
+| Route | agility | his grip: how fast he can plant a break, and how tight he curves through it |
+| Route | instinct | his reaction: when he finds a ball in flight, and so how far the passer leads him |
 
 ⚠️ Gaps, to close as each skill is reworked: the Tackle skill's angle has no skill term of its own beyond what he sees;
 `vision` is unused by Carry; moves (juke, stutter, stiff arm, spin) are contact dice, not Carry choices.

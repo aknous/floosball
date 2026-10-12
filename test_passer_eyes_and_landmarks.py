@@ -53,7 +53,9 @@ class RoutesKnowTheField(unittest.TestCase):
         job._marks = {'endLine': 110.0, 'sticks': los + 12.0, 'down': 3}
         self.assertGreaterEqual(job._routeDepth(R.ROUTE_TREE['hitch'], los), 12.0)
         job._marks = {'endLine': 110.0, 'sticks': los + 12.0, 'down': 1}
-        self.assertEqual(job._routeDepth(R.ROUTE_TREE['hitch'], los), R.tierYards(R.ROUTE_TREE['hitch']['tier']))
+        # off third down it breaks at its own depth: the NFL's where the tracking gives one, else its tier's
+        spec = R.ROUTE_TREE['hitch']
+        self.assertEqual(job._routeDepth(spec, los), spec.get('breakDepth', R.tierYards(spec['tier'])))
 
 
 class AReadWaitsForTheBreak(unittest.TestCase):

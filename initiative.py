@@ -3326,7 +3326,7 @@ def _projectedCatch(field, rcv, secs):
         return None
     obj = _fs.liveObjective(rcv)
     if isinstance(obj, _fs.RunRoute) and not obj.drilling:
-        return obj.project(rcv, field, secs)
+        return obj.project(rcv, field, secs, thrown=True)
     return (rcv.x + rcv.vxs * secs, rcv.y + rcv.vys * secs)
 
 

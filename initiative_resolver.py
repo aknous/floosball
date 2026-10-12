@@ -334,7 +334,8 @@ class InitiativeResolver(_seam.PlayResolver):
                           'xFactor': getattr(a, 'xFactor', 78.0),
                           'discipline': getattr(a, 'discipline', 78.0),
                           'vision': getattr(a, 'vision', 78.0),
-                          'reach': getattr(a, 'reach', 78.0)}
+                          'reach': getattr(a, 'reach', 78.0),
+                          'routeRunning': getattr(a, 'routeRunning', None)}
         # ⚠️ THE AUTHORED READ ORDER, not just its length. `PASS_PROGRESSIONS` names who
         # the quarterback looks at and in what order; passing only `patience` threw that
         # away and left the model surveying the whole field, which selects for depth.
@@ -360,7 +361,8 @@ class InitiativeResolver(_seam.PlayResolver):
                           'xFactor': getattr(a, 'xFactor', 78.0),
                           'discipline': getattr(a, 'discipline', 78.0),
                           'vision': getattr(a, 'vision', 78.0),
-                          'reach': getattr(a, 'reach', 78.0)}
+                          'reach': getattr(a, 'reach', 78.0),
+                          'routeRunning': getattr(a, 'routeRunning', None)}
             checkRelease = ('rb',)
         return {'receivers': recs,
                 'order': order,

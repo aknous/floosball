@@ -1052,6 +1052,54 @@ class Dropback(Objective):
 
 ROUTE_RUN_THROUGH = _os.environ.get('FLOOS_ROUTE_RUN_THROUGH', '1') not in ('0', 'False')
 GHOST_START_CURVE = _os.environ.get('FLOOS_GHOST_START_CURVE', '1') not in ('0', 'False')
+# ⚠️ A ROUTE IS RUN AT A PACE, NOT FLAT OUT (2026-10-12, route running; `tools/nfl_reference/bdb_route_shapes.py`, BDB
+# 2021, wide receivers split 8+ yd with a free release). The engine's receivers ran every route at their full sprint --
+# 9.5-10 yd/s on a go, a post or a dig by 2.5 s -- where the NFL's run them at a speed of their own: a go route levels
+# at 7.8 yd/s from 2.5 s, and it is nearly the SAME 7.8 whatever the man's top (9.3 / 9.8 / 10.3 yd/s top -> 7.9 / 7.7
+# / 8.0 at 3.0 s; pooled over go / post / corner / cross, 0.18 yd/s of pace per yd/s of top). His speed is held for the
+# ball: once he is playing one thrown to him the pace is off (`RunRoute.cruise`), as it is on the scramble drill.
+# ⚠️ TWO PACES. Down the field -- a stem, a go, a post or corner after its break, a crosser -- `ROUTE_PACE_YPS`. Across
+# it after a break -- a slant, an in, a dig, an out, a flat (`ACROSS_ROUTES`) -- `ROUTE_PACE_ACROSS_YPS`: those men are
+# turning their heads to a ball timed to meet them, and settle at 6.0 yd/s 1.0 s out of the break with no top-speed
+# slope at all (n 414). A stop route (hitch, curl, comeback, stick) runs its stem at the vertical pace; the stop is its
+# own geometry.
+# ⚠️ AND THE PACE IS PARTLY HIS ROUTE RUNNING (2026-10-12, *"there should be a derived route running skill"*). With his
+# top speed taken out, a receiver's own vertical pace still repeats across halves of his routes (r 0.37, 100
+# receivers) at a true spread of 0.24 yd/s: `ROUTE_PACE_SKILL_YPS` per standard deviation of his skill (`routeSkillZ`).
+# The pace out of an across break does not repeat by receiver (r -0.06), and neither does how much speed he carries into
+# a break (r -0.04, 97 receivers) -- so the skill moves neither; how sharp a break is stays his grip.
+ROUTE_PACE = _os.environ.get('FLOOS_ROUTE_PACE', '1') not in ('0', 'False')
+ROUTE_PACE_YPS = 7.8             # down the field, for the league's median receiver (rating 80)
+ROUTE_PACE_TOP_SLOPE = 0.18      # yd/s of pace per yd/s his rated top is above the median's
+ROUTE_PACE_SKILL_YPS = 0.24      # yd/s of pace per standard deviation of route-running skill
+ROUTE_PACE_ACROSS_YPS = 6.0      # out of a break across the field, for everybody
+ACROSS_ROUTES = ('slant', 'dig', 'quickOut', 'squareOut', 'flat', 'whip')
+# ⚠️ AND HE RUNS THE BREAK AS A CURVE (2026-10-12, route running). Steered straight at a direction 70 degrees off his
+# travel, most of what his foot could do went into braking along it -- the chord a man takes who aims at a point -- so
+# a dig came out of the break at 2.4 yd/s against the NFL's 6.2 (and 6.1 half a second on). On a route he turns at
+# his grip and keeps his speed (`Actor._curveToward`): a radius of his speed squared over his grip, ~5 yd for a dig
+# taken at 6.2 yd/s. What he slows for is the plant before it (`RunRoute.routeCap`), whose time is the route break's
+# own -- the speed at which a 73-degree turn takes `ROUTE_CUT_SECONDS` on his grip is the NFL's 6.2 at grip 8; the
+# runner's 0.6 s (`football_skills.CUT_TURN_SECONDS`) is a hard cut, and a route break is not one.
+ROUTE_CURVES = _os.environ.get('FLOOS_ROUTE_CURVES', '1') not in ('0', 'False')
+ROUTE_BREAK_ON_DEPTH = _os.environ.get('FLOOS_ROUTE_BREAK_ON_DEPTH', '1') not in ('0', 'False')   # (`RunRoute.breakDue`)
+LEAD_TO_HIS_SPEED = _os.environ.get('FLOOS_LEAD_TO_HIS_SPEED', '1') not in ('0', 'False')   # (`RunRoute._ghost`, thrown)
+ROUTE_CUT_SECONDS = 1.0          # a route break takes this long on his grip at the speed he plants it
+# ⚠️ A HARD BREAK IS PLANTED, NOT CURVED. The NFL's measured breaks run to ~75 degrees (slant 61, dig 73, deep out 74);
+# past that there is no route label to read, and curved at the route-break speed a 90-degree whip swung a five-yard arc
+# and was dropped half the time from a wide split (13 of 30 in the pitch-and-catch). At `ROUTE_PLANT_DEGREES` and
+# beyond he plants and redirects on the runner's hard cut (`football_skills.CUT_TURN_SECONDS`, 0.6 s -- 90 degrees from
+# 6 yd/s at 3.3 against the NFL's 3.5, `bdb_route_breaks.py`).
+ROUTE_PLANT_DEGREES = 80.0
+ROUTE_HARD_CUT_SECONDS = 0.6
+
+
+def routePace(a, route: str, broken: bool) -> float:
+    """The speed he runs this route at, before the ball is in the air to him (`ROUTE_PACE`)."""
+    if broken and route in ACROSS_ROUTES:
+        return ROUTE_PACE_ACROSS_YPS
+    return (ROUTE_PACE_YPS + ROUTE_PACE_TOP_SLOPE * (a.ratedTop - _field.yardsPerSecond(NEUTRAL_RATING))
+            + ROUTE_PACE_SKILL_YPS * routeSkillZ(a))
 
 
 @dataclass
@@ -1268,6 +1316,58 @@ class RunRoute(Objective):
             return b.seconds
         return None
 
+    def cruise(self, a, field):
+        """The speed he runs the route at (`ROUTE_PACE`), or None -- flat out -- once he is playing a ball thrown to him
+        or drilling a scramble."""
+        if not ROUTE_PACE or self.drilling or self.eyesOnBall(a, field):
+            return None
+        return self.routeCap(a, field.los)
+
+    def curvesOnRoute(self) -> bool:
+        """Does he run his turns as curves (`ROUTE_CURVES`): a route that runs on past its break. A stop route
+        (hitch, curl, comeback) and a settle route plant and come back; they brake onto their spot."""
+        spec = _routes.ROUTE_TREE.get(self.route or '') or {}
+        return spec.get('after') is not None and not spec.get('settle') and self.cutDegrees() < ROUTE_PLANT_DEGREES
+
+    def breakDue(self, a, field) -> bool:
+        """Is he at his break and has not yet cut (`ROUTE_BREAK_ON_DEPTH`): a route that breaks on depth, not a screen
+        (which breaks on reaching its spot) or a settle route (which works to its window)."""
+        if self.brokeOn is not None or self.drilling:
+            return False
+        spec = _routes.ROUTE_TREE.get(self.route or '')
+        if spec is None or 'depth' in spec or spec.get('settle'):
+            return False
+        return a.x - field.los >= self._routeDepth(spec, field.los) - 0.25
+
+    def cutDegrees(self) -> float:
+        """How far his break turns him off his stem, degrees: the route's own direction after it (`after`) against
+        straight upfield. 0 for a route that does not cut while running (a go; a stop route brakes onto its spot)."""
+        spec = _routes.ROUTE_TREE.get(self.route or '') or {}
+        after = spec.get('after')
+        if after is None or spec.get('settle'):
+            return 0.0
+        return _m.degrees(_m.atan2(abs(after[0]), after[1]))
+
+    def routeCap(self, a, los: float) -> float:
+        """His route's pace (`routePace`) and, coming up to the break, the speed he can still plant from.
+
+        ⚠️ HE SLOWS FOR THE BREAK; HE DID NOT, AND SWUNG WIDE THROUGH IT (2026-10-12, route running). Running through the
+        break point at his full pace, a 70-degree cut on grip alone carried him yards past it. The NFL's receivers come
+        into a break at the speed it can be taken at: the speed at which the turn takes `ROUTE_CUT_SECONDS` on his grip
+        (a dig's 73 degrees at grip 8 is the NFL's 6.2 yd/s), or the runner's hard cut (`ROUTE_HARD_CUT_SECONDS`) from
+        `ROUTE_PLANT_DEGREES` up -- and coming up to it he can only be going as fast as his grip can still brake to that
+        by the break point."""
+        spec = _routes.ROUTE_TREE.get(self.route or '') or {}
+        cap = routePace(a, self.route or '', self.brokeOn is not None)
+        cut = self.cutDegrees()
+        if self.brokeOn is not None or cut < 1.0 or 'depth' in spec:
+            return cap
+        push = max(0.05, min(1.0, getattr(a, 'push', 1.0)))
+        grip = gripAt(a.agility, a.currentSpeed) * push
+        plant = grip * (ROUTE_HARD_CUT_SECONDS if cut >= ROUTE_PLANT_DEGREES else ROUTE_CUT_SECONDS) / _m.radians(cut)
+        room = max(0.0, los + self._routeDepth(spec, los) - 0.25 - a.x)
+        return min(cap, (plant * plant + 2.0 * grip * room) ** 0.5)
+
     def intent(self, a, field) -> str:
         if self.eyesOnBall(a, field):
             return 'track'
@@ -1323,7 +1423,8 @@ class RunRoute(Objective):
         """
         if 'depth' in spec:
             return float(spec['depth'])       # a screen is caught behind the line, wherever the sticks are
-        depth = _routes.tierYards(spec['tier'])
+        # its own break depth where the tracking gives one (`routes.NFL_ROUTE_SHAPES`), else its tier's air yards
+        depth = float(spec['breakDepth']) if 'breakDepth' in spec else _routes.tierYards(spec['tier'])
         marks = getattr(self, '_marks', None) or {}
         sticks, down = marks.get('sticks'), marks.get('down')
         stops = spec.get('after') is None and spec.get('eyes') != 'flight'
@@ -1381,6 +1482,12 @@ class RunRoute(Objective):
                 if far:
                     return (los + depth, self.stemY)
             elif x - los < depth - 0.25:
+                # ⚠️ A ROUTE THAT RUNS THROUGH ITS BREAK AIMS THROUGH IT (2026-10-12, route running). He re-decides one
+                # reaction apart, so he is past a point he aims AT before he knows it, and steered back to it: a slant
+                # set to break a yard off the line swung a yard outside first. The stem points on up the field, and
+                # the break comes on reaching his depth (`breakDue`).
+                if ROUTE_RUN_THROUGH and spec.get('after') is not None and not spec.get('settle'):
+                    return (los + depth + ROUTE_RUN_ON_YARDS, self.stemY)
                 return (los + depth, self.stemY)
             self.brokeOn = now
         inside = -1.0 if self.stemY > 0 else 1.0
@@ -1392,10 +1499,30 @@ class RunRoute(Objective):
             across, down = after
             side = -inside if brk == 'out' else inside
             n = max(1e-6, (across * across + down * down) ** 0.5)
-            tx = los + depth + ROUTE_RUN_ON_YARDS * down / n
-            ty = self.stemY + ROUTE_RUN_ON_YARDS * side * across / n
+            # ⚠️ ITS DIRECTION FROM WHERE HE IS, NOT A POINT ON THE LINE FROM THE BREAK (2026-10-12, route running). Run
+            # as a curve (`ROUTE_CURVES`), the turn carries him off the line drawn from the break point, and steering
+            # back to a point on it ran the wrong angle -- a corner set at 48 degrees from upfield ran 69.
+            ox, oy = (x, y) if (ROUTE_CURVES and y is not None) else (los + depth, self.stemY)
+            tx = ox + ROUTE_RUN_ON_YARDS * down / n
+            ty = oy + ROUTE_RUN_ON_YARDS * side * across / n
+            level = spec.get('levelAt')
+            leveled = level is not None and x - los >= level - 0.25
+            if leveled:
+                tx = los + level                 # a crosser flattens across the field at his depth (`routes`)
             if bounds is not None:
-                ty = max(bounds[0] + ROUTE_SIDELINE_ROOM, min(bounds[1] - ROUTE_SIDELINE_ROOM, ty))
+                lo, hi = bounds[0] + ROUTE_SIDELINE_ROOM, bounds[1] - ROUTE_SIDELINE_ROOM
+                if not lo <= ty <= hi:
+                    # ⚠️ THE ROUTE'S LINE RUNS TO THE SIDELINE, THEN UP IT (2026-10-12, route running). Clamping only the
+                    # sideways part of a far aiming point swung it downfield: an out set at 68 degrees from upfield aimed
+                    # at (break + 15 yd, the sideline) and ran 45; a corner at 39 ran nearly straight. He runs his angle
+                    # to where it meets the boundary, and from there he turns up the sideline.
+                    edge = hi if ty > hi else lo
+                    if y is not None and abs(edge - y) <= ROUTE_SIDELINE_TURN:
+                        return (x + ROUTE_RUN_ON_YARDS, edge)
+                    if leveled or abs(ty - oy) < 1e-6:
+                        return (tx, edge)
+                    f = (edge - oy) / (ty - oy)
+                    return (ox + f * (tx - ox), edge)
             return (tx, ty)
         lateral = {'out': -inside, 'in': inside, 'across': inside * 1.4,
                    'back': -inside * ROUTE_BACK_LATERAL, 'straight': 0.0}.get(brk, 0.0)
@@ -1449,7 +1576,7 @@ class RunRoute(Objective):
             carry = depth + gained
         return (los + carry, breakY)
 
-    def project(self, a, field, seconds: float, dt: float = 0.05):
+    def project(self, a, field, seconds: float, dt: float = 0.05, thrown: bool = False):
         """Where the passer expects this receiver to be `seconds` from now.
 
         ⚠️ HE KNOWS THE ROUTE AND HIS MAN, AND NOTHING ELSE. So a copy of the receiver runs the
@@ -1461,9 +1588,9 @@ class RunRoute(Objective):
         of hitches landed a yard or more off). One movement model means the passer's picture and
         the receiver's run cannot disagree about physics, only about the defence.
         """
-        return self._ghost(a, field, seconds, dt)[0]
+        return self._ghost(a, field, seconds, dt, thrown=thrown)[0]
 
-    def _ghost(self, a, field, seconds: float, dt: float = 0.05, untilBreak: bool = False):
+    def _ghost(self, a, field, seconds: float, dt: float = 0.05, untilBreak: bool = False, thrown: bool = False):
         """Run a copy of him along the route: ((x, y) after `seconds`, play-clock time he broke)."""
         import copy as _copy
         ghost = _copy.copy(a)
@@ -1477,6 +1604,15 @@ class RunRoute(Objective):
         # measured, 43 timing balls in 1,000 landed before the receiver turned, all of them late
         # by 0.22-0.31s, which is one reaction.
         cadence = max(dt, float(getattr(a, 'reaction', 0.0) or 0.0))
+        # ⚠️ A BALL THROWN TO A MAN WHO TRACKS IT IS LED FOR THE SPEED HE HAS LEFT (2026-10-12, route running). He runs his
+        # route at a pace (`ROUTE_PACE`) and goes flat out once he has found a ball thrown to him, so a deep ball led at
+        # the pace was one he could always run under: with the route pace in, the go drill's 3+ yd overthrows fell from
+        # a quarter of deep balls to 3% (NFL 13% at 30-45 yd, a third at 45-70). Thrown now to a route he tracks in flight
+        # (`routes.TRACKED_IN_FLIGHT`), he has it a reaction after the release (`eyesOnBall`), and the copy runs flat out
+        # from there. A timing route is led at its pace: he turns to a ball already on its way.
+        found = None
+        if thrown and ROUTE_PACE and LEAD_TO_HIS_SPEED and not self.isTiming():
+            found = reactionOf(getattr(a, 'instinct', 80.0))
         aimAt = a.heldTarget
         nextLook = max(0.0, cadence - float(getattr(a, 'sinceDecision', cadence)))
         if aimAt is None:
@@ -1489,6 +1625,9 @@ class RunRoute(Objective):
                 aimAt = route.aim(ghost.x, ghost.speed, field.los, now + t, bounds=sidelines(field),
                                   marks=fieldMarks(field), y=ghost.y)
                 nextLook += cadence
+            elif ROUTE_BREAK_ON_DEPTH and route.breakDue(ghost, field):
+                aimAt = route.aim(ghost.x, ghost.speed, field.los, now + t, bounds=sidelines(field),
+                                  marks=fieldMarks(field), y=ghost.y)       # he cuts on getting there, as the man does
             h = min(dt, seconds - t)
             # ⚠️ THE COPY SPEEDS UP AS THE MAN DOES (2026-10-12, the throwing machine). It carried the start-of-play cap
             # he had at the moment of the projection (`startCap`, his role's speed-up curve) and never let it rise, so a
@@ -1500,7 +1639,11 @@ class RunRoute(Objective):
             if GHOST_START_CURVE and DROPBACK_V2 and hasattr(field, '_startCap'):
                 snap = getattr(field, '_snapAt', None)
                 late = snap is not None and (field.clock - snap) + t + h >= START_TIMES[-1]
-                ghost.startCap = None if (late or route.brokeOn is not None) else field._startCap(ghost, t + h)
+                broke = route.brokeOn is not None and not ROUTE_START_BY_RATING
+                ghost.startCap = None if (late or broke) else field._startCap(ghost, t + h)
+            # ⚠️ AND AT HIS PACE: the passer knows the man runs his route at a speed of his own (`ROUTE_PACE`)
+            ghost.paceCap = None if (not ROUTE_PACE or (found is not None and t + 1e-9 >= found)) \
+                else route.routeCap(ghost, field.los)
             ghost.moveToward(aimAt, fraction=h / _field.ROUND_SECONDS, arrive=route.arrive(ghost, field))
             t += h
         return (ghost.x, ghost.y), route.brokeOn
@@ -2191,6 +2334,65 @@ START_PROFILES = {
     'backWHEEL':    (0.73, 1.27, 1.71, 2.34, 3.18, 4.05, 5.12, 6.01, 6.64, 7.31),
     'backSCREEN':   (0.86, 1.29, 1.56, 2.00, 2.19, 2.72, 3.58, 4.22, 4.80, 5.19),
 }
+# ⚠️ A ROUTE RUNNER'S START IS HIS ROUTE-RUNNING SKILL, AS A GET-OFF (owner, 2026-10-12, route running: *"scale by
+# rating"*, then *"there should be a derived route running skill"*). Capped at the NFL's p90 curve, every receiver in
+# the league started like its quickest tenth -- the 80-rated man 2.8 yd from where he lined up at 1.0 s and 6.0 at
+# 1.5 s, the NFL's p90 to the tenth of a yard (free release, median 1.6 / 4.2; `tools/viewer/route_shapes_sim.py`). He
+# now runs the NFL's MEDIAN curve, shifted by his skill. ⚠️ BY THE RECEIVER'S OWN SPREAD, NOT THE ROUTES': the p90 of
+# single routes is mostly play-to-play noise. Split in two halves of his routes, a receiver's release repeats (r 0.65
+# with top speed taken out, BDB 2021, 156 receivers) at a true spread of 0.20 yd at 1.0 s and 0.30 at 1.5 s -- a get-off
+# 0.05 s earlier per standard deviation at both (`ROUTE_GETOFF_PER_SD`). And it is barely his speed (corr +0.15 with his
+# top), which is why it reads the derived skill (`routeSkillOf`), centred on the league's wide receivers (p50 79, sd
+# 6.2 on a season-20 database). The line and the rush keep the p90 curve. Medians from the same tracking as the p90s
+# (`bdb_start.py 2021 2`). ⚠️ The derived skill is 30% speed by its formula and correlates 0.70 with it in the league,
+# against the NFL's 0.15 for the release itself.
+ROUTE_START_BY_RATING = _os.environ.get('FLOOS_ROUTE_START_BY_RATING', '1') not in ('0', 'False')
+ROUTE_SKILL_MEDIAN = 79.0        # the league's wide receivers' derived `routeRunning`, p50...
+ROUTE_SKILL_SD = 6.2             # ...and spread
+ROUTE_GETOFF_PER_SD = 0.05       # s earlier off the line per standard deviation of skill (the NFL's between-receiver spread)
+ROUTE_SKILL_Z_CAP = 2.5          # no further from the median than this
+START_MEDIANS = {
+    'GO':           (0.02, 0.09, 0.30, 0.66, 1.15, 1.71, 2.90, 3.95, 4.83, 5.82),
+    'POST':         (0.03, 0.15, 0.44, 0.86, 1.45, 2.10, 3.41, 4.53, 5.40, 6.30),
+    'CORNER':       (0.05, 0.18, 0.49, 0.94, 1.47, 2.13, 3.32, 4.34, 5.24, 6.18),
+    'IN':           (0.02, 0.11, 0.36, 0.79, 1.31, 1.89, 3.02, 4.08, 4.85, 5.66),
+    'OUT':          (0.02, 0.12, 0.40, 0.83, 1.36, 1.92, 3.11, 4.09, 4.81, 5.49),
+    'CROSS':        (0.05, 0.17, 0.44, 0.83, 1.31, 1.88, 2.97, 3.95, 4.76, 5.67),
+    'HITCH':        (0.02, 0.09, 0.29, 0.65, 1.11, 1.67, 2.81, 3.82, 4.59, 5.25),
+    'SLANT':        (0.04, 0.15, 0.35, 0.69, 1.15, 1.67, 2.63, 3.53, 4.17, 4.78),
+    'FLAT':         (0.07, 0.15, 0.36, 0.70, 1.15, 1.63, 2.60, 3.34, 4.12, 4.78),
+    'SCREEN':       (0.04, 0.12, 0.23, 0.40, 0.70, 0.92, 1.34, 1.73, 1.85, 1.96),
+    'backFLAT':     (0.03, 0.14, 0.33, 0.68, 1.13, 1.65, 2.65, 3.57, 4.23, 5.08),
+    'backOUT':      (0.06, 0.16, 0.33, 0.62, 0.94, 1.34, 2.21, 2.97, 3.46, 3.96),
+    'backWHEEL':    (0.03, 0.09, 0.34, 0.85, 1.44, 2.05, 3.35, 4.45, 5.40, 6.42),
+    'backSCREEN':   (0.02, 0.04, 0.19, 0.42, 0.72, 1.00, 1.68, 2.10, 2.42, 2.54),
+}
+
+
+def routeSkillOf(a) -> float:
+    """His route-running skill: the player's own derived `routeRunning` when the game passed it, else the same
+    derivation from what is on the field (`Player.calculateSkills`: speed x1.2, agility, xFactor x0.8, play-making =
+    instinct and creativity)."""
+    rr = getattr(a, 'routeRunning', None)
+    if rr:                               # 0 is a player whose skills were never calculated
+        return float(rr)
+    play = (float(getattr(a, 'instinct', 80.0)) + float(getattr(a, 'creativity', 80.0))) / 2.0
+    return (float(getattr(a, 'speed', 80.0)) * 1.2 + float(getattr(a, 'agility', 80.0))
+            + float(getattr(a, 'xFactor', 80.0)) * 0.8 + play) / 4.0
+
+
+def routeSkillZ(a) -> float:
+    """His route-running skill in standard deviations from the league's wide receivers."""
+    z = (routeSkillOf(a) - ROUTE_SKILL_MEDIAN) / ROUTE_SKILL_SD
+    return max(-ROUTE_SKILL_Z_CAP, min(ROUTE_SKILL_Z_CAP, z))
+
+
+def routeStartSpeed(key: str, t: float, a) -> float:
+    """A route runner's start cap `t` seconds after the ball moved: the NFL's median curve for his route, run as if the
+    ball had moved `ROUTE_GETOFF_PER_SD` earlier per standard deviation of his route-running skill."""
+    return startProfileSpeed(key, max(0.0, t + ROUTE_GETOFF_PER_SD * routeSkillZ(a)), START_MEDIANS)
+
+
 # the sim's route tree onto the NFL's route labels
 ROUTE_START = {
     'screen': 'SCREEN', 'nowScreen': 'SCREEN', 'rbScreen': 'SCREEN', 'flat': 'FLAT', 'whip': 'FLAT',
@@ -2225,9 +2427,9 @@ def engagedProfileSpeed(key: str, t: float) -> float:
     return v[-1]
 
 
-def startProfileSpeed(key: str, t: float) -> float:
+def startProfileSpeed(key: str, t: float, profiles=None) -> float:
     """The role's measured speed `t` seconds after the ball moved (0 at the snap), linear between the samples."""
-    v = START_PROFILES[key]
+    v = (profiles or START_PROFILES)[key]
     if t <= 0.0:
         return 0.0
     if t < START_TIMES[0]:
@@ -4765,6 +4967,7 @@ class Actor:
     tackling: float = 80.0
     discipline: float = 80.0
     instinct: float = 80.0
+    routeRunning: Optional[float] = None     # the player's derived skill; None derives it here (`routeSkillOf`)
     unblocked: bool = False                  # nobody is assigned to him — a free runner
     onTheLine: bool = False                  # did he ALIGN in the front
     # ⚠️ WHAT HE WEIGHS IS HIS POSITION, AND A SPECIAL-TEAMS SLOT NAMES NONE (2026-10-02). `ls`, `lg1`, `d3` are not in
@@ -4830,6 +5033,8 @@ class Actor:
     # the speed he chooses to run at, None for flat out. ⚠️ A skill's hook, not a rule: a runner slowing into a hard cut,
     # a tackler breaking down. Nothing in the engine sets it yet; the drills use it to hold an entry speed.
     chosenSpeed: Optional[float] = None
+    # the pace his job runs at, None for flat out: a receiver's route (`RunRoute.cruise`), set each slice from his objective
+    paceCap: Optional[float] = None
     # a drill's dummy: a body that stands where it is put, collides like anyone, and never tackles or blocks
     dummy: bool = False
     # the last defender to have his hands on him this play: a carrier who goes down after that is down (`DOWN_BY_CONTACT`)
@@ -5043,6 +5248,8 @@ class Actor:
             cap = min(cap, self.startCap)     # how his role starts a play (`FieldState._startCap`)
         if self.chosenSpeed is not None:
             cap = min(cap, self.chosenSpeed)  # the speed he has chosen to run at
+        if self.paceCap is not None:
+            cap = min(cap, self.paceCap)      # the pace his job runs at (`RunRoute.cruise`)
         if False:
             prev = _m.atan2(self.vy, self.vx)
             want = _m.atan2(dy, dx)
@@ -5133,7 +5340,11 @@ class Actor:
                 else:
                     brake = gripAt(self.agility, _m.hypot(self.vxs, self.vys)) if GRIP_ENABLED else accel * MOMENTUM_DECEL_MULT
                     cap = min(cap, (2.0 * brake * d) ** 0.5)
-            dvx, dvy = ux * cap - self.vxs, uy * cap - self.vys
+            wx, wy = ux, uy
+            if ROUTE_CURVES and self.paceCap is not None and getattr(self.objective, 'curvesOnRoute', None) is not None \
+                    and self.objective.curvesOnRoute():
+                wx, wy = self._curveToward(ux, uy, seconds)
+            dvx, dvy = wx * cap - self.vxs, wy * cap - self.vys
             n = _m.hypot(dvx, dvy)
             if n > 1e-9:
                 # ⚠️ ONLY WITH HIS FEET FREE. A man hand-fighting a block is already spending his
@@ -5168,6 +5379,21 @@ class Actor:
         self._pending = None
         step, self.currentSpeed = advance(self.currentSpeed, accel, cap, seconds)
         return self._place(step, ux, uy, d, arrive, seconds, fraction)
+
+    def _curveToward(self, ux, uy, seconds):
+        """The way he steers this step on a route: toward (ux, uy), turned no further off his travel than his grip can
+        turn him at his speed -- so the turn is a curve run at speed, not a chord he brakes along (`ROUTE_CURVES`)."""
+        sp = _m.hypot(self.vxs, self.vys)
+        if sp < 1.0:
+            return ux, uy
+        ex, ey = self.vxs / sp, self.vys / sp
+        off = _m.atan2(ex * uy - ey * ux, ex * ux + ey * uy)
+        most = gripAt(self.agility, sp) * max(0.05, min(1.0, self.push)) * seconds / sp
+        if abs(off) <= most:
+            return ux, uy
+        a = _m.copysign(most, off)
+        c, s_ = _m.cos(a), _m.sin(a)
+        return ex * c - ey * s_, ex * s_ + ey * c
 
     def _withinGrip(self, dvx, dvy, accel, seconds):
         """The change of velocity his legs can make this step: launch along, grip for the rest.
@@ -6311,6 +6537,7 @@ ROUTE_BACK_RATE = 0.55           # how quickly he covers that ground once he has
 ROUTE_CARRY_SHARE = 0.45
 ROUTE_RUN_ON_YARDS = 40.0       # how far down a running route's direction he aims -- far enough never to arrive
 ROUTE_SIDELINE_ROOM = 1.5       # and he stays this far inside the sideline
+ROUTE_SIDELINE_TURN = 1.0       # ...turning up it once his route's angle has brought him this close
 ROUTE_BACK_LATERAL = 0.40        # and he works back toward the boundary, not straight down it
 # ⚠️ RAW DISTANCE IS THE WRONG METRIC FOR COVERAGE, AND IT DISTORTED EVERY REACTION
 # MEASUREMENT IN THIS BUILD. A corner sitting at exactly `MAN_CUSHION_YARDS` is covering
@@ -16553,6 +16780,7 @@ class FieldState:
                                   reach=a.get('reach', 80.0),
                                   armStrength=a.get('armStrength', 80.0),
                                   poise=a.get('poise', a.get('focus', 80.0)),
+                                  routeRunning=a.get('routeRunning'),
                                   reaction=reactionOf(a.get('instinct', 80.0)) * reactionScale)
         return self.actors[slot]
 
@@ -17473,8 +17701,11 @@ class FieldState:
             if a.slot in OFFENSE_LINE and isinstance(job, PassBlock):
                 key = 'line'
             elif isinstance(job, (RunRoute, CheckRelease)):
-                if isinstance(job, RunRoute) and job.brokeOn is not None:
-                    return None              # his route has broken: he runs it on his own legs
+                # ⚠️ ONCE BROKEN HE RUNS IT ON HIS OWN LEGS -- unless the curve is read by rating, whose curves are the
+                # NFL's own routes WITH their breaks in them: a crosser or a flat breaks at the release, and let off
+                # the curve there he launched to 5.3 yd/s at 0.5 s where the NFL's is at 1.3.
+                if isinstance(job, RunRoute) and job.brokeOn is not None and not ROUTE_START_BY_RATING:
+                    return None
                 key = ROUTE_START.get(getattr(job, 'route', '') or '', 'HITCH')
                 if a.slot == 'rb':
                     key = BACK_ROUTE_START.get(key, 'backFLAT')
@@ -17488,6 +17719,8 @@ class FieldState:
                 key = 'edgeRush' if abs(snapY) > box + 0.5 else 'insideRush'
         if key is None:
             return None
+        if ROUTE_START_BY_RATING and key in START_MEDIANS:
+            return max(0.05, routeStartSpeed(key, t + ahead, a))
         # his own speed against the league's: the curve is the role's typical man, and a receiver's low power must not
         # read as a slow start (burst counts power, and the role's curve already carries what the role weighs)
         scale = _field.yardsPerSecond(a.speed) / max(1e-6, _field.yardsPerSecond(NEUTRAL_RATING))
@@ -17559,6 +17792,12 @@ class FieldState:
                 a.picture = Picture(self, a)
                 a.heldTarget = self._defaultTarget(a, before)
                 a.sinceDecision = 0.0
+            elif ROUTE_BREAK_ON_DEPTH and isinstance(liveObjective(a), RunRoute) and liveObjective(a).breakDue(a, self):
+                # ⚠️ THE BREAK IS PART OF THE ROUTE HE WAS GIVEN, NOT SOMETHING HE HAS TO SEE (2026-10-12, route
+                # running). Taken at his next look, it came up to a reaction late -- 2-3 yards at a route's pace, so a
+                # route's depth could only be set on a three-yard grid. He cuts when he gets there; his picture is the
+                # one he last took.
+                a.heldTarget = self._defaultTarget(a, before)
             elif BLOCK_MIRROR_BY_FEEL and a.engagedWith and isinstance(
                     liveObjective(a), (RunBlock, LeadBlock)
                     + ((PassBlock, ProtectPocket) if PASS_MIRROR_BY_FEEL else ())):
@@ -17641,6 +17880,12 @@ class FieldState:
                     except Exception:
                         wantPace = None
             a.startCap = self._startCap(a, sliceSeconds) if DROPBACK_V2 else None
+            a.paceCap = None
+            if a.objective is not None and hasattr(a.objective, 'cruise'):
+                try:
+                    a.paceCap = a.objective.cruise(a, self)
+                except Exception:
+                    a.paceCap = None
             a.moveToward(t, share * slice_ * a.jamShare, arrive=wantArrive, pace=wantPace,
                          defer=True)
         # ⚠️ ACCUMULATE -> RESOLVE -> INTEGRATE, and the middle step is the whole of stage 4.

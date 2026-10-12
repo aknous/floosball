@@ -1,16 +1,21 @@
 """What an NFL route looks like (2026-10-12, route running). NFL Big Data Bowl 2021 (2018 passing plays, every
 receiver's route labelled), licensed, local reference only.
 
-One measure (`shape`) read the same way on an NFL track and on an engine route (`tools/viewer/route_shapes_sim.py`), in
-the frame of the route: DOWNFIELD past the line, and INSIDE (toward the ball's spot at the snap). From the snap to the
-throw (NFL; the engine's route runs to ROUTE_SECONDS):
-  break    -- the moment his travel turns fastest (heading change over 0.6 s) once he is 0.5 s into it: the time after
-              the snap, the depth past the line, how far he turned (0.5 s either side)
-  speeds   -- going in (0.5 s before), the slowest through it, coming out (0.5 s after); his fastest before it
-  after    -- the way he runs 0.5-1.0 s after the break, as an angle: 0 = straight upfield, +90 = straight inside,
-              -90 = to the sideline, +-180 = back toward the line
-  at 2 / 3 s -- where he is: depth past the line, and how far inside (+) or outside (-) of where he lined up
-Usage: python tools/nfl_reference/bdb_route_shapes.py [weeks]"""
+One reading made the same way on an NFL track and on an engine route (`tools/viewer/route_shapes_sim.py`), in the frame
+of the route: DOWNFIELD from where he lined up, and INSIDE (toward the ball's spot at the snap). Time zero is the BALL
+MOVING (`ballMoves`, as `bdb_start.py` and the engine's start curves), and the track runs to the throw (or 4 s):
+  track    -- where he is and how fast at each of TIMES (`track`): no break to detect, the route's fingerprint
+  turnOf   -- where the route turns: the first moment half his speed goes toward the route's own side and stays there
+              (a hitch: he stops coming downfield) -- yards from his alignment, the time, his speed into it and 0.5 /
+              1.0 / 1.5 s out of it, and the way he runs 0.5-1.0 s after it (0 upfield, +90 inside, -90 the sideline)
+  cushion / contact -- the nearest defender as the ball moves, and the closest one comes in the first 1.5 s:
+              `freeRelease` keeps the routes nobody pressed, to read beside the engine's drill with no defenders
+  top      -- his own top speed over the weeks read (the peak he held 0.3 s, `bdb_top_speed.py`)
+  shape    -- the sharpest bend once he is running (the first reading; it mostly finds the release)
+Saves every route to `OUT` and prints the fingerprint: every release, free release, and free release for the one
+population still running at 3.0 s (the tracking stops at the throw, so a later moment otherwise holds only the routes
+not yet thrown to).
+Usage: python tools/nfl_reference/bdb_route_shapes.py [weeks, default 1-4]"""
 import math, os, sys
 import numpy as np
 import pandas as pd
@@ -53,7 +58,9 @@ def shape(t, down, inside, speed):
     return out
 
 
-TIMES = (1.0, 1.5, 2.0, 2.5, 3.0)
+TIMES = (0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5)
+BALL_MOVED = 0.15          # yd: the ball has moved (`bdb_start.ballMoves`) -- time zero, as the engine's start curves
+CUSHION_FRAMES = 15        # the release: the first 1.5 s after the ball moves
 
 
 def track(t, down, inside, speed):
@@ -66,10 +73,25 @@ def track(t, down, inside, speed):
     return out
 
 
+def ballMoves(ball, snap):
+    """The frame the ball first moves, or None. `ball` is {frame: (x, y)} (as `bdb_start.ballMoves`)."""
+    base = ball.get(snap - 3) or ball.get(snap - 2) or ball.get(snap - 1) or ball.get(snap)
+    if base is None:
+        return None
+    for f in range(snap - 2, snap + 6):
+        p = ball.get(f)
+        if p is not None and math.hypot(p[0] - base[0], p[1] - base[1]) >= BALL_MOVED:
+            return f
+    return None
+
+
 def main(weeks):
+    """Every labelled route from the BALL MOVING to the throw (or 4 s), in the frame of the route, with the coverage
+    around his release: `cushion` the nearest defender as the ball moves, `contact` the closest one comes in the first
+    1.5 s -- so a free release (nobody pressing him) can be read beside the engine's routes on air."""
     plays = pd.read_csv(os.path.join(D, 'plays.csv'))
     los = {(r.gameId, r.playId): r.absoluteYardlineNumber for r in plays.itertuples()}
-    rows = []
+    rows, top = [], {}
     for w in weeks:
         df = pd.read_csv(os.path.join(D, 'week%d.csv' % w),
                          usecols=['x', 'y', 's', 'event', 'nflId', 'frameId', 'gameId', 'playId', 'route', 'position',
@@ -77,32 +99,108 @@ def main(weeks):
         ev = df[df['event'].notna()]
         snap = ev[ev['event'] == 'ball_snap'].groupby(['gameId', 'playId'])['frameId'].min()
         throw = ev[ev['event'].isin(['pass_forward', 'pass_shovel'])].groupby(['gameId', 'playId'])['frameId'].min()
-        ball = df[df['team'] == 'football'].set_index(['gameId', 'playId', 'frameId'])['y']
-        rec = df[df['route'].isin(ROUTES) & df['position'].isin(['WR', 'TE', 'RB'])]
-        for (gid, pid, nid), g in rec.groupby(['gameId', 'playId', 'nflId'], sort=False):
+        balls = {k: dict(zip(g['frameId'].to_numpy(), zip(g['x'].to_numpy(), g['y'].to_numpy())))
+                 for k, g in df[df['team'] == 'football'].groupby(['gameId', 'playId'])}
+        people = df[df['team'] != 'football']
+        held = people.sort_values(['gameId', 'playId', 'nflId', 'frameId']).groupby(
+            ['gameId', 'playId', 'nflId'])['s'].transform(lambda v: v.rolling(TOP_SMOOTH).min())
+        for nid, m in held.groupby(people['nflId']).max().items():
+            if m == m:
+                top[int(nid)] = max(top.get(int(nid), 0.0), float(m))
+        for (gid, pid), play in people.groupby(['gameId', 'playId'], sort=False):
             k = (gid, pid)
-            if k not in snap.index or k not in los:
+            if k not in snap.index or k not in los or k not in balls:
                 continue
-            s0 = int(snap[k])
-            s1 = int(throw[k]) if k in throw.index else s0 + 40
-            g = g[(g['frameId'] >= s0) & (g['frameId'] <= s1)].drop_duplicates('frameId').sort_values('frameId')
-            if len(g) < 16 or (gid, pid, s0) not in ball.index:
+            f0 = ballMoves(balls[k], int(snap[k]))
+            if f0 is None or f0 not in balls[k]:
                 continue
-            sign = -1.0 if str(g['playDirection'].iloc[0]) == 'left' else 1.0
-            x, y = g['x'].to_numpy(), g['y'].to_numpy()
-            by = float(ball.loc[(gid, pid, s0)])
-            ins = 1.0 if by >= y[0] else -1.0
-            down = (x - float(los[k])) * sign
-            inside = (y - y[0]) * ins
-            t = (g['frameId'].to_numpy() - s0) * DT
-            sh = shape(t, down, inside, g['s'].to_numpy()) or {}
-            sh.update(track(t, down, inside, g['s'].to_numpy()))
-            sh.update(route=g['route'].iloc[0], pos=g['position'].iloc[0], split=abs(y[0] - by))
-            rows.append(sh)
+            f1 = int(throw[k]) if k in throw.index else f0 + 40
+            recs = play[play['route'].isin(ROUTES) & play['position'].isin(['WR', 'TE', 'RB'])]
+            if recs.empty:
+                continue
+            offTeam = recs['team'].iloc[0]
+            defs = play[(play['team'] != offTeam) & (play['frameId'] >= f0) & (play['frameId'] < f0 + CUSHION_FRAMES)]
+            dpos = {f: g[['x', 'y']].to_numpy() for f, g in defs.groupby('frameId')}
+            by = balls[k][f0][1]
+            for nid, g in recs.groupby('nflId', sort=False):
+                g = g[(g['frameId'] >= f0) & (g['frameId'] <= max(f1, f0 + 15))].drop_duplicates('frameId')
+                g = g.sort_values('frameId')
+                if len(g) < 16 or int(g['frameId'].iloc[0]) != f0:
+                    continue
+                sign = -1.0 if str(g['playDirection'].iloc[0]) == 'left' else 1.0
+                x, y, sp = g['x'].to_numpy(), g['y'].to_numpy(), g['s'].to_numpy()
+                ins = 1.0 if by >= y[0] else -1.0
+                down = (x - float(los[k])) * sign
+                inside = (y - y[0]) * ins
+                t = (g['frameId'].to_numpy() - f0) * DT
+                near = []
+                for f, px, py in zip(g['frameId'].to_numpy(), x, y):
+                    if f in dpos and len(dpos[f]):
+                        near.append(float(np.min(np.hypot(dpos[f][:, 0] - px, dpos[f][:, 1] - py))))
+                sh = shape(t, down, inside, sp) or {}
+                sh.update(track(t, down - down[0], inside, sp))          # downfield from where he lined up
+                sh.update(turnOf(t, down - down[0], inside, sp, g['route'].iloc[0]))
+                sh.update(route=g['route'].iloc[0], pos=g['position'].iloc[0], split=abs(y[0] - by), nflId=int(nid),
+                          d0=float(down[0]), thrownAt=(f1 - f0) * DT if k in throw.index else None,
+                          cushion=near[0] if near else None, contact=min(near) if near else None)
+                rows.append(sh)
         print('week %d: %d routes' % (w, len(rows)), flush=True)
     r = pd.DataFrame(rows)
-    r.to_json('/Users/andrew/Projects/floosball/data/datasets/derived/route_shapes_2018.jsonl', orient='records', lines=True)
-    trackReport(r[(r['pos'] == 'WR') & (r['split'] >= 8.0)], 'NFL 2018, wide receivers split 8+ yd')
+    r['top'] = r['nflId'].map(top)              # his top over every snap read: the peak he held 0.3 s
+    r.to_json(OUT, orient='records', lines=True)
+    wr = r[(r['pos'] == 'WR') & (r['split'] >= 8.0)]
+    trackReport(wr, 'NFL 2018, wide receivers split 8+ yd, every route (each time: those not yet thrown to)')
+    trackReport(freeRelease(wr), 'the same, FREE RELEASE (cushion %.0f+ yd, nobody within %.1f yd in the first 1.5 s)'
+                % (FREE_CUSHION, FREE_CONTACT))
+    trackReport(freeRelease(wr)[lambda d: d['thrownAt'].fillna(9) >= 3.0],
+                'free release, ONE population: the ball still in the passer\'s hand at 3.0 s')
+
+
+OUT = '/Users/andrew/Projects/floosball/data/datasets/derived/route_shapes_2018.jsonl'
+TOP_SMOOTH = 3             # frames: a top speed is one he held for 0.3 s (`bdb_top_speed`)
+TURN_SHARE = 0.5           # he has broken when half his speed is across (30 degrees off his stem), held...
+TURN_HOLD = 3              # ...for this many frames
+STOP_SPEED = 1.5           # a hitch has stopped when he is coming downfield slower than this (yd/s)
+IN_ROUTES = ('SLANT', 'IN', 'POST', 'CROSS')
+OUT_ROUTES = ('OUT', 'CORNER', 'FLAT')
+
+
+def turnOf(t, run, inside, speed, route):
+    """Where the route turns, read off the way he moves rather than the sharpest bend: the first moment (0.5 s+) that
+    half his speed goes toward the route's own side and stays there -- inside for a slant, dig, post or cross, outside
+    for an out, corner or flat -- or, for a hitch, that he stops coming downfield. `turnT` / `turnRun` (yd downfield from
+    his alignment) / `turnSpeed`; `stemSpeed` his fastest before it, `afterAngle` the way he runs 0.5-1.0 s after it,
+    `after5` / `after10` / `after15` his speed 0.5 / 1.0 / 1.5 s after it."""
+    vd, vi = np.gradient(run, DT), np.gradient(inside, DT)
+    lo = int(round(0.5 / DT))
+    side = 1.0 if route in IN_ROUTES else -1.0 if route in OUT_ROUTES else 0.0
+    k = None
+    for j in range(lo, len(t) - TURN_HOLD):
+        if side != 0.0:
+            ok = all(side * vi[j + h] >= TURN_SHARE * max(speed[j + h], 1.0) for h in range(TURN_HOLD))
+        elif route == 'HITCH':
+            ok = run[j] >= 2.0 and all(vd[j + h] <= STOP_SPEED for h in range(TURN_HOLD))
+        else:
+            ok = False
+        if ok:
+            k = j
+            break
+    if k is None:
+        return {}
+    out = dict(turnT=float(t[k]), turnRun=float(run[k]), turnIn=float(inside[k]), turnSpeed=float(speed[k]),
+               stemSpeed=float(speed[:k + 1].max()))
+    if k + 10 < len(t):
+        out['afterAngle'] = float(np.degrees(np.arctan2(inside[k + 10] - inside[k + 5], run[k + 10] - run[k + 5])))
+    for h in (5, 10, 15):                        # how fast he runs it 0.5 / 1.0 / 1.5 s after the turn
+        if k + h < len(t):
+            out['after%d' % h] = float(speed[k + h])
+    return out
+FREE_CUSHION = 5.0         # yd: off coverage at the snap
+FREE_CONTACT = 2.0         # yd: and nobody gets his hands on him through the release
+
+
+def freeRelease(r):
+    return r[(r['cushion'] >= FREE_CUSHION) & (r['contact'] >= FREE_CONTACT)]
 
 
 def trackReport(r, label):

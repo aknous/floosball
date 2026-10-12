@@ -22,6 +22,7 @@ worth something.
 ⚠️ PURE, like `pocket.py`. No game object, no side effects — so the curve can be read off
 directly at every (tier, checkpoint) instead of inferred from played games.
 """
+import os as _os
 from typing import Dict, List, Optional
 
 # When each route tier is at its most open, expressed as a checkpoint index (1-based).
@@ -243,6 +244,9 @@ def bestThrowableAt(targets: List[dict], checkpoint: int, bar: float) -> Optiona
 # rather than by matching yardages. Do not re-band them off the reference's numbers.
 # Depth still comes from the tier, so everything calibrated on `PassType` — throw quality
 # weights, air yards, the interception proximity floor, YAC caps — is untouched.
+# ⚠️ THAT IS THE TIER. The PHYSICAL route (`field_state.RunRoute`) breaks at its own measured
+# depth since 2026-10-12 (`NFL_ROUTE_SHAPES`, below); only a route with no `breakDepth` falls
+# back to its tier's yards.
 # ⚠️ `break` IS THE MISSING HALF OF THE GEOMETRY, and it came from the owner's own route
 # reference, which lists a direction for every route — inside, sideline, horizontal. It was
 # not captured when the tree was first built, and without it a route has a depth and a time
@@ -327,6 +331,42 @@ for _name, _vec in _AFTER.items():
     ROUTE_TREE[_name]['after'] = _vec
 for _name in ('stick', 'checkdown'):
     ROUTE_TREE[_name]['settle'] = True
+
+# ⚠️ A ROUTE BREAKS AT ITS OWN DEPTH, NOT ITS TIER'S (owner, 2026-10-12, route running: *"per-route NFL depths"*). The
+# physical route broke at `TIER_YARDS` -- every long route (dig, square out, curl, comeback, post, corner) at 17 yards
+# and the quick out, hitch and stick at 8.25 -- because the tiers are the air-yard bands the old resolver is calibrated
+# on (the note above: "do not re-band them off the reference's numbers"). That stays true of the TIER, which the legacy
+# resolver and the coverage clock still read; it is not what a receiver runs. The NFL's free-release wide receivers
+# (`tools/nfl_reference/bdb_route_shapes.py`, BDB 2021, where the route TURNS -- half his speed across -- yards from
+# where he lined up, medians): slant 3.9, quick out 4.0 (OUT turning inside 8), hitch 5.8 (HITCH stopping inside 8),
+# deep out 11.7, curl 12.2, dig 12.4, post 14.1, corner 14.4. `breakDepth` is where the engine starts the cut, past the
+# line, set so the same reading of the engine's route lands on those (`tools/viewer/route_shapes_sim.py`); a tier's air
+# yards are now what its routes produce. ⚠️ The comeback has no label of its own in the tracking (it is filed under
+# HITCH); 15 yards, coming back to ~12, is authored. The stick is read as a hitch inside 8.
+# ⚠️ AND IT RUNS OFF THE BREAK AT THE NFL'S ANGLE (`after`, as across/down, from the same tracking 0.5-1.0 s after the
+# turn): slant 61 degrees from upfield, quick out 68, dig 73, deep out 74, post 55, corner 48. The authored vectors had
+# the post at 31 and the corner at 39 -- both run far more across than that -- and the slant at 45.
+# ⚠️ AND A FLAT OR A CROSSER HAS NO STEM: the NFL's turn at 0.3 yd (flat, 60 degrees outside) and 0.8 yd (cross, 53
+# inside), 0.6-0.8 s into the play -- they angle off the line from the release. `levelAt` is where one flattens across
+# the field: the flat at 4 (the NFL's is 4.6 deep at 3.0 s and 10.8 wide); the tracking's CROSS label mixes shallow and
+# deep crossers, so the shallow cross's 4 and the drag's 6 are authored.
+NFL_ROUTE_SHAPES = _os.environ.get('FLOOS_NFL_ROUTE_SHAPES', '1') not in ('0', 'False')
+_NFL_BREAK_DEPTH = {
+    'slant': 2.2, 'quickOut': 2.1, 'stick': 5.3, 'hitch': 4.8, 'squareOut': 8.7, 'dig': 9.5, 'curl': 11.6,
+    'comeback': 14.5, 'post': 9.3, 'corner': 8.7, 'flat': -0.05, 'shallowCross': 0.3, 'drag': 0.3,
+}
+_NFL_AFTER = {
+    'slant': (1.0, 0.55), 'quickOut': (1.0, 0.40), 'dig': (1.0, 0.31), 'squareOut': (1.0, 0.29),
+    'post': (1.0, 0.70), 'corner': (1.0, 0.90), 'flat': (1.0, 0.58), 'shallowCross': (1.0, 0.75), 'drag': (1.0, 0.75),
+}
+_NFL_LEVEL_AT = {'shallowCross': 4.0, 'drag': 6.0, 'flat': 4.0}
+if NFL_ROUTE_SHAPES:
+    for _name, _d in _NFL_BREAK_DEPTH.items():
+        ROUTE_TREE[_name]['breakDepth'] = _d
+    for _name, _vec in _NFL_AFTER.items():
+        ROUTE_TREE[_name]['after'] = _vec
+    for _name, _d in _NFL_LEVEL_AT.items():
+        ROUTE_TREE[_name]['levelAt'] = _d
 
 ROUTES_BY_TIER = {}
 for _name, _spec in ROUTE_TREE.items():
