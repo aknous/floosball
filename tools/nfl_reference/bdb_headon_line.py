@@ -17,6 +17,7 @@ from bdb_contact_break import D
 STATES = '/Users/andrew/Projects/floosball/data/datasets/derived/approach_states.jsonl'
 MARKS = (0.25, 0.5, 0.75, 1.0, 1.5)
 ONSET_DEG = 10.0      # he has started bending off his line: heading this far off the moment's, two samples running
+CUT_RATE = 60.0       # deg/s: turning this fast over a tenth of a second is a cut, slower is a bend
 
 
 def lineOf(track, dtrack, step):
@@ -54,7 +55,26 @@ def lineOf(track, dtrack, step):
             best, at = d, k * step
             # where he is across the runner's ORIGINAL line, + on the side the runner turned away from (his own side)
             side = (math.cos(h0) * (ey - y) - math.sin(h0) * (ex - x)) * -away
-    return dict(turns=turns, speeds=speeds, closest=best, closestAt=at, closestSide=side, onset=onset,
+    # how he turns on the way in: his heading rate tenth by tenth, from the moment to first contact (the defender within a
+    # yard) or 1.5 s -- before anybody's hands are on him, so it is his steering and nothing knocking him about
+    touch = next((k for k, ((x, y, _a, _b), (ex, ey, _c, _d)) in enumerate(zip(track, dtrack))
+                  if math.hypot(ex - x, ey - y) <= 1.0), None)
+    upto = min(len(track) - 1, int(round(1.5 / step)), touch if touch is not None else 10 ** 6)
+    rates, hs, lat = [], [], []
+    for x, y, vx, vy in track[:upto + 1]:
+        hs.append((math.degrees(math.atan2(vy, vx)), math.hypot(vx, vy)) if math.hypot(vx, vy) > 1.0 else None)
+    for h1, h2 in zip(hs, hs[1:]):
+        if h1 is not None and h2 is not None:
+            w = abs((h2[0] - h1[0] + 180.0) % 360.0 - 180.0) / step
+            rates.append(w)
+            lat.append(0.5 * (h1[1] + h2[1]) * math.radians(w))      # sideways acceleration: speed x turn rate
+    cuts, inCut = 0, False
+    for r in rates:
+        if r >= CUT_RATE and not inCut:
+            cuts += 1
+        inCut = r >= CUT_RATE
+    return dict(turns=turns, speeds=speeds, closest=best, closestAt=at, closestSide=side, onset=onset, rates=rates, lat=lat,
+                cuts=cuts, maxRate=max(rates) if rates else None,
                 onsetBeforeMeet=(at - onset) if (onset is not None and at is not None and best <= 1.5) else None)
 
 
@@ -87,6 +107,22 @@ def summarize(rows, label):
                     print('         moment %.1f-%.1f s after the catch: n %4d, starts bending at %.1f s p50 (%3.0f%% never),'
                           ' turn at 0.5 s %+.0f' % (lo, min(hi, 9.9), len(h), st.median(o), 100.0 * (len(h) - len(o)) / len(h),
                                                    st.median(r['turns'][1] for r in h if r['turns'][1] is not None)))
+        rr = [x for r in g for x in r['rates']]
+        if rr:
+            q = st.quantiles(rr, n=10)
+            print('         turning on the way in (deg/s, every tenth): p50 %.0f, p75 %.0f, p90 %.0f | share of tenths at a cut '
+                  '(%d+) %.0f%% | cuts per play: none %.0f%%, one %.0f%%, two+ %.0f%% | fastest turn p50 %.0f'
+                  % (st.median(rr), st.quantiles(rr, n=4)[2], q[8], CUT_RATE, 100.0 * sum(x >= CUT_RATE for x in rr) / len(rr),
+                     100.0 * sum(r['cuts'] == 0 for r in g) / len(g), 100.0 * sum(r['cuts'] == 1 for r in g) / len(g),
+                     100.0 * sum(r['cuts'] >= 2 for r in g) / len(g),
+                     st.median(r['maxRate'] for r in g if r['maxRate'] is not None)))
+        la = [x for r in g for x in r['lat']]
+        if la:
+            q = st.quantiles(la, n=10)
+            print('         sideways acceleration on the way in (yd/s^2, every tenth): p50 %.1f, p75 %.1f, p90 %.1f, p95 %.1f'
+                  ' | each play\'s hardest p50 %.1f'
+                  % (st.median(la), st.quantiles(la, n=4)[2], q[8], st.quantiles(la, n=20)[18],
+                     st.median(max(r['lat']) for r in g if r['lat'])))
         cl = [r['closest'] for r in g]
         print('         closest he gets p25/50/75 %.2f %.2f %.2f yd, at %.2f s p50 | within a yard %3.0f%% | across the '
               'runner\'s first line there p50 %+.1f yd (+ on his own side)'
