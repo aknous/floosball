@@ -52,11 +52,12 @@ def main(weeks):
             dx, dy = bx - rx, by - ry
             sp_ = math.hypot(vx, vy)
             alongRun = (dx * vx + dy * vy) / sp_ if sp_ > 1.0 else None
+            cosRun = abs(vx * fx + vy * fy) / sp_ if sp_ > 1.0 else None   # 1: he runs along the throw, 0: across it
             last_f = path['frame_id'].iloc[-1]
             defs = po[(po['nfl_id'] != tid) & (po['frame_id'] == last_f)]
             sep = float((((defs['x'] - rx) ** 2 + (defs['y'] - ry) ** 2) ** 0.5).min()) if len(defs) else 99.0
             rows.append(dict(qb=int(qb['nfl_id'].iloc[0]), qbName=str(qb['player_name'].iloc[0]), res=sp.pass_result, dist=fn, miss=math.hypot(dx, dy), long=dx * fx + dy * fy,
-                             wide=abs(-dx * fy + dy * fx), alongRun=alongRun, speed=sp_, sep=sep,
+                             wide=abs(-dx * fy + dy * fx), alongRun=alongRun, cosRun=cosRun, speed=sp_, sep=sep,
                              route=str(sp.route_of_targeted_receiver)))
         print('week %d: %d throws' % (w, len(rows)), flush=True)
     report(rows)
