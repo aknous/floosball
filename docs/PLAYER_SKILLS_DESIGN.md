@@ -931,6 +931,25 @@ sound right"*): drop, read (hi-lo), pocket, placement, catch-point, routes on ai
     (`_ghost`) uses the same rule. ⚠️ This changes every route in every game; the route and passer tests are unchanged
     off and on, but the light games and QB measures are not re-measured yet. With it, chest-down by depth 23 / 18 / 36 /
     18% at 0-20 / 20-30 / 30-45 / 45-70 yd (NFL 26-32% inside 30, 59% at 30-60); vertical on him 87% (NFL 89).
+- **The throwing machine** (`tools/viewer/throw_machine.py`, owner 2026-10-12: *"the QB throws to stationary targets,
+  and then moving targets. catches arent the metric here, just how accurate they are"*). The engine's own throw at a
+  set moment, read where it comes down with nobody playing it: `stand` (a target 5-40 yd downfield, left / middle /
+  right) and `routes` (six routes, released at 1.0-2.8 s, the receiver never looking for the ball).
+  - **The dice throw** is laterally all or nothing (wide median 0.00 at every distance; the rest a rolled 1+ yd miss),
+    misses mostly SHORT (10% of 40-yd throws 4.8-7.3 yd short) and always at chest height. `RELEASE_ERROR` on: smooth
+    lateral scatter growing with distance (~1.0 deg median at 1.5 deg sigma), the big short misses gone, height still
+    always chest.
+  - **The NFL caps the angle, it does not measure it** (`nfl_quick_wide.py` over the 2023 rows): the landing scatter
+    across the throw is ~constant in YARDS at 10-26 yd (median 0.37-0.41, p90 0.9-1.0) -- hands against the shoulder-pad
+    chip and his adjustment, not an angle -- and only at 34 / 46 yd (0.50 / 0.62) does it bound the angle, at ~1.1-1.2
+    deg sigma if none of it were adjustment. 1.5 is above that.
+  - ⚠️ **Challenged: the lead was biased short for every passer** (`LEAD_UNBIASED`, ON; owner: *"yes change the lead
+    rule"*). `ANTICIPATION_FLOOR` centred the lead on 82% at instinct 60, 91% at 80, so an average passer threw 0.6-0.9
+    yd behind a slant and 1.7-2.7 yd behind a go route every time. Now it centres on where he will be and instinct sets
+    only the spread (60 misses ~15% of the lead either way, 100 never). Moving targets, median along his run at releases
+    1.6-2.8 s: slant / dig / quick out / curl -0.3..+0.3 yd (were -0.4..-1.3), post / go -0.2..-0.6 (were -1.4..-2.7; the
+    rest is the dice's short misses). Pitch-and-catch 77 -> 79% caught. ⚠️ Open: released at 1.0 s, before he has broken
+    or reached speed, the passer's projection is still far off (a dig lands 5.6 yd behind and 2.5-3 across).
 
 ## Every skill is made better or worse by the player's attributes (owner, 2026-10-08)
 

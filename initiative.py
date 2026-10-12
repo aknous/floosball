@@ -154,6 +154,13 @@ DISRUPT_YARDS = 2.899
 # throwing at a sprinting receiver's back is not a throw anybody makes -- but low enough that
 # a poor passer's ball is habitually behind the man.
 ANTICIPATION_FLOOR = 0.82
+# ⚠️ CHALLENGED: A PASSER'S LEAD IS RIGHT ON AVERAGE, AND HIS READ SETS HOW FAR IT STRAYS (owner, 2026-10-12, the
+# throwing machine: *"yes change the lead rule"*). The floor above made every passer short of perfect habitually lead
+# SHORT -- an average one (instinct 80) by a median 9% of the lead -- so a receiver who never looked for the ball found
+# it 0.6-0.9 yd behind him on a slant and 1.7-2.7 yd behind him on a go route, every time. Real passers miss both ways.
+# On, the lead centres on where he will be and `instinct` sets only the spread (`ANTICIPATION_SPREAD`), so a poor read
+# throws behind AND ahead of him, a perfect one never misses, and an overthrow is as likely as an underthrow.
+LEAD_UNBIASED = __import__('os').environ.get('FLOOS_LEAD_UNBIASED', '1') not in ('0', 'False')
 # ⚠️ THE PASSER'S SKILLS, SPLIT (owner, 2026-10-07; `docs/ATTRIBUTE_MODEL_NOTES.md`). `accuracy` did two jobs and a third
 # skill did not exist. Now: ACCURACY is mechanics -- hitting the spot he aimed at, and a miss left or right. The LEAD --
 # where the receiver will be, his speed and depth judged -- is `instinct` (`LEAD_BY_INSTINCT`). TOUCH is derived, so a
@@ -196,6 +203,8 @@ def placeShareOf(qb) -> float:
 # 100% at 100. Every miss in the league was short. The overthrown ball the safety comes down
 # with was not rare; it was unreachable.
 #
+# ⚠️ SUPERSEDED WHEN `LEAD_UNBIASED` IS ON (owner, 2026-10-12): the throwing machine found the bias applied to every
+# passer short of perfect, an average one included, so the lead now centres on where he will be. Kept for the record:
 # ⚠️ THE SHORT BIAS IS KEPT, BECAUSE IT IS A REAL CLAIM AND IT IS DELIBERATE. `ANTICIPATION_FLOOR`
 # exists because a poor passer's characteristic error is throwing to where the man IS rather
 # than where he will be, and symmetrising the miss would delete that. So the floor stays the
@@ -2933,7 +2942,7 @@ def _resolveThrow(state, receiver, openness, rng):
         # ⚠️ DRAWN ONCE AND REUSED. The re-lead loop below recomputes the aim from `pull`, so a
         # second draw there would have him leading his man by one error and throwing by another
         # -- the same lead-and-flight inconsistency that block already exists to close.
-        pull = (ANTICIPATION_FLOOR + (1.0 - ANTICIPATION_FLOOR) * anticip
+        pull = ((1.0 if LEAD_UNBIASED else ANTICIPATION_FLOOR + (1.0 - ANTICIPATION_FLOOR) * anticip)
                 + rng.gauss(0.0, ANTICIPATION_SPREAD
                             * (1.0 - anticip) ** ANTICIPATION_SPREAD_EXP))
         pull = max(ANTICIPATION_PULL_MIN, min(ANTICIPATION_PULL_MAX, pull))
