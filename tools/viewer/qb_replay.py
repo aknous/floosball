@@ -92,6 +92,7 @@ def one(s):
     import random
     import field_state as FS
     import initiative as I
+    I.THROW_BY_VALUE = os.environ.get('QB_REPLAY_VALUE', '0') not in ('0', 'False')   # the value decision, for a run
 
     class TrackedRoute(FS.RunRoute):
         """A route the passer knows because it is the NFL's: where he will be is his real path."""
@@ -163,7 +164,10 @@ def one(s):
         order = sorted(receivers, key=shows)
     else:
         order = sorted(receivers, key=lambda sl: -depthOf[sl])
-    concept = {'receivers': {}, 'order': order, 'patience': len(receivers)}
+    concept = {'receivers': {}, 'order': order, 'patience': len(receivers),
+               # the down, distance and field position, which the value decision prices a throw by (`_throwValue`)
+               'situation': {'down': s['down'], 'ytg': min(float(s['ytg']), FS.GOAL_LINE - los),
+                             'toEndzone': FS.GOAL_LINE - los}}
     for slot, t in receivers.items():
         label, brk = shapes[slot]
         f.get(slot).objective = TrackedRoute(label, t['path'], brk)
@@ -242,8 +246,11 @@ def one(s):
                 # the engine's own window measure at the NFL release, for every route runner -- what it makes of the
                 # windows NFL quarterbacks really threw into
                 measured['nflOpen'] = {sl: round(I._fieldOpenness(st, sl), 1) for sl in receivers}
+                measured['nflAir'] = {sl: round(I._catchAir(st, sl), 1) for sl in receivers}
                 measured['bar'] = round(I._windowHeTakes(st), 1)
             if self.clock > endAt + 1e-9:
+                raise Decision('holding', self.clock)
+            if self.clock > endAt + 5.0:
                 raise Decision('holding', self.clock)
         return out
 
@@ -260,6 +267,11 @@ def one(s):
     I._onTimeRelease, I._read = release, read
     FS.FieldState.step = step
     try:
+        if os.environ.get('QB_REPLAY_MEASURE', '0') not in ('0', 'False'):
+            # measure only: every play stepped to the NFL release with nobody deciding, so the NFL-side measures
+            # cover every play rather than the ones the passer happened to still be holding on
+            while True:
+                f.step()
         I.resolve({'qb': st.qb}, {}, concept, st.depth, rng=f.rng, maxSeconds=endAt + 2.0)
         d = Decision('holding', f.clock)
     except Decision as e:
@@ -298,7 +310,7 @@ def one(s):
                sim=d.what, simAt=round(d.at, 2), simTarget=d.target, simForced=d.forced,
                simCommittedAt=round(getattr(d, 'committedAt', d.at), 2),
                nRoutes=len(receivers), order=concept['order'], reads=reads, nflOpen=measured.get('nflOpen'),
-               bar=measured.get('bar'),
+               bar=measured.get('bar'), nflAir=measured.get('nflAir'),
                setAt=round(getattr(qb.objective, '_setAt', -1.0), 2))
     if s['end'] == 'throw' and nflTarget in receivers:
         row['nflChoice'] = scoreChoice(nflTarget, endAt)
