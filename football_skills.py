@@ -1190,6 +1190,15 @@ class CoverFollow(FS.CoverMan):
                     self.phase = 'ball'
                     a.chosenSpeed = None
                     return where
+            # ⚠️ A BALL HE CANNOT SEE, OR CANNOT BEAT, HE PLAYS THROUGH HIS MAN'S HANDS -- part of playing the ball, the
+            # cue a turned corner has: his man's head comes round and his hands come up (`CoverMan._playsTheHands`,
+            # `handsDue`). Following on, he ran on past a man sinking to a curl (3.5 yd past him at the catch); left to
+            # the landing he could not beat, he flipped between it and following on a square out.
+            hands = self._playsTheHands(a, field, at)
+            if hands is not None:
+                self.phase = 'hands'
+                a.chosenSpeed = None
+                return hands
         self.phase = 'cover'
         return self._follow(a, field, r)
 
@@ -1272,4 +1281,6 @@ class CoverFollow(FS.CoverMan):
     def intent(self, a, field):
         if self.phase == 'ball':
             return 'playing the ball'
+        if self.phase == 'hands':
+            return 'playing his hands'
         return 'turned and running' if self.opened else 'square to him'
