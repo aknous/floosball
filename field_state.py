@@ -1097,6 +1097,7 @@ ROUTE_CUT_SECONDS = 1.0          # a route break takes this long on his grip at 
 # beyond he plants and redirects on the runner's hard cut (`football_skills.CUT_TURN_SECONDS`, 0.6 s -- 90 degrees from
 # 6 yd/s at 3.3 against the NFL's 3.5, `bdb_route_breaks.py`).
 ROUTE_PLANT_DEGREES = 80.0
+ROUTE_TURN_SHOWN_SHARE = 0.5     # a break across the field shows when half his speed is across it (`RunRoute.hasTurned`)
 ROUTE_HARD_CUT_SECONDS = 0.6
 
 
@@ -1133,6 +1134,18 @@ class RunRoute(Objective):
     lane: float = 0.0                        # how far across his release had taken him at the break
     foundSpeed: Optional[float] = None      # his speed when he found a ball thrown to him (`cruise`)
     releaseRead: bool = False                # he reads it once, at his first look (`stemY` is usually set by the call)
+
+    def turnsAcross(self) -> bool:
+        """A timing route that breaks across the field and runs on (a slant, a dig, an out, a crosser, a flat) -- not a
+        ball he tracks downfield (a post, a corner), which the NFL's passers throw on the break."""
+        spec = _routes.ROUTE_TREE.get(self.route or '') or {}
+        return (spec.get('break') in ('in', 'out', 'across') and spec.get('after') is not None
+                and not spec.get('settle') and self.isTiming())
+
+    def hasTurned(self, a) -> bool:
+        """Has he visibly turned across the field: half his speed across it (`bdb_route_shapes.TURN_SHARE`)."""
+        sp = _m.hypot(a.vxs, a.vys)
+        return sp > 1.0 and abs(a.vys) >= ROUTE_TURN_SHOWN_SHARE * sp
 
     def isTiming(self) -> bool:
         """A timing route: run with his back to the ball, which is thrown to meet him as he turns.

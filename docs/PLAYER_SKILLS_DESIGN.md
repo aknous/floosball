@@ -1247,6 +1247,23 @@ no defenders, to see throws on the move.
       route pace**: the engine's receivers carry 7.8-8.0 yd/s through a post or corner where the NFL's targeted ones are
       at 6.7-7.3 (`bdb2026_receiver_flight`) -- a faster man on the same lag opens more per second. ROUTE_PACE_YPS was
       fitted on 2021 free releases; re-reading it on 2023 targets moves every route calibration.
+  - **The corner was not slow; the ball was early** (2026-10-12; `bdb2026_corner_flight`, `bdb2026_break_reaction`,
+    `bdb2026_release_timing`). In flight the NFL's man runs within ~18 deg of the catch point and turns only 14-23 deg on
+    an inside breaker -- he is already headed there at the throw -- where the engine's turned 22-57. Against the
+    break itself the engine's corner turns as fast as the NFL's (half the receiver's angle in 0.1-0.2 s, both). What
+    differed is the throw: the NFL's passers let a short breaker show its turn and throw 0.3-0.4 s after it (slant
+    +0.3, in +0.4, out +0.4; post -0.1 and corner 0.0, on the break; hitch -0.2, ahead of the stop), and the engine's
+    threw on it (slant +0.1, dig 0.0, square out 0.0) -- so the corner had made 0.16-0.49 of the turn at the throw
+    against the NFL's ~1.0, and made the rest in the air.
+    - **The passer reads a cross-field break once it has turned** (`PASSER_SEES_THE_TURN`, `RunRoute.turnsAcross` /
+      `hasTurned`): a timing route breaking in, out or across counts as shown when half his speed is across the field,
+      not when the break begins. Tracked routes (post, corner) are not touched. After: slant +0.4, dig +0.4, quick out
+      +0.4, square out +0.3; corner turned by the throw 0.49 -> 0.86 (slant press), 0.16 -> 0.52 (dig). Press, throw ->
+      catch: dig 1.92 -> 1.83, square out 2.16 -> 1.33, quick out 1.92 -> 0.89, slant 1.81 -> 2.37 (NFL 1.18 -> 1.35,
+      1.26 -> 1.67, 1.41 -> 1.20). Pitch and catch 84%.
+    - ⚠️ Open: the hitch family is thrown 0.2-0.3 s after the stop (NFL 0.2 s before it; the stick +0.7); crossers
+      and flats go 0.4-1.0 s after the break against the NFL's 1.4-2.1 (they are rarely a first read there); the slant
+      still opens in flight; the dig and post break 0.3-0.4 s later than the NFL's.
   - ⚠️ **Open.** (1) Routes that run away across the field in flight still open: press post 1.25 -> 4.0, dig 1.44 ->
     2.8, square out 1.27 -> 2.9, slant 1.52 -> 2.6 (NFL hold at 1.0-1.7). The receiver goes flat out to a ball led
     well ahead of him (to 9 yd/s on a square out) while the corner, off a turn and on the outside of the curve, builds

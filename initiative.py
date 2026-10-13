@@ -2737,6 +2737,14 @@ def _hasShownRoute(state, concept, readCheckpoint) -> bool:
     job = _fs.liveObjective(a) if a is not None else None
     if not isinstance(job, _fs.RunRoute):
         return True
+    if job.brokeOn is not None and PASSER_SEES_THE_TURN and job.turnsAcross():
+        # ⚠️ A BREAK ACROSS THE FIELD IS SHOWN WHEN HE HAS TURNED, NOT WHEN HE STARTS TO (2026-10-12, release timing). The
+        # route counted as shown the moment it began its break, so on a slant, a dig or an out the read -- and the throw a
+        # motion later -- came as the turn first showed: thrown 0.0-0.1 s after it (`bdb2026_release_timing`) against the
+        # NFL's 0.3 / 0.4 / 0.4, and the corner covering him had not yet turned with him when the ball was in the air
+        # (`bdb2026_break_reaction`). Run as a curve, he is across the field a beat after his break begins; the passer
+        # reads him once he is -- half his speed across it, the turn the NFL's break is timed by.
+        return job.hasTurned(a)
     if job.brokeOn is not None or job.lookingSince() == 0.0:
         return True
     if not hasattr(state, '_readWaitStart'):
@@ -2796,6 +2804,7 @@ def _read(state, concept, readCheckpoint):
 # he is winding up sacks him with the ball cocked in one hand (`stripOnSack(windup=True)`); one who gets home in the last
 # QB_ARM_FORWARD_SECONDS hits him as it comes out -- the ball is gone, thrown under duress (`forced`, `pressuredNow`).
 # A timed throw starts its motion that much before its release, so the ball still leaves on the break.
+PASSER_SEES_THE_TURN = _os.environ.get('FLOOS_PASSER_SEES_TURN', '1') not in ('0', 'False')   # (`_hasShownRoute`)
 THROW_MOTION = _os.environ.get('FLOOS_THROW_MOTION', '1') not in ('0', 'False')
 THROW_MOTION_SECONDS = 0.30
 
