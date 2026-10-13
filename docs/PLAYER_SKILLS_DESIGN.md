@@ -1664,6 +1664,23 @@ Cover 1 (3,129 plays; FS 56%, SS 40%, CB 4%; never the targeted receiver's own m
 - Cover 2 man: two, 13.2 deep, 4.9 yd to either side of the ball, slower to commit (already running 19%, the rest break
   0.85 s after). Cover 0: the deepest man is 7.3 deep, usually a robber or a man on someone, closest 28% on deep throws.
 
+### The deep safety, first version (2026-10-13; `football_skills.CoverDeep`, the safety drill `pass_drills.safetyDrill`)
+
+Cover 1's deep middle as a direction on the corner's pieces: eyes on the passer, keep the deepest man in front by the
+cushion he lined up with, giving way at `DEEP_GIVE_SHARE` (3.4 x itself of the man's run -- the off corner's rule at a
+safety's rate, fitted to the NFL's go routes); backpedal at a holdable pace and, when his spot outruns it, OPEN -- hips
+across the field, the body's lateral run (75% of top) -- so the passer stays in front of his eyes (turned straight round
+he never saw the ball leave and broke 1.1-2.0 s late); across the field the middle, or the man he reads the passer's
+eyes onto (`readsTheEyes`); on the throw, where the ball meets the man it is thrown to (`whereItMeetsHim`).
+The drill: go/seam/post/corner against a press and an off follow corner, the safety at an NFL Cover 1 alignment (depth
+and side drawn from `bdb2026_deep_safety.py`); 20 reps a row, the new safety against the game's `DeepHelp`:
+- Over the receiver at the release: new 9.6-11.1 yd, old 1.0-4.4, NFL 11.4 (go) / 8.0 (post) / 8.4 (corner).
+- From the receiver at the catch: new 4.6-15.9, old 1.1-6.5, NFL 9.5 / 6.9 / 7.4; the closest defender: new 0-15%,
+  old 15-85%, NFL 2-15%. **The old deep help is a second corner** (slides 5-10 yd to the receiver, 1-3 over him).
+- ⚠️ Open: he breaks 0.8-1.2 s after the release (NFL 0.5; 56% of go throws already running at it); he never drifts
+  toward the ball (0 yd, NFL 1.4) because the drill's passer only starts his read ~0.3 s before the throw, so there are
+  no eyes to read; the drill throws go routes at 3.17 s (NFL 2.4). Cost: 0.069 ms a look (DeepHelp 0.054).
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,

@@ -1289,7 +1289,8 @@ class CoverFollow(FS.CoverMan):
             sp = math.hypot(vx, vy)
             vx, vy = (dx / d * sp, dy / d * sp) if d > 0.3 else (0.0, 0.0)
         if self.cushion0 is None:
-            self.cushion0 = max(0.0, a.x - mx)
+            self.cushion0 = max(1e-3, a.x - mx)
+            self.runFrom = mx
             self.runFrom = mx
         # ⚠️ THE PHASE AND THE SIDE ARE READ ONCE A LOOK, FROM WHERE HIS MAN IS -- not inside the spot, which is also asked
         # about his man a moment on: there a man predicted past him latched the trail side and ended the cushion early
@@ -1401,3 +1402,138 @@ class CoverFollow(FS.CoverMan):
         if self.phase == 'hands':
             return 'playing his hands'
         return 'turned and running' if self.opened else 'square to him'
+
+
+# ── Cover 1's deep middle (owner, 2026-10-13: *"we can also leave this where it is and build out safety skills"*) ──
+# The corner trails his man and leaves the top to the safety (`CoverFollow`, turned to the hip). The safety's direction:
+# keep everything in front of him, go where the passer is looking, and get to the ball. The NFL's (BDB 2023, Cover 1,
+# `bdb2026_deep_safety.py`): 13.6 yd deep in the middle at the snap, giving ground slowly (18.7 deep at the release,
+# 12.8 over the target), 1.4 yd toward the ball's side by the release; on a deep throw 47% already running at the
+# landing, the rest breaking 0.5 s after; 8.9 yd from the target when it gets there -- the closest defender 7% of the
+# time. Built on the follow corner's pieces: a holdable backpedal (`FOLLOW_BACKPEDAL_SHARE`), the turn when his spot
+# outruns it, the passer's eyes (`FS.readsTheEyes`), and the ball where it meets the man it is thrown to
+# (`whereItMeetsHim`).
+COVER_DEEP = os.environ.get('FLOOS_COVER_DEEP', '0') not in ('0', 'False')   # the drill's safety (`pass_drills`)
+# ⚠️ HIS CUSHION GIVES WAY TOO, SLOWER THAN A CORNER'S: the off corner's rule (`MAN_OFF_SQUEEZE_SHARE`, decaying over
+# 1.13 x itself of his man's run) at a safety's rate. Fitted to the NFL's go routes (Cover 1): ~15 yd over the receiver
+# at the snap (13.5 deep, the receiver 1.3 behind the line), 11.4 at the release 14 yd into the route -- a decay over
+# ~51 yd, 3.4 x the cushion. Kept whole, he was 29 yd deep at the release and broke back on the ball from behind it.
+DEEP_GIVE_SHARE = 3.4
+
+
+@dataclasses.dataclass
+class CoverDeep(FS.Objective):
+    """Cover 1's deep middle: keep the deepest man in front of him by the room he lined up with, drift to where the
+    passer is looking, and go to where the ball meets the man it is thrown to (above)."""
+    home: Optional[float] = None         # across the field, where he lined up
+    cushion0: Optional[float] = None     # along the field, how far over the deepest man he lined up
+    turned: bool = False                 # square (eyes on the passer, backpedalling) or turned and running
+    eyed: Optional[str] = None           # the man he read the passer's eyes onto
+    runFrom: Optional[float] = None      # along the field, where the deepest man was when he lined up
+    phase: str = 'deep'
+
+    def intent(self, a, field) -> str:
+        return {'ball': 'playing the ball', 'deep': 'keeping it in front', 'eyes': "going with the passer's eyes",
+                'run': 'turned, running with the deepest man'}.get(self.phase, self.phase)
+
+    def _deepest(self, field):
+        men = [t for t in field.side(FS.OFFENSE) if FS.isJob(t, 'RunRoute')]
+        return max(men, key=lambda t: t.x) if men else None
+
+    def target(self, a, field, at):
+        b = field.ball
+        if b is not None and b.seconds > 0.0:
+            # the throw: square he sees it leave; turned, if it is in front of his eyes (his head is on the passer)
+            bx, by, _bz = b.pos()
+            if not self.turned or FS.seesPoint(a, (bx, by)):
+                r = field.actors.get(b.to) if b.to else None
+                if r is not None:
+                    real = field.field if isinstance(field, FS.Picture) else field
+                    rr = real.actors.get(b.to)
+                    (wx, wy, _t), = whereItMeetsHim(a, field, b, FS.moverOf(r, field, reaction=0.0),
+                                                    FS.standingCatchReach(rr) if rr is not None else 1.0)
+                    self.phase = 'ball'
+                    a.chosenSpeed = None
+                    return (wx, wy)
+                where = FS.playTheBall(a, field)
+                if where is not None:
+                    self.phase = 'ball'
+                    a.chosenSpeed = None
+                    return where
+        t = self._deepest(field)
+        if self.home is None:
+            self.home = a.y
+        if t is None:
+            a.chosenSpeed = None
+            return (a.x, self.home)
+        mx, my = float(t.x), float(t.y)
+        vx = float(getattr(t, 'vxs', 0.0))
+        if self.cushion0 is None:
+            self.cushion0 = max(1e-3, a.x - mx)
+            self.runFrom = mx
+        # across: the middle, until he reads where the passer is looking -- then that man's side of the field
+        eyed = FS.readsTheEyes(a, field)
+        if eyed is not None:
+            self.eyed = eyed
+        e = field.actors.get(self.eyed) if self.eyed else None
+        ty = float(e.y) if e is not None else self.home
+        # along: the room he lined up with, giving way as the deepest man runs (`DEEP_GIVE_SHARE`), over where that man
+        # will be when he next looks
+        look = float(getattr(a, 'reaction', 0.3) or 0.3)
+        span = DEEP_GIVE_SHARE * self.cushion0
+        cushion = self.cushion0 * math.exp(-max(0.0, mx - self.runFrom) / span)
+        tx = mx + max(0.0, vx) * look + cushion
+        # ⚠️ HE BACKPEDALS AT A PACE HE CAN HOLD, AND TURNS WHEN HIS SPOT RUNS AWAY FROM HIM FASTER -- the corner's
+        # square rule (`CoverFollow._follow`), on his own spot: it moves at the deepest man's speed less the cushion he
+        # gives up as he comes.
+        spotV = max(0.0, vx) * (1.0 - cushion / span)
+        if not self.turned and spotV > FOLLOW_BACKPEDAL_SHARE * a.topSpeed:
+            self.turned = True
+        gap = (mx + cushion) - a.x
+        want = spotV + FOLLOW_GAIN * gap
+        if not self.turned:
+            want = min(want, FOLLOW_BACKPEDAL_SHARE * a.topSpeed)
+        # going across is not giving ground: the pace covers both, the faster of the two he needs
+        want = max(want, min(abs(ty - a.y) * FOLLOW_GAIN, a.topSpeed))
+        a.chosenSpeed = max(0.5, want)
+        self.phase = 'eyes' if e is not None else 'run' if self.turned else 'deep'
+        return (tx, ty)
+
+    def facing(self, a, field, at):
+        # square, his hips and eyes on the passer; on the ball, his hips follow his feet
+        if self.phase == 'ball':
+            return None
+        if self.turned:
+            # ⚠️ TURNED, HE OPENS, HE DOES NOT TURN HIS BACK: hips across the field toward the deepest man's side, running
+            # down it sideways -- the body's own lateral run (`FS.FACING_LATERAL`, 75% of his top) -- with the passer
+            # still in front of his eyes. Turned straight round, the passer was behind him, he never saw the ball leave,
+            # and broke on it 1.1-2.0 s after the release (NFL 0.5, and 56% already running at it on a go).
+            t = self._deepest(field)
+            side = (1.0 if t.y >= a.y else -1.0) if t is not None else 1.0
+            return (0.0, side)
+        qb = field.get('qb')
+        if qb is None:
+            return None
+        dx, dy = qb.x - a.x, qb.y - a.y
+        n = math.hypot(dx, dy)
+        return (dx / n, dy / n) if n > 1e-6 else None
+
+    def look(self, a, field, at):
+        # turned, his head stays back on the passer as far as it turns (`HEAD_TURN_DEGREES`); on the ball, the ball
+        b = field.ball
+        if self.phase == 'ball' and b is not None:
+            bx, by, _bz = b.pos()
+            dx, dy = bx - a.x, by - a.y
+        else:
+            qb = field.get('qb')
+            if qb is None:
+                return None
+            dx, dy = qb.x - a.x, qb.y - a.y
+        n = math.hypot(dx, dy)
+        return (dx / n, dy / n) if n > 1e-6 else None
+
+    def cruise(self, a, field):
+        return None
+
+    def arrive(self, a, field) -> bool:
+        return False
