@@ -351,6 +351,7 @@ const OVERLAYS = [
   ['perception', 'What he sees', C.see, true],
   ['gaps', 'Front gaps', '#9fc3e8', false],
   ['assign', 'Assignments', '#e8c39f', false],
+  ['ghost', 'Ghost rep', '#b8c4be', true],
 ];
 const U = s => (s || '').toUpperCase();
 const f1 = v => (v == null ? '–' : (+v).toFixed(1));
@@ -881,6 +882,29 @@ function draw() {
   // what the selected man believes
   if (S.show.perception && S.selected && p.idx[S.selected] != null) drawPerception(p, i, pos, r);
 
+  // a table rep's ghost: the same rep under the other corner, faded, at the same moment
+  if (S.show.ghost && p.result && p.result.tableRep != null) {
+    const g = PLAYS.find(q => q !== p && q.result && q.result.tableRep === p.result.tableRep);
+    if (g) {
+      const [gi, ga] = locate(g, Math.min(S.t, g.clock[g.clock.length - 1]));
+      const who = g.result.drill === 'follow' ? 'follow' : 'old';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      for (let k = 0; k < g.slots.length; k++) {
+        const info = g.info[g.slots[k]], [gx, gy] = at(g, k, gi, ga), X = sx(gx), Y = sy(gy);
+        const color = info.side === 'offense' ? C.offense : C.defense;
+        ctx.globalAlpha = 0.28; ctx.fillStyle = color; ctx.beginPath(); ctx.arc(X, Y, r, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 0.8; ctx.setLineDash([3, 3]); ctx.strokeStyle = color; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(X, Y, r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+        const ang = -g.frames[gi][k * F + 2] * Math.PI / 180;
+        ctx.beginPath(); ctx.moveTo(X, Y); ctx.lineTo(X + Math.cos(ang) * (r + 4), Y + Math.sin(ang) * (r + 4)); ctx.stroke();
+        if (info.side === 'defense') { ctx.fillStyle = C.text; ctx.font = `600 11px ${css('--display')}`; ctx.fillText(U(who), X, Y - r - 8); }
+        ctx.globalAlpha = 1;
+      }
+      const gb = ballAt(g, gi, ga);
+      if (gb) { ctx.globalAlpha = 0.45; football(sx(gb.x), sy(gb.y) - gb.z * scale * 0.55, Math.max(4, r * (0.5 + gb.z * 0.08)), Math.atan2(-(gb.ay - gb.y), gb.ax - gb.x)); ctx.globalAlpha = 1; }
+    }
+  }
+
   // the players
   hits = [];
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -1041,6 +1065,7 @@ function chyron(p) {
     else if (r.drill === 'pitch') sub += ` · no defenders: the passer takes the shotgun snap, drops, reads his man and throws; the receiver runs the route, plays the ball and runs on a second after the catch`;
     else if (r.drill !== 'nfl') sub += ` · the ring is the imbalance: amber fills toward a slip at 1.0, red toward a fall at 1.6`
          + (r.flipAt != null ? ` · hips open at ${f1(r.flipAt)} s` : '') + (r.breakAt != null ? ` · route breaks at ${f1(r.breakAt)} s` : '');
+    if (r.tableRep != null) sub += ` · the faded players are the same rep under the ${r.drill === 'follow' ? 'old corner' : 'follow corner'} (Ghost rep)`;
   } else if (p.kind === 'fg') {
     [head] = fgLine(r);
     const wind = r.wind ? Math.hypot(r.wind[0], r.wind[1]) * 2.045 : 0;
