@@ -79,7 +79,10 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None
         cb = f.get('cb1')
         cb.technique = cover
         cb.fx, cb.fy = -1.0, 0.0                       # facing the ball, as `align` stands the defence
-        if COVER_RACE:
+        if COVER_FOLLOW:
+            import football_skills as _FK
+            cb.objective = _FK.CoverFollow(mark=rec)      # follow him, then play the ball (`football_skills.CoverFollow`)
+        elif COVER_RACE:
             import football_skills as _FK
             cb.objective = _FK.CoverRace(mark=rec)        # the coverage direction (`football_skills.CoverRace`)
         else:
@@ -217,6 +220,7 @@ NFL_LABEL = {'slant': 'SLANT', 'shallowCross': 'CROSS', 'drag': 'CROSS', 'dig': 
              'corner': 'CORNER', 'post': 'POST', 'go': 'GO', 'seam': 'GO', 'flat': 'FLAT'}
 
 
+COVER_FOLLOW = os.environ.get('FLOOS_COVER_FOLLOW', '0') not in ('0', 'False')   # the corner follows (`CoverFollow`)
 COVER_RACE = os.environ.get('FLOOS_COVER_RACE', '0') not in ('0', 'False')   # the corner runs the race, not CoverMan
 MAN_SPREAD = 6.0                 # sd of each attribute, receiver and corner, around RATING (`_manRep`)
 MAN_SPREAD_ATTRS = ('speed', 'agility', 'power', 'instinct', 'discipline', 'vision', 'reach')

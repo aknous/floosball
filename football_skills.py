@@ -1145,3 +1145,119 @@ class CoverRace(FS.CoverMan):
         if self.option is None:
             return 'holding'
         return 'turned and running' if self.opened else 'square to him'
+
+
+# ── man coverage, simply: follow him, then play the ball (owner, 2026-10-13) ──────────────────────────────────────────
+# *"would it be better to just have the corner follow the assigned receiver as best as possible and then play the ball
+# once its in the air?"* and *"once we put all 22 players on the field ... everything can happen fast"*. The race
+# (`CoverRace`) searched 16 options against dozens of places every look and kept needing a better idea of what he wants.
+# This is one movement skill and a little coaching: stay with a moving man -- the soonest point he can be on his man's
+# predicted spot (`forecast.interceptTime`), read once a reaction from his own picture -- at the spot his TECHNIQUE puts
+# him (coaching: off, a cushion that gives way as his man runs; press, or once his man reaches him, a step behind on
+# his hip); his hips whichever gets him there sooner; on the ball once it is up and he sees it (`playTheBall`, every
+# defender's). Matching speed, turning with a break and driving on a stop are meant to come out of his reaction and his
+# legs, not rules.
+FOLLOW_HORIZON = 1.5               # s: how far along his man's path he looks for the meeting
+FOLLOW_STEP = 0.1                  # s: and how finely
+FOLLOW_ON_HIM = 0.3                # yd: on his spot -- from here he runs at his man's speed
+FOLLOW_LEVEL = 0.5                 # yd: his man this close to his depth is up to him -- the hip from here
+FOLLOW_MIRROR = 1.0                # off, across the field he mirrors his man (1: all of it)
+FOLLOW_GAIN = 1.5                  # yd/s more per yard short of his spot, running with him (`MAN_MATCH_GAIN`'s idea)
+
+
+@dataclasses.dataclass
+class CoverFollow(FS.CoverMan):
+    """Man coverage: follow his man at his technique's spot, then play the ball (above)."""
+    side: Optional[float] = None         # which side of his man he trails on, +1 / -1 across his course (latched)
+    cushion0: Optional[float] = None     # off: the cushion he lined up with, along the field
+    runFrom: Optional[float] = None      # ...and where his man started, along the field
+    opened: bool = False
+
+    def target(self, a, field, at):
+        r = field.actors.get(self.mark)
+        if r is None:
+            r = self._remembered(field)
+            if r is None:
+                return None
+        elif FS.MAN_REMEMBERS and isinstance(field, FS.Picture):
+            self.seen = (r.x, r.y, getattr(r, 'vxs', 0.0), getattr(r, 'vys', 0.0), field.clock)
+        b = field.ball
+        if b is not None and b.seconds > 0.0:
+            sight = max(0.0, min(1.0, (float(getattr(a, 'vision', 80.0)) - 60.0) / 40.0))
+            if not self.opened or sight >= FS.COVER_BREAK_SIGHT:
+                where = FS.playTheBall(a, field)
+                if where is not None:
+                    self.phase = 'ball'
+                    a.chosenSpeed = None
+                    return where
+        self.phase = 'cover'
+        return self._follow(a, field, r)
+
+    def _spot(self, a, mx, my, vx, vy, los):
+        """Where his technique puts him against a man at (mx, my) going (vx, vy). While his man is still short of him: in
+        front of him down the field, by a cushion that gives way as his man runs (off: from what he lined up with to
+        `MAN_OFF_SQUEEZE_FLOOR`, at the NFL's rate `MAN_OFF_SQUEEZE_SHARE`; press: level, beside him). Once his man is up
+        to him: a step behind, on his hip (`MAN_TRAIL_YARDS`, `MAN_HIP_YARDS`)."""
+        if self.cushion0 is None:
+            self.cushion0 = max(0.0, a.x - mx)
+            self.runFrom = mx
+        sp = math.hypot(vx, vy)
+        ux, uy = (vx / sp, vy / sp) if sp > 0.5 else (1.0, 0.0)
+        px, py = -uy, ux
+        if self.side is None:
+            self.side = 1.0 if (a.x - mx) * px + (a.y - my) * py >= 0.0 else -1.0
+        hipY = my + py * self.side * FS.MAN_HIP_YARDS
+        if a.x > mx + FOLLOW_LEVEL:
+            if getattr(a, 'technique', '') == 'press':
+                return mx, hipY
+            run = max(0.0, mx - self.runFrom)
+            c0 = max(FS.MAN_OFF_SQUEEZE_FLOOR, self.cushion0)
+            cushion = max(FS.MAN_OFF_SQUEEZE_FLOOR, c0 * math.exp(-run / (FS.MAN_OFF_SQUEEZE_SHARE * c0)))
+            return mx + cushion, a.y + (my - a.y) * FOLLOW_MIRROR
+        return (mx - ux * FS.MAN_TRAIL_YARDS + px * self.side * FS.MAN_HIP_YARDS,
+                my - uy * FS.MAN_TRAIL_YARDS + py * self.side * FS.MAN_HIP_YARDS)
+
+    def _follow(self, a, pic, r):
+        mx, my = float(r.x), float(r.y)
+        vx, vy = float(getattr(r, 'vxs', 0.0)), float(getattr(r, 'vys', 0.0))
+        me = FS.moverOf(a, pic, reaction=0.0)
+        path = lambda t: self._spot(a, mx + vx * t, my + vy * t, vx, vy, pic.los)
+        t = F.interceptTime(me, path, within=FOLLOW_ON_HIM, horizon=FOLLOW_HORIZON, step=FOLLOW_STEP, hips='best')
+        tx, ty = path(t if t is not None else FOLLOW_HORIZON)
+        # ⚠️ EYES ON HIM WHILE HE IS IN FRONT (coaching). Left to the forecast, the quickest way to a spot across the
+        # field was hips open, side on -- and his man went out of his picture, a stale memory of a man standing still
+        # held him on the spot until the receiver was two yards from him (off go, 9 yd cushion). In front of his man he
+        # keeps him in view; once his man is up to him, his hips are whichever gets him to his spot sooner.
+        if a.x > mx + FOLLOW_LEVEL:
+            self.opened = False
+        elif me.hasHips:
+            self.opened = (F.reachTime(me, tx, ty, FOLLOW_ON_HIM, hips='open')
+                           < F.reachTime(me, tx, ty, FOLLOW_ON_HIM, hips='held'))
+        look = float(getattr(a, 'reaction', 0.3) or 0.3)
+        if t is not None and t <= look:
+            # on his spot: run with him, a little faster for every yard short of it, through to where it will be
+            sx, sy = path(0.0)
+            short = max(0.0, (sx - a.x) * vx + (sy - a.y) * vy) / max(0.5, math.hypot(vx, vy))
+            a.chosenSpeed = max(0.5, math.hypot(vx, vy) + FOLLOW_GAIN * short)
+            return path(look)
+        a.chosenSpeed = None
+        return (tx, ty)
+
+    def facing(self, a, field, at):
+        if self.opened or self.phase != 'cover':
+            return None
+        mx, my = at(self.mark)
+        dx, dy = mx - a.x, my - a.y
+        n = math.hypot(dx, dy)
+        return (dx / n, dy / n) if n > 1e-6 else None
+
+    def cruise(self, a, field):
+        return None
+
+    def arrive(self, a, field):
+        return False
+
+    def intent(self, a, field):
+        if self.phase == 'ball':
+            return 'playing the ball'
+        return 'turned and running' if self.opened else 'square to him'

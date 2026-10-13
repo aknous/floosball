@@ -1485,6 +1485,28 @@ hands, unchanged. The old corner stays the default.
   the stop and is five yards off going the wrong way when it is thrown short. The NFL's corner takes that risk because
   the ball is far likelier at the stop. Next: the likelihood of each place, not just its worst case.
 
+### Man coverage, simply: follow him, then play the ball (2026-10-13; `football_skills.CoverFollow`, `FLOOS_COVER_FOLLOW=1`)
+
+Owner: *"would it be better to just have the corner follow the assigned receiver as best as possible and then play the
+ball once its in the air?"* and *"once we put all 22 players on the field ... everything can happen fast, so that will
+probably mean simplifying things down so that it looks like football even if the numbers they produce dont exactly
+match NFL measured numbers"*. The race kept needing a better model of what the corner wants (worst place, yards,
+likelihood, expected yards) and ran the man drill in ~2 min against ~10 s.
+- **Tried and reverted first: the race weighted by likelihood** (`bdb2026_receiver_next.py`: a running man keeps within
+  20 deg of his course 60-98% of the time and essentially never comes back inside a second; a slowing one turns hard,
+  stops or comes back 30-45%, and the ball comes sooner). Scored chance x yards x late, being far off cost nothing and
+  short catches looked cheap, so he sat deep in front of every route: off hitch 5.76 at the catch, press drag 4.42.
+- **The follow corner**: the soonest point he can meet his man's predicted spot (`forecast.interceptTime`, his man
+  carried on at his velocity), read once a reaction from his own picture, at the spot his technique puts him
+  (coaching: off, a cushion that gives way as his man runs at the NFL's rate, `MAN_OFF_SQUEEZE_SHARE`, to
+  `MAN_OFF_SQUEEZE_FLOOR`; press, level beside him; once his man is up to him, a step behind on his hip); on his spot
+  he runs at his man's speed and a little more; on the ball once it is up and he sees it (`playTheBall`). In front of
+  his man he keeps him in view (left to the forecast he turned side on to shuffle across, lost his man, and stood on a
+  stale memory). The whole man table in 8.5 s.
+- First numbers (throw -> catch, 30 reps): off post 2.71 -> 2.10 (NFL 2.09 -> 2.22), off drag 2.96 -> 1.75 (3.05 ->
+  1.77), press hitch 1.96 -> 1.71 (1.12 -> 1.25); press deep routes loose at the throw (post 3.22, corner 2.82, go 2.12;
+  NFL ~1.2), inside breakers and comebacks open in flight (press dig 3.49, comeback 4.64 at the catch); caught 23-90%.
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,
