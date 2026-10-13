@@ -782,7 +782,9 @@ ACCURACY_RELEASES = (0.8, 1.2, 1.6, 2.0, 2.4, 2.8, 3.2, 3.6)
 ACCURACY_DROP = 7.0
 
 
-def accuracyRep(release, seed, qbAttrs=None, attrs=None, route='go'):
+def accuracyRep(release, seed, qbAttrs=None, attrs=None, route='go', qbMove=None):
+    """`qbMove` (speed yd/s, (ux, uy)): the passer runs at that speed that way from the snap and throws on the move --
+    the same receiver and release moment, so a difference is his movement alone."""
     import field_state as FS
     import initiative as I
     rng = random.Random(seed)
@@ -831,7 +833,13 @@ def accuracyRep(release, seed, qbAttrs=None, attrs=None, route='go'):
     I.carryUntilDown = lambda *a, **k: {'yards': 0.0, 'seconds': 0.0}
     try:
         while f.clock + 1e-9 < release:
-            f.step()
+            if qbMove:
+                q = f.get('qb')
+                sp, (ux, uy) = qbMove
+                q.chosenSpeed = sp
+                f.step(targets={'qb': (q.x + ux * 10.0, q.y + uy * 10.0)})
+            else:
+                f.step()
         st.now = f.clock
         out = I._resolveThrow(st, receiver, 96.0, rng)
     finally:

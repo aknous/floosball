@@ -1806,6 +1806,13 @@ past it he runs, as a share of it (x1.23 at 7.5 yd/s, x1.48 at 9). No direction 
 his momentum 1.2 yd, with it 1.2). Effectively inert in the drills, as in the NFL (7+ yd/s is 1.6% of its throws, +10%
 miss): ours top out ~6.7 yd/s. ⚠️ Open: in the drills, throws at 3-7 yd/s land ~40% further from the receiver than
 pocket ones (median ~1.0 against 0.72, 171 throws) where the NFL's do not -- no accuracy rule makes it.
+  **Looked into: it is the throws, not the throwing.** The accuracy drill on the move (`accuracyRep(qbMove=...)`: one
+  go route, the ball out at a set moment, the passer standing or running across the field at 3 / 5 / 7 yd/s toward the
+  receiver's side or away) misses by 0.46-0.54 yd median in every case -- movement alone costs nothing, as in the NFL.
+  About half the drills' gap is the passer placing the ball away from a defender who can reach it (`PLACE_AWAY`; off,
+  moving 1.03 -> 0.87, pocket 0.72 -> 0.70) -- on the move he throws into tighter windows, more often with a man on him;
+  the rest is what he throws: shorter (15 yd against 24, 0.72 s in the air against 1.10), to comebacks and digs at the
+  break. Nothing to change.
 
 ### Drills that train them
 
