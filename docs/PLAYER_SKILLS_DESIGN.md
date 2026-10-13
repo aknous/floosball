@@ -1441,6 +1441,17 @@ So the order is: the movement drills, then the directions on top of them.
     and could not stop for the comeback; the old corner, paced against his man, was at 4-5. Signed along his man's way.
     Rep 19: 4.37 -> 1.49 at the catch (old corner 1.92). The table within noise (off curl 3.39 -> 3.11, hitch 3.42 ->
     3.28, comeback 3.55 -> 3.80; press comeback 2.64 -> 2.33, press post 2.91 -> 3.56).
+  - **His eyes, and playing the ball and his man together** (owner, go 25: *"the corner is running ahead of the
+    receiver and as far as I can tell isnt even looking at the receiver or back at where the ball is coming from"*;
+    then *"ideally the corner is playing both the ball and the receiver ... while tracking the ball they should also be
+    staying close to the receiver and continuing to follow"*). `CoverFollow.look`: his eyes on his man as far as his
+    head turns, on the ball once he plays it. Square he sees the throw; turned, he looks for it only ON TOP of his man
+    (in phase) and with it in front of his eyes (`seesPoint`) -- out of phase he plays the hands. With the ball he
+    follows his man as his man goes to it (his man's way = the way to where it meets him) and goes to the ball itself in
+    its last reaction. At the catch: off go 3.03 -> 1.53 (NFL 1.04), off seam 3.59 -> 1.81 (1.04), press quick out 1.80 ->
+    1.17; rep 25 5.6 -> 2.85. ⚠️ Short off routes worse: quick out 2.14 -> 2.95 (2.54), drag 2.54 -> 2.92 (1.77), shallow
+    cross 2.69 -> 3.15, flat 3.48 -> 4.56. Tried and out: no cushion once it is thrown (quick out 3.73); "go to a ball he
+    can reach, else follow" (lost the deep gains -- he goes for a deep ball he misreads). Looked at on film next.
   - ⚠️ What is left on the off stop routes (1-1.5 yd looser than the NFL at the catch) looks like his speed, not his
     perception: at curl depth the cushion is at its floor, he is turned and running at his man's 6-7 yd/s, and cannot
     stop in time whatever he sees; the NFL's is nearly square, giving under 1 yd/s at the stop. To be looked at on film.

@@ -1189,21 +1189,37 @@ class CoverFollow(FS.CoverMan):
             self.seen = (r.x, r.y, getattr(r, 'vxs', 0.0), getattr(r, 'vys', 0.0), field.clock)
         b = field.ball
         if b is not None and b.seconds > 0.0:
-            sight = max(0.0, min(1.0, (float(getattr(a, 'vision', 80.0)) - 60.0) / 40.0))
-            if not self.opened or sight >= FS.COVER_BREAK_SIGHT:
+            # ⚠️ HE FINDS THE BALL IF IT IS IN FRONT OF HIS EYES, wherever his hips point (`look`): turned and running,
+            # a vision-rating bar (`COVER_BREAK_SIGHT`) decided it whatever he looked at, and an average corner on top of
+            # a go never found an underthrown ball his head was turned back toward. How well he reads it once he has it
+            # is still his vision (`perceivedArrival`).
+            # ⚠️ IN PHASE HE LOOKS FOR IT; OUT OF PHASE HE PLAYS THE HANDS (owner, 2026-10-13: option 2). Square he sees it
+            # leave. Turned, he finds it only on top of his man -- ahead of him along his man's way -- and with it in
+            # front of his eyes (`look`, `seesPoint`): a trailing corner who turned to find every deep ball left his man
+            # for a spot he misread (off go 2.36 -> 3.03 at the catch), where on top of a go he never found an
+            # underthrown one (rep 25: 5.6 yd off).
+            bx, by, _bz = b.pos()
+            onTop = (a.x - r.x) * getattr(r, 'vxs', 0.0) + (a.y - r.y) * getattr(r, 'vys', 0.0) > 0.0
+            if not self.opened or (onTop and FS.seesPoint(a, (bx, by))):
                 # ⚠️ THROWN TO HIS MAN, THE BALL IS PLAYED WHERE IT MEETS HIM, NOT WHERE IT WOULD COME DOWN (owner,
-                # 2026-10-13, the Drill Room: *"comeback 18 ... the WR stops for the comeback route, but the corner never
-                # reacts to it, they just keep running downfield"*). The shared `playTheBall` sent him to the landing --
-                # two yards past a man coming back to catch it short -- and he ran on to it, six yards off at the catch.
+                # 2026-10-13, the Drill Room: *"comeback 18 ... the corner never reacts to it, they just keep running
+                # downfield"*): the shared `playTheBall` sent him to the landing, past a man coming back to catch it short.
+                # ⚠️ AND HE PLAYS THE BALL AND HIS MAN TOGETHER (owner: *"ideally the corner is playing both the ball and
+                # the receiver. so while tracking the ball they should also be staying close to the receiver and
+                # continuing to follow"*). He follows his man as his man goes to it -- the same spot, his man's way now
+                # the way to the ball -- and goes to the ball itself only once it is a reaction from arriving.
                 if b.to == self.mark:
                     real = field.field if isinstance(field, FS.Picture) else field
                     rr = real.actors.get(self.mark)
                     man = FS.moverOf(r, field, reaction=0.0)
                     (wx, wy, _t), = whereItMeetsHim(a, field, b, man,
                                                     FS.standingCatchReach(rr) if rr is not None else 1.0)
-                    where = (wx, wy)
-                else:
-                    where = FS.playTheBall(a, field)
+                    self.phase = 'ball'
+                    if b.seconds <= float(getattr(a, 'reaction', 0.3) or 0.3):
+                        a.chosenSpeed = None
+                        return (wx, wy)
+                    return self._follow(a, field, r, toward=(wx, wy))
+                where = FS.playTheBall(a, field)
                 if where is not None:
                     self.phase = 'ball'
                     a.chosenSpeed = None
@@ -1247,13 +1263,19 @@ class CoverFollow(FS.CoverMan):
         return (mx - ux * FS.MAN_TRAIL_YARDS + px * self.side * FS.MAN_HIP_YARDS,
                 my - uy * FS.MAN_TRAIL_YARDS + py * self.side * FS.MAN_HIP_YARDS)
 
-    def _follow(self, a, pic, r):
+    def _follow(self, a, pic, r, toward=None):
         mx, my = float(r.x), float(r.y)
         vx, vy = float(getattr(r, 'vxs', 0.0)), float(getattr(r, 'vys', 0.0))
         self.feltV = (vx, vy)                   # his man's motion as he read it now (`FieldState._feelsTheBreak`)
         self.peak = max(self.peak, math.hypot(vx, vy))   # the fastest he has seen him run this route
         if math.hypot(vx, vy) > FS.MAN_DECLARED_SPEED:
             self.heading = (vx / math.hypot(vx, vy), vy / math.hypot(vx, vy))
+        if toward is not None:
+            # his man going to the ball: at the speed he has, the way to where it meets him
+            dx, dy = toward[0] - mx, toward[1] - my
+            d = math.hypot(dx, dy)
+            sp = math.hypot(vx, vy)
+            vx, vy = (dx / d * sp, dy / d * sp) if d > 0.3 else (0.0, 0.0)
         if self.cushion0 is None:
             self.cushion0 = max(0.0, a.x - mx)
             self.runFrom = mx
@@ -1328,6 +1350,22 @@ class CoverFollow(FS.CoverMan):
             return None
         mx, my = at(self.mark)
         dx, dy = mx - a.x, my - a.y
+        n = math.hypot(dx, dy)
+        return (dx / n, dy / n) if n > 1e-6 else None
+
+    def look(self, a, field, at):
+        """⚠️ HIS EYES ARE ON HIS MAN, AND ON THE BALL ONCE HE IS PLAYING IT (owner, 2026-10-13, the Drill Room, go 25:
+        *"the corner is running ahead of the receiver and as far as I can tell isnt even looking at the receiver or
+        back at where the ball is coming from, which makes it easy for the receiver to stop and play the underthrown
+        ball"*). With no look of his own his eyes were his hips: turned and running ahead of his man he looked down the
+        field, his man and the throw behind him, and saw neither. A follower watches the man he follows, as far as his
+        head turns (`HEAD_TURN_DEGREES`); playing the ball, the ball."""
+        if self.phase == 'ball' and field.ball is not None:
+            bx, by, _bz = field.ball.pos()
+            dx, dy = bx - a.x, by - a.y
+        else:
+            mx, my = at(self.mark)
+            dx, dy = mx - a.x, my - a.y
         n = math.hypot(dx, dy)
         return (dx / n, dy / n) if n > 1e-6 else None
 
