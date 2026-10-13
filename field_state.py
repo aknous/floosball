@@ -1073,6 +1073,14 @@ ROUTE_PACE_YPS = 7.8             # down the field, for the league's median recei
 ROUTE_PACE_TOP_SLOPE = 0.18      # yd/s of pace per yd/s his rated top is above the median's
 ROUTE_PACE_SKILL_YPS = 0.24      # yd/s of pace per standard deviation of route-running skill
 ROUTE_PACE_ACROSS_YPS = 6.0      # out of a break across the field, for everybody
+# ⚠️ A POST IS RUN UNDER CONTROL (2026-10-13, the press post opening in flight). On the vertical pace he released at 7.8
+# yd/s and held 7.9-8.0 through the flight (full real-roster plays, `sim_receiver_flight`), where the NFL's targeted post
+# releases at 7.15 and runs 7.06 (`bdb2026_receiver_flight`, n 624) -- a corner trailing him had nothing left to close
+# with. Crossers on the same pace already match (7.71, NFL 7.85), so the vertical pace stays and the post gets its own.
+# ⚠️ NOT the corner yet: the engine throws its corner routes at 1.55 s on full plays (NFL 3.0), still in the stem, so
+# there is nothing to read its pace against -- and the NFL's corner runs faster than its post (7.43 / 7.57).
+POST_ROUTES = ('post',)
+ROUTE_PACE_POST_YPS = float(_os.environ.get('FLOOS_ROUTE_PACE_POST', '7.0'))   # (`routePace`)
 ACROSS_ROUTES = ('slant', 'dig', 'quickOut', 'squareOut', 'flat', 'whip')
 # ⚠️ AND HE RUNS THE BREAK AS A CURVE (2026-10-12, route running). Steered straight at a direction 70 degrees off his
 # travel, most of what his foot could do went into braking along it -- the chord a man takes who aims at a point -- so
@@ -1105,7 +1113,8 @@ def routePace(a, route: str, broken: bool) -> float:
     """The speed he runs this route at, before the ball is in the air to him (`ROUTE_PACE`)."""
     if broken and route in ACROSS_ROUTES:
         return ROUTE_PACE_ACROSS_YPS
-    return (ROUTE_PACE_YPS + ROUTE_PACE_TOP_SLOPE * (a.ratedTop - _field.yardsPerSecond(NEUTRAL_RATING))
+    base = ROUTE_PACE_POST_YPS if route in POST_ROUTES else ROUTE_PACE_YPS
+    return (base + ROUTE_PACE_TOP_SLOPE * (a.ratedTop - _field.yardsPerSecond(NEUTRAL_RATING))
             + ROUTE_PACE_SKILL_YPS * routeSkillZ(a))
 
 

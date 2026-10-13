@@ -1310,12 +1310,27 @@ no defenders, to see throws on the move.
       -> 2.51 (1.05), go 1.41 -> 1.31 (0.97), seam 1.46 -> 1.29 (0.97); catch rates move inside the noise (60 reps a
       row). Off: dig 2.15 -> 1.77 (1.90), post 2.76 -> 2.19 (2.22); curl 1.67 -> 1.44 and comeback 1.61 -> 1.34, which
       were already under the NFL's 1.98.
-    - ⚠️ Open: the press post still opens in flight (2.51 at the catch, NFL 1.05). What is left is to the side -- the
-      corner trails 1.8-2.2 yd outside where the NFL's ends in his wake (side -0.78 -> -0.09) -- and the pace: the
-      engine's post runs 7.8-7.9 yd/s in flight against the NFL's 6.6, which leaves a corner nothing to close with (the
-      NFL's runs further than his man, 7.28 yd to 7.03, and still closes). Probed: `ROUTE_PACE_YPS` 6.8 takes it 3.37 ->
-      2.58 by itself; the hands phase off, 3.37 -> 3.04 (turning onto his man from outside costs him speed). The press
-      slant still opens a little (1.49 -> 1.96, NFL 1.41 -> 1.20); press dig caught 55% (NFL 40%).
+    - **A post is run under control** (2026-10-13; `ROUTE_PACE_POST_YPS` 7.0, `POST_ROUTES`; measured on full
+      real-roster plays by `tools/nfl_reference/sim_receiver_flight.py`, the engine side of `bdb2026_receiver_flight`).
+      On the vertical pace the targeted post released at 7.80 yd/s and ran 7.90 / 8.05 in flight / at the catch, against
+      the NFL's 7.15 / 7.06 / 6.76 (n 624) -- the NFL's corner runs further than his man in flight (7.28 yd to 7.03) and
+      still closes, the engine's had nothing to close with. ⚠️ **The vertical pace itself is right**: crossers on it
+      release at 7.71 (NFL 7.85) and run 7.85 (7.86), so the post gets its own pace rather than everyone a slower one.
+      Arms, 4,000 plays (posts n 62-68) / man drill (60 reps), post pace 7.8 / 7.0 / 6.8: release 7.80 / 7.03 / 6.85
+      (NFL 7.15), flight 7.90 / 7.28 / 7.15 (7.06), caught on full plays 85 / 85 / 84%; press post separation throw ->
+      catch 1.27 -> 2.51 / 1.18 -> 2.23 / 1.13 -> 2.00 (NFL 1.16 -> 1.05), off post 1.18 -> 2.19 / 1.22 -> 1.83 / 1.21
+      -> 1.64 (2.09 -> 2.22). 7.0 matches the release; 6.8 takes the off post well under the NFL's. Nothing else in the
+      man drill moved; pitch and catch, post caught 70 / 83% -> 80 / 90% (slot / wide), all routes 85% either way. He
+      still gains in flight (7.03 -> 7.40 at the catch, NFL 7.15 -> 6.76): `ROUTE_TRACK_GAIN_YPS` 0.5, shared by every
+      tracked route (the NFL's go gains 0.3), left alone.
+      - ⚠️ **Not the corner**: on full plays the engine throws its corner (and go) routes at 1.55-1.9 s against the NFL's
+        2.5-3.0, still in the stem, so their pace cannot be read; and the NFL's corner runs faster than its post (7.43 /
+        7.57). Applied to the corner too, it ran 6.75 in flight (NFL 7.57). ⚠️ **The early deep throw is the bigger
+        finding** and is open: corner thrown at 1.55 s, go 1.80 s, flights 1.1-1.25 s (NFL 1.9-2.1).
+    - ⚠️ Open: the press post still opens in flight (2.23 at the catch, NFL 1.05). What is left is to the side -- the
+      corner trails 1.8-2.2 yd outside where the NFL's ends in his wake (side -0.78 -> -0.09). Probed before the pace:
+      the hands phase off, 3.37 -> 3.04 (turning onto his man from outside costs him speed). The press slant still opens
+      a little (1.49 -> 1.96, NFL 1.41 -> 1.20); press dig caught 55% (NFL 40%).
   - ⚠️ **Open.** (1) Routes that run away across the field in flight still open: press post 1.25 -> 4.0, dig 1.44 ->
     2.8, square out 1.27 -> 2.9, slant 1.52 -> 2.6 (NFL hold at 1.0-1.7). The receiver goes flat out to a ball led
     well ahead of him (to 9 yd/s on a square out) while the corner, off a turn and on the outside of the curve, builds
