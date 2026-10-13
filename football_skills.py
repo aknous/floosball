@@ -1419,6 +1419,7 @@ COVER_DEEP = os.environ.get('FLOOS_COVER_DEEP', '0') not in ('0', 'False')   # t
 # at the snap (13.5 deep, the receiver 1.3 behind the line), 11.4 at the release 14 yd into the route -- a decay over
 # ~51 yd, 3.4 x the cushion. Kept whole, he was 29 yd deep at the release and broke back on the ball from behind it.
 DEEP_GIVE_SHARE = 3.4
+DEEP_TURNS_ON_THREAT = os.environ.get('FLOOS_DEEP_TURNS_ON_THREAT', '1') not in ('0', 'False')   # (`CoverDeep.target`)
 
 
 @dataclasses.dataclass
@@ -1487,7 +1488,17 @@ class CoverDeep(FS.Objective):
         # square rule (`CoverFollow._follow`), on his own spot: it moves at the deepest man's speed less the cushion he
         # gives up as he comes.
         spotV = max(0.0, vx) * (1.0 - cushion / span)
-        if not self.turned and spotV > FOLLOW_BACKPEDAL_SHARE * a.topSpeed:
+        if DEEP_TURNS_ON_THREAT:
+            # ⚠️ HE STAYS SQUARE UNTIL THE DEEPEST MAN WOULD GET ON TOP OF HIM -- the follow corner's turn
+            # (`CoverFollow._follow`): his man closing what is left between them in the time he needs to see it and get
+            # his hips round. Turned as soon as his spot outran his backpedal, he was running away at 6.9 yd/s when the
+            # ball came out (NFL Cover 1: giving ground at 3.0-3.8) and needed 0.9 s to stop before he could break on it
+            # (NFL 0.4-0.55). Square, he gives ground at his backpedal and lets the cushion come down, as theirs does.
+            closing = max(0.0, vx) - FOLLOW_BACKPEDAL_SHARE * a.topSpeed
+            flip = look + math.pi / FS.turnRateOf(float(getattr(a, 'agility', 80.0)))
+            if not self.turned and closing > 0.0 and (a.x - mx - FOLLOW_LEVEL) <= closing * flip:
+                self.turned = True
+        elif not self.turned and spotV > FOLLOW_BACKPEDAL_SHARE * a.topSpeed:
             self.turned = True
         gap = (mx + cushion) - a.x
         want = spotV + FOLLOW_GAIN * gap
@@ -1500,9 +1511,18 @@ class CoverDeep(FS.Objective):
         return (tx, ty)
 
     def facing(self, a, field, at):
-        # square, his hips and eyes on the passer; on the ball, his hips follow his feet
+        # square, his hips and eyes on the passer; on the ball, toward where he is going
         if self.phase == 'ball':
-            return None
+            # ⚠️ AT THE SPOT HE BREAKS FOR, NOT HIS FEET -- the follow corner's (`CoverFollow.facing`). Left to follow
+            # his feet, a safety still giving ground when the ball came out swung his hips round to his own end zone
+            # before he could stop, and broke on a post a second after the release (NFL 0.55): square, he plants and
+            # drives, the backpedal-and-drive movement (`drills.backpedalDrill`).
+            t = a.heldTarget
+            if t is None:
+                return None
+            dx, dy = t[0] - a.x, t[1] - a.y
+            n = math.hypot(dx, dy)
+            return (dx / n, dy / n) if n > 1e-6 else None
         if self.turned:
             # ⚠️ TURNED, HE OPENS, HE DOES NOT TURN HIS BACK: hips across the field toward the deepest man's side, running
             # down it sideways -- the body's own lateral run (`FS.FACING_LATERAL`, 75% of his top) -- with the passer

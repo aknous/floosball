@@ -1693,6 +1693,16 @@ thrown to (new / old / NFL Cover 1):
 - From the target at the catch: go 4.4 / 9.1 / 9.5, post 7.1 / 2.2 / 6.9, corner 13.4 / 11.5 / 7.4; the closest
   defender 5-12% / 8-70% / 2-15%. Caught 54% / 49%. Cost: CoverDeep 0.094 ms a look, DeepHelp 0.067.
 
+**The break** (owner: *"work on the break"*). Turned as soon as the deepest man outran his backpedal, he was running
+away at 6.9 yd/s when the ball came out (NFL Cover 1: giving ground at 3.0-3.8) and needed 0.9 s to stop. Now he stays
+square on the follow corner's turn rule (`DEEP_TURNS_ON_THREAT`) and, on the ball, points his hips at the spot he breaks
+for (plant and drive). Break after the release, before -> now (NFL): go 0.78 -> 0.57 (0.50), post 1.19 -> 1.00 (0.55),
+corner 0.94 -> 0.69 (0.40); over the target at the release 8.1-9.2 (NFL 8.0-11.4). Tried and out: breaking on the
+passer's throwing motion (`initiative.THROW_MOTION_SECONDS`, 0.3 s) -- as long as his own reaction, and he re-reads every
+0.3 s, so by the time he could act on it he sees the ball anyway; nothing moved. What is left is anticipation: he starts
+0.38 s after the release and needs ~0.6 s to stop a 4.5 yd/s backpedal (NFL ~3.3), where theirs are already running at it
+on 54-56% of go and corner throws, off the passer's eyes -- which in the drill settle on a man ~0.3 s before the throw.
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,
