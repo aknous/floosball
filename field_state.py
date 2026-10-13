@@ -266,7 +266,14 @@ def feelsHisMan(a, field, mark, felt=None, heading=None) -> bool:
     turn, a man sinking to a stop on his hip went unfelt until his next look: half a second behind his man's braking and
     1.4-2.4 yd past him. 2 sin(15/2): 26% of what he read -- a turn feels as it always did, and so does braking 7 -> 5."""
     r = field.actors.get(mark)
-    if r is None or (r.x - a.x) ** 2 + (r.y - a.y) ** 2 > MAN_FEEL_YARDS * MAN_FEEL_YARDS:
+    if r is None:
+        return False
+    # ⚠️ BY FEEL WITHIN A STRIDE, OR BY SIGHT OF THE ONE MAN HE IS KEYED ON (owner, 2026-10-13: *"go ahead and try it"*).
+    # Within a stride only, an off corner two or three yards from a man sinking to a curl -- just outside it, his spot at
+    # his man's speed -- saw it at his next look, a reaction late, and was 3.5 yd off at the catch (NFL 2.0). Following
+    # one man, he is watching that man: in his picture (`canSee`), a change in his motion is a simple key wherever he is.
+    near = (r.x - a.x) ** 2 + (r.y - a.y) ** 2 <= MAN_FEEL_YARDS * MAN_FEEL_YARDS
+    if not near and not (MAN_KEYS_BY_SIGHT and canSee(a, r)):
         return False
     if MAN_FEELS_SPEED and felt is not None:
         ref = _m.hypot(felt[0], felt[1])
@@ -9263,6 +9270,7 @@ MAN_FEELS_THE_BREAK = _os.environ.get('FLOOS_MAN_FEELS', '1') not in ('0', 'Fals
 MAN_FEEL_YARDS = float(_os.environ.get('FLOOS_MAN_FEEL_YARDS', '2.2'))   # within a stride of his man
 MAN_FEEL_DEGREES = 15.0          # his man turned this far off the line he last read
 MAN_FEELS_SPEED = _os.environ.get('FLOOS_MAN_FEELS_SPEED', '1') not in ('0', 'False')   # a change of speed is felt too
+MAN_KEYS_BY_SIGHT = _os.environ.get('FLOOS_MAN_KEYS_BY_SIGHT', '0') not in ('0', 'False')   # ...and seen, the man he follows (`feelsHisMan`)
 MAN_PLAYS_THE_HANDS = _os.environ.get('FLOOS_MAN_HANDS', '1') not in ('0', 'False')   # (`CoverMan._playsTheHands`)
 MAN_REMEMBERS = _os.environ.get('FLOOS_MAN_REMEMBERS', '1') not in ('0', 'False')   # (`CoverMan._remembered`)
 MAN_MEMORY_SECONDS = 1.0         # he carries his last look of his man on this long at most

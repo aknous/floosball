@@ -1412,6 +1412,20 @@ for one it does wrong. What the two passing directions ask of the movement layer
 
 So the order is: the movement drills, then the directions on top of them.
 
+- **The off corner against a man who stops** (2026-10-13, follow corner). Two changes kept, one off:
+  - **A cushion is kept against a man running at him**: it shrinks with the share of his speed his man still has (his
+    speed now against the fastest he has seen him run) -- 1 while his man gets going, 0 stopped.
+  - **He turns when he cannot hold his SPOT at a backpedal**, not his man: with a cushion giving way the spot moves at a
+    fraction of his man's speed. Off, at the catch: quick out 2.85 -> 2.22 (NFL 2.54), square out 2.58 -> 2.09 (2.54),
+    curl 3.98 -> 3.47, comeback 4.04 -> 3.55, hitch 3.73 -> 3.49, dig 3.90 -> 3.25 (NFL 1.9-2.0).
+  - **Keyed by sight, built and OFF** (`MAN_KEYS_BY_SIGHT`): `feelsHisMan` by sight of the man he follows, at any
+    distance in his picture, as well as by feel within a stride. Mixed: off hitch 3.49 -> 3.04, curl 3.47 -> 3.29,
+    press curl 2.15 -> 1.79, off slant 2.92 -> 2.50; off go 2.57 -> 2.83, seam 3.01 -> 3.52; the old corner off slant
+    2.46 -> 1.98, post 2.79 -> 2.16, go 1.09 -> 1.68; 0.035 -> 0.065 ms a look (checked every step).
+  - ⚠️ What is left on the off stop routes (1-1.5 yd looser than the NFL at the catch) looks like his speed, not his
+    perception: at curl depth the cushion is at its floor, he is turned and running at his man's 6-7 yd/s, and cannot
+    stop in time whatever he sees; the NFL's is nearly square, giving under 1 yd/s at the stop. To be looked at on film.
+
 - **Feeling a man change his motion, a movement skill** (2026-10-13; `field_state.feelsHisMan`, `MAN_FEELS_SPEED`). The
   feel within a stride (`MAN_FEELS_THE_BREAK`) caught a turn, not braking. Now one test: his man's velocity against the
   one he last read, by more than a 15-degree turn at the same speed would change it (2 sin 7.5 = 26%) -- a turn feels as

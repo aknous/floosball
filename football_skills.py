@@ -1235,6 +1235,11 @@ class CoverFollow(FS.CoverMan):
             floor = 0.0 if press else FS.MAN_OFF_SQUEEZE_FLOOR
             c0 = max(floor, self.cushion0, 1e-3)
             cushion = max(floor, c0 * math.exp(-run / (FS.MAN_OFF_SQUEEZE_SHARE * c0)))
+            # ⚠️ A CUSHION IS KEPT AGAINST A MAN RUNNING AT HIM, NOT A MAN WHO HAS STOPPED (owner, 2026-10-13: *"try the
+            # off cushion"*). Measured in the yards his man had run, a man sunk to a curl or a hitch still had two yards
+            # of it, and the off corner held there while the ball came to him (off curl 3.98 at the catch, NFL 1.98).
+            # It shrinks with the share of his speed his man still has -- 1 while he is getting going, 0 stopped.
+            cushion *= min(1.0, math.hypot(vx, vy) / max(1e-6, self.peak)) if self.peak > FS.MAN_DECLARED_SPEED else 1.0
             return mx + cushion, a.y + (my - a.y) * FOLLOW_MIRROR
         sp = math.hypot(vx, vy)
         ux, uy = (vx / sp, vy / sp) if sp > 0.5 else (1.0, 0.0)
@@ -1246,6 +1251,7 @@ class CoverFollow(FS.CoverMan):
         mx, my = float(r.x), float(r.y)
         vx, vy = float(getattr(r, 'vxs', 0.0)), float(getattr(r, 'vys', 0.0))
         self.feltV = (vx, vy)                   # his man's motion as he read it now (`FieldState._feelsTheBreak`)
+        self.peak = max(self.peak, math.hypot(vx, vy))   # the fastest he has seen him run this route
         if math.hypot(vx, vy) > FS.MAN_DECLARED_SPEED:
             self.heading = (vx / math.hypot(vx, vy), vy / math.hypot(vx, vy))
         if self.cushion0 is None:
@@ -1273,11 +1279,13 @@ class CoverFollow(FS.CoverMan):
         # of his top speed, the NFL's top 1% -- for ten yards. Players USUALLY run backwards at ~45% of their top (the
         # 90th percentile, `bdb_hips.py`); while his spot is moving away from him slower than that he keeps his eyes on
         # his man, and once it is not he turns and runs, and stays turned unless his man comes back at him.
-        downfield = max(0.0, vx)
         if front:
             # a man running at him from in front is the threat itself, not a man coming back: he turns once he cannot
-            # hold his spot at a backpedal
-            self.opened = self.opened or downfield > FOLLOW_BACKPEDAL_SHARE * a.topSpeed
+            # hold his SPOT at a backpedal -- the spot, not his man: with a cushion giving way the spot moves at a
+            # fraction of his man's speed (a tenth, eight yards off), and turned on his man's speed an off corner was
+            # running downfield in front of a curl and four yards past it when it was caught
+            spotGoes = max(0.0, (tx - sx) / look)
+            self.opened = self.opened or spotGoes > FOLLOW_BACKPEDAL_SHARE * a.topSpeed
         else:
             self.opened = not coming        # trailing: turned and running, squaring up only to a man coming back at him
         gap = math.hypot(sx - a.x, sy - a.y)
