@@ -9243,7 +9243,14 @@ MAN_PRESS_SHADES = _os.environ.get('FLOOS_MAN_PRESS_SHADES', '1') not in ('0', '
 MAN_PRESS_SHADE_YARDS = float(_os.environ.get('FLOOS_MAN_PRESS_SHADE', '1.0'))   # the other shade of a release, square
 MAN_FEELS_THE_BREAK = _os.environ.get('FLOOS_MAN_FEELS', '1') not in ('0', 'False')   # (`FieldState._feelsTheBreak`)
 MAN_FEEL_YARDS = float(_os.environ.get('FLOOS_MAN_FEEL_YARDS', '2.2'))   # within a stride of his man
-MAN_FEEL_DEGREES = 15.0          # his man turned this far off the line he last read
+# ⚠️ A ROUTE THAT CURVES IS FELT AS IT CURVES (2026-10-13, item 3: the press breakers open in flight). At 15 degrees a
+# route run as a curve (~50 deg/s on a post or a dig) was felt once a reaction at best, and by the time it had turned 15
+# he was out of the 2.2-yd range -- so the press corner lagged it 20 degrees for the whole flight and every press
+# breaker opened from the break to the throw (slant / in / out +0.7-0.9 yd; NFL hold, `bdb2026_break_reaction`). At 6
+# he re-reads it as it turns (still no sooner than `PRESS_KEY_SHARE` of a reaction apart). Press, separation at the catch,
+# 15 -> 6 deg (NFL): slant 2.33 -> 1.96 (1.20), dig 1.94 -> 1.23 (1.35), post 3.51 -> 2.51 (1.05), corner 2.18 -> 1.57
+# (1.50), go 1.41 -> 1.31 (0.97), quick out 1.05 -> 1.35 (1.67); off, dig 2.15 -> 1.77 (1.90), post 2.76 -> 2.19 (2.22).
+MAN_FEEL_DEGREES = float(_os.environ.get('FLOOS_MAN_FEEL_DEGREES', '6.0'))   # his man turned this far off the line he last read
 MAN_PLAYS_THE_HANDS = _os.environ.get('FLOOS_MAN_HANDS', '1') not in ('0', 'False')   # (`CoverMan._playsTheHands`)
 MAN_REMEMBERS = _os.environ.get('FLOOS_MAN_REMEMBERS', '1') not in ('0', 'False')   # (`CoverMan._remembered`)
 MAN_MEMORY_SECONDS = 1.0         # he carries his last look of his man on this long at most

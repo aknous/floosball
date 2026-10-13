@@ -1293,8 +1293,29 @@ no defenders, to see throws on the move.
       NFL's turns out at 0.5 s, which is the route's shape rather than the passer; (b) the whip, mapped to FLAT
       (`ROUTE_START`), is 212 of 1,500 targets -- 14% of all throws, always the Whip concept's first read -- and goes
       0.4 s after its break, the NFL out's 0.4.
-    - ⚠️ Open (was: the hitch family thrown after the stop; crossers and flats thrown early): the slant still opens in
-      flight; the dig and post break 0.3-0.4 s later than the NFL's.
+    - **The dig and post break on time for their depth** (2026-10-13). The 0.3-0.4 s was against every NFL in and post;
+      the engine's dig breaks at 11.7 yd and its post at 14.6, and the NFL's at those depths (`bdb2026_release_timing`,
+      by `breakRun`) break at 2.6 s (dig, 11-13 yd; engine 2.7-2.8) and 2.9 s (post, 13.5-15.5 yd; engine 2.9), the
+      slant at 4-5 yd at 1.6 (engine 1.7). The NFL's press samples cannot settle it: their break is read off the inside
+      release (press IN turns at 3.7 yd median, p25 0.9).
+    - **A corner feels a route that curves as it curves** (`MAN_FEEL_DEGREES` 15 -> 6). Against press every breaker
+      opened from the break to the throw where the NFL's hold (`bdb2026_break_reaction`, engine / NFL: slant 1.31 ->
+      2.08 / 1.34 -> 1.39, in 1.31 -> 2.05 / 1.19 -> 1.12, out 1.31 -> 2.20 / 1.18 -> 1.26), the NFL's man having made
+      0.96-1.14 of his man's turn by the throw and the engine's 0.55-0.79. In the trace (press post) the corner lagged
+      the curve 20 degrees through the flight: a route run as a curve turns ~50 deg/s, so 15 degrees was felt a
+      reaction apart at best, and by then he was outside the 2.2-yd range. ⚠️ The ANGLE is the lever, not the range --
+      a wider range was tried last session and did nothing, and 4.0 yd measured the same again; 10 / 6 / 3 degrees swept,
+      6 takes nearly all of it. Press, separation at the catch, 15 -> 6 (NFL): slant 2.33 -> 1.96 (1.20), dig 1.94 ->
+      1.23 (1.35), quick out 1.05 -> 1.35 (1.67), square out 1.10 -> 1.29 (1.67), corner 2.18 -> 1.57 (1.50), post 3.51
+      -> 2.51 (1.05), go 1.41 -> 1.31 (0.97), seam 1.46 -> 1.29 (0.97); catch rates move inside the noise (60 reps a
+      row). Off: dig 2.15 -> 1.77 (1.90), post 2.76 -> 2.19 (2.22); curl 1.67 -> 1.44 and comeback 1.61 -> 1.34, which
+      were already under the NFL's 1.98.
+    - ⚠️ Open: the press post still opens in flight (2.51 at the catch, NFL 1.05). What is left is to the side -- the
+      corner trails 1.8-2.2 yd outside where the NFL's ends in his wake (side -0.78 -> -0.09) -- and the pace: the
+      engine's post runs 7.8-7.9 yd/s in flight against the NFL's 6.6, which leaves a corner nothing to close with (the
+      NFL's runs further than his man, 7.28 yd to 7.03, and still closes). Probed: `ROUTE_PACE_YPS` 6.8 takes it 3.37 ->
+      2.58 by itself; the hands phase off, 3.37 -> 3.04 (turning onto his man from outside costs him speed). The press
+      slant still opens a little (1.49 -> 1.96, NFL 1.41 -> 1.20); press dig caught 55% (NFL 40%).
   - ⚠️ **Open.** (1) Routes that run away across the field in flight still open: press post 1.25 -> 4.0, dig 1.44 ->
     2.8, square out 1.27 -> 2.9, slant 1.52 -> 2.6 (NFL hold at 1.0-1.7). The receiver goes flat out to a ball led
     well ahead of him (to 9 yd/s on a square out) while the corner, off a turn and on the outside of the curve, builds
