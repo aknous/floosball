@@ -1472,7 +1472,18 @@ hands, unchanged. The old corner stays the default.
   old corner's.
 - Tried and out: looking 2.5 s ahead with ties broken by the mean lateness -- no better (`FLOOS_RACE_TIMES`,
   `FLOOS_RACE_TIE_MEAN`, off by default).
-- Next: once it is thrown, the places it could arrive are where it is going -- the same race, to that one place.
+- **In flight, the same race** (`RACE_IN_FLIGHT`): once he knows it is thrown, the places are where it can meet his
+  man -- along its path as he reads it (`perceivedArrival`) if he sees it, square or turned with the vision for it;
+  his man's line at his man's speed (or where he stands) once his man's head tells him (`handsDue`). The old ball /
+  hands phases are not used by `CoverRace`. Holding is braking to a stop: aimed at the ground under him the body
+  stopped him in one step and left his running velocity stale (⚠️ open in the body layer, `Actor.moveToward`, for
+  every objective whose target is the spot it stands on). Options that tie over one look go to the one headed for the
+  place he is latest to. At the catch (30 reps, +-0.5): off go 2.72 -> 2.43 (NFL 1.04), off seam 3.21 -> 2.61, press
+  drag 2.23 -> 1.69 (1.58); off hitch 4.33 -> 4.79 (1.98), off comeback 2.62 -> 3.40; caught 53-87%.
+- ⚠️ **The worst place is the wrong score for anything that stops or comes back.** As his man sinks to a hitch the
+  corner runs on deep -- a stopped man can still go deep, and deep is where the yards are -- so he never commits to
+  the stop and is five yards off going the wrong way when it is thrown short. The NFL's corner takes that risk because
+  the ball is far likelier at the stop. Next: the likelihood of each place, not just its worst case.
 
 ### Drills that train them
 

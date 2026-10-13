@@ -956,6 +956,10 @@ COVER_AIM_YARDS = 15.0              # how far down an option he aims
 # lateness to each place counts by its yards past the line of scrimmage.
 RACE_BY_YARDS = os.environ.get('FLOOS_RACE_BY_YARDS', '1') not in ('0', 'False')
 RACE_YARDS_FLOOR = 1.0             # a catch at or behind the line still counts this much
+RACE_IN_FLIGHT = os.environ.get('FLOOS_RACE_IN_FLIGHT', '1') not in ('0', 'False')   # thrown: his man's line only
+RACE_TIE_YARDS = 0.01               # weighted seconds: options this close are a tie (`CoverRace._race`)
+RACE_BALL_SAMPLES = 12               # points read along the ball's way down
+RACE_BALL_HIGH = 2.5                 # yd: above this it is over his man's head, no catch there
 RACE_TIE_BY_MEAN = os.environ.get('FLOOS_RACE_TIE_MEAN', '0') not in ('0', 'False')   # equal worst: the lower mean
 
 
@@ -969,10 +973,10 @@ def _stateAfter(m, heading, seconds, top=None):
     return dataclasses.replace(m, x=x1, y=y1, vx=(x1 - x0) / dt, vy=(y1 - y0) / dt, reaction=0.0)
 
 
-def racePoints(r):
+def racePoints(r, headings=None):
     """Where a ball could meet his man: where the man can be at each of RACE_TIMES, running each of RACE_HEADINGS."""
     pts = []
-    for h in RACE_HEADINGS:
+    for h in (RACE_HEADINGS if headings is None else headings):
         p = V.path(r, float(h), seconds=max(RACE_TIMES))
         for T in RACE_TIMES:
             k = min(range(len(p)), key=lambda i: abs(p[i][0] - T))
@@ -985,6 +989,7 @@ def raceDeficit(me, pts, within, los=None):
     weighted by what a catch there is worth, its yards downfield of the line (`RACE_YARDS_FLOOR` at least), when `los` is
     given. Also the hips that got him to the worst one soonest."""
     worst, hips, total = -1e9, 'held', 0.0
+    raceDeficit.at = None
     for x, y, T in pts:
         held = F.reachTime(me, x, y, within, hips='held') if me.hasHips else F.reachTime(me, x, y, within)
         opened = F.reachTime(me, x, y, within, hips='open') if me.hasHips else held
@@ -994,6 +999,7 @@ def raceDeficit(me, pts, within, los=None):
         total += late
         if late > worst:
             worst, hips = late, ('open' if opened < held else 'held')
+            raceDeficit.at = (x, y)                      # the place he is latest to
     return (worst, total / max(1, len(pts))) if RACE_TIE_BY_MEAN else worst, hips
 
 
@@ -1003,6 +1009,7 @@ class CoverRace(FS.CoverMan):
     option: Optional[float] = None       # the heading he chose, degrees; None = holding where he is
     late: Optional[float] = None         # how late he expected to be at the worst point, when he chose it
     opened: bool = False                 # his hips: open (turn and run) or held (eyes on his man)
+    pace: Optional[float] = None         # the speed he chose to run it at (None: flat out)
 
     def target(self, a, field, at):
         r = field.actors.get(self.mark)
@@ -1012,16 +1019,17 @@ class CoverRace(FS.CoverMan):
                 return None
         elif FS.MAN_REMEMBERS and isinstance(field, FS.Picture):
             self.seen = (r.x, r.y, getattr(r, 'vxs', 0.0), getattr(r, 'vys', 0.0), field.clock)
-        where = self._playingBall(a, field)
-        if where is not None:
-            self.phase = 'ball'
-            return where
-        if self.phase == 'ball':
-            self.phase = 'cover'
-        hands = self._playsTheHands(a, field, at)
-        if hands is not None:
-            self.phase = 'hands'
-            return hands
+        if not RACE_IN_FLIGHT:
+            where = self._playingBall(a, field)
+            if where is not None:
+                self.phase = 'ball'
+                return where
+            if self.phase == 'ball':
+                self.phase = 'cover'
+            hands = self._playsTheHands(a, field, at)
+            if hands is not None:
+                self.phase = 'hands'
+                return hands
         return self._race(a, field, r)
 
     def _race(self, a, pic, r):
@@ -1029,22 +1037,93 @@ class CoverRace(FS.CoverMan):
         man = FS.moverOf(r, pic, reaction=0.0)
         heading = math.degrees(math.atan2(man.vy, man.vx)) if man.speed > 0.3 else 0.0
         manThen = _stateAfter(man, heading, look)          # he goes on as he is going until the corner looks again
-        pts = racePoints(manThen)
+        # ⚠️ ONCE HE KNOWS IT IS THROWN, IT CAN ONLY ARRIVE WHERE HIS MAN IS GOING. Square to the throw he sees it leave;
+        # with his back to it he learns it from his man's hands (`handsDue`, which the hands phase above answers). A
+        # receiver tracking a ball runs on to it, so the places are his man's own line -- the same race, fewer places.
+        pts, flight = None, None
+        b = pic.ball
+        if RACE_IN_FLIGHT and b is not None and b.to == self.mark and b.seconds > 0.0:
+            pts, flight = self._inFlight(a, pic, b, man, manThen, heading)
+        if pts is None:
+            pts = racePoints(manThen)
+            self.phase = 'cover'
         within = 2.0 * FS.BODY_RADIUS + FS.armsOf(float(getattr(a, 'reach', 80.0)))
         me = FS.moverOf(a, pic, reaction=0.0)
-        best = None
-        for h in (None,) + COVER_OPTIONS:
-            mine = _stateAfter(me, 0.0, look, top=0.0) if h is None else _stateAfter(me, float(h), look)
+        options = [(None, None)] + [(float(h), None) for h in COVER_OPTIONS]
+        if flight is not None:
+            # in flight he can also run at his man's speed, or straight at the catch
+            options += [(float(h), max(0.5, man.speed)) for h in COVER_OPTIONS]
+            options += [(math.degrees(math.atan2(y - a.y, x - a.x)), None) for x, y, _T in pts]
+        scored = []
+        for h, top in options:
+            mine = _stateAfter(me, 0.0, look, top=0.0) if h is None else _stateAfter(me, h, look, top=top)
             late, hips = raceDeficit(mine, pts, within, pic.los if RACE_BY_YARDS else None)
-            if best is None or (late < best[0] if RACE_TIE_BY_MEAN else late < best[0] - 1e-6):
-                best = (late, h, hips)
-        self.late, self.option, hips = best
+            scored.append((late, h, hips, top, raceDeficit.at))
+        key = (lambda o: o[0]) if RACE_TIE_BY_MEAN else (lambda o: o[0][0] if isinstance(o[0], tuple) else o[0])
+        lo = min(key(o) for o in scored)
+        # ⚠️ OPTIONS THAT TIE OVER ONE LOOK DO NOT PLAY OUT ALIKE. Braking to a stop, braking onto his man's speed going
+        # the wrong way, and braking to come back all put him in the same place a look from now, so they score the same
+        # -- and the first in the list won: a corner running deep past a hitch held, or went on downfield at the
+        # receiver's pace, with the catch five yards behind him. Equal now, the one headed for the place he is latest to
+        # is the better one after it.
+        tied = [o for o in scored if key(o) <= lo + RACE_TIE_YARDS]
+
+        def toward(o):
+            if o[1] is None or o[4] is None:
+                return math.pi                              # holding heads nowhere
+            want = math.atan2(o[4][1] - a.y, o[4][0] - a.x)
+            return abs((math.radians(o[1]) - want + math.pi) % (2.0 * math.pi) - math.pi)
+        best = min(tied, key=lambda o: (toward(o), o[3] is not None))
+        self.late, self.option, hips, top = best[0], best[1], best[2], best[3]
+        self.pace = top
         self.opened = hips == 'open'
-        a.chosenSpeed = 0.0 if self.option is None else None
+        self.turned = self.opened        # `CoverMan`'s word for it: turned, he finds a thrown ball only if he sees it
+        a.chosenSpeed = 0.0 if self.option is None else self.pace
         if self.option is None:
+            # ⚠️ HOLDING IS BRAKING TO A STOP, NOT STANDING ON THE SPOT. Aimed at the ground under him, the body stops him
+            # in one step and leaves his running velocity stale (`Actor.moveToward`, a man on his target), so a corner
+            # at 4.2 yd/s froze and every look after read him as still going. He aims on along his motion at speed 0, and
+            # his grip brakes him (`Actor.chosenSpeed`).
+            sp = math.hypot(a.vxs, a.vys)
+            if sp > 0.3:
+                return (a.x + a.vxs / sp * COVER_AIM_YARDS, a.y + a.vys / sp * COVER_AIM_YARDS)
             return (a.x, a.y)
         rad = math.radians(self.option)
         return (a.x + COVER_AIM_YARDS * math.cos(rad), a.y + COVER_AIM_YARDS * math.sin(rad))
+
+    def _inFlight(self, a, pic, b, man, manThen, heading):
+        """The places a ball in the air can meet his man, as far as he knows: ([(x, y, T)], 'ball' | 'hands'), or
+        (None, None) if he does not know it is thrown. ⚠️ ONLY WHAT HE CAN KNOW: square, or turned with the vision to
+        find it (`COVER_BREAK_SIGHT`), he sees it -- along its path as he reads it (`perceivedArrival`), the first point
+        on the way down his man can get to in time is the catch; with his back to it he learns it from his man's head
+        (`handsDue`), and then only that it is coming down on his man's line."""
+        sight = max(0.0, min(1.0, (float(getattr(a, 'vision', 80.0)) - 60.0) / 40.0))
+        real = pic.field if isinstance(pic, FS.Picture) else pic
+        if not self.opened or sight >= FS.COVER_BREAK_SIGHT:
+            self.phase = 'ball'
+            lx, ly = FS.perceivedArrival(a, b, sight)
+            bx, by, _bz = b.pos()
+            left = b.seconds
+            mine = FS.standingCatchReach(real.actors.get(self.mark)) if real.actors.get(self.mark) is not None else 1.0
+            pts = []
+            for k in range(1, RACE_BALL_SAMPLES + 1):
+                f = k / RACE_BALL_SAMPLES
+                tb = left * f
+                z = b.posAt(b.flown() + tb)[2]
+                if z > RACE_BALL_HIGH and k < RACE_BALL_SAMPLES:
+                    continue                                # over his head there: no catch yet
+                x, y = bx + (lx - bx) * f, by + (ly - by) * f
+                if F.reachTime(man, x, y, mine) <= tb + 1e-6 or k == RACE_BALL_SAMPLES:
+                    pts.append((x, y, tb))
+                    break
+            return pts, 'ball'
+        if self.handsDue(a, real):
+            # ⚠️ WHERE HE IS GOING, AT THE SPEED HE IS GOING -- a receiver tracking a ball holds his speed
+            # (`ROUTE_TRACKING_HOLDS_SPEED`), and one who has stopped for it is where he stands. Run on along a default
+            # heading, a man stopped on a hitch read as going deep and the corner raced away from him.
+            self.phase = 'hands'
+            return [(manThen.x + manThen.vx * T, manThen.y + manThen.vy * T, T) for T in RACE_TIMES], 'hands'
+        return None, None
 
     def facing(self, a, field, at):
         if self.opened or self.phase != 'cover':
