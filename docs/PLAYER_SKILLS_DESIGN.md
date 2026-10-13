@@ -1527,6 +1527,26 @@ likelihood, expected yards) and ran the man drill in ~2 min against ~10 s.
   for the spot 1.5 s on did not turn him sooner (tried, out). Open, with the in-flight gap: separation opens after the
   throw on most routes (press curl 4.31, square out 3.94 at the catch); caught 50-93%.
 
+- **In the Drill Room beside the original corner** (`pass_drills.followDrill`, drill `follow`: the same reps). From film
+  (owner): *"the corner backpedals for too long and seemingly unnaturally fast. on go route 25 the corner backpedals for
+  10 yards while still keeping up with the receiver"*; *"seam 26 the corner seems to get too far away from the receiver
+  then tries to get back and overshoot"*; *"comeback 18 ... the corner never reacts to it, they just keep running
+  downfield"*. Three changes:
+  - **He backpedals at a pace he can hold and turns when he cannot.** Eyes on his man while in front, he backpedalled at
+    his body's limit (60% of top, `FACING_BACKWARD`, the NFL's top 1%); players usually run backwards at ~45%
+    (`bdb_hips.py`, the 90th percentile: `FOLLOW_BACKPEDAL_SHARE`). He turns once his man's speed down the field is more
+    than that, and stays turned unless his man comes back at him. Rep 25: 2.2 yd of backpedal, turned at 1.6 s.
+  - **He aims where his spot will be when he next looks**, not 1.5 s on: carried on in a straight line, a release angling
+    wide put the spot 4-5 yd wider than the route went (rep 26). It also dropped the intercept search: 0.557 -> 0.035 ms
+    a look (old corner 0.031).
+  - **A ball thrown to his man he plays where it meets him** (`whereItMeetsHim`, shared with the race), not where it would
+    come down (the shared `playTheBall`): he ran past a man coming back to catch it short. Rep 18: 6.28 -> 4.87 at the
+    catch -- the rest is how late he sees the stop (on his man's hip at 8-9 yd/s, re-read once a reaction, his grip
+    brakes him at ~5 yd/s^2), which belongs to the movement skill: the trailing drill, next.
+  - Press at the catch (NFL): slant 1.50 (1.20), dig 1.36 (1.35), quick out 1.59 (1.67), hitch 1.71 (1.25), curl 2.09
+    (1.25), go 1.60 (0.97). Off routes that stop or come back still open in flight (hitch 4.35, curl 4.00, comeback
+    4.42; NFL 1.98), where the original corner, with its stop read and hands phase, holds 1.4-2.3.
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,

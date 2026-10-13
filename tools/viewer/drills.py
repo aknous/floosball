@@ -1343,6 +1343,9 @@ def play(name, i, mark=None):
     if name == 'man':
         import pass_drills as _P
         return _P.manDrill(i, mark)
+    if name == 'follow':
+        import pass_drills as _P
+        return _P.followDrill(i, mark)
     return {'cut': cutDrill, 'tackle': tackleDrill, 'run': runDrill, 'oklahoma': okDrill,
             'chase': chaseDrill, 'juke': jukeDrill, 'alley': alleyDrill,
             'combine': combineDrill, 'replay': replayFilmDrill, 'backpedal': backpedalDrill}.get(name, flipDrill)(i, mark)
@@ -1355,13 +1358,19 @@ def allDrills():
             + [('juke', i) for i in range(len(jukeConfigs()))] + [('alley', i) for i in range(len(alleyConfigs()))]
             + [('combine', i) for i in range(len(combineConfigs()))]
             + [('replay', i) for i in range(len(replayFilmConfigs()))]
-            + [('backpedal', i) for i in range(len(backpedalConfigs()))] + _pitchDrills() + _manDrills())
+            + [('backpedal', i) for i in range(len(backpedalConfigs()))] + _pitchDrills() + _manDrills() + _followDrills())
 
 
 def _manDrills():
     """Man coverage: a passer, one receiver and one corner, every route against press and off (`pass_drills.manDrill`)."""
     import pass_drills as _P
     return [('man', i) for i in range(len(_P.manConfigs()))]
+
+
+def _followDrills():
+    """The man drill again, the corner following his man (`pass_drills.followDrill`, `football_skills.CoverFollow`)."""
+    import pass_drills as _P
+    return [('follow', i) for i in range(len(_P.manConfigs()))]
 
 
 def _pitchDrills():

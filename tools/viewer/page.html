@@ -327,7 +327,7 @@ const SKILL = { move: 'runner moves', stretch: 'reach for the line', 'dive for b
 const JOB = { Passer: 'passing', Dropback: 'dropping back', RunRoute: 'running his route', PassBlock: 'pass blocking',
   ProtectPocket: 'protecting the passer', CheckRelease: 'check-releasing', RushPasser: 'rushing his lane', CoverZone: 'in zone coverage',
   DeepHelp: 'playing deep', Plaster: 'plastering his man', PursueBall: 'chasing the ball', LastLine: 'the last line',
-  Contain: 'keeping contain', CoverMan: 'in man coverage', FillGap: 'filling his gap', FitGap: 'fitting his gap',
+  Contain: 'keeping contain', CoverMan: 'in man coverage', CoverFollow: 'following his man', CoverRace: 'racing his man', FillGap: 'filling his gap', FitGap: 'fitting his gap',
   RunBlock: 'run blocking', LeadBlock: 'lead blocking', CarryTheBall: 'carrying the ball', DrawBlock: 'draw blocking',
   HandOff: 'handing off', ReadRun: 'reading the run', ReadPlay: 'reading the play', ReadStance: 'reading the play' };
 const job = n => JOB[n] || n || 'no job';
@@ -507,13 +507,13 @@ function drillLine(r) {
     return [`pitch and catch · ${r.label} from a ${r.align === 'slot' ? 'slot' : 'wide'} split · quarterback and receiver both rated ${Math.round(r.rating)}`,
             `${how}${r.missBy != null ? `, ${f1(r.missBy)} yds from his body` : ''}${r.release != null ? ` · thrown at ${f1(r.release)} s` : ''}${r.flight != null ? `, ${f1(r.flight)} s in the air` : ''}${r.air != null ? ` · ${f1(r.air)} air yds` : ''}`];
   }
-  if (r.drill === 'man') {
+  if (r.drill === 'man' || r.drill === 'follow') {
     const hands = r.hands === 'dive' ? ' on a dive' : r.hands ? ` with ${r.hands === 'one hand' ? 'one hand' : 'both hands'}` : '';
     const how = r.outcome === 'caught' ? `caught${hands}` : r.outcome === 'dropped' ? `dropped${hands}`
       : r.outcome === 'interception' ? 'intercepted' : r.outcome === 'broken up' ? 'broken up'
       : r.why === 'offTarget' || r.why === 'off target' ? 'off target' : (r.why || 'incomplete');
     const shade = Math.abs(r.lever) < 0.25 ? 'head-up' : `${f1(Math.abs(r.lever))} yds ${r.lever > 0 ? 'inside' : 'outside'}`;
-    return [`man coverage · ${r.label} against ${r.cover === 'press' ? 'a press' : 'an off'} corner, ${f1(r.gap)} yds off, ${shade} · receiver speed ${r.wrSpeed}, corner ${r.cbSpeed}`,
+    return [`${r.drill === 'follow' ? 'follow corner' : 'man coverage'} · ${r.label} against ${r.cover === 'press' ? 'a press' : 'an off'} corner, ${f1(r.gap)} yds off, ${shade} · receiver speed ${r.wrSpeed}, corner ${r.cbSpeed}`,
             `${how}${r.release != null ? ` · thrown at ${f1(r.release)} s` : ''}${r.sepThrow != null ? `, ${f1(r.sepThrow)} yds of separation` : ''}${r.sepCatch != null ? ` · ${f1(r.sepCatch)} yds at the catch` : ''}${r.flight != null ? ` · ${f1(r.flight)} s in the air` : ''}`];
   }
   if (r.drill === 'run') return [`${r.play === 'sweep' ? 'sweep right' : 'inside, B gap'} · live ${r.defender === 'lb' ? 'linebacker' : 'safety'} · ${r.back || 'average'} back`,
@@ -1034,6 +1034,7 @@ function chyron(p) {
     if (r.drill === 'run') sub += ` · every gray player is a dummy: a body that stands where it lined up and never tackles`;
     else if (r.drill === 'tackle') sub += ` · the dashed arrow is the carrier's best line by value, re-read every quarter second, with what it is worth`;
     else if (r.drill === 'man') sub += ` · one receiver, one corner in man: the corner reads the release, runs with him, and plays the ball or the receiver's hands once it is thrown`;
+    else if (r.drill === 'follow') sub += ` · the same rep, the corner following his man (CoverFollow): he aims at the soonest point he can meet the spot his technique puts him -- a cushion that gives way, then a step behind on the hip -- and plays the ball once he sees it, or his man's hands`;
     else if (r.drill === 'pitch') sub += ` · no defenders: the passer takes the shotgun snap, drops, reads his man and throws; the receiver runs the route, plays the ball and runs on a second after the catch`;
     else if (r.drill !== 'nfl') sub += ` · the ring is the imbalance: amber fills toward a slip at 1.0, red toward a fall at 1.6`
          + (r.flipAt != null ? ` · hips open at ${f1(r.flipAt)} s` : '') + (r.breakAt != null ? ` · route breaks at ${f1(r.breakAt)} s` : '');

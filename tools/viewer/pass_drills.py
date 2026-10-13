@@ -72,7 +72,8 @@ def pitchConfigs():
     return [(name, align) for name in R.ROUTE_TREE if name not in SKIP_ROUTES for align in ('wide', 'slot')]
 
 
-def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None, cbAttrs=None, gap=None, lever=0.0):
+def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None, cbAttrs=None, gap=None, lever=0.0,
+             job=None):
     """One throw to one receiver on air -- or, with `cover` ('press' / 'off'), against one corner in man coverage, lined
     up as a game lines him up (head-up on his man at `CORNER_DEPTH_BY_TECHNIQUE`, `CoverMan` on him). Returns what
     happened, read off the engine's own outcome, and with a corner how far apart the two were (`SEP_TIMES`, the
@@ -110,7 +111,7 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None
         cb = f.get('cb1')
         cb.technique = cover
         cb.fx, cb.fy = -1.0, 0.0                       # facing the ball, as `align` stands the defence
-        if COVER_FOLLOW:
+        if COVER_FOLLOW or job == 'follow':
             import football_skills as _FK
             cb.objective = _FK.CoverFollow(mark=rec)      # follow him, then play the ball (`football_skills.CoverFollow`)
         elif COVER_RACE:
@@ -299,7 +300,7 @@ def manConfigs():
 MAN_DRILL_SEED = 6000
 
 
-def manDrill(i, mark=None):
+def manDrill(i, mark=None, job=None):
     """The Drill Room's man coverage (`drills.play('man', i)`): one rep of each route against one corner, press or off,
     drawn as the man table draws them (`_manRep`: a receiver and a corner about `RATING`, an NFL alignment). The engine's
     passer reads, times and throws; the corner covers (`CoverMan`). The band is what the ball did: caught, dropped,
@@ -310,15 +311,21 @@ def manDrill(i, mark=None):
     draw = lambda: {k: max(55.0, min(99.0, rng.gauss(RATING, MAN_SPREAD))) for k in MAN_SPREAD_ATTRS}
     gap, lever = _nflAlignment(cover, rng)
     wrA, cbA = draw(), draw()
-    res = pitchRep(route, 'wide', seed, mark=mark, cover=cover, attrs=wrA, cbAttrs=cbA, gap=gap, lever=lever)
+    res = pitchRep(route, 'wide', seed, mark=mark, cover=cover, attrs=wrA, cbAttrs=cbA, gap=gap, lever=lever, job=job)
     why = res.get('why')
     band = ('caught' if res['outcome'] == 'complete' else 'interception' if res['outcome'] == 'interception'
             else 'dropped' if why == 'dropped' else 'broken up' if why == 'broken up' else 'incomplete')
     import routes as R
-    res.update(drill='man', outcome=band, result=res['outcome'], label=R.ROUTE_TREE[route].get('label', route),
+    res.update(drill='follow' if job == 'follow' else 'man', outcome=band, result=res['outcome'], label=R.ROUTE_TREE[route].get('label', route),
                gap=round(gap, 1), lever=round(lever, 1), wrSpeed=round(wrA['speed']), cbSpeed=round(cbA['speed']),
                rating=RATING)
     return res, {}
+
+
+def followDrill(i, mark=None):
+    """The man drill with the corner following his man and playing the ball (`football_skills.CoverFollow`): the same
+    reps as `manDrill` -- route, alignment, players -- so the two can be watched side by side."""
+    return manDrill(i, mark, job='follow')
 
 
 def manReport(reps):

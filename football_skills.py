@@ -1003,6 +1003,25 @@ def raceDeficit(me, pts, within, los=None):
     return (worst, total / max(1, len(pts))) if RACE_TIE_BY_MEAN else worst, hips
 
 
+def whereItMeetsHim(a, pic, b, man, mine=1.0):
+    """Where a ball thrown to his man meets him, as this defender reads it: along its path as he sees it
+    (`perceivedArrival`), the first point on the way down (under RACE_BALL_HIGH) that his man can get to by the time
+    the ball is there -- or where it comes down. ([(x, y, seconds from now)] of one point.)"""
+    sight = max(0.0, min(1.0, (float(getattr(a, 'vision', 80.0)) - 60.0) / 40.0))
+    lx, ly = FS.perceivedArrival(a, b, sight)
+    bx, by, _bz = b.pos()
+    left = b.seconds
+    for k in range(1, RACE_BALL_SAMPLES + 1):
+        f = k / RACE_BALL_SAMPLES
+        tb = left * f
+        if b.posAt(b.flown() + tb)[2] > RACE_BALL_HIGH and k < RACE_BALL_SAMPLES:
+            continue                                        # over his head there: no catch yet
+        x, y = bx + (lx - bx) * f, by + (ly - by) * f
+        if k == RACE_BALL_SAMPLES or F.reachTime(man, x, y, mine) <= tb + 1e-6:
+            return [(x, y, tb)]
+    return [(lx, ly, left)]
+
+
 @dataclasses.dataclass
 class CoverRace(FS.CoverMan):
     """Man coverage as a direction: be able to get to any ball thrown to his man no later than his man can (above)."""
@@ -1101,22 +1120,8 @@ class CoverRace(FS.CoverMan):
         real = pic.field if isinstance(pic, FS.Picture) else pic
         if not self.opened or sight >= FS.COVER_BREAK_SIGHT:
             self.phase = 'ball'
-            lx, ly = FS.perceivedArrival(a, b, sight)
-            bx, by, _bz = b.pos()
-            left = b.seconds
-            mine = FS.standingCatchReach(real.actors.get(self.mark)) if real.actors.get(self.mark) is not None else 1.0
-            pts = []
-            for k in range(1, RACE_BALL_SAMPLES + 1):
-                f = k / RACE_BALL_SAMPLES
-                tb = left * f
-                z = b.posAt(b.flown() + tb)[2]
-                if z > RACE_BALL_HIGH and k < RACE_BALL_SAMPLES:
-                    continue                                # over his head there: no catch yet
-                x, y = bx + (lx - bx) * f, by + (ly - by) * f
-                if F.reachTime(man, x, y, mine) <= tb + 1e-6 or k == RACE_BALL_SAMPLES:
-                    pts.append((x, y, tb))
-                    break
-            return pts, 'ball'
+            r = real.actors.get(self.mark)
+            return whereItMeetsHim(a, pic, b, man, FS.standingCatchReach(r) if r is not None else 1.0), 'ball'
         if self.handsDue(a, real):
             # ⚠️ WHERE HE IS GOING, AT THE SPEED HE IS GOING -- a receiver tracking a ball holds his speed
             # (`ROUTE_TRACKING_HOLDS_SPEED`), and one who has stopped for it is where he stands. Run on along a default
@@ -1162,6 +1167,7 @@ FOLLOW_STEP = 0.1                  # s: and how finely
 FOLLOW_ON_HIM = 0.3                # yd: on his spot -- from here he runs at his man's speed
 FOLLOW_LEVEL = 0.5                 # yd: his man this close to his depth is up to him -- the hip from here
 FOLLOW_MIRROR = 1.0                # off, across the field he mirrors his man (1: all of it)
+FOLLOW_BACKPEDAL_SHARE = 0.45      # of his top: the pace players usually run backwards (`bdb_hips.py`, the 90th percentile)
 FOLLOW_GAIN = 1.5                  # yd/s more per yard short of his spot, running with him (`MAN_MATCH_GAIN`'s idea)
 
 
@@ -1185,7 +1191,19 @@ class CoverFollow(FS.CoverMan):
         if b is not None and b.seconds > 0.0:
             sight = max(0.0, min(1.0, (float(getattr(a, 'vision', 80.0)) - 60.0) / 40.0))
             if not self.opened or sight >= FS.COVER_BREAK_SIGHT:
-                where = FS.playTheBall(a, field)
+                # ⚠️ THROWN TO HIS MAN, THE BALL IS PLAYED WHERE IT MEETS HIM, NOT WHERE IT WOULD COME DOWN (owner,
+                # 2026-10-13, the Drill Room: *"comeback 18 ... the WR stops for the comeback route, but the corner never
+                # reacts to it, they just keep running downfield"*). The shared `playTheBall` sent him to the landing --
+                # two yards past a man coming back to catch it short -- and he ran on to it, six yards off at the catch.
+                if b.to == self.mark:
+                    real = field.field if isinstance(field, FS.Picture) else field
+                    rr = real.actors.get(self.mark)
+                    man = FS.moverOf(r, field, reaction=0.0)
+                    (wx, wy, _t), = whereItMeetsHim(a, field, b, man,
+                                                    FS.standingCatchReach(rr) if rr is not None else 1.0)
+                    where = (wx, wy)
+                else:
+                    where = FS.playTheBall(a, field)
                 if where is not None:
                     self.phase = 'ball'
                     a.chosenSpeed = None
@@ -1227,41 +1245,43 @@ class CoverFollow(FS.CoverMan):
     def _follow(self, a, pic, r):
         mx, my = float(r.x), float(r.y)
         vx, vy = float(getattr(r, 'vxs', 0.0)), float(getattr(r, 'vys', 0.0))
-        me = FS.moverOf(a, pic, reaction=0.0)
         if self.cushion0 is None:
             self.cushion0 = max(0.0, a.x - mx)
             self.runFrom = mx
-        # ⚠️ THE PHASE AND THE SIDE ARE READ ONCE A LOOK, FROM WHERE HIS MAN IS -- not inside the spot, which the
-        # intercept also asks about his man's FUTURE: there a man predicted past him latched the trail side and ended the
-        # cushion early (press slant: trailing from 1.0 s with his man still 1.3 yd short of him).
+        # ⚠️ THE PHASE AND THE SIDE ARE READ ONCE A LOOK, FROM WHERE HIS MAN IS -- not inside the spot, which is also asked
+        # about his man a moment on: there a man predicted past him latched the trail side and ended the cushion early
+        # (press slant: trailing from 1.0 s with his man still 1.3 yd short of him).
         front = self.side is None and a.x > mx + FOLLOW_LEVEL
         if not front and self.side is None:
             sp = math.hypot(vx, vy)
             ux, uy = (vx / sp, vy / sp) if sp > 0.5 else (1.0, 0.0)
             self.side = 1.0 if (a.x - mx) * -uy + (a.y - my) * ux >= 0.0 else -1.0
-        path = lambda t: self._spot(a, mx + vx * t, my + vy * t, vx, vy, front)
-        t = F.interceptTime(me, path, within=FOLLOW_ON_HIM, horizon=FOLLOW_HORIZON, step=FOLLOW_STEP, hips='best')
-        tx, ty = path(t if t is not None else FOLLOW_HORIZON)
-        # ⚠️ EYES ON HIM WHILE HE IS IN FRONT (coaching). Left to the forecast, the quickest way to a spot across the
-        # field was hips open, side on -- and his man went out of his picture, a stale memory of a man standing still
-        # held him on the spot until the receiver was two yards from him (off go, 9 yd cushion). In front of his man he
-        # keeps him in view; once his man is up to him, his hips are whichever gets him to his spot sooner.
-        coming = vx * (a.x - mx) + vy * (a.y - my) > 0.0 and math.hypot(vx, vy) > 0.5   # his man coming at him
-        if self.side is None and getattr(a, 'technique', '') != 'press':
-            self.opened = False
-        elif self.opened and not coming:
-            pass                         # turned and running with him: he stays turned (no flip back and forth each look)
-        elif me.hasHips:
-            self.opened = (F.reachTime(me, tx, ty, FOLLOW_ON_HIM, hips='open')
-                           < F.reachTime(me, tx, ty, FOLLOW_ON_HIM, hips='held'))
+        # ⚠️ HE AIMS WHERE HIS SPOT WILL BE WHEN HE NEXT LOOKS, NOT A SECOND AND A HALF ON (owner, 2026-10-13, the Drill
+        # Room: *"seam 26 the corner seems to get too far away from the receiver then tries to get back and overshoot"*).
+        # His man carried on in a straight line for 1.5 s put a release angling wide 4-5 yd wider than it went, and the
+        # corner ran out there and back. A reaction on is as far as he can be wrong about.
         look = float(getattr(a, 'reaction', 0.3) or 0.3)
-        if t is not None and t <= look:
-            # on his spot: run with him, a little faster for every yard short of it, through to where it will be
-            sx, sy = path(0.0)
-            short = max(0.0, (sx - a.x) * vx + (sy - a.y) * vy) / max(0.5, math.hypot(vx, vy))
-            a.chosenSpeed = max(0.5, math.hypot(vx, vy) + FOLLOW_GAIN * short)
-            return path(look)
-        a.chosenSpeed = None
+        tx, ty = self._spot(a, mx + vx * look, my + vy * look, vx, vy, front)
+        sx, sy = self._spot(a, mx, my, vx, vy, front)
+        coming = vx * (a.x - mx) + vy * (a.y - my) > 0.0 and math.hypot(vx, vy) > 0.5   # his man coming at him
+        # ⚠️ HE BACKPEDALS AT A PACE HE CAN HOLD, AND TURNS WHEN HE CANNOT (owner, 2026-10-13: *"the corner backpedals for
+        # too long and seemingly unnaturally fast. on go route 25 the corner backpedals for 10 yards while still keeping
+        # up with the receiver"*). Eyes on his man while his man was in front, he backpedalled at his body's limit -- 60%
+        # of his top speed, the NFL's top 1% -- for ten yards. Players USUALLY run backwards at ~45% of their top (the
+        # 90th percentile, `bdb_hips.py`); while his spot is moving away from him slower than that he keeps his eyes on
+        # his man, and once it is not he turns and runs, and stays turned unless his man comes back at him.
+        downfield = max(0.0, vx)
+        if front:
+            # a man running at him from in front is the threat itself, not a man coming back: he turns once he cannot
+            # hold his spot at a backpedal
+            self.opened = self.opened or downfield > FOLLOW_BACKPEDAL_SHARE * a.topSpeed
+        else:
+            self.opened = not coming        # trailing: turned and running, squaring up only to a man coming back at him
+        gap = math.hypot(sx - a.x, sy - a.y)
+        want = math.hypot(vx, vy) + FOLLOW_GAIN * gap
+        if not self.opened:
+            want = min(want, FOLLOW_BACKPEDAL_SHARE * a.topSpeed)
+        a.chosenSpeed = max(0.5, want)
         return (tx, ty)
 
     def facing(self, a, field, at):
