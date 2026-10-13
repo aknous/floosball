@@ -1282,9 +1282,19 @@ no defenders, to see throws on the move.
       after it (p75 0.4 -> 0.3; NFL 0.1), sep at the throw 3.96 / 3.96, at the catch 3.11 / 2.96 (2.98). Man table: every
       press row identical; off square out 1.89 -> 1.56 at 3.0 s and caught 47% -> 37%, curl 2.00 -> 1.94, nothing else
       moved. ⚠️ Still open: he drives 0.2 s after the NFL's, on the braking out of his backpedal.
-    - ⚠️ Open (was: the hitch family thrown after the stop); crossers
-      and flats go 0.4-1.0 s after the break against the NFL's 1.4-2.1 (they are rarely a first read there); the slant
-      still opens in flight; the dig and post break 0.3-0.4 s later than the NFL's.
+    - **Crossers and flats are released on time in a real play** (2026-10-13, `tools/nfl_reference/sim_release_timing.py`:
+      the release against the break on full real-roster plays, `realroster_check.buildPass`, by the NFL's own
+      `timing()`). The 0.4-1.0 s after the break they read was the drill's: a drill has one receiver, so every route is
+      the first read, and these rarely are. In the game's progressions they come out when the NFL's do -- targeted wide
+      receivers, 1,500 plays, after the break p25 / p50 / p75: crosser 1.35 / 2.00 / 2.60 (NFL 1.70 / 2.10 / 2.60),
+      thrown 2.5 s (NFL 3.0); the early tail is the Crossers concept reading its drag first (26 of 41 drags, out at
+      1.9 s). ⚠️ **Release timing is measured there now, not in a drill.** Seen on the way, both open: (a) a wide
+      receiver's flat goes 2.0 s after its break (NFL 1.4, n 23) -- but it breaks at 1.7 s and 2 yd upfield where the
+      NFL's turns out at 0.5 s, which is the route's shape rather than the passer; (b) the whip, mapped to FLAT
+      (`ROUTE_START`), is 212 of 1,500 targets -- 14% of all throws, always the Whip concept's first read -- and goes
+      0.4 s after its break, the NFL out's 0.4.
+    - ⚠️ Open (was: the hitch family thrown after the stop; crossers and flats thrown early): the slant still opens in
+      flight; the dig and post break 0.3-0.4 s later than the NFL's.
   - ⚠️ **Open.** (1) Routes that run away across the field in flight still open: press post 1.25 -> 4.0, dig 1.44 ->
     2.8, square out 1.27 -> 2.9, slant 1.52 -> 2.6 (NFL hold at 1.0-1.7). The receiver goes flat out to a ball led
     well ahead of him (to 9 yd/s on a square out) while the corner, off a turn and on the outside of the curve, builds
