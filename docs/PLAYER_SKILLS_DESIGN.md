@@ -1261,7 +1261,15 @@ no defenders, to see throws on the move.
       +0.4, square out +0.3; corner turned by the throw 0.49 -> 0.86 (slant press), 0.16 -> 0.52 (dig). Press, throw ->
       catch: dig 1.92 -> 1.83, square out 2.16 -> 1.33, quick out 1.92 -> 0.89, slant 1.81 -> 2.37 (NFL 1.18 -> 1.35,
       1.26 -> 1.67, 1.41 -> 1.20). Pitch and catch 84%.
-    - ⚠️ Open: the hitch family is thrown 0.2-0.3 s after the stop (NFL 0.2 s before it; the stick +0.7); crossers
+    - **A stop route is read before it stops and thrown as he plants** (`PASSER_THROWS_THE_STOP`; `_hasShownRoute`,
+      `_onTimeRelease`, `RunRoute.stopsAtBreak`). Read only once he had stopped, the ball could not leave before the stop
+      plus the throwing motion (hitch +0.2, curl +0.3, comeback +0.2, stick +0.7). The passer knows where it stops: the
+      route is shown once the stop is a look, the motion and `PASSER_STOP_LEAD` (0.2 s) away, and the ball goes out that
+      far ahead of it, hung until he has turned (never past `PASSER_STOP_MAX_FLIGHT`, 1.2 s). After: the family -0.25 s
+      (p25/p75 -0.4 / -0.1; NFL -0.2, -0.4 / +0.1); press hitch 0.67 -> 1.23 yd throw -> catch, caught 53% (NFL 1.12 ->
+      1.25, 48%), curl / comeback / stick 1.0-1.5 at the catch; pitch and catch 84%. ⚠️ Off coverage the hitch now goes
+      out with the corner 4.0 yd off (NFL 2.85): it leaves before he has driven on the stop.
+    - ⚠️ Open (was: the hitch family thrown after the stop); crossers
       and flats go 0.4-1.0 s after the break against the NFL's 1.4-2.1 (they are rarely a first read there); the slant
       still opens in flight; the dig and post break 0.3-0.4 s later than the NFL's.
   - ⚠️ **Open.** (1) Routes that run away across the field in flight still open: press post 1.25 -> 4.0, dig 1.44 ->

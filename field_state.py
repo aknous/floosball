@@ -1135,6 +1135,11 @@ class RunRoute(Objective):
     foundSpeed: Optional[float] = None      # his speed when he found a ball thrown to him (`cruise`)
     releaseRead: bool = False                # he reads it once, at his first look (`stemY` is usually set by the call)
 
+    def stopsAtBreak(self) -> bool:
+        """A route that stops at its break and comes back or sits down (a hitch, a curl, a comeback, a stick)."""
+        spec = _routes.ROUTE_TREE.get(self.route or '') or {}
+        return 'depth' not in spec and (spec.get('after') is None or bool(spec.get('settle')))
+
     def turnsAcross(self) -> bool:
         """A timing route that breaks across the field and runs on (a slant, a dig, an out, a crosser, a flat) -- not a
         ball he tracks downfield (a post, a corner), which the NFL's passers throw on the break."""

@@ -1815,7 +1815,22 @@ def _onTimeRelease(state, receiver):
     if not isinstance(job, _fs.RunRoute) or qb is None:
         return None
     _catch, arrive, flight = _timedCatch(fld, r, qb, receiver['slot'])
-    return fld.clock + arrive - flight
+    onTime = fld.clock + arrive - flight
+    if PASSER_THROWS_THE_STOP and job.stopsAtBreak() and job.isTiming():
+        # ⚠️ A STOP ROUTE IS THROWN AS HE PLANTS, ON A BALL THAT MEETS HIM AS HE TURNS (2026-10-12, release timing). The
+        # release was "arrival as he comes round, less the fastest flight" -- a hard, flat ball held until a beat after
+        # his stop (hitch +0.2 s, curl +0.3, comeback +0.2, stick +0.7). The NFL's passers let a hitch go as he plants,
+        # a median 0.2 s before his stop (`bdb2026_release_timing`), on a ball in the air 1.0 s where the engine's took
+        # 0.7: it is on its way when he turns, and it arrives when he has (`_resolveThrow` hangs a timing ball until he
+        # is ready). Released `PASSER_STOP_LEAD` before his stop, never on a ball longer than `PASSER_STOP_MAX_FLIGHT`.
+        brokeAt = job.brokeOn
+        if brokeAt is None:
+            _pos, brokeAt = job._ghost(r, fld, 4.0, untilBreak=True)
+        if brokeAt is not None:
+            ready = fld.clock + arrive
+            early = max(brokeAt - PASSER_STOP_LEAD, ready - PASSER_STOP_MAX_FLIGHT)
+            return max(fld.clock, min(onTime, early))
+    return onTime
 
 
 LEAD_SOLVE_PASSES = 8             # a runaway guard; it settles in three or four
@@ -2737,6 +2752,16 @@ def _hasShownRoute(state, concept, readCheckpoint) -> bool:
     job = _fs.liveObjective(a) if a is not None else None
     if not isinstance(job, _fs.RunRoute):
         return True
+    if (PASSER_THROWS_THE_STOP and job.brokeOn is None and job.stopsAtBreak() and job.isTiming()
+            and getattr(state, 'field', None) is not None):
+        # ⚠️ A STOP ROUTE IS READ BEFORE IT STOPS (2026-10-12, release timing). Read only once he had stopped, the ball
+        # could not leave before his stop plus the throwing motion, however early the release was asked for; the NFL's
+        # passers have a hitch out 0.2 s before it (`bdb2026_release_timing`). He knows where the route stops: it is
+        # shown once the stop is a look, the motion and the lead away (`PASSER_STOP_READ_AHEAD`).
+        _pos, brokeAt = job._ghost(a, state.field, 2.0, untilBreak=True)
+        if brokeAt is not None and brokeAt - state.field.clock <= (
+                (THROW_MOTION_SECONDS if THROW_MOTION else 0.0) + PASSER_STOP_LEAD + PASSER_STOP_READ_AHEAD):
+            return True
     if job.brokeOn is not None and PASSER_SEES_THE_TURN and job.turnsAcross():
         # ⚠️ A BREAK ACROSS THE FIELD IS SHOWN WHEN HE HAS TURNED, NOT WHEN HE STARTS TO (2026-10-12, release timing). The
         # route counted as shown the moment it began its break, so on a slant, a dig or an out the read -- and the throw a
@@ -2804,6 +2829,10 @@ def _read(state, concept, readCheckpoint):
 # he is winding up sacks him with the ball cocked in one hand (`stripOnSack(windup=True)`); one who gets home in the last
 # QB_ARM_FORWARD_SECONDS hits him as it comes out -- the ball is gone, thrown under duress (`forced`, `pressuredNow`).
 # A timed throw starts its motion that much before its release, so the ball still leaves on the break.
+PASSER_THROWS_THE_STOP = _os.environ.get('FLOOS_PASSER_THROWS_STOP', '1') not in ('0', 'False')   # (`_onTimeRelease`)
+PASSER_STOP_LEAD = 0.2           # seconds before his stop the ball comes out of the hand
+PASSER_STOP_MAX_FLIGHT = 1.2     # ...on a ball in the air no longer than this
+PASSER_STOP_READ_AHEAD = 0.25    # ...read a look before that (`_hasShownRoute`)
 PASSER_SEES_THE_TURN = _os.environ.get('FLOOS_PASSER_SEES_TURN', '1') not in ('0', 'False')   # (`_hasShownRoute`)
 THROW_MOTION = _os.environ.get('FLOOS_THROW_MOTION', '1') not in ('0', 'False')
 THROW_MOTION_SECONDS = 0.30
