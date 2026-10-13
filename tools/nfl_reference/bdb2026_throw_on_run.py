@@ -41,6 +41,7 @@ def main(weeks):
     r = pd.DataFrame(rows)
     r.to_json(OUT, orient='records', lines=True)
     report(r)
+    likeForLike(r)
 
 
 def playRow(p, m, after):
@@ -65,6 +66,12 @@ def playRow(p, m, after):
         ot = after[after['nfl_id'] == tg['nfl_id'].iloc[0]].sort_values('frame_id')
         if len(ot):
             row['miss'] = float(math.hypot(lx - ot['x'].to_numpy()[-1], ly - ot['y'].to_numpy()[-1]))
+            row['flight'] = len(ot) * DT                          # output frames run from the release to the arrival
+            row['ballSpeed'] = float(tn / row['flight'])          # throw length over time in the air, yd/s
+    # his motion split along the throw (+ with it, - back against it) and across it
+    if tn > 0.5:
+        row['along'] = float((vx * tx + vy * ty) / tn)
+        row['acrossV'] = float(abs(-vx * ty + vy * tx) / tn)
     return row
 
 
@@ -73,6 +80,40 @@ def _q(s, f='%5.1f'):
     if len(s) < 5:
         return '   -           '
     return (f + ' ' + f + ' ' + f) % tuple(np.percentile(s, [25, 50, 75]))
+
+
+def likeForLike(r):
+    """⚠️ LIKE FOR LIKE (owner, 2026-10-13: *"being on the move would have an effect on pass quality"*). On the move a
+    passer throws shorter and easier balls, so the raw bands hide what moving costs. Here: the miss by his speed WITHIN a
+    throw length, and the ball's average speed (length / time in the air) by how he was moving along the throw."""
+    att = r[r['res'].isin(['C', 'I', 'IN']) & r['miss'].notna()]
+    print('\n  like for like: miss p50/p75 by his speed, within a throw length (yd from his hand to the landing)')
+    for lo, hi in ((0, 10), (10, 20), (20, 30), (30, 99)):
+        g = att[(att['throwLen'] >= lo) & (att['throwLen'] < hi)]
+        cells = []
+        for slo, shi in ((0, 2), (2, 4), (4, 6), (6, 99)):
+            h = g[(g['speed'] >= slo) & (g['speed'] < shi)]['miss']
+            cells.append('%4.2f/%4.2f (%4d)' % (h.median(), h.quantile(0.75), len(h)) if len(h) >= 25 else '      -  (%4d)' % len(h))
+        print('    %-6s %s' % ('%d-%s' % (lo, hi if hi < 90 else '+'), ' | '.join(cells)))
+    print('             speed:  0-2 yd/s           | 2-4                | 4-6                | 6+')
+    print('\n  ball speed (throw length / flight, yd/s, median) by his motion along the throw, within a throw length')
+    for lo, hi in ((10, 20), (20, 30), (30, 99)):
+        g = att[(att['throwLen'] >= lo) & (att['throwLen'] < hi) & att['ballSpeed'].notna()]
+        cells = []
+        for alo, ahi, lab in ((-99, -2, 'against 2+'), (-2, -0.5, 'against 0.5-2'), (-0.5, 0.5, 'still'),
+                              (0.5, 2, 'with 0.5-2'), (2, 4, 'with 2-4'), (4, 99, 'with 4+')):
+            h = g[(g['along'] >= alo) & (g['along'] < ahi)]['ballSpeed']
+            cells.append('%s %5.1f (%d)' % (lab, h.median(), len(h)) if len(h) >= 25 else '%s   -  (%d)' % (lab, len(h)))
+        print('    %-6s %s' % ('%d-%s' % (lo, hi if hi < 90 else '+'), ' | '.join(cells)))
+    print('\n  ...and by his motion ACROSS the throw (still along it, |along| < 1), within a throw length: ball speed, miss')
+    for lo, hi in ((10, 20), (20, 30)):
+        g = att[(att['throwLen'] >= lo) & (att['throwLen'] < hi) & (att['along'].abs() < 1.0)]
+        cells = []
+        for clo, chi in ((0, 1), (1, 3), (3, 5), (5, 99)):
+            h = g[(g['acrossV'] >= clo) & (g['acrossV'] < chi)]
+            cells.append('%g-%s: %5.1f, %4.2f (%d)' % (clo, chi if chi < 90 else '+', h['ballSpeed'].median(), h['miss'].median(), len(h))
+                         if len(h) >= 25 else '%g-%s: - (%d)' % (clo, chi if chi < 90 else '+', len(h)))
+        print('    %-6s %s' % ('%d-%d' % (lo, hi), ' | '.join(cells)))
 
 
 def report(r):

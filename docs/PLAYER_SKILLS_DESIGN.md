@@ -1814,6 +1814,30 @@ pocket ones (median ~1.0 against 0.72, 171 throws) where the NFL's do not -- no 
   the rest is what he throws: shorter (15 yd against 24, 0.72 s in the air against 1.10), to comebacks and digs at the
   break. Nothing to change.
 
+### Throwing mechanics through balance (2026-10-13; owner: *"I'd imagine we need to improve the passing mechanics.
+being on the move would have an effect on pass quality"*, *"also balance I'm sure will play a part"*, option 2)
+
+NFL like for like (`bdb2026_throw_on_run.py`, `likeForLike`): within a throw length the miss moves only past 6 yd/s
+(10-20 yd: 1.12 -> 1.29); the ball's speed (length / time in the air) is where moving costs -- 10-20 yd throws, still
+18.6 yd/s, back against his motion 0.5-2 yd/s 17.3 (-7%) and 2+ 15.6 (-16%), across it 3-5 yd/s 16.2 (-13%), with it
+4+ 19.8 (+6%). There is no passing skill in `football_skills`; the throw is `initiative._throwingMotion` and
+`_resolveThrow`, which launched every ball at his full arm (`releaseSpeed`), choosing only the arc.
+- **He steps into the throw** (`THROW_MECHANICS`): through the 0.3 s motion his feet drive toward his man at
+  `THROW_STEP_PACE` (2 yd/s) or what he has that way, EASED over the motion -- the body changes velocity at its full
+  grip whatever it is asked, so asked outright every throw was a maximum effort. Movement balance is on for him through
+  the motion (`Actor.balanceOn`): an easy change costs nothing; braking against his momentum or turning across it is at
+  his grip and fills his meter.
+- **Power**: his legs are `THROW_LEGS_SHARE` (0.1) of the ball's speed, in the share of the step he got toward his man
+  by the release (`throwPower`, `solveThrow`). Against a passer held still (accuracy drill, the release at 2.0 s): back
+  against his motion ~1 / ~2 yd/s -9 / -16%, across it away from his man -12 / -13%, with it 0% (no carry of his own
+  momentum, NFL +6%). **Spread**: x(1 + `THROW_IMBALANCE_SPREAD` (0.3) x his imbalance at the release) on top of
+  `onTheMoveFactor`.
+- Effects: the pocket passer steps into his throws (he had drifted back ~1.3 yd/s as he let it go); the man table
+  unchanged (0.67 -> 0.68 yd); full dropbacks completion 59.0 -> 58.3%, INT 2.5 -> 3.0%, Y/A 7.19 -> 6.84.
+- ⚠️ Inside a 0.3 s motion the meter only reaches ~0.33 (its fill rate x the motion), so it reads "unsettled or not";
+  graded once the passer's balance runs all the time (a scramble's cuts carrying into the throw) -- movement balance on
+  for the passer in general, not done.
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,

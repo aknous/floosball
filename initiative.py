@@ -2918,21 +2918,60 @@ PASSER_STOP_READ_AHEAD = 0.25    # ...read a look before that (`_hasShownRoute`)
 PASSER_SEES_THE_TURN = _os.environ.get('FLOOS_PASSER_SEES_TURN', '1') not in ('0', 'False')   # (`_hasShownRoute`)
 THROW_MOTION = _os.environ.get('FLOOS_THROW_MOTION', '1') not in ('0', 'False')
 THROW_MOTION_SECONDS = 0.30
+THROW_MECHANICS = _os.environ.get('FLOOS_THROW_MECHANICS', '1') not in ('0', 'False')   # (`_throwingMotion`)
+THROW_STEP_YARDS = 10.0          # his feet drive toward his man through the motion (far enough not to brake onto it)
+THROW_LEGS_SHARE = float(_os.environ.get('FLOOS_THROW_LEGS_SHARE', '0.1'))   # of the ball's speed his legs give it
+THROW_IMBALANCE_SPREAD = float(_os.environ.get('FLOOS_THROW_IMBALANCE_SPREAD', '0.3'))   # release sd x (1 + this x imbalance)
+THROW_STEP_PACE = float(_os.environ.get('FLOOS_THROW_STEP_PACE', '2.0'))     # yd/s: the pace of a step into a throw
+THROW_STEP_REF = float(_os.environ.get('FLOOS_THROW_STEP_REF', '2.0'))       # yd/s toward his man at the release: all of it
 
 
-def _throwingMotion(state, rng):
+def _throwingMotion(state, rng, receiver=None):
     """Run the windup. Returns 'sack' (the result is on `state`), or None and the ball goes (maybe under a hit)."""
     fld = state.field
     arrivals = getattr(state, '_arrivals', None)
     t0 = fld.clock
     obs = getattr(state, '_observer', None)
     q = fld.get('qb')
+    # ⚠️ HE STEPS INTO THE THROW, AND HIS BODY DECIDES HOW MUCH OF IT HE GETS (owner, 2026-10-13: *"being on the move
+    # would have an effect on pass quality ... balance I'm sure will play a part"*, option 2, through balance). A throw's
+    # power is partly his legs: through the motion his feet drive toward his man, and the body does what it can --
+    # standing or moving with the throw he gets all of it; moving across it he redirects only what his grip allows;
+    # moving back against it he must brake first. Braking and turning at his grip build his balance meter, on for him
+    # through the motion (`Actor.balanceOn`). At the release his drive toward the target sets the legs' share of the
+    # ball's speed (`throwPower`, `field_state.solveThrow`) and his imbalance spreads the release (`_resolveThrow`).
+    rcv = fld.get(receiver['slot']) if (THROW_MECHANICS and receiver is not None and q is not None) else None
+    keptSpeed = getattr(q, 'chosenSpeed', None) if q is not None else None
+    if rcv is not None:
+        q.balanceOn, q.imbalance = True, 0.0
     while fld.clock - t0 < THROW_MOTION_SECONDS - 1e-9:
+        step = None
+        if rcv is not None:
+            dx, dy = rcv.x - q.x, rcv.y - q.y
+            dn = _math.hypot(dx, dy) or 1.0
+            # ⚠️ A STEP INTO IT, NOT A SPRINT AT IT, AND EASED OVER THE MOTION. The body changes velocity at its full grip
+            # whatever it is asked (nothing chooses a gentler plant: the backpedal drill), so asked for the step outright
+            # every throw was a maximum effort and filled his meter. He eases toward it instead -- his stepping pace toward
+            # his man, or what he already has that way -- spreading the change over what is left of the motion: an easy
+            # change is inside his grip and costs him no balance; a big one (braking against his momentum, reversing
+            # across it) is at the limit, and does.
+            ux, uy = dx / dn, dy / dn
+            want = max(THROW_STEP_PACE, q.vxs * ux + q.vys * uy)
+            left = max(_fs.STEP_SECONDS, THROW_MOTION_SECONDS - (fld.clock - t0))
+            k = min(1.0, _fs.STEP_SECONDS / left)
+            cx, cy = q.vxs + (ux * want - q.vxs) * k, q.vys + (uy * want - q.vys) * k
+            cn = _math.hypot(cx, cy)
+            if cn > 1e-6:
+                step = {'qb': (q.x + cx / cn * THROW_STEP_YARDS, q.y + cy / cn * THROW_STEP_YARDS)}
+                q.chosenSpeed = cn
+            else:
+                step = {'qb': (q.x + ux * THROW_STEP_YARDS, q.y + uy * THROW_STEP_YARDS)}
+                q.chosenSpeed = THROW_STEP_PACE
         left = THROW_MOTION_SECONDS - (fld.clock - t0)
         box = {}
         if PHYSICAL_SACKS and q is not None:
             q.windup = left > _fs.QB_ARM_FORWARD_SECONDS      # the ball cocked in one hand, until his arm comes forward
-        fld.step(min(_fs.STEP_SECONDS, left),
+        fld.step(min(_fs.STEP_SECONDS, left), targets=step,
                  onStep=(_pocketContest(state, rng, box) if PHYSICAL_SACKS and left > _fs.QB_ARM_FORWARD_SECONDS
                          else None))
         state.now = fld.clock
@@ -2975,12 +3014,22 @@ def _throwingMotion(state, rng):
     q = fld.get('qb')
     if q is not None:
         q.windup = False
+        if rcv is not None:
+            dx, dy = rcv.x - q.x, rcv.y - q.y
+            dn = _math.hypot(dx, dy) or 1.0
+            drive = (q.vxs * dx + q.vys * dy) / dn                # his speed toward his man as it leaves his hand
+            ref = THROW_STEP_REF
+            q.throwDrive = drive
+            q.throwPower = (1.0 - THROW_LEGS_SHARE) + THROW_LEGS_SHARE * max(0.0, min(1.0, drive / ref))
+            q.releaseImbalance = float(getattr(q, 'imbalance', 0.0))
+            q.balanceOn = False
+            q.chosenSpeed = keptSpeed
     return None
 
 
 def _resolveThrow(state, receiver, openness, rng):
     """Ball in the air, then whatever happens after it comes down."""
-    if THROW_MOTION and _throwingMotion(state, rng) == 'sack':
+    if THROW_MOTION and _throwingMotion(state, rng, receiver) == 'sack':
         return _out(state)
     d = state.defenders.get(receiver['slot'], {})
     air = _routes.tierYards(_routes.routeSpec(receiver['route'])['tier'])
@@ -3184,7 +3233,8 @@ def _resolveThrow(state, receiver, openness, rng):
             aimX, aimY = aimX + _ux * _e, aimY + _uy * _e
     if RELEASE_ERROR:
         _rr = _fs.sideRandom(fld, 'qb', 'release', round(fld.clock, 3))
-        _sig = releaseErrorDeg(qb.get('accuracy', 80.0)) * onTheMoveFactor(fld.get('qb'))
+        _sig = (releaseErrorDeg(qb.get('accuracy', 80.0)) * onTheMoveFactor(fld.get('qb'))
+                * (1.0 + THROW_IMBALANCE_SPREAD * float(getattr(fld.get('qb'), 'releaseImbalance', 0.0) or 0.0)))
         _th = (_rr.gauss if _rr is not None else rng.gauss)(0.0, _math.radians(_sig))
         _lat = _td * _math.tan(_th)
         aimX, aimY = aimX - _uy * _lat, aimY + _ux * _lat

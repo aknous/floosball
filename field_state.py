@@ -5548,7 +5548,10 @@ class Actor:
         sp = _m.hypot(self.vxs, self.vys)
         grip = gripAt(self.agility, sp) * seconds
         ground = grip                                   # what the ground will take this step
-        if BALANCE_ENABLED:
+        # movement balance: everyone with `BALANCE_ENABLED`, or just this man while his job needs it (a passer's
+        # throwing motion: `initiative._throwingMotion`)
+        balanced = BALANCE_ENABLED or getattr(self, 'balanceOn', False)
+        if balanced:
             if self.slipLeft > 0.0:
                 ground = grip = grip * SLIP_GRIP_SHARE  # his feet are gone
             grip = grip * max(0.05, min(1.0, self.push))
@@ -5559,7 +5562,7 @@ class Actor:
         if sp < 1e-6:
             n = _m.hypot(dvx, dvy)
             room = accel * seconds * self._launchShare(fx, fy, dvx / n, dvy / n) if n > 1e-9 else 0.0
-            if BALANCE_ENABLED:
+            if balanced:
                 self._balanceStep(self.holdLoad, seconds)
             return (dvx / n * room, dvy / n * room) if n > room else (dvx, dvy)
         ex, ey = self.vxs / sp, self.vys / sp
@@ -5587,7 +5590,7 @@ class Actor:
         budget = max(grip, accel * seconds) if along > 0.0 else grip
         if n > budget:
             rx, ry = rx / n * budget, ry / n * budget
-        if BALANCE_ENABLED:
+        if balanced:
             # what his feet asked of the ground: the braking and the turning (adding speed is his launch, not his grip)
             al = rx * ex + ry * ey
             used = _m.hypot(rx - al * ex, ry - al * ey) if al >= 0.0 else _m.hypot(rx, ry)
@@ -6968,7 +6971,7 @@ def solveThrow(passer, frm, aim, field=None, skip=(), z0=None, z1=THROW_Z_CHEST)
     z0 = THROW_Z_RELEASE if z0 is None else z0
     d = max(0.5, _field.distance(frm, aim))
     dz = float(z1) - float(z0)
-    v = releaseSpeed(getattr(passer, 'armStrength', 80.0))
+    v = releaseSpeed(getattr(passer, 'armStrength', 80.0)) * float(getattr(passer, 'throwPower', 1.0) or 1.0)
     th = flattestAngle(d, v, dz)
     if th is None:
         return (maxHangSeconds(d), _m.pi / 4.0)      # out of range; he heaves it
