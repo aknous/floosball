@@ -1167,6 +1167,7 @@ FOLLOW_STEP = 0.1                  # s: and how finely
 FOLLOW_ON_HIM = 0.3                # yd: on his spot -- from here he runs at his man's speed
 FOLLOW_LEVEL = 0.5                 # yd: his man this close to his depth is up to him -- the hip from here
 FOLLOW_MIRROR = 1.0                # off, across the field he mirrors his man (1: all of it)
+FOLLOW_KEEPS_CUSHION = os.environ.get('FLOOS_FOLLOW_KEEPS_CUSHION', '1') not in ('0', 'False')   # (`CoverFollow._spot`)
 FOLLOW_HIP_BY_LINE = os.environ.get('FLOOS_FOLLOW_HIP_BY_LINE', '1') not in ('0', 'False')     # (`CoverFollow._spot`)
 FOLLOW_BACKPEDAL_SHARE = 0.45      # of his top: the pace players usually run backwards (`bdb_hips.py`, the 90th percentile)
 FOLLOW_GAIN = 1.5                  # yd/s more per yard short of his spot, running with him (`MAN_MATCH_GAIN`'s idea)
@@ -1237,7 +1238,7 @@ class CoverFollow(FS.CoverMan):
         self.phase = 'cover'
         return self._follow(a, field, r)
 
-    def _spot(self, a, mx, my, vx, vy, front):
+    def _spot(self, a, mx, my, vx, vy, front, held=None):
         """Where his technique puts him against a man at (mx, my) going (vx, vy) -- `front`: his man is still short of
         him (decided once a look, from where his man IS: `_follow`). Short of him: in front of him down the field by a
         cushion that gives way as his man runs (off: from what he lined up with to `MAN_OFF_SQUEEZE_FLOOR`, at the NFL's
@@ -1257,6 +1258,11 @@ class CoverFollow(FS.CoverMan):
             # of it, and the off corner held there while the ball came to him (off curl 3.98 at the catch, NFL 1.98).
             # It shrinks with the share of his speed his man still has -- 1 while he is getting going, 0 stopped.
             cushion *= min(1.0, math.hypot(vx, vy) / max(1e-6, self.peak)) if self.peak > FS.MAN_DECLARED_SPEED else 1.0
+            if held is not None:
+                # ⚠️ TURNED, THE CUSHION HE HAS IS THE ONE HE KEEPS. A cushion is ground given, never taken back: squeezed
+                # under it and turned to run, he sprinted away from his man to rebuild it -- 8.5 yd/s against his man's 6.3
+                # just as a comeback braked (off comeback 3.70 at the catch, NFL 1.98: his eight worst reps, all this).
+                cushion = min(cushion, held)
             return mx + cushion, a.y + (my - a.y) * FOLLOW_MIRROR
         sp = math.hypot(vx, vy)
         ux, uy = (vx / sp, vy / sp) if sp > 0.5 else (1.0, 0.0)
@@ -1298,8 +1304,9 @@ class CoverFollow(FS.CoverMan):
         # corner ran out there and back. A reaction on is as far as he can be wrong about.
         look = float(getattr(a, 'reaction', 0.3) or 0.3)
         coming = vx * (a.x - mx) + vy * (a.y - my) > 0.0 and math.hypot(vx, vy) > 0.5   # his man coming at him
-        tx, ty = self._spot(a, mx + vx * look, my + vy * look, vx, vy, front)
-        sx, sy = self._spot(a, mx, my, vx, vy, front)
+        held = max(0.0, a.x - mx) if (front and self.opened and FOLLOW_KEEPS_CUSHION) else None
+        tx, ty = self._spot(a, mx + vx * look, my + vy * look, vx, vy, front, held)
+        sx, sy = self._spot(a, mx, my, vx, vy, front, held)
         # ⚠️ HE BACKPEDALS AT A PACE HE CAN HOLD, AND TURNS WHEN HE CANNOT (owner, 2026-10-13: *"the corner backpedals for
         # too long and seemingly unnaturally fast. on go route 25 the corner backpedals for 10 yards while still keeping
         # up with the receiver"*). Eyes on his man while his man was in front, he backpedalled at his body's limit -- 60%

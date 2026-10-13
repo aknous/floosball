@@ -1468,6 +1468,13 @@ So the order is: the movement drills, then the directions on top of them.
     dig, an out or a corner breaking toward his side -- press dig 3.05 -> 4.85, square out 1.50 -> 3.09 -- and the off
     comeback and curl did not move (their ball is usually in the air by then). Mean error at the catch over 28 rows:
     0.72 -> 0.69 yd, within 0.5 yd of the NFL 11 -> 13 (old corner 0.56, 17).
+  - **Turned, the cushion he has is the one he keeps** (`FOLLOW_KEEPS_CUSHION`). Traced, the eight worst off comebacks
+    (5-7 yd at the catch) were one story: squeezed to ~1 yd, turned, he sprinted away from his man to rebuild the 2-yd
+    cushion -- 8.5-9 yd/s against his man's 6-6.5 just as the comeback braked -- and was 3-5 yd past him at the stop.
+    A cushion is ground given, never taken back. Off at the catch: comeback 3.70 -> 2.45 (NFL 1.98), curl 2.96 -> 2.28,
+    post 2.47 -> 1.86, dig 2.59 -> 2.17; quick out 1.75 -> 1.42 and square out 2.34 -> 1.46 now TIGHTER than the NFL (2.54).
+    Mean error at the catch 0.69 -> 0.65 yd, within 0.5 yd 13 -> 16 of 28 (old corner 0.56, 17). Left: on the worst
+    comebacks he is still 0.5-1.5 yd/s faster than his man at the throw, now from the turn itself.
   - ⚠️ What is left on the off stop routes (1-1.5 yd looser than the NFL at the catch) looks like his speed, not his
     perception: at curl depth the cushion is at its floor, he is turned and running at his man's 6-7 yd/s, and cannot
     stop in time whatever he sees; the NFL's is nearly square, giving under 1 yd/s at the stop. To be looked at on film.
