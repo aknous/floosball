@@ -1644,6 +1644,26 @@ likelihood, expected yards) and ran the man drill in ~2 min against ~10 s.
     (1.25), go 1.60 (0.97). Off routes that stop or come back still open in flight (hitch 4.35, curl 4.00, comeback
     4.42; NFL 1.98), where the original corner, with its stop read and hands phase, holds 1.4-2.3.
 
+### The deep safety in man coverage: the NFL reference (2026-10-13; `tools/nfl_reference/bdb2026_deep_safety.py`)
+
+Owner: *"we can also leave this where it is and build out safety skills"* -- the corner's deep routes are the safety's
+job in Cover 1. BDB 2023, man coverage: the deepest coverage defender(s) from the snap to the release (one in Cover 1
+and Cover 0, two in Cover 2 man). After the release only flagged players are tracked, so the after-the-throw numbers
+are the plays where he was near enough the ball to be flagged (76% of Cover 1 deep throws, 14% of the rest).
+
+Cover 1 (3,129 plays; FS 56%, SS 40%, CB 4%; never the targeted receiver's own man), medians (p25-p75):
+- **At the snap**: 13.6 yd deep (11.8-15.3), in the middle -- 1.0 yd off the ball, away from where it goes (-4.2 to +2.6).
+- **Before the throw he gives ground slowly and keeps depth**: 0.9 yd/s at 0.5 s, 1.8 at 1.0, 2.6 at 1.5, 3.0-3.4 by
+  2.0-2.5 -- about a third of a man's top speed. At the release (2.4 s) he is 18.7 yd deep, 12.8 yd above the target.
+- **He reads the passer, a little**: by the release he has moved a median 1.4 yd toward the side the ball goes
+  (-0.5 to 3.2); he starts across at 1.5 yd/s on 58% of plays, a median 0.9 s before the ball comes out.
+- **Thrown deep (lands 15+ past the line)**: 47% are already running at the landing spot (3+ yd/s) as it leaves; the
+  rest break 0.5 s after (0.3-0.9; 70% do), top closing speed 6.4 yd/s. **He is 8.9 yd from the target when the ball
+  gets there and the closest defender only 7% of the time.** The help is mostly a deterrent and a tackler, not the one
+  contesting the catch -- which is why the man reference (the receiver against his own man) needs no safety.
+- Cover 2 man: two, 13.2 deep, 4.9 yd to either side of the ball, slower to commit (already running 19%, the rest break
+  0.85 s after). Cover 0: the deepest man is 7.3 deep, usually a robber or a man on someone, closest 28% on deep throws.
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,
