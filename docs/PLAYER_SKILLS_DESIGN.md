@@ -1422,6 +1422,15 @@ So the order is: the movement drills, then the directions on top of them.
     distance in his picture, as well as by feel within a stride. Mixed: off hitch 3.49 -> 3.04, curl 3.47 -> 3.29,
     press curl 2.15 -> 1.79, off slant 2.92 -> 2.50; off go 2.57 -> 2.83, seam 3.01 -> 3.52; the old corner off slant
     2.46 -> 1.98, post 2.79 -> 2.16, go 1.09 -> 1.68; 0.035 -> 0.065 ms a look (checked every step).
+  - **He turns when his man is about to get on top of him, not before** (owner, from film: *"the corner turns from
+    their backpedal with the receiver still mostly in front of them, so they assume the longer route before the
+    receiver even gets past them"*). In front, square, he backpedals at his pace and turns once his man would close
+    what is left between them in his reaction and half a hip turn (`turnRateOf`). Rep 13 (off hitch) never turns, 2.32
+    at the catch; rep 15 (off curl) turns with his man 0.9 yd short of him, broken up. Table at the catch: off dig 3.25
+    -> 2.96, slant 2.92 -> 2.58, press post 3.39 -> 2.84, curl 2.15 -> 1.78; off stop routes about the same (3.4-3.6),
+    off seam 3.01 -> 3.27. ⚠️ On the off stop routes he is now TIGHTER than the NFL at the throw and looser at the
+    catch (hitch 2.56 -> 3.42, curl 1.62 -> 3.40, comeback 1.47 -> 3.62; NFL 2.85 -> 1.98): the NFL's is still ~2.8 off
+    and square when it is thrown, so he can drive; ours has given up his cushion and is moving with his man.
   - ⚠️ What is left on the off stop routes (1-1.5 yd looser than the NFL at the catch) looks like his speed, not his
     perception: at curl depth the cushion is at its floor, he is turned and running at his man's 6-7 yd/s, and cannot
     stop in time whatever he sees; the NFL's is nearly square, giving under 1 yd/s at the stop. To be looked at on film.

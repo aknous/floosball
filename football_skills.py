@@ -1284,8 +1284,16 @@ class CoverFollow(FS.CoverMan):
             # hold his SPOT at a backpedal -- the spot, not his man: with a cushion giving way the spot moves at a
             # fraction of his man's speed (a tenth, eight yards off), and turned on his man's speed an off corner was
             # running downfield in front of a curl and four yards past it when it was caught
-            spotGoes = max(0.0, (tx - sx) / look)
-            self.opened = self.opened or spotGoes > FOLLOW_BACKPEDAL_SHARE * a.topSpeed
+            # ⚠️ AND NOT BEFORE HIS MAN IS ABOUT TO GET ON TOP OF HIM (owner, 2026-10-13, the Drill Room: *"the corner turns
+            # from their backpedal with the receiver still mostly in front of them, so they assume the longer route
+            # before the receiver even gets past them"*). At curl depth the cushion is at its floor and the spot moves at
+            # his man's speed, so he turned two or three yards short of him and was running deep when the curl came back.
+            # Square, he keeps his options; he turns once his man would close what is left between them in the time he
+            # needs to see it and get his hips round (his reaction, and half a turn at his `turnRateOf`).
+            closing = max(0.0, vx) - FOLLOW_BACKPEDAL_SHARE * a.topSpeed
+            flip = float(getattr(a, 'reaction', 0.3) or 0.3) + math.pi / FS.turnRateOf(float(getattr(a, 'agility', 80.0)))
+            threat = closing > 0.0 and (a.x - mx - FOLLOW_LEVEL) <= closing * flip
+            self.opened = self.opened or threat
         else:
             self.opened = not coming        # trailing: turned and running, squaring up only to a man coming back at him
         gap = math.hypot(sx - a.x, sy - a.y)
