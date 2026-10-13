@@ -1315,7 +1315,14 @@ class CoverFollow(FS.CoverMan):
             closing = max(0.0, vx) - FOLLOW_BACKPEDAL_SHARE * a.topSpeed
             flip = float(getattr(a, 'reaction', 0.3) or 0.3) + math.pi / FS.turnRateOf(float(getattr(a, 'agility', 80.0)))
             threat = closing > 0.0 and (a.x - mx - FOLLOW_LEVEL) <= closing * flip
-            self.opened = self.opened or threat
+            # ⚠️ ACROSS THE FIELD THERE IS NO CUSHION TO WAIT ON (owner, 2026-10-13, the Drill Room, drag 5: *"the corner
+            # doesnt line up right on the receiver, it moves closer but is still on the outside and the receiver cuts
+            # inside"*). His turn read only a man coming at him down the field, so against a drag crossing away he stayed
+            # square, shuffling at his comfortable pace while his man ran across at six or seven. A man getting away from
+            # him across the field faster than that, he turns and runs with.
+            away = vy * (1.0 if my > a.y else -1.0) if abs(my - a.y) > 1e-6 else abs(vy)
+            across = away > FOLLOW_BACKPEDAL_SHARE * a.topSpeed
+            self.opened = self.opened or threat or across
         else:
             self.opened = not coming        # trailing: turned and running, squaring up only to a man coming back at him
         # ⚠️ SHORT OF HIS SPOT HE RUNS A LITTLE FASTER THAN HIS MAN, PAST IT A LITTLE SLOWER (owner, 2026-10-13, the Drill

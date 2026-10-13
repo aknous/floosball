@@ -1452,6 +1452,13 @@ So the order is: the movement drills, then the directions on top of them.
     1.17; rep 25 5.6 -> 2.85. ⚠️ Short off routes worse: quick out 2.14 -> 2.95 (2.54), drag 2.54 -> 2.92 (1.77), shallow
     cross 2.69 -> 3.15, flat 3.48 -> 4.56. Tried and out: no cushion once it is thrown (quick out 3.73); "go to a ball he
     can reach, else follow" (lost the deep gains -- he goes for a deep ball he misreads). Looked at on film next.
+  - **Across the field there is no cushion to wait on** (owner, drag 5: *"the corner doesnt line up right on the
+    receiver, it moves closer but is still on the outside and the receiver cuts inside"*). His turn read only a man
+    coming at him down the field; against a drag crossing away he stayed square, shuffling at his comfortable pace while
+    his man crossed at 6-7. A man getting away from him across the field faster than that, he turns and runs with. Off
+    at the catch: drag 2.92 -> 2.02 (NFL 1.77), quick out 2.95 -> 1.75 (2.54), post 2.98 -> 2.47, dig 2.79 -> 2.59; nothing
+    worse. Rep 5 itself stays loose: lined up 4.3 yd outside (an NFL alignment, a wide one), and the drill throws drags
+    at 1.86 s (NFL 2.9; on full plays they come out on time), before his man has got away from him.
   - ⚠️ What is left on the off stop routes (1-1.5 yd looser than the NFL at the catch) looks like his speed, not his
     perception: at curl depth the cushion is at its floor, he is turned and running at his man's 6-7 yd/s, and cannot
     stop in time whatever he sees; the NFL's is nearly square, giving under 1 yd/s at the stop. To be looked at on film.
