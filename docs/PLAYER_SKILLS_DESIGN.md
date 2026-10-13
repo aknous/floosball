@@ -1459,6 +1459,15 @@ So the order is: the movement drills, then the directions on top of them.
     at the catch: drag 2.92 -> 2.02 (NFL 1.77), quick out 2.95 -> 1.75 (2.54), post 2.98 -> 2.47, dig 2.79 -> 2.59; nothing
     worse. Rep 5 itself stays loose: lined up 4.3 yd outside (an NFL alignment, a wide one), and the drill throws drags
     at 1.86 s (NFL 2.9; on full plays they come out on time), before his man has got away from him.
+  - **Two of the old corner's behaviours, adapted as where his spot is** (owner: *"are there any behaviors from the old
+    corner that can be adapted?"* -- the old corner is better by 0.5+ yd at the catch on press dig, press comeback, off
+    curl and off comeback). Kept: **in his man's wake on a man running across the field** (from `MAN_HIP_BY_LINE`:
+    `FOLLOW_HIP_BY_LINE`, the side offset as much of `MAN_HIP_YARDS` as his man runs down the field) -- press slant 1.98 ->
+    1.58 at the catch (NFL 1.20), square out 1.50 -> 1.25, seam 1.71 -> 1.48; press curl 1.79 -> 2.04. Tried and out:
+    **drive on a man coming back** (from `MAN_TURNED_READS_STOP`): "coming back" (his man's motion toward him) is also a
+    dig, an out or a corner breaking toward his side -- press dig 3.05 -> 4.85, square out 1.50 -> 3.09 -- and the off
+    comeback and curl did not move (their ball is usually in the air by then). Mean error at the catch over 28 rows:
+    0.72 -> 0.69 yd, within 0.5 yd of the NFL 11 -> 13 (old corner 0.56, 17).
   - ⚠️ What is left on the off stop routes (1-1.5 yd looser than the NFL at the catch) looks like his speed, not his
     perception: at curl depth the cushion is at its floor, he is turned and running at his man's 6-7 yd/s, and cannot
     stop in time whatever he sees; the NFL's is nearly square, giving under 1 yd/s at the stop. To be looked at on film.

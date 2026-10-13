@@ -1167,6 +1167,7 @@ FOLLOW_STEP = 0.1                  # s: and how finely
 FOLLOW_ON_HIM = 0.3                # yd: on his spot -- from here he runs at his man's speed
 FOLLOW_LEVEL = 0.5                 # yd: his man this close to his depth is up to him -- the hip from here
 FOLLOW_MIRROR = 1.0                # off, across the field he mirrors his man (1: all of it)
+FOLLOW_HIP_BY_LINE = os.environ.get('FLOOS_FOLLOW_HIP_BY_LINE', '1') not in ('0', 'False')     # (`CoverFollow._spot`)
 FOLLOW_BACKPEDAL_SHARE = 0.45      # of his top: the pace players usually run backwards (`bdb_hips.py`, the 90th percentile)
 FOLLOW_GAIN = 1.5                  # yd/s more per yard short of his spot, running with him (`MAN_MATCH_GAIN`'s idea)
 
@@ -1260,8 +1261,12 @@ class CoverFollow(FS.CoverMan):
         sp = math.hypot(vx, vy)
         ux, uy = (vx / sp, vy / sp) if sp > 0.5 else (1.0, 0.0)
         px, py = -uy, ux
-        return (mx - ux * FS.MAN_TRAIL_YARDS + px * self.side * FS.MAN_HIP_YARDS,
-                my - uy * FS.MAN_TRAIL_YARDS + py * self.side * FS.MAN_HIP_YARDS)
+        # ⚠️ IN HIS WAKE ON A MAN RUNNING ACROSS THE FIELD (from the old corner's `MAN_HIP_BY_LINE`). A body to the side of
+        # a dig's line is a yard DOWNFIELD of it, and he ran over the top of the route (press dig 3.05 at the catch, the
+        # old corner 1.90, NFL 1.35): the side offset is as much of `MAN_HIP_YARDS` as his man is running down the field.
+        hip = FS.MAN_HIP_YARDS * (abs(ux) if FOLLOW_HIP_BY_LINE else 1.0)
+        return (mx - ux * FS.MAN_TRAIL_YARDS + px * self.side * hip,
+                my - uy * FS.MAN_TRAIL_YARDS + py * self.side * hip)
 
     def _follow(self, a, pic, r, toward=None):
         mx, my = float(r.x), float(r.y)
@@ -1292,9 +1297,9 @@ class CoverFollow(FS.CoverMan):
         # His man carried on in a straight line for 1.5 s put a release angling wide 4-5 yd wider than it went, and the
         # corner ran out there and back. A reaction on is as far as he can be wrong about.
         look = float(getattr(a, 'reaction', 0.3) or 0.3)
+        coming = vx * (a.x - mx) + vy * (a.y - my) > 0.0 and math.hypot(vx, vy) > 0.5   # his man coming at him
         tx, ty = self._spot(a, mx + vx * look, my + vy * look, vx, vy, front)
         sx, sy = self._spot(a, mx, my, vx, vy, front)
-        coming = vx * (a.x - mx) + vy * (a.y - my) > 0.0 and math.hypot(vx, vy) > 0.5   # his man coming at him
         # ⚠️ HE BACKPEDALS AT A PACE HE CAN HOLD, AND TURNS WHEN HE CANNOT (owner, 2026-10-13: *"the corner backpedals for
         # too long and seemingly unnaturally fast. on go route 25 the corner backpedals for 10 yards while still keeping
         # up with the receiver"*). Eyes on his man while his man was in front, he backpedalled at his body's limit -- 60%
