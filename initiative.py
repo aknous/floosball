@@ -1243,6 +1243,8 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
     laneLookAt = -1.0    # when he last looked for a lane through the line while climbing
     start = st.field.clock
     while st.field.clock - start < maxSeconds - 1e-9:
+        if PASSER_EYES_ON_READS and hold is None:
+            _eyesOnRead(st, concept, decided)          # his eyes on the read he is working, from the snap
         _box = {}
         st.field.step(onStep=_pocketContest(st, rng, _box) if PHYSICAL_SACKS else None)
         st.now = st.field.clock
@@ -2733,7 +2735,7 @@ def _lookOff(state, qb, read, readCheckpoint):
     return best
 
 
-def _hasShownRoute(state, concept, readCheckpoint) -> bool:
+def _hasShownRoute(state, concept, readCheckpoint, record=True) -> bool:
     """Has the man he is about to read shown his route -- reached his break, or is he a route that
     is read in flight (a go, a post) and so is showing it from the snap."""
     chain = _progression(state, concept)
@@ -2772,9 +2774,43 @@ def _hasShownRoute(state, concept, readCheckpoint) -> bool:
         return job.hasTurned(a)
     if job.brokeOn is not None or job.lookingSince() == 0.0:
         return True
+    if not record:
+        # asked without starting his wait on this man (`_eyesOnRead`): the wait starts when the read comes due
+        since = getattr(state, '_readWaitStart', {}).get(r['slot'])
+        return since is not None and state.now - since >= READ_WAIT_MAX
     if not hasattr(state, '_readWaitStart'):
         state._readWaitStart = {}
     return state.now - state._readWaitStart.setdefault(r['slot'], state.now) >= READ_WAIT_MAX
+
+
+# ⚠️ HIS EYES ARE ON HIS READ FROM THE SNAP, NOT FROM THE MOMENT HE ANSWERS IT (owner, 2026-10-13, the deep safety). The
+# read loop's own note says "his eyes are on his first read from the snap", but they were set only inside `_read`, when
+# a read was answered -- so his head came round to a man the instant he decided on him, a beat before the ball came out
+# (traced in the safety drill: eyes set at 2.88 s, thrown at 3.17), and a defender reading his eyes (`readsTheEyes`) had
+# nothing to read until it was too late to use. He works the read he is on: the first once its man shows his route, the
+# next as soon as the one before is answered and not thrown.
+PASSER_EYES_ON_READS = _os.environ.get('FLOOS_PASSER_EYES_ON_READS', '1') not in ('0', 'False')
+
+
+def _eyesOnRead(state, concept, answered):
+    """Put his eyes on the read after the `answered` ones (`Passer.eyes`, `shownEyes`, `shownSince`)."""
+    qb = state.field.get('qb') if getattr(state, 'field', None) is not None else None
+    job = getattr(qb, 'objective', None) if qb is not None else None
+    if job is None or not hasattr(job, 'eyes') or getattr(job, 'scrambling', False):
+        return
+    chain = _progression(state, concept)
+    if not chain:
+        return
+    # ⚠️ AND NOT UNTIL THE MAN HAS SHOWN HIS ROUTE -- the read waits for it (`READ_WAITS_FOR_BREAK`), and so do his eyes.
+    # On a man from the snap, he stared down his first read for three seconds and the deep safety, reading it, went 15 yd
+    # across by the release (NFL Cover 1: 1.4, starting ~0.9 s before it). Before the man shows it he looks downfield.
+    if READ_WAITS_FOR_BREAK and not _hasShownRoute(state, concept, answered + 1, record=False):
+        return
+    slot = chain[min(answered, len(chain) - 1)]['slot']
+    if job.eyes != slot:
+        job.eyes = slot
+        job.shownEyes = _lookOff(state, qb, slot, answered + 1) or slot
+        job.shownSince = state.field.clock
 
 
 def _read(state, concept, readCheckpoint):

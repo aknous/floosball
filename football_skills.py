@@ -1419,6 +1419,7 @@ COVER_DEEP = os.environ.get('FLOOS_COVER_DEEP', '0') not in ('0', 'False')   # t
 # at the snap (13.5 deep, the receiver 1.3 behind the line), 11.4 at the release 14 yd into the route -- a decay over
 # ~51 yd, 3.4 x the cushion. Kept whole, he was 29 yd deep at the release and broke back on the ball from behind it.
 DEEP_GIVE_SHARE = 3.4
+DEEP_EYES_SHADE = float(os.environ.get('FLOOS_DEEP_EYES_SHADE', '0.15'))   # of the way to the man he reads the eyes onto
 DEEP_TURNS_ON_THREAT = os.environ.get('FLOOS_DEEP_TURNS_ON_THREAT', '1') not in ('0', 'False')   # (`CoverDeep.target`)
 
 
@@ -1477,7 +1478,10 @@ class CoverDeep(FS.Objective):
         if eyed is not None:
             self.eyed = eyed
         e = field.actors.get(self.eyed) if self.eyed else None
-        ty = float(e.y) if e is not None else self.home
+        # ⚠️ HE SHADES TOWARD THE EYES, HE DOES NOT GO TO THEM (owner, 2026-10-13: *"make the safety only shade toward the
+        # eyes"*). Sent all the way to the man being looked at, he was 5-9 yd across by the release and 6 over the target
+        # (NFL Cover 1: 0.5-1.8 across, 8-11 over) -- the deep middle given up to a look. `DEEP_EYES_SHADE` of the way.
+        ty = self.home + (float(e.y) - self.home) * DEEP_EYES_SHADE if e is not None else self.home
         # along: the room he lined up with, giving way as the deepest man runs (`DEEP_GIVE_SHARE`), over where that man
         # will be when he next looks
         look = float(getattr(a, 'reaction', 0.3) or 0.3)

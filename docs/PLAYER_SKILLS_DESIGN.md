@@ -1703,6 +1703,22 @@ passer's throwing motion (`initiative.THROW_MOTION_SECONDS`, 0.3 s) -- as long a
 0.38 s after the release and needs ~0.6 s to stop a 4.5 yd/s backpedal (NFL ~3.3), where theirs are already running at it
 on 54-56% of go and corner throws, off the passer's eyes -- which in the drill settle on a man ~0.3 s before the throw.
 
+**The passer's eyes, and the safety shading toward them** (owner: *"work on the passer's eyes"*, then *"make the
+safety only shade toward the eyes"*). The read loop said his eyes were on his first read from the snap; they were set
+only inside `_read`, when a read was answered -- ~0.3 s before the throw (traced: 2.88 s, thrown 3.17), so a defender
+reading them had nothing to use. Now (`initiative.PASSER_EYES_ON_READS`) they go to a read once its man has shown his
+route, and to the next as soon as one is answered and not thrown. Sent all the way to the man looked at, the deep safety
+was 5-9 yd across by the release; he now shades `DEEP_EYES_SHADE` (0.15, fitted) of the way: across by the release go 1.4
+/ post 1.3 / corner 1.0 (NFL 1.4 / 0.5 / 1.8). The early break did not come with it: already running at the landing go
+40% / post 15% / corner 0% (NFL 56 / 12 / 54), breaking after it 0.57 / 1.06 / 0.72 s (NFL 0.50 / 0.55 / 0.40) -- left
+there (owner: *"lets stop here"*); a late commitment once a stare outlasts a read was the option not taken.
+- ⚠️ **`_hasShownRoute` is not read-only**: the first time it is asked about a man it starts the passer's wait on him
+  (`READ_WAIT_MAX`). Asked every step from the snap by the eye check, the wait began at the snap and he gave up on routes
+  early -- full dropbacks (realroster, 3,000) read completion 58.3 -> 61.1%, Y/A 7.20 -> 8.01, sacks 3.4 -> 2.1% for an
+  eyes change. Asked with `record=False`, eyes off -> on: completion 58.3 -> 59.1%, Y/A 7.20 -> 7.37, sacks 3.4 -> 3.2%,
+  INT 2.25 -> 2.39% -- within noise. Tried and out on the way: reading a stare only once he is set (the drill's deep drop
+  sets at 3.1 s, at the throw).
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,
