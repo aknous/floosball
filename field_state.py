@@ -1083,7 +1083,13 @@ ACROSS_ROUTES = ('slant', 'dig', 'quickOut', 'squareOut', 'flat', 'whip')
 # runner's 0.6 s (`football_skills.CUT_TURN_SECONDS`) is a hard cut, and a route break is not one.
 ROUTE_CURVES = _os.environ.get('FLOOS_ROUTE_CURVES', '1') not in ('0', 'False')
 ROUTE_BREAK_ON_DEPTH = _os.environ.get('FLOOS_ROUTE_BREAK_ON_DEPTH', '1') not in ('0', 'False')   # (`RunRoute.breakDue`)
-LEAD_TO_HIS_SPEED = _os.environ.get('FLOOS_LEAD_TO_HIS_SPEED', '1') not in ('0', 'False')   # (`RunRoute._ghost`, thrown)
+# ⚠️ OFF (2026-10-12, the receiver in flight): it led a tracked ball for a man going flat out, and the receiver now holds
+# the speed he found it at (`ROUTE_TRACKING_HOLDS_SPEED`), as the NFL's do -- so the ball is led for the speed he is
+# running. Deep balls led for his top speed needed 8.6-9.5 yd/s against the NFL's 7.2-8.0 (`bdb2026_receiver_flight`).
+LEAD_TO_HIS_SPEED = _os.environ.get('FLOOS_LEAD_TO_HIS_SPEED', '0') not in ('0', 'False')   # (`RunRoute._ghost`, thrown)
+ROUTE_TRACKING_HOLDS_SPEED = _os.environ.get('FLOOS_TRACK_HOLDS', '1') not in ('0', 'False')   # (`RunRoute.cruise`)
+ROUTE_TRACK_GAIN_YPS = float(_os.environ.get('FLOOS_TRACK_GAIN', '0.5'))   # what he can add, tracking the ball
+ROUTE_TRACK_FLOOR_YPS = 4.5      # ...and never held below this: a man come back to the ball can still step to it
 ROUTE_CUT_SECONDS = 1.0          # a route break takes this long on his grip at the speed he plants it
 # ⚠️ A HARD BREAK IS PLANTED, NOT CURVED. The NFL's measured breaks run to ~75 degrees (slant 61, dig 73, deep out 74);
 # past that there is no route label to read, and curved at the route-break speed a 90-degree whip swung a five-yard arc
@@ -1125,6 +1131,7 @@ class RunRoute(Objective):
     window: Optional[Tuple[float, float]] = None   # where a settle route has sat down (`_settleWindow`)
     release: Optional[Tuple[float, float, float]] = None   # his stem's lean: (y sign, across per yard up, most across)
     lane: float = 0.0                        # how far across his release had taken him at the break
+    foundSpeed: Optional[float] = None      # his speed when he found a ball thrown to him (`cruise`)
     releaseRead: bool = False                # he reads it once, at his first look (`stemY` is usually set by the call)
 
     def isTiming(self) -> bool:
@@ -1320,10 +1327,24 @@ class RunRoute(Objective):
         return None
 
     def cruise(self, a, field):
-        """The speed he runs the route at (`ROUTE_PACE`), or None -- flat out -- once he is playing a ball thrown to him
-        or drilling a scramble."""
-        if not ROUTE_PACE or self.drilling or self.eyesOnBall(a, field):
+        """The speed he runs the route at (`ROUTE_PACE`); once he is playing a ball thrown to him, the speed he had when
+        he found it and a little more (`ROUTE_TRACKING_HOLDS_SPEED`); None -- flat out -- drilling a scramble.
+
+        ⚠️ A MAN TRACKING THE BALL DOES NOT FIND ANOTHER GEAR (2026-10-12, the receiver in flight). Freed to flat out the
+        moment he saw it, a deep receiver ran under anything: at 7.8 yd/s on his route he caught the ball at 9-9.6, and
+        the passer had to lead him for that speed (`LEAD_TO_HIS_SPEED`) to throw an overthrow at all -- so every deep
+        throw was led for a man sprinting away from his coverage. The NFL's targeted receivers hold the speed they had
+        (BDB 2026, 2023, `bdb2026_receiver_flight`, medians at the release / over the flight / at the catch: go 7.4 / 7.9
+        / 7.5, post 6.7 / 6.9 / 6.8, corner 7.3 / 7.6 / 7.5, out 6.1 / 6.4 / 6.4, hitch 3.6 / 2.5 / 2.6)."""
+        if not ROUTE_PACE or self.drilling:
             return None
+        if self.eyesOnBall(a, field):
+            if not ROUTE_TRACKING_HOLDS_SPEED:
+                return None
+            if self.foundSpeed is None:
+                self.foundSpeed = max(a.currentSpeed, self.routeCap(a, field.los) or 0.0) \
+                    if not self.isTiming() else a.currentSpeed
+            return max(ROUTE_TRACK_FLOOR_YPS, self.foundSpeed) + ROUTE_TRACK_GAIN_YPS
         return self.routeCap(a, field.los)
 
     def curvesOnRoute(self) -> bool:

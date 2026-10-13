@@ -1190,6 +1190,22 @@ no defenders, to see throws on the move.
     - a turned corner's stop read runs before the break branch, which caught a man coming back and left him turned;
     - feeling the break works in flight too.
     After: press hitch 1.26 -> 1.76, curl 1.40 -> 1.94 (NFL 1.12 -> 1.25), stick and the crossers hold.
+  - **The receiver in flight, and the lead** (`tools/nfl_reference/bdb2026_receiver_flight.py`; engine side scratch
+    `eng_flight.py`). The NFL's targeted receivers hold the speed they had once the ball is in the air -- medians at
+    the release / over the flight / at the catch: go 7.4 / 7.9 / 7.5, post 6.7 / 6.9 / 6.8, corner 7.3 / 7.6 / 7.5, out
+    6.1 / 6.4 / 6.4, hitch 3.6 / 2.5 / 2.6 -- and the ball is led to where that speed takes them (lead / flight: go 8.0,
+    post 7.2). The engine's went flat out once they saw it (go 7.8 -> 9.6, post 7.8 -> 8.8), and the passer led them
+    for it (`LEAD_TO_HIS_SPEED`, go 9.5, post 8.6) -- which is how the go drill got its overthrows, and why a corner
+    trailing a deep route lost a yard a second in flight.
+    - **He holds the speed he found it at** (`ROUTE_TRACKING_HOLDS_SPEED`, `RunRoute.cruise`): plus
+      `ROUTE_TRACK_GAIN_YPS` (0.5), never capped under `ROUTE_TRACK_FLOOR_YPS` (4.5, so a comeback can still step to
+      it). `LEAD_TO_HIS_SPEED` is OFF: the ball is led for the speed he is running.
+    - After: go 7.8 / 7.7 / 8.2, corner 7.8 / 7.6 / 7.9, out 6.0 / 6.1 / 6.3; go flight 2.0 s (NFL 2.1), lead / flight
+      8.1 (8.0). Go drill caught 90 / 85 / 74 / 52% at 10-20 / 20-30 / 30-45 / 45-70 yd (NFL open 89 / 81 / 70 / 37;
+      was 93 / 85 / 58 / 42), 26% of the longest 3+ yd past him (NFL 33). Pitch and catch 83%. The contest curve:
+      68 / 74 / 82 / 93 / 93% at 0.5-1 / 1-1.5 / 1.5-2 / 2-3 / 3-5 yd (NFL 59 / 74 / 80 / 89 / 90).
+    - ⚠️ The comeback is caught 50% in the man drill (60% before; the NFL's hitch family 66%), the stick 28% (as
+      before); the deep route stems still run ~1 yd/s over the NFL's (post 7.8 at the release, NFL 6.7).
   - ⚠️ **Open.** (1) Routes that run away across the field in flight still open: press post 1.25 -> 4.0, dig 1.44 ->
     2.8, square out 1.27 -> 2.9, slant 1.52 -> 2.6 (NFL hold at 1.0-1.7). The receiver goes flat out to a ball led
     well ahead of him (to 9 yd/s on a square out) while the corner, off a turn and on the outside of the curve, builds
