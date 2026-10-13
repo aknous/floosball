@@ -209,6 +209,77 @@ def flipDrill(i, mark=None):
 BALANCE_SAFE_WR = 0.85     # the receiver runs his route inside his limit, so the drill is about the corner
 
 
+# ── backpedal and drive: the off corner's plant, the movement alone (2026-10-13) ────────────────────────────────────
+# A movement a position needs is trained as a movement first (`docs/PLAYER_SKILLS_DESIGN.md`). An off corner on a stop
+# has to come out of his backpedal and drive forward, and in the man drill he was still giving ground at the stop and
+# came forward late (0.83 yd/s, 0.3 s after it; NFL 0.18, 0.1) -- read and plant together. This takes the read out: a
+# corner backpedalling square at a set speed is TOLD to drive at `BACKPEDAL_CUE`, and is measured the way the NFL's off
+# corners are (`bdb2026_backpedal_drive.plant`: from where he starts to brake, how long until he has stopped giving
+# ground and until he drives, and how hard he brakes). The NFL's: 0.6 s to stopped, 0.8-0.9 to driving, braking
+# 4.6 / 5.6 / 6.8 / 7.9 yd/s^2 from a 1.5 / 2.5 / 3.5 / 4.6 yd/s backpedal.
+BACKPEDAL_SPEEDS = (1.5, 2.5, 3.5, 4.5)   # the NFL's bands, their medians
+BACKPEDAL_PUSHES = (0.85, 0.95)
+BACKPEDAL_CUE = 0.8                        # s: settled in his backpedal, then told to drive
+BACKPEDAL_SECONDS = 2.6
+
+
+def backpedalConfigs():
+    return [(bp, push) for push in BACKPEDAL_PUSHES for bp in BACKPEDAL_SPEEDS]
+
+
+def backpedalDrill(i, mark=None):
+    import os, sys
+    ref = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'nfl_reference')
+    if ref not in sys.path:
+        sys.path.insert(0, ref)
+    import bdb2026_backpedal_drive as BD
+    bp, push = backpedalConfigs()[i % len(backpedalConfigs())]
+    was = FS.BALANCE_ENABLED
+    FS.BALANCE_ENABLED = True
+    try:
+        f = FS.FieldState(30.0)
+        f.addActor('cb1', FS.DEFENSE, 37.0, 0.0, {'agility': 80.0, 'power': 75.0}, speed=88.0)
+        cb = f.get('cb1')
+        _launch(cb, bp, 0.0, face=(-1.0, 0.0))            # backpedalling, square to the line
+        cb.push = push
+        cb.objective = HoldHips((-1.0, 0.0))               # a plant keeps him square: his hips never open
+        cb.faceWant = (-1.0, 0.0)
+        cb.chosenSpeed = bp
+        state = {'cue': None}
+        downs = []
+        nxt = [0.0]
+
+        def targets():
+            if state['cue'] is None and f.clock >= BACKPEDAL_CUE - 1e-9:
+                state['cue'] = f.clock
+                cb.chosenSpeed = None                      # drive: as hard as he is willing to push
+                if mark:
+                    mark('drive', 'cb1')
+            if state['cue'] is None:
+                return {'cb1': (cb.x + 6.0, 0.0)}           # keep backpedalling
+            return {'cb1': (cb.x - 15.0, 0.0)}              # come forward
+
+        def watch():
+            if f.clock + 1e-9 >= nxt[0]:
+                downs.append(cb.x - f.los)
+                nxt[0] += BD.DT
+
+        balance, peak = _run(f, BACKPEDAL_SECONDS, targets, mark, watch)
+        m = BD.plant(downs, fromFrame=1) or {}
+        # the brake and the drive apart: his braking rate to a stop, then how long from stopped to driving
+        if m:
+            m['brake'] = m['back'] / max(BD.DT, m['toStop'])
+            m['stopToDrive'] = m['toDrive'] - m['toStop']
+        keep = ('back', 'toStop', 'toDrive', 'brake', 'stopToDrive', 'driveSpeed')
+        result = {'drill': 'backpedal', 'backpedal': bp, 'push': push, 'outcome': _outcome(cb), 'slips': cb.slips,
+                  'falls': cb.falls, 'peak': round(peak['cb1'], 2), 'seconds': round(f.clock, 2), 'who': 'cb1',
+                  'cueAt': round(state['cue'], 2) if state['cue'] is not None else None,
+                  **{k: round(m[k], 2) for k in keep if k in m}}
+        return result, {'balance': balance}
+    finally:
+        FS.BALANCE_ENABLED = was
+
+
 # ── the open-field tackle: one carrier, one tackler, open grass ─────────────────────────────────────────────────────
 # The classic 1-on-1. The carrier has it in space at a speed; the tackler starts some yards off him at an angle --
 # ahead (head-on), off his shoulder, or level with him from the side -- standing, square to him. Both run the
@@ -1274,7 +1345,7 @@ def play(name, i, mark=None):
         return _P.manDrill(i, mark)
     return {'cut': cutDrill, 'tackle': tackleDrill, 'run': runDrill, 'oklahoma': okDrill,
             'chase': chaseDrill, 'juke': jukeDrill, 'alley': alleyDrill,
-            'combine': combineDrill, 'replay': replayFilmDrill}.get(name, flipDrill)(i, mark)
+            'combine': combineDrill, 'replay': replayFilmDrill, 'backpedal': backpedalDrill}.get(name, flipDrill)(i, mark)
 
 
 def allDrills():
@@ -1283,7 +1354,8 @@ def allDrills():
             + [('oklahoma', i) for i in range(len(okConfigs()))] + [('chase', i) for i in range(len(chaseConfigs()))]
             + [('juke', i) for i in range(len(jukeConfigs()))] + [('alley', i) for i in range(len(alleyConfigs()))]
             + [('combine', i) for i in range(len(combineConfigs()))]
-            + [('replay', i) for i in range(len(replayFilmConfigs()))] + _pitchDrills() + _manDrills())
+            + [('replay', i) for i in range(len(replayFilmConfigs()))]
+            + [('backpedal', i) for i in range(len(backpedalConfigs()))] + _pitchDrills() + _manDrills())
 
 
 def _manDrills():

@@ -1412,6 +1412,29 @@ for one it does wrong. What the two passing directions ask of the movement layer
 
 So the order is: the movement drills, then the directions on top of them.
 
+- **Backpedal and drive, built** (2026-10-13; `drills.backpedalDrill`, in the Drill Room; NFL reference
+  `tools/nfl_reference/bdb2026_backpedal_drive.py`, whose `plant()` measures both). A corner backpedalling square at
+  1.5-4.5 yd/s is told to drive -- no read, the movement alone. The NFL side: 212 off-man corners on targeted WRs who come
+  out of a square backpedal into driving (the read is in theirs; it cannot be taken out of tracking). Medians, engine /
+  NFL, from where he starts to brake:
+
+  | backpedal | to stopped | braking rate | stopped to driving |
+  |---|---|---|---|
+  | 1.5 yd/s | 0.3 / 0.5 s | 4.8 / 2.7 yd/s^2 | 0.1 / 0.2 s |
+  | 2.5 | 0.4 / 0.7 | 6.2 / 3.9 | 0.1 / 0.2 |
+  | 3.5 | 0.6 / 0.7 | 5.9 / 4.9 | 0.1 / 0.2 |
+  | 4.5 | 0.7 / 0.7 | 6.5 / 6.0 | 0.1 / 0.1 |
+
+  ⚠️ **The plant is not slow; it is never gentle.** From a fast backpedal the engine's is the NFL's. From a slow one he
+  brakes at his limit (grip x push, 6.8 yd/s^2 at 0.85 -- push 0.85 and 0.95 measure the same at 0.1 s) where the NFL's
+  corner brakes at about half of it and takes 0.5-0.7 s to stop whatever his speed. Coming forward out of the stop he
+  launches at 13.5 yd/s^2 (the forward launch, traced), above the ~9-10 the envelope puts any player at (`bdb_envelope`).
+  ⚠️ **So the off corner's lateness at a stop in the man drill (driving 0.3 s after it, NFL 0.1) is not his plant** --
+  the plant is quicker than the NFL's -- it is when he starts it: the NFL's starts braking before the stop and brakes
+  gently. That is the coverage direction's to produce (the race: ground in front of a man who is stopping is where a
+  ball would go). Open at the movement level: nothing chooses a plant gentler than the limit, and the forward launch out
+  of a stop is above the envelope.
+
 ### What has to be true first (the order above: don't build a skill on an unsettled layer)
 
 1. **Balance -- verified 2026-10-13, and it is two things.** Movement balance (overspeed into a cut fills a meter,

@@ -532,6 +532,8 @@ function drillLine(r) {
                                       `${r.outcome === 'tackle' ? 'tackled' : r.through ? 'through him' : 'not tackled'} after ${f1(r.yards)} yds`];
   if (r.drill === 'cut') return [`${r.technique === 'plant' ? 'planted' : 'rounded'} cut · ${r.angle}° from ${f1(r.entry)} yd/s${r.technique === 'plant' ? `, planted at ${f1(r.speedAtCut)}` : ''} · ${push}`,
                                  `${r.outcome} · peak imbalance ${f1(r.peak)}`];
+  if (r.drill === 'backpedal') return [`backpedal and drive · square at ${f1(r.backpedal)} yd/s, told to drive at ${f1(r.cueAt)} s · ${push}`,
+                                       `${r.outcome} · stopped ${f1(r.toStop)} s after he starts to brake, driving at ${f1(r.toDrive)} s (NFL off corners 0.5-0.7 / 0.8-0.9)`];
   return [`flip drill · ${r.route} · backpedal ${f1(r.backpedal)} yd/s · ${push}`,
           `${r.outcome} · peak imbalance ${f1(r.peak)} · ${f1(r.separation)} yds apart at the end`];
 }
