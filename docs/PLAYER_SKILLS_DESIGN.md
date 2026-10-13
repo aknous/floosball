@@ -1435,6 +1435,12 @@ So the order is: the movement drills, then the directions on top of them.
     hips left to follow his feet, an off corner still braking out of his backpedal swung round to face down the field
     with the ball and his man in front of him. Rep 13 now stays square and attacks it (2.32 at the catch); the table is
     neutral to better (off seam 3.27 -> 2.60, press square out 1.84 -> 1.47).
+  - **Short of his spot he runs a little faster than his man, past it a little slower** (owner, reps 19 old and new:
+    *"the only real difference is in the old coverage the corner is able to slow down quicker"*). Paced on how far he
+    was from his spot, never which side, a corner already in front of his man sped up to 8.1 yd/s against his man's 7
+    and could not stop for the comeback; the old corner, paced against his man, was at 4-5. Signed along his man's way.
+    Rep 19: 4.37 -> 1.49 at the catch (old corner 1.92). The table within noise (off curl 3.39 -> 3.11, hitch 3.42 ->
+    3.28, comeback 3.55 -> 3.80; press comeback 2.64 -> 2.33, press post 2.91 -> 3.56).
   - ⚠️ What is left on the off stop routes (1-1.5 yd looser than the NFL at the catch) looks like his speed, not his
     perception: at curl depth the cushion is at its floor, he is turned and running at his man's 6-7 yd/s, and cannot
     stop in time whatever he sees; the NFL's is nearly square, giving under 1 yd/s at the stop. To be looked at on film.

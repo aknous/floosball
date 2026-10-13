@@ -1296,8 +1296,16 @@ class CoverFollow(FS.CoverMan):
             self.opened = self.opened or threat
         else:
             self.opened = not coming        # trailing: turned and running, squaring up only to a man coming back at him
-        gap = math.hypot(sx - a.x, sy - a.y)
-        want = math.hypot(vx, vy) + FOLLOW_GAIN * gap
+        # ⚠️ SHORT OF HIS SPOT HE RUNS A LITTLE FASTER THAN HIS MAN, PAST IT A LITTLE SLOWER (owner, 2026-10-13, the Drill
+        # Room: *"look at the old and new 19 the only real difference is in the old coverage the corner is able to slow
+        # down quicker"*). Paced on how FAR he was from it, never which side, a corner already in front of his man sped
+        # up anyway -- 8.1 yd/s against his man's 7 -- and could not stop when the comeback came back to the ball (the
+        # old corner, paced against his man, was at 4-5). Signed along his man's way, the spot pulls him both ways.
+        sp = math.hypot(vx, vy)
+        ux, uy = (vx / sp, vy / sp) if sp > 0.5 else (sx - a.x, sy - a.y)
+        un = math.hypot(ux, uy) or 1.0
+        gap = ((sx - a.x) * ux + (sy - a.y) * uy) / un
+        want = sp + FOLLOW_GAIN * gap
         if not self.opened:
             want = min(want, FOLLOW_BACKPEDAL_SHARE * a.topSpeed)
         a.chosenSpeed = max(0.5, want)
