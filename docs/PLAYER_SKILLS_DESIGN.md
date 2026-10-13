@@ -1412,6 +1412,14 @@ for one it does wrong. What the two passing directions ask of the movement layer
 
 So the order is: the movement drills, then the directions on top of them.
 
+- **The trailing drill, built** (2026-10-13; `drills.trailDrill`, in the Drill Room). The follow corner on his man's hip,
+  turned and running with him, against a leader who at 1.0 s stops, comes back, or cuts 45 / 90 deg toward or away from
+  him, at 5 and 7 yd/s. Cuts -- half his man's turn made (NFL man corners 0.1-0.2 s after, `bdb2026_break_reaction`):
+  toward him 0.12-0.25 s, away 0.25-0.38 (and 1.6-2.1 yd off a second later; toward, 0.7-0.9). Stops: his man brakes to a
+  stop in 0.56 / 0.88 s; he sheds half his speed 0.31 / 0.19 s after that -- about half a second behind his man's
+  braking -- and runs 1.4 / 2.4 yd past him (comeback 3.1 / 3.5). He re-reads once a reaction; feeling the break (within
+  a stride) catches a turn, not a change of speed.
+
 - **Backpedal and drive, built** (2026-10-13; `drills.backpedalDrill`, in the Drill Room; NFL reference
   `tools/nfl_reference/bdb2026_backpedal_drive.py`, whose `plant()` measures both). A corner backpedalling square at
   1.5-4.5 yd/s is told to drive -- no read, the movement alone. The NFL side: 212 off-man corners on targeted WRs who come

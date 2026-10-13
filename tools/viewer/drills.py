@@ -209,6 +209,105 @@ def flipDrill(i, mark=None):
 BALANCE_SAFE_WR = 0.85     # the receiver runs his route inside his limit, so the drill is about the corner
 
 
+# ── the trailing drill: staying with a man who stops, comes back, or cuts (2026-10-13) ───────────────────────────────
+# A movement a position needs is trained as a movement first (`docs/PLAYER_SKILLS_DESIGN.md`). A man-coverage corner on
+# his man's hip -- the follow corner (`football_skills.CoverFollow`), already turned and running with him -- against a
+# leader who runs straight at `TRAIL_SPEEDS` and at `TRAIL_EVENT_AT` stops, comes back, or cuts toward or away from the
+# follower's side. What it measures is the follower: how long until he has turned half as far as his man on a cut (the
+# NFL's man corners: 0.1-0.2 s, `bdb2026_break_reaction`), how long until he has shed half his speed on a stop, how far
+# past his man he runs, and how far apart they are 0.5 and 1.0 s after it. No ball, no passer.
+TRAIL_SPEEDS = (5.0, 7.0)
+TRAIL_EVENTS = ('stop', 'comeback', 'cut45 toward', 'cut45 away', 'cut90 toward', 'cut90 away')
+TRAIL_EVENT_AT = 1.0
+TRAIL_SECONDS = 2.6
+
+
+def trailConfigs():
+    return [(ev, sp) for sp in TRAIL_SPEEDS for ev in TRAIL_EVENTS]
+
+
+def trailDrill(i, mark=None):
+    import football_skills as K
+    ev, spd = trailConfigs()[i % len(trailConfigs())]
+    was = FS.BALANCE_ENABLED
+    FS.BALANCE_ENABLED = True
+    try:
+        f = FS.FieldState(30.0)
+        side = 1.0                                         # the follower trails on the +y side of his man
+        f.addActor('wr1', FS.OFFENSE, 35.0, 0.0, {'agility': 80.0, 'power': 75.0}, speed=88.0)
+        f.addActor('cb1', FS.DEFENSE, 35.0 - FS.MAN_TRAIL_YARDS, side * FS.MAN_HIP_YARDS,
+                   {'agility': 80.0, 'power': 75.0}, speed=88.0)
+        wr, cb = f.get('wr1'), f.get('cb1')
+        _launch(wr, spd, 0.0)
+        _launch(cb, spd, 0.0, face=(1.0, 0.0))             # turned, running with him
+        wr.push, cb.push = BALANCE_SAFE_WR, 0.85
+        cb.technique = 'press'
+        obj = K.CoverFollow(mark='wr1')
+        obj.cushion0, obj.runFrom, obj.side, obj.opened = 0.0, wr.x, side, True
+        cb.objective = obj
+        state = {'event': None}
+        track = []
+        nxt = [0.0]
+        toward = 'toward' in ev
+        deg = 45.0 if '45' in ev else 90.0
+        sgn = side if toward else -side
+
+        def wrTarget():
+            t = f.clock
+            if state['event'] is None and t >= TRAIL_EVENT_AT - 1e-9:
+                state['event'] = t
+                state['at'] = (wr.x, wr.y)
+                if mark:
+                    mark(ev, 'wr1')
+            if state['event'] is None:
+                wr.chosenSpeed = spd
+                return (wr.x + 20.0, 0.0)
+            if ev in ('stop', 'comeback'):
+                if ev == 'comeback' and math.hypot(wr.vxs, wr.vys) < 0.5:
+                    state['back'] = True
+                if state.get('back'):
+                    wr.chosenSpeed = 4.0
+                    return (wr.x - 20.0, wr.y + 20.0)       # back toward the line, outside, at 45 deg
+                wr.chosenSpeed = 0.0
+                return (wr.x + 1.0, wr.y)
+            wr.chosenSpeed = spd
+            r = math.radians(deg) * sgn
+            ax, ay = state['at']
+            return (ax + 30.0 * math.cos(r), ay + 30.0 * math.sin(r))
+
+        def watch():
+            if f.clock + 1e-9 >= nxt[0]:
+                track.append((f.clock, wr.x, wr.y, wr.vxs, wr.vys, cb.x, cb.y, cb.vxs, cb.vys))
+                nxt[0] += 0.05
+
+        balance, peak = _run(f, TRAIL_SECONDS, lambda: {'wr1': wrTarget()}, mark, watch)
+        t0 = state['event']
+        hd = lambda vx, vy: math.atan2(vy, vx)
+        before = [x for x in track if x[0] <= t0]
+        after = [x for x in track if x[0] > t0]
+        res = {'drill': 'trail', 'event': ev, 'speed': spd, 'who': 'cb1', 'outcome': _outcome(cb), 'slips': cb.slips,
+               'falls': cb.falls, 'peak': round(peak['cb1'], 2), 'eventAt': round(t0, 2), 'seconds': round(f.clock, 2)}
+        sepAt = lambda dt: next((math.hypot(x[1] - x[5], x[2] - x[6]) for x in track if x[0] >= t0 + dt), None)
+        res['sep0'] = round(sepAt(0.0), 2)
+        res['sep05'] = round(sepAt(0.5), 2) if sepAt(0.5) is not None else None
+        res['sep10'] = round(sepAt(1.0), 2) if sepAt(1.0) is not None else None
+        if ev.startswith('cut'):
+            # the leader's turn, and when the follower has made half of it, the way it went
+            lead = next((x[0] for x in after if abs(math.degrees(hd(x[3], x[4]))) >= 0.5 * deg), None)
+            foll = next((x[0] for x in after if math.degrees(hd(x[7], x[8])) * sgn >= 0.5 * deg), None)
+            res['leaderHalf'] = round(lead - t0, 2) if lead is not None else None
+            res['lag'] = round(foll - lead, 2) if (lead is not None and foll is not None) else None
+        else:
+            stopT = next((x[0] for x in after if math.hypot(x[3], x[4]) < 1.5), None)
+            v0 = math.hypot(before[-1][7], before[-1][8]) if before else spd
+            half = next((x[0] for x in after if x[7] <= 0.5 * v0), None)
+            res['leaderStopped'] = round(stopT - t0, 2) if stopT is not None else None
+            res['lag'] = round(half - stopT, 2) if (half is not None and stopT is not None) else None
+            res['overrun'] = round(max(x[5] - x[1] for x in after), 2)
+        return res, {'balance': balance}
+    finally:
+        FS.BALANCE_ENABLED = was
+
 # ── backpedal and drive: the off corner's plant, the movement alone (2026-10-13) ────────────────────────────────────
 # A movement a position needs is trained as a movement first (`docs/PLAYER_SKILLS_DESIGN.md`). An off corner on a stop
 # has to come out of his backpedal and drive forward, and in the man drill he was still giving ground at the stop and
@@ -1348,7 +1447,7 @@ def play(name, i, mark=None):
         return _P.followDrill(i, mark)
     return {'cut': cutDrill, 'tackle': tackleDrill, 'run': runDrill, 'oklahoma': okDrill,
             'chase': chaseDrill, 'juke': jukeDrill, 'alley': alleyDrill,
-            'combine': combineDrill, 'replay': replayFilmDrill, 'backpedal': backpedalDrill}.get(name, flipDrill)(i, mark)
+            'combine': combineDrill, 'replay': replayFilmDrill, 'backpedal': backpedalDrill, 'trail': trailDrill}.get(name, flipDrill)(i, mark)
 
 
 def allDrills():
@@ -1358,7 +1457,8 @@ def allDrills():
             + [('juke', i) for i in range(len(jukeConfigs()))] + [('alley', i) for i in range(len(alleyConfigs()))]
             + [('combine', i) for i in range(len(combineConfigs()))]
             + [('replay', i) for i in range(len(replayFilmConfigs()))]
-            + [('backpedal', i) for i in range(len(backpedalConfigs()))] + _pitchDrills() + _manDrills() + _followDrills())
+            + [('backpedal', i) for i in range(len(backpedalConfigs()))]
+            + [('trail', i) for i in range(len(trailConfigs()))] + _pitchDrills() + _manDrills() + _followDrills())
 
 
 def _manDrills():

@@ -532,6 +532,8 @@ function drillLine(r) {
                                       `${r.outcome === 'tackle' ? 'tackled' : r.through ? 'through him' : 'not tackled'} after ${f1(r.yards)} yds`];
   if (r.drill === 'cut') return [`${r.technique === 'plant' ? 'planted' : 'rounded'} cut · ${r.angle}° from ${f1(r.entry)} yd/s${r.technique === 'plant' ? `, planted at ${f1(r.speedAtCut)}` : ''} · ${push}`,
                                  `${r.outcome} · peak imbalance ${f1(r.peak)}`];
+  if (r.drill === 'trail') return [`trailing drill · on his man's hip at ${f1(r.speed)} yd/s · his man ${r.event === 'stop' ? 'stops' : r.event === 'comeback' ? 'stops and comes back' : r.event.replace('cut', 'cuts ').replace('toward', 'deg toward the follower').replace('away', 'deg away from him')} at ${f1(r.eventAt)} s`,
+                                   `${r.event.startsWith('cut') ? `turned half as far as his man ${r.lag != null ? f1(r.lag) + ' s after him' : 'never'} (NFL 0.1-0.2)` : `shed half his speed ${r.lag != null ? f1(r.lag) + ' s after his man stopped' : 'never'} · ran ${f1(r.overrun)} yds past him`} · ${f1(r.sep05)} yds apart 0.5 s on, ${f1(r.sep10)} at 1.0 s`];
   if (r.drill === 'backpedal') return [`backpedal and drive · square at ${f1(r.backpedal)} yd/s, told to drive at ${f1(r.cueAt)} s · ${push}`,
                                        `${r.outcome} · stopped ${f1(r.toStop)} s after he starts to brake, driving at ${f1(r.toDrive)} s (NFL off corners 0.5-0.7 / 0.8-0.9)`];
   return [`flip drill · ${r.route} · backpedal ${f1(r.backpedal)} yd/s · ${push}`,
