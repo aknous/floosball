@@ -1295,7 +1295,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
             want = _passerWant(st)
             if want == 'escape':
                 hold = None
-            elif want == 'away':
+            elif want == 'away' and not _justRolled(st):
                 # ⚠️ HE DOES NOT LET THE HELD BALL GO EARLY (owner, 2026-09-23) -- the man he is
                 # waiting on has his back turned. But an OUTLET who is out and open is a dump,
                 # not a throwaway; only with nobody there does it go out of bounds.
@@ -1484,7 +1484,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                 alt = _bestLookSoFar(st, concept, readCheckpoint)
                 if alt[0] is not None and alt[2] >= _bar:
                     best, bestOpen, bestSeen = alt
-            if _want == 'away' and bestSeen < _bar:
+            if _want == 'away' and bestSeen < _bar and not _justRolled(st):
                 st.outcome, st.openness = 'throwaway', bestOpen
                 return _out(st)
             # ⚠️ HE HAS JUST DECIDED TO LEAVE THE POCKET: nothing is thrown from it this beat, forced
@@ -1528,8 +1528,8 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                 continue                     # another read is worth more than this one
             alt = _bestLookSoFar(st, concept, readCheckpoint)
             if alt[0] is None or not _worthThrowing(st, alt[0], alt[2], False):
-                if _want == 'stand':
-                    continue                 # a reckless passer stands in and takes it
+                if _want == 'stand' or _justRolled(st):
+                    continue                 # a reckless passer stands in and takes it; a rolling one is still running
                 st.outcome, st.openness = 'throwaway', bestOpen
                 return _out(st)
             choice = (alt[0], alt[1], True)
@@ -1545,6 +1545,18 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
 
 
 SCRAMBLE_ACROSS_YARDS = 5.0      # how far back across his own line of travel a passer on the run will throw
+PASSER_ROLLS_FROM_PRESSURE = _os.environ.get('FLOOS_PASSER_ROLLS', '1') not in ('0', 'False')   # (`_answerTheRush`)
+
+
+def _justRolled(st) -> bool:
+    """⚠️ ROLLING, HE DOES NOT GIVE UP THE DOWN BEFORE HE HAS RUN -- the scramble's rule (`_runDownDecision`,
+    `mayGiveUp`): two of his reactions into the roll. Answering as in the pocket, a passer flushed into a roll threw it away
+    a yard into it (pressure drill: four of six early rushes)."""
+    qb = st.field.get('qb') if getattr(st, 'field', None) is not None else None
+    job = getattr(qb, 'objective', None) if qb is not None else None
+    if job is None or not getattr(job, 'rolling', 0.0) or getattr(job, 'scrambling', False):
+        return False
+    return st.now - float(job.rollAt or 0.0) < 2.0 * max(0.05, float(getattr(qb, 'reaction', 0.3) or 0.3))
 
 
 def _throwableOnTheRun(st, qb, slot) -> bool:
@@ -2039,7 +2051,19 @@ def _answerTheRush(st, qb, passer, concept, rng, decided, want):
                 return _resolveThrow(st, glance[0], glance[1], rng)
             if alt[0] is None or glance[2] > alt[2]:
                 alt = glance
+    if want == 'away' and _justRolled(st):
+        return None                          # rolling, he has not run yet (`_justRolled`)
     if want == 'escape':
+        if (PASSER_ROLLS_FROM_PRESSURE and not passer.rolling and decided < _patience(concept)
+                and getattr(st, 'field', None) is not None):
+            # ⚠️ FLUSHED WITH READS LEFT, HE ROLLS AND KEEPS PLAYING THE PLAY (owner, 2026-10-13: the rollout skill, *"from
+            # pressure"*): away from the man who flushed him, still on his progression and its timing (`Passer.rolling`).
+            # Flushed again on the move, or with his reads spent, it is a scramble.
+            worst = min((d for d in st.field.side(_fs.DEFENSE) if getattr(d, 'engagedWith', None) is None),
+                        key=lambda d: (d.x - qb.x) ** 2 + (d.y - qb.y) ** 2, default=None)
+            side = (1.0 if qb.y - worst.y >= 0.0 else -1.0) if worst is not None else (1.0 if qb.y <= 0.0 else -1.0)
+            passer.rolling, passer.rollAt = side, float(st.now)
+            return None
         passer.scrambling, passer.scrambleAt = True, float(st.now)
         return None
     if want == 'away':
@@ -2846,6 +2870,10 @@ def _read(state, concept, readCheckpoint):
         job.eyes = r['slot']
         job.shownEyes = _lookOff(state, qb, r['slot'], readCheckpoint) or r['slot']
         job.shownSince = state.field.clock
+    # rolling, a man he cannot throw to on the run -- back across his body, or behind the line -- is not there (`Passer.rolling`)
+    if (qb is not None and getattr(qb.objective, 'rolling', 0.0) and not getattr(qb.objective, 'scrambling', False)
+            and not _throwableOnTheRun(state, qb, r['slot'])):
+        return None, -1.0, -1e9
     o = _fieldOpenness(state, r['slot'])
     # ⚠️ AND HE ANSWERS ON WHAT HE SEES. `_seenOpenness` existed, was vision-scaled, and was
     # called ZERO times on the live path -- both of its call sites sat in branches

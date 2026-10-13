@@ -1084,7 +1084,7 @@ function chyron(p) {
     else if (r.drill !== 'nfl') sub += ` · the ring is the imbalance: amber fills toward a slip at 1.0, red toward a fall at 1.6`
          + (r.flipAt != null ? ` · hips open at ${f1(r.flipAt)} s` : '') + (r.breakAt != null ? ` · route breaks at ${f1(r.breakAt)} s` : '');
     if (r.drill === 'pressure') sub += ` · the passer, a receiver each side against an off follow corner, and a free rusher who stands until his delay and then comes: what the passer does with the time is his -- step up, slide, leave the pocket, throw, run, or throw it away`;
-    if (r.drill === 'rollout') sub += ` · a designed rollout: the passer rolls toward a wide receiver deep and a slot receiver short, each against an off follow corner -- the engine has no rollout of its own, so this is his scramble from the snap and his decisions on the move`;
+    if (r.drill === 'rollout') sub += ` · a designed rollout: the passer rolls toward a wide receiver deep and a slot receiver short, each against an off follow corner, and works his progression on the move, on its timing, to his side of the field`;
     if (r.drill === 'safety') sub += ` · two receivers, one each side, each with a follow corner, and a Cover 1 safety over the top: the new safety keeps the deepest man in front by a cushion that gives way, eyes on the passer, opens his hips when he has to run, and goes to where the ball meets the receiver; the old one is the game's DeepHelp · the faded players are the same rep under the ${r.safety === 'new' ? 'old safety' : 'new safety'} (Ghost rep)`;
     if (r.tableRep != null) sub += ` · the faded players are the same rep under the ${r.drill === 'follow' ? 'old corner' : 'follow corner'} (Ghost rep)`;
   } else if (p.kind === 'fg') {

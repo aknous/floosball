@@ -1776,6 +1776,26 @@ the move as a pressured one (the pressure penalty on `onTargetChance`), with not
 - Drill Room: both lead the list. The drill band list lacked 'broken up' and 'interception', so man / follow / safety
   reps that ended that way never showed in it; added, with run / thrown away / sack.
 
+### The rollout (2026-10-13; owner: *"lets add the rollout skill. it could be part of designed play or from pressure"*)
+
+A rollout is not a scramble. Both move him along the same roll (`Passer.target`: away to his side, climbing to a
+throwing depth, at `SCRAMBLE_DRIFT_SHARE` of his top until chased), but a scramble is after the routes -- whoever he sees
+open -- and a rollout is the play still running: `Passer.rolling` (+1 / -1). Rolling he counts as set (his reads run),
+his hips follow his feet, and he works his progression on its timing; a read he cannot throw on the run (back across his
+body, or behind the line: `_throwableOnTheRun`) is not there (`_read`), and a throw from a roll is not a pressured one.
+- **Designed**: `OffenseCall.rollout`, from the snap. Throw-on-the-run drill (12 reps): thrown at a median 1.93 s, 5.7
+  yd/s, 3.5 yd across, 0.8 yd off the receiver, 21-69 deg off his line (with or across his momentum); 7 caught. NFL
+  designed rollouts: 2.8 s, 4.5-5.2 yd/s, 3.6-4.2 across, caught 77-78%. The corner/flat reps go to the flat at 1.05 s,
+  barely moving -- it is the first read and open at once.
+- **From pressure** (`PASSER_ROLLS_FROM_PRESSURE`): an escape with reads left becomes a roll, away from the nearest free
+  man (`_answerTheRush`); escaping again on the move is the scramble. ⚠️ Rolling he does not give up the down before he
+  has run two reactions (`_justRolled`, the scramble's `mayGiveUp`) -- it took all three throwaway paths (the rush
+  answer, the read loop's value branch, a held timed throw): flushed into a roll, he had thrown it away a yard into it on
+  four of six early rushes. Pressure drill, 1.0 s rushers: now throws on the move at 3.0-4.4 yd/s (one picked), or sacked
+  after rolling 1.8-5.8 yd. Full dropbacks, off -> on: completion 59.0 -> 59.0%, sacks 3.2 -> 2.9%, Y/A 7.17 -> 7.19.
+- Not done: accuracy by his speed and direction (the NFL's: no cost to 7 yd/s, 59.7% past it, 52% back against his
+  momentum) -- a throw from a roll simply is not priced as pressured; the drill's roll is a little fast (5.7 vs 4.5-5.2).
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,

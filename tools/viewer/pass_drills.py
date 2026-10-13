@@ -116,7 +116,8 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None
         tier = max((tier, R.ROUTE_TREE[pair['route']]['tier']), key=lambda t: list(CALL_DEPTH).index(t))
     routesCalled = {rec: route, **({rec2: pair['route']} if pair else {})}
     qb.objective = FS.offenseJob(qb, FS.OffenseCall(kind='pass', routes=routesCalled,
-                                                    dropDepth=CALL_DEPTH.get(tier, 5.0)), f)
+                                                    dropDepth=CALL_DEPTH.get(tier, 5.0),
+                                                    rollout=float(rollout or 0.0)), f)
     wr.objective = FS.RunRoute(route=route, stemY=y)
     if pair:
         wr2.objective = FS.RunRoute(route=pair['route'], stemY=y2)
@@ -179,13 +180,6 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None
         de = f.get('de')
         de.fx, de.fy = -1.0, 0.0
         de.objective = DelayedRush(startAt=float(rush.get('delay', 1.5)))
-    if rollout:
-        # ⚠️ A DESIGNED ROLLOUT, AS THE ENGINE HAS NONE (owner, 2026-10-13: *"I want to see the throw on the run
-        # drill"*): his scramble from the snap, toward `rollout` (+1 / -1 across the field) -- the same roll a flushed
-        # passer takes (`Passer.target`, scrambling), at a pace he can throw from (`SCRAMBLE_DRIFT_SHARE`) until a rusher
-        # chases him -- and his decisions on the move (`initiative._scrambleDecision`).
-        job = qb.objective
-        job.scrambling, job.scrambleAt, job.scrambleSide = True, 0.0, float(rollout)
     f.ballCarrier = 'qb'
     tracked = [k for k in (rec, rec2, 'cb1', 'cb2', 's', 'de', 'qb') if k and f.get(k) is not None]
     seps = []
@@ -589,8 +583,9 @@ def _rolloutRep(route, route2, side, chase, seed, mark=None, cover='off'):
 
 
 def rolloutDrill(i, mark=None):
-    """The Drill Room's throw on the run (`drills.play('rollout', i)`): the passer rolls out at the snap toward a wide
-    receiver deep and a slot receiver short, each against an off follow corner; free, or chased from the backside."""
+    """The Drill Room's throw on the run (`drills.play('rollout', i)`): a designed rollout (`OffenseCall.rollout`,
+    `Passer.rolling`) toward a wide receiver deep and a slot receiver short, each against an off follow corner; free, or
+    chased from the backside. He works his progression on the move, on its timing, to his side of the field."""
     route, route2, side, chase = rolloutConfigs()[i % len(rolloutConfigs())]
     res = _rolloutRep(route, route2, side, chase, ROLLOUT_DRILL_SEED + i, mark=mark)
     o = res.get('qbOutcome') or res.get('outcome')

@@ -611,6 +611,13 @@ class Passer(Objective):
     scrambling: bool = False                 # he has left the pocket, and will not go back
     scrambleAt: Optional[float] = None       # play-clock time he did
     scrambleSide: float = 0.0                # the way he rolled, once chosen
+    # ⚠️ A ROLLOUT IS NOT A SCRAMBLE (owner, 2026-10-13: *"lets add the rollout skill. it could be part of designed play
+    # or from pressure"*). Both move him off the spot along the same roll (`target`), but a scramble is after the routes
+    # -- whoever he sees open -- and a rollout is the play still running: he works his progression on the move, on its
+    # timing, to his side of the field (`initiative._read`). Designed (`OffenseCall.rollout`), from the snap; or flushed
+    # with reads left (`initiative._answerTheRush`), away from the rush. +1 / -1 across the field; 0 not rolling.
+    rolling: float = 0.0
+    rollAt: Optional[float] = None           # play-clock time he started rolling
     chased: bool = False                     # a rusher is closing on him on the move, so he runs
     steppingUp: bool = False                 # he left the pocket forward, into a lane, not out to the edge
     eyes: Optional[str] = None               # the receiver he is reading this beat (the read loop sets it)
@@ -627,7 +634,8 @@ class Passer(Objective):
     dropFrom: Optional[float] = None         # his depth when the drop began (`_dropHips`)
 
     def _set(self, a, field) -> bool:
-        done = self.pocketSpot is not None or a.x <= field.los - self.depth + 0.5
+        # rolling, he is set on the move: his reads run, and he can throw
+        done = bool(self.rolling) or self.pocketSpot is not None or a.x <= field.los - self.depth + 0.5
         if done and self.setAt is None and hasattr(field, 'clock') and not isinstance(field, Picture):
             self.setAt = field.clock      # when he got there: the defence's cue (`seesPasserSet`)
         return done
@@ -881,7 +889,7 @@ class Passer(Objective):
     def facing(self, a, field, at):
         """His hips follow his feet on a scramble; once he is set they square up to the man he is reading,
         which is where a throw comes from. On the drop, see `_dropHips`."""
-        if self.scrambling:
+        if self.scrambling or self.rolling:
             return None
         if not self._set(a, field):
             return self._dropHips(a, field) if DROPBACK_V2 else None
@@ -927,12 +935,14 @@ class Passer(Objective):
             # ⚠️ HIS DROP AT ITS PACE (`QB_DROP_TIMED`)
             d = _m.hypot(a.heldTarget[0] - a.x, a.heldTarget[1] - a.y)
             return max(1e-3, d / self.dropPace)
-        if not self.scrambling or not self._drifting() or a.heldTarget is None:
+        if not (self.scrambling or self.rolling) or not self._drifting() or a.heldTarget is None:
             return None
         d = _m.hypot(a.heldTarget[0] - a.x, a.heldTarget[1] - a.y)
         return max(1e-3, d / max(0.5, SCRAMBLE_DRIFT_SHARE * a.topSpeed))
 
     def intent(self, a, field) -> str:
+        if self.rolling and not self.scrambling:
+            return 'roll out'
         if not self._set(a, field):
             return 'drop'
         want = self.desire(a, field)
@@ -999,6 +1009,8 @@ class Passer(Objective):
         # scrambles. The loop answers the rush in order -- a man who is there, then the escape (`initiative`).
         want = (self.desire(a, field, commit=not DROPBACK_V2)
                 if (self.scrambling or self._set(a, field)) else 'hold')
+        if self.rolling and not self.scrambling:
+            want, self.scrambleSide = 'escape', self.scrambleSide or self.rolling   # he rolls the way he was sent
         if want == 'escape':
             # ⚠️ AWAY FROM THE NEAREST THREAT, NOT TO A SCRIPTED SPOT. Where the pocket is
             # collapsing from is a fact about the field, so the escape lane falls out of it.
@@ -16578,6 +16590,7 @@ class OffenseCall:
     carrier: str = 'rb'
     routes: Dict[str, str] = _dcField(default_factory=dict)
     dropDepth: float = 5.0
+    rollout: float = 0.0                   # a designed rollout: the side he rolls to from the snap (`Passer.rolling`)
     # ⚠️ THE FORMATION IS PART OF THE CALL, and until now it was a constant the call patched.
     # `None` means the base set, so an existing caller keeps the alignment it had.
     formation: Optional[Formation] = None
@@ -17168,7 +17181,7 @@ def offenseJob(a, call, field):
                 depth, pace = caught + GUN_DROP_PACE * seconds, GUN_DROP_PACE
             else:
                 depth, pace = call.dropDepth, UNDER_CENTRE_DROP_PACE
-        return Passer(depth=depth + drift, dropPace=pace)
+        return Passer(depth=depth + drift, dropPace=pace, rolling=float(getattr(call, 'rollout', 0.0) or 0.0))
     scr = call.screen
     if isinstance(scr, dict):
         target, side = scr['target'], float(scr.get('side', 1.0))
