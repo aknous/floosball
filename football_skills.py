@@ -1304,7 +1304,19 @@ class CoverFollow(FS.CoverMan):
         return (tx, ty)
 
     def facing(self, a, field, at):
-        if self.opened or self.phase != 'cover':
+        if self.phase in ('ball', 'hands'):
+            # ⚠️ A MAN ATTACKING A POINT FACES IT (owner, 2026-10-13, the Drill Room, rep 13: *"he turns right after the
+            # ball comes out"*). His hips left to follow his feet, an off corner still braking out of his backpedal swung
+            # round to face down the field -- the way his feet were still going -- with the ball and his man in front of
+            # him, and then came forward facing the wrong way.
+            t = a.heldTarget
+            if t is not None:
+                dx, dy = t[0] - a.x, t[1] - a.y
+                n = math.hypot(dx, dy)
+                if n > 1e-6:
+                    return (dx / n, dy / n)
+            return None
+        if self.opened:
             return None
         mx, my = at(self.mark)
         dx, dy = mx - a.x, my - a.y

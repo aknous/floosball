@@ -1431,6 +1431,10 @@ So the order is: the movement drills, then the directions on top of them.
     off seam 3.01 -> 3.27. ⚠️ On the off stop routes he is now TIGHTER than the NFL at the throw and looser at the
     catch (hitch 2.56 -> 3.42, curl 1.62 -> 3.40, comeback 1.47 -> 3.62; NFL 2.85 -> 1.98): the NFL's is still ~2.8 off
     and square when it is thrown, so he can drive; ours has given up his cushion and is moving with his man.
+  - **In flight he faces the point he is going to** (owner, rep 13: *"he turns right after the ball comes out"*). His
+    hips left to follow his feet, an off corner still braking out of his backpedal swung round to face down the field
+    with the ball and his man in front of him. Rep 13 now stays square and attacks it (2.32 at the catch); the table is
+    neutral to better (off seam 3.27 -> 2.60, press square out 1.84 -> 1.47).
   - ⚠️ What is left on the off stop routes (1-1.5 yd looser than the NFL at the catch) looks like his speed, not his
     perception: at curl depth the cushion is at its floor, he is turned and running at his man's 6-7 yd/s, and cannot
     stop in time whatever he sees; the NFL's is nearly square, giving under 1 yd/s at the stop. To be looked at on film.
