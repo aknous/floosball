@@ -7708,9 +7708,13 @@ def _resolveArrival(field, rng):
         # knock it out, only to catch it (the interception above). Scaled so the MEAN over the
         # contested catches measured stays the flat 22% (`CONTEST_REACH_SCALE`).
         share = max(0.0, min(1.0, (catchRadius(best) - dD) / max(1e-6, catchRadius(best))))
-        drop = DROP_AT_EVEN + CONTEST_REACH_SCALE * share - (r.hands - 80.0) * 0.004
+        contestPart = CONTEST_REACH_SCALE * share
     else:
-        drop = (CONTEST_DROP if contested else DROP_AT_EVEN) - (r.hands - 80.0) * 0.004
+        contestPart = (CONTEST_DROP - DROP_AT_EVEN) if contested else 0.0
+    drop = DROP_AT_EVEN + contestPart - (r.hands - 80.0) * 0.004
+    # a defender already at the ball and one arriving on the receiver are one disruption: the larger of the two
+    hit = hitAtTheCatch(r, best) if CATCH_HIT_AT_CATCH else 0.0
+    drop += max(0.0, hit - contestPart)
     drop += max(oneHandExtraDrop(r, dR, z, jumpR, r.hands),        # a dive past his arm is one hand too
                 overShoulderExtraDrop(r, b, r.hands))
     drop += stretchR
@@ -7720,8 +7724,37 @@ def _resolveArrival(field, rng):
         drop += jumpLandingCost(r, z)
     drop += catchDifficulty(r, b.at, ballSpeed, r.hands, away=not (CATCH_TECHNIQUE and squaredToBall(r, b)))
     if rng.random() < max(0.01, min(0.95, drop)):
-        return ('incomplete', best.slot if contested else None, dR, dD)
+        return ('incomplete', best.slot if (contested or hit > 0.0) else None, dR, dD)
     return ('complete', b.to, dR, dD)
+
+
+# ⚠️ A DEFENDER WHO GETS TO HIM WHILE HE IS BRINGING IT IN PLAYS THROUGH HIS HANDS (2026-10-12, the catch-point contest).
+# The contest counted a defender only if the ball sat inside his arm's reach the instant it arrived, so a corner a yard
+# and a half off the receiver changed nothing: caught 94% with the corner 1-2 yd away, 95-96% wide open. The NFL's, on
+# balls landing within a yard of him (BDB 2026, 2023, `throw_scatter_2023`): 41 / 59 / 74 / 80 / 89 / 90 / 94% with the
+# nearest defender 0-0.5 / 0.5-1 / 1-1.5 / 1.5-2 / 2-3 / 3-5 / 5+ yd off him. A catch is not secured on arrival: the
+# man who reaches his body inside `CATCH_HIT_SECONDS` rakes or hits it loose, the sooner the likelier.
+CATCH_HIT_AT_CATCH = _os.environ.get('FLOOS_CATCH_HIT', '1') not in ('0', 'False')
+CATCH_HIT_SECONDS = float(_os.environ.get('FLOOS_CATCH_HIT_SECONDS', '0.7'))
+CATCH_HIT_DROP = float(_os.environ.get('FLOOS_CATCH_HIT_DROP', '0.36'))   # added drop, a defender there at once
+CATCH_HIT_SKILL = 0.004          # per point of the hitter's ball skills from 80
+
+
+def hitAtTheCatch(r, d) -> float:
+    """The drop a defender adds by reaching the receiver while he secures the ball: `CATCH_HIT_DROP` if he is on him
+    at once, nothing if he needs `CATCH_HIT_SECONDS` or more -- closing at his own speed toward him, never slower than
+    a reaching arm (`HAND_SPEED`), until their bodies meet."""
+    if d is None:
+        return 0.0
+    dx, dy = r.x - d.x, r.y - d.y
+    n = _m.hypot(dx, dy)
+    gap = max(0.0, n - 2.0 * BODY_RADIUS)
+    toward = (d.vxs * dx + d.vys * dy) / n if n > 1e-6 else 0.0
+    t = gap / max(HAND_SPEED, toward)
+    if t >= CATCH_HIT_SECONDS:
+        return 0.0
+    return max(0.0, (CATCH_HIT_DROP + (float(getattr(d, 'ballSkills', 80.0)) - 80.0) * CATCH_HIT_SKILL)
+               * (1.0 - t / CATCH_HIT_SECONDS))
 
 
 # ── actions take time, and the ball is a thing on the field ─────────────────
@@ -9121,6 +9154,7 @@ MAN_PRESS_SHADE_YARDS = float(_os.environ.get('FLOOS_MAN_PRESS_SHADE', '1.0'))  
 MAN_FEELS_THE_BREAK = _os.environ.get('FLOOS_MAN_FEELS', '1') not in ('0', 'False')   # (`FieldState._feelsTheBreak`)
 MAN_FEEL_YARDS = float(_os.environ.get('FLOOS_MAN_FEEL_YARDS', '2.2'))   # within a stride of his man
 MAN_FEEL_DEGREES = 15.0          # his man turned this far off the line he last read
+MAN_PLAYS_THE_HANDS = _os.environ.get('FLOOS_MAN_HANDS', '1') not in ('0', 'False')   # (`CoverMan._playsTheHands`)
 MAN_RELEASE_READ_YPS = 0.5       # his man's speed across the field at which he has released to a side (`hipSide`)
 MAN_TRAIL_YARDS = 0.5            # turned, he runs this far behind his man along his line...
 MAN_HIP_YARDS = 1.1              # ...and this far to the side he is on
@@ -9175,16 +9209,62 @@ class CoverMan(Objective):
     peak: float = 0.0                # the fastest he has seen his man run this route (`MAN_READS_THE_STOP`)
     hold0: Optional[float] = None    # the cushion he lined up with (`MAN_OFF_SQUEEZE_YARDS`)
     holdFrom: Optional[Tuple[float, float]] = None   # ...and where his man stood when he first read him
+    handsSince: Optional[float] = None   # when he first saw his man turn to a ball thrown to him (`_playsTheHands`)
     hipSide: Optional[float] = None  # which side of his man he runs with him, across the field (+y / -y), once turned
 
-    def _onHip(self, field) -> bool:
-        return (MAN_PLAYS_THE_HIP and MAN_MATCHES_SPEED and self.turned and field.ballCarrier != self.mark
-                and field.ball is None)
+    def _playsTheHands(self, a, field, at):
+        """Where to close on his man once the ball is in the air to him and the man has turned to it -- None while it
+        is not, or while he is playing the ball himself.
+
+        ⚠️ A CORNER WHO CANNOT SEE THE BALL PLAYS THE RECEIVER'S HANDS (2026-10-12, the catch-point contest). He broke
+        on a ball only if he found it himself, so a corner running with his back to the throw kept trailing his man's
+        hip through the whole flight -- and the NFL's close on the catch (off man, separation throw -> catch 2.85 ->
+        1.98 on a hitch, 2.74 -> 1.90 on an in; press holds: 1.18 -> 1.35) where the engine's opened (press dig 1.44 ->
+        2.79, post 1.25 -> 3.54). The receiver turning his head and bringing his hands up tells him the ball is coming;
+        he drives on him, read a reaction late like everything he sees."""
+        if not MAN_PLAYS_THE_HANDS:
+            return None
+        real = field.field if isinstance(field, Picture) else field     # his head turning is a thing he sees
+        if not self.handsDue(a, real):
+            return None
+        r = real.actors.get(self.mark)
+        mx, my = at(self.mark)
+        lead = leadSeconds(a, field)
+        return (mx + getattr(r, 'vxs', 0.0) * lead, my + getattr(r, 'vys', 0.0) * lead)
+
+    def handsDue(self, a, field) -> bool:
+        """Has his man turned to a ball thrown to him, a simple reaction ago or more (`PRESS_KEY_SHARE` of his reaction:
+        one cue, one response). Read off the real field -- a head turning is a thing he sees -- and stamped the first
+        time it is true, so the step loop can call it every slice (`FieldState._feelsTheBreak`)."""
+        if not MAN_PLAYS_THE_HANDS:
+            return False
+        b = field.ball
+        r = field.actors.get(self.mark)
+        if b is None or r is None or b.to != self.mark:
+            return False
+        job = liveObjective(r)
+        if not (isinstance(job, RunRoute) and job.eyesOnBall(r, field)):
+            return False
+        if self.handsSince is None:
+            self.handsSince = field.clock
+        return field.clock - self.handsSince >= PRESS_KEY_SHARE * float(getattr(a, 'reaction', REACTION_SECONDS))
+
+    def _onHip(self, field, a=None) -> bool:
+        # ⚠️ AND WHILE THE BALL IS IN THE AIR, UNTIL HE PLAYS IT (2026-10-12, the catch-point contest). Off the moment it
+        # was thrown, he braked onto a point a stride ahead of his man's hip for the whole flight and arrived at the
+        # catch 3-4 yd off a go he had been on top of at the throw (1.2 yd).
+        if not (MAN_PLAYS_THE_HIP and MAN_MATCHES_SPEED and self.turned and field.ballCarrier != self.mark):
+            return False
+        if self.phase == 'hands':
+            return False
+        return field.ball is None or (a is not None and self._playingBall(a, field) is None)
 
     def arrive(self, a, field) -> bool:
         """Running with his man he does not brake onto the point on his hip: it moves at his man's speed, and stopping on
         it every look left him a yard further behind each time (`cruise` sets his speed instead)."""
-        return not self._onHip(field)
+        if self.phase == 'hands':
+            return False                      # he drives through his man's hands, he does not stop short of them
+        return not self._onHip(field, a)
 
     def cruise(self, a, field):
         """Running with his man, the speed he runs at: his man's own, and a little more or less to close on his hip
@@ -9193,7 +9273,7 @@ class CoverMan(Objective):
         ⚠️ HE MATCHES HIS MAN; HE DOES NOT CHASE A POINT (2026-10-12, the man drill). Aimed at a spot on his man's hip and
         braking to stand on it -- the engine's rule for any target -- he slowed every look as he got near a point that
         was running away at 7.8 yd/s, and a press corner ended 3.8 yd behind on a go (NFL 1.2)."""
-        if not self._onHip(field):
+        if not self._onHip(field, a):
             return None
         r = field.actors.get(self.mark)
         if r is None:
@@ -9364,6 +9444,10 @@ class CoverMan(Objective):
             return where
         if self.phase == 'ball':
             self.phase = 'cover'
+        hands = self._playsTheHands(a, field, at)
+        if hands is not None:
+            self.phase = 'hands'
+            return hands
         mx, my = at(self.mark)
         vx, vy = getattr(r, 'vxs', 0.0), getattr(r, 'vys', 0.0)
         n = (vx * vx + vy * vy) ** 0.5
@@ -9399,18 +9483,6 @@ class CoverMan(Objective):
         elif self.hold is None:
             self.hold, self.holdHeading = max(self.cushion, have), (ux, uy)
             self.hold0, self.holdFrom = self.hold, (mx, my)
-        elif self.holdHeading is not None and (ux * self.holdHeading[0]
-                                               + uy * self.holdHeading[1]) < MAN_BREAK_COS:
-            # he broke: the cushion was against the old line, and on the new one he drives
-            self.hold, self.holdHeading = self.cushion, (ux, uy)
-        elif (MAN_READS_THE_STOP and self.hold > self.cushion and not self.turned
-              and self.peak >= MAN_STOP_FROM_YPS and n < MAN_STOP_SHARE * self.peak):
-            # ⚠️ A STOP IS A BREAK TOO (2026-10-12, the man drill). Only a change of direction reset his cushion, and a
-            # hitch, a curl or a stick does not change direction -- it stops. The off corner kept backpedalling at 4.5 yd/s
-            # as his man sat down and came back to the ball, and was seven yards off him at the catch. The NFL's drives on
-            # it: off man, hitches, he is coming forward a median 0.2 s after the stop (BDB 2026, 2023, 71% of 280 seen
-            # to the catch). He reads it when his man has shed most of the speed he showed, and drives.
-            self.hold, self.holdHeading = self.cushion, (ux, uy)
         elif (MAN_TURNED_READS_STOP and self.turned and self.peak >= MAN_STOP_FROM_YPS
               and (n < MAN_STOP_SHARE * self.peak or (self.holdHeading is not None and ux * self.holdHeading[0]
                                                       + uy * self.holdHeading[1] < 0.0))):
@@ -9423,6 +9495,18 @@ class CoverMan(Objective):
             self.hold = self.cushion
             if self.holdHeading is None or n >= MAN_STOP_SHARE * self.peak:
                 self.holdHeading = (ux, uy)
+        elif self.holdHeading is not None and (ux * self.holdHeading[0]
+                                               + uy * self.holdHeading[1]) < MAN_BREAK_COS:
+            # he broke: the cushion was against the old line, and on the new one he drives
+            self.hold, self.holdHeading = self.cushion, (ux, uy)
+        elif (MAN_READS_THE_STOP and self.hold > self.cushion and not self.turned
+              and self.peak >= MAN_STOP_FROM_YPS and n < MAN_STOP_SHARE * self.peak):
+            # ⚠️ A STOP IS A BREAK TOO (2026-10-12, the man drill). Only a change of direction reset his cushion, and a
+            # hitch, a curl or a stick does not change direction -- it stops. The off corner kept backpedalling at 4.5 yd/s
+            # as his man sat down and came back to the ball, and was seven yards off him at the catch. The NFL's drives on
+            # it: off man, hitches, he is coming forward a median 0.2 s after the stop (BDB 2026, 2023, 71% of 280 seen
+            # to the catch). He reads it when his man has shed most of the speed he showed, and drives.
+            self.hold, self.holdHeading = self.cushion, (ux, uy)
         self.peak = max(self.peak, n)
         if (self.hold0 is not None and self.holdFrom is not None and not self.turned
                 and self.hold is not None and self.hold > self.cushion and MAN_OFF_SQUEEZE):
@@ -19695,8 +19779,10 @@ class FieldState:
         """Is he a man-coverage defender within `MAN_FEEL_YARDS` of his man, whose man has turned more than
         `MAN_FEEL_DEGREES` off the line he last read, a simple reaction or more after his last look."""
         o = liveObjective(a)
-        if not isinstance(o, CoverMan) or o.heading is None or self.ball is not None:
+        if not isinstance(o, CoverMan) or o.heading is None or o.phase == 'ball':
             return False
+        if o.phase != 'hands' and o.handsDue(a, self):
+            return True                       # his man has turned to the ball: a new look, now
         r = self.actors.get(o.mark)
         if r is None or a.sinceDecision < PRESS_KEY_SHARE * float(a.reaction or 0.0):
             return False

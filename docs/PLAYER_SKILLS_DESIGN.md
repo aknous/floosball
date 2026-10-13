@@ -1168,6 +1168,35 @@ no defenders, to see throws on the move.
     (dig, square out, curl, comeback) a yard and more tight. (4) The shallow cross against off 5.5 yd at the throw
     (NFL 3.05). (5) Deep throws against off led 4-8 yd past a receiver who cannot run under them -- a passer item.
 
+- **The catch-point contest** (owner, 2026-10-12, after the press corner). Reference: caught % on balls landing within
+  a yard of the receiver by how far the nearest defender is from him at the landing (BDB 2026, 2023,
+  `throw_scatter_2023`): 41 / 59 / 74 / 80 / 89 / 90 / 94% at 0-0.5 / 0.5-1 / 1-1.5 / 1.5-2 / 2-3 / 3-5 / 5+ yd.
+  Engine side: the man drill's arrivals (scratch `contest.py`), and separation throw -> catch beside the NFL's
+  (`bdb2026_man_separation`'s `sepCatch`).
+  - **A defender reaching him while he secures it plays through his hands** (`hitAtTheCatch`, `CATCH_HIT_SECONDS` 0.7,
+    `CATCH_HIT_DROP` 0.36, tilted by the hitter's ball skills). The contest counted a defender only with the ball
+    inside his arm's reach the instant it arrived, so a corner 1-2 yd off changed nothing (94% caught, NFL 74-80).
+    The drop runs from full for a man on him at once to none for one who needs the whole window, closing at his own
+    speed (never slower than a reaching arm) to body contact; with a defender also at the ball, the larger of the two.
+    After: 69 / 78 / 87 / 89 / 93 / 100% (NFL 59 / 74 / 80 / 89 / 90 / 94).
+  - **Coverage in flight.** Separation at the catch was the bigger fault: the NFL's defenders close while the ball is
+    in the air (off man 2.85 -> 1.98 on a hitch, 2.74 -> 1.90 on an in; press holds, 1.18 -> 1.35), the engine's
+    opened (press post 1.25 -> 3.8, dig 1.44 -> 2.8, hitch 1.25 -> 2.5). Four fixes:
+    - the trailing pace stays on through the flight until he plays the ball (off, he braked onto a point a stride
+      ahead of the hip for the whole flight);
+    - **he plays the receiver's hands** (`MAN_PLAYS_THE_HANDS`, `CoverMan.handsDue` / `_playsTheHands`): a corner who
+      has not found the ball drives on his man once the man turns his head to it, a simple reaction later
+      (`PRESS_KEY_SHARE`), and that is a new look at once;
+    - a turned corner's stop read runs before the break branch, which caught a man coming back and left him turned;
+    - feeling the break works in flight too.
+    After: press hitch 1.26 -> 1.76, curl 1.40 -> 1.94 (NFL 1.12 -> 1.25), stick and the crossers hold.
+  - ⚠️ **Open.** (1) Routes that run away across the field in flight still open: press post 1.25 -> 4.0, dig 1.44 ->
+    2.8, square out 1.27 -> 2.9, slant 1.52 -> 2.6 (NFL hold at 1.0-1.7). The receiver goes flat out to a ball led
+    well ahead of him (to 9 yd/s on a square out) while the corner, off a turn and on the outside of the curve, builds
+    speed slower. Wants the receiver's in-flight speed and the passer's lead read against the NFL. (2) Route-level
+    catch rates stay high (77-100% on short routes, NFL 40-70%) mostly through (1). (3) Off: picks on near balls 7%
+    (NFL 3-4%).
+
 ## Every skill is made better or worse by the player's attributes (owner, 2026-10-08)
 
 *"we need to make sure all these skills we build uses runner attributes to make them better or worse at the skill"* --
