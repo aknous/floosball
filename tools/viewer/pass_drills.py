@@ -27,7 +27,12 @@ QB_DEPTH = 5.0                  # in the gun
 WIDE_Y = 12.0                   # split of a wide receiver from the ball (yd); the slot is SLOT_Y
 SLOT_Y = 5.0
 # the playbook's called drop for a route of each tier (`initiative_resolver._dropbackDepth`: 0 / 2 / 4 / 6 steps)
-CALL_DEPTH = {'short': 3.0, 'medium': 5.0, 'long': 7.0, 'deep': 9.0}
+CALL_DEPTH = {'short': 3.0, 'medium': 5.0, 'long': 7.0, 'deep': 7.0}
+# ⚠️ FROM THE GUN A DEEP ROUTE GETS THE LONG DROP (owner, 2026-10-13: *"fix the drill passer's deep-throw timing"*). The
+# engine's gun drop for a called depth (`field_state.offenseJob`: its under-centre time at `GUN_DROP_PACE`) is 1.0 / 2.3 /
+# 3.5 / 4.8 yd for 3 / 5 / 7 / 9; the NFL's gun passer drops 3.2 yd on a go, 3.0 on a post, 3.8 on a corner (BDB 2026,
+# `dropback_distance`, traditional, medians) -- the long call's. On the deep call he set 9.8 deep at 2.88 s and threw
+# a go at 3.17 (NFL 2.4).
 MAN_GAP = {'press': 2.0, 'off': 5.3}   # yd deeper than his receiver at the snap (NFL medians, `bdb2026_man_separation`)
 SEP_TIMES = (0.5, 1.0, 1.5, 2.0, 2.5, 3.0)   # receiver to his corner at these times (`bdb2026_man_separation.TIMES`)
 AFTER_CATCH_SECONDS = 1.0        # he runs on this long after a catch, so the film shows it in his hands

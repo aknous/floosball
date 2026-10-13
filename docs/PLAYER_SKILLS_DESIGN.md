@@ -1741,6 +1741,17 @@ target and the closest defender 72% on posts). ⚠️ What is left is half the d
 at 3.17 s (NFL 2.4) and its passer sets ~0.3 s before the throw; and from 1.5 s our safety gives ground at his backpedal
 cap, 4.3-4.6 yd/s, against the NFL's 2.6-3.0 (2.8-3.3 on go routes) -- the cushion rule pulls him.
 
+**The drill's deep-throw timing** (owner: *"fix the drill passer's deep-throw timing"*). From the gun the engine's
+drop for a called depth is its under-centre time at `GUN_DROP_PACE`: 1.0 / 2.3 / 3.5 / 4.8 yd for 3 / 5 / 7 / 9. The NFL's
+gun passer drops 3.2 yd on a go, 3.0 on a post, 3.8 on a corner (BDB 2026 `dropback_distance`, traditional, medians;
+hitch 2.7, slant 1.9) -- the long call's. The drill's deep routes now take it (`CALL_DEPTH['deep']` 7.0): deep balls out
+at 2.49 s (NFL go 2.4, post 2.5, corner 2.9; was 3.17). With the throw on time the deep safety stands where the NFL's do:
+over the target 9.2-9.7 (NFL 8.0-11.4), 19.4-20.3 deep (18.9-20.8), the closest 0-28% (2-15%). Still off: the break on a
+post / corner 0.90 / 0.75 s (NFL 0.55 / 0.40) and how rarely he is already running at it (0-8%; NFL 12-56%). The man
+table's go/seam rows throw earlier too: mean catch error 0.64 -> 0.67 yd (off go 1.26 -> 1.79, NFL 1.04; press go 1.88
+-> 1.39, NFL 0.97). ⚠️ Open for full plays: the game's own gun drop on a deep call is the same 4.8 yd, deeper than the
+NFL's, yet full plays throw deep at 1.55-1.9 s (NFL 2.4-2.9) -- their timing is set elsewhere.
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,
