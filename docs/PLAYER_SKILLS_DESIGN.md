@@ -1455,6 +1455,25 @@ So the order is: the movement drills, then the directions on top of them.
 3. **The forecast deciding**, not alongside the old predictors (Order item 1, still to do).
 4. **The old switches keep running until the new skill works** (owner, 2026-10-13), then come out together.
 
+### The coverage race, first version (2026-10-13; `football_skills.CoverRace`, the man drill with `FLOOS_COVER_RACE=1`)
+
+Every look the corner scores each of 16 headings, and holding, by how much later than his man he would be at the worst
+of the places a ball could meet him (where the man can be in 0.5 / 1.0 / 1.5 s, every way he could go; `reachTime` for
+both, his hips whichever is sooner), projected one reaction down the option. Ball in the air: `CoverMan`'s ball and
+hands, unchanged. The old corner stays the default.
+- **Unweighted, he squats.** The worst places are the short ones -- his man stopping or turning back -- so he sits on
+  him: off slant 1.96 yd at the throw (NFL 2.87), off go given up (2.24 at the catch, NFL 1.04); caught 57-87%.
+- **Weighted by yards downfield (owner)** -- his lateness to each place times its yards past the line
+  (`RACE_BY_YARDS`, floor 1) -- **the cushion comes out of it**: off, at the throw, slant 2.79 (NFL 2.87), hitch 2.75
+  (2.85), quick out 2.32 (2.78), no cushion rule anywhere. **After the throw it comes apart**: at the catch, off hitch
+  4.33 (NFL 1.98), curl 3.05 (1.98), go 2.72 (1.04), press go 3.13 (0.97); caught 57-90%, few broken up. Until he finds
+  the ball or sees the hands, he goes on hedging against every place -- his man stopping, coming back -- with the ball
+  already on its way to one of them. Press post 2.19 and press dig 1.91 at the catch are the only rows better than the
+  old corner's.
+- Tried and out: looking 2.5 s ahead with ties broken by the mean lateness -- no better (`FLOOS_RACE_TIMES`,
+  `FLOOS_RACE_TIE_MEAN`, off by default).
+- Next: once it is thrown, the places it could arrive are where it is going -- the same race, to that one place.
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,
