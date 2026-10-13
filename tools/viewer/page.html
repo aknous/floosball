@@ -513,7 +513,7 @@ function drillLine(r) {
       : r.outcome === 'interception' ? 'intercepted' : r.outcome === 'broken up' ? 'broken up'
       : r.why === 'offTarget' || r.why === 'off target' ? 'off target' : (r.why || 'incomplete');
     const shade = Math.abs(r.lever) < 0.25 ? 'head-up' : `${f1(Math.abs(r.lever))} yds ${r.lever > 0 ? 'inside' : 'outside'}`;
-    return [`${r.drill === 'follow' ? 'follow corner' : 'man coverage'} · ${r.label} against ${r.cover === 'press' ? 'a press' : 'an off'} corner, ${f1(r.gap)} yds off, ${shade} · receiver speed ${r.wrSpeed}, corner ${r.cbSpeed}`,
+    return [`${r.tableRep != null ? `table rep ${r.tableRep} · ` : ''}${r.drill === 'follow' ? 'follow corner' : 'man coverage'} · ${r.label} against ${r.cover === 'press' ? 'a press' : 'an off'} corner, ${f1(r.gap)} yds off, ${shade} · receiver speed ${r.wrSpeed}, corner ${r.cbSpeed}`,
             `${how}${r.release != null ? ` · thrown at ${f1(r.release)} s` : ''}${r.sepThrow != null ? `, ${f1(r.sepThrow)} yds of separation` : ''}${r.sepCatch != null ? ` · ${f1(r.sepCatch)} yds at the catch` : ''}${r.flight != null ? ` · ${f1(r.flight)} s in the air` : ''}`];
   }
   if (r.drill === 'run') return [`${r.play === 'sweep' ? 'sweep right' : 'inside, B gap'} · live ${r.defender === 'lb' ? 'linebacker' : 'safety'} · ${r.back || 'average'} back`,
@@ -562,8 +562,9 @@ function renderList() {
   let shown = 0;
   // a paired film (the NFL Film: each real play, then the sim's replay of it) keeps its own order; otherwise by outcome
   const ordered = DOC.paired ? PLAYS
-    : ['run', 'pass', 'punt', 'fg', 'ko', 'clock', 'drill'].flatMap(kind => BANDS[kind].flatMap(band =>
-        PLAYS.filter(p => p.kind === kind && p.band === band)));
+    : [...PLAYS.filter(p => p.result && p.result.tableRep != null),
+       ...['run', 'pass', 'punt', 'fg', 'ko', 'clock', 'drill'].flatMap(kind => BANDS[kind].flatMap(band =>
+        PLAYS.filter(p => p.kind === kind && p.band === band && !(p.result && p.result.tableRep != null))))];
   for (const p of ordered) {
     const band = p.band;
     if (!S.bands.has(p.kind + '|' + band) || !inKind(p)) continue;
@@ -573,7 +574,7 @@ function renderList() {
     const el = document.createElement('button');
     el.className = 'play'; el.setAttribute('role', 'listitem');
     el.setAttribute('aria-current', p === S.play);
-    el.innerHTML = `<span class="bar" style="background:${BAND_COLOR[band]}"></span><span class="what"><strong>${a}</strong><span>${b}</span></span><span class="seed num">#${p.seed}${p.variant ? ' · new' : ''}</span>`;
+    el.innerHTML = `<span class="bar" style="background:${BAND_COLOR[band]}"></span><span class="what"><strong>${a}</strong><span>${b}</span></span><span class="seed num">#${p.result && p.result.tableRep != null ? p.result.tableRep : p.seed}${p.variant ? ' · new' : ''}</span>`;
     el.onclick = () => load(p);
     box.appendChild(el);
   }

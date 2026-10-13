@@ -340,7 +340,7 @@ TABLE_REPS = [('comeback', 'off', s) for s in (9527, 9897, 9083, 9120, 10082)]
 def tableRepDrill(i, mark=None):
     route, cover, seed = TABLE_REPS[(i // 2) % len(TABLE_REPS)]
     res, extra = _manDrillRep(route, cover, seed, mark, job='follow' if i % 2 else None)
-    res['label'] = '%s (table rep %d)' % (res['label'], seed)
+    res['tableRep'] = seed
     return res, extra
 
 
