@@ -1445,6 +1445,12 @@ def play(name, i, mark=None):
     if name == 'follow':
         import pass_drills as _P
         return _P.followDrill(i, mark)
+    if name == 'pressure':
+        import pass_drills as _P
+        return _P.pressureDrill(i, mark)
+    if name == 'rollout':
+        import pass_drills as _P
+        return _P.rolloutDrill(i, mark)
     if name == 'safety':
         import pass_drills as _P
         return _P.safetyDrill(i, mark)
@@ -1464,7 +1470,7 @@ def allDrills():
             + [('combine', i) for i in range(len(combineConfigs()))]
             + [('replay', i) for i in range(len(replayFilmConfigs()))]
             + [('backpedal', i) for i in range(len(backpedalConfigs()))]
-            + [('trail', i) for i in range(len(trailConfigs()))] + _pitchDrills() + _manDrills() + _followDrills() + _tableRepDrills() + _safetyDrills())
+            + [('trail', i) for i in range(len(trailConfigs()))] + _pitchDrills() + _manDrills() + _followDrills() + _tableRepDrills() + _safetyDrills() + _passerDrills())
 
 
 def _manDrills():
@@ -1477,6 +1483,14 @@ def _followDrills():
     """The man drill again, the corner following his man (`pass_drills.followDrill`, `football_skills.CoverFollow`)."""
     import pass_drills as _P
     return [('follow', i) for i in range(len(_P.manConfigs()))]
+
+
+def _passerDrills():
+    """The passer on the move: a free rusher after a delay (`pass_drills.pressureDrill`), and a designed rollout
+    (`pass_drills.rolloutDrill`)."""
+    import pass_drills as _P
+    return ([('pressure', i) for i in range(len(_P.pressureConfigs()))]
+            + [('rollout', i) for i in range(len(_P.rolloutConfigs()))])
 
 
 def _safetyDrills():

@@ -243,14 +243,15 @@ const BANDS = {
   fg: ['good', 'wide', 'upright', 'short', 'blocked', 'fake'],
   ko: ['return 20+', 'return', 'touchback', 'muffed', 'out of bounds', 'onside kept', 'onside lost'],
   clock: ['kneel', 'spike'],
-  drill: ['clean', 'slip', 'fall', 'tackle', 'missed', 'out', 'nfl', 'caught', 'dropped', 'incomplete'],
+  drill: ['clean', 'slip', 'fall', 'tackle', 'missed', 'out', 'nfl', 'caught', 'dropped', 'broken up', 'interception',
+          'incomplete', 'run', 'thrown away', 'sack'],
 };
 const BAND_COLOR = { stuff: C.grip, short: '#c9a15b', medium: C.offense, long: '#bfe07a', breakaway: C.good,
   sack: C.grip, throwaway: '#8e9c94', scramble: '#e8a3f0', incomplete: '#c9a15b', 'complete <10': C.offense, 'complete 10+': C.good, interception: C.see,
   'return 20+': C.good, return: C.offense, 'fair catch': '#9fc3e8', downed: '#c9a15b', 'out of bounds': '#9fc3e8', touchback: '#8e9c94', muffed: C.grip, blocked: '#ff5a47', fake: '#e8a3f0',
   good: C.good, wide: '#c9a15b', upright: '#e8a3f0', 'onside kept': '#9fc3e8', 'onside lost': '#ff5a47', kneel: '#8e9c94', spike: '#c9a15b',
   clean: C.good, slip: '#f0b44a', fall: '#ff5a47', tackle: C.defense, missed: C.good, out: '#9fc3e8', nfl: '#e8c39f',
-  caught: C.good, dropped: '#f0b44a', 'broken up': C.defense };
+  caught: C.good, dropped: '#f0b44a', 'broken up': C.defense, run: '#e8a3f0', 'thrown away': '#8e9c94' };
 const MOVE_NAME = { stiffArm: 'stiff arm', stiff_arm: 'stiff arm' };
 const EVENT = {
   block:          { c: C.contact, s: e => `${U(e.who)} engages ${U(e.on)}` },
@@ -508,6 +509,14 @@ function drillLine(r) {
     return [`pitch and catch · ${r.label} from a ${r.align === 'slot' ? 'slot' : 'wide'} split · quarterback and receiver both rated ${Math.round(r.rating)}`,
             `${how}${r.missBy != null ? `, ${f1(r.missBy)} yds from his body` : ''}${r.release != null ? ` · thrown at ${f1(r.release)} s` : ''}${r.flight != null ? `, ${f1(r.flight)} s in the air` : ''}${r.air != null ? ` · ${f1(r.air)} air yds` : ''}`];
   }
+  if (r.drill === 'pressure' || r.drill === 'rollout') {
+    const how = r.outcome === 'run' ? 'he runs' : r.outcome === 'sack' ? 'sacked' : r.outcome === 'thrown away' ? 'thrown away'
+      : r.outcome === 'caught' ? 'caught' : r.outcome === 'interception' ? 'intercepted' : 'incomplete';
+    const what = r.drill === 'pressure'
+      ? `pressure · ${r.label}, off corners · free rusher off the ${r.rushSide === 'middle' ? 'middle' : r.rushSide + ' edge'} at ${f1(r.rushDelay)} s`
+      : `throw on the run · rolling ${r.rolloutSide > 0 ? 'right' : 'left'} to ${r.label}, off corners${r.chaseAt != null ? ` · chased from the backside at ${f1(r.chaseAt)} s` : ''}`;
+    return [what, `${how}${r.release != null ? ` · thrown at ${f1(r.release)} s, moving ${f1(r.qbSpeed)} yd/s${r.qbThrowAngle != null ? ` (${Math.round(r.qbThrowAngle)} deg off his line)` : ''}` : r.decidedAt != null ? ` at ${f1(r.decidedAt)} s` : ''}${r.qbAcross != null ? ` · ${f1(r.qbAcross)} yds across` : ''}${r.missBy != null ? ` · ${f1(r.missBy)} yds off the receiver` : ''}`];
+  }
   if (r.drill === 'safety') {
     const how = r.outcome === 'caught' ? 'caught' : r.outcome === 'dropped' ? 'dropped' : r.outcome === 'interception' ? 'intercepted'
       : r.outcome === 'broken up' ? 'broken up' : r.why === 'offTarget' || r.why === 'off target' ? 'off target' : (r.why || 'incomplete');
@@ -569,7 +578,8 @@ function renderList() {
   let shown = 0;
   // a paired film (the NFL Film: each real play, then the sim's replay of it) keeps its own order; otherwise by outcome
   const ordered = DOC.paired ? PLAYS
-    : [...PLAYS.filter(p => p.result && p.result.drill === 'safety'),
+    : [...PLAYS.filter(p => p.result && (p.result.drill === 'pressure' || p.result.drill === 'rollout')),
+       ...PLAYS.filter(p => p.result && p.result.drill === 'safety'),
        ...PLAYS.filter(p => p.result && p.result.tableRep != null),
        ...['run', 'pass', 'punt', 'fg', 'ko', 'clock', 'drill'].flatMap(kind => BANDS[kind].flatMap(band =>
         PLAYS.filter(p => p.kind === kind && p.band === band && !(p.result && p.result.pairKey != null))))];
@@ -1073,6 +1083,8 @@ function chyron(p) {
     else if (r.drill === 'pitch') sub += ` · no defenders: the passer takes the shotgun snap, drops, reads his man and throws; the receiver runs the route, plays the ball and runs on a second after the catch`;
     else if (r.drill !== 'nfl') sub += ` · the ring is the imbalance: amber fills toward a slip at 1.0, red toward a fall at 1.6`
          + (r.flipAt != null ? ` · hips open at ${f1(r.flipAt)} s` : '') + (r.breakAt != null ? ` · route breaks at ${f1(r.breakAt)} s` : '');
+    if (r.drill === 'pressure') sub += ` · the passer, a receiver each side against an off follow corner, and a free rusher who stands until his delay and then comes: what the passer does with the time is his -- step up, slide, leave the pocket, throw, run, or throw it away`;
+    if (r.drill === 'rollout') sub += ` · a designed rollout: the passer rolls toward a wide receiver deep and a slot receiver short, each against an off follow corner -- the engine has no rollout of its own, so this is his scramble from the snap and his decisions on the move`;
     if (r.drill === 'safety') sub += ` · two receivers, one each side, each with a follow corner, and a Cover 1 safety over the top: the new safety keeps the deepest man in front by a cushion that gives way, eyes on the passer, opens his hips when he has to run, and goes to where the ball meets the receiver; the old one is the game's DeepHelp · the faded players are the same rep under the ${r.safety === 'new' ? 'old safety' : 'new safety'} (Ghost rep)`;
     if (r.tableRep != null) sub += ` · the faded players are the same rep under the ${r.drill === 'follow' ? 'old corner' : 'follow corner'} (Ghost rep)`;
   } else if (p.kind === 'fg') {

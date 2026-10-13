@@ -14,7 +14,7 @@ Every man is league-average (`RATING`) unless a drill sweeps one. Usage:
     python tools/viewer/pass_drills.py [--reps N]       per-route table
     python tools/viewer/pass_drills.py --man [--reps N] against one man corner, press and off, beside the NFL
 The Drill Room shows one rep of each route from each alignment (`pitchDrill`, registered in `drills.play`)."""
-import json, logging, math, os, random, sys, time
+import dataclasses, json, logging, math, os, random, sys, time
 from multiprocessing import Pool
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -78,7 +78,7 @@ def pitchConfigs():
 
 
 def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None, cbAttrs=None, gap=None, lever=0.0,
-             job=None, safety=None, safetyAt=None, sAttrs=None, pair=None):
+             job=None, safety=None, safetyAt=None, sAttrs=None, pair=None, rush=None, rollout=None, wideY=None):
     """One throw to one receiver on air -- or, with `cover` ('press' / 'off'), against one corner in man coverage, lined
     up as a game lines him up (head-up on his man at `CORNER_DEPTH_BY_TECHNIQUE`, `CoverMan` on him). Returns what
     happened, read off the engine's own outcome, and with a corner how far apart the two were (`SEP_TIMES`, the
@@ -91,6 +91,8 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None
     base = {k: RATING for k in ATTRS}
     rec = 'wr1'
     y = WIDE_Y if align == 'wide' else SLOT_Y
+    if wideY is not None:
+        y = wideY
     f.addActor('qb', FS.OFFENSE, LOS - QB_DEPTH, 0.0, dict(base, **(qbAttrs or {})), speed=RATING)
     f.addActor(rec, FS.OFFENSE, LOS - 0.5, y, dict(base, **(attrs or {})),
                speed=float((attrs or {}).get('speed', RATING)))
@@ -105,7 +107,7 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None
     # and the read order.
     rec2, wr2, y2 = None, None, None
     if pair:
-        rec2, y2 = 'wr2', -y
+        rec2, y2 = 'wr2', (pair['y'] if pair.get('y') is not None else -y)
         f.addActor(rec2, FS.OFFENSE, LOS - 0.5, y2, dict(base, **(pair.get('attrs') or {})),
                    speed=float((pair.get('attrs') or {}).get('speed', RATING)))
         wr2 = f.get(rec2)
@@ -165,8 +167,27 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None
             sf.objective = _FK.CoverDeep()
         else:
             sf.objective = FS.DeepHelp(depth=sd)
+    if rush:
+        # ⚠️ A FREE RUSHER WHO COMES AFTER A WHILE (owner, 2026-10-13: *"add a defender that starts to pursue the QB after
+        # a certain amount of time to force them to make a decision"*): lined up a yard off the ball at the left or right
+        # edge (D gap) or up the middle, he stands until `rush['delay']`, then rushes (`RushPasser`).
+        ry = {'left': FS.GAPS['D-left'], 'right': FS.GAPS['D-right'], 'middle': 0.0}[rush.get('side', 'right')]
+        if rush.get('y') is not None:
+            ry = rush['y']
+        f.addActor('de', FS.DEFENSE, LOS + 1.0, ry, dict(base, **(rush.get('attrs') or {})),
+                   speed=float((rush.get('attrs') or {}).get('speed', RATING)))
+        de = f.get('de')
+        de.fx, de.fy = -1.0, 0.0
+        de.objective = DelayedRush(startAt=float(rush.get('delay', 1.5)))
+    if rollout:
+        # ⚠️ A DESIGNED ROLLOUT, AS THE ENGINE HAS NONE (owner, 2026-10-13: *"I want to see the throw on the run
+        # drill"*): his scramble from the snap, toward `rollout` (+1 / -1 across the field) -- the same roll a flushed
+        # passer takes (`Passer.target`, scrambling), at a pace he can throw from (`SCRAMBLE_DRIFT_SHARE`) until a rusher
+        # chases him -- and his decisions on the move (`initiative._scrambleDecision`).
+        job = qb.objective
+        job.scrambling, job.scrambleAt, job.scrambleSide = True, 0.0, float(rollout)
     f.ballCarrier = 'qb'
-    tracked = [k for k in (rec, rec2, 'cb1', 'cb2', 's') if k and f.get(k) is not None]
+    tracked = [k for k in (rec, rec2, 'cb1', 'cb2', 's', 'de', 'qb') if k and f.get(k) is not None]
     seps = []
     track = []
     concept = {'receivers': {k: {'route': v} for k, v in routesCalled.items()},
@@ -210,6 +231,7 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None
         got.setdefault('aimedAt', (round(self.at[0], 2), round(self.at[1], 2)))
         q = f.get('qb')
         got.setdefault('qbAt', (round(q.x, 2), round(q.y, 2)))
+        got.setdefault('qbV', (round(q.vxs, 2), round(q.vys, 2)))
 
     origStep = FS.FieldState.step
 
@@ -217,13 +239,20 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None
         out = origStep(self, *a, **k)
         if self is f and cb is not None:
             seps.append((round(f.clock, 3), math.hypot(wr.x - cb.x, wr.y - cb.y)))
-        if self is f and sf is not None:
+        if self is f and rush:
+            de_ = f.get('de')
+            if de_ is not None and de_.objective is not None and type(de_.objective).__name__ == 'Wait' \
+                    and f.clock >= de_.objective.startAt - 1e-9:
+                de_.objective = FS.RushPasser()          # his delay is up: now he is a rusher, and looks it
+                de_.heldTarget = None
+        if self is f and (sf is not None or rush or rollout):
             track.append(dict(t=f.clock, **{k: (f.get(k).x, f.get(k).y) for k in tracked if f.get(k) is not None}))
         return out
 
     FS.FieldState.step = logged
     I.PlayState = lambda *a, **k: st
-    I._pocketContest = lambda *a, **k: None
+    if not rush:
+        I._pocketContest = lambda *a, **k: None      # nobody to get home; with a rusher the pocket is real
     # ⚠️ AFTER THE CATCH HE RUNS ON A MOMENT, ON THE ENGINE'S OWN CARRY (owner, 2026-10-12, watching the Drill Room: *"where
     # the ball ends up at the end of the drill rep is often shown away from the actual body of the receiver"*). The rep
     # stopped on the frame of the catch, and a catch is made where the ball first meets his hand -- up to a yard from his
@@ -270,6 +299,8 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None
                          **{'sep%.1f' % t: sepAt(t) for t in SEP_TIMES})
         coverInfo = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in coverInfo.items()}
     arr = got.get('arrival') or {}
+    if rush or rollout:
+        coverInfo.update(_pressureInfo(track, got, out, rush or {}, LOS))
     if sf is not None:
         tg = out.get('target') or rec
         coverInfo.update(_safetyInfo(track, got.get('release'), arr.get('at'), got.get('aimedAt'), tg,
@@ -287,6 +318,64 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None
             'throwQuality': out.get('throwQuality'), 'who': rec, 'decisions': costs, **coverInfo,
             # where it came down against where he was, along and across the throw (`bdb2026_throw_scatter.py`'s measure)
             **_scatter(got.get('qbAt'), arr)}
+
+
+def _waitClass():
+    import field_state as FS
+
+    # ⚠️ HE WAITS AS A MAN STANDING STILL AND BECOMES A RUSHER WHEN HE GOES. A job is recognised by its name
+    # (`field_state.isJob` -- what a watcher sees is behaviour): named a rusher from the snap, the passer felt a free
+    # man six yards away as one coming at full speed and threw from the catch at 1.1-2.1 s whatever the delay; named
+    # anything else he felt nobody even once he came, and was sacked standing at the top of his drop. `pitchRep`
+    # swaps him to `RushPasser` at `startAt`.
+    @dataclasses.dataclass
+    class Wait(FS.Objective):
+        """Stand where he is until `startAt`."""
+        startAt: float = 1.5
+
+        def target(self, a, field, at):
+            return (a.x, a.y)
+
+        def intent(self, a, field) -> str:
+            return 'waiting to go'
+    return Wait
+
+
+_Wait = None
+
+
+def DelayedRush(startAt=1.5):
+    global _Wait
+    if _Wait is None:
+        _Wait = _waitClass()
+    return _Wait(startAt=startAt)
+
+
+def _pressureInfo(track, got, out, rush, los):
+    """What the passer did with a free rusher on the way: the outcome, when, where he was, and for a throw how fast he
+    was moving and which way against the throw (`bdb2026_throw_on_run.py`'s measures)."""
+    info = dict(rushDelay=rush.get('delay'), rushSide=rush.get('side'), qbOutcome=out.get('outcome'),
+                decidedAt=round(float(out.get('seconds') or 0.0), 2))
+    rel = got.get('release')
+    if rel is not None and got.get('qbV') is not None:
+        vx, vy = got['qbV']
+        sp = math.hypot(vx, vy)
+        info['qbSpeed'] = round(sp, 2)
+        qx, qy = got['qbAt']
+        ax, ay = got.get('aimedAt') or (qx, qy)
+        tx, ty = ax - qx, ay - qy
+        tn = math.hypot(tx, ty)
+        if sp > 0.5 and tn > 0.5:
+            info['qbThrowAngle'] = round(math.degrees(math.acos(max(-1.0, min(1.0, (vx * tx + vy * ty) / (sp * tn))))), 1)
+        info['qbDepth'] = round(los - qx, 2)
+    if track and 'qb' in track[0]:
+        info['qbAcross'] = round(abs(track[-1]['qb'][1] - track[0]['qb'][1]) if rel is None else
+                                 abs(min(track, key=lambda t: abs(t['t'] - rel))['qb'][1] - track[0]['qb'][1]), 2)
+    if track and 'qb' in track[0] and 'de' in track[0]:
+        near = min(math.hypot(t['qb'][0] - t['de'][0], t['qb'][1] - t['de'][1]) for t in track
+                   if rel is None or t['t'] <= rel + 1e-6)
+        info['rusherClosest'] = round(near, 2)
+    return info
 
 
 SAFETY_BREAK_SPEED = 3.0         # yd/s at the landing spot after the release: he has broken on it (`bdb2026_deep_safety`)
@@ -412,6 +501,106 @@ def safetyDrill(i, mark=None):
     lab = lambda r: R.ROUTE_TREE[r].get('label', r)
     res.update(drill='safety', outcome=band, result=res['outcome'], label='%s / %s' % (lab(route), lab(route2)),
                rating=RATING, pairKey='safety-%d' % (i // 2))
+    return res, {}
+
+
+# ── the passer under a clock (owner, 2026-10-13: *"QB non throwing skills next. we need to teach QBs how to move and
+# throw. we can add a defender that starts to pursue the QB after a certain amount of time to force them to make a
+# decision"*). Two receivers, one each side, each with a follow corner, and one free rusher who comes after a delay.
+PRESSURE_PAIRS = (('dig', 'curl'), ('go', 'comeback'))
+PRESSURE_DELAYS = (1.0, 1.75, 2.5)
+PRESSURE_SIDES = ('left', 'right', 'middle')
+
+
+def pressureConfigs():
+    return [(a, b, d, side) for a, b in PRESSURE_PAIRS for d in PRESSURE_DELAYS for side in PRESSURE_SIDES]
+
+
+PRESSURE_DRILL_SEED = 8000
+
+
+def _pressureRep(route, route2, delay, side, seed, mark=None, cover='off'):
+    rng = random.Random(seed * 7919 + 17)
+    draw = lambda: {k: max(55.0, min(99.0, rng.gauss(RATING, MAN_SPREAD))) for k in MAN_SPREAD_ATTRS}
+    gap, lever = _nflAlignment(cover, rng)
+    wrA, cbA = draw(), draw()
+    gap2, lever2 = _nflAlignment(cover, rng)
+    wrB, cbB = draw(), draw()
+    order = ['wr1', 'wr2'] if rng.random() < 0.5 else ['wr2', 'wr1']
+    pair = dict(route=route2, cover=cover, gap=gap2, lever=lever2, attrs=wrB, cbAttrs=cbB, order=order)
+    try:
+        res = pitchRep(route, 'wide', seed, mark=mark, cover=cover, attrs=wrA, cbAttrs=cbA, gap=gap, lever=lever,
+                       job='follow', pair=pair, rush=dict(delay=delay, side=side))
+    except Exception as e:
+        return dict(route=route, route2=route2, outcome='error', why=repr(e)[:200])
+    res.update(route2=route2, firstRead=order[0], cover=cover)
+    return res
+
+
+def pressureDrill(i, mark=None):
+    """The Drill Room's pressure drill (`drills.play('pressure', i)`): the passer, a receiver each side against an off
+    follow corner, and a free rusher who stands until his delay and then comes -- off the left edge, the right edge or
+    up the middle. What the passer does with the time is his: step up, slide, leave the pocket, throw, run, throw it
+    away -- or the sack."""
+    route, route2, delay, side = pressureConfigs()[i % len(pressureConfigs())]
+    res = _pressureRep(route, route2, delay, side, PRESSURE_DRILL_SEED + i, mark=mark)
+    o = res.get('qbOutcome') or res.get('outcome')
+    band = {'sack': 'sack', 'scramble': 'run', 'throwaway': 'thrown away'}.get(o) or (
+        'caught' if res.get('outcome') == 'complete' else 'interception' if res.get('outcome') == 'interception'
+        else 'incomplete')
+    import routes as R
+    lab = lambda r: R.ROUTE_TREE[r].get('label', r)
+    res.update(drill='pressure', outcome=band, result=res.get('outcome'), label='%s / %s' % (lab(route), lab(route2)),
+               rating=RATING)
+    return res, {}
+
+
+# ── throwing on the run (owner, 2026-10-13): a designed rollout toward two receivers working that side -- a wide one
+# deep, a slot one short -- each against an off follow corner; rolling free, or with a backside rusher let go at 1.0 s.
+ROLLOUT_PAIRS = (('corner', 'flat'), ('comeback', 'quickOut'), ('go', 'squareOut'))
+ROLLOUT_CHASE = (None, 1.0)
+
+
+def rolloutConfigs():
+    return [(a, b, side, chase) for a, b in ROLLOUT_PAIRS for side in (1.0, -1.0) for chase in ROLLOUT_CHASE]
+
+
+ROLLOUT_DRILL_SEED = 8500
+
+
+def _rolloutRep(route, route2, side, chase, seed, mark=None, cover='off'):
+    rng = random.Random(seed * 7919 + 17)
+    draw = lambda: {k: max(55.0, min(99.0, rng.gauss(RATING, MAN_SPREAD))) for k in MAN_SPREAD_ATTRS}
+    gap, lever = _nflAlignment(cover, rng)
+    wrA, cbA = draw(), draw()
+    gap2, lever2 = _nflAlignment(cover, rng)
+    wrB, cbB = draw(), draw()
+    y = WIDE_Y * side
+    pair = dict(route=route2, cover=cover, gap=gap2, lever=lever2, attrs=wrB, cbAttrs=cbB, y=SLOT_Y * side,
+                order=['wr2', 'wr1'])
+    rush = dict(delay=chase, side='left' if side > 0 else 'right') if chase is not None else None
+    try:
+        res = pitchRep(route, 'wide', seed, mark=mark, cover=cover, attrs=wrA, cbAttrs=cbA, gap=gap, lever=lever,
+                       job='follow', pair=pair, rush=rush, rollout=side, wideY=y)
+    except Exception as e:
+        return dict(route=route, route2=route2, outcome='error', why=repr(e)[:200])
+    res.update(route2=route2, rolloutSide=side, chaseAt=chase, cover=cover)
+    return res
+
+
+def rolloutDrill(i, mark=None):
+    """The Drill Room's throw on the run (`drills.play('rollout', i)`): the passer rolls out at the snap toward a wide
+    receiver deep and a slot receiver short, each against an off follow corner; free, or chased from the backside."""
+    route, route2, side, chase = rolloutConfigs()[i % len(rolloutConfigs())]
+    res = _rolloutRep(route, route2, side, chase, ROLLOUT_DRILL_SEED + i, mark=mark)
+    o = res.get('qbOutcome') or res.get('outcome')
+    band = {'sack': 'sack', 'scramble': 'run', 'throwaway': 'thrown away'}.get(o) or (
+        'caught' if res.get('outcome') == 'complete' else 'interception' if res.get('outcome') == 'interception'
+        else 'incomplete')
+    import routes as R
+    lab = lambda r: R.ROUTE_TREE[r].get('label', r)
+    res.update(drill='rollout', outcome=band, result=res.get('outcome'), label='%s / %s' % (lab(route), lab(route2)),
+               rating=RATING)
     return res, {}
 
 

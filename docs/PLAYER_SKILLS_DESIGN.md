@@ -1752,6 +1752,30 @@ table's go/seam rows throw earlier too: mean catch error 0.64 -> 0.67 yd (off go
 -> 1.39, NFL 0.97). ⚠️ Open for full plays: the game's own gun drop on a deep call is the same 4.8 yd, deeper than the
 NFL's, yet full plays throw deep at 1.55-1.9 s (NFL 2.4-2.9) -- their timing is set elsewhere.
 
+### The passer on the move: drills (2026-10-13; owner: *"QB non throwing skills next. we need to teach QBs how to move
+and throw. we can add a defender that starts to pursue the QB after a certain amount of time to force them to make a
+decision"*, then *"I want to see the throw on the run drill"*)
+
+NFL reference (`bdb2026_throw_on_run.py`, every targeted pass): moving 3-7 yd/s at the release is 13.6% of throws and
+they are caught 71-72% (from the pocket 68.8%), missing by the same 1.1-1.2 yd; 7+ yd/s 59.7%. Moving, 57% go with his
+momentum and 40% across it, both ~71%; back against it 3% and 52%. Designed rollouts: 4.5-5.2 yd/s, 3.6-4.2 yd across,
+held 2.8 s, caught 77-78%. Scrambles: 6.2 yd/s, 9.7 yd across, held 4.9 s, caught 65%. The engine prices every throw on
+the move as a pressured one (the pressure penalty on `onTargetChance`), with nothing of his speed or direction in it.
+- **Pressure drill** (`pass_drills.pressureDrill`): a receiver each side against an off follow corner, and a free rusher
+  who stands until 1.0 / 1.75 / 2.5 s, then rushes off the left or right edge or up the middle (the engine's own sack
+  contest on). ⚠️ The rusher waits as a `Wait` and becomes a `RushPasser` when he goes: jobs are read by NAME
+  (`isJob`), so named a rusher from the snap the passer felt a standing man as one coming and threw from the catch at
+  1.1-2.1 s; named anything else he felt nobody even once he came and was sacked at the top of his drop. First reps: at
+  1.0 s he runs, throws on the move at 3.5-6.3 yd/s, or is sacked; at 2.5 s he throws from the pocket. ⚠️ From the pocket
+  he is still drifting back ~1.3 yd/s, away from the throw, as he lets it go.
+- **Throw on the run** (`pass_drills.rolloutDrill`): the engine has no designed rollout, so it is his scramble from the
+  snap toward a wide receiver deep and a slot receiver short, free or chased from the backside at 1.0 s. ⚠️ It shows
+  the gap: on the move he only has the scramble decision, built for after the routes -- whoever looks open, no route
+  timing -- so he throws at 1.05 s, ~1 yd into his roll at 2 yd/s, to the deep man whose corner is still backpedalling;
+  comebacks miss by 3.5-7.7 yd. (NFL rollouts: thrown at 2.8 s, 4.5-5.2 yd/s, 3.6-4.2 yd across.)
+- Drill Room: both lead the list. The drill band list lacked 'broken up' and 'interception', so man / follow / safety
+  reps that ended that way never showed in it; added, with run / thrown away / sack.
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,
