@@ -1167,6 +1167,7 @@ FOLLOW_STEP = 0.1                  # s: and how finely
 FOLLOW_ON_HIM = 0.3                # yd: on his spot -- from here he runs at his man's speed
 FOLLOW_LEVEL = 0.5                 # yd: his man this close to his depth is up to him -- the hip from here
 FOLLOW_MIRROR = 1.0                # off, across the field he mirrors his man (1: all of it)
+FOLLOW_TURNED_TO_HIP = os.environ.get('FLOOS_FOLLOW_TURNED_TO_HIP', '1') not in ('0', 'False')   # (`CoverFollow._follow`)
 FOLLOW_KEEPS_CUSHION = os.environ.get('FLOOS_FOLLOW_KEEPS_CUSHION', '1') not in ('0', 'False')   # (`CoverFollow._spot`)
 FOLLOW_HIP_BY_LINE = os.environ.get('FLOOS_FOLLOW_HIP_BY_LINE', '1') not in ('0', 'False')     # (`CoverFollow._spot`)
 FOLLOW_BACKPEDAL_SHARE = 0.45      # of his top: the pace players usually run backwards (`bdb_hips.py`, the 90th percentile)
@@ -1293,7 +1294,7 @@ class CoverFollow(FS.CoverMan):
         # ⚠️ THE PHASE AND THE SIDE ARE READ ONCE A LOOK, FROM WHERE HIS MAN IS -- not inside the spot, which is also asked
         # about his man a moment on: there a man predicted past him latched the trail side and ended the cushion early
         # (press slant: trailing from 1.0 s with his man still 1.3 yd short of him).
-        front = self.side is None and a.x > mx + FOLLOW_LEVEL
+        front = self.side is None and a.x > mx + FOLLOW_LEVEL and not (self.opened and FOLLOW_TURNED_TO_HIP)
         if not front and self.side is None:
             sp = math.hypot(vx, vy)
             ux, uy = (vx / sp, vy / sp) if sp > 0.5 else (1.0, 0.0)

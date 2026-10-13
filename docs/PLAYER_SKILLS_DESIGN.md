@@ -1475,6 +1475,17 @@ So the order is: the movement drills, then the directions on top of them.
     post 2.47 -> 1.86, dig 2.59 -> 2.17; quick out 1.75 -> 1.42 and square out 2.34 -> 1.46 now TIGHTER than the NFL (2.54).
     Mean error at the catch 0.69 -> 0.65 yd, within 0.5 yd 13 -> 16 of 28 (old corner 0.56, 17). Left: on the worst
     comebacks he is still 0.5-1.5 yd/s faster than his man at the throw, now from the turn itself.
+  - **Turned, he plays his man's hip** (`FOLLOW_TURNED_TO_HIP`; owner, the Drill Room, table rep 9897: *"the follow
+    seems to be leading the receiver instead of trying to stay with them, they get in front and essentially allow the
+    receiver to break at any time"*). Turned but still "in front", he aimed a reaction ahead of his man plus what was
+    left of the cushion, so he led every route and never took the hip. The cushion is a backpedal technique; turned, he
+    trails. It is the Cover 1 technique -- help over the top -- and the NFL's default: of man coverage in BDB 2023, 79%
+    is Cover 1, 6% Cover 2 man, 15% Cover 0; on go/post/corner the defender is over the top at the throw 28% of the time
+    in Cover 1, 7% in Cover 2 man, 46% in Cover 0. Off at the catch: comeback 2.45 -> 1.48 (NFL 1.98), go 1.54 -> 1.25,
+    stick 1.62 -> 1.14; the table reps 9527/9083/9120 4.7/3.4/3.3 -> 2.3/1.4/1.2. ⚠️ Worse on routes breaking inside:
+    post 1.86 -> 2.52, dig 2.17 -> 2.70, slant 2.21 -> 2.54 (the side he latches when he turns, untraced); mean error at
+    the catch 0.65 -> 0.70 yd, within 0.5 yd 16 -> 13 of 28. Left with the corner (owner: *"we can also leave this where
+    it is and build out safety skills"*): which side he plays, and a Cover 0 "no help" call (on top, cushion).
   - ⚠️ What is left on the off stop routes (1-1.5 yd looser than the NFL at the catch) looks like his speed, not his
     perception: at curl depth the cushion is at its floor, he is turned and running at his man's 6-7 yd/s, and cannot
     stop in time whatever he sees; the NFL's is nearly square, giving under 1 yd/s at the stop. To be looked at on film.
