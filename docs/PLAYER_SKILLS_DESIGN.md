@@ -1731,6 +1731,16 @@ to the other side where the throw goes. also the covering corner stops very abru
 - ⚠️ The other sudden stops in the safety reps are at the catch: the corner, ~2 yd off, dives at the carrier (the tackle
   model) and is down for 0.85 s. A tackle-layer event, left as is.
 
+**Reaction** (owner: *"the safeties reaction time is a bit slow"*). Two one-cue looks, `PRESS_KEY_SHARE` of a reaction
+after the cue (`FieldState._feelsTheBreak`): **the throw** for anyone who can see the passer (`SEES_THE_THROW`, shared --
+it reaches games: real-roster dropbacks Y/A 7.37 -> 7.17, the rest unchanged; man table 0.66 -> 0.64 yd), and **the
+passer's set** for a job that keys it (`keysTheSet`; `Passer.setAt`, `FS.seesPasserSet`), on which the deep safety, square,
+gathers -- stops giving ground (`DEEP_GATHERS`). Break after the release go 0.57 -> 0.50 (NFL 0.50), post 1.00 -> 0.90
+(0.55), corner 0.68 -> 0.63 (0.40). Tried and out: backpedalling at a third of his top (post 0.75, but 6-7 yd over the
+target and the closest defender 72% on posts). ⚠️ What is left is half the drill and half him: the drill throws go/seam
+at 3.17 s (NFL 2.4) and its passer sets ~0.3 s before the throw; and from 1.5 s our safety gives ground at his backpedal
+cap, 4.3-4.6 yd/s, against the NFL's 2.6-3.0 (2.8-3.3 on go routes) -- the cushion rule pulls him.
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,

@@ -616,6 +616,7 @@ class Passer(Objective):
     eyes: Optional[str] = None               # the receiver he is reading this beat (the read loop sets it)
     shownEyes: Optional[str] = None          # ...and the one his eyes SHOW, which a look-off makes a decoy
     shownSince: float = 0.0                  # play-clock time his eyes settled where they are
+    setAt: Optional[float] = None            # play-clock time he was first set at the top of his drop
 
     pocketSpot: Optional[Tuple[float, float]] = None   # where he has moved to in the pocket, once he has
     dropPace: Optional[float] = None         # yd/s he takes his drop at (`QB_DROP_TIMED`); None: as fast as he can
@@ -626,7 +627,10 @@ class Passer(Objective):
     dropFrom: Optional[float] = None         # his depth when the drop began (`_dropHips`)
 
     def _set(self, a, field) -> bool:
-        return self.pocketSpot is not None or a.x <= field.los - self.depth + 0.5
+        done = self.pocketSpot is not None or a.x <= field.los - self.depth + 0.5
+        if done and self.setAt is None and hasattr(field, 'clock') and not isinstance(field, Picture):
+            self.setAt = field.clock      # when he got there: the defence's cue (`seesPasserSet`)
+        return done
 
     # ── `DROPBACK_V2`: one sense of pressure ─────────────────────────────────────
     # ⚠️ THREE CLOCKS BECOME ONE (the audit of 2026-10-05). He started giving ground at 1.6 s of felt time
@@ -5795,6 +5799,7 @@ SETTLE_MIN_DEPTH = 1.0           # never behind the line: a ball caught there is
 SETTLE_FIRM_SLACK = 0.05         # seconds of loft that still reads as a firm throw
 SETTLE_SEP_CAP = 6.0             # beyond this, more room from a defender is not worth walking for
 QB_EYES_READ = True              # defenders read the passer's eyes (`readsTheEyes`)
+SEES_THE_THROW = _os.environ.get('FLOOS_SEES_THE_THROW', '1') not in ('0', 'False')   # a new look as the ball leaves
 # ⚠️ A CORNER IN MAN DOES NOT READ THE PASSER (owner, 2026-09-27: *"corners who are covering receivers
 # cant spy the QB, but safeties can"*). His eyes are on his man; the eyes are read by the men who
 # are not on a man -- the safeties and the zone defenders (`readsTheEyes`).
@@ -6220,6 +6225,21 @@ def readsTheEyes(a, field) -> Optional[str]:
     if lookingOff:
         return None if roll < odds else shown           # sees through the look-off, or bites on it
     return shown if roll < odds else None
+
+
+def seesPasserSet(a, field) -> bool:
+    """Does this defender see the passer set at the top of his drop -- able to throw now (`Passer._set`).
+
+    ⚠️ THE QUARTERBACK'S HITCH IS THE DEFENCE'S CUE TO STOP GIVING GROUND (owner, 2026-10-13: *"try option 2, the
+    gather on the QB's set"*). Read off the ball alone, a deep safety backpedalling at his holdable pace needed ~0.7 s
+    to stop once it was thrown and broke on a post a second after the release (NFL Cover 1: 0.55); the NFL's start
+    braking as the passer sets. Shared, at the movement level, for anyone keying the passer."""
+    real = getattr(field, 'field', field)
+    qb = real.get('qb') if hasattr(real, 'get') else None
+    job = getattr(qb, 'objective', None) if qb is not None else None
+    if qb is None or qb is a or not isinstance(job, Passer) or getattr(job, 'scrambling', False):
+        return False
+    return job._set(qb, real) and canSee(a, qb)
 
 
 def seesThrough(viewer, target, at: float) -> bool:
@@ -19942,6 +19962,23 @@ class FieldState:
         o = liveObjective(a)
         if o is None or getattr(o, 'phase', None) == 'ball':
             return False
+        # ⚠️ HE SEES THE BALL LEAVE: one cue, one response (owner, 2026-10-13: *"it does seem like the safeties reaction
+        # time is a bit slow"*). A man who can see the passer takes a new look a simple reaction after the release
+        # (`PRESS_KEY_SHARE` of his reaction), not at his next look -- waiting for it, the deep safety started 0.38 s after
+        # the release and broke on a post 1.0 s after it (NFL Cover 1: 0.55).
+        b = self.ball
+        if (SEES_THE_THROW and b is not None and self.ballCarrier is None
+                and a.sinceDecision > b.flown() >= PRESS_KEY_SHARE * float(a.reaction or 0.0)):
+            qb = self.get('qb')
+            if qb is not None and qb is not a and canSee(a, qb):
+                return True
+        # ...and, for a job that keys it (`keysTheSet`), the passer setting at the top of his drop: the same simple cue
+        if getattr(o, 'keysTheSet', False):
+            qb = self.get('qb')
+            setAt = getattr(getattr(qb, 'objective', None), 'setAt', None) if qb is not None else None
+            key = PRESS_KEY_SHARE * float(a.reaction or 0.0)
+            if setAt is not None and a.sinceDecision > self.clock - setAt >= key and canSee(a, qb):
+                return True
         if isinstance(o, CoverMan) and o.phase != 'hands' and o.handsDue(a, self):
             return True                       # his man has turned to the ball: a new look, now
         mark = getattr(o, 'mark', None)

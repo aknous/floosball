@@ -1432,6 +1432,8 @@ COVER_DEEP = os.environ.get('FLOOS_COVER_DEEP', '0') not in ('0', 'False')   # t
 # ~51 yd, 3.4 x the cushion. Kept whole, he was 29 yd deep at the release and broke back on the ball from behind it.
 DEEP_GIVE_SHARE = 3.4
 DEEP_EYES_SHADE = float(os.environ.get('FLOOS_DEEP_EYES_SHADE', '0.15'))   # of the way to the man he reads the eyes onto
+DEEP_BACKPEDAL_SHARE = float(os.environ.get('FLOOS_DEEP_BACKPEDAL_SHARE', '0.45'))   # of his top, giving ground square
+DEEP_GATHERS = os.environ.get('FLOOS_DEEP_GATHERS', '1') not in ('0', 'False')   # (`CoverDeep.target`)
 DEEP_TURNS_ON_THREAT = os.environ.get('FLOOS_DEEP_TURNS_ON_THREAT', '1') not in ('0', 'False')   # (`CoverDeep.target`)
 
 
@@ -1444,6 +1446,7 @@ class CoverDeep(FS.Objective):
     turned: bool = False                 # square (eyes on the passer, backpedalling) or turned and running
     eyed: Optional[str] = None           # the man he read the passer's eyes onto
     runFrom: Optional[float] = None      # along the field, where the deepest man was when he lined up
+    keysTheSet: bool = True              # a new look a simple reaction after the passer sets (`FieldState._feelsTheBreak`)
     phase: str = 'deep'
 
     def intent(self, a, field) -> str:
@@ -1510,16 +1513,26 @@ class CoverDeep(FS.Objective):
             # his hips round. Turned as soon as his spot outran his backpedal, he was running away at 6.9 yd/s when the
             # ball came out (NFL Cover 1: giving ground at 3.0-3.8) and needed 0.9 s to stop before he could break on it
             # (NFL 0.4-0.55). Square, he gives ground at his backpedal and lets the cushion come down, as theirs does.
-            closing = max(0.0, vx) - FOLLOW_BACKPEDAL_SHARE * a.topSpeed
+            closing = max(0.0, vx) - DEEP_BACKPEDAL_SHARE * a.topSpeed
             flip = look + math.pi / FS.turnRateOf(float(getattr(a, 'agility', 80.0)))
             if not self.turned and closing > 0.0 and (a.x - mx - FOLLOW_LEVEL) <= closing * flip:
                 self.turned = True
-        elif not self.turned and spotV > FOLLOW_BACKPEDAL_SHARE * a.topSpeed:
+        elif not self.turned and spotV > DEEP_BACKPEDAL_SHARE * a.topSpeed:
             self.turned = True
         gap = (mx + cushion) - a.x
         want = spotV + FOLLOW_GAIN * gap
         if not self.turned:
-            want = min(want, FOLLOW_BACKPEDAL_SHARE * a.topSpeed)
+            want = min(want, DEEP_BACKPEDAL_SHARE * a.topSpeed)
+            # ⚠️ HE GATHERS ON THE PASSER'S SET (owner: *"the gather on the QB's set"*): a simple reaction after he
+            # sees him set (`PRESS_KEY_SHARE`, one cue, one response), square, he stops giving ground and sits on his
+            # feet, ready to drive on the throw. Turned and running with a deep man he keeps running.
+            if DEEP_GATHERS and FS.seesPasserSet(a, field):
+                real = field.field if isinstance(field, FS.Picture) else field
+                qb = real.get('qb')
+                setAt = getattr(getattr(qb, 'objective', None), 'setAt', None)
+                if setAt is not None and real.clock - setAt >= FS.PRESS_KEY_SHARE * float(getattr(a, 'reaction', 0.3) or 0.3):
+                    want = 0.0
+                    tx = a.x
         # going across is not giving ground: the pace covers both, the faster of the two he needs
         want = max(want, min(abs(ty - a.y) * FOLLOW_GAIN, a.topSpeed))
         a.chosenSpeed = max(0.5, want)
