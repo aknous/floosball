@@ -1235,7 +1235,14 @@ no defenders, to see throws on the move.
     - **Tried and out:** curve steering for the turned corner, as receivers have (square out 2.6 -> 5.2-6.3 yd: a curve
       holds him to a gradual turn where steering at a point lets him plant); leading his man round the turn read off
       his heading between looks (no measurable change); a wider "feels the break" range (none).
-    - Two ways on, both larger: (a) **a pursuer plants to turn** -- the mover brakes a man whose wanted direction is
+    - **Tried 2026-10-12, both out.** (a) **A pursuer plants to turn** (the corner capped at the speed his grip turns
+      the angle he wants in a hard cut's 0.6 s): WORSE, and monotonically so -- the harder the plant the more he lost
+      (post 3.1 -> 3.6 / 3.9 at 0.6 / 0.35 s, dig 2.6 -> 2.9 / 3.4; at 1.0 s no change). A trailing man cannot make up
+      ground by slowing while the man he chases does not. (b) **The deep route pace** at 7.0 (from 7.8), probed: the
+      corner route 2.9 -> 1.6 and the post 3.1 -> 2.9, but the slant and the dig -- already on the across pace -- did
+      not move, so pace is not the cause either. Next: read the NFL's corner in flight the way the receiver was read
+      (`bdb2026_receiver_flight`): his speed and line against the receiver's from the throw to the catch.
+    - The two ways that were on the table: (a) **a pursuer plants to turn** -- the mover brakes a man whose wanted direction is
       beyond what his grip turns at speed, so he can cut inside a curve rather than run its outside; (b) **the deep
       route pace**: the engine's receivers carry 7.8-8.0 yd/s through a post or corner where the NFL's targeted ones are
       at 6.7-7.3 (`bdb2026_receiver_flight`) -- a faster man on the same lag opens more per second. ROUTE_PACE_YPS was
