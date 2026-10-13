@@ -569,9 +569,10 @@ function renderList() {
   let shown = 0;
   // a paired film (the NFL Film: each real play, then the sim's replay of it) keeps its own order; otherwise by outcome
   const ordered = DOC.paired ? PLAYS
-    : [...PLAYS.filter(p => p.result && p.result.tableRep != null),
+    : [...PLAYS.filter(p => p.result && p.result.drill === 'safety'),
+       ...PLAYS.filter(p => p.result && p.result.tableRep != null),
        ...['run', 'pass', 'punt', 'fg', 'ko', 'clock', 'drill'].flatMap(kind => BANDS[kind].flatMap(band =>
-        PLAYS.filter(p => p.kind === kind && p.band === band && !(p.result && p.result.tableRep != null))))];
+        PLAYS.filter(p => p.kind === kind && p.band === band && !(p.result && p.result.pairKey != null))))];
   for (const p of ordered) {
     const band = p.band;
     if (!S.bands.has(p.kind + '|' + band) || !inKind(p)) continue;
