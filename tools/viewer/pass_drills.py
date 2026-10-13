@@ -306,7 +306,10 @@ def manDrill(i, mark=None, job=None):
     passer reads, times and throws; the corner covers (`CoverMan`). The band is what the ball did: caught, dropped,
     broken up, intercepted, or incomplete (off target, never thrown)."""
     route, cover = manConfigs()[i % len(manConfigs())]
-    seed = MAN_DRILL_SEED + i
+    return _manDrillRep(route, cover, MAN_DRILL_SEED + i, mark, job)
+
+
+def _manDrillRep(route, cover, seed, mark=None, job=None):
     rng = random.Random(seed * 7919 + 17)
     draw = lambda: {k: max(55.0, min(99.0, rng.gauss(RATING, MAN_SPREAD))) for k in MAN_SPREAD_ATTRS}
     gap, lever = _nflAlignment(cover, rng)
@@ -326,6 +329,19 @@ def followDrill(i, mark=None):
     """The man drill with the corner following his man and playing the ball (`football_skills.CoverFollow`): the same
     reps as `manDrill` -- route, alignment, players -- so the two can be watched side by side."""
     return manDrill(i, mark, job='follow')
+
+
+# ⚠️ THE MAN TABLE'S WORST OFF COMEBACKS, TO WATCH (owner, 2026-10-13). Seeds as the table draws them (`_manRep`, the
+# comeback row's reps), the five furthest from their man at the catch with the follow corner at c2f61f6d. Each is shown
+# twice, the old corner (`CoverMan`) then the follow corner, the same receiver, corner and alignment.
+TABLE_REPS = [('comeback', 'off', s) for s in (9527, 9897, 9083, 9120, 10082)]
+
+
+def tableRepDrill(i, mark=None):
+    route, cover, seed = TABLE_REPS[(i // 2) % len(TABLE_REPS)]
+    res, extra = _manDrillRep(route, cover, seed, mark, job='follow' if i % 2 else None)
+    res['label'] = '%s (table rep %d)' % (res['label'], seed)
+    return res, extra
 
 
 def manReport(reps):

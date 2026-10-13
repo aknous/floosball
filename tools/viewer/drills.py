@@ -1445,6 +1445,9 @@ def play(name, i, mark=None):
     if name == 'follow':
         import pass_drills as _P
         return _P.followDrill(i, mark)
+    if name == 'tablerep':
+        import pass_drills as _P
+        return _P.tableRepDrill(i, mark)
     return {'cut': cutDrill, 'tackle': tackleDrill, 'run': runDrill, 'oklahoma': okDrill,
             'chase': chaseDrill, 'juke': jukeDrill, 'alley': alleyDrill,
             'combine': combineDrill, 'replay': replayFilmDrill, 'backpedal': backpedalDrill, 'trail': trailDrill}.get(name, flipDrill)(i, mark)
@@ -1458,7 +1461,7 @@ def allDrills():
             + [('combine', i) for i in range(len(combineConfigs()))]
             + [('replay', i) for i in range(len(replayFilmConfigs()))]
             + [('backpedal', i) for i in range(len(backpedalConfigs()))]
-            + [('trail', i) for i in range(len(trailConfigs()))] + _pitchDrills() + _manDrills() + _followDrills())
+            + [('trail', i) for i in range(len(trailConfigs()))] + _pitchDrills() + _manDrills() + _followDrills() + _tableRepDrills())
 
 
 def _manDrills():
@@ -1471,6 +1474,12 @@ def _followDrills():
     """The man drill again, the corner following his man (`pass_drills.followDrill`, `football_skills.CoverFollow`)."""
     import pass_drills as _P
     return [('follow', i) for i in range(len(_P.manConfigs()))]
+
+
+def _tableRepDrills():
+    """The man table's worst off comebacks, the old corner beside the follow corner (`pass_drills.tableRepDrill`)."""
+    import pass_drills as _P
+    return [('tablerep', i) for i in range(2 * len(_P.TABLE_REPS))]
 
 
 def _pitchDrills():
