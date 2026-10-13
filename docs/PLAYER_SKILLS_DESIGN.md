@@ -1507,6 +1507,15 @@ likelihood, expected yards) and ran the man drill in ~2 min against ~10 s.
   1.77), press hitch 1.96 -> 1.71 (1.12 -> 1.25); press deep routes loose at the throw (post 3.22, corner 2.82, go 2.12;
   NFL ~1.2), inside breakers and comebacks open in flight (press dig 3.49, comeback 4.64 at the catch); caught 23-90%.
 
+- **The press spot** (2026-10-13). Played level beside his man from the snap, the spot was on the line: the press corner
+  ran forward to meet him there and was run past. Press now gives ground like off, from his alignment down to level;
+  both mirror their man across the field until he is up to them; the side he trails on is the one he is on when his man
+  gets level (latched at the snap, he ran on wider than an outside release); turned and running with him he stays turned
+  unless his man comes back at him (the forecast flipped his hips every look). Press at the throw: go 2.12 -> 1.06 (NFL
+  1.23), seam 2.29 -> 1.24, corner 2.82 -> 1.01 (1.15), hitch 1.96 -> 1.15 (1.12); off go at the catch 2.63 -> 1.37
+  (1.04). Worse: press slant 2.33 -> 3.02 at the throw (1.41) and 4.96 at the catch, square out 5.53 at the catch; press
+  post still 2.72 at the throw (1.16). ~27 ms CPU a rep (old corner ~20, the race ~420).
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,

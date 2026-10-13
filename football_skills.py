@@ -1204,16 +1204,21 @@ class CoverFollow(FS.CoverMan):
         sp = math.hypot(vx, vy)
         ux, uy = (vx / sp, vy / sp) if sp > 0.5 else (1.0, 0.0)
         px, py = -uy, ux
-        if self.side is None:
-            self.side = 1.0 if (a.x - mx) * px + (a.y - my) * py >= 0.0 else -1.0
-        hipY = my + py * self.side * FS.MAN_HIP_YARDS
-        if a.x > mx + FOLLOW_LEVEL:
-            if getattr(a, 'technique', '') == 'press':
-                return mx, hipY
+        if a.x > mx + FOLLOW_LEVEL and self.side is None:
+            # ⚠️ PRESS GIVES GROUND TOO, IT JUST STARTS CLOSER AND GIVES IT ALL. Played level beside his man from the
+            # snap, the spot was ON THE LINE: the press corner ran two yards forward to meet him there and was run past
+            # (2.4 yd behind by 1.6 s on a go). The same cushion as off, from his own alignment -- press down to level
+            # -- mirroring him across the field.
+            press = getattr(a, 'technique', '') == 'press'
             run = max(0.0, mx - self.runFrom)
-            c0 = max(FS.MAN_OFF_SQUEEZE_FLOOR, self.cushion0)
-            cushion = max(FS.MAN_OFF_SQUEEZE_FLOOR, c0 * math.exp(-run / (FS.MAN_OFF_SQUEEZE_SHARE * c0)))
+            floor = 0.0 if press else FS.MAN_OFF_SQUEEZE_FLOOR
+            c0 = max(floor, self.cushion0, 1e-3)
+            cushion = max(floor, c0 * math.exp(-run / (FS.MAN_OFF_SQUEEZE_SHARE * c0)))
             return mx + cushion, a.y + (my - a.y) * FOLLOW_MIRROR
+        if self.side is None:
+            # his man is up to him: he trails on the side he is on now -- the release decided it, not his alignment
+            # (latched at the snap, a press corner who was outside an outside release ran on wider: 5 yd off by 2.4 s)
+            self.side = 1.0 if (a.x - mx) * px + (a.y - my) * py >= 0.0 else -1.0
         return (mx - ux * FS.MAN_TRAIL_YARDS + px * self.side * FS.MAN_HIP_YARDS,
                 my - uy * FS.MAN_TRAIL_YARDS + py * self.side * FS.MAN_HIP_YARDS)
 
@@ -1228,8 +1233,11 @@ class CoverFollow(FS.CoverMan):
         # field was hips open, side on -- and his man went out of his picture, a stale memory of a man standing still
         # held him on the spot until the receiver was two yards from him (off go, 9 yd cushion). In front of his man he
         # keeps him in view; once his man is up to him, his hips are whichever gets him to his spot sooner.
-        if a.x > mx + FOLLOW_LEVEL:
+        coming = vx * (a.x - mx) + vy * (a.y - my) > 0.0 and math.hypot(vx, vy) > 0.5   # his man coming at him
+        if self.side is None and getattr(a, 'technique', '') != 'press':
             self.opened = False
+        elif self.opened and not coming:
+            pass                         # turned and running with him: he stays turned (no flip back and forth each look)
         elif me.hasHips:
             self.opened = (F.reachTime(me, tx, ty, FOLLOW_ON_HIM, hips='open')
                            < F.reachTime(me, tx, ty, FOLLOW_ON_HIM, hips='held'))
