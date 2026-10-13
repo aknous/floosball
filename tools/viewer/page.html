@@ -511,7 +511,7 @@ function drillLine(r) {
   if (r.drill === 'safety') {
     const how = r.outcome === 'caught' ? 'caught' : r.outcome === 'dropped' ? 'dropped' : r.outcome === 'interception' ? 'intercepted'
       : r.outcome === 'broken up' ? 'broken up' : r.why === 'offTarget' || r.why === 'off target' ? 'off target' : (r.why || 'incomplete');
-    return [`deep help · ${r.safety === 'new' ? 'new safety (CoverDeep)' : 'old safety (DeepHelp)'} · ${r.label} against ${r.cover === 'press' ? 'a press' : 'an off'} corner · safety ${f1(r.sDepth0)} yds deep`,
+    return [`deep help · ${r.safety === 'new' ? 'new safety (CoverDeep)' : 'old safety (DeepHelp)'} · ${r.label}, ${r.cover === 'press' ? 'press' : 'off'} corners · thrown to ${U(r.target || 'wr1')} (${r.targetRoute || r.route})${r.firstRead ? `, first read ${U(r.firstRead)}` : ''} · safety ${f1(r.sDepth0)} yds deep`,
             `${how}${r.release != null ? ` · thrown at ${f1(r.release)} s` : ''}${r.sAboveTg != null ? ` · safety ${f1(r.sAboveTg)} yds over him at the throw` : ''}${r.sBreakAfter != null ? `, breaks ${f1(r.sBreakAfter)} s after` : ''}${r.sToTgCatch != null ? ` · ${f1(r.sToTgCatch)} yds off him at the catch` : ''}${r.sepCatch != null ? ` · corner ${f1(r.sepCatch)}` : ''}`];
   }
   if (r.drill === 'man' || r.drill === 'follow') {
@@ -1073,7 +1073,7 @@ function chyron(p) {
     else if (r.drill === 'pitch') sub += ` · no defenders: the passer takes the shotgun snap, drops, reads his man and throws; the receiver runs the route, plays the ball and runs on a second after the catch`;
     else if (r.drill !== 'nfl') sub += ` · the ring is the imbalance: amber fills toward a slip at 1.0, red toward a fall at 1.6`
          + (r.flipAt != null ? ` · hips open at ${f1(r.flipAt)} s` : '') + (r.breakAt != null ? ` · route breaks at ${f1(r.breakAt)} s` : '');
-    if (r.drill === 'safety') sub += ` · a Cover 1 safety over the top of the follow corner: the new safety keeps the deepest man in front by a cushion that gives way, eyes on the passer, opens his hips when he has to run, and goes to where the ball meets the receiver; the old one is the game's DeepHelp · the faded players are the same rep under the ${r.safety === 'new' ? 'old safety' : 'new safety'} (Ghost rep)`;
+    if (r.drill === 'safety') sub += ` · two receivers, one each side, each with a follow corner, and a Cover 1 safety over the top: the new safety keeps the deepest man in front by a cushion that gives way, eyes on the passer, opens his hips when he has to run, and goes to where the ball meets the receiver; the old one is the game's DeepHelp · the faded players are the same rep under the ${r.safety === 'new' ? 'old safety' : 'new safety'} (Ghost rep)`;
     if (r.tableRep != null) sub += ` · the faded players are the same rep under the ${r.drill === 'follow' ? 'old corner' : 'follow corner'} (Ghost rep)`;
   } else if (p.kind === 'fg') {
     [head] = fgLine(r);

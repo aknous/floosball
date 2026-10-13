@@ -73,7 +73,7 @@ def pitchConfigs():
 
 
 def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None, cbAttrs=None, gap=None, lever=0.0,
-             job=None, safety=None, safetyAt=None, sAttrs=None):
+             job=None, safety=None, safetyAt=None, sAttrs=None, pair=None):
     """One throw to one receiver on air -- or, with `cover` ('press' / 'off'), against one corner in man coverage, lined
     up as a game lines him up (head-up on his man at `CORNER_DEPTH_BY_TECHNIQUE`, `CoverMan` on him). Returns what
     happened, read off the engine's own outcome, and with a corner how far apart the two were (`SEP_TIMES`, the
@@ -94,10 +94,25 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None
         setattr(qb, k, float((qbAttrs or {}).get(k, RATING)))
     qb.reaction = FS.reactionOf(float(qb.instinct))
     tier = R.ROUTE_TREE[route]['tier']
+    # ⚠️ A SECOND RECEIVER, THE OTHER SIDE (owner, 2026-10-13: *"the old safety seems to break for the receiver
+    # immediately, possibly because theres only one receiver?"*). With one man on the field the deep middle has nothing to
+    # choose between and the passer nothing to look away from. `pair`: route, its corner's cover/gap/lever and attributes,
+    # and the read order.
+    rec2, wr2, y2 = None, None, None
+    if pair:
+        rec2, y2 = 'wr2', -y
+        f.addActor(rec2, FS.OFFENSE, LOS - 0.5, y2, dict(base, **(pair.get('attrs') or {})),
+                   speed=float((pair.get('attrs') or {}).get('speed', RATING)))
+        wr2 = f.get(rec2)
     # the game's own passer for this drop (`field_state.offenseJob`): the call's depth, and from the gun a steady retreat
-    qb.objective = FS.offenseJob(qb, FS.OffenseCall(kind='pass', routes={rec: route},
+    if pair:
+        tier = max((tier, R.ROUTE_TREE[pair['route']]['tier']), key=lambda t: list(CALL_DEPTH).index(t))
+    routesCalled = {rec: route, **({rec2: pair['route']} if pair else {})}
+    qb.objective = FS.offenseJob(qb, FS.OffenseCall(kind='pass', routes=routesCalled,
                                                     dropDepth=CALL_DEPTH.get(tier, 5.0)), f)
     wr.objective = FS.RunRoute(route=route, stemY=y)
+    if pair:
+        wr2.objective = FS.RunRoute(route=pair['route'], stemY=y2)
     cb = None
     if cover:
         # ⚠️ AGAINST HIS RECEIVER AT THE NFL'S GAP, NOT THE GAME'S DEPTH (`MAN_GAP`): a game stands him a fixed depth
@@ -119,6 +134,17 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None
             cb.objective = _FK.CoverRace(mark=rec)        # the coverage direction (`football_skills.CoverRace`)
         else:
             cb.objective = FS.CoverMan(mark=rec)
+        if pair:
+            inward2 = -1.0 if y2 > 0.0 else 1.0
+            c2 = pair.get('cover', cover)
+            f.addActor('cb2', FS.DEFENSE, wr2.x + (MAN_GAP[c2] if pair.get('gap') is None else pair['gap']),
+                       y2 + inward2 * pair.get('lever', 0.0), dict(base, **(pair.get('cbAttrs') or {})),
+                       speed=float((pair.get('cbAttrs') or {}).get('speed', RATING)))
+            cb2 = f.get('cb2')
+            cb2.technique = c2
+            cb2.fx, cb2.fy = -1.0, 0.0
+            import football_skills as _FK
+            cb2.objective = _FK.CoverFollow(mark=rec2) if (COVER_FOLLOW or job == 'follow') else FS.CoverMan(mark=rec2)
     sf = None
     if safety:
         # Cover 1's deep middle, where the NFL's lines up (`safetyAt`: yd past the line, yd across from the ball toward
@@ -135,9 +161,11 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None
         else:
             sf.objective = FS.DeepHelp(depth=sd)
     f.ballCarrier = 'qb'
+    tracked = [k for k in (rec, rec2, 'cb1', 'cb2', 's') if k and f.get(k) is not None]
     seps = []
     track = []
-    concept = {'receivers': {rec: {'route': route}}, 'order': [rec], 'patience': 1}
+    concept = {'receivers': {k: {'route': v} for k, v in routesCalled.items()},
+               'order': list(pair.get('order') or [rec, rec2]) if pair else [rec], 'patience': 1}
     qbDict = {k: float(getattr(qb, k, RATING)) for k in ('armStrength', 'accuracy', 'vision', 'instinct', 'poise',
                                                          'discipline', 'focus', 'creativity', 'xFactor', 'speed',
                                                          'agility', 'power')}
@@ -148,8 +176,8 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None
                             sepAtCatch=None, airYards=None, tackleSeconds=None, flight=None, ballFlight=None,
                             throwQuality=None, overthrown=False, contested=None, tackledBy=None, interceptedBy=None,
                             pursuitSlots=[], pressures=0, busyUntil=0.0, now=0.0,
-                            receivers=[dict(route=route, slot=rec, jamRoundsLost=0, cushionPenalty=0.0,
-                                            jamResolved=False)],
+                            receivers=[dict(route=v, slot=k, jamRoundsLost=0, cushionPenalty=0.0, jamResolved=False)
+                                       for k, v in routesCalled.items()],
                             qb=qbDict, defenders={}, los=LOS, field=f, blitzers=[], varied=None))
     got = {}
     saved = (I.PlayState, I._pocketContest, I.carryUntilDown, FS._resolveArrival, FS.BallInAir.__init__)
@@ -185,8 +213,7 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None
         if self is f and cb is not None:
             seps.append((round(f.clock, 3), math.hypot(wr.x - cb.x, wr.y - cb.y)))
         if self is f and sf is not None:
-            track.append((f.clock, wr.x, wr.y, cb.x if cb is not None else None, cb.y if cb is not None else None,
-                          sf.x, sf.y))
+            track.append(dict(t=f.clock, **{k: (f.get(k).x, f.get(k).y) for k in tracked if f.get(k) is not None}))
         return out
 
     FS.FieldState.step = logged
@@ -239,7 +266,11 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None
         coverInfo = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in coverInfo.items()}
     arr = got.get('arrival') or {}
     if sf is not None:
-        coverInfo.update(_safetyInfo(track, got.get('release'), arr.get('at'), got.get('aimedAt')))
+        tg = out.get('target') or rec
+        coverInfo.update(_safetyInfo(track, got.get('release'), arr.get('at'), got.get('aimedAt'), tg,
+                                     'cb2' if tg == rec2 else 'cb1'))
+        coverInfo['target'] = tg
+        coverInfo['targetRoute'] = routesCalled.get(tg)
     return {'drill': 'pitch', 'route': route, 'align': align, 'outcome': out['outcome'],
             'why': note.get('kind') if out['outcome'] != 'complete' else 'caught',
             'release': got.get('release'), 'arrive': arr.get('at'),
@@ -256,38 +287,46 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None
 SAFETY_BREAK_SPEED = 3.0         # yd/s at the landing spot after the release: he has broken on it (`bdb2026_deep_safety`)
 
 
-def _safetyInfo(track, release, arrive, aimed):
+def _safetyInfo(track, release, arrive, aimed, tg='wr1', tgCb='cb1'):
     """The deep safety, read as `bdb2026_deep_safety.py` reads the NFL's: his depth and how far over the target at the
     release, how far toward the ball's side he has moved by then, whether he is already running at the landing as it
-    leaves and when he breaks after it, how far from the target when it gets there, and whether he is the closest."""
-    if not track or release is None:
+    leaves and when he breaks after it, how far from the target when it gets there, and whether he is the closest.
+    Also the target's own corner at the throw and the catch (`sepThrow`, `sepCatch`)."""
+    if not track or release is None or tg not in track[0]:
         return {}
-    at = lambda t: min(range(len(track)), key=lambda k: abs(track[k][0] - t))
-    k0, kr = 0, at(release)
-    t0 = track[0]
-    lx, ly = aimed if aimed else (track[kr][1], track[kr][2])
-    toward = 1.0 if ly >= t0[6] else -1.0
-    out = dict(sDepthThrow=round(track[kr][5] - LOS, 2), sAboveTg=round(track[kr][5] - track[kr][1], 2),
-               sMovedAcross=round((track[kr][6] - t0[6]) * toward, 2), sDepth0=round(t0[5] - LOS, 2))
+    at = lambda t: min(range(len(track)), key=lambda k: abs(track[k]['t'] - t))
+    kr = at(release)
+    s0, sr, wr_ = track[0]['s'], track[kr]['s'], track[kr][tg]
+    lx, ly = aimed if aimed else wr_
+    toward = 1.0 if ly >= s0[1] else -1.0
+    out = dict(sDepthThrow=round(sr[0] - LOS, 2), sAboveTg=round(sr[0] - wr_[0], 2),
+               sMovedAcross=round((sr[1] - s0[1]) * toward, 2), sDepth0=round(s0[0] - LOS, 2))
+    if tgCb in track[kr]:
+        c = track[kr][tgCb]
+        out['sepThrow'] = round(math.hypot(wr_[0] - c[0], wr_[1] - c[1]), 2)
 
     def closing(k):
         j = max(1, min(len(track) - 1, k))
-        dt = (track[j][0] - track[j - 1][0]) or 1e-3
-        vx, vy = (track[j][5] - track[j - 1][5]) / dt, (track[j][6] - track[j - 1][6]) / dt
-        dx, dy = lx - track[j][5], ly - track[j][6]
+        dt = (track[j]['t'] - track[j - 1]['t']) or 1e-3
+        (x1, y1), (x0, y0) = track[j]['s'], track[j - 1]['s']
+        vx, vy = (x1 - x0) / dt, (y1 - y0) / dt
+        dx, dy = lx - x1, ly - y1
         d = math.hypot(dx, dy) or 1e-6
         return (vx * dx + vy * dy) / d
     out['sClosingAtRelease'] = round(closing(kr), 2)
-    brk = next((track[k][0] - release for k in range(kr + 1, len(track) - 1)
+    brk = next((track[k]['t'] - release for k in range(kr + 1, len(track) - 1)
                 if closing(k) >= SAFETY_BREAK_SPEED and closing(k + 1) >= SAFETY_BREAK_SPEED), None)
     out['sBreakAfter'] = round(brk, 2) if brk is not None else None
     if arrive is not None:
-        ka = at(arrive)
-        w = track[ka]
-        dS = math.hypot(w[1] - w[5], w[2] - w[6])
-        dC = math.hypot(w[1] - w[3], w[2] - w[4]) if w[3] is not None else None
-        out.update(sToTgCatch=round(dS, 2), sClosest=bool(dC is None or dS < dC),
-                   nearCatch=round(min(dS, dC) if dC is not None else dS, 2))
+        w = track[at(arrive)]
+        if tg in w:
+            (wx, wy), (sx_, sy_) = w[tg], w['s']
+            dS = math.hypot(wx - sx_, wy - sy_)
+            dC = math.hypot(wx - w[tgCb][0], wy - w[tgCb][1]) if tgCb in w else None
+            out.update(sToTgCatch=round(dS, 2), sClosest=bool(dC is None or dS < dC),
+                       nearCatch=round(min(dS, dC) if dC is not None else dS, 2))
+            if dC is not None:
+                out['sepCatch'] = round(dC, 2)
     return out
 
 
@@ -307,49 +346,58 @@ def _nflSafety(rng):
     return rng.choice(_NFL_SAFETY)
 
 
-SAFETY_ROUTES = ('go', 'seam', 'post', 'corner')
+# ⚠️ TWO RECEIVERS, ONE EACH SIDE, ROUTES THAT STRESS THE DEEP MIDDLE (owner, 2026-10-13): a vertical one side and a
+# post or corner the other, so the deep man has to choose, and the passer looks at more than one man.
+SAFETY_PAIRS = (('go', 'post'), ('seam', 'corner'), ('go', 'go'), ('post', 'corner'))
 
 
 def safetyConfigs():
-    """The Drill Room's deep help: the deep routes against a corner, press and off, with a Cover 1 safety over the top."""
-    return [(route, cover) for route in SAFETY_ROUTES for cover in ('press', 'off')]
+    """The Drill Room's deep help: a pair of routes, a wide receiver each side, against follow corners pressed or
+    off, with a Cover 1 safety over the top."""
+    return [(a, b, cover) for a, b in SAFETY_PAIRS for cover in ('press', 'off')]
 
 
 SAFETY_DRILL_SEED = 7000
 
 
-def _safetyRep(route, cover, seed, safety='new', job='follow', mark=None):
-    """One rep of the man drill with a deep safety: the receiver, corner and alignment drawn as `_manDrillRep` draws
-    them, then the safety's NFL alignment (`_nflSafety`) from the same seed."""
+def _safetyRep(route, route2, cover, seed, safety='new', job='follow', mark=None):
+    """One rep of the two-receiver deep-help drill: each receiver and corner drawn as `_manDrillRep` draws them, an NFL
+    alignment for each corner, the read order a coin flip, then the safety's NFL alignment (`_nflSafety`) from the same
+    seed -- the same men whichever safety plays it."""
     rng = random.Random(seed * 7919 + 17)
     draw = lambda: {k: max(55.0, min(99.0, rng.gauss(RATING, MAN_SPREAD))) for k in MAN_SPREAD_ATTRS}
     gap, lever = _nflAlignment(cover, rng)
     wrA, cbA = draw(), draw()
+    gap2, lever2 = _nflAlignment(cover, rng)
+    wrB, cbB = draw(), draw()
+    order = ['wr1', 'wr2'] if rng.random() < 0.5 else ['wr2', 'wr1']
     srng = random.Random(seed * 104729 + 3)
     sA = {k: max(55.0, min(99.0, srng.gauss(RATING, MAN_SPREAD))) for k in MAN_SPREAD_ATTRS}
-    at = _nflSafety(srng)
+    depth, across = _nflSafety(srng)
+    at = (depth, across if srng.random() < 0.5 else -across)
+    pair = dict(route=route2, cover=cover, gap=gap2, lever=lever2, attrs=wrB, cbAttrs=cbB, order=order)
     try:
         res = pitchRep(route, 'wide', seed, mark=mark, cover=cover, attrs=wrA, cbAttrs=cbA, gap=gap, lever=lever,
-                       job=job, safety=safety, safetyAt=at, sAttrs=sA)
+                       job=job, safety=safety, safetyAt=at, sAttrs=sA, pair=pair)
     except Exception as e:
-        return dict(route=route, cover=cover, outcome='error', why=repr(e)[:160])
-    res.update(gap=round(gap, 1), lever=round(lever, 1), wrSpeed=round(wrA['speed']), cbSpeed=round(cbA['speed']),
-               sSpeed=round(sA['speed']), safety=safety)
+        return dict(route=route, route2=route2, cover=cover, outcome='error', why=repr(e)[:160])
+    res.update(route2=route2, firstRead=order[0], sSpeed=round(sA['speed']), safety=safety, cover=cover)
     return res
 
 
 def safetyDrill(i, mark=None):
-    """The Drill Room's deep help (`drills.play('safety', i)`): each deep route against a press and an off corner
-    (the follow corner, on the hip once turned), a Cover 1 safety over the top -- every rep twice, the new skill
-    (`football_skills.CoverDeep`) and then the game's (`DeepHelp`), the same men and alignment."""
-    route, cover = safetyConfigs()[(i // 2) % len(safetyConfigs())]
+    """The Drill Room's deep help (`drills.play('safety', i)`): a pair of routes, one each side, against follow corners
+    pressed or off, a Cover 1 safety over the top -- every rep twice, the new skill (`football_skills.CoverDeep`) then
+    the game's (`DeepHelp`), the same men and alignment."""
+    route, route2, cover = safetyConfigs()[(i // 2) % len(safetyConfigs())]
     which = 'old' if i % 2 else 'new'
-    res = _safetyRep(route, cover, SAFETY_DRILL_SEED + i // 2, safety=which, mark=mark)
+    res = _safetyRep(route, route2, cover, SAFETY_DRILL_SEED + i // 2, safety=which, mark=mark)
     why = res.get('why')
     band = ('caught' if res['outcome'] == 'complete' else 'interception' if res['outcome'] == 'interception'
             else 'dropped' if why == 'dropped' else 'broken up' if why == 'broken up' else 'incomplete')
     import routes as R
-    res.update(drill='safety', outcome=band, result=res['outcome'], label=R.ROUTE_TREE[route].get('label', route),
+    lab = lambda r: R.ROUTE_TREE[r].get('label', r)
+    res.update(drill='safety', outcome=band, result=res['outcome'], label='%s / %s' % (lab(route), lab(route2)),
                rating=RATING, pairKey='safety-%d' % (i // 2))
     return res, {}
 

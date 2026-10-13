@@ -1681,6 +1681,18 @@ and side drawn from `bdb2026_deep_safety.py`); 20 reps a row, the new safety aga
   toward the ball (0 yd, NFL 1.4) because the drill's passer only starts his read ~0.3 s before the throw, so there are
   no eyes to read; the drill throws go routes at 3.17 s (NFL 2.4). Cost: 0.069 ms a look (DeepHelp 0.054).
 
+**Two receivers** (owner, the Drill Room: *"the old safety seems to break for the receiver immediately, possibly
+because theres only one receiver?"* -- yes: `DeepHelp` leans 55% to the deepest route runner anywhere, and with one on
+the field that was him from the snap). The safety drill now runs a pair, one each side (go/post, seam/corner, go/go,
+post/corner), each with a follow corner, the passer reading them in a coin-flip order. 20 reps a row, by the route
+thrown to (new / old / NFL Cover 1):
+- Over the target at the release: go 10.3 / 0.8 / 11.4, post 10.4 / 2.1 / 8.0, corner 10.4 / 2.5 / 8.4.
+- Toward the ball's side by the release: 0.0 / -4.5 / 1.4 on go -- the old one now slides to the wrong man as often
+  as the right one; the new one never moves, the passer's eyes settling only ~0.3 s before the throw.
+- Breaks after the release (those not already running at it): 0.78-1.19 / 0.62-0.82 / 0.40-0.55.
+- From the target at the catch: go 4.4 / 9.1 / 9.5, post 7.1 / 2.2 / 6.9, corner 13.4 / 11.5 / 7.4; the closest
+  defender 5-12% / 8-70% / 2-15%. Caught 54% / 49%. Cost: CoverDeep 0.094 ms a look, DeepHelp 0.067.
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,
