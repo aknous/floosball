@@ -151,6 +151,24 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None
         FS.FieldState.step = origStep
         FS.BALANCE_ENABLED = was
     note = getattr(f, 'catchNote', None) or {}
+    if note.get('kind') == 'broken up' and note.get('how') in ('hit', 'hands') and cb is not None:
+        # ⚠️ FILM ONLY. Knocked loose, the corner reaches him inside the catch window (`field_state.CATCH_HIT_SECONDS`),
+        # after the ball has arrived -- and the play is over at the arrival. The film runs on that long, the receiver
+        # pulling up and the corner arriving, so it does not show the ball coming out with the corner two yards off.
+        end = f.clock + FS.CATCH_HIT_SECONDS
+        reach = 2.0 * FS.BODY_RADIUS + FS.armsOf(float(getattr(cb, 'reach', RATING)))
+        raked = False
+        while f.clock < end - 1e-6:
+            # he runs on along his line and pulls up; the corner runs at him where he is now
+            target = {rec: (wr.x + wr.vxs * 0.3, wr.y + wr.vys * 0.3), 'cb1': (wr.x, wr.y)}
+            f.step(min(FS.STEP_SECONDS, end - f.clock), targets=target)
+            gap = math.hypot(wr.x - cb.x, wr.y - cb.y)
+            if mark is not None and not raked and gap <= reach:
+                # his arm in at the ball in the receiver's hands, drawn as the film draws any reach (`export.Tape.reach`)
+                raked = True
+                mark('rakes at it', 'cb1', off=[round((f.realX(wr.x) - f.realX(cb.x)) * 10),
+                                                round((f.realY(wr.y) - f.realY(cb.y)) * 10), 12],
+                     hands='one', gap=round(gap, 2))
     sepAt = lambda t: (min(seps, key=lambda s_: abs(s_[0] - t))[1] if seps and t is not None and t <= seps[-1][0] + 1e-6
                        else None)
     coverInfo = {}
@@ -228,6 +246,36 @@ def _manRep(args):
         return pitchRep(route, 'wide', seed, cover=cover, attrs=draw(), cbAttrs=draw(), gap=gap, lever=lever)
     except Exception as e:
         return dict(route=route, cover=cover, outcome='error', why=repr(e)[:160])
+
+
+def manConfigs():
+    """The Drill Room's man coverage: every route the man table reads, against a press corner and an off one."""
+    return [(route, cover) for route in NFL_LABEL for cover in ('press', 'off')]
+
+
+MAN_DRILL_SEED = 6000
+
+
+def manDrill(i, mark=None):
+    """The Drill Room's man coverage (`drills.play('man', i)`): one rep of each route against one corner, press or off,
+    drawn as the man table draws them (`_manRep`: a receiver and a corner about `RATING`, an NFL alignment). The engine's
+    passer reads, times and throws; the corner covers (`CoverMan`). The band is what the ball did: caught, dropped,
+    broken up, intercepted, or incomplete (off target, never thrown)."""
+    route, cover = manConfigs()[i % len(manConfigs())]
+    seed = MAN_DRILL_SEED + i
+    rng = random.Random(seed * 7919 + 17)
+    draw = lambda: {k: max(55.0, min(99.0, rng.gauss(RATING, MAN_SPREAD))) for k in MAN_SPREAD_ATTRS}
+    gap, lever = _nflAlignment(cover, rng)
+    wrA, cbA = draw(), draw()
+    res = pitchRep(route, 'wide', seed, mark=mark, cover=cover, attrs=wrA, cbAttrs=cbA, gap=gap, lever=lever)
+    why = res.get('why')
+    band = ('caught' if res['outcome'] == 'complete' else 'interception' if res['outcome'] == 'interception'
+            else 'dropped' if why == 'dropped' else 'broken up' if why == 'broken up' else 'incomplete')
+    import routes as R
+    res.update(drill='man', outcome=band, result=res['outcome'], label=R.ROUTE_TREE[route].get('label', route),
+               gap=round(gap, 1), lever=round(lever, 1), wrSpeed=round(wrA['speed']), cbSpeed=round(cbA['speed']),
+               rating=RATING)
+    return res, {}
 
 
 def manReport(reps):

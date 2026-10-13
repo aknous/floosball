@@ -250,7 +250,7 @@ const BAND_COLOR = { stuff: C.grip, short: '#c9a15b', medium: C.offense, long: '
   'return 20+': C.good, return: C.offense, 'fair catch': '#9fc3e8', downed: '#c9a15b', 'out of bounds': '#9fc3e8', touchback: '#8e9c94', muffed: C.grip, blocked: '#ff5a47', fake: '#e8a3f0',
   good: C.good, wide: '#c9a15b', upright: '#e8a3f0', 'onside kept': '#9fc3e8', 'onside lost': '#ff5a47', kneel: '#8e9c94', spike: '#c9a15b',
   clean: C.good, slip: '#f0b44a', fall: '#ff5a47', tackle: C.defense, missed: C.good, out: '#9fc3e8', nfl: '#e8c39f',
-  caught: C.good, dropped: '#f0b44a' };
+  caught: C.good, dropped: '#f0b44a', 'broken up': C.defense };
 const MOVE_NAME = { stiffArm: 'stiff arm', stiff_arm: 'stiff arm' };
 const EVENT = {
   block:          { c: C.contact, s: e => `${U(e.who)} engages ${U(e.on)}` },
@@ -293,7 +293,10 @@ const EVENT = {
   'pocket slide': { c: '#9fc3e8', s: e => `${U(e.who)} slides away from ${U(e.frm)}` },
   'catch how':    { c: C.good,    s: e => `${U(e.who)} makes a ${e.how} catch` },
   'pick how':     { c: C.see,     s: e => `${U(e.who)} makes a ${e.how} interception` },
-  'broken up':    { c: '#c9a15b', s: e => `${U(e.who)} breaks it up` + (e.on ? ` on ${U(e.on)}` : '') },
+  'rakes at it':  { c: C.defense, s: e => `${U(e.who)} has an arm in at the ball` },
+  'broken up':    { c: '#c9a15b', s: e => e.how === 'hit' ? `${U(e.who)} gets to ${U(e.on)} and knocks it loose`
+                                          : e.how === 'hands' ? `${U(e.who)} gets a hand in and it comes out of ${U(e.on)}'s hands`
+                                          : `${U(e.who)} breaks it up` + (e.on ? ` on ${U(e.on)}` : '') },
   dropped:        { c: '#c9a15b', s: e => `${U(e.who)} drops it` },
   'off target':   { c: '#c9a15b', s: e => `the throw is out of ${U(e.who)}'s reach` },
   'feet out':     { c: '#9fc3e8', s: e => `${U(e.who)} comes down out of bounds` },
@@ -376,7 +379,7 @@ for (const p of PLAYS) {
   for (const s of p.slots) if (p.info[s].man && p.info[s].side === 'offense') p.assign[s] ||= p.info[s].man;
   p.seeKeys = Object.keys(p.perception).map(Number).sort((a, b) => a - b);
   // how each catch (or drop) was reached: the ball's offset from his body where it met him, and what got there
-  p.reaches = p.events.filter(e => e.off && e.hands && (e.kind === 'catch' || e.kind === 'dropped'));
+  p.reaches = p.events.filter(e => e.off && e.hands && (e.kind === 'catch' || e.kind === 'dropped' || e.kind === 'broken up' || e.kind === 'rakes at it'));
   let lo = Infinity, hi = -Infinity;
   for (const fr of p.frames) for (let k = 0; k < p.slots.length; k++) { const x = fr[k * F] / 10; if (x < lo) lo = x; if (x > hi) hi = x; }
   for (const b of p.ball) if (b) { lo = Math.min(lo, b[3] / 10); hi = Math.max(hi, b[3] / 10); }
@@ -503,6 +506,15 @@ function drillLine(r) {
       : r.why === 'offTarget' || r.why === 'off target' ? 'off target' : (r.why || 'incomplete');
     return [`pitch and catch · ${r.label} from a ${r.align === 'slot' ? 'slot' : 'wide'} split · quarterback and receiver both rated ${Math.round(r.rating)}`,
             `${how}${r.missBy != null ? `, ${f1(r.missBy)} yds from his body` : ''}${r.release != null ? ` · thrown at ${f1(r.release)} s` : ''}${r.flight != null ? `, ${f1(r.flight)} s in the air` : ''}${r.air != null ? ` · ${f1(r.air)} air yds` : ''}`];
+  }
+  if (r.drill === 'man') {
+    const hands = r.hands === 'dive' ? ' on a dive' : r.hands ? ` with ${r.hands === 'one hand' ? 'one hand' : 'both hands'}` : '';
+    const how = r.outcome === 'caught' ? `caught${hands}` : r.outcome === 'dropped' ? `dropped${hands}`
+      : r.outcome === 'interception' ? 'intercepted' : r.outcome === 'broken up' ? 'broken up'
+      : r.why === 'offTarget' || r.why === 'off target' ? 'off target' : (r.why || 'incomplete');
+    const shade = Math.abs(r.lever) < 0.25 ? 'head-up' : `${f1(Math.abs(r.lever))} yds ${r.lever > 0 ? 'inside' : 'outside'}`;
+    return [`man coverage · ${r.label} against ${r.cover === 'press' ? 'a press' : 'an off'} corner, ${f1(r.gap)} yds off, ${shade} · receiver speed ${r.wrSpeed}, corner ${r.cbSpeed}`,
+            `${how}${r.release != null ? ` · thrown at ${f1(r.release)} s` : ''}${r.sepThrow != null ? `, ${f1(r.sepThrow)} yds of separation` : ''}${r.sepCatch != null ? ` · ${f1(r.sepCatch)} yds at the catch` : ''}${r.flight != null ? ` · ${f1(r.flight)} s in the air` : ''}`];
   }
   if (r.drill === 'run') return [`${r.play === 'sweep' ? 'sweep right' : 'inside, B gap'} · live ${r.defender === 'lb' ? 'linebacker' : 'safety'} · ${r.back || 'average'} back`,
                                  `${r.outcome === 'tackle' ? 'tackled' : r.outcome === 'out' ? 'out of bounds' : 'not tackled'} at ${r.yards >= 0 ? '+' : ''}${f1(r.yards)} yds past the line · ${r.leftCall != null ? `left the call at ${f1(r.leftCall)} s` : 'stayed on the call'}`];
@@ -717,8 +729,8 @@ const REACH_BEFORE = 0.25, TUCK_SECONDS = 0.3;
 function reachPose(p, k, i, a, pos, r, ang) {
   const slot = p.slots[k];
   for (const e of p.reaches) {
-    if (e.who !== slot) continue;
-    const tc = p.clock[Math.min(e.t, p.clock.length - 1)], drop = e.kind === 'dropped';
+    if ((e.reachWho || e.who) !== slot) continue;
+    const tc = p.clock[Math.min(e.t, p.clock.length - 1)], drop = e.kind === 'dropped' || e.kind === 'broken up' || e.kind === 'rakes at it';
     if (S.t < tc - REACH_BEFORE || S.t > tc + (drop ? 1.0 : TUCK_SECONDS)) continue;
     // where it met him, in pixels from his centre (the ball rides up the screen by its height, as in flight)
     const lift = z => z * scale * 0.55;
@@ -1019,6 +1031,7 @@ function chyron(p) {
     [head, sub] = drillLine(r);
     if (r.drill === 'run') sub += ` · every gray player is a dummy: a body that stands where it lined up and never tackles`;
     else if (r.drill === 'tackle') sub += ` · the dashed arrow is the carrier's best line by value, re-read every quarter second, with what it is worth`;
+    else if (r.drill === 'man') sub += ` · one receiver, one corner in man: the corner reads the release, runs with him, and plays the ball or the receiver's hands once it is thrown`;
     else if (r.drill === 'pitch') sub += ` · no defenders: the passer takes the shotgun snap, drops, reads his man and throws; the receiver runs the route, plays the ball and runs on a second after the catch`;
     else if (r.drill !== 'nfl') sub += ` · the ring is the imbalance: amber fills toward a slip at 1.0, red toward a fall at 1.6`
          + (r.flipAt != null ? ` · hips open at ${f1(r.flipAt)} s` : '') + (r.breakAt != null ? ` · route breaks at ${f1(r.breakAt)} s` : '');

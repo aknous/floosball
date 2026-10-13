@@ -269,6 +269,9 @@ def _situation(sit):
 
 
 # ── the tape ──────────────────────────────────────────────────────────────────
+RAKE_YARDS = 1.4                 # a defender this near the ball as it arrives is drawn with an arm in at it
+
+
 class Tape:
     """Everything that happened on one field, step by step."""
 
@@ -359,15 +362,37 @@ class Tape:
         f = self.field
         pt = getattr(f, 'arrivalPoint', None) if f is not None else None
         a = f.actors.get(who) if f is not None else None
-        if not pt or pt.get('to') != who or a is None:
+        if not pt or a is None:
             return {}
-        (bx, by, bz), (rx_, ry_) = pt['ball'], pt['r']
+        if pt.get('to') == who:
+            (bx, by, bz), (rx_, ry_) = pt['ball'], pt['r']
+        elif who in (pt.get('d') or {}):
+            (bx, by, bz), (rx_, ry_) = pt['ball'], pt['d'][who]     # a defender who got his hands to it
+        else:
+            return {}
         gap = math.hypot(bx - rx_, by - ry_)
         hands = 'dive' if gap > FS.standingCatchReach(a) else 'two' if gap <= FS.twoHandReach(a, bz) else 'one'
         # in the tape's frame: a turnover would have rotated the field (`capture`)
         ox = f.realX(bx) - f.realX(rx_)
         oy = f.realY(by) - f.realY(ry_)
         return {'off': [round(ox * 10), round(oy * 10), round(bz * 10)], 'hands': hands, 'gap': round(gap, 2)}
+
+    def handsOn(self, note):
+        """The hands to draw on a broken-up ball: at the ball, the defender's on it; knocked loose, the receiver's on a
+        ball he did not hold (`reachWho` says whose)."""
+        if note.get('kind') != 'broken up' or not note.get('by'):
+            return {}
+        who = note.get('on') if note.get('how') in ('hit', 'hands') else note['by']
+        got = self.reach(who) if who else {}
+        return dict(got, reachWho=who) if got and got.get('gap', 99.0) <= 2.5 else {}
+
+    def rakes(self, note):
+        """Knocked loose with the defender within arm's length of the ball as it came in: his arm in at it too."""
+        if note.get('kind') != 'broken up' or note.get('how') not in ('hit', 'hands') or not note.get('by'):
+            return
+        got = self.reach(note['by'])
+        if got and got.get('gap', 99.0) <= RAKE_YARDS:
+            self.mark('rakes at it', note['by'], **got)
 
     def mark(self, kind, who=None, **extra):
         e = {'t': len(self.frames) - 1, 'kind': kind}
@@ -472,7 +497,9 @@ class Tape:
         self._moves = len(moves)
         note = getattr(f, 'catchNote', None)
         if note is not None and note is not getattr(self, '_note', None):
-            self.mark(note['kind'], note.get('by'), **{k: v for k, v in note.items() if k in ('on', 'how')})
+            self.mark(note['kind'], note.get('by'), **{k: v for k, v in note.items() if k in ('on', 'how')},
+                      **self.handsOn(note))
+            self.rakes(note)
         self._note = note
         air = f.ball is not None
         if air and not getattr(self, '_air', False) and getattr(f, 'tossInFlight', None):
@@ -693,7 +720,10 @@ def record(kind, seed):
         extra = {k: v for k, v in note.items() if k in ('on', 'how')}
         if note['kind'] == 'dropped' and note.get('by'):
             extra.update(tape.reach(note['by']))          # his hands got there: draw them on the ball he lost
+        else:
+            extra.update(tape.handsOn(note))
         tape.mark(note['kind'], note.get('by'), **extra)
+        tape.rakes(note)
     # a ball fallen on ends the play inside the loose-ball loop, so the tape never sees it go: say so at the whistle
     if fum and not any(e['kind'] == 'recovery' for e in tape.events):
         tape.mark('recovery', fum.get('recoveredBy'), how=fum.get('recovery'))

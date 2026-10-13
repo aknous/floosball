@@ -1269,18 +1269,27 @@ def play(name, i, mark=None):
     if name == 'pitch':
         import pass_drills as _P
         return _P.pitchDrill(i, mark)
+    if name == 'man':
+        import pass_drills as _P
+        return _P.manDrill(i, mark)
     return {'cut': cutDrill, 'tackle': tackleDrill, 'run': runDrill, 'oklahoma': okDrill,
             'chase': chaseDrill, 'juke': jukeDrill, 'alley': alleyDrill,
             'combine': combineDrill, 'replay': replayFilmDrill}.get(name, flipDrill)(i, mark)
 
 
 def allDrills():
-    return ([('cut', i) for i in range(len(cutConfigs()))] + [('flip', i) for i in range(len(flipConfigs()))]
-            + [('tackle', i) for i in range(len(tackleConfigs()))] + [('run', i) for i in range(len(runConfigs()))]
+    # the original movement drills (cut, flip) are retired from the room (owner, 2026-10-12); `play` still runs them
+    return ([('tackle', i) for i in range(len(tackleConfigs()))] + [('run', i) for i in range(len(runConfigs()))]
             + [('oklahoma', i) for i in range(len(okConfigs()))] + [('chase', i) for i in range(len(chaseConfigs()))]
             + [('juke', i) for i in range(len(jukeConfigs()))] + [('alley', i) for i in range(len(alleyConfigs()))]
             + [('combine', i) for i in range(len(combineConfigs()))]
-            + [('replay', i) for i in range(len(replayFilmConfigs()))] + _pitchDrills())
+            + [('replay', i) for i in range(len(replayFilmConfigs()))] + _pitchDrills() + _manDrills())
+
+
+def _manDrills():
+    """Man coverage: a passer, one receiver and one corner, every route against press and off (`pass_drills.manDrill`)."""
+    import pass_drills as _P
+    return [('man', i) for i in range(len(_P.manConfigs()))]
 
 
 def _pitchDrills():

@@ -7567,7 +7567,7 @@ def catchNote(field, out):
         tags = how(field.get(who), dD)
         return {'kind': 'pick how', 'by': who, 'how': ' '.join(tags)} if tags else None
     if who is not None:
-        return {'kind': 'broken up', 'by': who, 'on': b.to}
+        return {'kind': 'broken up', 'by': who, 'on': b.to, 'how': getattr(field, 'breakupHow', None)}
     r = field.get(b.to)
     if r is not None and dR <= catchRadius(r) and catchStretch(r, z, dR) < 1.0:
         return {'kind': 'dropped', 'by': b.to}
@@ -7609,6 +7609,9 @@ def _resolveArrival(field, rng):
         if gap < dD:
             best, dD = d, gap
     z = float(getattr(b, 'z', 1.2))
+    field.breakupHow = None
+    if best is not None and getattr(field, 'arrivalPoint', None):
+        field.arrivalPoint['d'] = {best.slot: (best.x, best.y)}    # for the film; it decides nothing
     # ⚠️ HOW FAST IT IS TRAVELLING WHEN IT REACHES HIM -- the full 3D speed, so a ball dropping
     # steeply out of a high arc is priced as well as a flat bullet. `armStrength` reaches this
     # through `chooseFlight`, which picks the flight TIME, so a hard ball and a soft one are
@@ -7684,6 +7687,7 @@ def _resolveArrival(field, rng):
             chance -= diveLandingCost(best, (dD - standD) / max(1e-6, reachD - standD))
         if rng.random() < max(0.02, min(0.85, chance)):
             return ('intercepted', best.slot, dR, dD)
+        field.breakupHow = 'ball'
         return ('incomplete', best.slot, dR, dD)   # broken up
     if not canR:
         return ('incomplete', None, dR, dD)
@@ -7718,6 +7722,7 @@ def _resolveArrival(field, rng):
             return ('complete', b.to, dR, dD)
         if rng.random() < holdD:
             return ('intercepted', best.slot, dR, dD)
+        field.breakupHow = 'ball'
         return ('incomplete', best.slot, dR, dD)
     if CONTEST_BY_REACH and contested:
         # ⚠️ HOW CLOSE HE IS DECIDES HOW MUCH HE DISRUPTS IT (owner, 2026-09-27: *"keep looking at why
@@ -7736,6 +7741,8 @@ def _resolveArrival(field, rng):
     # a defender already at the ball and one arriving on the receiver are one disruption: the larger of the two
     hit = hitAtTheCatch(r, best) if CATCH_HIT_AT_CATCH else 0.0
     drop += max(0.0, hit - contestPart)
+    footsteps = footstepsAtTheCatch(r, best) if CATCH_FOOTSTEPS else 0.0
+    drop += footsteps
     drop += max(oneHandExtraDrop(r, dR, z, jumpR, r.hands),        # a dive past his arm is one hand too
                 overShoulderExtraDrop(r, b, r.hands))
     drop += stretchR
@@ -7745,6 +7752,9 @@ def _resolveArrival(field, rng):
         drop += jumpLandingCost(r, z)
     drop += catchDifficulty(r, b.at, ballSpeed, r.hands, away=not (CATCH_TECHNIQUE and squaredToBall(r, b)))
     if rng.random() < max(0.01, min(0.95, drop)):
+        if contested or hit > 0.0:
+            # in his hands and not held: knocked loose by the man on him, or at the ball through his hands
+            field.breakupHow = 'hit' if hit > (contestPart if contested else 0.0) else 'hands'
         return ('incomplete', best.slot if (contested or hit > 0.0) else None, dR, dD)
     return ('complete', b.to, dR, dD)
 
@@ -7761,6 +7771,28 @@ CATCH_HIT_DROP = float(_os.environ.get('FLOOS_CATCH_HIT_DROP', '0.36'))   # adde
 CATCH_HIT_SKILL = 0.004          # per point of the hitter's ball skills from 80
 
 
+# ⚠️ AND A MAN WHO HEARS HIM COMING DROPS MORE (2026-10-12). With the hit made physical -- the defender has to close on
+# a man still running -- a corner a yard and a half off a receiver in stride rarely reaches him, and the receiver
+# caught 88-90% at 1-2 yd against the NFL's 74-80 (and 96-98 at 2-5 yd against 89-90). What the NFL's numbers carry
+# beyond the hit is the receiver's: a ball caught with a man bearing down on him is caught less cleanly. A drop, not a
+# break-up -- nobody touched it -- falling off with the defender's distance (gone at `CATCH_FOOTSTEPS_YARDS`), steadied
+# by his focus.
+CATCH_FOOTSTEPS = _os.environ.get('FLOOS_CATCH_FOOTSTEPS', '1') not in ('0', 'False')
+CATCH_FOOTSTEPS_DROP = float(_os.environ.get('FLOOS_CATCH_FOOTSTEPS_DROP', '0.27'))   # at the defender's shoulder
+CATCH_FOOTSTEPS_YARDS = float(_os.environ.get('FLOOS_CATCH_FOOTSTEPS_YARDS', '4.5'))
+CATCH_FOOTSTEPS_FOCUS = 0.005    # per point of his focus from 80
+
+
+def footstepsAtTheCatch(r, d) -> float:
+    """The drop a defender near him adds by being there: `CATCH_FOOTSTEPS_DROP` at his shoulder, nothing from
+    `CATCH_FOOTSTEPS_YARDS` off, less for a focused receiver."""
+    if d is None:
+        return 0.0
+    n = _m.hypot(r.x - d.x, r.y - d.y)
+    share = max(0.0, 1.0 - max(0.0, n - 2.0 * BODY_RADIUS) / CATCH_FOOTSTEPS_YARDS)
+    return max(0.0, CATCH_FOOTSTEPS_DROP - (float(getattr(r, 'focus', 80.0)) - 80.0) * CATCH_FOOTSTEPS_FOCUS) * share
+
+
 def hitAtTheCatch(r, d) -> float:
     """The drop a defender adds by reaching the receiver while he secures the ball: `CATCH_HIT_DROP` if he is on him
     at once, nothing if he needs `CATCH_HIT_SECONDS` or more -- closing at his own speed toward him, never slower than
@@ -7769,9 +7801,19 @@ def hitAtTheCatch(r, d) -> float:
         return 0.0
     dx, dy = r.x - d.x, r.y - d.y
     n = _m.hypot(dx, dy)
-    gap = max(0.0, n - 2.0 * BODY_RADIUS)
-    toward = (d.vxs * dx + d.vys * dy) / n if n > 1e-6 else 0.0
-    t = gap / max(HAND_SPEED, toward)
+    # ⚠️ HE HAS TO CLOSE ON A MAN WHO IS STILL RUNNING (2026-10-12, seen on film): measured at the defender's own speed
+    # toward him, a corner trailing a receiver at the same speed "got to him" inside the window and knocked the ball
+    # loose from two yards behind -- and the film, run on, showed him never arriving. Bodies close at the defender's
+    # speed toward him less the receiver's away; his arm covers the last of it (`armsOf`) at `HAND_SPEED`.
+    arm = armsOf(float(getattr(d, 'reach', 80.0)))
+    body = max(0.0, n - 2.0 * BODY_RADIUS - arm)
+    if n > 1e-6:
+        closing = ((d.vxs - r.vxs) * dx + (d.vys - r.vys) * dy) / n
+    else:
+        closing = 0.0
+    if body > 0.0 and closing <= 0.05:
+        return 0.0
+    t = (body / closing if body > 0.0 else 0.0) + min(arm, max(0.0, n - 2.0 * BODY_RADIUS)) / HAND_SPEED
     if t >= CATCH_HIT_SECONDS:
         return 0.0
     return max(0.0, (CATCH_HIT_DROP + (float(getattr(d, 'ballSkills', 80.0)) - 80.0) * CATCH_HIT_SKILL)
@@ -9176,7 +9218,12 @@ MAN_FEELS_THE_BREAK = _os.environ.get('FLOOS_MAN_FEELS', '1') not in ('0', 'Fals
 MAN_FEEL_YARDS = float(_os.environ.get('FLOOS_MAN_FEEL_YARDS', '2.2'))   # within a stride of his man
 MAN_FEEL_DEGREES = 15.0          # his man turned this far off the line he last read
 MAN_PLAYS_THE_HANDS = _os.environ.get('FLOOS_MAN_HANDS', '1') not in ('0', 'False')   # (`CoverMan._playsTheHands`)
+MAN_REMEMBERS = _os.environ.get('FLOOS_MAN_REMEMBERS', '1') not in ('0', 'False')   # (`CoverMan._remembered`)
+MAN_MEMORY_SECONDS = 1.0         # he carries his last look of his man on this long at most
+MAN_KEEPS_SHADE = _os.environ.get('FLOOS_MAN_KEEPS_SHADE', '1') not in ('0', 'False')   # (`CoverMan.target`)
+MAN_SHADE_RUN_YARDS = 5.0        # his alignment shade closes by e over this much of his man's run
 MAN_RELEASE_READ_YPS = 0.5       # his man's speed across the field at which he has released to a side (`hipSide`)
+MAN_HIP_BY_LINE = _os.environ.get('FLOOS_MAN_HIP_BY_LINE', '1') not in ('0', 'False')   # (`CoverMan.target`)
 MAN_TRAIL_YARDS = 0.5            # turned, he runs this far behind his man along his line...
 MAN_HIP_YARDS = 1.1              # ...and this far to the side he is on
 MAN_OFF_LEADS = _os.environ.get('FLOOS_MAN_OFF_LEADS', '1') not in ('0', 'False')   # (`CoverMan.target`)
@@ -9230,8 +9277,18 @@ class CoverMan(Objective):
     peak: float = 0.0                # the fastest he has seen his man run this route (`MAN_READS_THE_STOP`)
     hold0: Optional[float] = None    # the cushion he lined up with (`MAN_OFF_SQUEEZE_YARDS`)
     holdFrom: Optional[Tuple[float, float]] = None   # ...and where his man stood when he first read him
+    seen: Optional[Tuple[float, float, float, float, float]] = None   # his man at his last look: x, y, vx, vy, when
+    shade0: Optional[float] = None       # how far across from his man he lined up (`MAN_KEEPS_SHADE`)
     handsSince: Optional[float] = None   # when he first saw his man turn to a ball thrown to him (`_playsTheHands`)
     hipSide: Optional[float] = None  # which side of his man he runs with him, across the field (+y / -y), once turned
+
+    def _remembered(self, field):
+        """His man as he last saw him, carried on to now -- or None if he never saw him."""
+        if not MAN_REMEMBERS or self.seen is None:
+            return None
+        x, y, vx, vy, t = self.seen
+        dt = min(MAN_MEMORY_SECONDS, max(0.0, field.clock - t))
+        return Seen(slot=self.mark, side=OFFENSE, x=x + vx * dt, y=y + vy * dt, vxs=vx, vys=vy)
 
     def _playsTheHands(self, a, field, at):
         """Where to close on his man once the ball is in the air to him and the man has turned to it -- None while it
@@ -9448,8 +9505,18 @@ class CoverMan(Objective):
 
     def target(self, a, field, at):
         r = field.actors.get(self.mark)
+        # ⚠️ OUT OF SIGHT IS NOT OUT OF MIND (2026-10-12, the Drill Room, man coverage: *"tries to get back to them at
+        # the start but overshoots and runs past"*). A receiver crossing behind him left his picture, and with nobody to
+        # cover the corner stood still for a quarter second and then aimed at nothing -- the receiver was gone. He
+        # plays the man where he last saw him, carried on at the speed he was going (`MAN_REMEMBERS`), until he sees
+        # him again.
         if r is None:
-            return None
+            r = self._remembered(field)
+            if r is None:
+                return None
+            at = (lambda s_, _at=at, _r=r: (_r.x, _r.y) if s_ == self.mark else _at(s_))
+        elif MAN_REMEMBERS and isinstance(field, Picture):
+            self.seen = (r.x, r.y, getattr(r, 'vxs', 0.0), getattr(r, 'vys', 0.0), field.clock)
         # ⚠️ HE BREAKS ON THE BALL, WHICH IS THE VERB HE HAS NEVER HAD. Until the field carried
         # a ball in flight there was nothing for a defender to react to: an interception was a
         # `_COVER_BY_RECEIVER` lookup crediting whoever happened to be ASSIGNED, not something
@@ -9591,8 +9658,14 @@ class CoverMan(Objective):
                 sgn = 1.0 if py * self.hipSide > 0.0 else -1.0
             else:
                 sgn = 1.0 if side > 0.0 else -1.0 if side < 0.0 else (1.0 if self.leverage >= 0.0 else -1.0)
-            tx = mx - ux * MAN_TRAIL_YARDS + px * sgn * MAN_HIP_YARDS
-            ty = my - uy * MAN_TRAIL_YARDS + py * sgn * MAN_HIP_YARDS
+            # ⚠️ A BODY TO HIS SIDE ON A MAN RUNNING UP THE FIELD; IN HIS WAKE ON ONE RUNNING ACROSS IT (2026-10-12,
+            # inside breakers). "To the side" of a dig's line is a yard DOWNFIELD of him, so on every in-breaker he
+            # angled over the top and ran no faster along his man's line than his man did (press dig 1.44 -> 2.72 yd,
+            # throw -> catch; NFL 1.18 -> 1.35). The side offset is as much of `MAN_HIP_YARDS` as his man's line runs up
+            # the field: dig 2.72 -> 2.48, post 3.55 -> 3.34 -- a small part of it (docs: the inside breakers).
+            hip = MAN_HIP_YARDS * (abs(ux) if MAN_HIP_BY_LINE else 1.0)
+            tx = mx - ux * MAN_TRAIL_YARDS + px * sgn * hip
+            ty = my - uy * MAN_TRAIL_YARDS + py * sgn * hip
             # kept as where his hip is FROM him: the point is on a man who keeps running (`cruise`). ⚠️ From the man,
             # not from the point he is aimed at -- that is led a reaction on (`MAN_LEADS_WHEN_TURNED`), and paced against
             # it he believed himself level with a hip a yard and a half ahead of him and ran on top (1.5 yd deeper at
@@ -9604,6 +9677,17 @@ class CoverMan(Objective):
             return (tx, ty)
         tx = mx + ux * keep + px * lev
         ty = my + uy * keep + py * lev
+        if MAN_KEEPS_SHADE:
+            # ⚠️ HE KEEPS HIS ALIGNMENT, HE DOES NOT RUN TO HEAD-UP (2026-10-12, the Drill Room). Lined up 4.8 yd inside
+            # his man (an NFL alignment: 11% of off corners shade more than 2.5 yd), he sprinted out to head-up at the
+            # snap, overran it as the receiver crossed under him, and lost him. The shade he lined up with closes as his
+            # man runs -- the way his cushion does (`MAN_OFF_SQUEEZE`) -- and does not survive his turn.
+            if self.shade0 is None:
+                self.shade0 = a.y - my
+            if self.holdFrom is not None:
+                hx, hy = self.holdHeading or (ux, uy)
+                run = max(0.0, (mx - self.holdFrom[0]) * hx + (my - self.holdFrom[1]) * hy)
+                ty += self.shade0 * _m.exp(-run / MAN_SHADE_RUN_YARDS)
         if MAN_PRESS_SHADES and self.hipSide is None and getattr(a, 'technique', '') == 'press' and self.peak > 0.0:
             vyr = getattr(r, 'vys', 0.0)
             if abs(vyr) >= MAN_RELEASE_READ_YPS:

@@ -1190,6 +1190,26 @@ no defenders, to see throws on the move.
     - a turned corner's stop read runs before the break branch, which caught a man coming back and left him turned;
     - feeling the break works in flight too.
     After: press hitch 1.26 -> 1.76, curl 1.40 -> 1.94 (NFL 1.12 -> 1.25), stick and the crossers hold.
+  - **Seen on film, and corrected** (owner, 2026-10-12, the Drill Room's man drill: *"does the corner play the ball with
+    their hands like the receiver does?"*). He does -- 10-12 of 30 man reps end broken up -- but the film drew only the
+    receiver's hands, and run on past the arrival it showed the hit was wrong: `hitAtTheCatch` closed at the
+    defender's own speed, so a corner trailing a receiver at the same speed "knocked it loose" from two yards and never
+    arrived. It now closes at their RELATIVE speed, the arm covering the last of it (`armsOf`) at `HAND_SPEED`. That
+    left the NFL's 1-2 yd catch rate unexplained (88-90%, NFL 74-80), and what is left is the receiver's:
+    **`footstepsAtTheCatch`** -- a drop, not a break-up, nobody touched it -- `CATCH_FOOTSTEPS_DROP` 0.27 at the
+    defender's shoulder, gone at `CATCH_FOOTSTEPS_YARDS` 4.5, steadied by his focus. After: 64 / 77 / 81 / 91 / 91 / 95%
+    at 0.5-1 / 1-1.5 / 1.5-2 / 2-3 / 3-5 / 5+ yd (NFL 59 / 74 / 80 / 89 / 90 / 94).
+    - The film: a break-up says how (`field.breakupHow`: at the ball, or knocked loose), the hands of whoever had the
+      ball are drawn on it, and a knocked-loose rep runs on for the catch window so the corner is seen to arrive and
+      get an arm in (`rakes at it`). The Drill Room's man drill: every route against press and off, drawn as the man
+      table draws them. The original movement drills (cut, flip) are out of the room.
+    - **He keeps his alignment, and he remembers his man** (owner: *"the corner starts the play away from the receiver
+      and tries to get back to them at the start but overshoots and runs past"*). Lined up 4.8 yd inside his man (an
+      NFL alignment -- 11% of off corners shade more than 2.5 yd), he sprinted to head-up at the snap, overran it as a
+      shallow cross came under him, lost him behind his back and stood still with nobody in his picture. Now the shade
+      he lined up with closes as his man runs (`MAN_KEEPS_SHADE`, over `MAN_SHADE_RUN_YARDS` 5) and a man out of sight
+      is played where he was last seen, carried on (`MAN_REMEMBERS`, up to `MAN_MEMORY_SECONDS` 1.0). After, the
+      contest curve 56 / 69 / 74 / 89 / 92% (NFL 59 / 74 / 80 / 89 / 90); man drill caught 73% overall.
   - **The receiver in flight, and the lead** (`tools/nfl_reference/bdb2026_receiver_flight.py`; engine side scratch
     `eng_flight.py`). The NFL's targeted receivers hold the speed they had once the ball is in the air -- medians at
     the release / over the flight / at the catch: go 7.4 / 7.9 / 7.5, post 6.7 / 6.9 / 6.8, corner 7.3 / 7.6 / 7.5, out
@@ -1206,6 +1226,20 @@ no defenders, to see throws on the move.
       68 / 74 / 82 / 93 / 93% at 0.5-1 / 1-1.5 / 1.5-2 / 2-3 / 3-5 yd (NFL 59 / 74 / 80 / 89 / 90).
     - ⚠️ The comeback is caught 50% in the man drill (60% before; the NFL's hitch family 66%), the stick 28% (as
       before); the deep route stems still run ~1 yd/s over the NFL's (post 7.8 at the release, NFL 6.7).
+  - **The corner on inside breakers** (2026-10-12). Separation at the throw is the NFL's; the flight is not (press
+    post 1.2 -> 3.4, dig 1.4 -> 2.5, slant 1.5 -> 2.6; NFL 1.0-1.4). In the trace the corner turns through the break
+    at the receiver's own rate (~50 deg/s at 7.5-8 yd/s) but 0.15-0.25 s behind him, and to close he has to turn
+    HARDER than the man he chases -- which at full speed his grip will not give, and nothing slows him to turn tighter.
+    - **Kept:** on a man running across the field he trails in his wake, not a body to the side of his line, which on a
+      dig is a yard over the top (`MAN_HIP_BY_LINE`; dig 2.72 -> 2.48, post 3.55 -> 3.34).
+    - **Tried and out:** curve steering for the turned corner, as receivers have (square out 2.6 -> 5.2-6.3 yd: a curve
+      holds him to a gradual turn where steering at a point lets him plant); leading his man round the turn read off
+      his heading between looks (no measurable change); a wider "feels the break" range (none).
+    - Two ways on, both larger: (a) **a pursuer plants to turn** -- the mover brakes a man whose wanted direction is
+      beyond what his grip turns at speed, so he can cut inside a curve rather than run its outside; (b) **the deep
+      route pace**: the engine's receivers carry 7.8-8.0 yd/s through a post or corner where the NFL's targeted ones are
+      at 6.7-7.3 (`bdb2026_receiver_flight`) -- a faster man on the same lag opens more per second. ROUTE_PACE_YPS was
+      fitted on 2021 free releases; re-reading it on 2023 targets moves every route calibration.
   - ⚠️ **Open.** (1) Routes that run away across the field in flight still open: press post 1.25 -> 4.0, dig 1.44 ->
     2.8, square out 1.27 -> 2.9, slant 1.52 -> 2.6 (NFL hold at 1.0-1.7). The receiver goes flat out to a ball led
     well ahead of him (to 9 yd/s on a square out) while the corner, off a turn and on the outside of the curve, builds
