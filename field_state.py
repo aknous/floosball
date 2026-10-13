@@ -1073,14 +1073,6 @@ ROUTE_PACE_YPS = 7.8             # down the field, for the league's median recei
 ROUTE_PACE_TOP_SLOPE = 0.18      # yd/s of pace per yd/s his rated top is above the median's
 ROUTE_PACE_SKILL_YPS = 0.24      # yd/s of pace per standard deviation of route-running skill
 ROUTE_PACE_ACROSS_YPS = 6.0      # out of a break across the field, for everybody
-# ⚠️ A POST IS RUN UNDER CONTROL (2026-10-13, the press post opening in flight). On the vertical pace he released at 7.8
-# yd/s and held 7.9-8.0 through the flight (full real-roster plays, `sim_receiver_flight`), where the NFL's targeted post
-# releases at 7.15 and runs 7.06 (`bdb2026_receiver_flight`, n 624) -- a corner trailing him had nothing left to close
-# with. Crossers on the same pace already match (7.71, NFL 7.85), so the vertical pace stays and the post gets its own.
-# ⚠️ NOT the corner yet: the engine throws its corner routes at 1.55 s on full plays (NFL 3.0), still in the stem, so
-# there is nothing to read its pace against -- and the NFL's corner runs faster than its post (7.43 / 7.57).
-POST_ROUTES = ('post',)
-ROUTE_PACE_POST_YPS = float(_os.environ.get('FLOOS_ROUTE_PACE_POST', '7.0'))   # (`routePace`)
 ACROSS_ROUTES = ('slant', 'dig', 'quickOut', 'squareOut', 'flat', 'whip')
 # ⚠️ AND HE RUNS THE BREAK AS A CURVE (2026-10-12, route running). Steered straight at a direction 70 degrees off his
 # travel, most of what his foot could do went into braking along it -- the chord a man takes who aims at a point -- so
@@ -1113,8 +1105,7 @@ def routePace(a, route: str, broken: bool) -> float:
     """The speed he runs this route at, before the ball is in the air to him (`ROUTE_PACE`)."""
     if broken and route in ACROSS_ROUTES:
         return ROUTE_PACE_ACROSS_YPS
-    base = ROUTE_PACE_POST_YPS if route in POST_ROUTES else ROUTE_PACE_YPS
-    return (base + ROUTE_PACE_TOP_SLOPE * (a.ratedTop - _field.yardsPerSecond(NEUTRAL_RATING))
+    return (ROUTE_PACE_YPS + ROUTE_PACE_TOP_SLOPE * (a.ratedTop - _field.yardsPerSecond(NEUTRAL_RATING))
             + ROUTE_PACE_SKILL_YPS * routeSkillZ(a))
 
 
@@ -9231,15 +9222,6 @@ MAN_DECLARED_SPEED = 1.5         # yd/s below which a receiver has not told him 
 MAN_READS_THE_STOP = _os.environ.get('FLOOS_MAN_READS_STOP', '1') not in ('0', 'False')   # (`CoverMan.target`)
 MAN_STOP_FROM_YPS = 4.0          # a man who has shown this much speed...
 MAN_STOP_SHARE = 0.5             # ...and is down to this share of it has stopped: the break
-# ⚠️ AN OFF CORNER READS THE STOP AS IT BEGINS, NOT ONCE IT HAS HAPPENED (2026-10-13, the man drill). Read at his own looks,
-# a reaction apart, he saw a hitch at 91% of its speed and then stopped -- and backpedalled at 3 yd/s through the whole of
-# his man's braking: still giving 0.83 yd/s at the stop and coming forward 0.3 s after it, 3.96 yd off at the throw. The
-# NFL's off man on a hitch stopping inside 6 yd (BDB 2026, 2023, n 82) gives 0.18 yd/s at the stop, drives 0.1 s after it
-# and is 3.55 off at the throw. Square, eyes on his one man, a receiver sinking to stop is a simple key: once his man is
-# down to `MAN_STOP_KEY_SHARE` of the speed he showed, that is a new look at once (no sooner than `PRESS_KEY_SHARE` of a
-# reaction after the last), and that look reads the stop as begun (`FieldState._keysTheStop`).
-MAN_KEYS_THE_STOP = _os.environ.get('FLOOS_MAN_KEYS_STOP', '1') not in ('0', 'False')
-MAN_STOP_KEY_SHARE = float(_os.environ.get('FLOOS_MAN_STOP_KEY_SHARE', '0.8'))
 MAN_FLIP_ON_THREAT = _os.environ.get('FLOOS_MAN_FLIP_ON_THREAT', '1') not in ('0', 'False')   # (`CoverMan.facing`)
 MAN_OFF_SQUEEZE = _os.environ.get('FLOOS_MAN_SQUEEZE', '1') not in ('0', 'False')
 MAN_OFF_SQUEEZE_FLOOR = float(_os.environ.get('FLOOS_MAN_SQUEEZE_FLOOR', '2.0'))   # yd: as close as he squeezes before the break
@@ -9252,14 +9234,7 @@ MAN_PRESS_SHADES = _os.environ.get('FLOOS_MAN_PRESS_SHADES', '1') not in ('0', '
 MAN_PRESS_SHADE_YARDS = float(_os.environ.get('FLOOS_MAN_PRESS_SHADE', '1.0'))   # the other shade of a release, square
 MAN_FEELS_THE_BREAK = _os.environ.get('FLOOS_MAN_FEELS', '1') not in ('0', 'False')   # (`FieldState._feelsTheBreak`)
 MAN_FEEL_YARDS = float(_os.environ.get('FLOOS_MAN_FEEL_YARDS', '2.2'))   # within a stride of his man
-# ⚠️ A ROUTE THAT CURVES IS FELT AS IT CURVES (2026-10-13, item 3: the press breakers open in flight). At 15 degrees a
-# route run as a curve (~50 deg/s on a post or a dig) was felt once a reaction at best, and by the time it had turned 15
-# he was out of the 2.2-yd range -- so the press corner lagged it 20 degrees for the whole flight and every press
-# breaker opened from the break to the throw (slant / in / out +0.7-0.9 yd; NFL hold, `bdb2026_break_reaction`). At 6
-# he re-reads it as it turns (still no sooner than `PRESS_KEY_SHARE` of a reaction apart). Press, separation at the catch,
-# 15 -> 6 deg (NFL): slant 2.33 -> 1.96 (1.20), dig 1.94 -> 1.23 (1.35), post 3.51 -> 2.51 (1.05), corner 2.18 -> 1.57
-# (1.50), go 1.41 -> 1.31 (0.97), quick out 1.05 -> 1.35 (1.67); off, dig 2.15 -> 1.77 (1.90), post 2.76 -> 2.19 (2.22).
-MAN_FEEL_DEGREES = float(_os.environ.get('FLOOS_MAN_FEEL_DEGREES', '6.0'))   # his man turned this far off the line he last read
+MAN_FEEL_DEGREES = 15.0          # his man turned this far off the line he last read
 MAN_PLAYS_THE_HANDS = _os.environ.get('FLOOS_MAN_HANDS', '1') not in ('0', 'False')   # (`CoverMan._playsTheHands`)
 MAN_REMEMBERS = _os.environ.get('FLOOS_MAN_REMEMBERS', '1') not in ('0', 'False')   # (`CoverMan._remembered`)
 MAN_MEMORY_SECONDS = 1.0         # he carries his last look of his man on this long at most
@@ -9631,8 +9606,7 @@ class CoverMan(Objective):
             # he broke: the cushion was against the old line, and on the new one he drives
             self.hold, self.holdHeading = self.cushion, (ux, uy)
         elif (MAN_READS_THE_STOP and self.hold > self.cushion and not self.turned
-              and self.peak >= MAN_STOP_FROM_YPS
-              and n < (MAN_STOP_KEY_SHARE if MAN_KEYS_THE_STOP else MAN_STOP_SHARE) * self.peak):
+              and self.peak >= MAN_STOP_FROM_YPS and n < MAN_STOP_SHARE * self.peak):
             # ⚠️ A STOP IS A BREAK TOO (2026-10-12, the man drill). Only a change of direction reset his cushion, and a
             # hitch, a curl or a stick does not change direction -- it stops. The off corner kept backpedalling at 4.5 yd/s
             # as his man sat down and came back to the ball, and was seven yards off him at the catch. The NFL's drives on
@@ -18308,11 +18282,6 @@ class FieldState:
                 a.picture = Picture(self, a)
                 a.heldTarget = self._defaultTarget(a, before)
                 a.sinceDecision = 0.0
-            elif MAN_KEYS_THE_STOP and self._keysTheStop(a):
-                # an off corner square on his man sees him sink to stop: a new look at once (`MAN_KEYS_THE_STOP`)
-                a.picture = Picture(self, a)
-                a.heldTarget = self._defaultTarget(a, before)
-                a.sinceDecision = 0.0
             t = targets.get(slot) or a.heldTarget
             if t is not None:
                 if CLEAR_THE_LANE:
@@ -19946,19 +19915,6 @@ class FieldState:
         if v < MAN_STOP_FROM_YPS * MAN_STOP_SHARE:
             return False
         return (r.vxs * o.heading[0] + r.vys * o.heading[1]) < v * _m.cos(_m.radians(MAN_FEEL_DEGREES))
-
-    def _keysTheStop(self, a) -> bool:
-        """Is he an off man-coverage defender, square and still keeping his cushion, whose man -- in sight -- is down to
-        `MAN_STOP_KEY_SHARE` of the speed he showed, a simple reaction or more after his last look (`MAN_KEYS_THE_STOP`).
-        Once he has read it his cushion is his running one, so it keys once."""
-        o = liveObjective(a)
-        if (not isinstance(o, CoverMan) or o.turned or o.phase != 'cover' or o.hold is None or o.hold <= o.cushion
-                or o.peak < MAN_STOP_FROM_YPS):
-            return False
-        r = self.actors.get(o.mark)
-        if r is None or a.sinceDecision < PRESS_KEY_SHARE * float(a.reaction or 0.0) or not canSee(a, r):
-            return False
-        return _m.hypot(r.vxs, r.vys) < MAN_STOP_KEY_SHARE * o.peak
 
     def _defaultTarget(self, a: Actor, before=None) -> Optional[Tuple[float, float]]:
         """Where he goes if nobody said otherwise."""
