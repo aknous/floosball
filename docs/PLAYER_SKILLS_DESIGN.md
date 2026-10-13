@@ -1267,8 +1267,21 @@ no defenders, to see throws on the move.
       route is shown once the stop is a look, the motion and `PASSER_STOP_LEAD` (0.2 s) away, and the ball goes out that
       far ahead of it, hung until he has turned (never past `PASSER_STOP_MAX_FLIGHT`, 1.2 s). After: the family -0.25 s
       (p25/p75 -0.4 / -0.1; NFL -0.2, -0.4 / +0.1); press hitch 0.67 -> 1.23 yd throw -> catch, caught 53% (NFL 1.12 ->
-      1.25, 48%), curl / comeback / stick 1.0-1.5 at the catch; pitch and catch 84%. ⚠️ Off coverage the hitch now goes
-      out with the corner 4.0 yd off (NFL 2.85): it leaves before he has driven on the stop.
+      1.25, 48%), curl / comeback / stick 1.0-1.5 at the catch; pitch and catch 84%. Off coverage the hitch goes out
+      with the corner 4.0 yd off -- see the next item: against the hitches it should be read beside, that is the NFL's.
+    - **The off corner reads the stop as it begins** (2026-10-13; `MAN_KEYS_THE_STOP`, `FieldState._keysTheStop`,
+      `MAN_STOP_KEY_SHARE` 0.8). ⚠️ **The 2.85 was the wrong reference.** It is the whole NFL hitch family -- 9 yd deep at
+      the median, curls in it, often thrown after the corner has driven -- and the engine's hitch stops at 5.5 yd and is
+      thrown 0.14 s before it. NFL off hitches stopping inside ~6 yd (`bdb2026_man_separation`, `turnRun` <= 6.5, n 96)
+      thrown 0.05-0.25 s before the stop are 3.52 yd off at the throw (n 18), thrown on it 4.01 (n 15); the engine's
+      3.96 sits there. What was off was the corner's timing: re-reading every reaction (0.33 s at instinct 80) he saw
+      his man at 91% of his speed, then stopped, and backpedalled at 3 yd/s through the braking. Square and keeping his
+      cushion, his one man sinking to `MAN_STOP_KEY_SHARE` of the speed he showed is a simple key: a new look at once
+      (no sooner than `PRESS_KEY_SHARE` of a reaction after the last), and that look reads the stop as begun. Off hitch,
+      engine before / after (NFL, stop inside 6 yd): giving 0.83 / 0.53 yd/s at the stop (0.18), drives 0.3 / 0.3 s
+      after it (p75 0.4 -> 0.3; NFL 0.1), sep at the throw 3.96 / 3.96, at the catch 3.11 / 2.96 (2.98). Man table: every
+      press row identical; off square out 1.89 -> 1.56 at 3.0 s and caught 47% -> 37%, curl 2.00 -> 1.94, nothing else
+      moved. ⚠️ Still open: he drives 0.2 s after the NFL's, on the braking out of his backpedal.
     - ⚠️ Open (was: the hitch family thrown after the stop); crossers
       and flats go 0.4-1.0 s after the break against the NFL's 1.4-2.1 (they are rarely a first read there); the slant
       still opens in flight; the dig and post break 0.3-0.4 s later than the NFL's.

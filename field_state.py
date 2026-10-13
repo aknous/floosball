@@ -9222,6 +9222,15 @@ MAN_DECLARED_SPEED = 1.5         # yd/s below which a receiver has not told him 
 MAN_READS_THE_STOP = _os.environ.get('FLOOS_MAN_READS_STOP', '1') not in ('0', 'False')   # (`CoverMan.target`)
 MAN_STOP_FROM_YPS = 4.0          # a man who has shown this much speed...
 MAN_STOP_SHARE = 0.5             # ...and is down to this share of it has stopped: the break
+# ⚠️ AN OFF CORNER READS THE STOP AS IT BEGINS, NOT ONCE IT HAS HAPPENED (2026-10-13, the man drill). Read at his own looks,
+# a reaction apart, he saw a hitch at 91% of its speed and then stopped -- and backpedalled at 3 yd/s through the whole of
+# his man's braking: still giving 0.83 yd/s at the stop and coming forward 0.3 s after it, 3.96 yd off at the throw. The
+# NFL's off man on a hitch stopping inside 6 yd (BDB 2026, 2023, n 82) gives 0.18 yd/s at the stop, drives 0.1 s after it
+# and is 3.55 off at the throw. Square, eyes on his one man, a receiver sinking to stop is a simple key: once his man is
+# down to `MAN_STOP_KEY_SHARE` of the speed he showed, that is a new look at once (no sooner than `PRESS_KEY_SHARE` of a
+# reaction after the last), and that look reads the stop as begun (`FieldState._keysTheStop`).
+MAN_KEYS_THE_STOP = _os.environ.get('FLOOS_MAN_KEYS_STOP', '1') not in ('0', 'False')
+MAN_STOP_KEY_SHARE = float(_os.environ.get('FLOOS_MAN_STOP_KEY_SHARE', '0.8'))
 MAN_FLIP_ON_THREAT = _os.environ.get('FLOOS_MAN_FLIP_ON_THREAT', '1') not in ('0', 'False')   # (`CoverMan.facing`)
 MAN_OFF_SQUEEZE = _os.environ.get('FLOOS_MAN_SQUEEZE', '1') not in ('0', 'False')
 MAN_OFF_SQUEEZE_FLOOR = float(_os.environ.get('FLOOS_MAN_SQUEEZE_FLOOR', '2.0'))   # yd: as close as he squeezes before the break
@@ -9606,7 +9615,8 @@ class CoverMan(Objective):
             # he broke: the cushion was against the old line, and on the new one he drives
             self.hold, self.holdHeading = self.cushion, (ux, uy)
         elif (MAN_READS_THE_STOP and self.hold > self.cushion and not self.turned
-              and self.peak >= MAN_STOP_FROM_YPS and n < MAN_STOP_SHARE * self.peak):
+              and self.peak >= MAN_STOP_FROM_YPS
+              and n < (MAN_STOP_KEY_SHARE if MAN_KEYS_THE_STOP else MAN_STOP_SHARE) * self.peak):
             # ⚠️ A STOP IS A BREAK TOO (2026-10-12, the man drill). Only a change of direction reset his cushion, and a
             # hitch, a curl or a stick does not change direction -- it stops. The off corner kept backpedalling at 4.5 yd/s
             # as his man sat down and came back to the ball, and was seven yards off him at the catch. The NFL's drives on
@@ -18282,6 +18292,11 @@ class FieldState:
                 a.picture = Picture(self, a)
                 a.heldTarget = self._defaultTarget(a, before)
                 a.sinceDecision = 0.0
+            elif MAN_KEYS_THE_STOP and self._keysTheStop(a):
+                # an off corner square on his man sees him sink to stop: a new look at once (`MAN_KEYS_THE_STOP`)
+                a.picture = Picture(self, a)
+                a.heldTarget = self._defaultTarget(a, before)
+                a.sinceDecision = 0.0
             t = targets.get(slot) or a.heldTarget
             if t is not None:
                 if CLEAR_THE_LANE:
@@ -19915,6 +19930,19 @@ class FieldState:
         if v < MAN_STOP_FROM_YPS * MAN_STOP_SHARE:
             return False
         return (r.vxs * o.heading[0] + r.vys * o.heading[1]) < v * _m.cos(_m.radians(MAN_FEEL_DEGREES))
+
+    def _keysTheStop(self, a) -> bool:
+        """Is he an off man-coverage defender, square and still keeping his cushion, whose man -- in sight -- is down to
+        `MAN_STOP_KEY_SHARE` of the speed he showed, a simple reaction or more after his last look (`MAN_KEYS_THE_STOP`).
+        Once he has read it his cushion is his running one, so it keys once."""
+        o = liveObjective(a)
+        if (not isinstance(o, CoverMan) or o.turned or o.phase != 'cover' or o.hold is None or o.hold <= o.cushion
+                or o.peak < MAN_STOP_FROM_YPS):
+            return False
+        r = self.actors.get(o.mark)
+        if r is None or a.sinceDecision < PRESS_KEY_SHARE * float(a.reaction or 0.0) or not canSee(a, r):
+            return False
+        return _m.hypot(r.vxs, r.vys) < MAN_STOP_KEY_SHARE * o.peak
 
     def _defaultTarget(self, a: Actor, before=None) -> Optional[Tuple[float, float]]:
         """Where he goes if nobody said otherwise."""
