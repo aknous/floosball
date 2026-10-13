@@ -1282,7 +1282,7 @@ no defenders, to see throws on the move.
       after it (p75 0.4 -> 0.3; NFL 0.1), sep at the throw 3.96 / 3.96, at the catch 3.11 / 2.96 (2.98). Man table: every
       press row identical; off square out 1.89 -> 1.56 at 3.0 s and caught 47% -> 37%, curl 2.00 -> 1.94, nothing else
       moved. ⚠️ **Reverted (owner, 2026-10-13)**: a trigger added to fix a behaviour -- what a corner reads, and when, is
-      the Cover skill's to choose from what he sees (see *Skills for the passing game*). The finding stands: against
+      the corner's to choose from what he sees (see *Skills for the passing game*). The finding stands: against
       hitches of its own depth and timing the off corner is where the NFL's is at the throw; what differs is his braking
       (giving 0.83 yd/s at the stop, NFL 0.18; driving 0.3 s after it, NFL 0.1).
     - **Crossers and flats are released on time in a real play** (2026-10-13, `tools/nfl_reference/sim_release_timing.py`:
@@ -1314,7 +1314,7 @@ no defenders, to see throws on the move.
       row). Off: dig 2.15 -> 1.77 (1.90), post 2.76 -> 2.19 (2.22); curl 1.67 -> 1.44 and comeback 1.61 -> 1.34, which
       were already under the NFL's 1.98. ⚠️ **Reverted (owner, 2026-10-13)**: tuning a trigger's number until a table
       matched. The finding stands -- every press breaker opens from the break to the throw, the corner lagging a curving
-      route ~20 degrees -- and is the Cover skill's to answer.
+      route ~20 degrees -- and is for the corner's coverage direction to answer (*Skills for the passing game*).
     - **The post runs fast; a post-only pace was tried and taken out** (2026-10-13; measured on full real-roster plays
       by `tools/nfl_reference/sim_receiver_flight.py`, the engine side of `bdb2026_receiver_flight`). On the vertical
       pace the targeted post releases at 7.80 yd/s and runs 7.90 / 8.05 in flight / at the catch, against the NFL's
@@ -1343,6 +1343,101 @@ no defenders, to see throws on the move.
     speed slower. Wants the receiver's in-flight speed and the passer's lead read against the NFL. (2) Route-level
     catch rates stay high (77-100% on short routes, NFL 40-70%) mostly through (1). (3) Off: picks on near balls 7%
     (NFL 3-4%).
+
+## Skills for the passing game: directions on the basic movement skills (owner, 2026-10-13)
+
+*"The goal is to model and train skills. So receivers know how to run routes, and their movement skill makes them run
+those routes correctly. The corner cover skill is trained using the basic movement skills"* and *"position specific
+skills are just directions on how to use their attributes and basic movement skills"*. Written after a day of the
+opposite (2026-10-13: a trigger for the off corner's stop read, a trigger's angle tuned to a table, a pace for the post
+alone -- all reverted, findings kept above).
+
+**So there is no route decider and no coverage decider.** There is one set of movement skills every player has, and a
+position adds three things: a **direction** (what he is trying to achieve, from the play), **how it is scored** (the
+value currency) and **which attributes weigh in**. Carry and Tackle (`football_skills.py`) already have this shape --
+both move with the forecast's plans and choose by `value`; a route and a man coverage are two more directions on the same
+legs and eyes. Nothing in them names a route.
+
+### The basic movement skills (shared)
+
+| Skill | What he can do | Where it lives |
+|---|---|---|
+| Get there by a time | bend, brake then bend, turn at once -- the soonest way to a spot | `forecast.reachTime` / `_plans` (built) |
+| Stay with a moving man | the soonest point on his path, with an offset | `forecast.interceptTime` (built) |
+| Hips | held (backpedal, shuffle) or open (turn and run); the flip is comparing the two | `reachTime(hips='best')` (built) |
+| How hard | how much of his limit he uses; past it, he slips or falls | `push`, balance (built, **off**) |
+| Read | what he sees, how wrong, how late | the Picture, reaction, read error (built) |
+
+### A receiver's direction: be open where and when the passer expects him
+
+- **From the play**: the route (stem, break point and direction) and the moment the passer will look for him. Coaching,
+  so a prior his discipline weighs, never a script.
+- **Scored by** the window he gives the passer at that moment against the man on him, as he forecasts that man: what a
+  throw arriving there then is worth.
+- **His choices**: how fast he runs the stem, where he plants and how hard he breaks -- all within what his body allows.
+- **Attributes**: route running (how close to the spot and the time he gets), agility and grip (how sharp a break), push
+  (how near his limit), instinct (reading the man's leverage), speed (what he has to sell vertical with).
+- **What it should produce, to be checked not fitted**: a post run under control (a faster stem buys separation the break
+  gives back, and over-speed into the cut costs balance) where a crosser, with nothing to break off, runs flat out -- the
+  0.7 yd/s gap measured above (`sim_receiver_flight`), with no pace per route.
+
+### A corner's direction (man): be able to get to any ball thrown to his man
+
+- **From the play**: who his man is, and the technique (press or off, his leverage) -- coaching, weighed by discipline.
+- **Scored by** what a throw to his man would be worth now: for the places a ball could arrive in the next second or
+  so, can he be there no later than his man (`reachTime` for both). He minimises it, as a tackler minimises the runner's
+  yards.
+- **His choices**: where to be and how fast (the cushion and the hip fall out of this), hips held or open (he flips when
+  held can no longer keep up), when to drive (a man stopping makes the ground in front of him the ground that matters).
+- **Attributes**: instinct (how late and how wrong he sees a stop or a break), vision (whether he finds the ball), speed,
+  agility and push (the body), discipline (technique against his own read), ball skills (the catch-point contest, built).
+- **What it should retire**, once it holds in the man drill and on full plays (removed, not left off): the 14 `MAN_*`
+  switches in `field_state.py` (the hip and its side, matching speed, reading the stop squared and turned, feeling the
+  break, remembering his man, keeping his shade, the off squeeze, playing the hands, flipping on the threat...) and
+  `CoverMan`'s cushion arithmetic.
+
+### A movement a position needs is trained as a movement first (owner, 2026-10-13)
+
+*"If a position skill needs a certain type of movement, that needs to be trained at the base movement skill level so the
+position skill can use it."* The direction only chooses among movements the body already does right; it never makes up
+for one it does wrong. What the two passing directions ask of the movement layer, and the drill that trains each:
+
+| Movement | Who needs it | What is off today | Drill |
+|---|---|---|---|
+| Backpedal, then plant and drive forward | the off corner on a stop | still giving 0.83 yd/s at the stop and coming forward 0.3 s after it (NFL 0.18, 0.1) -- and the direction cannot help that if the plant itself is slow | **to build**: a backpedal-and-drive drill, a man backpedalling at a cushion who drives on a cue; checked against the NFL's off corner (`bdb2026_man_separation.breakReport`) |
+| Flip the hips and run | the corner on a vertical | -- | the flip drill (`drills.flipConfigs`, built, out of the Drill Room) |
+| Turn with a man who curves, a step behind him | the trailing corner on a post or a dig | lags the curve ~20 degrees through the flight | **to build**: a trail drill -- a man running a curve, a follower a step behind; `bdb2026_break_reaction`, `_corner_flight` |
+| Choose the speed for a cut that is coming | the receiver into any break | the post runs 0.7 yd/s over the NFL's stem with no cost to it | the cut drill (`drills.cutConfigs`, built) -- once overspeed into a cut costs balance |
+| Cut / break | the receiver | -- | the cut drill (built), route breaks on air (`pass_drills.py`) |
+
+So the order is: the movement drills, then the directions on top of them.
+
+### What has to be true first (the order above: don't build a skill on an unsettled layer)
+
+1. **Balance -- verified 2026-10-13, and it is two things.** Movement balance (overspeed into a cut fills a meter,
+   slips, falls) is what makes a fast stem into a break cost something. The tackle that runs on that meter
+   (`BALANCE_TACKLE`, on wherever balance is) is where the trouble is, and it has its own switch:
+   - **Drills** (`sim_contact_break`, every tackle-type drill x 20 seeds; first man to reach the carrier makes it,
+     balance on / off, NFL): front 83 / 92% (70), side **45** / 67% (79), behind **41** / 64% (85). On, the carrier tears
+     out of the grip from the side and behind -- tackle drill 33 / 38%, run drill side 35%, behind 0 of 40. The front is
+     too high either way, in every drill including the alley (87-94%).
+   - **Full plays** (`sim_after_contact`, 600 dropbacks, tackled catches; off / on, NFL): yards after first contact p50
+     2.6 / **1.3** (1.4), mean 3.75 / 3.10 (2.05); seconds to the tackle p50 0.8 / **0.3** (one-defender NFL 0.6); one
+     defender within a yard 60 of 215 / 132 of 188. On, the yards are the NFL's but the tackle comes in half the time
+     and almost always from the first man.
+   - So: **movement balance can come on for the movement and passing drills without the balance tackle**, and the
+     tackle stays as it is in games until the tackle is worked on separately. Open for the owner.
+2. **A value for a throw: the race first** (owner, 2026-10-13). For the places a ball could arrive to his man in the
+   next second or so, who gets there first (`reachTime`, both men). Catch chance and yards come later.
+3. **The forecast deciding**, not alongside the old predictors (Order item 1, still to do).
+4. **The old switches keep running until the new skill works** (owner, 2026-10-13), then come out together.
+
+### Drills that train them
+
+Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,
+every route, NFL alignments); the Drill Room's man drill on film. Checks, not targets: `bdb2026_man_separation`,
+`_break_reaction`, `_corner_flight`, `_receiver_flight`, `_release_timing`, and the engine's full-play sides
+`sim_release_timing` / `sim_receiver_flight`.
 
 ## Every skill is made better or worse by the player's attributes (owner, 2026-10-08)
 
