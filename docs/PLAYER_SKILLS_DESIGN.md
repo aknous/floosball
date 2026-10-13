@@ -1796,6 +1796,17 @@ body, or behind the line: `_throwableOnTheRun`) is not there (`_read`), and a th
 - Not done: accuracy by his speed and direction (the NFL's: no cost to 7 yd/s, 59.7% past it, 52% back against his
   momentum) -- a throw from a roll simply is not priced as pressured; the drill's roll is a little fast (5.7 vs 4.5-5.2).
 
+**Accuracy on the move** (owner: *"add the accuracy on the move next"*). ⚠️ First, a correction: the "pressured"
+penalty on a throw on the move was never live -- it belongs to the off-target dice (`coverage.onTargetChance`), which
+`RELEASE_ERROR` bypasses; the release angle (`releaseErrorDeg`, ~1 deg at 80) has no pressure term, and `pressuredNow`
+on a scramble throw only fed the `throwQuality` stat. So there was no cost at all to throwing on the move or under a
+rush. Now (`THROW_ON_THE_MOVE`, `onTheMoveFactor`): as clean as the pocket up to his throwing pace -- the one he extends
+a play at with his feet under him (`SCRAMBLE_DRIFT_SHARE` of his top, ~6.1 yd/s at 80) -- and spreading by however far
+past it he runs, as a share of it (x1.23 at 7.5 yd/s, x1.48 at 9). No direction term: the NFL shows none (back against
+his momentum 1.2 yd, with it 1.2). Effectively inert in the drills, as in the NFL (7+ yd/s is 1.6% of its throws, +10%
+miss): ours top out ~6.7 yd/s. ⚠️ Open: in the drills, throws at 3-7 yd/s land ~40% further from the receiver than
+pocket ones (median ~1.0 against 0.72, 171 throws) where the NFL's do not -- no accuracy rule makes it.
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,

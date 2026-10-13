@@ -2362,6 +2362,24 @@ RELEASE_ERR_PER_POINT = float(_os.environ.get('FLOOS_RELEASE_PER_POINT', '0.0063
 def releaseErrorDeg(accuracy):
     """The sd of the release angle across the throw, in degrees, for this accuracy (80 is the league's neutral)."""
     return RELEASE_ERR_DEG * max(0.3, 1.0 + RELEASE_ERR_PER_POINT * (80.0 - float(accuracy)))
+
+
+# ⚠️ ON THE MOVE HE IS AS ACCURATE AS IN THE POCKET UNTIL HE OUTRUNS HIS FEET (owner, 2026-10-13: *"add the accuracy on
+# the move"*). NFL 2023 targeted passes (`bdb2026_throw_on_run.py`): the ball lands as close to the receiver at 3-7 yd/s
+# as from the pocket (median 1.1-1.2 yd), and only past ~7 does it spread (median 1.3, p75 2.2 against 2.0); the way he
+# throws against his motion does not move it (with it 1.2, across 1.1, back against it 1.2). The pace he can throw
+# from is the one he extends a play at with his feet under him (`field_state.SCRAMBLE_DRIFT_SHARE` of his top); the
+# release spreads by however far past it he is running, as a share of it.
+THROW_ON_THE_MOVE = _os.environ.get('FLOOS_THROW_ON_THE_MOVE', '1') not in ('0', 'False')
+
+
+def onTheMoveFactor(qb) -> float:
+    """How much his release angle spreads for the speed he is throwing at (1 at or under his throwing pace)."""
+    if not THROW_ON_THE_MOVE or qb is None:
+        return 1.0
+    pace = max(0.5, _fs.SCRAMBLE_DRIFT_SHARE * float(getattr(qb, 'topSpeed', 8.0)))
+    sp = _math.hypot(float(getattr(qb, 'vxs', 0.0)), float(getattr(qb, 'vys', 0.0)))
+    return 1.0 + max(0.0, sp - pace) / pace
 THROW_WINDOW_EDGES = (0.0, 10.0, 20.0, 30.0, 40.0, 55.0, 75.0, 97.0)
 THROW_DEPTH_BANDS = (('short', -99.0, 6.0), ('mid', 6.0, 15.0), ('deep', 15.0, 999.0))
 # What a throw produces in THIS engine, by the window he reads and the depth of the catch point:
@@ -3166,7 +3184,8 @@ def _resolveThrow(state, receiver, openness, rng):
             aimX, aimY = aimX + _ux * _e, aimY + _uy * _e
     if RELEASE_ERROR:
         _rr = _fs.sideRandom(fld, 'qb', 'release', round(fld.clock, 3))
-        _th = (_rr.gauss if _rr is not None else rng.gauss)(0.0, _math.radians(releaseErrorDeg(qb.get('accuracy', 80.0))))
+        _sig = releaseErrorDeg(qb.get('accuracy', 80.0)) * onTheMoveFactor(fld.get('qb'))
+        _th = (_rr.gauss if _rr is not None else rng.gauss)(0.0, _math.radians(_sig))
         _lat = _td * _math.tan(_th)
         aimX, aimY = aimX - _uy * _lat, aimY + _ux * _lat
         state.releaseAngle = _math.degrees(_th)
