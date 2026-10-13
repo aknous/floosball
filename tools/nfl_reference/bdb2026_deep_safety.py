@@ -34,6 +34,7 @@ LATERAL_HOLD = 3          # ...for this many frames (0.3 s)
 BREAK_SPEED = 3.0         # yd/s closing on the landing spot after the release: he has broken on it
 DEEP_THROW = 15.0         # yd past the line where the ball lands: a deep throw
 DEEP_ROUTES = ('GO', 'POST', 'CORNER', 'WHEEL')
+FIELD_MIDDLE = 53.3 / 2.0  # yd across: the middle of the field
 
 
 def main(weeks):
@@ -103,6 +104,7 @@ def playRows(p, m, after=None):
                    landDown=float(landDown), deepThrow=bool(landDown >= DEEP_THROW),
                    depth0=float(down(dx[0])), depthThrow=float(down(dx[-1])),
                    acrossBall0=float((dy[0] - ballY0) * toward),     # + lined up on the ball's side of it
+                   acrossMiddle0=float((dy[0] - FIELD_MIDDLE) * toward),   # ...and of the middle of the field
                    toLand0=float(abs(landY - dy[0])),
                    movedAcross=float((dy[-1] - dy[0]) * toward),      # by the release, toward the ball's side
                    toLandThrow=float(math.hypot(landX - dx[-1], landY - dy[-1])),
@@ -162,8 +164,8 @@ def report(r):
             ', '.join('%s %.0f%%' % (k, 100 * v) for k, v in g['pos'].value_counts(normalize=True).head(4).items())))
         h = help_
         print('  not his man (%d):' % len(h))
-        print('    at the snap   depth past the line %s | across from the ball (+ ball side) %s | to the landing across %s'
-              % (_q(h['depth0']), _q(h['acrossBall0']), _q(h['toLand0'])))
+        print('    at the snap   depth past the line %s | across from the ball (+ ball side) %s | from the middle %s | '
+              'to the landing across %s' % (_q(h['depth0']), _q(h['acrossBall0']), _q(h['acrossMiddle0']), _q(h['toLand0'])))
         for at in TIMES:
             c = 'depth%.1f' % at
             if c in h:

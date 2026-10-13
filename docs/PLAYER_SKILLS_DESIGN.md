@@ -1719,6 +1719,18 @@ there (owner: *"lets stop here"*); a late commitment once a stare outlasts a rea
   INT 2.25 -> 2.39% -- within noise. Tried and out on the way: reading a stare only once he is set (the drill's deep drop
   sets at 3.1 s, at the throw).
 
+**From the film** (owner, deep help 2: *"the safety starts over closer to one side of the field so he cant get over
+to the other side where the throw goes. also the covering corner stops very abrubtly"*):
+- The safety's NFL alignment was drawn off the ball with a random side. The NFL's single-high is shaded off the middle
+  too (`acrossMiddle0`: -4.2 to +2.5 yd, p25-p75) -- by the formation and the hash -- and the passer reads it and throws
+  away from it (-0.8 median toward the ball's side). The drill is balanced, ball in the middle, and its passer does not
+  read the safety, so he now lines up in the middle at an NFL depth.
+- The corner playing the hands aimed at where his man would be, from behind him, and ran into his back (9.3 yd/s to 1.6
+  in a step, the contact). He now reaches for the hands at his man's side (`FOLLOW_HANDS_BESIDE`, a body's width off his
+  line). Man table: mean error at the catch 0.70 -> 0.66 yd, within 0.5 yd 13 -> 15 of 28.
+- ⚠️ The other sudden stops in the safety reps are at the catch: the corner, ~2 yd off, dives at the carrier (the tackle
+  model) and is down for 0.85 s. A tackle-layer event, left as is.
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,

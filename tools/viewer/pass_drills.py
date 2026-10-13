@@ -334,15 +334,18 @@ _NFL_SAFETY = []
 
 
 def _nflSafety(rng):
-    """One NFL Cover 1 deep safety's alignment: (yd past the line, yd across from the ball toward the throw's side),
-    drawn from `bdb2026_deep_safety.py`'s (the deep man who is not the target's own man)."""
+    """One NFL Cover 1 deep safety's alignment: (yd past the line, yd across from the middle of the field toward the
+    throw's side), drawn from `bdb2026_deep_safety.py`'s (the deep man who is not the target's own man). ⚠️ FROM THE
+    MIDDLE, NOT THE BALL (owner, 2026-10-13, deep help 2: *"the safety starts over closer to one side of the field so he
+    cant get over to the other side"*): the NFL's ball is on a hash as often as not and the safety in the middle, so his
+    offset from the ball read as an offset from the middle in a drill with the ball there."""
     if not _NFL_SAFETY:
         import pandas as pd
         sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'nfl_reference'))
         import bdb2026_deep_safety as DS
         nfl = pd.read_json(DS.OUT, lines=True)
         nfl = nfl[(nfl['coverage'] == 'COVER_1_MAN') & ~nfl['hisMan']]
-        _NFL_SAFETY.extend(zip(nfl['depth0'].tolist(), nfl['acrossBall0'].tolist()))
+        _NFL_SAFETY.extend(zip(nfl['depth0'].tolist(), nfl['acrossMiddle0'].tolist()))
     return rng.choice(_NFL_SAFETY)
 
 
@@ -373,8 +376,13 @@ def _safetyRep(route, route2, cover, seed, safety='new', job='follow', mark=None
     order = ['wr1', 'wr2'] if rng.random() < 0.5 else ['wr2', 'wr1']
     srng = random.Random(seed * 104729 + 3)
     sA = {k: max(55.0, min(99.0, srng.gauss(RATING, MAN_SPREAD))) for k in MAN_SPREAD_ATTRS}
-    depth, across = _nflSafety(srng)
-    at = (depth, across if srng.random() < 0.5 else -across)
+    # ⚠️ IN THE MIDDLE, AT AN NFL DEPTH (owner, 2026-10-13, deep help 2: *"the safety starts over closer to one side of
+    # the field so he cant get over to the other side where the throw goes"*). The NFL's single-high safety is shaded
+    # (-4.2 to +2.5 yd off the middle, p25-p75) by the formation and the hash, and the passer reads the shade and throws
+    # away from it (-0.8 median toward where the ball goes). This drill is one receiver each side with the ball in the
+    # middle, and its passer does not read the safety: shaded at random, he started on the wrong side at random.
+    depth, _across = _nflSafety(srng)
+    at = (depth, 0.0)
     pair = dict(route=route2, cover=cover, gap=gap2, lever=lever2, attrs=wrB, cbAttrs=cbB, order=order)
     try:
         res = pitchRep(route, 'wide', seed, mark=mark, cover=cover, attrs=wrA, cbAttrs=cbA, gap=gap, lever=lever,

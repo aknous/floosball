@@ -1167,6 +1167,7 @@ FOLLOW_STEP = 0.1                  # s: and how finely
 FOLLOW_ON_HIM = 0.3                # yd: on his spot -- from here he runs at his man's speed
 FOLLOW_LEVEL = 0.5                 # yd: his man this close to his depth is up to him -- the hip from here
 FOLLOW_MIRROR = 1.0                # off, across the field he mirrors his man (1: all of it)
+FOLLOW_HANDS_BESIDE = os.environ.get('FLOOS_FOLLOW_HANDS_BESIDE', '1') not in ('0', 'False')   # (`CoverFollow.target`)
 FOLLOW_TURNED_TO_HIP = os.environ.get('FLOOS_FOLLOW_TURNED_TO_HIP', '1') not in ('0', 'False')   # (`CoverFollow._follow`)
 FOLLOW_KEEPS_CUSHION = os.environ.get('FLOOS_FOLLOW_KEEPS_CUSHION', '1') not in ('0', 'False')   # (`CoverFollow._spot`)
 FOLLOW_HIP_BY_LINE = os.environ.get('FLOOS_FOLLOW_HIP_BY_LINE', '1') not in ('0', 'False')     # (`CoverFollow._spot`)
@@ -1233,6 +1234,17 @@ class CoverFollow(FS.CoverMan):
             # the landing he could not beat, he flipped between it and following on a square out.
             hands = self._playsTheHands(a, field, at)
             if hands is not None:
+                # ⚠️ TO HIS HANDS AT HIS SIDE, NOT THROUGH HIS BACK (owner, 2026-10-13, the Drill Room, deep help 2: *"the
+                # covering corner stops very abrubtly"*). Aimed at where his man will be, a corner trailing him ran into
+                # his back -- 9.3 yd/s to 1.6 in a step, the contact taking it all. He reaches for the hands on the side he
+                # is on: a body's width off his man's line.
+                vx, vy = float(getattr(r, 'vxs', 0.0)), float(getattr(r, 'vys', 0.0))
+                sp = math.hypot(vx, vy)
+                if FOLLOW_HANDS_BESIDE and sp > 0.5:
+                    px, py = -vy / sp, vx / sp
+                    side = self.side if self.side is not None else (
+                        1.0 if (a.x - r.x) * px + (a.y - r.y) * py >= 0.0 else -1.0)
+                    hands = (hands[0] + px * side * 2.0 * FS.BODY_RADIUS, hands[1] + py * side * 2.0 * FS.BODY_RADIUS)
                 self.phase = 'hands'
                 a.chosenSpeed = None
                 return hands
