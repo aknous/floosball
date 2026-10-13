@@ -1193,32 +1193,25 @@ class CoverFollow(FS.CoverMan):
         self.phase = 'cover'
         return self._follow(a, field, r)
 
-    def _spot(self, a, mx, my, vx, vy, los):
-        """Where his technique puts him against a man at (mx, my) going (vx, vy). While his man is still short of him: in
-        front of him down the field, by a cushion that gives way as his man runs (off: from what he lined up with to
-        `MAN_OFF_SQUEEZE_FLOOR`, at the NFL's rate `MAN_OFF_SQUEEZE_SHARE`; press: level, beside him). Once his man is up
-        to him: a step behind, on his hip (`MAN_TRAIL_YARDS`, `MAN_HIP_YARDS`)."""
-        if self.cushion0 is None:
-            self.cushion0 = max(0.0, a.x - mx)
-            self.runFrom = mx
-        sp = math.hypot(vx, vy)
-        ux, uy = (vx / sp, vy / sp) if sp > 0.5 else (1.0, 0.0)
-        px, py = -uy, ux
-        if a.x > mx + FOLLOW_LEVEL and self.side is None:
+    def _spot(self, a, mx, my, vx, vy, front):
+        """Where his technique puts him against a man at (mx, my) going (vx, vy) -- `front`: his man is still short of
+        him (decided once a look, from where his man IS: `_follow`). Short of him: in front of him down the field by a
+        cushion that gives way as his man runs (off: from what he lined up with to `MAN_OFF_SQUEEZE_FLOOR`, at the NFL's
+        rate `MAN_OFF_SQUEEZE_SHARE`; press: down to level), mirroring him across the field. Up to him: a step behind on
+        his hip (`MAN_TRAIL_YARDS`, `MAN_HIP_YARDS`), on the side he was on when his man got there."""
+        if front:
             # ⚠️ PRESS GIVES GROUND TOO, IT JUST STARTS CLOSER AND GIVES IT ALL. Played level beside his man from the
             # snap, the spot was ON THE LINE: the press corner ran two yards forward to meet him there and was run past
-            # (2.4 yd behind by 1.6 s on a go). The same cushion as off, from his own alignment -- press down to level
-            # -- mirroring him across the field.
+            # (2.4 yd behind by 1.6 s on a go).
             press = getattr(a, 'technique', '') == 'press'
             run = max(0.0, mx - self.runFrom)
             floor = 0.0 if press else FS.MAN_OFF_SQUEEZE_FLOOR
             c0 = max(floor, self.cushion0, 1e-3)
             cushion = max(floor, c0 * math.exp(-run / (FS.MAN_OFF_SQUEEZE_SHARE * c0)))
             return mx + cushion, a.y + (my - a.y) * FOLLOW_MIRROR
-        if self.side is None:
-            # his man is up to him: he trails on the side he is on now -- the release decided it, not his alignment
-            # (latched at the snap, a press corner who was outside an outside release ran on wider: 5 yd off by 2.4 s)
-            self.side = 1.0 if (a.x - mx) * px + (a.y - my) * py >= 0.0 else -1.0
+        sp = math.hypot(vx, vy)
+        ux, uy = (vx / sp, vy / sp) if sp > 0.5 else (1.0, 0.0)
+        px, py = -uy, ux
         return (mx - ux * FS.MAN_TRAIL_YARDS + px * self.side * FS.MAN_HIP_YARDS,
                 my - uy * FS.MAN_TRAIL_YARDS + py * self.side * FS.MAN_HIP_YARDS)
 
@@ -1226,7 +1219,18 @@ class CoverFollow(FS.CoverMan):
         mx, my = float(r.x), float(r.y)
         vx, vy = float(getattr(r, 'vxs', 0.0)), float(getattr(r, 'vys', 0.0))
         me = FS.moverOf(a, pic, reaction=0.0)
-        path = lambda t: self._spot(a, mx + vx * t, my + vy * t, vx, vy, pic.los)
+        if self.cushion0 is None:
+            self.cushion0 = max(0.0, a.x - mx)
+            self.runFrom = mx
+        # ⚠️ THE PHASE AND THE SIDE ARE READ ONCE A LOOK, FROM WHERE HIS MAN IS -- not inside the spot, which the
+        # intercept also asks about his man's FUTURE: there a man predicted past him latched the trail side and ended the
+        # cushion early (press slant: trailing from 1.0 s with his man still 1.3 yd short of him).
+        front = self.side is None and a.x > mx + FOLLOW_LEVEL
+        if not front and self.side is None:
+            sp = math.hypot(vx, vy)
+            ux, uy = (vx / sp, vy / sp) if sp > 0.5 else (1.0, 0.0)
+            self.side = 1.0 if (a.x - mx) * -uy + (a.y - my) * ux >= 0.0 else -1.0
+        path = lambda t: self._spot(a, mx + vx * t, my + vy * t, vx, vy, front)
         t = F.interceptTime(me, path, within=FOLLOW_ON_HIM, horizon=FOLLOW_HORIZON, step=FOLLOW_STEP, hips='best')
         tx, ty = path(t if t is not None else FOLLOW_HORIZON)
         # ⚠️ EYES ON HIM WHILE HE IS IN FRONT (coaching). Left to the forecast, the quickest way to a spot across the

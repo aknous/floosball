@@ -1516,6 +1516,17 @@ likelihood, expected yards) and ran the man drill in ~2 min against ~10 s.
   (1.04). Worse: press slant 2.33 -> 3.02 at the throw (1.41) and 4.96 at the catch, square out 5.53 at the catch; press
   post still 2.72 at the throw (1.16). ~27 ms CPU a rep (old corner ~20, the race ~420).
 
+- **Decision cost, tracked** (owner: *"make sure decision making for each skill doesnt get too expensive"*;
+  `pass_drills._timedDecisions`, printed under the man table). Per look, man drill: old `CoverMan` 0.031 ms x 11 a rep,
+  `CoverFollow` 0.557 ms x 16, `CoverRace` 28.5 ms x 12; every other job 0.02-0.08 ms.
+- **The phase and the side are read once a look, from where his man is** -- not inside the spot, which the intercept
+  also asks about his man's future: a man predicted past him latched the trail side early. Press at the throw: slant
+  3.02 -> 1.17 (NFL 1.41), dig 1.81 -> 1.02 (1.18), quick out 2.38 -> 0.84 (1.26), square out 2.41 -> 0.88, post 2.72
+  -> 1.62 (1.16). ⚠️ Press go and seam 4.1-4.3 (1.23): he gives ground square at ~6 yd/s until his man is level, turns
+  as his man goes by, and is two yards behind -- they had looked right only through the early latch. Choosing his hips
+  for the spot 1.5 s on did not turn him sooner (tried, out). Open, with the in-flight gap: separation opens after the
+  throw on most routes (press curl 4.31, square out 3.94 at the catch); caught 50-93%.
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,

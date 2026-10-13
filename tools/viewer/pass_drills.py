@@ -14,7 +14,7 @@ Every man is league-average (`RATING`) unless a drill sweeps one. Usage:
     python tools/viewer/pass_drills.py [--reps N]       per-route table
     python tools/viewer/pass_drills.py --man [--reps N] against one man corner, press and off, beside the NFL
 The Drill Room shows one rep of each route from each alignment (`pitchDrill`, registered in `drills.play`)."""
-import json, logging, math, os, random, sys
+import json, logging, math, os, random, sys, time
 from multiprocessing import Pool
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -34,6 +34,37 @@ AFTER_CATCH_SECONDS = 1.0        # he runs on this long after a catch, so the fi
 SKIP_ROUTES = ('screen', 'nowScreen', 'rbScreen')     # a screen is a different play: blockers out in front
 ATTRS = ('agility', 'power', 'tackling', 'reach', 'vision', 'instinct', 'discipline', 'creativity', 'xFactor', 'hands',
          'ballSkills', 'poise', 'focus', 'speed')
+
+
+# ── what each job's decisions cost (owner, 2026-10-13: *"make sure decision making for each skill doesnt get too
+# expensive"*). Every man's look goes through `FieldState._defaultTarget`; timed there, per job (the live objective's
+# class), it is that skill's own cost, apart from the field stepping around it. `decisionCost` reads it off a rep's
+# results.
+def _timedDecisions(FS, costs):
+    orig = FS.FieldState._defaultTarget
+
+    def timed(self, a, before=None):
+        t0 = time.perf_counter()
+        out = orig(self, a, before)
+        name = type(FS.liveObjective(a)).__name__ if FS.liveObjective(a) is not None else '-'
+        c = costs.setdefault(name, [0, 0.0])
+        c[0] += 1
+        c[1] += time.perf_counter() - t0
+        return out
+    return orig, timed
+
+
+def decisionCost(rows):
+    """One line per job: ms per decision, and decisions per rep, over the reps' `decisions`."""
+    tot = {}
+    for r in rows:
+        for k, (n, sec) in (r.get('decisions') or {}).items():
+            t = tot.setdefault(k, [0, 0.0])
+            t[0] += n
+            t[1] += sec
+    reps = max(1, sum(1 for r in rows if r.get('decisions')))
+    return '  decision cost: ' + ' | '.join('%s %.3f ms x %.0f/rep' % (k, 1000.0 * sec / max(1, n), n / reps)
+                                           for k, (n, sec) in sorted(tot.items(), key=lambda kv: -kv[1][1]))
 
 
 def pitchConfigs():
@@ -150,11 +181,14 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None
     I.carryUntilDown = lambda field, carrier, rng, *a, **k: dict(
         origCarry(field, carrier, rng, maxSeconds=AFTER_CATCH_SECONDS), yards=0.0)
     FS._resolveArrival, FS.BallInAir.__init__ = arrival, ball
+    costs = {}
+    origTarget, FS.FieldState._defaultTarget = _timedDecisions(FS, costs)
     was = FS.BALANCE_ENABLED
     try:
         out = I.resolve({'qb': qbDict}, {}, concept, st.depth, rng=rng, maxSeconds=8.0)
     finally:
         I.PlayState, I._pocketContest, I.carryUntilDown, FS._resolveArrival, FS.BallInAir.__init__ = saved
+        FS.FieldState._defaultTarget = origTarget
         FS.FieldState.step = origStep
         FS.BALANCE_ENABLED = was
     note = getattr(f, 'catchNote', None) or {}
@@ -192,7 +226,7 @@ def pitchRep(route, align, seed, mark=None, attrs=None, qbAttrs=None, cover=None
                    (round(got['aimedAt'][0] - LOS, 1) if got.get('aimedAt') else None),
             'missBy': arr.get('dR'), 'ballZ': arr.get('z'), 'overthrown': out.get('overthrown'),
             'hands': arr.get('hands'),
-            'throwQuality': out.get('throwQuality'), 'who': rec, **coverInfo,
+            'throwQuality': out.get('throwQuality'), 'who': rec, 'decisions': costs, **coverInfo,
             # where it came down against where he was, along and across the throw (`bdb2026_throw_scatter.py`'s measure)
             **_scatter(got.get('qbAt'), arr)}
 
@@ -331,7 +365,7 @@ def manReport(reps):
                 print('  %-12s %-5s NFL %-12s | %-5d' % ('', '', NFL_LABEL[route], len(h)) + cells
                       + ' | %5.2f  %4.1f | %4.0f%%' % (h['sepThrow'].median(), h['thrownAt'].median(),
                                                      100.0 * (h['res'] == 'C').mean()))
-
+    print(decisionCost([r for r in rows if r.get('outcome') != 'error']))
 
 def _scatter(qbAt, arr):
     if not qbAt or arr.get('ballX') is None:
