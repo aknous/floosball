@@ -254,6 +254,33 @@ def launchAdvance(v0: float, a0: float, top: float, seconds: float):
     return top * seconds - (top - v0) * (1.0 - e) / k, top - (top - v0) * e
 
 
+def feelsHisMan(a, field, mark, felt=None, heading=None) -> bool:
+    """A MOVEMENT SKILL, NOT A COVERAGE ONE (owner, 2026-10-13: *"the purpose of having these rules live at the movement
+    layer is so we can re-use them for other position skills"*). Is the man he is following (`mark`) within a stride of
+    him (`MAN_FEEL_YARDS`) and moving differently from how he last read him: his velocity now against `felt` (what he
+    read), by more than a `MAN_FEEL_DEGREES` turn at the same speed would change it -- a turn, braking, or both
+    (`MAN_FEELS_SPEED`). Without `felt`, only a turn off `heading`. Any follower can ask it: a corner on a receiver, a
+    pursuer on a carrier, a spy on a quarterback, a blocker mirroring a rusher.
+
+    ⚠️ A CHANGE IN HIS MAN'S MOTION, NOT ONLY HIS DIRECTION (the trailing drill, *"try the speed feel"*). Felt only as a
+    turn, a man sinking to a stop on his hip went unfelt until his next look: half a second behind his man's braking and
+    1.4-2.4 yd past him. 2 sin(15/2): 26% of what he read -- a turn feels as it always did, and so does braking 7 -> 5."""
+    r = field.actors.get(mark)
+    if r is None or (r.x - a.x) ** 2 + (r.y - a.y) ** 2 > MAN_FEEL_YARDS * MAN_FEEL_YARDS:
+        return False
+    if MAN_FEELS_SPEED and felt is not None:
+        ref = _m.hypot(felt[0], felt[1])
+        if ref < MAN_STOP_FROM_YPS * MAN_STOP_SHARE:
+            return False
+        return _m.hypot(r.vxs - felt[0], r.vys - felt[1]) > 2.0 * _m.sin(_m.radians(MAN_FEEL_DEGREES) / 2.0) * ref
+    if heading is None:
+        return False
+    v = _m.hypot(r.vxs, r.vys)
+    if v < MAN_STOP_FROM_YPS * MAN_STOP_SHARE:
+        return False
+    return (r.vxs * heading[0] + r.vys * heading[1]) < v * _m.cos(_m.radians(MAN_FEEL_DEGREES))
+
+
 def moverOf(m, field=None, reaction=None):
     """A man as the forecast sees him (`forecast.Mover`): where he is, how he is moving, what his body can do.
 
@@ -9235,6 +9262,7 @@ MAN_PRESS_SHADE_YARDS = float(_os.environ.get('FLOOS_MAN_PRESS_SHADE', '1.0'))  
 MAN_FEELS_THE_BREAK = _os.environ.get('FLOOS_MAN_FEELS', '1') not in ('0', 'False')   # (`FieldState._feelsTheBreak`)
 MAN_FEEL_YARDS = float(_os.environ.get('FLOOS_MAN_FEEL_YARDS', '2.2'))   # within a stride of his man
 MAN_FEEL_DEGREES = 15.0          # his man turned this far off the line he last read
+MAN_FEELS_SPEED = _os.environ.get('FLOOS_MAN_FEELS_SPEED', '1') not in ('0', 'False')   # a change of speed is felt too
 MAN_PLAYS_THE_HANDS = _os.environ.get('FLOOS_MAN_HANDS', '1') not in ('0', 'False')   # (`CoverMan._playsTheHands`)
 MAN_REMEMBERS = _os.environ.get('FLOOS_MAN_REMEMBERS', '1') not in ('0', 'False')   # (`CoverMan._remembered`)
 MAN_MEMORY_SECONDS = 1.0         # he carries his last look of his man on this long at most
@@ -9556,6 +9584,7 @@ class CoverMan(Objective):
             return hands
         mx, my = at(self.mark)
         vx, vy = getattr(r, 'vxs', 0.0), getattr(r, 'vys', 0.0)
+        self.feltV = (vx, vy)                   # his man's motion as he last read it (`FieldState._feelsTheBreak`)
         n = (vx * vx + vy * vy) ** 0.5
         if n >= MAN_DECLARED_SPEED:
             self.heading = (vx / n, vy / n)
@@ -19899,22 +19928,18 @@ class FieldState:
             a.engagedSeconds = near.engagedSeconds = 0.0
 
     def _feelsTheBreak(self, a) -> bool:
-        """Is he a man-coverage defender within `MAN_FEEL_YARDS` of his man, whose man has turned more than
-        `MAN_FEEL_DEGREES` off the line he last read, a simple reaction or more after his last look."""
+        """Does he take a new look now, by feel: a man-coverage defender whose man has turned to the ball
+        (`handsDue`), or ANY man following a marked man (his job names a `mark` and keeps `feltV`, what he last read of
+        him) who feels that man change his motion within a stride (`feelsHisMan`)."""
         o = liveObjective(a)
-        if not isinstance(o, CoverMan) or o.heading is None or o.phase == 'ball':
+        if o is None or getattr(o, 'phase', None) == 'ball':
             return False
-        if o.phase != 'hands' and o.handsDue(a, self):
+        if isinstance(o, CoverMan) and o.phase != 'hands' and o.handsDue(a, self):
             return True                       # his man has turned to the ball: a new look, now
-        r = self.actors.get(o.mark)
-        if r is None or a.sinceDecision < PRESS_KEY_SHARE * float(a.reaction or 0.0):
+        mark = getattr(o, 'mark', None)
+        if not mark or a.sinceDecision < PRESS_KEY_SHARE * float(a.reaction or 0.0):
             return False
-        if (r.x - a.x) ** 2 + (r.y - a.y) ** 2 > MAN_FEEL_YARDS * MAN_FEEL_YARDS:
-            return False
-        v = _m.hypot(r.vxs, r.vys)
-        if v < MAN_STOP_FROM_YPS * MAN_STOP_SHARE:
-            return False
-        return (r.vxs * o.heading[0] + r.vys * o.heading[1]) < v * _m.cos(_m.radians(MAN_FEEL_DEGREES))
+        return feelsHisMan(a, self, mark, getattr(o, 'feltV', None), getattr(o, 'heading', None))
 
     def _defaultTarget(self, a: Actor, before=None) -> Optional[Tuple[float, float]]:
         """Where he goes if nobody said otherwise."""

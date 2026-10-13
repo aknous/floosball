@@ -1412,6 +1412,17 @@ for one it does wrong. What the two passing directions ask of the movement layer
 
 So the order is: the movement drills, then the directions on top of them.
 
+- **Feeling a man change his motion, a movement skill** (2026-10-13; `field_state.feelsHisMan`, `MAN_FEELS_SPEED`). The
+  feel within a stride (`MAN_FEELS_THE_BREAK`) caught a turn, not braking. Now one test: his man's velocity against the
+  one he last read, by more than a 15-degree turn at the same speed would change it (2 sin 7.5 = 26%) -- a turn feels as
+  before, braking from 7 to 5 now does too. Owner: *"the purpose of having these rules live at the movement layer is so
+  we can re-use them for other position skills"* -- any job that names the man it follows (`mark`) and keeps what it last
+  read of him (`feltV`) gets it; today the man-coverage corners. Trailing drill, stops at 5 yd/s: lag 0.31 -> 0.06 s,
+  1.40 -> 0.46 yd past him (comeback 3.09 -> 1.35); at 7, 2.42 -> 2.27 (he aims a reaction on at his man's current
+  velocity, past a man still braking). Man table at the catch, follow corner: press curl 3.12 -> 1.78 (NFL 1.25),
+  comeback 3.01 -> 2.64, dig 3.50 -> 3.11; off unchanged (more than a stride off). Old corner: small, toward the NFL
+  (press corner 2.50 -> 2.00).
+
 - **The trailing drill, built** (2026-10-13; `drills.trailDrill`, in the Drill Room). The follow corner on his man's hip,
   turned and running with him, against a leader who at 1.0 s stops, comes back, or cuts 45 / 90 deg toward or away from
   him, at 5 and 7 yd/s. Cuts -- half his man's turn made (NFL man corners 0.1-0.2 s after, `bdb2026_break_reaction`):

@@ -1245,6 +1245,9 @@ class CoverFollow(FS.CoverMan):
     def _follow(self, a, pic, r):
         mx, my = float(r.x), float(r.y)
         vx, vy = float(getattr(r, 'vxs', 0.0)), float(getattr(r, 'vys', 0.0))
+        self.feltV = (vx, vy)                   # his man's motion as he read it now (`FieldState._feelsTheBreak`)
+        if math.hypot(vx, vy) > FS.MAN_DECLARED_SPEED:
+            self.heading = (vx / math.hypot(vx, vy), vy / math.hypot(vx, vy))
         if self.cushion0 is None:
             self.cushion0 = max(0.0, a.x - mx)
             self.runFrom = mx
