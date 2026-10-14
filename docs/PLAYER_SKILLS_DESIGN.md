@@ -539,6 +539,22 @@ were all counted at the line; they now count in the totals only. Open: a quarter
 past his patience with nobody above his bar) and complete 44% -- the passer's pressure decision, with scrambles at 0.2% of
 dropbacks against the NFL's 4.6%.
 
+### The fitting stage, 4: the passer under pressure as dice -- built, off (2026-10-14; owner: *"yes go ahead"*)
+
+The sim's passer leaves the pocket on 2.6% of dropbacks (NFL ~11%, BDB 2023 `dropBackType`), runs on 0.2% (NFL 4.6%), and
+a third of his throws are FORCED (pressured or past his patience with nobody above his bar), complete ~52% with 4.7%
+picked. Built behind `field_state.PASSER_DICE` (off): (1) whether he backs himself to leave the pocket is his call for the
+play, rolled once with odds from agility and nerve (`Passer._backsHimself`; it was a fixed test, the same every snap);
+(2) pressured with nobody open he may take off from the pocket, and on the move run or keep extending, both a roll on the
+yards he would make PAST THE LINE before anybody meets him over the gain he wants (`initiative._runOdds`; read from his
+feet, 3.9 yd of room six yards deep sent him off to be caught behind the line, 55 of 94 tucks); (3) a free defender
+chases a scramble a reaction late, two if his back is to the passer (`SCRAMBLE_READ_REACTS`, with the dice). ⚠️ LEFT OFF
+BECAUSE THE POCKET HAS NO LANES: at the tuck the sim's passer has ~4 yd of daylight to the nearest defender in front
+(blocked or not) where NFL scramblers have ~8 -- whatever the odds, half the runs end behind the line. The dice line
+places every blocked rusher on the straight line from the passer, pushing in, so the pocket closes evenly round him; NFL
+edge rushers arc round the tackles and often run past his depth, which is what opens the middle (the open item from the
+pass-rush fit, "the edge's arc past the tackle is not modelled"; reference `bdb_protection.py` edge rush paths).
+
 ### Route running as a skill: separation (2026-10-14; owner: *"ok lets work on route running"*)
 
 The route's shape is already the NFL's (release, pace, break depths and angles, the cut), and the route-running rating

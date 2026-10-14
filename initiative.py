@@ -1510,6 +1510,15 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
             # or not. The scramble takes it from here.
             if _want == 'escape' and bestSeen < _bar:
                 continue
+            if bestSeen < _bar and forced and _fs.PASSER_DICE:
+                # ⚠️ PRESSURED WITH NOBODY OPEN, HE CAN TAKE OFF (`field_state.PASSER_DICE`). Forcing it or throwing it
+                # away were the only answers in the pocket -- a run had to start with leaving it -- so a third of his
+                # throws were forced (complete 51%) and 0.2% of dropbacks were scrambles (NFL 4.6%). A roll on the room
+                # straight up through the line over the room he wants (`_runBar`), as on the move.
+                _qa = st.field.get('qb')
+                if _qa is not None and st.field.ballCarrier == 'qb' and st.field.ball is None:
+                    if rng.random() < POCKET_RUN_ODDS * _runOdds(st.field, _qa):
+                        return _tuckAndRun(st, rng)
             if bestSeen < _bar and forced:
                 best, bestOpen, bestSeen = _bestLookSoFar(st, concept, readCheckpoint)
                 if FORCED_THROW_BY_VALUE and best is not None and not _worthThrowing(st, best, bestSeen, False):
@@ -1633,7 +1642,12 @@ def _scrambleDecision(st, qb, passer, concept, rng):
         st.target, st.openness, st.forced = best, bestOpen, False
         st.pressuredNow = True             # he is throwing on the run
         return _resolveThrow(st, best, bestOpen, rng)
-    if _outsideTheBox(st.field, qb) and _daylight(st.field, qb) >= _runBar(qb):
+    if _fs.PASSER_DICE:
+        # ⚠️ RUN OR KEEP EXTENDING IS A ROLL (`field_state.PASSER_DICE`): the room in front of him -- outside the tackles,
+        # or straight up through the line -- over the room he wants (`_runBar`), soft by `SCRAMBLE_RUN_TEMP` yards
+        if rng.random() < _runOdds(st.field, qb):
+            return _tuckAndRun(st, rng)
+    elif _outsideTheBox(st.field, qb) and _daylight(st.field, qb) >= _runBar(qb):
         return _tuckAndRun(st, rng)
     disc = max(0.0, min(1.0, (float(getattr(qb, 'discipline', 80.0)) - 60.0) / 40.0))
     patience = (_fs.SCRAMBLE_PATIENCE_MIN
@@ -1735,6 +1749,16 @@ def _groundStraightUp(fld, qb) -> float:
             vd = 0.0
         else:
             vd = _fs._field.yardsPerSecond(float(getattr(m, 'speed', 80.0)))
+            if SCRAMBLE_READ_REACTS:
+                # ⚠️ HE HAS TO SEE HIM GO FIRST (2026-10-14, the passer's calls): a free man comes a reaction after the
+                # quarterback takes off -- two if his back is to him (a man turned and running with his receiver) -- so his
+                # start is a head start the quarterback gets, read off his reach. Without it every free defender met him at
+                # once, and he tucked with 4-5 yd of room (NFL scramblers: ~8 of daylight, BDB 2023).
+                react = float(getattr(m, 'reaction', _fs.REACTION_SECONDS))
+                fx, fy = float(getattr(m, 'fx', 1.0)), float(getattr(m, 'fy', 0.0))
+                if (qb.x - m.x) * fx + (qb.y - m.y) * fy < 0.0:
+                    react *= 2.0                          # his back is to him
+                reach = max(0.0, reach - vd * react)
         men.append((m.x, m.y, vd, reach))
     best = 0.0
     steps = 6
@@ -1794,6 +1818,18 @@ def _laneThroughTheLine(fld, qb) -> bool:
     # start past the line wanted ~12 clear yards and no quarterback ever had them. It must at least
     # carry him through the line.
     return _groundStraightUp(fld, qb) >= max(_runBar(qb), fld.los - qb.x + 1.0)
+
+
+def _runOdds(fld, qb) -> float:
+    """The odds he takes off now (`field_state.PASSER_DICE`): on the yards he would make PAST THE LINE before anybody meets
+    him -- the room straight up through the line (or round the edge, once outside the tackles) less how far behind the
+    line he is -- over the gain he wants (`_runBar`, read as yards past the line), soft by `SCRAMBLE_RUN_TEMP`.
+    ⚠️ PAST THE LINE, NOT FROM WHERE HE STANDS: read from his feet, 3.9 yd of room six yards deep sent him off to be
+    caught behind the line -- 55 of 94 tucks ended as sacks."""
+    room = max(_daylight(fld, qb) if _outsideTheBox(fld, qb) else 0.0, _groundStraightUp(fld, qb))
+    gain = room - max(0.0, fld.los - qb.x)
+    z = (gain - _runBar(qb) * SCRAMBLE_GAIN_SHARE) / SCRAMBLE_RUN_TEMP
+    return 1.0 / (1.0 + _math.exp(-max(-30.0, min(30.0, z))))
 
 
 def _runBar(qb) -> float:
@@ -3628,6 +3664,10 @@ UNDER_DEPTH = float(_os.environ.get('FLOOS_UNDER_DEPTH', '7.0'))
 # ⚠️ THE SHELL IS THE CALL'S (2026-10-14, the deep coverage). Every safety lined up at 12 yd whatever was called; NFL 2023
 # (BDB 2026), the deepest defender at the snap: 13.8 (Cover 1), 13.9 (Cover 3), 14.5 (Cover 2), 12.5 (Cover 4) -- and in
 # a single-high call the second safety is already down at 7.4-8.5.
+POCKET_RUN_ODDS = float(_os.environ.get('FLOOS_POCKET_RUN', '1.0'))   # ...scaling the roll from the pocket
+SCRAMBLE_READ_REACTS = _os.environ.get('FLOOS_SCRAMBLE_READ_REACTS', '1' if _fs.PASSER_DICE else '0') not in ('0', 'False')
+SCRAMBLE_GAIN_SHARE = float(_os.environ.get('FLOOS_SCRAMBLE_GAIN_SHARE', '0.5'))   # of his run bar, as yards past the line
+SCRAMBLE_RUN_TEMP = float(_os.environ.get('FLOOS_SCRAMBLE_RUN_TEMP', '2.0'))   # yards of room over his bar per e-fold
 THROW_KEEPS_INBOUNDS = _os.environ.get('FLOOS_THROW_INBOUNDS', '1') not in ('0', 'False')
 THROW_SIDELINE_ROOM = 1.0        # yards inside the sideline he puts a boundary throw, at most
 DEEP_SHELL = _os.environ.get('FLOOS_DEEP_SHELL', '1') not in ('0', 'False')

@@ -547,6 +547,15 @@ PASSER_PANIC_SECONDS = 1.10      # felt time-to-pressure at which a neutral pass
 PASSER_POISE_SECONDS = 0.55      # ...moved this much by poise, either way
 PASSER_ESCAPE_AGILITY = 0.55     # agility at which he backs himself to run rather than eat it
 PASSER_ESCAPE_NERVE = 0.30       # ...and how much self-belief tilts that
+# ⚠️ THE NAMED PASSER'S CALLS UNDER PRESSURE ARE DICE (owner, 2026-10-14: *"I also wonder if moving more decisions to dice
+# rolls will help"*, then *"yes go ahead"*). Whether he backs himself to leave the pocket was a fixed test on agility and
+# nerve -- the same answer every snap -- and he left on 2.6% of dropbacks (NFL 11%, BDB 2023 `dropBackType`). Now it is
+# his call for the play, rolled once with odds from the same two (`Passer._backsHimself`); the ground still has to be
+# there. Once out, run or keep extending is a roll on the room he has over what he wants (`initiative._scrambleDecision`).
+PASSER_DICE = _os.environ.get('FLOOS_PASSER_DICE', '0') not in ('0', 'False')
+PASSER_LEAVE_ODDS = float(_os.environ.get('FLOOS_PASSER_LEAVE', '0.5'))   # the odds he backs himself, an average passer
+PASSER_LEAVE_MOBILITY = 0.8      # ...and per unit of agility share above or below the middle
+PASSER_LEAVE_NERVE = 0.4         # ...and of flair
 PASSER_AWAY_MIN_HELD = 1.20      # he will not throw one away before he has had a real look
 # ⚠️ HE MOVES IN THE POCKET (2026-10-01, once sacks became tackles). Holding or standing in, he stood on the
 # spot at the top of his drop, so every rusher who got near him found him exactly where he was heading -- the
@@ -849,10 +858,19 @@ class Passer(Objective):
             pass
         return max(0.05, float(getattr(a, 'reaction', REACTION_SECONDS))) + motion
 
-    def _backsHimself(self, a) -> bool:
-        """He trusts his legs to get him out: agility, tilted by nerve (the old escape test)."""
-        return (max(0.0, min(1.0, (float(getattr(a, 'agility', 80.0)) - 60.0) / 40.0))
-                + PASSER_ESCAPE_NERVE * (flairOf(a) - 0.5) >= PASSER_ESCAPE_AGILITY)
+    def _backsHimself(self, a, pic=None) -> bool:
+        """He trusts his legs to get him out: agility, tilted by nerve. With `PASSER_DICE`, his call for THIS play -- a
+        roll, once, with those odds -- where it was a fixed test, so a passer did the same thing every snap."""
+        mob = max(0.0, min(1.0, (float(getattr(a, 'agility', 80.0)) - 60.0) / 40.0))
+        if not PASSER_DICE:
+            return mob + PASSER_ESCAPE_NERVE * (flairOf(a) - 0.5) >= PASSER_ESCAPE_AGILITY
+        if getattr(self, 'backsRoll', None) is None:
+            real = getattr(pic, 'field', pic)
+            rnd = sideRandom(real, 'qb', 'backs', 0) if real is not None and hasattr(real, 'actors') else None
+            p = max(0.0, min(1.0, PASSER_LEAVE_ODDS + PASSER_LEAVE_MOBILITY * (mob - 0.5)
+                             + PASSER_LEAVE_NERVE * (flairOf(a) - 0.5)))
+            self.backsRoll = (rnd.random() if rnd is not None else __import__('random').random()) < p
+        return self.backsRoll
 
     def _desireV2(self, a, pic, commit: bool) -> str:
         felt = self.felt(a, pic)
@@ -875,7 +893,7 @@ class Passer(Objective):
             # elite-presence dropbacks scrambled. So: he has had a look first, and he backs himself to run, with ground.
             # The answer to the rush (`initiative._answerTheRush`) still throws to an open man before he goes.
             _t, d = pocketThreat(pic, a)
-            if (EARLY_ESCAPE and self.answered and d is not None and self._backsHimself(a)
+            if (EARLY_ESCAPE and self.answered and d is not None and self._backsHimself(a, pic)
                     and self._groundToEscape(a, pic, d) >= self._escapeBar(a)):
                 if commit:
                     self.scrambling, self.scrambleAt = True, float(pic.clock)
@@ -888,7 +906,7 @@ class Passer(Objective):
         # A passer who has had a look gets rid of it (forced or thrown away, below); he runs first only if he backs
         # himself to -- the old test, agility and nerve -- AND there is ground. One who has not had a look yet has
         # nothing to throw, and runs if there is ground.
-        if (d is not None and (self._backsHimself(a) or not self.answered)
+        if (d is not None and (self._backsHimself(a, pic) or not self.answered)
                 and self._groundToEscape(a, pic, d) >= self._escapeBar(a)):
             if commit:
                 self.scrambling, self.scrambleAt = True, float(pic.clock)
