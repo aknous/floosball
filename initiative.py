@@ -2893,7 +2893,9 @@ def _hasShownRoute(state, concept, readCheckpoint, record=True) -> bool:
         # could not leave before his stop plus the throwing motion, however early the release was asked for; the NFL's
         # passers have a hitch out 0.2 s before it (`bdb2026_release_timing`). He knows where the route stops: it is
         # shown once the stop is a look, the motion and the lead away (`PASSER_STOP_READ_AHEAD`).
-        _pos, brokeAt = job._ghost(a, state.field, 2.0, untilBreak=True)
+        brokeAt = job.breakEta(a, state.field)
+        if brokeAt is None:
+            _pos, brokeAt = job._ghost(a, state.field, 2.0, untilBreak=True)
         if brokeAt is not None and brokeAt - state.field.clock <= (
                 (THROW_MOTION_SECONDS if THROW_MOTION else 0.0) + PASSER_STOP_LEAD + PASSER_STOP_READ_AHEAD):
             return True

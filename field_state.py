@@ -1496,6 +1496,22 @@ class RunRoute(Objective):
             return False
         return a.x - field.los >= self._routeDepth(spec, field.los) - 0.25
 
+    def breakEta(self, a, field) -> Optional[float]:
+        """Play-clock time he reaches his break, for a route that breaks on depth: the depth he still needs over his speed
+        upfield (at least his route's pace) -- or None for a route that does not (screens, settles, already broken).
+
+        ⚠️ A GLANCE, NOT A COPY OF HIM (2026-10-14, the cost): the passer asked when the stop would come by running a copy
+        of the receiver up his route (`_ghost`) every step. He knows the route and sees the man's speed."""
+        if self.brokeOn is not None or self.drilling:
+            return None
+        spec = _routes.ROUTE_TREE.get(self.route or '')
+        if spec is None or 'depth' in spec or spec.get('settle'):
+            return None
+        need = field.los + self._routeDepth(spec, field.los) - 0.25 - a.x
+        if need <= 0.0:
+            return field.clock
+        return field.clock + need / max(1.0, a.vxs, 0.8 * routePace(a, self.route or '', False))
+
     def cutDegrees(self) -> float:
         """How far his break turns him off his stem, degrees: the route's own direction after it (`after`) against
         straight upfield. 0 for a route that does not cut while running (a go; a stop route brakes onto its spot)."""
