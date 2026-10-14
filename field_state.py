@@ -610,6 +610,17 @@ def manCover(mark, field=None):
     return CoverMan(mark=mark)
 
 
+ZONE_SKILL = _os.environ.get('FLOOS_ZONE_SKILL', '1') not in ('0', 'False')
+
+
+def zoneCover(zone):
+    """The zone job on `zone`: the zone skill (`football_skills.CoverZoneSkill`, `ZONE_SKILL`), or the old `CoverZone`."""
+    if ZONE_SKILL:
+        import football_skills as _SK
+        return _SK.CoverZoneSkill(zone=zone)
+    return CoverZone(zone=zone)
+
+
 def isCoverJob(job) -> bool:
     """Is this a coverage job -- man, zone or deep help, old or skill."""
     return (isinstance(job, (CoverMan, CoverZone, DeepHelp))
@@ -17516,7 +17527,7 @@ def defenseJob(a, call, field):
         return PursueBall()
     job = call.coverage.get(a.slot)
     if isinstance(job, Zone):
-        return CoverZone(zone=job)
+        return zoneCover(job)
     if isinstance(job, str):
         return manCover(job, field)
     lane = (call.deepLanes or {}).get(a.slot)
@@ -18262,8 +18273,8 @@ class FieldState:
                 # ran at the ball from the snap -- on a run, an unblocked free tackler the offence
                 # never saw coming, which made a pass-expecting defense stop the run BETTER than a
                 # run-expecting one (measured 2.77 against 3.12 ypc). He drops to a hook.
-                passJob = CoverZone(zone=Zone(x=self.los + PASS_HOOK_DEPTH, y=d.y,
-                                              radius=PASS_HOOK_RADIUS, label='hook'))
+                passJob = zoneCover(Zone(x=self.los + PASS_HOOK_DEPTH, y=d.y,
+                                         radius=PASS_HOOK_RADIUS, label='hook'))
             mark = _MARK_BY_DEFENDER.get(d.slot)
             if (d.slot in standUp and d.slot not in defense.rushers()):
                 # ⚠️ A STAND-UP EDGE MAN WHO IS NOT RUSHING DOES NOT CHARGE HIS GAP AT THE SNAP: he plays the call --

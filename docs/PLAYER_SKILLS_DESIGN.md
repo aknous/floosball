@@ -320,7 +320,9 @@ behaviour, working, not rebuilt) · DICE (built as a score and a roll). Treatmen
 dumbed down, the named ones deciding.
 
 **Offense**
-- ✅ Passer: dropback, reads (the read a glance, `READ_QUICK`), eyes, rollout, throw mechanics, poise.
+- ✅ Passer: dropback, reads (the read a glance, `READ_QUICK`), eyes, rollout, throw mechanics, poise. Open (found
+  2026-10-14): open throws complete too rarely -- behind the line 71% caught with ~10 yd of room (NFL 89%), mostly
+  checkdowns to the back, often forced or marked overthrown on 3-5 yd throws.
 - ✅ Catching: the catch machine and the catch-point contest (reach from the body, along the ball's path, the high point,
   hands vs feet). Open: running under a ball 1-3 yd ahead 28% vs the NFL's 68%; the far shoulder harsh along his run.
 - ✅ Ball carrier (`CarryDice`, on). Open: screens behind the line short, the YAC tail thin.
@@ -341,7 +343,9 @@ dumbed down, the named ones deciding.
 - OLD JOB -- two-high safeties, halves and quarters (`DeepHelp(half)`).
 - ✅ Linebacker in man (2026-10-14): on the TE the follow skill (`CoverFollow`, tracks the NFL's TE-by-LB timeline);
   on a man who starts in the backfield `CoverBack` -- drive on where he is going, then follow him once he is out.
-- OLD JOB -- zone coverage, hook / curl / flat / robber (`CoverZone`, the most-used coverage job).
+- ✅ Zone coverage (`CoverZoneSkill`, `ZONE_SKILL` on 2026-10-14): picks up the man coming into his area by a roll,
+  under / over by the zone's depth, on a leash; underneath landmarks at the NFL's linebacker depth (`UNDER_DEPTH` 7).
+  Open: defenders close less in flight than the NFL's (shared with every coverage).
 - OLD JOB -- the named DE's pass rush, moves / lanes / counters (`RushPasser`), deciding his move inside the dice line.
 - DICE, off -- the unnamed DL rush (`LINE_DICE`).
 - OLD JOB -- run defense: gap fits, edge setting, shedding (`FillGap`, `FitGap`, `EdgeFit`, `Contain`, `ReadRun`).
@@ -378,6 +382,24 @@ the line): drive on where he is going -- the dice tackler's lead, at most `BACK_
 (`BACK_HOLD_YARDS`; `BACK_HOLD_BLOCKING` while he stays in to block), then follow him once he is `BACK_OUT_YARDS` past
 it or the ball is up. After: 10.8 / 10.1 / 8.0 / 5.3 / 3.8, 4.1 at the throw, 3.7 at the catch (the early gap is the
 back lining up deeper than the NFL's). Same cost.
+
+### Zone coverage as a skill (2026-10-14; `football_skills.CoverZoneSkill`, `field_state.ZONE_SKILL` on)
+
+NFL reference `tools/nfl_reference/bdb2026_zone.py` (BDB 2026, 2023, zone plays, 10,092 throws): caught 72.6%, INT
+2.56%, the target's nearest defender 4.3 yd off at the throw and 2.8 at the catch, over him (deeper) 78%; behind the line
+89% caught (9.2 / 5.3 yd), 0-5 air 83% (4.9 / 3.2), 5-10 71% (3.6 / 2.5), 10-15 63% (3.1 / 2.2), 20+ 38% (2.3 / 1.4);
+coverage defenders' depth at the throw: ILB 6.2, MLB 6.8, OLB 5.5, CB 10.1, FS 15.9, SS 14.8. The old zone (stand on the
+landmark, sit on the deepest man inside the circle): 6.3 / 5.1 yd, caught 61%, hooks at 9-10 yd. Two changes. The
+underneath landmarks at 8-10 yd go to the NFL's linebacker depth (`initiative.UNDER_DEPTH` 7; Cover 2's flat corners
+and Cover 1's robber keep theirs). The skill: a receiver whose next `ZONE_LOOK` s takes him within `ZONE_REACH` radii of
+the landmark is a candidate; one is picked by a roll weighted to the nearest and kept while he stays; underneath he plays
+between his man and the passer (`ZONE_UNDER`), deep over the top (`ZONE_OVER`), never more than `ZONE_LEASH` radii from
+the landmark; the throw and the passer's eyes as before. After: 5.3 / 4.4 yd, INT against zone 3.3 -> 2.6%, hooks at 7.
+All passes: aDOT 7.84 (NFL 7.78), INT 2.56% (2.35), Y/A 7.47 (7.08), completion 57.4% (64.7 -- the passer side, below).
+Cheaper (dropback 105 -> 96 ms). Tried and dropped: rallying to the catch once the ball is up -- `chaseBall` already
+does, before any coverage job's own logic. Still open: the NFL's defenders close 1.5 yd during the flight, the
+engine's 0.9 (shared by every coverage); and open throws complete too rarely -- behind the line 71% with ~10 yd of room
+(NFL 89%), mostly checkdowns to the back, often forced or marked overthrown on 3-5 yd throws.
 
 ## Moves are Carry choices (owner, 2026-10-09)
 

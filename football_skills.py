@@ -1802,6 +1802,80 @@ class TackleDice(Tackle):
         return (cx + car.vxs * t, cy + car.vys * t)
 
 
+# ── Zone coverage as a skill (owner, 2026-10-14: *"yes continue"*) ───────────────────────────────────────────────────
+# ⚠️ A ZONE IS A PLACE THAT BECOMES A MAN, AND WHICH MAN IS A ROLL. The old zone defender stood on his landmark until a
+# receiver was inside its circle, then sat on the deepest one -- NFL 2023 against zone (`bdb2026_zone.py`): the target's
+# nearest defender 4.3 yd off at the throw, 2.8 at the catch; the engine's 6.3 and 5.1. Here he picks up any receiver whose
+# next moment (`ZONE_LOOK`) takes him into or near his area (`ZONE_REACH` radii), chosen by a roll weighted to the
+# nearest and kept until that man leaves it; underneath he plays between his man and the passer (`ZONE_UNDER`), deep he
+# plays over the top (`ZONE_OVER`), and he never strays more than `ZONE_LEASH` radii from his landmark. On the throw and
+# on the passer's eyes, as before (`CoverZone`).
+ZONE_LOOK = 0.4                  # seconds ahead a receiver is read into his area
+ZONE_REACH = 1.3                 # radii from his landmark a receiver is his
+ZONE_LEASH = 1.3                 # radii from his landmark he will go with him
+ZONE_UNDER = 1.5                 # yards between his man and the passer, in an underneath zone
+ZONE_OVER = 2.0                  # yards over the top, in a deep one
+ZONE_DEEP_YARDS = 12.0           # a landmark this deep is a deep zone
+
+
+@dataclasses.dataclass
+class CoverZoneSkill(FS.CoverZone):
+    """Zone coverage: hold the landmark, pick up the man coming into the area by a roll, play him from the zone's side."""
+    looksLike = 'CoverZone'
+
+    def target(self, a, field, at):
+        onBall = FS.playTheBall(a, field)
+        if onBall is not None:
+            return onBall
+        chase = FS.chaseBall(a, field)
+        if chase is not None:
+            return chase
+        z = self.zone
+        if z is None:
+            return None
+        eyed = FS.readsTheEyes(a, field)
+        if eyed is not None:
+            e = field.get(eyed)
+            if e is not None and math.hypot(e.x - z.x, e.y - z.y) <= z.radius * FS.EYES_ZONE_REACH:
+                self.entered = eyed
+                return (e.x + e.vx, e.y + e.vy)
+        reach = z.radius * ZONE_REACH
+        near = {}
+        for t in field.side(FS.OFFENSE):
+            if not FS.isJob(t, 'RunRoute', 'CheckRelease'):
+                continue
+            px, py = t.x + t.vxs * ZONE_LOOK, t.y + t.vys * ZONE_LOOK
+            d = math.hypot(px - z.x, py - z.y)
+            if d <= reach:
+                near[t.slot] = (t, px, py, d)
+        if self.entered not in near:
+            self.entered = None
+            if near:
+                w = {sl: math.exp(-v[3] / max(0.5, z.radius * 0.5)) for sl, v in near.items()}
+                roll = _rng(field).random() * sum(w.values())
+                for sl, x in w.items():
+                    roll -= x
+                    if roll <= 0.0:
+                        self.entered = sl
+                        break
+        if self.entered is None:
+            return z.landmark
+        t, px, py, _d = near[self.entered]
+        qb = field.get('qb')
+        if z.x - getattr(field, 'los', 0.0) >= ZONE_DEEP_YARDS or qb is None:
+            sx, sy = px + ZONE_OVER, py                          # over the top
+        else:
+            dx, dy = qb.x - px, qb.y - py                        # between him and the passer
+            n = math.hypot(dx, dy) or 1.0
+            sx, sy = px + dx / n * ZONE_UNDER, py + dy / n * ZONE_UNDER
+        ox, oy = sx - z.x, sy - z.y
+        far = math.hypot(ox, oy)
+        leash = z.radius * ZONE_LEASH
+        if far > leash:
+            sx, sy = z.x + ox / far * leash, z.y + oy / far * leash
+        return (sx, sy)
+
+
 # ⚠️ FOR THE DRILLS AND THE SCORECARD (`FLOOS_DICE_DRILLS=1`): they build `Carry` and `Tackle` by name, so this is how
 # they train and measure the dice versions the field hands out (`field_state.SKILLS_DICE`).
 if __import__('os').environ.get('FLOOS_DICE_DRILLS') == '1':

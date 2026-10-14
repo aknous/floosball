@@ -3594,25 +3594,30 @@ ZONE_RADIUS = 6.0
 # centre y, lane width). Landmarks are the standard drops: flats ~6 yards deep at the numbers,
 # curls and hooks 9-11, the deep field split into halves (26.7 wide), thirds (17.8) or quarters (13.3).
 _FIELD_WIDTH = 53.3
+# ⚠️ THE UNDERNEATH ZONES SIT WHERE THE NFL'S LINEBACKERS ARE WHEN THE BALL COMES OUT (2026-10-14, the zone skill): NFL
+# 2023 against zone (`bdb2026_zone.py`), coverage defenders' depth past the line at the throw: ILB p50 6.2, MLB 6.8, OLB 5.5
+# (CB 10.1, safeties 15-16). The hook and curl landmarks were 8-10 yd, so a short throw always found grass in front of
+# them. The flat corners of Cover 2 (6) and Cover 1's robber (11) are their own jobs and keep theirs.
+UNDER_DEPTH = float(_os.environ.get('FLOOS_UNDER_DEPTH', '7.0'))
 NAMED_COVERAGES = {
     # three deep, four under: the league's most common call
     'cover3': {'cb1': ('deep', -17.8, 17.8), 'cb2': ('deep', 17.8, 17.8), 's': ('deep', 0.0, 17.8),
-               'de': ('zone', 8.0, -13.0), 's2': ('zone', 8.0, 13.0),
-               'dl5': ('zone', 10.0, -5.0), 'lb': ('zone', 10.0, 5.0)},
+               'de': ('zone', UNDER_DEPTH, -13.0), 's2': ('zone', UNDER_DEPTH, 13.0),
+               'dl5': ('zone', UNDER_DEPTH, -5.0), 'lb': ('zone', UNDER_DEPTH, 5.0)},
     # man-free: man on every eligible, one deep in the middle, a robber in the short hole
     'cover1': {'cb1': ('man',), 'cb2': ('man',), 'de': ('man',), 'lb': ('man',),
                's': ('deep', 0.0, _FIELD_WIDTH), 's2': ('zone', 11.0, 0.0), 'dl5': ('zone', 6.0, 0.0)},
     # quarters: four deep, three under
     'cover4': {'cb1': ('deep', -20.0, 13.3), 's': ('deep', -6.7, 13.3), 's2': ('deep', 6.7, 13.3),
                'cb2': ('deep', 20.0, 13.3),
-               'de': ('zone', 9.0, -12.0), 'lb': ('zone', 9.0, 12.0), 'dl5': ('zone', 10.0, 0.0)},
+               'de': ('zone', UNDER_DEPTH, -12.0), 'lb': ('zone', UNDER_DEPTH, 12.0), 'dl5': ('zone', UNDER_DEPTH, 0.0)},
     # two deep halves, five under: corners squat in the flats
     'cover2': {'s': ('deep', -13.3, 26.7), 's2': ('deep', 13.3, 26.7),
                'cb1': ('zone', 6.0, -16.0), 'cb2': ('zone', 6.0, 16.0),
-               'de': ('zone', 10.0, -7.0), 'lb': ('zone', 10.0, 7.0), 'dl5': ('zone', 10.0, 0.0)},
+               'de': ('zone', UNDER_DEPTH, -7.0), 'lb': ('zone', UNDER_DEPTH, 7.0), 'dl5': ('zone', UNDER_DEPTH, 0.0)},
     # two deep halves, man under (the call every pass used before)
     'cover2man': {'cb1': ('man',), 'cb2': ('man',), 'de': ('man',), 'lb': ('man',),
-                  's': ('deep', -13.3, 26.7), 's2': ('deep', 13.3, 26.7), 'dl5': ('zone', 10.0, 0.0)},
+                  's': ('deep', -13.3, 26.7), 's2': ('deep', 13.3, 26.7), 'dl5': ('zone', UNDER_DEPTH, 0.0)},
 }
 # How often the league calls each (NFL charting, 2023-24, approximately: Cover 6 folded into quarters,
 # Cover 0 not modelled). The shares ARE the design input -- how often a defense calls something --
