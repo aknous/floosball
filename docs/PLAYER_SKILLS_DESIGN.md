@@ -569,6 +569,21 @@ a free defender his reaction before he chases (`field_state.reactsReach`, with t
 4.5-7% of dropbacks -- but ~30% of his escapes end in a sack (NFL ~6.5%), so the scramble's own movement is the next
 layer. Also open: the passer's drop -- 5.6 yd deep at the end (NFL 7.4); quick-game drops (called 3) sit at 5.0 all play.
 
+### The fitting stage, 6: the passer's drop (2026-10-14; owner: *"yes go ahead"*)
+
+NFL 2023 gun passers (`bdb_qbdrift.py`): 4.8 / 5.5 / 6.6 / 7.6 yd deep at 0.5 / 1.0 / 1.5 / 2.0 s, set at a median 7.7, and
+the later the throw the deeper it leaves (6.3 / 7.2 / 7.8 at 1.5-2.0 / 2.0-2.5 / 2.5-3.0 s); at the end of the dropback
+7.4. The sim's dropped to his call's depth and stood there -- a quick call (28% of dropbacks) at 5.0 however long he held
+it -- so throws left from 5.2-5.5 at every moment and the dropback ended 5.6 deep. Now, set and still holding it, he keeps
+giving ground at `PASSER_RESET_PACE` (2.0 yd/s) to `PASSER_RESET_MAX` (7.8) (`Passer._heldDepth`), and a pocket step is
+taken from where his drift has him (it held him in place: 55% of passers still holding it at 2.0 s had stepped).
+Release depth 6.0 / 6.4 / 6.8 / 7.8 at 1.5-2.0 / 2.0-2.5 / 2.5-3.0 / 3.0-4.0 s; the dropback ends 6.6 deep. The middle
+stays short of the NFL's (7.2 at 2.0-2.5) whatever the pace -- every pocket step moves him up (the NFL's moves 0.2-0.4 yd
+after his set), and there are more with the edge arc. Sacks 5.7% (NFL 6.4), pressure 29% at 2.5 s. ⚠️ `test_pocket`'s
+`testAnEvenFrontHoldsButNotForever` reads 2.94 s against its 3.0 floor (its note's 5.25 is older still); two of the file's
+old failures now pass. The passer dice still lose 31-36% of his escapes to sacks: the tucks that end behind the line now
+come from the scrambler's out-of-time rule (`_runDownDecision`), which reads the room from his feet, not past the line.
+
 ### Route running as a skill: separation (2026-10-14; owner: *"ok lets work on route running"*)
 
 The route's shape is already the NFL's (release, pace, break depths and angles, the cut), and the route-running rating

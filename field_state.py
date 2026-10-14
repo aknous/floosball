@@ -948,6 +948,7 @@ class Passer(Objective):
             self.steppedFrom = tuple(self.steppedFrom or ()) + (d.slot,)
             here = self.pocketSpot or (a.x, a.y)
             self.pocketSpot = spot
+            self.stepHeld = self._heldDepth(field)       # how deep he was giving ground to when he stepped
             real = getattr(field, 'field', field)
             if hasattr(real, 'actors'):
                 real.moveLog = getattr(real, 'moveLog', []) + [
@@ -1211,10 +1212,21 @@ class Passer(Objective):
             spot = self._pocketMove(a, field)
             if spot is None and self.pocketSpot is not None:
                 spot = self.pocketSpot
+            if spot is not None and PASSER_RESET and getattr(self, 'stepHeld', None) is not None:
+                # his step is from where he was; he keeps giving ground behind it as he holds the ball (`_heldDepth`)
+                spot = (spot[0] - max(0.0, self._heldDepth(field) - self.stepHeld), spot[1])
             if spot is not None:
                 return spot if _m.hypot(spot[0] - a.x, spot[1] - a.y) > 0.15 else None
-        want_x = field.los - self.depth
+        want_x = field.los - self._heldDepth(field)
         return (want_x, a.y) if a.x > want_x + 0.15 else None
+
+    def _heldDepth(self, field) -> float:
+        """How deep he is giving ground to: his call's depth, and once set and still holding it, a little more for every
+        moment he holds it (`PASSER_RESET`) -- the hitch back of a passer whose first read was not there."""
+        if not PASSER_RESET or self.setAt is None:
+            return self.depth
+        held = max(0.0, float(getattr(field, 'clock', 0.0)) - self.setAt)
+        return max(self.depth, min(PASSER_RESET_MAX, self.depth + PASSER_RESET_PACE * held))
 
 
 @dataclass
@@ -2715,6 +2727,15 @@ GUN_DROP_STEP_YARDS = 1.0        # one drop step: the called depths 3/5/7/9 are 
 # backing away from where he caught it at the gun's pace. The two paces are the measured drop speeds -- the median
 # passer's depth between 0.5 and 2.0 s -- the motion itself, not an outcome: 3/5/7/9 come out at about 6.0/7.3/8.6/9.9
 # yards from the gun (caught at 5.0; the NFL's catch is 4.6).
+# ⚠️ HE KEEPS GIVING GROUND WHILE HE HOLDS IT (2026-10-14, the fitting stage: *"yes go ahead"*). NFL 2023 gun passers
+# (`bdb_qbdrift.py`): 4.8 / 5.5 / 6.6 / 7.6 yd deep at 0.5 / 1.0 / 1.5 / 2.0 s, set a median 7.7, and the later the throw
+# the deeper it leaves from (6.3 / 7.2 / 7.8 for 1.5-2.0 / 2.0-2.5 / 2.5-3.0 s). Ours stopped at his call's depth and
+# stood there: a quick call (28% of dropbacks) sat at 5.0 yd however long he held it, and throws left from 5.2-5.5 at
+# every moment -- 1.5-2 yd nearer the rush. Set and still holding it, he gives ground at `PASSER_RESET_PACE` to
+# `PASSER_RESET_MAX` (`Passer._heldDepth`); a pocket step still brings him up.
+PASSER_RESET = _os.environ.get('FLOOS_PASSER_RESET', '1') not in ('0', 'False')
+PASSER_RESET_PACE = float(_os.environ.get('FLOOS_PASSER_RESET_PACE', '2.0'))   # yd/s
+PASSER_RESET_MAX = float(_os.environ.get('FLOOS_PASSER_RESET_MAX', '7.8'))    # yards behind the line
 QB_DROP_TIMED = False   # OFF: his decisions run on a clock from his set (`held`); a 2 s retreat starts them late -- see the build plan
 UNDER_CENTRE_DROP_PACE = 3.0     # yd/s, the NFL under-centre passer between 0.5 and 2.0 s (1.7 -> 6.2 yards)
 GUN_DROP_PACE = 1.9              # yd/s, the NFL gun passer over the same window (4.8 -> 7.6 yards)
