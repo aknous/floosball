@@ -2421,8 +2421,87 @@ THROW_HOLD_POINTS = 1.22
 # true window at a read, measured with `THROW_OUTCOMES`: mean 23.7, spread 15.0 (openness units; re-measured 2026-09-27).
 THROW_WINDOW_PRIOR = (23.7, 15.0)
 
-WINDOW_AT_NEUTRAL = 34.0          # openness a league-average passer calls throwable
+WINDOW_AT_NEUTRAL = float(_os.environ.get('FLOOS_WINDOW_NEUTRAL', '26.0'))         # openness a league-average passer calls throwable
 WINDOW_DISCIPLINE_SWING = 8.0     # ...and how much his discipline moves it
+
+
+# ⚠️ THE READ IS A GLANCE, NOT A SIMULATION (owner, 2026-10-14: *"we can also consider going back to more of a dice roll
+# model for some decisions"*; production measured 2.45x slower than the laptop). The window used to be found by copying
+# the receiver and stepping him along his route to the catch, then copying every defender and stepping each one there
+# through the field's own movement, 0.05 s at a time -- for every receiver, twice (the truth and what he believes), every
+# look: a fifth of a dropback. Now: the catch is where the receiver is heading (his held aim) after the ball's flight
+# at `READ_BALL_SHARE` of his arm; each defender coasts through his reaction, then closes at his launch toward his top
+# speed (`forecast._launchDistance`); only the few nearest are asked. What he BELIEVES still comes through his eyes
+# (`_seeDefender`: misplaced by his vision, missed outside his view) -- that is the dice. The throw itself stays physical.
+READ_QUICK = _os.environ.get('FLOOS_READ_QUICK', '1') not in ('0', 'False')
+READ_BALL_SHARE = 0.85            # the ball's speed over the ground on an ordinary throw, as a share of his release speed
+READ_NEAREST = 3                  # defenders asked about each window
+
+
+def _quickAhead(r, secs: float):
+    """Where a receiver will be `secs` from now: toward the point he is running at, at the speed he has (at least his
+    route pace), stopping there if he gets there."""
+    sp = max(_math.hypot(r.vxs, r.vys), 0.6 * float(getattr(r, 'topSpeed', 8.0)))
+    tgt = getattr(r, 'heldTarget', None)
+    if tgt is None:
+        return (r.x + r.vxs * secs, r.y + r.vys * secs)
+    dx, dy = tgt[0] - r.x, tgt[1] - r.y
+    n = _math.hypot(dx, dy)
+    if n < 1e-6:
+        return (r.x, r.y)
+    go = min(n, sp * secs)
+    return (r.x + dx / n * go, r.y + dy / n * go)
+
+
+def _quickGap(d, spot, secs: float) -> float:
+    """How near defender `d` can get to `spot` in `secs`: his line through his reaction, then straight at it."""
+    import forecast as _fc
+    react = min(secs, float(getattr(d, 'reaction', 0.25)))
+    px, py = d.x + d.vxs * react, d.y + d.vys * react
+    dx, dy = spot[0] - px, spot[1] - py
+    dist = _math.hypot(dx, dy)
+    left = secs - react
+    if left <= 0.0 or dist < 1e-6:
+        return dist
+    top = float(getattr(d, 'topSpeed', 8.0))
+    toward = max(0.0, (d.vxs * dx + d.vys * dy) / dist)
+    launch = _fs.launchOf(float(getattr(d, 'agility', 80.0)), float(getattr(d, 'power', 80.0)))
+    return max(0.0, dist - _fc._launchDistance(left, min(toward, top), top, launch / max(0.1, top)))
+
+
+def _quickWindow(state, slot, believed=False):
+    """`_fieldOpenness` as a glance (`READ_QUICK`)."""
+    fld = getattr(state, 'field', None)
+    r = fld.get(slot) if fld is not None else None
+    if r is None:
+        return None
+    if isinstance(r.objective, _fs.CheckRelease) and not r.objective.released:
+        return None
+    qb = fld.get('qb')
+    if qb is None:
+        catch, secs = (r.x, r.y), 0.0
+    else:
+        motion = THROW_MOTION_SECONDS if THROW_MOTION else 0.0
+        ball = READ_BALL_SHARE * _fs.releaseSpeed(float(getattr(qb, 'armStrength', 80.0)))
+        wait = 0.0
+        job = _fs.liveObjective(r)
+        if isinstance(job, _fs.RunRoute) and job.isTiming():
+            wait = max(0.0, job.readyAt(r, fld) - fld.clock)
+        secs = max(wait, motion + _math.hypot(r.x - qb.x, r.y - qb.y) / ball)
+        catch = _quickAhead(r, secs)
+        secs = max(wait, motion + _math.hypot(catch[0] - qb.x, catch[1] - qb.y) / ball)
+        catch = _quickAhead(r, secs)
+    walled = {d.engagedWith for d in fld.side(_fs.OFFENSE) if isinstance(d.objective, _fs.ScreenBlock)}
+    defs = [d for d in fld.side(_fs.DEFENSE) if d.slot not in walled]
+    if believed and qb is not None:
+        look = _fs.lookOf(qb)
+        focus = _math.hypot(catch[0] - qb.x, catch[1] - qb.y)
+        defs = [g for g in (_seeDefender(state, d, qb, look, focus, fld.clock)[0] for d in defs) if g is not None]
+    if not defs:
+        return _cov.OPENNESS_MAX
+    near = sorted(defs, key=lambda d: _math.hypot(d.x - catch[0], d.y - catch[1])
+                  - float(getattr(d, 'topSpeed', 8.0)) * secs)[:READ_NEAREST]
+    return _cov.opennessFrom(min(_quickGap(d, catch, secs) for d in near))
 
 
 def _fieldOpenness(state, slot, believed=False):
@@ -2441,6 +2520,8 @@ def _fieldOpenness(state, slot, believed=False):
     `separationFrom`, so re-sourcing the read does not silently re-scale everything downstream.
     ⚠️ It is the TRUTH the read starts from; `_seenOpenness` is what the passer makes of it.
     """
+    if READ_QUICK:
+        return _quickWindow(state, slot, believed)
     fld = getattr(state, 'field', None)
     r = fld.get(slot) if fld is not None else None
     if r is None:

@@ -1930,6 +1930,22 @@ play): dropback 131 ms, run 85. Behaviour, skills off, against the last commit: 
 ypc 5.43 -> 5.38; dropbacks sacks 2.5 -> 3.2%, throwaways 2.5 -> 2.0%, completion 58.0 -> 57.6%, Y/A 6.89 -> 7.00 -- the
 protection now sets against a rusher where he was when it last looked.
 
+### Simplify for the compute budget (owner, 2026-10-14)
+
+Measured on Fly (`flybench`: the same seeded plays, one process): a performance-1x core (AMD EPYC) is ~2.45x slower than
+the M1 Max laptop -- dropback 320 ms, run 198 (Carry/Tackle on: 522 / 402). 16 games a play every ~8 s would take ~53%
+of a core with the skills off and ~94% with them on. Owner: *"I can stomach going to 2 cores, but probably not 4"*, so
+the physics gets one core, ~300 ms a play on Fly (~120 ms laptop, skills on). And the direction: *"we can also consider
+going back to more of a dice roll model for some decisions"* -- physics for what the viewer sees (movement, contact,
+the ball), a cheap score and a roll for what a player decides.
+
+**The passer's read is a glance** (`initiative.READ_QUICK`, `_quickWindow`): the catch is where the receiver is heading
+(his held aim) after the ball's flight; each of the 3 nearest defenders coasts his reaction, then closes at his launch;
+what the passer believes still comes through his eyes (`_seeDefender`). The throw stays physical. The read went from
+over a fifth of a dropback to 0.5% (dropback 125 -> 111 ms). Refit: `WINDOW_AT_NEUTRAL` 34 -> 26 (2,000 / 1,200 real-
+roster dropbacks): throwaways 2.0 -> 3.6% (NFL ~3.5), sacks 3.2 -> 6.0% (NFL ~6-7), completion 57.6 -> 59.4%, INT 2.5 ->
+3.1%, Y/A 7.00 -> 6.85. Next: level of detail -- the rest of a dropback is the field running all 22 at full fidelity.
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,
