@@ -331,6 +331,7 @@ dumbed down, the named ones deciding.
   (`GET_OPEN`, 2026-10-14) beside the scramble drill and the settle window. ✅ Adjusting to the throw: he runs what it
   takes to get under a ball led ahead of him (`ROUTE_TRACK_CATCHES_UP`). Measured and left as they are, nothing to fit:
   releases against press, and sitting down against zone (NFL targets are caught as fast against zone as against man).
+  ✅ Separation is not a receiver trait (2026-10-14): nothing to build -- see "Route running as a skill: separation".
 - ✅ Pass protection, dice (`LINE_DICE` on 2026-10-14): every pass block once engaged -- unnamed OL and back, and the
   named RB / TE with their own ratings (who to pick up is still `ProtectPocket`'s); fitted to NFL pressure and sacks.
   Open: pressure arrives a little early (2.4 s vs 2.7); the edge's arc past the tackle is not modelled.
@@ -366,7 +367,7 @@ dumbed down, the named ones deciding.
 **Not in the physics engine:** kicking, punting and returns (the legacy model).
 
 **Order:** ~~coverage~~ (done 2026-10-14: corner, single-high and lane safeties, linebacker man, zone) -> ~~the pass rush and
-protection~~ (done 2026-10-14) -> ~~run blocking and the shed~~ (done 2026-10-14) -> route running as a skill -> then fit the passing and running games against
+protection~~ (done 2026-10-14) -> ~~run blocking and the shed~~ (done 2026-10-14) -> ~~route running as a skill~~ (2026-10-14: nothing to build) -> then fit the passing and running games against
 the NFL with everybody modelled (owner: *"its pointless to start tuning without all the skills yet"*).
 
 ### The corner and the safety in full plays (2026-10-14; `field_state.COVER_SKILLS`, on)
@@ -481,6 +482,20 @@ look, and "stay here" was one of his spots -- a target on his own feet stops a m
 and runs on through it (`GET_OPEN_AIM`, `arrive` false while `gettingOpen`), never standing; `GET_OPEN_HOLD` 1.0 -> 0.3 s
 after a stop route. Still runs of a receiver working open (under 0.6 yd/s), 300 dropbacks: 39 of ~0.3 s -> 2 of 0.06 s.
 Passing within noise (INT 2.80 -> 3.28% at ~3,500 throws).
+
+### Route running as a skill: separation (2026-10-14; owner: *"ok lets work on route running"*)
+
+The route's shape is already the NFL's (release, pace, break depths and angles, the cut), and the route-running rating
+moves the release and the pace by the NFL's own spread. What was left is the thing a route runner is said to do: beat
+the man covering him. **Measured, it is not a receiver trait.** NFL 2023 man-coverage targets (BDB 2026,
+`bdb2026_man_separation.py`, now keeping the receiver's and the defender's ids; 4,012 targets), separation less its
+route-and-press mean, split in halves of each player's targets: among wide receivers (100+ with 10+ targets) the true
+spread between receivers is 0.18 yd at 1.5 s and 0.05 yd at the throw, against a play-to-play sd of 1.9 / 2.5 (split-half
+r 0.10 / 0.01). The defender repeats more -- 0.42 / 0.41 yd (r 0.29 / 0.19) -- which is coverage, already a skill.
+The sim agrees: 616 man-covered wide receiver targets, separation against the receiver's route skill 0.00 / -0.05 /
++0.03 yd per sd at 1.5 s / 2.0 s / the throw. Levels: median 2.72 / 2.02 / 2.01 (NFL 2.25 / 1.76 / 1.95); the sim's
+spread is narrower (sd 1.4-1.5 against 1.9-2.4: the NFL has more wide-open targets) -- a fitting item, not a skill.
+Nothing built.
 
 ### Run blocking as dice, fitted (2026-10-14; owner: *"yes"*, run blocking and run defense next; `RUN_DICE` on)
 

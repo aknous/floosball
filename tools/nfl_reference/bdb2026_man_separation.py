@@ -94,7 +94,7 @@ def playRow(p, m, after=None):
                align=str(m.receiver_alignment), pos=str(tg['player_position'].iloc[0]),
                defPos=str(d['player_position'].iloc[0]), cushion=float(cushion), depthGap=float(depthGap),
                leverage=float(lever), press=bool(cushion <= PRESS_YARDS), thrownAt=(frames[-1] - 1) * DT,
-               sepThrow=float(dist[-1]), meanSep=float(_s))
+               sepThrow=float(dist[-1]), meanSep=float(_s), rid=int(tg['nfl_id'].iloc[0]), did=int(nid))
     # where the man is against the receiver's run at the throw: + ahead of him (over the top), - trailing
     vx, vy = tx[-1] - tx[-3], ty[-1] - ty[-3]
     sp = math.hypot(vx, vy)
