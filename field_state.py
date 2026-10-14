@@ -16960,6 +16960,12 @@ class ReadPlay(Objective):
         self.current = self.posture
 
     def _live(self, a, field):
+        # ⚠️ ONCE A STEP (2026-10-13, the cost): his target, facing, pace and arrival each asked, so he read the play four
+        # times a step off the same picture. The same step and the same ball give the same read.
+        key = (getattr(field, 'clock', None), getattr(field, 'ballCarrier', None), id(field))
+        if key == getattr(self, '_liveKey', None):
+            return self.current
+        self._liveKey = key
         tell = playTell(a, field)
         if tell is not None and tell != self.readAs:
             if self.pending is None or self.pending[0] != tell:
