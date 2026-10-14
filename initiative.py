@@ -317,6 +317,7 @@ class PlayState:
         self.yac = None
         self.sepAtCatch = None
         self.airYards = None
+        self.aimYards = None
         self.tackleSeconds = None
         self.flight = None
         self.ballFlight = None
@@ -3442,6 +3443,9 @@ def _resolveThrow(state, receiver, openness, rng):
     fld.throw('qb', receiver['slot'],
               (aimX + miss * _math.cos(ang), aimY + miss * _math.sin(ang)), secs, z=ballZ)
     state.flight = secs
+    # where the ball was aimed, downfield of the line at the release -- the NFL's air yards, read the same way for every
+    # throw whatever became of it (`airYards` is the catch depth for a completion and the route's tier otherwise)
+    state.aimYards = aimX - fld.los
     # ⚠️ STEP TO THE CATCH, NOT PAST IT. Advancing whole rounds let the ball land mid-round and
     # everyone keep moving to the round's end before the arrival was judged; the last step is
     # trimmed so the catch is read where the ball actually comes down.
@@ -3684,7 +3688,7 @@ def _out(st, observer=None):
     out = {'outcome': st.outcome, 'seconds': st.now, 'reads': st.round, 'sackedBy': st.sackedBy,
            'target': (st.target or {}).get('slot'), 'openness': st.openness,
            'pressured': st.pressured, 'pressures': st.pressures,
-           'yac': st.yac, 'airYards': st.airYards, 'forced': st.forced,
+           'yac': st.yac, 'airYards': st.airYards, 'aimYards': st.aimYards, 'forced': st.forced,
            'sepAtCatch': st.sepAtCatch, 'tackleSeconds': st.tackleSeconds,
            'tackledBy': st.tackledBy, 'interceptedBy': st.interceptedBy,
            'throwQuality': st.throwQuality, 'overthrown': st.overthrown, 'contested': st.contested,
