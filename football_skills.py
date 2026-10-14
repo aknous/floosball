@@ -86,9 +86,9 @@ CUTBACK_DONE_DEGREES = 15.0      # round onto the juke's real line: within this 
 # Carry skill's own planted-cut rule (`grip x CUT_TURN_SECONDS / angle`) for a cut of `SETUP_CUT_DEGREES` -- enough to
 # take him off the man's line -- on his own grip. An average back sets up at ~4.9 yd/s and a quick one faster; once
 # the man is behind him (out of `SETUP_FRONT_COS`) he opens up. The NFL's 5.1-5.8 is the check, not the target.
-SETUP_ENABLED = True
+SETUP_ENABLED = __import__('os').environ.get('FLOOS_SETUP', '1') not in ('0', 'False')
 SETUP_CUT_DEGREES = 45.0         # the cut he keeps in hand: off the man's line, either way
-SETUP_YARDS = 14.0               # a man in front this close sets him up (the tracking: the same speed from 2 to 14 yd)
+SETUP_YARDS = float(__import__('os').environ.get('FLOOS_SETUP_YARDS', '14.0'))              # a man in front this close sets him up (the tracking: the same speed from 2 to 14 yd)
 SETUP_FRONT_COS = 0.5            # in front: within 60 deg of the way he is going (`bdb_runner_setup.py`'s front)
 CUTBACK_MIN_AIM_DEGREES = 10.0   # at top speed there is no aim that turns him without braking: the least he aims round
 # ⚠️ AND HE PLANS AT THAT SPEED (2026-10-09, the sidestep). The cap was laid on after he chose his line, so he scored
@@ -176,7 +176,7 @@ def callMargin(a) -> float:
     return CARRY_SWITCH_YARDS * (1.0 + CALL_TRUST_K * t)
 
 
-def linesInView(a, headings):
+def linesInView(a, headings, look=None):
     """The lines he can see down: within his field of view of where he is looking (`field_state.canSee`'s cone, so
     his `vision` sets how wide it is -- 62 deg either side at 60, 105 at 100).
 
@@ -186,7 +186,7 @@ def linesInView(a, headings):
     has not looked at is unknown, not empty -- he has to turn his head first, and a back with vision has less to turn."""
     if not FS.SIGHT_ENABLED:
         return tuple(headings)
-    fx, fy = FS.lookOf(a)
+    fx, fy = FS.lookOf(a) if look is None else look
     if math.hypot(fx, fy) < 1e-6:
         return tuple(headings)
     look = math.atan2(fy, fx)
@@ -504,6 +504,13 @@ class Carry(FS.Objective):
 
     def facing(self, a, field, at):
         return None
+
+    def look(self, a, field, at):
+        """⚠️ HIS EYES GO UPFIELD (2026-10-14, the yards after the catch). With no look of his own a receiver who had just
+        caught the ball was still looking back at where it came from, so the lines he could weigh were the ones beside
+        him: a third of first looks after the catch saw ONE lane, and he ran sideways (10+ yards after the catch 18% ->
+        6%). A man with the ball looks where he is going, as far as his neck turns (`HEAD_TURN_DEGREES`)."""
+        return (1.0, 0.0)
 
     def arrive(self, a, field):
         return False
@@ -1602,6 +1609,7 @@ DICE_LANE_TEMP = 1.5                               # yards of worth that make a 
 DICE_LANE_PAST = 20.0                              # a lane nobody reaches is worth this
 DICE_ANGLE_SD = 0.25                               # the spread of a chaser's lead, share of the time to the meeting, at 60
 DICE_READ_RIGHT = 0.75                             # face to face, the chance he takes the side the runner goes, at 80
+DICE_PLANTS = os.environ.get('FLOOS_DICE_PLANTS', '1') not in ('0', 'False')   # a hard change of lane is planted
 
 
 def _rng(pic):
@@ -1651,9 +1659,15 @@ class CarryDice(Carry):
                 live.append((s.x, s.y, pic.rating(s.slot, 'topSpeed', 8.0),
                              owedReaction(pic.rating(s.slot, 'reaction', 0.25)),
                              2.0 * FS.BODY_RADIUS + FS.armsOf(pic.rating(s.slot, 'reach', 80.0))))
-            else:
+            elif getattr(s, 'engagedWith', None) or math.hypot(s.vxs, s.vys) < 2.0:
+                # ⚠️ A BLOCK IS A WALL; A MAN RUNNING AHEAD OF HIM IS NOT (2026-10-14): a lead blocker going upfield is
+                # someone to follow, and counting him as a body standing in the lane shut every lane up behind a screen
                 obstacles.append((s.x, s.y, 2.0 * FS.BODY_RADIUS))
-        worth = {h: _diceLane(a, h, live, obstacles, self.goalX, self.halfWidth) for h in linesInView(a, DICE_LANES)}
+        # where his eyes can be now: upfield, as far as his neck turns from his hips (`look`) -- he turns his head as he
+        # decides, he does not have to wait a step for it
+        eyes = FS.headToward(a.fx, a.fy, (1.0, 0.0))
+        worth = {h: _diceLane(a, h, live, obstacles, self.goalX, self.halfWidth)
+                 for h in linesInView(a, DICE_LANES, look=eyes)}
         if self.track and (self.trackUntilX is None or a.x < self.trackUntilX):
             while len(self.track) > 1 and (a.x - self.track[0][0]) ** 2 + (a.y - self.track[0][1]) ** 2 < 1.0:
                 self.track.pop(0)
@@ -1685,7 +1699,7 @@ class CarryDice(Carry):
         h = math.radians(self.heading)
         sp = math.hypot(a.vxs, a.vys)
         turn = abs(_wrap(h - math.atan2(a.vys, a.vxs))) if sp > 0.5 else 0.0
-        if turn > 1e-3:
+        if turn > 1e-3 and DICE_PLANTS:
             plant = FS.gripAt(a.agility, sp) * max(0.05, min(1.0, a.push)) * CUT_TURN_SECONDS / turn
             a.chosenSpeed = plant if plant < sp else None
         else:

@@ -1974,6 +1974,21 @@ head on within a yard 78 / 78 / 76, tackled 88 / 96 / 95, yards after p50 5.6 / 
 / 77, 5.4 / 5.0 / 4.4; behind 85 / 86 / 80, 66 / 66 / 67, 3.6 / 3.4 / 3.2; group within a yard 85 / 92 / 91, tackle 76
 / 73 / 74. To fit: the dice tackler finishes a little often and the yards after run short.
 
+### Fitting Carry and Tackle: the yards after the catch (2026-10-14; owner: *"fit carry and tackle first"*)
+
+NFL reference `tools/nfl_reference/pbp_yac.py` (nflverse 2021-23, completions): YAC mean 5.18, p50 3.0, p90 12, 10+ 16.9%;
+by air yards: behind the line 8.9 (10+ 36%), 0-3 5.5, 3-6 3.8, 6-10 3.3, 10-15 3.4, 15+ 4.9. Carry was what cut the yards
+after the catch (Tackle alone did not): a receiver who had just caught it was still looking back at the ball, so the
+lanes in his view were the ones beside him (a third of first looks saw ONE lane) and he ran sideways. `Carry.look` is now
+upfield and the dice lanes are read from where his eyes can be as he decides (`linesInView(look=)`). A teammate running
+ahead of him is no longer a wall in the lane (only blocks and near-still bodies). Both skills on, 3,000 dropbacks: YAC
+mean 4.39 -> 5.31 (NFL 5.18), p90 8.7 -> 10.2 (12), 10+ 7.2 -> 10.4% (16.9), Y/A 5.39 -> 5.96; runs ypc 4.62 -> 4.55,
+20+ 1.8 -> 2.1% (NFL ~2.5). Tried and dropped: reading his blocks (a defender with a teammate between him and the spot
+out of the race) -- no change. Still off: the tail (10+ 10% vs 17%), screens behind the line short (6.4 vs 8.9), catches
+past 10 yards long (5.7-7.5 vs 3.4-4.9). The speed brakes -- the set-up cap (`SETUP_ENABLED`, `SETUP_YARDS`) and planted
+cuts (`DICE_PLANTS`) -- now dials; both NFL-grounded and each moves the tail only a little. The Y/A gap that is left is
+the passing (completed air yards 4.7 vs the NFL's 5.75), not the run after the catch.
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,
