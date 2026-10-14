@@ -334,8 +334,11 @@ dumbed down, the named ones deciding.
 - ✅ Pass protection, dice (`LINE_DICE` on 2026-10-14): every pass block once engaged -- unnamed OL and back, and the
   named RB / TE with their own ratings (who to pick up is still `ProtectPocket`'s); fitted to NFL pressure and sacks.
   Open: pressure arrives a little early (2.4 s vs 2.7); the edge's arc past the tackle is not modelled.
-- OLD JOB -- run blocking, unnamed OL (`RunBlock`, `LeadBlock`): a dice candidate like the pass rush.
-- OLD JOB -- run blocking by the named TE / RB (lead, kick-out, wham): `LeadBlock`, `ScreenBlock`.
+- ✅ Run blocking, dice (`RUN_DICE` on 2026-10-14): every run block once it has its man (`RunBlock`, `LeadBlock` --
+  line, back, tight end, a receiver's stalk); the approach and the set stay physical. Fitted to NFL 2017 handoffs.
+  Open: first contact 0.2 s early and half a yard deep; the back runs into the defender's side of a block too often (55%
+  vs 44%) and gains less on the sealed side (median 2.4 vs 4.0) -- the carry's read of the block, for the fitting stage.
+- OLD JOB -- who the named TE / RB blocks (lead, kick-out, wham): `LeadBlock`, `ScreenBlock`.
 - OLD JOB -- the handoff, fakes, the back's mesh and read of his gap: `HandOff`, `CarryTheBall` before the line,
   `FakeStretch`.
 
@@ -354,15 +357,16 @@ dumbed down, the named ones deciding.
 - ✅ Pass rush, dice: the named rusher (DE, a blitzing LB) chooses his move each rep -- speed or power by how he
   matches up, a counter once he has been stopped, the blocker setting to what he keeps seeing -- and how he wins is where
   he gets free; the unnamed rushers roll. Open: lanes before contact are still `RushPasser`'s physics.
-- OLD JOB -- run defense: gap fits, edge setting, shedding (`FillGap`, `FitGap`, `EdgeFit`, `Contain`, `ReadRun`).
+- ✅ Shedding a run block, dice: the chance grows as the ball comes to him, a named defender comes off toward it, and
+  once the ball is past he turns to chase. Still OLD JOB: gap fits and edge setting before contact (`FillGap`, `FitGap`,
+  `EdgeFit`, `Contain`, `ReadRun`).
 - Partly -- pursuit (`Tackle` takes over past the line) and the last line on a run (`LastLine`, old).
 - OLD JOB, cheap -- reading the play, run or pass (`ReadPlay`, `ReadStance`).
 
 **Not in the physics engine:** kicking, punting and returns (the legacy model).
 
 **Order:** ~~coverage~~ (done 2026-10-14: corner, single-high and lane safeties, linebacker man, zone) -> ~~the pass rush and
-protection~~ (done 2026-10-14) ->
-run blocking and run defense together -> route running as a skill -> then fit the passing and running games against
+protection~~ (done 2026-10-14) -> ~~run blocking and the shed~~ (done 2026-10-14) -> route running as a skill -> then fit the passing and running games against
 the NFL with everybody modelled (owner: *"its pointless to start tuning without all the skills yet"*).
 
 ### The corner and the safety in full plays (2026-10-14; `field_state.COVER_SKILLS`, on)
@@ -477,6 +481,25 @@ look, and "stay here" was one of his spots -- a target on his own feet stops a m
 and runs on through it (`GET_OPEN_AIM`, `arrive` false while `gettingOpen`), never standing; `GET_OPEN_HOLD` 1.0 -> 0.3 s
 after a stop route. Still runs of a receiver working open (under 0.6 yd/s), 300 dropbacks: 39 of ~0.3 s -> 2 of 0.06 s.
 Passing within noise (INT 2.80 -> 3.28% at ~3,500 throws).
+
+### Run blocking as dice, fitted (2026-10-14; owner: *"yes"*, run blocking and run defense next; `RUN_DICE` on)
+
+NFL 2017 handoffs (BDB 2019, `bdb2019_run_states`, 4,029 runs): ypc 4.12, stuffed 20.7%, 20+ 2.3%, yards p25 / p50 /
+p75 / p90 1 / 3 / 6 / 10; first contact (a defender within a yard) 1.3 s after the handoff, 0.1 yd past the line. The
+physics line was already close on outcomes (ypc 4.84, stuffed 17.7%, 20+ 2.8%) but not on structure (`bdb2019_block_side`:
+an engaged pair near the runner at the line 41% of runs, NFL 82%). Built (`_diceRunForm` / `_diceRunMove` /
+`_diceRunRelease`): once a run block has its man the pair leaves the physics; each of the defender's reactions rolls off
+the pass rush's measures (`escapeDrive` over every blocker's `blockHold`) whether he gets off -- the chance growing as the
+carrier closes on him (`RUN_DICE_SHED` + `RUN_DICE_REACH` x nearness over `RUN_DICE_REACH_YARDS`) -- and how the pair
+moves along the line the set left between them (`RUN_DICE_DRIVE_YPS`, the blocker's edge `RUN_DICE_EDGE`). A named
+defender comes off toward the ball. Found on the way, each measured: (1) a blocked man kept locked to his blocker after
+the ball went by left nobody chasing from behind -- 20+ yard runs 4.8%; past the pair he now turns to chase;
+(2) set down at his blocker's shoulder when he got off, he jumped most of a yard into the runner's lane in one step and
+first contact came early; he now comes off from where he stands, moving (`RUN_DICE_OFF_SPEED`); (3) sliding blocked pairs
+toward the ball (a "fight across the face") cut the median and left the tail alone, so it is not in. Fitted (3,000
+carries): ypc 4.28, stuffed 18.0%, 20+ 2.2%, p25 / p50 / p75 / p90 0.7 / 2.9 / 5.9 / 10.3; first contact 1.1 s, 0.7 yd
+behind the line; block side 55% / 31% / 14% (NFL 44 / 39 / 17), the pair's defender on him within a second 68% / 39% (NFL
+72 / 41). Run plays 78 -> 62 ms. Passing unchanged.
 
 ### Pass rush and protection as dice, fitted (2026-10-14; owner: *"lets move on to pass rush and blocking"*; `LINE_DICE` on)
 

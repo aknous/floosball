@@ -2636,6 +2636,28 @@ DICE_SHOULDER = 0.8              # ...at his shoulder
 DICE_COUNTER_AFTER = 2           # stopped this many times with one move, he may counter...
 DICE_COUNTER_ODDS = 0.5          # ...this often
 DICE_SET_PER_REP = 0.85          # each rep his man sees the same move, it is worth this much less
+# ⚠️ AND THE RUN BLOCK IS DICE TOO (owner, 2026-10-14: *"yes"* -- run blocking and run defense, the other half of the
+# line). The approach and the set stay physical: who a blocker climbs to, which shoulder he arrives on. Once a run block
+# (`RunBlock`, `LeadBlock`) has its man, the pair leaves the physics. Each of the defender's reactions the contest rolls,
+# off the same measures as the pass rush: his drive (`escapeDrive`) over the hold of every blocker on him (`blockHold`)
+# -- whether he gets off the block (`RUN_DICE_SHED`, ramping in over `RUN_DICE_RAMP` s), and how the pair moves: the
+# blocker winning drives him along the line from blocker to defender, which the set already pointed away from the hole;
+# the defender winning drives back up it, into the backfield and the hole (`RUN_DICE_DRIVE_YPS`, `RUN_DICE_EDGE`). His
+# chance of getting off grows as the carrier closes on him (`RUN_DICE_REACH` at his elbow, none past
+# `RUN_DICE_REACH_YARDS`) -- the ball coming to him -- and then he comes off toward it; a NAMED defender always comes off
+# toward the ball, an unnamed one far from it off either shoulder. Once the carrier is past the pair the defender turns
+# to chase; once the ball is in the air the pairs go back to the physics as they stand.
+RUN_DICE = _os.environ.get('FLOOS_RUN_DICE', '1') not in ('0', 'False')
+RUN_DICE_SHED = float(_os.environ.get('FLOOS_RUN_SHED', '0.20'))      # chance a rep gets him off, drive = hold
+RUN_DICE_REACH = float(_os.environ.get('FLOOS_RUN_REACH', '4.0'))     # ...added with the carrier at his elbow
+RUN_DICE_EXP = 2.0                # how steeply both follow drive over hold
+RUN_DICE_RAMP = float(_os.environ.get('FLOOS_RUN_RAMP', '0.6'))       # seconds into a block before a rep can win outright
+RUN_DICE_DRIVE_YPS = float(_os.environ.get('FLOOS_RUN_DRIVE', '2.0'))  # yards a second the pair moves per unit of margin
+RUN_DICE_EDGE = float(_os.environ.get('FLOOS_RUN_EDGE', '0.2'))       # the blocker's edge at hold = drive (he knows the snap)
+RUN_DICE_MAX_YPS = 2.5            # no pair moves faster than this
+RUN_DICE_REACH_YARDS = float(_os.environ.get('FLOOS_RUN_REACH_YD', '5.0'))  # ...falling to nothing this far from him
+RUN_DICE_OFF_SPEED = 3.5          # how fast a man who gets off is moving as he does
+RUN_DICE_PASSED = 2.0             # the carrier this far past the pair: the block no longer matters
 PASS_BLOCK_GIVES_GROUND_TO_THE_RING = False  # an engaged pass blocker gives ground to the pocket ring, no further -- OFF until the passer keeps dropping (build plan)
 # ⚠️ AND TWO BLOCKERS ON A MAN ARE ONE BODY AGAINST HIM (`resolveGroupContact`). The run game's double team
 # was resolved as two separate contacts, and `resolveContact` braces the defender at his full leg force in
@@ -18324,6 +18346,129 @@ class FieldState:
             r.currentSpeed = 3.0
             r.heldTarget = None
 
+    # ── the run block as dice (`RUN_DICE`) ──────────────────────────────────
+    def _runDiceCarrier(self):
+        """The man the run is for: the carrier, or the back before the handoff. None once the ball is in the air."""
+        if self.ball is not None:
+            return None
+        c = self.ballCarrier
+        a = self.actors.get(c) if c else None
+        if a is not None and a.side != OFFENSE:
+            return None
+        if c in (None, 'qb'):
+            return self.actors.get('rb') or a
+        return a
+
+    def _diceRunForm(self):
+        """Take every run block that has its man out of the physics; give them all back once the ball is in the air."""
+        dice = getattr(self, '_runDice', None)
+        if dice is None:
+            dice = self._runDice = {}
+        car = self._runDiceCarrier()
+        if car is None:
+            for ds in list(dice):
+                self._diceRunRelease(ds, beaten=False)
+            return
+        for b in self.actors.values():
+            if (b.side != OFFENSE or not b.engagedWith or b.diceBody or b is car
+                    or not isinstance(liveObjective(b), (RunBlock, LeadBlock))):
+                continue
+            d = self.actors.get(b.engagedWith)
+            if d is None or d.side != DEFENSE or d.downFor > 0.0 or d.wrapping:
+                continue
+            st = dice.get(d.slot)
+            if st is None:
+                if d.engagedWith != b.slot or car.x > (b.x + d.x) / 2.0 + RUN_DICE_PASSED:
+                    continue                    # (the same test that releases a pair the carrier is past)
+                dx, dy = d.x - b.x, d.y - b.y
+                n = _m.hypot(dx, dy)
+                ux, uy = (dx / n, dy / n) if n > 1e-6 else (1.0, 0.0)
+                st = dice[d.slot] = {'b': [b.slot], 'ux': ux, 'uy': uy, 'cx': (b.x + d.x) / 2.0,
+                                     'cy': (b.y + d.y) / 2.0, 'next': self.clock, 'from': self.clock,
+                                     'v': 0.0}
+                d.diceBody = True
+            elif b.slot not in st['b']:
+                st['b'].append(b.slot)          # a double team joins
+            b.diceBody = True
+
+    def _diceRunMove(self, dt: float):
+        """Roll each run block on its defender's clock and place its bodies (`RUN_DICE`)."""
+        car = self._runDiceCarrier()
+        for ds, st in list(self._runDice.items()):
+            d = self.actors.get(ds)
+            blockers = [self.actors[sl] for sl in st['b'] if sl in self.actors]
+            if d is None or not blockers or car is None:
+                self._diceRunRelease(ds, beaten=False)
+                continue
+            if car.x > st['cx'] + RUN_DICE_PASSED:
+                # ⚠️ THE BALL IS PAST HIM: the block no longer matters and he turns to chase (kept in the physics still
+                # locked to his blocker, nobody behind the play pursued -- 20+ yard runs 4.8%, NFL 2.3)
+                self._diceRunRelease(ds, beaten=True, toward=car)
+                continue
+            drive = escapeDrive(d) / max(1e-6, sum(blockHold(b) for b in blockers))
+            if self.clock + 1e-9 >= st['next']:
+                ramp = min(1.0, (self.clock - st['from']) / RUN_DICE_RAMP) if RUN_DICE_RAMP > 0.0 else 1.0
+                # ⚠️ HE COMES OFF AS THE BALL COMES TO HIM: each rep's chance grows as the carrier closes on him
+                # (`RUN_DICE_REACH` at his elbow, nothing past `RUN_DICE_REACH_YARDS`), and then off toward it
+                near = max(0.0, 1.0 - _m.hypot(car.x - d.x, car.y - d.y) / RUN_DICE_REACH_YARDS)
+                if self._diceRoll() < min(0.9, drive ** RUN_DICE_EXP * (RUN_DICE_SHED * ramp + RUN_DICE_REACH * near)):
+                    named = d.slot in DEFENSE_SLOTS
+                    self._diceRunRelease(ds, beaten=True, toward=car if (named or near > 0.0) else None)
+                    continue
+                margin = 1.0 / max(1e-6, drive) - 1.0 + RUN_DICE_EDGE
+                v = RUN_DICE_DRIVE_YPS * margin * (0.5 + self._diceRoll())
+                st['v'] = max(-RUN_DICE_MAX_YPS, min(RUN_DICE_MAX_YPS, v))
+                st['next'] = self.clock + float(getattr(d, 'reaction', REACTION_SECONDS))
+            ux, uy = st['ux'], st['uy']
+            st['cx'] += ux * st['v'] * dt
+            st['cy'] += uy * st['v'] * dt
+            h = DICE_GAP / 2.0
+            self._dicePlace(d, st['cx'] + ux * h, st['cy'] + uy * h, -ux, -uy, dt)
+            for k, b in enumerate(blockers):
+                lat = 0.0 if k == 0 else DICE_DOUBLE_OFFSET * (1 if k % 2 else -1) * ((k + 1) // 2)
+                self._dicePlace(b, st['cx'] - ux * h - uy * lat, st['cy'] - uy * h + ux * lat, ux, uy, dt)
+
+    def _diceRunRelease(self, ds: str, beaten: bool, toward=None):
+        """A run block ends: the defender got off it (at his blocker's shoulder -- toward the ball for a named man, either
+        side for the rest) or it simply stops (the physics has the pair back as it stands)."""
+        st = self._runDice.pop(ds, None)
+        if st is None:
+            return
+        for sl in st['b']:
+            b = self.actors.get(sl)
+            if b is None:
+                continue
+            b.diceBody = False
+            if beaten:
+                if b.engagedWith == ds:
+                    b.engagedWith = None
+                self._reengage[(sl, ds)] = self._reengage[(ds, sl)] = self.clock + SHED_REENGAGE_SECONDS
+        d = self.actors.get(ds)
+        if d is None:
+            return
+        d.diceBody = False
+        if not beaten:
+            return
+        d.engagedWith = None
+        ux, uy = st['ux'], st['uy']
+        if toward is not None:
+            side = 1.0 if (-uy * (toward.x - d.x) + ux * (toward.y - d.y)) >= 0.0 else -1.0
+        else:
+            side = 1.0 if self._diceRoll() < 0.5 else -1.0
+        # ⚠️ HE COMES OFF FROM WHERE HE STANDS, moving: at the ball if he came off toward it, off a shoulder if not.
+        # Set down at his blocker's shoulder instead, he jumped most of a yard into the runner's lane in one step and
+        # first contact came 0.3 s early (NFL 2017: 1.3 s after the handoff)
+        if toward is not None:
+            tx, ty = toward.x - d.x, toward.y - d.y
+            n = _m.hypot(tx, ty) or 1.0
+            ex, ey = tx / n, ty / n
+        else:
+            ex, ey = -uy * side, ux * side
+        d.vx = d.vxs = ex * RUN_DICE_OFF_SPEED
+        d.vy = d.vys = ey * RUN_DICE_OFF_SPEED
+        d.currentSpeed = RUN_DICE_OFF_SPEED
+        d.heldTarget = None
+
     def moment(self) -> Dict[str, 'Frozen']:
         """Every man as he stands at the top of this slice (`Frozen`) -- what a picture taken in it sees."""
         m = getattr(self, '_moment', None)
@@ -18680,6 +18825,8 @@ class FieldState:
         self._reformEngagements()
         if LINE_DICE:
             self._diceLineForm()
+        if RUN_DICE:
+            self._diceRunForm()
         self._resolveEngagements(dt)
         self._advanceOnce(targets or {}, fractions or {}, dt / _field.ROUND_SECONDS, onStep)
         self._advanceClock(dt)
@@ -19071,6 +19218,8 @@ class FieldState:
             a.x, a.y = clampToField(a.pos, SIDELINE_APRON, field=self, endzones=True)
         if LINE_DICE and getattr(self, '_dice', None):
             self._diceLineMove(sliceSeconds)
+        if RUN_DICE and getattr(self, '_runDice', None):
+            self._diceRunMove(sliceSeconds)
         self._holdBlocks()
         self._engageLeadBlocks()
         self._exchange()
