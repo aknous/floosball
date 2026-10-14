@@ -3373,6 +3373,14 @@ def _resolveThrow(state, receiver, openness, rng):
             state.placedAway = True
         if PLACE_LOG is not None:
             PLACE_LOG.append((best is not None, bestT, secs))
+    if THROW_KEEPS_INBOUNDS:
+        # ⚠️ HE THROWS THE BOUNDARY BALL WHERE HIS MAN CAN GET HIS FEET IN (2026-10-14, the fitting stage). His lead runs
+        # along the route and his anticipation and placement push it on, and nothing asked where the sideline was: on
+        # short throws to an open man (5+ yd) one in six came down out of bounds -- the ball a median 2 yd past the line,
+        # whips, outs and flats, the receiver running out after it. The miss below can still put one out.
+        _mid = -float(getattr(fld, 'hashY', 0.0) or 0.0)
+        _edge = _fs.FIELD_HALF_WIDTH - THROW_SIDELINE_ROOM
+        aimY = max(_mid - _edge, min(_mid + _edge, aimY))
     state.intendedAir = aimX - fld.los           # where he MEANT it, before any miss (for measurement)
     _pq = fld.get('qb')
     _frm = (_pq.x, _pq.y) if _pq is not None else (fld.los, 0.0)
@@ -3620,6 +3628,8 @@ UNDER_DEPTH = float(_os.environ.get('FLOOS_UNDER_DEPTH', '7.0'))
 # ⚠️ THE SHELL IS THE CALL'S (2026-10-14, the deep coverage). Every safety lined up at 12 yd whatever was called; NFL 2023
 # (BDB 2026), the deepest defender at the snap: 13.8 (Cover 1), 13.9 (Cover 3), 14.5 (Cover 2), 12.5 (Cover 4) -- and in
 # a single-high call the second safety is already down at 7.4-8.5.
+THROW_KEEPS_INBOUNDS = _os.environ.get('FLOOS_THROW_INBOUNDS', '1') not in ('0', 'False')
+THROW_SIDELINE_ROOM = 1.0        # yards inside the sideline he puts a boundary throw, at most
 DEEP_SHELL = _os.environ.get('FLOOS_DEEP_SHELL', '1') not in ('0', 'False')
 SHELL_DEPTH = 14.0
 SHELL_DEPTH_QUARTERS = 12.5

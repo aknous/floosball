@@ -523,6 +523,22 @@ completion 8.8 -> 7.1 (5.2), p90 25.6 -> 16.1 (12), at 10-15 / 15-20 air 11.9 / 
 catches with nobody deeper 38 -> 4% (NFL 4%); runs unchanged. Open: completion at 10-20 air rose (62% vs 55.6), the
 underneath softer; and the man behind a 10-15 yd catch is 7.2 yd off it (NFL 3.4) -- deep enough, but not driving on it.
 
+### The fitting stage, 3: short completions and the sideline (2026-10-14; owner: *"yes lets look at that"*)
+
+Short throws (0-10 air) by separation at the arrival against NFL 2018 (`bdb_window.py`): open throws completed too
+rarely (3-5 yd: 72% vs 77; 5+: 67-73% vs 86). Traced arrival by arrival (`shortmiss.py`, fitting notes): of the open
+misses, the biggest single kind was FEET OUT -- 1 in 6 of the wide-open short throws, the ball right in his hands. Two
+causes, both the sideline: (1) the passer's lead runs along the route and his anticipation and placement push it on, and
+nothing asked where the line was -- the ball came down a median 2 yd out of bounds on whips, outs and flats
+(`initiative.THROW_KEEPS_INBOUNDS`: his intended spot at most `THROW_SIDELINE_ROOM` 1 yd inside; the measured release and
+carry errors still put some out); (2) tracking a ball coming down past the line the receiver ran out after it
+(`field_state.RECEIVER_FEET_IN`: he plays it from the nearest spot `FEET_IN_ROOM` 0.3 inside and reaches). Feet-out
+incompletions 98 -> 10 per 3,000 dropbacks; open short throws caught 88% with the ball at him (machine fit 94%), 79% with
+5+ yd (was 67-73, NFL 86). ⚠️ The scorecard read the 0-5 band 8 points low: the sim's throwaways have no aimed depth and
+were all counted at the line; they now count in the totals only. Open: a quarter of short throws are FORCED (pressured or
+past his patience with nobody above his bar) and complete 44% -- the passer's pressure decision, with scrambles at 0.2% of
+dropbacks against the NFL's 4.6%.
+
 ### Route running as a skill: separation (2026-10-14; owner: *"ok lets work on route running"*)
 
 The route's shape is already the NFL's (release, pace, break depths and angles, the cut), and the route-running rating

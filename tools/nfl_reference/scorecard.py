@@ -6,9 +6,11 @@ NFL: 2021-23 regular season (nflverse play-by-play), computed once and cached (`
 both sides:
   dropbacks  -- sacked, scrambled (the sim's tuck): shares of all dropbacks
   aimed      -- every pass thrown (no sacks, spikes): aDOT, completion, interception, yards per attempt, and by air
-                yards (the intended depth: nflverse `air_yards`, the sim's `aimYards`). ⚠️ THROWAWAYS ARE IN IT ON BOTH
-                SIDES: nflverse gives a throwaway an air-yards depth, so it cannot be told from any other incompletion; the
-                sim's are counted as incompletions at their aimed depth (at the line of scrimmage when none)
+                yards (the intended depth: nflverse `air_yards`, the sim's `aimYards`). ⚠️ THROWAWAYS: nflverse gives one
+                an air-yards depth, so it cannot be told from any other incompletion and sits in the NFL's bands wherever it
+                was thrown. The sim's have no aimed depth, so they count in the totals (completion, INT, Y/A) but not in
+                the bands -- counted at the line, all 131 of 4,000 fell into 0-5 and read that band 8 points low. The
+                sim's bands are therefore a point or two kind to it.
   YAC        -- per completion: mean, median, p90, the share of 10+
   runs       -- designed runs (no scrambles, kneels): yards per carry, stuffed (no gain or a loss), 20+, quartiles
 Usage: python tools/nfl_reference/scorecard.py nfl | sim N [SEED]   (run from the repo root)"""
@@ -38,14 +40,14 @@ def summarise(drops, aimed, comps, runs):
            'sack%': 100.0 * drops.count('sack') / n,
            'scramble%': 100.0 * drops.count('scramble') / n}
     m = len(aimed)
-    out.update({'aimed': m, 'aDOT': st.mean(a[0] for a in aimed),
+    out.update({'aimed': m, 'aDOT': st.mean(a[0] for a in aimed if a[0] is not None),
                 'comp%': 100.0 * sum(a[1] for a in aimed) / m, 'INT%': 100.0 * sum(a[2] for a in aimed) / m,
                 'Y/A': st.mean(a[3] for a in aimed)})
     for lo, hi in BANDS:
-        g = [a for a in aimed if lo <= a[0] < hi]
+        g = [a for a in aimed if a[0] is not None and lo <= a[0] < hi]
         k = 'air %d-%s' % (lo, hi if hi < 90 else '+')
         if g:
-            out[k] = {'share%': 100.0 * len(g) / m, 'comp%': 100.0 * sum(a[1] for a in g) / len(g),
+            out[k] = {'share%': 100.0 * len(g) / sum(1 for a in aimed if a[0] is not None), 'comp%': 100.0 * sum(a[1] for a in g) / len(g),
                       'INT%': 100.0 * sum(a[2] for a in g) / len(g), 'Y/A': st.mean(a[3] for a in g),
                       'YAC': st.mean([a[4] for a in g if a[1] and a[4] is not None] or [0.0])}
     out['YAC'] = {'mean': st.mean(comps), '10+%': 100.0 * sum(y >= 10 for y in comps) / len(comps), **_q(comps, (50, 90))}
@@ -118,7 +120,7 @@ def sim(n, seed=4242):
             drops.append('scramble')
         elif out == 'throwaway':
             drops.append('aimed')
-            aimed.append((aim if aim is not None else 0.0, False, False, 0.0, None))
+            aimed.append((None, False, False, 0.0, None))     # in the totals, not the bands (above)
         elif out in ('complete', 'incomplete', 'interception') and aim is not None:
             drops.append('aimed')
             yards = ((air or 0.0) + (yac or 0.0)) if out == 'complete' else 0.0

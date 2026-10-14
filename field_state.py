@@ -3588,6 +3588,23 @@ def overShoulderExtraDrop(a, b, skill: float) -> float:
     return OVER_SHOULDER_STEEP_DROP * max(0.0, min(1.0, share))
 
 
+# ⚠️ HE KEEPS HIS FEET IN AND REACHES FOR IT (2026-10-14, the fitting stage). Tracking a ball that comes down past the
+# sideline he ran out after it: on short throws to an open man, one in ten came down right in his hands with his feet out
+# of bounds. Like his route (`ROUTE_KNOWS_SIDELINE`), he plays it from the nearest spot with his feet in -- `FEET_IN_ROOM`
+# inside the line -- and his arms reach the rest (the catch's own reach decides whether they do).
+RECEIVER_FEET_IN = _os.environ.get('FLOOS_FEET_IN', '1') not in ('0', 'False')
+FEET_IN_ROOM = 0.3
+
+
+def _feetIn(field, spot):
+    if not RECEIVER_FEET_IN or spot is None:
+        return spot
+    real = field.field if isinstance(field, Picture) else field
+    mid = -float(getattr(real, 'hashY', 0.0) or 0.0)
+    edge = FIELD_HALF_WIDTH - FEET_IN_ROOM
+    return (spot[0], max(mid - edge, min(mid + edge, spot[1])))
+
+
 def playTheBall(a, field, mine=False):
     """Where this player goes when a ball is up, or None. The one definition everybody uses.
 
@@ -3615,8 +3632,8 @@ def playTheBall(a, field, mine=False):
         if RECEIVER_SHIELD:
             spot = shieldSpot(a, field, b, at)
             if spot is not None:
-                return spot
-        return at
+                return _feetIn(field, spot)
+        return _feetIn(field, at)
     reach = _field.yardsPerSecond(a.speed) * b.seconds * BALL_BREAK_REACH
     if _field.distance(a.pos, at) > reach:
         return None
