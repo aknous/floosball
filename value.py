@@ -19,6 +19,7 @@ yards there; one that reaches the goal line, the touchdown. The state is worth i
 
 Pure, like `forecast`: callers build `forecast.Mover`s (`field_state.moverOf`)."""
 import math
+import os as _os
 from dataclasses import dataclass
 from typing import List, Optional, Sequence, Tuple
 
@@ -34,7 +35,7 @@ AFTER_CONTACT_YARDS = 2.0
 TACKLE_REACH = 1.2               # default when the caller does not pass each defender's own
 HEADINGS = tuple(range(-90, 91, 15))   # degrees off straight downfield (+x); he does not plan to run backwards
 PATH_SECONDS = 4.0
-PATH_STEP = 0.0625
+PATH_STEP = float(_os.environ.get('FLOOS_PATH_STEP', '0.125'))   # seconds between a line's points (was 0.0625; 2026-10-13, the cost)
 
 
 def _cap(m: F.Mover, vx, vy, ux, uy, plant):
@@ -123,17 +124,20 @@ HANDS_MISS_BEHIND_SECONDS = 1.0
 def approachWithin(d: F.Mover, x: float, y: float, within: float, ap, t: float) -> bool:
     """`approachReach(...) <= t`, with the exact quick no (`forecast.canReachBy`): the anticipated time is never
     sooner than the plain one."""
-    if not F.canReachBy(d, x, y, within, t):
+    if F.plainlyOutOfReach(d, x, y, within, t):
         return False
-    return ap is None or approachReach(d, x, y, within, ap) <= t
+    t0 = F.reachTime(d, x, y, within)
+    if t0 > t:
+        return False                                        # the anticipated time is never sooner than the plain one
+    return ap is None or approachReach(d, x, y, within, ap, t0=t0) <= t
 
 
-def approachReach(d: F.Mover, x: float, y: float, within: float, ap) -> float:
+def approachReach(d: F.Mover, x: float, y: float, within: float, ap, t0: Optional[float] = None) -> float:
     """When a defender can be within `within` of (x, y), anticipating how he comes at a man face to face (`ap`, or None
     for the plain forecast): his speed TOWARD the man held to his breakdown `cap` (the Tackle skill's `_capClosing`:
     `cap / cos` of his heading off the bearing ux, uy), flat out across, until he is within `close` of the spot -- where
     he goes for the body on his launch -- and that anticipation weighted by `share` (the runner's read of it)."""
-    t0 = F.reachTime(d, x, y, within)
+    t0 = F.reachTime(d, x, y, within) if t0 is None else t0
     if ap is None:
         return t0
     cap, ux, uy, close, share = ap
@@ -194,14 +198,15 @@ def lineValue(carrier: F.Mover, heading: float, defenders: Sequence[F.Mover], fi
     # each defender's tackle along the line, and the chance before it (hands, or a half-dive), as indexes into `pts`
     hands, dives, odds, kinds, again = [], [], [], [], []
     for k, d in enumerate(defenders):
-        h = dv = None
+        dv = None
         ap = approach[k] if approach else None
-        for i, (t, x, y) in enumerate(pts):
-            if dv is None and F.canReachBy(d, x, y, reaches[k] + DIVE_HALF, t):
-                dv = i
-            if approachWithin(d, x, y, reaches[k], ap, t):
-                h = i
-                break
+        h = _firstReach(pts, lambda x, y, _d=d, _r=reaches[k], _ap=ap: approachReach(_d, x, y, _r, _ap),
+                        d, reaches[k])
+        if h is None:
+            # ⚠️ THE DIVE ONLY WHERE HIS HANDS NEVER GET THERE (2026-10-13, the cost): a man who can put his hands on
+            # the line does that instead, so his dive is never read -- and it was scanned point by point regardless
+            dv = _firstReach(pts, lambda x, y, _d=d, _w=reaches[k] + DIVE_HALF: F.reachTime(_d, x, y, _w),
+                             d, reaches[k] + DIVE_HALF)
         met, chance, p, kind = h, (None if h is not None else dv), diveOdds[k], 'dive'
         if bodies and h is not None:
             # his hands are on the line at `h`: his body takes him only if it gets there before the man is out of reach
@@ -224,6 +229,43 @@ def lineValue(carrier: F.Mover, heading: float, defenders: Sequence[F.Mover], fi
         kinds.append(kind)
     return _scan(carrier, heading, pts, 0, defenders, hands, dives, odds, set(), field, obstacles or (), kinds,
                  again if bodies else None)
+
+
+# ⚠️ A LATE MAN IS NOT ASKED AGAIN AT THE NEXT POINT (2026-10-13; owner: *"make carry and tackle cheap"*). Scoring a line
+# asked, at every point down it, whether each defender could be there by then -- the full forecast wherever the quick
+# bound could not say no, ~1,900 of them a look. A man `late` seconds behind one point cannot be in time for a point
+# much further on: the runner gains `dt` of clock a step while closing the gap by at most a step's travel, so he skips
+# ahead by `late / (2 dt)` points (`REACH_SKIP_SHARE`), and on a hit walks back to the first point he makes. Not exact:
+# a window that opens and shuts inside a skip is missed.
+REACH_SKIP = _os.environ.get('FLOOS_REACH_SKIP', '1') not in ('0', 'False')
+REACH_SKIP_SHARE = 0.5
+
+
+def _firstReach(pts, when, d, within) -> Optional[int]:
+    """The first index of `pts` (t, x, y) that `d` can be within `within` of by its t, with `when(x, y)` his time there
+    (`REACH_SKIP`); None if no point."""
+    n = len(pts)
+    dt = (pts[1][0] - pts[0][0]) if n > 1 else PATH_STEP
+    i, lastMiss = 0, -1
+    while i < n:
+        t, x, y = pts[i]
+        if F.plainlyOutOfReach(d, x, y, within, t):
+            lastMiss = i
+            i += 1
+            continue
+        late = when(x, y) - t
+        if late > 1e-9:
+            lastMiss = i
+            i += max(1, int(REACH_SKIP_SHARE * late / dt)) if REACH_SKIP else 1
+            continue
+        j = i
+        while j - 1 > lastMiss:                 # walk back over the points the skip passed
+            tb, xb, yb = pts[j - 1]
+            if F.plainlyOutOfReach(d, xb, yb, within, tb) or when(xb, yb) > tb + 1e-9:
+                break
+            j -= 1
+        return j
+    return None
 
 
 def _rejoin(d, pts, h, body):

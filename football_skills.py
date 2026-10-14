@@ -664,6 +664,8 @@ TACKLE_HEAD_ON_COS = 0.5                     # the carrier is coming at him: his
 SIDE_HEADINGS = tuple(range(-90, 91, 15))    # the runner's lines he weighs when guessing a side (value's own spread)
 PURSUIT_HORIZON = 6.0                        # how far down the carrier's course he looks for the pursuit point
 PURSUIT_STEP = 0.1
+# the step `forecast.interceptTime` walks the carrier's course in (it narrows the meeting down by halving after)
+TACKLE_INTERCEPT_STEP = float(__import__('os').environ.get('FLOOS_INTERCEPT_STEP', '0.1'))
 
 
 def pursuitPoint(me, cx, cy, vx, vy, reach, halfWidth=FS.FIELD_HALF_WIDTH):
@@ -778,7 +780,7 @@ class Tackle(FS.Objective):
         if COMMIT_AT_CAP:
             t = self._interceptAtCap(me, a.x, a.y, at, square, ux, uy)
         if t is None:
-            t = F.interceptTime(me, at, within=2.0 * FS.BODY_RADIUS, horizon=2.0)
+            t = F.interceptTime(me, at, within=2.0 * FS.BODY_RADIUS, horizon=2.0, step=TACKLE_INTERCEPT_STEP)
         t = 0.5 if t is None else t
         return at(t)
 
@@ -898,7 +900,7 @@ class Tackle(FS.Objective):
             # (`field_state.keepsClosing`, `legShare`). He runs through the man; reach is only where he CAN grab.
             at = runnerAlong(runnerMover(car, pic), math.degrees(math.atan2(car.vys, car.vxs)), cx, cy,
                              car.vxs, car.vys)
-            t = F.interceptTime(me, at, within=2.0 * FS.BODY_RADIUS, horizon=2.0)
+            t = F.interceptTime(me, at, within=2.0 * FS.BODY_RADIUS, horizon=2.0, step=TACKLE_INTERCEPT_STEP)
             if t is not None:
                 return at(t)
             return at(0.4)
@@ -913,7 +915,7 @@ class Tackle(FS.Objective):
         self.heading = None
         me = FS.moverOf(a, pic, reaction=0.0)
         at = runnerAlong(runnerMover(car, pic), math.degrees(math.atan2(car.vys, car.vxs)), cx, cy, car.vxs, car.vys)
-        t = F.interceptTime(me, at, within=2.0 * FS.BODY_RADIUS, horizon=8.0)
+        t = F.interceptTime(me, at, within=2.0 * FS.BODY_RADIUS, horizon=8.0, step=TACKLE_INTERCEPT_STEP)
         self.chasing = t is None
         if t is not None:
             return at(t)

@@ -1886,6 +1886,21 @@ passes Y/A 6.89 -> 5.97. ⚠️ OFF because of compute: a carry 124 -> 393 ms, a
 look (every line against every defender it sees: built in drills with one or two, it scales with eleven), Tackle 5.1 ms
 a look x ~20. Next: make both cheap.
 
+### Carry and Tackle made cheaper (2026-10-13; owner: *"commit with the switches off, then make carry and tackle cheap"*)
+
+Carry 72.7 -> ~30 ms a look, Tackle 5.1 -> ~2.3; a dropback with both on 500 -> ~320 ms (224 with them off). Exact (60 plays
+of each kind identical): `forecast.plainlyOutOfReach` (the quick no, shared) now also guards `interceptTime`, which ran
+the full plans at every 0.05 s of an 8 s horizon; `value.approachWithin` no longer computes one reach twice; a line's
+dive is scanned only where the defender's hands never reach it (it was scanned and thrown away). Approximate:
+`value._firstReach` skips ahead by half how late a defender is (`REACH_SKIP`) and walks back on a hit; a line's points
+every 0.125 s (`PATH_STEP`, was 0.0625); Tackle walks the carrier's course in 0.1 s steps (`TACKLE_INTERCEPT_STEP`;
+halving narrows the meeting after). Runs (2,400, same seeds) ypc 4.80 -> 4.65, 20+ 3.0 -> 2.7%, stuffs 17.6 -> 17.7%; passes
+Y/A 5.97 -> 5.79 (the yards after the catch). Scorecard (sampled, everyone on the field): side within a yard 76 -> 81% (NFL
+76), behind and group and runs unchanged within a point or two; head on 92 of 120 reached in a direct replay either way.
+⚠️ The scorecard's pooled run with several kinds reports the cheap version's head-on at 66% (79 of 120) where a direct
+replay of the same states gives 92 in any order -- untraced, a harness quirk, not the skills.
+The runner forecasts only defenders in his picture (field of view, occlusion): 5.5 a look on average, 0-11.
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,

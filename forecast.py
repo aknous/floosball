@@ -375,6 +375,22 @@ def _coastReach(m: Mover, px: float, py: float, within: float, react: float) -> 
     return t if 0.0 <= t <= react else None
 
 
+def plainlyOutOfReach(m: Mover, px: float, py: float, within: float, t: float) -> bool:
+    """True when (px, py) is plainly too far for him to be within `within` of it by `t` -- the quick, exact half of
+    `canReachBy`. False means only that the full calculation is needed."""
+    sp = math.hypot(m.vx, m.vy)
+    react = m.reaction
+    if t < react:
+        return math.hypot(px - m.x, py - m.y) - within > sp * max(0.0, t) + 1e-9
+    vmax = max(m.top, sp)
+    rx, ry = m.x + m.vx * react, m.y + m.vy * react
+    sx, sy = rx - m.x, ry - m.y
+    ss = sx * sx + sy * sy
+    u = 0.0 if ss < 1e-12 else max(0.0, min(1.0, ((px - m.x) * sx + (py - m.y) * sy) / ss))
+    return (math.hypot(px - (m.x + sx * u), py - (m.y + sy * u)) > within + 1e-9
+            and math.hypot(px - rx, py - ry) - within > vmax * (t - react) + 1e-9)
+
+
 def canReachBy(m: Mover, px: float, py: float, within: float, t: float) -> bool:
     """`reachTime(m, px, py, within) <= t`, answered at once wherever the point is plainly too far.
 
@@ -383,24 +399,8 @@ def canReachBy(m: Mover, px: float, py: float, within: float, t: float) -> bool:
     top speed, so a point further off than that speed for `t` seconds (plus his reach) is out of his reach by `t`, and
     nothing the plans compute can say otherwise. Nearly every question a line's forecast asks is such a point: profiled,
     `reachTime` was 3.25 million calls in twelve replays with every defender on the field, ~95% of their time."""
-    # through his reaction he holds his line at the velocity he has (`_reachTime`): after it he is where that leaves him,
-    # with only the time left to go anywhere else
-    sp = math.hypot(m.vx, m.vy)
-    react = m.reaction
-    if t < react:
-        if math.hypot(px - m.x, py - m.y) - within > sp * max(0.0, t) + 1e-9:
-            return False
-    else:
-        vmax = max(m.top, sp)
-        rx, ry = m.x + m.vx * react, m.y + m.vy * react
-        # ⚠️ "WITHIN REACH BY t" IS ANY MOMENT UP TO t: if his reaction's line passes within reach of the point he is
-        # already there, wherever it then leaves him -- only the full calculation can answer that one
-        sx, sy = rx - m.x, ry - m.y
-        ss = sx * sx + sy * sy
-        u = 0.0 if ss < 1e-12 else max(0.0, min(1.0, ((px - m.x) * sx + (py - m.y) * sy) / ss))
-        if (math.hypot(px - (m.x + sx * u), py - (m.y + sy * u)) > within + 1e-9
-                and math.hypot(px - rx, py - ry) - within > vmax * (t - react) + 1e-9):
-            return False
+    if plainlyOutOfReach(m, px, py, within, t):
+        return False
     return reachTime(m, px, py, within) <= t
 
 
@@ -527,8 +527,15 @@ def interceptTime(m: Mover, path: Callable[[float], Tuple[float, float]], within
     a man who can catch the path at all, so the first crossing is the meeting."""
     t = 0.0
     prev = None
+    # ⚠️ THE QUICK NO FIRST (2026-10-13, the Tackle skill's cost): most of the path is plainly out of his reach, and the
+    # full plans were run at every step of it. Exact: the same bound `canReachBy` uses, so it changes no answer.
+    quick = reaction is None or abs(reaction - m.reaction) < 1e-12
     while t <= horizon:
         p = path(t)
+        if quick and plainlyOutOfReach(m, p[0], p[1], within, t):
+            prev = t
+            t += step
+            continue
         if reachTime(m, p[0], p[1], within, reaction, hips) <= t:
             if prev is None:
                 return t
