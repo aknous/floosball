@@ -1447,6 +1447,46 @@ DEEP_GATHERS = os.environ.get('FLOOS_DEEP_GATHERS', '1') not in ('0', 'False')  
 DEEP_TURNS_ON_THREAT = os.environ.get('FLOOS_DEEP_TURNS_ON_THREAT', '1') not in ('0', 'False')   # (`CoverDeep.target`)
 
 
+# ⚠️ A MAN WHO STARTS IN THE BACKFIELD IS PLAYED DOWNHILL, NOT WITH A CUSHION (owner, 2026-10-14: *"yes continue"*, the
+# linebacker coverage). The follow corner keeps a cushion that gives way as his man runs down the field; against a back
+# six yards deep that cushion came out at eleven yards and was kept, the linebacker mirroring him across the field ten
+# yards off (NFL, BDB 2026 man coverage, a back covered by a linebacker: 8.4 yd at 0.5 s closing steadily to 4.0 by
+# 2.5, 3.9 at the throw). He reads, then drives on where the back is going -- the dice tackler's lead -- down to about
+# the line and not into the backfield (`BACK_HOLD_YARDS`); once the back is out past the line (`BACK_OUT_YARDS`), or the
+# ball is in the air, it is ordinary man coverage, his cushion taken from that moment.
+BACK_FIELD_YARDS = 2.0           # a man lined up this far behind the line starts in the backfield
+BACK_OUT_YARDS = 1.0             # ...and is out once he is this far past it
+BACK_HOLD_YARDS = 0.5            # how near the line the defender comes while the back is still behind it...
+BACK_HOLD_BLOCKING = 2.0         # ...and while the back is staying in to block
+BACK_LEAD_SECONDS = 1.2          # the most he leads him by
+
+
+@dataclasses.dataclass
+class CoverBack(CoverFollow):
+    """Man coverage on a man who starts in the backfield: drive on where he is going until he is out, then follow him."""
+    looksLike = 'CoverMan'
+    out: bool = False
+
+    def target(self, a, field, at):
+        r = field.actors.get(self.mark)
+        los = getattr(field, 'los', 0.0)
+        if self.out or r is None or getattr(field, 'ball', None) is not None:
+            return super().target(a, field, at)
+        if r.x >= los + BACK_OUT_YARDS:
+            self.out = True
+            self.cushion0 = self.runFrom = None      # his cushion is taken from here (`_follow`)
+            return super().target(a, field, at)
+        top = max(1.0, float(getattr(a, 'topSpeed', 8.0)))
+        t = min(BACK_LEAD_SECONDS, math.hypot(r.x - a.x, r.y - a.y) / top)
+        lx, ly = r.x + r.vxs * t, r.y + r.vys * t
+        hold = BACK_HOLD_YARDS if FS.isJob(r, 'RunRoute', 'CheckRelease') and math.hypot(r.vxs, r.vys) > 1.0 \
+            else BACK_HOLD_BLOCKING
+        return (max(lx, los + hold), ly)
+
+    def intent(self, a, field) -> str:
+        return super().intent(a, field) if self.out else 'driving on the back'
+
+
 @dataclasses.dataclass
 class CoverDeep(FS.Objective):
     """Cover 1's deep middle: keep the deepest man in front of him by the room he lined up with, drift to where the

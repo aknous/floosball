@@ -339,7 +339,8 @@ dumbed down, the named ones deciding.
   overrun.
 - ✅ Single-high deep safety (`CoverDeep`, on: the one deep man of a Cover 1 shell). Open: late on post/corner.
 - OLD JOB -- two-high safeties, halves and quarters (`DeepHelp(half)`).
-- OLD JOB -- linebacker in man on the RB / TE (`CoverMan`): likely the follow skill with a linebacker's body.
+- ✅ Linebacker in man (2026-10-14): on the TE the follow skill (`CoverFollow`, tracks the NFL's TE-by-LB timeline);
+  on a man who starts in the backfield `CoverBack` -- drive on where he is going, then follow him once he is out.
 - OLD JOB -- zone coverage, hook / curl / flat / robber (`CoverZone`, the most-used coverage job).
 - OLD JOB -- the named DE's pass rush, moves / lanes / counters (`RushPasser`), deciding his move inside the dice line.
 - DICE, off -- the unnamed DL rush (`LINE_DICE`).
@@ -363,6 +364,20 @@ cover 2 man 5% -- so the follow corner plays ~29% of dropbacks and the deep safe
 throws, old / skills / NFL: Y/A 5.97 / 7.03 / 7.08, aDOT 6.52 / 7.20 / 7.78, comp 58.9 / 58.9 / 64.7%, INT 2.99 /
 2.55 / 2.35%; at 20-30 air yards comp 25 / 34 / 41%, at 30+ 13 / 28 / 29%; INT at 10-15 7.1 / 5.1 / 3.2%. Not tuned
 (the owner: no tuning until every skill is modelled).
+
+### Linebacker coverage: the man in the backfield (2026-10-14; `football_skills.CoverBack`)
+
+NFL (BDB 2026 man coverage, `man_separation_2023`, by the receiver's position and his man's): a TE covered by a LB 3.5
+yd at the throw, 2.8 at the catch, caught 69%, separation 5.6 / 4.5 / 3.2 / 2.8 / 3.2 at 0.5-2.5 s; a RB covered by a
+LB 3.9 / 2.6 / 68%, 8.4 / 7.4 / 6.2 / 4.9 / 4.0 (a WR, for scale, 2.0 / 1.7 / 57%). The sim's tight end (covered by the
+`de`) already tracked it; the back did not -- 10.8 / 10.6 / 10.0 / 8.9 / 8.1, 6.3 at the throw: the follow corner's
+cushion, measured from a back six yards deep, came out at eleven yards and was kept. Tried and dropped: the cushion
+shrinking with his man's DOWNFIELD speed (the tight end went too tight, the back barely moved), and the cushion measured
+from the line (the same). `CoverBack` (handed out by `manCover` to a man lined up more than `BACK_FIELD_YARDS` behind
+the line): drive on where he is going -- the dice tackler's lead, at most `BACK_LEAD_SECONDS` -- down to about the line
+(`BACK_HOLD_YARDS`; `BACK_HOLD_BLOCKING` while he stays in to block), then follow him once he is `BACK_OUT_YARDS` past
+it or the ball is up. After: 10.8 / 10.1 / 8.0 / 5.3 / 3.8, 4.1 at the throw, 3.7 at the catch (the early gap is the
+back lining up deeper than the NFL's). Same cost.
 
 ## Moves are Carry choices (owner, 2026-10-09)
 

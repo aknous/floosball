@@ -598,10 +598,14 @@ SKILLS_DICE = _os.environ.get('FLOOS_SKILLS_DICE', '1') not in ('0', 'False')
 COVER_SKILLS = _os.environ.get('FLOOS_COVER_SKILLS', '1') not in ('0', 'False')
 
 
-def manCover(mark):
-    """The man-coverage job on `mark`: the follow skill (`COVER_SKILLS`), or the old `CoverMan`."""
+def manCover(mark, field=None):
+    """The man-coverage job on `mark`: the follow skill (`COVER_SKILLS`) -- played downhill on a man who lines up in the
+    backfield (`football_skills.CoverBack`) -- or the old `CoverMan`."""
     if COVER_SKILLS:
         import football_skills as _SK
+        m = field.get(mark) if field is not None else None
+        if m is not None and m.x < field.los - _SK.BACK_FIELD_YARDS:
+            return _SK.CoverBack(mark=mark)
         return _SK.CoverFollow(mark=mark)
     return CoverMan(mark=mark)
 
@@ -17514,7 +17518,7 @@ def defenseJob(a, call, field):
     if isinstance(job, Zone):
         return CoverZone(zone=job)
     if isinstance(job, str):
-        return manCover(job)
+        return manCover(job, field)
     lane = (call.deepLanes or {}).get(a.slot)
     if lane is not None:
         if COVER_SKILLS and len(call.deepLanes) == 1:
@@ -18222,7 +18226,7 @@ class FieldState:
                 if d.slot in defense.secondLevel():
                     cover = ReadStance(depth=d.x - self.los)
                 elif mark is not None and self.get(mark) is not None:
-                    cover = manCover(mark)
+                    cover = manCover(mark, self)
                 else:
                     cover = ReadStance(depth=d.x - self.los)
                 d.objective = ReadRun(cover=cover, run=d.objective, ballY=ballY)
@@ -18294,7 +18298,7 @@ class FieldState:
             elif d.slot in defense.deepHelp():
                 posture = runJob
             elif mark is not None and self.get(mark) is not None:
-                posture = manCover(mark)
+                posture = manCover(mark, self)
             else:
                 posture = ReadStance(depth=d.x - self.los)
             if mark is not None:
