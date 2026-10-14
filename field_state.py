@@ -556,6 +556,17 @@ PASSER_DICE = _os.environ.get('FLOOS_PASSER_DICE', '0') not in ('0', 'False')
 PASSER_LEAVE_ODDS = float(_os.environ.get('FLOOS_PASSER_LEAVE', '0.5'))   # the odds he backs himself, an average passer
 PASSER_LEAVE_MOBILITY = 0.8      # ...and per unit of agility share above or below the middle
 PASSER_LEAVE_NERVE = 0.4         # ...and of flair
+
+
+def reactsReach(m, qb, vd: float, reach: float) -> float:
+    """A free defender's reach on a passer who has just taken off, less the head start the passer gets while he sees it:
+    his reaction, twice that with his back to the passer (a man turned and running with his receiver). Free men read as
+    on him at once, so there was never ground to leave into or run through (`PASSER_DICE`)."""
+    react = float(getattr(m, 'reaction', REACTION_SECONDS))
+    fx, fy = float(getattr(m, 'fx', 1.0)), float(getattr(m, 'fy', 0.0))
+    if (qb.x - m.x) * fx + (qb.y - m.y) * fy < 0.0:
+        react *= 2.0
+    return max(0.0, reach - vd * react)
 PASSER_AWAY_MIN_HELD = 1.20      # he will not throw one away before he has had a real look
 # ⚠️ HE MOVES IN THE POCKET (2026-10-01, once sacks became tackles). Holding or standing in, he stood on the
 # spot at the top of his drop, so every rusher who got near him found him exactly where he was heading -- the
@@ -825,7 +836,8 @@ class Passer(Objective):
             elif getattr(m, 'engagedWith', None) is not None:
                 men.append((m.x, m.y, 0.0, tacklerReach(m)))
             else:
-                men.append((m.x, m.y, _field.yardsPerSecond(speedOf(m.slot, 'speed', 80.0)), tacklerReach(m)))
+                vd = _field.yardsPerSecond(speedOf(m.slot, 'speed', 80.0))
+                men.append((m.x, m.y, vd, reactsReach(m, a, vd, tacklerReach(m)) if PASSER_DICE else tacklerReach(m)))
         best = 0.0
         for deg in (20.0, 35.0, 50.0, 65.0, 80.0, 95.0):
             th = _m.radians(deg)
@@ -2651,6 +2663,11 @@ DICE_NAMED_BLOCKERS = _os.environ.get('FLOOS_DICE_NAMED_BLOCKERS', '1') not in (
 DICE_RAMP = float(_os.environ.get('FLOOS_DICE_RAMP', '1.5'))   # seconds into a block before a rep can win outright
 DICE_PAST = 0.7                  # a rusher who wins is this far past his blocker toward the passer...
 DICE_SHOULDER = 0.8              # ...at his shoulder
+DICE_EDGE_ARC = _os.environ.get('FLOOS_DICE_EDGE_ARC', '1') not in ('0', 'False')
+DICE_EDGE_BOX = 3.6               # a rusher this far across from the ball when the block forms is an edge rusher
+DICE_ARC_WIDTH = float(_os.environ.get('FLOOS_DICE_ARC_WIDTH', '4.5'))   # yards outside the passer, his apex
+DICE_ARC_TURN = 0.5               # within this of the apex's depth he turns in
+DICE_ARC_YPS = float(_os.environ.get('FLOOS_DICE_ARC_YPS', '4.0'))      # the pair going upfield, drive = hold
 DICE_COUNTER_AFTER = 2           # stopped this many times with one move, he may counter...
 DICE_COUNTER_ODDS = 0.5          # ...this often
 DICE_SET_PER_REP = 0.85          # each rep his man sees the same move, it is worth this much less
@@ -18276,7 +18293,8 @@ class FieldState:
                     continue
                 st = dice[r.slot] = {'r': r.slot, 'b': [b.slot], 'ux': dx / depth, 'uy': dy / depth,
                                      'depth': depth, 'next': self.clock, 'push': 0.0, 'last': None, 'stopped': 0,
-                                     'from': self.clock}
+                                     'from': self.clock, 'rx': r.x, 'ry': r.y,
+                                     'edge': abs(r.y) > DICE_EDGE_BOX}
                 r.diceBody = True
             elif b.slot not in st['b']:
                 st['b'].append(b.slot)          # a double team joins
@@ -18299,9 +18317,9 @@ class FieldState:
             if r is None or not blockers:
                 self._diceRelease(rs, beaten=False)
                 continue
+            hold = sum(blockHold(b) for b in blockers)
+            drive = escapeDrive(r) / max(1e-6, hold)
             if self.clock + 1e-9 >= st['next']:
-                hold = sum(blockHold(b) for b in blockers)
-                drive = escapeDrive(r) / max(1e-6, hold)
                 if r.slot in DEFENSE_SLOTS:
                     # ⚠️ THE NAMED MAN CHOOSES: round the edge if he is the quicker, through the man if not -- and once
                     # that has been stopped `DICE_COUNTER_AFTER` times, the counter is likelier and worth more, the
@@ -18325,6 +18343,38 @@ class FieldState:
                 st['last'] = move
                 st['push'] = DICE_PUSH_YPS * pushX * drive * (0.5 + self._diceRoll())
                 st['next'] = self.clock + float(getattr(r, 'reaction', REACTION_SECONDS))
+            if DICE_EDGE_ARC and st.get('edge'):
+                # ⚠️ THE EDGE ARCS (owner, 2026-10-14: *"yes model the edge arc"*). An edge rusher's man rides him upfield
+                # outside the passer -- to an apex `DICE_ARC_WIDTH` outside him at his depth -- and only then does he turn
+                # in on him. Pushed straight at the passer like the interior, the pocket closed evenly round him: the
+                # NFL's edge rushers are 4.5 / 6.2 yd behind the line at 2.0 / 3.0 s (the passer 7.5 / 8.3), the sim's
+                # stalled at 3.7 / 4.3, and at the tuck a scrambler had ~4 yd of daylight (NFL ~8).
+                rx, ry = st['rx'], st['ry']
+                side = 1.0 if ry >= qb.y else -1.0
+                ax, ay = qb.x, qb.y + side * DICE_ARC_WIDTH
+                if rx > ax + DICE_ARC_TURN:
+                    tx, ty, sp = ax, ay, DICE_ARC_YPS * min(1.5, 0.5 + 0.5 * drive)
+                else:
+                    tx, ty, sp = qb.x, qb.y, st['push']
+                dx, dy = tx - rx, ty - ry
+                n = _m.hypot(dx, dy)
+                if n > 1e-6:
+                    step = min(n, sp * dt)
+                    rx, ry = rx + dx / n * step, ry + dy / n * step
+                qd = _m.hypot(rx - qb.x, ry - qb.y)
+                lim = DICE_MIN_DEPTH + DICE_GAP
+                if qd < lim and qd > 1e-6:
+                    rx, ry = qb.x + (rx - qb.x) / qd * lim, qb.y + (ry - qb.y) / qd * lim
+                    qd = lim
+                st['rx'], st['ry'] = rx, ry
+                if qd > 1e-6:
+                    st['ux'], st['uy'], st['depth'] = (rx - qb.x) / qd, (ry - qb.y) / qd, qd
+                ex, ey = (dx / n, dy / n) if n > 1e-6 else (-st['ux'], -st['uy'])
+                self._dicePlace(r, rx, ry, ex, ey, dt)
+                for k, b in enumerate(blockers):
+                    lat = 0.0 if k == 0 else DICE_DOUBLE_OFFSET * (1 if k % 2 else -1) * ((k + 1) // 2)
+                    self._dicePlace(b, rx + ex * DICE_GAP - ey * lat, ry + ey * DICE_GAP + ex * lat, -ex, -ey, dt)
+                continue
             st['depth'] = max(DICE_MIN_DEPTH + DICE_GAP, st['depth'] - st['push'] * dt)
             ux, uy = st['ux'], st['uy']
             self._dicePlace(r, qb.x + ux * st['depth'], qb.y + uy * st['depth'], -ux, -uy, dt)

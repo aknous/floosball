@@ -555,6 +555,20 @@ places every blocked rusher on the straight line from the passer, pushing in, so
 edge rushers arc round the tackles and often run past his depth, which is what opens the middle (the open item from the
 pass-rush fit, "the edge's arc past the tackle is not modelled"; reference `bdb_protection.py` edge rush paths).
 
+### The fitting stage, 5: the edge arc (2026-10-14; owner: *"yes model the edge arc"*)
+
+The dice pocket placed every blocked rusher on the straight line from the passer and pushed it in, so the pocket closed
+evenly round him: edge rushers stalled 3.7 / 4.3 yd behind the line at 2.0 / 3.0 s (NFL 4.5 / 6.2, `bdb_protection.py`
+edge rush paths), and a passer who tucked had ~4 yd of daylight (NFL ~8). Now an EDGE pair (the rusher more than
+`DICE_EDGE_BOX` across from the ball when the block forms) is ridden upfield to an apex `DICE_ARC_WIDTH` (4.5) outside the
+passer at his depth, at `DICE_ARC_YPS` (4.0) x the matchup, and turns in on him from there at the pocket's own push
+(`FieldState._diceLineMove`, `DICE_EDGE_ARC`, on). Fitted (600 dropbacks): edge rushers at 2.0 s 5.0 deep and 0.9 wide
+(NFL 4.5, 0.7); pressured 28% at 2.5 s (32%, 2.7); sacks 6.4% (6.4); pressure from in front / the side / behind 57 / 41 / 2%
+(54 / 41 / 5). The passer dice (`PASSER_DICE`, off) gain from it but not enough: the escape gate and the run read now give
+a free defender his reaction before he chases (`field_state.reactsReach`, with the dice), and he leaves the pocket on
+4.5-7% of dropbacks -- but ~30% of his escapes end in a sack (NFL ~6.5%), so the scramble's own movement is the next
+layer. Also open: the passer's drop -- 5.6 yd deep at the end (NFL 7.4); quick-game drops (called 3) sit at 5.0 all play.
+
 ### Route running as a skill: separation (2026-10-14; owner: *"ok lets work on route running"*)
 
 The route's shape is already the NFL's (release, pace, break depths and angles, the cut), and the route-running rating

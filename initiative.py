@@ -1750,15 +1750,7 @@ def _groundStraightUp(fld, qb) -> float:
         else:
             vd = _fs._field.yardsPerSecond(float(getattr(m, 'speed', 80.0)))
             if SCRAMBLE_READ_REACTS:
-                # ⚠️ HE HAS TO SEE HIM GO FIRST (2026-10-14, the passer's calls): a free man comes a reaction after the
-                # quarterback takes off -- two if his back is to him (a man turned and running with his receiver) -- so his
-                # start is a head start the quarterback gets, read off his reach. Without it every free defender met him at
-                # once, and he tucked with 4-5 yd of room (NFL scramblers: ~8 of daylight, BDB 2023).
-                react = float(getattr(m, 'reaction', _fs.REACTION_SECONDS))
-                fx, fy = float(getattr(m, 'fx', 1.0)), float(getattr(m, 'fy', 0.0))
-                if (qb.x - m.x) * fx + (qb.y - m.y) * fy < 0.0:
-                    react *= 2.0                          # his back is to him
-                reach = max(0.0, reach - vd * react)
+                reach = _fs.reactsReach(m, qb, vd, reach)   # he has to see him go first (`field_state.reactsReach`)
         men.append((m.x, m.y, vd, reach))
     best = 0.0
     steps = 6
