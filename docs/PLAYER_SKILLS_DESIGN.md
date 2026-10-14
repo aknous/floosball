@@ -324,11 +324,13 @@ dumbed down, the named ones deciding.
   2026-10-14): open throws complete too rarely -- behind the line 71% caught with ~10 yd of room (NFL 89%), mostly
   checkdowns to the back, often forced or marked overthrown on 3-5 yd throws.
 - ✅ Catching: the catch machine and the catch-point contest (reach from the body, along the ball's path, the high point,
-  hands vs feet). Open: running under a ball 1-3 yd ahead 28% vs the NFL's 68%; the far shoulder harsh along his run.
+  hands vs feet). Open: a ball 1-3 yd ahead 29% (crossing routes 52%, NFL 50%; settle routes 0%) vs the NFL's 53%; the
+  far shoulder harsh along his run.
 - ✅ Ball carrier (`CarryDice`, on). Open: screens behind the line short, the YAC tail thin.
 - Partly -- route running (`RunRoute`: route pace, breaks on depth, timing). ✅ Getting open when the route is done
-  (`GET_OPEN`, 2026-10-14) beside the scramble drill and the settle window. Releases against press: measured, no decision
-  to model (below). Left: settling in a zone window on a non-settle route, adjusting to the throw.
+  (`GET_OPEN`, 2026-10-14) beside the scramble drill and the settle window. ✅ Adjusting to the throw: he runs what it
+  takes to get under a ball led ahead of him (`ROUTE_TRACK_CATCHES_UP`). Measured and left as they are, nothing to fit:
+  releases against press, and sitting down against zone (NFL targets are caught as fast against zone as against man).
 - DICE, off -- pass protection, unnamed OL and back (`LINE_DICE`): fit sacks, pressure, time to throw.
 - OLD JOB -- pass protection by the named RB / TE (blitz pickup, chip): `ProtectPocket`, `CheckRelease`.
 - OLD JOB -- run blocking, unnamed OL (`RunBlock`, `LeadBlock`): a dice candidate like the pass rush.
@@ -439,6 +441,21 @@ against into it 1.41 against 1.29 yd at 1.0 s (26 and 13 reps). So a release DEC
 and the lean that does exist -- across as he gets up the field, by route -- is already the route tree's, measured at 3 / 5
 / 8 yd (`routes._PRESS_RELEASE`); with the jam contest (`FieldState._resolveJams`, which fires for the follow corner too)
 that is the release. Simple over exact.
+
+### Route running against zone, and adjusting to the throw (2026-10-14)
+
+**Sitting down against zone: nothing to fit.** NFL 2023 (BDB 2026), the targeted receiver's speed at the throw, man /
+zone: hitch 3.5 / 3.4 yd/s, in 5.4 / 5.6, out 6.0 / 5.8, cross 7.8 / 7.4, slant 5.3 / 5.2, post 6.6 / 7.1, go 7.4 / 7.4,
+flat 6.4 / 5.9 (only the back's angle slows against zone, 5.1 / 3.9); stopped (under 2 yd/s) as rarely against either. The
+settle routes and getting open are what there is.
+
+**Running under a ball led ahead of him** (`field_state.ROUTE_TRACK_CATCHES_UP`, on). Tracking a ball he held the speed he
+found it at (`ROUTE_TRACKING_HOLDS_SPEED`, NFL-grounded for the ordinary ball); a ball 1-3 yd ahead was out of reach --
+the catch machine (`tools/viewer/catch_machine.py routes`) caught 18% there against the NFL's 53%, and a ball planned 2 yd
+off arrived 1.4 off. Now he runs what it takes to be under it when it comes down (`perceivedArrival` over the flight
+left), up to flat out; on a ball thrown to him that is about the speed he has. Machine: ahead 1-3 yd 18 -> 29%
+(crossing 26 -> 52%, NFL 50%; settle 9 -> 0%, NFL n=3), planned 2 / 3 yd off arrived 1.4 / 2.5 -> 1.1 / 1.6, on-target
+93% unchanged. Full plays: completion 57.4 -> 57.6%, Y/A 8.27 -> 8.43, 30+ air caught 29 -> 34% (NFL 29).
 
 ## Moves are Carry choices (owner, 2026-10-09)
 

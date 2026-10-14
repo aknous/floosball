@@ -1240,6 +1240,7 @@ ROUTE_BREAK_ON_DEPTH = _os.environ.get('FLOOS_ROUTE_BREAK_ON_DEPTH', '1') not in
 # the speed he found it at (`ROUTE_TRACKING_HOLDS_SPEED`), as the NFL's do -- so the ball is led for the speed he is
 # running. Deep balls led for his top speed needed 8.6-9.5 yd/s against the NFL's 7.2-8.0 (`bdb2026_receiver_flight`).
 LEAD_TO_HIS_SPEED = _os.environ.get('FLOOS_LEAD_TO_HIS_SPEED', '0') not in ('0', 'False')   # (`RunRoute._ghost`, thrown)
+ROUTE_TRACK_CATCHES_UP = _os.environ.get('FLOOS_TRACK_CATCHES_UP', '1') not in ('0', 'False')   # (`RunRoute.cruise`)
 ROUTE_TRACKING_HOLDS_SPEED = _os.environ.get('FLOOS_TRACK_HOLDS', '1') not in ('0', 'False')   # (`RunRoute.cruise`)
 ROUTE_TRACK_GAIN_YPS = float(_os.environ.get('FLOOS_TRACK_GAIN', '0.5'))   # what he can add, tracking the ball
 ROUTE_TRACK_FLOOR_YPS = 4.5      # ...and never held below this: a man come back to the ball can still step to it
@@ -1532,7 +1533,19 @@ class RunRoute(Objective):
             if self.foundSpeed is None:
                 self.foundSpeed = max(a.currentSpeed, self.routeCap(a, field.los) or 0.0) \
                     if not self.isTiming() else a.currentSpeed
-            return max(ROUTE_TRACK_FLOOR_YPS, self.foundSpeed) + ROUTE_TRACK_GAIN_YPS
+            hold = max(ROUTE_TRACK_FLOOR_YPS, self.foundSpeed) + ROUTE_TRACK_GAIN_YPS
+            b = getattr(field, 'ball', None)
+            if ROUTE_TRACK_CATCHES_UP and b is not None and b.seconds > 0.0:
+                # ⚠️ ...UNLESS GETTING UNDER IT TAKES MORE (2026-10-14, adjusting to the throw). Held at the speed he had,
+                # a ball led one to three yards ahead of him was out of reach: the catch machine caught 18% there against
+                # the NFL's 53-68%, and a ball planned 2 yd off still arrived 1.4 off. He runs what it takes to be under it
+                # when it comes down, up to flat out; on a ball thrown to him that is about the speed he has.
+                sight = max(0.0, min(1.0, (float(getattr(a, 'vision', 80.0)) - 60.0) / 40.0))
+                sx, sy = perceivedArrival(a, b, sight)
+                need = _m.hypot(sx - a.x, sy - a.y) / max(0.15, b.seconds)
+                if need > hold:
+                    return None if need >= a.topSpeed else need
+            return hold
         return self.routeCap(a, field.los)
 
     def curvesOnRoute(self) -> bool:
