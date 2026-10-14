@@ -312,6 +312,47 @@ Each skill, once it holds in its drill and on full plays, retires the triggers i
 ⚠️ **DO NOT TUNE ANYTHING UNTIL A LAYER IS SETTLED** (`ACTOR_MODEL.md`'s rule). Every tuned number above a layer that
 changes is a number that will have to be re-tuned.
 
+## Skills left to model: the checklist (owner, 2026-10-14: *"lets make a list of what skills are left to model"*)
+
+Kept current as skills land. Status: ✅ a skill (live in full plays unless noted) · partly · OLD JOB (the pre-skills
+behaviour, working, not rebuilt) · DICE (built as a score and a roll). Treatment for what is left follows the owner's rule
+(2026-10-14): physical for what the viewer sees, a cheap score and a roll for what a player decides; the unnamed players
+dumbed down, the named ones deciding.
+
+**Offense**
+- ✅ Passer: dropback, reads (the read a glance, `READ_QUICK`), eyes, rollout, throw mechanics, poise.
+- ✅ Catching: the catch machine and the catch-point contest (reach from the body, along the ball's path, the high point,
+  hands vs feet). Open: running under a ball 1-3 yd ahead 28% vs the NFL's 68%; the far shoulder harsh along his run.
+- ✅ Ball carrier (`CarryDice`, on). Open: screens behind the line short, the YAC tail thin.
+- Partly -- route running (`RunRoute`: route pace, breaks on depth, timing). Left: releases against press, settling in a
+  zone window, adjusting to the throw as decisions.
+- DICE, off -- pass protection, unnamed OL and back (`LINE_DICE`): fit sacks, pressure, time to throw.
+- OLD JOB -- pass protection by the named RB / TE (blitz pickup, chip): `ProtectPocket`, `CheckRelease`.
+- OLD JOB -- run blocking, unnamed OL (`RunBlock`, `LeadBlock`): a dice candidate like the pass rush.
+- OLD JOB -- run blocking by the named TE / RB (lead, kick-out, wham): `LeadBlock`, `ScreenBlock`.
+- OLD JOB -- the handoff, fakes, the back's mesh and read of his gap: `HandOff`, `CarryTheBall` before the line,
+  `FakeStretch`.
+
+**Defense**
+- ✅ Tackling (`TackleDice`, on). Open: finishes a little often from the side.
+- Skill, drills only -- corner in man (`CoverFollow`): not in full plays (they use `CoverMan`). Open: inside breakers,
+  the stop overrun.
+- Skill, drills only -- single-high deep safety (`CoverDeep`): not in full plays (`DeepHelp`). Open: late on post/corner.
+- OLD JOB -- two-high safeties, halves and quarters (`DeepHelp(half)`).
+- OLD JOB -- linebacker in man on the RB / TE (`CoverMan`): likely the follow skill with a linebacker's body.
+- OLD JOB -- zone coverage, hook / curl / flat / robber (`CoverZone`, the most-used coverage job).
+- OLD JOB -- the named DE's pass rush, moves / lanes / counters (`RushPasser`), deciding his move inside the dice line.
+- DICE, off -- the unnamed DL rush (`LINE_DICE`).
+- OLD JOB -- run defense: gap fits, edge setting, shedding (`FillGap`, `FitGap`, `EdgeFit`, `Contain`, `ReadRun`).
+- Partly -- pursuit (`Tackle` takes over past the line) and the last line on a run (`LastLine`, old).
+- OLD JOB, cheap -- reading the play, run or pass (`ReadPlay`, `ReadStance`).
+
+**Not in the physics engine:** kicking, punting and returns (the legacy model).
+
+**Order:** coverage (corner and safety into full plays; linebacker coverage; zone; two-high) -> the named DE's rush ->
+run blocking and run defense together -> route running as a skill -> then fit the passing and running games against
+the NFL with everybody modelled (owner: *"its pointless to start tuning without all the skills yet"*).
+
 ## Moves are Carry choices (owner, 2026-10-09)
 
 *"let's make moves like jukes and stiff arms Carry choices"*; *"the juke needs to be a quick movement, so its based on
