@@ -12,7 +12,51 @@ D = '/Users/andrew/Projects/floosball/data/datasets/nfl-big-data-bowl-2021'   # 
 BANDS = ((0.0, 0.5), (0.5, 1.0), (1.0, 2.0), (2.0, 3.0), (3.0, 5.0), (5.0, 99.0))
 
 
+def rally(name, rows):
+    """Completions: the defense round the catcher as the ball arrives, by air depth -- defenders within 5 and 10 yd, the
+    nearest and second nearest, and the yards after (the gain less the depth it came down at)."""
+    print('== %s rally at the catch (completions)' % name)
+    for lo, hi in ((-10, 5), (5, 10), (10, 15), (15, 20), (20, 99)):
+        g = [r for r in rows if r['comp'] and lo <= r.get('air', -99) < hi and len(r.get('fd') or ()) >= 2]
+        if len(g) < 10:
+            continue
+        med = lambda v: sorted(v)[len(v) // 2]
+        print('  air %3d-%-3s n %4d | catcher %.1f yd/s, nearest %.1f closing %+.1f | within 5 yd %.2f, 10 yd %.2f | nearest p50 %.1f, 2nd %.1f | yards after p50 %.1f p75 %.1f'
+              % (lo, hi if hi < 90 else '+', len(g), med([r['rspeed'] for r in g]), med([r['dspeed'] for r in g]),
+                 med([r['closing'] for r in g]), sum(sum(d < 5 for d in r['fd']) for r in g) / len(g),
+                 sum(sum(d < 10 for d in r['fd']) for r in g) / len(g), med([r['fd'][0] for r in g]),
+                 med([r['fd'][1] for r in g]), med([r['yards'] - r['air'] for r in g]),
+                 sorted(r['yards'] - r['air'] for r in g)[3 * len(g) // 4]))
+        for lagF in (5, 10):
+            v = [r['after'][lagF] for r in g if lagF in (r.get('after') or {})]
+            if len(v) >= 10:
+                print('      +%.1f s n %4d | that defender %.1f yd off (p25 %.1f p75 %.1f), at %.1f yd/s | catcher %.1f yd/s' % (
+                    lagF / 10, len(v), med([a[0] for a in v]), sorted(a[0] for a in v)[len(v) // 4],
+                    sorted(a[0] for a in v)[3 * len(v) // 4], med([a[1] for a in v]), med([a[2] for a in v])))
+
+
+def openCatch(name, rows):
+    """Completions with nobody within `OPEN_CATCH_YARDS` as the ball arrives: the catcher's speed at the catch and 0.5 /
+    1.0 s on -- does the catch itself cost him speed, with no defender to slow him?"""
+    print('== %s catcher speed on an open catch (nearest defender %.0f+ yd)' % (name, OPEN_CATCH_YARDS))
+    med = lambda v: sorted(v)[len(v) // 2]
+    for lo, hi in ((-10, 5), (5, 15), (15, 99)):
+        g = [r for r in rows if r['comp'] and lo <= r.get('air', -99) < hi and (r.get('fd') or [0])[0] >= OPEN_CATCH_YARDS
+             and 10 in (r.get('after') or {}) and 5 in r['after']]
+        if len(g) >= 10:
+            g2 = [r for r in g if 20 in r['after']]
+            print('  air %3d-%-3s n %4d | catcher %.1f -> %.1f -> %.1f yd/s | still going at 2.0 s (n %d): 1.5 s %.1f, 2.0 s %.1f'
+                  % (lo, hi if hi < 90 else '+', len(g), med([r['rspeed'] for r in g]), med([r['after'][5][2] for r in g]),
+                     med([r['after'][10][2] for r in g]), len(g2), med([r['after'][15][2] for r in g2] or [0]),
+                     med([r['after'][20][2] for r in g2] or [0])))
+
+
+OPEN_CATCH_YARDS = 5.0
+
+
 def report(name, rows):
+    rally(name, rows)
+    openCatch(name, rows)
     n = len(rows)
     print('== %s: %d throws, INT %.1f%%' % (name, n, 100 * sum(1 for r in rows if r['int']) / max(1, n)))
     for lo, hi in BANDS:
@@ -141,13 +185,38 @@ def nfl(weeks=4):
             # the away direction's component across the throw (the side, not along the flight)
             cx, cy = -iy / n, ix / n
             awaySide = ((bx - tx) * cx + (by - ty) * cy) * (1 if (ux * cx + uy * cy) >= 0 else -1)
+            fd = sorted(math.hypot(float(x['x']) - tx, float(x['y']) - ty) for x in foes)
+            def _v(x):
+                a = math.radians(float(x['dir']) if x['dir'] not in ('', 'NA') else 0.0)   # 0 = +y, clockwise
+                return float(x['s']) * math.sin(a), float(x['s']) * math.cos(a)
+            rvx, rvy = _v(t)
+            nvx, nvy = _v(near)
+            _dx, _dy = tx - float(near['x']), ty - float(near['y'])
+            _dn = math.hypot(_dx, _dy) or 1e-6
+            closing = ((nvx - rvx) * _dx + (nvy - rvy) * _dy) / _dn
+            dspeed = float(near['s'])
+            after = {}
+            for lagF in (5, 10, 15, 20):
+                fa = fr.get(arr + lagF, [])
+                t2 = next((x for x in fa if x['nflId'] == t['nflId']), None)
+                n2 = next((x for x in fa if x['nflId'] == near['nflId']), None)
+                if t2 is not None and n2 is not None:
+                    after[lagF] = (math.hypot(float(t2['x']) - float(n2['x']), float(t2['y']) - float(n2['y'])),
+                                   float(n2['s']), float(t2['s']))
+            sign = 1.0 if str(t['playDirection']) == 'right' else -1.0
+            snapBall = next((x for x in fr[ids[0]] if x['team'] == 'football'), None)
+            los = float(p['absoluteYardlineNumber']) if p['absoluteYardlineNumber'] else (
+                float(snapBall['x']) if snapBall else bx)
+            air = (bx - los) * sign
             bd = min(foes, key=lambda x: math.hypot(float(x['x']) - bx, float(x['y']) - by))
             o = math.radians(float(bd['o']) if bd['o'] not in ('', 'NA') else 0.0)   # NFL 'o': 0 = +y, clockwise
             sq = max(0.0, min(1.0, (math.sin(o) * ix + math.cos(o) * iy) / n * 0.5 + 0.5))
             rows.append({'sep': sep, 'int': p['passResult'] == 'IN', 'comp': p['passResult'] == 'C',
                          'first': dD < math.hypot(tx - bx, ty - by), 'front': front,
                          'margin': math.hypot(tx - bx, ty - by) - dD, 'sq': sq, 'dD': dD, 'dR': math.hypot(tx - bx, ty - by),
-                         'away': away, 'awaySide': awaySide, 'lead': lead, 'rspeed': float(t['s'])})
+                         'away': away, 'awaySide': awaySide, 'lead': lead, 'rspeed': float(t['s']),
+                         'air': air, 'fd': fd[:4], 'yards': float(p['offensePlayResult'] or 0),
+                         'closing': closing, 'dspeed': dspeed, 'after': after})
 
         for r in csv.DictReader(open(w)):
             k = (r['gameId'], r['playId'])
@@ -180,6 +249,15 @@ def sim(n=1500, flags=()):
             if tgt is not None:
                 ds = list(self.side(FS.DEFENSE))
                 rec['sep'] = min(math.hypot(d.x - tgt.x, d.y - tgt.y) for d in ds)
+                rec['fd'] = sorted(math.hypot(d.x - tgt.x, d.y - tgt.y) for d in ds)[:4]
+                rec['air'] = b.at[0] - self.los
+                _nr = min(ds, key=lambda d: math.hypot(d.x - tgt.x, d.y - tgt.y))
+                _dx, _dy = tgt.x - _nr.x, tgt.y - _nr.y
+                _dn = math.hypot(_dx, _dy) or 1e-6
+                rec['closing'] = ((_nr.vxs - tgt.vxs) * _dx + (_nr.vys - tgt.vys) * _dy) / _dn
+                rec['dspeed'] = math.hypot(_nr.vxs, _nr.vys)
+                rec['_pair'] = (tgt.slot, _nr.slot, self.clock)
+                rec['after'] = {}
                 bx, by = b.at
                 v = b.vel()
                 ix, iy = -v[0], -v[1]
@@ -200,6 +278,14 @@ def sim(n=1500, flags=()):
                 rec['away'] = ((bx - tgt.x) * ux + (by - tgt.y) * uy) / un
                 cx, cy = -iy / n, ix / n
                 rec['awaySide'] = ((bx - tgt.x) * cx + (by - tgt.y) * cy) * (1 if (ux * cx + uy * cy) >= 0 else -1)
+        pr = rec.get('_pair')
+        if pr is not None:
+            for lagF in (5, 10, 15, 20):
+                if lagF not in rec['after'] and self.clock >= pr[2] + lagF * 0.1 - 1e-9:
+                    t2, n2 = self.get(pr[0]), self.get(pr[1])
+                    if t2 is not None and n2 is not None:
+                        rec['after'][lagF] = (math.hypot(t2.x - n2.x, t2.y - n2.y), math.hypot(n2.vxs, n2.vys),
+                                              math.hypot(t2.vxs, t2.vys))
         return r
     FS.FieldState.step = step
     rows = []
@@ -211,7 +297,10 @@ def sim(n=1500, flags=()):
         if o['outcome'] in ('complete', 'incomplete', 'interception') and 'sep' in rec:
             rows.append({'sep': rec['sep'], 'int': o['outcome'] == 'interception', 'comp': o['outcome'] == 'complete',
                          'first': rec['first'], 'front': rec['front'], 'margin': rec['margin'], 'sq': rec['sq'], 'dD': rec['dD'], 'dR': rec['dR'],
-                         'away': rec['away'], 'awaySide': rec['awaySide'], 'lead': rec['lead'], 'rspeed': rec['rspeed']})
+                         'away': rec['away'], 'awaySide': rec['awaySide'], 'lead': rec['lead'], 'rspeed': rec['rspeed'],
+                         'air': rec['air'], 'fd': rec['fd'], 'closing': rec['closing'], 'dspeed': rec['dspeed'],
+                         'after': dict(rec.get('after') or {}),
+                         'yards': (o.get('airYards') or 0) + (o.get('yac') or 0) if o['outcome'] == 'complete' else 0})
     report('sim', rows)
 
 
