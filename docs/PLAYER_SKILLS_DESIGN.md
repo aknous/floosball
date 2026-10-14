@@ -355,7 +355,7 @@ dumbed down, the named ones deciding.
 
 **Not in the physics engine:** kicking, punting and returns (the legacy model).
 
-**Order:** coverage (corner and safety into full plays; linebacker coverage; zone; two-high) -> the named DE's rush ->
+**Order:** ~~coverage~~ (done 2026-10-14: corner, single-high and lane safeties, linebacker man, zone) -> the named DE's rush ->
 run blocking and run defense together -> route running as a skill -> then fit the passing and running games against
 the NFL with everybody modelled (owner: *"its pointless to start tuning without all the skills yet"*).
 
