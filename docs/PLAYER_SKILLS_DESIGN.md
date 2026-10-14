@@ -1874,6 +1874,18 @@ step up or a slide away from the rush stays controlled; letting "pressured" coun
 through the throwing motion. Full dropbacks (3,000): a slip on 1% of them (none before the throw); imbalance at the
 release p50 0.00 / p90 0.23 / max 0.38 (off: 0.18 / 0.33 / 0.33); completion 58.1 -> 57.6%, INT 2.58 -> 2.61%, sacks 2.7%.
 
+### Carry and Tackle on the field (2026-10-13; owner: *"you can wire them in but we havent worked on the blocking skill so
+I wouldnt trust the numbers from them yet"*)
+
+`CARRY_SKILL` / `TACKLE_SKILL` (OFF by default): the Carry skill takes the ball carrier from a catch or a return
+(`assignCarryObjectives`) and on a run once he is past the line (`FieldState._skillsTakeTheCarry`; before it the handoff
+and the gap are the call's `CarryTheBall`); the Tackle skill takes every man who would pursue (`pursuer()`; `LastLine`
+and the run fits keep theirs). Job lookups by name include them (`isCarrying`, `_pursuers`). Sanity only, blocking not a
+skill: runs (`realrun_check` carries, 1,200) ypc 5.29 -> 4.68, 20+ 4.7 -> 2.8%, p90 12.1 -> 10.8 (NFL ~4.3 / 2.5% / 10);
+passes Y/A 6.89 -> 5.97. ⚠️ OFF because of compute: a carry 124 -> 393 ms, a dropback 224 -> 500 ms -- Carry 72.7 ms a
+look (every line against every defender it sees: built in drills with one or two, it scales with eleven), Tackle 5.1 ms
+a look x ~20. Next: make both cheap.
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,

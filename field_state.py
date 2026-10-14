@@ -580,6 +580,33 @@ SCRAMBLE_PATIENCE_MAX = 3.0      # ...and a reckless one, who would rather keep 
 SCRAMBLE_STEP = 5.0              # how far ahead of him the point he runs THROUGH is
 SCRAMBLE_DRIFTS = True           # he extends a play at a throwing pace until a rusher is on him (`Passer.pace`)
 SCRAMBLE_DRIFT_SHARE = 0.65      # ...a share of his top speed that keeps his feet under him to throw
+# ⚠️ THE CARRY AND TACKLE SKILLS ON THE FIELD (owner, 2026-10-13: *"you can wire them in but we havent worked on the
+# blocking skill so I wouldnt trust the numbers from them yet"*). `football_skills.Carry` and `Tackle`, trained in the
+# drills, take the ball carrier and his pursuers in a play: from the catch (or a return, or a turnover), and on a run
+# from the moment the back crosses the line -- before it the handoff and his read of the gap are the call's, and the
+# blocking is not a skill yet (`_skillsTakeTheCarry`). Deep help keeps its last line (`LastLine`).
+CARRY_SKILL = _os.environ.get('FLOOS_CARRY_SKILL', '0') not in ('0', 'False')
+TACKLE_SKILL = _os.environ.get('FLOOS_TACKLE_SKILL', '0') not in ('0', 'False')
+
+
+def isCarrying(job) -> bool:
+    """Is this job running with the ball: the call's `CarryTheBall`, or the Carry skill."""
+    return isinstance(job, CarryTheBall) or type(job).__name__ == 'Carry'
+
+
+def carrySkill():
+    import football_skills as _SK
+    return _SK.Carry(goalX=GOAL_LINE)
+
+
+def pursuer():
+    """The man going to get the ball carrier: the Tackle skill, or the old pursuit."""
+    if TACKLE_SKILL:
+        import football_skills as _SK
+        return _SK.Tackle(goalX=GOAL_LINE)
+    return PursueBall()
+
+
 PASSER_BALANCE = _os.environ.get('FLOOS_PASSER_BALANCE', '1') not in ('0', 'False')   # movement balance on for the passer all play
 ROLLOUT_SETS = _os.environ.get('FLOOS_ROLLOUT_SETS', '1') not in ('0', 'False')   # a rollout sets at its launch point
 ROLL_LAUNCH_YARDS = 3.0          # yd across from where he started before he plants (and ~3 more braking): set 6-7 across (NFL rollouts thrown 3.6-4.2 across, p75 6-7)
@@ -4316,7 +4343,7 @@ def _pursuers(field, a):
             # ⚠️ BY JOB NAME, because these come out of a Picture now. `Seen.job` already
             # reports the LIVE job, so the wrapper problem `liveObjective` exists to solve is
             # handled at the moment of looking rather than at the moment of asking.
-            and isJob(d, 'PursueBall', 'LastLine', 'Contain')]
+            and isJob(d, 'PursueBall', 'Tackle', 'LastLine', 'Contain')]
 
 
 def pursuitLeverage(field, a, mark, p):
@@ -8278,7 +8305,7 @@ def unclaimedThreat(field, blocker):
     for d in field.side(DEFENSE):
         if d.engagedWith is not None or d.slot in assigned:
             continue
-        if not (isJob(d, 'RushPasser', 'FillGap', 'PursueBall', 'Contain') or inTheBox(field, d)):
+        if not (isJob(d, 'RushPasser', 'FillGap', 'PursueBall', 'Tackle', 'Contain') or inTheBox(field, d)):
             continue
         dist = _field.distance(blocker.pos, d.pos)
         if dist > BLOCK_SEARCH_YARDS:
@@ -17736,6 +17763,8 @@ class FieldState:
                         a.objective = CarryTheBall(gap=self._scrambleSide(a), concept='sweep',
                                                    meshSeconds=0.0, committed=True, tookIt=True,
                                                    turnedUp=QB_TUCK_TURNS_UP)
+                    elif CARRY_SKILL:
+                        a.objective = carrySkill()      # in his hands past the line: the Carry skill
                     else:
                         a.objective = CarryTheBall(gap=called, meshSeconds=0.0,
                                                    committed=True, tookIt=True,
@@ -17755,7 +17784,7 @@ class FieldState:
                     # back to the ball (`ScreenBlock.target` knows what to do once it is caught)
                     a.objective = ReturnBlock(gapY=a.y) if returning else LeadBlock(gapY=a.y)
             else:
-                after = LastLine(onRead=True) if slot in DEEP_HELP else PursueBall()
+                after = LastLine(onRead=True) if slot in DEEP_HELP else pursuer()
                 job = liveObjective(a)
                 if plaster and isinstance(job, (CoverMan, CoverZone, DeepHelp)):
                     # ⚠️ A QUARTERBACK BEHIND THE LINE CAN STILL THROW IT, so coverage holds.
@@ -17765,6 +17794,25 @@ class FieldState:
                 a.objective = after
         self.giveBall(carrier)
         return self
+
+    def _skillsTakeTheCarry(self):
+        """On a run, once the ball carrier is past the line the Carry skill has him and the Tackle skill his pursuers
+        (`CARRY_SKILL`, `TACKLE_SKILL`). Before it, the handoff and the gap are the call's (`CarryTheBall`)."""
+        cs = getattr(self, 'ballCarrier', None)
+        c = self.actors.get(cs) if cs else None
+        if c is None or getattr(self, 'ball', None) is not None or getattr(self, '_skillsHaveIt', None) == cs:
+            return
+        if not isinstance(liveObjective(c), CarryTheBall) or c.x <= self.los + 0.5:
+            return
+        self._skillsHaveIt = cs
+        if CARRY_SKILL:
+            c.objective = carrySkill()
+            c.heldTarget = None
+        if TACKLE_SKILL:
+            for d in self.side(DEFENSE if c.side == OFFENSE else OFFENSE):
+                if isinstance(liveObjective(d), PursueBall):
+                    d.objective = pursuer()
+                    d.heldTarget = None
 
     def _scrambleSide(self, q) -> str:
         """The edge a flushed quarterback breaks for: away from the nearest free man."""
@@ -18315,6 +18363,8 @@ class FieldState:
         # the first build: a corner in man coverage landed on the receiver's exact new
         # coordinates, which is not coverage, it is teleportation.
         before = {s: (a.x, a.y) for s, a in self.actors.items()}
+        if CARRY_SKILL or TACKLE_SKILL:
+            self._skillsTakeTheCarry()
         self._pictures = {}                 # everyone looks afresh at the top of the slice
         # ⚠️ FORCES ARE SUMMED FRESH EVERY SLICE, and that is not bookkeeping -- contact is
         # GEOMETRY, and geometry changes between slices, so a force carried over is a push from
@@ -18643,7 +18693,7 @@ class FieldState:
             return t
         # only a man RUNNING with it: a passer in his pocket is the man the blocking is for, not one to step aside from
         cj = liveObjective(c)
-        if not (isinstance(cj, CarryTheBall) or (isinstance(cj, Passer) and cj.scrambling)):
+        if not (isCarrying(cj) or (isinstance(cj, Passer) and cj.scrambling)):
             return t
         sp = _m.hypot(c.vxs, c.vys)
         if sp < 1.0:
@@ -18725,7 +18775,7 @@ class FieldState:
         # matching the back's speed profile). Left out of this reflex he ran up his fullback's back
         # and his linemen's -- the largest speed loss between the handoff and the line, 160 contacts
         # with the fullback in 300 carries. Defenders stay his lane read and the tackle contest.
-        runner = isinstance(liveObjective(a), CarryTheBall)
+        runner = isCarrying(liveObjective(a))
         gx, gy = goal
         dx, dy = gx - a.x, gy - a.y
         dist = (dx * dx + dy * dy) ** 0.5
