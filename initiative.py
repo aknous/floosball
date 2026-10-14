@@ -3693,7 +3693,7 @@ def _out(st, observer=None):
     out = {'outcome': st.outcome, 'seconds': st.now, 'reads': st.round, 'sackedBy': st.sackedBy,
            'target': (st.target or {}).get('slot'), 'openness': st.openness,
            'pressured': st.pressured, 'pressures': st.pressures,
-           'yac': st.yac, 'airYards': st.airYards, 'aimYards': st.aimYards, 'forced': st.forced,
+           'yac': st.yac, 'airYards': st.airYards, 'aimYards': getattr(st, 'aimYards', None), 'forced': st.forced,
            'sepAtCatch': st.sepAtCatch, 'tackleSeconds': st.tackleSeconds,
            'tackledBy': st.tackledBy, 'interceptedBy': st.interceptedBy,
            'throwQuality': st.throwQuality, 'overthrown': st.overthrown, 'contested': st.contested,

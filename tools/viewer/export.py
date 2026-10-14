@@ -771,14 +771,16 @@ def _withField(play, seed):
     return r, x, (_skillsOf(seen[0]) if seen else set())
 
 
-def choose(pool, per, base):
+def choose(pool, per, base, kinds=None):
     """Run `pool` plays of each kind untaped, bucket them, keep up to `per` of each bucket -- and up to
-    `SKILL_PER` more of each skill nobody's bucket kept."""
+    `SKILL_PER` more of each skill nobody's bucket kept. `kinds`: only these (the Drill Room's full plays)."""
     picked = []
     counts = {}
     for kind, play, band in (('run', runPlay, lambda r: 'fumble' if r.get('fumble') else runBand(r['yards'])),
                              ('pass', passPlay, passBand), ('punt', puntPlay, puntBand), ('ko', koPlay, koBand),
                              ('fg', fgPlay, fgBand)):
+        if kinds is not None and kind not in kinds:
+            continue
         buckets = {}
         skills = {}
         # a punt is a long play; a quarter of the pool is plenty to fill its bands
@@ -845,8 +847,15 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
             'plays': plays}
 
 
-def exportDrills():
-    """Every drill, taped: the Drill Room's document (`tools/viewer/drills.py`)."""
+# ⚠️ FULL PLAYS IN THE DRILL ROOM (owner, 2026-10-14: *"update the drill room with plays that include all the changes we've
+# made"*): a small pool of full passes and runs beside the drills, chosen the Film Room's way (`choose`, up to
+# DRILL_ROOM_PER of each outcome), so every skill the field now hands out is on tape together.
+DRILL_ROOM_POOL = 60
+DRILL_ROOM_PER = 2
+
+
+def exportDrills(fullPool=DRILL_ROOM_POOL, fullPer=DRILL_ROOM_PER, base=1000):
+    """Every drill, taped, and a pool of full passes and runs: the Drill Room's document (`tools/viewer/drills.py`)."""
     import drills as _D
     plays, counts = [], {}
     for name, i in _D.allDrills():
@@ -854,6 +863,12 @@ def exportDrills():
         band = result['outcome']
         counts[('drill', band)] = counts.get(('drill', band), 0) + 1
         plays.append(tape.payload({'kind': 'drill', 'band': band, 'seed': i, 'result': result, **extra}))
+    if fullPool:
+        picked, full = choose(fullPool, fullPer, base, kinds=('run', 'pass'))
+        counts.update(full)
+        for kind, band, seed in picked:
+            tape, result, extra = record(kind, seed)
+            plays.append(tape.payload({'kind': kind, 'band': band, 'seed': seed, 'result': result, **extra}))
     return {'v': 2, 'step': FS.STEP_SECONDS, 'pool': len(plays), 'drills': True,
             'gaps': [[g, FS.frontGapY(g)] for g in FS.FRONT_GAP_LADDER],
             'counts': [{'kind': k, 'band': b, 'n': n} for (k, b), n in sorted(counts.items())],

@@ -405,7 +405,7 @@ const $ = id => document.getElementById(id);
 
 // ── play list ─────────────────────────────────────────────────────────────
 $('poolnote').textContent = `${PLAYS.length} plays`;
-const KINDS = DOC.drills ? [['drill', 'Drills']]
+const KINDS = DOC.drills ? [['drill', 'Drills'], ['pass', 'Full passes'], ['run', 'Full runs']]
   : [['all', 'All'], ['run', 'Runs'], ['pass', 'Passes'], ['punt', 'Punts'], ['fg', 'Field goals'], ['ko', 'Kickoffs'], ['clock', 'Clock plays']];
 const inKind = p => S.kind === 'all' || p.kind === S.kind;
 function renderKinds() {
