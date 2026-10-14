@@ -1838,6 +1838,17 @@ NFL like for like (`bdb2026_throw_on_run.py`, `likeForLike`): within a throw len
   graded once the passer's balance runs all the time (a scramble's cuts carrying into the throw) -- movement balance on
   for the passer in general, not done.
 
+**A designed rollout rolls, sets and throws** (owner: *"for roll outs, none of them have the QB kind of settle into a
+new area, set and throw, they're all throws on the run. when I think of a roll out, its a QB rolling out of the pocket,
+setting and throwing"*, *"which is different from throwing on the run due to pressure"*). `Passer.rollDesigned` (from
+`OffenseCall.rollout`): he reads on the way, and at his launch point -- `ROLL_LAUNCH_YARDS` (3) across from where he
+started -- he plants: his pocket is his braking distance on along his line at his grip (set on the spot he stood on,
+the body's instant stop froze him mid-stride with his speed stale and he never read as planted). A throw he decides on
+the way is held until he is there and down to `ROLLOUT_SET_SHARE` x his stepping pace (`_onTimeRelease`). Run down on
+the way (`chased`), he does not stop and throws on the run. Rolling from pressure never sets. Rollout drill: free, set
+~5.4 yd across, thrown at a median 2.61 s from a set base, 5 of 6 caught (NFL rollouts 2.8 s, 77-78%); chased, on the
+run at 2.05-2.61 s, 2 of 6. The pressure drill is unchanged. (No rollout call in the game's playbook yet.)
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,

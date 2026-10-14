@@ -580,6 +580,8 @@ SCRAMBLE_PATIENCE_MAX = 3.0      # ...and a reckless one, who would rather keep 
 SCRAMBLE_STEP = 5.0              # how far ahead of him the point he runs THROUGH is
 SCRAMBLE_DRIFTS = True           # he extends a play at a throwing pace until a rusher is on him (`Passer.pace`)
 SCRAMBLE_DRIFT_SHARE = 0.65      # ...a share of his top speed that keeps his feet under him to throw
+ROLLOUT_SETS = _os.environ.get('FLOOS_ROLLOUT_SETS', '1') not in ('0', 'False')   # a rollout sets at its launch point
+ROLL_LAUNCH_YARDS = 3.0          # yd across from where he started before he plants (and ~3 more braking): set 6-7 across (NFL rollouts thrown 3.6-4.2 across, p75 6-7)
 SCRAMBLE_THROW_DEPTH = 3.0       # ...and he climbs no closer to the line than this while still looking to throw
 SCRAMBLE_DRILL_STEP = 3.0        # yards around him a receiver looks for open grass
 SCRAMBLE_DRILL_DEPTH = 15.0      # past this depth he works back toward the passer
@@ -618,6 +620,17 @@ class Passer(Objective):
     # with reads left (`initiative._answerTheRush`), away from the rush. +1 / -1 across the field; 0 not rolling.
     rolling: float = 0.0
     rollAt: Optional[float] = None           # play-clock time he started rolling
+    # ⚠️ A ROLLOUT ROLLS TO A NEW SPOT, SETS AND THROWS (owner, 2026-10-13: *"when I think of a roll out, its a QB rolling
+    # out of the pocket, setting and throwing"*). Out of the pocket to his launch point (`ROLL_LAUNCH_YARDS` across from
+    # where he started), he plants there and it is his pocket now (`pocketSpot`). Chased, he does not stop: he keeps
+    # rolling and throws on the run.
+    rollFromY: Optional[float] = None        # across the field, where he started rolling
+    launched: bool = False                   # he has reached his launch point and set there
+    # ⚠️ ONLY A DESIGNED ROLLOUT SETS (owner: *"which is different from throwing on the run due to pressure"*). Flushed,
+    # he is getting away from a man and throws on the run; called, he rolls to a spot, sets, and throws from there --
+    # reading on the way and letting it go once he has planted (`initiative._onTimeRelease`), unless a man runs him
+    # down first.
+    rollDesigned: bool = False
     chased: bool = False                     # a rusher is closing on him on the move, so he runs
     steppingUp: bool = False                 # he left the pocket forward, into a lane, not out to the edge
     eyes: Optional[str] = None               # the receiver he is reading this beat (the read loop sets it)
@@ -634,8 +647,12 @@ class Passer(Objective):
     dropFrom: Optional[float] = None         # his depth when the drop began (`_dropHips`)
 
     def _set(self, a, field) -> bool:
-        # rolling, he is set on the move: his reads run, and he can throw
-        done = bool(self.rolling) or self.pocketSpot is not None or a.x <= field.los - self.depth + 0.5
+        # rolling, he is set on the move: his reads run (a designed rollout holds the throw for his launch point:
+        # `initiative._onTimeRelease`)
+        if self.rolling and not self.scrambling:
+            done = True
+        else:
+            done = self.pocketSpot is not None or a.x <= field.los - self.depth + 0.5
         if done and self.setAt is None and hasattr(field, 'clock') and not isinstance(field, Picture):
             self.setAt = field.clock      # when he got there: the defence's cue (`seesPasserSet`)
         return done
@@ -889,7 +906,7 @@ class Passer(Objective):
     def facing(self, a, field, at):
         """His hips follow his feet on a scramble; once he is set they square up to the man he is reading,
         which is where a throw comes from. On the drop, see `_dropHips`."""
-        if self.scrambling or self.rolling:
+        if self.scrambling or (self.rolling and not self.launched):
             return None
         if not self._set(a, field):
             return self._dropHips(a, field) if DROPBACK_V2 else None
@@ -935,13 +952,13 @@ class Passer(Objective):
             # ⚠️ HIS DROP AT ITS PACE (`QB_DROP_TIMED`)
             d = _m.hypot(a.heldTarget[0] - a.x, a.heldTarget[1] - a.y)
             return max(1e-3, d / self.dropPace)
-        if not (self.scrambling or self.rolling) or not self._drifting() or a.heldTarget is None:
+        if not (self.scrambling or (self.rolling and not self.launched)) or not self._drifting() or a.heldTarget is None:
             return None
         d = _m.hypot(a.heldTarget[0] - a.x, a.heldTarget[1] - a.y)
         return max(1e-3, d / max(0.5, SCRAMBLE_DRIFT_SHARE * a.topSpeed))
 
     def intent(self, a, field) -> str:
-        if self.rolling and not self.scrambling:
+        if self.rolling and not self.scrambling and not self.launched:
             return 'roll out'
         if not self._set(a, field):
             return 'drop'
@@ -1009,8 +1026,21 @@ class Passer(Objective):
         # scrambles. The loop answers the rush in order -- a man who is there, then the escape (`initiative`).
         want = (self.desire(a, field, commit=not DROPBACK_V2)
                 if (self.scrambling or self._set(a, field)) else 'hold')
-        if self.rolling and not self.scrambling:
-            want, self.scrambleSide = 'escape', self.scrambleSide or self.rolling   # he rolls the way he was sent
+        if self.rolling and not self.scrambling and not self.launched:
+            if self.rollFromY is None:
+                self.rollFromY = a.y
+            if (ROLLOUT_SETS and self.rollDesigned and not self.chased
+                    and abs(a.y - self.rollFromY) >= ROLL_LAUNCH_YARDS):
+                # ⚠️ AT HIS LAUNCH POINT HE PLANTS, AND A PLANT TAKES GROUND. Set on the spot he was standing on at 6-7
+                # yd/s, his target was where he already was -- the body stops a man dead there and leaves his speed
+                # stale (the instant-stop quirk) -- so he froze mid-stride and never read as planted. His pocket is where
+                # he can stop: his braking distance on along his line, at his grip.
+                self.launched = True
+                sp = _m.hypot(a.vxs, a.vys)
+                d = sp * sp / (2.0 * max(1.0, gripAt(a.agility, sp))) if sp > 0.5 else 0.0
+                self.pocketSpot = ((a.x + a.vxs / sp * d, a.y + a.vys / sp * d) if d > 0.0 else (a.x, a.y))
+            else:
+                want, self.scrambleSide = 'escape', self.scrambleSide or self.rolling   # he rolls the way he was sent
         if want == 'escape':
             # ⚠️ AWAY FROM THE NEAREST THREAT, NOT TO A SCRIPTED SPOT. Where the pocket is
             # collapsing from is a fact about the field, so the escape lane falls out of it.
@@ -17184,7 +17214,8 @@ def offenseJob(a, call, field):
                 depth, pace = caught + GUN_DROP_PACE * seconds, GUN_DROP_PACE
             else:
                 depth, pace = call.dropDepth, UNDER_CENTRE_DROP_PACE
-        return Passer(depth=depth + drift, dropPace=pace, rolling=float(getattr(call, 'rollout', 0.0) or 0.0))
+        roll = float(getattr(call, 'rollout', 0.0) or 0.0)
+        return Passer(depth=depth + drift, dropPace=pace, rolling=roll, rollDesigned=bool(roll))
     scr = call.screen
     if isinstance(scr, dict):
         target, side = scr['target'], float(scr.get('side', 1.0))

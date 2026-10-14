@@ -1822,6 +1822,16 @@ def _onTimeRelease(state, receiver):
     of it and got his head round. Measured before this existed, 18% of timing throws landed
     before the receiver could have seen them.
     """
+    # ⚠️ A DESIGNED ROLLOUT THROWS FROM ITS LAUNCH POINT (`Passer.rollDesigned`, `launched`): he reads on the way and
+    # holds the ball until he has planted there -- unless a man has run him down, and then it goes on the run.
+    _q = state.field.get('qb') if getattr(state, 'field', None) is not None else None
+    _j = getattr(_q, 'objective', None) if _q is not None else None
+    if (_j is not None and getattr(_j, 'rollDesigned', False) and getattr(_j, 'rolling', 0.0)
+            and not getattr(_j, 'chased', False) and not getattr(_j, 'scrambling', False)
+            and (not getattr(_j, 'launched', False)
+                 or _math.hypot(_q.vxs, _q.vys) > ROLLOUT_SET_SHARE * THROW_STEP_PACE)):
+        # not there yet, or not planted: ask again next step (past the motion, so the held ball does not go now)
+        return state.now + _fs.STEP_SECONDS + (THROW_MOTION_SECONDS if THROW_MOTION else 0.0)
     fld = getattr(state, 'field', None)
     r = fld.get(receiver['slot']) if fld is not None else None
     job = _fs.liveObjective(r) if r is not None else None
@@ -2890,7 +2900,7 @@ def _read(state, concept, readCheckpoint):
         job.shownSince = state.field.clock
     # rolling, a man he cannot throw to on the run -- back across his body, or behind the line -- is not there (`Passer.rolling`)
     if (qb is not None and getattr(qb.objective, 'rolling', 0.0) and not getattr(qb.objective, 'scrambling', False)
-            and not _throwableOnTheRun(state, qb, r['slot'])):
+            and not getattr(qb.objective, 'launched', False) and not _throwableOnTheRun(state, qb, r['slot'])):
         return None, -1.0, -1e9
     o = _fieldOpenness(state, r['slot'])
     # ⚠️ AND HE ANSWERS ON WHAT HE SEES. `_seenOpenness` existed, was vision-scaled, and was
@@ -2922,6 +2932,7 @@ THROW_MECHANICS = _os.environ.get('FLOOS_THROW_MECHANICS', '1') not in ('0', 'Fa
 THROW_STEP_YARDS = 10.0          # his feet drive toward his man through the motion (far enough not to brake onto it)
 THROW_LEGS_SHARE = float(_os.environ.get('FLOOS_THROW_LEGS_SHARE', '0.1'))   # of the ball's speed his legs give it
 THROW_IMBALANCE_SPREAD = float(_os.environ.get('FLOOS_THROW_IMBALANCE_SPREAD', '0.3'))   # release sd x (1 + this x imbalance)
+ROLLOUT_SET_SHARE = 1.5         # a rollout is planted once he is down to this x his stepping pace (`_onTimeRelease`)
 THROW_STEP_PACE = float(_os.environ.get('FLOOS_THROW_STEP_PACE', '2.0'))     # yd/s: the pace of a step into a throw
 THROW_STEP_REF = float(_os.environ.get('FLOOS_THROW_STEP_REF', '2.0'))       # yd/s toward his man at the release: all of it
 
