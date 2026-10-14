@@ -1864,6 +1864,16 @@ poise 80: 2.5 / 2.0 / 1.5 yd -> ball -4 / -10 / -12% (NFL -12%), miss p75 +7 / +
 70 / 69%; poise 100 untouched to 2 yd; poise 60 down 12-15% from 2.5 yd. Full dropbacks (flinch, before the lead/carry
 term) within noise: completion 58.3 -> 58.0%, INT 2.95 -> 2.61%, Y/A 6.84 -> 6.86.
 
+**The passer's balance all play, and effort** (owner: *"turn on balance for the passer all the time"*). `PASSER_BALANCE`:
+movement balance on for him from the snap (`offenseJob`), so what his drop, pocket steps, a roll or a scramble cost him
+is on him when he throws. ⚠️ It exposed the body's full-grip quirk: every change of velocity is at his grip, so his
+pocket footwork (short steps, re-set every look) sat at the limit and slipped him on 36% of dropbacks (339 of 535 slips
+set, 170 on the drop, at 0.6-2.2 yd/s). **`Actor.effort`** (movement level, any job): the share of his grip a man in no
+hurry uses -- the passer's footwork at `BALANCE_SAFE_SHARE` (no balance cost), all of it only scrambling or chased (a
+step up or a slide away from the rush stays controlled; letting "pressured" count as urgent left 15% with a slip) and
+through the throwing motion. Full dropbacks (3,000): a slip on 1% of them (none before the throw); imbalance at the
+release p50 0.00 / p90 0.23 / max 0.38 (off: 0.18 / 0.33 / 0.33); completion 58.1 -> 57.6%, INT 2.58 -> 2.61%, sacks 2.7%.
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,

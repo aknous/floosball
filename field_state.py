@@ -580,6 +580,7 @@ SCRAMBLE_PATIENCE_MAX = 3.0      # ...and a reckless one, who would rather keep 
 SCRAMBLE_STEP = 5.0              # how far ahead of him the point he runs THROUGH is
 SCRAMBLE_DRIFTS = True           # he extends a play at a throwing pace until a rusher is on him (`Passer.pace`)
 SCRAMBLE_DRIFT_SHARE = 0.65      # ...a share of his top speed that keeps his feet under him to throw
+PASSER_BALANCE = _os.environ.get('FLOOS_PASSER_BALANCE', '1') not in ('0', 'False')   # movement balance on for the passer all play
 ROLLOUT_SETS = _os.environ.get('FLOOS_ROLLOUT_SETS', '1') not in ('0', 'False')   # a rollout sets at its launch point
 ROLL_LAUNCH_YARDS = 3.0          # yd across from where he started before he plants (and ~3 more braking): set 6-7 across (NFL rollouts thrown 3.6-4.2 across, p75 6-7)
 SCRAMBLE_THROW_DEPTH = 3.0       # ...and he climbs no closer to the line than this while still looking to throw
@@ -1013,6 +1014,11 @@ class Passer(Objective):
         return 'away' if self.held >= PASSER_AWAY_MIN_HELD else 'stand'
 
     def target(self, a, field, at):
+        if PASSER_BALANCE:
+            # his footwork inside what costs him no balance (`Actor.effort`), all of it only on the run or chased -- a step
+            # up or a slide away from the rush is still controlled footwork
+            urgent = self.scrambling or self.chased
+            a.effort = None if urgent else BALANCE_SAFE_SHARE
         if (DROPBACK_V2 and not self.scrambling and not self._set(a, field) and self.pocketSpot is None
                 and self.pressured(a, field)):
             # ⚠️ HE CUTS HIS DROP SHORT WHEN THE RUSH COMES EARLY (`DROPBACK_V2`). Set only at the top of the drop, a
@@ -5585,6 +5591,14 @@ class Actor:
             if self.slipLeft > 0.0:
                 ground = grip = grip * SLIP_GRIP_SHARE  # his feet are gone
             grip = grip * max(0.05, min(1.0, self.push))
+        # ⚠️ A MAN IN NO HURRY DOES NOT MOVE AT HIS LIMIT (owner, 2026-10-13: the passer's balance on all play). The body
+        # changes velocity at its full grip whatever it is asked, so a passer's pocket footwork -- short steps, re-set
+        # every look -- kept his feet at the limit and slipped him on 36% of dropbacks (339 of 535 slips set in the
+        # pocket, 170 on the drop, at 0.6-2.2 yd/s). `effort` is the share of his grip he chooses to use: a job not in a
+        # hurry asks for no more than the share that costs no balance (`BALANCE_SAFE_SHARE`); None is all of it.
+        effort = getattr(self, 'effort', None)
+        if effort is not None:
+            grip = grip * max(0.05, min(1.0, float(effort)))
         if LAUNCH_ENABLED:
             # launch fades with speed: hard off the mark, nothing left at top gear
             accel = launchOf(self.agility, self.power) * max(0.0, 1.0 - sp / max(0.1, self.topSpeed))
@@ -17215,6 +17229,10 @@ def offenseJob(a, call, field):
             else:
                 depth, pace = call.dropDepth, UNDER_CENTRE_DROP_PACE
         roll = float(getattr(call, 'rollout', 0.0) or 0.0)
+        # ⚠️ HIS BALANCE RUNS ALL PLAY (owner, 2026-10-13: *"turn on balance for the passer all the time"*): what his drop,
+        # his pocket steps, a roll or a scramble cost him is still on him when he throws (`initiative._throwingMotion`).
+        if PASSER_BALANCE:
+            a.balanceOn = True
         return Passer(depth=depth + drift, dropPace=pace, rolling=roll, rollDesigned=bool(roll))
     scr = call.screen
     if isinstance(scr, dict):

@@ -2980,7 +2980,12 @@ def _throwingMotion(state, rng, receiver=None):
     rcv = fld.get(receiver['slot']) if (THROW_MECHANICS and receiver is not None and q is not None) else None
     keptSpeed = getattr(q, 'chosenSpeed', None) if q is not None else None
     if rcv is not None:
-        q.balanceOn, q.imbalance, q.throwFlinch = True, 0.0, 0.0
+        # his balance as he comes into the throw is his (on all play: `field_state.PASSER_BALANCE`); on only for the
+        # motion, it starts clean
+        if not getattr(q, 'balanceOn', False):
+            q.imbalance = 0.0
+        q.balanceOn, q.throwFlinch = True, 0.0
+        q.effort = None                      # into the throw with all he has: a big redirection is at his limit
     while fld.clock - t0 < THROW_MOTION_SECONDS - 1e-9:
         step = None
         if rcv is not None:
@@ -3072,7 +3077,7 @@ def _throwingMotion(state, rng, receiver=None):
             q.throwDrive = drive
             q.throwPower = (1.0 - THROW_LEGS_SHARE) + THROW_LEGS_SHARE * max(0.0, min(1.0, drive / ref))
             q.releaseImbalance = float(getattr(q, 'imbalance', 0.0))
-            q.balanceOn = False
+            q.balanceOn = bool(_fs.PASSER_BALANCE)
             q.chosenSpeed = keptSpeed
     return None
 
