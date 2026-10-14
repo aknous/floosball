@@ -556,7 +556,25 @@ class PlayState:
                                if s in concept.get('receivers', {})),
             # ⚠️ A SCREEN IS NAMED BY THE PLAY (`field_state.screenCall`), 2026-09-28
             screen=concept.get('screen') if SCREEN_CALLS_ENABLED else None)
+        if DEEP_SHELL and self.coverageCall in NAMED_COVERAGES:
+            self._alignShell(self.coverageCall, deepLanes)      # after the front is placed: the call's shell on it
 
+
+    def _alignShell(self, name, deepLanes):
+        """The safeties line up for the call (`DEEP_SHELL`): a deep job at its depth -- in the middle of the field if he is the
+        only deep safety -- and a safety the call brings down at the rotated depth, where he is."""
+        f = self.field
+        deepSafeties = [s for s in ('s', 's2') if s in deepLanes]
+        for s in ('s', 's2'):
+            a = f.get(s)
+            if a is None or s in self.blitzers:
+                continue
+            if s in deepLanes:
+                a.x = f.los + (SHELL_DEPTH_QUARTERS if name == 'cover4' else SHELL_DEPTH)
+                if len(deepSafeties) == 1:
+                    a.y = deepLanes[s][0]
+            else:
+                a.x = f.los + SHELL_ROTATED_DEPTH
 
     def _threeFourCoverage(self, rushing):
         """The coverage a 3-4 plays behind a varied rush: the call's jobs, worked out as though only the core rushed,
@@ -3599,6 +3617,13 @@ _FIELD_WIDTH = 53.3
 # (CB 10.1, safeties 15-16). The hook and curl landmarks were 8-10 yd, so a short throw always found grass in front of
 # them. The flat corners of Cover 2 (6) and Cover 1's robber (11) are their own jobs and keep theirs.
 UNDER_DEPTH = float(_os.environ.get('FLOOS_UNDER_DEPTH', '7.0'))
+# ⚠️ THE SHELL IS THE CALL'S (2026-10-14, the deep coverage). Every safety lined up at 12 yd whatever was called; NFL 2023
+# (BDB 2026), the deepest defender at the snap: 13.8 (Cover 1), 13.9 (Cover 3), 14.5 (Cover 2), 12.5 (Cover 4) -- and in
+# a single-high call the second safety is already down at 7.4-8.5.
+DEEP_SHELL = _os.environ.get('FLOOS_DEEP_SHELL', '1') not in ('0', 'False')
+SHELL_DEPTH = 14.0
+SHELL_DEPTH_QUARTERS = 12.5
+SHELL_ROTATED_DEPTH = 8.0
 NAMED_COVERAGES = {
     # three deep, four under: the league's most common call
     'cover3': {'cb1': ('deep', -17.8, 17.8), 'cb2': ('deep', 17.8, 17.8), 's': ('deep', 0.0, 17.8),

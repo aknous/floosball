@@ -505,6 +505,24 @@ vs 19.8) and cut 10-15 YAC to 9.9, 15-20 to 12.0 -- still ~3x. Still open: Cover
 no floor), the NFL's rotation of the second safety down to ~8 before the snap in single-high, and routes caught with
 nobody in front -- stick (the tight end) YAC median 10.8 (NFL hitch 1.0), post 10.4 (2.0), go 11.3 (2.0), wheel 13.0.
 
+### The fitting stage, 2: the deep coverage (2026-10-14; owner: *"yes take the deep coverage next"*)
+
+NFL 2023 (BDB 2026), the deepest two defenders past the line from the snap (`deepbail.py`, fitting notes): Cover 3
+13.9 / 8.5 at the snap, the deepest +1.1 by 1.0 s, +4.0 by 2.0, +5.9 by 2.5 (19.8), +8.0 by 3.0 -- about 0.9 t^2; Cover 1
+13.8 / 7.4 -> 19.3 at 2.5 s; Cover 2 14.5 / 10.7 -> 20.2; Cover 4 12.5 / 10.7 -> 17.1. The sim's: both safeties at 12.0
+whatever the call, the deepest ~15.4 at 2.5 s, held by the lanes' fixed 16. Two pieces, both on:
+- **The shell is the call's** (`initiative.DEEP_SHELL`, `_alignShell`, after the front is placed -- placing the front
+  re-set them): a deep job at `SHELL_DEPTH` 14 (Cover 4 `SHELL_DEPTH_QUARTERS` 12.5), the lone deep safety in the middle
+  of his lane; a safety the call brings down at `SHELL_ROTATED_DEPTH` 8.
+- **The deep man's drop** (`football_skills.DEEP_DROP`): never shallower than his depth at the snap plus
+  `DEEP_DROP_ACCEL` (1.8) t^2 / 2, to `DEEP_DROP_MAX` 22, backing off at the drop's own speed while the passer has the
+  ball (on a run, a throw or a scramble he plays that). Replaces the lanes' fixed floor; Cover 1's single high too.
+Depth at 2.5 s: Cover 3 18.9 (NFL 19.8), Cover 1 19.0 (19.3), Cover 4 17.6 (17.1), Cover 2 18.3 (20.2; its safeties
+still come forward in the first second, 12.8 at 1.0 s vs 15.6). Scorecard (4,000): Y/A 8.84 -> 8.10 (NFL 7.08), YAC per
+completion 8.8 -> 7.1 (5.2), p90 25.6 -> 16.1 (12), at 10-15 / 15-20 air 11.9 / 15.6 -> 8.4 / 9.3 (3.4 / 4.2); 15-20 yd
+catches with nobody deeper 38 -> 4% (NFL 4%); runs unchanged. Open: completion at 10-20 air rose (62% vs 55.6), the
+underneath softer; and the man behind a 10-15 yd catch is 7.2 yd off it (NFL 3.4) -- deep enough, but not driving on it.
+
 ### Route running as a skill: separation (2026-10-14; owner: *"ok lets work on route running"*)
 
 The route's shape is already the NFL's (release, pace, break depths and angles, the cut), and the route-running rating

@@ -1442,6 +1442,15 @@ COVER_DEEP = os.environ.get('FLOOS_COVER_DEEP', '0') not in ('0', 'False')   # t
 # ~51 yd, 3.4 x the cushion. Kept whole, he was 29 yd deep at the release and broke back on the ball from behind it.
 DEEP_GIVE_SHARE = 3.4
 DEEP_LANE_FLOOR = os.environ.get('FLOOS_DEEP_LANE_FLOOR', '1') not in ('0', 'False')
+# ⚠️ THE DEEP MAN'S DROP (owner, 2026-10-14: *"yes take the deep coverage next"*). NFL 2023 (BDB 2026, `deepbail.py` in the
+# fitting notes): the deepest defender lines up ~14 yd off (Cover 1/2/3; 12.5 in Cover 4) and keeps giving ground, faster
+# as the routes develop -- +0.4 / +1.1 / +2.3 / +4.0 / +5.9 / +8.0 yd at 0.5 / 1.0 / 1.5 / 2.0 / 2.5 / 3.0 s, about
+# 0.9 t^2 -- to 19-21 at the median throw. The sim's sat at a cushion over the deepest receiver (short routes: shallow) or a
+# lane's fixed 16, so 38% of its 15-20 yd catches had nobody deeper (NFL 4%). Every deep man (single high and the lanes)
+# now keeps at least his drop: his depth at the snap plus `DEEP_DROP_ACCEL` t^2 / 2, to `DEEP_DROP_MAX`.
+DEEP_DROP = os.environ.get('FLOOS_DEEP_DROP', '1') not in ('0', 'False')
+DEEP_DROP_ACCEL = float(os.environ.get('FLOOS_DEEP_DROP_ACCEL', '1.8'))   # yd/s^2 of the drop's growth
+DEEP_DROP_MAX = float(os.environ.get('FLOOS_DEEP_DROP_MAX', '22.0'))       # yards past the line, the deepest he goes
 DEEP_LANE_MARGIN = 3.0           # yards past the edge of his lane a man is still his (`CoverDeep.laneY`)
 DEEP_EYES_SHADE = float(os.environ.get('FLOOS_DEEP_EYES_SHADE', '0.15'))   # of the way to the man he reads the eyes onto
 DEEP_BACKPEDAL_SHARE = float(os.environ.get('FLOOS_DEEP_BACKPEDAL_SHARE', '0.45'))   # of his top, giving ground square
@@ -1506,6 +1515,7 @@ class CoverDeep(FS.Objective):
     # eyes onto a man in it, and play the ball. None: the whole field (Cover 1's single-high).
     laneY: Optional[float] = None        # across the field, the middle of his lane
     laneWidth: Optional[float] = None    # ...and how wide it is
+    depth0: Optional[float] = None       # his depth past the line when he started (`DEEP_DROP`)
 
     def intent(self, a, field) -> str:
         return {'ball': 'playing the ball', 'deep': 'keeping it in front', 'eyes': "going with the passer's eyes",
@@ -1541,7 +1551,22 @@ class CoverDeep(FS.Objective):
         t = self._deepest(field)
         if self.home is None:
             self.home = a.y if self.laneY is None else self.laneY
+        los = getattr(field, 'los', 0.0)
+        if self.depth0 is None:
+            self.depth0 = a.x - los
+        drop = None
+        real = field.field if isinstance(field, FS.Picture) else field
+        qb = real.get('qb')
+        if DEEP_DROP and real.ball is None and real.ballCarrier in (None, 'qb') and qb is not None \
+                and isinstance(getattr(qb, 'objective', None), FS.Passer):
+            # (a drop for a pass: once the ball is handed off, the passer has gone, or it is in the air, he plays that)
+            tt = max(0.0, float(getattr(field, 'clock', 0.0)))
+            drop = los + min(DEEP_DROP_MAX, max(self.depth0, 0.0) + 0.5 * DEEP_DROP_ACCEL * tt * tt)
+            dropV = DEEP_DROP_ACCEL * tt if drop < los + DEEP_DROP_MAX else 0.0   # how fast the drop is going back
         if t is None:
+            if drop is not None and a.x < drop:
+                a.chosenSpeed = max(0.5, min(DEEP_BACKPEDAL_SHARE * a.topSpeed, dropV + (drop - a.x) * FOLLOW_GAIN))
+                return (drop + dropV * 0.3, self.home)
             a.chosenSpeed = None
             return (a.x, self.home)
         mx, my = float(t.x), float(t.y)
@@ -1598,7 +1623,13 @@ class CoverDeep(FS.Objective):
                     tx = a.x
         # going across is not giving ground: the pace covers both, the faster of the two he needs
         want = max(want, min(abs(ty - a.y) * FOLLOW_GAIN, a.topSpeed))
-        if self.laneY is not None and DEEP_LANE_FLOOR:
+        if drop is not None:
+            # never shallower than his drop: he keeps giving ground to it, gathered or not
+            if tx < drop:
+                tx = drop + dropV * 0.3
+                want = max(want, min(DEEP_BACKPEDAL_SHARE * a.topSpeed if not self.turned else a.topSpeed,
+                                     dropV + max(0.0, drop - a.x) * FOLLOW_GAIN))
+        elif self.laneY is not None and DEEP_LANE_FLOOR:
             tx = max(tx, getattr(field, 'los', 0.0) + FS.DEEP_HELP_DEPTH)    # a deep lane is deep (`DEEP_LANE_FLOOR`)
         a.chosenSpeed = max(0.5, want)
         self.phase = 'eyes' if e is not None else 'run' if self.turned else 'deep'
