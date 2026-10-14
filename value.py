@@ -83,12 +83,17 @@ def path(m: F.Mover, heading: float, seconds: float = PATH_SECONDS, dt: float = 
     x, y, vx, vy, t = m.x, m.y, m.vx, m.vy, 0.0
     share = (lambda a, b: F.launchShare(m, m.fx, m.fy, a, b)) if m.hasHips else None
     out = [(0.0, x, y)]
-    while t < seconds:
+    # ⚠️ HIS LEGS AT THE ENGINE'S STEP, WHATEVER THE SPACING OF THE POINTS (2026-10-13): integrated at 0.125 s he ran
+    # 0.2 yd ahead of where the engine puts him at the same moment; so he moves in `forecast.STEP` and every `k`th is kept
+    k = max(1, int(round(dt / F.STEP)))
+    h, n = dt / k, 0
+    while t < seconds - 1e-9:
         if t >= m.reaction - 1e-9:
-            ddx, ddy = F._legs(vx, vy, ux, uy, _cap(m, vx, vy, ux, uy, plant), m.launch, m.gripAt, dt, m.top, share)
+            ddx, ddy = F._legs(vx, vy, ux, uy, _cap(m, vx, vy, ux, uy, plant), m.launch, m.gripAt, h, m.top, share)
             vx, vy = vx + ddx, vy + ddy
-        x, y, t = x + vx * dt, y + vy * dt, t + dt
-        out.append((t, x, y))
+        x, y, t, n = x + vx * h, y + vy * h, t + h, n + 1
+        if n % k == 0:
+            out.append((t, x, y))
     return out
 
 
@@ -165,7 +170,9 @@ def trackPath(m: F.Mover, waypoints: Sequence[Tuple[float, float]], then: float 
     x, y, vx, vy, t = m.x, m.y, m.vx, m.vy, 0.0
     share = (lambda a, b: F.launchShare(m, m.fx, m.fy, a, b)) if m.hasHips else None
     out = [(0.0, x, y)]
-    while t < seconds:
+    k = max(1, int(round(dt / F.STEP)))          # his legs at the engine's step, every `k`th point kept (`path`)
+    h, n = dt / k, 0
+    while t < seconds - 1e-9:
         while left and (x - left[0][0]) ** 2 + (y - left[0][1]) ** 2 < 1.0:
             left.pop(0)
         if left:
@@ -176,10 +183,11 @@ def trackPath(m: F.Mover, waypoints: Sequence[Tuple[float, float]], then: float 
             r = math.radians(then)
             ux, uy = math.cos(r), math.sin(r)
         if t >= m.reaction - 1e-9:
-            ddx, ddy = F._legs(vx, vy, ux, uy, _cap(m, vx, vy, ux, uy, plant), m.launch, m.gripAt, dt, m.top, share)
+            ddx, ddy = F._legs(vx, vy, ux, uy, _cap(m, vx, vy, ux, uy, plant), m.launch, m.gripAt, h, m.top, share)
             vx, vy = vx + ddx, vy + ddy
-        x, y, t = x + vx * dt, y + vy * dt, t + dt
-        out.append((t, x, y))
+        x, y, t, n = x + vx * h, y + vy * h, t + h, n + 1
+        if n % k == 0:
+            out.append((t, x, y))
     return out
 
 
@@ -278,7 +286,11 @@ def _rejoin(d, pts, h, body):
                    'reaction': HANDS_MISS_FRONT_SECONDS if ahead else HANDS_MISS_BEHIND_SECONDS})
     for j in range(h + 1, len(pts)):
         t, x, y = pts[j]
-        if F.canReachBy(m, x, y, body, t - th):
+        tp, xp, yp = pts[j - 1]
+        # ⚠️ AND HALFWAY BETWEEN (2026-10-13): past a slow runner the regathered man's chance lasts well under a point's
+        # spacing (`PATH_STEP`), so it is looked for between the points too -- it is rare, and cheap
+        if (F.canReachBy(m, 0.5 * (x + xp), 0.5 * (y + yp), body, 0.5 * (t + tp) - th)) \
+                or F.canReachBy(m, x, y, body, t - th):
             return j
     return None
 

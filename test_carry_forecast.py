@@ -40,7 +40,7 @@ class CarryForecast(unittest.TestCase):
         # a slow runner going past a man who met him from in front: regathered, he gets his body on him after all
         car = _mover(0.0, 0.0, 2.0, 0.0)
         pts = V.path(car, 0.0)
-        d = _mover(3.0, 1.1, -1.0, 0.0)
+        d = _mover(3.5, 1.1, -1.0, 0.0)      # in front of where he grabs, whatever the path's step
         h = next(i for i, (t, x, y) in enumerate(pts) if x >= 3.0)
         self.assertIsNotNone(V._rejoin(d, pts, h, FS.BODY_ON_YARDS))
 

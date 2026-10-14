@@ -1900,6 +1900,16 @@ Y/A 5.97 -> 5.79 (the yards after the catch). Scorecard (sampled, everyone on th
 ⚠️ The scorecard's pooled run with several kinds reports the cheap version's head-on at 66% (79 of 120) where a direct
 replay of the same states gives 92 in any order -- untraced, a harness quirk, not the skills.
 The runner forecasts only defenders in his picture (field of view, occlusion): 5.5 a look on average, 0-11.
+Follow-up: a coarse path integrated at its own step ran the runner 0.2 yd ahead of the engine, so `value.path` /
+`trackPath` move him at `forecast.STEP` and keep every `k`th point; `_rejoin` also looks halfway between points (a
+regathered man's chance past a slow runner lasts under a point's spacing).
+
+### Engine-wide cost, exact (2026-10-13; owner: *"what about ... caching perception?"*)
+
+Same plays (60 runs, 60 dropbacks identical, skills off). The contact loops (`_resolveBodies`, `_steerAround`) ask
+distance before the job-based exemptions -- `_meshPair` was ~470 pair checks a slice, nearly all of the 3M
+`liveObjective` calls. Perception's random vector for a look (`_knotDraw`) is remembered: a pure function of (salt,
+viewer, target, look) that was hashed and Box-Mullered every step, twice.
 
 ### Drills that train them
 

@@ -6251,6 +6251,24 @@ def _gauss2(*parts: int) -> Tuple[float, float]:
     return r * _m.cos(6.28318530718 * u2), r * _m.sin(6.28318530718 * u2)
 
 
+# ⚠️ ONE DRAW PER LOOK, REMEMBERED (owner, 2026-10-13: *"what about ... caching perception?"*). A look's random vector is a
+# pure function of (salt, viewer, target, look) and a look lasts a reaction time -- four or five physics steps -- yet it
+# was hashed and Box-Mullered afresh every step, twice (this look and the next, for the blend). Remembered, the same
+# numbers come back: nothing about any play changes. Cleared when it grows past `_KNOT_CACHE_MAX`.
+_KNOT_CACHE: Dict[Tuple[int, int, int, int], Tuple[float, float]] = {}
+_KNOT_CACHE_MAX = 200000
+
+
+def _knotDraw(ids: Tuple[int, int, int], k: int) -> Tuple[float, float]:
+    key = (ids[0], ids[1], ids[2], k)
+    got = _KNOT_CACHE.get(key)
+    if got is None:
+        if len(_KNOT_CACHE) >= _KNOT_CACHE_MAX:
+            _KNOT_CACHE.clear()
+        got = _KNOT_CACHE[key] = _gauss2(*ids, k)
+    return got
+
+
 # Mean length of a 2-D normal vector with unit sigma: sqrt(pi/2). Scaling by 1/this makes the
 # mean error `size / 2`, the mean of the uniform-magnitude draw this replaced.
 _RAYLEIGH_MEAN = 1.2533141373155
@@ -6272,8 +6290,8 @@ def _errorDraw(viewer, target, at: float, size: float, salt: str):
     """
     k, f = _knot(viewer, at)
     ids = (_slotId(salt), _slotId(viewer.slot), _slotId(target.slot))
-    a0, b0 = _gauss2(*ids, k)
-    a1, b1 = _gauss2(*ids, k + 1)
+    a0, b0 = _knotDraw(ids, k)
+    a1, b1 = _knotDraw(ids, k + 1)
     w0, w1 = _m.cos(1.5707963268 * f), _m.sin(1.5707963268 * f)
     sigma = 0.5 * size / _RAYLEIGH_MEAN
     return ((w0 * a0 + w1 * a1) * sigma, (w0 * b0 + w1 * b1) * sigma)
@@ -18792,14 +18810,14 @@ class FieldState:
                 continue
             if runner and b.side != a.side:
                 continue
+            bx, by = b.x - a.x, b.y - a.y
+            along = bx * ux + by * uy
+            if along <= 0.0 or along > look:
+                continue                            # ⚠️ ahead of him first: the exemptions below ask about jobs (the cost)
             if (a.side == DEFENSE and b.side == OFFENSE
                     and isJob(b, 'RunBlock', 'LeadBlock', 'PassBlock', 'ProtectPocket')):
                 continue
             if b.slot == a.engagedWith or self._meshPair(a, b):
-                continue
-            bx, by = b.x - a.x, b.y - a.y
-            along = bx * ux + by * uy
-            if along <= 0.0 or along > look:
                 continue
             if b.side != a.side and (b.x - gx) ** 2 + (b.y - gy) ** 2 < AVOID_GOAL_YARDS ** 2:
                 continue
@@ -19050,10 +19068,10 @@ class FieldState:
                     continue
                 if m.side != other.side and carrier in (m.slot, other.slot):
                     continue
-                if self._meshPair(m, other) or self._screenLetGo(m, other, self.clock):
-                    continue
                 dx, dy = other.x - m.x, other.y - m.y
                 if dx * dx + dy * dy > reach:
+                    continue                        # ⚠️ distance first: the exemptions below ask about jobs (the cost)
+                if self._meshPair(m, other) or self._screenLetGo(m, other, self.clock):
                     continue
                 resolveBodies(m, other, self._givesWay(m, other))
 
