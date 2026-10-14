@@ -331,8 +331,9 @@ dumbed down, the named ones deciding.
   (`GET_OPEN`, 2026-10-14) beside the scramble drill and the settle window. ✅ Adjusting to the throw: he runs what it
   takes to get under a ball led ahead of him (`ROUTE_TRACK_CATCHES_UP`). Measured and left as they are, nothing to fit:
   releases against press, and sitting down against zone (NFL targets are caught as fast against zone as against man).
-- DICE, off -- pass protection, unnamed OL and back (`LINE_DICE`): fit sacks, pressure, time to throw.
-- OLD JOB -- pass protection by the named RB / TE (blitz pickup, chip): `ProtectPocket`, `CheckRelease`.
+- ✅ Pass protection, dice (`LINE_DICE` on 2026-10-14): every pass block once engaged -- unnamed OL and back, and the
+  named RB / TE with their own ratings (who to pick up is still `ProtectPocket`'s); fitted to NFL pressure and sacks.
+  Open: pressure arrives a little early (2.4 s vs 2.7); the edge's arc past the tackle is not modelled.
 - OLD JOB -- run blocking, unnamed OL (`RunBlock`, `LeadBlock`): a dice candidate like the pass rush.
 - OLD JOB -- run blocking by the named TE / RB (lead, kick-out, wham): `LeadBlock`, `ScreenBlock`.
 - OLD JOB -- the handoff, fakes, the back's mesh and read of his gap: `HandOff`, `CarryTheBall` before the line,
@@ -350,15 +351,17 @@ dumbed down, the named ones deciding.
 - ✅ Zone coverage (`CoverZoneSkill`, `ZONE_SKILL` on 2026-10-14): picks up the man coming into his area by a roll,
   under / over by the zone's depth, on a leash; underneath landmarks at the NFL's linebacker depth (`UNDER_DEPTH` 7).
   Open: defenders close less in flight than the NFL's (shared with every coverage).
-- OLD JOB -- the named DE's pass rush, moves / lanes / counters (`RushPasser`), deciding his move inside the dice line.
-- DICE, off -- the unnamed DL rush (`LINE_DICE`).
+- ✅ Pass rush, dice: the named rusher (DE, a blitzing LB) chooses his move each rep -- speed or power by how he
+  matches up, a counter once he has been stopped, the blocker setting to what he keeps seeing -- and how he wins is where
+  he gets free; the unnamed rushers roll. Open: lanes before contact are still `RushPasser`'s physics.
 - OLD JOB -- run defense: gap fits, edge setting, shedding (`FillGap`, `FitGap`, `EdgeFit`, `Contain`, `ReadRun`).
 - Partly -- pursuit (`Tackle` takes over past the line) and the last line on a run (`LastLine`, old).
 - OLD JOB, cheap -- reading the play, run or pass (`ReadPlay`, `ReadStance`).
 
 **Not in the physics engine:** kicking, punting and returns (the legacy model).
 
-**Order:** ~~coverage~~ (done 2026-10-14: corner, single-high and lane safeties, linebacker man, zone) -> the named DE's rush ->
+**Order:** ~~coverage~~ (done 2026-10-14: corner, single-high and lane safeties, linebacker man, zone) -> ~~the pass rush and
+protection~~ (done 2026-10-14) ->
 run blocking and run defense together -> route running as a skill -> then fit the passing and running games against
 the NFL with everybody modelled (owner: *"its pointless to start tuning without all the skills yet"*).
 
@@ -474,6 +477,23 @@ look, and "stay here" was one of his spots -- a target on his own feet stops a m
 and runs on through it (`GET_OPEN_AIM`, `arrive` false while `gettingOpen`), never standing; `GET_OPEN_HOLD` 1.0 -> 0.3 s
 after a stop route. Still runs of a receiver working open (under 0.6 yd/s), 300 dropbacks: 39 of ~0.3 s -> 2 of 0.06 s.
 Passing within noise (INT 2.80 -> 3.28% at ~3,500 throws).
+
+### Pass rush and protection as dice, fitted (2026-10-14; owner: *"lets move on to pass rush and blocking"*; `LINE_DICE` on)
+
+NFL 2021 (BDB 2023, `bdb_protection.py`, 8,533 dropbacks) against the sim (`sim_protection.py`): pressured (a rusher
+within 2 yd) 32%, sacks 6%, scrambles 5%, pressure at a median 2.7 s, 19% of pressures a sack, dropbacks a median 2.8 s;
+an edge rusher gets past his blocker 30% (median 2.2 s), inside 20% (2.5 s); pressure from in front 54%, the side 41%,
+behind 5%. The physics line: pressured 38%, sacks 6%, 19% from BEHIND. Built on the dice line: (1) the named blockers (a
+back, a tight end) roll with their own ratings (`DICE_NAMED_BLOCKERS`); (2) a NAMED rusher chooses each rep -- speed if he
+is the quicker, power if not -- the blocker setting to a move he keeps seeing (`DICE_SET_PER_REP` per rep), and once
+stopped `DICE_COUNTER_AFTER` times the counter is likelier (`DICE_COUNTER_ODDS`) and worth more (`DICE_MOVES`); (3) how he
+wins is where he gets free -- round the outside on speed, the inside on a counter, through him on power -- at his man's
+shoulder a step past him (`DICE_SHOULDER`, `DICE_PAST`); (4) a rep is won late: the chance ramps in over `DICE_RAMP` s of
+the block; (5) a screen's set is left to its choreography. Fitted (`DICE_BEAT` 0.08, `DICE_PUSH_YPS` 0.8, `DICE_RAMP` 1.5,
+400-dropback sweeps): pressured 30%, sacks 6%, 21% of pressures a sack, dropbacks 2.8 s, pressure at 2.4 s. Full plays
+(2,000): sacks 5.8 -> 5.5%, throwaways 4.8 -> 3.2% (NFL ~3.5), and cheaper (dropback 103 -> 96 ms). Open: pressure a
+little early; "got past" low (10-13%) because the NFL's edge counts the arc round a tackle as the passer steps up, which
+the dice's line to the passer does not run; scrambles (NFL 5%, 9% of pressures) are the passer's, ~1% here.
 
 ## Moves are Carry choices (owner, 2026-10-09)
 

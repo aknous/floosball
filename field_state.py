@@ -2621,14 +2621,21 @@ PASS_BLOCK_TUG_OF_WAR = True
 # rusher, so the pocket moves with him. A NAMED rusher (`DEFENSE_SLOTS`) chooses his move each rep -- speed round the
 # edge or power through the man -- off how he matches up (`DICE_MOVES`). At the throw, a scramble or a roll the pairs
 # go back to the physics as they stand.
-LINE_DICE = _os.environ.get('FLOOS_LINE_DICE', '0') not in ('0', 'False')
-DICE_BEAT = float(_os.environ.get('FLOOS_DICE_BEAT', '0.05'))      # chance a rep beats the block, drive = hold
+LINE_DICE = _os.environ.get('FLOOS_LINE_DICE', '1') not in ('0', 'False')
+DICE_BEAT = float(_os.environ.get('FLOOS_DICE_BEAT', '0.08'))      # chance a rep beats the block, drive = hold
 DICE_BEAT_EXP = 3.0               # ...and how steeply it follows drive over hold
-DICE_PUSH_YPS = float(_os.environ.get('FLOOS_DICE_PUSH', '0.6'))   # yards a second the pocket gives, drive = hold
+DICE_PUSH_YPS = float(_os.environ.get('FLOOS_DICE_PUSH', '0.8'))   # yards a second the pocket gives, drive = hold
 DICE_GAP = 2.0 * 0.35 + 0.3       # the blocker's chest on the rusher's (two body radii and the hands)
 DICE_MIN_DEPTH = 1.2              # no nearer the passer than this while still held
 DICE_DOUBLE_OFFSET = 0.8          # a second blocker beside the first
-DICE_MOVES = {'speed': (1.5, 0.5), 'power': (0.6, 1.8), 'mix': (1.0, 1.0)}   # (beat x, push x)
+DICE_MOVES = {'speed': (1.5, 0.5), 'power': (0.6, 1.8), 'mix': (1.0, 1.0), 'counter': (2.0, 0.5)}   # (beat x, push x)
+DICE_NAMED_BLOCKERS = _os.environ.get('FLOOS_DICE_NAMED_BLOCKERS', '1') not in ('0', 'False')   # a back or TE rolls too
+DICE_RAMP = float(_os.environ.get('FLOOS_DICE_RAMP', '1.5'))   # seconds into a block before a rep can win outright
+DICE_PAST = 0.7                  # a rusher who wins is this far past his blocker toward the passer...
+DICE_SHOULDER = 0.8              # ...at his shoulder
+DICE_COUNTER_AFTER = 2           # stopped this many times with one move, he may counter...
+DICE_COUNTER_ODDS = 0.5          # ...this often
+DICE_SET_PER_REP = 0.85          # each rep his man sees the same move, it is worth this much less
 PASS_BLOCK_GIVES_GROUND_TO_THE_RING = False  # an engaged pass blocker gives ground to the pocket ring, no further -- OFF until the passer keeps dropping (build plan)
 # ⚠️ AND TWO BLOCKERS ON A MAN ARE ONE BODY AGAINST HIM (`resolveGroupContact`). The run game's double team
 # was resolved as two separate contacts, and `resolveContact` braces the defender at his full leg force in
@@ -18194,9 +18201,10 @@ class FieldState:
         qb = self.actors['qb']
         for b in self.actors.values():
             if (b.side != OFFENSE or not b.engagedWith or b.diceBody
-                    or b.slot not in OFFENSE_LINE + BLOCKING_BACKS
-                    or not isinstance(liveObjective(b), (PassBlock, ProtectPocket))):
-                continue
+                    or (b.slot not in OFFENSE_LINE + BLOCKING_BACKS and not DICE_NAMED_BLOCKERS)
+                    or not isinstance(liveObjective(b), (PassBlock, ProtectPocket))
+                    or isinstance(b.objective, (ScreenSetLine, ScreenSetBack))):
+                continue                                 # (a screen's set is choreography: it lets its man go on a count)
             r = self.actors.get(b.engagedWith)
             if r is None or r.side != DEFENSE or not isinstance(liveObjective(r), RushPasser):
                 continue
@@ -18209,7 +18217,8 @@ class FieldState:
                 if depth < 1e-6:
                     continue
                 st = dice[r.slot] = {'r': r.slot, 'b': [b.slot], 'ux': dx / depth, 'uy': dy / depth,
-                                     'depth': depth, 'next': self.clock, 'push': 0.0}
+                                     'depth': depth, 'next': self.clock, 'push': 0.0, 'last': None, 'stopped': 0,
+                                     'from': self.clock}
                 r.diceBody = True
             elif b.slot not in st['b']:
                 st['b'].append(b.slot)          # a double team joins
@@ -18236,14 +18245,26 @@ class FieldState:
                 hold = sum(blockHold(b) for b in blockers)
                 drive = escapeDrive(r) / max(1e-6, hold)
                 if r.slot in DEFENSE_SLOTS:
-                    # ⚠️ THE NAMED MAN CHOOSES: round the edge if he is the quicker, through the man if not
-                    move = 'speed' if r.agility >= max(b.agility for b in blockers) else 'power'
+                    # ⚠️ THE NAMED MAN CHOOSES: round the edge if he is the quicker, through the man if not -- and once
+                    # that has been stopped `DICE_COUNTER_AFTER` times, the counter is likelier and worth more, the
+                    # blocker having set to the move he keeps seeing (`DICE_SET_PER_REP` off it each time)
+                    first = 'speed' if r.agility >= max(b.agility for b in blockers) else 'power'
+                    counter = st['stopped'] >= DICE_COUNTER_AFTER and self._diceRoll() < DICE_COUNTER_ODDS
+                    move = 'counter' if counter else first
                 else:
                     move = 'mix'
                 beatX, pushX = DICE_MOVES[move]
-                if self._diceRoll() < min(0.9, DICE_BEAT * beatX * drive ** DICE_BEAT_EXP):
+                if move != 'counter' and st['last'] == move:
+                    beatX *= DICE_SET_PER_REP ** st['stopped']
+                # ⚠️ A REP IS WON LATE (NFL 2021: an edge rusher gets past his man at a median 2.2 s, inside 2.5 -- the
+                # blocker wins the first exchange): the chance ramps in over the first `DICE_RAMP` s of the block
+                ramp = min(1.0, (self.clock - st['from']) / DICE_RAMP) if DICE_RAMP > 0.0 else 1.0
+                if self._diceRoll() < min(0.9, DICE_BEAT * beatX * drive ** DICE_BEAT_EXP * ramp):
+                    st['won'] = move
                     self._diceRelease(rs, beaten=True)
                     continue
+                st['stopped'] = st['stopped'] + 1 if st['last'] == move else 1
+                st['last'] = move
                 st['push'] = DICE_PUSH_YPS * pushX * drive * (0.5 + self._diceRoll())
                 st['next'] = self.clock + float(getattr(r, 'reaction', REACTION_SECONDS))
             st['depth'] = max(DICE_MIN_DEPTH + DICE_GAP, st['depth'] - st['push'] * dt)
@@ -18285,9 +18306,19 @@ class FieldState:
         if beaten:
             r.engagedWith = None
             ux, uy = st['ux'], st['uy']
-            side = 1.0 if self._diceRoll() < 0.5 else -1.0
-            # past his man's shoulder, coming on at the passer
-            r.x, r.y = (r.x - ux * DICE_GAP * 0.6 - uy * side * 0.7, r.y - uy * DICE_GAP * 0.6 + ux * side * 0.7)
+            # past his man's shoulder, by the way he won: round the outside on speed, the inside on a counter, through
+            # him on power; coming on at the passer
+            out = 1.0 if uy >= 0.0 else -1.0             # his outside: the side of the passer he is on (along (-uy, ux))
+            won = st.get('won')
+            side = (out if won == 'speed' else -out if won == 'counter' else 0.0) if won else 0.0
+            if side == 0.0:
+                side = 1.0 if self._diceRoll() < 0.5 else -1.0
+            # at his blocker's shoulder and a step past him toward the passer: through him (`DICE_PAST`, `DICE_SHOULDER`)
+            qb = self.actors.get('qb')
+            if qb is not None:
+                bd = st['depth'] - DICE_GAP - DICE_PAST
+                r.x = qb.x + ux * bd - uy * side * DICE_SHOULDER
+                r.y = qb.y + uy * bd + ux * side * DICE_SHOULDER
             r.vx = r.vxs = -ux * 3.0
             r.vy = r.vys = -uy * 3.0
             r.currentSpeed = 3.0
