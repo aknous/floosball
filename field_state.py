@@ -1262,6 +1262,23 @@ def routePace(a, route: str, broken: bool) -> float:
             + ROUTE_PACE_SKILL_YPS * routeSkillZ(a))
 
 
+# ⚠️ A RECEIVER WHOSE ROUTE IS DONE GETS OPEN (owner, 2026-10-14: *"we should also build a general 'get open' skill that
+# the receivers should switch to if they finish their routes and the QB hasnt thrown the ball yet or is scrambling"*).
+# The scramble has its drill (`drillSpot`) and a settle route its window (`_settleWindow`); a route that had run its course
+# simply kept going -- an out to the sideline, a hitch standing on its spot. NFL 2023 (BDB 2026, man and zone): thrown
+# after 3.5 s the target is as open as at 2.5-3 or more (zone 5.1 yd), receivers working free late. A score and a roll.
+GET_OPEN = _os.environ.get('FLOOS_GET_OPEN', '1') not in ('0', 'False')
+GET_OPEN_HOLD = 1.0              # seconds sat on a stop route before he works open
+GET_OPEN_AFTER = 1.2             # seconds run on past a break before he works open
+GET_OPEN_SIDELINE = 3.0          # ...or this near the sideline
+GET_OPEN_STEP = 3.0              # yards to the spots he weighs
+GET_OPEN_SEP_CAP = 6.0           # room beyond this is no better
+GET_OPEN_LANE_CAP = 4.0          # a lane clearer than this is no better
+GET_OPEN_LANE_WEIGHT = 0.5
+GET_OPEN_DEPTH = 15.0            # past this he does not drift deeper
+GET_OPEN_TEMP = 1.0              # yards of worth that make a spot e times likelier, at instinct 80
+
+
 @dataclass
 class RunRoute(Objective):
     """Run a route from the tree, breaking once and carrying on.
@@ -1601,6 +1618,8 @@ class RunRoute(Objective):
         if self._drillDue(a, field):
             return self.drillSpot(a, field)
         spec = _routes.ROUTE_TREE.get(self.route or '')
+        if GET_OPEN and self._routeDone(a, field, spec):
+            return self.openSpot(a, field)
         if self.stemY is None:
             self.stemY = a.y
         if not self.releaseRead:
@@ -1614,6 +1633,60 @@ class RunRoute(Objective):
             self.window = self._settleWindow(a, field, spot)
             return self.window
         return spot
+
+    def _routeDone(self, a, field, spec) -> bool:
+        """Has his route run its course with the ball still in the passer's hand (`GET_OPEN`): broken, and either sat on a
+        stop route for `GET_OPEN_HOLD` or run on past the break for `GET_OPEN_AFTER` or to the sideline. A settle route
+        finds its own window, and a route tracked in flight (a go, a post) keeps going."""
+        if (self.brokeOn is None or getattr(field, 'ball', None) is not None
+                or getattr(field, 'ballCarrier', 'qb') not in (None, 'qb')):
+            return False
+        spec = spec or {}
+        if spec.get('settle') or spec.get('eyes') == 'flight':
+            return False
+        since = field.clock - self.brokeOn
+        if self.stopsAtBreak():
+            return since >= GET_OPEN_HOLD
+        lo, hi = sidelines(field)
+        return since >= GET_OPEN_AFTER or min(a.y - lo, hi - a.y) <= GET_OPEN_SIDELINE
+
+    def openSpot(self, a, field):
+        """Where he works to get open (`GET_OPEN`): room from the nearest free defender, a clear lane from the passer, not
+        drifting deep -- a few yards round him, picked by a roll (his instinct the sharper), as the scramble drill does."""
+        qb = field.get('qb')
+        foes = [d for d in field.side(DEFENSE) if getattr(d, 'engagedWith', None) is None]
+        lo, hi = sidelines(field)
+        def lane(x, y):
+            if qb is None:
+                return GET_OPEN_LANE_CAP
+            sx, sy = x - qb.x, y - qb.y
+            ss = sx * sx + sy * sy or 1e-9
+            best = GET_OPEN_LANE_CAP
+            for d in foes:
+                u = max(0.0, min(1.0, ((d.x - qb.x) * sx + (d.y - qb.y) * sy) / ss))
+                best = min(best, _m.hypot(qb.x + sx * u - d.x, qb.y + sy * u - d.y))
+            return best
+        def score(x, y):
+            sep = min((_m.hypot(d.x - x, d.y - y) for d in foes), default=GET_OPEN_SEP_CAP)
+            deep = max(0.0, x - (field.los + GET_OPEN_DEPTH))
+            return min(sep, GET_OPEN_SEP_CAP) + GET_OPEN_LANE_WEIGHT * lane(x, y) - deep
+        spots = [(a.x, a.y)]
+        for k in range(8):
+            ang = k * _m.pi / 4.0
+            spots.append((max(field.los + 1.0, a.x + GET_OPEN_STEP * _m.cos(ang)),
+                          max(lo + 1.5, min(hi - 1.5, a.y + GET_OPEN_STEP * _m.sin(ang)))))
+        scores = [score(x, y) for x, y in spots]
+        top = max(scores)
+        skill = max(0.0, min(1.0, (float(getattr(a, 'instinct', 80.0)) - 60.0) / 40.0))
+        temp = GET_OPEN_TEMP * (1.5 - skill)
+        w = [_m.exp((sc - top) / max(0.1, temp)) for sc in scores]
+        rr = getattr(getattr(field, 'field', field), 'rng', None)
+        roll = (rr.random() if rr is not None else 0.5) * sum(w)
+        for spot, x in zip(spots, w):
+            roll -= x
+            if roll <= 0.0:
+                return spot
+        return spots[0]
 
     def _readRelease(self, a, field, spec):
         """His stem's lean, read at the snap (`routes._PRESS_RELEASE`, `routes._FADE`): the press release if a man is

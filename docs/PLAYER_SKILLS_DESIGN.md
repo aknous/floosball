@@ -326,8 +326,9 @@ dumbed down, the named ones deciding.
 - ✅ Catching: the catch machine and the catch-point contest (reach from the body, along the ball's path, the high point,
   hands vs feet). Open: running under a ball 1-3 yd ahead 28% vs the NFL's 68%; the far shoulder harsh along his run.
 - ✅ Ball carrier (`CarryDice`, on). Open: screens behind the line short, the YAC tail thin.
-- Partly -- route running (`RunRoute`: route pace, breaks on depth, timing). Left: releases against press, settling in a
-  zone window, adjusting to the throw as decisions.
+- Partly -- route running (`RunRoute`: route pace, breaks on depth, timing). ✅ Getting open when the route is done
+  (`GET_OPEN`, 2026-10-14) beside the scramble drill and the settle window. Left: releases against press, settling in a
+  zone window on a non-settle route, adjusting to the throw as decisions.
 - DICE, off -- pass protection, unnamed OL and back (`LINE_DICE`): fit sacks, pressure, time to throw.
 - OLD JOB -- pass protection by the named RB / TE (blitz pickup, chip): `ProtectPocket`, `CheckRelease`.
 - OLD JOB -- run blocking, unnamed OL (`RunBlock`, `LeadBlock`): a dice candidate like the pass rush.
@@ -416,6 +417,19 @@ trade (owner to see at fitting): with the deep man in his lane rather than hangi
 -- Y/A by air yards 10-15 10.4 -> 11.3 (NFL 8.5), 20-30 12.1 -> 18.4 (11.5); all passes 7.47 -> 8.25 (7.08). That is
 pursuit and tackling after the catch, the fitting stage. `test_defense_reads`: the safety's posture is the deep help, old
 or skill.
+
+### Getting open when the route is done (2026-10-14; owner: *"a general 'get open' skill that the receivers should switch to
+if they finish their routes and the QB hasnt thrown the ball yet or is scrambling"*; `field_state.GET_OPEN`, on)
+
+The scramble already had its drill (`RunRoute.drillSpot`) and a settle route its window (`_settleWindow`); a route that had
+run its course kept going -- an out to the sideline, a hitch on its spot. `RunRoute._routeDone`: the ball still in the
+passer's hand, the route broken, not a settle route or one tracked in flight (a go, a post: he keeps running), and either
+`GET_OPEN_HOLD` sat on a stop route or `GET_OPEN_AFTER` run on past the break or within `GET_OPEN_SIDELINE` of the
+sideline. `openSpot`: the spots `GET_OPEN_STEP` round him scored by room from the nearest free defender (capped), a
+clear lane from the passer (`GET_OPEN_LANE_WEIGHT`), not drifting past `GET_OPEN_DEPTH`; picked by a roll, his instinct the
+sharper. NFL by time to throw (BDB 2026, man and zone): the target as open after 3.5 s as at 2.5-3 or more (zone 5.1 yd)
+-- the sim already was (7.2), so this is behaviour, not a number: it works on 49% of dropbacks (363 receivers in 400),
+late zone separation +0.3-0.5 yd, completion 58.6 -> 57.4% and INT 2.40 -> 2.80% within noise at ~3,500 throws.
 
 ## Moves are Carry choices (owner, 2026-10-09)
 
