@@ -591,6 +591,27 @@ TACKLE_SKILL = _os.environ.get('FLOOS_TACKLE_SKILL', '1') not in ('0', 'False')
 SKILLS_DICE = _os.environ.get('FLOOS_SKILLS_DICE', '1') not in ('0', 'False')
 
 
+# ⚠️ THE CORNER AND THE SAFETY SKILLS IN FULL PLAYS (owner, 2026-10-14: *"yes go ahead"*, putting them in first on the
+# coverage list). Every man assignment is the follow corner (`football_skills.CoverFollow`), and the single-high safety
+# of a Cover 1 shell is `CoverDeep`; two-high halves and three-deep lanes stay `DeepHelp` until a two-high safety is
+# modelled. Both show the old job's name to anybody watching (`looksLike`).
+COVER_SKILLS = _os.environ.get('FLOOS_COVER_SKILLS', '1') not in ('0', 'False')
+
+
+def manCover(mark):
+    """The man-coverage job on `mark`: the follow skill (`COVER_SKILLS`), or the old `CoverMan`."""
+    if COVER_SKILLS:
+        import football_skills as _SK
+        return _SK.CoverFollow(mark=mark)
+    return CoverMan(mark=mark)
+
+
+def isCoverJob(job) -> bool:
+    """Is this a coverage job -- man, zone or deep help, old or skill."""
+    return (isinstance(job, (CoverMan, CoverZone, DeepHelp))
+            or getattr(job, 'looksLike', None) in ('CoverMan', 'CoverZone', 'DeepHelp'))
+
+
 def isCarrying(job) -> bool:
     """Is this job running with the ball: the call's `CarryTheBall`, or the Carry skill."""
     return isinstance(job, CarryTheBall) or (getattr(job, 'looksLike', None) or type(job).__name__) == 'Carry'
@@ -17493,12 +17514,18 @@ def defenseJob(a, call, field):
     if isinstance(job, Zone):
         return CoverZone(zone=job)
     if isinstance(job, str):
-        return CoverMan(mark=job)
+        return manCover(job)
     lane = (call.deepLanes or {}).get(a.slot)
     if lane is not None:
+        if COVER_SKILLS and len(call.deepLanes) == 1:
+            import football_skills as _SK
+            return _SK.CoverDeep()                      # one deep: the single-high safety (`COVER_SKILLS`)
         return DeepHelp(depth=DEEP_HELP_DEPTH, laneY=lane[0], laneWidth=lane[1])
     if a.slot in call.deepHelp():
         deep = call.deepHelp()
+        if COVER_SKILLS and len(deep) == 1:
+            import football_skills as _SK
+            return _SK.CoverDeep()                      # the single-high safety (`COVER_SKILLS`)
         half = (_m.copysign(1.0, a.y) if a.y else 1.0) if len(deep) > 1 else None
         return DeepHelp(depth=DEEP_HELP_DEPTH, half=half)
     if a.slot in call.rushers():
@@ -17969,7 +17996,7 @@ class FieldState:
             else:
                 after = LastLine(onRead=True) if slot in DEEP_HELP else pursuer()
                 job = liveObjective(a)
-                if plaster and isinstance(job, (CoverMan, CoverZone, DeepHelp)):
+                if plaster and isCoverJob(job):
                     # ⚠️ A QUARTERBACK BEHIND THE LINE CAN STILL THROW IT, so coverage holds.
                     a.objective = Plaster(cover=a.objective, after=after)
                     continue
@@ -18195,7 +18222,7 @@ class FieldState:
                 if d.slot in defense.secondLevel():
                     cover = ReadStance(depth=d.x - self.los)
                 elif mark is not None and self.get(mark) is not None:
-                    cover = CoverMan(mark=mark)
+                    cover = manCover(mark)
                 else:
                     cover = ReadStance(depth=d.x - self.los)
                 d.objective = ReadRun(cover=cover, run=d.objective, ballY=ballY)
@@ -18267,7 +18294,7 @@ class FieldState:
             elif d.slot in defense.deepHelp():
                 posture = runJob
             elif mark is not None and self.get(mark) is not None:
-                posture = CoverMan(mark=mark)
+                posture = manCover(mark)
             else:
                 posture = ReadStance(depth=d.x - self.los)
             if mark is not None:
@@ -18650,7 +18677,7 @@ class FieldState:
                 if a.slot == 'rb':
                     key = BACK_ROUTE_START.get(key, 'backFLAT')
         elif isinstance(job, RushPasser) or (a.slot in DEFENSE_LINE
-                                              and not isinstance(job, (CoverZone, CoverMan, DeepHelp))):
+                                              and not isCoverJob(job)):
             # a down lineman is on the rush curve from the snap: his first job is reading the play, not yet `RushPasser`
             snapY = getattr(a, 'snapY', None)
             box = max((abs(self.get(s).snapY) for s in ('ol1', 'ol5')

@@ -1187,6 +1187,7 @@ FOLLOW_GAIN = 1.5                  # yd/s more per yard short of his spot, runni
 @dataclasses.dataclass
 class CoverFollow(FS.CoverMan):
     """Man coverage: follow his man at his technique's spot, then play the ball (above)."""
+    looksLike = 'CoverMan'               # to anybody watching, man coverage (`isJob`)
     side: Optional[float] = None         # which side of his man he trails on, +1 / -1 across his course (latched)
     cushion0: Optional[float] = None     # off: the cushion he lined up with, along the field
     runFrom: Optional[float] = None      # ...and where his man started, along the field
@@ -1450,6 +1451,7 @@ DEEP_TURNS_ON_THREAT = os.environ.get('FLOOS_DEEP_TURNS_ON_THREAT', '1') not in 
 class CoverDeep(FS.Objective):
     """Cover 1's deep middle: keep the deepest man in front of him by the room he lined up with, drift to where the
     passer is looking, and go to where the ball meets the man it is thrown to (above)."""
+    looksLike = 'DeepHelp'               # to anybody watching, the deep help (`isJob`)
     home: Optional[float] = None         # across the field, where he lined up
     cushion0: Optional[float] = None     # along the field, how far over the deepest man he lined up
     turned: bool = False                 # square (eyes on the passer, backpedalling) or turned and running

@@ -335,9 +335,9 @@ dumbed down, the named ones deciding.
 
 **Defense**
 - ✅ Tackling (`TackleDice`, on). Open: finishes a little often from the side.
-- Skill, drills only -- corner in man (`CoverFollow`): not in full plays (they use `CoverMan`). Open: inside breakers,
-  the stop overrun.
-- Skill, drills only -- single-high deep safety (`CoverDeep`): not in full plays (`DeepHelp`). Open: late on post/corner.
+- ✅ Corner in man (`CoverFollow`, `COVER_SKILLS` on 2026-10-14: every man assignment). Open: inside breakers, the stop
+  overrun.
+- ✅ Single-high deep safety (`CoverDeep`, on: the one deep man of a Cover 1 shell). Open: late on post/corner.
 - OLD JOB -- two-high safeties, halves and quarters (`DeepHelp(half)`).
 - OLD JOB -- linebacker in man on the RB / TE (`CoverMan`): likely the follow skill with a linebacker's body.
 - OLD JOB -- zone coverage, hook / curl / flat / robber (`CoverZone`, the most-used coverage job).
@@ -352,6 +352,17 @@ dumbed down, the named ones deciding.
 **Order:** coverage (corner and safety into full plays; linebacker coverage; zone; two-high) -> the named DE's rush ->
 run blocking and run defense together -> route running as a skill -> then fit the passing and running games against
 the NFL with everybody modelled (owner: *"its pointless to start tuning without all the skills yet"*).
+
+### The corner and the safety in full plays (2026-10-14; `field_state.COVER_SKILLS`, on)
+
+`manCover` hands out `CoverFollow` for every man assignment (`defenseJob`, and `callPlay`'s run-read and posture
+builds); a call with ONE deep defender (Cover 1's full-width lane, or a single-high `deepHelp`) gets `CoverDeep`; two-high
+and three-deep stay `DeepHelp`. Both show the old names to a watcher (`looksLike`); the two type checks became
+`isCoverJob`. The league's calls (`initiative.COVERAGE_SHARES`): cover 3 35%, cover 1 24%, cover 4 18%, cover 2 13%,
+cover 2 man 5% -- so the follow corner plays ~29% of dropbacks and the deep safety 24%. Same cost. Passing, 3,500 aimed
+throws, old / skills / NFL: Y/A 5.97 / 7.03 / 7.08, aDOT 6.52 / 7.20 / 7.78, comp 58.9 / 58.9 / 64.7%, INT 2.99 /
+2.55 / 2.35%; at 20-30 air yards comp 25 / 34 / 41%, at 30+ 13 / 28 / 29%; INT at 10-15 7.1 / 5.1 / 3.2%. Not tuned
+(the owner: no tuning until every skill is modelled).
 
 ## Moves are Carry choices (owner, 2026-10-09)
 
