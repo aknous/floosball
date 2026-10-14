@@ -585,8 +585,8 @@ SCRAMBLE_DRIFT_SHARE = 0.65      # ...a share of his top speed that keeps his fe
 # drills, take the ball carrier and his pursuers in a play: from the catch (or a return, or a turnover), and on a run
 # from the moment the back crosses the line -- before it the handoff and his read of the gap are the call's, and the
 # blocking is not a skill yet (`_skillsTakeTheCarry`). Deep help keeps its last line (`LastLine`).
-CARRY_SKILL = _os.environ.get('FLOOS_CARRY_SKILL', '0') not in ('0', 'False')
-TACKLE_SKILL = _os.environ.get('FLOOS_TACKLE_SKILL', '0') not in ('0', 'False')
+CARRY_SKILL = _os.environ.get('FLOOS_CARRY_SKILL', '1') not in ('0', 'False')
+TACKLE_SKILL = _os.environ.get('FLOOS_TACKLE_SKILL', '1') not in ('0', 'False')
 # ...as a score and a roll (`football_skills.CarryDice`, `TackleDice`; owner, 2026-10-14), or the full forecasts
 SKILLS_DICE = _os.environ.get('FLOOS_SKILLS_DICE', '1') not in ('0', 'False')
 

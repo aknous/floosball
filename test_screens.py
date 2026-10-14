@@ -65,7 +65,16 @@ class TheReceiverScreen(unittest.TestCase):
 
 class HeTurnsUpfieldFromWhereHeCaughtIt(unittest.TestCase):
     """(Film Room play 1003, 2026-09-28): a receiver who caught a screen nineteen yards wide was
-    handed the nearest RUN gap, eleven yards inside him, and ran laterally into the end."""
+    handed the nearest RUN gap, eleven yards inside him, and ran laterally into the end.
+
+    ⚠️ THE CALL'S CARRIER (`CarryTheBall`), which is what a catch hands over with the Carry skill off; with it on
+    (`field_state.CARRY_SKILL`, 2026-10-14) the skill reads its own lanes and has no called lane to keep."""
+
+    def setUp(self):
+        self._was, FS.CARRY_SKILL = FS.CARRY_SKILL, False
+
+    def tearDown(self):
+        FS.CARRY_SKILL = self._was
 
     def testHisLaneIsWhereHeIsNotTheNearestGap(self):
         f, _call = _pass({'wr1': 'nowScreen', 'wr2': 'go'}, 'wr')
