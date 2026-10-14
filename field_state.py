@@ -1873,8 +1873,14 @@ def protectorFacing(a, field, at):
     mine = field.get(a.engagedWith) if a.engagedWith else None
     if mine is not None:
         return toward(at(mine.slot))
-    free = [r for r in field.side(DEFENSE)
-            if isJob(r, 'RushPasser') and r.engagedWith is None]
+    # ⚠️ ONCE PER PICTURE (2026-10-14, the cost): a frozen picture's free rushers do not change between its steps
+    memo = getattr(field, '_memo', None)
+    free = memo.get('freeRushers') if memo is not None else None
+    if free is None:
+        free = [r for r in field.side(DEFENSE)
+                if isJob(r, 'RushPasser') and r.engagedWith is None]
+        if memo is not None:
+            memo['freeRushers'] = free
     if free:
         near = min(free, key=lambda r: _field.distance(at(r.slot), a.pos))
         want = toward(at(near.slot))
@@ -6518,7 +6524,7 @@ class Picture:
     bought nothing.
     """
 
-    __slots__ = ('field', 'viewer', 'at', '_seen', '_all', '_men', '_eye')
+    __slots__ = ('field', 'viewer', 'at', '_seen', '_all', '_men', '_eye', '_memo')
 
     _UNSEEN = object()
     class _Pending:
@@ -6544,6 +6550,7 @@ class Picture:
         # (viewer, target, moment), so WHEN it is computed cannot change WHAT it is.
         self._seen: Dict[str, object] = {}
         self._all = False
+        self._memo: Dict[str, object] = {}     # answers a frozen picture gives every time it is asked
 
     def _perceive(self, k: str):
         got = self._seen.get(k, None)
@@ -9428,7 +9435,12 @@ def dragOn(field, a, heading) -> float:
     # inside of is not there.
     reach = max(DRAG_REACH, 2.0 * BODY_RADIUS)
     keep = 1.0
+    ax, ay = a.x, a.y
     for other in field.actors.values():
+        # ⚠️ GEOMETRY FIRST (2026-10-14, the cost): nearly everybody is behind him or off his line
+        qa = (other.x - ax) * ux + (other.y - ay) * uy
+        if qa <= 0.0 or qa > reach or abs((other.y - ay) * ux - (other.x - ax) * uy) > DRAG_WIDTH:
+            continue
         if other is a:
             continue
         # ⚠️ THE MAN WITH HANDS ON YOU IS NOT TRAFFIC, HE IS A CONTACT. `BLOCK_ENGAGED_DRAG` and
@@ -16987,11 +16999,18 @@ class ReadPlay(Objective):
         # step, from the truth -- what he cannot see included
         if not hasattr(field, 'viewer') and getattr(a, 'picture', None) is not None:
             field = a.picture
-        key = (getattr(field, 'clock', None), getattr(field, 'ballCarrier', None), id(field))
-        if key == getattr(self, '_liveKey', None):
+        if getattr(self, '_liveClock', None) == getattr(field, 'clock', None) and getattr(self, '_livePic', None) is field:
             return self.current
-        self._liveKey = key
-        tell = playTell(a, field)
+        self._liveClock, self._livePic = getattr(field, 'clock', None), field
+        # ⚠️ THE TELL ONCE PER PICTURE (2026-10-14, the cost): a picture is frozen for his reaction (`Frozen`), so what
+        # he sees the play to be cannot change until he looks again -- or the ball changes hands. The timer on his read
+        # still runs every step.
+        key = (id(field), getattr(field, 'ballCarrier', None))
+        if key == getattr(self, '_tellKey', None):
+            tell = self._tell
+        else:
+            tell = self._tell = playTell(a, field)
+            self._tellKey = key
         if tell is not None and tell != self.readAs:
             if self.pending is None or self.pending[0] != tell:
                 c = getattr(field, 'ballCarrier', None)
@@ -19320,25 +19339,25 @@ class FieldState:
         players step over a pile rather than stopping at it, so he is left out.
         """
         reach = (2.0 * BODY_RADIUS + 1.0) ** 2
+        seams = getattr(self, '_seamPairs', ())
         for i, m in enumerate(bodies):
             if m.downFor > 0.0:
                 continue
+            mx, my = m.x, m.y
             for other in bodies[i + 1:]:
-                if other.downFor > 0.0:
-                    continue
+                dx, dy = other.x - mx, other.y - my
+                if dx * dx + dy * dy > reach or other.downFor > 0.0:
+                    continue                        # ⚠️ distance first (2026-10-14, the cost): most pairs are far apart
                 if m.engagedWith == other.slot or other.engagedWith == m.slot:
                     continue
                 if m.diceBody and other.diceBody:
                     continue
-                if (m.slot, other.slot) in getattr(self, '_seamPairs', ()):
+                if (m.slot, other.slot) in seams:
                     continue
                 if m.wrapping == other.slot or other.wrapping == m.slot:
                     continue
                 if m.side != other.side and carrier in (m.slot, other.slot):
                     continue
-                dx, dy = other.x - m.x, other.y - m.y
-                if dx * dx + dy * dy > reach:
-                    continue                        # ⚠️ distance first: the exemptions below ask about jobs (the cost)
                 if self._meshPair(m, other) or self._screenLetGo(m, other, self.clock):
                     continue
                 resolveBodies(m, other, self._givesWay(m, other))
