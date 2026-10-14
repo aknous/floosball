@@ -55,7 +55,9 @@ class APassCallStartsInPassPosture(unittest.TestCase):
 
     def testTheSafetiesPlayDeep(self):
         f = _run('pass')
-        self.assertIsInstance(f.get('s').objective.posture, FS.DeepHelp)
+        job = f.get('s').objective.posture
+        # the deep help, old or skill (`football_skills.CoverDeep` over a lane shows itself as `DeepHelp`)
+        self.assertTrue(isinstance(job, FS.DeepHelp) or getattr(job, 'looksLike', None) == 'DeepHelp', job)
 
     def testARunCallHoldsAndReads(self):
         f = _run('run')

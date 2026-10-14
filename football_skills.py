@@ -1441,6 +1441,8 @@ COVER_DEEP = os.environ.get('FLOOS_COVER_DEEP', '0') not in ('0', 'False')   # t
 # at the snap (13.5 deep, the receiver 1.3 behind the line), 11.4 at the release 14 yd into the route -- a decay over
 # ~51 yd, 3.4 x the cushion. Kept whole, he was 29 yd deep at the release and broke back on the ball from behind it.
 DEEP_GIVE_SHARE = 3.4
+DEEP_LANE_FLOOR = os.environ.get('FLOOS_DEEP_LANE_FLOOR', '1') not in ('0', 'False')
+DEEP_LANE_MARGIN = 3.0           # yards past the edge of his lane a man is still his (`CoverDeep.laneY`)
 DEEP_EYES_SHADE = float(os.environ.get('FLOOS_DEEP_EYES_SHADE', '0.15'))   # of the way to the man he reads the eyes onto
 DEEP_BACKPEDAL_SHARE = float(os.environ.get('FLOOS_DEEP_BACKPEDAL_SHARE', '0.45'))   # of his top, giving ground square
 DEEP_GATHERS = os.environ.get('FLOOS_DEEP_GATHERS', '1') not in ('0', 'False')   # (`CoverDeep.target`)
@@ -1499,13 +1501,21 @@ class CoverDeep(FS.Objective):
     runFrom: Optional[float] = None      # along the field, where the deepest man was when he lined up
     keysTheSet: bool = True              # a new look a simple reaction after the passer sets (`FieldState._feelsTheBreak`)
     phase: str = 'deep'
+    # ⚠️ A LANE OF HIS OWN (2026-10-14, the two-high safeties): Cover 2's halves, Cover 3's thirds and Cover 4's quarters
+    # are the same job over part of the field -- keep the deepest man IN HIS LANE in front of him, go with the passer's
+    # eyes onto a man in it, and play the ball. None: the whole field (Cover 1's single-high).
+    laneY: Optional[float] = None        # across the field, the middle of his lane
+    laneWidth: Optional[float] = None    # ...and how wide it is
 
     def intent(self, a, field) -> str:
         return {'ball': 'playing the ball', 'deep': 'keeping it in front', 'eyes': "going with the passer's eyes",
                 'run': 'turned, running with the deepest man'}.get(self.phase, self.phase)
 
+    def _inLane(self, y) -> bool:
+        return self.laneY is None or abs(y - self.laneY) <= 0.5 * self.laneWidth + DEEP_LANE_MARGIN
+
     def _deepest(self, field):
-        men = [t for t in field.side(FS.OFFENSE) if FS.isJob(t, 'RunRoute')]
+        men = [t for t in field.side(FS.OFFENSE) if FS.isJob(t, 'RunRoute') and self._inLane(float(t.y))]
         return max(men, key=lambda t: t.x) if men else None
 
     def target(self, a, field, at):
@@ -1530,7 +1540,7 @@ class CoverDeep(FS.Objective):
                     return where
         t = self._deepest(field)
         if self.home is None:
-            self.home = a.y
+            self.home = a.y if self.laneY is None else self.laneY
         if t is None:
             a.chosenSpeed = None
             return (a.x, self.home)
@@ -1544,6 +1554,8 @@ class CoverDeep(FS.Objective):
         if eyed is not None:
             self.eyed = eyed
         e = field.actors.get(self.eyed) if self.eyed else None
+        if e is not None and not self._inLane(float(e.y)):
+            e = None                                         # eyes on a man in somebody else's lane
         # ⚠️ HE SHADES TOWARD THE EYES, HE DOES NOT GO TO THEM (owner, 2026-10-13: *"make the safety only shade toward the
         # eyes"*). Sent all the way to the man being looked at, he was 5-9 yd across by the release and 6 over the target
         # (NFL Cover 1: 0.5-1.8 across, 8-11 over) -- the deep middle given up to a look. `DEEP_EYES_SHADE` of the way.
@@ -1586,6 +1598,8 @@ class CoverDeep(FS.Objective):
                     tx = a.x
         # going across is not giving ground: the pace covers both, the faster of the two he needs
         want = max(want, min(abs(ty - a.y) * FOLLOW_GAIN, a.topSpeed))
+        if self.laneY is not None and DEEP_LANE_FLOOR:
+            tx = max(tx, getattr(field, 'los', 0.0) + FS.DEEP_HELP_DEPTH)    # a deep lane is deep (`DEEP_LANE_FLOOR`)
         a.chosenSpeed = max(0.5, want)
         self.phase = 'eyes' if e is not None else 'run' if self.turned else 'deep'
         return (tx, ty)

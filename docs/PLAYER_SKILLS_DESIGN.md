@@ -340,7 +340,8 @@ dumbed down, the named ones deciding.
 - ✅ Corner in man (`CoverFollow`, `COVER_SKILLS` on 2026-10-14: every man assignment). Open: inside breakers, the stop
   overrun.
 - ✅ Single-high deep safety (`CoverDeep`, on: the one deep man of a Cover 1 shell). Open: late on post/corner.
-- OLD JOB -- two-high safeties, halves and quarters (`DeepHelp(half)`).
+- ✅ Deep zones over a lane -- Cover 2 halves, Cover 3 thirds, Cover 4 quarters (`CoverDeep(laneY, laneWidth)`,
+  `DEEP_LANES_SKILL` on 2026-10-14). Open: yards after a deep catch too many (20-30 air Y/A 18.4 vs the NFL's 11.5).
 - ✅ Linebacker in man (2026-10-14): on the TE the follow skill (`CoverFollow`, tracks the NFL's TE-by-LB timeline);
   on a man who starts in the backfield `CoverBack` -- drive on where he is going, then follow him once he is out.
 - ✅ Zone coverage (`CoverZoneSkill`, `ZONE_SKILL` on 2026-10-14): picks up the man coming into his area by a roll,
@@ -400,6 +401,21 @@ Cheaper (dropback 105 -> 96 ms). Tried and dropped: rallying to the catch once t
 does, before any coverage job's own logic. Still open: the NFL's defenders close 1.5 yd during the flight, the
 engine's 0.9 (shared by every coverage); and open throws complete too rarely -- behind the line 71% with ~10 yd of room
 (NFL 89%), mostly checkdowns to the back, often forced or marked overthrown on 3-5 yd throws.
+
+### The deep zones over a lane (2026-10-14; `CoverDeep(laneY, laneWidth)`, `field_state.DEEP_LANES_SKILL` on)
+
+Cover 2's halves, Cover 3's thirds and Cover 4's quarters are the single-high safety's job over part of the field: the
+deepest man in HIS lane (`DEEP_LANE_MARGIN` past its edge) in front of him, the passer's eyes only onto a man in it, the
+ball as before. ⚠️ Plain, it sat too shallow (safeties ~13 yd at the throw, deep-third corners ~6.6; NFL FS 15.9, SS
+14.8) -- the single-high logic sizes everything from the cushion he lined up with, and a deep-third corner lines up with a
+small one over a receiver on the line, then gathers on the passer's set -- so a lane is floored at the old deep help's
+depth (`DEEP_LANE_FLOOR`, `field_state.DEEP_HELP_DEPTH` 16). Against zone, old deep help / lane skill / NFL: separation
+at the throw 5.3 / 4.8 / 4.3, at the catch 4.4 / 3.9 / 2.8, INT 2.6 / 2.5 / 2.6%; 20+ air caught 30 / 40 / 38%, nearest
+man over 46 / 44 / 47%; safeties at the throw 16.0 / 15.1 / 14.8-15.9, deep corners 11-12 / 9.5-10 / CB 10.1. ⚠️ The
+trade (owner to see at fitting): with the deep man in his lane rather than hanging over the middle, a deep catch runs on
+-- Y/A by air yards 10-15 10.4 -> 11.3 (NFL 8.5), 20-30 12.1 -> 18.4 (11.5); all passes 7.47 -> 8.25 (7.08). That is
+pursuit and tackling after the catch, the fitting stage. `test_defense_reads`: the safety's posture is the deep help, old
+or skill.
 
 ## Moves are Carry choices (owner, 2026-10-09)
 

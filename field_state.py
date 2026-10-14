@@ -610,6 +610,8 @@ def manCover(mark, field=None):
     return CoverMan(mark=mark)
 
 
+# the deep safety's skill over a lane: Cover 2's halves, Cover 3's thirds, Cover 4's quarters (`football_skills.CoverDeep`)
+DEEP_LANES_SKILL = _os.environ.get('FLOOS_DEEP_LANES', '1') not in ('0', 'False')
 ZONE_SKILL = _os.environ.get('FLOOS_ZONE_SKILL', '1') not in ('0', 'False')
 
 
@@ -17535,6 +17537,9 @@ def defenseJob(a, call, field):
         if COVER_SKILLS and len(call.deepLanes) == 1:
             import football_skills as _SK
             return _SK.CoverDeep()                      # one deep: the single-high safety (`COVER_SKILLS`)
+        if DEEP_LANES_SKILL:
+            import football_skills as _SK
+            return _SK.CoverDeep(laneY=lane[0], laneWidth=lane[1])     # halves, thirds, quarters (`DEEP_LANES_SKILL`)
         return DeepHelp(depth=DEEP_HELP_DEPTH, laneY=lane[0], laneWidth=lane[1])
     if a.slot in call.deepHelp():
         deep = call.deepHelp()
@@ -17542,6 +17547,9 @@ def defenseJob(a, call, field):
             import football_skills as _SK
             return _SK.CoverDeep()                      # the single-high safety (`COVER_SKILLS`)
         half = (_m.copysign(1.0, a.y) if a.y else 1.0) if len(deep) > 1 else None
+        if DEEP_LANES_SKILL and half is not None:
+            import football_skills as _SK
+            return _SK.CoverDeep(laneY=half * FIELD_HALF_WIDTH * 0.5, laneWidth=FIELD_HALF_WIDTH)
         return DeepHelp(depth=DEEP_HELP_DEPTH, half=half)
     if a.slot in call.rushers():
         return RushPasser(laneY=frontGapY(a.frontGap) if a.frontGap else None)
