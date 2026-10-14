@@ -782,7 +782,7 @@ ACCURACY_RELEASES = (0.8, 1.2, 1.6, 2.0, 2.4, 2.8, 3.2, 3.6)
 ACCURACY_DROP = 7.0
 
 
-def accuracyRep(release, seed, qbAttrs=None, attrs=None, route='go', qbMove=None):
+def accuracyRep(release, seed, qbAttrs=None, attrs=None, route='go', qbMove=None, rushAt=None):
     """`qbMove` (speed yd/s, (ux, uy)): the passer runs at that speed that way from the snap and throws on the move --
     the same receiver and release moment, so a difference is his movement alone."""
     import field_state as FS
@@ -841,6 +841,14 @@ def accuracyRep(release, seed, qbAttrs=None, attrs=None, route='go', qbMove=None
             else:
                 f.step()
         st.now = f.clock
+        if rushAt is not None:
+            # a free rusher `rushAt` yards from him as he starts his throw, coming off the far side -- out of the lane,
+            # so the ball is not lofted over him
+            q = f.get('qb')
+            f.addActor('de', FS.DEFENSE, q.x + rushAt * 0.5, q.y - rushAt * 0.87, dict(base), speed=RATING)
+            de = f.get('de')
+            de.fx, de.fy = -0.5, 0.87
+            de.objective = FS.RushPasser()
         out = I._resolveThrow(st, receiver, 96.0, rng)
     finally:
         FS._resolveArrival, FS.BallInAir.__init__, I.carryUntilDown = origArrival, origBall, origCarry

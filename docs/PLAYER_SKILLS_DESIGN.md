@@ -1849,6 +1849,21 @@ the way (`chased`), he does not stop and throws on the run. Rolling from pressur
 ~5.4 yd across, thrown at a median 2.61 s from a set base, 5 of 6 caught (NFL rollouts 2.8 s, 77-78%); chased, on the
 run at 2.05-2.61 s, 2 of 6. The pressure drill is unchanged. (No rollout call in the game's playbook yet.)
 
+**Poise: the throw under pressure** (owner: *"give poise a role in the throw under pressure"*, then *"add the flinch
+effect on lead and carry"*). NFL 2021 (BDB 2023, the pass-rush set, `bdb2023_throw_pressure.py`): clean 67.8% caught,
+ball off the hand 22.4 yd/s, miss p75 2.29; a rusher within 1.5 yd at the release 35.3%, 19.6 (-12%), p75 3.00 (+31%) --
+the median miss not moving (1.55 against 1.64): a passer flinching away, not aiming worse. Hit 39.2%, 20.2, INT 5.2%.
+⚠️ `poise` had no effect on a throw at all: it went only into the off-target dice and the miss causes, which
+`RELEASE_ERROR` bypasses. Now (`_flinchFrom`): with a free rusher inside `THROW_FLINCH_YARDS` (3) as he throws, his step
+goes that much away from the rusher -- the man's nearness x how much he lacks poise x `THROW_FLINCH_SHARE` (4), capped
+at all of it. The drive he loses is power (`throwPower`); a flinch from a standstill is a launch, not a brake, so the
+balance meter does not see it, and the flinch itself widens the throw -- the release sd x (1 + `THROW_FLINCH_SPREAD`
+(1.0) x flinch), the lead and the carry sd x (1 + `THROW_FLINCH_JUDGE` (0.15) x flinch; at 0.25 / 1.0 the median miss
+moved and completion fell to 40-58%). Accuracy drill, the passer still, a rusher off the far side (`accuracyRep(rushAt=)`),
+poise 80: 2.5 / 2.0 / 1.5 yd -> ball -4 / -10 / -12% (NFL -12%), miss p75 +7 / +13 / +23% (NFL +31%), caught 80% -> 75 /
+70 / 69%; poise 100 untouched to 2 yd; poise 60 down 12-15% from 2.5 yd. Full dropbacks (flinch, before the lead/carry
+term) within noise: completion 58.3 -> 58.0%, INT 2.95 -> 2.61%, Y/A 6.84 -> 6.86.
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,
