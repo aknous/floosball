@@ -6470,6 +6470,12 @@ class Picture:
     __slots__ = ('field', 'viewer', 'at', '_seen', '_all')
 
     _UNSEEN = object()
+    class _Pending:
+        """Seen, his place in the picture kept and his job read at that moment, not yet looked at closely (`jobsOn`)."""
+        __slots__ = ('job', 'hid')
+
+        def __init__(self, job, hid=None):
+            self.job, self.hid = job, hid
 
     def __init__(self, field, viewer):
         self.field = field
@@ -6485,11 +6491,16 @@ class Picture:
 
     def _perceive(self, k: str):
         got = self._seen.get(k, None)
-        if got is not None:
+        if got is not None and not isinstance(got, Picture._Pending):
             return None if got is Picture._UNSEEN else got
         v = self.field.actors.get(k)
         if v is None:
             return None
+        if got is not None:                     # seen when the play was read: the job as it was then
+            out = self._look(v, 0.0 if (k == self.field.ballCarrier or v is self.viewer)
+                             else hiddenBy(self.field, self.viewer, v), job=got.job)
+            self._seen[k] = out
+            return out
         viewer = self.viewer
         if k == self.field.ballCarrier or v is viewer:
             out = self._look(v, 0.0)
@@ -6512,9 +6523,9 @@ class Picture:
             for k in self.field.actors:
                 self._perceive(k)
             self._all = True
-        return [v for v in self._seen.values() if v is not Picture._UNSEEN]
+        return [v for v in self._seen.values() if v is not Picture._UNSEEN]     # (every `_Pending` resolved above)
 
-    def _look(self, a, hid: float = 0.0) -> Seen:
+    def _look(self, a, hid: float = 0.0, job: Optional[str] = None) -> Seen:
         # ⚠️ HE IS NOT WRONG ABOUT HIMSELF. A man knows where his own feet are; putting error on
         # that would be modelling vertigo, and it would make every objective's own-position
         # arithmetic noise.
@@ -6534,7 +6545,7 @@ class Picture:
                     # covering or pursuing; 'ReadRun' is not a thing anybody can watch him
                     # do, and reporting it would hide him from every job test on the field.
                     unblocked=a.unblocked,
-                    job=self._jobOf(a),
+                    job=self._jobOf(a) if job is None else job,
                     hasBall=(self.field.ballCarrier == a.slot))
 
     def _jobOf(self, a) -> str:
@@ -6568,6 +6579,34 @@ class Picture:
 
     def everyone(self) -> List[Seen]:
         return self._everyone()
+
+    def jobsOn(self, which: str) -> List[str]:
+        """The job each man on that side he can see appears to be doing -- `side(which)`'s `.job`s, without reading
+        anybody's position or motion.
+
+        ⚠️ THE SAME ANSWER, NOT A CHEAPER GUESS (2026-10-13, the cost). Reading the play (`playTell`) asked for the
+        whole field's picture every step for every defender -- position and motion misjudged for all 22 -- and used
+        only who he can see and what each is doing. Who he can see is `_perceive`'s own test; what each is doing is
+        `_jobOf`. Under occlusion's glimpse arm a man's visibility is part of the full look, so that arm looks."""
+        out = []
+        viewer, field = self.viewer, self.field
+        # ⚠️ EVERY MAN'S PLACE IN THE PICTURE IS KEPT, AND HIS JOB AS IT IS NOW. Some decisions take whoever comes first,
+        # and a man's job can change later in the same step (a defender's own read switches it), so the full read's
+        # order and its moment both carried into what came after; a man is looked at closely when someone asks.
+        for k, v in field.actors.items():
+            got = self._seen.get(k)
+            if got is None:
+                if SIGHT_OCCLUSION == '2' and k != field.ballCarrier and v is not viewer:
+                    got = self._perceive(k)
+                    got = Picture._UNSEEN if got is None else got
+                elif k == field.ballCarrier or v is viewer or canSee(viewer, v):
+                    got = self._seen[k] = Picture._Pending(self._jobOf(v))
+                else:
+                    got = self._seen[k] = Picture._UNSEEN
+            if v.side != which or got is Picture._UNSEEN:
+                continue
+            out.append(got.job)
+        return out
 
     def carrier(self) -> Optional[Seen]:
         who = self.field.ballCarrier
@@ -16823,13 +16862,18 @@ def playTell(a, field) -> Optional[str]:
         if car is not None and getattr(car, 'side', OFFENSE) == OFFENSE:
             return 'run'
     try:
-        front = [m for m in field.side(OFFENSE)
-                 if isJob(m, 'RunBlock', 'LeadBlock', 'PassBlock', 'ProtectPocket')]
+        if hasattr(field, 'jobsOn'):
+            jobs = field.jobsOn(OFFENSE)          # his picture: only the jobs, not where everybody is
+        else:
+            jobs = [getattr(m, 'job', None) or ((getattr(liveObjective(m), 'looksLike', None)
+                                                 or type(liveObjective(m)).__name__) if liveObjective(m) else '')
+                    for m in field.side(OFFENSE)]
+        front = [j for j in jobs if j in ('RunBlock', 'LeadBlock', 'PassBlock', 'ProtectPocket')]
     except Exception:
         return None
     if not front:
         return None
-    run = sum(1 for m in front if isJob(m, 'RunBlock', 'LeadBlock'))
+    run = sum(1 for j in front if j in ('RunBlock', 'LeadBlock'))
     if run * 2 > len(front):
         return 'run'
     if (len(front) - run) * 2 > len(front):

@@ -1910,6 +1910,12 @@ Same plays (60 runs, 60 dropbacks identical, skills off). The contact loops (`_r
 distance before the job-based exemptions -- `_meshPair` was ~470 pair checks a slice, nearly all of the 3M
 `liveObjective` calls. Perception's random vector for a look (`_knotDraw`) is remembered: a pure function of (salt,
 viewer, target, look) that was hashed and Box-Mullered every step, twice.
+Reading the play (`playTell`, every defender in a `ReadPlay`, every step) took the whole field's picture -- all 22
+misjudged -- to use only who he can see and what each looks like he is doing; `Picture.jobsOn` reads just that, and
+keeps every man's place in the picture and his job at that moment (`Picture._Pending`) for when someone looks closely.
+Not byte-exact: a few things change inside a step (a downed man's speed is zeroed in the decision loop), and the old
+eager read froze them early -- 200 dropbacks identical, 4 of 200 runs moved by at most 0.001 yd, no outcome changed.
+Quiet machine, skills off: dropback 230 -> 133 ms, run 127 -> 83 ms over the day's speed-ups.
 
 ### Drills that train them
 
