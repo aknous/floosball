@@ -16962,6 +16962,10 @@ class ReadPlay(Objective):
     def _live(self, a, field):
         # ⚠️ ONCE A STEP (2026-10-13, the cost): his target, facing, pace and arrival each asked, so he read the play four
         # times a step off the same picture. The same step and the same ball give the same read.
+        # ⚠️ AND OFF HIS PICTURE: his pace and arrival were asked with the real field, so the play was read twice more a
+        # step, from the truth -- what he cannot see included
+        if not hasattr(field, 'viewer') and getattr(a, 'picture', None) is not None:
+            field = a.picture
         key = (getattr(field, 'clock', None), getattr(field, 'ballCarrier', None), id(field))
         if key == getattr(self, '_liveKey', None):
             return self.current
