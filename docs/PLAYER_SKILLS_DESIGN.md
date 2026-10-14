@@ -1946,6 +1946,18 @@ over a fifth of a dropback to 0.5% (dropback 125 -> 111 ms). Refit: `WINDOW_AT_N
 roster dropbacks): throwaways 2.0 -> 3.6% (NFL ~3.5), sacks 3.2 -> 6.0% (NFL ~6-7), completion 57.6 -> 59.4%, INT 2.5 ->
 3.1%, Y/A 7.00 -> 6.85. Next: level of detail -- the rest of a dropback is the field running all 22 at full fidelity.
 
+### The unnamed line as dice (2026-10-14; owner: *"blockers and non named pass rushers can just be dice rolls where as the
+named DE makes decisions"*) -- built, OFF (`field_state.LINE_DICE`)
+
+Once an unnamed blocker has a rusher the pair leaves the physics (`Actor.diceBody`); each rusher reaction rolls beat /
+hold off `escapeDrive` over the summed `blockHold`, the pocket gives `DICE_PUSH_YPS` x drive, the bodies are placed on
+the passer-rusher line, a named rusher picks speed or power off agility; released at the throw / scramble / roll.
+Measured (quiet laptop, 80 dropbacks, alternating): per step 1.57 -> 1.48 ms (-6%), but plays ran 68 -> 77 steps
+(unfitted) so a dropback 107 -> 114 ms. ⚠️ THE LINE WAS NOT THE COST: by group a dropback is ~14% body contacts, ~19%
+the unnamed line, ~20% the named players, ~13% the passer's rush answers and throwing motion. What dice buys is a rush
+that does not depend on the step: at 0.125 s, sacks 4.0 -> 7.0% with it against 5.0 -> 12.7% without, for -35% time.
+Kept for a coarser step; not fitted.
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,

@@ -2426,6 +2426,24 @@ PASS_DOUBLE_TEAMS = True
 # him his push and his hands only deflect him, behind him he has little. Falls -- the clear outcomes -- are a later step.
 # Pass rush only: the field goal's seam rush and a punt cover man's release keep their own rules.
 PASS_BLOCK_TUG_OF_WAR = True
+# ⚠️ THE UNNAMED LINE IS DICE (owner, 2026-10-14: *"we can dumb down the non named players and keep the skill players
+# physical. so blockers and non named pass rushers can just be dice rolls where as the named DE makes decisions"*). The
+# pass set and first contact stay physical; once an UNNAMED blocker (`OFFENSE_LINE`, `BLOCKING_BACKS`) has a rusher, the
+# pair leaves the physics (`Actor.diceBody`: no picture, no decision, no contact, no stride). Each of the rusher's
+# reactions the contest is rolled off the engine's own measures -- his drive (`escapeDrive`) over the hold of every
+# blocker on him (`blockHold`) -- for whether he beats the block (released, physical again, the sack is his to make)
+# and how much ground the pocket gives (`DICE_PUSH_YPS`). The bodies are placed on the line from the passer to the
+# rusher, so the pocket moves with him. A NAMED rusher (`DEFENSE_SLOTS`) chooses his move each rep -- speed round the
+# edge or power through the man -- off how he matches up (`DICE_MOVES`). At the throw, a scramble or a roll the pairs
+# go back to the physics as they stand.
+LINE_DICE = _os.environ.get('FLOOS_LINE_DICE', '0') not in ('0', 'False')
+DICE_BEAT = float(_os.environ.get('FLOOS_DICE_BEAT', '0.05'))      # chance a rep beats the block, drive = hold
+DICE_BEAT_EXP = 3.0               # ...and how steeply it follows drive over hold
+DICE_PUSH_YPS = float(_os.environ.get('FLOOS_DICE_PUSH', '0.6'))   # yards a second the pocket gives, drive = hold
+DICE_GAP = 2.0 * 0.35 + 0.3       # the blocker's chest on the rusher's (two body radii and the hands)
+DICE_MIN_DEPTH = 1.2              # no nearer the passer than this while still held
+DICE_DOUBLE_OFFSET = 0.8          # a second blocker beside the first
+DICE_MOVES = {'speed': (1.5, 0.5), 'power': (0.6, 1.8), 'mix': (1.0, 1.0)}   # (beat x, push x)
 PASS_BLOCK_GIVES_GROUND_TO_THE_RING = False  # an engaged pass blocker gives ground to the pocket ring, no further -- OFF until the passer keeps dropping (build plan)
 # ⚠️ AND TWO BLOCKERS ON A MAN ARE ONE BODY AGAINST HIM (`resolveGroupContact`). The run game's double team
 # was resolved as two separate contacts, and `resolveContact` braces the defender at his full leg force in
@@ -5235,6 +5253,7 @@ class Actor:
     gripDrive: float = 0.0                   # his legs driving the pile back, without the hit
     gripOffset: Optional[Tuple[float, float]] = None   # where on the carrier he is hanging
     downFor: float = 0.0                     # seconds still on the ground
+    diceBody: bool = False                   # in a dice block: placed by the contest, not moved by the physics (`LINE_DICE`)
     push: float = 1.0                        # share of his grip he is willing to use (`BALANCE_ENABLED`)
     # the speed he chooses to run at, None for flat out. ⚠️ A skill's hook, not a rule: a runner slowing into a hard cut,
     # a tackler breaking down. Nothing in the engine sets it yet; the drills use it to hold an entry speed.
@@ -17941,6 +17960,126 @@ class FieldState:
                     d.objective = pursuer()
                     d.heldTarget = None
 
+    # ── the unnamed line as dice (`LINE_DICE`) ──────────────────────────────
+    def _dicePocket(self) -> bool:
+        """Is this still a passer in his pocket -- the only time the line is dice."""
+        qb = self.actors.get('qb')
+        job = getattr(qb, 'objective', None) if qb is not None else None
+        return (qb is not None and self.ball is None and self.ballCarrier in (None, 'qb')
+                and isinstance(job, Passer) and not job.scrambling and not getattr(job, 'rolling', 0.0))
+
+    def _diceLineForm(self):
+        """Take every pass block an unnamed blocker has formed out of the physics; give them all back once the passer
+        has left his pocket or the ball is gone."""
+        dice = getattr(self, '_dice', None)
+        if dice is None:
+            dice = self._dice = {}
+        if not self._dicePocket():
+            for rs in list(dice):
+                self._diceRelease(rs, beaten=False)
+            return
+        qb = self.actors['qb']
+        for b in self.actors.values():
+            if (b.side != OFFENSE or not b.engagedWith or b.diceBody
+                    or b.slot not in OFFENSE_LINE + BLOCKING_BACKS
+                    or not isinstance(liveObjective(b), (PassBlock, ProtectPocket))):
+                continue
+            r = self.actors.get(b.engagedWith)
+            if r is None or r.side != DEFENSE or not isinstance(liveObjective(r), RushPasser):
+                continue
+            st = dice.get(r.slot)
+            if st is None:
+                if r.engagedWith != b.slot:
+                    continue                    # a helper on a man nobody has yet: wait for the first blocker
+                dx, dy = r.x - qb.x, r.y - qb.y
+                depth = _m.hypot(dx, dy)
+                if depth < 1e-6:
+                    continue
+                st = dice[r.slot] = {'r': r.slot, 'b': [b.slot], 'ux': dx / depth, 'uy': dy / depth,
+                                     'depth': depth, 'next': self.clock, 'push': 0.0}
+                r.diceBody = True
+            elif b.slot not in st['b']:
+                st['b'].append(b.slot)          # a double team joins
+            b.diceBody = True
+
+    def _diceRoll(self) -> float:
+        if self.rng is not None:
+            return self.rng.random()
+        import random as _r
+        return _r.random()
+
+    def _diceLineMove(self, dt: float):
+        """Roll each dice block on its rusher's clock and place its bodies (`LINE_DICE`)."""
+        qb = self.actors.get('qb')
+        if qb is None:
+            return
+        for rs, st in list(self._dice.items()):
+            r = self.actors.get(rs)
+            blockers = [self.actors[sl] for sl in st['b'] if sl in self.actors]
+            if r is None or not blockers:
+                self._diceRelease(rs, beaten=False)
+                continue
+            if self.clock + 1e-9 >= st['next']:
+                hold = sum(blockHold(b) for b in blockers)
+                drive = escapeDrive(r) / max(1e-6, hold)
+                if r.slot in DEFENSE_SLOTS:
+                    # ⚠️ THE NAMED MAN CHOOSES: round the edge if he is the quicker, through the man if not
+                    move = 'speed' if r.agility >= max(b.agility for b in blockers) else 'power'
+                else:
+                    move = 'mix'
+                beatX, pushX = DICE_MOVES[move]
+                if self._diceRoll() < min(0.9, DICE_BEAT * beatX * drive ** DICE_BEAT_EXP):
+                    self._diceRelease(rs, beaten=True)
+                    continue
+                st['push'] = DICE_PUSH_YPS * pushX * drive * (0.5 + self._diceRoll())
+                st['next'] = self.clock + float(getattr(r, 'reaction', REACTION_SECONDS))
+            st['depth'] = max(DICE_MIN_DEPTH + DICE_GAP, st['depth'] - st['push'] * dt)
+            ux, uy = st['ux'], st['uy']
+            self._dicePlace(r, qb.x + ux * st['depth'], qb.y + uy * st['depth'], -ux, -uy, dt)
+            bd = st['depth'] - DICE_GAP
+            for k, b in enumerate(blockers):
+                lat = 0.0 if k == 0 else DICE_DOUBLE_OFFSET * (1 if k % 2 else -1) * ((k + 1) // 2)
+                self._dicePlace(b, qb.x + ux * bd - uy * lat, qb.y + uy * bd + ux * lat, ux, uy, dt)
+
+    @staticmethod
+    def _dicePlace(a, x, y, fx, fy, dt):
+        vx, vy = (x - a.x) / max(1e-6, dt), (y - a.y) / max(1e-6, dt)
+        a.x, a.y = x, y
+        a.vx = a.vxs = vx
+        a.vy = a.vys = vy
+        a.currentSpeed = _m.hypot(vx, vy)
+        a.fx, a.fy = fx, fy
+
+    def _diceRelease(self, rs: str, beaten: bool):
+        """A dice block ends: the rusher beat it (he comes free past his man's shoulder) or it simply stops (the
+        physics has the pair back as it stands)."""
+        st = self._dice.pop(rs, None)
+        if st is None:
+            return
+        r = self.actors.get(rs)
+        for sl in st['b']:
+            b = self.actors.get(sl)
+            if b is None:
+                continue
+            b.diceBody = False
+            if beaten:
+                if b.engagedWith == rs:
+                    b.engagedWith = None
+                self._reengage[(sl, rs)] = self._reengage[(rs, sl)] = self.clock + SHED_REENGAGE_SECONDS
+        if r is None:
+            return
+        r.diceBody = False
+        if beaten:
+            r.engagedWith = None
+            ux, uy = st['ux'], st['uy']
+            side = 1.0 if self._diceRoll() < 0.5 else -1.0
+            # past his man's shoulder, coming on at the passer
+            r.x, r.y = (r.x - ux * DICE_GAP * 0.6 - uy * side * 0.7, r.y - uy * DICE_GAP * 0.6 + ux * side * 0.7)
+            r.vx = r.vxs = -ux * 3.0
+            r.vy = r.vys = -uy * 3.0
+            r.currentSpeed = 3.0
+            r.heldTarget = None
+
     def moment(self) -> Dict[str, 'Frozen']:
         """Every man as he stands at the top of this slice (`Frozen`) -- what a picture taken in it sees."""
         m = getattr(self, '_moment', None)
@@ -18295,6 +18434,8 @@ class FieldState:
         dt = STEP_SECONDS if dt is None else float(dt)
         self._resolveJams()
         self._reformEngagements()
+        if LINE_DICE:
+            self._diceLineForm()
         self._resolveEngagements(dt)
         self._advanceOnce(targets or {}, fractions or {}, dt / _field.ROUND_SECONDS, onStep)
         self._advanceClock(dt)
@@ -18540,7 +18681,7 @@ class FieldState:
                 a.downFor = max(0.0, a.downFor - step)
                 a.setSpeed(0.0)
                 continue
-            if a.wrapping:
+            if a.wrapping or a.diceBody:
                 continue
             a.sinceDecision += step
             # ⚠️ A MAN ALWAYS HAS A PICTURE, EVEN BEFORE HIS FIRST DECISION. It used to be built
@@ -18613,7 +18754,7 @@ class FieldState:
         sliceSeconds = _field.ROUND_SECONDS * max(1e-6, slice_)
         atBefore = lambda sl: before.get(sl, self.actors[sl].pos)
         for slot, a in self.actors.items():
-            if slot in plan or a.objective is None or a.downFor > 0.0:
+            if slot in plan or a.objective is None or a.downFor > 0.0 or a.diceBody:
                 continue
             # ⚠️ NO TARGET IS NOT NO JOB: a man told to stay where he is still decides where to face
             a.faceWant = a.objective.facing(a, a.picture or self, atBefore)
@@ -18673,6 +18814,9 @@ class FieldState:
         # settled against that complete picture, and only then does anyone take his step.
         self._resolveContacts()
         for _slot, a in self.actors.items():
+            if a.diceBody:
+                a.forceX = a.forceY = 0.0
+                continue
             if a._pending is not None:
                 a.stride()
             elif a.forceX or a.forceY:
@@ -18681,6 +18825,8 @@ class FieldState:
             else:
                 continue
             a.x, a.y = clampToField(a.pos, SIDELINE_APRON, field=self, endzones=True)
+        if LINE_DICE and getattr(self, '_dice', None):
+            self._diceLineMove(sliceSeconds)
         self._holdBlocks()
         self._engageLeadBlocks()
         self._exchange()
@@ -19180,6 +19326,8 @@ class FieldState:
                     continue
                 if m.engagedWith == other.slot or other.engagedWith == m.slot:
                     continue
+                if m.diceBody and other.diceBody:
+                    continue
                 if (m.slot, other.slot) in getattr(self, '_seamPairs', ()):
                     continue
                 if m.wrapping == other.slot or other.wrapping == m.slot:
@@ -19247,7 +19395,7 @@ class FieldState:
             self._joinDoubleTeams()
         carrier = self.actors.get(self.ballCarrier) if self.ballCarrier else None
         for a in self.actors.values():
-            if a.engagedWith is None:
+            if a.engagedWith is None or a.diceBody:
                 continue
             other = self.actors.get(a.engagedWith)
             gone = other is None or _field.distance(a.pos, other.pos) > ENGAGE_RADIUS * 2.5
@@ -19663,7 +19811,7 @@ class FieldState:
             # blocker is the rule's business; a passer on the move is not. The line keeps its blocks through a scramble.
             return
         for b in self.side(OFFENSE):
-            if not b.engagedWith or not isinstance(liveObjective(b), (PassBlock, ProtectPocket)):
+            if not b.engagedWith or b.diceBody or not isinstance(liveObjective(b), (PassBlock, ProtectPocket)):
                 continue
             d = self.get(b.engagedWith)
             if d is None:
@@ -19692,7 +19840,7 @@ class FieldState:
         """
         self._releaseFromBehind()
         for b in self.actors.values():
-            if b.side != OFFENSE or not b.engagedWith:
+            if b.side != OFFENSE or not b.engagedWith or b.diceBody:
                 continue
             d = self.actors.get(b.engagedWith)
             if d is None or d.engagedWith != b.slot:
@@ -19992,6 +20140,8 @@ class FieldState:
         """
         qb = self.actors.get('qb')
         for a in self.actors.values():
+            if a.diceBody:
+                continue                    # a dice block is the contest's (`LINE_DICE`)
             # ⚠️ A RUN BLOCK IS AN ENGAGEMENT TOO, and leaving it out of this loop meant a
             # run block was never re-evaluated at ALL: never shed, never released, never
             # aged. Measured over 300 carries, ZERO front defenders came free at any point
