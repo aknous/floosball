@@ -574,6 +574,7 @@ class Shield(FS.LeadBlock):
     ⚠️ A BLOCK, NOT A BODY IN THE WAY. With bodies alone a rusher swerved round a standing protector at full speed, and
     the rush was 2.9 yards from the punter as he kicked (NFL 5.2). He names his man (`committed`), the engagement forms
     when they meet (`_engageLeadBlocks`), and the rusher has to win a release off him (`RushKick.releases`)."""
+    runDice = False                  # kick protection keeps its own fit, not the run dice (`FS.RUN_DICE`)
     looksLike: str = 'PassBlock'
     # ⚠️ ON A FAKE THE PROTECTION HAS TO SELL IT (owner, 2026-10-01: *"on fake punter runs the whole offense just stays
     # stationary"*). With no rusher in his zone a protector held his spot, so against a return that only jams, the punt
@@ -706,6 +707,7 @@ class Punter(FS.Objective):
 
 class HoldUp(FS.LeadBlock):
     """Before the kick: jam the man across from him so the coverage leaves late."""
+    runDice = False                  # kick protection keeps its own fit, not the run dice (`FS.RUN_DICE`)
     looksLike: str = 'LeadBlock'
 
     def __init__(self, man, gapY=0.0):

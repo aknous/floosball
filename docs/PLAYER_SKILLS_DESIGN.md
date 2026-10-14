@@ -364,7 +364,11 @@ dumbed down, the named ones deciding.
 - Partly -- pursuit (`Tackle` takes over past the line) and the last line on a run (`LastLine`, old).
 - OLD JOB, cheap -- reading the play, run or pass (`ReadPlay`, `ReadStance`).
 
-**Not in the physics engine:** kicking, punting and returns (the legacy model).
+**The kicking game** is physical (`punt.py`, `fieldgoal.py`, `kickoff.py`, 2026-10-01/02: punts, field goals, extra
+points, kickoffs, onside kicks, returns, fakes), fitted to the NFL then. ⚠️ **OPEN -- it broke when the body ran the
+combine** (`a2d5afc0`, 2026-10-09: quicker launch and top speed) and was never refitted: field goals blocked 0.25% ->
+18-24% (NFL ~1-2%), punts blocked 0.5% -> 5%, punts returned 35% -> 14% (fair catches 50 -> 64%). The run dice keep out of
+its blocks (`runDice = False` on `punt.Shield`, `punt.HoldUp`, `ReturnBlock`).
 
 **Order:** ~~coverage~~ (done 2026-10-14: corner, single-high and lane safeties, linebacker man, zone) -> ~~the pass rush and
 protection~~ (done 2026-10-14) -> ~~run blocking and the shed~~ (done 2026-10-14) -> ~~route running as a skill~~ (2026-10-14: nothing to build) -> then fit the passing and running games against

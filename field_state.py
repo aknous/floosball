@@ -14303,6 +14303,7 @@ RETURN_ESCORT_WIDE = 3.0         # ...and this far to his own side of it
 @dataclass
 class ReturnBlock(LeadBlock):
     """Pick a man coming for the returner and get between him and the ball; otherwise lead the return."""
+    runDice = False                  # a return's blocks are fitted in the physics, not the run dice (`RUN_DICE`)
     looksLike: str = 'LeadBlock'
 
     def intent(self, a, field) -> str:
@@ -18370,9 +18371,10 @@ class FieldState:
                 self._diceRunRelease(ds, beaten=False)
             return
         for b in self.actors.values():
+            job = liveObjective(b)
             if (b.side != OFFENSE or not b.engagedWith or b.diceBody or b is car
-                    or not isinstance(liveObjective(b), (RunBlock, LeadBlock))):
-                continue
+                    or not isinstance(job, (RunBlock, LeadBlock)) or not getattr(job, 'runDice', True)):
+                continue                        # (the kicking game's blocks keep their own fit: `runDice`)
             d = self.actors.get(b.engagedWith)
             if d is None or d.side != DEFENSE or d.downFor > 0.0 or d.wrapping:
                 continue
