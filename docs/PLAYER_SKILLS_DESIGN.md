@@ -1958,6 +1958,22 @@ the unnamed line, ~20% the named players, ~13% the passer's rush answers and thr
 that does not depend on the step: at 0.125 s, sacks 4.0 -> 7.0% with it against 5.0 -> 12.7% without, for -35% time.
 Kept for a coarser step; not fitted.
 
+### Carry and Tackle as dice (2026-10-14; owner: *"commit it switched off, then do carry and tackle as dice"*)
+
+`football_skills.CarryDice` / `TackleDice` (`field_state.SKILLS_DICE`, on; the field still has `CARRY_SKILL` /
+`TACKLE_SKILL` off). Carry: each look he races the defenders he can see to 5 points down up to 7 lanes in his view
+(`DICE_LANES`, `_diceLane`), worth the yards before the first point he loses; picks by a roll weighted by worth, surer
+with vision; keeps the call until something is clearly better, plants hard cuts; moves are the engine's dice again.
+Tackle: leads the runner to where he will be when he gets there, the angle's error rolled by instinct
+(`DICE_ANGLE_SD`); face to face breaks down, aims at the meeting point and commits a side by the runner's cue and his
+read (`DICE_READ_RIGHT`). Both roll the play's own dice. `FLOOS_DICE_DRILLS=1` makes the drills and scorecard use them.
+Cost (laptop, skills on): dropback 185 -> 105 ms, run 180 -> 90 -- the same as with the skills off.
+Runs (2,400): ypc full 4.73 / dice 4.62 (off 5.42, NFL ~4.3), 20+ 2.7 / 1.8%, p90 10.4 / 10.6. Dropbacks: Y/A full 5.74
+/ dice 5.53 (off 6.89) -- yards after the catch short with either. Scorecard (sampled, everyone on), NFL / full / dice:
+head on within a yard 78 / 78 / 76, tackled 88 / 96 / 95, yards after p50 5.6 / 6.3 / 4.5; side 76 / 80 / 76, 66 / 63
+/ 77, 5.4 / 5.0 / 4.4; behind 85 / 86 / 80, 66 / 66 / 67, 3.6 / 3.4 / 3.2; group within a yard 85 / 92 / 91, tackle 76
+/ 73 / 74. To fit: the dice tackler finishes a little often and the yards after run short.
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,

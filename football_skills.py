@@ -1588,3 +1588,165 @@ class CoverDeep(FS.Objective):
 
     def arrive(self, a, field) -> bool:
         return False
+
+
+# ── Carry and Tackle as a cheap score and a roll (owner, 2026-10-14: *"do carry and tackle as dice"*) ─────────────────
+# ⚠️ PHYSICS FOR WHAT YOU SEE, DICE FOR WHAT HE DECIDES. The skills above forecast every defender against every line (a
+# Carry look was 22 ms, a Tackle look 1.6 ms -- ~85 ms of a dropback with both on, and production is 2.45x slower than
+# the laptop). These keep each skill's shape -- the lines he can see, the call he follows until something is clearly
+# better, the speed he can still cut at, a planted cut; the tackler's breakdown, the read of a side, the lead on a man
+# he is chasing -- and put a race and a roll where the forecast was.
+DICE_LANES = (-75, -50, -25, 0, 25, 50, 75)        # degrees off downfield he weighs
+DICE_LANE_YARDS = (2.0, 4.0, 7.0, 11.0, 16.0)      # where down each lane he asks who gets there first
+DICE_LANE_TEMP = 1.5                               # yards of worth that make a lane e times likelier, at vision 80
+DICE_LANE_PAST = 20.0                              # a lane nobody reaches is worth this
+DICE_ANGLE_SD = 0.25                               # the spread of a chaser's lead, share of the time to the meeting, at 60
+DICE_READ_RIGHT = 0.75                             # face to face, the chance he takes the side the runner goes, at 80
+
+
+def _rng(pic):
+    """The play's own dice (`FieldState.rng`), so a seeded play replays; Python's if there is none."""
+    r = getattr(getattr(pic, 'field', pic), 'rng', None)
+    if r is None:
+        import random as r
+    return r
+
+
+def _diceLane(a, h, live, obstacles, goalX, halfWidth):
+    """Yards down lane `h` (degrees) before somebody he sees gets to it first."""
+    r = math.radians(h)
+    ux, uy = math.cos(r), math.sin(r)
+    run = max(math.hypot(a.vxs, a.vys), 0.8 * a.topSpeed)
+    last = 0.0
+    for s in DICE_LANE_YARDS:
+        px, py = a.x + ux * s, a.y + uy * s
+        if px >= goalX:
+            return goalX - a.x
+        if abs(py) >= halfWidth:
+            return max(0.0, px - a.x)
+        if any((px - ox) ** 2 + (py - oy) ** 2 < rr * rr for ox, oy, rr in obstacles):
+            return max(0.0, last)
+        tr = s / max(0.5, run)
+        for (dx, dy, top, react, reach) in live:
+            if react + max(0.0, math.hypot(px - dx, py - dy) - reach) / max(1.0, top) <= tr:
+                return max(0.0, last) + V.AFTER_CONTACT_YARDS
+        last = px - a.x
+    return DICE_LANE_PAST
+
+
+class CarryDice(Carry):
+    """The Carry skill as a score and a roll (`DICE_LANES`): each look he races the defenders he can see to points down a
+    few lanes in his view, and picks one with odds by what each is worth -- surer with vision."""
+    looksLike = 'Carry'
+    choosesMoves = False         # the engine's moves are his again (`electMove`)
+
+    def _target(self, a, pic, at):
+        a.turnGrip = None
+        me = pic.viewer
+        live, obstacles = [], []
+        for s in pic.everyone():
+            if s.slot == me.slot:
+                continue
+            if s.side == FS.DEFENSE and not getattr(s, 'engagedWith', None) and pic.rating(s.slot, 'dummy', 0.0) <= 0.5:
+                live.append((s.x, s.y, pic.rating(s.slot, 'topSpeed', 8.0),
+                             owedReaction(pic.rating(s.slot, 'reaction', 0.25)),
+                             2.0 * FS.BODY_RADIUS + FS.armsOf(pic.rating(s.slot, 'reach', 80.0))))
+            else:
+                obstacles.append((s.x, s.y, 2.0 * FS.BODY_RADIUS))
+        worth = {h: _diceLane(a, h, live, obstacles, self.goalX, self.halfWidth) for h in linesInView(a, DICE_LANES)}
+        if self.track and (self.trackUntilX is None or a.x < self.trackUntilX):
+            while len(self.track) > 1 and (a.x - self.track[0][0]) ** 2 + (a.y - self.track[0][1]) ** 2 < 1.0:
+                self.track.pop(0)
+            tx, ty = self.track[0]
+            call = _diceLane(a, math.degrees(math.atan2(ty - a.y, tx - a.x)), live, obstacles, self.goalX,
+                             self.halfWidth)
+            self.callWorth = call
+            if max(worth.values()) <= call + callMargin(a):
+                a.chosenSpeed = None
+                return self.track[0]
+            self.track = []
+            self.leftCall = pic.clock
+        cur = None
+        if self.heading is not None:
+            cur = _diceLane(a, self.heading, live, obstacles, self.goalX, self.halfWidth)
+        best = max(worth.values())
+        if cur is None or best > cur + CARRY_SWITCH_YARDS:
+            skill = max(0.0, min(1.0, (float(getattr(a, 'vision', 80.0)) - 60.0) / 40.0))
+            temp = DICE_LANE_TEMP * (1.5 - skill)
+            w = {h: math.exp((y - best) / max(0.1, temp)) for h, y in worth.items()}
+            roll = _rng(pic).random() * sum(w.values())
+            for h, x in w.items():
+                roll -= x
+                if roll <= 0.0:
+                    break
+            self.heading, self.worth, self.since = float(h), worth[h], pic.clock
+        else:
+            self.worth = cur
+        h = math.radians(self.heading)
+        sp = math.hypot(a.vxs, a.vys)
+        turn = abs(_wrap(h - math.atan2(a.vys, a.vxs))) if sp > 0.5 else 0.0
+        if turn > 1e-3:
+            plant = FS.gripAt(a.agility, sp) * max(0.05, min(1.0, a.push)) * CUT_TURN_SECONDS / turn
+            a.chosenSpeed = plant if plant < sp else None
+        else:
+            a.chosenSpeed = None
+        return (a.x + AIM_YARDS * math.cos(h), a.y + AIM_YARDS * math.sin(h))
+
+
+class TackleDice(Tackle):
+    """The Tackle skill as a lead and a roll: he runs at where the runner will be by the time he gets there, with his
+    angle's error rolled by his instinct; face to face he breaks down and takes a side -- the right one by the runner's
+    cue and his own read."""
+    looksLike = 'Tackle'
+
+    def _target(self, a, pic, at):
+        car = pic.carrier()
+        if car is None:
+            return None
+        cx, cy = car.x, car.y
+        d = math.hypot(cx - a.x, cy - a.y)
+        reach = 2.0 * FS.BODY_RADIUS + FS.armsOf(getattr(a, 'reach', 80.0))
+        skill = max(0.0, min(1.0, (float(getattr(a, 'instinct', 80.0)) - 60.0) / 40.0))
+        cs = math.hypot(car.vxs, car.vys)
+        toMe = ((a.x - cx) * car.vxs + (a.y - cy) * car.vys) / max(1e-6, cs * d) if cs > 0.5 and d > 1e-6 else -1.0
+        if toMe > TACKLE_HEAD_ON_COS:
+            sp = math.hypot(a.vxs, a.vys)
+            g = FS.gripAt(a.agility, sp) * max(0.05, min(1.0, a.push))
+            square = g * CUT_TURN_SECONDS / TACKLE_SQUARE_RADIANS
+            self.closeCap = math.sqrt(square * square + 2.0 * g * max(0.0, d - reach - 1.0))
+            if d <= READ_YARDS:
+                self.reading, self.heading, self.chasing = True, None, False
+                if self.side is None and d <= READ_YARDS * 0.5:
+                    ux, uy = (cx - a.x) / max(1e-6, d), (cy - a.y) / max(1e-6, d)
+                    cue = car.vxs * -uy + car.vys * ux
+                    right = 1 if cue >= 0.0 else -1
+                    odds = DICE_READ_RIGHT + 0.2 * (skill - 0.5) + (0.15 if abs(cue) >= readCue(a) else 0.0)
+                    self.side = right if _rng(pic).random() < min(0.97, odds) else -right
+                    self.committedAt = pic.clock
+                # where the two of them meet: closing at his breakdown and the runner's speed toward him
+                closing = max(1.0, min(a.topSpeed, self.closeCap) + max(0.0, toMe) * cs)
+                tm = max(0.0, d - reach) / closing
+                mx, my = cx + car.vxs * tm, cy + car.vys * tm
+                if self.side is not None:
+                    ux, uy = (cx - a.x) / max(1e-6, d), (cy - a.y) / max(1e-6, d)
+                    return (mx - uy * self.side * 0.6, my + ux * self.side * 0.6)
+                return (mx, my)
+        self.reading, self.side = False, None
+        if d <= TACKLE_CLOSE_YARDS:
+            self.heading, self.chasing = None, False
+            return (cx + car.vxs * 0.3, cy + car.vys * 0.3)
+        top = max(1.0, float(getattr(a, 'topSpeed', 8.0)))
+        t = d / top
+        for _ in range(2):
+            px, py = cx + car.vxs * t, cy + car.vys * t
+            t = max(0.0, math.hypot(px - a.x, py - a.y) - reach) / top
+        self.chasing = t > 3.0
+        t = min(t, 3.0) * max(0.2, 1.0 + _rng(pic).gauss(0.0, DICE_ANGLE_SD * (1.0 - skill)))
+        self.heading = None
+        return (cx + car.vxs * t, cy + car.vys * t)
+
+
+# ⚠️ FOR THE DRILLS AND THE SCORECARD (`FLOOS_DICE_DRILLS=1`): they build `Carry` and `Tackle` by name, so this is how
+# they train and measure the dice versions the field hands out (`field_state.SKILLS_DICE`).
+if __import__('os').environ.get('FLOOS_DICE_DRILLS') == '1':
+    Carry, Tackle = CarryDice, TackleDice

@@ -587,23 +587,25 @@ SCRAMBLE_DRIFT_SHARE = 0.65      # ...a share of his top speed that keeps his fe
 # blocking is not a skill yet (`_skillsTakeTheCarry`). Deep help keeps its last line (`LastLine`).
 CARRY_SKILL = _os.environ.get('FLOOS_CARRY_SKILL', '0') not in ('0', 'False')
 TACKLE_SKILL = _os.environ.get('FLOOS_TACKLE_SKILL', '0') not in ('0', 'False')
+# ...as a score and a roll (`football_skills.CarryDice`, `TackleDice`; owner, 2026-10-14), or the full forecasts
+SKILLS_DICE = _os.environ.get('FLOOS_SKILLS_DICE', '1') not in ('0', 'False')
 
 
 def isCarrying(job) -> bool:
     """Is this job running with the ball: the call's `CarryTheBall`, or the Carry skill."""
-    return isinstance(job, CarryTheBall) or type(job).__name__ == 'Carry'
+    return isinstance(job, CarryTheBall) or (getattr(job, 'looksLike', None) or type(job).__name__) == 'Carry'
 
 
 def carrySkill():
     import football_skills as _SK
-    return _SK.Carry(goalX=GOAL_LINE)
+    return (_SK.CarryDice if SKILLS_DICE else _SK.Carry)(goalX=GOAL_LINE)
 
 
 def pursuer():
     """The man going to get the ball carrier: the Tackle skill, or the old pursuit."""
     if TACKLE_SKILL:
         import football_skills as _SK
-        return _SK.Tackle(goalX=GOAL_LINE)
+        return (_SK.TackleDice if SKILLS_DICE else _SK.Tackle)(goalX=GOAL_LINE)
     return PursueBall()
 
 
