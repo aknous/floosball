@@ -1269,7 +1269,7 @@ def routePace(a, route: str, broken: bool) -> float:
 # simply kept going -- an out to the sideline, a hitch standing on its spot. NFL 2023 (BDB 2026, man and zone): thrown
 # after 3.5 s the target is as open as at 2.5-3 or more (zone 5.1 yd), receivers working free late. A score and a roll.
 GET_OPEN = _os.environ.get('FLOOS_GET_OPEN', '1') not in ('0', 'False')
-GET_OPEN_HOLD = 0.3              # seconds sat on a stop route before he works open (owner: a full second read as a freeze)
+GET_OPEN_HOLD = float(_os.environ.get('FLOOS_GET_OPEN_HOLD', '0.3'))              # seconds sat on a stop route before he works open (owner: a full second read as a freeze)
 GET_OPEN_AFTER = 1.2             # seconds run on past a break before he works open
 GET_OPEN_SIDELINE = 3.0          # ...or this near the sideline
 GET_OPEN_STEP = 3.0              # yards to the spots he weighs
@@ -15758,8 +15758,8 @@ DEFENSE_ALIGNMENT = {
     # ⚠️ TWO DEEP NOW (owner, 2026-09-24: eleven a side). The second safety is nameless, like the
     # front: the named defenders are still the five the roster maps onto, and he is scenery with
     # physics. Two-high puts each over a half, between the hash and the numbers.
-    's':   (12.0, -TWO_HIGH_WIDTH),
-    's2':  (12.0, TWO_HIGH_WIDTH),
+    's':   (float(_os.environ.get('FLOOS_SAFETY_ALIGN', '12.0')), -TWO_HIGH_WIDTH),
+    's2':  (float(_os.environ.get('FLOOS_SAFETY_ALIGN', '12.0')), TWO_HIGH_WIDTH),
     # ⚠️ ALIGNED IN THE GAPS THEY ARE RESPONSIBLE FOR, NOT HEAD-UP ON THE BLOCKERS. A down
     # lineman's job is a GAP (`FillGap`), and the front used to align at the blockers' own
     # y (-4.5, -2.2, 0, +2.2, +4.5) while the gaps sit at +/-1.10, +/-3.35, +/-7.5 -- so
@@ -16996,7 +16996,7 @@ BEATEN_TOLERANCE = 0.6
 # off and why he must not be handed a man. He is the last line: a zone deep enough that
 # anything getting behind everyone else is still in front of him. Left unassigned he fell
 # through to pursuit and chased the ball like a linebacker.
-DEEP_HELP_DEPTH = 16.0
+DEEP_HELP_DEPTH = float(_os.environ.get('FLOOS_DEEP_HELP_DEPTH', '16.0'))
 DEEP_HELP_RADIUS = 14.0
 
 

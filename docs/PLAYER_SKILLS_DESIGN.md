@@ -487,6 +487,24 @@ and runs on through it (`GET_OPEN_AIM`, `arrive` false while `gettingOpen`), nev
 after a stop route. Still runs of a receiver working open (under 0.6 yd/s), 300 dropbacks: 39 of ~0.3 s -> 2 of 0.06 s.
 Passing within noise (INT 2.80 -> 3.28% at ~3,500 throws).
 
+### The fitting stage, 1: yards after the catch (2026-10-14; owner: *"lets start with the main fitting stage"*)
+
+`tools/nfl_reference/scorecard.py` puts the sim's full dropbacks and runs against NFL 2021-23 play-by-play in one table.
+The biggest gap is yards after the catch on intermediate and deep throws (10-15 air: 11.9 vs 3.4; 15-20: 15.6 vs 4.2),
+which is most of Y/A 8.8 vs 7.1. Traced (`bdb_window.py`'s rally, BDB 2021): the catch itself is the NFL's -- the
+catcher's and the nearest defender's speeds, distances and the defenders within 10 yd all match -- and the tackle skill
+from NFL positions, everyone on the field (`replay_scorecard --everyone`, `FLOOS_DICE_DRILLS=1`), is fine or a little
+strong. What differs: (1) NFL catchers do not sprint after the catch (open catches ~5 yd/s for two seconds; the sim's
+6.4-9.5) -- a carry pace was built (`football_skills.CARRY_PACE`) and measured NOT the fix (10-15 YAC 11.9 -> ~11, runs'
+20+ 2.3 -> 0.5-0.9%), left off; (2) the long catches are made with NOBODY deeper than the catcher: at 15-20 air 38% of
+the sim's against 4% of the NFL's, because the deep coverage is too shallow -- the NFL's deepest man at the throw is
+19.6 (Cover 3) / 18.8 (Cover 1) / 21.1 (Cover 2), lining up at ~14 and backing off faster as the routes develop; the
+sim's lined up at 12.0 (`'s'`, `'s2'`) and the deep lanes' floor (`DEEP_HELP_DEPTH`) held them at ~16. Tried (switches,
+defaults unchanged): aligned at 14 and the lane floor at 20 put Cover 2/3/4 depths on the NFL's (Cover 3 at 2.5 s 18.6
+vs 19.8) and cut 10-15 YAC to 9.9, 15-20 to 12.0 -- still ~3x. Still open: Cover 1's single high (16.0 vs 19.3 at 2.5 s,
+no floor), the NFL's rotation of the second safety down to ~8 before the snap in single-high, and routes caught with
+nobody in front -- stick (the tight end) YAC median 10.8 (NFL hitch 1.0), post 10.4 (2.0), go 11.3 (2.0), wheel 13.0.
+
 ### Route running as a skill: separation (2026-10-14; owner: *"ok lets work on route running"*)
 
 The route's shape is already the NFL's (release, pace, break depths and angles, the cut), and the route-running rating

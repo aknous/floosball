@@ -1666,6 +1666,16 @@ DICE_LANE_PAST = 20.0                              # a lane nobody reaches is wo
 DICE_ANGLE_SD = 0.25                               # the spread of a chaser's lead, share of the time to the meeting, at 60
 DICE_READ_RIGHT = 0.75                             # face to face, the chance he takes the side the runner goes, at 80
 DICE_PLANTS = os.environ.get('FLOOS_DICE_PLANTS', '1') not in ('0', 'False')   # a hard change of lane is planted
+# ⚠️ A CARRIER RUNS AT A PACE UNTIL HE IS IN A RACE (owner, 2026-10-14: *"yes build the carry pace"*). NFL 2018 catches
+# with nobody within 5 yd (BDB 2021, `bdb_window.py`): the catcher runs about 5 yd/s for the next two seconds (6.7 off a
+# deep ball) -- he does not sprint; the sim's sprinted to 6.4-9.5. He runs at `CARRY_PACE_YPS` while a live defender is
+# in front of him within `CARRY_PACE_FRONT_YARDS` -- a man he has to beat -- and flat out once nobody is. ⚠️ MEASURED AND
+# LEFT OFF: yards after the catch at 10-15 air 11.9 -> 10.7-11.4 (NFL 3.4) while runs' 20+ fell 2.3 -> 0.5-0.9% (NFL 2.3).
+# The long catches are made with NOBODY in front of the catcher (the deep coverage too shallow, and some routes caught
+# behind everyone), where a pace has nothing to set up against. Kept, switched off, for after the coverage is fixed.
+CARRY_PACE = os.environ.get('FLOOS_CARRY_PACE', '0') not in ('0', 'False')   # OFF: measured, not the yards-after fix (below)
+CARRY_PACE_YPS = float(os.environ.get('FLOOS_CARRY_PACE_YPS', '5.0'))
+CARRY_PACE_FRONT_YARDS = float(os.environ.get('FLOOS_CARRY_PACE_FRONT', '10.0'))   # a man ahead within this is to beat
 
 
 def _rng(pic):
@@ -1676,8 +1686,9 @@ def _rng(pic):
     return r
 
 
-def _diceLane(a, h, live, obstacles, goalX, halfWidth):
-    """Yards down lane `h` (degrees) before somebody he sees gets to it first."""
+def _diceLane(a, h, live, obstacles, goalX, halfWidth, who=False):
+    """Yards down lane `h` (degrees) before somebody he sees gets to it first (and, `who`, that man -- None if nobody
+    does)."""
     r = math.radians(h)
     ux, uy = math.cos(r), math.sin(r)
     run = max(math.hypot(a.vxs, a.vys), 0.8 * a.topSpeed)
@@ -1685,17 +1696,19 @@ def _diceLane(a, h, live, obstacles, goalX, halfWidth):
     for s in DICE_LANE_YARDS:
         px, py = a.x + ux * s, a.y + uy * s
         if px >= goalX:
-            return goalX - a.x
+            return (goalX - a.x, None) if who else goalX - a.x
         if abs(py) >= halfWidth:
-            return max(0.0, px - a.x)
+            return (max(0.0, px - a.x), None) if who else max(0.0, px - a.x)
         if any((px - ox) ** 2 + (py - oy) ** 2 < rr * rr for ox, oy, rr in obstacles):
-            return max(0.0, last)
+            return (max(0.0, last), None) if who else max(0.0, last)
         tr = s / max(0.5, run)
-        for (dx, dy, top, react, reach) in live:
+        for m in live:
+            dx, dy, top, react, reach = m
             if react + max(0.0, math.hypot(px - dx, py - dy) - reach) / max(1.0, top) <= tr:
-                return max(0.0, last) + V.AFTER_CONTACT_YARDS
+                y = max(0.0, last) + V.AFTER_CONTACT_YARDS
+                return (y, m) if who else y
         last = px - a.x
-    return DICE_LANE_PAST
+    return (DICE_LANE_PAST, None) if who else DICE_LANE_PAST
 
 
 class CarryDice(Carry):
@@ -1755,11 +1768,17 @@ class CarryDice(Carry):
         h = math.radians(self.heading)
         sp = math.hypot(a.vxs, a.vys)
         turn = abs(_wrap(h - math.atan2(a.vys, a.vxs))) if sp > 0.5 else 0.0
+        cap = None
         if turn > 1e-3 and DICE_PLANTS:
             plant = FS.gripAt(a.agility, sp) * max(0.05, min(1.0, a.push)) * CUT_TURN_SECONDS / turn
-            a.chosenSpeed = plant if plant < sp else None
-        else:
-            a.chosenSpeed = None
+            cap = plant if plant < sp else None
+        if CARRY_PACE:
+            # a man in front of him to beat: he paces; nobody ahead within reach (a chase, or gone): he runs
+            ch, sh = math.cos(h), math.sin(h)
+            if any(0.0 < (dx - a.x) * ch + (dy - a.y) * sh and math.hypot(dx - a.x, dy - a.y) <= CARRY_PACE_FRONT_YARDS
+                   for dx, dy, _t, _r, _re in live):
+                cap = min(cap, CARRY_PACE_YPS) if cap is not None else CARRY_PACE_YPS
+        a.chosenSpeed = cap
         return (a.x + AIM_YARDS * math.cos(h), a.y + AIM_YARDS * math.sin(h))
 
 

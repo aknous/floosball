@@ -27,6 +27,9 @@ def rally(name, rows):
                  sum(sum(d < 10 for d in r['fd']) for r in g) / len(g), med([r['fd'][0] for r in g]),
                  med([r['fd'][1] for r in g]), med([r['yards'] - r['air'] for r in g]),
                  sorted(r['yards'] - r['air'] for r in g)[3 * len(g) // 4]))
+        dp = [r.get('deeper') or [] for r in g]
+        print('      deeper than him: %.2f defenders | none %.0f%% | the nearest of them p50 %.1f yd' % (
+            sum(len(x) for x in dp) / len(g), 100 * sum(not x for x in dp) / len(g), med([x[0] for x in dp if x] or [0])))
         for lagF in (5, 10):
             v = [r['after'][lagF] for r in g if lagF in (r.get('after') or {})]
             if len(v) >= 10:
@@ -208,6 +211,7 @@ def nfl(weeks=4):
             los = float(p['absoluteYardlineNumber']) if p['absoluteYardlineNumber'] else (
                 float(snapBall['x']) if snapBall else bx)
             air = (bx - los) * sign
+            deeper = [math.hypot(float(x['x']) - tx, float(x['y']) - ty) for x in foes if (float(x['x']) - tx) * sign > 0.0]
             bd = min(foes, key=lambda x: math.hypot(float(x['x']) - bx, float(x['y']) - by))
             o = math.radians(float(bd['o']) if bd['o'] not in ('', 'NA') else 0.0)   # NFL 'o': 0 = +y, clockwise
             sq = max(0.0, min(1.0, (math.sin(o) * ix + math.cos(o) * iy) / n * 0.5 + 0.5))
@@ -216,7 +220,7 @@ def nfl(weeks=4):
                          'margin': math.hypot(tx - bx, ty - by) - dD, 'sq': sq, 'dD': dD, 'dR': math.hypot(tx - bx, ty - by),
                          'away': away, 'awaySide': awaySide, 'lead': lead, 'rspeed': float(t['s']),
                          'air': air, 'fd': fd[:4], 'yards': float(p['offensePlayResult'] or 0),
-                         'closing': closing, 'dspeed': dspeed, 'after': after})
+                         'closing': closing, 'dspeed': dspeed, 'after': after, 'deeper': sorted(deeper)})
 
         for r in csv.DictReader(open(w)):
             k = (r['gameId'], r['playId'])
@@ -251,6 +255,7 @@ def sim(n=1500, flags=()):
                 rec['sep'] = min(math.hypot(d.x - tgt.x, d.y - tgt.y) for d in ds)
                 rec['fd'] = sorted(math.hypot(d.x - tgt.x, d.y - tgt.y) for d in ds)[:4]
                 rec['air'] = b.at[0] - self.los
+                rec['deeper'] = sorted(math.hypot(d.x - tgt.x, d.y - tgt.y) for d in ds if d.x > tgt.x)
                 _nr = min(ds, key=lambda d: math.hypot(d.x - tgt.x, d.y - tgt.y))
                 _dx, _dy = tgt.x - _nr.x, tgt.y - _nr.y
                 _dn = math.hypot(_dx, _dy) or 1e-6
@@ -299,7 +304,7 @@ def sim(n=1500, flags=()):
                          'first': rec['first'], 'front': rec['front'], 'margin': rec['margin'], 'sq': rec['sq'], 'dD': rec['dD'], 'dR': rec['dR'],
                          'away': rec['away'], 'awaySide': rec['awaySide'], 'lead': rec['lead'], 'rspeed': rec['rspeed'],
                          'air': rec['air'], 'fd': rec['fd'], 'closing': rec['closing'], 'dspeed': rec['dspeed'],
-                         'after': dict(rec.get('after') or {}),
+                         'after': dict(rec.get('after') or {}), 'deeper': rec.get('deeper') or [],
                          'yards': (o.get('airYards') or 0) + (o.get('yac') or 0) if o['outcome'] == 'complete' else 0})
     report('sim', rows)
 
