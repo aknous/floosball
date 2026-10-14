@@ -327,8 +327,8 @@ dumbed down, the named ones deciding.
   hands vs feet). Open: running under a ball 1-3 yd ahead 28% vs the NFL's 68%; the far shoulder harsh along his run.
 - ✅ Ball carrier (`CarryDice`, on). Open: screens behind the line short, the YAC tail thin.
 - Partly -- route running (`RunRoute`: route pace, breaks on depth, timing). ✅ Getting open when the route is done
-  (`GET_OPEN`, 2026-10-14) beside the scramble drill and the settle window. Left: releases against press, settling in a
-  zone window on a non-settle route, adjusting to the throw as decisions.
+  (`GET_OPEN`, 2026-10-14) beside the scramble drill and the settle window. Releases against press: measured, no decision
+  to model (below). Left: settling in a zone window on a non-settle route, adjusting to the throw.
 - DICE, off -- pass protection, unnamed OL and back (`LINE_DICE`): fit sacks, pressure, time to throw.
 - OLD JOB -- pass protection by the named RB / TE (blitz pickup, chip): `ProtectPocket`, `CheckRelease`.
 - OLD JOB -- run blocking, unnamed OL (`RunBlock`, `LeadBlock`): a dice candidate like the pass rush.
@@ -430,6 +430,15 @@ clear lane from the passer (`GET_OPEN_LANE_WEIGHT`), not drifting past `GET_OPEN
 sharper. NFL by time to throw (BDB 2026, man and zone): the target as open after 3.5 s as at 2.5-3 or more (zone 5.1 yd)
 -- the sim already was (7.2), so this is behaviour, not a number: it works on 49% of dropbacks (363 receivers in 400),
 late zone separation +0.3-0.5 yd, completion 58.6 -> 57.4% and INT 2.40 -> 2.80% within noise at ~3,500 throws.
+
+### The release against press: measured, and left as it is (2026-10-14; `tools/nfl_reference/bdb2026_press_release.py`)
+
+NFL 2023 (BDB 2026), man coverage, the targeted receiver pressed (801 reps): over the first 0.6 s, 86-90% go straight up
+the field (under 0.4 yd across) whatever the corner's leverage -- inside / head-up / outside alike; away from his shade
+against into it 1.41 against 1.29 yd at 1.0 s (26 and 13 reps). So a release DECISION against leverage has nothing to fit,
+and the lean that does exist -- across as he gets up the field, by route -- is already the route tree's, measured at 3 / 5
+/ 8 yd (`routes._PRESS_RELEASE`); with the jam contest (`FieldState._resolveJams`, which fires for the follow corner too)
+that is the release. Simple over exact.
 
 ## Moves are Carry choices (owner, 2026-10-09)
 
