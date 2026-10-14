@@ -457,6 +457,24 @@ left), up to flat out; on a ball thrown to him that is about the speed he has. M
 (crossing 26 -> 52%, NFL 50%; settle 9 -> 0%, NFL n=3), planned 2 / 3 yd off arrived 1.4 / 2.5 -> 1.1 / 1.6, on-target
 93% unchanged. Full plays: completion 57.4 -> 57.6%, Y/A 8.27 -> 8.43, 30+ air caught 29 -> 34% (NFL 29).
 
+### Receivers and the sideline; getting open without stopping (2026-10-14; owner: *"when receivers finish their route
+they freeze momentarily and then proceed with trying to get open. also they dont seem to be aware of the sideline and run
+off the field at times"*)
+
+**The sideline.** Only a route that runs on past its break was kept inside it; one that breaks to a point out wide (the
+whip, the flat, the quick out) ran at a spot past the line. Now every route (`RunRoute.aim`, `ROUTE_KNOWS_SIDELINE`) stays
+`ROUTE_SIDELINE_ROOM` inside it, and turns up it as far out as it takes -- his speed toward it over his grip
+(`ROUTE_SIDELINE_GRIP`) plus the ground he covers before he looks again (`ROUTE_SIDELINE_LOOK`); an aim already held to the
+edge counts. Getting open, a spot further toward a sideline than his stopping room allows is not on the list. Receivers
+out of bounds while the passer still has the ball, 300 dropbacks: 15 -> 3 (the larger raw counts were throwaways landing
+out of bounds, a receiver chasing the ball).
+
+**The freeze.** Getting open braked onto a spot three yards off (a stop route `arrive`s) and waited there for his next
+look, and "stay here" was one of his spots -- a target on his own feet stops a man dead. He now picks his way by the spots
+and runs on through it (`GET_OPEN_AIM`, `arrive` false while `gettingOpen`), never standing; `GET_OPEN_HOLD` 1.0 -> 0.3 s
+after a stop route. Still runs of a receiver working open (under 0.6 yd/s), 300 dropbacks: 39 of ~0.3 s -> 2 of 0.06 s.
+Passing within noise (INT 2.80 -> 3.28% at ~3,500 throws).
+
 ## Moves are Carry choices (owner, 2026-10-09)
 
 *"let's make moves like jukes and stiff arms Carry choices"*; *"the juke needs to be a quick movement, so its based on

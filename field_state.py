@@ -1269,10 +1269,11 @@ def routePace(a, route: str, broken: bool) -> float:
 # simply kept going -- an out to the sideline, a hitch standing on its spot. NFL 2023 (BDB 2026, man and zone): thrown
 # after 3.5 s the target is as open as at 2.5-3 or more (zone 5.1 yd), receivers working free late. A score and a roll.
 GET_OPEN = _os.environ.get('FLOOS_GET_OPEN', '1') not in ('0', 'False')
-GET_OPEN_HOLD = 1.0              # seconds sat on a stop route before he works open
+GET_OPEN_HOLD = 0.3              # seconds sat on a stop route before he works open (owner: a full second read as a freeze)
 GET_OPEN_AFTER = 1.2             # seconds run on past a break before he works open
 GET_OPEN_SIDELINE = 3.0          # ...or this near the sideline
 GET_OPEN_STEP = 3.0              # yards to the spots he weighs
+GET_OPEN_AIM = 6.0               # ...and how far down the way he picks he aims, running on through it
 GET_OPEN_SEP_CAP = 6.0           # room beyond this is no better
 GET_OPEN_LANE_CAP = 4.0          # a lane clearer than this is no better
 GET_OPEN_LANE_WEIGHT = 0.5
@@ -1503,6 +1504,8 @@ class RunRoute(Objective):
         down, where the NFL's are at ~9 yd/s. Only a route that stops at its break (a hitch, a curl, a comeback, a
         stick -- no `after`) or settles stands on it; the rest run through, and a cut costs what the turn costs. Once he
         is playing the ball the deadline is the ball's (`pace`), as before."""
+        if getattr(self, 'gettingOpen', False) and not self.eyesOnBall(a, field) and not self.drilling:
+            return False                                 # getting open he runs on through (`target`)
         if not ROUTE_RUN_THROUGH or self.eyesOnBall(a, field) or self.drilling:
             return True
         spec = _routes.ROUTE_TREE.get(self.route or '') or {}
@@ -1632,14 +1635,21 @@ class RunRoute(Objective):
             return self.drillSpot(a, field)
         spec = _routes.ROUTE_TREE.get(self.route or '')
         if GET_OPEN and self._routeDone(a, field, spec):
-            return self.openSpot(a, field)
+            # ⚠️ GETTING OPEN IS MOVEMENT, NOT A SERIES OF STOPS (owner, 2026-10-14: *"when receivers finish their route
+            # they freeze momentarily and then proceed"*). Braking onto a spot three yards off and waiting there for his next
+            # look was a stop-start; he picks his way by the spots and runs on through it (`arrive`).
+            self.gettingOpen = True
+            sx, sy = self.openSpot(a, field)
+            dx, dy = sx - a.x, sy - a.y
+            n = _m.hypot(dx, dy)
+            return (a.x + dx / n * GET_OPEN_AIM, a.y + dy / n * GET_OPEN_AIM) if n > 1e-6 else (sx, sy)
         if self.stemY is None:
             self.stemY = a.y
         if not self.releaseRead:
             self.releaseRead = True
             self.release = self._readRelease(a, field, spec)
         now = field.clock
-        spot = self.aim(a.x, a.speed, field.los, now, bounds=sidelines(field), marks=fieldMarks(field), y=a.y)
+        spot = self.aim(a.x, a.speed, field.los, now, bounds=sidelines(field), marks=fieldMarks(field), y=a.y, vy=a.vys)
         # ⚠️ FROM THE RELEASE, NOT THE BREAK: a checkdown is usually thrown before he gets to his
         # landmark (he leaves the backfield late), so a window chosen at the break was never used.
         if SETTLE_IN_WINDOW and (spec or {}).get('settle'):
@@ -1683,11 +1693,22 @@ class RunRoute(Objective):
             sep = min((_m.hypot(d.x - x, d.y - y) for d in foes), default=GET_OPEN_SEP_CAP)
             deep = max(0.0, x - (field.los + GET_OPEN_DEPTH))
             return min(sep, GET_OPEN_SEP_CAP) + GET_OPEN_LANE_WEIGHT * lane(x, y) - deep
-        spots = [(a.x, a.y)]
+        # ⚠️ NOT A SPOT HE CANNOT STOP SHORT OF THE SIDELINE FOR (owner: receivers ran off the field): with his speed
+        # toward a sideline, spots further toward it than his stopping room allows are not on the list
+        vy = getattr(a, 'vys', 0.0)
+        stop = vy * vy / (2.0 * ROUTE_SIDELINE_GRIP) + abs(vy) * ROUTE_SIDELINE_LOOK
+        inLo = lo + ROUTE_SIDELINE_ROOM + (stop if vy < 0.0 else 0.0)
+        inHi = hi - ROUTE_SIDELINE_ROOM - (stop if vy > 0.0 else 0.0)
+        spots = []                                       # always somewhere: standing still is not getting open
         for k in range(8):
             ang = k * _m.pi / 4.0
+            sy = a.y + GET_OPEN_STEP * _m.sin(ang)
+            if (sy < a.y and sy < inLo) or (sy > a.y and sy > inHi):
+                continue
             spots.append((max(field.los + 1.0, a.x + GET_OPEN_STEP * _m.cos(ang)),
-                          max(lo + 1.5, min(hi - 1.5, a.y + GET_OPEN_STEP * _m.sin(ang)))))
+                          max(lo + ROUTE_SIDELINE_ROOM, min(hi - ROUTE_SIDELINE_ROOM, sy))))
+        if not spots:
+            return (a.x + GET_OPEN_STEP, a.y)
         scores = [score(x, y) for x, y in spots]
         top = max(scores)
         skill = max(0.0, min(1.0, (float(getattr(a, 'instinct', 80.0)) - 60.0) / 40.0))
@@ -1699,7 +1720,7 @@ class RunRoute(Objective):
             roll -= x
             if roll <= 0.0:
                 return spot
-        return spots[0]
+        return spots[-1]
 
     def _readRelease(self, a, field, spec):
         """His stem's lean, read at the snap (`routes._PRESS_RELEASE`, `routes._FADE`): the press release if a man is
@@ -1728,13 +1749,29 @@ class RunRoute(Objective):
         sgn, rate, most = self.release
         return self.stemY + sgn * min(most, rate * max(0.0, d))
 
-    def aim(self, x: float, speed: float, los: float, now: float, bounds=None, marks=None, y=None):
+    def aim(self, x: float, speed: float, los: float, now: float, bounds=None, marks=None, y=None, vy=None):
         """The route's aiming point, kept short of the end line (`marks`, see `_routeDepth`)."""
         self._marks = marks
         tx, ty = self._aimRaw(x, speed, los, now, bounds, y=y)
         end = (marks or {}).get('endLine')
         if end is not None:
             tx = min(tx, end - ROUTE_ENDLINE_ROOM)
+        if bounds is not None and ROUTE_KNOWS_SIDELINE:
+            # ⚠️ EVERY ROUTE KNOWS THE SIDELINE (owner, 2026-10-14: *"they dont seem to be aware of the sideline and run off
+            # the field at times"*). Only a route that runs on past its break was kept inside it; one that breaks to a
+            # point out wide -- the whip, the flat, the quick out -- ran at a spot past the line: 16% of dropbacks had a
+            # receiver out of bounds with the ball live. He stays `ROUTE_SIDELINE_ROOM` inside it, and once there turns
+            # up it rather than running at a spot he cannot reach.
+            lo, hi = bounds[0] + ROUTE_SIDELINE_ROOM, bounds[1] - ROUTE_SIDELINE_ROOM
+            if not lo + 1e-6 < ty < hi - 1e-6:                  # outside, or already held to the edge
+                edge = hi if ty >= hi - 1e-6 else lo
+                # ...and he turns while he still can: as far out as it takes his grip to take his speed toward it
+                toward = 0.0 if vy is None else max(0.0, vy * (1.0 if edge > (y or 0.0) else -1.0))
+                turnAt = max(ROUTE_SIDELINE_TURN, toward * toward / (2.0 * ROUTE_SIDELINE_GRIP)
+                             + toward * ROUTE_SIDELINE_LOOK)        # ...and the ground he covers before he looks again
+                if y is not None and abs(edge - y) <= turnAt:
+                    return (max(tx, x + ROUTE_RUN_ON_YARDS), edge)
+                ty = edge
         return (tx, ty)
 
     def _routeDepth(self, spec, los) -> float:
@@ -7053,6 +7090,9 @@ ROUTE_PRESS_WIDTH = 1.5          # ...and no further than this to either side
 ROUTE_RELEASE_LOOK = 3.0         # yards up his lean that he aims, while he is leaning
 ROUTE_RUN_ON_YARDS = 40.0       # how far down a running route's direction he aims -- far enough never to arrive
 ROUTE_SIDELINE_ROOM = 1.5       # and he stays this far inside the sideline
+ROUTE_SIDELINE_GRIP = 7.0       # yd/s^2 he takes his speed toward the sideline off with, turning up it
+ROUTE_SIDELINE_LOOK = 0.3       # seconds between his looks: the ground he covers before the next one
+ROUTE_KNOWS_SIDELINE = _os.environ.get('FLOOS_ROUTE_SIDELINE', '1') not in ('0', 'False')   # every route (`RunRoute.aim`)
 ROUTE_SIDELINE_TURN = 1.0       # ...turning up it once his route's angle has brought him this close
 ROUTE_BACK_LATERAL = 0.40        # and he works back toward the boundary, not straight down it
 # ⚠️ RAW DISTANCE IS THE WRONG METRIC FOR COVERAGE, AND IT DISTORTED EVERY REACTION
