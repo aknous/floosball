@@ -1917,6 +1917,19 @@ Not byte-exact: a few things change inside a step (a downed man's speed is zeroe
 eager read froze them early -- 200 dropbacks identical, 4 of 200 runs moved by at most 0.001 yd, no outcome changed.
 Quiet machine, skills off: dropback 230 -> 133 ms, run 127 -> 83 ms over the day's speed-ups.
 
+### A picture is one moment (2026-10-13; owner: *"freeze the pictures, then keep the side change"*)
+
+A man keeps his picture for a reaction time and blockers re-aim every slice on the one they hold, but perception was
+lazy: a man was looked at the first time someone asked and read where he was THEN, so a held picture could see the field
+up to a reaction fresher than the moment it was taken (the old eager reads hid it, and every "read less" change exposed
+it). `FieldState.moment()` freezes everybody once a slice (`Frozen`: position, motion, facing and look, hands, the job
+shown and done; ratings read from the man); a picture taken in a step reads that. Himself and the ball carrier stay live
+(his own feet; twenty-two people watching the ball). Occlusion (off by default) still reads live bodies. Then
+`Picture.side(which)` looks only at that side: full looks a dropback 3,602 -> 2,568. Cost neutral (the copy is ~1.6 ms a
+play): dropback 131 ms, run 85. Behaviour, skills off, against the last commit: man and safety tables identical; runs
+ypc 5.43 -> 5.38; dropbacks sacks 2.5 -> 3.2%, throwaways 2.5 -> 2.0%, completion 58.0 -> 57.6%, Y/A 6.89 -> 7.00 -- the
+protection now sets against a rusher where he was when it last looked.
+
 ### Drills that train them
 
 Movement first (above). Then routes on air (`pass_drills.py`, pitch and catch); the man drill (`--man`, press and off,

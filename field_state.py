@@ -6454,6 +6454,36 @@ class Seen:
         return (self.x, self.y)
 
 
+class Frozen:
+    """One man as he stood at a moment: what can be SEEN of him (where he is, how he is moving, where he faces and
+    looks, who he has hands on, the job he shows and the one he is doing), frozen; his ratings read from the man.
+
+    ⚠️ A PICTURE IS ONE MOMENT (owner, 2026-10-13: *"freeze the pictures"*). A man keeps his picture for a reaction time,
+    and a blocker re-aims every slice on the one he holds -- but a man in it was looked at the first time someone asked,
+    and read where he was THEN, so a picture held for four slices could see a man four slices fresher than the moment
+    it was taken. `FieldState.moment` freezes the field once a slice; a picture taken in it reads that."""
+    __slots__ = ('live', 'slot', 'side', 'x', 'y', 'vx', 'vy', 'vxs', 'vys', 'fx', 'fy', 'lx', 'ly', 'engagedWith',
+                 'armsOn', 'onTheLine', 'unblocked', 'shows', 'frozenJob', 'instinct', 'vision')
+
+    def __init__(self, a):
+        self.live = a
+        self.slot, self.side = a.slot, a.side
+        self.x, self.y, self.vx, self.vy = a.x, a.y, a.vx, a.vy
+        self.vxs, self.vys = getattr(a, 'vxs', a.vx), getattr(a, 'vys', a.vy)
+        self.fx, self.fy = getattr(a, 'fx', 1.0), getattr(a, 'fy', 0.0)
+        self.lx, self.ly = getattr(a, 'lx', None), getattr(a, 'ly', None)
+        self.engagedWith, self.armsOn = a.engagedWith, getattr(a, 'armsOn', None)
+        self.onTheLine, self.unblocked = getattr(a, 'onTheLine', False), getattr(a, 'unblocked', False)
+        self.shows = getattr(a, 'shows', '')
+        live = liveObjective(a) if getattr(a, 'objective', None) is not None else None
+        self.frozenJob = '' if live is None else (getattr(live, 'looksLike', None) or type(live).__name__)
+        # the two ratings every look reads, copied rather than fetched through `__getattr__` (they do not change)
+        self.instinct, self.vision = getattr(a, 'instinct', 80.0), getattr(a, 'vision', 80.0)
+
+    def __getattr__(self, name):
+        return getattr(self.live, name)
+
+
 class Picture:
     """What one player believes about the field right now.
 
@@ -6467,7 +6497,7 @@ class Picture:
     bought nothing.
     """
 
-    __slots__ = ('field', 'viewer', 'at', '_seen', '_all')
+    __slots__ = ('field', 'viewer', 'at', '_seen', '_all', '_men', '_eye')
 
     _UNSEEN = object()
     class _Pending:
@@ -6477,10 +6507,15 @@ class Picture:
         def __init__(self, job, hid=None):
             self.job, self.hid = job, hid
 
-    def __init__(self, field, viewer):
+    def __init__(self, field, viewer, frozen: bool = False):
         self.field = field
         self.viewer = viewer
         self.at = field.clock
+        # ⚠️ FROZEN INSIDE A STEP (`Frozen`): everybody as the field stood when he looked. Outside one (a suite, the
+        # fitter, a viewer tool) there is no moment to freeze, and he reads the field as it is.
+        moment = field.moment() if frozen and hasattr(field, 'moment') else None
+        self._men = moment if moment is not None else field.actors
+        self._eye = moment.get(viewer.slot, viewer) if moment is not None else viewer
         # ⚠️ LAZY: a man is perceived the first time a decision asks about him, then held for
         # the rest of this look. Building every man up front was half the engine's time, and a
         # picture is rebuilt every time its owner re-decides -- the front does that every step.
@@ -6493,16 +6528,16 @@ class Picture:
         got = self._seen.get(k, None)
         if got is not None and not isinstance(got, Picture._Pending):
             return None if got is Picture._UNSEEN else got
-        v = self.field.actors.get(k)
+        v = self._man(k)
         if v is None:
             return None
+        viewer = self._eye
         if got is not None:                     # seen when the play was read: the job as it was then
-            out = self._look(v, 0.0 if (k == self.field.ballCarrier or v is self.viewer)
-                             else hiddenBy(self.field, self.viewer, v), job=got.job)
+            out = self._look(v, 0.0 if (k == self.field.ballCarrier or k == viewer.slot)
+                             else hiddenBy(self.field, viewer, v), job=got.job)
             self._seen[k] = out
             return out
-        viewer = self.viewer
-        if k == self.field.ballCarrier or v is viewer:
+        if k == self.field.ballCarrier or k == viewer.slot:
             out = self._look(v, 0.0)
         elif not canSee(viewer, v):
             out = None
@@ -6518,9 +6553,16 @@ class Picture:
         self._seen[k] = Picture._UNSEEN if out is None else out
         return out
 
+    def _man(self, k: str):
+        """The man to look at: as he stood at this picture's moment -- except himself (he knows where his own feet
+        are) and the ball carrier (twenty-two people are watching the ball), who are as they are now."""
+        if k == self.viewer.slot or k == self.field.ballCarrier:
+            return self.field.actors.get(k)
+        return self._men.get(k)
+
     def _everyone(self):
         if not self._all:
-            for k in self.field.actors:
+            for k in self._men:
                 self._perceive(k)
             self._all = True
         return [v for v in self._seen.values() if v is not Picture._UNSEEN]     # (every `_Pending` resolved above)
@@ -6531,11 +6573,11 @@ class Picture:
         # arithmetic noise.
         # ⚠️ THE OCCLUSION IS PASSED IN, not recomputed: position and motion are the same
         # sightline, and reading it twice would let them disagree about who is in the way.
-        mine = a is self.viewer
-        ex, ey = (0.0, 0.0) if mine else readError(self.viewer, a, self.at, hid)
+        mine = a.slot == self.viewer.slot
+        ex, ey = (0.0, 0.0) if mine else readError(self._eye, a, self.at, hid)
         # ⚠️ HE IS NOT WRONG ABOUT HIS OWN MOTION EITHER, for the same reason he is not wrong
         # about his own feet -- that would be vertigo, not perception.
-        dvx, dvy = (0.0, 0.0) if mine else readMotionError(self.viewer, a, self.at, hid,
+        dvx, dvy = (0.0, 0.0) if mine else readMotionError(self._eye, a, self.at, hid,
                                                             positionError=(ex, ey))
         return Seen(slot=a.slot, side=a.side, x=a.x + ex, y=a.y + ey,
                     vxs=a.vxs + dvx, vys=a.vys + dvy,
@@ -6560,22 +6602,34 @@ class Picture:
         RPO are the same mechanism wearing different names -- men showing one job while doing
         another -- so they are one line of play data each rather than four subsystems.
         """
-        if a.objective is None:
+        real = a.frozenJob if isinstance(a, Frozen) else None
+        if real is None:
+            if a.objective is None:
+                return ''
+            # ⚠️ `looksLike`: a job whose kind a watcher reads as another's (a retreating set is pass
+            # protection to anybody looking, whatever it is for) -- not a disguise, so no `seesThrough`
+            live = liveObjective(a)
+            real = getattr(live, 'looksLike', None) or type(live).__name__
+        elif not real:
             return ''
-        # ⚠️ `looksLike`: a job whose kind a watcher reads as another's (a retreating set is pass
-        # protection to anybody looking, whatever it is for) -- not a disguise, so no `seesThrough`
-        live = liveObjective(a)
-        real = getattr(live, 'looksLike', None) or type(live).__name__
         sold = getattr(a, 'shows', '')
-        if not sold or sold == real or a is self.viewer:
+        if not sold or sold == real or a.slot == self.viewer.slot:
             return real
-        return real if seesThrough(self.viewer, a, self.at) else sold
+        return real if seesThrough(self._eye, a, self.at) else sold
 
     def get(self, slot: str) -> Optional[Seen]:
         return self._perceive(slot)
 
     def side(self, which: str) -> List[Seen]:
-        return [s for s in self._everyone() if s.side == which]
+        # ⚠️ ONLY THAT SIDE IS LOOKED AT (2026-10-13, the cost). Which side a man is on is not a perception, and every
+        # pass blocker asking for the rushers every step was misjudging all 22 -- his own teammates included -- to
+        # keep eleven. The order within the side is the one the whole picture gave.
+        if not self._all:
+            for k, v in self._men.items():
+                if v.side == which:
+                    self._perceive(k)
+        return [s for s in self._seen.values()
+                if s is not Picture._UNSEEN and not isinstance(s, Picture._Pending) and s.side == which]
 
     def everyone(self) -> List[Seen]:
         return self._everyone()
@@ -6589,17 +6643,18 @@ class Picture:
         only who he can see and what each is doing. Who he can see is `_perceive`'s own test; what each is doing is
         `_jobOf`. Under occlusion's glimpse arm a man's visibility is part of the full look, so that arm looks."""
         out = []
-        viewer, field = self.viewer, self.field
+        viewer, field = self._eye, self.field
         # ⚠️ EVERY MAN'S PLACE IN THE PICTURE IS KEPT, AND HIS JOB AS IT IS NOW. Some decisions take whoever comes first,
         # and a man's job can change later in the same step (a defender's own read switches it), so the full read's
         # order and its moment both carried into what came after; a man is looked at closely when someone asks.
-        for k, v in field.actors.items():
+        for k in self._men:
+            v = self._man(k)
             got = self._seen.get(k)
             if got is None:
-                if SIGHT_OCCLUSION == '2' and k != field.ballCarrier and v is not viewer:
+                if SIGHT_OCCLUSION == '2' and k != field.ballCarrier and k != viewer.slot:
                     got = self._perceive(k)
                     got = Picture._UNSEEN if got is None else got
-                elif k == field.ballCarrier or v is viewer or canSee(viewer, v):
+                elif k == field.ballCarrier or k == viewer.slot or canSee(viewer, v):
                     got = self._seen[k] = Picture._Pending(self._jobOf(v))
                 else:
                     got = self._seen[k] = Picture._UNSEEN
@@ -17876,6 +17931,13 @@ class FieldState:
                     d.objective = pursuer()
                     d.heldTarget = None
 
+    def moment(self) -> Dict[str, 'Frozen']:
+        """Every man as he stands at the top of this slice (`Frozen`) -- what a picture taken in it sees."""
+        m = getattr(self, '_moment', None)
+        if m is None:
+            m = self._moment = {k: Frozen(a) for k, a in self.actors.items()}
+        return m
+
     def _scrambleSide(self, q) -> str:
         """The edge a flushed quarterback breaks for: away from the nearest free man."""
         room = {}
@@ -18350,7 +18412,7 @@ class FieldState:
         cache = self._pictures
         got = cache.get(a.slot)
         if got is None:
-            got = Picture(self, a)
+            got = Picture(self, a, frozen=True)
             cache[a.slot] = got
         return got
 
@@ -18427,6 +18489,8 @@ class FieldState:
         before = {s: (a.x, a.y) for s, a in self.actors.items()}
         if CARRY_SKILL or TACKLE_SKILL:
             self._skillsTakeTheCarry()
+        self._moment = None                 # the field as it stands now, frozen for the pictures taken in this slice
+        self.moment()
         self._pictures = {}                 # everyone looks afresh at the top of the slice
         # ⚠️ FORCES ARE SUMMED FRESH EVERY SLICE, and that is not bookkeeping -- contact is
         # GEOMETRY, and geometry changes between slices, so a force carried over is a push from
@@ -18476,12 +18540,12 @@ class FieldState:
             # real field on a missing picture was quietly reading the TRUTH at the one moment
             # the offence is selling him something. Measured: a draw was byte-identical.
             if a.picture is None:
-                a.picture = Picture(self, a)
+                a.picture = Picture(self, a, frozen=True)
             if a.heldTarget is None or a.sinceDecision >= a.reaction:
                 # ⚠️ A NEW LOOK, AND HE KEEPS IT UNTIL HE LOOKS AGAIN. Between decisions his
                 # picture is genuinely old -- that is what a reaction time IS, and it is the
                 # difference between deciding less often and deciding on stale information.
-                a.picture = Picture(self, a)
+                a.picture = Picture(self, a, frozen=True)
                 a.heldTarget = self._defaultTarget(a, before)
                 a.sinceDecision = 0.0
             elif ROUTE_BREAK_ON_DEPTH and isinstance(liveObjective(a), RunRoute) and liveObjective(a).breakDue(a, self):
@@ -18513,7 +18577,7 @@ class FieldState:
                 # a reaction apart on a picture a reaction old, he ran at an upfield point for half a second while a quick
                 # out curved away from him (2.4 yd off at 2.0 s, NFL 1.1). Within reach of his man and on a simple key, a
                 # break is a new look at once -- no sooner than a simple reaction after the last one (`PRESS_KEY_SHARE`).
-                a.picture = Picture(self, a)
+                a.picture = Picture(self, a, frozen=True)
                 a.heldTarget = self._defaultTarget(a, before)
                 a.sinceDecision = 0.0
             t = targets.get(slot) or a.heldTarget
