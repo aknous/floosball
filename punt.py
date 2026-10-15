@@ -68,10 +68,10 @@ PUNT_SHANK_SPEED = (0.50, 0.75)  # the share of his speed a shank keeps
 PUNT_SHANK_DIRECTION = 18.0      # degrees of extra direction error, sd
 
 # ── which punt ──────────────────────────────────────────────────────────────────────────────────────────────────────
-PUNT_DISTANCE_YTE = 65           # this far from their goal, he just kicks it as far as he can
-PUNT_POOCH_ZONE = 10             # a full kick that would land inside their 10 is a pooch instead...
+PUNT_DISTANCE_YTE = int(FS._os.environ.get('FLOOS_PUNT_DISTANCE_YTE', '75'))           # this far from their goal, he just kicks it as far as he can
+PUNT_POOCH_ZONE = int(FS._os.environ.get('FLOOS_PUNT_POOCH_ZONE', '10'))             # a full kick that would land inside their 10 is a pooch instead...
 PUNT_POOCH_LAND_KEEP = (-0.25, 0.75)   # the share of its forward speed an end-over-end ball keeps as it lands
-PUNT_POOCH_TARGET = int(FS._os.environ.get('FLOOS_PUNT_POOCH_TARGET', '10'))           # ...taking something off it to come down at their 13: short of the 10, so the miss
+PUNT_POOCH_TARGET = int(FS._os.environ.get('FLOOS_PUNT_POOCH_TARGET', '11'))           # ...taking something off it to come down at their 11 (2026-10-15; was 13), so the miss
                                  # that carries and the forward bounce both stay out of the end zone
 PUNT_COFFIN_TARGET = 6           # the coffin corner: out of bounds this far from their goal
 PUNT_COFFIN_ELECT = (0.10, 0.45) # base willingness, and how much flair adds (legacy chooser)
@@ -80,6 +80,8 @@ PUNT_DIRECTIONAL_NUMBERS = 8.0   # a directional punt is aimed this far inside t
 PUNT_SIDELINE = FS._os.environ.get('FLOOS_PUNT_SIDELINE', '1') not in ('0', 'False')   # (`choosePunt`)
 PUNT_SIDELINE_ODDS = float(FS._os.environ.get('FLOOS_PUNT_SIDELINE_ODDS', '0.3'))     # the roll, an average returner/punter
 PUNT_SIDELINE_DANGER = 1.0       # how hard a dangerous returner tilts it (per 20 burst over 80, e-fold)
+PUNT_FLATTEN_TO_REACH = FS._os.environ.get('FLOOS_PUNT_FLATTEN', '1') not in ('0', 'False')   # (`kickPunt`)
+PUNT_SIDELINE_FULL = FS._os.environ.get('FLOOS_PUNT_SIDELINE_FULL', '1') not in ('0', 'False')   # (`kickPunt`)
 PUNT_SIDELINE_INSIDE = float(FS._os.environ.get('FLOOS_PUNT_SIDELINE_INSIDE', '3.0'))  # yards inside the boundary he aims
 
 # ── the return team ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -463,13 +465,27 @@ def _blocked(field, rng, p, blocker, out, los, recorder):
 def kickPunt(field, punter, kind, aimX, aimY, rng, speedShare=1.0):
     """He kicks it. Returns (BallInAir, details), in the return team's frame (`resolvePunt`)."""
     acc = _share(getattr(punter, 'accuracy', 80.0))
-    angle = PUNT_ANGLE[kind] + (PUNT_HANG_TIME_DEGREES if 'hang_time' in (getattr(punter, 'skills', None) or ()) else 0.0)
+    base = kind
+    if kind == 'directional' and PUNT_SIDELINE_FULL:
+        # ⚠️ A SIDELINE PUNT KEEPS HIS LEG (2026-10-15, owner: *"lets try to close the punt distance gap"*): at the
+        # placed kick's steeper 58 degrees and 97% of his speed, a sideline punt from deep went 40 yards against the boom's
+        # 52.5 -- and 36% of punts from deep were sideline punts. He kicks the kick he would have kicked, aimed outside.
+        base = 'standard'
+    angle = PUNT_ANGLE[base] + (PUNT_HANG_TIME_DEGREES if 'hang_time' in (getattr(punter, 'skills', None) or ()) else 0.0)
     vmax = kickSpeed(punter)
     vmax *= speedShare                                # a hurried kick has a little less on it
     if aimX is not None:
-        v = min(vmax, speedFor(_m.hypot(aimX - punter.x, aimY - punter.y), angle))
+        d = _m.hypot(aimX - punter.x, aimY - punter.y)
+        if PUNT_FLATTEN_TO_REACH:
+            # ⚠️ A PLACED KICK HE CANNOT REACH AT ITS ANGLE HE KICKS FLATTER (2026-10-15, the punt distance gap): a pooch
+            # aimed at their 10 from his own 40 is 64 yards from his foot, more than most legs carry at 62 degrees, so it
+            # was capped at his leg and came down at the 13.5 on average. He brings it down toward the standard punt's
+            # angle until his leg reaches it.
+            while angle > PUNT_ANGLE['distance'] and speedFor(d, angle) > vmax:
+                angle -= 1.0
+        v = min(vmax, speedFor(d, angle))
     else:
-        v = vmax * (PUNT_DIRECTIONAL_SPEED if kind == 'directional' else 1.0)
+        v = vmax * (PUNT_DIRECTIONAL_SPEED if (kind == 'directional' and not PUNT_SIDELINE_FULL) else 1.0)
     reach = puntRange(v, angle)
     # toward the return team's goal, which is -x in their frame (`resolvePunt`)
     aimDir = _m.atan2(aimY - punter.y, (aimX - punter.x) if aimX is not None else -reach)

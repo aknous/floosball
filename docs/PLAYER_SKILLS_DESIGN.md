@@ -452,7 +452,16 @@ reader 40.5% fielded for 7.8 yd a punt return, blind 44.0% for 7.3; focused muff
 kicking team recovers 9%, NFL 8%), fakes by the coach's aggressiveness (`light_game._maybeFake`). New: the SURPRISE onside
 kick -- a bold coach's call at any point (`SURPRISE_ONSIDE_RATE`, up to 1.2% of kickoffs x boldness^2, ~0.3% for an
 average coach), from the ordinary kickoff formation against a return team set for a deep kick, each man reading it on
-his instinct before he comes back for it (`LateRead`, 0.1-0.4 s): the kicking team recovers 19% (NFL 14%, few kicks). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+his instinct before he comes back for it (`LateRead`, 0.1-0.4 s): the kicking team recovers 19% (NFL 14%, few kicks).
+
+**Punt distance (2026-10-15; owner: *"lets try to close the punt distance gap"*).** Broken down by zone and kind:
+(1) sideline punts kicked at the placed kick's 58 degrees on 97% of the leg went 40 yd from deep against the boom's 52.5
+-- now the standard kick aimed outside, on his whole leg (`PUNT_SIDELINE_FULL`); (2) a pooch from his own 35-44 was
+64 yd from his foot, past most legs at 62 degrees, so it was capped and came down at the 13.5 -- now a placed kick he
+cannot reach at its angle he kicks flatter, down to the boom's (`PUNT_FLATTEN_TO_REACH`); (3) he booms it only from his
+own 25 or deeper (`PUNT_DISTANCE_YTE` 75), the standard kick to his 35, and the pooch aims at their 11. Gross 44.3 -> 45.6
+(NFL 46.5), net 39.5 -> 40.6 (41.8), out of bounds 9.6% (10.3), downed 11.7 (12.3). ⚠️ OPEN: touchbacks 10.4% (5.5) --
+the scatter and roll of kicks aimed short of the goal line carry into the end zone; most of the net still missing. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 
