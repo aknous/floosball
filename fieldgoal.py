@@ -58,6 +58,7 @@ HOLDER_WIDTH = 0.5
 FG_SPOTS = {'ls': (-0.2, 0.0), 'lg1': (-0.55, -0.9), 'lg2': (-0.55, 0.9), 'lt1': (-0.75, -1.65), 'lt2': (-0.75, 1.65),
             'le1': (-1.05, -2.45), 'le2': (-1.05, 2.45), 'lw1': (-2.2, -2.9), 'lw2': (-2.2, 2.9)}
 PROTECTION = tuple(FG_SPOTS)
+FG_WINGS_TAKE_EDGE = FS._os.environ.get('FLOOS_FG_WINGS_TAKE_EDGE', '0') not in ('0', 'False')
 # the defense, measured at the snap: ten on the line 0.8 deep, a median 0.7, 1.1, 1.5, 2.0, 2.6, 3.2, 3.7, 4.3, 4.8 and
 # 5.3 yards from the ball by width rank -- about five each side -- and an eleventh at 5.5 when nobody is back
 FG_DEFENSE_DEPTH = 0.8
@@ -408,7 +409,11 @@ def resolveFieldGoal(kicking, defending, rng, los=30.0, hashY=0.0, kind='fg', re
     out = {'outcome': None, 'roles': roles, 'kind': kind, 'puntType': kind}
     # the jobs: the line protects the spot, the holder holds, the kicker sets and steps; the defense rushes the spot
     for slot in PROTECTION:
-        field.get(slot).objective = PU.Shield(field.get(slot).pos, holdsWidth=FG_SEAM_RUSH)
+        # ⚠️ A WING TAKES THE EDGE (2026-10-15): holding his spot like the interior, he let the man lined up outside him
+        # run round him, and that one man blocked 2.2% of all kicks (NFL 1.4% blocked in all). He steps out onto the
+        # line between the kick and the man coming, as a punt's shield does.
+        field.get(slot).objective = PU.Shield(field.get(slot).pos,
+                                              holdsWidth=FG_SEAM_RUSH and not (FG_WINGS_TAKE_EDGE and slot in ('lw1', 'lw2')))
     # ⚠️ A FIELD GOAL LINE IS CHEST TO CHEST (`FS.reachBetween`). NFL tracking has each interior rusher a median 0.71 yards
     # from the nearest protector at the kick (`bdb_fg.py`), and level with him: worked onto his body and into his seam.
     # Blocked at arm's length off a one-yard disc, every pair stalled a yard in front of the line and no block ever came
@@ -436,6 +441,8 @@ def resolveFieldGoal(kicking, defending, rng, los=30.0, hashY=0.0, kind='fg', re
     field.giveBall(None)
     field.ball = FS.BallInAir(frm='ls', to='h', at=(holdX, holdY), seconds=FG_SNAP_SECONDS, z=FG_CONTACT_Z,
                               origin=(ls.x, ls.y), z0=0.4, total=FG_SNAP_SECONDS)
+    field.kickProtect = lambda: PU._blockPoint(field)   # the protection is dice until the kick (`FS.KICK_DICE`)
+    field.kickDiceBeat = FS.KICK_DICE_BEAT_FG
     start = field.clock
     while field.ball is not None and field.ball.seconds > 1e-9:
         field.step(min(FS.STEP_SECONDS, field.ball.seconds))
@@ -444,6 +451,7 @@ def resolveFieldGoal(kicking, defending, rng, los=30.0, hashY=0.0, kind='fg', re
     kickAt = start + FG_OPERATION_SECONDS
     while field.clock < kickAt - 1e-9:
         field.step(min(FS.STEP_SECONDS, kickAt - field.clock))
+    field.kickProtect = None
     # the kick
     near = min((_m.hypot(d.x - holdX, d.y - holdY) for d in field.side(FS.DEFENSE)), default=99.0)
     # the push, as `bdb_fg.py` measures it: the interior line's depth behind the line, the deepest rusher past it

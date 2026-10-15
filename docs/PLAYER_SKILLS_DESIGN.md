@@ -369,6 +369,17 @@ points, kickoffs, onside kicks, returns, fakes), fitted to the NFL then. ⚠️ 
 combine** (`a2d5afc0`, 2026-10-09: quicker launch and top speed) and was never refitted: field goals blocked 0.25% ->
 18-24% (NFL ~1-2%), punts blocked 0.5% -> 5%, punts returned 35% -> 14% (fair catches 50 -> 64%). The run dice keep out of
 its blocks (`runDice = False` on `punt.Shield`, `punt.HoldUp`, `ReturnBlock`).
+**Kick protection as dice (2026-10-15, `FS.KICK_DICE`, on).** From the snap to the kick (`field.kickProtect`, set by
+`fieldgoal` / `punt`), every rusher who reaches a protector still between him and the block point -- within arm's reach
+(`KICK_DICE_CONTACT` 0.8), engaged or not, since the field goal's seam rush never forms an engagement -- is held in a
+dice block, his reps rolled on his reaction clock (`KICK_DICE_BEAT_FG` 0.0006, `KICK_DICE_BEAT_PUNT` 0.004: ten field goal
+rushers freed six yards from the ball against a punt's few thirteen out). A seam rusher is held in his seam, the
+protector beside him where they met; a protector holding two men is placed by the first block. A rep won frees him past
+his man's shoulder toward the block point; whether he gets a hand on it is the kick's geometry as before. Blocked: field
+goals 23.5 -> 1.6% (NFL 1.4), punts 4.9 -> 0.6% (0.7); made 97/90/75/65% by 18-29/30-39/40-49/50+ (NFL 98/93/76/62).
+Measured with `tools/nfl_reference/st_scorecard.py`. Still broken: the return game (punts returned 15%, NFL 43%; kick
+returns 10.6 yd, NFL 22.6).
+
 
 **Order:** ~~coverage~~ (done 2026-10-14: corner, single-high and lane safeties, linebacker man, zone) -> ~~the pass rush and
 protection~~ (done 2026-10-14) -> ~~run blocking and the shed~~ (done 2026-10-14) -> ~~route running as a skill~~ (2026-10-14: nothing to build) -> then fit the passing and running games against

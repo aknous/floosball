@@ -1499,6 +1499,8 @@ def resolvePunt(kicking, receiving, rng, los=30.0, hashY=0.0, recorder=None, obs
     field.giveBall(None)
     field.ball = FS.BallInAir(frm='ls', to='p', at=(p.x, p.y), seconds=SNAP_SECONDS, z=1.1,
                               origin=(ls.x, ls.y), z0=0.4, total=SNAP_SECONDS)
+    field.kickProtect = lambda: _blockPoint(field)      # the protection is dice until the kick (`FS.KICK_DICE`)
+    field.kickDiceBeat = FS.KICK_DICE_BEAT_PUNT
     start = field.clock
     while field.ball is not None and field.ball.seconds > 1e-9:
         field.step(min(FS.STEP_SECONDS, field.ball.seconds))
@@ -1516,6 +1518,7 @@ def resolvePunt(kicking, receiving, rng, los=30.0, hashY=0.0, recorder=None, obs
     kickAt = field.clock + operation
     while field.clock < kickAt - 1e-9:
         field.step(min(FS.STEP_SECONDS, kickAt - field.clock))
+    field.kickProtect = None
     # the kick
     kind, aimX, aimY = choosePunt(field, p, field.get('pr'), rng)
     ball, kick = kickPunt(field, p, kind, aimX, aimY, rng, speedShare=1.0 - (1.0 - PUNT_HURRY_SPEED) * hurry)

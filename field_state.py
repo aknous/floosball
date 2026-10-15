@@ -2670,6 +2670,30 @@ DICE_PUSH_YPS = float(_os.environ.get('FLOOS_DICE_PUSH', '0.8'))   # yards a sec
 DICE_GAP = 2.0 * 0.35 + 0.3       # the blocker's chest on the rusher's (two body radii and the hands)
 DICE_MIN_DEPTH = 1.2              # no nearer the passer than this while still held
 DICE_DOUBLE_OFFSET = 0.8          # a second blocker beside the first
+# ⚠️ KICK PROTECTION IS DICE TOO (owner, 2026-10-15: *"yes start"*, the kicking game's refit). A field goal or punt rusher
+# fought through the protection as bodies, and once the body ran the combine's speeds (`a2d5afc0`) he got there: one field
+# goal in four blocked (NFL 2018-20 1.4%), one punt in twenty (0.7%). From the snap to the kick (`field.kickProtect`, set
+# by `fieldgoal` / `punt`) a rusher a protector has hold of is taken out of the physics as the passing line's are, his reps
+# rolled on his reaction clock against the men on him, pushing toward the block point; a rep he wins frees him past his
+# man, and whether he gets a hand on the ball is the kick's geometry as before (`blockedAt`, `blockedBy`). The man nobody
+# picks up is still the physics'.
+KICK_DICE = _os.environ.get('FLOOS_KICK_DICE', '1') not in ('0', 'False')
+# a rep's chance, drive = hold, by kick: a field goal's ten men are freed six yards from the ball on every rep, a punt's
+# few held men thirteen yards out (each module sets `field.kickDiceBeat` at the snap)
+KICK_DICE_BEAT_FG = float(_os.environ.get('FLOOS_KICK_DICE_BEAT_FG', '0.0006'))
+KICK_DICE_BEAT_PUNT = float(_os.environ.get('FLOOS_KICK_DICE_BEAT_PUNT', '0.004'))
+KICK_DICE_PUSH = float(_os.environ.get('FLOOS_KICK_DICE_PUSH', '0.5'))    # yd/s the protection gives, drive = hold
+KICK_DICE_MIN_DEPTH = 2.0         # no nearer the block point than this while still held
+KICK_DICE_CONTACT = float(_os.environ.get('FLOOS_KICK_DICE_CONTACT', '0.8'))           # yards past chest to chest at which a rusher has reached his protector
+
+
+class _Spot:
+    """A point a dice block is pushed toward (`_diceCenter`), read as the passer was."""
+    __slots__ = ('x', 'y')
+
+    def __init__(self, x, y):
+        self.x, self.y = x, y
+
 DICE_SETTLE = _os.environ.get('FLOOS_DICE_SETTLE', '1') not in ('0', 'False')   # blockers settle into a dice spot
 DICE_SETTLE_YPS = float(_os.environ.get('FLOOS_DICE_SETTLE_YPS', '1.5'))             # ...this much faster than the rusher is moving (`_dicePlace`)
 DICE_MOVES = {'speed': (1.5, 0.5), 'power': (0.6, 1.8), 'mix': (1.0, 1.0), 'counter': (2.0, 0.5)}   # (beat x, push x)
@@ -18360,17 +18384,33 @@ class FieldState:
         return (qb is not None and self.ball is None and self.ballCarrier in (None, 'qb')
                 and isinstance(job, Passer) and not job.scrambling and not getattr(job, 'rolling', 0.0))
 
+    def _diceCenter(self):
+        """What a dice block pushes toward: (x, y, 'pass') -- the passer in his pocket -- or (x, y, 'kick') -- a kick's
+        block point from the snap to the kick (`KICK_DICE`) -- or None."""
+        kp = getattr(self, 'kickProtect', None)
+        if kp is not None:
+            c = kp() if KICK_DICE else None
+            return (c[0], c[1], 'kick') if c is not None else None
+        if LINE_DICE and self._dicePocket():
+            qb = self.actors['qb']
+            return (qb.x, qb.y, 'pass')
+        return None
+
     def _diceLineForm(self):
         """Take every pass block an unnamed blocker has formed out of the physics; give them all back once the passer
-        has left his pocket or the ball is gone."""
+        has left his pocket or the ball is gone. On a kick, every block on a man rushing it (`KICK_DICE`)."""
         dice = getattr(self, '_dice', None)
         if dice is None:
             dice = self._dice = {}
-        if not self._dicePocket():
+        center = self._diceCenter()
+        if center is None:
             for rs in list(dice):
                 self._diceRelease(rs, beaten=False)
             return
-        qb = self.actors['qb']
+        cx, cy, mode = center
+        if mode == 'kick':
+            self._diceKickForm(dice, cx, cy)
+            return
         for b in self.actors.values():
             if (b.side != OFFENSE or not b.engagedWith or b.diceBody
                     or (b.slot not in OFFENSE_LINE + BLOCKING_BACKS and not DICE_NAMED_BLOCKERS)
@@ -18384,18 +18424,61 @@ class FieldState:
             if st is None:
                 if r.engagedWith != b.slot:
                     continue                    # a helper on a man nobody has yet: wait for the first blocker
-                dx, dy = r.x - qb.x, r.y - qb.y
+                dx, dy = r.x - cx, r.y - cy
                 depth = _m.hypot(dx, dy)
                 if depth < 1e-6:
                     continue
                 st = dice[r.slot] = {'r': r.slot, 'b': [b.slot], 'ux': dx / depth, 'uy': dy / depth,
                                      'depth': depth, 'next': self.clock, 'push': 0.0, 'last': None, 'stopped': 0,
-                                     'from': self.clock, 'rx': r.x, 'ry': r.y,
-                                     'edge': abs(r.y) > DICE_EDGE_BOX}
+                                     'from': self.clock, 'rx': r.x, 'ry': r.y, 'kick': mode == 'kick',
+                                     'edge': mode == 'pass' and abs(r.y) > DICE_EDGE_BOX}
                 r.diceBody = True
             elif b.slot not in st['b']:
                 st['b'].append(b.slot)          # a double team joins
             b.diceBody = True
+
+    def _diceKickForm(self, dice, cx, cy):
+        """A kick's protection (`KICK_DICE`): every rusher who has reached a protector still between him and the block
+        point is in a dice block with that man, engaged or not. ⚠️ ENGAGED OR NOT: a field goal's interior rush presses
+        into the seams between protectors (`_resolveSeams`) without ever forming an engagement, and 93 of 99 blocked
+        kicks came from men no block had ever held. A protector with a man in each seam holds both; only the first
+        block places him (`_diceOwner`)."""
+        owner = self.__dict__.setdefault('_diceOwner', {})
+        freed = self.__dict__.setdefault('_kickFreed', set())
+        shields = [b for b in self.actors.values() if type(liveObjective(b)).__name__ == 'Shield' and b.downFor <= 0.0]
+        for r in self.actors.values():
+            if (r.diceBody or r.slot in dice or r.slot in freed or r.downFor > 0.0
+                    or type(liveObjective(r)).__name__ != 'RushKick'):
+                continue
+            rd = _m.hypot(r.x - cx, r.y - cy)
+            best, bd = None, DICE_GAP + KICK_DICE_CONTACT
+            for b in shields:
+                if b.side == r.side or self._reengage.get((b.slot, r.slot), -1.0) > self.clock:
+                    continue
+                d = _m.hypot(b.x - r.x, b.y - r.y)
+                if d < bd and _m.hypot(b.x - cx, b.y - cy) < rd:
+                    best, bd = b, d
+            if best is None:
+                continue
+            # ⚠️ A SEAM RUSHER IS HELD IN HIS SEAM (`RushKick.seam`): caught at first touch he stayed head up on one man
+            # (NFL: 0.49 yd beside the nearest protector), so his spot is beside the seam's middle at his depth and he
+            # settles into it
+            px, py = r.x, r.y
+            seam = getattr(liveObjective(r), 'seam', None)
+            men = [self.actors.get(sl) for sl in seam] if seam else []
+            if men and all(m is not None for m in men):
+                py = sum(m.y for m in men) / len(men)
+            pd = _m.hypot(px - cx, py - cy)
+            if pd < 1e-6:
+                continue
+            dice[r.slot] = {'r': r.slot, 'b': [best.slot], 'ux': (px - cx) / pd, 'uy': (py - cy) / pd,
+                            'depth': pd, 'next': self.clock, 'push': 0.0, 'last': None, 'stopped': 0,
+                            'from': self.clock, 'rx': px, 'ry': py, 'kick': True, 'edge': False,
+                            'boff': (best.x - px, best.y - py)}
+            r.diceBody = True
+            if best.slot not in owner:
+                owner[best.slot] = r.slot
+                best.diceBody = True
 
     def _diceRoll(self) -> float:
         if self.rng is not None:
@@ -18404,11 +18487,13 @@ class FieldState:
         return _r.random()
 
     def _diceLineMove(self, dt: float):
-        """Roll each dice block on its rusher's clock and place its bodies (`LINE_DICE`)."""
-        qb = self.actors.get('qb')
-        if qb is None:
+        """Roll each dice block on its rusher's clock and place its bodies (`LINE_DICE`, `KICK_DICE`)."""
+        center = self._diceCenter()
+        if center is None:
             return
+        qb = _Spot(center[0], center[1])
         for rs, st in list(self._dice.items()):
+            st['c'] = (center[0], center[1])
             r = self.actors.get(rs)
             blockers = [self.actors[sl] for sl in st['b'] if sl in self.actors]
             if r is None or not blockers:
@@ -18416,7 +18501,18 @@ class FieldState:
                 continue
             hold = sum(blockHold(b) for b in blockers)
             drive = escapeDrive(r) / max(1e-6, hold)
-            if self.clock + 1e-9 >= st['next']:
+            if st.get('kick') and self.clock + 1e-9 >= st['next']:
+                if True:                                     # a kick's rep: no named moves, the matchup is the drive
+                    beat = float(getattr(self, 'kickDiceBeat', KICK_DICE_BEAT_FG))
+                    if self._diceRoll() < min(0.9, beat * drive ** DICE_BEAT_EXP):
+                        st['won'] = 'kick'
+                        if hasattr(r.objective, 'through'):
+                            r.objective.through = True       # past his seam: the kick's geometry has him now
+                        self._diceRelease(rs, beaten=True)
+                        continue
+                    st['push'] = KICK_DICE_PUSH * drive * (0.5 + self._diceRoll())
+                    st['next'] = self.clock + float(getattr(r, 'reaction', REACTION_SECONDS))
+            elif self.clock + 1e-9 >= st['next']:
                 if r.slot in DEFENSE_SLOTS:
                     # ⚠️ THE NAMED MAN CHOOSES: round the edge if he is the quicker, through the man if not -- and once
                     # that has been stopped `DICE_COUNTER_AFTER` times, the counter is likelier and worth more, the
@@ -18486,12 +18582,22 @@ class FieldState:
                     self._dicePlace(b, rx + ex * DICE_GAP - ey * lat, ry + ey * DICE_GAP + ex * lat, -ex, -ey, dt,
                                     settle)
                 continue
-            st['depth'] = max(DICE_MIN_DEPTH + DICE_GAP, st['depth'] - st['push'] * dt)
+            st['depth'] = max((KICK_DICE_MIN_DEPTH if st.get('kick') else DICE_MIN_DEPTH) + DICE_GAP,
+                              st['depth'] - st['push'] * dt)
             ux, uy = st['ux'], st['uy']
-            self._dicePlace(r, qb.x + ux * st['depth'], qb.y + uy * st['depth'], -ux, -uy, dt)
+            self._dicePlace(r, qb.x + ux * st['depth'], qb.y + uy * st['depth'], -ux, -uy, dt,
+                            (DICE_SETTLE_YPS + st['push']) if (st.get('kick') and DICE_SETTLE) else None)
             bd = st['depth'] - DICE_GAP
             settle = (DICE_SETTLE_YPS + r.currentSpeed) if DICE_SETTLE else None
+            own = getattr(self, '_diceOwner', {})
             for k, b in enumerate(blockers):
+                if st.get('kick'):
+                    # ⚠️ WHERE THEY MET, NOT HEAD UP: a kick's rusher is in a seam, beside his man (NFL 0.49 yd), and
+                    # placed square in front of him the line closed every seam
+                    if own.get(b.slot) == rs and st.get('boff') is not None:
+                        sx, sy = qb.x + ux * st['depth'], qb.y + uy * st['depth']    # the rusher's held spot
+                        self._dicePlace(b, sx + st['boff'][0], sy + st['boff'][1], ux, uy, dt, settle)
+                    continue                               # (he holds another man too: that block places him)
                 lat = 0.0 if k == 0 else DICE_DOUBLE_OFFSET * (1 if k % 2 else -1) * ((k + 1) // 2)
                 self._dicePlace(b, qb.x + ux * bd - uy * lat, qb.y + uy * bd + ux * lat, ux, uy, dt, settle)
 
@@ -18520,11 +18626,23 @@ class FieldState:
         if st is None:
             return
         r = self.actors.get(rs)
+        owner = getattr(self, '_diceOwner', {})
+        if st.get('kick') and beaten:
+            self.__dict__.setdefault('_kickFreed', set()).add(rs)
         for sl in st['b']:
             b = self.actors.get(sl)
             if b is None:
                 continue
-            b.diceBody = False
+            if st.get('kick'):
+                if owner.get(sl) == rs:
+                    owner.pop(sl, None)
+                    other = next((k for k, o in self._dice.items() if sl in o['b']), None)
+                    if other is not None:
+                        owner[sl] = other                    # the other man he holds places him now
+                    else:
+                        b.diceBody = False
+            else:
+                b.diceBody = False
             if beaten:
                 if b.engagedWith == rs:
                     b.engagedWith = None
@@ -18543,7 +18661,7 @@ class FieldState:
             if side == 0.0:
                 side = 1.0 if self._diceRoll() < 0.5 else -1.0
             # at his blocker's shoulder and a step past him toward the passer: through him (`DICE_PAST`, `DICE_SHOULDER`)
-            qb = self.actors.get('qb')
+            qb = _Spot(*st['c']) if st.get('kick') and st.get('c') else self.actors.get('qb')
             if qb is not None:
                 bd = st['depth'] - DICE_GAP - DICE_PAST
                 r.x = qb.x + ux * bd - uy * side * DICE_SHOULDER
@@ -19032,7 +19150,7 @@ class FieldState:
         dt = STEP_SECONDS if dt is None else float(dt)
         self._resolveJams()
         self._reformEngagements()
-        if LINE_DICE:
+        if LINE_DICE or KICK_DICE:
             self._diceLineForm()
         if RUN_DICE:
             self._diceRunForm()
@@ -19425,7 +19543,7 @@ class FieldState:
             else:
                 continue
             a.x, a.y = clampToField(a.pos, SIDELINE_APRON, field=self, endzones=True)
-        if LINE_DICE and getattr(self, '_dice', None):
+        if (LINE_DICE or KICK_DICE) and getattr(self, '_dice', None):
             self._diceLineMove(sliceSeconds)
         if RUN_DICE and getattr(self, '_runDice', None):
             self._diceRunMove(sliceSeconds)
@@ -19798,14 +19916,14 @@ class FieldState:
         """
         groups = []
         for m in bodies:
-            if m.downFor > 0.0:
+            if m.downFor > 0.0 or m.diceBody:
                 continue
             fn = getattr(liveObjective(m), 'seamContact', None)
             pair = fn(m, self) if fn is not None else None
             if not pair:
                 continue
             men = [self.actors.get(s) for s in pair]
-            if any(p is None or p.downFor > 0.0 for p in men):
+            if any(p is None or p.downFor > 0.0 or p.diceBody for p in men):
                 continue
             groups.append((m, men))
         if not groups:
