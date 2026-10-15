@@ -71,12 +71,16 @@ PUNT_SHANK_DIRECTION = 18.0      # degrees of extra direction error, sd
 PUNT_DISTANCE_YTE = 65           # this far from their goal, he just kicks it as far as he can
 PUNT_POOCH_ZONE = 10             # a full kick that would land inside their 10 is a pooch instead...
 PUNT_POOCH_LAND_KEEP = (-0.25, 0.75)   # the share of its forward speed an end-over-end ball keeps as it lands
-PUNT_POOCH_TARGET = 13           # ...taking something off it to come down at their 13: short of the 10, so the miss
+PUNT_POOCH_TARGET = int(FS._os.environ.get('FLOOS_PUNT_POOCH_TARGET', '10'))           # ...taking something off it to come down at their 13: short of the 10, so the miss
                                  # that carries and the forward bounce both stay out of the end zone
 PUNT_COFFIN_TARGET = 6           # the coffin corner: out of bounds this far from their goal
 PUNT_COFFIN_ELECT = (0.10, 0.45) # base willingness, and how much flair adds (legacy chooser)
 PUNT_DANGER_BURST = 82.0         # a returner this explosive gets kicked away from: a directional punt
 PUNT_DIRECTIONAL_NUMBERS = 8.0   # a directional punt is aimed this far inside the sideline: the numbers
+PUNT_SIDELINE = FS._os.environ.get('FLOOS_PUNT_SIDELINE', '1') not in ('0', 'False')   # (`choosePunt`)
+PUNT_SIDELINE_ODDS = float(FS._os.environ.get('FLOOS_PUNT_SIDELINE_ODDS', '0.3'))     # the roll, an average returner/punter
+PUNT_SIDELINE_DANGER = 1.0       # how hard a dangerous returner tilts it (per 20 burst over 80, e-fold)
+PUNT_SIDELINE_INSIDE = float(FS._os.environ.get('FLOOS_PUNT_SIDELINE_INSIDE', '3.0'))  # yards inside the boundary he aims
 
 # ── the return team ─────────────────────────────────────────────────────────────────────────────────────────────────
 PR_DEPTH = 40.0                  # how deep the returner sets, from the line
@@ -88,6 +92,9 @@ PR_FAIR_YARDS = (2.0, 6.5)       # coverage this close when it comes down means 
 PR_FAIR_DICE = FS._os.environ.get('FLOOS_PR_FAIR_DICE', '1') not in ('0', 'False')   # the call is a roll (`Returner`)
 PR_FAIR_CUSHION = (float(FS._os.environ.get('FLOOS_PR_FAIR_BOLD', '1.5')),
                    float(FS._os.environ.get('FLOOS_PR_FAIR_CAREFUL', '4.5')))   # yards: even odds, a bold man, a careful one
+PR_SIDELINE_LET = FS._os.environ.get('FLOOS_PR_SIDELINE_LET', '1') not in ('0', 'False')   # (`Returner.decide`)
+PR_SIDELINE_LET_YARDS = float(FS._os.environ.get('FLOOS_PR_SIDELINE_LET_YD', '6.0'))   # this close to the boundary...
+PR_SIDELINE_LET_ODDS = 0.9                     # ...a careful returner lets it go this often (a bold one 40% less)
 PR_FAIR_SPREAD = 1.5             # yards: how sharply the odds turn about it
 PR_REACH_SLACK = 0.6             # how far off the ball he can be at the catch and still field it, past his standing reach
 # a muff: legacy rates (BDB 2022: 2.6% of punts end muffed), on the man's hands and the ball's hang
@@ -204,9 +211,23 @@ def choosePunt(field, punter, returner, rng):
                 edge = hi if toBoundary > 0 else lo
                 return 'coffin', FS.OWN_GOAL + PUNT_COFFIN_TARGET, edge + toBoundary * 1.0
         return 'pooch', FS.OWN_GOAL + PUNT_POOCH_TARGET, 0.0
+    if PUNT_SIDELINE:
+        # ⚠️ HE KICKS TO THE SIDELINE ON A ROLL, FROM ANYWHERE (owner, 2026-10-15: *"ok lets continue with punter
+        # placement"*). NFL 2018-20 punters put 9-12% of punts out of bounds from every part of the field -- from their own
+        # 10 as from midfield -- and get 10-18% downed; the sim kicked away only from a returner past `PUNT_DANGER_BURST`
+        # and only from midfield, so 0% went out from inside his own 25 and 81% of those were returned (NFL 61%). He
+        # chooses: the more dangerous the returner and the more careful the punter (his discipline against his flair),
+        # the likelier he aims a few yards inside the boundary instead of booming it at the man; where it lands -- out,
+        # or in near the sideline for the coverage -- is his accuracy (`kickPunt`'s direction error).
+        burst = FS.burstRating(returner.agility, returner.power) if returner is not None else 80.0
+        care = 0.5 + 0.5 * ((1.0 - FS.recklessOf(punter)) - FS.flairOf(punter))
+        odds = PUNT_SIDELINE_ODDS * _m.exp(PUNT_SIDELINE_DANGER * (burst - 80.0) / 20.0) * (0.5 + care)
+        if rng.random() < min(0.95, odds):
+            edge = hi if toBoundary > 0 else lo
+            return 'directional', None, edge - toBoundary * PUNT_SIDELINE_INSIDE
     if yte >= PUNT_DISTANCE_YTE:
         return 'distance', None, 0.0
-    if returner is not None and FS.burstRating(returner.agility, returner.power) >= PUNT_DANGER_BURST:
+    if not PUNT_SIDELINE and returner is not None and FS.burstRating(returner.agility, returner.power) >= PUNT_DANGER_BURST:
         edge = hi if toBoundary > 0 else lo
         return 'directional', None, edge - toBoundary * PUNT_DIRECTIONAL_NUMBERS
     return 'standard', None, 0.0
@@ -794,6 +815,14 @@ class Returner(FS.Objective):
             return
         # how close the coverage will be when it comes down: a bold man fields it tighter, a careful one waves it off
         bold = 0.5 * FS.flairOf(a) + 0.5 * FS.recklessOf(a)
+        lo, hi = FS.sidelines(field)
+        if PR_SIDELINE_LET and min(cy - lo, hi - cy) < PR_SIDELINE_LET_YARDS:
+            # ⚠️ A BALL COMING DOWN ON THE SIDELINE HE USUALLY LETS GO: it bounces out or the coverage downs it -- which is
+            # what a punt aimed at the boundary is for (`choosePunt`). Fielded there he has nowhere to run but out. A bold
+            # returner goes and gets it anyway more often.
+            if field._diceRoll() < PR_SIDELINE_LET_ODDS * (1.0 - 0.6 * bold):
+                self.call = 'let'
+                return
         if PR_FAIR_DICE:
             # ⚠️ HIS CALL IS A ROLL ON THE CUSHION HE READS (owner, 2026-10-15: *"ok keep going"*, the return game).
             # Read as each man at his top speed straight at the ball, the coverage was always on him once the body ran

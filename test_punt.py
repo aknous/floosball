@@ -79,8 +79,12 @@ class WhichPunt(unittest.TestCase):
         return f, p, r
 
     def testFromDeepHeBoomsIt(self):
+        # ⚠️ OR KICKS IT TO THE SIDELINE (`PU.PUNT_SIDELINE`, 2026-10-15): NFL punters put ~10% out of bounds from their own
+        # 10 as from midfield. From deep he never pooches; he kicks it long, at the man or at the boundary.
         f, p, r = self._field(15.0)
-        self.assertEqual(PU.choosePunt(f, p, r, random.Random(1))[0], 'distance')
+        kinds = {PU.choosePunt(f, p, r, random.Random(seed))[0] for seed in range(40)}
+        self.assertIn('distance', kinds)
+        self.assertTrue(kinds <= {'distance', 'directional'}, kinds)
 
     def testFromMidfieldHePoochesIt(self):
         f, p, r = self._field(55.0)

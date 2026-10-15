@@ -426,7 +426,18 @@ up to 45%, tightening widening it by up to 60%, by how much pressure there is. W
   catches only, so small.
 Measure with `FLOOS_PRESSURE=P` (every snap at that pressure) and `st_tiers.py ... --pressure P`. NOT yet: the carrier
 (ball security), tacklers, the punter; and the production seam (`initiative_resolver`) does not pass pressure -- only
-light games and the kicking harnesses do. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+light games and the kicking harnesses do.
+
+**Punter placement (2026-10-15).** `tools/nfl_reference/punt_zones.py`: NFL 2018-20 punters put 9-12% of punts out of
+bounds from EVERY zone (own 10 as midfield) and get 10-18% downed; the sim kicked away only from a returner past burst
+82, only from midfield -- 0% out from inside the 25, 81% of those returned (NFL 61%). Now (`punt.PUNT_SIDELINE`): on any
+punt that is not a pooch he rolls to aim 3 yd inside the boundary (odds 0.3 x e^(returner burst - 80)/20 x his care,
+discipline against flair), his accuracy deciding out or in; and a returner usually lets a ball coming down within 6 yd of
+the sideline go (`PR_SIDELINE_LET`, a bold one 40% less often). The pooch aims at their 10, not 13
+(`PUNT_POOCH_TARGET`). Own 10-24: returned 62.3 / fair 19.8 / downed 6.2 / out 9.4% (NFL 61.4 / 18.7 / 9.9 / 9.3);
+own 45-55: 11.9 / 41.3 / 21.3 / 8.8, touchbacks 15.7 (11.8 / 45.7 / 18.3 / 9.9, 13.9). League: out of bounds 8.6% (10.3),
+downed 10.9 (12.3), returned 38.9 (43.1), touchbacks 8.7 (5.5). ⚠️ OPEN: gross 44.3 (46.5) and net 39.5 (41.8) -- the
+middle zones kick 2-4 yd short; inside the 20 29.6% (35.5). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 
