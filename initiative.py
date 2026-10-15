@@ -1478,6 +1478,13 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
             _felt = _fs.pocketRead(st.field, _qb, rng)
             st.pressuredNow = _felt is not None and _felt <= _fs.POCKET_PANIC_SECONDS
         best, bestOpen, bestSeen = _read(st, concept, readCheckpoint)
+        if DEEP_SHOT and not st.pressuredNow:
+            shot = _deepShot(st, _qb, rng)
+            if shot is not None:
+                _r, _o = shot
+                st.target, st.openness, st.forced = _r, _o, False
+                st.deepShot = True
+                return _resolveThrow(st, _r, _o, rng)
         # ⚠️ HE DOES NOT ALWAYS GET TO WAIT FOR AN OPEN MAN, and while he did,
         # EVERY throw was to one by construction — completions came out at 96-99%
         # and interceptions at 0.00% no matter where the bar, the contest range or
@@ -3020,6 +3027,44 @@ def _eyesOnRead(state, concept, answered):
         job.shownSince = state.field.clock
 
 
+def _deepShot(st, qb, rng):
+    """The deep shot, his call (`DEEP_SHOT`): a receiver whose catch point is `DEEP_SHOT_AIR`+ downfield, one on one -- his
+    man within `DEEP_SHOT_SEP` and trailing or level, not over the top -- and he rolls ONCE per man per play on giving him
+    a chance, with odds from his boldness (flair, the lack of discipline) and his arm. Returns (receiver, openness) or
+    None. ⚠️ ONCE PER MAN: a roll asked every read is a hazard rate, and a small chance adds up over a play."""
+    fld = st.field
+    tried = st.__dict__.setdefault('_shotsRolled', set())
+    disc = max(0.0, min(1.0, (float(getattr(qb, 'discipline', 80.0)) - 60.0) / 40.0))
+    arm = max(0.0, min(1.0, (float(getattr(qb, 'armStrength', 80.0)) - 60.0) / 40.0))
+    bold = DEEP_SHOT_FLAIR * _fs.flairOf(qb) + DEEP_SHOT_DISCIPLINE * (1.0 - disc) + DEEP_SHOT_ARM * arm
+    for rec in st.receivers:
+        slot = rec['slot']
+        if slot in tried:
+            continue
+        r = fld.get(slot)
+        if r is None or not isinstance(_fs.liveObjective(r), _fs.RunRoute):
+            continue
+        air = _catchAir(st, slot)
+        if air < DEEP_SHOT_AIR:
+            continue
+        ds = [d for d in fld.side(_fs.DEFENSE)]
+        if not ds:
+            continue
+        man = min(ds, key=lambda d: _math.hypot(d.x - r.x, d.y - r.y))
+        sep = _math.hypot(man.x - r.x, man.y - r.y)
+        if sep > DEEP_SHOT_SEP or man.x > r.x + DEEP_SHOT_OVER_TOP:
+            continue
+        if any(d.x > r.x + DEEP_SHOT_OVER_TOP and abs(d.y - r.y) < DEEP_SHOT_HELP_WIDTH
+               and d.x - r.x < DEEP_SHOT_HELP_DEPTH for d in ds):
+            continue                                  # a man over the top of him: no shot
+        tried.add(slot)
+        odds = DEEP_SHOT_ODDS * _math.exp(DEEP_SHOT_BOLD_K * (bold - 0.5))
+        if rng.random() < min(0.95, odds):
+            o = _fieldOpenness(st, slot)
+            return rec, (o if o is not None else 0.0)
+    return None
+
+
 def _read(state, concept, readCheckpoint):
     """Who the quarterback is looking at on this beat, and how open he is.
 
@@ -3685,6 +3730,23 @@ POCKET_RUN_ODDS = float(_os.environ.get('FLOOS_POCKET_RUN', '1.0'))   # ...scali
 SCRAMBLE_READ_REACTS = _os.environ.get('FLOOS_SCRAMBLE_READ_REACTS', '1' if _fs.PASSER_DICE else '0') not in ('0', 'False')
 SCRAMBLE_GAIN_SHARE = float(_os.environ.get('FLOOS_SCRAMBLE_GAIN_SHARE', '0.15'))   # of his run bar, as yards past the line
 SCRAMBLE_RUN_TEMP = float(_os.environ.get('FLOOS_SCRAMBLE_RUN_TEMP', '0.4'))   # yards of room over his bar per e-fold
+# ⚠️ THE DEEP SHOT IS HIS CALL (owner, 2026-10-14: *"some QBs would be more likely to throw into coverage than others"*;
+# 2026-10-15: *"yes continue"*). The window decides WHEN he throws, not whether he throws deep into coverage: lowering it
+# left separation at the release at 3.4-4.0 yd on 15-30 yd throws where the NFL throws them at 1.7-2.4 (BDB 2021,
+# `bdb_window.py`), so deep balls went only to open men (30+ air caught 48%, NFL 29%). A one-on-one deep receiver gets a
+# roll (`_deepShot`) whose odds are the passer's boldness -- flair, the lack of discipline, his arm -- so a gunslinger takes
+# the shots a careful passer leaves, and lives with the picks the contested catch hands out.
+DEEP_SHOT = _os.environ.get('FLOOS_DEEP_SHOT', '1') not in ('0', 'False')
+DEEP_SHOT_AIR = float(_os.environ.get('FLOOS_DEEP_SHOT_AIR', '20.0'))             # yards: a catch point this far downfield is a shot
+DEEP_SHOT_SEP = float(_os.environ.get('FLOOS_DEEP_SHOT_SEP', '3.5'))   # his man within this: one on one
+DEEP_SHOT_OVER_TOP = 1.0         # ...and no deeper than this past him (trailing or level)
+DEEP_SHOT_HELP_WIDTH = 8.0       # a man this close across and deeper than him is help over the top
+DEEP_SHOT_HELP_DEPTH = 12.0      # ...within this far past him
+DEEP_SHOT_ODDS = float(_os.environ.get('FLOOS_DEEP_SHOT_ODDS', '0.5'))   # the roll, an average passer
+DEEP_SHOT_BOLD_K = float(_os.environ.get('FLOOS_DEEP_SHOT_BOLD_K', '10.0'))  # ...and how hard boldness tilts it
+DEEP_SHOT_FLAIR = 0.5            # boldness: his flair...
+DEEP_SHOT_DISCIPLINE = 0.3       # ...the lack of discipline...
+DEEP_SHOT_ARM = 0.2              # ...and his arm
 THROW_KEEPS_INBOUNDS = _os.environ.get('FLOOS_THROW_INBOUNDS', '1') not in ('0', 'False')
 THROW_SIDELINE_ROOM = 1.0        # yards inside the sideline he puts a boundary throw, at most
 DE_RUSHES = _os.environ.get('FLOOS_DE_RUSHES', '1') not in ('0', 'False')

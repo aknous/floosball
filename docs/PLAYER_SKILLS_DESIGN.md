@@ -643,6 +643,18 @@ yards still caught 48% (29%) -- open throws, the deep-shot call (next). Tiers wi
 yards per target, picked 0.7 / 1.4 / 2.4%. ⚠️ The earlier finding that a corner's mind reached nothing was the TOOL:
 `tiers.py` set his profile while the harness's coverage entry for the receiver he covers (`defense['coverage']`) is laid
 over it by the field; it now sets both.
+**Done (2026-10-15) -- the deep shot is his call** (`initiative.DEEP_SHOT`, `_deepShot`, ON). Lowering the window only
+changed when he throws (sacks 6.8 -> 4.5%, Y/A up) and left deep throws at 3.4-4.0 yd of separation at the release (NFL
+1.7-2.4). Now, each read, a receiver whose catch point is `DEEP_SHOT_AIR` (20)+ yards downfield, one on one -- his man
+within `DEEP_SHOT_SEP` (3.5) and trailing or level, nobody over the top -- gets ONE roll per play (a roll every read is a
+hazard rate) with odds `DEEP_SHOT_ODDS` (0.5) x e^(`DEEP_SHOT_BOLD_K` (10) x (boldness - 0.5)), boldness = 0.5 flair + 0.3
+(1 - discipline) + 0.2 arm. Throws at 15-20 / 20-30 / 30+ air: 9.1 / 7.2 / 3.9% (NFL 8.2 / 7.1 / 4.5; was 9.0 / 4.6 / 2.8).
+Archetypes (body at 80): gunslinger aDOT 9.5, throwaways 2.0%, Y/A 9.4; game manager aDOT 7.7, throwaways 8.2%, Y/A 7.9;
+field general aDOT 7.7, comp 63.7%, sacks 4.0%, INT 1.6%; cool head scrambles 1.4%, sacks 7.3%. The gunslinger's picks do
+not rise (2.0%) -- and the NFL's do not either: a passer's INT rate has no measurable true spread (`player_spread.py`).
+⚠️ League Y/A is high (8.9, NFL 7.1): deep catches still gain 10-16 yd after the catch (NFL 4-7), the 0-5 air share is
+low (21.9 vs 27.1%) and 10-15 high (15.3 vs 12.3) -- fitting items, older than the shot.
+
 **Agreed order after it:** (2) the deep-shot call -- boldness (creativity, xFactor, low discipline) and arm decide
 whether he throws into coverage, so the gunslinger has his big plays and his picks, and discipline means risk rather than
 waiting; (3) the corners' minds (instinct: the break, vision: the ball, discipline: the fakes); (4) the passer leaning
