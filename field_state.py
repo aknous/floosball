@@ -552,8 +552,8 @@ PASSER_ESCAPE_NERVE = 0.30       # ...and how much self-belief tilts that
 # nerve -- the same answer every snap -- and he left on 2.6% of dropbacks (NFL 11%, BDB 2023 `dropBackType`). Now it is
 # his call for the play, rolled once with odds from the same two (`Passer._backsHimself`); the ground still has to be
 # there. Once out, run or keep extending is a roll on the room he has over what he wants (`initiative._scrambleDecision`).
-PASSER_DICE = _os.environ.get('FLOOS_PASSER_DICE', '0') not in ('0', 'False')
-PASSER_LEAVE_ODDS = float(_os.environ.get('FLOOS_PASSER_LEAVE', '0.5'))   # the odds he backs himself, an average passer
+PASSER_DICE = _os.environ.get('FLOOS_PASSER_DICE', '1') not in ('0', 'False')
+PASSER_LEAVE_ODDS = float(_os.environ.get('FLOOS_PASSER_LEAVE', '0.4'))   # the odds he backs himself, an average passer
 PASSER_LEAVE_MOBILITY = 0.8      # ...and per unit of agility share above or below the middle
 PASSER_LEAVE_NERVE = 0.4         # ...and of flair
 
@@ -2755,7 +2755,7 @@ DROP_STANCE_DEG = 65.0           # how far his hips have opened from downfield a
 EDGE_ALIGN_OUTSIDE_TACKLE = 2.2  # yards outside his tackle a wide pass-rush end lines up (BDB 2023 edge rushers, median)
 # ⚠️ OFF (2026-10-06): measured both ways on the same 1,500 dropbacks, on it made 19.7% of dropbacks scrambles (NFL 11.2),
 # sacked 17% of them and elite passers 10.1% against poor 3.8%; off, 12.2% scrambles, 13% sacked, 6.8% against 4.9%.
-EARLY_ESCAPE = False             # a passer who backs himself leaves when he feels the rush, after a look (`Passer._desireV2`)
+EARLY_ESCAPE = _os.environ.get('FLOOS_EARLY_ESCAPE', '1' if PASSER_DICE else '0') not in ('0', 'False')             # a passer who backs himself leaves when he feels the rush, after a look (`Passer._desireV2`)
 BEHIND_HIS_MAN = 0.5            # yards behind a rusher, on his line to the passer, at which a block is over (`_releaseFromBehind`; the reference's `_where`)
 BLOCK_BACK_COS = _m.cos(_m.radians(135.0))   # the rear quarter of a man: beyond 135 degrees off his facing (`blockedFromBehind`)
 BLOCKS_END_FROM_BEHIND = _os.environ.get('FLOOS_BLOCK_BEHIND', '1') == '1'   # ...and on any carry, on his line to the ball carrier (`_reformEngagements`)

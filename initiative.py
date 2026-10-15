@@ -1685,7 +1685,11 @@ def _runDownDecision(st, qb, passer, concept, rng, mayGiveUp=True):
         st.pressuredNow = True
         return _resolveThrow(st, best, bestOpen, rng)
     # the ground in front of him, inside the tackles or out: the minimum room a run wants (`SCRAMBLE_DAYLIGHT_MIN`)
-    if _daylight(st.field, qb) >= _fs.SCRAMBLE_DAYLIGHT_MIN or _groundStraightUp(st.field, qb) >= _fs.SCRAMBLE_DAYLIGHT_MIN:
+    if _fs.PASSER_DICE:
+        # ⚠️ PAST THE LINE (`_runOdds`): read from his feet, a scrambler six yards deep with four of room ran into a sack
+        if rng.random() < _runOdds(st.field, qb):
+            return _tuckAndRun(st, rng)
+    elif _daylight(st.field, qb) >= _fs.SCRAMBLE_DAYLIGHT_MIN or _groundStraightUp(st.field, qb) >= _fs.SCRAMBLE_DAYLIGHT_MIN:
         return _tuckAndRun(st, rng)
     if not mayGiveUp:
         return None                      # he keeps running before he gives up the down
@@ -3658,8 +3662,8 @@ UNDER_DEPTH = float(_os.environ.get('FLOOS_UNDER_DEPTH', '7.0'))
 # a single-high call the second safety is already down at 7.4-8.5.
 POCKET_RUN_ODDS = float(_os.environ.get('FLOOS_POCKET_RUN', '1.0'))   # ...scaling the roll from the pocket
 SCRAMBLE_READ_REACTS = _os.environ.get('FLOOS_SCRAMBLE_READ_REACTS', '1' if _fs.PASSER_DICE else '0') not in ('0', 'False')
-SCRAMBLE_GAIN_SHARE = float(_os.environ.get('FLOOS_SCRAMBLE_GAIN_SHARE', '0.5'))   # of his run bar, as yards past the line
-SCRAMBLE_RUN_TEMP = float(_os.environ.get('FLOOS_SCRAMBLE_RUN_TEMP', '2.0'))   # yards of room over his bar per e-fold
+SCRAMBLE_GAIN_SHARE = float(_os.environ.get('FLOOS_SCRAMBLE_GAIN_SHARE', '0.15'))   # of his run bar, as yards past the line
+SCRAMBLE_RUN_TEMP = float(_os.environ.get('FLOOS_SCRAMBLE_RUN_TEMP', '0.4'))   # yards of room over his bar per e-fold
 THROW_KEEPS_INBOUNDS = _os.environ.get('FLOOS_THROW_INBOUNDS', '1') not in ('0', 'False')
 THROW_SIDELINE_ROOM = 1.0        # yards inside the sideline he puts a boundary throw, at most
 DEEP_SHELL = _os.environ.get('FLOOS_DEEP_SHELL', '1') not in ('0', 'False')

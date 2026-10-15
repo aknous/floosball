@@ -584,6 +584,22 @@ after his set), and there are more with the edge arc. Sacks 5.7% (NFL 6.4), pres
 old failures now pass. The passer dice still lose 31-36% of his escapes to sacks: the tucks that end behind the line now
 come from the scrambler's out-of-time rule (`_runDownDecision`), which reads the room from his feet, not past the line.
 
+### The fitting stage, 7: the passer's calls under pressure as dice, ON (2026-10-14)
+
+With the edge arc and the deeper drop in, `PASSER_DICE` (section 4) went back on with three more fixes: (1) the
+scrambler's out-of-time tuck (`_runDownDecision`) rolls on the gain past the line too; (2) the run roll is SHARP
+(`SCRAMBLE_RUN_TEMP` 0.4 yd): rolled every look, a soft roll was a hazard rate -- 1-9% a look on a lane that loses
+yards adds up over a scramble; (3) he leaves when he FEELS it (`EARLY_ESCAPE`, on with the dice): deciding only when out
+of time, he left with the nearest free rusher 1.9 yd off and moving 1 yd/s, and a third of escapes were sacked (NFL
+scramblers break with the rusher a median 3.2 yd away, BDB 2023). It was off since 2026-10-06 because every passer who
+backed himself left (19.7% of dropbacks); now backing himself is a per-play roll (`PASSER_LEAVE_ODDS` 0.4). Fitted (2,000
+dropbacks): leaves the pocket 10.9% (NFL ~11), escapes sacked 19% (from 34), scrambles 2.3% (NFL 4.6; was 0.2), sacks
+6.8% (6.4); pressured dropbacks end throw 76 / sack 20 / scramble 5% (NFL 72 / 19 / 9). The gain he wants
+(`SCRAMBLE_GAIN_SHARE` 0.15 of his run bar) trades sacks for scrambles one for one -- at 0 scrambles 3.9% and sacks 8.2%
+-- because a scramble run in marginal room is stopped behind the line about half the time: the scramble run itself is
+the next item. ⚠️ `test_pocket.testNoBlockHoldsForever` fails with the dice on (passes off): the passer now leaves before
+the dominant-line fixture's rusher gets home.
+
 ### Route running as a skill: separation (2026-10-14; owner: *"ok lets work on route running"*)
 
 The route's shape is already the NFL's (release, pace, break depths and angles, the cut), and the route-running rating
