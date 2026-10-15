@@ -600,7 +600,8 @@ def _installKicks():
         kicking['wind'] = (-kw[0], -kw[1])           # the kickoff is played in the return team's frame
         score = lambda t: self.homeScore if t is self.homeTeam else self.awayScore
         kind = 'onside' if onside else KOK.kickoffChoice(self.currentQuarter, self.gameClockSeconds,
-                                                          score(kickingTeam) - score(receivingTeam), rng)
+                                                          score(kickingTeam) - score(receivingTeam), rng,
+                                                          boldness=None if safety else _fakeBoldness(kickingTeam))
         o = KOK.resolveKickoff(kicking, receiving, rng, kind=kind, safety=safety)
         self._physicalKickoff = o
         _logKick(self, 'safety' if safety else 'ko' if kind == 'deep' else kind, o)

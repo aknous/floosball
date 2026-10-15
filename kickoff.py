@@ -28,7 +28,7 @@ receiver touched it first; whoever comes up with it has it, and the kicking team
 kicking team recovered 8% of obvious onside kicks and 14% of surprise ones. Nothing here rolls that: the ball and the
 two units race, and the kicking team wins when the ball takes long enough to reach ten yards for its men to be there.
 
-⚠️ NOT MODELLED: squib, pooch and flat kicks (8% of NFL kickoffs), the kickoff after a safety (a free kick from the 20),
+⚠️ NOT MODELLED: flat kicks; squib, pooch, the safety free kick and the surprise onside (`kickoffChoice`) are now built,
 penalties, and fair catches (5 in 7,843).
 
 Reference: `tools/nfl_reference/bdb_kickoff.py`, `bdb_kickoff_track.py`, `bdb_kickoff_flight.py`, `bdb_onside_ball.py`.
@@ -82,6 +82,12 @@ SQUIB_DROP = 12.0                 # ...and the front line turns and drops this f
 # ⚠️ THE CHOICE IS THE MOMENT'S (measured shares by situation, `bdb_kick_choice.py`): the squib is the end of a half --
 # take the return away when one return is all the half has left; the pooch is a team behind late -- keep it out of the
 # returner's hands and short of the touchback, for the field and a chance at a muff. Otherwise it is kicked deep.
+# ⚠️ THE SURPRISE ONSIDE KICK (2026-10-15): NFL 2018-20 kicking teams recovered 8% of obvious onside kicks and 14% of
+# surprise ones, and a surprise came a few times a season league-wide. A bold coach calls it now and then at any point
+# of a game (`kickoffChoice`); the return team, set for a deep kick, has to read it (`LateRead`).
+SURPRISE_ONSIDE = FS._os.environ.get('FLOOS_SURPRISE_ONSIDE', '1') not in ('0', 'False')
+SURPRISE_ONSIDE_RATE = (0.0, 0.012)   # a kickoff's chance: the most careful coach, the boldest (x boldness^2)
+SURPRISE_READ_SECONDS = (0.1, 0.4)   # how long a return man takes to read it: instinct 100, instinct 60
 KICK_CHOICE = {'half ending': (('squib', 0.115), ('pooch', 0.03)),      # the last 2:00 of the second or fourth quarter
                'behind late': (('pooch', 0.24), ('squib', 0.09)),       # the last 5:00 of the fourth, behind
                'other': (('pooch', 0.02), ('squib', 0.005))}
@@ -231,8 +237,13 @@ def kickoffSpeed(kicker) -> float:
 
 
 # ── the ball ────────────────────────────────────────────────────────────────────────────────────────────────────────
-def kickoffChoice(quarter, secsLeft, lead, rng):
-    """How a team kicks off at this moment of the game: 'deep', 'pooch' or 'squib' (`KICK_CHOICE`)."""
+def kickoffChoice(quarter, secsLeft, lead, rng, boldness=None):
+    """How a team kicks off at this moment of the game: 'deep', 'pooch', 'squib' (`KICK_CHOICE`) or -- a bold coach's
+    call, any time but the obvious onside moments -- 'surprise' (`SURPRISE_ONSIDE_RATE`). `boldness` 0..1, the coach's
+    aggressiveness; None, no surprise."""
+    if (SURPRISE_ONSIDE and boldness is not None and quarter <= 4
+            and rng.random() < SURPRISE_ONSIDE_RATE[0] + (SURPRISE_ONSIDE_RATE[1] - SURPRISE_ONSIDE_RATE[0]) * boldness ** 2):
+        return 'surprise'
     if quarter == 4 and secsLeft <= 300 and lead < 0:
         when = 'behind late'
     elif quarter in (2, 4) and secsLeft <= 120:
@@ -543,6 +554,8 @@ def resolveKickoff(kicking, receiving, rng, hashY=0.0, onside=False, recorder=No
     kind = kind or ('onside' if onside else 'deep')
     if kind == 'onside':
         return resolveOnside(kicking, receiving, rng, hashY=hashY, recorder=recorder)
+    if kind == 'surprise':
+        return resolveOnside(kicking, receiving, rng, hashY=hashY, recorder=recorder, surprise=True)
     import initiative as I
     field, tee = _field(rng, hashY, SAFETY_KICK_FROM if safety else KICKOFF_FROM)
     roles = alignKickoff(field, kicking, receiving, tee)
@@ -683,7 +696,24 @@ def mayRecover(field, a, tee, state):
     return False
 
 
-def _liveBall(field, rng, b, out, recorder, onside=False, tee=None, squib=False):
+class LateRead(FS.Objective):
+    """A return man set for a deep kick when it is kicked onside: he keeps going back to set up until he has read it
+    (his instinct, `SURPRISE_READ_SECONDS`), then goes for the ball."""
+    def __init__(self, until):
+        self.until = until
+        self.chase = FS.ChaseLooseBall()
+
+    def intent(self, a, field):
+        return 'setting up' if getattr(field, 'clock', 0.0) < self.until else self.chase.intent(a, field)
+
+    def target(self, a, field, at):
+        real = getattr(field, 'field', field)
+        if real.clock < self.until:
+            return (a.x - 3.0, a.y)                   # back toward his own goal (-x), where the return sets up
+        return self.chase.target(a, field, at)
+
+
+def _liveBall(field, rng, b, out, recorder, onside=False, tee=None, squib=False, surprise=False):
     """A kickoff on the ground that nobody has: live for both teams. The kicking team may recover it (but not advance it)
     once it has gone `ONSIDE_YARDS`, or once a receiver has touched it."""
     import initiative as I
@@ -702,6 +732,12 @@ def _liveBall(field, rng, b, out, recorder, onside=False, tee=None, squib=False)
     for a in field.actors.values():
         if squib and a.side == FS.OFFENSE:
             a.objective = SquibField(a.x - (SQUIB_DROP if a.slot.startswith('f') else 0.0), a.y)
+        elif surprise and a.side == FS.OFFENSE:
+            # ⚠️ A SURPRISE IS A READ (owner, 2026-10-15: *"yes keep going"*, the kicking plays): the return team was
+            # turning to set up, and each man has to see it before he comes back for it
+            inst = _share(getattr(a, 'instinct', 80.0))
+            a.objective = LateRead(field.clock + SURPRISE_READ_SECONDS[0]
+                                   + (SURPRISE_READ_SECONDS[1] - SURPRISE_READ_SECONDS[0]) * (1.0 - inst))
         else:
             a.objective = FS.ChaseLooseBall()
         a.assignment = None
@@ -755,12 +791,13 @@ def _liveBall(field, rng, b, out, recorder, onside=False, tee=None, squib=False)
     return _result(field, out, lb.x, 'receiving')
 
 
-def resolveOnside(kicking, receiving, rng, hashY=0.0, recorder=None):
-    """An onside kick: a bouncing ball toward one side, both units going for it."""
+def resolveOnside(kicking, receiving, rng, hashY=0.0, recorder=None, surprise=False):
+    """An onside kick: a bouncing ball toward one side, both units going for it. `surprise`: from the ordinary kickoff
+    formation, against a return team set for a deep kick (`LateRead`)."""
     field, tee = _field(rng, hashY)
     side = 1.0 if rng.random() < 0.5 else -1.0
-    roles = alignKickoff(field, kicking, receiving, tee, onside=True, side=side)
-    out = {'outcome': None, 'kind': 'onside', 'roles': roles, 'side': side}
+    roles = alignKickoff(field, kicking, receiving, tee, onside=not surprise, side=side)
+    out = {'outcome': None, 'kind': 'surprise onside' if surprise else 'onside', 'roles': roles, 'side': side}
     k = field.get('k')
     acc = _share(getattr(k, 'accuracy', 80.0))
     err = 1.0 + rng.gauss(0.0, ONSIDE_PACE_ERR[0] + (ONSIDE_PACE_ERR[1] - ONSIDE_PACE_ERR[0]) * acc)
@@ -794,9 +831,9 @@ def resolveOnside(kicking, receiving, rng, hashY=0.0, recorder=None):
         sp = max(4.0, meant * err)
         ball = FS.LooseBall(tee, 0.0, 0.0, -sp * _m.cos(hd), side * sp * _m.sin(hd), 0.0)
     out.update(speed=round(sp, 2), heading=round(_m.degrees(hd), 1), style=style)
-    field.moveLog.append(('k', None, 'onside kick'))
+    field.moveLog.append(('k', None, 'surprise onside kick' if surprise else 'onside kick'))
     field.giveBall(None)
-    return _liveBall(field, rng, ball, out, recorder, onside=True, tee=tee)
+    return _liveBall(field, rng, ball, out, recorder, onside=True, tee=tee, surprise=surprise)
 
 
 class SquibBall(HopBall):

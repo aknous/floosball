@@ -445,7 +445,14 @@ field a punt in, whether he lets a sideline ball go, how deep he brings a kickof
 cushion he judges carries an error from his vision and instinct (3.0 yd sd at 60, 0.5 at 100). FOCUS (new): his muff odds
 x 1.8 at focus 60, x 0.2 at 100. NERVE: a pressured catch rises or tightens (`FS.clutchError` on the muff odds).
 Archetypes (body 80): bold fielded 48.3% / fair 25.0 / muffed 1.5 / kick returns 22.8 yd; careful 37.8 / 31.4 / 0.9 / 18.9;
-reader 40.5% fielded for 7.8 yd a punt return, blind 44.0% for 7.3; focused muffs 0.3%, jittery 2.5%. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+reader 40.5% fielded for 7.8 yd a punt return, blind 44.0% for 7.3; focused muffs 0.3%, jittery 2.5%.
+
+**The kicking plays (2026-10-15).** Already built and fitted: squib and pooch kickoffs by the game's moment
+(`kickoff.KICK_CHOICE`), the safety free kick (`SAFETY_KICK_FROM`, punted 64% of the time), the obvious onside kick (the
+kicking team recovers 9%, NFL 8%), fakes by the coach's aggressiveness (`light_game._maybeFake`). New: the SURPRISE onside
+kick -- a bold coach's call at any point (`SURPRISE_ONSIDE_RATE`, up to 1.2% of kickoffs x boldness^2, ~0.3% for an
+average coach), from the ordinary kickoff formation against a return team set for a deep kick, each man reading it on
+his instinct before he comes back for it (`LateRead`, 0.1-0.4 s): the kicking team recovers 19% (NFL 14%, few kicks). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 
