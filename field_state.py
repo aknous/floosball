@@ -2694,6 +2694,18 @@ class _Spot:
     def __init__(self, x, y):
         self.x, self.y = x, y
 
+# ⚠️ THE VISE ON A GUNNER IS DICE (2026-10-15, the return game). Ridden as bodies, a gunner with the combine's speed was
+# past his vise a median 0.8 s after the snap (NFL BDB 2018 3.5) and 3.5 / 11.0 / 19.6 / 29.0 yards downfield at 1-4 s
+# (NFL 1.1 / 5.6 / 12.5 / 20.5): the coverage was on the returner a second before the ball and he fair-caught 67% of
+# punts (NFL 28%). From the snap the pair rides downfield together (`field.viseRides`, set by `punt`): the gunner at the
+# ride's pace, the vise a step in front and inside him; each rep, on the gunner's reaction clock, he rolls to get by
+# (`VISE_DICE_BEAT`, his drive over the vise's hold) and is the physics' from there. The return ends the ride.
+VISE_DICE = _os.environ.get('FLOOS_VISE_DICE', '1') not in ('0', 'False')
+VISE_DICE_BEAT = float(_os.environ.get('FLOOS_VISE_DICE_BEAT', '0.03'))   # a rep's chance, drive = hold
+VISE_RIDE_YPS = float(_os.environ.get('FLOOS_VISE_RIDE_YPS', '6.5'))      # yd/s the pair rides downfield, once going
+VISE_RIDE_RAMP = 1.5              # seconds from the snap to that pace
+VISE_RIDE_FRONT = 1.2             # yards in front of his gunner the vise rides (`punt.VISE_FRONT`)
+VISE_RIDE_INSIDE = 0.8            # ...and this far inside him
 DICE_SETTLE = _os.environ.get('FLOOS_DICE_SETTLE', '1') not in ('0', 'False')   # blockers settle into a dice spot
 DICE_SETTLE_YPS = float(_os.environ.get('FLOOS_DICE_SETTLE_YPS', '1.5'))             # ...this much faster than the rusher is moving (`_dicePlace`)
 DICE_MOVES = {'speed': (1.5, 0.5), 'power': (0.6, 1.8), 'mix': (1.0, 1.0), 'counter': (2.0, 0.5)}   # (beat x, push x)
@@ -14455,6 +14467,21 @@ class LeadBlock(Objective):
 # man and the ball (`breakDownSpot`, as a receiver's stalk does). With nobody left to take he runs upfield on his own
 # side of the ball, as the convoy.
 RETURN_THREAT_YARDS = 25.0       # a man this far from the returner is not yet a threat worth leaving the convoy for
+RETURN_KICKER_LAST = _os.environ.get('FLOOS_RETURN_KICKER_LAST', '1') not in ('0', 'False')   # (`assignCarryObjectives`)
+RETURN_DICE = _os.environ.get('FLOOS_RETURN_DICE', '1') not in ('0', 'False')   # (`ReturnBlock.runDice`)
+# ⚠️ A RETURN BLOCK LIVES LONGER THAN A RUN BLOCK: it forms two or three seconds before the returner gets there, and at the
+# run's shed (`RUN_DICE_SHED`, fitted to a block the carrier reaches in about one) all but a few were shed first -- 610
+# sheds in 105 kick returns. And it forms on contact: a cover man at full speed rarely gave a blocker the engagement the
+# run dice waits for, and 71 of 105 tacklers had never been blocked.
+RETURN_DICE_SHED = float(_os.environ.get('FLOOS_RETURN_SHED', '0.05'))          # a kickoff's blocks (`kickoff.SealBlock`)
+RETURN_DICE_SHED_PUNT = float(_os.environ.get('FLOOS_RETURN_SHED_PUNT', '0.15'))  # a punt's (`ReturnBlock`, `punt.ViseBlock`)
+RETURN_DICE_REACH = float(_os.environ.get('FLOOS_RETURN_REACH', '1.8'))   # yards at which a cover man reaches a blocker
+# ⚠️ ...AND A BLOCK IS A MEETING, NOT A COLLISION (traced, seed 0: the front man set 26 yd out stood at 1-4 yd/s while his
+# cover man ran by 2-3 yd wide of him at 9.6, and chased him from behind). A cover man crossing a blocker's line to the
+# ball within `RETURN_MEET_WIDTH` of him is picked up on a roll (`RETURN_MEET_ODDS` at even quickness, the blocker's
+# agility over the cover man's), held from there by the dice.
+RETURN_MEET_WIDTH = float(_os.environ.get('FLOOS_RETURN_MEET_WIDTH', '3.5'))
+RETURN_MEET_ODDS = float(_os.environ.get('FLOOS_RETURN_MEET_ODDS', '0.7'))
 RETURN_CLIP_YARDS = 1.0          # ...and one this far behind the returner can only be blocked from behind
 RETURN_ESCORT_AHEAD = 6.0        # the convoy runs this far in front of the ball
 RETURN_ESCORT_WIDE = 3.0         # ...and this far to his own side of it
@@ -14463,7 +14490,12 @@ RETURN_ESCORT_WIDE = 3.0         # ...and this far to his own side of it
 @dataclass
 class ReturnBlock(LeadBlock):
     """Pick a man coming for the returner and get between him and the ball; otherwise lead the return."""
-    runDice = False                  # a return's blocks are fitted in the physics, not the run dice (`RUN_DICE`)
+    # ⚠️ A RETURN'S BLOCKS ARE THE RUN'S DICE (2026-10-15, the return game): held as bodies, the coverage the combine's
+    # speed brought down shed them as it pleased -- kick returns a median 10.6 yd (NFL 2018-20 22.6), punt returns 6.1
+    # (8.3). `RETURN_DICE` off: the physics' blocks, as fitted before.
+    runDice = RETURN_DICE
+    diceOnContact = True             # ...formed when a cover man reaches him (`FieldState._diceContact`)
+    diceShed = RETURN_DICE_SHED_PUNT
     looksLike: str = 'LeadBlock'
 
     def intent(self, a, field) -> str:
@@ -18346,7 +18378,11 @@ class FieldState:
                     # back to the ball (`ScreenBlock.target` knows what to do once it is caught)
                     a.objective = ReturnBlock(gapY=a.y) if returning else LeadBlock(gapY=a.y)
             else:
-                after = LastLine(onRead=True) if slot in DEEP_HELP else pursuer()
+                # ⚠️ ON A RETURN THE KICKER IS THE LAST MAN, NOT A PURSUER (2026-10-15): handed the chase at the catch, he
+                # ran down the middle at full speed level with the coverage and unblocked -- the return's blocks are for
+                # the cover men -- and was the first man to the returner on a typical short kick return
+                after = (LastLine(onRead=True) if slot in DEEP_HELP
+                         else LastLine() if (returning and RETURN_KICKER_LAST and slot in ('k', 'p')) else pursuer())
                 job = liveObjective(a)
                 if plaster and isCoverJob(job):
                     # ⚠️ A QUARTERBACK BEHIND THE LINE CAN STILL THROW IT, so coverage holds.
@@ -18479,6 +18515,50 @@ class FieldState:
             if best.slot not in owner:
                 owner[best.slot] = r.slot
                 best.diceBody = True
+
+    def _viseMove(self, dt: float):
+        """Ride each gunner down the field on his vise and roll his release (`VISE_DICE`)."""
+        rides = self.viseRides
+        state = self.__dict__.setdefault('_viseState', {})
+        down = float(getattr(self, 'viseDown', -1.0))
+        for g, v in list(rides.items()):
+            G, V = self.actors.get(g), self.actors.get(v)
+            car = self.actors.get(self.ballCarrier) if self.ballCarrier else None
+            if (G is None or V is None or G.downFor > 0.0 or V.downFor > 0.0 or (car is not None and car.side == V.side)
+                    or (G.diceBody is False and g in state)):
+                self._viseEnd(g, v, beaten=False)
+                continue
+            st = state.get(g)
+            if st is None:
+                st = state[g] = {'from': self.clock, 'next': self.clock + float(getattr(G, 'reaction', REACTION_SECONDS))}
+                G.diceBody = V.diceBody = True
+            if self.clock + 1e-9 >= st['next']:
+                drive = escapeDrive(G) / max(1e-6, blockHold(V))
+                if self._diceRoll() < min(0.9, VISE_DICE_BEAT * drive ** DICE_BEAT_EXP):
+                    self._viseEnd(g, v, beaten=True)
+                    continue
+                st['next'] = self.clock + float(getattr(G, 'reaction', REACTION_SECONDS))
+            pace = VISE_RIDE_YPS * min(1.0, (self.clock - st['from']) / VISE_RIDE_RAMP)
+            inside = -1.0 if G.y > 0.0 else 1.0
+            gx, gy = G.x + down * pace * dt, G.y
+            self._dicePlace(G, gx, gy, down, 0.0, dt)
+            self._dicePlace(V, gx + down * VISE_RIDE_FRONT, gy + inside * VISE_RIDE_INSIDE, -down, 0.0, dt,
+                            (DICE_SETTLE_YPS + pace) if DICE_SETTLE else None)
+
+    def _viseEnd(self, g, v, beaten):
+        """A ride ends: by him on a won rep (a step past his vise's shoulder, at the ride's pace), or the return is on."""
+        self.viseRides.pop(g, None)
+        G, V = self.actors.get(g), self.actors.get(v)
+        down = float(getattr(self, 'viseDown', -1.0))
+        if V is not None:
+            V.diceBody = False
+        if G is None:
+            return
+        G.diceBody = False
+        if beaten and V is not None:
+            G.x = V.x + down * 1.2
+            G.heldTarget = None
+            self._reengage[(v, g)] = self._reengage[(g, v)] = self.clock + SHED_REENGAGE_SECONDS
 
     def _diceRoll(self) -> float:
         if self.rng is not None:
@@ -18675,6 +18755,12 @@ class FieldState:
     def _runDiceCarrier(self):
         """The man the run is for: the carrier, or the back before the handoff. None once the ball is in the air."""
         if self.ball is not None:
+            # ⚠️ A KICK IN THE AIR IS A RETURN BEING SET UP: the coverage reaches the return's front before the catch, and
+            # with no blocks until then it ran through untouched (`RETURN_DICE`); the man it is coming to is the ball
+            ret = getattr(self, 'returner', None)
+            if RETURN_DICE and ret and getattr(self.ball, 'to', None) == ret:
+                r = self.actors.get(ret)
+                return r if r is not None and r.side == OFFENSE else None
             return None
         c = self.ballCarrier
         a = self.actors.get(c) if c else None
@@ -18696,6 +18782,9 @@ class FieldState:
             return
         for b in self.actors.values():
             job = liveObjective(b)
+            if (b.side == OFFENSE and not b.engagedWith and not b.diceBody and b is not car
+                    and getattr(job, 'diceOnContact', False) and getattr(job, 'runDice', True)):
+                self._diceContact(b, car, dice)
             if (b.side != OFFENSE or not b.engagedWith or b.diceBody or b is car
                     or not isinstance(job, (RunBlock, LeadBlock)) or not getattr(job, 'runDice', True)):
                 continue                        # (the kicking game's blocks keep their own fit: `runDice`)
@@ -18711,11 +18800,36 @@ class FieldState:
                 ux, uy = (dx / n, dy / n) if n > 1e-6 else (1.0, 0.0)
                 st = dice[d.slot] = {'b': [b.slot], 'ux': ux, 'uy': uy, 'cx': (b.x + d.x) / 2.0,
                                      'cy': (b.y + d.y) / 2.0, 'next': self.clock, 'from': self.clock,
-                                     'v': 0.0}
+                                     'v': 0.0, 'shed': float(getattr(job, 'diceShed', RUN_DICE_SHED))}
                 d.diceBody = True
             elif b.slot not in st['b']:
                 st['b'].append(b.slot)          # a double team joins
             b.diceBody = True
+
+    def _diceContact(self, b, car, dice):
+        """A return blocker a cover man has reached -- within arm's reach, the blocker between him and the ball -- has
+        him (`RETURN_DICE`): engaged, so the run dice takes the pair."""
+        cd = _m.hypot(car.x - b.x, car.y - b.y)
+        best, bd = None, RETURN_DICE_REACH
+        prev = self.__dict__.setdefault('_meetPrev', {})
+        for d in self.actors.values():
+            if d.side == b.side:
+                continue
+            ahead = _m.hypot(car.x - d.x, car.y - d.y) - cd       # + : he is still farther from the ball than the blocker
+            was = prev.get((b.slot, d.slot))
+            prev[(b.slot, d.slot)] = ahead
+            if (d.diceBody or d.slot in dice or d.engagedWith or d.downFor > 0.0 or d.wrapping
+                    or self._reengage.get((b.slot, d.slot), -1.0) > self.clock
+                    or type(liveObjective(d)).__name__ in ('PuntSafety', 'LastLine')):
+                continue                                          # (the last man is the returner's to beat)
+            dd = _m.hypot(d.x - b.x, d.y - b.y)
+            if dd < bd and ahead > 0.0:
+                best, bd = d, dd
+            elif (best is None and was is not None and was > 0.0 >= ahead and dd <= RETURN_MEET_WIDTH
+                  and self._diceRoll() < min(0.95, RETURN_MEET_ODDS * (float(b.agility) / max(1.0, float(d.agility))) ** 2)):
+                best, bd = d, dd                                  # crossing his line: picked up
+        if best is not None:
+            b.engagedWith, best.engagedWith = best.slot, b.slot
 
     def _diceRunMove(self, dt: float):
         """Roll each run block on its defender's clock and place its bodies (`RUN_DICE`)."""
@@ -18737,7 +18851,8 @@ class FieldState:
                 # ⚠️ HE COMES OFF AS THE BALL COMES TO HIM: each rep's chance grows as the carrier closes on him
                 # (`RUN_DICE_REACH` at his elbow, nothing past `RUN_DICE_REACH_YARDS`), and then off toward it
                 near = max(0.0, 1.0 - _m.hypot(car.x - d.x, car.y - d.y) / RUN_DICE_REACH_YARDS)
-                if self._diceRoll() < min(0.9, drive ** RUN_DICE_EXP * (RUN_DICE_SHED * ramp + RUN_DICE_REACH * near)):
+                if self._diceRoll() < min(0.9, drive ** RUN_DICE_EXP * (st.get('shed', RUN_DICE_SHED) * ramp
+                                                                        + RUN_DICE_REACH * near)):
                     named = d.slot in DEFENSE_SLOTS
                     self._diceRunRelease(ds, beaten=True, toward=car if (named or near > 0.0) else None)
                     continue
@@ -19545,6 +19660,8 @@ class FieldState:
             a.x, a.y = clampToField(a.pos, SIDELINE_APRON, field=self, endzones=True)
         if (LINE_DICE or KICK_DICE) and getattr(self, '_dice', None):
             self._diceLineMove(sliceSeconds)
+        if VISE_DICE and getattr(self, 'viseRides', None):
+            self._viseMove(sliceSeconds)
         if RUN_DICE and getattr(self, '_runDice', None):
             self._diceRunMove(sliceSeconds)
         self._holdBlocks()

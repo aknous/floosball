@@ -380,6 +380,27 @@ goals 23.5 -> 1.6% (NFL 1.4), punts 4.9 -> 0.6% (0.7); made 97/90/75/65% by 18-2
 Measured with `tools/nfl_reference/st_scorecard.py`. Still broken: the return game (punts returned 15%, NFL 43%; kick
 returns 10.6 yd, NFL 22.6).
 
+**The return game (2026-10-15).** Four things, each traced before it was changed:
+- *The vise as dice* (`FS.VISE_DICE`): ridden as bodies a gunner with the combine's speed was past his vise at 0.8 s
+  (NFL BDB 2018 3.5) and on the returner a second before the ball. The pair rides downfield together (6.5 yd/s, ramped
+  over 1.5 s) and the gunner rolls each rep to get by (`VISE_DICE_BEAT` 0.03): 1.6 / 7.6 / 14.1 / 20.6 yd downfield at
+  1-4 s (NFL 1.1 / 5.6 / 12.5 / 20.5), by at 3.1 s. The ride ends when the return team has the ball, not when the punter
+  does.
+- *The fair-catch call is a roll* (`punt.PR_FAIR_DICE`) on the cushion he reads -- each man at the pace he is closing --
+  even odds at 1.5 yd for a bold returner, 4.5 for a careful one.
+- *Return blocks are the run dice* (`RETURN_DICE`), formed on contact or on a MEETING: a cover man crossing a blocker's
+  line to the ball within 3.5 yd of him is picked up on a roll (`RETURN_MEET_ODDS` 0.7, agility against agility) -- at
+  9.6 yd/s a man is inside any reach for an instant. They run while the kick is in the air (the coverage reached the
+  front before the catch), with their own shed (kickoff 0.05, punt 0.15; a run's 0.20 shed them before the returner
+  came). Blockers leave the last man alone.
+- *The kicker is the last man* (`RETURN_KICKER_LAST`, `LastLine`): handed the chase at the catch he ran down the middle
+  level with the coverage, unblocked, and was the first man to the returner.
+Result: punts returned 49.5% (NFL 43.1), fair caught 31.2 (28.1), 8.9 yd a return (8.3); kick returns 23.1 yd (22.6).
+⚠️ OPEN: the kick return's SHAPE -- median 19 (NFL 22), p25 11 (17), and 7.6% of returns get past all ten cover men, a
+third of them for touchdowns (return TDs 0.90% of kickoffs, NFL 0.22): the wave has holes and nobody catches a returner
+who is through. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+net 39.5 (41.8).
+
 
 **Order:** ~~coverage~~ (done 2026-10-14: corner, single-high and lane safeties, linebacker man, zone) -> ~~the pass rush and
 protection~~ (done 2026-10-14) -> ~~run blocking and the shed~~ (done 2026-10-14) -> ~~route running as a skill~~ (2026-10-14: nothing to build) -> then fit the passing and running games against

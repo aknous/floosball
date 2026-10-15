@@ -85,6 +85,10 @@ PR_CATCH_Z = 1.2                 # he catches it at his chest
 PR_DECIDE_SECONDS = 1.2          # he makes his call this long before it comes down
 PR_LET_INSIDE = 10.0             # inside his own 10 he lets it go: it may reach the end zone
 PR_FAIR_YARDS = (2.0, 6.5)       # coverage this close when it comes down means a fair catch: a bold man, a careful one
+PR_FAIR_DICE = FS._os.environ.get('FLOOS_PR_FAIR_DICE', '1') not in ('0', 'False')   # the call is a roll (`Returner`)
+PR_FAIR_CUSHION = (float(FS._os.environ.get('FLOOS_PR_FAIR_BOLD', '1.5')),
+                   float(FS._os.environ.get('FLOOS_PR_FAIR_CAREFUL', '4.5')))   # yards: even odds, a bold man, a careful one
+PR_FAIR_SPREAD = 1.5             # yards: how sharply the odds turn about it
 PR_REACH_SLACK = 0.6             # how far off the ball he can be at the catch and still field it, past his standing reach
 # a muff: legacy rates (BDB 2022: 2.6% of punts end muffed), on the man's hands and the ball's hang
 PR_MUFF_BASE = 0.012
@@ -789,12 +793,30 @@ class Returner(FS.Objective):
             self.call = 'let'
             return
         # how close the coverage will be when it comes down: a bold man fields it tighter, a careful one waves it off
+        bold = 0.5 * FS.flairOf(a) + 0.5 * FS.recklessOf(a)
+        if PR_FAIR_DICE:
+            # ⚠️ HIS CALL IS A ROLL ON THE CUSHION HE READS (owner, 2026-10-15: *"ok keep going"*, the return game).
+            # Read as each man at his top speed straight at the ball, the coverage was always on him once the body ran
+            # the combine's speeds -- 1.2 s at ~9.5 yd/s takes eleven yards off -- and he fair-caught 67% of punts (NFL
+            # 2018-20 28%), the coverage a median 2.5 yd from him when he did (NFL 3.3; on a return 9.3). He reads each
+            # man closing at the pace he is coming, and the bolder he is the tighter a cushion he will field it in.
+            near = 99.0
+            for d in field.side(FS.DEFENSE):
+                if d.downFor > 0.0 or d.engagedWith is not None:
+                    continue
+                gx, gy = cx - d.x, cy - d.y
+                gn = max(1e-6, _m.hypot(gx, gy))
+                closing = max(0.0, (d.vxs * gx + d.vys * gy) / gn)
+                near = min(near, gn - closing * max(0.0, left))
+            mid = _lerp((PR_FAIR_CUSHION[1], PR_FAIR_CUSHION[0]), bold)
+            z = max(-30.0, min(30.0, (near - mid) / PR_FAIR_SPREAD))
+            self.call = 'fair' if field._diceRoll() < 1.0 / (1.0 + _m.exp(z)) else 'catch'
+            return
         near = 99.0
         for d in field.side(FS.DEFENSE):
             if d.downFor > 0.0 or d.engagedWith is not None:
                 continue
             near = min(near, _m.hypot(d.x - cx, d.y - cy) - d.topSpeed * max(0.0, left))
-        bold = 0.5 * FS.flairOf(a) + 0.5 * FS.recklessOf(a)
         self.call = 'fair' if near <= _lerp((PR_FAIR_YARDS[1], PR_FAIR_YARDS[0]), bold) else 'catch'
 
     def target(self, a, field, at):
@@ -1017,6 +1039,9 @@ def alignPunt(field, kicking, receiving, kickingFrame=False):
         f.objective = HoldUp(man.slot, gapY=f.y)
     field.get('v1').objective = ViseRide('g1')
     field.get('v2').objective = ViseRide('g2')
+    if FS.VISE_DICE:
+        field.viseRides = {g: v for g, v in (('g1', 'v1'), ('g2', 'v2')) if field.get(g) and field.get(v)}
+        field.viseDown = -1.0                         # downfield for the gunner is -x in this frame
     field.get('pr').objective = Returner()
     field.returner = 'pr'
     field.roles = roles

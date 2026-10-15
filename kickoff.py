@@ -360,6 +360,7 @@ class SquibField(FS.Objective):
 
 class SealBlock(PU.ViseBlock):
     """A kickoff return block: take your man's shoulder on the side the return is going, and drive him off it."""
+    diceShed = FS.RETURN_DICE_SHED                   # a kickoff's block lives longer than a punt's (`FS.RETURN_DICE`)
     def __init__(self, man, laneY, gapY=0.0):
         super().__init__(man, gapY=gapY)
         self.laneY = laneY
