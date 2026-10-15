@@ -1736,6 +1736,8 @@ class CoverDeep(FS.Objective):
 DICE_LANES = (-75, -50, -25, 0, 25, 50, 75)        # degrees off downfield he weighs
 DICE_LANE_YARDS = (2.0, 4.0, 7.0, 11.0, 16.0)      # where down each lane he asks who gets there first
 DICE_LANE_TEMP = 1.5                               # yards of worth that make a lane e times likelier, at vision 80
+DICE_LANE_SCORES_WIN = os.environ.get('FLOOS_LANE_SCORES', '1') not in ('0', 'False')   # (`_diceLane`)
+DICE_LANE_SCORES = 10.0                            # a lane into the end zone: this over the open field's worth
 DICE_LANE_PAST = 20.0                              # a lane nobody reaches is worth this
 DICE_ANGLE_SD = 0.25                               # the spread of a chaser's lead, share of the time to the meeting, at 60
 DICE_READ_RIGHT = 0.75                             # face to face, the chance he takes the side the runner goes, at 80
@@ -1770,7 +1772,13 @@ def _diceLane(a, h, live, obstacles, goalX, halfWidth, who=False):
     for s in DICE_LANE_YARDS:
         px, py = a.x + ux * s, a.y + uy * s
         if px >= goalX:
-            return (goalX - a.x, None) if who else goalX - a.x
+            # ⚠️ IN THE END ZONE BEFORE ANYBODY GETS TO HIM IS THE BEST LANE THERE IS (owner, 2026-10-15, seeds 20261087,
+            # 20261079: *"the TE is home free to the endzone, but for some reason slows up and angles towards the
+            # sideline"*). Worth only its yards to the goal, a straight run in from the 15 scored 15 while a slant that
+            # never reached the line in sixteen yards scored the open field's 20 -- so he planted, turned away and was run
+            # down at the 2.
+            y = (DICE_LANE_PAST + DICE_LANE_SCORES) if DICE_LANE_SCORES_WIN else goalX - a.x
+            return (y, None) if who else y
         if abs(py) >= halfWidth:
             return (max(0.0, px - a.x), None) if who else max(0.0, px - a.x)
         if any((px - ox) ** 2 + (py - oy) ** 2 < rr * rr for ox, oy, rr in obstacles):

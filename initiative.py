@@ -3289,6 +3289,36 @@ def _throwingMotion(state, rng, receiver=None):
     return None
 
 
+# ⚠️ A BALL GOING OVER HIM IS CAUGHT AS IT GOES OVER HIM, NOT AFTER (owner, 2026-10-15, seed 20261221: *"the pass seems
+# to go over the RB and it shows the ball past the receiver, and then snaps back to the receiver"*). A ball thrown past
+# him was caught at its deepest point inside his reach on the way (`FS.CATCH_PATH_BEFORE`) -- but the field could not
+# run back, so the film flew it on to its spot and then carried everyone back to the earlier moment. Each step of the
+# flight he is checked: with the ball inside his reach, its spot outside it, and the ball now going away from him, the
+# flight ends where the ball is.
+CATCH_AS_IT_PASSES = _os.environ.get('FLOOS_CATCH_AS_IT_PASSES', '1') not in ('0', 'False')
+
+
+def _passingOverHim(fld, state):
+    b = fld.ball
+    r = fld.get(b.to)
+    if r is None:
+        return
+    t = b.flown()
+    bx, by, bz = b.posAt(t)
+    if bz <= 0.0:
+        return
+    reach = _fs.standingReachAt(r, bz, _fs.JUMP_FOR_BALL)
+    d = _math.hypot(bx - r.x, by - r.y)
+    prev = getattr(state, '_passGap', None)
+    state._passGap = d
+    if reach < 0.0 or d > reach or prev is None or d <= prev:
+        return                                            # out of his reach, or still coming to him
+    sx, sy, sz = b.posAt(b.total)
+    if _math.hypot(sx - r.x, sy - r.y) <= _fs.standingReachAt(r, max(0.01, sz), _fs.JUMP_FOR_BALL):
+        return                                            # its spot is his anyway: let it come down there
+    b.at, b.z, b.total, b.seconds = (bx, by), bz, max(1e-6, t), 0.0
+
+
 def _resolveThrow(state, receiver, openness, rng):
     """Ball in the air, then whatever happens after it comes down."""
     if THROW_MOTION and _throwingMotion(state, rng, receiver) == 'sack':
@@ -3607,6 +3637,8 @@ def _resolveThrow(state, receiver, openness, rng):
         # would give the feed no `intent` to narrate.
         fld.step(min(_fs.STEP_SECONDS, fld.ball.seconds))
         state.now = fld.clock
+        if CATCH_AS_IT_PASSES and fld.ball is not None and fld.ball.seconds > 1e-9:
+            _passingOverHim(fld, state)
         obs = getattr(state, '_observer', None)
         if obs is not None:
             state.ballFlight = max(0.0, 1.0 - fld.ball.seconds / max(1e-6, secs))

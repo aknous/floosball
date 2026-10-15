@@ -1684,6 +1684,20 @@ class RunRoute(Objective):
             sx, sy = self.openSpot(a, field)
             dx, dy = sx - a.x, sy - a.y
             n = _m.hypot(dx, dy)
+            sp = _m.hypot(a.vxs, a.vys)
+            if GET_OPEN_TURNS_INSIDE and n > 1e-6 and sp > 2.0 and (dx * a.vxs + dy * a.vys) / (n * sp) < _m.cos(
+                    _m.radians(GET_OPEN_SHARP_TURN)):
+                # ⚠️ A SPOT BEHIND HIM HE TURNS BACK TO THROUGH THE INSIDE (owner, 2026-10-15, seed 20261041: *"the receiver
+                # who catches the ball wanders out of bounds before coming back to catch the ball"*). Asked for a spot
+                # behind him at speed, he swung round the long way -- out, toward the sideline he was running at -- and
+                # the loop took him two yards out of bounds. He cuts toward the middle of the field first.
+                ux, uy = a.vxs / sp, a.vys / sp
+                lo, hi = sidelines(field)
+                mid = 0.5 * (lo + hi)
+                px, py = -uy, ux                                 # across his line...
+                if (py * (mid - a.y)) < 0.0:
+                    px, py = -px, -py                            # ...toward the middle
+                return (a.x + px * GET_OPEN_AIM, a.y + py * GET_OPEN_AIM)
             return (a.x + dx / n * GET_OPEN_AIM, a.y + dy / n * GET_OPEN_AIM) if n > 1e-6 else (sx, sy)
         if self.stemY is None:
             self.stemY = a.y
@@ -7249,6 +7263,8 @@ ROUTE_SIDELINE_ROOM = 1.5       # and he stays this far inside the sideline
 ROUTE_SIDELINE_GRIP = 7.0       # yd/s^2 he takes his speed toward the sideline off with, turning up it
 ROUTE_SIDELINE_LOOK = 0.3       # seconds between his looks: the ground he covers before the next one
 ROUTE_KNOWS_SIDELINE = _os.environ.get('FLOOS_ROUTE_SIDELINE', '1') not in ('0', 'False')   # every route (`RunRoute.aim`)
+GET_OPEN_TURNS_INSIDE = _os.environ.get('FLOOS_GET_OPEN_INSIDE', '1') not in ('0', 'False')   # (`RunRoute.target`)
+GET_OPEN_SHARP_TURN = 100.0     # degrees: a spot needing more turn than this he reaches by cutting inside first
 ROUTE_SIDELINE_TURN = 1.0       # ...turning up it once his route's angle has brought him this close
 ROUTE_BACK_LATERAL = 0.40        # and he works back toward the boundary, not straight down it
 # ⚠️ RAW DISTANCE IS THE WRONG METRIC FOR COVERAGE, AND IT DISTORTED EVERY REACTION

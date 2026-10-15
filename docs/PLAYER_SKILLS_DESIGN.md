@@ -482,7 +482,19 @@ and a man within `PURSUIT_WAKE` (3 yd) of a teammate nearer the runner takes a l
 `PURSUIT_SPREAD` (2 yd) wider each (`PURSUIT_LANES`). 20261045: return 46.6 -> 20.5 yd, nobody out of bounds; 20261055:
 57.8 -> 10.5. League totals barely move (kick returns 21.8 -> 22.5 yd; runs and passes unchanged). Also
 `CoverKick._pin` (`PUNT_PIN`): on an untouched punt the coverage goes to where it will stop, cut off 2 yd short of the
-goal line -- correct, but it did not move touchbacks: most roll in before any coverage man is near. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+goal line -- correct, but it did not move touchbacks: most roll in before any coverage man is near.
+
+**Three film fixes (2026-10-15).** (1) Seed 20261041, *"the receiver who catches the ball wanders out of bounds before
+coming back"*: getting open after his route, he was handed spots behind him at 6 yd/s and swung round the long way --
+out -- two yards past the sideline; a spot needing more than a 100 degree turn he now reaches by cutting toward the middle
+first (`FS.GET_OPEN_TURNS_INSIDE`). (2) Seed 20261221, *"the pass seems to go over the RB and it shows the ball past the
+receiver, and then snaps back"*: the catch on a ball going over him was found earlier on its path but settled after it
+had flown on to its spot, the field carried back; each step of the flight now ends it where it is once it is inside his
+reach, going away from him, with its spot out of reach (`initiative.CATCH_AS_IT_PASSES`). (3) Seeds 20261087 / 20261079,
+*"home free to the endzone, but for some reason slows up and angles towards the sideline"*: a lane into the end zone was
+worth only its yards to the goal (15 from the 15) while a slant that ran sixteen yards untouched scored the open field's
+20, so he planted and turned away; a lane that reaches the end zone first now beats every other
+(`football_skills.DICE_LANE_SCORES`). League passing and running unmoved within noise. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 
