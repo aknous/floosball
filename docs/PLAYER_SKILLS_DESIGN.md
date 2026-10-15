@@ -527,7 +527,17 @@ some answers are not free -- `Passer.intent` reads his pressure for the reaction
 (`feltWindow`, `backsRoll`), `RunRoute.intent` flips `tracking` / `drilling` -- so asking moved when those happened.
 `export._quietly` puts the job's state, the player's and the field's random stream back after asking: taped and untaped
 now agree on 150 of 150 for every kind. And each play's band is taken from the run that was filmed (`_bandFor`). ⚠️ The
-engine's intents should be pure; the two that are not are worth fixing at the source. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+engine's intents should be pure; the two that are not are worth fixing at the source.
+
+**The rest of the snap list (2026-10-15; owner: *"yes continue"*).** (1) Safeties from the 1: the deep shell put them
+fourteen yards deep, past the end line, and the field pulled them three yards back in the first frame -- capped 1.5 yd
+inside the end line (`initiative.SHELL_END_LINE_ROOM`). (2) The field goal's ball is drawn on the hold, where it is kicked
+from (`field.holdSpot`), not on the holder a yard back. (3) A pass rusher who wins a dice rep slips past his man's
+shoulder (`FS.DICE_SLIP`, 18 yd/s, two or three frames, then off at the passer) instead of being placed there -- at 7
+yd/s the lost head start halved sacks (6.6 -> 3.1%); at 18, 6.5% (NFL 6.4). (4) A tackler taking hold, and his body
+arriving behind his hands, close onto the carrier at `GRIP_CLOSE_YPS` (4) from where he is (`_closeGrip`, `gripWant`)
+instead of jumping to contact. Snap report, 200 plays: player jumps 5.9 -> 0.66 a play, the largest 1.3 yd (was 2.2),
+facing flips 0, ball snaps 0.01. Fit unchanged: sacks 6.5%, 4.20 yd a carry. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 

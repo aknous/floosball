@@ -380,6 +380,10 @@ class Tape:
             # a fumble: the ball on the ground, where it is (it has no target)
             self.ball.append([round(rx(lb.x) * 10), round(ry(lb.y) * 10), round(lb.z * 10),
                               round(rx(lb.x) * 10), round(ry(lb.y) * 10)])
+        elif b is None and f.ballCarrier == 'h' and getattr(f, 'holdSpot', None) is not None:
+            # ⚠️ ON THE HOLD, WHERE IT IS KICKED FROM -- drawn on the holder, it jumped a yard at the kick (the snap report)
+            hx, hy, hz = f.holdSpot
+            self.ball.append([round(rx(hx) * 10), round(ry(hy) * 10), round(hz * 10), round(rx(hx) * 10), round(ry(hy) * 10)])
         elif b is None:
             self.ball.append(None)
         else:

@@ -452,10 +452,12 @@ def resolveFieldGoal(kicking, defending, rng, los=30.0, hashY=0.0, kind='fg', re
         field.step(min(FS.STEP_SECONDS, field.ball.seconds))
     field.ball = None
     field.giveBall('h')
+    field.holdSpot = (holdX, holdY, FG_CONTACT_Z)    # the ball on the hold, for the film (`export.Tape.capture`)
     kickAt = start + FG_OPERATION_SECONDS
     while field.clock < kickAt - 1e-9:
         field.step(min(FS.STEP_SECONDS, kickAt - field.clock))
     field.kickProtect = None
+    field.holdSpot = None
     # the kick
     near = min((_m.hypot(d.x - holdX, d.y - holdY) for d in field.side(FS.DEFENSE)), default=99.0)
     # the push, as `bdb_fg.py` measures it: the interior line's depth behind the line, the deepest rusher past it

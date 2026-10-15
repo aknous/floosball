@@ -2721,6 +2721,9 @@ VISE_RIDE_RAMP = 1.5              # seconds from the snap to that pace
 VISE_RIDE_FRONT = 1.2             # yards in front of his gunner the vise rides (`punt.VISE_FRONT`)
 VISE_RIDE_INSIDE = 0.8            # ...and this far inside him
 HOLD_CLOSES_AT = (float(_os.environ.get('FLOOS_HOLD_CLOSES_AT', '0.12')) or None)   # yards a held pair closes a slice (`_holdBlocks`)
+DICE_SLIP = _os.environ.get('FLOOS_DICE_SLIP', '1') not in ('0', 'False')   # a won rep slips past (`_slipMove`)
+DICE_SLIP_YPS = float(_os.environ.get('FLOOS_DICE_SLIP_YPS', '18.0'))     # yd/s he gets past his man at
+DICE_SLIP_MAX = 0.4               # seconds at most
 DICE_BODY_HOLDS = _os.environ.get('FLOOS_DICE_BODY_HOLDS', '1') not in ('0', 'False')   # (`_resolveBodies`)
 DICE_TURN_DPS = 540.0             # degrees a second a dice-placed man's facing turns at most (`_dicePlace`)
 DICE_SETTLE = _os.environ.get('FLOOS_DICE_SETTLE', '1') not in ('0', 'False')   # blockers settle into a dice spot
@@ -5610,6 +5613,7 @@ class Actor:
     gripMass: float = 0.0                    # how much of his body hangs on the carrier
     gripDrive: float = 0.0                   # his legs driving the pile back, without the hit
     gripOffset: Optional[Tuple[float, float]] = None   # where on the carrier he is hanging
+    gripWant: Optional[Tuple[float, float]] = None     # ...and where he is coming in to (`_closeGrip`)
     downFor: float = 0.0                     # seconds still on the ground
     diceBody: bool = False                   # in a dice block: placed by the contest, not moved by the physics (`LINE_DICE`)
     push: float = 1.0                        # share of his grip he is willing to use (`BALANCE_ENABLED`)
@@ -11037,6 +11041,10 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         # holds where his hand got him, and closes to contact when his body arrives (`bodyInLeft`, `holdCarrier`).
         hold = max(TACKLE_CONTACT_YARDS, dd) if handsOnly and GRAB_AT_REACH else TACKLE_CONTACT_YARDS
         a.gripOffset = (dx / dd * hold, dy / dd * hold)
+        if GRIP_CLOSES:
+            # ⚠️ HE CLOSES ON HIM, HE IS NOT PUT ON HIM (the snap report: a tackler taking hold jumped onto the carrier, up
+            # to a yard in a frame): he holds from where he got his hands on, and comes in to it (`_closeGrip`)
+            a.gripWant, a.gripOffset = a.gripOffset, (dx, dy)
         a.x, a.y = rb.x + a.gripOffset[0], rb.y + a.gripOffset[1]
         rb.heldV = (rb.vxs, rb.vys)
         if balanceTackle():
@@ -12237,6 +12245,25 @@ def looseBallStep(field, dt):
     return None
 
 
+GRIP_CLOSES = _os.environ.get('FLOOS_GRIP_CLOSES', '1') not in ('0', 'False')   # (`_closeGrip`)
+GRIP_CLOSE_YPS = 4.0              # yd/s a tackler comes in from where his hands got him to where he holds
+
+
+def _closeGrip(a, dt):
+    """His hold moves from where he took it toward where he means to hold (`gripWant`), at `GRIP_CLOSE_YPS`."""
+    want = getattr(a, 'gripWant', None)
+    if not GRIP_CLOSES or want is None or a.gripOffset is None:
+        return
+    gx, gy = a.gripOffset
+    dx, dy = want[0] - gx, want[1] - gy
+    d = _m.hypot(dx, dy)
+    step = GRIP_CLOSE_YPS * dt
+    if d <= step:
+        a.gripOffset, a.gripWant = want, None
+    else:
+        a.gripOffset = (gx + dx / d * step, gy + dy / d * step)
+
+
 def _drivePile(field, rng, rb, holders, before, dt):
     """One step of a runner being tackled: legs against holds, until he is down."""
     prev = before.get(rb.slot, rb.pos)
@@ -12332,6 +12359,7 @@ def _drivePile(field, rng, rb, holders, before, dt):
     rb.currentSpeed = _m.hypot(vx, vy)
     rb.heldV = (vx, vy)
     for a in holders:
+        _closeGrip(a, dt)
         a.x, a.y = rb.x + a.gripOffset[0], rb.y + a.gripOffset[1]
         a.vxs, a.vys, a.currentSpeed = vx, vy, rb.currentSpeed
     for p, _sq in pushers:
@@ -12505,7 +12533,11 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
                 if a.bodyInLeft <= 0.0 and a.gripOffset is not None:
                     gx, gy = a.gripOffset                     # arrived: from arm's length to his body on the man
                     gn = _m.hypot(gx, gy) or 1.0
-                    a.gripOffset = (gx / gn * TACKLE_CONTACT_YARDS, gy / gn * TACKLE_CONTACT_YARDS)
+                    want = (gx / gn * TACKLE_CONTACT_YARDS, gy / gn * TACKLE_CONTACT_YARDS)
+                    if GRIP_CLOSES:
+                        a.gripWant = want                     # ...coming in to it (`_closeGrip`)
+                    else:
+                        a.gripOffset = want
                     if getattr(a, 'bodyLift', None) is not None:
                         a.lift, a.lowShare = a.bodyLift       # his body on him: where the pads met counts now
                         a.bodyLift = None
@@ -12577,6 +12609,7 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
     rb.currentSpeed = _m.hypot(vx, vy)
     rb.heldV = (vx, vy)
     for a in holders:
+        _closeGrip(a, dt)
         a.x, a.y = rb.x + a.gripOffset[0], rb.y + a.gripOffset[1]
         a.vxs, a.vys, a.currentSpeed = vx, vy, rb.currentSpeed
     if rb.currentSpeed < TACKLE_DOWN_SPEED:
@@ -18854,12 +18887,44 @@ class FieldState:
             qb = _Spot(*st['c']) if st.get('kick') and st.get('c') else self.actors.get('qb')
             if qb is not None:
                 bd = st['depth'] - DICE_GAP - DICE_PAST
-                r.x = qb.x + ux * bd - uy * side * DICE_SHOULDER
-                r.y = qb.y + uy * bd + ux * side * DICE_SHOULDER
+                tx = qb.x + ux * bd - uy * side * DICE_SHOULDER
+                ty = qb.y + uy * bd + ux * side * DICE_SHOULDER
+                if DICE_SLIP:
+                    # ⚠️ HE SLIPS PAST HIM, HE IS NOT PUT PAST HIM (the snap report: a rusher who won his rep jumped up to
+                    # two yards in a frame). Still out of the physics, he goes to the spot past his man's shoulder at
+                    # `DICE_SLIP_YPS` (`_slipMove`), and is the physics' once there -- or `DICE_SLIP_MAX` on.
+                    r.diceBody = True
+                    self.__dict__.setdefault('_slips', {})[rs] = {'to': (tx, ty), 'from': self.clock, 'u': (ux, uy)}
+                    r.heldTarget = None
+                    return
+                r.x, r.y = tx, ty
             r.vx = r.vxs = -ux * 3.0
             r.vy = r.vys = -uy * 3.0
             r.currentSpeed = 3.0
             r.heldTarget = None
+
+    def _slipMove(self, dt: float):
+        """Carry each rusher who won his rep to his spot past his man (`DICE_SLIP`), and free him there."""
+        for rs, sl in list(self._slips.items()):
+            r = self.actors.get(rs)
+            if r is None:
+                self._slips.pop(rs, None)
+                continue
+            tx, ty = sl['to']
+            ux, uy = sl['u']
+            d = _m.hypot(tx - r.x, ty - r.y)
+            if d <= 0.1 or self.clock - sl['from'] >= DICE_SLIP_MAX or r.downFor > 0.0:
+                self._slips.pop(rs, None)
+                r.diceBody = False
+                r.heldTarget = None
+                # by him, he is going at the passer at his slip's pace (as the jump's release set him off at him)
+                sp = max(3.0, min(DICE_SLIP_YPS, r.topSpeed))
+                r.vx = r.vxs = -ux * sp
+                r.vy = r.vys = -uy * sp
+                r.currentSpeed = sp
+                continue
+            step = min(d, DICE_SLIP_YPS * dt)
+            self._dicePlace(r, r.x + (tx - r.x) / d * step, r.y + (ty - r.y) / d * step, -ux, -uy, dt)
 
     # ── the run block as dice (`RUN_DICE`) ──────────────────────────────────
     def _runDiceCarrier(self):
@@ -19775,6 +19840,8 @@ class FieldState:
             a.x, a.y = clampToField(a.pos, SIDELINE_APRON, field=self, endzones=True)
         if (LINE_DICE or KICK_DICE) and getattr(self, '_dice', None):
             self._diceLineMove(sliceSeconds)
+        if getattr(self, '_slips', None):
+            self._slipMove(sliceSeconds)
         if VISE_DICE and getattr(self, 'viseRides', None):
             self._viseMove(sliceSeconds)
         if RUN_DICE and getattr(self, '_runDice', None):

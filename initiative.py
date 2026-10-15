@@ -584,16 +584,19 @@ class PlayState:
         only deep safety -- and a safety the call brings down at the rotated depth, where he is."""
         f = self.field
         deepSafeties = [s for s in ('s', 's2') if s in deepLanes]
+        # ⚠️ NEVER PAST THE END LINE (the snap report, seed 20261058): from the 1 the shell put both safeties fourteen yards
+        # deep -- three past the end line -- and the field pulled them back three yards in the first frame
+        back = _fs.GOAL_LINE + _fs.ENDZONE_DEPTH - SHELL_END_LINE_ROOM
         for s in ('s', 's2'):
             a = f.get(s)
             if a is None or s in self.blitzers:
                 continue
             if s in deepLanes:
-                a.x = f.los + (SHELL_DEPTH_QUARTERS if name == 'cover4' else SHELL_DEPTH)
+                a.x = min(back, f.los + (SHELL_DEPTH_QUARTERS if name == 'cover4' else SHELL_DEPTH))
                 if len(deepSafeties) == 1:
                     a.y = deepLanes[s][0]
             else:
-                a.x = f.los + SHELL_ROTATED_DEPTH
+                a.x = min(back, f.los + SHELL_ROTATED_DEPTH)
 
     def _threeFourCoverage(self, rushing):
         """The coverage a 3-4 plays behind a varied rush: the call's jobs, worked out as though only the core rushed,
@@ -3810,6 +3813,7 @@ DE_SWAP_WITH = 'dl1'             # the lineman on his edge, who takes his place 
 DEEP_SHELL = _os.environ.get('FLOOS_DEEP_SHELL', '1') not in ('0', 'False')
 SHELL_DEPTH = 14.0
 SHELL_DEPTH_QUARTERS = 12.5
+SHELL_END_LINE_ROOM = 1.5       # a deep man lines up no deeper than this short of the end line
 SHELL_ROTATED_DEPTH = 8.0
 NAMED_COVERAGES = {
     # three deep, four under: the league's most common call
