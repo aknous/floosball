@@ -600,6 +600,34 @@ dropbacks): leaves the pocket 10.9% (NFL ~11), escapes sacked 19% (from 34), scr
 the next item. ⚠️ `test_pocket.testNoBlockHoldsForever` fails with the dice on (passes off): the passer now leaves before
 the dominant-line fixture's rusher gets home.
 
+### Do players differ? (2026-10-14; owner: *"I am concerned that it seems like player attributes dont create variation in
+behavior"*, *"we need to see what a low rated player looks like vs a high rated player"*, *"I'd also like to see how
+mental/non physical atributes affect performance"*, *"id hope that archetypes would emerge with different mental
+attributes"*)
+
+Two tools: `player_spread.py` (the spread between players with each sample's luck taken out, NFL 2021-23 player-seasons
+against the sim) and `tiers.py` (the same seeded plays with ONE player's ratings at 60 / 70 / 80 / 90 / 99 -- all of them,
+only the mind (`mental`: instinct, focus, discipline, poise, vision, creativity, xFactor) with the body at 80, only the
+body, or an archetype mix (`profile:NAME`)). Fit the league with average players; read the players off the tiers.
+**Findings (all ratings 60 -> 80 -> 99):** QB comp 47.5 / 58.1 / 65.8%, Y/A 6.2 / 7.8 / 8.9, INT 6.2 / 2.1 / 1.6%, sacks
+7.3 / 6.1 / 5.4%; RB ypc 2.0 / 4.1 / 8.7 (20+ 0.3 / 2.0 / 10.5% -- the top end beyond any NFL back); WR catch 50 / 66 /
+73%, yards per target 4.8 / 9.8 / 15.8, but he is TARGETED the same 38-40% whatever he is; CB yards per target allowed
+10.7 / 8.6 / 8.6 (weak); the named DE NOTHING -- he never rushed (below). **The mind:** QB mental 60 -> 99 makes him
+WORSE in yards (Y/A 8.0 -> 7.1), with more sacks (5.7 -> 7.5%) and throwaways (1.5 -> 6.4%) -- it mostly feeds discipline,
+which raises the window he waits for; RB 3.4 -> 4.3 ypc; WR flat above 80; a CORNER'S MIND REACHES NOTHING (identical
+rows). **Archetypes (QB, body at 80):** the field general (instinct, vision, focus 95) sacked least (4.0%) and picked
+least (2.0%); the game manager (discipline 95) throws away most (7.9%); the cool head (poise, focus 95) stands in --
+fewest scrambles, more sacks; the GUNSLINGER (creativity, xFactor 95, discipline 65) is simply better, with no risk
+side (INT 2.4% vs 2.9%): nothing yet lets boldness throw into coverage.
+**The named DE rushes** (owner: *"yes the named DE should rush on most calls"*; `initiative.DE_RUSHES`,
+`DE_RUSH_SHARE` 0.9). He trades places with the lineman on his edge (`DE_SWAP_WITH` dl1; `DefenseCall.swap`, applied
+once the front is set -- with the on-the-line flag, or the protection left him to the tight end and the back on 98% of
+his reps), rushes with his own ratings, and dl1 takes his job. His move choice pays through the matchup
+(`DICE_MOVES_BY_MATCHUP`: speed by his agility over the blocker's, power by power, cubed; a smaller edge for the
+counter) where it was flat bonuses. Tiers: team sacks 5.1 / 7.2 / 11.2%, his 0.1 / 1.7 / 7.1% of dropbacks (an average
+end about a good NFL starter's 10 a season, a 90 about 17). League: pressured 32% at 2.5 s (NFL 32%, 2.7), pressured
+ending throw / sack / scramble 74 / 21 / 6% (72 / 19 / 9), sacks 7.5% (6.4).
+
 ### Route running as a skill: separation (2026-10-14; owner: *"ok lets work on route running"*)
 
 The route's shape is already the NFL's (release, pace, break depths and angles, the cut), and the route-running rating

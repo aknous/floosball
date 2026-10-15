@@ -2671,6 +2671,9 @@ DICE_GAP = 2.0 * 0.35 + 0.3       # the blocker's chest on the rusher's (two bod
 DICE_MIN_DEPTH = 1.2              # no nearer the passer than this while still held
 DICE_DOUBLE_OFFSET = 0.8          # a second blocker beside the first
 DICE_MOVES = {'speed': (1.5, 0.5), 'power': (0.6, 1.8), 'mix': (1.0, 1.0), 'counter': (2.0, 0.5)}   # (beat x, push x)
+DICE_MOVES_BY_MATCHUP = _os.environ.get('FLOOS_DICE_MOVES_BY_MATCHUP', '1') not in ('0', 'False')
+DICE_MOVES_MATCHUP = {'speed': (1.0, 0.5), 'power': (1.0, 1.8), 'mix': (1.0, 1.0), 'counter': (1.25, 0.5)}
+DICE_MOVE_EDGE_EXP = float(_os.environ.get('FLOOS_DICE_MOVE_EDGE_EXP', '3.0'))
 DICE_NAMED_BLOCKERS = _os.environ.get('FLOOS_DICE_NAMED_BLOCKERS', '1') not in ('0', 'False')   # a back or TE rolls too
 DICE_RAMP = float(_os.environ.get('FLOOS_DICE_RAMP', '1.5'))   # seconds into a block before a rep can win outright
 DICE_PAST = 0.7                  # a rusher who wins is this far past his blocker toward the passer...
@@ -17433,6 +17436,9 @@ class DefenseCall:
     gapCharge: Tuple[str, ...] = ()  # the front's gap chargers (`Front.gapCharge`)
     # the backers whose coverage jobs go to whoever of them is not rushing, by where they stand (`rebalanceCoverage`)
     rebalance: Tuple[str, ...] = ()
+    # two men who trade places once the front is set -- the named end onto the edge and the lineman there into his spot
+    # (`initiative.DE_RUSHES`)
+    swap: Tuple[str, ...] = ()
 
     def rushers(self) -> Tuple[str, ...]:
         return RUSHERS if self.rush is None else self.rush
@@ -17468,6 +17474,16 @@ class DefenseCall:
                 if self.shift:
                     a.x, a.y = field.los + frontDepthAt(frontTechniqueY(gap)), frontTechniqueY(gap)
                 a.frontGap = gap
+        if len(self.swap) == 2:
+            p, q = field.get(self.swap[0]), field.get(self.swap[1])
+            if p is not None and q is not None:
+                p.x, p.y, q.x, q.y = q.x, q.y, p.x, p.y
+                p.frontGap, q.frontGap = getattr(q, 'frontGap', None), getattr(p, 'frontGap', None)
+                # on the line is where he stands: the protection pairs the men on it (`_pairTheLine`), and read from his old
+                # spot the end stayed a second-level man the tight end or a back picked up -- 98% of his reps
+                p.onTheLine, q.onTheLine = getattr(q, 'onTheLine', False), getattr(p, 'onTheLine', False)
+                if self.swap[1] in fronts:
+                    fronts = {(self.swap[0] if s == self.swap[1] else s): g for s, g in fronts.items()}
         # ⚠️ THE SECOND LEVEL OWNS WHAT THE FRONT LEAVES (2026-09-26): each off-ball backer takes the
         # nearest gap no down lineman owns, so a run has a man for every gap and a slant moves both.
         # A front that names a man's fit (`Front.fits`) gives him that gap, slanted with the line.
@@ -18345,12 +18361,24 @@ class FieldState:
                     # ⚠️ THE NAMED MAN CHOOSES: round the edge if he is the quicker, through the man if not -- and once
                     # that has been stopped `DICE_COUNTER_AFTER` times, the counter is likelier and worth more, the
                     # blocker having set to the move he keeps seeing (`DICE_SET_PER_REP` off it each time)
-                    first = 'speed' if r.agility >= max(b.agility for b in blockers) else 'power'
+                    # ⚠️ A MOVE PAYS THROUGH THE MATCHUP, NOT FOR BEING NAMED (2026-10-14, the named end rushing): flat
+                    # bonuses (speed x1.5, counter x2.0) made an average end beat an average tackle 9.2% of reps against
+                    # the line's 1-2%, and a 99 end sacked the passer on 19% of dropbacks. Speed is worth his agility over
+                    # the blocker's, power his power over the blocker's (`DICE_MOVE_EDGE_EXP`); he takes the better of the
+                    # two, and the counter keeps a smaller edge for a man who has been stopped.
+                    bAg = max(float(b.agility) for b in blockers)
+                    bPw = max(float(b.power) for b in blockers)
+                    sp = (float(r.agility) / max(1.0, bAg)) ** DICE_MOVE_EDGE_EXP
+                    pw = (float(r.power) / max(1.0, bPw)) ** DICE_MOVE_EDGE_EXP
+                    first = 'speed' if sp >= pw else 'power'
                     counter = st['stopped'] >= DICE_COUNTER_AFTER and self._diceRoll() < DICE_COUNTER_ODDS
                     move = 'counter' if counter else first
+                    edgeX = max(sp, pw) if DICE_MOVES_BY_MATCHUP else 1.0
                 else:
                     move = 'mix'
-                beatX, pushX = DICE_MOVES[move]
+                    edgeX = 1.0
+                beatX, pushX = DICE_MOVES_MATCHUP[move] if DICE_MOVES_BY_MATCHUP else DICE_MOVES[move]
+                beatX *= edgeX
                 if move != 'counter' and st['last'] == move:
                     beatX *= DICE_SET_PER_REP ** st['stopped']
                 # ⚠️ A REP IS WON LATE (NFL 2021: an edge rusher gets past his man at a median 2.2 s, inside 2.5 -- the
@@ -18861,7 +18889,7 @@ class FieldState:
 
     def assignObjectives(self, routes=None, coverage=None, dropDepth=5.0, rush=None,
                          formation=None, checkRelease=(), expects=None, front=None, deepLanes=None,
-                         screen=None, rebalance=()):
+                         screen=None, rebalance=(), swap=()):
         """Call a pass. ⚠️ A THIN CALLER NOW, like its running counterpart -- `callPlay` hands
         out the script and each man reads his own job from it.
 
@@ -18882,7 +18910,8 @@ class FieldState:
                       defense=defenseCallFor(front, coverage=dict(coverage or {}),
                                              rush=(tuple(rush) if rush is not None else None),
                                              expects=expects or 'pass', reads=expects is not None,
-                                             deepLanes=dict(deepLanes or {}), rebalance=tuple(rebalance or ())))
+                                             deepLanes=dict(deepLanes or {}), rebalance=tuple(rebalance or ()),
+                                             swap=tuple(swap or ())))
         return self
 
     # ── queries ──

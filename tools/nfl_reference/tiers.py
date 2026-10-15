@@ -9,7 +9,10 @@ league is fitted with average players; this is the check that the attributes the
   wr  -- dropbacks with wr1 at the tier: how often he is the target, and his catch rate, yards and YAC per target
   cb  -- dropbacks with cb1 at the tier (he covers wr1): throws to wr1 -- completion, yards per target, his picks
   de  -- dropbacks with the end at the tier: sacks, and how many are his
-Usage: python tools/nfl_reference/tiers.py qb|rb|wr|cb|de N [tiers...]   (run from the repo root)"""
+GROUP (owner: *"I'd also like to see how mental/non physical atributes affect performance"*): `all` sets every rating;
+`mental` sets only the mind -- instinct, focus, discipline, poise, vision, creativity, xFactor -- with his body held at
+80; `physical` the reverse (accuracy and hands count as body: they are skills of the hands and arm).
+Usage: python tools/nfl_reference/tiers.py qb|rb|wr|cb|de N [all|mental|physical] [tiers...]   (run from the repo root)"""
 import os
 import sys
 import random
@@ -18,16 +21,44 @@ import statistics as st
 from multiprocessing import Pool
 
 TIERS = (60.0, 70.0, 80.0, 90.0, 99.0)
+MENTAL = ('instinct', 'focus', 'discipline', 'poise', 'vision', 'creativity', 'xFactor')
+GROUP = 'all'
+# ⚠️ ARCHETYPES (owner: *"id hope that archetypes would emerge with different mental attributes"*): the body at 80, the
+# mind a mix -- `profile:NAME` in place of a tier runs that mix.
+PROFILES = {
+    'average': {},
+    'gunslinger': {'creativity': 95, 'xFactor': 95, 'discipline': 65},
+    'manager': {'discipline': 95, 'creativity': 65, 'xFactor': 65},
+    'general': {'instinct': 95, 'vision': 95, 'focus': 95},
+    'rattled': {'poise': 60, 'focus': 60},
+    'cool': {'poise': 95, 'focus': 95},
+}
 
 
 def setTier(d, tier, skip=('route',)):
+    if isinstance(tier, str):
+        prof = PROFILES[tier.split(':', 1)[1]]
+        for k, v in list(d.items()):
+            if k not in skip and isinstance(v, (int, float)) and not isinstance(v, bool):
+                d[k] = float(prof.get(k, 80.0))
+        return
     for k, v in list(d.items()):
         if k not in skip and isinstance(v, (int, float)) and not isinstance(v, bool):
-            d[k] = tier
+            mind = k in MENTAL
+            if GROUP == 'all' or (GROUP == 'mental') == mind:
+                d[k] = tier
+            else:
+                d[k] = 80.0
+
+
+def _speed(tier):
+    return tier if GROUP in ('all', 'physical') and not isinstance(tier, str) else 80.0
 
 
 def _pass(args):
-    pos, tier, i = args
+    pos, tier, i, group = args
+    global GROUP
+    GROUP = group
     logging.disable(50)
     import realroster_check as RC
     import initiative
@@ -42,14 +73,16 @@ def _pass(args):
         slot = 'cb1' if pos == 'cb' else 'de'
         if slot in d['attrs']:
             setTier(d['attrs'][slot], tier)
-            d['speeds'][slot] = tier
+            d['speeds'][slot] = _speed(tier)
     r = initiative.resolve(o, d, c, dep, rng)
     return (r['outcome'], r.get('target'), r.get('aimYards'), r.get('airYards'), r.get('yac'), r.get('sackedBy'),
             r.get('interceptedBy'))
 
 
 def _run(args):
-    _pos, tier, i = args
+    _pos, tier, i, group = args
+    global GROUP
+    GROUP = group
     logging.disable(50)
     import realrun_check as RR
     import initiative as I
@@ -57,7 +90,7 @@ def _run(args):
     rng = random.Random(4242 * 1000003 + 7 + i)
     off, dfn = RR.carry(rng)
     setTier(off['attrs']['rb'], tier)
-    off['speeds']['rb'] = tier
+    off['speeds']['rb'] = _speed(tier)
     gap, concept = (off['call'][0], off['call'][1]) if off.get('call') else (FS.GAP_ORDER[i % 6], 'inside')
     return I.resolveRun(off, dfn, gap=gap, concept=concept, rng=rng, formation=rng.choice(FS.RUN_FORMATIONS))['yards']
 
@@ -95,9 +128,11 @@ def report(pos, tier, rows):
 if __name__ == '__main__':
     sys.path.insert(0, '.')
     pos, n = sys.argv[1], int(sys.argv[2])
-    tiers = [float(x) for x in sys.argv[3:]] or TIERS
+    rest = sys.argv[3:]
+    group = rest.pop(0) if rest and rest[0] in ('all', 'mental', 'physical') else 'all'
+    tiers = [x if x.startswith('profile:') else float(x) for x in rest] or TIERS
     fn = _run if pos == 'rb' else _pass
     with Pool(4) as p:
         for tier in tiers:
-            rows = p.map(fn, [(pos, tier, i) for i in range(n)], chunksize=25)
-            print('%s %3.0f | %s' % (pos, tier, report(pos, tier, rows)), flush=True)
+            rows = p.map(fn, [(pos, tier, i, group) for i in range(n)], chunksize=25)
+            print('%s %-8s %-18s | %s' % (pos, group, tier, report(pos, tier, rows)), flush=True)

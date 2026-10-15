@@ -433,9 +433,23 @@ class PlayState:
             frontSlots = core + picks
             self.blitzers = [s for s in picks if s not in _fs.DEFENSE_LINE]
             self.varied = (_front, tuple(core))
+        # ⚠️ THE NAMED END RUSHES (owner, 2026-10-14: *"yes the named DE should rush on most calls"*). Every call had
+        # four unnamed linemen rush and the end drop -- he was in zone, man or reading on 300 of 300 dropbacks, and the
+        # sacks were all the line's: his ratings moved nothing (60 -> 99: sacks 6.3 -> 6.7%, none his). On most snaps
+        # (`DE_RUSH_SHARE`, NFL ends rush ~9 dropbacks in 10) he trades places with the lineman on his edge (`DE_SWAP_WITH`),
+        # rushes with his own ratings and his own moves (`FieldState._diceLineMove`), and that man takes his job.
+        self.deRushes = False
+        if (DE_RUSHES and self.varied is None and DE_SWAP_WITH in frontSlots and self.field.get('de') is not None
+                and 'de' not in frontSlots and rushRatings):
+            _dr = _fs.sideRandom(self.field, 'deRush')
+            if (_dr.random() if _dr is not None else _random.random()) < DE_RUSH_SHARE:
+                self.deRushes = True
+                frontSlots = ['de'] + [s for s in frontSlots if s != DE_SWAP_WITH]
         for extra in ('lb', 'de'):
             if len(frontSlots) >= len(rushRatings):
                 break
+            if extra in frontSlots:
+                continue
             frontSlots.append(extra)
             self.blitzers.append(extra)
         rushSpecs = defense.get('rushers', [])
@@ -443,6 +457,8 @@ class PlayState:
             a = self.field.get(slot)
             if a is None or i >= len(rushRatings):
                 continue
+            if slot == 'de' and getattr(self, 'deRushes', False):
+                continue                                  # the named end rushes as himself
             # ⚠️ `blocking` IS THE ONE THE CONTACT READS, AND THE RUSH NEVER WROTE IT. This
             # is the identical fault the protection block below records fixing on the OTHER
             # side of the ball -- *"writing only power and agility is how protection stopped
@@ -527,6 +543,8 @@ class PlayState:
                   if r['slot'] in _COVER_BY_RECEIVER
                   and _COVER_BY_RECEIVER[r['slot']] not in self.blitzers
                   and self.field.get(_COVER_BY_RECEIVER[r['slot']]) is not None}
+        if getattr(self, 'deRushes', False) and 'de' in manMap:
+            manMap[DE_SWAP_WITH] = manMap.pop('de')       # the man who took his spot takes his man
         deepLanes = {}
         # ⚠️ THE DEFENSE CALLS A REAL COVERAGE (owner, 2026-09-28: *"lets try incorporating actual NFL
         # defensive schemes"*). Every pass was one call -- man under, two deep halves -- so a caught
@@ -547,6 +565,7 @@ class PlayState:
         self.field.assignObjectives(
             rush=rushSlots,
             rebalance=(_fs.OLB_SIDES + ('dl5', 'lb')) if self.varied is not None else (),
+            swap=('de', DE_SWAP_WITH) if getattr(self, 'deRushes', False) else (),
             routes={r['slot']: r.get('route', '') for r in self.receivers},
             coverage=coverage, deepLanes=deepLanes,
             dropDepth=dropbackDepth,
@@ -613,6 +632,8 @@ class PlayState:
         mid = -float(getattr(f, 'hashY', 0.0) or 0.0)
         coverage, lanes = {}, {}
         for slot, job in NAMED_COVERAGES[name].items():
+            if slot == 'de' and getattr(self, 'deRushes', False):
+                slot = DE_SWAP_WITH                       # his job goes to the man in his spot
             if slot in rushing or slot in self.blitzers or f.get(slot) is None:
                 continue
             kind = job[0]
@@ -3666,6 +3687,9 @@ SCRAMBLE_GAIN_SHARE = float(_os.environ.get('FLOOS_SCRAMBLE_GAIN_SHARE', '0.15')
 SCRAMBLE_RUN_TEMP = float(_os.environ.get('FLOOS_SCRAMBLE_RUN_TEMP', '0.4'))   # yards of room over his bar per e-fold
 THROW_KEEPS_INBOUNDS = _os.environ.get('FLOOS_THROW_INBOUNDS', '1') not in ('0', 'False')
 THROW_SIDELINE_ROOM = 1.0        # yards inside the sideline he puts a boundary throw, at most
+DE_RUSHES = _os.environ.get('FLOOS_DE_RUSHES', '1') not in ('0', 'False')
+DE_RUSH_SHARE = float(_os.environ.get('FLOOS_DE_RUSH_SHARE', '0.9'))
+DE_SWAP_WITH = 'dl1'             # the lineman on his edge, who takes his place and his job
 DEEP_SHELL = _os.environ.get('FLOOS_DEEP_SHELL', '1') not in ('0', 'False')
 SHELL_DEPTH = 14.0
 SHELL_DEPTH_QUARTERS = 12.5
