@@ -628,6 +628,27 @@ counter) where it was flat bonuses. Tiers: team sacks 5.1 / 7.2 / 11.2%, his 0.1
 end about a good NFL starter's 10 a season, a 90 about 17). League: pressured 32% at 2.5 s (NFL 32%, 2.7), pressured
 ending throw / sack / scramble 74 / 21 / 6% (72 / 19 / 9), sacks 7.5% (6.4).
 
+### The fitting stage: where it paused (2026-10-14; owner: *"lets find a place to pause when we can"*)
+
+**In progress -- the contested catch as dice** (`field_state.CATCH_DICE`, `_diceCatch`; OFF). Built, not fitted. The
+first odds were far too generous (tight-window completion 82 / 63 / 59 / 58 / 65 / 40% at 0-5 ... 30+ air yards, NFL 54 /
+54 / 49 / 23 / 27 / 17): the roll sees only balls the receiver can reach, where the NFL's rates include the ones nobody
+could. Next: sweep `CATCH_DICE_L0` / `_LD` (and the pick odds `_I0` / `_IA`) against `bdb_window.py`'s windows by depth,
+then the tiers (a 99 receiver against a 60 corner and the reverse) and the scorecard.
+**Agreed order after it:** (2) the deep-shot call -- boldness (creativity, xFactor, low discipline) and arm decide
+whether he throws into coverage, so the gunslinger has his big plays and his picks, and discipline means risk rather than
+waiting; (3) the corners' minds (instinct: the break, vision: the ball, discipline: the fakes); (4) the passer leaning
+to his best receiver. Each step re-runs `tiers.py` (players and archetypes) and `scorecard.py`.
+**Then, the arsenal** (owner, 2026-10-14, the original plan: *"give each player special high skill moves based on their
+skill level. like spin moves, extra jukes, stiff arms, one armed catches, diving catches, hurdling defenders, etc, and
+the higher skilled a player is, the more special moves they have in their arsenal, and willingness to use one was based
+off mental attributes"*) -- built so far: jukes (the carry skill's), diving catches (`DIVING_CATCH`, willingness by
+flair and nerve), one-handed catches as a reach cost (`oneHandExtraDrop`); the stiff arm, spin and hurdle are not in the
+physical model, and nothing yet gates a move on the player's level.
+**Open from the fitting:** the kicking game (broken since `a2d5afc0`, deferred), sacks 7.5% (6.4), scrambles 2.7% (4.6),
+completion at 0-5 air 61% (73), RB tier top end (99: 8.7 ypc), `test_pocket` 2.94 s vs 3.0 and
+`testNoBlockHoldsForever` (passer dice), `test_catch_model` failing since before this stage.
+
 ### Route running as a skill: separation (2026-10-14; owner: *"ok lets work on route running"*)
 
 The route's shape is already the NFL's (release, pace, break depths and angles, the cut), and the route-running rating

@@ -8241,6 +8241,10 @@ def _resolveArrival(field, rng):
     field._arrivalJumps = (r.slot if (jumpR and canR) else None, best.slot if (jumpD and canD) else None)
     if not canR and not canD:
         return ('incomplete', None, dR, dD)     # nobody could play it; the ball hits the grass
+    if CATCH_DICE and canR and best is not None:
+        sep = min(_field.distance(r.pos, d.pos) for d in field.side(DEFENSE))
+        if sep < CATCH_DICE_SEP:
+            return _diceCatch(field, rng, r, best, b, dR, dD, sep, stretchR, stretchD)
     lateR = 0.0
     if CATCH_POINT_CONTEST and canR and canD:
         # how late the second man's hands are, in seconds: the gap closed at his own speed toward the
@@ -8340,6 +8344,46 @@ def _resolveArrival(field, rng):
             field.breakupHow = 'hit' if hit > (contestPart if contested else 0.0) else 'hands'
         return ('incomplete', best.slot if (contested or hit > 0.0) else None, dR, dD)
     return ('complete', b.to, dR, dD)
+
+
+# ⚠️ THE CONTESTED CATCH IS DICE (owner, 2026-10-14: *"yes go ahead with step 1"*). The physics contest got the overall
+# tight window about right (NFL 2018, BDB 2021, `bdb_window.py`: the defender nearer the ball caught 16%, the receiver
+# nearer 55%) but not its DEPTH: within 2 yd the NFL completes 54 / 54 / 49 / 23 / 27 / 17% at 0-5 / 5-10 / 10-15 / 15-20 /
+# 20-30 / 30+ air yards, the sim's receivers 39-57% at every depth -- a trailing defender in phase with a deep receiver plays
+# through his hands, and placement decides the rest. The physics still decides who can reach the ball (a ball nobody
+# reaches falls; one only the defender reaches is his to pick or bat). When the receiver can and a defender is within
+# `CATCH_DICE_SEP` of him, the outcome is a roll: caught on odds that fall with depth, rise with separation and turn on who
+# is nearer the ball, tilted by the receiver's hands, focus and strength against the defender's ball skills, instinct and
+# vision; not caught, picked on odds that grow with depth and with the defender nearer it.
+CATCH_DICE = _os.environ.get('FLOOS_CATCH_DICE', '0') not in ('0', 'False')
+CATCH_DICE_SEP = 2.0             # yards: a defender this close to him makes it contested
+CATCH_DICE_L0 = float(_os.environ.get('FLOOS_CATCH_DICE_L0', '1.2'))     # log-odds of the catch, at the line, 1 yd, even
+CATCH_DICE_LD = float(_os.environ.get('FLOOS_CATCH_DICE_LD', '0.5'))     # ...less this per 10 air yards
+CATCH_DICE_LS = float(_os.environ.get('FLOOS_CATCH_DICE_LS', '0.8'))     # ...more this per yard of separation over 1
+CATCH_DICE_LN = float(_os.environ.get('FLOOS_CATCH_DICE_LN', '0.8'))     # ...this either way by who is nearer the ball
+CATCH_DICE_SKILL = float(_os.environ.get('FLOOS_CATCH_DICE_SKILL', '1.0'))   # ...and this per 20 points of skill between them
+CATCH_DICE_I0 = float(_os.environ.get('FLOOS_CATCH_DICE_I0', '0.06'))    # picked, of the ones not caught, at the line
+CATCH_DICE_IA = float(_os.environ.get('FLOOS_CATCH_DICE_IA', '0.35'))    # ...growing by e^(this) per 10 air yards
+CATCH_DICE_IN = 2.5              # ...times this with the defender nearer the ball, divided by it with the receiver nearer
+
+
+def _diceCatch(field, rng, r, d, b, dR, dD, sep, stretchR, stretchD):
+    """The contested catch as a roll (`CATCH_DICE`). Returns the arrival's (outcome, who, dR, dD)."""
+    air = max(0.0, b.at[0] - field.los)
+    nearer = 1.0 if (dR + stretchR) <= (dD + stretchD) else -1.0
+    recv = (float(r.hands) + float(getattr(r, 'focus', 80.0)) + float(r.power)) / 3.0
+    dfn = (float(getattr(d, 'ballSkills', 80.0)) + float(getattr(d, 'instinct', 80.0)) + float(getattr(d, 'vision', 80.0))) / 3.0
+    tilt = CATCH_DICE_SKILL * (recv - dfn) / 20.0
+    z = (CATCH_DICE_L0 - CATCH_DICE_LD * air / 10.0 + CATCH_DICE_LS * (sep - 1.0) + CATCH_DICE_LN * nearer + tilt
+         - 2.0 * max(0.0, stretchR))
+    if rng.random() < 1.0 / (1.0 + _m.exp(-max(-30.0, min(30.0, z)))):
+        return ('complete', b.to, dR, dD)
+    pick = CATCH_DICE_I0 * _m.exp(CATCH_DICE_IA * air / 10.0) * (CATCH_DICE_IN if nearer < 0 else 1.0 / CATCH_DICE_IN)
+    pick *= _m.exp(-tilt * 0.5)
+    if rng.random() < min(0.7, pick):
+        return ('intercepted', d.slot, dR, dD)
+    field.breakupHow = 'ball' if nearer < 0 else 'hands'
+    return ('incomplete', d.slot, dR, dD)
 
 
 # ⚠️ A DEFENDER WHO GETS TO HIM WHILE HE IS BRINGING IT IN PLAYS THROUGH HIS HANDS (2026-10-12, the catch-point contest).
