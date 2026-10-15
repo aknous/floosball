@@ -518,7 +518,16 @@ incompletion or a throwaway, and only while a play is being taped (`FILM_AFTER_W
 hands and falls, a ball broken up is knocked away at a third of its pace, an off-target ball flies on to the turf and
 bounces, and a throwaway is thrown -- hard and flat, past the nearest sideline -- and the film runs until it lands. The
 result and its seconds are written before any of it. The film marks the drop / breakup / throwaway at the whistle's
-frame (`Tape.mark(at=...)`), not at the end. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+frame (`Tape.mark(at=...)`), not at the end.
+
+**The film changed the play (2026-10-15; owner: seed 20261035 *"labeled incomplete but it looks like the catch is
+made"*).** The film was right and the label wrong: the Film Room picks a play's band from an untaped run and then tapes
+it again, and taping changed the outcome on 9 of 150 dropbacks. The tape asks every player his `intent` each frame, and
+some answers are not free -- `Passer.intent` reads his pressure for the reaction window and makes his once-a-play rolls
+(`feltWindow`, `backsRoll`), `RunRoute.intent` flips `tracking` / `drilling` -- so asking moved when those happened.
+`export._quietly` puts the job's state, the player's and the field's random stream back after asking: taped and untaped
+now agree on 150 of 150 for every kind. And each play's band is taken from the run that was filmed (`_bandFor`). ⚠️ The
+engine's intents should be pure; the two that are not are worth fixing at the source. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 

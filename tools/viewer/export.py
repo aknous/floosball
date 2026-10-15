@@ -51,6 +51,22 @@ RUN_BANDS = (('stuff', lambda y: y <= 0.0), ('short', lambda y: y < 5.0),
              ('breakaway', lambda y: True))
 
 
+def _bandFor(kind, r):
+    """The outcome band a play's result falls in, for its kind."""
+    base = kind.replace('-v2', '').replace('-34', '')
+    if base in ('run', 'sweep', 'goalline', 'sneak', 'endaround', 'jet', 'reverse'):
+        return 'fumble' if r.get('fumble') else runBand(r['yards'])
+    if kind == 'punt' or kind.startswith('fake@'):
+        return puntBand(r)
+    if kind in ('fg', 'xp') or kind.startswith('fgfake@'):
+        return fgBand(r)
+    if kind in KO_KINDS:
+        return koBand(r)
+    if kind in ('kneel', 'spike'):
+        return kind
+    return passBand(r)
+
+
 def passBand(r):
     o = r['outcome']
     if (r.get('carry') or {}).get('fumble'):
@@ -272,6 +288,27 @@ def _situation(sit):
 RAKE_YARDS = 1.4                 # a defender this near the ball as it arrives is drawn with an arm in at it
 
 
+def _quietly(field, actor, ask):
+    """Ask a player something without changing him (owner, 2026-10-15, seed 20261035: the film showed a catch under an
+    "incomplete" label). Some answers are not free -- a passer's intent reads his pressure for the window and makes his
+    once-a-play rolls, a receiver's flips his tracking -- so the film asking every frame changed the play: 9 of 150
+    dropbacks came out differently taped. His job's state, his own and the field's random stream are put back after."""
+    jobs = [j for j in (actor.objective, FS.liveObjective(actor) if actor.objective else None) if j is not None]
+    saved = [(j, dict(vars(j))) for j in jobs] + [(actor, dict(vars(actor)))]
+    rng = getattr(field, 'rng', None)
+    rs = rng.getstate() if rng is not None and hasattr(rng, 'getstate') else None
+    try:
+        return ask()
+    except Exception:
+        return None
+    finally:
+        for o, d in saved:
+            vars(o).clear()
+            vars(o).update(d)
+        if rs is not None:
+            rng.setstate(rs)
+
+
 class Tape:
     """Everything that happened on one field, step by step."""
 
@@ -417,10 +454,7 @@ class Tape:
                 self.mark('grip broken', s, off=pw)
             if down and not pd:
                 self.mark('on the ground', s)
-            try:
-                it = f.actors[s].objective.intent(f.actors[s], f)
-            except Exception:
-                it = None
+            it = _quietly(f, f.actors[s], lambda a=f.actors[s]: a.objective.intent(a, f))
             if it is not None and self._intent.get(s) != it:
                 self._intent[s] = it
                 self.mark('intent', s, to=it)
@@ -709,6 +743,7 @@ def record(kind, seed):
     finally:
         _TAPE[0] = None
         I.FILM_AFTER_WHISTLE = 0.0
+    tape.result = result                          # the whole answer, for its band (`export`)
     # the whistle's frame, when the film ran on past it (`initiative._afterTheWhistle`)
     wc = getattr(tape.field, 'whistleClock', None) if tape.field is not None else None
     whistle = max((i for i, c in enumerate(tape.clock) if c <= wc + 1e-6), default=None) if wc is not None else None
@@ -828,14 +863,14 @@ def export(pool=400, per=4, base=1000, check=False, also=()):
     for kind, seed in also:
         if (kind, seed) not in have:
             r, _x = _play(kind, seed)
-            picked.append((kind, ('fumble' if r.get('fumble') else runBand(r['yards'])) if kind.replace('-v2', '').replace('-34', '') in ('run', 'sweep', 'goalline', 'sneak', 'endaround', 'jet', 'reverse')
-                           else puntBand(r) if (kind == 'punt' or kind.startswith('fake@'))
-                           else fgBand(r) if kind in ('fg', 'xp') or kind.startswith('fgfake@') else koBand(r) if kind in KO_KINDS
-                           else kind if kind in ('kneel', 'spike')
-                           else passBand(r), seed))
+            picked.append((kind, _bandFor(kind, r), seed))
     plays = []
     for kind, band, seed in picked:
         tape, result, extra = record(kind, seed)
+        # ⚠️ LABELLED BY THE RUN THAT WAS FILMED (owner, 2026-10-15, seed 20261035: *"labeled incomplete but it looks like
+        # the catch is made"*). The band came from the untaped run that picked the play, and the taped run can differ
+        # (`check` measures it): the film showed a catch under an "incomplete" label.
+        band = _bandFor(kind, getattr(tape, 'result', None) or result)
         if check:
             again, _x = _play(kind, seed)
             same = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in again.items()
