@@ -920,6 +920,8 @@ class CoverKick(FS.Objective):
                 self._pursue = FS.PursueBall()
             return self._pursue.target(a, field, at)
         if getattr(real, 'looseBall', None) is not None:
+            if PUNT_PIN and getattr(real, 'untouchedKick', False):
+                return self._pin(a, real)
             return FS.ChaseLooseBall().target(a, field, at)
         b = real.ball
         if b is not None and b.to != 'pr':
@@ -967,6 +969,30 @@ class CoverKick(FS.Objective):
             lane = self.laneOffset * COVER_LANE_SQUEEZE * min(1.0, _m.hypot(a.x - ax, a.y - ay) / 25.0)
         # coverage comes from the +x side in this frame: break down between the returner and the line
         return (ax + cushion, ay + lane)
+
+
+    @staticmethod
+    def _pin(a, real):
+        """A punt rolling untouched (owner, 2026-10-15: *"does the kicking team know that they should try to stop the ball
+        from going into the endzone to pin the receiving team deep?"*). Chasing the ball itself, the coverage ran after a
+        ball skidding toward the goal line and never got in front of it. He goes to where it will stop -- cut off short
+        of the goal line (`PIN_FROM_GOAL`) -- and lets it come to him there, or goes and downs it once it has stopped
+        short of him. In this frame their goal is `OWN_GOAL`, -x."""
+        lb = real.looseBall
+        sp = _m.hypot(lb.vx, lb.vy)
+        if sp > 0.3:
+            run = sp * sp / (2.0 * PUNT_ROLL_DECEL)
+            sx, sy = lb.x + lb.vx / sp * run, lb.y + lb.vy / sp * run
+        else:
+            sx, sy = lb.x, lb.y
+        floor = FS.OWN_GOAL + PIN_FROM_GOAL
+        if sx < floor and lb.vx < 0.0:
+            # it will reach the goal line: meet it on its line at the floor, the goal-line side of it
+            k = (lb.x - floor) / max(1e-6, -lb.vx)
+            sx, sy = floor, lb.y + lb.vy * k
+        if lb.x - sx < 0.5 or sp < PIN_SLOW:
+            return (lb.x - 0.3, lb.y)                 # it is stopping or has stopped: down it
+        return (sx - 0.5, sy)
 
 
 class PuntSafety(FS.Objective):
@@ -1549,6 +1575,9 @@ def _muffs(pr, ball, field, rng, knuckle=False, fair=False, kind='punt') -> bool
 # SPIRAL lands on its flank and skids on: a low hop, a small turn. An END-OVER-END ball lands on a point: it checks up,
 # hops or skips, and turns more. Either now and then takes a bad hop (`PUNT_BAD_HOP`). The loose ball itself -- fumbles,
 # muffs, blocked kicks -- is left as it was fitted.
+PUNT_PIN = FS._os.environ.get('FLOOS_PUNT_PIN', '1') not in ('0', 'False')   # (`CoverKick._pin`)
+PIN_FROM_GOAL = 2.0              # yards: he cuts a rolling punt off this far from the goal line
+PIN_SLOW = 1.5                   # yd/s: rolling slower than this he just goes and downs it
 PUNT_BALL = FS._os.environ.get('FLOOS_PUNT_BALL', '1') not in ('0', 'False')
 PUNT_REST = {'spiral': (0.15, 0.30), 'end': (0.10, 0.45)}    # share of its fall speed a bounce gives back
 PUNT_TURN_SD = {'spiral': 12.0, 'end': 22.0}                 # degrees, sd, a bounce turns it

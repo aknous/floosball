@@ -660,6 +660,11 @@ def readCue(a) -> float:
 # tracking measured real head-on tacklers arriving at 3.2 (BDB 2021, `bdb_tackle.py`; the sim's flew in at 6.1). A
 # check on the rule, not the number it was fitted to.
 TACKLE_SQUARE_RADIANS = math.pi / 2.0
+PURSUIT_IN_BOUNDS = os.environ.get('FLOOS_PURSUIT_IN_BOUNDS', '1') not in ('0', 'False')   # (`Tackle._lane`)
+PURSUIT_SIDELINE_ROOM = 1.0      # yards inside the boundary a pursuer's point stays
+PURSUIT_LANES = os.environ.get('FLOOS_PURSUIT_LANES', '1') not in ('0', 'False')
+PURSUIT_WAKE = float(os.environ.get('FLOOS_PURSUIT_WAKE', '3.0'))     # a teammate this close and nearer the runner...
+PURSUIT_SPREAD = float(os.environ.get('FLOOS_PURSUIT_SPREAD', '2.0'))  # ...puts him in a lane this much wider each
 # ⚠️ THE BREAKDOWN LIMITS HOW FAST HE CLOSES, NOT HOW FAST HE GETS ACROSS (owner, 2026-10-09: start on the defender --
 # plain cuts beat him two in three in the juke drill). Capped at square speed in TOTAL, he could not go across with a
 # runner angling away at 3-4 yd/s and was left behind him. The tracking (`bdb_leverage.py`, BDB 2021, four weeks, a
@@ -838,10 +843,48 @@ class Tackle(FS.Objective):
         out = self._target(a, pic, at)
         car = pic.carrier()
         if out is not None and car is not None:
+            out = self._lane(a, pic, car, out)
             self._capClosing(a, out, car)
             if self.closeCap is None:
                 self._capArrival(a, car)
         return out
+
+    def _lane(self, a, pic, car, out):
+        """Where he goes, with his teammates and the field in it.
+
+        ⚠️ PURSUIT IS A UNIT (owner, 2026-10-15, seed 20261055: *"the kicking team has 4 players all grouped up together
+        going after the returner, which makes it easy for the returner to make one move and outmaneuver all of them"*).
+        Each man aimed at the same lead on the runner, so a pack ran one line. Ranked by how near the runner they are,
+        the nearest attacks him; a man running in a teammate's wake (`PURSUIT_WAKE`) takes a lane instead -- inside
+        shoulder, outside shoulder, alternately and wider each -- so one cut does not beat them all.
+        ⚠️ AND NEVER OFF THE FIELD (seed 20261045: *"multiple players overshoot and just run straight out of bounds
+        directly in front of the ball carrier"*): his lead on a runner going up the sideline lay past it, and four of
+        the coverage ran out of bounds in front of him. His point stays `PURSUIT_SIDELINE_ROOM` inside the line, so
+        against a man on the sideline he comes from inside and pins him to it."""
+        real = getattr(pic, 'field', pic)
+        x, y = out
+        if PURSUIT_LANES:
+            d = math.hypot(car.x - a.x, car.y - a.y)
+            ahead = [m for m in real.side(a.side)
+                     if m is not a and m.downFor <= 0.0 and not m.engagedWith and isinstance(FS.liveObjective(m), Tackle)
+                     and math.hypot(car.x - m.x, car.y - m.y) < d]
+            wake = [m for m in ahead if math.hypot(m.x - a.x, m.y - a.y) <= PURSUIT_WAKE]
+            if wake:
+                k = len(ahead)
+                cs = math.hypot(car.vxs, car.vys)
+                if cs > 0.5:
+                    ux, uy = car.vxs / cs, car.vys / cs
+                else:
+                    ux, uy = (car.x - a.x) / max(1e-6, d), (car.y - a.y) / max(1e-6, d)
+                nx, ny = -uy, ux                                  # across the runner's line
+                inside = -1.0 if (car.y * ny) > 0.0 else 1.0      # toward the middle of the field
+                side = inside if k % 2 == 1 else -inside
+                off = PURSUIT_SPREAD * ((k + 1) // 2)
+                x, y = x + nx * side * off, y + ny * side * off
+        if PURSUIT_IN_BOUNDS:
+            lo, hi = FS.sidelines(real)
+            y = max(lo + PURSUIT_SIDELINE_ROOM, min(hi - PURSUIT_SIDELINE_ROOM, y))
+        return (x, y)
 
     def _capArrival(self, a, car):
         """Running a man down, no faster than he can still come off by braking before his body reaches him: the

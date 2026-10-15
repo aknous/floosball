@@ -470,7 +470,19 @@ even odds -- a first hop a median 2.6 yd high (p90 4), a quarter of punts ending
 pace), an end-over-end ball on a point (0.10-0.45 up, sd 22, 60-95%, after the pooch's own check-up at landing), and 12%
 of bounces are bad hops (+/-60). Now a hop a median 0.8 yd (p90 3.2), 90% of punts within 2.8 yd of their line, spirals
 rolling 4.3 / 15.2 yd p50 / p90 (NFL 5.9 / 15.4), end over end 1.6 / 7.1 (4.3 / 11.6). Punting results unchanged (net
-40.6). Fumbles, muffs, blocked kicks and the onside / squib balls keep their own models. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+40.6). Fumbles, muffs, blocked kicks and the onside / squib balls keep their own models.
+
+**Pursuit as a unit, inside the field (2026-10-15).** Owner, from the Film Room: seed 20261045, *"multiple players
+overshoot and just run straight out of bounds directly in front of the ball carrier"*; seed 20261055, *"4 players all
+grouped up together going after the returner, which makes it easy for the returner to make one move and outmaneuver all
+of them"*. The Tackle skill aimed every man at his own lead on the runner, with no field and no teammates in it: a runner
+going up the sideline had his lead past it, and a pack ran one line. `football_skills.Tackle._lane`: the point stays
+`PURSUIT_SIDELINE_ROOM` (1 yd) inside the boundary (`PURSUIT_IN_BOUNDS`), so he comes from inside and pins the man to it;
+and a man within `PURSUIT_WAKE` (3 yd) of a teammate nearer the runner takes a lane -- inside shoulder, outside, alternately,
+`PURSUIT_SPREAD` (2 yd) wider each (`PURSUIT_LANES`). 20261045: return 46.6 -> 20.5 yd, nobody out of bounds; 20261055:
+57.8 -> 10.5. League totals barely move (kick returns 21.8 -> 22.5 yd; runs and passes unchanged). Also
+`CoverKick._pin` (`PUNT_PIN`): on an untouched punt the coverage goes to where it will stop, cut off 2 yd short of the
+goal line -- correct, but it did not move touchbacks: most roll in before any coverage man is near. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 
