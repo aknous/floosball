@@ -5571,6 +5571,8 @@ class Actor:
     # reading a value that never arrives; the pattern is that a DECISION is written against an
     # attribute nobody checked was plumbed.
     poise: float = 80.0                # how hard he can throw it
+    pressureHandling: float = 0.0      # his nerve in a big moment: -10 (chokes) .. +10 (thrives), signed (`nerveOf`)
+    focus: float = 80.0
     currentSpeed: float = 0.0                # yards per second, ramps toward top
     turnDebt: float = 0.0
     # ⚠️ HOW STALE HIS PICTURE OF THE FIELD IS, IN SECONDS. One rule replacing two: reaction
@@ -11460,6 +11462,43 @@ LEG_BODY_HORIZON = 2.0
 # broke free (40 of 40). A constant-closing estimate of the body's arrival was tried too; the forecast knows he is
 # accelerating and turning, which is the difference between a chase and a pass-by.
 BEHIND_CLOSE_FOR_BODY = _os.environ.get('FLOOS_BEHIND_CLOSE', '1') not in ('0', 'False')
+
+
+# ⚠️ THE BIG MOMENT (owner, 2026-10-15: *"the kickers nerve should definitely come into effect in high pressure
+# scenarios"*; *"I'd be interested in seeing some players actually performing better in high pressure scenarios than they
+# do in normal low pressure situations"*). The game knows the pressure (`Game.calculateGamePressure`: quarter, clock,
+# score, 0-100) and hands it to a play as 0-1; the field had no notion of it. Past `CLUTCH_FROM` each pressured act rolls:
+# he RISES (his error shrinks below his normal), stays steady, or TIGHTENS (it widens), each by how much pressure there
+# is. His nerve sets the odds -- an ice-cold man rises far more often than he tightens, a choker the reverse -- so a
+# clutch player is better in the moment than he is on a Tuesday, and a good one can still choke.
+CLUTCH = _os.environ.get('FLOOS_CLUTCH', '1') not in ('0', 'False')
+CLUTCH_FROM = 0.3                 # game pressure (0-1) below which nothing happens (the legacy engine's bar)
+CLUTCH_ODDS = (0.15, 0.30)        # the chance to rise (or tighten) at nerve 0, and how much nerve moves it
+CLUTCH_RISE = float(_os.environ.get('FLOOS_CLUTCH_RISE', '0.45'))      # error shrunk by this share at full pressure
+CLUTCH_TIGHTEN = float(_os.environ.get('FLOOS_CLUTCH_TIGHTEN', '0.6'))  # ...and widened by this share
+
+
+def nerveOf(a) -> float:
+    """-1 (a choker) .. +1 (ice cold): his `pressureHandling` (-10..+10) most, his focus and poise the rest."""
+    ph = max(-1.0, min(1.0, float(getattr(a, 'pressureHandling', 0.0) or 0.0) / 10.0))
+    calm = ((float(getattr(a, 'focus', 80.0)) + float(getattr(a, 'poise', 80.0))) / 2.0 - 80.0) / 20.0
+    return max(-1.0, min(1.0, 0.6 * ph + 0.4 * calm))
+
+
+def clutchError(a, pressure, rng):
+    """How his error is scaled in this moment, and how he met it: (multiplier, 'rises' | 'steady' | 'tightens' | None)."""
+    p = (float(pressure or 0.0) - CLUTCH_FROM) / (1.0 - CLUTCH_FROM)
+    if not CLUTCH or p <= 0.0:
+        return 1.0, None
+    n = nerveOf(a)
+    rise = max(0.03, min(0.6, CLUTCH_ODDS[0] + CLUTCH_ODDS[1] * n))
+    tight = max(0.03, min(0.6, CLUTCH_ODDS[0] - CLUTCH_ODDS[1] * n))
+    r = rng.random()
+    if r < rise:
+        return 1.0 - CLUTCH_RISE * p, 'rises'
+    if r < rise + tight:
+        return 1.0 + CLUTCH_TIGHTEN * p, 'tightens'
+    return 1.0, 'steady'
 
 
 def keepsClosing(a, rb, near: float, held: bool = False) -> bool:
@@ -18007,6 +18046,8 @@ class FieldState:
                                   reach=a.get('reach', 80.0),
                                   armStrength=a.get('armStrength', 80.0),
                                   poise=a.get('poise', a.get('focus', 80.0)),
+                                  pressureHandling=a.get('pressureHandling', 0.0),
+                                  focus=a.get('focus', 80.0),
                                   routeRunning=a.get('routeRunning'),
                                   reaction=reactionOf(a.get('instinct', 80.0)) * reactionScale)
         return self.actors[slot]

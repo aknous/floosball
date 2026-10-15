@@ -250,10 +250,13 @@ def kickFieldGoal(field, kicker, holdX, holdY, rng, wind=None):
     acc = _share(getattr(kicker, 'accuracy', 80.0))
     postsX = FS.GOAL_LINE + POSTS_BEHIND_GOAL
     postsY = -float(getattr(field, 'hashY', 0.0) or 0.0)
-    speed = kickSpeed(kicker) + rng.gauss(0.0, _lerp(FG_SPEED_ERR, acc))
-    angle = launchAngle(kicker, postsX - holdX) + rng.gauss(0.0, _lerp(FG_ANGLE_ERR, acc))
+    # the moment: a big kick widens a choker's miss and tightens an ice-cold man's (`FS.clutchError`)
+    nerves, clutch = FS.clutchError(kicker, getattr(field, 'pressure', 0.0), rng)
+    speed = kickSpeed(kicker) + rng.gauss(0.0, _lerp(FG_SPEED_ERR, acc) * nerves)
+    angle = launchAngle(kicker, postsX - holdX) + rng.gauss(0.0, _lerp(FG_ANGLE_ERR, acc) * nerves)
     aim = _m.atan2(postsY - holdY, postsX - holdX)
-    direction = aim + _m.radians(rng.gauss(0.0, _lerp(FG_DIRECTION_ERR, acc)))
+    direction = aim + _m.radians(rng.gauss(0.0, _lerp(FG_DIRECTION_ERR, acc) * nerves))
+    field.clutch = clutch
     if wind is None:
         wind = (rng.gauss(0.0, FG_WIND_SD), rng.gauss(0.0, FG_WIND_SD))
     path = flight(holdX, holdY, speed, angle, direction, wind=wind)
@@ -401,6 +404,7 @@ def resolveFieldGoal(kicking, defending, rng, los=30.0, hashY=0.0, kind='fg', re
             return resolveFake(kicking, defending, rng, k_, los=los, ytg=ytg if ytg is not None else 3.0,
                                hashY=hashY, recorder=recorder)
     field = FS.FieldState(lineOfScrimmage=los, rng=rng, hashY=hashY)
+    field.pressure = float(kicking.get('pressure', 0.0) or 0.0)    # the game's pressure on this kick, 0-1
     field.kickPlay = True
     roles = alignFieldGoal(field, kicking, defending, rng, kind=kind)
     field.moveLog = []
@@ -471,6 +475,7 @@ def resolveFieldGoal(kicking, defending, rng, los=30.0, hashY=0.0, kind='fg', re
     out['seamWins'] = sum(1 for d in field.side(FS.DEFENSE) if getattr(d.objective, 'through', False))
     ball, kick = kickFieldGoal(field, k, holdX, holdY, rng, wind=kicking.get('wind'))
     out.update(kick, rushNearest=round(near, 2), operation=round(field.clock - start, 2))
+    out['clutch'] = getattr(field, 'clutch', None)
     blocker = blockedAt(field, ball, holdX, holdY)
     field.moveLog.append(('k', None, kind + ' kick'))
     if blocker is not None:

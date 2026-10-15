@@ -1673,7 +1673,8 @@ def _rosterAttrs(pl):
             'discipline': g('discipline'), 'instinct': g('instinct'), 'vision': g('vision', g('instinct')),
             'hands': g('hands'), 'reach': g('reach'), 'focus': g('focus'), 'blocking': g('blocking'),
             'tackling': 0.5 * g('power') + 0.3 * g('speed') + 0.2 * g('discipline'), 'speed': g('speed'),
-            'legStrength': g('leg_strength', 75.0), 'accuracy': g('accuracy')}
+            'legStrength': g('leg_strength', 75.0), 'accuracy': g('accuracy'),
+            'pressureHandling': float(pl.get('pressure_handling') or 0.0)}
 
 
 def returnCall(rng):

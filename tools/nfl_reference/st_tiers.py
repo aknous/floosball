@@ -14,6 +14,7 @@ import statistics as st
 from multiprocessing import Pool
 
 TIERS = (60.0, 70.0, 80.0, 90.0, 99.0)
+PRESSURE = 0.0                   # the game's pressure on every kick, 0-1 (`--pressure P`)
 MENTAL = ('instinct', 'focus', 'discipline', 'poise', 'vision', 'creativity', 'xFactor', 'pressureHandling')
 
 
@@ -21,7 +22,9 @@ def setTier(d, tier, group):
     for k, v in list(d.items()):
         if isinstance(v, (int, float)) and not isinstance(v, bool):
             mind = k in MENTAL
-            d[k] = tier if group == 'all' or (group == 'mental') == mind else 80.0
+            v = tier if group == 'all' or (group == 'mental') == mind else 80.0
+            # `pressureHandling` is a signed nerve (-10..+10), not a rating: 60 -> -10, 80 -> 0, 99 -> +9.5
+            d[k] = max(-10.0, min(10.0, (v - 80.0) / 2.0)) if k == 'pressureHandling' else v
 
 
 def _kicker(team, tier, group, rng):
@@ -50,7 +53,9 @@ def _returner(team, tier, group):
 
 
 def _one(args):
-    pos, tier, kind, i, group = args
+    pos, tier, kind, i, group, pressure = args
+    global PRESSURE
+    PRESSURE = pressure
     logging.disable(50)
     import punt as PU
     import fieldgoal as FG
@@ -59,6 +64,7 @@ def _one(args):
     if kind == 'fg':
         k, d, los, hy = FG.harnessFieldGoal(rng)
         _kicker(k, tier, group, rng)
+        k['pressure'] = PRESSURE
         o = FG.resolveFieldGoal(k, d, rng, los=los, hashY=hy)
         return kind, {'dist': o.get('distance'), 'outcome': str(o.get('outcome'))}
     if kind == 'punt':
@@ -80,13 +86,19 @@ def _one(args):
                   'start': o.get('startYardLine')}
 
 
-def report(pos, rows):
+def report(pos, rows, kinds=('fg', 'punt', 'ko')):
     g = lambda kind: [o for k, o in rows if k == kind]
     P, F, K = g('punt'), g('fg'), g('ko')
     live = [o for o in P if not o['outcome'].startswith('blocked')]
     ret = [o for o in P if o['outcome'].startswith('return')]
     kr = [o for o in K if o['outcome'].startswith('return')]
     pct = lambda xs, f: 100.0 * sum(1 for o in xs if f(o)) / max(1, len(xs))
+    if pos == 'k' and kinds == ('fg',):
+        fg = []
+        for lo, hi in ((18, 30), (30, 40), (40, 50), (50, 70)):
+            b = [o for o in F if o['dist'] is not None and lo <= o['dist'] < hi]
+            fg.append('%3.0f' % pct(b, lambda o: o['outcome'] == 'good'))
+        return 'FG made %s%% (18-29/30-39/40-49/50+), all %4.1f%%' % ('/'.join(fg), pct(F, lambda o: o['outcome'] == 'good'))
     if pos == 'k':
         fg = []
         for lo, hi in ((18, 30), (30, 40), (40, 50), (50, 70)):
@@ -114,10 +126,19 @@ if __name__ == '__main__':
     sys.path.insert(0, '.')
     pos, n = sys.argv[1], int(sys.argv[2])
     rest = sys.argv[3:]
+    pressure = 0.0
+    if '--pressure' in rest:
+        at = rest.index('--pressure')
+        pressure = float(rest[at + 1])
+        del rest[at:at + 2]
+    kinds_ = None
+    if '--fg' in rest:
+        rest.remove('--fg')
+        kinds_ = ('fg',)
     group = rest.pop(0) if rest and rest[0] in ('all', 'mental', 'physical') else 'all'
     tiers = [float(x) for x in rest] or TIERS
-    kinds = ('fg', 'punt', 'ko') if pos == 'k' else ('punt', 'ko')
+    kinds = kinds_ or (('fg', 'punt', 'ko') if pos == 'k' else ('punt', 'ko'))
     with Pool(4) as p:
         for tier in tiers:
-            rows = p.map(_one, [(pos, tier, kind, i, group) for kind in kinds for i in range(n)], chunksize=20)
-            print('%-2s %-8s %4.0f | %s' % (pos, group, tier, report(pos, rows)), flush=True)
+            rows = p.map(_one, [(pos, tier, kind, i, group, pressure) for kind in kinds for i in range(n)], chunksize=20)
+            print('%-2s %-8s %4.0f p%.1f | %s' % (pos, group, tier, pressure, report(pos, rows, kinds)), flush=True)
