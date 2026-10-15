@@ -630,11 +630,19 @@ ending throw / sack / scramble 74 / 21 / 6% (72 / 19 / 9), sacks 7.5% (6.4).
 
 ### The fitting stage: where it paused (2026-10-14; owner: *"lets find a place to pause when we can"*)
 
-**In progress -- the contested catch as dice** (`field_state.CATCH_DICE`, `_diceCatch`; OFF). Built, not fitted. The
-first odds were far too generous (tight-window completion 82 / 63 / 59 / 58 / 65 / 40% at 0-5 ... 30+ air yards, NFL 54 /
-54 / 49 / 23 / 27 / 17): the roll sees only balls the receiver can reach, where the NFL's rates include the ones nobody
-could. Next: sweep `CATCH_DICE_L0` / `_LD` (and the pick odds `_I0` / `_IA`) against `bdb_window.py`'s windows by depth,
-then the tiers (a 99 receiver against a 60 corner and the reverse) and the scorecard.
+**Done (2026-10-15) -- the contested catch as dice** (`field_state.CATCH_DICE`, `_diceCatch`, ON). The NFL's tight
+window is flat to ~15 air yards and then drops at once, so the catch odds are flat to `CATCH_DICE_KNEE` (13) and fall
+steeply (`CATCH_DICE_LD` 4.0 per 10 yd) to at most `CATCH_DICE_DROP_MAX` (1.5) below `CATCH_DICE_L0` (0.0); a plain depth
+slope could not make that shape. Tight-window completion at the roll (separation read at the arrival): 53 / 56 / 51 / 28
+/ 19 / 31% at 0-5 ... 30+ (NFL 54 / 54 / 49 / 23 / 27 / 17; the deep bands are 45-107 throws). The pick odds start lower
+and grow faster with depth (`CATCH_DICE_I0` 0.035, `_IA` 0.7): interceptions by depth 0.3 / 1.8 / 2.7 / 3.1 / 1.9 / 4.4 /
+7.3% (NFL 0.7 / 1.0 / 1.9 / 3.2 / 4.3 / 5.7 / 7.9), 2.17% overall (2.35); completion 59.2 -> 61.6% (64.7). Open: 30+ air
+yards still caught 48% (29%) -- open throws, the deep-shot call (next). Tiers with it on: receiver 60 / 80 / 99 caught
+52 / 69 / 79%, picked 2.9 / 1.9 / 0.7%; corner 60 / 80 / 99 (all) thrown at 45 / 37 / 33%, caught on 72 / 69 / 59%, 11.9 /
+9.4 / 7.0 yards per target, his picks 2 / 2 / 9 -- passers throw away from a good corner. His MIND alone: 11.2 / 9.4 / 8.3
+yards per target, picked 0.7 / 1.4 / 2.4%. ⚠️ The earlier finding that a corner's mind reached nothing was the TOOL:
+`tiers.py` set his profile while the harness's coverage entry for the receiver he covers (`defense['coverage']`) is laid
+over it by the field; it now sets both.
 **Agreed order after it:** (2) the deep-shot call -- boldness (creativity, xFactor, low discipline) and arm decide
 whether he throws into coverage, so the gunslinger has his big plays and his picks, and discipline means risk rather than
 waiting; (3) the corners' minds (instinct: the break, vision: the ball, discipline: the fakes); (4) the passer leaning

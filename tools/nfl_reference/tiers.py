@@ -74,6 +74,15 @@ def _pass(args):
         if slot in d['attrs']:
             setTier(d['attrs'][slot], tier)
             d['speeds'][slot] = _speed(tier)
+        # ⚠️ AND HIS COVERAGE ENTRY, WHICH WINS: the harness also describes a cover man under the receiver he covers
+        # (`defense['coverage']`), and the field lays that over his profile -- set only the profile, a corner's instinct and
+        # vision stayed his own and his mind read as reaching nothing
+        man = {'cb': 'wr1', 'de': 'te'}.get(pos)
+        cov = (d.get('coverage') or {}).get(man)
+        if isinstance(cov, dict):
+            setTier(cov, tier, skip=('route', 'technique'))
+            if 'speed' in cov:
+                cov['speed'] = _speed(tier)
     r = initiative.resolve(o, d, c, dep, rng)
     return (r['outcome'], r.get('target'), r.get('aimYards'), r.get('airYards'), r.get('yac'), r.get('sackedBy'),
             r.get('interceptedBy'))
