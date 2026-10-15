@@ -433,6 +433,7 @@ def assignReturnBlocks(field):
         a.objective = SealBlock(d.slot, lane, gapY=a.y)
     for a, d in zip(backs, wide):
         a.objective = SealBlock(d.slot, lane, gapY=a.y)
+    field.containSlots = tuple(d.slot for d in wide)
 
 
 def bringsItOut(returner, depth) -> bool:

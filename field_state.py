@@ -5586,6 +5586,7 @@ class Actor:
     heldTarget: Optional[Tuple[float, float]] = None
     shedding: float = 0.0                    # seconds still spent getting off a block
     wrapping: Optional[str] = None           # the carrier he has hold of
+    wrapAt: float = 0.0                      # ...since this play-clock time (`WRAP_MAX_SECONDS`)
     gripHold: float = 0.0                    # the braking force of that hold (`gripHold`)
     gripMass: float = 0.0                    # how much of his body hangs on the carrier
     gripDrive: float = 0.0                   # his legs driving the pile back, without the hit
@@ -10777,6 +10778,10 @@ def tripOdds(tackler, carrier, leverage: float, reachShare: float = 1.0) -> floa
     balance = carrierBalance(carrier)
     return hold / max(1e-9, hold + balance)
 
+ENCOUNTER_RETRY = _os.environ.get('FLOOS_ENCOUNTER_RETRY', '0') not in ('0', 'False')   # (`contestCarrier`)
+ENCOUNTER_RETRY_SECONDS = float(_os.environ.get('FLOOS_ENCOUNTER_RETRY_S', '1.0'))
+
+
 def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
     """Every defender who can reach the ball this tick gets his shot at it.
 
@@ -10813,7 +10818,14 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             attempted.discard(slot)          # he is off the ball; a fresh approach is a fresh shot
             continue
         if slot in attempted:
-            continue                          # same encounter, already had his go
+            # ⚠️ ...UNLESS HE STAYS ON HIM (2026-10-15, kick return touchdowns): an encounter ended only when he left arm's
+            # reach, so a man who missed and kept running alongside never had another go -- traced, a cover man within a
+            # yard of the returner for a full second, another within 1.5 for two, the returner scoring. Every
+            # `ENCOUNTER_RETRY_SECONDS` he stays in reach he gets another.
+            tried = field.__dict__.setdefault('_triedAt', {})
+            if not (ENCOUNTER_RETRY and float(getattr(field, 'clock', 0.0)) - tried.get(slot, 0.0)
+                    >= ENCOUNTER_RETRY_SECONDS):
+                continue                      # same encounter, already had his go
         if a.engagedWith is not None and near <= upright:
             # ⚠️ A BLOCKED MAN HAS TO GET A HAND FREE BEFORE HE CAN MAKE A PLAY (owner, 2026-09-23).
             # The hold kept his body where it was but never his hands, so a defender still engaged
@@ -10857,6 +10869,7 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
                 d is not a and d.wrapping == rb.slot for d in field.side(DEFENSE))):
             continue                          # still gaining: he takes him with his body, a step from now
         attempted.add(slot)
+        field.__dict__.setdefault('_triedAt', {})[slot] = float(getattr(field, 'clock', 0.0))
         held = PILE_JOIN_WRAPS and any(d is not a and d.wrapping == rb.slot for d in field.side(DEFENSE))
         # He tries something before contact -- a move that only rescues an already-lost rep is a
         # consolation prize. ⚠️ NOT WHILE SOMEBODY HAS HIM: a man being held cannot cut, spin or
@@ -10972,6 +10985,7 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             impulse, slip = collide(a, rb)
         hitShare = 0.0 if (impulse + slip) <= 0.0 else impulse / (impulse + slip)
         a.wrapping = rb.slot
+        a.wrapAt = float(getattr(field, 'clock', 0.0))
         a.hanging = False
         a.holdLoad = 0.0                          # his side of the meter starts with the hold (`holdCarrier`)
         a.gripLow = LEG_TACKLE and balanceTackle() and lev < LEG_TACKLE_BELOW_LEVERAGE
@@ -12357,6 +12371,11 @@ def gripBreakRate(rb, a, holders) -> float:
     return GRIP_BREAK_RATE * mine / max(1e-6, a.gripHold * legShare(a))
 
 
+WRAP_ENDS = _os.environ.get('FLOOS_WRAP_ENDS', '0') not in ('0', 'False')
+WRAP_MAX_SECONDS = float(_os.environ.get('FLOOS_WRAP_MAX', '1.0'))   # a grip held this long has him down...
+WRAP_DRAG_SPEED = float(_os.environ.get('FLOOS_WRAP_DRAG_SPEED', '4.0'))   # ...while he is still running on at this
+
+
 def holdCarrier(field, rng, carrierSlot, before, dt):
     """Every tackler hanging on the carrier, for one step. Returns who brought him down, or None.
 
@@ -12461,6 +12480,19 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
         rb.hitPending = (pend[0] * (1.0 - k), pend[1] * (1.0 - k))
         if _m.hypot(*rb.hitPending) < 0.01:
             rb.hitPending = None
+    if WRAP_ENDS and holders:
+        # ⚠️ A WRAP ENDS (2026-10-15, kick return touchdowns): wrapped from the side at full speed, a returner dragged a
+        # cover man fifteen yards and more at 7-9 yd/s -- the pile spends a carrier's momentum, and a side-on grip takes
+        # little of it -- and scored with him still on. A grip that has held `WRAP_MAX_SECONDS` without being torn off
+        # has him down.
+        clock = float(getattr(field, 'clock', 0.0))
+        first = min(holders, key=lambda h: getattr(h, 'wrapAt', clock))
+        if (clock - getattr(first, 'wrapAt', clock) >= WRAP_MAX_SECONDS
+                and _m.hypot(rb.vxs, rb.vys) >= WRAP_DRAG_SPEED):  # a drag at speed, not a pile pushing on
+            _bringDown(field, first, rb)
+            for m in holders:
+                m.setSpeed(0.0)
+            return first.slot
     if PILE_ENABLED:
         return _drivePile(field, rng, rb, holders, before, dt)
     prev = before.get(carrierSlot, rb.pos)
@@ -14468,6 +14500,7 @@ class LeadBlock(Objective):
 # side of the ball, as the convoy.
 RETURN_THREAT_YARDS = 25.0       # a man this far from the returner is not yet a threat worth leaving the convoy for
 RETURN_KICKER_LAST = _os.environ.get('FLOOS_RETURN_KICKER_LAST', '1') not in ('0', 'False')   # (`assignCarryObjectives`)
+KO_CONTAIN_FREE = _os.environ.get('FLOOS_KO_CONTAIN_FREE', '1') not in ('0', 'False')   # (`_diceContact`)
 RETURN_DICE = _os.environ.get('FLOOS_RETURN_DICE', '1') not in ('0', 'False')   # (`ReturnBlock.runDice`)
 # ⚠️ A RETURN BLOCK LIVES LONGER THAN A RUN BLOCK: it forms two or three seconds before the returner gets there, and at the
 # run's shed (`RUN_DICE_SHED`, fitted to a block the carrier reaches in about one) all but a few were shed first -- 610
@@ -18820,7 +18853,8 @@ class FieldState:
             prev[(b.slot, d.slot)] = ahead
             if (d.diceBody or d.slot in dice or d.engagedWith or d.downFor > 0.0 or d.wrapping
                     or self._reengage.get((b.slot, d.slot), -1.0) > self.clock
-                    or type(liveObjective(d)).__name__ in ('PuntSafety', 'LastLine')):
+                    or type(liveObjective(d)).__name__ in ('PuntSafety', 'LastLine')
+                    or (KO_CONTAIN_FREE and d.slot in getattr(self, 'containSlots', ()))):
                 continue                                          # (the last man is the returner's to beat)
             dd = _m.hypot(d.x - b.x, d.y - b.y)
             if dd < bd and ahead > 0.0:

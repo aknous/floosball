@@ -398,7 +398,15 @@ returns 10.6 yd, NFL 22.6).
 Result: punts returned 49.5% (NFL 43.1), fair caught 31.2 (28.1), 8.9 yd a return (8.3); kick returns 23.1 yd (22.6).
 ⚠️ OPEN: the kick return's SHAPE -- median 19 (NFL 22), p25 11 (17), and 7.6% of returns get past all ten cover men, a
 third of them for touchdowns (return TDs 0.90% of kickoffs, NFL 0.22): the wave has holes and nobody catches a returner
-who is through. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+who is through.
+**Kick return touchdowns, traced (2026-10-15).** The touchdowns were returners bouncing outside the wall to the
+sideline: the two widest cover men -- the contain -- were scooped up by the up-backs' meeting roll, so nothing kept the
+edge. They are left out of the meeting pick-up (`KO_CONTAIN_FREE`; a contact block still holds them): 40+ yard returns
+6.9 -> 4.7% (NFL 4.6), touchdowns 0.90 -> 0.67% of kickoffs (0.22), 21.8 yd a return (22.6). Two tackling defects found
+on the way and left OFF behind switches, because each cost the fitted run game ~0.2 yd a carry and barely moved the
+returns: a tackler who misses and stays in reach never gets another try (`ENCOUNTER_RETRY`), and a side-on wrap at full
+speed is dragged fifteen yards (`WRAP_ENDS`, `WRAP_MAX_SECONDS`, `WRAP_DRAG_SPEED`) -- for the tackling refit.
+⚠️ STILL OPEN: return touchdowns 3x the NFL's; typical kick return short (median 18, NFL 22); punt return TDs 0 (0.45%). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 
