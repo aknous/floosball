@@ -537,7 +537,16 @@ shoulder (`FS.DICE_SLIP`, 18 yd/s, two or three frames, then off at the passer) 
 yd/s the lost head start halved sacks (6.6 -> 3.1%); at 18, 6.5% (NFL 6.4). (4) A tackler taking hold, and his body
 arriving behind his hands, close onto the carrier at `GRIP_CLOSE_YPS` (4) from where he is (`_closeGrip`, `gripWant`)
 instead of jumping to contact. Snap report, 200 plays: player jumps 5.9 -> 0.66 a play, the largest 1.3 yd (was 2.2),
-facing flips 0, ball snaps 0.01. Fit unchanged: sacks 6.5%, 4.20 yd a carry. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+facing flips 0, ball snaps 0.01. Fit unchanged: sacks 6.5%, 4.20 yd a carry.
+
+**The presentation pass (2026-10-15).** For the film and, later, the UI -- never for the record. `tools/viewer/smooth.py`
+eases what is left of the engine's jumps: a forward pass that never steps further than a player's recorded speed allows
+(plus 3 yd/s), the same backward, averaged, and no drawn point more than `MAX_OFF` (0.6 yd) from the engine's -- so a
+catch, a tackle and a step out of bounds still look like what they were. On 100 plays: 90 jumps raw, 1 smoothed (worst
+0.48 yd). Applied when the film is built (`export.SMOOTH`; `build.py --raw` draws the engine's own frames, and
+`snap_report.py` always reads the raw). Playback in the page interpolates between frames on Catmull-Rom curves (players,
+and the ball in flight; `SMOOTH_PLAYBACK`). The after-the-whistle film is seeded from numbers only, so it is the same in
+every process. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 

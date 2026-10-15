@@ -309,6 +309,10 @@ def _quietly(field, actor, ask):
             rng.setstate(rs)
 
 
+import smooth as _smooth          # noqa: E402  (the presentation pass)
+SMOOTH = True                     # the film is smoothed for the eye (`smooth.py`); `build.py --raw` draws the engine's own
+
+
 class Tape:
     """Everything that happened on one field, step by step."""
 
@@ -605,7 +609,8 @@ class Tape:
         return dict(meta, slots=self.slots, los=round(self.los * 10), info=self.info,
                     defenseCall=self.defenseCall, protection=dict(prot) if prot else None,
                     hash=round(self.hashY, 2),
-                    clock=self.clock, frames=self.frames, ball=self.ball,
+                    clock=self.clock, frames=(_smooth.smoothFrames(self.frames, self.clock, len(self.slots))
+                                              if SMOOTH else self.frames), ball=self.ball,
                     events=self.events,
                     perception={str(k): v for k, v in self.perception.items()})
 
@@ -931,6 +936,8 @@ def options(args):
         for tok in args[args.index('--also') + 1].split(','):
             kind, seed = tok.rsplit(':', 1)
             also.append((kind, int(seed)))
+    global SMOOTH
+    SMOOTH = '--raw' not in args
     return dict(pool=get('--pool', 400), per=get('--per', 4), base=get('--seed', 1000),
                 check='--check' in args, also=also)
 

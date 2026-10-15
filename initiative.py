@@ -3955,7 +3955,8 @@ def _afterTheWhistle(st, ball=None, note=None, throwAway=False):
     if FILM_AFTER_WHISTLE <= 0.0 or fld is None or getattr(st, '_whistled', False):
         return
     st._whistled = True
-    rr = _random.Random(hash((round(fld.clock, 3), st.outcome, 'after the whistle')))
+    # seeded from numbers only: a string's hash changes from one process to the next, and the film must not
+    rr = _random.Random(int(round(fld.clock * 1000)) * 7919 + len(st.outcome or '') * 104729 + 17)
     fld.whistleClock = fld.clock
     lb = None
     kind = (note or {}).get('kind')

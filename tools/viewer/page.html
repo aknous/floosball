@@ -228,6 +228,7 @@ input[type=range] { width: 100%; accent-color: var(--offense); margin: 0; }
 const DOC = JSON.parse(document.getElementById('plays-data').textContent);
 const PLAYS = DOC.plays;
 const F = 9;                         // ints per player per frame
+const SMOOTH_PLAYBACK = true;         // curved interpolation between frames (`at`, `ballAt`)
 const HALF = 160 / 6;                // half the field's width, yards
 // the engine keeps the ball at y = 0; on a hash snap the real field's middle sits at -hash
 const mid = p => -((p && p.hash) || 0);
@@ -618,9 +619,17 @@ function locate(p, t) {
   while (hi - lo > 1) { const m = (lo + hi) >> 1; if (c[m] <= t) lo = m; else hi = m; }
   return [lo, (t - c[lo]) / ((c[lo + 1] - c[lo]) || 1)];
 }
+// between frames on a curve, not a straight line (Catmull-Rom through the frames either side): a cut, an arc and a
+// stop draw as motion rather than as a polygon of the engine's steps (the presentation pass, with `smooth.py`)
+function cr(p0, p1, p2, p3, a) {
+  const a2 = a * a, a3 = a2 * a;
+  return 0.5 * ((2 * p1) + (-p0 + p2) * a + (2 * p0 - 5 * p1 + 4 * p2 - p3) * a2 + (-p0 + 3 * p1 - 3 * p2 + p3) * a3);
+}
 function at(p, k, i, a) {
-  const f0 = p.frames[i], f1 = p.frames[Math.min(i + 1, p.frames.length - 1)], b = k * F;
-  return [(f0[b] + (f1[b] - f0[b]) * a) / 10, (f0[b + 1] + (f1[b + 1] - f0[b + 1]) * a) / 10];
+  const n = p.frames.length, b = k * F;
+  const f0 = p.frames[Math.max(0, i - 1)], f1 = p.frames[i], f2 = p.frames[Math.min(i + 1, n - 1)], f3 = p.frames[Math.min(i + 2, n - 1)];
+  if (!SMOOTH_PLAYBACK) return [(f1[b] + (f2[b] - f1[b]) * a) / 10, (f1[b + 1] + (f2[b + 1] - f1[b + 1]) * a) / 10];
+  return [cr(f0[b], f1[b], f2[b], f3[b], a) / 10, cr(f0[b + 1], f1[b + 1], f2[b + 1], f3[b + 1], a) / 10];
 }
 function velocity(p, k, i) {
   const j = Math.min(i + 1, p.frames.length - 1), i0 = j === i ? Math.max(0, i - 1) : i;
@@ -628,9 +637,14 @@ function velocity(p, k, i) {
   return [(p.frames[j][b] - p.frames[i0][b]) / 10 / dt, (p.frames[j][b + 1] - p.frames[i0][b + 1]) / 10 / dt];
 }
 function ballAt(p, i, a) {
-  const b0 = p.ball[i], b1 = p.ball[Math.min(i + 1, p.ball.length - 1)];
+  const n = p.ball.length, b0 = p.ball[i], b1 = p.ball[Math.min(i + 1, n - 1)];
   if (!b0) return null;
   const m = b1 || b0;
+  const bp = p.ball[Math.max(0, i - 1)], bn = p.ball[Math.min(i + 2, n - 1)];
+  if (SMOOTH_PLAYBACK && b1 && bp && bn) {
+    const c = j => cr(bp[j], b0[j], b1[j], bn[j], a) / 10;
+    return { x: c(0), y: c(1), z: Math.max(0, c(2)), ax: b0[3] / 10, ay: b0[4] / 10 };
+  }
   return { x: (b0[0] + (m[0] - b0[0]) * a) / 10, y: (b0[1] + (m[1] - b0[1]) * a) / 10,
            z: (b0[2] + (m[2] - b0[2]) * a) / 10, ax: b0[3] / 10, ay: b0[4] / 10 };
 }
