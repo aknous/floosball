@@ -294,7 +294,7 @@ def defenderAttrs(d):
             'discipline': g('discipline'), 'instinct': g('instinct'),
             'creativity': g('creativity'), 'xFactor': g('x_factor'),
             'vision': g('vision', g('instinct')), 'hands': g('hands'),
-            'focus': g('focus')}
+            'focus': g('focus'), 'pressureHandling': float(d.get('pressure_handling') or 0.0)}
 
 
 def defenseProfiles(rng):
@@ -324,6 +324,7 @@ def buildPass(rng):
     for slot,route in spec['r'].items():
         pl=rng.choice(P[SLOTPOS[slot]])
         recs[slot]={'route':route,'quickness':pl['agility'],'physicality':pl['power'],
+                    'pressureHandling':float(pl.get('pressure_handling') or 0.0),
                     'instinct':pl['instinct'],'focus':pl['focus'],'hands':pl['hands'],
                     'speed':pl['speed'],
                     # the rest of him: his makeup and his reach reach the field too
@@ -383,7 +384,8 @@ def buildPass(rng):
                # quarterback in the league scrambled, ran and threw with an 80 in each.
                'speed':qb['speed'],'armStrength':qb['arm_strength'],'power':qb['power'],
                'discipline':qb['discipline'],'creativity':qb['creativity'],
-               'xFactor':qb['x_factor'],'vision':qb['vision']}},
+               'xFactor':qb['x_factor'],'vision':qb['vision'],
+               'pressureHandling':float(qb.get('pressure_handling') or 0.0)}},
         {'rushers':rushers,'coverage':covd,'attrs':profAttrs,'speeds':profSpeeds,
          'expects': expects, 'front': defenseFront(sit, expects) if expects else None},
         {'receivers':recs,'order':spec['order'],'patience':spec['pat'],'name':nm,

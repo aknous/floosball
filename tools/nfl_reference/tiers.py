@@ -21,7 +21,7 @@ import statistics as st
 from multiprocessing import Pool
 
 TIERS = (60.0, 70.0, 80.0, 90.0, 99.0)
-MENTAL = ('instinct', 'focus', 'discipline', 'poise', 'vision', 'creativity', 'xFactor')
+MENTAL = ('instinct', 'focus', 'discipline', 'poise', 'vision', 'creativity', 'xFactor', 'pressureHandling')
 GROUP = 'all'
 # ⚠️ ARCHETYPES (owner: *"id hope that archetypes would emerge with different mental attributes"*): the body at 80, the
 # mind a mix -- `profile:NAME` in place of a tier runs that mix.
@@ -32,6 +32,7 @@ PROFILES = {
     'general': {'instinct': 95, 'vision': 95, 'focus': 95},
     'rattled': {'poise': 60, 'focus': 60},
     'cool': {'poise': 95, 'focus': 95},
+    'acc60': {'accuracy': 60}, 'acc99': {'accuracy': 99},   # one attribute alone: how much it moves a passer
     # backs (owner: *"what about archetypes for other positions, like RB or WR?"*) -- mind and body
     'patient': {'vision': 95, 'discipline': 95, 'instinct': 90},
     'improviser': {'creativity': 95, 'xFactor': 95, 'discipline': 65},
@@ -52,6 +53,8 @@ def setTier(d, tier, skip=('route',)):
         for k, v in list(d.items()):
             if k not in skip and isinstance(v, (int, float)) and not isinstance(v, bool):
                 d[k] = float(prof.get(k, 80.0))
+                if k == 'pressureHandling':
+                    d[k] = max(-10.0, min(10.0, (d[k] - 80.0) / 2.0))
         return
     for k, v in list(d.items()):
         if k not in skip and isinstance(v, (int, float)) and not isinstance(v, bool):
@@ -60,6 +63,8 @@ def setTier(d, tier, skip=('route',)):
                 d[k] = tier
             else:
                 d[k] = 80.0
+            if k == 'pressureHandling':
+                d[k] = max(-10.0, min(10.0, (d[k] - 80.0) / 2.0))   # a signed nerve, not a rating
 
 
 def _speed(tier):

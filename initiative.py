@@ -395,7 +395,7 @@ class PlayState:
         _qbA = self.field.get('qb')
         if _qbA is not None:
             for key in ('speed', 'agility', 'power', 'instinct', 'focus', 'poise', 'discipline',
-                        'creativity', 'xFactor', 'vision', 'armStrength', 'accuracy'):
+                        'creativity', 'xFactor', 'vision', 'armStrength', 'accuracy', 'pressureHandling'):
                 if self.qb.get(key) is not None:
                     setattr(_qbA, key, float(self.qb[key]))
             # ⚠️ AND HIS REACTION IS HIS OWN (the audit of 2026-10-05). `addActor` derives `reaction` from instinct
@@ -697,6 +697,9 @@ def _receiverBody(r):
     return out
 
 
+PRESSURE_OVERRIDE = (float(_os.environ['FLOOS_PRESSURE']) if _os.environ.get('FLOOS_PRESSURE') else None)
+
+
 def _stampSituation(field, sit):
     """Put the down and the first-down line on the field, for the players who run to them
     (`field_state.fieldMarks`). A play with no situation has neither.
@@ -706,6 +709,9 @@ def _stampSituation(field, sit):
     carrier who has it gets out of bounds rather than fighting for yards in the middle
     (`field_state.clockOutAim`). The field cannot know the score or the clock; the game can."""
     field.clockOut = bool((sit or {}).get('clockOut'))
+    field.pressure = float((sit or {}).get('pressure') or 0.0)     # the game's pressure on this snap, 0-1 (`FS.clutchError`)
+    if PRESSURE_OVERRIDE is not None:
+        field.pressure = PRESSURE_OVERRIDE                          # a measurement's: every snap at this pressure
     if not sit or sit.get('ytg') is None:
         return
     field.down = int(sit.get('down') or 1)
@@ -2443,6 +2449,7 @@ THROW_MISS_REF_YARDS = 19.5      # ...and by the old fixed amount at the median 
 # guess, 1.5, sat above the bracket. Like for like (go routes, the receiver adjusting) it catches 70% at 30-45 yd,
 # the NFL's 70%. ⚠️ NO PRESSURE TERM YET: the dice charged a pressured or forced throw (`coverage.onTargetChance`);
 # this does not, so under a rush the release is as clean as in the drills. Settle before the light games.
+CLUTCH_ACCURACY_POINTS = float(_os.environ.get('FLOOS_CLUTCH_ACC', '15.0'))   # accuracy a full-pressure rise (or tightening) is worth
 RELEASE_ERROR = _os.environ.get('FLOOS_RELEASE_ERROR', '1') not in ('0', 'False')
 RELEASE_ERR_DEG = float(_os.environ.get('FLOOS_RELEASE_DEG', '1.0'))
 RELEASE_ERR_PER_POINT = float(_os.environ.get('FLOOS_RELEASE_PER_POINT', '0.0063'))
@@ -3290,6 +3297,17 @@ def _resolveThrow(state, receiver, openness, rng):
     air = _routes.tierYards(_routes.routeSpec(receiver['route'])['tier'])
     sep = _cov.separationFrom(openness)
     qb = state.qb
+    # ⚠️ THE MOMENT REACHES HIS WHOLE THROW, NOT ONLY ITS RELEASE (`FS.clutchError`). His accuracy works through the
+    # throw's quality and his lead far more than through the release angle (60 against 80 widens it 13%), so scaling the
+    # angle alone moved a choking passer's completions by a fraction of a point. Rising or tightening shifts the accuracy
+    # he throws THIS ball with, by `CLUTCH_ACCURACY_POINTS` at full pressure.
+    _qa = state.field.get('qb') if state.field is not None else None
+    if _qa is not None:
+        _n, state.clutch = _fs.clutchError(_qa, getattr(state.field, 'pressure', 0.0),
+                                           _fs.sideRandom(state.field, 'qb', 'clutch', round(state.field.clock, 3)))
+        if state.clutch in ('rises', 'tightens'):
+            qb = dict(qb)
+            qb['accuracy'] = float(qb.get('accuracy', 80.0)) + CLUTCH_ACCURACY_POINTS * (1.0 - _n) / _fs.CLUTCH_RISE
     state.airYards = air
 
     # ⚠️ BANKED AT RELEASE, NOT BY OUTCOME. CLAUDE.md records that booking a TARGET by
@@ -3500,6 +3518,7 @@ def _resolveThrow(state, receiver, openness, rng):
             aimX, aimY = aimX + _ux * _e, aimY + _uy * _e
     if RELEASE_ERROR:
         _rr = _fs.sideRandom(fld, 'qb', 'release', round(fld.clock, 3))
+        # the moment: a big throw tightens an ice-cold passer's release and widens a choker's (`FS.clutchError`)
         _sig = (releaseErrorDeg(qb.get('accuracy', 80.0)) * onTheMoveFactor(fld.get('qb'))
                 * (1.0 + THROW_IMBALANCE_SPREAD * float(getattr(fld.get('qb'), 'releaseImbalance', 0.0) or 0.0))
                 # ⚠️ AND FALLING AWAY FROM IT IS AN OFF-PLATFORM THROW: the more of his step went away from the rusher, the

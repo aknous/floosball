@@ -8420,6 +8420,9 @@ CATCH_DICE_IA = float(_os.environ.get('FLOOS_CATCH_DICE_IA', '0.7'))    # ...gro
 CATCH_DICE_IN = 2.5              # ...times this with the defender nearer the ball, divided by it with the receiver nearer
 
 
+CATCH_DICE_CLUTCH = 1.5           # log-odds per unit of the clutch roll's error scale (`clutchError`)
+
+
 def _diceCatch(field, rng, r, d, b, dR, dD, sep, stretchR, stretchD):
     """The contested catch as a roll (`CATCH_DICE`). Returns the arrival's (outcome, who, dR, dD)."""
     air = max(0.0, b.at[0] - field.los)
@@ -8427,6 +8430,9 @@ def _diceCatch(field, rng, r, d, b, dR, dD, sep, stretchR, stretchD):
     recv = (float(r.hands) + float(getattr(r, 'focus', 80.0)) + float(r.power)) / 3.0
     dfn = (float(getattr(d, 'ballSkills', 80.0)) + float(getattr(d, 'instinct', 80.0)) + float(getattr(d, 'vision', 80.0))) / 3.0
     tilt = CATCH_DICE_SKILL * (recv - dfn) / 20.0
+    # the moment: a big catch is a receiver's to rise to or tighten up on (`clutchError`), as a shift in his odds
+    nerves, _how = clutchError(r, getattr(field, 'pressure', 0.0), rng)
+    tilt += CATCH_DICE_CLUTCH * (1.0 - nerves)
     z = (CATCH_DICE_L0 - min(CATCH_DICE_DROP_MAX, CATCH_DICE_LD * max(0.0, air - CATCH_DICE_KNEE) / 10.0)
          + CATCH_DICE_LS * (sep - 1.0)
          + CATCH_DICE_LN * nearer + tilt
@@ -11488,7 +11494,7 @@ def nerveOf(a) -> float:
 def clutchError(a, pressure, rng):
     """How his error is scaled in this moment, and how he met it: (multiplier, 'rises' | 'steady' | 'tightens' | None)."""
     p = (float(pressure or 0.0) - CLUTCH_FROM) / (1.0 - CLUTCH_FROM)
-    if not CLUTCH or p <= 0.0:
+    if not CLUTCH or p <= 0.0 or rng is None:
         return 1.0, None
     n = nerveOf(a)
     rise = max(0.03, min(0.6, CLUTCH_ODDS[0] + CLUTCH_ODDS[1] * n))

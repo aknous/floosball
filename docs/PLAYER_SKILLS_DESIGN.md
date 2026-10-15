@@ -406,7 +406,27 @@ edge. They are left out of the meeting pick-up (`KO_CONTAIN_FREE`; a contact blo
 on the way and left OFF behind switches, because each cost the fitted run game ~0.2 yd a carry and barely moved the
 returns: a tackler who misses and stays in reach never gets another try (`ENCOUNTER_RETRY`), and a side-on wrap at full
 speed is dragged fifteen yards (`WRAP_ENDS`, `WRAP_MAX_SECONDS`, `WRAP_DRAG_SPEED`) -- for the tackling refit.
-⚠️ STILL OPEN: return touchdowns 3x the NFL's; typical kick return short (median 18, NFL 22); punt return TDs 0 (0.45%). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+⚠️ STILL OPEN: return touchdowns 3x the NFL's; typical kick return short (median 18, NFL 22); punt return TDs 0 (0.45%).
+
+**The big moment (2026-10-15).** Owner: *"the kickers nerve should definitely come into effect in high pressure
+scenarios"*; *"I'd be interested in seeing some players actually performing better in high pressure scenarios than they do
+in normal low pressure situations"*. Before this the physical engine had no game pressure at all: a play knew down,
+distance, field position, the hash and `clockOut`; `pressureHandling` was read nowhere; poise meant only the PHYSICAL
+pressure of a rusher or a hit. Now the game's pressure (`Game.calculateGamePressure`, quarter / clock / score, 0-100)
+reaches a play as `situation['pressure']` (0-1; light games) and a kick as `kicking['pressure']`, stamped on the field.
+`FS.nerveOf`: -1 (choker) .. +1 (ice cold), 0.6 `pressureHandling` (-10..+10) + 0.4 focus and poise. `FS.clutchError`:
+past 0.3 each pressured act rolls RISE / steady / TIGHTEN (odds 0.15 +/- 0.30 x nerve), rising shrinking his error by
+up to 45%, tightening widening it by up to 60%, by how much pressure there is. Where it acts:
+- the field goal's kick error (speed, angle, direction): FG made at full pressure, choker 74.3%, average 82.2%, ice cold
+  87.0% (81.7% for all three unpressured);
+- the passer's accuracy for that throw (+15 points at full pressure rising, -20 tightening; scaling the release angle
+  alone moved nothing -- accuracy works through throw quality and the lead): choker 58.6 -> 55.6% comp, 8.51 -> 7.86 Y/A;
+  ice cold 56.8 -> 58.0%, 8.33 -> 8.64; average 61.2 -> 60.0%;
+- the contested catch's odds (`CATCH_DICE_CLUTCH`): ice cold caught 65.4 -> 67.2%, a choker unmoved -- contested
+  catches only, so small.
+Measure with `FLOOS_PRESSURE=P` (every snap at that pressure) and `st_tiers.py ... --pressure P`. NOT yet: the carrier
+(ball security), tacklers, the punter; and the production seam (`initiative_resolver`) does not pass pressure -- only
+light games and the kicking harnesses do. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 

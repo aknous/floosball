@@ -88,7 +88,8 @@ class PhysicalResolver(_seam.PlayResolver):
             hurry = False
         return {'down': g.down, 'ytg': min(g.yardsToFirstDown, g.yardsToEndzone),
                 'toEndzone': float(g.yardsToEndzone), 'hashY': round(_hashY(self.rng), 2),
-                'clockOut': bool(sideline or hurry), 'sideline': bool(sideline)}
+                'clockOut': bool(sideline or hurry), 'sideline': bool(sideline),
+                'pressure': _pressure(g)}
 
     def passPlay(self, play, playKey):
         g = play.game
@@ -380,6 +381,14 @@ def _windFor(game, team, rng):
     return (sx * wx, sx * wy)
 
 
+def _pressure(g) -> float:
+    """The game's pressure on this snap, 0-1 (`Game.calculateGamePressure`: quarter, clock, score)."""
+    try:
+        return max(0.0, min(1.0, float(g.calculateGamePressure()) / 100.0))
+    except Exception:
+        return 0.0
+
+
 def _kickTeams(rng):
     import punt as PUK
     return PUK.harnessTeam(rng, RC.P), PUK.harnessTeam(rng, RC.P)
@@ -513,6 +522,7 @@ def _installKicks():
         self.fgDistance = dist
         kicking, defending = _kickTeams(rng)
         kicking['wind'] = _windFor(g, self.offense, rng)
+        kicking['pressure'] = _pressure(g)
         los = FS.GOAL_LINE - float(self.yardsToEndzone)
         o = FGK.resolveFieldGoal(kicking, defending, rng, los=los, hashY=_hashY(rng))
         self.isFgBlocked = o['outcome'].startswith('blocked')
@@ -535,6 +545,7 @@ def _installKicks():
         self.kicker = offense.rosterDict['k']
         kicking, defending = _kickTeams(rng)
         kicking['wind'] = _windFor(g, offense, rng)
+        kicking['pressure'] = _pressure(g)
         o = FGK.resolveFieldGoal(kicking, defending, rng, los=FS.GOAL_LINE - FGK.XP_LINE_TO_GOAL, hashY=0.0, kind='xp')
         self.isXpGood = o['points'] > 0
         self._physicalKick = o
