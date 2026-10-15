@@ -3644,6 +3644,7 @@ def _resolveThrow(state, receiver, openness, rng):
             state.ballFlight = max(0.0, 1.0 - fld.ball.seconds / max(1e-6, secs))
             obs(state, 'ball in the air')
     state.ballFlight = None
+    flying = fld.ball
     outcome, byWho, dR, dD = _fs.resolveArrival(fld, rng)
     sepAtCatch = max(0.0, dD - dR)
     if outcome == 'intercepted':
@@ -3664,6 +3665,9 @@ def _resolveThrow(state, receiver, openness, rng):
                 state.now = fld.clock
         else:
             state.outcome = 'incomplete'
+            out = _out(state)
+            _afterTheWhistle(state, ball=flying, note=getattr(fld, 'catchNote', None))
+            return out
         return _out(state)
     # Caught. He is a ball carrier now and the ticks keep running.
     state.outcome = 'complete'
@@ -3918,4 +3922,79 @@ def _out(st, observer=None):
         q = st.field.get('qb') if getattr(st, 'field', None) is not None else None
         out['sackYards'] = min(0.0, q.x - st.field.los) if q is not None else None
     _record(st, out)
+    if st.outcome == 'throwaway' and FILM_AFTER_WHISTLE > 0.0 and not getattr(st, '_whistled', False):
+        _afterTheWhistle(st, throwAway=True)
     return out
+
+
+# ⚠️ THE FILM RUNS ON PAST THE WHISTLE (owner, 2026-10-15: *"I'd also like to see drops actually animated, right now it
+# stops when the ball reaches the target and its hard to know what happened if I dont look at the label, same with
+# throw aways"*). The play is decided where it was -- its result and its seconds are already written -- and for the film
+# only (`FILM_AFTER_WHISTLE`, set while a play is taped; 0 in a game, so a league pays nothing for it) the field runs on:
+# a dropped ball pops off his hands and falls, a ball broken up deflects away, one over his head flies on to the turf,
+# and a throwaway is thrown -- out past the nearest sideline -- and everyone pulls up.
+FILM_AFTER_WHISTLE = 0.0         # seconds of film past the whistle (`tools/viewer/export.record` sets it)
+
+
+class _PullUp(_fs.Objective):
+    """The play is over: ease off."""
+    def intent(self, a, field):
+        return 'pulls up'
+
+    def target(self, a, field, at):
+        a.chosenSpeed = 0.0
+        return (a.x + a.vxs * 0.4, a.y + a.vys * 0.4)
+
+
+def _afterTheWhistle(st, ball=None, note=None, throwAway=False):
+    fld = getattr(st, 'field', None)
+    if FILM_AFTER_WHISTLE <= 0.0 or fld is None or getattr(st, '_whistled', False):
+        return
+    st._whistled = True
+    rr = _random.Random(hash((round(fld.clock, 3), st.outcome, 'after the whistle')))
+    fld.whistleClock = fld.clock
+    lb = None
+    kind = (note or {}).get('kind')
+    if throwAway:
+        q = fld.get('qb')
+        if q is None:
+            return
+        lo, hi = _fs.sidelines(fld)
+        edge = lo if (q.y - lo) < (hi - q.y) else hi
+        out = -1.0 if edge == lo else 1.0
+        lx, ly = max(fld.los + 2.0, q.x + 5.0 + 8.0 * rr.random()), edge + out * (1.5 + 3.0 * rr.random())
+        secs = max(0.35, _math.hypot(lx - q.x, ly - q.y) / 23.0)      # thrown hard and flat, out of play
+        z0 = 1.9
+        lb = _fs.LooseBall(q.x, q.y, z0, (lx - q.x) / secs, (ly - q.y) / secs, (0.5 * _fs.GRAVITY_YPSS * secs * secs - z0) / secs)
+        fld.moveLog = getattr(fld, 'moveLog', []) + [('qb', None, 'throws it away')]
+    elif ball is not None:
+        t = ball.total
+        bx, by, bz = ball.posAt(t)
+        vx, vy, vz = ball.velAt(t)
+        r = fld.get(ball.to)
+        if kind == 'dropped' and r is not None:
+            # off his hands: most of its pace gone, up and away
+            ang = rr.random() * 2.0 * _math.pi
+            lb = _fs.LooseBall(r.x, r.y, 1.2, vx * 0.15 + 1.5 * _math.cos(ang), vy * 0.15 + 1.5 * _math.sin(ang), 2.5 + rr.random())
+        elif kind == 'broken up':
+            # knocked away: a third of its pace, turned, and up
+            turn = _math.radians((rr.random() * 2.0 - 1.0) * 70.0)
+            c, s_ = _math.cos(turn), _math.sin(turn)
+            lb = _fs.LooseBall(bx, by, max(0.5, bz), (vx * c - vy * s_) * 0.35, (vx * s_ + vy * c) * 0.35, 2.0 + 2.0 * rr.random())
+        else:
+            lb = _fs.LooseBall(bx, by, max(0.05, bz), vx, vy, vz)    # nobody touched it: it flies on
+    fld.ball = None
+    fld.giveBall(None)
+    for d in (getattr(fld, '_dice', None), getattr(fld, '_runDice', None)):
+        if d:
+            d.clear()
+    for a in fld.actors.values():
+        a.objective = _PullUp()
+        a.engagedWith, a.diceBody = None, False
+    fld.looseBall = lb
+    end = fld.clock + (max(FILM_AFTER_WHISTLE, secs + 0.4) if throwAway else FILM_AFTER_WHISTLE)
+    while fld.clock < end - 1e-9:
+        fld.step()
+        if lb is not None:
+            lb.advance(_fs.STEP_SECONDS, rr)
+    fld.looseBall = None

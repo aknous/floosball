@@ -394,8 +394,8 @@ class Tape:
         if got and got.get('gap', 99.0) <= RAKE_YARDS:
             self.mark('rakes at it', note['by'], **got)
 
-    def mark(self, kind, who=None, **extra):
-        e = {'t': len(self.frames) - 1, 'kind': kind}
+    def mark(self, kind, who=None, at=None, **extra):
+        e = {'t': len(self.frames) - 1 if at is None else at, 'kind': kind}
         if who is not None:
             e['who'] = who
         e.update(extra)
@@ -697,13 +697,21 @@ def _play(kind, seed):
     return passPlay(seed, kind.split('@', 1)[1] if '@' in kind else None)
 
 
+AFTER_WHISTLE_SECONDS = 1.2     # film past an incompletion or a throwaway (`initiative.FILM_AFTER_WHISTLE`)
+
+
 def record(kind, seed):
     tape = Tape()
     _TAPE[0] = tape
+    I.FILM_AFTER_WHISTLE = AFTER_WHISTLE_SECONDS
     try:
         result, extra = _play(kind, seed)
     finally:
         _TAPE[0] = None
+        I.FILM_AFTER_WHISTLE = 0.0
+    # the whistle's frame, when the film ran on past it (`initiative._afterTheWhistle`)
+    wc = getattr(tape.field, 'whistleClock', None) if tape.field is not None else None
+    whistle = max((i for i, c in enumerate(tape.clock) if c <= wc + 1e-6), default=None) if wc is not None else None
     clean = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in result.items()
              if isinstance(v, (int, float, str, bool, type(None), list))}
     # the whistle: these are decided inside the resolver, so they are read off its answer
@@ -722,8 +730,10 @@ def record(kind, seed):
             extra.update(tape.reach(note['by']))          # his hands got there: draw them on the ball he lost
         else:
             extra.update(tape.handsOn(note))
-        tape.mark(note['kind'], note.get('by'), **extra)
+        tape.mark(note['kind'], note.get('by'), at=whistle, **extra)
         tape.rakes(note)
+    if result.get('outcome') == 'throwaway' and whistle is not None:
+        tape.mark('throw away', 'qb', at=whistle)
     # a ball fallen on ends the play inside the loose-ball loop, so the tape never sees it go: say so at the whistle
     if fum and not any(e['kind'] == 'recovery' for e in tape.events):
         tape.mark('recovery', fum.get('recoveredBy'), how=fum.get('recovery'))

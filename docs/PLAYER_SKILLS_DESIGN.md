@@ -509,7 +509,16 @@ punt gunner who beat his vise was placed past him -- now the vise loses a step i
 work: fair catches 27 -> 21% without it; with the stumble, gunners by at 3.4 s, NFL 3.5; returner cushions 2.0 / 5.5 yd,
 punt block rate 0.002 refitted). Now 0.96 player jumps a play (FG 0), no facing flips. Left: a tackler going onto his
 grip (+wrap, ~0.6 a play), a pass rusher placed past his blocker's shoulder when he wins a dice rep (~1.8 yd), the field
-goal's ball appearing at the hold rather than the holder's hands (1.2 yd). Pass and run fit unchanged. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+goal's ball appearing at the hold rather than the holder's hands (1.2 yd). Pass and run fit unchanged.
+
+**The film runs on past the whistle (2026-10-15; owner: *"I'd also like to see drops actually animated, right now it
+stops when the ball reaches the target ... same with throw aways"*).** `initiative._afterTheWhistle`: after an
+incompletion or a throwaway, and only while a play is being taped (`FILM_AFTER_WHISTLE`, set by `export.record` to
+1.2 s; 0 in games, so a league pays nothing), the field runs on with everyone pulling up: a dropped ball pops off his
+hands and falls, a ball broken up is knocked away at a third of its pace, an off-target ball flies on to the turf and
+bounces, and a throwaway is thrown -- hard and flat, past the nearest sideline -- and the film runs until it lands. The
+result and its seconds are written before any of it. The film marks the drop / breakup / throwaway at the whistle's
+frame (`Tape.mark(at=...)`), not at the end. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 
