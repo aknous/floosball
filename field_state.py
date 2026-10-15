@@ -2670,6 +2670,8 @@ DICE_PUSH_YPS = float(_os.environ.get('FLOOS_DICE_PUSH', '0.8'))   # yards a sec
 DICE_GAP = 2.0 * 0.35 + 0.3       # the blocker's chest on the rusher's (two body radii and the hands)
 DICE_MIN_DEPTH = 1.2              # no nearer the passer than this while still held
 DICE_DOUBLE_OFFSET = 0.8          # a second blocker beside the first
+DICE_SETTLE = _os.environ.get('FLOOS_DICE_SETTLE', '1') not in ('0', 'False')   # blockers settle into a dice spot
+DICE_SETTLE_YPS = float(_os.environ.get('FLOOS_DICE_SETTLE_YPS', '1.5'))             # ...this much faster than the rusher is moving (`_dicePlace`)
 DICE_MOVES = {'speed': (1.5, 0.5), 'power': (0.6, 1.8), 'mix': (1.0, 1.0), 'counter': (2.0, 0.5)}   # (beat x, push x)
 DICE_MOVES_BY_MATCHUP = _os.environ.get('FLOOS_DICE_MOVES_BY_MATCHUP', '1') not in ('0', 'False')
 DICE_MOVES_MATCHUP = {'speed': (1.0, 0.5), 'power': (1.0, 1.8), 'mix': (1.0, 1.0), 'counter': (1.25, 0.5)}
@@ -2948,6 +2950,11 @@ POCKET_HIP_YARDS = 1.5    # how far to his side of the passer a back sets
 POCKET_EDGE_OUTSIDE = 1.6 * LINE_SPLIT # how far outside his tackle an edge protector sets (a gap's width)
 
 
+BACK_READS_PLANT = _os.environ.get('FLOOS_BACK_READS_PLANT', '1') not in ('0', 'False')   # (`ProtectPocket.target`)
+BACK_SEES_PLANT_AFTER = 0.3       # seconds: before this the passer has not started back, whatever his drop
+BACK_SEES_PLANT_SPEED = 1.0       # yd/s: a passer going back slower than this has planted
+
+
 @dataclass
 class ProtectPocket(Objective):
     """Stay in front of the passer and block whoever arrives.
@@ -3033,7 +3040,12 @@ class ProtectPocket(Objective):
         # This read `qb.objective.depth` -- one player reaching into another's head for a
         # number that was in the huddle call all along.
         drop = getattr(getattr(a, 'playCall', None), 'dropDepth', None)
-        if drop is not None:
+        # ⚠️ ...UNTIL HE CAN SEE THE PASSER HAS STOPPED SHORT OF IT (owner, 2026-10-15, seed 20261057: *"the RB just kind
+        # of floats around and doesnt do anything"*). A passer who plants early -- a blitzer coming free at the snap --
+        # stood at 4 yd while his back set to the call's 9 yd drop, 3.4 yd BEHIND him, and the blitzer came through in
+        # front of them both. Past the first look (`BACK_SEES_PLANT_AFTER`), a passer not going back is where he is.
+        if drop is not None and not (BACK_READS_PLANT and float(getattr(field, 'clock', 0.0)) >= BACK_SEES_PLANT_AFTER
+                                     and float(getattr(qb, 'vxs', 0.0)) > -BACK_SEES_PLANT_SPEED):
             qx = min(qx, field.los - float(drop))
         spot = self._home(a, field, qx, qy, at)
         if DROPBACK_V2:
@@ -18468,20 +18480,32 @@ class FieldState:
                     st['ux'], st['uy'], st['depth'] = (rx - qb.x) / qd, (ry - qb.y) / qd, qd
                 ex, ey = (dx / n, dy / n) if n > 1e-6 else (-st['ux'], -st['uy'])
                 self._dicePlace(r, rx, ry, ex, ey, dt)
+                settle = (DICE_SETTLE_YPS + r.currentSpeed) if DICE_SETTLE else None
                 for k, b in enumerate(blockers):
                     lat = 0.0 if k == 0 else DICE_DOUBLE_OFFSET * (1 if k % 2 else -1) * ((k + 1) // 2)
-                    self._dicePlace(b, rx + ex * DICE_GAP - ey * lat, ry + ey * DICE_GAP + ex * lat, -ex, -ey, dt)
+                    self._dicePlace(b, rx + ex * DICE_GAP - ey * lat, ry + ey * DICE_GAP + ex * lat, -ex, -ey, dt,
+                                    settle)
                 continue
             st['depth'] = max(DICE_MIN_DEPTH + DICE_GAP, st['depth'] - st['push'] * dt)
             ux, uy = st['ux'], st['uy']
             self._dicePlace(r, qb.x + ux * st['depth'], qb.y + uy * st['depth'], -ux, -uy, dt)
             bd = st['depth'] - DICE_GAP
+            settle = (DICE_SETTLE_YPS + r.currentSpeed) if DICE_SETTLE else None
             for k, b in enumerate(blockers):
                 lat = 0.0 if k == 0 else DICE_DOUBLE_OFFSET * (1 if k % 2 else -1) * ((k + 1) // 2)
-                self._dicePlace(b, qb.x + ux * bd - uy * lat, qb.y + uy * bd + ux * lat, ux, uy, dt)
+                self._dicePlace(b, qb.x + ux * bd - uy * lat, qb.y + uy * bd + ux * lat, ux, uy, dt, settle)
 
     @staticmethod
-    def _dicePlace(a, x, y, fx, fy, dt):
+    def _dicePlace(a, x, y, fx, fy, dt, settle=None):
+        if settle is not None:
+            # ⚠️ A BLOCKER SETTLES INTO HIS DICE SPOT, HE IS NOT PUT THERE (owner, 2026-10-15, seed 20261043: *"the RB
+            # kind of weirdly snaps to the rusher"*). His spot is on the rusher's line to the passer, and where the block
+            # formed is wherever the bodies met: placed outright he jumped up to a yard in one tick.
+            dx, dy = x - a.x, y - a.y
+            n = _m.hypot(dx, dy)
+            lim = settle * dt
+            if n > lim:
+                x, y = a.x + dx / n * lim, a.y + dy / n * lim
         vx, vy = (x - a.x) / max(1e-6, dt), (y - a.y) / max(1e-6, dt)
         a.x, a.y = x, y
         a.vx = a.vxs = vx
