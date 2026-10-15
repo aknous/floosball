@@ -1,0 +1,103 @@
+"""What a low-rated player looks like against a high-rated one (2026-10-14; owner: *"we need to see what a low rated player
+looks like vs a high rated player"*).
+
+The same seeded real-roster plays are run with ONE player's ratings set to a tier -- every rating he carries into the
+engine (and his speed) -- and everything else left as drawn, so the only difference between the rows is that man. The
+league is fitted with average players; this is the check that the attributes then make players play differently.
+  qb  -- dropbacks: completion, yards per attempt, interceptions, sacks, scrambles, throwaways, aDOT
+  rb  -- carries: yards per carry, stuffed, 10+ and 20+
+  wr  -- dropbacks with wr1 at the tier: how often he is the target, and his catch rate, yards and YAC per target
+  cb  -- dropbacks with cb1 at the tier (he covers wr1): throws to wr1 -- completion, yards per target, his picks
+  de  -- dropbacks with the end at the tier: sacks, and how many are his
+Usage: python tools/nfl_reference/tiers.py qb|rb|wr|cb|de N [tiers...]   (run from the repo root)"""
+import os
+import sys
+import random
+import logging
+import statistics as st
+from multiprocessing import Pool
+
+TIERS = (60.0, 70.0, 80.0, 90.0, 99.0)
+
+
+def setTier(d, tier, skip=('route',)):
+    for k, v in list(d.items()):
+        if k not in skip and isinstance(v, (int, float)) and not isinstance(v, bool):
+            d[k] = tier
+
+
+def _pass(args):
+    pos, tier, i = args
+    logging.disable(50)
+    import realroster_check as RC
+    import initiative
+    rng = random.Random(4242 * 1000003 + i)
+    o, d, c, dep, _r, _q = RC.buildPass(rng)
+    if pos == 'qb':
+        setTier(o['qb'], tier)
+    elif pos == 'wr':
+        if 'wr1' in c['receivers']:
+            setTier(c['receivers']['wr1'], tier)
+    elif pos in ('cb', 'de'):
+        slot = 'cb1' if pos == 'cb' else 'de'
+        if slot in d['attrs']:
+            setTier(d['attrs'][slot], tier)
+            d['speeds'][slot] = tier
+    r = initiative.resolve(o, d, c, dep, rng)
+    return (r['outcome'], r.get('target'), r.get('aimYards'), r.get('airYards'), r.get('yac'), r.get('sackedBy'),
+            r.get('interceptedBy'))
+
+
+def _run(args):
+    _pos, tier, i = args
+    logging.disable(50)
+    import realrun_check as RR
+    import initiative as I
+    import field_state as FS
+    rng = random.Random(4242 * 1000003 + 7 + i)
+    off, dfn = RR.carry(rng)
+    setTier(off['attrs']['rb'], tier)
+    off['speeds']['rb'] = tier
+    gap, concept = (off['call'][0], off['call'][1]) if off.get('call') else (FS.GAP_ORDER[i % 6], 'inside')
+    return I.resolveRun(off, dfn, gap=gap, concept=concept, rng=rng, formation=rng.choice(FS.RUN_FORMATIONS))['yards']
+
+
+def report(pos, tier, rows):
+    if pos == 'rb':
+        n = len(rows)
+        return 'ypc %5.2f | stuffed %4.1f%% | 10+ %4.1f%% | 20+ %4.1f%%' % (
+            st.mean(rows), 100 * sum(y <= 0 for y in rows) / n, 100 * sum(y >= 10 for y in rows) / n,
+            100 * sum(y >= 20 for y in rows) / n)
+    n = len(rows)
+    att = [r for r in rows if r[0] in ('complete', 'incomplete', 'interception', 'throwaway')]
+    yards = lambda r: ((r[3] or 0) + (r[4] or 0)) if r[0] == 'complete' else 0.0
+    if pos == 'qb':
+        aimed = [r for r in att if r[2] is not None]
+        return 'comp %4.1f%% | Y/A %5.2f | INT %3.1f%% | sack %4.1f%% | scramble %3.1f%% | throwaway %3.1f%% | aDOT %4.1f' % (
+            100 * sum(r[0] == 'complete' for r in att) / len(att), st.mean(yards(r) for r in att),
+            100 * sum(r[0] == 'interception' for r in att) / len(att), 100 * sum(r[0] == 'sack' for r in rows) / n,
+            100 * sum(r[0] == 'scramble' for r in rows) / n, 100 * sum(r[0] == 'throwaway' for r in rows) / n,
+            st.mean(r[2] for r in aimed))
+    if pos in ('wr', 'cb'):
+        t = [r for r in att if r[1] == 'wr1']
+        comps = [r for r in t if r[0] == 'complete']
+        return '%s wr1 targeted %4.1f%% | caught %4.1f%% | yards/target %5.2f | YAC %4.1f | picked %3.1f%%%s' % (
+            '' if pos == 'wr' else 'throws at his man:', 100 * len(t) / max(1, len(att)),
+            100 * len(comps) / max(1, len(t)), st.mean(yards(r) for r in t) if t else 0.0,
+            st.mean((r[4] or 0) for r in comps) if comps else 0.0, 100 * sum(r[0] == 'interception' for r in t) / max(1, len(t)),
+            (' | his picks %d' % sum(r[6] == 'cb1' for r in rows)) if pos == 'cb' else '')
+    if pos == 'de':
+        return 'sack %4.1f%% | by the end %4.1f%% of dropbacks | comp %4.1f%%' % (
+            100 * sum(r[0] == 'sack' for r in rows) / n, 100 * sum(r[5] == 'de' for r in rows) / n,
+            100 * sum(r[0] == 'complete' for r in att) / max(1, len(att)))
+
+
+if __name__ == '__main__':
+    sys.path.insert(0, '.')
+    pos, n = sys.argv[1], int(sys.argv[2])
+    tiers = [float(x) for x in sys.argv[3:]] or TIERS
+    fn = _run if pos == 'rb' else _pass
+    with Pool(4) as p:
+        for tier in tiers:
+            rows = p.map(fn, [(pos, tier, i) for i in range(n)], chunksize=25)
+            print('%s %3.0f | %s' % (pos, tier, report(pos, tier, rows)), flush=True)
