@@ -101,7 +101,10 @@ PR_REACH_SLACK = 0.6             # how far off the ball he can be at the catch a
 PR_MUFF_BASE = 0.012
 PR_MUFF_HANDS = 0.035            # added at hands 60, nothing at 100
 PR_MUFF_HANG = 0.020             # per second of hang past 4.0
-PR_MUFF_TRAFFIC = 0.020          # a gunner on him as it comes down
+PR_MUFF_TRAFFIC = 0.020          # a gunner on him as it comes down...
+PR_MUFF_FOCUS = 0.8              # focus 60 muffs 1.8x the figure at 80, focus 100 0.2x (`_muffs`)
+PR_READ_ERROR = FS._os.environ.get('FLOOS_PR_READ_ERROR', '1') not in ('0', 'False')   # (`Returner.decide`)
+PR_READ_SD = (3.0, 0.5)          # yards of error in the cushion he reads: at vision and instinct 60, and at 100
 # ⚠️ THE ROLL ABOVE IS A PUNT RETURN'S, AND NOT EVERY CATCH IS ONE (`bdb_muffs.py`, 2018-20, per ball fielded): a punt the
 # returner means to run with is muffed 6.35% of the time; a FAIR CATCH none in 1,640 -- he is set, nobody can hit him,
 # there is no run to look to; a deep KICKOFF 1.49% -- end over end, a truer ball than a punt turning over, and the
@@ -837,6 +840,13 @@ class Returner(FS.Objective):
                 gn = max(1e-6, _m.hypot(gx, gy))
                 closing = max(0.0, (d.vxs * gx + d.vys * gy) / gn)
                 near = min(near, gn - closing * max(0.0, left))
+            # ⚠️ HE READS IT, AND A READ CAN BE WRONG (2026-10-15, the returner's mind; owner: *"go ahead with the
+            # returner"*): the cushion he will have is his vision and instinct's judgment, not the field's truth. A poor
+            # reader fair-catches with room to run and fields it with a gunner arriving.
+            read = 0.5 * (_share(getattr(a, 'vision', 80.0)) + _share(getattr(a, 'instinct', 80.0)))
+            rr = FS.sideRandom(field, a.slot, 'cushion read')
+            if PR_READ_ERROR and rr is not None:
+                near += rr.gauss(0.0, _lerp(PR_READ_SD, read))
             mid = _lerp((PR_FAIR_CUSHION[1], PR_FAIR_CUSHION[0]), bold)
             z = max(-30.0, min(30.0, (near - mid) / PR_FAIR_SPREAD))
             self.call = 'fair' if field._diceRoll() < 1.0 / (1.0 + _m.exp(z)) else 'catch'
@@ -1508,6 +1518,11 @@ def _muffs(pr, ball, field, rng, knuckle=False, fair=False, kind='punt') -> bool
                                for d in field.side(FS.DEFENSE))
     p = (PR_MUFF_BASE + PR_MUFF_HANDS * (1.0 - hands) + PR_MUFF_HANG * max(0.0, ball.total - 4.0)
          + (PR_MUFF_TRAFFIC if traffic else 0.0))
+    # his focus on the ball: the measured figure at focus 80, more for a jittery man, less for a focused one
+    p *= max(0.2, 1.0 + PR_MUFF_FOCUS * (0.5 - _share(getattr(pr, 'focus', 80.0))) * 2.0)
+    # the moment: a big catch he can rise to or tighten up on (`FS.clutchError`)
+    nerves, _how = FS.clutchError(pr, getattr(field, 'pressure', 0.0), rng)
+    p *= nerves
     return rng.random() < p * share * (PUNT_KNUCKLEBALL_MUFF if knuckle else 1.0)
 
 

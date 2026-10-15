@@ -437,7 +437,15 @@ the sideline go (`PR_SIDELINE_LET`, a bold one 40% less often). The pooch aims a
 (`PUNT_POOCH_TARGET`). Own 10-24: returned 62.3 / fair 19.8 / downed 6.2 / out 9.4% (NFL 61.4 / 18.7 / 9.9 / 9.3);
 own 45-55: 11.9 / 41.3 / 21.3 / 8.8, touchbacks 15.7 (11.8 / 45.7 / 18.3 / 9.9, 13.9). League: out of bounds 8.6% (10.3),
 downed 10.9 (12.3), returned 38.9 (43.1), touchbacks 8.7 (5.5). ⚠️ OPEN: gross 44.3 (46.5) and net 39.5 (41.8) -- the
-middle zones kick 2-4 yd short; inside the 20 29.6% (35.5). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+middle zones kick 2-4 yd short; inside the 20 29.6% (35.5).
+
+**The returner's mind (2026-10-15).** All-mind tiers hid it: his boldness is flair against discipline, so a man at 99 in
+everything reads neutral -- archetypes (`st_tiers.py kr ... profile:NAME`) show it. BOLDNESS: how tight a cushion he will
+field a punt in, whether he lets a sideline ball go, how deep he brings a kickoff out. READ (new, `PR_READ_ERROR`): the
+cushion he judges carries an error from his vision and instinct (3.0 yd sd at 60, 0.5 at 100). FOCUS (new): his muff odds
+x 1.8 at focus 60, x 0.2 at 100. NERVE: a pressured catch rises or tightens (`FS.clutchError` on the muff odds).
+Archetypes (body 80): bold fielded 48.3% / fair 25.0 / muffed 1.5 / kick returns 22.8 yd; careful 37.8 / 31.4 / 0.9 / 18.9;
+reader 40.5% fielded for 7.8 yd a punt return, blind 44.0% for 7.3; focused muffs 0.3%, jittery 2.5%. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 

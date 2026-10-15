@@ -16,9 +16,26 @@ from multiprocessing import Pool
 TIERS = (60.0, 70.0, 80.0, 90.0, 99.0)
 PRESSURE = 0.0                   # the game's pressure on every kick, 0-1 (`--pressure P`)
 MENTAL = ('instinct', 'focus', 'discipline', 'poise', 'vision', 'creativity', 'xFactor', 'pressureHandling')
+# archetypes (`profile:NAME` in place of a tier): the body at 80, the mind a mix
+PROFILES = {
+    'average': {},
+    'bold': {'creativity': 95, 'xFactor': 95, 'discipline': 60},       # fields it tight, runs it out deep
+    'careful': {'creativity': 65, 'xFactor': 65, 'discipline': 95},    # fair-catches, kneels it
+    'reader': {'vision': 95, 'instinct': 95},                          # reads the coverage right
+    'blind': {'vision': 60, 'instinct': 60},
+    'focused': {'focus': 95}, 'jittery': {'focus': 60},
+}
 
 
 def setTier(d, tier, group):
+    if isinstance(tier, str):
+        prof = PROFILES[tier.split(':', 1)[1]]
+        for k, v in list(d.items()):
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                d[k] = float(prof.get(k, 80.0))
+                if k == 'pressureHandling':
+                    d[k] = max(-10.0, min(10.0, (d[k] - 80.0) / 2.0))
+        return
     for k, v in list(d.items()):
         if isinstance(v, (int, float)) and not isinstance(v, bool):
             mind = k in MENTAL
@@ -31,12 +48,12 @@ def _kicker(team, tier, group, rng):
     import types
     import skills as SK
     setTier(team['attrs']['k'], tier, group)
-    if group != 'mental':
+    if group != 'mental' and not isinstance(tier, str):
         team['speeds']['k'] = tier
     a = team['attrs']['k']
     ns = types.SimpleNamespace(accuracy=a.get('accuracy', 80), legStrength=a.get('legStrength', 75),
                                agility=a.get('agility', 80), power=a.get('power', 80))
-    team['skills'] = set(SK.assign(ns, 'K', tier if group != 'mental' else 80.0, 4242))
+    team['skills'] = set(SK.assign(ns, 'K', tier if (group != 'mental' and not isinstance(tier, str)) else 80.0, 4242))
 
 
 def _returner(team, tier, group):
@@ -44,8 +61,10 @@ def _returner(team, tier, group):
     ra = team['attrs']
     ret = max(('wr1', 'wr2', 'rb'), key=lambda s: FS.burstRating(ra[s].get('agility', 80.0), ra[s].get('power', 80.0)))
     setTier(ra[ret], tier, group)
-    if group != 'mental':
+    if group != 'mental' and not isinstance(tier, str):
         team['speeds'][ret] = tier
+    elif isinstance(tier, str):
+        team['speeds'][ret] = 80.0
     for s in ('wr1', 'wr2', 'rb'):
         if s != ret:
             for k in ('agility', 'power'):
@@ -136,9 +155,9 @@ if __name__ == '__main__':
         rest.remove('--fg')
         kinds_ = ('fg',)
     group = rest.pop(0) if rest and rest[0] in ('all', 'mental', 'physical') else 'all'
-    tiers = [float(x) for x in rest] or TIERS
+    tiers = [x if x.startswith('profile:') else float(x) for x in rest] or TIERS
     kinds = kinds_ or (('fg', 'punt', 'ko') if pos == 'k' else ('punt', 'ko'))
     with Pool(4) as p:
         for tier in tiers:
             rows = p.map(_one, [(pos, tier, kind, i, group, pressure) for kind in kinds for i in range(n)], chunksize=20)
-            print('%-2s %-8s %4.0f p%.1f | %s' % (pos, group, tier, pressure, report(pos, rows, kinds)), flush=True)
+            print('%-2s %-8s %-16s p%.1f | %s' % (pos, group, tier, pressure, report(pos, rows, kinds)), flush=True)
