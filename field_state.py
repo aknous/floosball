@@ -2695,7 +2695,7 @@ KICK_DICE = _os.environ.get('FLOOS_KICK_DICE', '1') not in ('0', 'False')
 # a rep's chance, drive = hold, by kick: a field goal's ten men are freed six yards from the ball on every rep, a punt's
 # few held men thirteen yards out (each module sets `field.kickDiceBeat` at the snap)
 KICK_DICE_BEAT_FG = float(_os.environ.get('FLOOS_KICK_DICE_BEAT_FG', '0.0006'))
-KICK_DICE_BEAT_PUNT = float(_os.environ.get('FLOOS_KICK_DICE_BEAT_PUNT', '0.004'))
+KICK_DICE_BEAT_PUNT = float(_os.environ.get('FLOOS_KICK_DICE_BEAT_PUNT', '0.002'))
 KICK_DICE_PUSH = float(_os.environ.get('FLOOS_KICK_DICE_PUSH', '0.5'))    # yd/s the protection gives, drive = hold
 KICK_DICE_MIN_DEPTH = 2.0         # no nearer the block point than this while still held
 KICK_DICE_CONTACT = float(_os.environ.get('FLOOS_KICK_DICE_CONTACT', '0.8'))           # yards past chest to chest at which a rusher has reached his protector
@@ -2720,6 +2720,9 @@ VISE_RIDE_YPS = float(_os.environ.get('FLOOS_VISE_RIDE_YPS', '6.5'))      # yd/s
 VISE_RIDE_RAMP = 1.5              # seconds from the snap to that pace
 VISE_RIDE_FRONT = 1.2             # yards in front of his gunner the vise rides (`punt.VISE_FRONT`)
 VISE_RIDE_INSIDE = 0.8            # ...and this far inside him
+HOLD_CLOSES_AT = (float(_os.environ.get('FLOOS_HOLD_CLOSES_AT', '0.12')) or None)   # yards a held pair closes a slice (`_holdBlocks`)
+DICE_BODY_HOLDS = _os.environ.get('FLOOS_DICE_BODY_HOLDS', '1') not in ('0', 'False')   # (`_resolveBodies`)
+DICE_TURN_DPS = 540.0             # degrees a second a dice-placed man's facing turns at most (`_dicePlace`)
 DICE_SETTLE = _os.environ.get('FLOOS_DICE_SETTLE', '1') not in ('0', 'False')   # blockers settle into a dice spot
 DICE_SETTLE_YPS = float(_os.environ.get('FLOOS_DICE_SETTLE_YPS', '1.5'))             # ...this much faster than the rusher is moving (`_dicePlace`)
 DICE_MOVES = {'speed': (1.5, 0.5), 'power': (0.6, 1.8), 'mix': (1.0, 1.0), 'counter': (2.0, 0.5)}   # (beat x, push x)
@@ -18652,7 +18655,11 @@ class FieldState:
             return
         G.diceBody = False
         if beaten and V is not None:
-            G.x = V.x + down * 1.2
+            # ⚠️ FREED WHERE HE STANDS, AT THE RIDE'S PACE -- placed a step past his vise he jumped two yards in a frame
+            # (the snap report); he runs past him from here
+            # -- and the vise he beat loses a step, regathering as a beaten tackler does, so the gunner is by him
+            V.shedding = max(V.shedding, SHED_RECOVERY_SECONDS)
+            V.setSpeed(V.currentSpeed * 0.3)
             G.heldTarget = None
             self._reengage[(v, g)] = self._reengage[(g, v)] = self.clock + SHED_REENGAGE_SECONDS
 
@@ -18793,7 +18800,14 @@ class FieldState:
         a.vx = a.vxs = vx
         a.vy = a.vys = vy
         a.currentSpeed = _m.hypot(vx, vy)
-        a.fx, a.fy = fx, fy
+        # ⚠️ HE TURNS TO FACE HIS MAN, HE IS NOT SPUN: set outright, a block forming turned a return man 170 degrees in a
+        # frame (the snap report)
+        cur = _m.atan2(a.fy, a.fx) if (a.fx or a.fy) else _m.atan2(fy, fx)
+        want = _m.atan2(fy, fx)
+        d = (want - cur + _m.pi) % (2.0 * _m.pi) - _m.pi
+        lim = _m.radians(DICE_TURN_DPS) * dt
+        h = cur + max(-lim, min(lim, d))
+        a.fx, a.fy = _m.cos(h), _m.sin(h)
 
     def _diceRelease(self, rs: str, beaten: bool):
         """A dice block ends: the rusher beat it (he comes free past his man's shoulder) or it simply stops (the
@@ -18961,10 +18975,14 @@ class FieldState:
             st['cx'] += ux * st['v'] * dt
             st['cy'] += uy * st['v'] * dt
             h = DICE_GAP / 2.0
-            self._dicePlace(d, st['cx'] + ux * h, st['cy'] + uy * h, -ux, -uy, dt)
+            # ⚠️ THEY COME TOGETHER, THEY ARE NOT PUT TOGETHER (the snap report): a return block formed on a meeting up to
+            # `RETURN_MEET_WIDTH` apart, and placed outright the pair jumped a yard and more in a frame. Each closes at
+            # his own pace (at least `DICE_SETTLE_YPS` past a walk) until they meet.
+            st_ = (lambda m: max(3.0, m.currentSpeed) + DICE_SETTLE_YPS) if DICE_SETTLE else (lambda m: None)
+            self._dicePlace(d, st['cx'] + ux * h, st['cy'] + uy * h, -ux, -uy, dt, st_(d))
             for k, b in enumerate(blockers):
                 lat = 0.0 if k == 0 else DICE_DOUBLE_OFFSET * (1 if k % 2 else -1) * ((k + 1) // 2)
-                self._dicePlace(b, st['cx'] - ux * h - uy * lat, st['cy'] - uy * h + ux * lat, ux, uy, dt)
+                self._dicePlace(b, st['cx'] - ux * h - uy * lat, st['cy'] - uy * h + ux * lat, ux, uy, dt, st_(b))
 
     def _diceRunRelease(self, ds: str, beaten: bool, toward=None):
         """A run block ends: the defender got off it (at his blocker's shoulder -- toward the ball for a named man, either
@@ -20265,6 +20283,12 @@ class FieldState:
                     continue
                 if m.diceBody and other.diceBody:
                     continue
+                if DICE_BODY_HOLDS and (m.diceBody or other.diceBody):
+                    # ⚠️ A MAN IN A DICE BLOCK IS WHERE THE DICE PUTS HIM (2026-10-15, the snap report): pushed by a body
+                    # running into him he moved, and the dice put him straight back the next step -- 685 jumps of
+                    # 0.4-0.8 yd in 90 kicks and dropbacks. The man running into him gives way.
+                    resolveBodies(m, other, other if m.diceBody else m)
+                    continue
                 if (m.slot, other.slot) in seams:
                     continue
                 if m.wrapping == other.slot or other.wrapping == m.slot:
@@ -20779,6 +20803,8 @@ class FieldState:
             d = self.actors.get(b.engagedWith)
             if d is None or d.engagedWith != b.slot:
                 continue
+            if d.diceBody:
+                continue      # ⚠️ his man is in a dice block with somebody else: the dice places him (the snap report)
             if PASS_BLOCK_TUG_OF_WAR and getattr(b, 'handsOffUntil', -1.0) > self.clock:
                 continue
             dx, dy = d.x - b.x, d.y - b.y
@@ -20787,6 +20813,10 @@ class FieldState:
             if far <= reach or far < 1e-9:
                 continue
             excess = far - reach
+            if HOLD_CLOSES_AT is not None:
+                # ⚠️ DRAWN BACK, NOT YANKED (the snap report): a pair a dice block had placed apart -- a rusher held beside
+                # another protector -- came back together in one slice when the dice let go, half a yard in a frame
+                excess = min(excess, HOLD_CLOSES_AT)
             share = b.mass / (b.mass + d.mass)
             ux, uy = dx / far, dy / far
             d.x -= ux * excess * share

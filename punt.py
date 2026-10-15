@@ -92,8 +92,8 @@ PR_DECIDE_SECONDS = 1.2          # he makes his call this long before it comes d
 PR_LET_INSIDE = 10.0             # inside his own 10 he lets it go: it may reach the end zone
 PR_FAIR_YARDS = (2.0, 6.5)       # coverage this close when it comes down means a fair catch: a bold man, a careful one
 PR_FAIR_DICE = FS._os.environ.get('FLOOS_PR_FAIR_DICE', '1') not in ('0', 'False')   # the call is a roll (`Returner`)
-PR_FAIR_CUSHION = (float(FS._os.environ.get('FLOOS_PR_FAIR_BOLD', '1.5')),
-                   float(FS._os.environ.get('FLOOS_PR_FAIR_CAREFUL', '4.5')))   # yards: even odds, a bold man, a careful one
+PR_FAIR_CUSHION = (float(FS._os.environ.get('FLOOS_PR_FAIR_BOLD', '2.0')),
+                   float(FS._os.environ.get('FLOOS_PR_FAIR_CAREFUL', '5.5')))   # yards: even odds, a bold man, a careful one
 PR_SIDELINE_LET = FS._os.environ.get('FLOOS_PR_SIDELINE_LET', '1') not in ('0', 'False')   # (`Returner.decide`)
 PR_SIDELINE_LET_YARDS = float(FS._os.environ.get('FLOOS_PR_SIDELINE_LET_YD', '6.0'))   # this close to the boundary...
 PR_SIDELINE_LET_ODDS = 0.9                     # ...a careful returner lets it go this often (a bold one 40% less)

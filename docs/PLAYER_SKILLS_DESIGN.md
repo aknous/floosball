@@ -494,7 +494,22 @@ reach, going away from him, with its spot out of reach (`initiative.CATCH_AS_IT_
 *"home free to the endzone, but for some reason slows up and angles towards the sideline"*: a lane into the end zone was
 worth only its yards to the goal (15 from the 15) while a slant that ran sixteen yards untouched scored the open field's
 20, so he planted and turned away; a lane that reaches the end zone first now beats every other
-(`football_skills.DICE_LANE_SCORES`). League passing and running unmoved within noise. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+(`football_skills.DICE_LANE_SCORES`). League passing and running unmoved within noise.
+
+**The snap report (2026-10-15; owner: *"a second pass through the play after its all computed to smooth over things"*,
+*"yes start with the snap report"*).** `tools/viewer/snap_report.py N [kinds]` records plays as the Film Room does and
+counts where the film jumps: a player moving further between frames than his recorded speed allows (tagged by what
+changed -- a block formed or ended, a wrap, the ball), the ball jumping at a catch or release (net of its own flight),
+and a facing flipping at speed. First run, 200 plays: 5.9 player jumps a play (FG 13.8, punts 10.1), 0.17 facing flips,
+almost all in blocks. Fixed in the engine, where they came from: `_holdBlocks` yanked a pair a dice block had placed
+apart back together in one slice when the dice let go (`HOLD_CLOSES_AT`, 0.12 yd a slice), and pulled a man held by the
+dice beside another protector; a body running into a dice-held man moved him (`DICE_BODY_HOLDS`); a dice block set
+facing outright (`DICE_TURN_DPS`); a return block formed on a meeting was placed together outright (settled now); a
+punt gunner who beat his vise was placed past him -- now the vise loses a step instead (that jump had been doing fitted
+work: fair catches 27 -> 21% without it; with the stumble, gunners by at 3.4 s, NFL 3.5; returner cushions 2.0 / 5.5 yd,
+punt block rate 0.002 refitted). Now 0.96 player jumps a play (FG 0), no facing flips. Left: a tackler going onto his
+grip (+wrap, ~0.6 a play), a pass rusher placed past his blocker's shoulder when he wins a dice rep (~1.8 yd), the field
+goal's ball appearing at the hold rather than the holder's hands (1.2 yd). Pass and run fit unchanged. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 
