@@ -461,7 +461,16 @@ his instinct before he comes back for it (`LateRead`, 0.1-0.4 s): the kicking te
 cannot reach at its angle he kicks flatter, down to the boom's (`PUNT_FLATTEN_TO_REACH`); (3) he booms it only from his
 own 25 or deeper (`PUNT_DISTANCE_YTE` 75), the standard kick to his 35, and the pooch aims at their 11. Gross 44.3 -> 45.6
 (NFL 46.5), net 39.5 -> 40.6 (41.8), out of bounds 9.6% (10.3), downed 11.7 (12.3). ⚠️ OPEN: touchbacks 10.4% (5.5) --
-the scatter and roll of kicks aimed short of the goal line carry into the end zone; most of the net still missing. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+the scatter and roll of kicks aimed short of the goal line carry into the end zone; most of the net still missing.
+
+**The punt on the ground (2026-10-15; owner: *"I remember seeing the ball being really squirrelly when it landed"*).**
+An untouched punt bounced on the loose ball's model: a third of its fall speed back up and any turn to +/-70 degrees at
+even odds -- a first hop a median 2.6 yd high (p90 4), a quarter of punts ending 3-8 yd off their line, rolling 2.1 yd.
+`punt.PuntBall`: a spiral lands on its flank (0.15-0.30 of its fall speed back up, turns sd 12 degrees, keeps 70-92% of its
+pace), an end-over-end ball on a point (0.10-0.45 up, sd 22, 60-95%, after the pooch's own check-up at landing), and 12%
+of bounces are bad hops (+/-60). Now a hop a median 0.8 yd (p90 3.2), 90% of punts within 2.8 yd of their line, spirals
+rolling 4.3 / 15.2 yd p50 / p90 (NFL 5.9 / 15.4), end over end 1.6 / 7.1 (4.3 / 11.6). Punting results unchanged (net
+40.6). Fumbles, muffs, blocked kicks and the onside / squib balls keep their own models. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 

@@ -1542,6 +1542,54 @@ def _muffs(pr, ball, field, rng, knuckle=False, fair=False, kind='punt') -> bool
     return rng.random() < p * share * (PUNT_KNUCKLEBALL_MUFF if knuckle else 1.0)
 
 
+# ⚠️ A PUNT ON THE GROUND IS ITS OWN BALL (owner, 2026-10-15: *"I remember seeing the ball being really squirrelly when it
+# landed"*). On the loose ball's bounce (`FS.LooseBall`: a third of its fall speed back up, any turn to +/-70 degrees,
+# even odds) a punt landing at ~23 yd/s downward hopped a median 2.6 yards high -- eight feet -- and a quarter of them
+# ended 3-8 yards off their line, while rolling only 2.1 yards on (NFL BDB 2018: 4.3 end over end, 5.9 a spiral). A
+# SPIRAL lands on its flank and skids on: a low hop, a small turn. An END-OVER-END ball lands on a point: it checks up,
+# hops or skips, and turns more. Either now and then takes a bad hop (`PUNT_BAD_HOP`). The loose ball itself -- fumbles,
+# muffs, blocked kicks -- is left as it was fitted.
+PUNT_BALL = FS._os.environ.get('FLOOS_PUNT_BALL', '1') not in ('0', 'False')
+PUNT_REST = {'spiral': (0.15, 0.30), 'end': (0.10, 0.45)}    # share of its fall speed a bounce gives back
+PUNT_TURN_SD = {'spiral': 12.0, 'end': 22.0}                 # degrees, sd, a bounce turns it
+PUNT_KEEP = {'spiral': (0.70, 0.92), 'end': (0.60, 0.95)}    # share of its ground speed a bounce keeps
+PUNT_BAD_HOP = 0.12                                          # ...and now and then one goes anywhere
+PUNT_BAD_HOP_TURN = 60.0
+PUNT_ROLL_DECEL = float(FS._os.environ.get('FLOOS_PUNT_ROLL_DECEL', '3.5'))   # yd/s^2 on the ground
+
+
+class PuntBall(FS.LooseBall):
+    """An untouched punt on the ground: a spiral skids on, an end-over-end ball checks up or skips (`endOver`)."""
+    endOver = False
+
+    def advance(self, dt, rnd):
+        self.age += dt
+        self.x += self.vx * dt
+        self.y += self.vy * dt
+        kind = 'end' if self.endOver else 'spiral'
+        if self.z > 0.0 or self.vz > 0.0:
+            self.z += self.vz * dt - 0.5 * FS.GRAVITY_YPSS * dt * dt
+            self.vz -= FS.GRAVITY_YPSS * dt
+            if self.z <= 0.0:
+                self.z = 0.0
+                lo, hi = PUNT_REST[kind]
+                up = -self.vz * (lo + (hi - lo) * rnd.random())
+                self.vz = up if up > 1.0 else 0.0
+                bad = rnd.random() < PUNT_BAD_HOP
+                deg = ((rnd.random() * 2.0 - 1.0) * PUNT_BAD_HOP_TURN if bad
+                       else max(-45.0, min(45.0, rnd.gauss(0.0, PUNT_TURN_SD[kind]))))
+                lo, hi = PUNT_KEEP[kind]
+                keep = lo + (hi - lo) * rnd.random()
+                t = _m.radians(deg)
+                c, s_ = _m.cos(t), _m.sin(t)
+                self.vx, self.vy = (self.vx * c - self.vy * s_) * keep, (self.vx * s_ + self.vy * c) * keep
+            return
+        sp = _m.hypot(self.vx, self.vy)
+        if sp > 1e-9:
+            k = max(0.0, sp - PUNT_ROLL_DECEL * dt) / sp
+            self.vx, self.vy = self.vx * k, self.vy * k
+
+
 def _untouched(field, rng, dt):
     """One step of a punt on the ground that nobody on the return team has touched: (ending, slot) or None."""
     b = field.looseBall
@@ -1701,7 +1749,11 @@ def resolvePunt(kicking, receiving, rng, los=30.0, hashY=0.0, recorder=None, obs
             # 4.3 / p75 7.8 yards (spirals 1.7 / 5.9 / 10.5), against a steady 5-8 every time without this.
             keep = PUNT_POOCH_LAND_KEEP[0] + (PUNT_POOCH_LAND_KEEP[1] - PUNT_POOCH_LAND_KEEP[0]) * rng.random()
             vx, vy = vx * keep, vy * keep
-        field.looseBall = FS.LooseBall(b.at[0], b.at[1], 0.01, vx, vy, bv[2])
+        if PUNT_BALL:
+            field.looseBall = PuntBall(b.at[0], b.at[1], 0.01, vx, vy, bv[2])
+            field.looseBall.endOver = kind in ('pooch', 'coffin')
+        else:
+            field.looseBall = FS.LooseBall(b.at[0], b.at[1], 0.01, vx, vy, bv[2])
         field.untouchedKick = True
         t0 = field.clock
         end = None
