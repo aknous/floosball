@@ -38,6 +38,25 @@ def rally(name, rows):
                     sorted(a[0] for a in v)[3 * len(v) // 4], med([a[1] for a in v]), med([a[2] for a in v])))
 
 
+def byDepth(name, rows):
+    """Every throw by air depth at the arrival: how tight the window is (separation, receiver to nearest defender), how
+    it came out, and how far the second defender is."""
+    print('== %s windows by air depth (all throws)' % name)
+    med = lambda v: sorted(v)[len(v) // 2] if v else float('nan')
+    for lo, hi in ((0, 5), (5, 10), (10, 15), (15, 20), (20, 30), (30, 99)):
+        g = [r for r in rows if lo <= r.get('air', -99) < hi]
+        if len(g) < 20:
+            continue
+        seps = sorted(r['sep'] for r in g)
+        tight = [r for r in g if r['sep'] < 2.0]
+        rel = sorted(r['sepRel'] for r in g if r.get('sepRel') is not None)
+        print('  air %3d-%-3s n %4d | at the release sep p50 %.1f | at the arrival sep p25 %.1f p50 %.1f p75 %.1f | under 2 yd %.0f%% | complete %.0f%% (under 2 yd %.0f%%, 2+ %.0f%%) | INT %.1f%%' % (
+            lo, hi if hi < 90 else '+', len(g), med(rel), seps[len(seps) // 4], med(seps), seps[3 * len(seps) // 4],
+            100 * len(tight) / len(g), 100 * sum(r['comp'] for r in g) / len(g),
+            100 * sum(r['comp'] for r in tight) / max(1, len(tight)),
+            100 * sum(r['comp'] for r in g if r['sep'] >= 2.0) / max(1, len(g) - len(tight)), 100 * sum(r['int'] for r in g) / len(g)))
+
+
 def openCatch(name, rows):
     """Completions with nobody within `OPEN_CATCH_YARDS` as the ball arrives: the catcher's speed at the catch and 0.5 /
     1.0 s on -- does the catch itself cost him speed, with no defender to slow him?"""
@@ -60,6 +79,7 @@ OPEN_CATCH_YARDS = 5.0
 def report(name, rows):
     rally(name, rows)
     openCatch(name, rows)
+    byDepth(name, rows)
     n = len(rows)
     print('== %s: %d throws, INT %.1f%%' % (name, n, 100 * sum(1 for r in rows if r['int']) / max(1, n)))
     for lo, hi in BANDS:
@@ -207,6 +227,13 @@ def nfl(weeks=4):
                     after[lagF] = (math.hypot(float(t2['x']) - float(n2['x']), float(t2['y']) - float(n2['y'])),
                                    float(n2['s']), float(t2['s']))
             sign = 1.0 if str(t['playDirection']) == 'right' else -1.0
+            fwd = next((f for f in ids if ev[f] == 'pass_forward'), None)
+            sepRel = None
+            if fwd is not None:
+                t0 = next((x for x in fr[fwd] if x['nflId'] == t['nflId']), None)
+                foes0 = [x for x in fr[fwd] if x['team'] not in (offSide, 'football')]
+                if t0 is not None and foes0:
+                    sepRel = min(math.hypot(float(x['x']) - float(t0['x']), float(x['y']) - float(t0['y'])) for x in foes0)
             snapBall = next((x for x in fr[ids[0]] if x['team'] == 'football'), None)
             los = float(p['absoluteYardlineNumber']) if p['absoluteYardlineNumber'] else (
                 float(snapBall['x']) if snapBall else bx)
@@ -220,7 +247,7 @@ def nfl(weeks=4):
                          'margin': math.hypot(tx - bx, ty - by) - dD, 'sq': sq, 'dD': dD, 'dR': math.hypot(tx - bx, ty - by),
                          'away': away, 'awaySide': awaySide, 'lead': lead, 'rspeed': float(t['s']),
                          'air': air, 'fd': fd[:4], 'yards': float(p['offensePlayResult'] or 0),
-                         'closing': closing, 'dspeed': dspeed, 'after': after, 'deeper': sorted(deeper)})
+                         'closing': closing, 'dspeed': dspeed, 'after': after, 'deeper': sorted(deeper), 'sepRel': sepRel})
 
         for r in csv.DictReader(open(w)):
             k = (r['gameId'], r['playId'])
@@ -248,6 +275,10 @@ def sim(n=1500, flags=()):
     def step(self, *a, **k):
         b = self.ball
         r = orig(self, *a, **k)
+        if self.ball is not None and 'sepRel' not in rec:
+            t0 = self.get(self.ball.to)
+            if t0 is not None:
+                rec['sepRel'] = min(math.hypot(d.x - t0.x, d.y - t0.y) for d in self.side(FS.DEFENSE))
         if b is not None and 'sep' not in rec and (self.ball is None or self.ball.seconds <= 1e-9):
             tgt = self.get(b.to)
             if tgt is not None:
@@ -304,7 +335,7 @@ def sim(n=1500, flags=()):
                          'first': rec['first'], 'front': rec['front'], 'margin': rec['margin'], 'sq': rec['sq'], 'dD': rec['dD'], 'dR': rec['dR'],
                          'away': rec['away'], 'awaySide': rec['awaySide'], 'lead': rec['lead'], 'rspeed': rec['rspeed'],
                          'air': rec['air'], 'fd': rec['fd'], 'closing': rec['closing'], 'dspeed': rec['dspeed'],
-                         'after': dict(rec.get('after') or {}), 'deeper': rec.get('deeper') or [],
+                         'after': dict(rec.get('after') or {}), 'deeper': rec.get('deeper') or [], 'sepRel': rec.get('sepRel'),
                          'yards': (o.get('airYards') or 0) + (o.get('yac') or 0) if o['outcome'] == 'complete' else 0})
     report('sim', rows)
 
