@@ -1383,6 +1383,7 @@ class RunRoute(Objective):
     lane: float = 0.0                        # how far across his release had taken him at the break
     foundSpeed: Optional[float] = None      # his speed when he found a ball thrown to him (`cruise`)
     releaseRead: bool = False                # he reads it once, at his first look (`stemY` is usually set by the call)
+    faked: Optional[bool] = None             # the route fake at his break: tried and sold, tried and read, or not yet
 
     def stopsAtBreak(self) -> bool:
         """A route that stops at its break and comes back or sits down (a hitch, a curl, a comeback, a stick)."""
@@ -12775,6 +12776,17 @@ RECEIVER_ARSENAL_AXES = {
 }
 RECEIVER_ARSENAL_ATTRS = {'diving catch': ('agility', 'reach'), 'one-handed catch': ('hands', 'reach'),
                           'contested catch': ('power', 'hands'), 'route fake': ('agility', 'route')}
+# ⚠️ THE ROUTE FAKE SELLS HIS MAN, IT DOES NOT MOVE HIM (`FieldState._routeFake`). At the break the man covering him has a
+# held look -- where he decided to run, one reaction ago -- and a man who bites on a head or shoulder fake keeps running
+# it `ROUTE_FAKE_BITE_SECONDS` longer before he looks again; the separation is the receiver's cut against a defender
+# still going the old way, on the film as it happens. ⚠️ THE NFL SAYS SEPARATION IS BARELY A RECEIVER TRAIT (BDB 2026 man
+# coverage, `bdb2026_man_separation.py`: 0.18 yd spread between receivers at 1.5 s, 0.05 at the throw, against 1.9 / 2.5
+# play to play), so the beat is kept short and the fake is a sometimes thing.
+ROUTE_FAKE = _os.environ.get('FLOOS_ROUTE_FAKE', '1') not in ('0', 'False')
+ROUTE_FAKE_TRY = 0.35            # he tries it at his break, plus his flair's share
+ROUTE_FAKE_FLAIR_K = 0.4
+ROUTE_FAKE_SUCCESS = 0.45        # sold, at even route skill against the man's discipline and instinct
+ROUTE_FAKE_BITE_SECONDS = float(_os.environ.get('FLOOS_ROUTE_FAKE_BITE', '0.25'))
 ONE_HAND_OWNED_SHARE = float(_os.environ.get('FLOOS_ONE_HAND_OWNED', '0.4'))   # of the one-handed drop he still pays
 CATCH_DICE_OWNED = float(_os.environ.get('FLOOS_CATCH_DICE_OWNED', '0.6'))     # log-odds in the contested roll
 
@@ -19700,6 +19712,32 @@ class FieldState:
                 a.engagedSeconds = 0.0
         self.giveBall(None)
 
+    def _routeFake(self, a):
+        """At his break, a receiver who owns the route fake (`RECEIVER_ARSENAL_AXES`) may sell his man the wrong way: tried
+        on his willingness (`flairOf`), sold on his route running and feet against the man's discipline and instinct, and
+        a man who bites keeps running his old look a beat longer (`ROUTE_FAKE_BITE_SECONDS`) while the receiver cuts."""
+        job = liveObjective(a)
+        if not isinstance(job, RunRoute) or job.brokeOn is None or job.faked is not None:
+            return
+        job.faked = False
+        if not ARSENAL or 'route fake' not in receiverArsenalOf(a) or getattr(self, 'ball', None) is not None:
+            return
+        rr = sideRandom(self, a.slot, 'route fake')
+        if rr is None or rr.random() >= ROUTE_FAKE_TRY + ROUTE_FAKE_FLAIR_K * flairOf(a):
+            return
+        skill = 0.5 * (routeSkillOf(a) + float(getattr(a, 'agility', 80.0)))
+        for d in self.side(DEFENSE):
+            if getattr(liveObjective(d) if d.objective else None, 'mark', None) != a.slot or d.downFor > 0.0:
+                continue
+            resist = 0.5 * (float(getattr(d, 'discipline', 80.0)) + float(getattr(d, 'instinct', 80.0)))
+            hit = max(0.12, min(0.88, ROUTE_FAKE_SUCCESS + (skill - resist) * MOVE_SWING))
+            if rr.random() < hit:
+                d.sinceDecision -= ROUTE_FAKE_BITE_SECONDS       # his next look comes a beat later: he runs the old one
+                job.faked = True
+                self.moveLog = getattr(self, 'moveLog', []) + [(a.slot, d.slot, 'route fake')]
+            else:
+                self.moveLog = getattr(self, 'moveLog', []) + [(a.slot, d.slot, 'fake read')]
+
     def pictureFor(self, a) -> 'Picture':
         """What this player believes, for this tick.
 
@@ -19846,12 +19884,16 @@ class FieldState:
                 a.picture = Picture(self, a, frozen=True)
                 a.heldTarget = self._defaultTarget(a, before)
                 a.sinceDecision = 0.0
+                if ROUTE_FAKE and a.side == OFFENSE:
+                    self._routeFake(a)
             elif ROUTE_BREAK_ON_DEPTH and isinstance(liveObjective(a), RunRoute) and liveObjective(a).breakDue(a, self):
                 # ⚠️ THE BREAK IS PART OF THE ROUTE HE WAS GIVEN, NOT SOMETHING HE HAS TO SEE (2026-10-12, route
                 # running). Taken at his next look, it came up to a reaction late -- 2-3 yards at a route's pace, so a
                 # route's depth could only be set on a three-yard grid. He cuts when he gets there; his picture is the
                 # one he last took.
                 a.heldTarget = self._defaultTarget(a, before)
+                if ROUTE_FAKE:
+                    self._routeFake(a)
             elif BLOCK_MIRROR_BY_FEEL and a.engagedWith and isinstance(
                     liveObjective(a), (RunBlock, LeadBlock)
                     + ((PassBlock, ProtectPocket) if PASS_MIRROR_BY_FEEL else ())):

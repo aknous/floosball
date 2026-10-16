@@ -589,7 +589,16 @@ arsenal. The owners' gains lifted league completion 59.9 -> 60.9%; refit at aver
 (`CATCH_DICE_L0` 0.0 -> -0.15): completion 59.9% (NFL 64.7, the old gap), Y/A 9.33 (was 9.39), INT 2.35% (2.35).
 Receivers (wr1, caught / yards a target): possession 70.1 -> 72.7% / 11.27 -> 11.97, contested 70.5 -> 73.2% / 11.97 ->
 12.54, deep threat 62.9 -> 61.8%, 80 65.3 -> 64.5%, 99 78.7 -> 81.0%. A low-flair, low-nerve man never laid out past the
-routine dive anyway, so the dive's gate shows only on bold receivers who do not own it. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+routine dive anyway, so the dive's gate shows only on bold receivers who do not own it.
+**The route fake** (`FieldState._routeFake`): at his break an owner tries it on his flair (0.35 + 0.4 x flair), sells
+it on his route running and feet against his man's discipline and instinct (0.45 at even), and the man covering him who
+bites has his next look pushed back `ROUTE_FAKE_BITE_SECONDS` (0.25): he keeps running where he last decided while the
+receiver cuts -- on the film, not a number. Once a route, man coverage only, on the play's private dice (`sideRandom`).
+It fires in about one dropback in nine (60 dropbacks: 4 sold, 3 read). On the same seeds, fake on against off, a sold
+fake's separation: +0.04 yd half a second after the break, +0.26 yd at a second (n=7; 0 to +1.1). Season numbers do not
+move (99 receiver 18.6 -> 18.8 yd a target, league completion 59.9 -> 60.1%, INT 2.35 -> 2.43%) -- kept small on purpose:
+the NFL says separation is barely a receiver trait (0.18 yd spread at 1.5 s, `bdb2026_man_separation.py`). The film says
+"beats his man with a route fake" or "reads his route fake and stays with him". Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 

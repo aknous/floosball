@@ -55,5 +55,46 @@ class WhatEachBuys(unittest.TestCase):
         self.assertEqual(FS.oneHandShare(_man(**_flat(60.0))), 1.0)
 
 
+class TheRouteFake(unittest.TestCase):
+    """At his break an owner sells his man the wrong way: the man looks again a beat later (`_routeFake`)."""
+
+    class _Yes:
+        def random(self):
+            return 0.0
+
+    def _break(self, **attrs):
+        f = FS.FieldState(30.0).align()
+        r, d = f.get('wr1'), f.get('cb1')
+        for k, v in attrs.items():
+            setattr(r, k, v)
+        r.objective = FS.RunRoute(route='slant', brokeOn=1.0)
+
+        class Man(FS.Objective):
+            mark = 'wr1'
+        d.objective = Man()
+        d.sinceDecision = 0.0
+        was = FS.sideRandom
+        FS.sideRandom = lambda *a, **k: self._Yes()
+        try:
+            f._routeFake(r)
+        finally:
+            FS.sideRandom = was
+        return f, r, d
+
+    def testAnOwnerSellsItAndHisManLooksLate(self):
+        f, r, d = self._break(**dict(_flat(99.0), speed=80.0))     # quick feet over speed: owns the fake
+        self.assertIn('route fake', FS.receiverArsenalOf(r))
+        self.assertTrue(r.objective.faked)
+        self.assertAlmostEqual(d.sinceDecision, -FS.ROUTE_FAKE_BITE_SECONDS)
+        self.assertIn(('wr1', 'cb1', 'route fake'), f.moveLog)
+
+    def testOnceAtTheBreakAndOnlyForAnOwner(self):
+        f, r, d = self._break(**_flat(60.0))
+        self.assertFalse(r.objective.faked)
+        self.assertEqual(d.sinceDecision, 0.0)
+        f._routeFake(r)                                            # asked again: it was decided at the break
+        self.assertEqual(d.sinceDecision, 0.0)
+
+
 if __name__ == '__main__':
     unittest.main()
