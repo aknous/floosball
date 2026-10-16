@@ -12781,8 +12781,12 @@ CARRIER_MOVES = {
 # has bodies all round him and nowhere to land; the hurdle needs nobody else within `HURDLE_CLEAR_YARDS` but the diver.
 HURDLE_OPEN_FIELD = _os.environ.get('FLOOS_HURDLE_OPEN', '1') not in ('0', 'False')
 HURDLE_CLEAR_YARDS = 3.0
+# ⚠️ AND OVER A MAN IN FRONT OF HIM (owner, 2026-10-16, seed 20261243: *"the defender that the ball carrier is supposed to
+# be hurdling over is behind them when they hurdle"*): a corner diving at his heels from behind (leverage 0.02) is not in
+# his way to jump. Only a dive coming at him from the front or the front quarter (`tackleLeverage`) is hurdled.
+HURDLE_FRONT_LEV = 0.6
 MOVE_FITS = {
-    'hurdle':    lambda lev, dive, clear=True: dive and clear,
+    'hurdle':    lambda lev, dive, clear=True: dive and clear and lev >= HURDLE_FRONT_LEV,
     'stiff arm': lambda lev, dive, clear=True: not dive and 0.25 <= lev <= 0.75,
     'spin':      lambda lev, dive, clear=True: not dive and lev >= 0.5,
     'juke':      lambda lev, dive, clear=True: not dive and lev >= 0.75,

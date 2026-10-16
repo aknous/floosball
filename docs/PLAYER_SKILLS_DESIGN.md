@@ -635,7 +635,13 @@ The hurdle now fits only with nobody but the diver within `HURDLE_CLEAR_YARDS` (
 film draws it as the diver reaches him (his closest in the next 0.6 s). Hurdles: 9 in 500 plays -> 1 in 800, a receiver
 33 yd downfield with nobody within 6. League 4.20 -> **4.13** a carry (NFL 4.28) -- yards that should not have been
 there; raising willingness (0.14 -> 0.17) bought 0.01, so it stays, and the gap is the run game's own fit. The 99 back
-8.63 -> 8.07 (still the top end too high). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+8.63 -> 8.07 (still the top end too high).
+⚠️ AND ONLY OVER A MAN COMING AT HIM (owner, seed 20261243: *"the defender that the ball carrier is supposed to be
+hurdling over is behind them when they hurdle"* -- leverage 0.02, a corner diving at his heels). The hurdle needs a dive
+from the front quarter (`HURDLE_FRONT_LEV` 0.6). With that, NO hurdles in 2,000 plays: a defender here dives only when he
+cannot reach the carrier standing, which head-on he always can, and he goes low at the legs only from behind or the side
+(`LEG_TACKLE_BELOW_LEVERAGE`). A true hurdle -- over a man who goes low head-on -- needs a go-low choice for a head-on
+tackler first (open; owner's call: it changes the fitted tackle, and head-on tackles already make 94% against 88%). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 
