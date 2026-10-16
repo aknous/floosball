@@ -11971,7 +11971,7 @@ def _loseGrip(rb, a):
         a.downFor = GET_UP_SECONDS
     else:
         a.shedding = max(a.shedding, SHED_RECOVERY_SECONDS)
-MOVES_THROUGH_CONTACT = ('stiff arm', 'spin')
+MOVES_THROUGH_CONTACT = ('stiff arm', 'spin', 'truck')
 CENTER_OF_MASS_YARDS = 1.1       # about a metre up on a standing man
 GRAVITY_YPSS = 10.73             # 9.81 m/s^2 in yards
 FALL_SECONDS = (2.0 * CENTER_OF_MASS_YARDS / GRAVITY_YPSS) ** 0.5
@@ -12693,6 +12693,11 @@ CARRIER_MOVES = {
     # hard cut at the last moment that leaves the tackler lunging at air -- so he comes out of it
     # slower, and the tackler has to gather himself (`contestCarrier`).
     'juke':      {'attrs': ('agility', 'vision'), 'burst': (0.75, 0.92), 'risk': 1.0},
+    # ⚠️ THE TRUCK GOES THROUGH HIM, NOT ROUND HIM (owner, 2026-10-15: *"we should add another move, a truck or power move
+    # to plow through tackles. so a power back gets that plus stiff arms"*). Squared up, he lowers his shoulder into the
+    # man: it keeps his feet but costs some of his speed, and it is the tackler's own strength that stops it, not his
+    # discipline -- there is no fake to bite on (`resist`).
+    'truck':     {'attrs': ('power',),            'burst': (0.88, 1.02), 'risk': 0.4, 'resist': 'power'},
 }
 # ⚠️ WHICH MOVE IS THE TACKLE HE IS LOOKING AT (owner, 2026-09-24: *"are runners using any moves
 # like stiff arms, spin moves, cut backs, hurdles"*). A runner always used the move his best
@@ -12705,6 +12710,7 @@ MOVE_FITS = {
     'stiff arm': lambda lev, dive: not dive and 0.25 <= lev <= 0.75,
     'spin':      lambda lev, dive: not dive and lev >= 0.5,
     'juke':      lambda lev, dive: not dive and lev >= 0.75,
+    'truck':     lambda lev, dive: not dive and lev >= 0.75,
 }
 # ⚠️ THE ARSENAL: A MOVE IS SOMETHING HE HAS, NOT SOMETHING EVERY CARRIER CAN DO (owner, the original plan, 2026-10-14:
 # *"give each player special high skill moves based on their skill level ... the higher skilled a player is, the more
@@ -12722,6 +12728,7 @@ ARSENAL_AXES = {
     'spin':      ('agility', 'power'),
     'stiff arm': ('power', 'agility'),
     'hurdle':    ('speed', 'power'),
+    'truck':     ('power', 'speed'),      # a back who would rather go through a man than outrun him
 }
 
 
@@ -12780,7 +12787,8 @@ def electMove(carrier, defender, rng, lev=None, dive=False):
     if best is None:
         return (None, 0.0)                    # from behind: there is nothing to do but run
     spec = CARRIER_MOVES[best]
-    resist = defender.tackling * MOVE_DEF_TACKLING_W + defender.discipline * MOVE_DEF_DISCIPLINE_W
+    braced = float(getattr(defender, spec.get('resist', 'discipline'), 80.0))   # a truck meets his strength (`resist`)
+    resist = defender.tackling * MOVE_DEF_TACKLING_W + braced * MOVE_DEF_DISCIPLINE_W
     extra = ((defender.discipline - 80.0) / 20.0) * MOVE_DISCIPLINE_RISK_K * spec['risk']
     hit = max(0.12, min(0.88, MOVE_BASE_SUCCESS + (bestVal - resist) * MOVE_SWING - extra))
     if rng.random() >= hit:

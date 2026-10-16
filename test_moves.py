@@ -64,6 +64,29 @@ class TheArsenal(unittest.TestCase):
         self.assertEqual(set(scat), {'spin', 'hurdle'})
         self.assertNotIn('stiff arm', scat)
 
+    def testAPowerBackTrucksAndStiffArms(self):
+        # owner, 2026-10-15: *"a truck or power move to plow through tackles. so a power back gets that plus stiff arms"*
+        self.assertEqual(set(self._arsenal(power=95.0, agility=70.0, speed=75.0)), {'stiff arm', 'truck'})
+        self.assertEqual('truck', _move(0.95, False, power=95.0, agility=70.0, speed=75.0))
+        self.assertIn('truck', FS.MOVES_THROUGH_CONTACT)
+
+    def testATruckMeetsTheTacklersStrength(self):
+        # the same truck, against a strong tackler and a weak one: strength stops it, discipline does not
+        class Half:
+            def __init__(self):
+                self.n = 0
+            def random(self):
+                self.n += 1
+                return 0.0 if self.n == 1 else 0.60          # he tries; it lands at 0.68 on a weak man, 0.51 on a strong one
+        f = FS.FieldState(30.0).align()
+        c, d = f.get('rb'), f.get('lb')
+        c.power, c.agility, c.speed = 95.0, 70.0, 75.0
+        lands = []
+        for strength in (60.0, 99.0):
+            d.power, d.discipline = strength, 80.0
+            lands.append(FS.electMove(c, d, Half(), lev=0.95, dive=False)[0])
+        self.assertEqual(lands, ['truck', None])
+
     def testAMoveHeDoesNotOwnIsNotThrown(self):
         # squared up and willing, a man with nothing in his arsenal has nothing to throw
         self.assertIsNone(_move(0.95, False, agility=60.0, power=60.0, speed=60.0, vision=60.0))

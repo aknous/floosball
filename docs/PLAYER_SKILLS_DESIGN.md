@@ -569,7 +569,13 @@ league lost 0.09 yd a carry (4.20 -> 4.11, NFL 4.28); refit through willingness 
 **4.23** a carry, stuffed 18.3% (18.2), 20+ 2.45% (2.31). By tier, successful moves a carry and yards: 60: 0.00 / 2.0;
 72: 0.05; 80: 0.09 / 3.9; 90: 0.14 / 5.6; 99: 0.35 / 9.2 (was 0.25 / 8.4 -- the top end, already too high, widens).
 Archetypes at the same quality throw different moves: power back jukes and stiff arms, scat back spins and hurdles,
-patient back jukes. Not yet: receivers' catches gated the same way (one-handed, diving), and the moves drawn on the film. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+patient back jukes. Not yet: receivers' catches gated the same way (one-handed, diving), and the moves drawn on the film.
+**The truck** (owner, 2026-10-15: *"we should add another move, a truck or power move to plow through tackles. so a
+power back gets that plus stiff arms"*): squared up (`MOVE_FITS`, as the juke), he lowers his shoulder into the man --
+through contact, keeping his feet at 0.88-1.02 of his speed -- and it is resisted by the tackler's strength in place of
+his discipline (`resist`), since there is no fake to bite on. Owned by power over speed. Five moves now and four at most,
+so even a 99 lacks one. The power back owns stiff arm and truck: 0.14 successful moves a carry (truck 154, stiff arm 52
+in 1,500), 3.87 yd (was 0.10 / 3.67). League 4.20 a carry (NFL 4.28), stuffed 18.4% (18.2), 20+ 2.35% (2.31): no refit. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 
