@@ -97,7 +97,7 @@ class TheThrowOnTheRun(unittest.TestCase):
 
     def testAnOwnerPaysAShare(self):
         f = FS.FieldState(30.0).align()
-        q = _qb(f, agility=97.0, vision=70.0, **dict(_flat(85.0), vision=70.0))
+        q = _qb(f, agility=97.0, **dict(_flat(85.0), vision=70.0))
         self.assertIn('throw on the run', FS.qbArsenalOf(q))
         self.assertEqual(I.onTheRunShare(q), I.THROW_ON_RUN_KEEPS)
         self.assertEqual(I.onTheRunShare(_qb(FS.FieldState(30.0).align(), **_flat(60.0))), 1.0)
