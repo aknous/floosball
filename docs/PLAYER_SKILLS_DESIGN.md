@@ -546,7 +546,17 @@ catch, a tackle and a step out of bounds still look like what they were. On 100 
 0.48 yd). Applied when the film is built (`export.SMOOTH`; `build.py --raw` draws the engine's own frames, and
 `snap_report.py` always reads the raw). Playback in the page interpolates between frames on Catmull-Rom curves (players,
 and the ball in flight; `SMOOTH_PLAYBACK`). The after-the-whistle film is seeded from numbers only, so it is the same in
-every process. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+every process.
+
+**An intent is a report, at the source (2026-10-15; owner: *"fix the intent issue first"*).** The film's workaround
+(`export._quietly`, which copied and restored every job, actor and random stream around each question) is gone. Five
+latches answered a question by writing, so asking at a moment the play never chose tripped them: the passer's held
+reading of the rush (`felt`), his once-a-play roll on running (`_backsHimself`), when he got set (`_set`), and a receiver
+finding the ball (`eyesOnBall`) or drilling on a scramble (`_drillDue`). `Passer.intent` and `RunRoute.intent` are now
+`@answers`: the field carries `asking` while a question is open, and each latch computes its answer without keeping it
+(`asked`). `felt` split into the held reading and a fresh one (`_feel`). Measured: the untaped engine is identical on 210
+plays before and after; taped and untaped agree on all 350 plays checked (150 dropbacks, where 9 used to differ).
+`test_intent_report.py` asks every man every step on 25 real plays and fails on any change (101 on the old code). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 

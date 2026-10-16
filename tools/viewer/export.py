@@ -288,27 +288,6 @@ def _situation(sit):
 RAKE_YARDS = 1.4                 # a defender this near the ball as it arrives is drawn with an arm in at it
 
 
-def _quietly(field, actor, ask):
-    """Ask a player something without changing him (owner, 2026-10-15, seed 20261035: the film showed a catch under an
-    "incomplete" label). Some answers are not free -- a passer's intent reads his pressure for the window and makes his
-    once-a-play rolls, a receiver's flips his tracking -- so the film asking every frame changed the play: 9 of 150
-    dropbacks came out differently taped. His job's state, his own and the field's random stream are put back after."""
-    jobs = [j for j in (actor.objective, FS.liveObjective(actor) if actor.objective else None) if j is not None]
-    saved = [(j, dict(vars(j))) for j in jobs] + [(actor, dict(vars(actor)))]
-    rng = getattr(field, 'rng', None)
-    rs = rng.getstate() if rng is not None and hasattr(rng, 'getstate') else None
-    try:
-        return ask()
-    except Exception:
-        return None
-    finally:
-        for o, d in saved:
-            vars(o).clear()
-            vars(o).update(d)
-        if rs is not None:
-            rng.setstate(rs)
-
-
 import smooth as _smooth          # noqa: E402  (the presentation pass)
 SMOOTH = True                     # the film is smoothed for the eye (`smooth.py`); `build.py --raw` draws the engine's own
 
@@ -462,7 +441,8 @@ class Tape:
                 self.mark('grip broken', s, off=pw)
             if down and not pd:
                 self.mark('on the ground', s)
-            it = _quietly(f, f.actors[s], lambda a=f.actors[s]: a.objective.intent(a, f))
+            # an intent is a report and changes nothing (`field_state.answers`); `test_intent_report.py` holds it to that
+            it = f.actors[s].objective.intent(f.actors[s], f)
             if it is not None and self._intent.get(s) != it:
                 self._intent[s] = it
                 self.mark('intent', s, to=it)

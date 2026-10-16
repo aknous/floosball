@@ -478,6 +478,32 @@ DEFENSE_SLOTS = ('de', 'lb', 'cb1', 'cb2', 's')
 # An objective is what a player is doing on THIS snap. It owns one question — where am I
 # trying to be right now — and the field asks it every tick.
 
+def asked(field) -> bool:
+    """Is this field being ASKED what is happening rather than played (`answers`)? A latch or a held reading taken
+    during a question would be taken at a moment the play never chose, so every one skips its write under this."""
+    return getattr(getattr(field, 'field', field), 'asking', 0) > 0
+
+
+def answers(intent):
+    """An `intent` is a report, never a read (owner, 2026-10-15: *"fix the intent issue first"*).
+
+    ⚠️ ASKING A PLAYER WHAT HE IS DOING MUST NOT CHANGE WHAT HE DOES. The film asks every man every step, and five latches
+    answered by writing: the passer's held reading of the rush (`felt`), his once-a-play roll on running (`_backsHimself`),
+    when he got set (`_set`), and a receiver finding the ball (`eyesOnBall`) or drilling on a scramble (`_drillDue`). A
+    latch tripped by a question is tripped at a moment the play never chose, so 9 taped dropbacks in 150 came out
+    different from the same seed untaped. While a question is open the field carries `asking`, and each of them computes
+    its answer without keeping it (`asked`)."""
+    def ask(self, a, field):
+        real = getattr(field, 'field', field)
+        real.asking = getattr(real, 'asking', 0) + 1
+        try:
+            return intent(self, a, field)
+        finally:
+            real.asking -= 1
+    ask.__name__, ask.__doc__ = intent.__name__, intent.__doc__
+    return ask
+
+
 class Objective:
     """What a player is trying to do on this snap.
 
@@ -741,7 +767,8 @@ class Passer(Objective):
             done = True
         else:
             done = self.pocketSpot is not None or a.x <= field.los - self.depth + 0.5
-        if done and self.setAt is None and hasattr(field, 'clock') and not isinstance(field, Picture):
+        if (done and self.setAt is None and hasattr(field, 'clock') and not isinstance(field, Picture)
+                and not asked(field)):
             self.setAt = field.clock      # when he got there: the defence's cue (`seesPasserSet`)
         return done
 
@@ -759,27 +786,31 @@ class Passer(Objective):
         real = getattr(pic, 'field', pic)
         clock = float(getattr(real, 'clock', 0.0))
         w = int(clock / max(0.05, float(getattr(a, 'reaction', REACTION_SECONDS))))
-        if w != self.feltWindow:
-            self.feltWindow = w
-            # what HE sees, whoever is asking: a blind-side man is not in it (`Picture`)
-            seen = real.pictureFor(a) if hasattr(real, 'pictureFor') else pic
-            if FEEL_HELD_PER_RUSHER:
-                # ⚠️ HIS MISJUDGMENT OF A MAN IS HIS, NOT A FRESH DRAW EVERY LOOK (2026-10-07). The error on how soon
-                # the rush gets home was redrawn every reaction window, so the pocket ran out the first time a draw
-                # dipped low -- and a QUICK reactor, drawing twice as often, felt a phantom rush sooner. Forced on the
-                # same plays, instinct 60 -> 100 with the lead held: sacks 8.1 -> 2.8%, interceptions 2.83 -> 4.11%, the
-                # extra picks thrown 0.75 s earlier out of the rush answers. He re-reads WHERE the man is every reaction;
-                # how far off he judges that man is drawn once per man per play.
-                best, who = _pocketClosest(seen, a)
-                if best is None:
-                    self.feltValue = None
-                else:
-                    spread = _feelSpread(a, best)
-                    rr = sideRandom(real, 'qb', 'felt', getattr(who, 'slot', who))
-                    self.feltValue = max(0.0, best + rr.gauss(0.0, spread)) if (rr is not None and spread > 1e-6) else best
-            else:
-                self.feltValue = pocketRead(seen, a, sideRandom(real, 'qb', 'felt', w))
-        return self.feltValue
+        if w == self.feltWindow:
+            return self.feltValue
+        value = self._feel(a, pic, real, w)
+        if not asked(real):                   # a question reads it without keeping it (`answers`)
+            self.feltWindow, self.feltValue = w, value
+        return value
+
+    def _feel(self, a, pic, real, w):
+        """His fresh reading of the rush, taken at the start of reaction window `w` (`felt` holds it)."""
+        # what HE sees, whoever is asking: a blind-side man is not in it (`Picture`)
+        seen = real.pictureFor(a) if hasattr(real, 'pictureFor') else pic
+        if not FEEL_HELD_PER_RUSHER:
+            return pocketRead(seen, a, sideRandom(real, 'qb', 'felt', w))
+        # ⚠️ HIS MISJUDGMENT OF A MAN IS HIS, NOT A FRESH DRAW EVERY LOOK (2026-10-07). The error on how soon
+        # the rush gets home was redrawn every reaction window, so the pocket ran out the first time a draw
+        # dipped low -- and a QUICK reactor, drawing twice as often, felt a phantom rush sooner. Forced on the
+        # same plays, instinct 60 -> 100 with the lead held: sacks 8.1 -> 2.8%, interceptions 2.83 -> 4.11%, the
+        # extra picks thrown 0.75 s earlier out of the rush answers. He re-reads WHERE the man is every reaction;
+        # how far off he judges that man is drawn once per man per play.
+        best, who = _pocketClosest(seen, a)
+        if best is None:
+            return None
+        spread = _feelSpread(a, best)
+        rr = sideRandom(real, 'qb', 'felt', getattr(who, 'slot', who))
+        return max(0.0, best + rr.gauss(0.0, spread)) if (rr is not None and spread > 1e-6) else best
 
     def bar(self, a) -> float:
         poise = max(0.0, min(1.0, (float(getattr(a, 'poise', getattr(a, 'focus', 80.0))) - 60.0) / 40.0))
@@ -881,7 +912,10 @@ class Passer(Objective):
             rnd = sideRandom(real, 'qb', 'backs', 0) if real is not None and hasattr(real, 'actors') else None
             p = max(0.0, min(1.0, PASSER_LEAVE_ODDS + PASSER_LEAVE_MOBILITY * (mob - 0.5)
                              + PASSER_LEAVE_NERVE * (flairOf(a) - 0.5)))
-            self.backsRoll = (rnd.random() if rnd is not None else __import__('random').random()) < p
+            roll = (rnd.random() if rnd is not None else __import__('random').random()) < p
+            if asked(real):
+                return roll                   # a question (`answers`)
+            self.backsRoll = roll
         return self.backsRoll
 
     def _desireV2(self, a, pic, commit: bool) -> str:
@@ -1056,6 +1090,7 @@ class Passer(Objective):
         d = _m.hypot(a.heldTarget[0] - a.x, a.heldTarget[1] - a.y)
         return max(1e-3, d / max(0.5, SCRAMBLE_DRIFT_SHARE * a.topSpeed))
 
+    @answers
     def intent(self, a, field) -> str:
         if self.rolling and not self.scrambling and not self.launched:
             return 'roll out'
@@ -1390,6 +1425,8 @@ class RunRoute(Objective):
         if sa is None or look is None:
             return False
         if field.clock + 1e-9 >= max(look, sa) + reactionOf(getattr(a, 'instinct', 80.0)):
+            if asked(field):
+                return True                   # a question (`answers`)
             self.drilling = True
         return self.drilling
 
@@ -1468,6 +1505,8 @@ class RunRoute(Objective):
         # (`HEAD_TURN_DEGREES`) and his field of view around that. A timing ball is there when he
         # turns because the turn brings his head round to it.
         if field.clock + 1e-9 >= found and seesPoint(a, b.posAt(b.flown())[:2]):
+            if asked(field):
+                return True                   # a question (`answers`)
             self.tracking = True
         return self.tracking
 
@@ -1654,6 +1693,7 @@ class RunRoute(Objective):
         room = max(0.0, los + self._routeDepth(spec, los) - 0.25 - a.x)
         return min(cap, (plant * plant + 2.0 * grip * room) ** 0.5)
 
+    @answers
     def intent(self, a, field) -> str:
         if self.eyesOnBall(a, field):
             return 'track'
