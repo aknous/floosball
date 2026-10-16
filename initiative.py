@@ -2474,6 +2474,21 @@ def releaseErrorDeg(accuracy):
 THROW_ON_THE_MOVE = _os.environ.get('FLOOS_THROW_ON_THE_MOVE', '1') not in ('0', 'False')
 
 
+# ⚠️ THE THROW ON THE RUN (owner, 2026-10-16: the QB arsenal). Everything that widens a release beyond his accuracy -- his
+# speed over his throwing pace (`onTheMoveFactor`), his balance at the release, falling away from a rusher -- an owner
+# (agility over vision, `field_state.QB_ARSENAL_AXES`) pays `THROW_ON_RUN_KEEPS` of: he throws off-platform as if he were
+# set. His accuracy itself is untouched; this is what the moment costs him.
+THROW_ON_RUN = _os.environ.get('FLOOS_THROW_ON_RUN', '1') not in ('0', 'False')
+THROW_ON_RUN_KEEPS = float(_os.environ.get('FLOOS_THROW_ON_RUN_KEEPS', '0.4'))
+
+
+def onTheRunShare(qb) -> float:
+    """The share of the on-the-move, balance and flinch spread he pays: less if he owns the throw on the run."""
+    if qb is None or not (THROW_ON_RUN and _fs.ARSENAL) or 'throw on the run' not in _fs.qbArsenalOf(qb):
+        return 1.0
+    return THROW_ON_RUN_KEEPS
+
+
 def onTheMoveFactor(qb) -> float:
     """How much his release angle spreads for the speed he is throwing at (1 at or under his throwing pace)."""
     if not THROW_ON_THE_MOVE or qb is None:
@@ -3475,7 +3490,7 @@ def _resolveThrow(state, receiver, openness, rng):
         # -- the same lead-and-flight inconsistency that block already exists to close.
         # ⚠️ A FLINCH SPREADS THE LEAD TOO (owner, 2026-10-13: *"add the flinch effect on lead and carry"*): falling away
         # from a rusher he judges where his man will be no better than he judges the release (`_flinchFrom`).
-        _flinch = 1.0 + THROW_FLINCH_JUDGE * float(getattr(fld.get('qb'), 'throwFlinch', 0.0) or 0.0)
+        _flinch = 1.0 + THROW_FLINCH_JUDGE * float(getattr(fld.get('qb'), 'throwFlinch', 0.0) or 0.0) * onTheRunShare(fld.get('qb'))
         pull = ((1.0 if LEAD_UNBIASED else ANTICIPATION_FLOOR + (1.0 - ANTICIPATION_FLOOR) * anticip)
                 + rng.gauss(0.0, ANTICIPATION_SPREAD
                             * (1.0 - anticip) ** ANTICIPATION_SPREAD_EXP * _flinch))
@@ -3579,7 +3594,8 @@ def _resolveThrow(state, receiver, openness, rng):
         _flat = _fs.flightSeconds(_td, arm)
         _loft = max(1.0, secs / max(1e-6, _flat))
         _sd = (_td * (CARRY_ERR_POOR + (CARRY_ERR_FINE - CARRY_ERR_POOR) * _skill) * _loft * CARRY_ERR_SCALE
-               * (1.0 + THROW_FLINCH_JUDGE * float(getattr(fld.get('qb'), 'throwFlinch', 0.0) or 0.0)))   # ...and the carry
+               * (1.0 + THROW_FLINCH_JUDGE * float(getattr(fld.get('qb'), 'throwFlinch', 0.0) or 0.0)
+                  * onTheRunShare(fld.get('qb'))))   # ...and the carry
         _cr = _fs.sideRandom(fld, 'qb', 'carry', round(fld.clock, 3))
         if _cr is not None and _sd > 0.0:
             _e = _cr.gauss(0.0, _sd)
@@ -3587,12 +3603,13 @@ def _resolveThrow(state, receiver, openness, rng):
     if RELEASE_ERROR:
         _rr = _fs.sideRandom(fld, 'qb', 'release', round(fld.clock, 3))
         # the moment: a big throw tightens an ice-cold passer's release and widens a choker's (`FS.clutchError`)
-        _sig = (releaseErrorDeg(qb.get('accuracy', 80.0)) * onTheMoveFactor(fld.get('qb'))
-                * (1.0 + THROW_IMBALANCE_SPREAD * float(getattr(fld.get('qb'), 'releaseImbalance', 0.0) or 0.0))
+        _run = onTheRunShare(fld.get('qb'))          # an owner of the throw on the run pays a share (`THROW_ON_RUN`)
+        _sig = (releaseErrorDeg(qb.get('accuracy', 80.0)) * (1.0 + (onTheMoveFactor(fld.get('qb')) - 1.0) * _run)
+                * (1.0 + THROW_IMBALANCE_SPREAD * float(getattr(fld.get('qb'), 'releaseImbalance', 0.0) or 0.0) * _run)
                 # ⚠️ AND FALLING AWAY FROM IT IS AN OFF-PLATFORM THROW: the more of his step went away from the rusher, the
                 # wider his release (NFL, a rusher within 1.5 yd: the miss p75 3.00 against 2.29 clean, the median not
                 # moving). From a standstill the flinch is a launch, not a brake, so the balance meter does not see it.
-                * (1.0 + THROW_FLINCH_SPREAD * float(getattr(fld.get('qb'), 'throwFlinch', 0.0) or 0.0)))
+                * (1.0 + THROW_FLINCH_SPREAD * float(getattr(fld.get('qb'), 'throwFlinch', 0.0) or 0.0) * _run))
         _th = (_rr.gauss if _rr is not None else rng.gauss)(0.0, _math.radians(_sig))
         _lat = _td * _math.tan(_th)
         aimX, aimY = aimX - _uy * _lat, aimY + _ux * _lat

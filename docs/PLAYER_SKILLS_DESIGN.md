@@ -663,7 +663,12 @@ the pocket -- he has not started a scramble -- a passer's only move is now his e
 his willingness, landed on agility and speed against the rusher's tackling and discipline; the rusher who misses takes
 his beat and may try again. Running, he is a carrier with his carrier's arsenal. The scrambler profile (agility 95, speed
 92, arm 72; owns it): sacks 9.2 -> 8.6%, nothing else moves. Three of 32 real quarterbacks own it; the league reads sacks
-6.5% (6.4), completion 59.8%, INT 2.29%. The film draws it as a spin, "spin out of the sack". Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+6.5% (6.4), completion 59.8%, INT 2.29%. The film draws it as a spin, "spin out of the sack".
+**The throw on the run** (`initiative.onTheRunShare`). Everything that widens a release past his accuracy -- his speed
+over his throwing pace (`onTheMoveFactor`), his balance at the release, falling away from a rusher, and the flinch's
+error in his lead and carry -- an owner (agility over vision) pays 40% of. His accuracy is untouched. The improviser
+profile (agility 95, vision 72; owns it): completion 60.9 -> 61.4%, Y/A 9.61 -> 9.85. League: completion 59.8%, INT
+2.24%, sacks 6.5%. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 
