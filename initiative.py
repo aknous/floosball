@@ -2996,6 +2996,8 @@ def _pumpFake(st, best) -> bool:
             d.sinceDecision -= PUMP_BITE_SECONDS          # he drives on the pump: his next look comes late
             bit.append(d.slot)
     st.busyUntil = max(st.busyUntil, st.now + PUMP_SECONDS)
+    # a rusher reading his eyes leaves his feet at it too; the film names the man in coverage who bit, if one did
+    bit.sort(key=lambda sl: getattr(fld.get(sl), 'engagedWith', None) is not None or sl in _fs.DEFENSE_LINE or sl == 'de')
     fld.moveLog = getattr(fld, 'moveLog', []) + [('qb', bit[0] if bit else None, 'pump fake')]
     return True
 
