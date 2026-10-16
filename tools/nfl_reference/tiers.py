@@ -35,6 +35,7 @@ PROFILES = {
     'acc60': {'accuracy': 60}, 'acc99': {'accuracy': 99},   # one attribute alone: how much it moves a passer
     'scrambler': {'agility': 95, 'speed': 92, 'armStrength': 72},   # owns the escape (the QB arsenal)
     'improvisor': {'agility': 95, 'vision': 72},                     # owns the throw on the run
+    'surgeon': {'accuracy': 95, 'armStrength': 72},                  # owns the touch throw
     # backs (owner: *"what about archetypes for other positions, like RB or WR?"*) -- mind and body
     'patient': {'vision': 95, 'discipline': 95, 'instinct': 90},
     'improviser': {'creativity': 95, 'xFactor': 95, 'discipline': 65},

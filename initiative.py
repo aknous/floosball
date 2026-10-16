@@ -189,7 +189,7 @@ CARRY_ERR_FINE = 0.005           # ...and at accuracy 100
 # pitch-and-catch drill -- the engine's own passer, every route, natural timing, the population closest to the NFL's open
 # throws -- x5 puts 9% of 30-45 yd balls 3+ yd past (NFL 13) and catches 88 / 82 / 69% at 15-20 / 20-30 / 30-45 yd
 # (NFL 89 / 81 / 70). The go-route drill at set releases reads 21% past there; it over-weights the deep shot.
-CARRY_ERR_SCALE = float(_os.environ.get("FLOOS_CARRY_SCALE", "5.0"))
+CARRY_ERR_SCALE = float(_os.environ.get("FLOOS_CARRY_SCALE", "5.3"))
 
 
 def _norm(v) -> float:
@@ -2489,6 +2489,19 @@ def onTheRunShare(qb) -> float:
     return THROW_ON_RUN_KEEPS
 
 
+# ⚠️ THE TOUCH THROW (owner, 2026-10-16: the QB arsenal). Dropping a lofted ball in the bucket over a man: how far a throw
+# carries is judged, short or long (`CARRY_JUDGMENT`), a lofted ball the harder to judge, and an owner (accuracy over arm)
+# judges it `TOUCH_CARRY_KEEPS` as wrong. ⚠️ NOT PLACEMENT: built first as placing the ball out at his receiver's reach,
+# away from the man (`PLACE_AWAY` already places every ball by touch) -- the surgeon profile lost completions either way
+# (62.2 -> 61.6% at his whole reach, 61.8% at his two-hand reach): the reach cost more than the defender did.
+TOUCH_THROW = _os.environ.get('FLOOS_TOUCH_THROW', '1') not in ('0', 'False')
+TOUCH_CARRY_KEEPS = float(_os.environ.get('FLOOS_TOUCH_CARRY_KEEPS', '0.5'))
+
+
+def ownsTouchThrow(qb) -> bool:
+    return TOUCH_THROW and _fs.ARSENAL and qb is not None and 'touch throw' in _fs.qbArsenalOf(qb)
+
+
 def onTheMoveFactor(qb) -> float:
     """How much his release angle spreads for the speed he is throwing at (1 at or under his throwing pace)."""
     if not THROW_ON_THE_MOVE or qb is None:
@@ -3594,6 +3607,7 @@ def _resolveThrow(state, receiver, openness, rng):
         _flat = _fs.flightSeconds(_td, arm)
         _loft = max(1.0, secs / max(1e-6, _flat))
         _sd = (_td * (CARRY_ERR_POOR + (CARRY_ERR_FINE - CARRY_ERR_POOR) * _skill) * _loft * CARRY_ERR_SCALE
+               * (TOUCH_CARRY_KEEPS if ownsTouchThrow(fld.get('qb')) else 1.0)       # the touch throw (`TOUCH_THROW`)
                * (1.0 + THROW_FLINCH_JUDGE * float(getattr(fld.get('qb'), 'throwFlinch', 0.0) or 0.0)
                   * onTheRunShare(fld.get('qb'))))   # ...and the carry
         _cr = _fs.sideRandom(fld, 'qb', 'carry', round(fld.clock, 3))

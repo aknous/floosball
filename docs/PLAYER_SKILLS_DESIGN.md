@@ -668,7 +668,14 @@ his beat and may try again. Running, he is a carrier with his carrier's arsenal.
 over his throwing pace (`onTheMoveFactor`), his balance at the release, falling away from a rusher, and the flinch's
 error in his lead and carry -- an owner (agility over vision) pays 40% of. His accuracy is untouched. The improviser
 profile (agility 95, vision 72; owns it): completion 60.9 -> 61.4%, Y/A 9.61 -> 9.85. League: completion 59.8%, INT
-2.24%, sacks 6.5%. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+2.24%, sacks 6.5%.
+**The touch throw** (`initiative.ownsTouchThrow`): dropping a lofted ball in the bucket. How far a throw carries is judged
+(`CARRY_JUDGMENT`, a lofted ball the harder), and an owner (accuracy over arm) judges it half as wrong. ⚠️ Built first as
+PLACEMENT -- the ball out at his receiver's reach, away from the man -- and the surgeon profile (accuracy 95, arm 72; owns
+it) lost completions either way (62.2 -> 61.6% at the whole reach, 61.8% at two hands): the reach cost more than the
+defender did. As carry judgment: 62.2 -> 63.3%, Y/A 9.53 -> 9.82, INT 1.5 -> 1.4%. Ten of 32 real quarterbacks own it, so
+the league moved (completion 59.8 -> 60.4%, INT 2.24 -> 2.15%); refit at average by the carry error everyone starts from
+(`CARRY_ERR_SCALE` 5.0 -> 5.3): completion 60.5%, INT 2.26% (NFL 2.35), sacks 6.5%; the surgeon 63.6%, an 80 passer 58.9%. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 

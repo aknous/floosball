@@ -103,5 +103,16 @@ class TheThrowOnTheRun(unittest.TestCase):
         self.assertEqual(I.onTheRunShare(_qb(FS.FieldState(30.0).align(), **_flat(60.0))), 1.0)
 
 
+class TheTouchThrow(unittest.TestCase):
+    """An owner judges how far a lofted ball carries more finely (`initiative.TOUCH_CARRY_KEEPS`)."""
+
+    def testOnlyAnOwnerHasIt(self):
+        f = FS.FieldState(30.0).align()
+        q = _qb(f, **dict(_flat(85.0), accuracy=97.0, armStrength=70.0))
+        self.assertIn('touch throw', FS.qbArsenalOf(q))
+        self.assertTrue(I.ownsTouchThrow(q))
+        self.assertFalse(I.ownsTouchThrow(_qb(FS.FieldState(30.0).align(), **_flat(60.0))))
+
+
 if __name__ == '__main__':
     unittest.main()
