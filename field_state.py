@@ -695,6 +695,9 @@ def pursuer():
 
 PASSER_BALANCE = _os.environ.get('FLOOS_PASSER_BALANCE', '1') not in ('0', 'False')   # movement balance on for the passer all play
 ROLLOUT_SETS = _os.environ.get('FLOOS_ROLLOUT_SETS', '1') not in ('0', 'False')   # a rollout sets at its launch point
+ROLL_TO_LAUNCH = _os.environ.get('FLOOS_ROLL_TO_LAUNCH', '0') not in ('0', 'False')   # (`Passer.target`)
+ROLL_LAUNCH_DEPTH = float(_os.environ.get('FLOOS_ROLL_LAUNCH_DEPTH', '5.0'))   # yd behind the line he rolls to, at least
+ROLL_LAUNCH_AIM = 5.0            # yd across he aims; he plants once ROLL_LAUNCH_YARDS across
 ROLL_LAUNCH_YARDS = 3.0          # yd across from where he started before he plants (and ~3 more braking): set 6-7 across (NFL rollouts thrown 3.6-4.2 across, p75 6-7)
 SCRAMBLE_THROW_DEPTH = 3.0       # ...and he climbs no closer to the line than this while still looking to throw
 SCRAMBLE_DRILL_STEP = 3.0        # yards around him a receiver looks for open grass
@@ -1181,6 +1184,12 @@ class Passer(Objective):
                 sp = _m.hypot(a.vxs, a.vys)
                 d = sp * sp / (2.0 * max(1.0, gripAt(a.agility, sp))) if sp > 0.5 else 0.0
                 self.pocketSpot = ((a.x + a.vxs / sp * d, a.y + a.vys / sp * d) if d > 0.0 else (a.x, a.y))
+            elif ROLL_TO_LAUNCH and self.rollDesigned and not self.chased:
+                # ⚠️ A DESIGNED ROLL GOES BACK AND OUT TO A LAUNCH POINT, NOT ALONG THE LINE (owner, 2026-10-16, the
+                # sprint-out). Run as a scramble he climbed toward the line as he widened -- two yards deep at five across --
+                # straight into the end the H-back had kicked out wide and upfield (a yard apart at 2.25 s). He gains depth
+                # as he widens, to a spot inside the kick-out at his drop's depth.
+                return (field.los - max(self.depth, ROLL_LAUNCH_DEPTH), self.rollFromY + self.rolling * ROLL_LAUNCH_AIM)
             else:
                 want, self.scrambleSide = 'escape', self.scrambleSide or self.rolling   # he rolls the way he was sent
         if want == 'escape':
@@ -2637,7 +2646,12 @@ def _protectionCallFor(field) -> Dict[str, str]:
             line = best[1]
         return {m.slot: d.slot for m, d in zip(line, front)}
 
+    kick = _rollKickout(field, front)
+    if kick is not None:
+        front = [d for d in front if d.slot != kick[1]]     # the kick-out has him; the line pairs the rest (`ROLLOUT_SLIDE`)
     call = _pair(line, front)
+    if kick is not None:
+        call[kick[0]] = kick[1]
     if DROPBACK_V2 and inline:
         # ⚠️ THE LINE TAKES THE FRONT FIRST; AN EXTRA PROTECTOR TAKES WHAT IT CANNOT (`DROPBACK_V2`; owner, 2026-10-06,
         # Film Room 2008: *"the edge rushers being mostly untouched on a lot of plays. nobody on the line even attempts to
@@ -2650,6 +2664,30 @@ def _protectionCallFor(field) -> Dict[str, str]:
         if left:
             call.update(_pair(sorted(inline, key=lambda m: m.y), left))
     return call
+
+
+# ⚠️ ON A ROLLOUT THE LINE SLIDES TO THE ROLL (owner, 2026-10-16: *"yes"* to the slide protection). Paired for a pocket,
+# the roll-side tackle set straight back while the end lined up two yards outside him went round into the passer rolling
+# at him: on the sprint-out the right end made 181 of 183 sacks, the first a strip at 1.19 s with nobody on him. Called
+# from the roll side: the H-back (or a back) on that side kicks out the widest rusher there (`_rollKickout`), and the line
+# pairs the rest as it would (in strict order from the roll side it sent linemen across to men nowhere near them: the
+# bootleg's sacks went 4.5 -> 23%); a backside man left over is the one he is rolling away from.
+ROLLOUT_SLIDE = _os.environ.get('FLOOS_ROLLOUT_SLIDE', '1') not in ('0', 'False')
+
+
+def _rollKickout(field, front) -> Optional[Tuple[str, str]]:
+    """On a rollout, (the roll-side H-back or back, the widest rusher on that side) -- or None (`ROLLOUT_SLIDE`)."""
+    qb = field.get('qb')
+    roll = float(getattr(getattr(qb, 'playCall', None), 'rollout', 0.0) or 0.0) if qb is not None else 0.0
+    if not (ROLLOUT_SLIDE and roll and front):
+        return None
+    sgn = 1.0 if roll > 0.0 else -1.0
+    kicker = next((field.get(s) for s in ('hb', 'rb') if field.get(s) is not None
+                   and field.get(s).y * sgn > 0.5 and isJob(field.get(s), 'ProtectPocket', 'PassBlock')), None)
+    if kicker is None:
+        return None
+    edge = max(front, key=lambda d: d.y * sgn)
+    return (kicker.slot, edge.slot) if edge.y * sgn > 0.0 else None
 
 
 # ⚠️ THE POCKET'S SIZE: how far from the passer a pass blocker sets while his man is still outside it
@@ -18405,17 +18443,12 @@ def offenseJob(a, call, field):
                 return ScreenSetLine(releaseAt=at, block=block)
             return ScreenSetBack(releaseAt=at, block=block)
     roll = float(getattr(call, 'rollout', 0.0) or 0.0)
-    if (roll and a.slot in ('rb', 'hb') and a.slot not in call.routes and field is not None
-            and (a.slot == 'hb' or not getattr(call, 'playAction', False))):
-        # ⚠️ THE ROLL SIDE GETS HELP (owner, 2026-10-16, the rollouts): rolled at, the widest rusher on that side made 182
-        # of 185 sprint-out sacks with one man on him. The H-back (and on a sprint-out the back, who leads him) doubles
-        # him (`PassBlock.helping`, `_joinDoubleTeams`); on a bootleg the back is selling the fake the other way.
-        sgn = 1.0 if roll > 0.0 else -1.0
-        edge = max((d for d in field.side(DEFENSE) if getattr(d, 'onTheLine', False)), key=lambda d: d.y * sgn,
-                   default=None)
-        if edge is not None:
-            return PassBlock(helping=edge.slot)
-        return ProtectPocket(side=sgn)
+    if roll and a.slot == 'hb' and a.slot not in call.routes:
+        return PassBlock()                         # the roll-side kick-out: his man is the call's (`_slideToRoll`)
+    if (roll and a.slot == 'rb' and not getattr(call, 'playAction', False)
+            and (a.slot not in call.routes or a.slot in call.checkRelease)):
+        # ⚠️ A SPRINT-OUT'S BACK GOES WITH HIM: he sets on the roll side for whoever leaks through (no checkdown)
+        return ProtectPocket(side=1.0 if roll > 0.0 else -1.0)
     if a.slot in call.checkRelease and a.slot not in BLOCKING_BACKS:
         return CheckRelease(route=call.routes.get(a.slot) or 'checkdown')
     if a.slot in call.routes and a.slot not in BLOCKING_BACKS:

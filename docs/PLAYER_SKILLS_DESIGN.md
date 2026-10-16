@@ -733,7 +733,16 @@ offensive man may now join a double, `_joinDoubleTeams` -- league unchanged). `t
 sacks 12.2%, completion 42.0%, throwaways 22.9%, the right edge man 181 of 183 sacks. Traced: the H-back's own block
 re-chose whom to help (dl3) and drifted inside, the back stayed in his protect job, and on the traced play the edge man
 was never engaged by anybody. A sprint-out needs its protection -- the line sliding to the roll -- and the bootleg's
-numbers lean on the fake fooling that same man. Next: the slide, then step 3 (the call). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+numbers lean on the fake fooling that same man. Next: the slide, then step 3 (the call).
+**The slide (in progress)** (owner: *"yes"*). On a rollout the protection is called from the roll side (`ROLLOUT_SLIDE`,
+`_rollKickout`): the roll-side H-back (or back) kicks out the widest rusher there and the line pairs the rest as it would
+-- paired strictly in order from the roll side it sent linemen across to men nowhere near them (bootleg sacks 23%). A
+sprint-out's back sets on the roll side with no checkdown. Now: **Sprint** sacks 12.2 -> 8.0%, completion 42 -> 61.8%;
+**Boot** 4.5 -> 7.5%, 60.1 -> 59.5% (NFL rollouts 1.4-2.7% / 57-71%). The edge man still makes most sacks (111 of 120 on
+the sprint-out). Traced: the H-back engages him, drives him wide and up the field, and loses him by 1.25 s -- backs block
+physically, outside the line's dice -- while the passer, rolled as a scramble, climbs toward the line and meets him a
+yard away. ⚠️ A ROLL TO A LAUNCH POINT AT DROP DEPTH (`ROLL_TO_LAUNCH`, built and OFF) made it worse: sprint-out sacks
+20%, a longer trip to the same man. Open: the kick-out held like a block (in the dice), then the roll's path. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 
