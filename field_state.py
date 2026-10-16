@@ -6348,6 +6348,10 @@ PICTURE_ERROR_FLOOR = 0.12       # even a brilliant read is not a measurement
 # everybody reads is decoration, so both ends have to be real.
 FAKE_SEEN_THROUGH_SLOW = 0.20    # at instinct 60
 FAKE_SEEN_THROUGH_SHARP = 0.75   # ...and at 100
+# ⚠️ A STARE IS READ THIS MUCH OF THE FAKE ODDS (the QB arsenal, 2026-10-16). With the look-off owned, most passers stare
+# their man down and the league read them: sacks 6.5 -> 7.0%. Refit at average here, on reading a plain stare only --
+# the fake odds above are every fake's (play-action, the look-off itself) and stay put.
+STARE_READ_SCALE = float(_os.environ.get('FLOOS_STARE_READ_SCALE', '1.0'))
 
 
 # ⚠️ THE THIRD KIND OF WRONG: NOT SEEING HIM AT ALL. Stale and inexact still mean he has an
@@ -6805,7 +6809,7 @@ def readsTheEyes(a, field) -> Optional[str]:
     lookingOff = job.eyes is not None and shown != job.eyes
     if lookingOff:
         return None if roll < odds else shown           # sees through the look-off, or bites on it
-    return shown if roll < odds else None
+    return shown if roll < odds * STARE_READ_SCALE else None
 
 
 def seesPasserSet(a, field) -> bool:

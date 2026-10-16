@@ -675,7 +675,13 @@ PLACEMENT -- the ball out at his receiver's reach, away from the man -- and the 
 it) lost completions either way (62.2 -> 61.6% at the whole reach, 61.8% at two hands): the reach cost more than the
 defender did. As carry judgment: 62.2 -> 63.3%, Y/A 9.53 -> 9.82, INT 1.5 -> 1.4%. Ten of 32 real quarterbacks own it, so
 the league moved (completion 59.8 -> 60.4%, INT 2.24 -> 2.15%); refit at average by the carry error everyone starts from
-(`CARRY_ERR_SCALE` 5.0 -> 5.3): completion 60.5%, INT 2.26% (NFL 2.35), sacks 6.5%; the surgeon 63.6%, an 80 passer 58.9%. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+(`CARRY_ERR_SCALE` 5.0 -> 5.3): completion 60.5%, INT 2.26% (NFL 2.35), sacks 6.5%; the surgeon 63.6%, an 80 passer 58.9%.
+**The look-off, owned -- built and OFF** (`initiative.LOOK_OFF_OWNED`). Every passer looks off on a share of his reads
+by his instinct and vision; owned, only the 8 of 32 who have it would. The league moved: sacks 6.5 -> 7.0% (NFL 6.4),
+Y/A 9.50 -> 9.26, INT 2.26 -> 2.12%. Not through the defense -- reading a plain stare half as often
+(`field_state.STARE_READ_SCALE`, added at 1.0) left sacks at 7.0% -- but through the passer: his head follows the eyes
+he shows (`Passer._toward`), so the look-off also sets what HE sees of his read and his pocket. Wants understanding
+before it is fitted; off, the league is where it was (sacks 6.5%, completion 60.5%, INT 2.26%). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 

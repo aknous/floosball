@@ -2988,6 +2988,13 @@ def _pumpFake(st, best) -> bool:
     return True
 
 
+# ⚠️ BUILT AND OFF (2026-10-16): owned, the look-off left most passers staring their man down and the league moved --
+# sacks 6.5 -> 7.0% (NFL 6.4), Y/A 9.50 -> 9.26, INT 2.26 -> 2.12% -- and not through the defense: reading a plain stare
+# half as often (`field_state.STARE_READ_SCALE` 0.5) left sacks at 7.0%. His head follows the eyes he shows
+# (`Passer._toward`), so the look-off also sets what HE sees; that wants understanding before it is fitted.
+LOOK_OFF_OWNED = _os.environ.get('FLOOS_LOOK_OFF_OWNED', '0') not in ('0', 'False')   # (`_lookOff`)
+
+
 def _lookOff(state, qb, read, readCheckpoint):
     """A decoy for his eyes while he works `read`, or None: a skilled passer looks off.
 
@@ -3000,6 +3007,10 @@ def _lookOff(state, qb, read, readCheckpoint):
     the private stream (`sideRandom`), so it cannot re-deal the play.
     """
     q = state.qb
+    # ⚠️ OWNED (owner, 2026-10-16: the QB arsenal): only a passer with the look-off in his arsenal (vision over agility)
+    # disguises his reads; the rest stare their man down (`LOOK_OFF_OWNED`)
+    if LOOK_OFF_OWNED and _fs.ARSENAL and 'look off' not in _fs.qbArsenalOf(qb):
+        return None
     skill = max(0.0, min(1.0, ((float(q.get('instinct', 80.0)) + float(q.get('vision', q.get('instinct', 80.0)))) / 2.0
                                - 60.0) / 40.0))
     rng = _fs.sideRandom(state.field, 'qb', 'lookoff', read, readCheckpoint)
