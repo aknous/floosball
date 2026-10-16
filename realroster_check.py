@@ -87,6 +87,7 @@ CONCEPTS=_playbookConcepts()
 
 VERBOSE=False
 CHECK_RELEASE=True     # the back blocks first and runs a flat if nobody comes
+BOOT_CALLED=True       # the harness calls the bootleg at its base rate (`callPass`, `BOOT_BASE_SHARE`)
 DEFENSE_READS=True     # the defense guesses from the situation and reads the play (2026-09-26)
 
 # ⚠️ A PLAY HAPPENS SOMEWHERE (owner, 2026-09-24: *"we're testing all plays from one spot on the
@@ -274,7 +275,15 @@ def callPass(sit, rng):
     # a screen is a change-up here: the harness has no game plan to lean on it (`Game._selectPassPlay`)
     from constants import SCREEN_BASE_SHARE
     w = [SCREEN_BASE_SHARE if _G.passPlayBook[n].get('screen') else 1.0 for n in pool]
-    return rng.choices(pool, weights=w, k=1)[0], tier
+    name = rng.choices(pool, weights=w, k=1)[0]
+    # the bootleg at its base rate (`BOOT_BASE_SHARE`; no game here to have blitzed anybody), off a private stream so every
+    # draw above lands where it always did
+    from constants import BOOT_BASE_SHARE
+    if BOOT_CALLED and 'Boot' in CONCEPTS:
+        import random as _rnd
+        if _rnd.Random(hash(tuple(rng.getstate()[1][:6]))).random() < BOOT_BASE_SHARE:
+            return 'Boot', tier
+    return name, tier
 
 
 # ⚠️ EVERY DEFENDER IS A REAL PLAYER (owner, 2026-09-24: *"give every defender real attributes in

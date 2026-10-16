@@ -69,6 +69,7 @@ class OffensiveGameplan:
         # Game._selectPassPlay.
         self.screenBias: float = 0.0              # receiver screens: the passing game is struggling
         self.rbScreenBias: float = 0.0            # back screens: the defense is getting after the passer
+        self.bootBias: float = 0.0                # the bootleg: the defense is blitzing (`BOOT_BLITZ_NORM`)
         self.aggressiveness: float = 0.5          # affects 4th-down go-for-it thresholds
 
 
@@ -529,6 +530,15 @@ def adjustOffensiveGameplan(plan: OffensiveGameplan, coach, offStats: dict, conf
                    (pressureRate - SCREEN_PRESSURE_NORM) / SCREEN_PRESSURE_NORM)
         rbTarget = min(1.0, offMindFactor * max(0.0, heat) * confidence)
     plan.rbScreenBias = float(np.clip(plan.rbScreenBias + (rbTarget - plan.rbScreenBias) * 0.6, 0.0, 1.0))
+    # ⚠️ THE BOOTLEG ANSWERS THE BLITZ (owner, 2026-10-16): the offense rolls the launch point away from the extra rusher.
+    # The blitz alone, not pressure: a four-man rush getting home is the line's problem, a fifth man is the call's.
+    bootTarget = 0.0
+    if dropbacks >= SCREEN_MIN_DROPBACKS:
+        from constants import BOOT_BLITZ_NORM
+        blitzRate = offStats.get('blitzesFaced', 0) / dropbacks
+        bootTarget = min(1.0, offMindFactor * max(0.0, (blitzRate - BOOT_BLITZ_NORM) / BOOT_BLITZ_NORM) * confidence)
+    plan.bootBias = float(np.clip(getattr(plan, 'bootBias', 0.0) + (bootTarget - getattr(plan, 'bootBias', 0.0)) * 0.6,
+                                  0.0, 1.0))
 
 
 def adjustDefensiveGameplan(plan: DefensiveGameplan, coach, oppOffStats: dict, confidence: float = 1.0,

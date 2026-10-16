@@ -742,7 +742,17 @@ sprint-out's back sets on the roll side with no checkdown. Now: **Sprint** sacks
 the sprint-out). Traced: the H-back engages him, drives him wide and up the field, and loses him by 1.25 s -- backs block
 physically, outside the line's dice -- while the passer, rolled as a scramble, climbs toward the line and meets him a
 yard away. ⚠️ A ROLL TO A LAUNCH POINT AT DROP DEPTH (`ROLL_TO_LAUNCH`, built and OFF) made it worse: sprint-out sacks
-20%, a longer trip to the same man. Open: the kick-out held like a block (in the dice), then the roll's path. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+20%, a longer trip to the same man. Open: the kick-out held like a block (in the dice), then the roll's path.
+**The bootleg for now** (owner: *"lets just go with the bootleg for now"*). The slide is the sprint-out's only: on the
+bootleg the fake does that job, and slid its sacks went 4.5 -> 7.5% (`_rollKickout`). `Boot`: sacks 4.5% (NFL 2.7),
+completion 60.1% (71.0), INT 1.2% (1.4). `Sprint` stays in the book, uncalled.
+**Step 3, the call** (`constants.BOOT_BASE_SHARE`, `gameplan.OffensiveGameplan.bootBias`, `Game._selectPassPlay`). The
+bootleg is called at the NFL's play-action rollout share (4.3% of dropbacks), lifted by the offensive plan's lean when it
+has been blitzed -- blitzes faced past `BOOT_BLITZ_NORM` (25%, the NFL's rate) on 6+ dropbacks, gated by the coach's
+offensive mind and eased in, the back screen's pattern; up to 3x (`BOOT_BIAS_GAIN`). Only where the resolver can play a
+fake and a roll: on the legacy resolver it is never called and draws nothing, so a legacy game is byte-identical. The
+harness calls it at the base rate off a private stream. League (scorecard): sacks 6.3 -> 6.0%, completion 60.6 ->
+60.0%, INT 2.30%. `test_bootleg_call.py`. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 

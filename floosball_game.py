@@ -4841,6 +4841,14 @@ class Game:
         from constants import CONCEPT_COVERAGE_WEIGHT
         pools = PASS_POOLS_BY_TIER
         pool = pools[tier]
+        # ⚠️ THE BOOTLEG IS A CALL, NOT A DRAW (`BOOT_BASE_SHARE`): at its base rate, more into a blitzing defense
+        # (`OffensiveGameplan.bootBias`) -- and only where the resolver can play a fake and a roll; the legacy one cannot,
+        # and it draws no randomness here, so a legacy game is untouched
+        if 'Boot' in passPlayBook and _play_resolver.activeName() != 'legacy':
+            from constants import BOOT_BASE_SHARE, BOOT_BIAS_GAIN
+            _bp = self.homeOffGameplan if self.offensiveTeam is self.homeTeam else self.awayOffGameplan
+            if _random.random() < BOOT_BASE_SHARE * (1.0 + BOOT_BIAS_GAIN * getattr(_bp, 'bootBias', 0.0)):
+                return 'Boot'
 
         coach = getattr(self.offensiveTeam, 'coach', None)
         # offensiveMind 60 → scale 0.0 (uniform), 80 → 0.5, 100 → 1.0

@@ -5864,5 +5864,13 @@ EP_IMMINENCE_WEIGHTS = [0.45, 0.70, 0.85, 0.90]
 # ordinary concept's weight (`Game._selectPassPlay`) and rises by `SCREEN_BIAS_GAIN` times the coach's
 # lean (`OffensiveGameplan.screenBias` / `.rbScreenBias`, 0-1). A dial, not a fit: set so a screen is a
 # change-up in a game going normally and becomes a staple in one where the coach is leaning on it.
+# ⚠️ THE BOOTLEG IS CALLED, AND CALLED MORE INTO A BLITZ (owner, 2026-10-16: *"make it something coaches call when the
+# defense is blitzing often"*). A play-action rollout moves the launch point away from the rush: NFL 2021
+# (`tools/nfl_reference/bdb_play_action.py`) 4.3% of dropbacks, sacked 4.1% against a blitz where a dropback is 8.8%.
+# Its base rate is that share; the offensive plan's `bootBias` (blitzes faced, `gameplan.adjustOffensiveGameplan`) lifts
+# it by `BOOT_BIAS_GAIN`. Only on a resolver that can play it -- the legacy one has no fake or roll (`_selectPassPlay`).
+BOOT_BASE_SHARE = 0.043
+BOOT_BIAS_GAIN = 2.0              # a plan fully leaning on it: 3x the base, ~13% of dropbacks
+BOOT_BLITZ_NORM = 0.25            # blitzes on this share of dropbacks is ordinary (NFL 2021: 24.6% five or more)
 SCREEN_BASE_SHARE = 0.25
 SCREEN_BIAS_GAIN = 7.0

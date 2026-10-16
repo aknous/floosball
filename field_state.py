@@ -2679,8 +2679,8 @@ def _rollKickout(field, front) -> Optional[Tuple[str, str]]:
     """On a rollout, (the roll-side H-back or back, the widest rusher on that side) -- or None (`ROLLOUT_SLIDE`)."""
     qb = field.get('qb')
     roll = float(getattr(getattr(qb, 'playCall', None), 'rollout', 0.0) or 0.0) if qb is not None else 0.0
-    if not (ROLLOUT_SLIDE and roll and front):
-        return None
+    if not (ROLLOUT_SLIDE and roll and front) or getattr(getattr(qb, 'playCall', None), 'playAction', False):
+        return None                       # a bootleg's fake does this job: slid, its sacks went 4.5 -> 7.5% (owner: the bootleg)
     sgn = 1.0 if roll > 0.0 else -1.0
     kicker = next((field.get(s) for s in ('hb', 'rb') if field.get(s) is not None
                    and field.get(s).y * sgn > 0.5 and isJob(field.get(s), 'ProtectPocket', 'PassBlock')), None)
