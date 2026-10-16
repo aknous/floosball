@@ -698,7 +698,26 @@ still a passer, he gets the escape before his runner's moves; an owner always tr
 1 attempt in 10); and he backs himself to leave the pocket more readily (`ESCAPE_LEAVES` +0.35 on his once-a-play odds).
 The scrambler (owns it): sacks 9.8 -> 7.0%, scrambles 5.7 -> 8.1%, throwaways 7.3 -> 9.1%. Traced: he gets 2-5 yd away,
 then throws on the move 0.6-0.7 s later, throws it away or runs. 13 escapes in 2,500 dropbacks; league sacks 6.3%,
-scrambles 2.8% (were 2.5), INT 2.28%. The film draws a dodge, "dodge out of the pocket". Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+scrambles 2.8% (were 2.5), INT 2.28%. The film draws a dodge, "dodge out of the pocket".
+
+## Play-action (2026-10-16; owner: *"we should also add some plays like play action that make the QB roll out of the
+pocket, make it something coaches call when the defense is blitzing often"*)
+
+The NFL (`tools/nfl_reference/bdb_play_action.py`, 2021 weeks 1-8, 8,556 dropbacks): play-action from the pocket 19.6% of
+dropbacks, 8.05 yd a dropback against 6.20, sacks 7.2% against 6.4%; play-action rollouts 4.3%, sacks 2.7%, completion
+71%; against a blitz (5+) the rollout is sacked 4.1% against a dropback's 8.8%. Three steps: the fake, the rollout, the
+call.
+**Step 1, the fake** (`FS.sellPlayAction`, `OffenseCall.playAction`, `PLAY_ACTION`). The draw in reverse, through the
+same channel (`shows`): the line pass-protects while SHOWING run blocking until the fake is over (`showsUntil`), the back
+crosses the passer's face toward the far B gap, and the passer meets him at the mesh a yard behind where he took it,
+facing him (`fakeTo`, `fakeFacing`), for `PLAY_ACTION_SECONDS` (0.6). A defender who believes the line reads run -- a
+backer attacks his gap, a safety comes down -- and re-reads once it is over. The passer's first read is a reaction after
+the fake or when it was due anyway: stacked in front of the drop (a full read after the fake, 1.5 yd deeper) it cost
+0.7 s (thrown at 4.17 s against 3.46, pressured 49% against 33%). `tools/nfl_reference/pa_check.py`, the same 2,000
+dropbacks with and without: 2.9 defenders a play read run (0.11 without); time to throw +0.30 s; sacks 5.8 -> 6.8%
+(NFL +0.8); yards a dropback 9.38 -> 10.85 (+1.47; NFL +1.85); completion 62.1 -> 60.8% (NFL flat); INT 1.8 -> 2.5% --
+thrown deeper after it (aim 8.3 -> 9.9 yd), and picks grow with depth here (the NFL's play-action rate is 2.5%). Nothing
+calls it yet: the rollout and the call are steps 2 and 3. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 

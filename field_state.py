@@ -7098,6 +7098,9 @@ class Picture:
         elif not real:
             return ''
         sold = getattr(a, 'shows', '')
+        until = getattr(a, 'showsUntil', None)
+        if until is not None and self.at > until:
+            sold = ''                          # the fake is over: he is seen doing what he does (`PLAY_ACTION`)
         if not sold or sold == real or a.slot == self.viewer.slot:
             return real
         return real if seesThrough(self._eye, a, self.at) else sold
@@ -17682,6 +17685,49 @@ DEEP_HELP_RADIUS = 14.0
 # `I_FORM`'s depth and shift. The same move on the defensive side turned `RUSHERS`,
 # `DEEP_HELP`, `SECOND_LEVEL` and `CORNER_DEPTH_BY_TECHNIQUE` into defaults of `DefenseCall`.
 # What is left in the module is the BASE call, which is what a constant should be.
+# ⚠️ PLAY-ACTION (owner, 2026-10-16: *"we should also add some plays like play action that make the QB roll out of the
+# pocket"*). A run fake before the pass: the line pass-protects while SHOWING run blocking (`shows`, until `showsUntil`),
+# the back crosses the passer's face as if taking it, and the passer meets him at the mesh with his back to the defense,
+# then drops `PLAY_ACTION_EXTRA_DROP` deeper. A defender who believes the line (`seesThrough`, his instinct) reads run --
+# a backer attacks his gap, a safety comes down -- until the fake is over and he re-reads it after his reaction. The NFL
+# (`tools/nfl_reference/bdb_play_action.py`, 2021): 19.6% of dropbacks from the pocket, 8.05 yd a dropback against 6.20,
+# sacks 7.2% against 6.4%.
+PLAY_ACTION = _os.environ.get('FLOOS_PLAY_ACTION', '1') not in ('0', 'False')
+PLAY_ACTION_SECONDS = float(_os.environ.get('FLOOS_PA_SECONDS', '0.6'))   # the fake, from the snap
+PLAY_ACTION_EXTRA_DROP = float(_os.environ.get('FLOOS_PA_EXTRA_DROP', '0.0'))   # yards deeper than the call's drop (the mesh step is behind him already)
+PLAY_ACTION_MESH = (1.0, 0.8)    # the passer's mesh: this far behind where he took the snap, this far to the back's side
+
+
+def fakeFacing(field, a):
+    """While he sells a play-action fake (`fakeTo`), where he faces: the passer to the back, the back to his path."""
+    fake = getattr(a, 'fakeTo', None)
+    if fake is None or field.clock >= a.fakeUntil:
+        return None
+    toward = getattr(a, 'fakeFace', None)
+    tx, ty = toward if toward is not None else fake
+    dx, dy = tx - a.x, ty - a.y
+    n = _m.hypot(dx, dy)
+    return (dx / n, dy / n) if n > 1e-6 else None
+
+
+def sellPlayAction(field, call):
+    """Set up the fake on the offense (`PLAY_ACTION`): the line shows run, the back and the passer meet at the mesh."""
+    qb, back = field.get('qb'), field.get('rb') or field.get('hb')
+    until = float(getattr(field, 'clock', 0.0)) + PLAY_ACTION_SECONDS
+    for sl in OFFENSE_LINE:
+        m = field.get(sl)
+        if m is not None:
+            m.shows, m.showsUntil = 'RunBlock', until
+    if qb is None:
+        return
+    side = (1.0 if back.y >= qb.y else -1.0) if back is not None else 1.0
+    mesh = (qb.x - PLAY_ACTION_MESH[0], qb.y + side * PLAY_ACTION_MESH[1])
+    qb.fakeTo, qb.fakeUntil, qb.fakeFace = mesh, until, (back.pos if back is not None else None)
+    if back is not None and not (back.slot in (call.routes or {}) and back.slot not in (call.checkRelease or ())):
+        # he crosses the passer's face toward the far B gap, as the handoff would take him
+        back.fakeTo, back.fakeUntil, back.fakeFace = (field.los - 0.3, qb.y - side * 2.0), until, None
+
+
 @dataclass
 class OffenseCall:
     """What the huddle said. The offense recites this; the defense never sees it."""
@@ -17692,6 +17738,7 @@ class OffenseCall:
     routes: Dict[str, str] = _dcField(default_factory=dict)
     dropDepth: float = 5.0
     rollout: float = 0.0                   # a designed rollout: the side he rolls to from the snap (`Passer.rolling`)
+    playAction: bool = False               # a run fake first: the line shows run, the back and the passer mesh (`PLAY_ACTION`)
     # ⚠️ THE FORMATION IS PART OF THE CALL, and until now it was a constant the call patched.
     # `None` means the base set, so an existing caller keeps the alignment it had.
     formation: Optional[Formation] = None
@@ -18322,6 +18369,8 @@ def offenseJob(a, call, field):
         # his pocket steps, a roll or a scramble cost him is still on him when he throws (`initiative._throwingMotion`).
         if PASSER_BALANCE:
             a.balanceOn = True
+        if getattr(call, 'playAction', False):
+            depth += PLAY_ACTION_EXTRA_DROP           # a play-action drop is deeper: he turns back to the field after the fake
         return Passer(depth=depth + drift, dropPace=pace, rolling=roll, rollDesigned=bool(roll))
     scr = call.screen
     if isinstance(scr, dict):
@@ -19492,6 +19541,8 @@ class FieldState:
             elif a.side == DEFENSE and defense is not None:
                 a.assignment = defense.coverage.get(a.slot) if defense.coverage else None
                 a.objective = defenseJob(a, defense, self)
+        if offense is not None and offense.kind == 'pass' and getattr(offense, 'playAction', False):
+            sellPlayAction(self, offense)
         if defense is not None and defense.contain:
             for slot in self.edgeSetters():
                 self.actors[slot].objective = Contain()
@@ -19724,7 +19775,7 @@ class FieldState:
 
     def assignObjectives(self, routes=None, coverage=None, dropDepth=5.0, rush=None,
                          formation=None, checkRelease=(), expects=None, front=None, deepLanes=None,
-                         screen=None, rebalance=(), swap=()):
+                         screen=None, rebalance=(), swap=(), playAction=False, rollout=0.0):
         """Call a pass. ⚠️ A THIN CALLER NOW, like its running counterpart -- `callPlay` hands
         out the script and each man reads his own job from it.
 
@@ -19741,7 +19792,8 @@ class FieldState:
         # `coverage`: the caller states a fact and nothing downstream reads it.
         self.callPlay(offense=OffenseCall(kind='pass', routes=dict(routes or {}),
                                           dropDepth=dropDepth, formation=formationNamed(formation or (DROPBACK_FORMATIONS[0] if PASS_FROM_THE_GUN else None)),
-                                          checkRelease=tuple(checkRelease or ()), screen=screen),
+                                          checkRelease=tuple(checkRelease or ()), screen=screen,
+                                          playAction=bool(playAction) and PLAY_ACTION, rollout=float(rollout or 0.0)),
                       defense=defenseCallFor(front, coverage=dict(coverage or {}),
                                              rush=(tuple(rush) if rush is not None else None),
                                              expects=expects or 'pass', reads=expects is not None,
@@ -20153,7 +20205,7 @@ class FieldState:
             if slot in plan or a.objective is None or a.downFor > 0.0 or a.diceBody:
                 continue
             # ⚠️ NO TARGET IS NOT NO JOB: a man told to stay where he is still decides where to face
-            a.faceWant = a.objective.facing(a, a.picture or self, atBefore)
+            a.faceWant = fakeFacing(self, a) or a.objective.facing(a, a.picture or self, atBefore)
             look = getattr(a.objective, 'look', None)
             a.lookWant = look(a, a.picture or self, atBefore) if look is not None else None
             a.turnInPlace(_field.ROUND_SECONDS * max(1e-6, slice_))
@@ -20165,8 +20217,8 @@ class FieldState:
             # whichever object it is given: the facing call fires for every actor every slice,
             # so the read was always made against the truth and a fake could never reach it.
             # Measured, a draw was byte-identical with the lie sitting on the field.
-            a.faceWant = (a.objective.facing(a, a.picture or self, atBefore)
-                          if a.objective is not None else None)
+            a.faceWant = fakeFacing(self, a) or (a.objective.facing(a, a.picture or self, atBefore)
+                                                  if a.objective is not None else None)
             look = getattr(a.objective, 'look', None) if a.objective is not None else None
             a.lookWant = look(a, a.picture or self, atBefore) if look is not None else None
             # ⚠️ DRAG IS A PROPERTY OF MOVING, NOT A FAVOUR GRANTED TO ONE SLOT. `fractions`
@@ -21843,6 +21895,9 @@ class FieldState:
         # rule reads "anyone holding the ball runs at the goal line", which is right for a
         # ball carrier and catastrophic for a quarterback in a dropback — `align()` hands
         # him the ball, so he matched it on every snap and sprinted 20 yards downfield.
+        fake = getattr(a, 'fakeTo', None)
+        if fake is not None and self.clock < a.fakeUntil:
+            return fake                       # selling the play-action fake (`PLAY_ACTION`)
         if PUSH_THE_PILE and a.objective is not None:
             spot = pushSpot(self, a, pic)
             if spot is not None:

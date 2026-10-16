@@ -574,7 +574,8 @@ class PlayState:
             checkRelease=tuple(s for s in (concept.get('checkRelease') or ())
                                if s in concept.get('receivers', {})),
             # ⚠️ A SCREEN IS NAMED BY THE PLAY (`field_state.screenCall`), 2026-09-28
-            screen=concept.get('screen') if SCREEN_CALLS_ENABLED else None)
+            screen=concept.get('screen') if SCREEN_CALLS_ENABLED else None,
+            playAction=bool(concept.get('playAction')), rollout=float(concept.get('rollout') or 0.0))
         if DEEP_SHELL and self.coverageCall in NAMED_COVERAGES:
             self._alignShell(self.coverageCall, deepLanes)      # after the front is placed: the call's shell on it
 
@@ -1291,6 +1292,11 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
     steppedUp = False    # he has decided whether to climb as he left the pocket
     laneLookAt = -1.0    # when he last looked for a lane through the line while climbing
     start = st.field.clock
+    if concept.get('playAction') and _fs.PLAY_ACTION and _fs.DROPBACK_V2:
+        # his back is to the field through the fake: his first read is a reaction after he turns round, or when it was due
+        # anyway (the fake is part of his drop, not in front of it -- stacked, it cost 0.7 s: thrown at 4.17 s against 3.46)
+        _react = float(getattr(st.field.get('qb'), 'reaction', _fs.REACTION_SECONDS) or _fs.REACTION_SECONDS)
+        nextReadAt = start + max(readSecs, _fs.PLAY_ACTION_SECONDS + _react)
     while st.field.clock - start < maxSeconds - 1e-9:
         if PASSER_EYES_ON_READS and hold is None:
             _eyesOnRead(st, concept, decided)          # his eyes on the read he is working, from the snap
