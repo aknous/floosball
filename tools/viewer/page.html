@@ -258,7 +258,8 @@ const MOVE_NAME = { stiffArm: 'stiff arm', stiff_arm: 'stiff arm' };
 // stiff arm as a roll at the contact; the film shows it for the seconds here, from the moment it was thrown. Presentation
 // only: where everybody is does not change -- a spin turns his facing round, a hurdle lifts him off his shadow, an arm
 // goes out at the man he beat.
-const MOVE_FX = { spin: 0.45, hurdle: 0.5, 'stiff arm': 0.45, truck: 0.35, release: 0.35, juke: 0.3, 'double move': 0.5 };
+const MOVE_FX = { spin: 0.45, hurdle: 0.5, 'stiff arm': 0.45, truck: 0.35, release: 0.35, juke: 0.3, 'double move': 0.5,
+                  'pump fake': 0.3 };
 function moveFxAt(p, t) {
   const out = {};
   for (const f of p.fx || []) {
@@ -276,6 +277,7 @@ const EVENT = {
   slip:           { c: '#f0b44a', s: e => `${U(e.who)} loses their footing` },
   fall:           { c: '#ff5a47', s: e => `${U(e.who)} falls` },
   move:           { c: '#f0d060', s: e => `${U(e.who)} beats ${U(e.on)} with a ${MOVE_NAME[e.move] || e.move}` },
+  'pump fake':    { c: '#f0d060', s: e => `${U(e.who)} pump-fakes` + (e.on ? ` -- ${U(e.on)} bites` : '') },
   'fake read':    { c: '#93a39a', s: e => `${U(e.who)} reads ${U(e.on)}'s double move and stays with him` },
   'missed dive':  { c: '#93a39a', s: e => `${U(e.who)} dives at ${U(e.on)}'s legs and misses` },
   slide:          { c: '#9fc3e8', s: e => `${U(e.who)} slides and gives himself up` },
@@ -336,7 +338,7 @@ const EVENT = {
   fit:            { c: '#9fc3e8', s: e => `${U(e.who)} reads the flow: ${gapLabel(e.frm)} to ${gapLabel(e.to)}` },
 };
 // the skills a play can be filtered on, and their chip names
-const SKILL = { move: 'runner moves', stretch: 'reach for the line', 'dive for ball': 'layouts for the ball', 'pulls up': 'pulls up', 'goes up': 'goes up for it', 'stays down': 'will not go up', 'diving tackle': 'diving tackles',
+const SKILL = { 'pump fake': 'pump fakes', move: 'runner moves', stretch: 'reach for the line', 'dive for ball': 'layouts for the ball', 'pulls up': 'pulls up', 'goes up': 'goes up for it', 'stays down': 'will not go up', 'diving tackle': 'diving tackles',
   'trip tackle': 'trip tackles', 'missed dive': 'missed dives', 'catch how': 'skill catches', 'pick how': 'skill picks',
   'broken up': 'breakups', dropped: 'drops', 'step up': 'step up', 'pocket slide': 'pocket slide', slide: 'QB slides' };
 // what each job is, in words
@@ -398,8 +400,8 @@ for (const p of PLAYS) {
   // how each catch (or drop) was reached: the ball's offset from his body where it met him, and what got there
   p.reaches = p.events.filter(e => e.off && e.hands && (e.kind === 'catch' || e.kind === 'dropped' || e.kind === 'broken up' || e.kind === 'rakes at it'));
   // the arsenal, drawn (`moveFxAt`): when each move began, who threw it and at whom
-  p.fx = p.events.filter(e => e.kind === 'move' && p.idx[e.who] != null && MOVE_FX[e.move])
-    .map(e => ({ k: p.idx[e.who], on: e.on != null && p.idx[e.on] != null ? p.idx[e.on] : null, move: e.move,
+  p.fx = p.events.filter(e => (e.kind === 'move' || e.kind === 'pump fake') && p.idx[e.who] != null && MOVE_FX[e.move || e.kind])
+    .map(e => ({ k: p.idx[e.who], on: e.on != null && p.idx[e.on] != null ? p.idx[e.on] : null, move: e.move || e.kind,
                  t0: p.clock[Math.min(e.t, p.clock.length - 1)] }));
   // ⚠️ A HURDLE IS OVER THE MAN, NOT AT HIM (owner, 2026-10-16): the engine decides it as the diver launches, a yard and
   // a half or two out; he goes up when the diver gets to his legs -- the closest they come in the next 0.6 s
@@ -1088,6 +1090,12 @@ function drawMoveFx(fx, pos, X, Y, r, ang) {
   } else if (fx.move === 'spin') {
     ctx.strokeStyle = gold; ctx.lineWidth = 2; ctx.setLineDash([3, 3]);
     ctx.beginPath(); ctx.arc(0, 0, r + 6, 0, Math.PI * 2 * fx.ph); ctx.stroke(); ctx.setLineDash([]);
+  } else if (fx.move === 'pump fake') {
+    // the arm comes forward with the ball and stops: along his facing, whoever bit
+    const fx2 = Math.cos(ang), fy2 = Math.sin(ang), ext = Math.sin(Math.PI * fx.ph), len = r + ext * r * 0.9;
+    ctx.strokeStyle = gold; ctx.lineWidth = Math.max(3, r * 0.3);
+    ctx.beginPath(); ctx.moveTo(fx2 * r * 0.4 - fy2 * r * 0.5, fy2 * r * 0.4 + fx2 * r * 0.5); ctx.lineTo(fx2 * len - fy2 * r * 0.3, fy2 * len + fx2 * r * 0.3); ctx.stroke();
+    football(fx2 * len - fy2 * r * 0.3, fy2 * len + fx2 * r * 0.3, Math.max(4, r * 0.5), ang);
   } else if (fx.move === 'double move') {
     // the turn: a pulse off him as his man keeps going the old way
     ctx.strokeStyle = gold; ctx.lineWidth = 2;

@@ -1574,6 +1574,8 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
             if readCheckpoint >= _patience(concept) + 1:
                 st.outcome, st.openness = 'throwaway', bestOpen
                 return _out(st)
+            if best is not None and bestSeen < _bar and not forced:
+                _pumpFake(st, best)            # covered, and more reads to come: an owner may pump at him
             continue
         # ⚠️ THE THROW IS A VALUE DECISION (2026-09-25). The bar he used to compare a window
         # against (`WINDOW_AT_NEUTRAL`) was a number swept until the throwaway rate looked
@@ -2923,6 +2925,39 @@ def _bestLookSoFar(state, concept, readCheckpoint):
 
 READ_WAITS_FOR_BREAK = True      # the progression holds on a man until he has broken (`_hasShownRoute`)
 READ_WAIT_MAX = 1.0              # ...but no longer than this: a route that never breaks is read anyway
+
+
+# ⚠️ THE PUMP FAKE (owner, 2026-10-16: the QB arsenal). On a read he is passing on -- the man is covered and he has reads
+# to come -- a passer who owns it (`field_state.QB_ARSENAL_AXES`) may pump at him on his willingness (`flairOf`): every
+# defender who believes the stare at that man (`readsTheEyes`) bites as if the ball were coming and keeps driving on it
+# `PUMP_BITE_SECONDS` longer before he looks again, and the passer has spent `PUMP_SECONDS` with the ball cocked. Once a
+# play, on the play's private dice.
+PUMP_FAKE = _os.environ.get('FLOOS_PUMP_FAKE', '1') not in ('0', 'False')
+PUMP_SECONDS = 0.3
+PUMP_TRY = float(_os.environ.get('FLOOS_PUMP_TRY', '0.3'))
+PUMP_TRY_FLAIR = 0.4
+PUMP_BITE_SECONDS = float(_os.environ.get('FLOOS_PUMP_BITE', '0.4'))
+
+
+def _pumpFake(st, best) -> bool:
+    """He pumps at the covered man he is on (`PUMP_FAKE`); True if he did."""
+    fld = st.field
+    qa = fld.get('qb') if fld is not None else None
+    if (not PUMP_FAKE or qa is None or best is None or getattr(st, 'pumped', False) or fld.ball is not None
+            or 'pump fake' not in _fs.qbArsenalOf(qa)):
+        return False
+    st.pumped = True
+    rr = _fs.sideRandom(fld, 'qb', 'pump')
+    if rr is None or rr.random() >= PUMP_TRY + PUMP_TRY_FLAIR * _fs.flairOf(qa):
+        return False
+    bit = []
+    for d in fld.side(_fs.DEFENSE):
+        if d.downFor <= 0.0 and _fs.readsTheEyes(d, fld) == best['slot']:
+            d.sinceDecision -= PUMP_BITE_SECONDS          # he drives on the pump: his next look comes late
+            bit.append(d.slot)
+    st.busyUntil = max(st.busyUntil, st.now + PUMP_SECONDS)
+    fld.moveLog = getattr(fld, 'moveLog', []) + [('qb', bit[0] if bit else None, 'pump fake')]
+    return True
 
 
 def _lookOff(state, qb, read, readCheckpoint):

@@ -514,6 +514,8 @@ class Tape:
                 self.mark(move, carrier, **({'frm': tackler} if tackler else {}))
             elif move in ('step up', 'pocket slide'):
                 self.mark(move, carrier, frm=tackler)
+            elif move == 'pump fake':
+                self.mark('pump fake', carrier, **({'on': tackler} if tackler else {}))   # (`initiative._pumpFake`)
             elif move == 'fake read':
                 self.mark('fake read', tackler, on=carrier)      # the covering man read the double move (`_doubleMoveBite`)
             else:

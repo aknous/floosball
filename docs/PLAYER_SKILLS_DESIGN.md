@@ -644,7 +644,19 @@ willingness and the roll, about one hurdle in 2,500 plays (2 in 5,000: seeds run
 the nearest other man 4.5-5 yd). ⚠️ AND HE LANDS UNDER HIM: beaten, the diver was left stumbling 1.1-1.7 yd off the
 runner's line, so on the film there was nothing to go over. He now lays out at the runner's feet, down (`GET_UP_SECONDS`),
 and the runner goes over him -- 0.3 yd apart at the hurdle, outcomes unchanged. A hurdle over a man who goes low HEAD-ON
-needs a go-low choice for a head-on tackler (open; it changes the fitted tackle). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+needs a go-low choice for a head-on tackler (open; it changes the fitted tackle).
+
+**The QB arsenal (2026-10-16; owner: *"ok lets move to the QB arsenal"*).** `FS.qbArsenalOf`, the same rule on his
+passing quality -- accuracy, arm, vision, instinct (0.82 with a quarterback's overall rating; p10 71 / p50 80 / p90 92).
+Six moves, owned by contrasts: pump fake (poise over arm), escape (agility over arm), look-off (vision over agility),
+throw on the run (agility over vision), anticipation (instinct over arm), touch throw (accuracy over arm). Of 32 real
+quarterbacks: throw on the run 18, touch 10, look-off 8, pump 6, anticipation 5, escape 3.
+**The pump fake** (`initiative._pumpFake`): on a read he passes on -- covered, more reads to come -- an owner may pump at
+the man on his willingness (0.3 + 0.4 x flair), once a play. Every defender who believes the stare at that man
+(`readsTheEyes`) bites and looks again 0.4 s late; the passer spends 0.3 s with it cocked (`busyUntil`). 400 dropbacks:
+16 pumps (4%), 7 with a defender biting, 9 with nobody reading the stare. An owner (the cool profile): Y/A 9.19 -> 9.31,
+INT 2.5 -> 2.3%, sacks 7.8% either way. The league does not move (completion 59.7%, INT 2.34%, sacks 6.3%). The film:
+the arm comes forward with the ball, "QB pump-fakes -- S bites". Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 

@@ -12925,6 +12925,32 @@ def receiverArsenalOf(a) -> Tuple[str, ...]:
     return _arsenal(a, RECEIVER_ARSENAL_QUALITY, RECEIVER_ARSENAL_AXES, RECEIVER_ARSENAL_ATTRS)
 
 
+# ⚠️ A QUARTERBACK'S ARSENAL (owner, 2026-10-16: *"ok lets move to the QB arsenal"*). The same rule: how many by his
+# passing quality -- accuracy, arm, vision, instinct (0.82 with a quarterback's overall rating over the rostered league;
+# p10 71 / p50 80 / p90 92) -- which by contrasts. The PUMP FAKE (poise over arm) freezes the men reading his eyes
+# (`initiative._pumpFake`); the ESCAPE (agility over arm) gets him out of a sack; LOOK-OFF (vision over agility),
+# THROW ON THE RUN (agility over vision), ANTICIPATION (instinct over arm) and the TOUCH THROW (accuracy over arm) follow.
+QB_ARSENAL_QUALITY = ('accuracy', 'armStrength', 'vision', 'instinct')
+QB_ARSENAL_AXES = {
+    'pump fake':        ('poise', 'armStrength'),
+    'escape':           ('agility', 'armStrength'),
+    'look off':         ('vision', 'agility'),
+    'throw on the run': ('agility', 'vision'),
+    'anticipation':     ('instinct', 'armStrength'),
+    'touch throw':      ('accuracy', 'armStrength'),
+}
+QB_ARSENAL_ATTRS = {'pump fake': ('poise', 'vision'), 'escape': ('agility', 'speed'), 'look off': ('vision', 'instinct'),
+                    'throw on the run': ('agility', 'accuracy'), 'anticipation': ('instinct', 'accuracy'),
+                    'touch throw': ('accuracy', 'vision')}
+
+
+def qbArsenalOf(a) -> Tuple[str, ...]:
+    """The moves he owns as a passer, best-suited first (`ARSENAL`). Every move when the arsenal is off."""
+    if not ARSENAL:
+        return tuple(QB_ARSENAL_AXES)
+    return _arsenal(a, QB_ARSENAL_QUALITY, QB_ARSENAL_AXES, QB_ARSENAL_ATTRS)
+
+
 def oneHandShare(r) -> float:
     """How much of the one-handed drop he pays: less if he owns the one-handed catch."""
     return ONE_HAND_OWNED_SHARE if ARSENAL and 'one-handed catch' in receiverArsenalOf(r) else 1.0
