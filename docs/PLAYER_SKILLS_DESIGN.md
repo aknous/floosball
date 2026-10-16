@@ -575,7 +575,21 @@ power back gets that plus stiff arms"*): squared up (`MOVE_FITS`, as the juke), 
 through contact, keeping his feet at 0.88-1.02 of his speed -- and it is resisted by the tackler's strength in place of
 his discipline (`resist`), since there is no fake to bite on. Owned by power over speed. Five moves now and four at most,
 so even a 99 lacks one. The power back owns stiff arm and truck: 0.14 successful moves a carry (truck 154, stiff arm 52
-in 1,500), 3.87 yd (was 0.10 / 3.67). League 4.20 a carry (NFL 4.28), stuffed 18.4% (18.2), 20+ 2.35% (2.31): no refit. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+in 1,500), 3.87 yd (was 0.10 / 3.67). League 4.20 a carry (NFL 4.28), stuffed 18.4% (18.2), 20+ 2.35% (2.31): no refit.
+
+**The arsenal, step 2: a receiver's catches (2026-10-15; owner: *"do the receivers' catches next. we should think of
+other moves for receivers, maybe one can be route running related where they are able to fake certain routes to get
+better separation"*).** `FS.receiverArsenalOf`, the carrier's rule on his receiving quality -- hands, reach, agility,
+speed, route running (0.66 with a wide receiver's overall rating, 0.73 a tight end's; p10 68 / p50 79 / p90 88). Four
+moves, owned by contrasts: the DIVING CATCH (speed over hands -- the deep threat) lays out past the routine dive every
+receiver makes (`receiverDives`); the ONE-HANDED CATCH (reach over speed) pays 0.4 of the one-handed drop
+(`ONE_HAND_OWNED_SHARE`); the CONTESTED CATCH (power over speed -- the big body) gets +0.6 log-odds in the contested roll
+(`CATCH_DICE_OWNED`); the ROUTE FAKE (agility over speed) is the next step. After the catch he carries his carrier's
+arsenal. The owners' gains lifted league completion 59.9 -> 60.9%; refit at average by the contested roll's base
+(`CATCH_DICE_L0` 0.0 -> -0.15): completion 59.9% (NFL 64.7, the old gap), Y/A 9.33 (was 9.39), INT 2.35% (2.35).
+Receivers (wr1, caught / yards a target): possession 70.1 -> 72.7% / 11.27 -> 11.97, contested 70.5 -> 73.2% / 11.97 ->
+12.54, deep threat 62.9 -> 61.8%, 80 65.3 -> 64.5%, 99 78.7 -> 81.0%. A low-flair, low-nerve man never laid out past the
+routine dive anyway, so the dive's gate shows only on bold receivers who do not own it. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 

@@ -7731,6 +7731,8 @@ def receiverDives(r, share: float, hitComing: bool) -> bool:
     each; the dive just past his arms everybody makes (`DIVE_EFFORT_FLOOR`), and the further out the ball is, the more
     of an appetite it takes. With a defender on the ball he lands laid out and defenceless in front of a hit, and then
     it is nerve alone that sends him -- the man without it pulls up short of the ball."""
+    if ARSENAL and share > DIVE_EFFORT_FLOOR and 'diving catch' not in receiverArsenalOf(r):
+        return False                          # past the routine dive, laying out is a move he has to own (`ARSENAL`)
     nerve = max(0.0, min(1.0, (float(getattr(r, 'poise', 80.0)) - 60.0) / 40.0))
     appetite = nerve if hitComing else 0.5 * flairOf(r) + 0.5 * nerve
     return share <= DIVE_EFFORT_FLOOR + (1.0 - DIVE_EFFORT_FLOOR) * appetite
@@ -8398,7 +8400,7 @@ def _resolveArrival(field, rng):
         # still had. Both coming down with it is a simultaneous catch, the offense's.
         share = max(0.0, min(1.0, (catchRadius(best) - dD) / max(1e-6, catchRadius(best))))
         drop = DROP_AT_EVEN + CONTEST_REACH_SCALE * share - (r.hands - 80.0) * 0.004 + stretchR
-        drop += max(oneHandExtraDrop(r, dR, z, jumpR, r.hands), overShoulderExtraDrop(r, b, r.hands))
+        drop += max(oneHandExtraDrop(r, dR, z, jumpR, r.hands) * oneHandShare(r), overShoulderExtraDrop(r, b, r.hands))
         if diveR:
             drop += diveLandingCost(r, shareR)
         if jumpR:
@@ -8444,7 +8446,7 @@ def _resolveArrival(field, rng):
     drop += max(0.0, hit - contestPart)
     footsteps = footstepsAtTheCatch(r, best) if CATCH_FOOTSTEPS else 0.0
     drop += footsteps
-    drop += max(oneHandExtraDrop(r, dR, z, jumpR, r.hands),        # a dive past his arm is one hand too
+    drop += max(oneHandExtraDrop(r, dR, z, jumpR, r.hands) * oneHandShare(r),   # a dive past his arm is one hand too
                 overShoulderExtraDrop(r, b, r.hands))
     drop += stretchR
     if diveR:
@@ -8471,7 +8473,7 @@ def _resolveArrival(field, rng):
 # vision; not caught, picked on odds that grow with depth and with the defender nearer it.
 CATCH_DICE = _os.environ.get('FLOOS_CATCH_DICE', '1') not in ('0', 'False')
 CATCH_DICE_SEP = 2.0             # yards: a defender this close to him makes it contested
-CATCH_DICE_L0 = float(_os.environ.get('FLOOS_CATCH_DICE_L0', '0.0'))     # log-odds of the catch, at the line, 1 yd, even
+CATCH_DICE_L0 = float(_os.environ.get('FLOOS_CATCH_DICE_L0', '-0.15'))     # log-odds of the catch, at the line, 1 yd, even
 CATCH_DICE_LD = float(_os.environ.get('FLOOS_CATCH_DICE_LD', '4.0'))     # ...less this per 10 air yards
 CATCH_DICE_KNEE = float(_os.environ.get('FLOOS_CATCH_DICE_KNEE', '13.0'))   # ...flat to this depth (NFL: 54/54/49% to 15)
 CATCH_DICE_DROP_MAX = float(_os.environ.get('FLOOS_CATCH_DICE_DROP_MAX', '1.5'))   # ...falling no more than this
@@ -8496,6 +8498,8 @@ def _diceCatch(field, rng, r, d, b, dR, dD, sep, stretchR, stretchD):
     # the moment: a big catch is a receiver's to rise to or tighten up on (`clutchError`), as a shift in his odds
     nerves, _how = clutchError(r, getattr(field, 'pressure', 0.0), rng)
     tilt += CATCH_DICE_CLUTCH * (1.0 - nerves)
+    if ARSENAL and 'contested catch' in receiverArsenalOf(r):
+        tilt += CATCH_DICE_OWNED              # he goes up and wins it (`RECEIVER_ARSENAL_AXES`)
     z = (CATCH_DICE_L0 - min(CATCH_DICE_DROP_MAX, CATCH_DICE_LD * max(0.0, air - CATCH_DICE_KNEE) / 10.0)
          + CATCH_DICE_LS * (sep - 1.0)
          + CATCH_DICE_LN * nearer + tilt
@@ -12732,21 +12736,59 @@ ARSENAL_AXES = {
 }
 
 
-def arsenalOf(a) -> Tuple[str, ...]:
-    """The moves he owns, best-suited first (`ARSENAL`). Every move when the arsenal is off."""
-    if not ARSENAL:
-        return tuple(CARRIER_MOVES)
-    g = lambda k: float(getattr(a, k, 80.0))
-    quality = sum(g(k) for k in ARSENAL_QUALITY) / len(ARSENAL_QUALITY)
-    n = next((c for bar, c in ARSENAL_TIERS if quality >= bar), 0)
+def _arsenal(a, quality, axes, attrs) -> Tuple[str, ...]:
+    """The moves of `axes` he owns, best-suited first: how many by the mean of `quality` (`ARSENAL_TIERS`), which by
+    each move's contrast (`axes`), its own attributes (`attrs`) breaking a tie, then the table's order."""
+    def g(k):
+        return routeSkillOf(a) if k == 'route' else float(getattr(a, k, 80.0))
+    q = sum(g(k) for k in quality) / len(quality)
+    n = next((c for bar, c in ARSENAL_TIERS if q >= bar), 0)
     if n <= 0:
         return ()
-    # which: the contrast first; level only to break a tie (an all-round man), then a fixed order
-    order = list(ARSENAL_AXES)
-    ranked = sorted(order, key=lambda m: (-(g(ARSENAL_AXES[m][0]) - g(ARSENAL_AXES[m][1])),
-                                          -sum(g(k) for k in CARRIER_MOVES[m]['attrs']) / len(CARRIER_MOVES[m]['attrs']),
-                                          order.index(m)))
+    order = list(axes)
+    ranked = sorted(order, key=lambda m: (-(g(axes[m][0]) - g(axes[m][1])),
+                                          -sum(g(k) for k in attrs[m]) / len(attrs[m]), order.index(m)))
     return tuple(ranked[:n])
+
+
+def arsenalOf(a) -> Tuple[str, ...]:
+    """The moves he owns as a carrier, best-suited first (`ARSENAL`). Every move when the arsenal is off."""
+    if not ARSENAL:
+        return tuple(CARRIER_MOVES)
+    return _arsenal(a, ARSENAL_QUALITY, ARSENAL_AXES, {m: CARRIER_MOVES[m]['attrs'] for m in ARSENAL_AXES})
+
+
+# ⚠️ A RECEIVER'S ARSENAL IS HIS HANDS AND HIS ROUTE (owner, 2026-10-15: *"do the receivers' catches next. we should think
+# of other moves for receivers, maybe one can be route running related where they are able to fake certain routes to get
+# better separation"*). The same rule as a carrier's: how many by his receiving quality -- hands, reach, agility, speed
+# and route running (0.66 with a wide receiver's overall rating, 0.73 a tight end's; p10 68 / p50 79 / p90 88) -- which
+# by contrasts. What each buys: the DIVING CATCH lays out past the routine dive everybody makes (`receiverDives`), the
+# ONE-HANDED CATCH holds a ball only one hand reaches (`ONE_HAND_OWNED_SHARE` of the cost), the CONTESTED CATCH goes up and
+# wins it in traffic (`CATCH_DICE_OWNED`), the ROUTE FAKE sells his man the wrong way at the break. After the catch he is
+# a carrier and carries his carrier's arsenal.
+RECEIVER_ARSENAL_QUALITY = ('hands', 'reach', 'agility', 'speed', 'route')
+RECEIVER_ARSENAL_AXES = {
+    'diving catch':     ('speed', 'hands'),     # the deep threat: running under balls past his hands
+    'one-handed catch': ('reach', 'speed'),
+    'contested catch':  ('power', 'speed'),     # the big body: wins the ball, not the race
+    'route fake':       ('agility', 'speed'),   # sharp feet over long speed
+}
+RECEIVER_ARSENAL_ATTRS = {'diving catch': ('agility', 'reach'), 'one-handed catch': ('hands', 'reach'),
+                          'contested catch': ('power', 'hands'), 'route fake': ('agility', 'route')}
+ONE_HAND_OWNED_SHARE = float(_os.environ.get('FLOOS_ONE_HAND_OWNED', '0.4'))   # of the one-handed drop he still pays
+CATCH_DICE_OWNED = float(_os.environ.get('FLOOS_CATCH_DICE_OWNED', '0.6'))     # log-odds in the contested roll
+
+
+def receiverArsenalOf(a) -> Tuple[str, ...]:
+    """The moves he owns as a receiver, best-suited first (`ARSENAL`). Every move when the arsenal is off."""
+    if not ARSENAL:
+        return tuple(RECEIVER_ARSENAL_AXES)
+    return _arsenal(a, RECEIVER_ARSENAL_QUALITY, RECEIVER_ARSENAL_AXES, RECEIVER_ARSENAL_ATTRS)
+
+
+def oneHandShare(r) -> float:
+    """How much of the one-handed drop he pays: less if he owns the one-handed catch."""
+    return ONE_HAND_OWNED_SHARE if ARSENAL and 'one-handed catch' in receiverArsenalOf(r) else 1.0
 
 
 MOVE_BASE_CHANCE = float(_os.environ.get('FLOOS_MOVE_BASE', '0.14'))
