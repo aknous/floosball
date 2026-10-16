@@ -3779,14 +3779,52 @@ def overShoulderExtraDrop(a, b, skill: float) -> float:
 # inside the line -- and his arms reach the rest (the catch's own reach decides whether they do).
 RECEIVER_FEET_IN = _os.environ.get('FLOOS_FEET_IN', '1') not in ('0', 'False')
 FEET_IN_ROOM = 0.3
+# ⚠️ THE TOE TAP (owner, 2026-10-15: *"I think all of those are good ideas"*). Owned (`RECEIVER_ARSENAL_AXES`): he plays a
+# sideline ball from the line itself (`TOE_TAP_ROOM`) rather than from inside it, and a catch his momentum carries up to
+# `TOE_TAP_YARDS` past the line he can keep, dragging his toes in -- on his body control and focus (`_toeTaps`). Without
+# it a man who plays a ball out there has his feet out (`resolveArrival`).
+# ⚠️ BUILT AND OFF: IT NEVER FIRES. 500 dropbacks with it on: no toe taps, and 2 catches in 268 ruled out of bounds -- the
+# passer leads a receiver inside the line and he plays the ball with his feet in, so nobody catches one AT the line. As a
+# sixth move it only took ownership from the others (contested catch 21 -> 13 of 96 receivers). Off, it is not in the
+# arsenal at all. It wants a throw that puts the ball on the sideline (a back-shoulder or a sideline throw) first.
+TOE_TAP = _os.environ.get('FLOOS_TOE_TAP', '0') not in ('0', 'False')
+TOE_TAP_ROOM = 0.0
+TOE_TAP_YARDS = 0.4
+TOE_TAP_AT_EVEN = 0.6            # feet in, at 80 agility and focus
+TOE_TAP_SKILL = 0.01             # per point of agility over 80 (half that of focus)
 
 
-def _feetIn(field, spot):
+def ownsToeTap(a) -> bool:
+    return TOE_TAP and ARSENAL and 'toe tap' in receiverArsenalOf(a)
+
+
+def _outBy(pos, field) -> float:
+    """How far past the boundary this spot is (0 inside it)."""
+    lo, hi = sidelines(field)
+    side = max(0.0, lo - pos[1], pos[1] - hi)
+    end = max(0.0, (OWN_GOAL - ENDZONE_DEPTH) - pos[0], pos[0] - (GOAL_LINE + ENDZONE_DEPTH))
+    return max(side, end)
+
+
+def _toeTaps(field, who) -> bool:
+    """Does he get his feet down in bounds: close enough to the line, and his body control and focus on the play's
+    private dice (`sideRandom`, so nothing else on the play moves)."""
+    if _outBy(who.pos, field) > TOE_TAP_YARDS:
+        return False
+    odds = max(0.1, min(0.95, TOE_TAP_AT_EVEN + (float(getattr(who, 'agility', 80.0)) - 80.0) * TOE_TAP_SKILL
+                        + (float(getattr(who, 'focus', 80.0)) - 80.0) * TOE_TAP_SKILL * 0.5))
+    rr = sideRandom(field, who.slot, 'toe tap')
+    return rr is not None and rr.random() < odds
+
+
+def _feetIn(field, spot, a=None):
     if not RECEIVER_FEET_IN or spot is None:
         return spot
     real = field.field if isinstance(field, Picture) else field
     mid = -float(getattr(real, 'hashY', 0.0) or 0.0)
-    edge = FIELD_HALF_WIDTH - FEET_IN_ROOM
+    # a man who can tap his toes plays it from the line itself (`TOE_TAP`)
+    room = TOE_TAP_ROOM if (a is not None and ownsToeTap(a)) else FEET_IN_ROOM
+    edge = FIELD_HALF_WIDTH - room
     return (spot[0], max(mid - edge, min(mid + edge, spot[1])))
 
 
@@ -3817,8 +3855,8 @@ def playTheBall(a, field, mine=False):
         if RECEIVER_SHIELD:
             spot = shieldSpot(a, field, b, at)
             if spot is not None:
-                return _feetIn(field, spot)
-        return _feetIn(field, at)
+                return _feetIn(field, spot, a)
+        return _feetIn(field, at, a)
     reach = _field.yardsPerSecond(a.speed) * b.seconds * BALL_BREAK_REACH
     if _field.distance(a.pos, at) > reach:
         return None
@@ -8221,6 +8259,12 @@ def resolveArrival(field, rng):
     out = _resolveArrival(field, rng)
     if CATCH_NEEDS_FEET_IN and out[0] in ('intercepted', 'complete') and out[1]:
         who = field.get(out[1])
+        if (who is not None and not inBounds(who.pos, field) and out[0] == 'complete'
+                and ownsToeTap(who) and _toeTaps(field, who)):
+            field.catchNote = {'kind': 'catch how', 'by': out[1], 'how': 'toe tap'}
+            field.moveLog = getattr(field, 'moveLog', []) + [(who.slot, None, 'toe tap')]
+            _landDives(field)
+            return out
         if who is not None and not inBounds(who.pos, field):
             field.catchNote = {'kind': 'feet out', 'by': out[1]}
             _landDives(field)
@@ -12793,9 +12837,11 @@ RECEIVER_ARSENAL_AXES = {
     'double move':      ('route', 'power'),     # the route technician: sells a break rather than wins a body
     'release':          ('agility', 'reach'),   # quick hands and feet off the line: the slot type
 }
+if TOE_TAP:
+    RECEIVER_ARSENAL_AXES['toe tap'] = ('agility', 'speed')   # body control over long speed
 RECEIVER_ARSENAL_ATTRS = {'diving catch': ('agility', 'reach'), 'one-handed catch': ('hands', 'reach'),
                           'contested catch': ('power', 'hands'), 'double move': ('route', 'speed'),
-                          'release': ('agility', 'power')}
+                          'release': ('agility', 'power'), 'toe tap': ('agility', 'focus')}
 # ⚠️ THE DOUBLE MOVE SELLS ONE BREAK AND WINS A LATER ONE (owner, 2026-10-15: *"the double move is what I was talking
 # about with the route fake"*). Owned (`RECEIVER_ARSENAL_AXES`), and called: at the snap an owner whose route has a double
 # version (`routes.DOUBLE_MOVES`: slant -> sluggo, quick out -> out-and-up, hitch -> hitch-and-go, post ->

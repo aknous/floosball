@@ -612,7 +612,13 @@ landed, the release beat 62 (landed 54% -> 38%). Deep threat (owns it): yards a 
 9.5 -> 10.0. Five moves at four most shifted ownership (of 96 real receivers: diving 37 -> 26, contested 26 -> 21,
 one-handed 39 -> 33, double move 31 -> 25, release 28), and with the release the league read completion 59.5%,
 INT 2.56%; refit at average, contested base `CATCH_DICE_L0` -0.15 -> -0.10 and its interception base `CATCH_DICE_I0`
-0.035 -> 0.029: completion **59.7%**, INT **2.34%** (NFL 2.35), sacks 6.4% (6.4), Y/A 9.50 (7.08, the old gap). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+0.035 -> 0.029: completion **59.7%**, INT **2.34%** (NFL 2.35), sacks 6.4% (6.4), Y/A 9.50 (7.08, the old gap).
+**The toe tap -- built and OFF** (`TOE_TAP`). An owner (agility over speed) would play a sideline ball from the line
+itself rather than 0.3 yd inside, and keep a catch his momentum carries up to 0.4 yd out on his body control and focus
+(`_toeTaps`). It never fires: 500 dropbacks with it on, no toe taps and 2 of 268 catches ruled out -- the passer leads a
+receiver inside the line and he plays it feet-in, so nobody catches one AT the line. As a sixth move it only took
+ownership from the others (contested catch 21 -> 13 of 96), so off it is out of the arsenal. It wants a throw that puts
+the ball on the sideline first. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 
