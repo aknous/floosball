@@ -618,7 +618,14 @@ itself rather than 0.3 yd inside, and keep a catch his momentum carries up to 0.
 (`_toeTaps`). It never fires: 500 dropbacks with it on, no toe taps and 2 of 268 catches ruled out -- the passer leads a
 receiver inside the line and he plays it feet-in, so nobody catches one AT the line. As a sixth move it only took
 ownership from the others (contested catch 21 -> 13 of 96), so off it is out of the arsenal. It wants a throw that puts
-the ball on the sideline first. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+the ball on the sideline first.
+**The back-shoulder adjustment** (`backShoulderGain`). A ball landing behind his run is where receivers lose: 500
+dropbacks, a yard or more behind him completed 33-36% and intercepted 9-11%, against 72% / 1% ahead of him. An owner
+(hands over speed -- he catches the ball rather than outruns it) reads the underthrow and works back to it: on a ball
+behind his run he counts up to 0.75 yd nearer it, to his reach and in the race with the man trailing him. Owner (the
+possession profile): caught 69.4 -> 70.0%, picked 2.1 -> 1.8% -- small, because about 8% of throws land that far behind.
+Six moves again thin ownership (of 96: one-handed 28, back shoulder 25, diving 24, release 22, double move 21, contested
+13); refit `CATCH_DICE_L0` -0.10 -> -0.08: completion 59.8%, INT 2.34% (NFL 2.35), sacks 6.3% (6.4). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 

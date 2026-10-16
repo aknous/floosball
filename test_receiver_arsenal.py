@@ -153,5 +153,25 @@ class TheRelease(unittest.TestCase):
         self.assertLess(r.jamShare, 1.0)
 
 
+class TheBackShoulder(unittest.TestCase):
+    """An owner works back to a ball thrown behind his run (`backShoulderGain`)."""
+
+    def _running(self, **attrs):
+        r = _man(**attrs)
+        r.vxs, r.vys = 8.0, 0.0                    # running up the field
+        return r
+
+    def testAnOwnerGainsOnABallBehindHim(self):
+        r = self._running(hands=97.0, speed=70.0, reach=90.0, agility=90.0, routeRunning=90.0)
+        self.assertIn('back shoulder', FS.receiverArsenalOf(r))
+        self.assertAlmostEqual(FS.backShoulderGain(r, (r.x - 2.0, r.y)), FS.BACK_SHOULDER_YARDS)
+        self.assertAlmostEqual(FS.backShoulderGain(r, (r.x - 0.3, r.y)), 0.3)
+        self.assertEqual(FS.backShoulderGain(r, (r.x + 2.0, r.y)), 0.0)          # ahead of him: nothing to adjust to
+
+    def testNotWithoutIt(self):
+        r = self._running(**_flat(60.0))
+        self.assertEqual(FS.backShoulderGain(r, (r.x - 2.0, r.y)), 0.0)
+
+
 if __name__ == '__main__':
     unittest.main()

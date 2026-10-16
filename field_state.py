@@ -8362,6 +8362,7 @@ def _resolveArrival(field, rng):
     if r is None:
         return ('incomplete', None, 99.0, 99.0)
     dR = _field.distance(r.pos, b.at)
+    dR -= backShoulderGain(r, b.at)            # he read the underthrow and worked back to it (`BACK_SHOULDER`)
     best, dD = None, 1e9
     for d in field.side(DEFENSE):
         # his reach to the ball goes round the receiver's body, not through it (`RECEIVER_SHIELD`)
@@ -8535,7 +8536,7 @@ def _resolveArrival(field, rng):
 # vision; not caught, picked on odds that grow with depth and with the defender nearer it.
 CATCH_DICE = _os.environ.get('FLOOS_CATCH_DICE', '1') not in ('0', 'False')
 CATCH_DICE_SEP = 2.0             # yards: a defender this close to him makes it contested
-CATCH_DICE_L0 = float(_os.environ.get('FLOOS_CATCH_DICE_L0', '-0.10'))     # log-odds of the catch, at the line, 1 yd, even
+CATCH_DICE_L0 = float(_os.environ.get('FLOOS_CATCH_DICE_L0', '-0.08'))     # log-odds of the catch, at the line, 1 yd, even
 CATCH_DICE_LD = float(_os.environ.get('FLOOS_CATCH_DICE_LD', '4.0'))     # ...less this per 10 air yards
 CATCH_DICE_KNEE = float(_os.environ.get('FLOOS_CATCH_DICE_KNEE', '13.0'))   # ...flat to this depth (NFL: 54/54/49% to 15)
 CATCH_DICE_DROP_MAX = float(_os.environ.get('FLOOS_CATCH_DICE_DROP_MAX', '1.5'))   # ...falling no more than this
@@ -12836,12 +12837,14 @@ RECEIVER_ARSENAL_AXES = {
     'contested catch':  ('power', 'speed'),     # the big body: wins the ball, not the race
     'double move':      ('route', 'power'),     # the route technician: sells a break rather than wins a body
     'release':          ('agility', 'reach'),   # quick hands and feet off the line: the slot type
+    'back shoulder':    ('hands', 'speed'),     # catches the ball rather than outruns it
 }
 if TOE_TAP:
     RECEIVER_ARSENAL_AXES['toe tap'] = ('agility', 'speed')   # body control over long speed
 RECEIVER_ARSENAL_ATTRS = {'diving catch': ('agility', 'reach'), 'one-handed catch': ('hands', 'reach'),
                           'contested catch': ('power', 'hands'), 'double move': ('route', 'speed'),
-                          'release': ('agility', 'power'), 'toe tap': ('agility', 'focus')}
+                          'release': ('agility', 'power'), 'toe tap': ('agility', 'focus'),
+                          'back shoulder': ('hands', 'focus')}
 # ⚠️ THE DOUBLE MOVE SELLS ONE BREAK AND WINS A LATER ONE (owner, 2026-10-15: *"the double move is what I was talking
 # about with the route fake"*). Owned (`RECEIVER_ARSENAL_AXES`), and called: at the snap an owner whose route has a double
 # version (`routes.DOUBLE_MOVES`: slant -> sluggo, quick out -> out-and-up, hitch -> hitch-and-go, post ->
@@ -12864,6 +12867,27 @@ def doubleMoveFor(a, route: str, field) -> str:
         return route
     rr = sideRandom(field, a.slot, 'double move')
     return dbl if rr is not None and rr.random() < DOUBLE_MOVE_CALL + DOUBLE_MOVE_CALL_FLAIR * flairOf(a) else route
+
+
+# ⚠️ THE BACK-SHOULDER ADJUSTMENT (owner, 2026-10-15: *"I think all of those are good ideas"*). A ball that lands behind
+# his run is where receivers lose: 500 dropbacks, balls a yard or more behind him completed 33-36% and intercepted 9-11%,
+# against 72% / 1% for balls ahead of him. An owner reads the underthrow and works back to it: on a ball behind his run he
+# is counted up to `BACK_SHOULDER_YARDS` nearer it (`backShoulderGain`) -- to his reach and in the race with the man
+# trailing him. Owned by hands over speed: the receiver who catches the ball rather than outruns it.
+BACK_SHOULDER = _os.environ.get('FLOOS_BACK_SHOULDER', '1') not in ('0', 'False')
+BACK_SHOULDER_YARDS = float(_os.environ.get('FLOOS_BACK_SHOULDER_YARDS', '0.75'))
+
+
+def backShoulderGain(r, at) -> float:
+    """Yards nearer an underthrown ball an owner gets by working back to it: the share of the ball behind his run, up to
+    `BACK_SHOULDER_YARDS` (0 for a ball ahead of him, a man standing, or one who does not own the move)."""
+    if not (BACK_SHOULDER and ARSENAL):
+        return 0.0
+    sp = _m.hypot(r.vxs, r.vys)
+    if sp < 1.0 or 'back shoulder' not in receiverArsenalOf(r):
+        return 0.0
+    behind = -((at[0] - r.x) * r.vxs + (at[1] - r.y) * r.vys) / sp
+    return max(0.0, min(BACK_SHOULDER_YARDS, behind))
 
 
 ONE_HAND_OWNED_SHARE = float(_os.environ.get('FLOOS_ONE_HAND_OWNED', '0.4'))   # of the one-handed drop he still pays
