@@ -8491,14 +8491,14 @@ def _resolveArrival(field, rng):
 # vision; not caught, picked on odds that grow with depth and with the defender nearer it.
 CATCH_DICE = _os.environ.get('FLOOS_CATCH_DICE', '1') not in ('0', 'False')
 CATCH_DICE_SEP = 2.0             # yards: a defender this close to him makes it contested
-CATCH_DICE_L0 = float(_os.environ.get('FLOOS_CATCH_DICE_L0', '-0.15'))     # log-odds of the catch, at the line, 1 yd, even
+CATCH_DICE_L0 = float(_os.environ.get('FLOOS_CATCH_DICE_L0', '-0.10'))     # log-odds of the catch, at the line, 1 yd, even
 CATCH_DICE_LD = float(_os.environ.get('FLOOS_CATCH_DICE_LD', '4.0'))     # ...less this per 10 air yards
 CATCH_DICE_KNEE = float(_os.environ.get('FLOOS_CATCH_DICE_KNEE', '13.0'))   # ...flat to this depth (NFL: 54/54/49% to 15)
 CATCH_DICE_DROP_MAX = float(_os.environ.get('FLOOS_CATCH_DICE_DROP_MAX', '1.5'))   # ...falling no more than this
 CATCH_DICE_LS = float(_os.environ.get('FLOOS_CATCH_DICE_LS', '0.8'))     # ...more this per yard of separation over 1
 CATCH_DICE_LN = float(_os.environ.get('FLOOS_CATCH_DICE_LN', '0.8'))     # ...this either way by who is nearer the ball
 CATCH_DICE_SKILL = float(_os.environ.get('FLOOS_CATCH_DICE_SKILL', '1.0'))   # ...and this per 20 points of skill between them
-CATCH_DICE_I0 = float(_os.environ.get('FLOOS_CATCH_DICE_I0', '0.035'))    # picked, of the ones not caught, at the line
+CATCH_DICE_I0 = float(_os.environ.get('FLOOS_CATCH_DICE_I0', '0.029'))    # picked, of the ones not caught, at the line
 CATCH_DICE_IA = float(_os.environ.get('FLOOS_CATCH_DICE_IA', '0.7'))    # ...growing by e^(this) per 10 air yards
 CATCH_DICE_IN = 2.5              # ...times this with the defender nearer the ball, divided by it with the receiver nearer
 
@@ -12782,7 +12782,8 @@ def arsenalOf(a) -> Tuple[str, ...]:
 # and route running (0.66 with a wide receiver's overall rating, 0.73 a tight end's; p10 68 / p50 79 / p90 88) -- which
 # by contrasts. What each buys: the DIVING CATCH lays out past the routine dive everybody makes (`receiverDives`), the
 # ONE-HANDED CATCH holds a ball only one hand reaches (`ONE_HAND_OWNED_SHARE` of the cost), the CONTESTED CATCH goes up and
-# wins it in traffic (`CATCH_DICE_OWNED`), the DOUBLE MOVE sells one break and wins a later one (`DOUBLE_MOVE`). After the catch he is
+# wins it in traffic (`CATCH_DICE_OWNED`), the DOUBLE MOVE sells one break and wins a later one (`DOUBLE_MOVE`), the
+# RELEASE swims or rips through a press jam that would have landed (`RELEASE_MOVE`). After the catch he is
 # a carrier and carries his carrier's arsenal.
 RECEIVER_ARSENAL_QUALITY = ('hands', 'reach', 'agility', 'speed', 'route')
 RECEIVER_ARSENAL_AXES = {
@@ -12790,9 +12791,11 @@ RECEIVER_ARSENAL_AXES = {
     'one-handed catch': ('reach', 'speed'),
     'contested catch':  ('power', 'speed'),     # the big body: wins the ball, not the race
     'double move':      ('route', 'power'),     # the route technician: sells a break rather than wins a body
+    'release':          ('agility', 'reach'),   # quick hands and feet off the line: the slot type
 }
 RECEIVER_ARSENAL_ATTRS = {'diving catch': ('agility', 'reach'), 'one-handed catch': ('hands', 'reach'),
-                          'contested catch': ('power', 'hands'), 'double move': ('route', 'speed')}
+                          'contested catch': ('power', 'hands'), 'double move': ('route', 'speed'),
+                          'release': ('agility', 'power')}
 # ⚠️ THE DOUBLE MOVE SELLS ONE BREAK AND WINS A LATER ONE (owner, 2026-10-15: *"the double move is what I was talking
 # about with the route fake"*). Owned (`RECEIVER_ARSENAL_AXES`), and called: at the snap an owner whose route has a double
 # version (`routes.DOUBLE_MOVES`: slant -> sluggo, quick out -> out-and-up, hitch -> hitch-and-go, post ->
@@ -17150,6 +17153,8 @@ JAM_AT_EVEN = 0.50               # an even matchup at the line
 JAM_SWING = 0.012                # per point of corner strength over the receiver's release
 JAM_STRIDE_TAKEN = 0.45          # share of his stride a jammed receiver loses
 JAM_WHIFF_COST = 0.30            # share the corner loses when he reaches and misses
+RELEASE_MOVE = _os.environ.get('FLOOS_RELEASE_MOVE', '1') not in ('0', 'False')   # an owner beats a landed jam (`_resolveJams`)
+RELEASE_BEATS = float(_os.environ.get('FLOOS_RELEASE_BEATS', '0.5'))              # ...this often at an even matchup
 
 # Who comes after the passer when no coverage names them. Front-seven slots only: an
 # unassigned CORNER is a coverage bust, not a blitzer, and defaults to pursuit.
@@ -20607,6 +20612,16 @@ class FieldState:
             landed = self._jams.get(key)
             if landed is None:
                 landed = (rng.random() < odds) if (rng := self.rng) is not None else odds >= 0.5
+                if landed and RELEASE_MOVE and ARSENAL and 'release' in receiverArsenalOf(mark):
+                    # ⚠️ HE SWIMS OR RIPS THROUGH IT (owner, 2026-10-15: release moves against press): the jam that would
+                    # have landed is beaten on his hands and feet against the corner's strength and discipline, and the
+                    # corner is left reaching at air. On the play's private dice, so nothing else on the play moves.
+                    rr = sideRandom(self, mark.slot, 'release')
+                    beat = max(0.12, min(0.88, RELEASE_BEATS + ((mark.agility * 0.6 + mark.power * 0.4)
+                                                               - (d.power * 0.6 + d.discipline * 0.4)) * JAM_SWING))
+                    if rr is not None and rr.random() < beat:
+                        landed = False
+                        self.moveLog = getattr(self, 'moveLog', []) + [(mark.slot, d.slot, 'release')]
                 self._jams[key] = landed
             if landed:
                 mark.jamShare = 1.0 - JAM_STRIDE_TAKEN

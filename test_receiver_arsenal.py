@@ -115,5 +115,43 @@ class TheDoubleMove(unittest.TestCase):
         self.assertAlmostEqual(d.sinceDecision, -FS.DOUBLE_MOVE_BITE_SECONDS)
 
 
+class TheRelease(unittest.TestCase):
+    """Against press an owner swims or rips through a jam that would have landed (`_resolveJams`, `RELEASE_MOVE`)."""
+
+    class _Yes:
+        def random(self):
+            return 0.0
+
+    def _jam(self, **attrs):
+        f = FS.FieldState(30.0).align()
+        r, d = f.get('wr1'), f.get('cb1')
+        for k, v in attrs.items():
+            setattr(r, k, v)
+        d.technique, d.assignment = 'press', 'wr1'
+        d.x, d.y = r.x + 1.0, r.y
+        f.clock = 0.0
+        f.rng = self._Yes()                      # the jam lands...
+        was = FS.sideRandom
+        FS.sideRandom = lambda *a, **k: self._Yes()   # ...and, if he owns the release, he beats it
+        try:
+            f._resolveJams()
+        finally:
+            FS.sideRandom = was
+        return f, r, d
+
+    def testAnOwnerBeatsTheJam(self):
+        f, r, d = self._jam(**dict(_flat(97.0), reach=70.0))       # agility over reach: owns the release
+        self.assertIn('release', FS.receiverArsenalOf(r))
+        self.assertFalse(f._jams[('cb1', 'wr1')])
+        self.assertEqual(r.jamShare, 1.0)
+        self.assertLess(d.jamShare, 1.0)                           # the corner reached at air
+        self.assertIn(('wr1', 'cb1', 'release'), f.moveLog)
+
+    def testWithoutItTheJamLands(self):
+        f, r, d = self._jam(**_flat(60.0))
+        self.assertTrue(f._jams[('cb1', 'wr1')])
+        self.assertLess(r.jamShare, 1.0)
+
+
 if __name__ == '__main__':
     unittest.main()

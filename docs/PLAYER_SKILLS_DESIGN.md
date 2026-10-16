@@ -604,14 +604,15 @@ call rate set, about 6 a 100 dropbacks; the league does not move (completion 59.
 2.35 -> 2.37%). The film: "beats his man with a double move" or "reads his double move and stays with him".
 ⚠️ The playbook's `postCorner` is a corner route by another name (no post in it); `postCornerDouble` is the real one.
 
-**Paused here (2026-10-15; owner: *"lets find a spot to pause"*).** The receiver moves still to build, all agreed by the
-owner (*"I think all of those are good ideas"*): (1) the RELEASE against press -- built, not measured, saved as
-`docs/wip/release_move.patch` (`git apply` it): a fifth receiver move (agility over reach) that, when a press jam would
-land (`_resolveJams`), swims or rips through it on his agility and power against the corner's power and discipline
-(`RELEASE_BEATS` 0.5 at even) and leaves the corner reaching at air. ⚠️ A fifth move shifts who owns the other four, so
-re-run the receiver tiers and the scorecard (refit `CATCH_DICE_L0` if completion moves). (2) The TOE TAP: feet in on a
-sideline catch that would land out (`catchNote` 'feet out'). (3) The BACK-SHOULDER / comeback adjustment to an
-underthrown ball. Then the moves drawn on the film (spin, hurdle, stiff arm, truck), and the Film Room republished. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+**The release against press** (owner: *"I think all of those are good ideas"*; paused once as a patch, 2026-10-15). A
+fifth receiver move (agility over reach -- quick hands and feet, the slot type): when a press jam would land
+(`_resolveJams`), he swims or rips through it on his agility and power against the corner's power and discipline
+(`RELEASE_BEATS` 0.5 at even), and the corner is the one reaching at air. 300 dropbacks: 378 jam rolls, 204 would have
+landed, the release beat 62 (landed 54% -> 38%). Deep threat (owns it): yards a target 11.15 -> 11.38, after the catch
+9.5 -> 10.0. Five moves at four most shifted ownership (of 96 real receivers: diving 37 -> 26, contested 26 -> 21,
+one-handed 39 -> 33, double move 31 -> 25, release 28), and with the release the league read completion 59.5%,
+INT 2.56%; refit at average, contested base `CATCH_DICE_L0` -0.15 -> -0.10 and its interception base `CATCH_DICE_I0`
+0.035 -> 0.029: completion **59.7%**, INT **2.34%** (NFL 2.35), sacks 6.4% (6.4), Y/A 9.50 (7.08, the old gap). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 
