@@ -86,6 +86,26 @@ class TheEscape(unittest.TestCase):
         self.assertIn('escape', FS.qbArsenalOf(q))
         self.assertEqual(FS.electEscape(q, f.get('de'), self._Yes())[0], 'escape')
 
+    def testAnEscapeArtistBacksHimselfToLeave(self):
+        # owner: *"when I think escape I think dodging the rush and escaping the pocket"*: the same mobile passer, on the
+        # same roll, leaves the pocket only if he owns the escape (`Passer._backsHimself`, `ESCAPE_LEAVES`)
+        class Roll:
+            def random(self):
+                return 0.85
+        leaves = []
+        for owned in (True, False):
+            f = FS.FieldState(30.0).align()
+            q = _qb(f, agility=97.0, speed=92.0, **dict(_flat(85.0), armStrength=70.0))
+            self.assertIn('escape', FS.qbArsenalOf(q))
+            job = FS.Passer(depth=7.0)
+            was = (FS.sideRandom, FS.ESCAPE_MOVE)
+            FS.sideRandom, FS.ESCAPE_MOVE = (lambda *a, **k: Roll()), owned
+            try:
+                leaves.append(job._backsHimself(q, f))
+            finally:
+                FS.sideRandom, FS.ESCAPE_MOVE = was
+        self.assertEqual(leaves, [True, False])
+
     def testWithoutItHeHasNoMoveInThePocket(self):
         f = FS.FieldState(30.0).align()
         q = _qb(f, **_flat(60.0))

@@ -689,7 +689,16 @@ has turned. The lead's accuracy by instinct stays everyone's. The general profil
 4.2 -> 3.3%, throwaways 4.9 -> 3.8%, completion 61.6 -> 61.9%, aDOT 8.0 -> 7.3 -- he gets it out before the rush.
 The league moved (sacks 6.5 -> 5.8%, INT 2.26 -> 1.96%); refit at average by the pass rush's beat (`DICE_BEAT` 0.08 ->
 0.09) and the contested roll's interception base (`CATCH_DICE_I0` 0.029 -> 0.041): sacks **6.4%** (6.4), INT **2.30%**
-(2.35), completion 60.6%, Y/A 9.52 (7.08, the old gap); scrambles 2.5% (4.6, were 3.0). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+(2.35), completion 60.6%, Y/A 9.52 (7.08, the old gap); scrambles 2.5% (4.6, were 3.0).
+**The escape, reworked** (owner, 2026-10-16: *"the QB seems to spin and immediately throw the ball. when I think escape I
+think dodging the rush and escaping the pocket"*). Every escape had come in his throwing motion -- a rusher arriving as he
+wound up -- and the ball he had started went out 0.1-0.3 s later. Now: no escape while winding up (committed to the
+throw); a won escape commits him to the scramble (`Passer.scrambling`), as his own decision to leave does; on the way out,
+still a passer, he gets the escape before his runner's moves; an owner always tries it (on a runner's willingness it fired
+1 attempt in 10); and he backs himself to leave the pocket more readily (`ESCAPE_LEAVES` +0.35 on his once-a-play odds).
+The scrambler (owns it): sacks 9.8 -> 7.0%, scrambles 5.7 -> 8.1%, throwaways 7.3 -> 9.1%. Traced: he gets 2-5 yd away,
+then throws on the move 0.6-0.7 s later, throws it away or runs. 13 escapes in 2,500 dropbacks; league sacks 6.3%,
+scrambles 2.8% (were 2.5), INT 2.28%. The film draws a dodge, "dodge out of the pocket". Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 

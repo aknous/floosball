@@ -253,7 +253,7 @@ const BAND_COLOR = { stuff: C.grip, short: '#c9a15b', medium: C.offense, long: '
   good: C.good, wide: '#c9a15b', upright: '#e8a3f0', 'onside kept': '#9fc3e8', 'onside lost': '#ff5a47', kneel: '#8e9c94', spike: '#c9a15b',
   clean: C.good, slip: '#f0b44a', fall: '#ff5a47', tackle: C.defense, missed: C.good, out: '#9fc3e8', nfl: '#e8c39f',
   caught: C.good, dropped: '#f0b44a', 'broken up': C.defense, run: '#e8a3f0', 'thrown away': '#8e9c94' };
-const MOVE_NAME = { stiffArm: 'stiff arm', stiff_arm: 'stiff arm', escape: 'spin out of the sack' };
+const MOVE_NAME = { stiffArm: 'stiff arm', stiff_arm: 'stiff arm', escape: 'dodge out of the pocket' };
 // ⚠️ A MOVE IS DRAWN, NOT JUST NAMED (owner, 2026-10-16: the arsenal on the film). The engine decides a spin, a hurdle or a
 // stiff arm as a roll at the contact; the film shows it for the seconds here, from the moment it was thrown. Presentation
 // only: where everybody is does not change -- a spin turns his facing round, a hurdle lifts him off his shadow, an arm
@@ -987,7 +987,7 @@ function draw() {
       ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(X, Y, r, r * 0.5, 0, 0, Math.PI * 2); ctx.fill();
       Y -= lift;
     }
-    if (fx && (fx.move === 'spin' || fx.move === 'escape')) {
+    if (fx && fx.move === 'spin') {
       // all the way round, off the hit: eased in and out
       const e = fx.ph * fx.ph * (3 - 2 * fx.ph);
       ang += (info.side === 'offense' ? 1 : -1) * 2 * Math.PI * e;
@@ -1082,12 +1082,12 @@ function drawMoveFx(fx, pos, X, Y, r, ang) {
       const a2 = Math.atan2(dy, dx) + j * 0.45, l0 = r * 0.25, l1 = r * (0.35 + 0.5 * out);
       ctx.beginPath(); ctx.moveTo(hx + Math.cos(a2) * l0, hy + Math.sin(a2) * l0); ctx.lineTo(hx + Math.cos(a2) * l1, hy + Math.sin(a2) * l1); ctx.stroke();
     }
-  } else if (fx.move === 'juke') {
+  } else if (fx.move === 'juke' || fx.move === 'escape') {
     // the cut: a chevron off his shoulder, away from the man he left lunging
     const px = -dy, py = dx, c = r + 6;
     ctx.strokeStyle = gold; ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.moveTo(px * c - dx * 5, py * c - dy * 5); ctx.lineTo(px * (c + 5), py * (c + 5)); ctx.lineTo(px * c + dx * 5, py * c + dy * 5); ctx.stroke();
-  } else if (fx.move === 'spin' || fx.move === 'escape') {
+  } else if (fx.move === 'spin') {
     ctx.strokeStyle = gold; ctx.lineWidth = 2; ctx.setLineDash([3, 3]);
     ctx.beginPath(); ctx.arc(0, 0, r + 6, 0, Math.PI * 2 * fx.ph); ctx.stroke(); ctx.setLineDash([]);
   } else if (fx.move === 'pump fake') {

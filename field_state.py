@@ -911,7 +911,10 @@ class Passer(Objective):
             real = getattr(pic, 'field', pic)
             rnd = sideRandom(real, 'qb', 'backs', 0) if real is not None and hasattr(real, 'actors') else None
             p = max(0.0, min(1.0, PASSER_LEAVE_ODDS + PASSER_LEAVE_MOBILITY * (mob - 0.5)
-                             + PASSER_LEAVE_NERVE * (flairOf(a) - 0.5)))
+                             + PASSER_LEAVE_NERVE * (flairOf(a) - 0.5)
+                             # an escape artist backs himself to get out (`ESCAPE_MOVE`; owner, 2026-10-16: *"when I
+                             # think escape I think dodging the rush and escaping the pocket"*)
+                             + (ESCAPE_LEAVES if (ESCAPE_MOVE and ARSENAL and 'escape' in qbArsenalOf(a)) else 0.0)))
             roll = (rnd.random() if rnd is not None else __import__('random').random()) < p
             if asked(real):
                 return roll                   # a question (`answers`)
@@ -11023,15 +11026,28 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         clear = (not HURDLE_OPEN_FIELD or not dive or not any(
             o is not rb and o is not a and o.downFor <= 0.0 and _m.hypot(o.x - rb.x, o.y - rb.y) <= HURDLE_CLEAR_YARDS
             for o in field.actors.values()))
-        pocket = rb.slot == 'qb' and isinstance(liveObjective(rb), Passer) and not liveObjective(rb).scrambling
-        if held or chooses:
-            move, burst = None, 0.0
+        passer = rb.slot == 'qb' and isinstance(liveObjective(rb), Passer)
+        pocket = passer and not liveObjective(rb).scrambling
+        if held or chooses or (passer and getattr(rb, 'windup', False)):
+            move, burst = None, 0.0               # (in his throwing motion he is committed to the throw: no escape)
         elif pocket:
             move, burst = electEscape(rb, a, rng)      # in the pocket a passer's only move is his escape (`ESCAPE_MOVE`)
         else:
-            move, burst = electMove(rb, a, rng, lev=tackleLeverage(a, rb), dive=dive, clear=clear)
+            # leaving the pocket, still a passer: his escape first, else what he has as a runner
+            move, burst = electEscape(rb, a, rng) if passer else (None, 0.0)
+            if move is None:
+                move, burst = electMove(rb, a, rng, lev=tackleLeverage(a, rb), dive=dive, clear=clear)
         if move is not None:
             rb.setSpeed(min(rb.topSpeed, rb.currentSpeed * burst))
+            if move == 'escape':
+                # ⚠️ AN ESCAPE LEAVES THE POCKET (owner, 2026-10-16: *"the QB seems to spin and immediately throw the
+                # ball. when I think escape I think dodging the rush and escaping the pocket"*). Back in his pocket
+                # routine he threw 0.1-0.3 s later off a timed hold; out of the rusher's hands he is a scrambler -- the
+                # same commitment his own decision to leave makes (`Passer.desire`), and the scramble takes it from here.
+                job = liveObjective(rb)
+                if isinstance(job, Passer) and not job.scrambling:
+                    job.scrambling, job.scrambleAt = True, float(getattr(field, 'clock', 0.0))
+                    rb.heldTarget = None
             if move == 'hurdle':
                 # ⚠️ HE WENT UNDER HIM (owner, 2026-10-16: the hurdled man was never where the runner jumped): beaten, the
                 # diver was left stumbling a yard or more off the runner's line, so nothing was there to go over. He laid
@@ -12981,14 +12997,16 @@ MOVE_DISCIPLINE_RISK_K = 0.06
 # speed against the rusher's tackling and discipline; the rusher who misses takes his beat and may try again.
 ESCAPE_MOVE = _os.environ.get('FLOOS_ESCAPE_MOVE', '1') not in ('0', 'False')
 ESCAPE_SUCCESS = float(_os.environ.get('FLOOS_ESCAPE_SUCCESS', '0.42'))
+ESCAPE_LEAVES = float(_os.environ.get('FLOOS_ESCAPE_LEAVES', '0.35'))   # added to his once-a-play odds of leaving (`_backsHimself`)
 
 
 def electEscape(qb, defender, rng):
     """('escape', burst) if the passer gets out of this sack (`ESCAPE_MOVE`), else (None, 0.0)."""
     if not (ESCAPE_MOVE and ARSENAL) or 'escape' not in qbArsenalOf(qb):
         return (None, 0.0)
-    if rng.random() >= MOVE_BASE_CHANCE + MOVE_FLAIR_K * flairOf(qb):
-        return (None, 0.0)
+    # ⚠️ AN ESCAPE ARTIST ALWAYS TRIES TO SLIP THE MAN ON HIM: it is not a flourish he chooses, it is what he is. Gated on
+    # a runner's willingness it fired on 1 attempt in 10, and backing himself to leave more only got him caught more
+    # (the scrambler: scrambles 5.7 -> 7.6%, sacks 9.8 -> 10.8%).
     feet = 0.6 * float(getattr(qb, 'agility', 80.0)) + 0.4 * float(getattr(qb, 'speed', 80.0))
     resist = defender.tackling * MOVE_DEF_TACKLING_W + defender.discipline * MOVE_DEF_DISCIPLINE_W
     if rng.random() >= max(0.12, min(0.88, ESCAPE_SUCCESS + (feet - resist) * MOVE_SWING)):
