@@ -73,5 +73,24 @@ class ThePumpFake(unittest.TestCase):
         self.assertFalse(I._pumpFake(st, {'slot': 'wr1'}))                 # already pumped this play
 
 
+class TheEscape(unittest.TestCase):
+    """In the pocket a passer's only move is his escape (`FS.electEscape`)."""
+
+    class _Yes:
+        def random(self):
+            return 0.0
+
+    def testAnOwnerSpinsOutOfIt(self):
+        f = FS.FieldState(30.0).align()
+        q = _qb(f, agility=97.0, speed=92.0, **dict(_flat(85.0), armStrength=70.0))
+        self.assertIn('escape', FS.qbArsenalOf(q))
+        self.assertEqual(FS.electEscape(q, f.get('de'), self._Yes())[0], 'escape')
+
+    def testWithoutItHeHasNoMoveInThePocket(self):
+        f = FS.FieldState(30.0).align()
+        q = _qb(f, **_flat(60.0))
+        self.assertEqual(FS.electEscape(q, f.get('de'), self._Yes()), (None, 0.0))
+
+
 if __name__ == '__main__':
     unittest.main()

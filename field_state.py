@@ -11019,8 +11019,13 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         clear = (not HURDLE_OPEN_FIELD or not dive or not any(
             o is not rb and o is not a and o.downFor <= 0.0 and _m.hypot(o.x - rb.x, o.y - rb.y) <= HURDLE_CLEAR_YARDS
             for o in field.actors.values()))
-        move, burst = (None, 0.0) if (held or chooses) else electMove(rb, a, rng, lev=tackleLeverage(a, rb),
-                                                                       dive=dive, clear=clear)
+        pocket = rb.slot == 'qb' and isinstance(liveObjective(rb), Passer) and not liveObjective(rb).scrambling
+        if held or chooses:
+            move, burst = None, 0.0
+        elif pocket:
+            move, burst = electEscape(rb, a, rng)      # in the pocket a passer's only move is his escape (`ESCAPE_MOVE`)
+        else:
+            move, burst = electMove(rb, a, rng, lev=tackleLeverage(a, rb), dive=dive, clear=clear)
         if move is not None:
             rb.setSpeed(min(rb.topSpeed, rb.currentSpeed * burst))
             if move == 'hurdle':
@@ -12963,6 +12968,28 @@ MOVE_SWING = 0.0115
 MOVE_DEF_TACKLING_W = 0.6
 MOVE_DEF_DISCIPLINE_W = 0.4
 MOVE_DISCIPLINE_RISK_K = 0.06
+
+
+# ⚠️ THE ESCAPE (owner, 2026-10-16: the QB arsenal). A rusher has him in the pocket and he spins or steps out of it -- a
+# passer's move, owned (`QB_ARSENAL_AXES`: agility over arm), not a runner's: in the pocket he has no other (`contestCarrier`),
+# and once he is running he is a carrier with his carrier's arsenal. Before it, no quarterback made a man miss anywhere
+# (0 of 102 tackle attempts on him in 600 dropbacks). Tried on his willingness as any move is; landed on his agility and
+# speed against the rusher's tackling and discipline; the rusher who misses takes his beat and may try again.
+ESCAPE_MOVE = _os.environ.get('FLOOS_ESCAPE_MOVE', '1') not in ('0', 'False')
+ESCAPE_SUCCESS = float(_os.environ.get('FLOOS_ESCAPE_SUCCESS', '0.42'))
+
+
+def electEscape(qb, defender, rng):
+    """('escape', burst) if the passer gets out of this sack (`ESCAPE_MOVE`), else (None, 0.0)."""
+    if not (ESCAPE_MOVE and ARSENAL) or 'escape' not in qbArsenalOf(qb):
+        return (None, 0.0)
+    if rng.random() >= MOVE_BASE_CHANCE + MOVE_FLAIR_K * flairOf(qb):
+        return (None, 0.0)
+    feet = 0.6 * float(getattr(qb, 'agility', 80.0)) + 0.4 * float(getattr(qb, 'speed', 80.0))
+    resist = defender.tackling * MOVE_DEF_TACKLING_W + defender.discipline * MOVE_DEF_DISCIPLINE_W
+    if rng.random() >= max(0.12, min(0.88, ESCAPE_SUCCESS + (feet - resist) * MOVE_SWING)):
+        return (None, 0.0)
+    return ('escape', 1.0 + 0.1 * rng.random())
 
 
 def electMove(carrier, defender, rng, lev=None, dive=False, clear=True):

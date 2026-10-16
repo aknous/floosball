@@ -33,6 +33,7 @@ PROFILES = {
     'rattled': {'poise': 60, 'focus': 60},
     'cool': {'poise': 95, 'focus': 95},
     'acc60': {'accuracy': 60}, 'acc99': {'accuracy': 99},   # one attribute alone: how much it moves a passer
+    'scrambler': {'agility': 95, 'speed': 92, 'armStrength': 72},   # owns the escape (the QB arsenal)
     # backs (owner: *"what about archetypes for other positions, like RB or WR?"*) -- mind and body
     'patient': {'vision': 95, 'discipline': 95, 'instinct': 90},
     'improviser': {'creativity': 95, 'xFactor': 95, 'discipline': 65},

@@ -656,7 +656,14 @@ the man on his willingness (0.3 + 0.4 x flair), once a play. Every defender who 
 (`readsTheEyes`) bites and looks again 0.4 s late; the passer spends 0.3 s with it cocked (`busyUntil`). 400 dropbacks:
 16 pumps (4%), 7 with a defender biting, 9 with nobody reading the stare. An owner (the cool profile): Y/A 9.19 -> 9.31,
 INT 2.5 -> 2.3%, sacks 7.8% either way. The league does not move (completion 59.7%, INT 2.34%, sacks 6.3%). The film:
-the arm comes forward with the ball, "QB pump-fakes -- S bites". Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+the arm comes forward with the ball, "QB pump-fakes -- S bites".
+**The escape** (`FS.electEscape`). Before it no quarterback made a man miss anywhere (0 of 102 tackle attempts on him in
+600 dropbacks: the carrier arsenal's quality rarely reached a passer, and willingness, fit and the roll did the rest). In
+the pocket -- he has not started a scramble -- a passer's only move is now his escape: owned (agility over arm), tried on
+his willingness, landed on agility and speed against the rusher's tackling and discipline; the rusher who misses takes
+his beat and may try again. Running, he is a carrier with his carrier's arsenal. The scrambler profile (agility 95, speed
+92, arm 72; owns it): sacks 9.2 -> 8.6%, nothing else moves. Three of 32 real quarterbacks own it; the league reads sacks
+6.5% (6.4), completion 59.8%, INT 2.29%. The film draws it as a spin, "spin out of the sack". Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 
