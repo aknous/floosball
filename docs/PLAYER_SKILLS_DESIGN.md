@@ -602,7 +602,16 @@ every chance (600 dropbacks, 273 run): bitten 52, read 84, nobody near or not ye
 a ball thrown to it 4.6 yd bitten, 2.8 read, 1.7 nobody near (11 / 18 / 41 throws: too few to read completion). At the
 call rate set, about 6 a 100 dropbacks; the league does not move (completion 59.9 -> 59.7%, Y/A 9.33 -> 9.37, INT
 2.35 -> 2.37%). The film: "beats his man with a double move" or "reads his double move and stays with him".
-⚠️ The playbook's `postCorner` is a corner route by another name (no post in it); `postCornerDouble` is the real one. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+⚠️ The playbook's `postCorner` is a corner route by another name (no post in it); `postCornerDouble` is the real one.
+
+**Paused here (2026-10-15; owner: *"lets find a spot to pause"*).** The receiver moves still to build, all agreed by the
+owner (*"I think all of those are good ideas"*): (1) the RELEASE against press -- built, not measured, saved as
+`docs/wip/release_move.patch` (`git apply` it): a fifth receiver move (agility over reach) that, when a press jam would
+land (`_resolveJams`), swims or rips through it on his agility and power against the corner's power and discipline
+(`RELEASE_BEATS` 0.5 at even) and leaves the corner reaching at air. ⚠️ A fifth move shifts who owns the other four, so
+re-run the receiver tiers and the scorecard (refit `CATCH_DICE_L0` if completion moves). (2) The TOE TAP: feet in on a
+sideline catch that would land out (`catchNote` 'feet out'). (3) The BACK-SHOULDER / comeback adjustment to an
+underthrown ball. Then the moves drawn on the film (spin, hurdle, stiff arm, truck), and the Film Room republished. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 
