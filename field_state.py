@@ -11015,8 +11015,12 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         # ⚠️ A RUNNER WHO CHOOSES HIS MOVES DOES NOT ALSO GET THE DICE ONES (the Carry skill, owner 2026-10-09): his
         # juke is real motion he chose, and a roll on top would give him a second, free move at every contact
         chooses = getattr(getattr(rb, 'objective', None), 'choosesMoves', False)
+        dive = near > upright
+        clear = (not HURDLE_OPEN_FIELD or not dive or not any(
+            o is not rb and o is not a and o.downFor <= 0.0 and _m.hypot(o.x - rb.x, o.y - rb.y) <= HURDLE_CLEAR_YARDS
+            for o in field.actors.values()))
         move, burst = (None, 0.0) if (held or chooses) else electMove(rb, a, rng, lev=tackleLeverage(a, rb),
-                                                                       dive=(near > upright))
+                                                                       dive=dive, clear=clear)
         if move is not None:
             rb.setSpeed(min(rb.topSpeed, rb.currentSpeed * burst))
             if move == 'juke':
@@ -12772,12 +12776,17 @@ CARRIER_MOVES = {
 # The situation picks the candidates and his attributes pick among them: a man diving at his legs
 # is hurdled; one arriving from the side is stiff-armed; one meeting him front-on is spun off or,
 # squared up in space, juked.
+# ⚠️ A HURDLE IS AN OPEN-FIELD MOVE (owner, 2026-10-16, the Film Room: *"the two hurdles are basically right at the LOS and
+# in traffic ... typically hurdling over a defender is done more in the open field"*). A man diving at his legs in a pile
+# has bodies all round him and nowhere to land; the hurdle needs nobody else within `HURDLE_CLEAR_YARDS` but the diver.
+HURDLE_OPEN_FIELD = _os.environ.get('FLOOS_HURDLE_OPEN', '1') not in ('0', 'False')
+HURDLE_CLEAR_YARDS = 3.0
 MOVE_FITS = {
-    'hurdle':    lambda lev, dive: dive,
-    'stiff arm': lambda lev, dive: not dive and 0.25 <= lev <= 0.75,
-    'spin':      lambda lev, dive: not dive and lev >= 0.5,
-    'juke':      lambda lev, dive: not dive and lev >= 0.75,
-    'truck':     lambda lev, dive: not dive and lev >= 0.75,
+    'hurdle':    lambda lev, dive, clear=True: dive and clear,
+    'stiff arm': lambda lev, dive, clear=True: not dive and 0.25 <= lev <= 0.75,
+    'spin':      lambda lev, dive, clear=True: not dive and lev >= 0.5,
+    'juke':      lambda lev, dive, clear=True: not dive and lev >= 0.75,
+    'truck':     lambda lev, dive, clear=True: not dive and lev >= 0.75,
 }
 # ⚠️ THE ARSENAL: A MOVE IS SOMETHING HE HAS, NOT SOMETHING EVERY CARRIER CAN DO (owner, the original plan, 2026-10-14:
 # *"give each player special high skill moves based on their skill level ... the higher skilled a player is, the more
@@ -12915,7 +12924,7 @@ MOVE_DEF_DISCIPLINE_W = 0.4
 MOVE_DISCIPLINE_RISK_K = 0.06
 
 
-def electMove(carrier, defender, rng, lev=None, dive=False):
+def electMove(carrier, defender, rng, lev=None, dive=False, clear=True):
     """Which move he tries and whether it lands, or `(None, 0.0)`.
 
     ⚠️ WILLINGNESS, ABILITY AND RISK ARE THREE DIFFERENT THINGS. Flair (creativity plus
@@ -12930,13 +12939,13 @@ def electMove(carrier, defender, rng, lev=None, dive=False):
     if ARSENAL:
         # his own best move that fits this tackle: his arsenal is ordered best-suited first (`arsenalOf`)
         for name in arsenalOf(carrier):
-            if lev is None or MOVE_FITS[name](lev, dive):
+            if lev is None or MOVE_FITS[name](lev, dive, clear):
                 spec = CARRIER_MOVES[name]
                 best = name
                 bestVal = sum(float(getattr(carrier, at, 80.0)) for at in spec['attrs']) / len(spec['attrs'])
                 break
     for name, spec in (() if ARSENAL else CARRIER_MOVES.items()):
-        if lev is not None and not MOVE_FITS[name](lev, dive):
+        if lev is not None and not MOVE_FITS[name](lev, dive, clear):
             continue                          # not a move for the tackle he is looking at
         val = sum(float(getattr(carrier, at, 80.0)) for at in spec['attrs']) / len(spec['attrs'])
         if val > bestVal:

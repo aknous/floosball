@@ -625,7 +625,17 @@ dropbacks, a yard or more behind him completed 33-36% and intercepted 9-11%, aga
 behind his run he counts up to 0.75 yd nearer it, to his reach and in the race with the man trailing him. Owner (the
 possession profile): caught 69.4 -> 70.0%, picked 2.1 -> 1.8% -- small, because about 8% of throws land that far behind.
 Six moves again thin ownership (of 96: one-handed 28, back shoulder 25, diving 24, release 22, double move 21, contested
-13); refit `CATCH_DICE_L0` -0.10 -> -0.08: completion 59.8%, INT 2.34% (NFL 2.35), sacks 6.3% (6.4). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+13); refit `CATCH_DICE_L0` -0.10 -> -0.08: completion 59.8%, INT 2.34% (NFL 2.35), sacks 6.3% (6.4).
+
+**The hurdle is an open-field move** (owner, 2026-10-16, the Film Room: *"the two hurdles are basically right at the LOS
+and in traffic ... the defender that it says is being hurdled doesnt look like they're close enough ... typically
+hurdling over a defender is done more in the open field"*). Of six hurdles traced, four were at or behind the line with
+2-6 bodies within 3 yd, and every diver was 1.4-2.3 yd off when it was drawn -- the engine decides at the dive's launch.
+The hurdle now fits only with nobody but the diver within `HURDLE_CLEAR_YARDS` (3) of the carrier (`MOVE_FITS`), and the
+film draws it as the diver reaches him (his closest in the next 0.6 s). Hurdles: 9 in 500 plays -> 1 in 800, a receiver
+33 yd downfield with nobody within 6. League 4.20 -> **4.13** a carry (NFL 4.28) -- yards that should not have been
+there; raising willingness (0.14 -> 0.17) bought 0.01, so it stays, and the gap is the run game's own fit. The 99 back
+8.63 -> 8.07 (still the top end too high). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 

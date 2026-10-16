@@ -401,6 +401,18 @@ for (const p of PLAYS) {
   p.fx = p.events.filter(e => e.kind === 'move' && p.idx[e.who] != null && MOVE_FX[e.move])
     .map(e => ({ k: p.idx[e.who], on: e.on != null && p.idx[e.on] != null ? p.idx[e.on] : null, move: e.move,
                  t0: p.clock[Math.min(e.t, p.clock.length - 1)] }));
+  // ⚠️ A HURDLE IS OVER THE MAN, NOT AT HIM (owner, 2026-10-16): the engine decides it as the diver launches, a yard and
+  // a half or two out; he goes up when the diver gets to his legs -- the closest they come in the next 0.6 s
+  for (const f of p.fx) {
+    if (f.move !== 'hurdle' || f.on == null) continue;
+    let best = Infinity, bestT = f.t0;
+    for (let j = 0; j < p.clock.length && p.clock[j] <= f.t0 + 0.6; j++) {
+      if (p.clock[j] < f.t0) continue;
+      const fr = p.frames[j], d = Math.hypot(fr[f.k * F] - fr[f.on * F], fr[f.k * F + 1] - fr[f.on * F + 1]);
+      if (d < best) { best = d; bestT = p.clock[j]; }
+    }
+    f.t0 = Math.max(f.t0, bestT - 0.5 * MOVE_FX.hurdle);   // the top of the jump over him
+  }
   let lo = Infinity, hi = -Infinity;
   for (const fr of p.frames) for (let k = 0; k < p.slots.length; k++) { const x = fr[k * F] / 10; if (x < lo) lo = x; if (x > hi) hi = x; }
   for (const b of p.ball) if (b) { lo = Math.min(lo, b[3] / 10); hi = Math.max(hi, b[3] / 10); }
