@@ -2502,6 +2502,18 @@ def ownsTouchThrow(qb) -> bool:
     return TOUCH_THROW and _fs.ARSENAL and qb is not None and 'touch throw' in _fs.qbArsenalOf(qb)
 
 
+# ⚠️ ANTICIPATION, OWNED (owner, 2026-10-16: the QB arsenal). An owner (instinct over arm) reads any route a beat before
+# its break (`_hasShownRoute`): shown once the break is `ANTICIPATION_READ_AHEAD` away -- the throwing motion and a beat --
+# where every passer does it only for a stop route; and a man breaking across the field is shown at the break, not once
+# he has turned. Nothing is taken from anybody else: the lead (`ANTICIPATION_*`, by instinct) stays everyone's.
+ANTICIPATION_OWNED = _os.environ.get('FLOOS_ANTICIPATION_OWNED', '1') not in ('0', 'False')
+ANTICIPATION_READ_AHEAD = float(_os.environ.get('FLOOS_ANTICIPATION_AHEAD', '0.35'))
+
+
+def ownsAnticipation(qb) -> bool:
+    return ANTICIPATION_OWNED and _fs.ARSENAL and qb is not None and 'anticipation' in _fs.qbArsenalOf(qb)
+
+
 def onTheMoveFactor(qb) -> float:
     """How much his release angle spreads for the speed he is throwing at (1 at or under his throwing pace)."""
     if not THROW_ON_THE_MOVE or qb is None:
@@ -3050,6 +3062,16 @@ def _hasShownRoute(state, concept, readCheckpoint, record=True) -> bool:
     job = _fs.liveObjective(a) if a is not None else None
     if not isinstance(job, _fs.RunRoute):
         return True
+    _qa = state.field.get('qb') if getattr(state, 'field', None) is not None else None
+    if ownsAnticipation(_qa):
+        # ⚠️ ANTICIPATION (owner, 2026-10-16: the QB arsenal): he throws before the break, any route -- shown once the break
+        # is the motion and a beat away, so the ball is there as his man turns -- and does not wait for a man breaking
+        # across the field to finish his turn (`ANTICIPATION_READ_AHEAD`)
+        if job.brokeOn is not None:
+            return True
+        brokeAt = job.breakEta(a, state.field)
+        if brokeAt is not None and brokeAt - state.field.clock <= ANTICIPATION_READ_AHEAD:
+            return True
     if (PASSER_THROWS_THE_STOP and job.brokeOn is None and job.stopsAtBreak() and job.isTiming()
             and getattr(state, 'field', None) is not None):
         # ⚠️ A STOP ROUTE IS READ BEFORE IT STOPS (2026-10-12, release timing). Read only once he had stopped, the ball

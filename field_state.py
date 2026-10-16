@@ -2734,7 +2734,7 @@ PASS_BLOCK_TUG_OF_WAR = True
 # edge or power through the man -- off how he matches up (`DICE_MOVES`). At the throw, a scramble or a roll the pairs
 # go back to the physics as they stand.
 LINE_DICE = _os.environ.get('FLOOS_LINE_DICE', '1') not in ('0', 'False')
-DICE_BEAT = float(_os.environ.get('FLOOS_DICE_BEAT', '0.08'))      # chance a rep beats the block, drive = hold
+DICE_BEAT = float(_os.environ.get('FLOOS_DICE_BEAT', '0.09'))      # chance a rep beats the block, drive = hold
 DICE_BEAT_EXP = 3.0               # ...and how steeply it follows drive over hold
 DICE_PUSH_YPS = float(_os.environ.get('FLOOS_DICE_PUSH', '0.8'))   # yards a second the pocket gives, drive = hold
 DICE_GAP = 2.0 * 0.35 + 0.3       # the blocker's chest on the rusher's (two body radii and the hands)
@@ -8547,7 +8547,7 @@ CATCH_DICE_DROP_MAX = float(_os.environ.get('FLOOS_CATCH_DICE_DROP_MAX', '1.5'))
 CATCH_DICE_LS = float(_os.environ.get('FLOOS_CATCH_DICE_LS', '0.8'))     # ...more this per yard of separation over 1
 CATCH_DICE_LN = float(_os.environ.get('FLOOS_CATCH_DICE_LN', '0.8'))     # ...this either way by who is nearer the ball
 CATCH_DICE_SKILL = float(_os.environ.get('FLOOS_CATCH_DICE_SKILL', '1.0'))   # ...and this per 20 points of skill between them
-CATCH_DICE_I0 = float(_os.environ.get('FLOOS_CATCH_DICE_I0', '0.029'))    # picked, of the ones not caught, at the line
+CATCH_DICE_I0 = float(_os.environ.get('FLOOS_CATCH_DICE_I0', '0.041'))    # picked, of the ones not caught, at the line
 CATCH_DICE_IA = float(_os.environ.get('FLOOS_CATCH_DICE_IA', '0.7'))    # ...growing by e^(this) per 10 air yards
 CATCH_DICE_IN = 2.5              # ...times this with the defender nearer the ball, divided by it with the receiver nearer
 

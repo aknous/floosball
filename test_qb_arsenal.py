@@ -114,5 +114,16 @@ class TheTouchThrow(unittest.TestCase):
         self.assertFalse(I.ownsTouchThrow(_qb(FS.FieldState(30.0).align(), **_flat(60.0))))
 
 
+class TheAnticipation(unittest.TestCase):
+    """An owner reads any route a beat before its break (`initiative.ownsAnticipation`)."""
+
+    def testOnlyAnOwnerHasIt(self):
+        f = FS.FieldState(30.0).align()
+        q = _qb(f, **dict(_flat(85.0), instinct=97.0, armStrength=70.0))
+        self.assertIn('anticipation', FS.qbArsenalOf(q))
+        self.assertTrue(I.ownsAnticipation(q))
+        self.assertFalse(I.ownsAnticipation(_qb(FS.FieldState(30.0).align(), **_flat(60.0))))
+
+
 if __name__ == '__main__':
     unittest.main()

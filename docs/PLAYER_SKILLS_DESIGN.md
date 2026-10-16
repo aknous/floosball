@@ -681,7 +681,15 @@ by his instinct and vision; owned, only the 8 of 32 who have it would. The leagu
 Y/A 9.50 -> 9.26, INT 2.26 -> 2.12%. Not through the defense -- reading a plain stare half as often
 (`field_state.STARE_READ_SCALE`, added at 1.0) left sacks at 7.0% -- but through the passer: his head follows the eyes
 he shows (`Passer._toward`), so the look-off also sets what HE sees of his read and his pocket. Wants understanding
-before it is fitted; off, the league is where it was (sacks 6.5%, completion 60.5%, INT 2.26%). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+before it is fitted; off, the league is where it was (sacks 6.5%, completion 60.5%, INT 2.26%).
+**Anticipation, owned** (`initiative.ownsAnticipation`). Built so as to take nothing from anybody (the look-off's lesson):
+every passer reads a STOP route before it stops; an owner (instinct over arm) reads ANY route once its break is the throwing
+motion and a beat away (`ANTICIPATION_READ_AHEAD` 0.35 s), and a man breaking across the field at the break, not once he
+has turned. The lead's accuracy by instinct stays everyone's. The general profile (vision, instinct 95; owns it): sacks
+4.2 -> 3.3%, throwaways 4.9 -> 3.8%, completion 61.6 -> 61.9%, aDOT 8.0 -> 7.3 -- he gets it out before the rush.
+The league moved (sacks 6.5 -> 5.8%, INT 2.26 -> 1.96%); refit at average by the pass rush's beat (`DICE_BEAT` 0.08 ->
+0.09) and the contested roll's interception base (`CATCH_DICE_I0` 0.029 -> 0.041): sacks **6.4%** (6.4), INT **2.30%**
+(2.35), completion 60.6%, Y/A 9.52 (7.08, the old gap); scrambles 2.5% (4.6, were 3.0). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 
