@@ -12706,7 +12706,43 @@ MOVE_FITS = {
     'spin':      lambda lev, dive: not dive and lev >= 0.5,
     'juke':      lambda lev, dive: not dive and lev >= 0.75,
 }
-MOVE_BASE_CHANCE = 0.05
+# ⚠️ THE ARSENAL: A MOVE IS SOMETHING HE HAS, NOT SOMETHING EVERY CARRIER CAN DO (owner, the original plan, 2026-10-14:
+# *"give each player special high skill moves based on their skill level ... the higher skilled a player is, the more
+# special moves they have in their arsenal, and willingness to use one was based off mental attributes"*; *"low rated
+# players have one or zero moves, high rated have 2-4"*). Every carrier owned all four, so a 70 back spun and hurdled
+# like a 95 one, only less well. The owned-skills rule (`skills.py`): QUALITY decides HOW MANY -- his carry quality, the
+# mean of the four attributes a move is made of (`ARSENAL_QUALITY`; 0.96 with a back's overall rating over the rostered
+# league, p10 72 / p50 81 / p90 94) -- and IDENTITY decides WHICH, by contrasts between attributes, never their levels,
+# so a power back stiff-arms and a scat back spins whatever their rating. Willingness stays his mind (`flairOf`).
+ARSENAL = _os.environ.get('FLOOS_ARSENAL', '1') not in ('0', 'False')
+ARSENAL_TIERS = ((94.0, 4), (88.0, 3), (80.0, 2), (72.0, 1))
+ARSENAL_QUALITY = ('agility', 'power', 'speed', 'vision')
+ARSENAL_AXES = {
+    'juke':      ('vision', 'speed'),     # a back who reads and sets men up, not a burner
+    'spin':      ('agility', 'power'),
+    'stiff arm': ('power', 'agility'),
+    'hurdle':    ('speed', 'power'),
+}
+
+
+def arsenalOf(a) -> Tuple[str, ...]:
+    """The moves he owns, best-suited first (`ARSENAL`). Every move when the arsenal is off."""
+    if not ARSENAL:
+        return tuple(CARRIER_MOVES)
+    g = lambda k: float(getattr(a, k, 80.0))
+    quality = sum(g(k) for k in ARSENAL_QUALITY) / len(ARSENAL_QUALITY)
+    n = next((c for bar, c in ARSENAL_TIERS if quality >= bar), 0)
+    if n <= 0:
+        return ()
+    # which: the contrast first; level only to break a tie (an all-round man), then a fixed order
+    order = list(ARSENAL_AXES)
+    ranked = sorted(order, key=lambda m: (-(g(ARSENAL_AXES[m][0]) - g(ARSENAL_AXES[m][1])),
+                                          -sum(g(k) for k in CARRIER_MOVES[m]['attrs']) / len(CARRIER_MOVES[m]['attrs']),
+                                          order.index(m)))
+    return tuple(ranked[:n])
+
+
+MOVE_BASE_CHANCE = float(_os.environ.get('FLOOS_MOVE_BASE', '0.14'))
 MOVE_FLAIR_K = 0.18
 MOVE_BASE_SUCCESS = 0.42
 MOVE_SWING = 0.0115
@@ -12727,7 +12763,15 @@ def electMove(carrier, defender, rng, lev=None, dive=False):
     if rng.random() >= MOVE_BASE_CHANCE + MOVE_FLAIR_K * flair:
         return (None, 0.0)
     best, bestVal = None, -1e9
-    for name, spec in CARRIER_MOVES.items():
+    if ARSENAL:
+        # his own best move that fits this tackle: his arsenal is ordered best-suited first (`arsenalOf`)
+        for name in arsenalOf(carrier):
+            if lev is None or MOVE_FITS[name](lev, dive):
+                spec = CARRIER_MOVES[name]
+                best = name
+                bestVal = sum(float(getattr(carrier, at, 80.0)) for at in spec['attrs']) / len(spec['attrs'])
+                break
+    for name, spec in (() if ARSENAL else CARRIER_MOVES.items()):
         if lev is not None and not MOVE_FITS[name](lev, dive):
             continue                          # not a move for the tackle he is looking at
         val = sum(float(getattr(carrier, at, 80.0)) for at in spec['attrs']) / len(spec['attrs'])

@@ -25,7 +25,8 @@ def _move(lev, dive, **attrs):
 
 class TheMoveFitsTheTackle(unittest.TestCase):
     def testADiveAtHisLegsIsHurdled(self):
-        self.assertEqual('hurdle', _move(0.9, True))
+        # a back who owns the hurdle (`ARSENAL`): fast for his strength
+        self.assertEqual('hurdle', _move(0.9, True, speed=95.0, power=70.0, agility=85.0))
 
     def testFromBehindThereIsNoMove(self):
         self.assertIsNone(_move(0.1, False))
@@ -39,6 +40,37 @@ class TheMoveFitsTheTackle(unittest.TestCase):
     def testAJukeCostsSpeed(self):
         lo, hi = FS.CARRIER_MOVES['juke']['burst']
         self.assertLess(hi, 1.0)
+
+
+class TheArsenal(unittest.TestCase):
+    """A move is something he has (`FS.arsenalOf`, owner: *"low rated players have one or zero moves, high rated have
+    2-4"*): how many by his quality, which by the contrasts between his attributes."""
+
+    def _arsenal(self, **attrs):
+        f = FS.FieldState(30.0).align()
+        c = f.get('rb')
+        for k, v in attrs.items():
+            setattr(c, k, v)
+        return FS.arsenalOf(c)
+
+    def testHowManyIsHisQuality(self):
+        flat = lambda v: dict(agility=v, power=v, speed=v, vision=v)
+        self.assertEqual([len(self._arsenal(**flat(v))) for v in (60.0, 75.0, 82.0, 90.0, 97.0)], [0, 1, 2, 3, 4])
+
+    def testWhichIsWhoHeIs(self):
+        power = self._arsenal(power=95.0, agility=70.0, speed=75.0)
+        scat = self._arsenal(agility=95.0, speed=92.0, power=65.0)
+        self.assertEqual(power[0], 'stiff arm')
+        self.assertEqual(set(scat), {'spin', 'hurdle'})
+        self.assertNotIn('stiff arm', scat)
+
+    def testAMoveHeDoesNotOwnIsNotThrown(self):
+        # squared up and willing, a man with nothing in his arsenal has nothing to throw
+        self.assertIsNone(_move(0.95, False, agility=60.0, power=60.0, speed=60.0, vision=60.0))
+
+    def testHisOwnBestMoveFirst(self):
+        # squared up, juke and spin both fit: he reaches for his own first move
+        self.assertEqual('juke', _move(0.95, False, vision=95.0, speed=70.0, agility=85.0, power=80.0))
 
 
 if __name__ == '__main__':

@@ -556,7 +556,20 @@ finding the ball (`eyesOnBall`) or drilling on a scramble (`_drillDue`). `Passer
 `@answers`: the field carries `asking` while a question is open, and each latch computes its answer without keeping it
 (`asked`). `felt` split into the held reading and a fresh one (`_feel`). Measured: the untaped engine is identical on 210
 plays before and after; taped and untaped agree on all 350 plays checked (150 dropbacks, where 9 used to differ).
-`test_intent_report.py` asks every man every step on 25 real plays and fails on any change (101 on the old code). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+`test_intent_report.py` asks every man every step on 25 real plays and fails on any change (101 on the old code).
+
+**The arsenal, step 1: a carrier's moves are his own (2026-10-15; owner: *"fix the intent issue first, then the
+arsenal"*).** Every carrier owned all four moves (`electMove`), so a 70 back spun and hurdled like a 95, only less well.
+Now `FS.arsenalOf`: HOW MANY by his carry quality -- the mean of agility, power, speed and vision, 0.96 with a back's
+overall rating over the rostered league (p10 72 / p50 81 / p90 94) -- at under 72 none, 72 one, 80 two, 88 three, 94
+four (owner: *"low rated players have one or zero moves, high rated have 2-4"*); WHICH by contrasts, never levels: juke
+vision over speed, spin agility over power, stiff arm power over agility, hurdle speed over power. At a tackle he
+reaches for his own best move that fits it; willingness stays his mind (`flairOf`). Average backs lost moves, so the
+league lost 0.09 yd a carry (4.20 -> 4.11, NFL 4.28); refit through willingness (`MOVE_BASE_CHANCE` 0.05 -> 0.14):
+**4.23** a carry, stuffed 18.3% (18.2), 20+ 2.45% (2.31). By tier, successful moves a carry and yards: 60: 0.00 / 2.0;
+72: 0.05; 80: 0.09 / 3.9; 90: 0.14 / 5.6; 99: 0.35 / 9.2 (was 0.25 / 8.4 -- the top end, already too high, widens).
+Archetypes at the same quality throw different moves: power back jukes and stiff arms, scat back spins and hurdles,
+patient back jukes. Not yet: receivers' catches gated the same way (one-handed, diving), and the moves drawn on the film. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 
