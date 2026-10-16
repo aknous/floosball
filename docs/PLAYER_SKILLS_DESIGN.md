@@ -637,11 +637,14 @@ film draws it as the diver reaches him (his closest in the next 0.6 s). Hurdles:
 there; raising willingness (0.14 -> 0.17) bought 0.01, so it stays, and the gap is the run game's own fit. The 99 back
 8.63 -> 8.07 (still the top end too high).
 ⚠️ AND ONLY OVER A MAN COMING AT HIM (owner, seed 20261243: *"the defender that the ball carrier is supposed to be
-hurdling over is behind them when they hurdle"* -- leverage 0.02, a corner diving at his heels). The hurdle needs a dive
-from the front quarter (`HURDLE_FRONT_LEV` 0.6). With that, NO hurdles in 2,000 plays: a defender here dives only when he
-cannot reach the carrier standing, which head-on he always can, and he goes low at the legs only from behind or the side
-(`LEG_TACKLE_BELOW_LEVERAGE`). A true hurdle -- over a man who goes low head-on -- needs a go-low choice for a head-on
-tackler first (open; owner's call: it changes the fitted tackle, and head-on tackles already make 94% against 88%). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+hurdling over is behind them when they hurdle"* -- leverage 0.02, a corner diving at his heels; and *"the front or the
+side or at a front angle makes sense too"*). The hurdle needs a dive from the side or in front (`HURDLE_FRONT_LEV` 0.45;
+0.5 is square from the side). Of 1,200 plays' dives, 46 come from the side or front with the field clear; with ownership,
+willingness and the roll, about one hurdle in 2,500 plays (2 in 5,000: seeds run 20263945, 20264031, both front-angle,
+the nearest other man 4.5-5 yd). ⚠️ AND HE LANDS UNDER HIM: beaten, the diver was left stumbling 1.1-1.7 yd off the
+runner's line, so on the film there was nothing to go over. He now lays out at the runner's feet, down (`GET_UP_SECONDS`),
+and the runner goes over him -- 0.3 yd apart at the hurdle, outcomes unchanged. A hurdle over a man who goes low HEAD-ON
+needs a go-low choice for a head-on tackler (open; it changes the fitted tackle). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 

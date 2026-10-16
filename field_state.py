@@ -11023,7 +11023,18 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
                                                                        dive=dive, clear=clear)
         if move is not None:
             rb.setSpeed(min(rb.topSpeed, rb.currentSpeed * burst))
-            if move == 'juke':
+            if move == 'hurdle':
+                # ⚠️ HE WENT UNDER HIM (owner, 2026-10-16: the hurdled man was never where the runner jumped): beaten, the
+                # diver was left stumbling a yard or more off the runner's line, so nothing was there to go over. He laid
+                # out at the legs -- he lands at the runner's feet, on the ground, and the runner goes over him (a man
+                # down is out of the body contacts, `_resolveBodies`).
+                dx, dy = rb.x - a.x, rb.y - a.y
+                dd = _m.hypot(dx, dy)
+                if dd > BODY_RADIUS:
+                    a.x, a.y = rb.x - dx / dd * BODY_RADIUS, rb.y - dy / dd * BODY_RADIUS
+                a.downFor = max(a.downFor, GET_UP_SECONDS)
+                a.setSpeed(0.0)
+            elif move == 'juke':
                 # he bit on it: the cut left him lunging at air, and he has to gather himself
                 a.shedding = max(a.shedding, SHED_RECOVERY_SECONDS)
             elif MOVE_LEAVES_A_SECOND_TRY:
@@ -12784,7 +12795,7 @@ HURDLE_CLEAR_YARDS = 3.0
 # ⚠️ AND OVER A MAN IN FRONT OF HIM (owner, 2026-10-16, seed 20261243: *"the defender that the ball carrier is supposed to
 # be hurdling over is behind them when they hurdle"*): a corner diving at his heels from behind (leverage 0.02) is not in
 # his way to jump. Only a dive coming at him from the front or the front quarter (`tackleLeverage`) is hurdled.
-HURDLE_FRONT_LEV = 0.6
+HURDLE_FRONT_LEV = 0.45
 MOVE_FITS = {
     'hurdle':    lambda lev, dive, clear=True: dive and clear and lev >= HURDLE_FRONT_LEV,
     'stiff arm': lambda lev, dive, clear=True: not dive and 0.25 <= lev <= 0.75,
