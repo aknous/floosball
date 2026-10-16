@@ -55,45 +55,64 @@ class WhatEachBuys(unittest.TestCase):
         self.assertEqual(FS.oneHandShare(_man(**_flat(60.0))), 1.0)
 
 
-class TheRouteFake(unittest.TestCase):
-    """At his break an owner sells his man the wrong way: the man looks again a beat later (`_routeFake`)."""
+class TheDoubleMove(unittest.TestCase):
+    """Sell one break, win a later one (owner: *"the double move is what I was talking about with the route fake"*)."""
 
     class _Yes:
         def random(self):
             return 0.0
 
-    def _break(self, **attrs):
-        f = FS.FieldState(30.0).align()
-        r, d = f.get('wr1'), f.get('cb1')
-        for k, v in attrs.items():
-            setattr(r, k, v)
-        r.objective = FS.RunRoute(route='slant', brokeOn=1.0)
-
-        class Man(FS.Objective):
-            mark = 'wr1'
-        d.objective = Man()
-        d.sinceDecision = 0.0
+    def _forced(self, fn):
         was = FS.sideRandom
         FS.sideRandom = lambda *a, **k: self._Yes()
         try:
-            f._routeFake(r)
+            return fn()
         finally:
             FS.sideRandom = was
-        return f, r, d
 
-    def testAnOwnerSellsItAndHisManLooksLate(self):
-        f, r, d = self._break(**dict(_flat(99.0), speed=80.0))     # quick feet over speed: owns the fake
-        self.assertIn('route fake', FS.receiverArsenalOf(r))
+    def _owner(self, f):
+        r = f.get('wr1')
+        for k, v in dict(_flat(97.0), power=70.0).items():          # route over power: owns it
+            setattr(r, k, v)
+        self.assertIn('double move', FS.receiverArsenalOf(r))
+        return r
+
+    def testAnOwnerRunsHisRoutesDoubleVersion(self):
+        f = FS.FieldState(30.0).align()
+        r = self._owner(f)
+        self.assertEqual(self._forced(lambda: FS.doubleMoveFor(r, 'slant', f)), 'sluggo')
+        self.assertEqual(self._forced(lambda: FS.doubleMoveFor(r, 'dig', f)), 'dig')          # no double version
+        other = f.get('wr2')
+        for k, v in _flat(60.0).items():
+            setattr(other, k, v)
+        self.assertEqual(self._forced(lambda: FS.doubleMoveFor(other, 'slant', f)), 'slant')
+
+    def testHeSellsTheBreakThenGoesUpTheField(self):
+        job = FS.RunRoute(route='outAndUp', stemY=-10.0, brokeOn=0.5)
+        los = 30.0
+        depth = job._routeDepth(FS._routes.ROUTE_TREE['outAndUp'], los)
+        sold = job._aimRaw(los + depth, 8.0, los, 1.0, y=-10.0 - 0.5)          # half a yard out: still selling the out
+        self.assertLess(sold[1], -10.5)
+        turned = job._aimRaw(los + depth + 0.2, 8.0, los, 1.5, y=-10.0 - 2.5)   # past the sell: up the field
+        self.assertIsNotNone(job.turnedOn)
+        self.assertGreater(turned[0] - (los + depth), 5.0)
+        self.assertAlmostEqual(turned[1], -12.5, delta=0.5)
+
+    def testHisManBitesAtTheTurn(self):
+        f = FS.FieldState(30.0).align()
+        r = self._owner(f)
+        d = f.get('cb1')
+        r.objective = FS.RunRoute(route='sluggo', brokeOn=1.0, turnedOn=1.4)
+
+        class Man(FS.Objective):
+            mark = 'wr1'
+        d.objective, d.sinceDecision = Man(), 0.0
+        self._forced(lambda: f._doubleMoveBite(r))
         self.assertTrue(r.objective.faked)
-        self.assertAlmostEqual(d.sinceDecision, -FS.ROUTE_FAKE_BITE_SECONDS)
-        self.assertIn(('wr1', 'cb1', 'route fake'), f.moveLog)
-
-    def testOnceAtTheBreakAndOnlyForAnOwner(self):
-        f, r, d = self._break(**_flat(60.0))
-        self.assertFalse(r.objective.faked)
-        self.assertEqual(d.sinceDecision, 0.0)
-        f._routeFake(r)                                            # asked again: it was decided at the break
-        self.assertEqual(d.sinceDecision, 0.0)
+        self.assertAlmostEqual(d.sinceDecision, -FS.DOUBLE_MOVE_BITE_SECONDS)
+        self.assertIn(('wr1', 'cb1', 'double move'), f.moveLog)
+        self._forced(lambda: f._doubleMoveBite(r))                              # once, at the turn
+        self.assertAlmostEqual(d.sinceDecision, -FS.DOUBLE_MOVE_BITE_SECONDS)
 
 
 if __name__ == '__main__':

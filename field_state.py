@@ -1383,7 +1383,8 @@ class RunRoute(Objective):
     lane: float = 0.0                        # how far across his release had taken him at the break
     foundSpeed: Optional[float] = None      # his speed when he found a ball thrown to him (`cruise`)
     releaseRead: bool = False                # he reads it once, at his first look (`stemY` is usually set by the call)
-    faked: Optional[bool] = None             # the route fake at his break: tried and sold, tried and read, or not yet
+    faked: Optional[bool] = None             # a double move's turn: his man bit, read it, or not yet (`_doubleMoveBite`)
+    turnedOn: Optional[float] = None         # play-clock seconds he turned onto a double move's second leg
 
     def stopsAtBreak(self) -> bool:
         """A route that stops at its break and comes back or sits down (a hitch, a curl, a comeback, a stick)."""
@@ -1959,6 +1960,20 @@ class RunRoute(Objective):
         inside = -1.0 if self.stemY > 0 else 1.0
         brk = spec.get('break')
         after = spec.get('after')
+        then = spec.get('then')
+        if then is not None and y is not None and (self.turnedOn is not None or _m.hypot(
+                x - (los + depth), y - (self.stemY + self.lane)) >= then[2]):
+            # the break is sold: he turns onto the double move's second leg, (toward the sideline, up the field)
+            # (the passer's projection runs a copy of the job, `_ghost`, so this is the real man's turn or the copy's)
+            if self.turnedOn is None:
+                self.turnedOn = now
+            out_, up = then[0], then[1]
+            n = max(1e-6, _m.hypot(out_, up))
+            tx, ty = x + ROUTE_RUN_ON_YARDS * up / n, y - inside * ROUTE_RUN_ON_YARDS * out_ / n
+            if bounds is not None:
+                lo, hi = bounds[0] + ROUTE_SIDELINE_ROOM, bounds[1] - ROUTE_SIDELINE_ROOM
+                ty = min(hi, max(lo, ty))
+            return (tx, ty)
         if after is not None and not spec.get('settle'):
             # ⚠️ PAST THE BREAK HE RUNS THE ROUTE AT HIS OWN SPEED (routes._AFTER): the aiming
             # point sits far down the route's direction, so nothing but his legs sets his pace.
@@ -2995,6 +3010,8 @@ ROUTE_START = {
     'shallowCross': 'CROSS', 'drag': 'CROSS', 'slant': 'SLANT', 'checkdown': 'FLAT', 'quickOut': 'OUT',
     'squareOut': 'OUT', 'stick': 'HITCH', 'hitch': 'HITCH', 'curl': 'HITCH', 'comeback': 'HITCH', 'dig': 'IN',
     'corner': 'CORNER', 'postCorner': 'CORNER', 'post': 'POST', 'seam': 'GO', 'go': 'GO', 'wheel': 'GO',
+    'sluggo': 'SLANT', 'outAndUp': 'OUT', 'hitchAndGo': 'HITCH', 'postCornerDouble': 'POST',   # a double move starts as
+                                                                                               # the route it sells
 }
 BACK_ROUTE_START = {'SCREEN': 'backSCREEN', 'OUT': 'backOUT', 'GO': 'backWHEEL'}   # anything else: 'backFLAT'
 # ⚠️ AN ENGAGED PASS BLOCKER'S FEET HAVE A PACE TOO (`DROPBACK_V2`). Two rules for a blocker with his hands on a man were
@@ -12765,28 +12782,41 @@ def arsenalOf(a) -> Tuple[str, ...]:
 # and route running (0.66 with a wide receiver's overall rating, 0.73 a tight end's; p10 68 / p50 79 / p90 88) -- which
 # by contrasts. What each buys: the DIVING CATCH lays out past the routine dive everybody makes (`receiverDives`), the
 # ONE-HANDED CATCH holds a ball only one hand reaches (`ONE_HAND_OWNED_SHARE` of the cost), the CONTESTED CATCH goes up and
-# wins it in traffic (`CATCH_DICE_OWNED`), the ROUTE FAKE sells his man the wrong way at the break. After the catch he is
+# wins it in traffic (`CATCH_DICE_OWNED`), the DOUBLE MOVE sells one break and wins a later one (`DOUBLE_MOVE`). After the catch he is
 # a carrier and carries his carrier's arsenal.
 RECEIVER_ARSENAL_QUALITY = ('hands', 'reach', 'agility', 'speed', 'route')
 RECEIVER_ARSENAL_AXES = {
     'diving catch':     ('speed', 'hands'),     # the deep threat: running under balls past his hands
     'one-handed catch': ('reach', 'speed'),
     'contested catch':  ('power', 'speed'),     # the big body: wins the ball, not the race
-    'route fake':       ('agility', 'speed'),   # sharp feet over long speed
+    'double move':      ('route', 'power'),     # the route technician: sells a break rather than wins a body
 }
 RECEIVER_ARSENAL_ATTRS = {'diving catch': ('agility', 'reach'), 'one-handed catch': ('hands', 'reach'),
-                          'contested catch': ('power', 'hands'), 'route fake': ('agility', 'route')}
-# ⚠️ THE ROUTE FAKE SELLS HIS MAN, IT DOES NOT MOVE HIM (`FieldState._routeFake`). At the break the man covering him has a
-# held look -- where he decided to run, one reaction ago -- and a man who bites on a head or shoulder fake keeps running
-# it `ROUTE_FAKE_BITE_SECONDS` longer before he looks again; the separation is the receiver's cut against a defender
-# still going the old way, on the film as it happens. ⚠️ THE NFL SAYS SEPARATION IS BARELY A RECEIVER TRAIT (BDB 2026 man
-# coverage, `bdb2026_man_separation.py`: 0.18 yd spread between receivers at 1.5 s, 0.05 at the throw, against 1.9 / 2.5
-# play to play), so the beat is kept short and the fake is a sometimes thing.
-ROUTE_FAKE = _os.environ.get('FLOOS_ROUTE_FAKE', '1') not in ('0', 'False')
-ROUTE_FAKE_TRY = 0.35            # he tries it at his break, plus his flair's share
-ROUTE_FAKE_FLAIR_K = 0.4
-ROUTE_FAKE_SUCCESS = 0.45        # sold, at even route skill against the man's discipline and instinct
-ROUTE_FAKE_BITE_SECONDS = float(_os.environ.get('FLOOS_ROUTE_FAKE_BITE', '0.25'))
+                          'contested catch': ('power', 'hands'), 'double move': ('route', 'speed')}
+# ⚠️ THE DOUBLE MOVE SELLS ONE BREAK AND WINS A LATER ONE (owner, 2026-10-15: *"the double move is what I was talking
+# about with the route fake"*). Owned (`RECEIVER_ARSENAL_AXES`), and called: at the snap an owner whose route has a double
+# version (`routes.DOUBLE_MOVES`: slant -> sluggo, quick out -> out-and-up, hitch -> hitch-and-go, post ->
+# post-corner) runs it on his willingness (`DOUBLE_MOVE_CALL`
+# + his flair's share), so the passer knows the route he leads. He runs the first break two yards to sell it and turns up
+# the field (`routes.ROUTE_TREE[...]['then']`); at the turn the man on him has bitten or not (`_doubleMoveBite`), and one
+# who bit drives on the sell a beat longer. It is the big play or the ball thrown deep into a man who read it.
+DOUBLE_MOVE = _os.environ.get('FLOOS_DOUBLE_MOVE', '1') not in ('0', 'False')
+DOUBLE_MOVE_CALL = float(_os.environ.get('FLOOS_DOUBLE_MOVE_CALL', '0.05'))   # an owner runs it, plus flair's share
+DOUBLE_MOVE_CALL_FLAIR = float(_os.environ.get('FLOOS_DOUBLE_MOVE_CALL_FLAIR', '0.10'))
+DOUBLE_MOVE_SUCCESS = 0.45       # his man bites, at even route skill against the man's discipline and instinct
+DOUBLE_MOVE_BITE_SECONDS = float(_os.environ.get('FLOOS_DOUBLE_MOVE_BITE', '0.4'))
+DOUBLE_MOVE_NEAR_YARDS = 5.0     # in a zone, the nearest defender this close plays him and can bite
+
+
+def doubleMoveFor(a, route: str, field) -> str:
+    """The route he runs for `route`: its double move if he owns one and chooses to (`DOUBLE_MOVE`), else `route`."""
+    dbl = _routes.DOUBLE_MOVES.get(route)
+    if not (DOUBLE_MOVE and ARSENAL and dbl) or 'double move' not in receiverArsenalOf(a):
+        return route
+    rr = sideRandom(field, a.slot, 'double move')
+    return dbl if rr is not None and rr.random() < DOUBLE_MOVE_CALL + DOUBLE_MOVE_CALL_FLAIR * flairOf(a) else route
+
+
 ONE_HAND_OWNED_SHARE = float(_os.environ.get('FLOOS_ONE_HAND_OWNED', '0.4'))   # of the one-handed drop he still pays
 CATCH_DICE_OWNED = float(_os.environ.get('FLOOS_CATCH_DICE_OWNED', '0.6'))     # log-odds in the contested roll
 
@@ -18146,7 +18176,7 @@ def offenseJob(a, call, field):
     if a.slot in call.checkRelease and a.slot not in BLOCKING_BACKS:
         return CheckRelease(route=call.routes.get(a.slot) or 'checkdown')
     if a.slot in call.routes and a.slot not in BLOCKING_BACKS:
-        return RunRoute(route=call.routes[a.slot], stemY=a.y)
+        return RunRoute(route=doubleMoveFor(a, call.routes[a.slot], field), stemY=a.y)
     return PassBlock() if a.slot in OFFENSE_LINE else ProtectPocket()
 
 
@@ -19712,29 +19742,32 @@ class FieldState:
                 a.engagedSeconds = 0.0
         self.giveBall(None)
 
-    def _routeFake(self, a):
-        """At his break, a receiver who owns the route fake (`RECEIVER_ARSENAL_AXES`) may sell his man the wrong way: tried
-        on his willingness (`flairOf`), sold on his route running and feet against the man's discipline and instinct, and
-        a man who bites keeps running his old look a beat longer (`ROUTE_FAKE_BITE_SECONDS`) while the receiver cuts."""
+    def _doubleMoveBite(self, a):
+        """He has turned onto his double move's second leg (`RunRoute.turnedOn`): the man covering him bit on the sell or
+        read it -- his route running and feet against the man's discipline and instinct. A man who bit keeps driving on
+        the first break a beat longer (`DOUBLE_MOVE_BITE_SECONDS`) before he looks again."""
         job = liveObjective(a)
-        if not isinstance(job, RunRoute) or job.brokeOn is None or job.faked is not None:
+        if not isinstance(job, RunRoute) or job.turnedOn is None or job.faked is not None:
             return
         job.faked = False
-        if not ARSENAL or 'route fake' not in receiverArsenalOf(a) or getattr(self, 'ball', None) is not None:
-            return
-        rr = sideRandom(self, a.slot, 'route fake')
-        if rr is None or rr.random() >= ROUTE_FAKE_TRY + ROUTE_FAKE_FLAIR_K * flairOf(a):
+        rr = sideRandom(self, a.slot, 'double move bite')
+        if rr is None or getattr(self, 'ball', None) is not None:
             return
         skill = 0.5 * (routeSkillOf(a) + float(getattr(a, 'agility', 80.0)))
-        for d in self.side(DEFENSE):
-            if getattr(liveObjective(d) if d.objective else None, 'mark', None) != a.slot or d.downFor > 0.0:
-                continue
+        # the man on him; in a zone, whoever is nearest him and free to play him (`DOUBLE_MOVE_NEAR_YARDS`)
+        live = [d for d in self.side(DEFENSE) if d.downFor <= 0.0 and not d.engagedWith and not d.wrapping]
+        on = [d for d in live if getattr(liveObjective(d) if d.objective else None, 'mark', None) == a.slot]
+        if not on:
+            near = min(live, key=lambda d: _m.hypot(d.x - a.x, d.y - a.y), default=None)
+            if near is not None and _m.hypot(near.x - a.x, near.y - a.y) <= DOUBLE_MOVE_NEAR_YARDS:
+                on = [near]
+        for d in on:
             resist = 0.5 * (float(getattr(d, 'discipline', 80.0)) + float(getattr(d, 'instinct', 80.0)))
-            hit = max(0.12, min(0.88, ROUTE_FAKE_SUCCESS + (skill - resist) * MOVE_SWING))
+            hit = max(0.12, min(0.88, DOUBLE_MOVE_SUCCESS + (skill - resist) * MOVE_SWING))
             if rr.random() < hit:
-                d.sinceDecision -= ROUTE_FAKE_BITE_SECONDS       # his next look comes a beat later: he runs the old one
+                d.sinceDecision -= DOUBLE_MOVE_BITE_SECONDS      # he drives on the sell: his next look comes late
                 job.faked = True
-                self.moveLog = getattr(self, 'moveLog', []) + [(a.slot, d.slot, 'route fake')]
+                self.moveLog = getattr(self, 'moveLog', []) + [(a.slot, d.slot, 'double move')]
             else:
                 self.moveLog = getattr(self, 'moveLog', []) + [(a.slot, d.slot, 'fake read')]
 
@@ -19884,16 +19917,16 @@ class FieldState:
                 a.picture = Picture(self, a, frozen=True)
                 a.heldTarget = self._defaultTarget(a, before)
                 a.sinceDecision = 0.0
-                if ROUTE_FAKE and a.side == OFFENSE:
-                    self._routeFake(a)
+                if DOUBLE_MOVE and a.side == OFFENSE:
+                    self._doubleMoveBite(a)
             elif ROUTE_BREAK_ON_DEPTH and isinstance(liveObjective(a), RunRoute) and liveObjective(a).breakDue(a, self):
                 # ⚠️ THE BREAK IS PART OF THE ROUTE HE WAS GIVEN, NOT SOMETHING HE HAS TO SEE (2026-10-12, route
                 # running). Taken at his next look, it came up to a reaction late -- 2-3 yards at a route's pace, so a
                 # route's depth could only be set on a three-yard grid. He cuts when he gets there; his picture is the
                 # one he last took.
                 a.heldTarget = self._defaultTarget(a, before)
-                if ROUTE_FAKE:
-                    self._routeFake(a)
+                if DOUBLE_MOVE:
+                    self._doubleMoveBite(a)
             elif BLOCK_MIRROR_BY_FEEL and a.engagedWith and isinstance(
                     liveObjective(a), (RunBlock, LeadBlock)
                     + ((PassBlock, ProtectPocket) if PASS_MIRROR_BY_FEEL else ())):

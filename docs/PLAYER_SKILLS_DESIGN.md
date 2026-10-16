@@ -590,15 +590,19 @@ arsenal. The owners' gains lifted league completion 59.9 -> 60.9%; refit at aver
 Receivers (wr1, caught / yards a target): possession 70.1 -> 72.7% / 11.27 -> 11.97, contested 70.5 -> 73.2% / 11.97 ->
 12.54, deep threat 62.9 -> 61.8%, 80 65.3 -> 64.5%, 99 78.7 -> 81.0%. A low-flair, low-nerve man never laid out past the
 routine dive anyway, so the dive's gate shows only on bold receivers who do not own it.
-**The route fake** (`FieldState._routeFake`): at his break an owner tries it on his flair (0.35 + 0.4 x flair), sells
-it on his route running and feet against his man's discipline and instinct (0.45 at even), and the man covering him who
-bites has his next look pushed back `ROUTE_FAKE_BITE_SECONDS` (0.25): he keeps running where he last decided while the
-receiver cuts -- on the film, not a number. Once a route, man coverage only, on the play's private dice (`sideRandom`).
-It fires in about one dropback in nine (60 dropbacks: 4 sold, 3 read). On the same seeds, fake on against off, a sold
-fake's separation: +0.04 yd half a second after the break, +0.26 yd at a second (n=7; 0 to +1.1). Season numbers do not
-move (99 receiver 18.6 -> 18.8 yd a target, league completion 59.9 -> 60.1%, INT 2.35 -> 2.43%) -- kept small on purpose:
-the NFL says separation is barely a receiver trait (0.18 yd spread at 1.5 s, `bdb2026_man_separation.py`). The film says
-"beats his man with a route fake" or "reads his route fake and stays with him". Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+**The double move** (owner, 2026-10-15: *"the double move is what I was talking about with the route fake"* -- it
+replaces a general fake at the break, built first and measured at +0.26 yd). Owned (route running over power), and
+CALLED: at the snap an owner whose route has a double version (`routes.DOUBLE_MOVES`: slant -> sluggo, quick out ->
+out-and-up, hitch -> hitch-and-go, post -> post-corner) runs it on his willingness (0.05 + 0.10 x flair), so the passer
+knows and leads the real route. A route of two legs (`then`): the called route's break run two yards to sell it (the
+hitch's stop, one; the post, three), then the turn up the field or to the corner (`RunRoute.turnedOn`). At the turn the
+man on him -- in a zone, the nearest defender within five yards -- bites or reads it on route running and feet against
+discipline and instinct (0.45 at even); one who bites drives on the sell 0.4 s longer (`_doubleMoveBite`). Forced onto
+every chance (600 dropbacks, 273 run): bitten 52, read 84, nobody near or not yet turned 137; separation at the catch on
+a ball thrown to it 4.6 yd bitten, 2.8 read, 1.7 nobody near (11 / 18 / 41 throws: too few to read completion). At the
+call rate set, about 6 a 100 dropbacks; the league does not move (completion 59.9 -> 59.7%, Y/A 9.33 -> 9.37, INT
+2.35 -> 2.37%). The film: "beats his man with a double move" or "reads his double move and stays with him".
+⚠️ The playbook's `postCorner` is a corner route by another name (no post in it); `postCornerDouble` is the real one. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 

@@ -515,7 +515,7 @@ class Tape:
             elif move in ('step up', 'pocket slide'):
                 self.mark(move, carrier, frm=tackler)
             elif move == 'fake read':
-                self.mark('fake read', tackler, on=carrier)      # the covering man did not bite (`_routeFake`)
+                self.mark('fake read', tackler, on=carrier)      # the covering man read the double move (`_doubleMoveBite`)
             else:
                 self.mark('move', carrier, move=move, on=tackler)
         self._moves = len(moves)

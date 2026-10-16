@@ -574,3 +574,22 @@ def bestAt(targets: List[dict], checkpoint: int) -> Optional[dict]:
     if not targets:
         return None
     return max(targets, key=lambda t: opennessOf(t, checkpoint))
+
+
+# ⚠️ THE DOUBLE MOVE: SELL ONE BREAK, WIN A LATER ONE (owner, 2026-10-15: *"the double move is what I was talking about with
+# the route fake"*). A route of two legs: the called route's stem and break, run `then[2]` yards past the break to sell
+# it, then a turn onto `then[:2]` (across, down) -- up the field. Only a receiver who owns the move runs one, converted
+# from his called route at the snap (`field_state.DOUBLE_MOVE_CALL`), so the passer knows it and leads the real route.
+# ⚠️ ADDED AFTER `ROUTES_BY_TIER` ON PURPOSE: the legacy resolver draws its routes from that table, and a double move is
+# not a route a play calls for anybody -- it is one an owner turns his route into.
+DOUBLE_MOVES = {'slant': 'sluggo', 'quickOut': 'outAndUp', 'hitch': 'hitchAndGo', 'post': 'postCornerDouble'}
+DOUBLE_MOVE_SELL_YARDS = 2.0     # past the break, then the turn (`then`: toward the sideline, up the field, sell yards)
+ROUTE_TREE['sluggo'] = dict(ROUTE_TREE['slant'], tier='deep', label='slant-and-go', eyes='flight', decay=0.95,
+                            then=(0.0, 1.0, DOUBLE_MOVE_SELL_YARDS))
+ROUTE_TREE['outAndUp'] = dict(ROUTE_TREE['quickOut'], tier='deep', label='out-and-up', eyes='flight', decay=0.95,
+                              then=(0.0, 1.0, DOUBLE_MOVE_SELL_YARDS))
+ROUTE_TREE['hitchAndGo'] = dict(ROUTE_TREE['hitch'], tier='deep', label='hitch-and-go', eyes='flight', decay=0.95,
+                                then=(0.0, 1.0, 1.0))          # the stop sells it: a yard back and he goes
+# ⚠️ `postCorner` IS A CORNER ROUTE BY ANOTHER NAME (no post in it); this one sells the post three yards, then breaks out
+ROUTE_TREE['postCornerDouble'] = dict(ROUTE_TREE['post'], tier='deep', label='post-corner', eyes='flight', decay=0.92,
+                                      then=(0.9, 1.0, 3.0))
