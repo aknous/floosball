@@ -142,6 +142,9 @@ def runPlay(seed, sweep=False, goalLine=False, sneak=False):
              'expects': dfn.get('expects'), 'front': dfn.get('front')})
 
 
+_PLAY_ACTION = False              # a `-pa` kind: the dropback with the play-action fake (`_play`)
+
+
 def passPlay(seed, forced=None):
     """`forced` names the concept, for a play someone asked to see (`--also pass@RBScreen:3`); the
     call then draws no randomness, so a forced play is its own seed, not the unforced one's."""
@@ -153,10 +156,13 @@ def passPlay(seed, forced=None):
         offense, defense, concept, depth, _rushers, _qb = RC.buildPass(rng)
     finally:
         RC.callPass = call
+    if _PLAY_ACTION:
+        concept = dict(concept, playAction=True)
     return I.resolve(offense, defense, concept, depth, rng), {
         'routes': {s: r.get('route') for s, r in concept['receivers'].items()},
         'order': list(concept.get('order') or ()), 'depth': depth,
-        'concept': concept.get('name'), 'formation': concept.get('formation'),
+        'concept': (concept.get('name') or '') + (' (play-action)' if concept.get('playAction') else ''),
+        'formation': concept.get('formation'),
         'situation': _situation(concept.get('situation')), 'expects': defense.get('expects'),
         'front': defense.get('front'),
         'calledTier': concept.get('calledTier')}
@@ -677,6 +683,14 @@ def _play(kind, seed):
     defense (`run-34`, `sweep-34`, `pass-34`, `pass@Name-34`): the team's base and pass-rush fronts become its 3-4.
     A kind ending '-v2' is played under the rebuilt dropback (`field_state.DROPBACK_V2`), so one seed can be watched both
     ways (`pass-v2`, `pass@Name-v2`)."""
+    if kind.endswith('-pa'):
+        # ⚠️ PLAY-ACTION, THE SAME DROPBACK WITH THE FAKE (`field_state.PLAY_ACTION`): a seed watched both ways
+        global _PLAY_ACTION
+        was, _PLAY_ACTION = _PLAY_ACTION, True
+        try:
+            return _play(kind[:-3], seed)
+        finally:
+            _PLAY_ACTION = was
     if kind.endswith('-v2'):
         was = FS.DROPBACK_V2
         FS.DROPBACK_V2 = True
