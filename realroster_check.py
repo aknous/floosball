@@ -78,7 +78,9 @@ def _playbookConcepts():
         prog = tuple(s for s in (book.get('progression') or ()) if s in routes or (s == 'rb' and back))
         out[name] = {'r': routes, 'order': prog, 'pat': len(book.get('progression') or ()) or 3,
                      'depth': depthBySteps.get(getattr(book.get('dropback'), 'value', 2), 5.0),
-                     'rb': back, 'screen': book.get('screen')}
+                     'rb': back, 'screen': book.get('screen'),
+                     'rollout': book.get('rollout', 0.0), 'playAction': bool(book.get('playAction')),
+                     'formation': book.get('formation')}
     return out
 SLOTPOS={'wr1':'WR','wr2':'WR','te':'TE'}
 CONCEPTS=_playbookConcepts()
@@ -360,6 +362,7 @@ def buildPass(rng):
                     'discipline':d['discipline'],'vision':d.get('vision', d['instinct']),
                     'hands':d['hands']}
     form = rng.choice(FS.DROPBACK_FORMATIONS if FS.PASS_FROM_THE_GUN else FS.PASS_FORMATIONS)
+    form = spec.get('formation') or form     # a play that names its set (the rollouts, under centre) -- after the draw
     # drawn after everything above, so every earlier draw lands on the same player it always did
     profAttrs, profSpeeds = defenseProfiles(rng)
     # ⚠️ THE BACK CHECK-RELEASES (2026-09-25). The playbook never sent him out, so the passer had
@@ -394,7 +397,8 @@ def buildPass(rng):
          'formation':form,
          # drawn LAST, so every draw above lands on the same player it always did
          'situation': sit, 'checkRelease': checkRelease, 'calledTier': calledTier,
-         'screen': spec.get('screen')}, spec['depth'], rushers, qb)
+         'screen': spec.get('screen'), 'rollout': spec.get('rollout', 0.0),
+         'playAction': spec.get('playAction', False)}, spec['depth'], rushers, qb)
 
 
 def run(n=16000, seed=90210):

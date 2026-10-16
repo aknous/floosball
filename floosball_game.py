@@ -693,6 +693,19 @@ defPlayPickList = [
 # offense had an extra target open on every snap and no one left to protect. Nine concepts
 # keep him in, weighted toward the slow-developing shots that genuinely need the time.
 PASS_CONCEPTS = {
+    # ── rollouts, CALLED and never drawn (`called`; owner, 2026-10-16: *"what about plays that have an intentional QB
+    # rollout?"*). The roll side flooded: the corner over the top, the flat underneath, the backside dig coming across
+    # toward him -- read high to low. `Boot` fakes the run to the strong side and rolls the other way (`playAction`);
+    # `Sprint` rolls with no fake, the back leading him to block the edge. Both RIGHT: AWAY from the tight end and the end
+    # over him, who rush off the left (rolled left, into him, the end made 124 of 141 bootleg sacks). The tight end drags
+    # across to the right flat, the far receiver digs across behind him, the near one runs the corner.
+    # The physics engine plays them (`field_state.OffenseCall.rollout`); the play caller calls them (step 3), so they sit
+    # out of the per-tier pools the legacy engine draws from.
+    'Boot':        {'drop': 'medium', 'wr1': 'dig',          'wr2': 'corner',       'te': 'shallowCross', 'rb': None,
+                    'rollout': 1.0, 'playAction': True, 'called': True, 'formation': 'singleback'},
+    'Sprint':      {'drop': 'medium', 'wr1': 'dig',          'wr2': 'corner',       'te': 'shallowCross', 'rb': None,
+                    'rollout': 1.0, 'called': True, 'formation': 'singleback'},
+    # (UNDER CENTRE: 309 of the NFL's 422 designed rollouts in 2021, `bdb_start.py passer`)
     # ── quick game ──
     'Mesh':        {'drop': 'short',  'wr1': 'shallowCross', 'wr2': 'shallowCross', 'te': 'hitch',   'rb': None},
     'SlantFlat':   {'drop': 'short',  'wr1': 'slant',        'wr2': 'slant',        'te': 'flat',    'rb': None},
@@ -771,6 +784,8 @@ _BREAK_TO_DROPBACK = {1: QbDropback.short, 2: QbDropback.medium,
 # is there to clear the safety out of the middle, and the dig behind it is the throw. Read
 # order is a fact about the concept and cannot be derived from depth or from break time.
 PASS_PROGRESSIONS = {
+    'Boot':        ('wr2', 'te', 'wr1'),      # high to low on the roll side: the corner, the flat, then the dig coming over
+    'Sprint':      ('wr2', 'te', 'wr1'),
     'Mesh':        ('te', 'wr1', 'wr2'),      # the sit route first, crossers behind it
     'SlantFlat':   ('wr1', 'te', 'wr2'),
     'Spacing':     ('te', 'wr1', 'wr2'),
@@ -814,7 +829,7 @@ def _buildPassPlayBook():
             continue
         targets, routes_ = {}, {}
         for slot, route in slots.items():
-            if slot in ('drop', 'screen'):
+            if slot in ('drop', 'screen', 'rollout', 'playAction', 'called', 'formation'):
                 continue
             routes_[slot] = route
             if route is None:
@@ -854,6 +869,9 @@ def _buildPassPlayBook():
         if screen:
             book[name]['screen'] = screen
             book[name]['tier'] = 'short'
+        for k in ('rollout', 'playAction', 'called', 'formation'):
+            if slots.get(k):
+                book[name][k] = slots[k]
     return book
 
 
@@ -870,8 +888,8 @@ passPlayBook = _buildPassPlayBook()
 def _poolsByTier():
     pools = {'short': [], 'medium': [], 'long': [], 'deep': []}
     for name, entry in passPlayBook.items():
-        if name.startswith('HailMary'):
-            continue
+        if name.startswith('HailMary') or entry.get('called'):
+            continue                                   # a called play is never drawn at random
         tiers = [t.name for t in entry['targets'].values() if t is not None]
         if not tiers:
             continue

@@ -3004,6 +3004,11 @@ PASSER_GUN_DEPTH = 2.0           # yd behind the line at the snap: deeper is a s
 PASSER_START_PROFILES = {
     'qbGun':   (0.02, 0.06, 0.16, 0.35, 0.59, 0.88, 1.46, 1.94, 2.22, 2.17),
     'qbUnder': (0.47, 0.92, 1.47, 1.98, 2.46, 2.90, 3.56, 3.92, 4.00, 3.72),
+    # ⚠️ A DESIGNED ROLLOUT KEEPS ACCELERATING WHERE A DROP SETTLES (owner, 2026-10-16: the sprint-out passer rolled 0.8 yd
+    # in a second). NFL 2023 weeks 1-8 (`bdb_start.py passer`), medians from the ball moving: from the gun as slow a
+    # start as a drop to 0.8 s, then 3.90 yd/s at 1.5 against 2.19; under centre 4.67 against 3.72 (113 and 309 plays).
+    'qbGunRoll':   (0.05, 0.08, 0.15, 0.27, 0.50, 0.83, 1.60, 2.39, 3.20, 3.90),
+    'qbUnderRoll': (0.89, 1.34, 1.87, 2.38, 2.88, 3.34, 4.00, 4.39, 4.54, 4.67),
 }
 
 
@@ -17721,6 +17726,9 @@ def sellPlayAction(field, call):
     if qb is None:
         return
     side = (1.0 if back.y >= qb.y else -1.0) if back is not None else 1.0
+    roll = float(getattr(call, 'rollout', 0.0) or 0.0)
+    if roll:
+        side = 1.0 if roll < 0.0 else -1.0     # a bootleg: the fake goes AWAY from the roll, and he meshes on that side
     mesh = (qb.x - PLAY_ACTION_MESH[0], qb.y + side * PLAY_ACTION_MESH[1])
     qb.fakeTo, qb.fakeUntil, qb.fakeFace = mesh, until, (back.pos if back is not None else None)
     if back is not None and not (back.slot in (call.routes or {}) and back.slot not in (call.checkRelease or ())):
@@ -18396,6 +18404,18 @@ def offenseJob(a, call, field):
             if a.slot in OFFENSE_LINE:
                 return ScreenSetLine(releaseAt=at, block=block)
             return ScreenSetBack(releaseAt=at, block=block)
+    roll = float(getattr(call, 'rollout', 0.0) or 0.0)
+    if (roll and a.slot in ('rb', 'hb') and a.slot not in call.routes and field is not None
+            and (a.slot == 'hb' or not getattr(call, 'playAction', False))):
+        # ⚠️ THE ROLL SIDE GETS HELP (owner, 2026-10-16, the rollouts): rolled at, the widest rusher on that side made 182
+        # of 185 sprint-out sacks with one man on him. The H-back (and on a sprint-out the back, who leads him) doubles
+        # him (`PassBlock.helping`, `_joinDoubleTeams`); on a bootleg the back is selling the fake the other way.
+        sgn = 1.0 if roll > 0.0 else -1.0
+        edge = max((d for d in field.side(DEFENSE) if getattr(d, 'onTheLine', False)), key=lambda d: d.y * sgn,
+                   default=None)
+        if edge is not None:
+            return PassBlock(helping=edge.slot)
+        return ProtectPocket(side=sgn)
     if a.slot in call.checkRelease and a.slot not in BLOCKING_BACKS:
         return CheckRelease(route=call.routes.get(a.slot) or 'checkdown')
     if a.slot in call.routes and a.slot not in BLOCKING_BACKS:
@@ -20028,7 +20048,8 @@ class FieldState:
                 and not _isRunPlay(self)):
             # the snap reaches him before he can drop (`PASSER_START_CURVE`)
             gun = self.los - float(getattr(a, 'snapX', a.x)) > PASSER_GUN_DEPTH
-            return max(0.05, startProfileSpeed('qbGun' if gun else 'qbUnder', t + ahead, PASSER_START_PROFILES))
+            key = ('qbGun' if gun else 'qbUnder') + ('Roll' if getattr(job, 'rollDesigned', False) else '')
+            return max(0.05, startProfileSpeed(key, t + ahead, PASSER_START_PROFILES))
         if self.ball is not None or self.ballCarrier == a.slot or _isRunPlay(self):
             return None                      # passing plays only, for now: runs are measured separately
         if ENGAGED_PACE and a.engagedWith and a.side == OFFENSE and isinstance(job, (PassBlock, ProtectPocket)):
@@ -20933,11 +20954,11 @@ class FieldState:
         if self.ball is not None:
             return
         for b in self.actors.values():
-            if b.slot not in OFFENSE_LINE or b.engagedWith is not None:
+            if b.side != OFFENSE or b.engagedWith is not None:
                 continue
             job = liveObjective(b)
             if not isinstance(job, PassBlock) or not job.helping:
-                continue
+                continue                          # (a back helping on a rollout's edge too: `offenseJob`)
             man = self.actors.get(job.helping)
             if man is None or not isJob(man, 'RushPasser'):
                 continue

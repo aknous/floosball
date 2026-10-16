@@ -145,6 +145,53 @@ def run2023(weeks=2):
                     'back (route)', 'coverage'))
 
 
+def run2023Passer(weeks=8):
+    """The passer himself (PFF role 'Pass'), from the ball moving, by how he dropped: traditional against a designed
+    rollout (play-action or not), and in the gun (2+ yd behind the ball at the snap) against under centre. Owner,
+    2026-10-16: the sprint-out passer was held to a drop's start curve and rolled 0.8 yd in a second."""
+    D = os.path.join(ROOT, 'nfl-big-data-bowl-2023')
+    kind = {}
+    for r in csv.DictReader(open(os.path.join(D, 'plays.csv'))):
+        db = r['dropBackType'] or ''
+        kind[(r['gameId'], r['playId'])] = ('rollout' if db.startswith('DESIGNED_ROLLOUT') else
+                                            'traditional' if db == 'TRADITIONAL' else None)
+    passer = {}
+    for r in csv.DictReader(open(os.path.join(D, 'pffScoutingData.csv'))):
+        if r['pff_role'] == 'Pass':
+            passer[(r['gameId'], r['playId'])] = r['nflId']
+    groups = collections.defaultdict(list)
+    for w in _weeks(D, weeks):
+        cur, rows = None, []
+
+        def flush(k, rows):
+            if k is None or not kind.get(k) or k not in passer:
+                return
+            snap = next((int(r['frameId']) for r in rows if r['event'] in ('ball_snap', 'autoevent_ballsnap')), None)
+            if snap is None:
+                return
+            ball = {int(r['frameId']): (float(r['x']), float(r['y'])) for r in rows if r['team'] == 'football'}
+            f0 = ballMoves(ball, snap)
+            if f0 is None or snap not in ball:
+                return
+            tr = {int(r['frameId']): (float(r['x']), float(r['y']), float(r['s'])) for r in rows if r['nflId'] == passer[k]}
+            if snap not in tr:
+                return
+            gun = abs(tr[snap][0] - ball[snap][0]) > 2.0
+            s = startOf(tr, f0)
+            if s:
+                groups['%s, %s' % (kind[k], 'gun' if gun else 'under centre')].append(s)
+
+        for r in csv.DictReader(open(w)):
+            k = (r['gameId'], r['playId'])
+            if k != cur:
+                flush(cur, rows)
+                cur, rows = k, []
+            rows.append(r)
+        flush(cur, rows)
+    print('== NFL 2023 passers, from the ball moving: traditional dropbacks against designed rollouts')
+    report(groups, ('traditional, gun', 'traditional, under centre', 'rollout, gun', 'rollout, under centre'))
+
+
 def run2021(weeks=2):
     D = os.path.join(ROOT, 'nfl-big-data-bowl-2021')
     groups = collections.defaultdict(list)
@@ -194,6 +241,9 @@ def run2021(weeks=2):
 
 if __name__ == '__main__':
     a = sys.argv[1:]
+    if a and a[0] == 'passer':
+        run2023Passer(int(a[1]) if len(a) > 1 else 8)
+        sys.exit(0)
     which = a[0] if a else '2023'
     n = int(a[1]) if len(a) > 1 else 2
     (run2021 if which == '2021' else run2023)(n)

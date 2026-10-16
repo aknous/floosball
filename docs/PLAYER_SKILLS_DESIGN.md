@@ -717,7 +717,23 @@ the fake or when it was due anyway: stacked in front of the drop (a full read af
 dropbacks with and without: 2.9 defenders a play read run (0.11 without); time to throw +0.30 s; sacks 5.8 -> 6.8%
 (NFL +0.8); yards a dropback 9.38 -> 10.85 (+1.47; NFL +1.85); completion 62.1 -> 60.8% (NFL flat); INT 1.8 -> 2.5% --
 thrown deeper after it (aim 8.3 -> 9.9 yd), and picks grow with depth here (the NFL's play-action rate is 2.5%). Nothing
-calls it yet: the rollout and the call are steps 2 and 3. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+calls it yet: the rollout and the call are steps 2 and 3.
+**Step 2, the rollout plays (in progress)** (owner: *"what about plays that have an intentional QB rollout?"*). The engine
+had designed rollouts (`OffenseCall.rollout`) from the drills, never called in a game; rolled out on ordinary plays they
+were sacked 7.6-9.4% and scrambled 10-21% (NFL rollouts 1.4-2.7%). Built: `Boot` (play-action bootleg) and `Sprint`
+(sprint-out) in the playbook, CALLED only (`called`: out of the per-tier pools the legacy engine draws from), flooding the
+roll side (`wr2` corner, the tight end dragging across to the flat, `wr1` digging across behind him; read high to low),
+rolling RIGHT, away from the tight end and the end over him (rolled into him, the end made 124 of 141 bootleg sacks),
+from under centre (`singleback`; 309 of the NFL's 422 designed rollouts), the bootleg's fake going away from the roll.
+The passer's start on a designed rollout is the NFL's own (`PASSER_START_PROFILES` `qbGunRoll` / `qbUnderRoll`,
+`tools/nfl_reference/bdb_start.py passer`): from the gun as slow as a drop to 0.8 s, then 3.90 yd/s at 1.5 against 2.19.
+The roll-side H-back (and a sprint-out's back) is set to double the widest rusher on that side (`PassBlock.helping`; any
+offensive man may now join a double, `_joinDoubleTeams` -- league unchanged). `tools/nfl_reference/rollout_check.py`:
+**Boot** sacks 4.5% (NFL 2.7), completion 60.1% (71.0), INT 1.2% (1.4), 12.7 yd a dropback; **Sprint** NOT working --
+sacks 12.2%, completion 42.0%, throwaways 22.9%, the right edge man 181 of 183 sacks. Traced: the H-back's own block
+re-chose whom to help (dl3) and drifted inside, the back stayed in his protect job, and on the traced play the edge man
+was never engaged by anybody. A sprint-out needs its protection -- the line sliding to the roll -- and the bootleg's
+numbers lean on the fake fooling that same man. Next: the slide, then step 3 (the call). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 
