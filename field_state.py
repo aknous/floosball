@@ -2673,6 +2673,10 @@ def _protectionCallFor(field) -> Dict[str, str]:
 # pairs the rest as it would (in strict order from the roll side it sent linemen across to men nowhere near them: the
 # bootleg's sacks went 4.5 -> 23%); a backside man left over is the one he is rolling away from.
 ROLLOUT_SLIDE = _os.environ.get('FLOOS_ROLLOUT_SLIDE', '1') not in ('0', 'False')
+# ⚠️ BUILT AND OFF (2026-10-16): the dice are a fixed pocket's -- each block sits between its rusher and the passer
+# wherever he is, so on a roll every blocked rusher slides along with him and moving the launch point buys nothing. The
+# bootleg: sacks 5.1 -> 8.3% with it. A rollout needs a block that a man has to run past to catch the passer.
+ROLLOUT_KEEPS_DICE = _os.environ.get('FLOOS_ROLLOUT_DICE', '0') not in ('0', 'False')   # (`_dicePocket`)
 
 
 def _rollKickout(field, front) -> Optional[Tuple[str, str]]:
@@ -2680,7 +2684,9 @@ def _rollKickout(field, front) -> Optional[Tuple[str, str]]:
     qb = field.get('qb')
     roll = float(getattr(getattr(qb, 'playCall', None), 'rollout', 0.0) or 0.0) if qb is not None else 0.0
     if not (ROLLOUT_SLIDE and roll and front) or getattr(getattr(qb, 'playCall', None), 'playAction', False):
-        return None                       # a bootleg's fake does this job: slid, its sacks went 4.5 -> 7.5% (owner: the bootleg)
+        # a bootleg's boot-side end: the H-back on him, his block outside the dice, made it worse (sacks 5.1 -> 11.3%;
+        # owner, 2026-10-16: *"can we assign a blocker to the end, like the TE?"*) -- kept for the sprint-out only
+        return None
     sgn = 1.0 if roll > 0.0 else -1.0
     kicker = next((field.get(s) for s in ('hb', 'rb') if field.get(s) is not None
                    and field.get(s).y * sgn > 0.5 and isJob(field.get(s), 'ProtectPocket', 'PassBlock')), None)
@@ -19020,8 +19026,13 @@ class FieldState:
         """Is this still a passer in his pocket -- the only time the line is dice."""
         qb = self.actors.get('qb')
         job = getattr(qb, 'objective', None) if qb is not None else None
+        # ⚠️ A DESIGNED ROLLOUT KEEPS ITS PROTECTION IN THE DICE (owner, 2026-10-16: *"can we assign a blocker to the end,
+        # like the TE?"*). Any roll dropped every block back to the physics from the snap, so a rollout played the whole
+        # line on a model the rush was never fitted against; the dice pull toward the passer wherever he is, so his
+        # protection rolls with him. A scramble -- leaving the pocket -- still ends it.
+        rolling = getattr(job, 'rolling', 0.0) and not (ROLLOUT_KEEPS_DICE and getattr(job, 'rollDesigned', False))
         return (qb is not None and self.ball is None and self.ballCarrier in (None, 'qb')
-                and isinstance(job, Passer) and not job.scrambling and not getattr(job, 'rolling', 0.0))
+                and isinstance(job, Passer) and not job.scrambling and not rolling)
 
     def _diceCenter(self):
         """What a dice block pushes toward: (x, y, 'pass') -- the passer in his pocket -- or (x, y, 'kick') -- a kick's

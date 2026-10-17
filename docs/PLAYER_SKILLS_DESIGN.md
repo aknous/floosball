@@ -768,7 +768,15 @@ most of the men who bit have re-read pass. ⚠️ THE LINE SHOWING RUN PAST THE 
 fake's 0.6) made it worse -- 1.2 s: sacks 14.7%; 1.8 s: 29.7% -- and the man is the boot-side end (203 of 220): reading
 run, his job is to CONTAIN his edge, so he sits on it whichever way the fake goes, which is how a bootleg is stopped. It
 works when he bites and chases the run down the line. Open, and the next step: his choice after the fake -- stay home
-by his discipline, or crash after the run. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+by his discipline, or crash after the run.
+**A blocker on the end** (owner: *"can we assign a blocker to the end, like the TE?"*). The H-back, the boot-side blocker
+in the set, assigned the boot-side end (`_rollKickout`), and -- found doing it -- a designed rollout's protection kept in
+the dice (`ROLLOUT_KEEPS_DICE`: `_dicePocket` dropped every block to the physics the moment any roll began). Bootleg, sacks
+/ completion: neither 5.1 / 56.3; dice kept 8.3 / 56.1; H-back on the end 11.3 / 53.5; both 9.6 / 61.7 (the sprint-out
+improved with both, 8.0 -> 6.8%). The H-back's block is physics, and the end beats it; the dice are a fixed pocket's --
+each block sits between its rusher and the passer wherever he is, so on a roll every blocked rusher slides along with him
+and the moved launch point buys nothing. Both kept, OFF for the bootleg. A rollout needs blocks a man has to run past to
+reach the passer. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 
