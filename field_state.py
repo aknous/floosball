@@ -17146,7 +17146,15 @@ VICTORY = Formation('victory', {**OFFENSE_ALIGNMENT, 'qb': (-VICTORY_QB_DEPTH, 0
                                 **{s: (_olX(s), OFFENSE_ALIGNMENT[s][1] * VICTORY_SPLIT_SHARE) for s in ('ol1', 'ol2', 'ol3', 'ol4', 'ol5')},
                                 'hb': (_inlineX(), 6.0 * LINE_SPLIT * VICTORY_SPLIT_SHARE),
                                 'te': (_inlineX(), -6.0 * LINE_SPLIT * VICTORY_SPLIT_SHARE)})
-FORMATIONS = {f.name: f for f in (PRO_SET, I_FORM, SINGLEBACK, PISTOL, SHOTGUN, VICTORY)}
+# ⚠️ THE BOOTLEG'S SET PUTS THE TIGHT END WHERE THE PASSER IS GOING (owner, 2026-10-17, the bootleg's completion). 61%
+# of the NFL's play-action rollout throws travel 5 air yards or less, completed ~80% (`bdb_rollout_depth.py`): the flat
+# on the boot side. Ours had nobody there -- the tight end lined up on the far side and crossed at seven yards, and the
+# only man near the boot side is the H-back, who blocks the end -- so 4% of its throws went that short and half went to
+# the corner at 16. A wing outside the H-back: he blocks the end, the tight end releases past him to the flat.
+BOOT_WING = (-2.0, 1.5)       # the tight end's wing: depth, and width outside the H-back
+BOOT_SET = Formation('boot', {**OFFENSE_ALIGNMENT, 'rb': (-I_BACK_DEPTH, 0.0),
+                              'te': (BOOT_WING[0], OFFENSE_ALIGNMENT['hb'][1] + BOOT_WING[1])})
+FORMATIONS = {f.name: f for f in (PRO_SET, I_FORM, SINGLEBACK, PISTOL, SHOTGUN, VICTORY, BOOT_SET)}
 RUN_FORMATIONS = ('i', 'singleback', 'pistol', 'shotgun')
 PASS_FORMATIONS = ('pro', 'singleback', 'pistol', 'shotgun')
 # ⚠️ A DROPBACK IS THROWN FROM THE GUN (2026-09-29, Big Data Bowl 2023: the median passer lines up

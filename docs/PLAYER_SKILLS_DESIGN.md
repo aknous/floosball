@@ -813,7 +813,16 @@ man in front as if he stood still: from nine yards deep it read 11.1 yards and h
 upfield before anybody can meet him, every man closing -- on a fan of 70 degrees (`EDGE_LANE_DEGREES`). Tucks 208 -> 91,
 behind the line 45 -> 16, the runs he takes 8.3 yd at the median. Boot sacks 4.2 -> 2.3% (NFL 2.7), completion 62.0, INT
 2.3; Sprint sacks 5.3 -> 3.0%. League scrambles 2.8% (NFL 4.6; was 2.7-3.1 run to run). test_pocket / test_scramble /
-test_coverage_calls fail the same with it off. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+test_coverage_calls fail the same with it off.
+**The flat** (owner: "ok continue" -- the bootleg's completion, 62% against 71). Depth for depth ours completed about
+as the NFL does; the mix was the gap. `tools/nfl_reference/bdb_rollout_depth.py` (BDB 2023 tags joined to nflverse air
+yards): 61% of NFL play-action rollout throws travel 5 yards or less, ~80% complete; ours 4%, half going to the corner at
+16. Nobody was in the boot-side flat -- the tight end lined up backside and crossed at seven, the H-back blocks the end,
+and only the wideouts, tight end and back are targets. A set for it (`BOOT_SET`, 'boot'): the tight end on a wing outside
+the H-back, running the flat. With the corner still read first: 63.1% / INT 3.2%. Read flat first -- the flat defender's
+read, sink and it is the flat, jump and it is the corner: **71.1% complete (NFL 71.0), INT 1.2% (1.4), sacks 2.5%
+(2.7)**; 68% of throws 0-5 air yards (NFL 61% at 5 or less, 18% of them behind the line), 11% 20+ (9%). League: sacks
+6.0, completion 60.9, INT 2.24. Open: 13.1 yds a dropback (NFL 6.8), the league's Y/A gap. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 

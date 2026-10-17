@@ -701,8 +701,8 @@ PASS_CONCEPTS = {
     # across to the right flat, the far receiver digs across behind him, the near one runs the corner.
     # The physics engine plays them (`field_state.OffenseCall.rollout`); the play caller calls them (step 3), so they sit
     # out of the per-tier pools the legacy engine draws from.
-    'Boot':        {'drop': 'medium', 'wr1': 'dig',          'wr2': 'corner',       'te': 'shallowCross', 'rb': None,
-                    'rollout': 1.0, 'playAction': True, 'called': True, 'formation': 'singleback'},
+    'Boot':        {'drop': 'medium', 'wr1': 'dig',          'wr2': 'corner',       'te': 'flat',         'rb': None,
+                    'rollout': 1.0, 'playAction': True, 'called': True, 'formation': 'boot'},
     'Sprint':      {'drop': 'medium', 'wr1': 'dig',          'wr2': 'corner',       'te': 'shallowCross', 'rb': None,
                     'rollout': 1.0, 'called': True, 'formation': 'singleback'},
     # (UNDER CENTRE: 309 of the NFL's 422 designed rollouts in 2021, `bdb_start.py passer`)
@@ -784,7 +784,11 @@ _BREAK_TO_DROPBACK = {1: QbDropback.short, 2: QbDropback.medium,
 # is there to clear the safety out of the middle, and the dig behind it is the throw. Read
 # order is a fact about the concept and cannot be derived from depth or from break time.
 PASS_PROGRESSIONS = {
-    'Boot':        ('wr2', 'te', 'wr1'),      # high to low on the roll side: the corner, the flat, then the dig coming over
+    # ⚠️ THE BOOTLEG READS THE FLAT FIRST (owner, 2026-10-17, its completion): the read is the flat defender -- sink
+    # under the corner and the flat is open, jump the flat and the corner is. Read corner-first, the passer threw the
+    # corner on half his throws at 55%, complete 63% overall; flat-first 71% (NFL 71.0), INT 1.2% (1.4), the flat
+    # catching 76% at 4.4 air yards and the corner still the shot when the flat is taken (`bdb_rollout_depth.py`)
+    'Boot':        ('te', 'wr2', 'wr1'),
     'Sprint':      ('wr2', 'te', 'wr1'),
     'Mesh':        ('te', 'wr1', 'wr2'),      # the sit route first, crossers behind it
     'SlantFlat':   ('wr1', 'te', 'wr2'),
