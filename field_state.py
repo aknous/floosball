@@ -17771,7 +17771,11 @@ def sellPlayAction(field, call):
     qb.fakeTo, qb.fakeUntil, qb.fakeFace = mesh, until, (back.pos if back is not None else None)
     if back is not None and not (back.slot in (call.routes or {}) and back.slot not in (call.checkRelease or ())):
         # he crosses the passer's face toward the far B gap, as the handoff would take him
-        back.fakeTo, back.fakeUntil, back.fakeFace = (field.los - 0.3, qb.y - side * 2.0), until, None
+        # ⚠️ ON A BOOTLEG HE TAKES THE FAKE AWAY FROM THE ROLL (owner, 2026-10-16: *"I thought the QB was supposed to roll
+        # out to the opposite side of the fake?"*): crossing the passer's face sent him to the ROLL side, so the fake
+        # pulled the defense the way the passer was going
+        fy = qb.y + side * 2.0 if roll else qb.y - side * 2.0
+        back.fakeTo, back.fakeUntil, back.fakeFace = (field.los - 0.3, fy), until, None
 
 
 @dataclass

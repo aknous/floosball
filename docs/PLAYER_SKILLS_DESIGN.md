@@ -752,7 +752,14 @@ has been blitzed -- blitzes faced past `BOOT_BLITZ_NORM` (25%, the NFL's rate) o
 offensive mind and eased in, the back screen's pattern; up to 3x (`BOOT_BIAS_GAIN`). Only where the resolver can play a
 fake and a roll: on the legacy resolver it is never called and draws nothing, so a legacy game is byte-identical. The
 harness calls it at the base rate off a private stream. League (scorecard): sacks 6.3 -> 6.0%, completion 60.6 ->
-60.0%, INT 2.30%. `test_bootleg_call.py`. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+60.0%, INT 2.30%. `test_bootleg_call.py`.
+⚠️ **The bootleg's fake now goes away from the roll** (owner: *"I thought the QB was supposed to roll out to the opposite
+side of the fake?"*). The passer meshed on the fake side, but the back's path still crossed his face to the ROLL side, so
+the fake pulled the defense the way the passer was going. Fixed (`sellPlayAction`), and the play got slightly worse:
+sacks 4.5 -> 5.1%, completion 60.1 -> 56.1%, throwaways 6.0 -> 9.7% -- the back had been finishing his fake on the roll
+side and staying there as an extra protector, and the defense does not follow the fake's direction: a man who buys
+play-action plays his run assignment wherever the run is faked (only the second level's stance shuffles with the back's
+flow, `READ_SHUFFLES_WITH_FLOW`). The flow toward the fake, leaving the boot side empty, is what a bootleg is built on. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 
