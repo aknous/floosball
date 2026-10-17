@@ -795,7 +795,18 @@ moving -- no plant. Bootleg: 5.0 across, 6.7 deep, 2.3 s, 5.3 yd/s; sprint-out 3
 shallow). Results, sacks / completion / INT: Boot 2.0 / 60.3 / 3.0 (NFL 2.7 / 71.0 / 1.4); Sprint 4.5 / 59.8 / 1.7 (1.4 /
 57.4 / 1.5). Opening the throws at 4.0 across put him nearer the NFL's spot and cost more (Boot sacks 2.5, INT 3.5;
 Sprint throwaways 16%). League: sacks 6.0%, completion 60.6%, INT 2.25%. Open: the bootleg's interceptions doubled (1.6 ->
-3.0) with the throw on the move. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+3.0) with the throw on the move.
+**One motion, an arc** (owner: *"it needs to be more of a single motion, where the QB goes from the handoff right to an
+arc out of the pocket, more of a fluid rollout"*). `tools/nfl_reference/bdb_rollout_path.py`: NFL play-action rollouts
+never slow -- 0.3, 1.7, 3.2, 3.9, 4.3, 4.5 yd/s each quarter second -- and go back first (7.2 deep and 0.2 across at 2.0
+s). Ours ran to the mesh, stopped dead on it (it was held as his target past his arrival), reversed (0.3 yd/s at 0.9 s)
+and ran a straight line. Now a designed roll skips the mesh as a target -- he still faces the back through the fake --
+and steers at a point a lead ahead on a curve (`Passer._rollArc`, `ROLL_ARC_*`): his width grows with his depth, starting
+on the fake's side, and past the curve it stays a lead to his side, at most 10 yd across. Speed now 1.6, 2.9, 3.8, 4.4,
+4.6, 4.7 yd/s; thrown 5.6 across, 6.7 deep, 2.0 s. Boot sacks / completion / INT 4.2 / 62.8 / 2.1 (was 2.0 / 60.3 / 3.0;
+NFL 2.7 / 71 / 1.4); Sprint 5.3 / 59.9 / 1.4. League unchanged. ⚠️ OPEN: the extra bootleg sacks are tucks -- 45 of 63 are
+the passer running out of bounds behind the line with no tackler (`SCRAMBLE_BEHIND_THE_LINE_IS_A_SACK`): from the arc's
+depth `_runOdds` sees room and he takes off for the sideline. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 

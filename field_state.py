@@ -699,6 +699,11 @@ ROLL_TO_LAUNCH = _os.environ.get('FLOOS_ROLL_TO_LAUNCH', '0') not in ('0', 'Fals
 ROLL_ON_THE_MOVE = _os.environ.get('FLOOS_ROLL_ON_THE_MOVE', '1') not in ('0', 'False')   # (`Passer.target`)
 ROLL_MOVE_DEPTH = float(_os.environ.get('FLOOS_ROLL_MOVE_DEPTH', '8.0'))   # yd behind the line he rolls toward
 ROLL_MOVE_AIM = float(_os.environ.get('FLOOS_ROLL_MOVE_AIM', '7.0'))       # ...and across from where he started
+ROLL_ARC = _os.environ.get('FLOOS_ROLL_ARC', '1') not in ('0', 'False')   # (`Passer._rollArc`)
+ROLL_ARC_START = float(_os.environ.get('FLOOS_ROLL_ARC_START', '3.0'))    # yd deep his width starts to grow
+ROLL_ARC_LEAD = float(_os.environ.get('FLOOS_ROLL_ARC_LEAD', '3.0'))      # yd ahead of him the steering point sits
+ROLL_ARC_CREEP = 1.0             # yd deeper than his depth he keeps drifting as he flows across
+ROLL_ARC_MAX_ACROSS = float(_os.environ.get('FLOOS_ROLL_ARC_MAX', '10.0'))      # yd across from where he started, at most
 ROLL_THROW_ACROSS = float(_os.environ.get('FLOOS_ROLL_THROW_ACROSS', '2.5'))   # his throws open this far across
 ROLL_LAUNCH_DEPTH = float(_os.environ.get('FLOOS_ROLL_LAUNCH_DEPTH', '5.0'))   # yd behind the line he rolls to, at least
 ROLL_LAUNCH_AIM = 5.0            # yd across he aims; he plants once ROLL_LAUNCH_YARDS across
@@ -1080,6 +1085,32 @@ class Passer(Objective):
             return True
         return self._drifting()
 
+    def _rollArc(self, a, field):
+        """⚠️ A ROLLOUT IS ONE MOTION, AN ARC: BACK, THEN AROUND (owner, 2026-10-16: *"it needs to be more of a single
+        motion, where the QB goes from the handoff right to an arc out of the pocket, more of a fluid rollout"*). Steered
+        at one spot, he came out of the fake moving toward the fake side, had to reverse, and slowed 3.2 -> 2.2 yd/s before
+        running a straight line across. NFL 2021 play-action rollouts (`tools/nfl_reference/bdb_rollout_path.py`) never
+        slow -- 0.3, 1.7, 3.2, 3.9, 4.3, 4.5 yd/s every quarter second -- and go BACK first: 7.2 deep and 0.2 across at 2.0
+        s, 9.5 deep and 3.7 across at 3.0 s. The point he steers at slides along that curve a lead ahead of him: depth
+        first, his width growing with his depth (`ROLL_ARC_START` to `ROLL_MOVE_DEPTH`), and once he has his depth it stays
+        a lead to his side, so he keeps flowing across rather than arriving and braking."""
+        deep = field.los - a.x
+        u = (deep + ROLL_ARC_LEAD - ROLL_ARC_START) / max(0.5, ROLL_MOVE_DEPTH - ROLL_ARC_START)
+        u = min(1.0, max(0.0, u))
+        w = u * u * (3.0 - 2.0 * u)
+        tx = field.los - min(ROLL_MOVE_DEPTH + ROLL_ARC_CREEP * w, deep + ROLL_ARC_LEAD)
+        side = self.rolling
+        # a bootleg's arc starts on the fake's side, through the mesh (NFL: 0.8 yd that way at 1.25-1.5 s)
+        fakeSide = PLAY_ACTION_MESH[1] if getattr(a, 'fakeTo', None) is not None else 0.0
+        ty = self.rollFromY + side * (ROLL_MOVE_AIM * w - fakeSide * (1.0 - w))
+        on = a.y + side * ROLL_ARC_LEAD * w           # past the curve's width he keeps going a lead to his side
+        if (on - ty) * side > 0.0:
+            ty = on
+        lim = self.rollFromY + side * ROLL_ARC_MAX_ACROSS
+        if (ty - lim) * side > 0.0:
+            ty = lim
+        return (tx, ty)
+
     def _drifting(self) -> bool:
         return SCRAMBLE_DRIFTS and not self.chased
 
@@ -1178,7 +1209,7 @@ class Passer(Objective):
                 if (self.scrambling or self._set(a, field)) else 'hold')
         if self.rolling and not self.scrambling and (not self.launched or (ROLL_ON_THE_MOVE and self.rollDesigned)):
             if self.rollFromY is None:
-                self.rollFromY = a.y
+                self.rollFromY = a.y if getattr(a, "snapY", None) is None else a.snapY   # from where he took it
             if ROLL_ON_THE_MOVE and self.rollDesigned and not self.chased:
                 # ⚠️ A DESIGNED ROLL IS THROWN ON THE MOVE, DEEP AND WIDE (owner, 2026-10-16: *"the QB barely rolls out
                 # before passing the ball"*). NFL 2021 (`tools/nfl_reference/bdb_rollout_launch.py`), at the release:
@@ -1188,6 +1219,8 @@ class Passer(Objective):
                 # `ROLL_MOVE_AIM`, his throws open `ROLL_THROW_ACROSS` across, and he keeps rolling through them.
                 if not self.launched and abs(a.y - self.rollFromY) >= ROLL_THROW_ACROSS:
                     self.launched = True              # his throws are open (`initiative._onTimeRelease`); no plant
+                if ROLL_ARC:
+                    return self._rollArc(a, field)
                 return (field.los - ROLL_MOVE_DEPTH, self.rollFromY + self.rolling * ROLL_MOVE_AIM)
             if (ROLLOUT_SETS and self.rollDesigned and not self.chased
                     and abs(a.y - self.rollFromY) >= ROLL_LAUNCH_YARDS):
@@ -22006,7 +22039,12 @@ class FieldState:
         # ball carrier and catastrophic for a quarterback in a dropback — `align()` hands
         # him the ball, so he matched it on every snap and sprinted 20 yards downfield.
         fake = getattr(a, 'fakeTo', None)
-        if fake is not None and self.clock < a.fakeUntil:
+        if (fake is not None and self.clock < a.fakeUntil
+                and not (ROLL_ARC and getattr(a.objective, 'rollDesigned', False))):
+            # ⚠️ NOT A ROLLING PASSER: HE MESHES ON THE WAY (owner: *"they fake the handoff, pause there briefly, and then
+            # take off"*). Steered at the mesh he ran to it at 3.2 yd/s, stopped dead on it, and reversed (0.3 yd/s at 0.9
+            # s); his arc bends through the mesh's side instead (`Passer._rollArc`), facing the back until the fake is
+            # over (`fakeFacing`)
             return fake                       # selling the play-action fake (`PLAY_ACTION`)
         if PUSH_THE_PILE and a.objective is not None:
             spot = pushSpot(self, a, pic)
