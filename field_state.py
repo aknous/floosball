@@ -696,6 +696,10 @@ def pursuer():
 PASSER_BALANCE = _os.environ.get('FLOOS_PASSER_BALANCE', '1') not in ('0', 'False')   # movement balance on for the passer all play
 ROLLOUT_SETS = _os.environ.get('FLOOS_ROLLOUT_SETS', '1') not in ('0', 'False')   # a rollout sets at its launch point
 ROLL_TO_LAUNCH = _os.environ.get('FLOOS_ROLL_TO_LAUNCH', '0') not in ('0', 'False')   # (`Passer.target`)
+ROLL_ON_THE_MOVE = _os.environ.get('FLOOS_ROLL_ON_THE_MOVE', '1') not in ('0', 'False')   # (`Passer.target`)
+ROLL_MOVE_DEPTH = float(_os.environ.get('FLOOS_ROLL_MOVE_DEPTH', '8.0'))   # yd behind the line he rolls toward
+ROLL_MOVE_AIM = float(_os.environ.get('FLOOS_ROLL_MOVE_AIM', '7.0'))       # ...and across from where he started
+ROLL_THROW_ACROSS = float(_os.environ.get('FLOOS_ROLL_THROW_ACROSS', '2.5'))   # his throws open this far across
 ROLL_LAUNCH_DEPTH = float(_os.environ.get('FLOOS_ROLL_LAUNCH_DEPTH', '5.0'))   # yd behind the line he rolls to, at least
 ROLL_LAUNCH_AIM = 5.0            # yd across he aims; he plants once ROLL_LAUNCH_YARDS across
 ROLL_LAUNCH_YARDS = 3.0          # yd across from where he started before he plants (and ~3 more braking): set 6-7 across (NFL rollouts thrown 3.6-4.2 across, p75 6-7)
@@ -1091,7 +1095,8 @@ class Passer(Objective):
             # ⚠️ HIS DROP AT ITS PACE (`QB_DROP_TIMED`)
             d = _m.hypot(a.heldTarget[0] - a.x, a.heldTarget[1] - a.y)
             return max(1e-3, d / self.dropPace)
-        if not (self.scrambling or (self.rolling and not self.launched)) or not self._drifting() or a.heldTarget is None:
+        rollingOn = self.rolling and (not self.launched or (ROLL_ON_THE_MOVE and self.rollDesigned))
+        if not (self.scrambling or rollingOn) or not self._drifting() or a.heldTarget is None:
             return None
         d = _m.hypot(a.heldTarget[0] - a.x, a.heldTarget[1] - a.y)
         return max(1e-3, d / max(0.5, SCRAMBLE_DRIFT_SHARE * a.topSpeed))
@@ -1171,9 +1176,19 @@ class Passer(Objective):
         # scrambles. The loop answers the rush in order -- a man who is there, then the escape (`initiative`).
         want = (self.desire(a, field, commit=not DROPBACK_V2)
                 if (self.scrambling or self._set(a, field)) else 'hold')
-        if self.rolling and not self.scrambling and not self.launched:
+        if self.rolling and not self.scrambling and (not self.launched or (ROLL_ON_THE_MOVE and self.rollDesigned)):
             if self.rollFromY is None:
                 self.rollFromY = a.y
+            if ROLL_ON_THE_MOVE and self.rollDesigned and not self.chased:
+                # ⚠️ A DESIGNED ROLL IS THROWN ON THE MOVE, DEEP AND WIDE (owner, 2026-10-16: *"the QB barely rolls out
+                # before passing the ball"*). NFL 2021 (`tools/nfl_reference/bdb_rollout_launch.py`), at the release:
+                # play-action rollouts 4.3 yd across, 8.8 behind the line, at 3.1 s, moving 5.1 yd/s; plain rollouts 6.2 /
+                # 7.7 / 2.5 s / 5.6. Ours threw from 2.2 across and 2.6 deep at 1.9 s, planted: rolled as a scramble he
+                # climbed toward the line, and he planted 3 yd across. He goes back and out to `ROLL_MOVE_DEPTH` /
+                # `ROLL_MOVE_AIM`, his throws open `ROLL_THROW_ACROSS` across, and he keeps rolling through them.
+                if not self.launched and abs(a.y - self.rollFromY) >= ROLL_THROW_ACROSS:
+                    self.launched = True              # his throws are open (`initiative._onTimeRelease`); no plant
+                return (field.los - ROLL_MOVE_DEPTH, self.rollFromY + self.rolling * ROLL_MOVE_AIM)
             if (ROLLOUT_SETS and self.rollDesigned and not self.chased
                     and abs(a.y - self.rollFromY) >= ROLL_LAUNCH_YARDS):
                 # ⚠️ AT HIS LAUNCH POINT HE PLANTS, AND A PLANT TAKES GROUND. Set on the spot he was standing on at 6-7

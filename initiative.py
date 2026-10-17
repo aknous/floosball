@@ -1925,7 +1925,7 @@ def _onTimeRelease(state, receiver):
     if (_j is not None and getattr(_j, 'rollDesigned', False) and getattr(_j, 'rolling', 0.0)
             and not getattr(_j, 'chased', False) and not getattr(_j, 'scrambling', False)
             and (not getattr(_j, 'launched', False)
-                 or _math.hypot(_q.vxs, _q.vys) > ROLLOUT_SET_SHARE * THROW_STEP_PACE)):
+                 or (not _fs.ROLL_ON_THE_MOVE and _math.hypot(_q.vxs, _q.vys) > ROLLOUT_SET_SHARE * THROW_STEP_PACE))):
         # not there yet, or not planted: ask again next step (past the motion, so the held ball does not go now)
         return state.now + _fs.STEP_SECONDS + (THROW_MOTION_SECONDS if THROW_MOTION else 0.0)
     fld = getattr(state, 'field', None)

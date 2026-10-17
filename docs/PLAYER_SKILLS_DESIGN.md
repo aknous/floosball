@@ -783,7 +783,19 @@ stays held there and one who wins his rep is sent at the passer himself and has 
 block on the bootleg's end holds (`BOOT_KICKOUT`, on). `rollout_check.py`: **Boot** sacks **2.5%** (NFL 2.7), completion
 60.6% (71.0), INT 1.6% (1.4), 13.3 yd a dropback (6.8 -- the league's Y/A gap); **Sprint** sacks 2.9% (1.4), completion
 62.3% (57.4), scrambles 9.1%. League with the bootleg called: sacks 6.0%, completion 60.4%, INT 2.27%, Y/A 9.65. Open:
-the bootleg's completion (60.6 against 71). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+the bootleg's completion (60.6 against 71).
+**Where he throws from** (owner: *"the QB barely rolls out before passing the ball. can we look at the NFL data to see
+where QBs roll out to before actually throwing?"*). `tools/nfl_reference/bdb_rollout_launch.py`, NFL 2021 weeks 1-8, the
+passer at `pass_forward`, median: play-action rollouts (n 355) 4.3 yd across from his snap spot, 8.8 behind the line, at
+3.1 s, moving 5.1 yd/s; plain rollouts (n 68) 6.2 / 7.7 / 2.5 s / 5.6; a pocket dropback 0.5 / 7.3 / 2.6 s / 0.9. Ours
+threw the bootleg from 2.2 across and 2.6 deep at 1.9 s, and the sprint-out from 3.7 / 2.3 / 1.5 s: rolled as a scramble he
+climbed toward the line as he widened, then planted. Now (`ROLL_ON_THE_MOVE`) a designed roll goes back and out toward 8
+deep and 7 across (`ROLL_MOVE_DEPTH`, `ROLL_MOVE_AIM`), his throws open at 2.5 across (`ROLL_THROW_ACROSS`), and he throws
+moving -- no plant. Bootleg: 5.0 across, 6.7 deep, 2.3 s, 5.3 yd/s; sprint-out 3.9 / 5.1 / 1.7 s / 3.4 (still early and
+shallow). Results, sacks / completion / INT: Boot 2.0 / 60.3 / 3.0 (NFL 2.7 / 71.0 / 1.4); Sprint 4.5 / 59.8 / 1.7 (1.4 /
+57.4 / 1.5). Opening the throws at 4.0 across put him nearer the NFL's spot and cost more (Boot sacks 2.5, INT 3.5;
+Sprint throwaways 16%). League: sacks 6.0%, completion 60.6%, INT 2.25%. Open: the bootleg's interceptions doubled (1.6 ->
+3.0) with the throw on the move. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 
