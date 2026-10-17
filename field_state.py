@@ -7195,7 +7195,7 @@ class Picture:
         return out
 
     def carrier(self) -> Optional[Seen]:
-        who = self.field.ballCarrier
+        who = self.ballCarrier                    # who he believes has it (`ballCarrier`)
         return self.get(who) if who else None
 
     # ── world facts, which everybody knows ──────────────────────────────────
@@ -7224,7 +7224,15 @@ class Picture:
 
     @property
     def ballCarrier(self):
-        return self.field.ballCarrier
+        # ⚠️ A MAN WHO BOUGHT THE FAKE BELIEVES THE BACK HAS IT (owner, 2026-10-16: *"yes do the flow next"*). He read
+        # play-action as a run, so his run job -- fill, pursue, contain -- chases the back the way the fake went, and the
+        # side the passer boots to empties; when he re-reads pass he is back on the truth (`PLAY_ACTION_FLOW`).
+        real = self.field.ballCarrier
+        fake = getattr(self.field, 'fakeCarrier', None)
+        if (PLAY_ACTION_FLOW and fake and real == 'qb' and self.field.ball is None and self.viewer.side == DEFENSE
+                and getattr(self.viewer.objective, 'readAs', None) == 'run'):
+            return fake
+        return real
 
     @property
     def actors(self) -> Dict[str, Seen]:
@@ -17736,7 +17744,11 @@ DEEP_HELP_RADIUS = 14.0
 # (`tools/nfl_reference/bdb_play_action.py`, 2021): 19.6% of dropbacks from the pocket, 8.05 yd a dropback against 6.20,
 # sacks 7.2% against 6.4%.
 PLAY_ACTION = _os.environ.get('FLOOS_PLAY_ACTION', '1') not in ('0', 'False')
+PLAY_ACTION_FLOW = _os.environ.get('FLOOS_PA_FLOW', '1') not in ('0', 'False')   # (`Picture.ballCarrier`)
 PLAY_ACTION_SECONDS = float(_os.environ.get('FLOOS_PA_SECONDS', '0.6'))   # the fake, from the snap
+# ⚠️ THE LINE SELLS IT LONGER THAN THE MESH (owner, 2026-10-16, the flow): shown only for the 0.6 s fake, the defenders who
+# bit re-read pass by 0.8 s and the flow toward the fake had no time to empty the boot side
+PLAY_ACTION_LINE_SECONDS = float(_os.environ.get('FLOOS_PA_LINE_SECONDS', '0.6'))
 PLAY_ACTION_EXTRA_DROP = float(_os.environ.get('FLOOS_PA_EXTRA_DROP', '0.0'))   # yards deeper than the call's drop (the mesh step is behind him already)
 PLAY_ACTION_MESH = (1.0, 0.8)    # the passer's mesh: this far behind where he took the snap, this far to the back's side
 
@@ -17760,7 +17772,8 @@ def sellPlayAction(field, call):
     for sl in OFFENSE_LINE:
         m = field.get(sl)
         if m is not None:
-            m.shows, m.showsUntil = 'RunBlock', until
+            # the line fires out as if run blocking past the mesh (`PLAY_ACTION_LINE_SECONDS`): what keeps the defense flowing
+            m.shows, m.showsUntil = 'RunBlock', float(getattr(field, 'clock', 0.0)) + PLAY_ACTION_LINE_SECONDS
     if qb is None:
         return
     side = (1.0 if back.y >= qb.y else -1.0) if back is not None else 1.0
@@ -17769,6 +17782,7 @@ def sellPlayAction(field, call):
         side = 1.0 if roll < 0.0 else -1.0     # a bootleg: the fake goes AWAY from the roll, and he meshes on that side
     mesh = (qb.x - PLAY_ACTION_MESH[0], qb.y + side * PLAY_ACTION_MESH[1])
     qb.fakeTo, qb.fakeUntil, qb.fakeFace = mesh, until, (back.pos if back is not None else None)
+    field.fakeCarrier = back.slot if back is not None else None      # who a defender who bites believes has it
     if back is not None and not (back.slot in (call.routes or {}) and back.slot not in (call.checkRelease or ())):
         # he crosses the passer's face toward the far B gap, as the handoff would take him
         # ⚠️ ON A BOOTLEG HE TAKES THE FAKE AWAY FROM THE ROLL (owner, 2026-10-16: *"I thought the QB was supposed to roll
@@ -17923,7 +17937,8 @@ def playTell(a, field) -> Optional[str]:
     picture, so a line SHOWING pass protection on a draw reads as pass (`shows`, `seesThrough`);
     the handoff itself is the one thing nobody can disguise once it has happened.
     """
-    c = getattr(field, 'ballCarrier', None)
+    # the real carrier: a man who believes the back has it must not read his own belief back as the tell (`ballCarrier`)
+    c = getattr(getattr(field, 'field', field), 'ballCarrier', None)
     if c and (c != 'qb' or qbCarriesTheRun(field)):
         car = field.get(c)
         if car is not None and getattr(car, 'side', OFFENSE) == OFFENSE:

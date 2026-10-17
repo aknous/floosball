@@ -759,7 +759,16 @@ the fake pulled the defense the way the passer was going. Fixed (`sellPlayAction
 sacks 4.5 -> 5.1%, completion 60.1 -> 56.1%, throwaways 6.0 -> 9.7% -- the back had been finishing his fake on the roll
 side and staying there as an extra protector, and the defense does not follow the fake's direction: a man who buys
 play-action plays his run assignment wherever the run is faked (only the second level's stance shuffles with the back's
-flow, `READ_SHUFFLES_WITH_FLOW`). The flow toward the fake, leaving the boot side empty, is what a bootleg is built on. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+flow, `READ_SHUFFLES_WITH_FLOW`). The flow toward the fake, leaving the boot side empty, is what a bootleg is built on.
+**The flow** (owner: *"yes do the flow next"*). A defender who read play-action as a run believes the back has it
+(`Picture.ballCarrier`, `PLAY_ACTION_FLOW`): his run job chases the back the way the fake went, until he re-reads pass;
+the read itself reads the real carrier, or the belief would hold itself up. It works where it reaches -- the end who bit
+moves toward the back at 2.6 yd/s against 0.6 -- and changes the bootleg not at all (5.1% sacks, 56.3% complete): by 0.8 s
+most of the men who bit have re-read pass. ⚠️ THE LINE SHOWING RUN PAST THE MESH (`PLAY_ACTION_LINE_SECONDS`, kept at the
+fake's 0.6) made it worse -- 1.2 s: sacks 14.7%; 1.8 s: 29.7% -- and the man is the boot-side end (203 of 220): reading
+run, his job is to CONTAIN his edge, so he sits on it whichever way the fake goes, which is how a bootleg is stopped. It
+works when he bites and chases the run down the line. Open, and the next step: his choice after the fake -- stay home
+by his discipline, or crash after the run. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 
