@@ -1770,7 +1770,7 @@ def _daylight(fld, qb) -> float:
     return best
 
 
-def _groundStraightUp(fld, qb) -> float:
+def _groundStraightUp(fld, qb, degrees=None) -> float:
     """Yards UPFIELD he makes before anybody can meet him, on the best heading through the line.
 
     ⚠️ A LANE IS A GAP BETWEEN BLOCKS, AND IT IS RARELY DEAD AHEAD. Scored only straight up, a blocked
@@ -1803,8 +1803,9 @@ def _groundStraightUp(fld, qb) -> float:
         men.append((m.x, m.y, vd, reach))
     best = 0.0
     steps = 6
+    fan = STEP_UP_LANE_DEGREES if degrees is None else degrees
     for k in range(-steps, steps + 1):
-        th = _math.radians(STEP_UP_LANE_DEGREES * k / steps)
+        th = _math.radians(fan * k / steps)
         ux, uy = _math.cos(th), _math.sin(th)
         t = 99.0
         for mx, my, vd, reach in men:
@@ -1867,7 +1868,15 @@ def _runOdds(fld, qb) -> float:
     line he is -- over the gain he wants (`_runBar`, read as yards past the line), soft by `SCRAMBLE_RUN_TEMP`.
     ⚠️ PAST THE LINE, NOT FROM WHERE HE STANDS: read from his feet, 3.9 yd of room six yards deep sent him off to be
     caught behind the line -- 55 of 94 tucks ended as sacks."""
-    room = max(_daylight(fld, qb) if _outsideTheBox(fld, qb) else 0.0, _groundStraightUp(fld, qb))
+    if EDGE_RUN_CLOSES and _outsideTheBox(fld, qb):
+        # ⚠️ ROUND THE EDGE THE DEFENSE CLOSES TOO (owner, 2026-10-17, the bootleg's sacks). Outside the tackles the room
+        # was `_daylight` -- the distance to the nearest man in front, as if he stood still: from nine yards deep on a
+        # bootleg it read 11.1 yards, so he took off 97% of the time, and 45 of 208 tucks were run out of bounds behind
+        # the line. The same read as through the line -- the yards upfield before anybody can meet him, every man closing
+        # at his speed -- on a fan wide enough to take the edge (`EDGE_LANE_DEGREES`).
+        room = _groundStraightUp(fld, qb, EDGE_LANE_DEGREES)
+    else:
+        room = max(_daylight(fld, qb) if _outsideTheBox(fld, qb) else 0.0, _groundStraightUp(fld, qb))
     gain = room - max(0.0, fld.los - qb.x)
     z = (gain - _runBar(qb) * SCRAMBLE_GAIN_SHARE) / SCRAMBLE_RUN_TEMP
     return 1.0 / (1.0 + _math.exp(-max(-30.0, min(30.0, z))))
@@ -3891,6 +3900,8 @@ UNDER_DEPTH = float(_os.environ.get('FLOOS_UNDER_DEPTH', '7.0'))
 # ⚠️ THE SHELL IS THE CALL'S (2026-10-14, the deep coverage). Every safety lined up at 12 yd whatever was called; NFL 2023
 # (BDB 2026), the deepest defender at the snap: 13.8 (Cover 1), 13.9 (Cover 3), 14.5 (Cover 2), 12.5 (Cover 4) -- and in
 # a single-high call the second safety is already down at 7.4-8.5.
+EDGE_RUN_CLOSES = _os.environ.get('FLOOS_EDGE_RUN_CLOSES', '1') not in ('0', 'False')   # (`_runOdds`)
+EDGE_LANE_DEGREES = float(_os.environ.get('FLOOS_EDGE_LANE_DEGREES', '70.0'))   # outside the tackles: how far off straight he looks
 POCKET_RUN_ODDS = float(_os.environ.get('FLOOS_POCKET_RUN', '1.0'))   # ...scaling the roll from the pocket
 SCRAMBLE_READ_REACTS = _os.environ.get('FLOOS_SCRAMBLE_READ_REACTS', '1' if _fs.PASSER_DICE else '0') not in ('0', 'False')
 SCRAMBLE_GAIN_SHARE = float(_os.environ.get('FLOOS_SCRAMBLE_GAIN_SHARE', '0.15'))   # of his run bar, as yards past the line

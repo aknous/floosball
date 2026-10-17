@@ -806,7 +806,14 @@ on the fake's side, and past the curve it stays a lead to his side, at most 10 y
 4.6, 4.7 yd/s; thrown 5.6 across, 6.7 deep, 2.0 s. Boot sacks / completion / INT 4.2 / 62.8 / 2.1 (was 2.0 / 60.3 / 3.0;
 NFL 2.7 / 71 / 1.4); Sprint 5.3 / 59.9 / 1.4. League unchanged. ⚠️ OPEN: the extra bootleg sacks are tucks -- 45 of 63 are
 the passer running out of bounds behind the line with no tackler (`SCRAMBLE_BEHIND_THE_LINE_IS_A_SACK`): from the arc's
-depth `_runOdds` sees room and he takes off for the sideline. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+depth `_runOdds` sees room and he takes off for the sideline.
+**Room round the edge closes too.** Outside the tackles the room he read was `_daylight`, the distance to the nearest
+man in front as if he stood still: from nine yards deep it read 11.1 yards and he tucked 97% of the time (208 tucks in
+1500 bootlegs, 45 run out of bounds behind the line). Now (`EDGE_RUN_CLOSES`) the same read as through the line -- yards
+upfield before anybody can meet him, every man closing -- on a fan of 70 degrees (`EDGE_LANE_DEGREES`). Tucks 208 -> 91,
+behind the line 45 -> 16, the runs he takes 8.3 yd at the median. Boot sacks 4.2 -> 2.3% (NFL 2.7), completion 62.0, INT
+2.3; Sprint sacks 5.3 -> 3.0%. League scrambles 2.8% (NFL 4.6; was 2.7-3.1 run to run). test_pocket / test_scramble /
+test_coverage_calls fail the same with it off. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 
