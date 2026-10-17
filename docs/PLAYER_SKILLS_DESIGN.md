@@ -776,7 +776,14 @@ the dice (`ROLLOUT_KEEPS_DICE`: `_dicePocket` dropped every block to the physics
 improved with both, 8.0 -> 6.8%). The H-back's block is physics, and the end beats it; the dice are a fixed pocket's --
 each block sits between its rusher and the passer wherever he is, so on a roll every blocked rusher slides along with him
 and the moved launch point buys nothing. Both kept, OFF for the bootleg. A rollout needs blocks a man has to run past to
-reach the passer. Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
+reach the passer.
+**Blocks that stay where the pocket was** (owner: *"lets try it"*). On a designed rollout the dice now hold toward the
+pocket he left -- his drop's depth, at most 5, on his snap spot (`_diceCenter`, `ROLL_DICE_ANCHOR_DEPTH`) -- so a held man
+stays held there and one who wins his rep is sent at the passer himself and has to run to him. With that the H-back's
+block on the bootleg's end holds (`BOOT_KICKOUT`, on). `rollout_check.py`: **Boot** sacks **2.5%** (NFL 2.7), completion
+60.6% (71.0), INT 1.6% (1.4), 13.3 yd a dropback (6.8 -- the league's Y/A gap); **Sprint** sacks 2.9% (1.4), completion
+62.3% (57.4), scrambles 9.1%. League with the bootleg called: sacks 6.0%, completion 60.4%, INT 2.27%, Y/A 9.65. Open:
+the bootleg's completion (60.6 against 71). Punts: out of bounds 1.8% (NFL 10.3) and downed 7.8 (12.3) are the punter's placement (skills, next);
 net 39.5 (41.8).
 
 

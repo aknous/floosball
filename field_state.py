@@ -2673,17 +2673,20 @@ def _protectionCallFor(field) -> Dict[str, str]:
 # pairs the rest as it would (in strict order from the roll side it sent linemen across to men nowhere near them: the
 # bootleg's sacks went 4.5 -> 23%); a backside man left over is the one he is rolling away from.
 ROLLOUT_SLIDE = _os.environ.get('FLOOS_ROLLOUT_SLIDE', '1') not in ('0', 'False')
-# ⚠️ BUILT AND OFF (2026-10-16): the dice are a fixed pocket's -- each block sits between its rusher and the passer
-# wherever he is, so on a roll every blocked rusher slides along with him and moving the launch point buys nothing. The
-# bootleg: sacks 5.1 -> 8.3% with it. A rollout needs a block that a man has to run past to catch the passer.
-ROLLOUT_KEEPS_DICE = _os.environ.get('FLOOS_ROLLOUT_DICE', '0') not in ('0', 'False')   # (`_dicePocket`)
+# ⚠️ ON, ANCHORED AT THE POCKET (`_diceCenter`). Kept pulling toward the passer, the dice slid every blocked rusher along
+# with his roll and moving the launch point bought nothing (bootleg sacks 5.1 -> 8.3%); held where the pocket was, a man
+# who wins his rep has to run to him (sprint-out sacks 6.8 -> 2.9%, NFL rollouts 1.4-2.7%).
+ROLLOUT_KEEPS_DICE = _os.environ.get('FLOOS_ROLLOUT_DICE', '1') not in ('0', 'False')   # (`_dicePocket`, `_diceCenter`)
+BOOT_KICKOUT = _os.environ.get('FLOOS_BOOT_KICKOUT', '1') not in ('0', 'False')   # the H-back on a bootleg's end (`_rollKickout`)
+ROLL_DICE_ANCHOR_DEPTH = 5.0     # yd behind the line a rollout's blocks hold toward, at most (`_diceCenter`)
 
 
 def _rollKickout(field, front) -> Optional[Tuple[str, str]]:
     """On a rollout, (the roll-side H-back or back, the widest rusher on that side) -- or None (`ROLLOUT_SLIDE`)."""
     qb = field.get('qb')
     roll = float(getattr(getattr(qb, 'playCall', None), 'rollout', 0.0) or 0.0) if qb is not None else 0.0
-    if not (ROLLOUT_SLIDE and roll and front) or getattr(getattr(qb, 'playCall', None), 'playAction', False):
+    if not (ROLLOUT_SLIDE and roll and front) or (getattr(getattr(qb, 'playCall', None), 'playAction', False)
+                                                    and not BOOT_KICKOUT):
         # a bootleg's boot-side end: the H-back on him, his block outside the dice, made it worse (sacks 5.1 -> 11.3%;
         # owner, 2026-10-16: *"can we assign a blocker to the end, like the TE?"*) -- kept for the sprint-out only
         return None
@@ -19043,6 +19046,14 @@ class FieldState:
             return (c[0], c[1], 'kick') if c is not None else None
         if LINE_DICE and self._dicePocket():
             qb = self.actors['qb']
+            job = qb.objective
+            if ROLLOUT_KEEPS_DICE and getattr(job, 'rolling', 0.0) and getattr(job, 'rollDesigned', False):
+                # ⚠️ A ROLLOUT'S BLOCKS STAY WHERE THE POCKET WAS (owner, 2026-10-16: *"lets try it"*). Pulled toward the
+                # passer wherever he went, every blocked rusher slid along with his roll; anchored at the pocket he left --
+                # his drop's depth, on his snap spot -- a held man stays held there, and one who wins has to run to him
+                # (`_diceRelease` sends him at the passer himself).
+                return (self.los - min(float(getattr(job, 'depth', 5.0)), ROLL_DICE_ANCHOR_DEPTH),
+                        float(getattr(qb, 'snapY', qb.y) or 0.0), 'pass')
             return (qb.x, qb.y, 'pass')
         return None
 
