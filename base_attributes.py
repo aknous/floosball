@@ -19,7 +19,10 @@ import os
 import numpy as np
 
 BASE_ATTRIBUTES = os.environ.get('FLOOS_BASE_ATTRIBUTES', '0') not in ('0', 'False')
-BASE_TALENT_LINK = float(os.environ.get('FLOOS_BASE_LINK', '0.35'))    # correlation between two bases of a group
+# 0.20 (owner, 2026-10-18): swept 0.20 / 0.35 / 0.50 on the regenerated league -- 0.20 lands on the combine's speed ~ power
+# and agility ~ power (backs -0.11 / +0.02 against -0.13 / -0.05) and the closest spread between backs (true sd 0.42
+# yards a carry against the NFL's 0.37; 0.51 / 0.46 at the others)
+BASE_TALENT_LINK = float(os.environ.get('FLOOS_BASE_LINK', '0.20'))    # correlation between two bases of a group
 BASE_MEAN = 78.0                 # `constants.GEN_TRUESKILL_MEAN`: the league's level does not move
 BASE_SD = float(os.environ.get('FLOOS_BASE_SD', '10.0'))               # each base's spread across players (to be widened)
 SKILL_OWN_SD = 3.0               # a skill's own deviation from its bases (the old within-player spread)
@@ -56,7 +59,7 @@ def skillsFromBases(bases, rng):
     big = Z - BASE_MEAN
     raw = {
         'speed': S - SIZE_SPEED * big,
-        'agility': 0.8 * Q + 0.2 * S - SIZE_AGILITY * big,
+        'agility': 0.9 * Q + 0.1 * S - SIZE_AGILITY * big,     # (0.8 / 0.2: speed ~ agility +0.56 for backs, combine +0.31)
         'power': 0.7 * St + 0.3 * Z,
         'hands': C,
         'reach': 0.7 * Z + 0.3 * C,
@@ -148,8 +151,8 @@ def overallRating(row, position):
 # league's OFFENSIVE overall the factors came out 1.3-1.6 and stretched new players past today's spread (sd 9.4 against
 # 6.9 for QBs): the player rating averages offence and defence and spreads less. Re-measure whenever the talent link or
 # the base spread moves.
-RATING_STRETCH = {'QB': (77.3, 76.7, 1.20), 'RB': (77.2, 76.6, 1.27), 'WR': (76.8, 76.6, 1.20),
-                  'TE': (76.9, 76.2, 1.30), 'K': (78.0, 77.5, 1.20)}
+RATING_STRETCH = {'QB': (77.2, 76.7, 1.24), 'RB': (77.2, 76.6, 1.35), 'WR': (76.8, 76.6, 1.26),
+                  'TE': (76.9, 76.2, 1.35), 'K': (78.0, 77.5, 1.26)}     # at the talent link 0.20
 
 
 def stretchRating(position, value):
