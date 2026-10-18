@@ -129,6 +129,7 @@ def regenerateRow(row, position, playerId, link=None, sd=None):
     out['blocking'] = round(((out['power'] * 1.2) + (xf * 0.8)) / 2.0)
     out['overall_rating'] = round(overallRating(out, position))
     out['bases'] = bases
+    out['size'] = bases['Size']               # his build, which the engine weighs him by (`field_state.Actor.mass`)
     return out
 
 

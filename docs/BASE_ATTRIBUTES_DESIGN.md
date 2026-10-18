@@ -310,3 +310,13 @@ The league lost yards a carry (3.99): refit by the run block's shed rate, 0.20 -
 Regenerated league against the NFL: RB ypc 10th / median / 90th player 3.45 / 4.13 / 4.92 (3.57 / 4.27 / 5.02), true sd
 0.41 (0.37; today 0.81); QB completion sd 2.6 (2.2; 3.2), Y/A 0.64 (0.51; 0.82), sack 1.4 (1.7; 0.6). League: ypc 4.22, sacks
 6.3%, INT 2.44%, Y/A 7.65, YAC 5.43 -- held. Next: step 3, mass from Size.
+
+## Step 3 done: mass from Size (2026-10-18)
+
+`Actor.size` (None for a player not drawn from bases, who still weighs by power) and `Actor.mass` from it
+(`MASS_FROM_SIZE`); the harness passes Size in every attribute dict it builds (`realroster_check._sizeOf`). ⚠️ CENTRED: the
+engine was fitted weighing a man by compressed power (mean 80.5, sd 4.7 on the skill positions); Size is uncompressed
+(mean 78, sd ~10 -- build, not ability, so not pulled toward the league mean). Used raw, every body was ~1% lighter and the
+run game rose (ypc 4.22 -> 4.38, stuffed 17.2 -> 16.0%); centred on 80.5 (`MASS_SIZE_CENTRE`) it is back within noise
+(4.16, 16.9%), and the wider spread of weight is the build's (~5% of a position's weight; NFL ~7%). Spread between players
+held (RB true sd 0.41, QB completion 2.2). Next: step 4, per-base development, and 4b, experience.

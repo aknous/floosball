@@ -402,6 +402,12 @@ MASS_BY_SLOT = {
     'wr': 200.0,
     'cb': 195.0,
 }
+MASS_FROM_SIZE = _os.environ.get('FLOOS_MASS_FROM_SIZE', '1') not in ('0', 'False')   # (`Actor.mass`)
+# the engine was fitted weighing a man by his compressed power, a league mean of 80.5 (sd 4.7) on the skill positions; Size
+# is drawn around `base_attributes.BASE_MEAN` (78) with sd ~10 -- the average build weighs what the average power did, and
+# the wider spread is the build's (the NFL's weight within a position spreads ~7%; this ~5%)
+MASS_SIZE_CENTRE = 80.5
+BASE_SIZE_MEAN = 78.0
 MASS_UNKNOWN_SLOT = 225.0        # a league-average body, for a slot the table does not name
 MASS_POWER_FLOOR = 0.6           # how much of a body is the POSITION rather than the man,
 MASS_POWER_SHARE = 0.4           # and how much is his own power -- `dragOn`'s split
@@ -5803,6 +5809,8 @@ class Actor:
     # nothing anywhere consumes it -- the fifth of five, silently inert. It is what answers a
     # ball thrown over a receiver's head, which is the one miss he cannot run to.
     reach: float = 80.0
+    # his build (`base_attributes` Size): what he weighs (`mass`); None -- a player not drawn from bases -- weighs by power
+    size: Optional[float] = None
     ballSkills: float = 80.0                 # playing it in the air
     armStrength: float = 80.0
     # ⚠️ `poise` DECIDES HOW LATE A PASSER CAN WAIT, AND IT WAS NOT ON THE FIELD AT ALL. It is a
@@ -5922,6 +5930,13 @@ class Actor:
         touched. A field would have had to be threaded through each of them, and the ones that
         were missed would have weighed the default while looking correct.
         """
+        if MASS_FROM_SIZE and self.size is not None:
+            # ⚠️ HIS WEIGHT IS HIS BUILD (owner, 2026-10-18: base attributes step 3). Power stood in for it -- the one
+            # body in the engine with a size had it from his strength -- so a strong back was heavy and a big one was
+            # not; drawn from bases, Size is his build, and what makes him strong and slow is the same thing that makes
+            # him heavy. The same split of position and man (`MASS_POWER_FLOOR` / `MASS_POWER_SHARE`).
+            # (centred: the league's average build weighs what the average power did, `MASS_SIZE_CENTRE`)
+            return massOf(self.body or self.slot, MASS_SIZE_CENTRE + float(self.size) - BASE_SIZE_MEAN)
         return massOf(self.body or self.slot, self.power)
 
     def applyForce(self, fx: float, fy: float) -> None:
@@ -18701,6 +18716,7 @@ class FieldState:
                                   hands=a.get('hands', 80.0),
                                   ballSkills=a.get('ballSkills', a.get('hands', 80.0)),
                                   reach=a.get('reach', 80.0),
+                                  size=a.get('size'),
                                   armStrength=a.get('armStrength', 80.0),
                                   poise=a.get('poise', a.get('focus', 80.0)),
                                   pressureHandling=a.get('pressureHandling', 0.0),

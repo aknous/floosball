@@ -115,7 +115,7 @@ def carry(rng):
     g = lambda p, n, d=80.0: float(p.get(n, d) or d)
     offAttrs, offSpeeds = {}, {}
     for slot, p in (('rb', rb), ('te', te), ('wr1', wr1), ('wr2', wr2), ('qb', qb)):
-        offAttrs[slot] = {'agility': g(p,'agility'), 'power': g(p,'power'),
+        offAttrs[slot] = {'agility': g(p,'agility'), 'power': g(p,'power'), **RR._sizeOf(p),
                           'creativity': g(p,'creativity'), 'xFactor': g(p,'x_factor'),
                           'instinct': g(p,'instinct'), 'discipline': g(p,'discipline'),
                           # ⚠️ THE TIGHT END IS THE RUNNER'S LEAD BLOCKER AND HIS BLOCKING

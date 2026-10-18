@@ -311,7 +311,13 @@ def defenderAttrs(d):
             'discipline': g('discipline'), 'instinct': g('instinct'),
             'creativity': g('creativity'), 'xFactor': g('x_factor'),
             'vision': g('vision', g('instinct')), 'hands': g('hands'),
-            'focus': g('focus'), 'pressureHandling': float(d.get('pressure_handling') or 0.0)}
+            'focus': g('focus'), 'pressureHandling': float(d.get('pressure_handling') or 0.0),
+            **_sizeOf(d)}
+
+
+def _sizeOf(d):
+    """His build, for a player drawn from bases (`base_attributes`; `field_state.Actor.mass`) -- nothing otherwise."""
+    return {'size': float(d['size'])} if d.get('size') is not None else {}
 
 
 def defenseProfiles(rng):
@@ -340,7 +346,7 @@ def buildPass(rng):
     recs={}
     for slot,route in spec['r'].items():
         pl=rng.choice(P[SLOTPOS[slot]])
-        recs[slot]={'route':route,'quickness':pl['agility'],'physicality':pl['power'],
+        recs[slot]={'route':route,'quickness':pl['agility'],'physicality':pl['power'], **_sizeOf(pl),
                     'pressureHandling':float(pl.get('pressure_handling') or 0.0),
                     'instinct':pl['instinct'],'focus':pl['focus'],'hands':pl['hands'],
                     'speed':pl['speed'],
@@ -386,7 +392,7 @@ def buildPass(rng):
     checkRelease = ()
     if CHECK_RELEASE or spec.get('rb'):
         pl = rng.choice(P['RB'])
-        recs['rb'] = {'route': spec.get('rb') or 'checkdown', 'quickness': pl['agility'],
+        recs['rb'] = {'route': spec.get('rb') or 'checkdown', 'quickness': pl['agility'], **_sizeOf(pl),
                       'physicality': pl['power'], 'instinct': pl['instinct'], 'focus': pl['focus'],
                       'hands': pl['hands'], 'speed': pl['speed'],
                       'discipline': pl['discipline'], 'creativity': pl['creativity'], 'xFactor': pl['x_factor'],
@@ -403,7 +409,7 @@ def buildPass(rng):
                'speed':qb['speed'],'armStrength':qb['arm_strength'],'power':qb['power'],
                'discipline':qb['discipline'],'creativity':qb['creativity'],
                'xFactor':qb['x_factor'],'vision':qb['vision'],
-               'pressureHandling':float(qb.get('pressure_handling') or 0.0)}},
+               'pressureHandling':float(qb.get('pressure_handling') or 0.0), **_sizeOf(qb)}},
         {'rushers':rushers,'coverage':covd,'attrs':profAttrs,'speeds':profSpeeds,
          'expects': expects, 'front': defenseFront(sit, expects) if expects else None},
         {'receivers':recs,'order':spec['order'],'patience':spec['pat'],'name':nm,
