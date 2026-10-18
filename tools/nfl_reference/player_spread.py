@@ -89,7 +89,58 @@ def nfl():
             rushers[(r.season, r.rusher_player_id)].append(float(r.yards_gained))
     rushers = {k: v for k, v in rushers.items() if len(v) >= 120}
     out = summarise(passers, rushers)
+    out.update(nflReceiversAndRushers())
     json.dump(out, open(CACHE, 'w'), indent=1)
+    return out
+
+
+def nflReceiversAndRushers():
+    """(owner, 2026-10-18, the tier check: *"yes start with the NFL spreads"*) Receivers with 60+ targets a season and
+    an average depth of target of 4+ air yards (the play-by-play has no positions; that leaves the backs out): catch
+    rate, yards per target, YAC per catch. Pass rushers with 15+ quarterback hits a season (the regulars): sacks (a half
+    sack as half) per dropback by the offenses his team faced -- a proxy, since snap counts are not here."""
+    import pandas as pd
+    cols = ['season', 'season_type', 'two_point_attempt', 'qb_dropback', 'qb_spike', 'pass_attempt', 'sack', 'qb_scramble',
+            'complete_pass', 'yards_gained', 'air_yards', 'yards_after_catch', 'receiver_player_id', 'defteam',
+            'sack_player_id', 'half_sack_1_player_id', 'half_sack_2_player_id', 'qb_hit_1_player_id', 'qb_hit_2_player_id']
+    t = pd.concat([pd.read_csv(os.path.join(D, 'play_by_play_%d.csv.gz' % y), usecols=cols, low_memory=False)
+                   for y in (2021, 2022, 2023)])
+    t = t[(t['season_type'] == 'REG') & (t['two_point_attempt'] != 1)]
+    rec = defaultdict(lambda: {'catch': [], 'ypt': [], 'yac': [], 'air': []})
+    tg = t[(t['pass_attempt'] == 1) & (t['sack'] != 1) & t['receiver_player_id'].notna()]
+    for r in tg.itertuples():
+        d = rec[(r.season, r.receiver_player_id)]
+        c = 1 if r.complete_pass == 1 else 0
+        d['catch'].append(c)
+        d['ypt'].append(0.0 if math.isnan(r.yards_gained) else float(r.yards_gained))
+        if not math.isnan(r.air_yards):
+            d['air'].append(float(r.air_yards))
+        if c and not math.isnan(r.yards_after_catch):
+            d['yac'].append(float(r.yards_after_catch))
+    rec = {k: v for k, v in rec.items() if len(v['catch']) >= 60 and v['air'] and st.mean(v['air']) >= 4.0}
+    out = {'WR catch%': spread({k: v['catch'] for k, v in rec.items()}, rate, rateNoise),
+           'WR yds/target': spread({k: v['ypt'] for k, v in rec.items()}, mean, meanNoise),
+           'WR YAC/catch': spread({k: v['yac'] for k, v in rec.items()}, mean, meanNoise)}
+    db = t[(t['qb_dropback'] == 1) & (t['qb_spike'] != 1)]
+    faced = db.groupby(['season', 'defteam']).size().to_dict()
+    hits, sacks, team = defaultdict(int), defaultdict(float), {}
+    for r in db.itertuples():
+        for pid, w in ((r.sack_player_id, 1.0), (r.half_sack_1_player_id, 0.5), (r.half_sack_2_player_id, 0.5)):
+            if isinstance(pid, str):
+                sacks[(r.season, pid)] += w
+                team[(r.season, pid)] = r.defteam
+        for pid in (r.qb_hit_1_player_id, r.qb_hit_2_player_id):
+            if isinstance(pid, str):
+                hits[(r.season, pid)] += 1
+                team.setdefault((r.season, pid), r.defteam)
+    rush = {}
+    for k, h in hits.items():
+        if h >= 15 and k in team:
+            n = faced.get((k[0], team[k]), 0)
+            if n:
+                s = sacks.get(k, 0.0)
+                rush[k] = [1.0] * int(round(s)) + [0.0] * (n - int(round(s)))
+    out['DE sacks/dropback'] = spread(rush, rate, rateNoise)
     return out
 
 
