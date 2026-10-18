@@ -2946,3 +2946,20 @@ against 2.8). League (`scorecard.py sim 4000`): Y/A 8.50 -> 7.66 (NFL 7.08), YAC
 harness's own completions), touchdowns 13.6 -> 9.0% of catches (7.0), INT 2.24 -> 2.64% (2.35), ypc 4.10 -> 4.21 (4.28).
 **Open:** YAC still high at 10-20 air yards (7.7-10.1 against 3.4-4.2), screens (behind-the-line YAC 3.3 against 8.9),
 completion 61.2% (64.7), short interceptions (0-5 air yards 2.2% against 1.0).
+
+**Screens** (owner: *"ok lets look at screens"*, *"yes go ahead with both"*). NFL (BDB 2021, `route` SCREEN;
+`tools/nfl_reference/bdb_screen.py`): a receiver screen is thrown at 1.4 s and caught 1.2 behind the line, moving 2.9 yd/s
+51% downfield, 7.5 YAC; a back screen thrown at 2.2 s, caught 2.9 behind, 40% downfield, 9.7 YAC. Ours (`sim_screen.py`):
+caught drifting back (-6% / -41% downfield) for 3.0 / 5.6 YAC with more room than the NFL's, and the passer threw the back
+screen to a wide receiver on 148 of 311 throws. Changes:
+- a screen comes forward from its spot to meet the ball (`routes._AFTER` for nowScreen / rbScreen, from the NFL's heading),
+  gathered (`SCREEN_COME_PACE` 3.0 / 4.0 yd/s, his speed at the catch, also while tracking it), set on the spot until it is
+  thrown (`SCREEN_SETS`);
+- it is thrown when he has set, not on the clock (`SCREEN_THROWN_ON_THE_SET`; read in flight like a go it went at 1.18 s
+  wherever he was), from a spot two back (`nowScreen` depth -2.0, was -1.0);
+- a screen is its own read (`SCREEN_ONE_READ`): no checkdowns appended, and the answer to the rush he lets in is the
+  screen, not a glance at a clear-out (`_screenTargets`). Out of the pocket he still throws to whoever is open.
+Receiver screen now thrown at 1.6 s, caught at the line moving forward, 82% complete, YAC 4.7; league throws behind the line
+Y/A 0.94 -> 2.02 (NFL 4.49), YAC 3.25 -> 4.46 (8.88), completion 77 -> 68% (80) -- the back screen, now thrown to the back,
+completes 37% of calls: 22% thrown away, 9% sacked. **Open:** the back screen's protection and timing; screen YAC low
+while securing the catch caps him at his catch speed in space.

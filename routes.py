@@ -268,7 +268,9 @@ ROUTE_TREE = {
     # negative `depth`, which `RunRoute._routeDepth` honors over the tier) and drift outside; the stem
     # is getting to the spot, wherever he started (`RunRoute._aimRaw`).
     'nowScreen':   {'tier': 'short',  'breaksAt': 1, 'decay': 0.70, 'break': 'out', 'label': 'screen',
-                    'eyes': 'flight', 'depth': -1.0},
+                    'eyes': 'flight', 'depth': float(__import__('os').environ.get('FLOOS_SCREEN_DEPTH', '-2.0'))},
+    # (-2.0, was -1.0, owner 2026-10-18: thrown as he sets (`initiative.SCREEN_THROWN_ON_THE_SET`) he is caught at the line coming
+    # forward; from one back he walked two past it, from three back he was still backing up -- `bdb_screen.py`)
     # the back runs to his spot with his hips down his path and turns at it, so the ball is timed to
     # arrive as he turns -- not tracked from the snap like the receiver's step back
     'rbScreen':    {'tier': 'short',  'breaksAt': 1, 'decay': 0.70, 'break': 'out', 'label': 'screen',
@@ -327,6 +329,14 @@ _AFTER = {
     'corner': (0.8, 1.0), 'post': (0.6, 1.0), 'seam': (0.0, 1.0), 'go': (0.0, 1.0),
     'wheel': (0.3, 1.0), 'postCorner': (0.8, 1.0),
 }
+# ⚠️ A SCREEN IS CAUGHT COMING FORWARD (owner, 2026-10-18: *"ok lets look at screens"*). With no `after` a screen man got to
+# his spot behind the line and kept drifting out and back, so the ball met him going away from the line -- heading -6 to
+# -9% downfield on a receiver screen, -41% on a back screen -- and his YAC was 3.0 and 5.6 (median 0.5) against the NFL's
+# 7.5 and 9.7 (BDB 2021 `route` SCREEN, `tools/nfl_reference/bdb_screen.py`), with more room than the NFL's screens had.
+# The NFL's is moving 51% / 40% of his speed downfield at the catch: from his spot he turns up and out to meet it.
+if __import__('os').environ.get('FLOOS_SCREEN_COMES_FORWARD', '1') not in ('0', 'False'):
+    _AFTER['nowScreen'] = (0.86, 0.51)
+    _AFTER['rbScreen'] = (0.92, 0.40)
 for _name, _vec in _AFTER.items():
     ROUTE_TREE[_name]['after'] = _vec
 for _name in ('stick', 'checkdown'):

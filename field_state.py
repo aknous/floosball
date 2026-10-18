@@ -1363,6 +1363,15 @@ ROUTE_PACE_YPS = 7.8             # down the field, for the league's median recei
 ROUTE_PACE_TOP_SLOPE = 0.18      # yd/s of pace per yd/s his rated top is above the median's
 ROUTE_PACE_SKILL_YPS = 0.24      # yd/s of pace per standard deviation of route-running skill
 ROUTE_PACE_ACROSS_YPS = 6.0      # out of a break across the field, for everybody
+# ⚠️ A SCREEN MAN COMES FORWARD GATHERED, NOT AT A SPRINT (owner, 2026-10-18, screens): turned up from his spot at his
+# route's pace he was 3.5 yards past the line when the ball got there and the screen was a short route; the NFL's is caught
+# 1.2 behind it moving 2.9 yd/s, a back screen 2.9 behind at 3.9 (`tools/nfl_reference/bdb_screen.py`)
+# ...and he comes forward to MEET it: from his spot as soon as he was there, he walked 2-3 yards past the line before the
+# ball (thrown on the NFL's clock: 1.2 s, 1.1 in the air; NFL 1.4 / 1.0) got there. He sets on his spot until it is thrown.
+SCREEN_SETS = _os.environ.get('FLOOS_SCREEN_SETS', '1') not in ('0', 'False')
+SCREEN_SET_PACE = 0.5            # yd/s: sat on his spot, square to the ball
+SCREEN_COME_PACE = {'nowScreen': float(_os.environ.get('FLOOS_SCREEN_PACE', '3.0')),
+                    'rbScreen': float(_os.environ.get('FLOOS_RB_SCREEN_PACE', '4.0'))}
 ACROSS_ROUTES = ('slant', 'dig', 'quickOut', 'squareOut', 'flat', 'whip')
 # ⚠️ AND HE RUNS THE BREAK AS A CURVE (2026-10-12, route running). Steered straight at a direction 70 degrees off his
 # travel, most of what his foot could do went into braking along it -- the chord a man takes who aims at a point -- so
@@ -1394,6 +1403,8 @@ ROUTE_HARD_CUT_SECONDS = 0.6
 
 def routePace(a, route: str, broken: bool) -> float:
     """The speed he runs this route at, before the ball is in the air to him (`ROUTE_PACE`)."""
+    if broken and route in SCREEN_COME_PACE:
+        return SCREEN_COME_PACE[route]          # a screen man gathers coming forward to meet it (`routes._AFTER`)
     if broken and route in ACROSS_ROUTES:
         return ROUTE_PACE_ACROSS_YPS
     return (ROUTE_PACE_YPS + ROUTE_PACE_TOP_SLOPE * (a.ratedTop - _field.yardsPerSecond(NEUTRAL_RATING))
@@ -1673,6 +1684,9 @@ class RunRoute(Objective):
         / 7.5, post 6.7 / 6.9 / 6.8, corner 7.3 / 7.6 / 7.5, out 6.1 / 6.4 / 6.4, hitch 3.6 / 2.5 / 2.6)."""
         if not ROUTE_PACE or self.drilling:
             return None
+        if (SCREEN_SETS and self.route in SCREEN_COME_PACE and self.brokeOn is not None
+                and getattr(field, 'ball', None) is None):
+            return SCREEN_SET_PACE            # set at his spot until it is thrown, then he comes to meet it (`SCREEN_COME_PACE`)
         if self.eyesOnBall(a, field):
             if not ROUTE_TRACKING_HOLDS_SPEED:
                 return None
@@ -1680,6 +1694,8 @@ class RunRoute(Objective):
                 self.foundSpeed = max(a.currentSpeed, self.routeCap(a, field.los) or 0.0) \
                     if not self.isTiming() else a.currentSpeed
             hold = max(ROUTE_TRACK_FLOOR_YPS, self.foundSpeed) + ROUTE_TRACK_GAIN_YPS
+            if SCREEN_SETS and self.route in SCREEN_COME_PACE:
+                hold = SCREEN_COME_PACE[self.route]       # a screen man meets it gathered (`SCREEN_COME_PACE`)
             b = getattr(field, 'ball', None)
             if ROUTE_TRACK_CATCHES_UP and b is not None and b.seconds > 0.0:
                 # ⚠️ ...UNLESS GETTING UNDER IT TAKES MORE (2026-10-14, adjusting to the throw). Held at the speed he had,

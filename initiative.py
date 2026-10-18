@@ -2160,7 +2160,7 @@ def _answerTheRush(st, qb, passer, concept, rng, decided, want):
         # failing that, the reckless passer forces it to the best of them below and the disciplined one throws it away.
         qbA = st.field.get('qb')
         glance = None
-        for r in st.receivers:
+        for r in _screenTargets(st, concept):
             m = st.field.get(r['slot'])
             if m is None or qbA is None or not _fs.canSee(qbA, m):
                 continue
@@ -2921,6 +2921,16 @@ def _patience(concept) -> int:
     return int(concept.get('patience', 3))
 
 
+def _screenTargets(state, concept):
+    """Who he can throw to from the pocket: everybody -- or, on a screen, the screen's own read (`SCREEN_ONE_READ`). The
+    rush is let in on a screen on purpose and his answer to it is the screen; answered at whoever he glanced at, a back
+    screen went to a clearing go route on 125 of 400 calls. Out of the pocket, a play broken down, he throws to anybody."""
+    if not (SCREEN_ONE_READ and (concept or {}).get('screen')):
+        return state.receivers
+    order = {s for s in ((concept or {}).get('order') or ()) if s}
+    return [r for r in state.receivers if r['slot'] in order] or state.receivers
+
+
 def _progression(state, concept):
     """The receivers in the order he reads them."""
     order = [s for s in (concept.get('order') or ()) if s] or [r['slot'] for r in state.receivers]
@@ -2929,7 +2939,10 @@ def _progression(state, concept):
     # out of protection is not in the authored read order and is exactly who a quarterback
     # dumps it to. He is the LAST read, by design, which is what a checkdown is.
     chain = [bySlot[s] for s in order if s in bySlot]
-    chain += [r for r in state.receivers if r['slot'] not in order]
+    if not (SCREEN_ONE_READ and (concept or {}).get('screen')):
+        chain += [r for r in state.receivers if r['slot'] not in order]
+    # ⚠️ (A SCREEN IS ITS OWN READ, owner 2026-10-18: on a back screen the passer went on from the back to the two go routes
+    # appended here as checkdowns -- 148 of 311 throws went to a wide receiver -- instead of the screen or the ball away)
     # ⚠️ A SIDELINE CALL READS THE OUTSIDE BREAKS FIRST (2026-09-27, light games). The game's play
     # caller decides the offense wants a ball it can take out of bounds (`Game._shouldTargetSideline`)
     # and the legacy resolver honored it; the physical passer read his authored order regardless.
@@ -3061,7 +3074,7 @@ def _lookOff(state, qb, read, readCheckpoint):
         return None
     base = _math.atan2(target.y - qb.y, target.x - qb.x)
     best, far = None, 0.0
-    for r in state.receivers:
+    for r in _screenTargets(state, getattr(state, 'concept', None)):
         a = state.field.get(r['slot'])
         if a is None or r['slot'] == read:
             continue
@@ -3090,6 +3103,12 @@ def _hasShownRoute(state, concept, readCheckpoint, record=True) -> bool:
     job = _fs.liveObjective(a) if a is not None else None
     if not isinstance(job, _fs.RunRoute):
         return True
+    if SCREEN_THROWN_ON_THE_SET and job.route in _fs.SCREEN_COME_PACE:
+        # ⚠️ A SCREEN IS THROWN WHEN HE HAS SET, NOT FROM THE SNAP (owner, 2026-10-18: *"yes go ahead with both"*). Read
+        # in flight like a go, it was shown from the snap and the ball went at 1.18 s wherever he was: from a spot a yard
+        # back he walked two past the line meeting it, from three back he was still backing up. The NFL's is thrown at
+        # 1.4 s as he sets and caught 1.2 behind the line coming forward (`tools/nfl_reference/bdb_screen.py`).
+        return job.brokeOn is not None
     _qa = state.field.get('qb') if getattr(state, 'field', None) is not None else None
     if ownsAnticipation(_qa):
         # ⚠️ ANTICIPATION (owner, 2026-10-16: the QB arsenal): he throws before the break, any route -- shown once the break
@@ -3990,6 +4009,8 @@ NAMED_COVERAGES = {
 # not an outcome anybody tuned toward.
 COVERAGE_SHARES = (('cover3', 0.35), ('cover1', 0.24), ('cover4', 0.18), ('cover2', 0.13), ('cover2man', 0.05))
 COVERAGE_CALLS_ENABLED = True
+SCREEN_ONE_READ = _os.environ.get('FLOOS_SCREEN_ONE_READ', '1') not in ('0', 'False')   # (`_progression`)
+SCREEN_THROWN_ON_THE_SET = _os.environ.get('FLOOS_SCREEN_ON_SET', '1') not in ('0', 'False')   # (`_hasShownRoute`)
 SCREEN_CALLS_ENABLED = True     # a screen is walled off and caught behind the line (`field_state.screenCall`)
 
 
