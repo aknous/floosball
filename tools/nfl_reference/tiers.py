@@ -9,6 +9,7 @@ league is fitted with average players; this is the check that the attributes the
   wr  -- dropbacks with wr1 at the tier: how often he is the target, and his catch rate, yards and YAC per target
   cb  -- dropbacks with cb1 at the tier (he covers wr1): throws to wr1 -- completion, yards per target, his picks
   de  -- dropbacks with the end at the tier: sacks, and how many are his
+`attr:NAME` sets that one rating alone (everything else at 80), to find which one makes the spread.
 GROUP (owner: *"I'd also like to see how mental/non physical atributes affect performance"*): `all` sets every rating;
 `mental` sets only the mind -- instinct, focus, discipline, poise, vision, creativity, xFactor -- with his body held at
 80; `physical` the reverse (accuracy and hands count as body: they are skills of the hands and arm).
@@ -62,7 +63,9 @@ def setTier(d, tier, skip=('route',)):
     for k, v in list(d.items()):
         if k not in skip and isinstance(v, (int, float)) and not isinstance(v, bool):
             mind = k in MENTAL
-            if GROUP == 'all' or (GROUP == 'mental') == mind:
+            if GROUP.startswith('attr:'):
+                d[k] = tier if k == GROUP.split(':', 1)[1] else 80.0     # one attribute alone (`attr:NAME`)
+            elif GROUP == 'all' or (GROUP == 'mental') == mind:
                 d[k] = tier
             else:
                 d[k] = 80.0
@@ -73,7 +76,7 @@ def setTier(d, tier, skip=('route',)):
 def _speed(tier):
     if isinstance(tier, str):
         return float(PROFILES[tier.split(':', 1)[1]].get('speed', 80.0))
-    return tier if GROUP in ('all', 'physical') else 80.0
+    return tier if (GROUP in ('all', 'physical') or GROUP == 'attr:speed') else 80.0
 
 
 def _pass(args):
@@ -163,7 +166,7 @@ if __name__ == '__main__':
     sys.path.insert(0, '.')
     pos, n = sys.argv[1], int(sys.argv[2])
     rest = sys.argv[3:]
-    group = rest.pop(0) if rest and rest[0] in ('all', 'mental', 'physical') else 'all'
+    group = rest.pop(0) if rest and (rest[0] in ('all', 'mental', 'physical') or rest[0].startswith('attr:')) else 'all'
     tiers = [x if x.startswith('profile:') else float(x) for x in rest] or TIERS
     fn = _run if pos == 'rb' else _pass
     with Pool(4) as p:

@@ -11028,13 +11028,21 @@ def carrierFight(carrier) -> float:
     """What his legs drive against a grip: mass x burst x strength. ⚠️ Not agility -- quickness
     is for not taking the hit (`electMove`, the angle); power fights out of it."""
     return (carrier.mass * accelerationOf(carrier.agility, carrier.power)
-            * (float(carrier.power) / NEUTRAL_RATING))
+            * (float(carrier.power) / NEUTRAL_RATING) ** CARRIER_RATING_EXP)
+
+
+# ⚠️ THE RATING COUNTED TWICE (owner, 2026-10-18, the tier check: *"yes start with the running back"*). His mass grows with
+# power (`massOf`) and his burst with agility and power (`accelerationOf`), and then power -- or agility -- multiplied the
+# product again, so a back's strength in a tackle ran as the rating squared or more: real-roster backs spread 0.81 yards
+# a carry between them against the NFL's 0.37 (`tools/nfl_reference/player_spread.py`), and from 72 to 86 in the body
+# 1.2 of the 1.5 yards gained were after contact. The extra factor is softened (`CARRIER_RATING_EXP`); at 80 it is 1.
+CARRIER_RATING_EXP = float(_os.environ.get('FLOOS_CARRIER_RATING_EXP', '1.0'))
 
 
 def carrierBalance(carrier) -> float:
     """What keeps him on his feet under a tackler: mass x burst x agility."""
     return (carrier.mass * accelerationOf(carrier.agility, carrier.power)
-            * (float(carrier.agility) / NEUTRAL_RATING))
+            * (float(carrier.agility) / NEUTRAL_RATING) ** CARRIER_RATING_EXP)
 
 
 def tripOdds(tackler, carrier, leverage: float, reachShare: float = 1.0) -> float:
