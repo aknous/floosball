@@ -237,11 +237,51 @@ it:
 The talent link `r` is chosen from these: the smallest `r` that keeps the game's stars visible while the spreads land
 near the NFL's.
 
+## Experience (owner, 2026-10-18: *"lets figure out how experience works"*)
+
+**What it is.** Knowledge of the game, earned by playing it -- not generated, and never lost (the body ages, what he has
+learned does not). It is the half of anticipation the skills model left for later (`PLAYER_SKILLS_DESIGN.md`, settled
+2026-10-08): everybody forecasts where another man CAN be; experience is predicting what he will DO. Reading is how much
+of the field a man can take in; experience is how much of it he has learned to use.
+
+**How big, in the NFL** (`tools/nfl_reference/pbp_experience.py`, the same passer one season to the next, 2016-24):
+year 1 -> 2 completion +2.3 points and +0.31 yards an attempt (about one NFL standard deviation between passers); after
+that within noise (n 25 / 19 / 13 / 8 by season). So the whole effect, rookie to veteran, is bounded at about that size.
+
+**Decided (owner):**
+- **Earned by games played** -- every game the same, both ways (in this league he plays offense and defense).
+- **Grows steadily over a career**, not front-loaded like the NFL's: a long career keeps a visible edge (a story a fan
+  follows). Proposed: 0 at his first game, about half by his third season (84 games at 28 a season), about 85% by his
+  sixth, full by his eighth to tenth -- `experience = 100 x (1 - exp(-games / G))` with `G` about four seasons. The SIZE
+  of the rookie-to-veteran difference stays the NFL's; only its pace is the game's.
+- **It changes decisions, never the body**, in all four places:
+  1. *Reading others' decisions* -- the anticipation layer: a runner reading the breakdown (`ANTICIPATE_BREAKDOWN`, today
+     by vision alone), a tackler reading the cut before it comes (`TackleDice`'s side read), a corner jumping a route he
+     has seen (the corners'-minds skill, still to build).
+  2. *Fewer bites on deception* -- play-action (`seesThrough`), the pump fake and the look-off (`readsTheEyes`), the
+     double move (`RunRoute._doubleMoveBite`).
+  3. *Faster reads* -- a defender knowing it is a run (`runReadSeconds`), a passer working his progression, a back
+     picking his hole.
+  4. *Fewer rookie mistakes* -- a passer holding the ball and throwing into coverage, a missed assignment in protection.
+- **Reading keeps its late growth too**: both add.
+
+**How it enters.** Each of those places already reads a mind attribute (instinct, vision, discipline). Experience shifts
+that attribute for that use, by up to `EXPERIENCE_SWING` rating points either side of the league's average experience --
+so a league-average player is unchanged and the fit made with average players holds; a rookie reads as a few points
+worse, a ten-year veteran a few better. The swing is sized so a rookie and a veteran of the same talent differ by about
+the NFL's year-one gap in what they produce (completion ~+2, Y/A ~+0.3 for a passer), measured with `tiers.py` holding
+everything else equal.
+
+**Stored or derived.** Derived from his career games played (the career stat line already counts them), so nothing new
+to store or keep in step; a migrated player starts with the experience his career earned. Prospects who have not played
+start at 0.
+
+**Out of scope, noted:** familiarity with teammates or a system (chemistry) is a different thing -- it belongs to the
+team, not the man.
+
 ## Still open
 
-1. **Visibility** (decided: later).
-2. **Experience** (earned, grows with games; `ATTRIBUTE_MODEL_NOTES.md`): Reading's late arc covers part of it -- its own
-   step, or folded in?
+1. **Visibility** (decided: later) -- experience in particular reads as a story; a candidate to show first.
 
 ## Build order (once the doc is agreed)
 
@@ -249,5 +289,7 @@ near the NFL's.
 2. Measure it (above) and choose `r` and the talent widening.
 3. `massOf` from Size (the one engine change); re-run the scorecard and tiers.
 4. Per-base development; measure age curves against the NFL (top speed by age) over simulated careers.
+4b. Experience: derived from career games; `EXPERIENCE_SWING` into the four decision places; sized against the NFL's
+    year-one gap.
 5. Database columns for the bases (inline migration), load / save, and the regeneration of existing players on a copy
    of production.
