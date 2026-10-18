@@ -140,3 +140,22 @@ def overallRating(row, position):
         'K': (g('leg_strength') + g('accuracy')) / 2.0,
     }.get(position, 0.0)
     return (skill * 3.0 + g('play_making_ability') + g('x_factor')) / 5.0
+
+
+# ⚠️ THE RATING IS STRETCHED BACK TO TODAY'S SPREAD (owner, 2026-10-18: *"stretch the rating"*): (centre, today's centre,
+# factor) per position, on the player rating tiers / cards / the front office read, measured on 1,500 new players a
+# position from today's generator against base generation (unstretched), the same seeds. ⚠️ Measured on the existing
+# league's OFFENSIVE overall the factors came out 1.3-1.6 and stretched new players past today's spread (sd 9.4 against
+# 6.9 for QBs): the player rating averages offence and defence and spreads less. Re-measure whenever the talent link or
+# the base spread moves.
+RATING_STRETCH = {'QB': (77.3, 76.7, 1.20), 'RB': (77.2, 76.6, 1.27), 'WR': (76.8, 76.6, 1.20),
+                  'TE': (76.9, 76.2, 1.30), 'K': (78.0, 77.5, 1.20)}
+
+
+def stretchRating(position, value):
+    """A rating of base-drawn skills, stretched to today's spread: today's centre + factor x (value - its centre)."""
+    c = RATING_STRETCH.get(position)
+    if c is None or value is None:
+        return value
+    centre, today, k = c
+    return int(round(max(0.0, min(100.0, today + k * (float(value) - centre)))))

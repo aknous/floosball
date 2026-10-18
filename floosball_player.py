@@ -266,6 +266,25 @@ kStatsDict = {
             }
 
 class Player:
+    def _stretchRatings(self):
+        """⚠️ A RATING OF LESS CORRELATED SKILLS IS NARROWER, AND IS STRETCHED BACK (owner, 2026-10-18: base attributes,
+        *"stretch the rating"*). An average of skills that no longer move together spreads less -- regenerated from bases
+        a QB's overall sd fell 9.4 -> 5.9 -- and tiers, cards and the front office read the rating's spread. The rating
+        is stretched around its mean to today's spread per position (`base_attributes.RATING_STRETCH`); the attributes,
+        which the engine plays on, are not. Profile ratings only, under `BASE_ATTRIBUTES`."""
+        import base_attributes as _BA
+        if not _BA.BASE_ATTRIBUTES:
+            return
+        pos = self.position.name
+        self.attributes.overallRating = _BA.stretchRating(pos, self.attributes.overallRating)
+        self.offensiveRating = self.attributes.overallRating
+        if pos == 'K':
+            self.defensiveRating = self.offensiveRating
+            self.playerRating = self.attributes.overallRating
+        else:
+            self.defensiveRating = _BA.stretchRating(pos, self.defensiveRating)
+            self.playerRating = round((self.offensiveRating + self.defensiveRating) / 2)
+
     def __init__(self, seed = None):
         self.position = None
         self.name = ''
@@ -1287,6 +1306,7 @@ class PlayerQB(Player):
         self.offensiveRating = self.attributes.overallRating
         self.defensiveRating = self.attributes.calculateDefensiveRating(self.position)
         self.playerRating = round((self.offensiveRating + self.defensiveRating) / 2)
+        self._stretchRatings()
 
     def offseasonTraining(self, coachDevRating: int = None, fundingDevBonus: int = 0):
         PlayerDevelopment.apply_offseason_training(self, "QB", coachDevRating=coachDevRating, fundingDevBonus=fundingDevBonus)
@@ -1331,6 +1351,7 @@ class PlayerRB(Player):
         self.offensiveRating = self.attributes.overallRating
         self.defensiveRating = self.attributes.calculateDefensiveRating(self.position)
         self.playerRating = round((self.offensiveRating + self.defensiveRating) / 2)
+        self._stretchRatings()
 
 
     def offseasonTraining(self, coachDevRating: int = None, fundingDevBonus: int = 0):
@@ -1376,6 +1397,7 @@ class PlayerWR(Player):
         self.offensiveRating = self.attributes.overallRating
         self.defensiveRating = self.attributes.calculateDefensiveRating(self.position)
         self.playerRating = round((self.offensiveRating + self.defensiveRating) / 2)
+        self._stretchRatings()
 
 
     def offseasonTraining(self, coachDevRating: int = None, fundingDevBonus: int = 0):
@@ -1421,6 +1443,7 @@ class PlayerTE(Player):
         self.offensiveRating = self.attributes.overallRating
         self.defensiveRating = self.attributes.calculateDefensiveRating(self.position)
         self.playerRating = round((self.offensiveRating + self.defensiveRating) / 2)
+        self._stretchRatings()
 
 
     def offseasonTraining(self, coachDevRating: int = None, fundingDevBonus: int = 0):
@@ -1468,6 +1491,7 @@ class PlayerK(Player):
         self.offensiveRating = self.attributes.overallRating
         self.defensiveRating = self.offensiveRating  # Kickers: no defensive role, rating = offensive
         self.playerRating = self.attributes.overallRating
+        self._stretchRatings()
         # Max attemptable FG distance, scaled across the legStrength domain
         # (60-100). Weakest leg can still attempt ~50-yarders; elite legs reach
         # the mid-60s. leg 60 -> 50, 80 -> 58, 100 -> 66. The make-probability
