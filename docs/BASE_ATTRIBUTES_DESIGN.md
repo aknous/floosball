@@ -121,6 +121,10 @@ receiver's Speed and Coordination), and how much each one can vary.
 - **Existing players: regenerate their skills** from bases (not a back-fill that freezes today's numbers).
 - **The talent link: measure first.** A dial, chosen by how the engine's spread compares with the NFL's.
 - **Design doc first**, then code.
+- **Size is a real base** (height, reach, mass), not a hidden draw.
+- **Per-base age curves now**, part of this project.
+- **Ratings: hold today's distribution** (widen the talent spread to compensate), so cards, tiers and the front office keep
+  their spread.
 
 ## How a player is drawn
 
@@ -135,21 +139,27 @@ league is right). Each base is its talent plus a deviation of its own:
 
 `r` is **the talent link** (`BASE_TALENT_LINK`, the dial): the correlation between any two bases of a group. 1 is today
 (one number); 0 is fully independent. The combine says ~0.3 for speed-quickness and slightly NEGATIVE for speed-strength,
-which one dial cannot express, so the body has one more term:
+which one dial cannot express -- that is what **Size** does.
 
-- **Size**, a hidden per-player draw (not a base anyone reads): Strength `+= k * size`, Speed and Quickness `-= k * size`.
-  It is what makes the strong slower; `k` is set so speed-strength lands near the combine's -0.15 at the chosen `r`.
+**Size** is a fifth body base (owner: a real base). It is drawn like the others, but it is about build, not ability: it
+pushes the skills that a bigger body is better or worse at --
+- up: power, reach, mass (and so his weight in every collision, block and tackle),
+- down: speed and agility (the combine: 40 yd ~ weight +0.24-0.38, heavier is slower; bench ~ weight +0.15-0.31).
+So a big back is strong and slow, a small one quick and light, at the same talent; the speed-strength opposition falls out
+of it. Its spread within a position is the combine's weight spread (~7% of a position's mean); positions differ in mean
+size the way they already do in mass (`field_state.MASS_BY_SLOT`).
 
 **Skills from bases.** Each skill the engine and the game read is a weighted mix of bases plus a small own deviation
 (sd 3, as today's within-player spread), clipped 60-100 as now:
 
 | Skill | From | Note |
 |---|---|---|
-| speed | Speed | |
-| agility | 0.8 Quickness + 0.2 Speed | the combine's speed-cone link, partly |
-| power | Strength | |
+| speed | Speed - 0.25 (Size - talent) | heavier is slower |
+| agility | 0.8 Quickness + 0.2 Speed - 0.2 (Size - talent) | the combine's speed-cone link, partly |
+| power | 0.7 Strength + 0.3 Size | |
 | hands | Coordination | |
-| reach | 0.5 Strength + 0.5 own | length goes with size; not a base |
+| reach | 0.7 Size + 0.3 Coordination | length is size; using it is coordination |
+| mass (engine) | position mass x (0.6 + 0.4 Size / 80) | today `massOf` reads power; the one engine change |
 | armStrength | 0.6 Strength + 0.4 Coordination | |
 | accuracy | Coordination | composure under pressure is already `poise` |
 | legStrength | 0.7 Strength + 0.3 Coordination | |
@@ -164,28 +174,45 @@ The locker-room pool (attitude, resilience, selfBelief) and the independent roll
 luck...) stay as they are: personality, not ability.
 
 **Position.** Today a position names three "primary" attributes but draws every attribute around the same seed. First
-version: the same -- every base centred on the talent -- so the change is only the correlation. Position profiles (a
-back's Strength and Speed drawn a little higher than his Coordination) are a later step, measured on their own.
+version: the same -- every base centred on the talent (Size centred on the position's build) -- so the change is the
+correlation. Position profiles (a back's Strength and Speed drawn a little higher than his Coordination) are a later
+step, measured on their own.
 
-## Ratings
+## Ratings (decided: hold the distribution)
 
 The rating formulas stay (skillRating per position; overall = (skill x 3 + playMaking + xFactor) / 5). A rating averages
-skills, and less correlated skills average to a NARROWER spread -- fewer players are high at everything -- so the same
-talent spread gives fewer stars and fewer scrubs. Cards, tiers (S >= 92...) and the front office all read
-`playerRating`. Two options, to be measured:
-- keep the rating distribution where it is by widening the talent spread to compensate (more stars at the same counts),
-- or re-cut the tiers to the new distribution.
-The first keeps every downstream system's assumptions; the doc's working choice.
+skills, and less correlated skills average to a NARROWER spread -- fewer players are high at everything. Cards, tiers
+(S >= 92...) and the front office all read `playerRating`, so the talent spread is widened until the regenerated league's
+rating distribution (mean, p10 / p50 / p90, the share in each tier, per position) matches today's. The widening is
+measured, not derived: it depends on `r`.
 
-## Development and potential
+## Development and potential (decided: a curve per base)
 
-Today (`player_development.py`): only physical primaries train, per attribute, capped at trueSkill with a chance to
-overshoot to potential; mental attributes do not develop (attitude and discipline drift +-5). Proposal: **development
-moves bases**, skills are recomputed from them (with each skill's own deviation kept fixed for the player), and
-trueSkill / potential become per base. That makes an age curve per base possible -- Speed peaking early and fading first,
-Strength later, Reading growing with experience (`ATTRIBUTE_MODEL_NOTES.md`) -- but the first version keeps today's
-single curve, applied to bases instead of skills. Prospects (the 11-point entry discount, the late bloomer) discount the
-bases.
+Today (`player_development.py`): one career arc per player -- rise to a peak at 55-65% of his longevity
+(`DEV_PEAK_FRACTION_LOW/HIGH`), plateau, decline -- applied to his physical primaries only, each capped at its trueSkill
+with a chance to overshoot to potential; mental attributes do not develop (attitude and discipline drift +-5).
+
+Proposal: **development moves bases**; skills are recomputed from them (each skill's own deviation fixed for the player);
+trueSkill / potential become per base. Each base has its own arc, as a share of longevity (to be measured and fitted):
+
+| Base | Peak (share of career) | Then |
+|---|---|---|
+| Speed | early, ~0.40-0.50 | the first to fade, and steepest |
+| Quickness | ~0.45-0.55 | fades after Speed |
+| Strength | later, ~0.60-0.70 | holds, slow decline |
+| Size | early, then stable | a little up in the first seasons, flat |
+| Coordination | ~0.55-0.65 | slow decline |
+| Reading | late, ~0.80-0.95 | keeps growing nearly to the end (experience) |
+| Composure | late, ~0.70-0.85 | slow |
+| Daring | early | eases with age |
+
+So a veteran is slower but reads the game better, and a young star wins on his legs -- careers get a shape a fan can
+follow. **Reference to fit against:** the tracking sets carry birth dates (BDB 2021 / 2023 `players.csv`), so top speed and
+acceleration by age within position can be measured; season stats by age (play-by-play with rosters) give the rest. The
+mind bases have no direct NFL measure; their arcs are judgment, checked by what they do in the engine.
+
+Prospects (the 11-point entry discount, the late bloomer) discount the bases. Mental attributes developing at all is new:
+today they are fixed for a career.
 
 ## Existing players (regenerate)
 
@@ -213,7 +240,14 @@ near the NFL's.
 ## Still open
 
 1. **Visibility** (decided: later).
-2. **The base list**: add Size as a real base (height, reach, mass), or keep it hidden? Experience (earned, grows with
-   games) -- part of this, or its own step?
-3. **Development by base**: one curve for all bases at first (proposed), or per-base age curves now?
-4. **Ratings**: hold the distribution (proposed) or re-cut the tiers?
+2. **Experience** (earned, grows with games; `ATTRIBUTE_MODEL_NOTES.md`): Reading's late arc covers part of it -- its own
+   step, or folded in?
+
+## Build order (once the doc is agreed)
+
+1. Generation behind `BASE_ATTRIBUTES`: bases, Size, skills from bases; an in-memory regenerated league.
+2. Measure it (above) and choose `r` and the talent widening.
+3. `massOf` from Size (the one engine change); re-run the scorecard and tiers.
+4. Per-base development; measure age curves against the NFL (top speed by age) over simulated careers.
+5. Database columns for the bases (inline migration), load / save, and the regeneration of existing players on a copy
+   of production.
