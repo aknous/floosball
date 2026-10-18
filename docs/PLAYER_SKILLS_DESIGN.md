@@ -2900,3 +2900,30 @@ it is a rule. Each skill lists what it reads:
    coached behaviors which make the players play as a cohesive unit"*). Existing rules are sorted into one or the other
    as each skill reaches them, or retired as the engine standing in for a missing skill. Proposed with reasons, the
    owner decides.
+
+
+## Yards after the catch (2026-10-17/18)
+
+The league ran 9.6 yards an attempt against the NFL's 7.1, and the gap was after the catch: 8.4 YAC a completion against
+5.2, 20+ on 10.2% of catches against 3.6%, two thirds of those touchdowns against a fifth. Measured, in order:
+- **Tackling holds.** Replayed from the same NFL moments (`bdb_first_contact_hold.py` / `first_contact_hold_sim.py`) the
+  runner comes apart 14 / 15 / 21% head-on / side / behind against the NFL's 32 / 23 / 17%. Not the tackle.
+- **Not speed, not effort.** Every position tops out near 10 yd/s; a passed defender gets back within a yard as often as
+  the NFL's (52%, `sim_repursuit.py`).
+- **Where the tackle comes from.** 43% of the sim's tackles on catches from behind, NFL 27% (`sim_tackle.py`); a second
+  after the catch 58% of the defenders near the carrier are behind him, NFL 35%, and the pursuers' lead is +4..+9 deg
+  against +27 (`bdb_pursuit_angle.py`). Leading the carrier to the goal line instead of along his velocity changed
+  nothing -- he was already running straight upfield -- and was taken back out, as was running defenders through the
+  ball's landing spot (`bdb_break_on_ball.py`: they arrive half a yard further off, not standing).
+- **The catcher turned upfield at once** (`bdb_after_catch_race.py`): a second after a hitch / out / flat 87-97% of his
+  speed downfield against 57-71%, and 3.8-4.5 yards gained against 1.2-2.7.
+
+**Securing the catch** (owner: *"yes lets try it"*; `CATCH_SECURE_RUN` 0.4 s, `secureTheCatch`): for that long he runs
+on along the line he caught it on, no faster than he caught it -- his legs carry on, they do not drive -- or gathers on
+the spot if he caught it nearly still or drifting back toward his own goal; then the Carry skill has him. A first version
+that only held his line had him sprint along it (6.1 -> 7.6 yd/s) and run screens backwards. Now, a second after the
+catch: 66% downfield (NFL 67%), 2.8 yards gained (2.3); out 1.4 yd (1.3), cross 2.0 (2.0), flat 3.5 (2.7), slant 3.4
+(3.1), hitch 0.7 (1.2). League (`scorecard.py sim 4000`): Y/A 9.58 -> 8.50 (7.08), YAC 8.37 -> 6.59 (5.18), median 2.9
+(3.0), 10+ 16.8% (16.9); completion, interceptions and the run game unchanged. **Open:** throws behind the line, YAC 6.9
+-> 3.4 (NFL 8.9) -- the screen receiver catches it drifting back and now gathers first; and intermediate and deep catches,
+caught already heading downfield, still run 9-13 YAC against 3-5 -- the breakaway gap, touchdowns 12.4% of catches (7.0).

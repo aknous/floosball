@@ -3820,6 +3820,7 @@ def _resolveThrow(state, receiver, openness, rng):
     # sitting right here.
     fld.assignCarryObjectives(receiver['slot'])
     caught = fld.get(receiver['slot'])
+    _fs.secureTheCatch(fld, caught)       # he secures it before he runs with it (`field_state.CATCH_SECURE_RUN`)
     # ⚠️ THE TWO OBSERVERS TAKE DIFFERENT THINGS, AND UNIFYING THE CARRIER CROSSED THEM.
     # `resolve` calls `observer(playState, label)`; `carryUntilDown` calls `observer(field,
     # label)`. Handing the play's observer straight through fed a FieldState to a callback

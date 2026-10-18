@@ -17818,6 +17818,38 @@ PLAY_ACTION_EXTRA_DROP = float(_os.environ.get('FLOOS_PA_EXTRA_DROP', '0.0'))   
 PLAY_ACTION_MESH = (1.0, 0.8)    # the passer's mesh: this far behind where he took the snap, this far to the back's side
 
 
+# ⚠️ A CATCH IS SECURED BEFORE IT IS RUN WITH (owner, 2026-10-18, yards after the catch: *"yes lets try it"*). Handed
+# the Carry skill the instant the ball was his, a receiver turned for the goal line at once: a second after the catch he
+# was heading 87-97% downfield off a hitch, an out or a flat, against the NFL's 57-71%, and gained 3.8-4.5 yards in that
+# second against 1.2-2.7 (`tools/nfl_reference/bdb_after_catch_race.py`). The defenders who were level with him were left
+# behind him -- 58% of the men near him a second on, the NFL's 35% (`bdb_pursuit_angle.py`) -- so the tackle came from
+# behind (43% of them, NFL 27%), and missed, and the long runs went to the house. For `CATCH_SECURE_RUN` seconds he runs on
+# along the line he caught it on at no more than the speed he caught it at -- his legs carry on, they do not drive -- or
+# gathers where he stands if he caught it nearly still or drifting back toward his own goal; then he is a runner.
+CATCH_SECURE_RUN = float(_os.environ.get('FLOOS_CATCH_SECURE_RUN', '0.4'))
+CATCH_SECURE_STILL = 1.5         # yd/s: slower than this at the catch, he gathers on the spot
+
+
+def secureTheCatch(field, a):
+    """Start a receiver's securing of the ball (`CATCH_SECURE_RUN`): his line, from his velocity at the catch."""
+    if CATCH_SECURE_RUN <= 0.0 or a is None:
+        return
+    s = _m.hypot(a.vxs, a.vys)
+    a.secureUntil = float(getattr(field, 'clock', 0.0)) + CATCH_SECURE_RUN
+    # his line, unless it is taking him back toward his own goal: then he stops on it (a screen caught drifting back)
+    a.secureDir = (a.vxs / s, a.vys / s) if s >= CATCH_SECURE_STILL and a.vxs >= 0.0 else None
+    a.secureAt = (a.x, a.y)
+    a.secureSpeed = max(CATCH_SECURE_STILL, s)      # and no faster than he caught it
+
+
+def _secureSpot(a, field):
+    """Where a receiver securing the catch steers: on along his line, or the spot he caught it on."""
+    d = getattr(a, 'secureDir', None)
+    if d is None:
+        return getattr(a, 'secureAt', a.pos)
+    return (a.x + d[0] * 3.0, a.y + d[1] * 3.0)
+
+
 def fakeFacing(field, a):
     """While he sells a play-action fake (`fakeTo`), where he faces: the passer to the back, the back to his path."""
     fake = getattr(a, 'fakeTo', None)
@@ -20405,6 +20437,9 @@ class FieldState:
                     a.paceCap = pacer.cruise(a, self)
                 except Exception:
                     a.paceCap = None
+            if getattr(a, 'secureUntil', None) is not None and self.clock < a.secureUntil and self.ballCarrier == a.slot:
+                # securing the catch he puts nothing new into his legs: no faster than he caught it (`CATCH_SECURE_RUN`)
+                a.paceCap = a.secureSpeed if a.paceCap is None else min(a.paceCap, a.secureSpeed)
             a.moveToward(t, share * slice_ * a.jamShare, arrive=wantArrive, pace=wantPace,
                          defer=True)
         # ⚠️ ACCUMULATE -> RESOLVE -> INTEGRATE, and the middle step is the whole of stage 4.
@@ -22046,6 +22081,9 @@ class FieldState:
         # rule reads "anyone holding the ball runs at the goal line", which is right for a
         # ball carrier and catastrophic for a quarterback in a dropback — `align()` hands
         # him the ball, so he matched it on every snap and sprinted 20 yards downfield.
+        sec = getattr(a, 'secureUntil', None)
+        if sec is not None and self.clock < sec and self.ballCarrier == a.slot:
+            return _secureSpot(a, self)       # securing the catch: on his line, no cut yet (`CATCH_SECURE_RUN`)
         fake = getattr(a, 'fakeTo', None)
         if (fake is not None and self.clock < a.fakeUntil
                 and not (ROLL_ARC and getattr(a.objective, 'rollDesigned', False))):
