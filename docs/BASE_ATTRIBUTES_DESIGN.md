@@ -115,16 +115,105 @@ receiver's Speed and Coordination), and how much each one can vary.
   jump.
 - **What fans see**: the profile shows skills today; bases could be shown, or stay internal.
 
-## Open questions for the owner
+## Decided (owner, 2026-10-18)
 
-1. **Bases visible or internal?** Shown on a profile (a D&D sheet), or only the skills a fan already knows?
-2. **Existing players**: back-fill bases and keep their skills exactly as they are (only new players differ), or
-   regenerate the league's skills from fitted bases (players change)?
-3. **The list of bases**: Speed / Quickness / Strength / Coordination / Reading / Composure / Daring -- add Size (height,
-   reach, mass), or Experience (`ATTRIBUTE_MODEL_NOTES.md`: earned, grows with games)?
-4. **How much talent correlation**: target the combine's within-position structure (~0.3 speed-quickness, ~-0.2
-   speed-strength), or keep a little more "good players are good" for the game's sake?
-5. **Development**: do bases grow and decline (Strength peaks later than Speed?) and skills follow, or do skills develop
-   as now?
-6. **Order of work**: build generation behind a flag and measure a regenerated league in the engine first (spread, tiers,
-   archetypes), before any database or UI change?
+- **Visibility: decide later.** Build the bases internal; profiles keep showing skills until we see how bases read.
+- **Existing players: regenerate their skills** from bases (not a back-fill that freezes today's numbers).
+- **The talent link: measure first.** A dial, chosen by how the engine's spread compares with the NFL's.
+- **Design doc first**, then code.
+
+## How a player is drawn
+
+**Scale.** Bases are on the same 60-100-ish scale as ratings, centred where attributes are today: mean
+`GEN_TRUESKILL_MEAN` (78), and each base's spread across players kept at today's attribute spread (sd ~10), so the
+LEVEL of the league does not move -- only how a player's numbers relate to each other.
+
+**Two talents, as now.** Body talent and mind talent stay separate, independent draws (they already are; that part of the
+league is right). Each base is its talent plus a deviation of its own:
+
+    base = sqrt(r) * talent' + sqrt(1 - r) * own'      (both standardised, then scaled to mean 78, sd 10)
+
+`r` is **the talent link** (`BASE_TALENT_LINK`, the dial): the correlation between any two bases of a group. 1 is today
+(one number); 0 is fully independent. The combine says ~0.3 for speed-quickness and slightly NEGATIVE for speed-strength,
+which one dial cannot express, so the body has one more term:
+
+- **Size**, a hidden per-player draw (not a base anyone reads): Strength `+= k * size`, Speed and Quickness `-= k * size`.
+  It is what makes the strong slower; `k` is set so speed-strength lands near the combine's -0.15 at the chosen `r`.
+
+**Skills from bases.** Each skill the engine and the game read is a weighted mix of bases plus a small own deviation
+(sd 3, as today's within-player spread), clipped 60-100 as now:
+
+| Skill | From | Note |
+|---|---|---|
+| speed | Speed | |
+| agility | 0.8 Quickness + 0.2 Speed | the combine's speed-cone link, partly |
+| power | Strength | |
+| hands | Coordination | |
+| reach | 0.5 Strength + 0.5 own | length goes with size; not a base |
+| armStrength | 0.6 Strength + 0.4 Coordination | |
+| accuracy | Coordination | composure under pressure is already `poise` |
+| legStrength | 0.7 Strength + 0.3 Coordination | |
+| instinct | Reading | |
+| focus | Composure | |
+| discipline | 0.7 Composure - 0.3 (Daring - mind talent) | the bold are less disciplined: the gunslinger falls out |
+| creativity | Daring | |
+
+Derived attributes keep their formulas (`floosball_player.py:947-957`: xFactor, vision, routeRunning, blocking,
+playMakingAbility) and read the new skills; so do the defensive ones (CB / S / LB / DE from the offensive skills).
+The locker-room pool (attitude, resilience, selfBelief) and the independent rolls (pressureHandling, defensiveTalent,
+luck...) stay as they are: personality, not ability.
+
+**Position.** Today a position names three "primary" attributes but draws every attribute around the same seed. First
+version: the same -- every base centred on the talent -- so the change is only the correlation. Position profiles (a
+back's Strength and Speed drawn a little higher than his Coordination) are a later step, measured on their own.
+
+## Ratings
+
+The rating formulas stay (skillRating per position; overall = (skill x 3 + playMaking + xFactor) / 5). A rating averages
+skills, and less correlated skills average to a NARROWER spread -- fewer players are high at everything -- so the same
+talent spread gives fewer stars and fewer scrubs. Cards, tiers (S >= 92...) and the front office all read
+`playerRating`. Two options, to be measured:
+- keep the rating distribution where it is by widening the talent spread to compensate (more stars at the same counts),
+- or re-cut the tiers to the new distribution.
+The first keeps every downstream system's assumptions; the doc's working choice.
+
+## Development and potential
+
+Today (`player_development.py`): only physical primaries train, per attribute, capped at trueSkill with a chance to
+overshoot to potential; mental attributes do not develop (attitude and discipline drift +-5). Proposal: **development
+moves bases**, skills are recomputed from them (with each skill's own deviation kept fixed for the player), and
+trueSkill / potential become per base. That makes an age curve per base possible -- Speed peaking early and fading first,
+Strength later, Reading growing with experience (`ATTRIBUTE_MODEL_NOTES.md`) -- but the first version keeps today's
+single curve, applied to bases instead of skills. Prospects (the 11-point entry discount, the late bloomer) discount the
+bases.
+
+## Existing players (regenerate)
+
+A one-shot migration, guarded by an app_setting like the other one-shots (`_collapseLiveGenerationalNames`):
+1. Fit each player's two talents from his current skills (the mean of his body skills, of his mind skills), so a star
+   stays a star.
+2. Draw his bases around them with the new structure, from a seed fixed by his player id (reproducible).
+3. Recompute his skills; constrain the draw so his `playerRating` moves no more than ~2 points (redraw otherwise), so
+   cards, tiers and the front office see the same player at almost the same value.
+4. Re-derive trueSkill / potential per base with the same headroom he had.
+Season-to-season stats keep their history; a fan sees his attribute bars change once. Run on a copy of production first.
+
+## Measuring it (before any database work)
+
+Behind a flag (`BASE_ATTRIBUTES`), regenerate a test league's players in memory and run the existing harnesses against
+it:
+- attribute correlations by position against the combine (`nflverse_combine.csv`);
+- `player_spread.py sim`: real-roster spread against the NFL's (RB ypc true sd target 0.37; QB comp / Y/A / sack);
+- the rating distribution and tier counts against today's;
+- `tiers.py` and the archetypes (`arsenalOf` picks, `tiers.py ... profile:`);
+- the league averages (`scorecard.py`) unchanged.
+The talent link `r` is chosen from these: the smallest `r` that keeps the game's stars visible while the spreads land
+near the NFL's.
+
+## Still open
+
+1. **Visibility** (decided: later).
+2. **The base list**: add Size as a real base (height, reach, mass), or keep it hidden? Experience (earned, grows with
+   games) -- part of this, or its own step?
+3. **Development by base**: one curve for all bases at first (proposed), or per-base age curves now?
+4. **Ratings**: hold the distribution (proposed) or re-cut the tiers?
