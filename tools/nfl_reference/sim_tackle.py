@@ -36,14 +36,14 @@ def geometry(a, rb):
 realCollide, realTrip = FS.collide, FS.tripOdds
 
 
-def collideSpy(a, rb):
+def collideSpy(a, rb, *x, **kw):
     attempts[a.slot] = (geometry(a, rb), 'wrap')
-    return realCollide(a, rb)
+    return realCollide(a, rb, *x, **kw)
 
 
-def tripSpy(a, rb, lev, share=1.0):
+def tripSpy(a, rb, *x, **kw):
     attempts[a.slot] = (geometry(a, rb), 'dive')
-    return realTrip(a, rb, lev, share)
+    return realTrip(a, rb, *x, **kw)
 
 
 FS.collide, FS.tripOdds = collideSpy, tripSpy
