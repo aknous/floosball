@@ -293,3 +293,20 @@ team, not the man.
     year-one gap.
 5. Database columns for the bases (inline migration), load / save, and the regeneration of existing players on a copy
    of production.
+
+## Steps 1-2 done (2026-10-18)
+
+Built: `base_attributes.py`; new players from bases under `FLOOS_BASE_ATTRIBUTES`; the harness's real league regenerated
+under `FLOOS_REGEN_BASES` (talents fitted from his skills, seed fixed by his id -- the migration's method). Ratings
+stretched back per position (`RATING_STRETCH`, owner: *"stretch the rating"*): widening the attributes to hold the ratings
+would have widened the play spread back with them, since a rating averages the same skills play is made of.
+
+The sweep (`BASE_TALENT_LINK` 0.20 / 0.35 / 0.50), regenerated league: 0.20 lands on the combine's speed ~ power and
+agility ~ power (backs -0.11 / +0.02 against -0.13 / -0.05) and the closest spread; chosen (owner). Agility rebuilt 0.9
+Quickness + 0.1 Speed (speed ~ agility backs +0.48, receivers +0.32, tight ends +0.48; combine +0.31 / +0.26 / +0.49).
+The league lost yards a carry (3.99): refit by the run block's shed rate, 0.20 -> 0.16 for a league drawn from bases only
+(`RUN_DICE_SHED`).
+
+Regenerated league against the NFL: RB ypc 10th / median / 90th player 3.45 / 4.13 / 4.92 (3.57 / 4.27 / 5.02), true sd
+0.41 (0.37; today 0.81); QB completion sd 2.6 (2.2; 3.2), Y/A 0.64 (0.51; 0.82), sack 1.4 (1.7; 0.6). League: ypc 4.22, sacks
+6.3%, INT 2.44%, Y/A 7.65, YAC 5.43 -- held. Next: step 3, mass from Size.

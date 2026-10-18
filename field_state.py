@@ -2926,7 +2926,13 @@ DICE_SET_PER_REP = 0.85          # each rep his man sees the same move, it is wo
 # toward the ball, an unnamed one far from it off either shoulder. Once the carrier is past the pair the defender turns
 # to chase; once the ball is in the air the pairs go back to the physics as they stand.
 RUN_DICE = _os.environ.get('FLOOS_RUN_DICE', '1') not in ('0', 'False')
-RUN_DICE_SHED = float(_os.environ.get('FLOOS_RUN_SHED', '0.20'))      # chance a rep gets him off, drive = hold
+# ⚠️ THE BASE-ATTRIBUTE LEAGUE'S RUN GAME IS REFIT HERE (owner, 2026-10-18: base attributes, *"do all of that"*). Drawn from
+# bases at the talent link 0.20, a back is great at some things, not all, and the league lost 0.2-0.4 yards a carry -- the
+# engine pays more for a back great at everything than it takes from one great at one thing. The blocking is what gives
+# it back, the same for every back, so the spread between them stays: 0.20 -> 3.99 ypc, 0.16 -> 4.22 (NFL 4.28), stuffed
+# 17.2% (18.2), median 2.9 (3). Today's league is fitted at 0.20, so 0.16 holds only for a league drawn from bases.
+_BASE_LEAGUE = any(_os.environ.get(k, '0') not in ('0', 'False') for k in ('FLOOS_BASE_ATTRIBUTES', 'FLOOS_REGEN_BASES'))
+RUN_DICE_SHED = float(_os.environ.get('FLOOS_RUN_SHED', '0.16' if _BASE_LEAGUE else '0.20'))      # chance a rep gets him off, drive = hold
 RUN_DICE_REACH = float(_os.environ.get('FLOOS_RUN_REACH', '4.0'))     # ...added with the carrier at his elbow
 RUN_DICE_EXP = 2.0                # how steeply both follow drive over hold
 RUN_DICE_RAMP = float(_os.environ.get('FLOOS_RUN_RAMP', '0.6'))       # seconds into a block before a rep can win outright
