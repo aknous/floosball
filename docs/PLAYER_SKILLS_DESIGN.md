@@ -2963,3 +2963,8 @@ Receiver screen now thrown at 1.6 s, caught at the line moving forward, 82% comp
 Y/A 0.94 -> 2.02 (NFL 4.49), YAC 3.25 -> 4.46 (8.88), completion 77 -> 68% (80) -- the back screen, now thrown to the back,
 completes 37% of calls: 22% thrown away, 9% sacked. **Open:** the back screen's protection and timing; screen YAC low
 while securing the catch caps him at his catch speed in space.
+**The back screen's throw.** A screen is a window call, not a value call (`SCREEN_THROW_BAR` 15: a ball caught three
+behind the line lost to giving up the down): back screens complete 155 of 400 (148), thrown away 81 (90). The pressure
+answer and the look-off read the screen's own man (`_screenTargets`). ⚠️ Patience for screens (`SCREEN_PATIENCE`, OFF):
+three reads traded throwaways for sacks (61 / 56 against 81 / 35). 46 of the throwaways never looked at the back -- he is
+rarely open to throw to in time, with the rush let past him; the next step is where the back sets and how the wall forms.

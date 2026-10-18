@@ -1267,6 +1267,16 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
     the contract is read-only.
     """
     rng = rng or _random
+    if SCREEN_THROW_BAR and concept.get('screen') and 'throwBar' not in concept:
+        # ⚠️ A SCREEN IS THROWN TO HIM UNLESS HE IS COVERED (owner, 2026-10-18, the back screen). Judged by what it is worth
+        # a ball caught three yards behind the line lost to giving up the down, and with the rush let past him on purpose
+        # the back read as covered: 22% of back screens thrown away a second after he was out, 9% sacked waiting on him.
+        # A screen's worth is what its wall makes after the catch; it is a window call, and the window is wide.
+        concept = dict(concept, throwBar=SCREEN_THROW_BAR)
+    if SCREEN_PATIENCE and concept.get('screen'):
+        # ...and he waits on him: one read's patience threw a back screen away on the read clock before the back was out
+        # and looked at -- 46 of 81 throwaways never looked at him. Until the rush makes him, the screen is the play.
+        concept = dict(concept, patience=max(int(concept.get('patience') or 1), SCREEN_PATIENCE))
     sit = concept.get('situation') or {}
     if yardsToEndzone is None:
         yardsToEndzone = sit.get('toEndzone')
@@ -4009,6 +4019,8 @@ NAMED_COVERAGES = {
 # not an outcome anybody tuned toward.
 COVERAGE_SHARES = (('cover3', 0.35), ('cover1', 0.24), ('cover4', 0.18), ('cover2', 0.13), ('cover2man', 0.05))
 COVERAGE_CALLS_ENABLED = True
+SCREEN_PATIENCE = int(_os.environ.get('FLOOS_SCREEN_PATIENCE', '0'))   # reads a screen waits on its man (`resolve`); OFF: 3 traded throwaways for sacks (61 / 56 against 81 / 35 of 400)
+SCREEN_THROW_BAR = float(_os.environ.get('FLOOS_SCREEN_BAR', '15.0'))   # openness a screen is thrown at (`resolve`); 0 = by value
 SCREEN_ONE_READ = _os.environ.get('FLOOS_SCREEN_ONE_READ', '1') not in ('0', 'False')   # (`_progression`)
 SCREEN_THROWN_ON_THE_SET = _os.environ.get('FLOOS_SCREEN_ON_SET', '1') not in ('0', 'False')   # (`_hasShownRoute`)
 SCREEN_CALLS_ENABLED = True     # a screen is walled off and caught behind the line (`field_state.screenCall`)
