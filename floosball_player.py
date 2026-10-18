@@ -1131,6 +1131,22 @@ class PlayerAttributes:
                 generated = int(np.clip(np.random.normal(physicalSeed, stdDev), 60, 100))
                 setattr(self, attr, generated)
 
+        # ⚠️ BASE ATTRIBUTES (owner, 2026-10-18; `base_attributes`, `docs/BASE_ATTRIBUTES_DESIGN.md`): behind the flag, his
+        # skills come from bases drawn off the same two seeds -- Speed, Quickness, Strength, Coordination, Size; Reading,
+        # Composure, Daring -- instead of each one a few points off one seed. The locker-room pool and the independent
+        # rolls above are personality, not ability, and stay as drawn.
+        import base_attributes as _BA
+        if _BA.BASE_ATTRIBUTES:
+            self.bases, skills = _BA.drawSkills(physicalSeed, mentalSeed, np.random.default_rng(randint(0, 2 ** 31)))
+            for attr in ('speed', 'agility', 'power', 'hands', 'reach', 'instinct', 'focus', 'creativity', 'discipline'):
+                setattr(self, attr, int(round(skills[attr])))
+            if position in (Position.QB, Position.K):
+                self.accuracy = int(round(skills['accuracy']))
+            if position is Position.QB:
+                self.armStrength = int(round(skills['armStrength']))
+            if position is Position.K:
+                self.legStrength = int(round(skills['legStrength']))
+
         # Snapshot TRUE SKILL from the generated physical attrs — the mature
         # target. current == trueSkill at generation; a rookie entry discount
         # (applyEntryDiscount) later lowers current below it. Only the physical

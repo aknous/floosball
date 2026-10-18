@@ -44,6 +44,12 @@ c.row_factory=sqlite3.Row
 raw=[dict(r) for r in c.execute("""select p.position, p.team_id, a.* from players p
   join player_attributes a on a.player_id=p.id where p.service_time!='Retired'""")]
 P=collections.defaultdict(list)
+# ⚠️ THE REGENERATED LEAGUE (owner, 2026-10-18, base attributes step 1): every real player's skills redrawn from base
+# attributes by the migration's own method -- his talents fitted from his skills, a seed fixed by his id -- so every
+# harness reading `P` measures the league as base generation would make it (`base_attributes`, `FLOOS_REGEN_BASES`)
+if _os.environ.get('FLOOS_REGEN_BASES', '0') not in ('0', 'False'):
+    import base_attributes as _BA
+    raw = [_BA.regenerateRow(r, POS[r['position']], r['player_id']) for r in raw]
 for r in raw:
     d={k:(compress(r[k]) if isinstance(r[k],(int,float)) and k in
         ('speed','agility','power','accuracy','hands','instinct','focus','discipline',
