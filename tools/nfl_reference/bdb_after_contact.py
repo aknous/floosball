@@ -16,12 +16,19 @@ def report(label, rows):
     y = [r['yards'] for r in rows]
     q = st.quantiles(y, n=10)
     print('%s: %d tackled catches' % (label, len(rows)))
-    print('  yards catch -> first contact p50 %.1f' % st.median(r['before'] for r in rows))
+    b = [r['before'] for r in rows]
+    qb = st.quantiles(b, n=10)
+    print('  yards catch -> first contact: mean %.2f  p50 %.1f  p75 %.1f  p90 %.1f  share 3+ %.0f%%  5+ %.0f%%' % (
+        st.mean(b), qb[4], qb[6], qb[8], 100 * sum(v >= 3 for v in b) / len(b), 100 * sum(v >= 5 for v in b) / len(b)))
     print('  yards after first contact: mean %.2f  p10 %.1f  p25 %.1f  p50 %.1f  p75 %.1f  p90 %.1f' % (
         st.mean(y), q[0], q[1], q[4], q[6], q[8]))
     print('  share 3+ %.0f%%  5+ %.0f%%  10+ %.0f%%' % tuple(100 * sum(v >= t for v in y) / len(y) for t in (3, 5, 10)))
     print('  seconds after first contact p50 %.1f  p90 %.1f' % (st.median(r['secs'] for r in rows),
                                                               st.quantiles([r['secs'] for r in rows], n=10)[8]))
+    sp = [r for r in rows if r.get('s0') is not None and r.get('s5') is not None]
+    if sp:
+        print('  carrier speed at first contact p50 %.1f yd/s, 0.5 s later %.1f (or at the whistle if sooner)' % (
+            st.median(r['s0'] for r in sp), st.median(r['s5'] for r in sp)))
     print('  defenders within a yard of him: %s' % dict(sorted(collections.Counter(min(r['touched'], 4) for r in rows).items())))
     for side in ('front', 'side', 'behind'):
         v = [r['yards'] for r in rows if r.get('from') == side]
@@ -84,7 +91,8 @@ def measure(weekCount):
             continue
         rows.append({'yards': sign * (float(who(end)['x']) - float(who(first)['x'])), 'secs': (end - first) / 10.0,
                      'before': sign * (float(who(first)['x']) - float(who(caught)['x'])), 'touched': len(touched),
-                     'from': frm})
+                     'from': frm, 's0': float(who(first)['s']),
+                     's5': float(who(min(first + 5, end))['s']) if who(min(first + 5, end)) is not None else None})
     return rows
 
 

@@ -24,9 +24,13 @@ def step(self, *a, **k):
     rec['touched'] |= near
     if near and rec.get('first') is None:
         rec['first'] = (self.clock, c.x)
+        rec['s0'] = math.hypot(c.vxs, c.vys)
         d = min((d for d in self.side(FS.DEFENSE) if d.slot in near), key=lambda d: math.hypot(d.x - c.x, d.y - c.y))
         rec['from'] = fromWhere(c.x, c.y, c.vxs, c.vys, d.x, d.y)
+    if rec.get('first') is not None and rec.get('s5') is None and self.clock - rec['first'][0] >= 0.5 - 1e-6:
+        rec['s5'] = math.hypot(c.vxs, c.vys)
     rec['last'] = (self.clock, c.x)
+    rec['sLast'] = math.hypot(c.vxs, c.vys)
     return r
 
 
@@ -50,5 +54,5 @@ for i in range(int(sys.argv[1])):
         continue
     (t0, x0), (t1, x1) = rec['first'], rec['last']
     rows.append({'yards': x1 - x0, 'secs': t1 - t0, 'before': x0 - rec['caughtX'], 'touched': len(rec['touched']),
-                 'from': rec['from']})
+                 'from': rec['from'], 's0': rec.get('s0'), 's5': rec.get('s5', rec.get('sLast'))})
 report('sim %s' % kind, rows)
