@@ -598,6 +598,17 @@ class PlayState:
                     a.y = deepLanes[s][0]
             else:
                 a.x = min(back, f.los + SHELL_ROTATED_DEPTH)
+            _resetDepth(a, f)
+        if DEEP_CORNERS_OFF:
+            # ⚠️ A CORNER WITH A DEEP ZONE LINES UP OFF (owner, 2026-10-18, the breakaways): pressed at a yard he had to
+            # backpedal his whole third from the line and was 8-9 yards deep at the throw; the NFL's deep corners stand
+            # 7-9 off and are 15 at the throw (`tools/nfl_reference/bdb2023_deep_shell.py`)
+            for c in ('cb1', 'cb2'):
+                a = f.get(c)
+                if a is None or c not in deepLanes or c in self.blitzers:
+                    continue
+                a.x = min(back, max(a.x, f.los + SHELL_CORNER_DEPTH))
+                _resetDepth(a, f)
 
     def _threeFourCoverage(self, rushing):
         """The coverage a 3-4 plays behind a varied rush: the call's jobs, worked out as though only the core rushed,
@@ -3934,6 +3945,26 @@ SHELL_DEPTH = 14.0
 SHELL_DEPTH_QUARTERS = 12.5
 SHELL_END_LINE_ROOM = 1.5       # a deep man lines up no deeper than this short of the end line
 SHELL_ROTATED_DEPTH = 8.0
+DEEP_CORNERS_OFF = _os.environ.get('FLOOS_DEEP_CORNERS_OFF', '1') not in ('0', 'False')
+SHELL_CORNER_DEPTH = 7.5        # a corner with a deep zone lines up this far off (`_alignShell`)
+SHELL_JOBS_FOLLOW = _os.environ.get('FLOOS_SHELL_JOBS_FOLLOW', '1') not in ('0', 'False')
+
+
+def _resetDepth(a, f):
+    """⚠️ THE SHELL MOVES THE MAN AFTER HIS JOBS WERE HANDED OUT (2026-10-18, the breakaways): a deep safety's reading
+    posture still held the 12 yards he stood at before the shell put him at 14 -- he walked up to it from the snap -- and
+    his deep job took its drop from wherever he was when it first ran. Both start where he lines up (`SHELL_JOBS_FOLLOW`)."""
+    if not SHELL_JOBS_FOLLOW:
+        return
+    a.heldTarget = None                   # and the point he was steering at before he moved: he looks again
+    ob = getattr(a, 'objective', None)
+    for job in (ob, getattr(ob, 'posture', None), getattr(ob, 'passJob', None), getattr(ob, 'runJob', None)):
+        if job is None:
+            continue
+        if type(job).__name__ == 'ReadStance' and getattr(job, 'depth', 0.0):
+            job.depth = a.x - f.los
+        if hasattr(job, 'depth0'):
+            job.depth0 = a.x - f.los
 NAMED_COVERAGES = {
     # three deep, four under: the league's most common call
     'cover3': {'cb1': ('deep', -17.8, 17.8), 'cb2': ('deep', 17.8, 17.8), 's': ('deep', 0.0, 17.8),

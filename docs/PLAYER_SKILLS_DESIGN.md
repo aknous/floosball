@@ -2927,3 +2927,22 @@ catch: 66% downfield (NFL 67%), 2.8 yards gained (2.3); out 1.4 yd (1.3), cross 
 (3.0), 10+ 16.8% (16.9); completion, interceptions and the run game unchanged. **Open:** throws behind the line, YAC 6.9
 -> 3.4 (NFL 8.9) -- the screen receiver catches it drifting back and now gathers first; and intermediate and deep catches,
 caught already heading downfield, still run 9-13 YAC against 3-5 -- the breakaway gap, touchdowns 12.4% of catches (7.0).
+
+**The breakaways: nobody over the top** (owner: *"lets look at the reakaways"*). On intermediate and deep catches the
+NFL nearly always has a man between the receiver and the end zone 2.5-3 yards off; ours had fewer, 6-8 yards off, and on
+20-30 yard catches nobody 58% of the time (NFL 16%; `bdb_catch_space.py`). At the throw our deepest defender was 3-6 yards
+shallower and only 47% of plays had two men 12+ deep (NFL 71%). By coverage (`bdb2023_deep_shell.py`, BDB 2023's PFF
+labels) our shells lined up near the NFL's but SAGGED in the first second -- a Cover 2 safety 14 -> 12.5 yards where the
+NFL's are a yard deeper -- and the Cover 3 / quarters corners pressed at a yard. Three causes, three fixes:
+- **Deep help started the snap in his run job** on a run guess (42% of plays) and charged downhill: now he holds and
+  reads like the second level (`DEEP_READS_FIRST`).
+- **The shell moved the men after their jobs were set**: the reading posture still held the pre-shell 12 yards, the deep
+  job took its drop from wherever he was when it first ran, and his steering point was the old one. They now start where
+  he lines up (`SHELL_JOBS_FOLLOW`, `_resetDepth`).
+- **Deep-zone corners line up off**, 7.5 yards (`DEEP_CORNERS_OFF`, `SHELL_CORNER_DEPTH`; NFL 7-9).
+At the same moment after the snap our two deepest now track the NFL's within about a yard (at 2.5 s, Cover 3 19.4 / 12.9
+against 20.5 / 14.0; Cover 2 19.4 / 18.7 against 21.4 / 18.2); the rest at the throw is our earlier throws (2.2-2.5 s
+against 2.8). League (`scorecard.py sim 4000`): Y/A 8.50 -> 7.66 (NFL 7.08), YAC 6.59 -> 5.66 (5.18; 5.14 on the
+harness's own completions), touchdowns 13.6 -> 9.0% of catches (7.0), INT 2.24 -> 2.64% (2.35), ypc 4.10 -> 4.21 (4.28).
+**Open:** YAC still high at 10-20 air yards (7.7-10.1 against 3.4-4.2), screens (behind-the-line YAC 3.3 against 8.9),
+completion 61.2% (64.7), short interceptions (0-5 air yards 2.2% against 1.0).

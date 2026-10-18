@@ -6469,6 +6469,7 @@ SETTLE_MIN_DEPTH = 1.0           # never behind the line: a ball caught there is
 SETTLE_FIRM_SLACK = 0.05         # seconds of loft that still reads as a firm throw
 SETTLE_SEP_CAP = 6.0             # beyond this, more room from a defender is not worth walking for
 QB_EYES_READ = True              # defenders read the passer's eyes (`readsTheEyes`)
+DEEP_READS_FIRST = _os.environ.get('FLOOS_DEEP_READS_FIRST', '1') not in ('0', 'False')   # (`_wrapReads`)
 SEES_THE_THROW = _os.environ.get('FLOOS_SEES_THE_THROW', '1') not in ('0', 'False')   # a new look as the ball leaves
 # ⚠️ A CORNER IN MAN DOES NOT READ THE PASSER (owner, 2026-09-27: *"corners who are covering receivers
 # cant spy the QB, but safeties can"*). His eyes are on his man; the eyes are read by the men who
@@ -19821,7 +19822,12 @@ class FieldState:
             elif d.slot in defense.secondLevel():
                 posture = ReadStance(depth=d.x - self.los, flows=True)     # hold and read, with the flow
             elif d.slot in defense.deepHelp():
-                posture = runJob
+                # ⚠️ THE DEEP MAN READS BEFORE HE COMES DOWN (owner, 2026-10-18, the breakaways): on a run guess he started
+                # the snap in his run job and charged downhill -- a Cover 2 safety 14 -> 11 yards at 6 yd/s before he read
+                # pass at 0.75 s, and 8 by 1.5 s. Every deep shell was a yard shallower at a second than at the snap where
+                # the NFL's are a yard deeper (`tools/nfl_reference/bdb2023_deep_shell.py`), and the catch came with nobody
+                # over the top. He holds his depth and reads, as the second level does (`DEEP_READS_FIRST`).
+                posture = ReadStance(depth=d.x - self.los) if DEEP_READS_FIRST else runJob
             elif mark is not None and self.get(mark) is not None:
                 posture = manCover(mark, self)
             else:
