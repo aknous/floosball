@@ -320,3 +320,50 @@ engine was fitted weighing a man by compressed power (mean 80.5, sd 4.7 on the s
 run game rose (ypc 4.22 -> 4.38, stuffed 17.2 -> 16.0%); centred on 80.5 (`MASS_SIZE_CENTRE`) it is back within noise
 (4.16, 16.9%), and the wider spread of weight is the build's (~5% of a position's weight; NFL ~7%). Spread between players
 held (RB true sd 0.41, QB completion 2.2). Next: step 4, per-base development, and 4b, experience.
+
+## Step 4 done: per-base development (2026-10-18)
+
+**The NFL reference** (`tools/nfl_reference/bdb_speed_by_age.py`, a player-season's top speed = his three fastest games):
+the cross-section holds to about 25 and falls about 0.1 yd/s a season after (receivers 9.3 -> 8.5, defensive backs
+9.7 -> 9.0 from 25 to 31 on special teams -- survivors, so an underestimate); the same man 2021 -> 2023 (snap to throw)
+falls a further 0.15 yd/s a year past 27 against the young. ⚠️ Within a player the tracking is noisy (sd ~1 yd/s from one
+season to the next: role and play mix), and each source drifts as a whole from one season to the next (special teams
+-0.18 yd/s a season at every age), so only the shape and the rough size are usable. One speed point is 0.035 yd/s (`field`),
+so about 3 points a season after 26, ~15 by 30. The old arc already lost about that much; it peaked late (0.55-0.65 of
+longevity, ~26).
+
+**Built.** A player drawn from bases carries his bases today, his true bases (what he grows into), his potential bases
+(true + up to `POTENTIAL_HEADROOM`, Size 3) and his skills' own deviations, drawn once (`drawPlayer`). Each offseason every
+base runs the old arc (`PlayerDevelopment.developmentChange`, refactored out of `developAttribute`; the old path is
+byte-identical) on its own clock and pace (`AGING`), and his skills, true skills and potentials are recomputed from them
+(`syncSkills`), so everything reading the skill tiers -- the expected and ceiling ratings, the scouted band, the front
+office -- keeps working. The entry discount and the late bloom act on the bases; the expected and ceiling ratings lift the
+bases (mind too) rather than the skills. Mental attributes develop for the first time.
+
+| Base | Peak (share of longevity) | Rise | Decline | Rookie discount |
+|---|---|---|---|---|
+| Speed | 0.35-0.45 | 1.0 | 1.0 | full |
+| Quickness | 0.45-0.55 | 1.0 | 0.9 | full |
+| Strength | 0.60-0.70 | 1.0 | 0.7 | full |
+| Coordination | 0.55-0.65 | 1.0 | 0.6 | full |
+| Size | 0.15-0.25 | 0.5 | holds | 0.3 |
+| Reading | 0.85-0.95 | 0.5 | 0.15 | 0.4 |
+| Composure | 0.70-0.85 | 0.6 | 0.25 | 0.3 |
+| Daring | 0.15-0.30 | 0.5 | 0.20 | none |
+
+**Measured** (`tools/career_check.py`, 800 careers a position, the old arc and bases from the same seeds, an average
+coach, seasons inside a career = up to longevity + 1):
+- top speed peaks in season 3 (~24) and is 0.38 yd/s below his best by season 9 (~30), against the NFL's ~0.4-0.5; the old
+  arc 0.22, peaking a season later;
+- Reading grows through the career (73 -> 79), Composure to about season 7 (75 -> 79), Daring eases (78 -> 70), so
+  discipline rises with age (75 -> 81) -- the veteran is steadier, the rookie bolder;
+- ⚠️ THE STRETCH WAS REFITTED ON CAREERS. A player's bases rise and fall together, so the stretch fitted on new players
+  magnified the career arc too: the league (every season inside a career) came out wider and backs lower (RB 71.3 sd 7.8
+  against 73.2 sd 7.2). `RATING_STRETCH` refitted so the league's mean and spread are the old arc's (`FLOOS_FIT_STRETCH=1`):
+  QB 73.1 sd 7.0 (old 73.9 / 7.0), RB 73.2 / 7.6 (73.4 / 7.6), WR 73.2 / 7.3 (73.2 / 7.2), TE 71.7 / 6.6 (71.9 / 6.8), K 74.5 /
+  7.1 (74.6 / 6.8). A new back rates ~2 above today's at his true skill, since his speed fades sooner;
+- the career shape is a little stronger: rookies rate 2 lower than today's (68.9 against 70.9; the mind takes part of the
+  discount) and the peak 0.4 higher.
+
+Bases live in memory only until step 5 (a player loaded from the database has none and keeps the old arc). Next: 4b,
+experience.

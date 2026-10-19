@@ -77,12 +77,13 @@ class PlayerDevelopment:
                               DEV_DECLINE_FACTOR_MODE)
 
     @staticmethod
-    def careerContext(player: Any, devBias: int) -> DevContext:
-        """Resolve the player's current arc phase + decline steepening."""
+    def careerContext(player: Any, devBias: int, peak: int = None) -> DevContext:
+        """Resolve the player's current arc phase + decline steepening. `peak` overrides his peak season (a base's own,
+        `base_attributes.developBases`)."""
         seasons = getattr(player, 'seasonsPlayed', 0) or 0
         attrs = getattr(player, 'attributes', None)
         longevity = getattr(attrs, 'longevity', 6) if attrs else 6
-        peak = PlayerDevelopment.peakSeason(player)
+        peak = PlayerDevelopment.peakSeason(player) if peak is None else peak
         isProspect = (
             bool(getattr(player, 'is_prospect', False))
             or seasons <= DEV_PROSPECT_SEASONS
@@ -120,6 +121,14 @@ class PlayerDevelopment:
         down to DEV_ATTRIBUTE_FLOOR. (trueSkill <= 0 → no true-skill data; fall
         back to the potential ceiling so unmapped/legacy attrs still behave.)
         """
+        change = PlayerDevelopment.developmentChange(current, trueSkill, potential, ctx)
+        return max(DEV_ATTRIBUTE_FLOOR, min(MAX_ATTRIBUTE_VALUE, current + round(change)))
+
+    @staticmethod
+    def developmentChange(current, trueSkill, potential, ctx: DevContext, rise: float = 1.0,
+                          decline: float = 1.0) -> float:
+        """One offseason's change to one attribute (`developAttribute`), unclamped. `rise` scales a gain and `decline` a
+        post-peak loss -- a base's own pace (`base_attributes.AGING`); 1.0 / 1.0 is the old single arc."""
         if ctx.phase == CareerPhase.RISING:
             lo, hi = DEV_RISE_RANGE
             lo += ctx.devBias
@@ -141,7 +150,11 @@ class PlayerDevelopment:
         # and others fall off a cliff, instead of every vet following the same arc.
         # Downside only — the rare early-decline uptick isn't amplified.
         if ctx.phase == CareerPhase.DECLINING and change < 0:
-            change = round(change * ctx.declineFactor)
+            change = change * ctx.declineFactor * decline
+            if decline == 1.0:
+                change = round(change)
+        elif change > 0:
+            change = change * rise
         # Positive growth is capped at TRUE SKILL (the reliable target). A gated
         # per-season overshoot roll — likelier with good coaching/facilities —
         # lifts the cap to the potential ceiling, letting a few players exceed
@@ -154,8 +167,7 @@ class PlayerDevelopment:
                 if random.random() < overshootChance:
                     ceiling = potential
             change = min(change, max(0, ceiling - current))
-
-        return max(DEV_ATTRIBUTE_FLOOR, min(MAX_ATTRIBUTE_VALUE, current + change))
+        return change
 
     @staticmethod
     def update_intangible_attributes(attributes: Any) -> None:
@@ -310,7 +322,12 @@ class PlayerDevelopment:
             }.get(position_type, [])
             original_values = {a: getattr(player.attributes, a, 0) for a in tracked}
 
-            if position_type == "QB":
+            import base_attributes as _BA
+            if _BA.hasBases(player):
+                # ⚠️ HIS BASES DEVELOP, EACH ON ITS OWN CLOCK, AND HIS SKILLS FOLLOW (`base_attributes.developBases`):
+                # the mind too, which the old arc never moved.
+                _BA.developBases(player, devBias)
+            elif position_type == "QB":
                 PlayerDevelopment.develop_quarterback_attributes(player.attributes, ctx)
             elif position_type in ("RB", "WR", "TE"):
                 PlayerDevelopment.develop_skill_position_attributes(player.attributes, position_type, ctx)

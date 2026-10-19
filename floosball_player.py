@@ -19,6 +19,7 @@ from floosball_team import Team
 from constants import POTENTIAL_HEADROOM, LONG_RANGE_FG_BONUS
 from stat_tracker import StatTracker
 from player_development import PlayerDevelopment
+import base_attributes as _BA
 
 def mergeStatDefaults(statsDict):
     """Backfill stat keys a stored dict predates, in place, and return it.
@@ -273,7 +274,7 @@ class Player:
         is stretched around its mean to today's spread per position (`base_attributes.RATING_STRETCH`); the attributes,
         which the engine plays on, are not. Profile ratings only, under `BASE_ATTRIBUTES`."""
         import base_attributes as _BA
-        if not _BA.BASE_ATTRIBUTES:
+        if not (_BA.BASE_ATTRIBUTES or _BA.hasBases(self)):
             return
         pos = self.position.name
         self.attributes.overallRating = _BA.stretchRating(pos, self.attributes.overallRating)
@@ -553,6 +554,10 @@ class Player:
         See docs/PARITY_PROSPECT_PLAN.md."""
         if discount <= 0:
             return
+        import base_attributes as _BA
+        if _BA.hasBases(self):
+            _BA.applyEntryDiscount(self, discount)
+            return
         for attr, trueName in _TRUESKILL_ATTR_PAIRS:
             trueVal = getattr(self.attributes, trueName, 0) or 0
             if trueVal <= 0:
@@ -578,6 +583,11 @@ class Player:
         bloom = int(getattr(self, 'lateBloomPending', 0) or 0)
         if bloom <= 0:
             return 0
+        import base_attributes as _BA
+        if _BA.hasBases(self):
+            _BA.applyLateBloom(self, bloom)
+            self.lateBloomPending = 0
+            return bloom
         for attr, trueName, potName in _TRUESKILL_ATTR_TRIPLES:
             if not hasattr(self.attributes, trueName):
                 continue
@@ -601,6 +611,10 @@ class Player:
         attrs = getattr(self, 'attributes', None)
         if attrs is None:
             return int(round(getattr(self, 'playerRating', 0) or 0))
+        import base_attributes as _BA
+        if _BA.hasBases(self):
+            with _BA.withBases(self, 'potentialBases'):
+                return int(round(getattr(self, 'playerRating', 0) or 0))
         # (live attr, potential attr) pairs — the same set PlayerDevelopment grows.
         pairs = [
             ('speed', 'potentialSpeed'), ('power', 'potentialPower'),
@@ -638,6 +652,10 @@ class Player:
         attrs = getattr(self, 'attributes', None)
         if attrs is None:
             return int(round(getattr(self, 'playerRating', 0) or 0))
+        import base_attributes as _BA
+        if _BA.hasBases(self):
+            with _BA.withBases(self, 'trueBases'):
+                return int(round(getattr(self, 'playerRating', 0) or 0))
         # (live attr, trueSkill attr) pairs — the same physical set that develops.
         pairs = [(a, t) for (a, t, _p) in _TRUESKILL_ATTR_TRIPLES]
         saved = {}
@@ -1156,7 +1174,10 @@ class PlayerAttributes:
         # rolls above are personality, not ability, and stay as drawn.
         import base_attributes as _BA
         if _BA.BASE_ATTRIBUTES:
-            self.bases, skills = _BA.drawSkills(physicalSeed, mentalSeed, np.random.default_rng(randint(0, 2 ** 31)))
+            state, skills = _BA.drawPlayer(physicalSeed, mentalSeed, np.random.default_rng(randint(0, 2 ** 31)))
+            self.bases, self.trueBases, self.potentialBases = state['bases'], state['trueBases'], state['potentialBases']
+            self.skillNoise = state['noise']
+            self.size = self.bases['Size']
             for attr in ('speed', 'agility', 'power', 'hands', 'reach', 'instinct', 'focus', 'creativity', 'discipline'):
                 setattr(self, attr, int(round(skills[attr])))
             if position in (Position.QB, Position.K):
@@ -1289,6 +1310,8 @@ class PlayerQB(Player):
         if self.attributes.potentialAgility > 100:
             self.attributes.potentialAgility = 100
         self.attributes.potentialSkillRating = round(((self.attributes.potentialArmStrength*1.2) + (self.attributes.potentialAccuracy*1.3) + (self.attributes.potentialAgility*.5))/3)
+        if _BA.hasBases(self):          # his skill tiers from his bases (`base_attributes.syncSkills`)
+            _BA.syncSkills(self)
 
     def updateInGameRating(self):
         self.gameAttributes.calculateIntangibles()
@@ -1334,6 +1357,8 @@ class PlayerRB(Player):
         if self.attributes.potentialAgility > 100:
             self.attributes.potentialAgility = 100
         self.attributes.potentialSkillRating = round(((self.attributes.potentialPower*1.2) + (self.attributes.potentialSpeed*1.3) + (self.attributes.potentialAgility*.5))/3)
+        if _BA.hasBases(self):          # his skill tiers from his bases (`base_attributes.syncSkills`)
+            _BA.syncSkills(self)
 
     def updateInGameRating(self):
         self.gameAttributes.calculateIntangibles()
@@ -1380,6 +1405,8 @@ class PlayerWR(Player):
         if self.attributes.potentialAgility > 100:
             self.attributes.potentialAgility = 100
         self.attributes.potentialSkillRating = round(((self.attributes.potentialHands*1.2) + (self.attributes.potentialSpeed*1.3) + (self.attributes.potentialAgility*.5))/3)
+        if _BA.hasBases(self):          # his skill tiers from his bases (`base_attributes.syncSkills`)
+            _BA.syncSkills(self)
 
     def updateInGameRating(self):
         self.gameAttributes.calculateIntangibles()
@@ -1426,6 +1453,8 @@ class PlayerTE(Player):
         if self.attributes.potentialAgility > 100:
             self.attributes.potentialAgility = 100
         self.attributes.potentialSkillRating = round(((self.attributes.potentialPower*1.2) + (self.attributes.potentialHands*1.3) + (self.attributes.potentialAgility*.5))/3)
+        if _BA.hasBases(self):          # his skill tiers from his bases (`base_attributes.syncSkills`)
+            _BA.syncSkills(self)
     
     def updateInGameRating(self):
         self.gameAttributes.calculateIntangibles()
@@ -1466,6 +1495,8 @@ class PlayerK(Player):
         if self.attributes.potentialAccuracy > 100:
             self.attributes.potentialAccuracy = 100
         self.attributes.potentialSkillRating = round((self.attributes.potentialLegStrength + self.attributes.potentialAccuracy)/2)
+        if _BA.hasBases(self):          # his skill tiers from his bases (`base_attributes.syncSkills`)
+            _BA.syncSkills(self)
     
     def updateInGameRating(self):
         self.gameAttributes.calculateIntangibles()
