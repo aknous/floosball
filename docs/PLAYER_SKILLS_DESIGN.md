@@ -2968,3 +2968,26 @@ behind the line lost to giving up the down): back screens complete 155 of 400 (1
 answer and the look-off read the screen's own man (`_screenTargets`). ⚠️ Patience for screens (`SCREEN_PATIENCE`, OFF):
 three reads traded throwaways for sacks (61 / 56 against 81 / 35). 46 of the throwaways never looked at the back -- he is
 rarely open to throw to in time, with the rush let past him; the next step is where the back sets and how the wall forms.
+
+## The tier check, receivers: the dive (2026-10-19)
+
+Owner: *"lets look at the dives, I definitely see that happening a lot"*. Receivers' yards after the catch were too wide
+between players (true sd 1.71 against the NFL's 1.11) and the wrong shape by depth -- climbing with the throw (10-15 air
+yd 7.0, 20+ 11.8) where the NFL's is U-shaped (3.4, 5.6) (`tools/nfl_reference/yac_shape.py`). Given the same room, the
+sim's receiver made far more of it: with a defender within a yard at the catch, 4.7 yards after it against the NFL's 0.8
+(`bdb_catch_space.yacByRoom`). On 42% of those catches the nearest defender had dived for the ball and was lying beside
+the receiver: the contested catch is decided by the roll (`_diceCatch`, from how close he is), whoever leaves his feet,
+so a dive at a ball the receiver reached first changed nothing but put the defender on the ground (7.1 yards after the
+catch).
+
+**He lays out only if he gets there first** (`DIVE_ONLY_FIRST`): otherwise he plays through the hands on his feet. Dives
+9.7% -> 1.2% of aimed throws, and now 98% of them get the ball (72% broken up, 26% picked). League (regenerated, 10,000
+dropbacks): yards after the catch 5.52 -> 5.24 (NFL 5.18), Y/A 7.87 -> 7.68 (7.08), completion 62.4 -> 62.3, INT 2.32 ->
+2.28, sacks unchanged.
+
+**Measured and left alone:** limiting the help a dive counts on (behind him or near him) cut dives by a third but yards
+after the catch by 0.1; the carrier's pace (`CARRY_PACE`) at a 4-yard trigger 0.1 off receivers for 0.26 a carry off the
+run game. **Still open:** the receiver catches it faster than the NFL's (5.8 against 5.1 yd/s) and keeps that through the
+securing, so with a man 1-4 yd off half a second later he runs 6.3-6.5 where the NFL's slows to 4.8-5.0; and deep catches
+are made with nobody in front (20+ air yd: 45% against 16%) -- the safeties do not break on the throw (closing -0.8 yd/s
+as it leaves the hand against 3.3; a throw-motion cue was tried and reverted, 4.6 -> 4.1 yd at the catch).

@@ -53,6 +53,15 @@ def summarize(label, rows):
         q = st.quantiles(c0, n=4)
         print('  nearest defender closing at the catch: p25 %.1f p50 %.1f p75 %.1f yd/s; opening (negative) %.0f%%' % (
             q[0], q[1], q[2], 100 * sum(v < 0 for v in c0) / len(c0)))
+    # (owner, 2026-10-19: *"look at the receivers speed after the catch"*) his speed by how close the nearest man is then
+    for t in (0.5, 1.0):
+        g = [r[t] for r in rows if t in r]
+        cells = []
+        for lo, hi in ((0, 1), (1, 2), (2, 4), (4, 99)):
+            h = [x['cs'] for x in g if lo <= x['gap'] < hi]
+            if len(h) >= 15:
+                cells.append('%d-%s yd: %3.0f%% at %.1f' % (lo, hi if hi < 99 else '', 100 * len(h) / len(g), st.median(h)))
+        print('  speed at +%.1f s by the nearest man then: %s' % (t, ' | '.join(cells)))
     print('  carrier top speed after the catch p50 %.1f p90 %.1f' % (st.median(r['top'] for r in rows),
                                                                     st.quantiles([r['top'] for r in rows], n=10)[8]))
 

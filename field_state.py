@@ -7869,6 +7869,7 @@ DIVING_CATCH = _os.environ.get('FLOOS_DIVING_CATCH', '1') not in ('0', 'False')
 STANDING_CATCH_STEP = 0.3        # yards a man gets to a ball with a lean and a step, without leaving his feet
 DIVE_GROUND_SECONDS = 1.0        # a full layout: on the ground, then up and moving again (`GET_UP_SECONDS`)
 DIVE_HELP_YARDS = 10.0           # a teammate this close across, and at or past the receiver's depth, is help behind him
+DIVE_ONLY_FIRST = _os.environ.get('FLOOS_DIVE_ONLY_FIRST', '1') not in ('0', 'False')   # (`_resolveArrival`)
 
 
 # ⚠️ A CATCH IS MADE WITH A STRAIGHT ARM, NOT THE ARM A MAN HOLDS SOMEBODY WITH (2026-10-11, the drops on air;
@@ -8572,6 +8573,13 @@ def _resolveArrival(field, rng):
     standD0 = ((standingReachAt(best, z, jumpD) if CATCH_REACH_BY_BODY else standingCatchReach(best))
                if best is not None else 0.0)
     diveD = DIVING_CATCH and canD and dD > standD0
+    # ⚠️ HE LAYS OUT ONLY IF HE GETS THERE FIRST (owner, 2026-10-19: *"lets look at the dives, I definitely see that happening
+    # a lot"*). A ball the receiver gets to first is caught or knocked away through his hands (`_diceCatch` contests it from
+    # how close the defender is, whoever leaves his feet), so a dive there changed nothing but where the defender ended up:
+    # on the ground beside a man running with the ball. On tight catches (nearest defender within a yard, 5-20 air yd)
+    # 42% had him lying there, and those went for 7.1 yards after the catch (NFL, that close: 0.8).
+    if diveD and DIVE_ONLY_FIRST and (dD + stretchD) >= (dR + stretchR) and canR:
+        canD, diveD = False, False            # the receiver is there first: he plays through the hands, on his feet
     if diveD and not defenderDives(field, best, r):
         canD, diveD = False, False            # he stays on his feet for the tackle and lets the ball go
     field._arrivalDives = (r.slot if diveR else None, best.slot if diveD else None)
