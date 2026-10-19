@@ -322,6 +322,7 @@ def defenderAttrs(d):
             'creativity': g('creativity'), 'xFactor': g('x_factor'),
             'vision': g('vision', g('instinct')), 'hands': g('hands'),
             'focus': g('focus'), 'pressureHandling': float(d.get('pressure_handling') or 0.0),
+            'pid': str(d.get('player_id')),           # who he is, for the spread between rushers (a string: no tier sets it)
             **_sizeOf(d, 'defense')}
 
 
@@ -365,6 +366,7 @@ def buildPass(rng):
     for slot,route in spec['r'].items():
         pl=rng.choice(P[SLOTPOS[slot]])
         recs[slot]={'route':route,'quickness':pl['agility'],'physicality':pl['power'], **_sizeOf(pl),
+                    'pid': str(pl.get('player_id')),         # who he is, for the spread between receivers (a string, so no tier sets it)
                     'pressureHandling':float(pl.get('pressure_handling') or 0.0),
                     'instinct':pl['instinct'],'focus':pl['focus'],'hands':pl['hands'],
                     'speed':pl['speed'],

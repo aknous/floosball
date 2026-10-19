@@ -152,8 +152,12 @@ def _pass(args):
     rng = random.Random(seed * 1000003 + i)
     o, d, c, dep, _r, qb = RC.buildPass(rng)
     r = initiative.resolve(o, d, c, dep, rng)
+    tgt = r.get('target')
+    rec = (c.get('receivers') or {}).get(tgt) if tgt in ('wr1', 'wr2', 'wr3', 'te') else None
     return (qb.get('player_id'), float(qb.get('overall_rating') or 0.0), float(qb.get('accuracy') or 0.0),
-            r['outcome'], (r.get('airYards') or 0.0) + (r.get('yac') or 0.0))
+            r['outcome'], (r.get('airYards') or 0.0) + (r.get('yac') or 0.0),
+            rec.get('pid') if rec else None, r.get('yac'),
+            (d.get('attrs') or {}).get('de', {}).get('pid'), r.get('sackedBy') == 'de')
 
 
 def _run(args):
@@ -183,7 +187,17 @@ def sim(n, seed=4242):
         ps = p.map(_pass, [(i, seed) for i in range(n)], chunksize=25)
         rs = p.map(_run, [(i, seed) for i in range(n)], chunksize=25)
     passers = defaultdict(lambda: {'comp': [], 'int': [], 'ya': [], 'sack': [], 'rating': 0.0, 'acc': 0.0})
-    for pid, rating, acc, out, yards in ps:
+    receivers = defaultdict(lambda: {'catch': [], 'ypt': [], 'yac': []})
+    ends = defaultdict(list)
+    for pid, rating, acc, out, yards, rpid, yac, dePid, deSack in ps:
+        if dePid is not None:
+            ends[dePid].append(1 if deSack else 0)
+        if rpid is not None and out in ('complete', 'incomplete', 'interception'):
+            w = receivers[rpid]
+            w['catch'].append(1 if out == 'complete' else 0)
+            w['ypt'].append(yards if out == 'complete' else 0.0)
+            if out == 'complete':
+                w['yac'].append(yac or 0.0)
         d = passers[pid]
         d['rating'], d['acc'] = rating, acc
         if out == 'scramble':
@@ -198,6 +212,13 @@ def sim(n, seed=4242):
         rushers[who].append(y)
         rbRating[who] = rating
     out = summarise(passers, rushers)
+    # (owner, 2026-10-19, the tier check: receivers) wide receivers and tight ends with 40+ targets in the run
+    rec = {k: v for k, v in receivers.items() if len(v['catch']) >= 40}
+    out['WR catch%'] = spread({k: v['catch'] for k, v in rec.items()}, rate, rateNoise)
+    out['WR yds/target'] = spread({k: v['ypt'] for k, v in rec.items()}, mean, meanNoise)
+    out['WR YAC/catch'] = spread({k: v['yac'] for k, v in rec.items()}, mean, meanNoise)
+    # (owner, 2026-10-19, the tier check: the edge rusher) the named end's own sacks per dropback he rushed
+    out['DE sacks/dropback'] = spread({k: v for k, v in ends.items() if len(v) >= 100}, rate, rateNoise)
     q = [d for d in passers.values() if len(d['comp']) >= 20]
     out['follows rating'] = {
         'QB comp% ~ accuracy': corr([d['acc'] for d in q], [rate(d['comp']) for d in q]),
@@ -210,9 +231,10 @@ def sim(n, seed=4242):
 
 def table(nflS, simS):
     print('  %-12s | %-34s | %-34s' % ('', 'NFL  p10 / p50 / p90   true sd', 'sim  p10 / p50 / p90   true sd'))
-    for k in ('QB comp%', 'QB Y/A', 'QB INT%', 'QB sack%', 'RB ypc'):
+    for k in ('QB comp%', 'QB Y/A', 'QB INT%', 'QB sack%', 'RB ypc', 'WR catch%', 'WR yds/target', 'WR YAC/catch',
+              'DE sacks/dropback'):
         a, b = nflS.get(k), simS.get(k)
-        pct = k.endswith('%')
+        pct = k.endswith('%') or k.endswith('/dropback')
         f = (lambda x: '%5.1f' % (100 * x)) if pct else (lambda x: '%5.2f' % x)
         cell = lambda s: ('%s %s %s   %s' % (f(s['p10']), f(s['p50']), f(s['p90']), f(s['trueSd']))) if s else '-'
         print('  %-12s | %-34s | %-34s' % (k, cell(a), cell(b)))

@@ -2855,7 +2855,7 @@ PASS_BLOCK_TUG_OF_WAR = True
 # go back to the physics as they stand.
 LINE_DICE = _os.environ.get('FLOOS_LINE_DICE', '1') not in ('0', 'False')
 DICE_BEAT = float(_os.environ.get('FLOOS_DICE_BEAT', '0.09'))      # chance a rep beats the block, drive = hold
-DICE_BEAT_EXP = 3.0               # ...and how steeply it follows drive over hold
+DICE_BEAT_EXP = float(_os.environ.get('FLOOS_DICE_BEAT_EXP', '3.0'))   # ...and how steeply it follows drive over hold
 DICE_PUSH_YPS = float(_os.environ.get('FLOOS_DICE_PUSH', '0.8'))   # yards a second the pocket gives, drive = hold
 DICE_GAP = 2.0 * 0.35 + 0.3       # the blocker's chest on the rusher's (two body radii and the hands)
 DICE_MIN_DEPTH = 1.2              # no nearer the passer than this while still held
