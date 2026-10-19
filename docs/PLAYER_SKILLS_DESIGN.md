@@ -3014,3 +3014,16 @@ played from their middles, 13.3 yd off the middle of the field, 26.6 apart; the 
 snap and 9.5 at the throw, 19 apart (Cover 4 7.0 -- the sim's 6.7 already). A deep lane now carries where across it is
 played (`CoverDeep.home`) apart from the lane itself. League unmoved (completion 62.5, Y/A 7.40, yards after the catch 4.73);
 it is the right shell, not the yards-after fix.
+
+## Fumbles in light games (2026-10-19)
+
+Owner: *"lets look at the fumbles next"*; and on the bar: *"the numbers dont have to perfectly match NFL numbers, its just a
+guide ... the same goes for all stats. as long as it looks reasonable and plays like football"*. The light-game report read
+2.3% of touches fumbled, 46% lost -- its own error (sack fumbles counted over runs and catches, against a quoted 60-65%);
+by play type against NFL 2021-23 (nflverse) it now reads each over its own plays. Fumbles are a roll whose odds are the
+contact's physics (the holds' pull against his ball security, tucked if he saw the hit) and a physical loose ball after.
+Backs fumbled 1.42% of designed runs against the NFL's 0.78%: the roll ran on while a stalled pile held him, where an
+official is only waiting on the whistle. **No fumble once forward progress is stopped** (`NO_FUMBLE_IN_STALLED_PILE`):
+runs 1.09%, catches 0.83% (NFL 1.21), the two together 0.97% (1.00), 52% lost (53), over 160 light games a setting. Tried
+and dropped: a catch not yet secured held in one hand (0.88 -> 0.89%). Left, as reasonable: sacks fumbled 17.6% (13.0);
+scramblers never fumble (a slide or the sideline ends most scrambles before a hold).

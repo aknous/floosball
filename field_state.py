@@ -12393,6 +12393,15 @@ def tuckFactor(carrier) -> float:
     return 1.0 + BALL_TUCK_GAIN * disc
 
 
+# ⚠️ NOT ONCE HIS FORWARD PROGRESS IS STOPPED (owner, 2026-10-19: *"lets look at the fumbles next"*). NFL 2021-23 (nflverse):
+# a designed run is fumbled 0.78% of the time, a completion 1.21%, the two together 1.00%, about half of them lost. Light
+# games fumbled 1.42% of runs: a back spends his contact in piles, and the roll ran on while the pile held him still,
+# where an official is only waiting on the whistle (`PILE_STALL_SECONDS`) and a ball stripped then is ruled down. Off
+# there (160 light games): runs 1.09%, catches 0.83%, the two together 0.97%, 52% lost. ⚠️ Tried with it and dropped: a
+# catch not yet secured held in one hand (hits while he brings it in), which moved catches 0.88 -> 0.89%.
+NO_FUMBLE_IN_STALLED_PILE = _os.environ.get('FLOOS_NO_FUMBLE_STALLED', '1') not in ('0', 'False')
+
+
 def fumbleHazard(rb, holders) -> float:
     """Per second: how fast the ball comes out of his arms with these men on him."""
     oneHand = getattr(rb, 'windup', False) or getattr(rb, 'ballStretch', 0.0) > 0.0
@@ -12751,7 +12760,8 @@ def _drivePile(field, rng, rb, holders, before, dt):
     # impact on every step the tackle lasted: the hold ran 2.5x his balance at the median and a
     # wrap ended in 0.12s. The hit took his momentum once, in the collision; what keeps working on
     # his legs afterwards is the tackler's drive and grip.
-    if FUMBLES_ENABLED and _fumbleNow(field, rb, holders, dt):
+    # not once his forward progress is stopped: a ball stripped then is ruled down (`NO_FUMBLE_IN_STALLED_PILE`)
+    if FUMBLES_ENABLED and not (NO_FUMBLE_IN_STALLED_PILE and rb.pileStall > 0.0) and _fumbleNow(field, rb, holders, dt):
         _fumble(field, rb, holders)
         return None
     if falling is not None:
