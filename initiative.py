@@ -660,8 +660,9 @@ class PlayState:
                 coverage[slot] = _fs.Zone(x=f.los + depth, y=mid + y, radius=ZONE_RADIUS,
                                           label=f'{name}:{slot}')
             elif kind == 'deep':
-                _k, y, width = job
-                lanes[slot] = (mid + y, width)
+                # (laneY, laneWidth[, home]): his lane -- whose deep men are his -- and, if apart from its middle, where
+                # across the field he plays it
+                lanes[slot] = (mid + job[1], job[2]) + ((mid + job[3],) if len(job) > 3 else ())
         return coverage, lanes
 
     def _coverageJobs(self):
@@ -3997,6 +3998,7 @@ def _resetDepth(a, f):
             job.depth = a.x - f.los
         if hasattr(job, 'depth0'):
             job.depth0 = a.x - f.los
+COVER2_SAFETY_Y = float(_os.environ.get('FLOOS_COVER2_SAFETY_Y', '9.5'))   # yards off the middle a Cover 2 half is played from
 NAMED_COVERAGES = {
     # three deep, four under: the league's most common call
     'cover3': {'cb1': ('deep', -17.8, 17.8), 'cb2': ('deep', 17.8, 17.8), 's': ('deep', 0.0, 17.8),
@@ -4010,12 +4012,17 @@ NAMED_COVERAGES = {
                'cb2': ('deep', 20.0, 13.3),
                'de': ('zone', UNDER_DEPTH, -12.0), 'lb': ('zone', UNDER_DEPTH, 12.0), 'dl5': ('zone', UNDER_DEPTH, 0.0)},
     # two deep halves, five under: corners squat in the flats
-    'cover2': {'s': ('deep', -13.3, 26.7), 's2': ('deep', 13.3, 26.7),
+    # ⚠️ A HALF IS HIS LANE; HE PLAYS IT FROM INSIDE ITS MIDDLE (owner, 2026-10-19: *"try the width first"*). At the middle of
+    # each half (13.3 yd off the middle) the two stood 26.6 apart and the far one was 26-28 yd across from the throw; NFL
+    # 2023 (BDB 2026, `bdb2026_safety_width.py`), Cover 2's safeties are 6.8 off the middle at the snap and 9.5 at the throw,
+    # 19 apart (Cover 2 man 9.4, 18.4). The fourth term is where across he plays (`CoverDeep.home`).
+    'cover2': {'s': ('deep', -13.3, 26.7, -COVER2_SAFETY_Y), 's2': ('deep', 13.3, 26.7, COVER2_SAFETY_Y),
                'cb1': ('zone', 6.0, -16.0), 'cb2': ('zone', 6.0, 16.0),
                'de': ('zone', UNDER_DEPTH, -7.0), 'lb': ('zone', UNDER_DEPTH, 7.0), 'dl5': ('zone', UNDER_DEPTH, 0.0)},
     # two deep halves, man under (the call every pass used before)
     'cover2man': {'cb1': ('man',), 'cb2': ('man',), 'de': ('man',), 'lb': ('man',),
-                  's': ('deep', -13.3, 26.7), 's2': ('deep', 13.3, 26.7), 'dl5': ('zone', UNDER_DEPTH, 0.0)},
+                  's': ('deep', -13.3, 26.7, -COVER2_SAFETY_Y), 's2': ('deep', 13.3, 26.7, COVER2_SAFETY_Y),
+                  'dl5': ('zone', UNDER_DEPTH, 0.0)},
 }
 # How often the league calls each (NFL charting, 2023-24, approximately: Cover 6 folded into quarters,
 # Cover 0 not modelled). The shares ARE the design input -- how often a defense calls something --

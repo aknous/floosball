@@ -2999,3 +2999,18 @@ receivers' yards after the catch 5.10 -> 4.68 (NFL 4.44); between receivers (tru
 (1.11) and yards a target 1.10 -> 0.75 (0.93); league Y/A 7.68 -> 7.36 (7.08), yards after the catch 5.24 -> 4.73 (5.18 --
 under now, the backs' and screens' catches behind the line still short of the NFL's 8.2); completion, picks, sacks and the
 run game unmoved. Still open: deep catches with nobody in front (20+ air yd, 10.2 yards after against 5.6).
+
+**The safety (2026-10-19).** NFL 2023 (BDB 2026, `bdb2026_safety_slide.py`, every deep safety, completed passes 10+ air
+yd): the whole secondary drifts toward the throw from ~0.6 s before it -- the safety nearest the landing spot across toward
+its side at 0.7-2.1 yd/s at the release (Cover 1 2.1, Cover 3 1.7, Cover 4 1.0, Cover 2 0.8), still giving ground at ~3
+yd/s, the far safety too. The sim's do not move across at all (0.0 in every call) and give ground faster (~4 yd/s).
+Neither cue the sim gives a safety carries it: widening his read of the passer's eyes (`DEEP_EYES_SHADE` 0.3, 0.5, across
+lanes) pulled him after reads the passer left and deep yards after the catch rose; a cue on the throwing motion
+(reverted earlier) moved him 0.5 yd at the catch. The NFL's passer squares his body to his man a median 0.1 s before the
+release (`qb_eyes_on_target.py`), so it is not a long stare either -- most likely the routes.
+
+**Cover 2's width** (owner: *"try the width first"*; `COVER2_SAFETY_Y` 9.5, `bdb2026_safety_width.py`): the halves were
+played from their middles, 13.3 yd off the middle of the field, 26.6 apart; the NFL's Cover 2 safeties are 6.8 off at the
+snap and 9.5 at the throw, 19 apart (Cover 4 7.0 -- the sim's 6.7 already). A deep lane now carries where across it is
+played (`CoverDeep.home`) apart from the lane itself. League unmoved (completion 62.5, Y/A 7.40, yards after the catch 4.73);
+it is the right shell, not the yards-after fix.
