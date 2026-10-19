@@ -131,6 +131,29 @@ def drawPlayer(bodyTalent, mindTalent, rng, link=None, sd=None):
     return state, skillsFromBases(bases, noise=noise)
 
 
+def stateOf(player):
+    """His bases as the database stores them (`player_attributes.bases`), or None for a player of the old generation."""
+    a = getattr(player, 'attributes', None)
+    if not hasBases(player):
+        return None
+    return {'bases': dict(a.bases), 'trueBases': dict(a.trueBases), 'potentialBases': dict(a.potentialBases),
+            'noise': dict(a.skillNoise)}
+
+
+def loadState(player, state):
+    """His bases from the database -- or none, which clears whatever his position class drew when he was built for
+    loading (under the flag a constructor draws bases, and the stored skills are then written over them)."""
+    a = player.attributes
+    if state and state.get('bases') and state.get('trueBases'):
+        a.bases, a.trueBases = dict(state['bases']), dict(state['trueBases'])
+        a.potentialBases = dict(state.get('potentialBases') or state['trueBases'])
+        a.skillNoise = {k: float(state.get('noise', {}).get(k, 0.0)) for k in SKILLS}
+        a.size = a.bases.get('Size')
+    else:
+        a.bases = a.trueBases = a.potentialBases = a.skillNoise = None
+        a.size = None
+
+
 def hasBases(player):
     a = getattr(player, 'attributes', None)
     return bool(getattr(a, 'bases', None)) and bool(getattr(a, 'trueBases', None))
@@ -219,6 +242,55 @@ def syncSkills(player):
     a.size = a.bases['Size']
     if hasattr(player, 'updateRating'):
         player.updateRating()
+
+
+# ── the one-shot regeneration of a player of the old generation (step 5) ──────────────────────────────────────────────
+REGEN_RATING_TOLERANCE = 2       # rating points his card may move (owner, design: <= ~2)
+REGEN_ATTEMPTS = 400
+_TRAINED = (('speed', 'trueSkillSpeed', 'potentialSpeed'), ('power', 'trueSkillPower', 'potentialPower'),
+            ('agility', 'trueSkillAgility', 'potentialAgility'), ('hands', 'trueSkillHands', 'potentialHands'),
+            ('reach', 'trueSkillReach', 'potentialReach'), ('armStrength', 'trueSkillArmStrength', 'potentialArmStrength'),
+            ('accuracy', 'trueSkillAccuracy', 'potentialAccuracy'),
+            ('legStrength', 'trueSkillLegStrength', 'potentialLegStrength'))
+
+
+def regeneratePlayer(player, tolerance=REGEN_RATING_TOLERANCE, attempts=REGEN_ATTEMPTS):
+    """A player of the old generation redrawn from bases (`docs/BASE_ATTRIBUTES_DESIGN.md`, *Existing players*): his two
+    talents fitted from his skills today, so a star stays a star; his bases drawn around them from a seed fixed by his id
+    (reproducible -- a restart before the save redoes the same draw); his true and potential bases keep the headroom he had
+    (the mean of his skills' true-skill and potential gaps); redrawn until his player rating moves no more than
+    `tolerance`, else the closest of `attempts`. Returns (rating before, rating after)."""
+    a = player.attributes
+    pos = _positionName(player)
+    old = int(round(getattr(player, 'playerRating', 0) or 0))
+    col = lambda k: _COLUMN.get(k, k)
+    row = {col(k): getattr(a, k, 0) for k in SKILLS}
+    bt, mt = talentsOf(row, pos)
+    gaps = [(getattr(a, t, 0) or 0) - (getattr(a, c, 0) or 0) for c, t, _p in _TRAINED
+            if pos in _POSITION_ONLY.get(c, (pos,)) and (getattr(a, t, 0) or 0) > 0]
+    pots = [(getattr(a, p, 0) or 0) - (getattr(a, t, 0) or 0) for _c, t, p in _TRAINED
+            if pos in _POSITION_ONLY.get(_c, (pos,)) and (getattr(a, t, 0) or 0) > 0]
+    gapTrue = max(0.0, sum(gaps) / len(gaps)) if gaps else 0.0
+    gapPot = max(0.0, sum(pots) / len(pots)) if pots else 0.0
+    best = None
+    for k in range(attempts):
+        rng = np.random.default_rng(1000003 * int(getattr(player, 'id', 0) or 0) + 7919 + 104729 * k)
+        bases = drawBases(bt, mt, rng)
+        noise = drawSkillNoise(rng)
+        true = {b: v + (gapTrue if b in BODY else 0.0) for b, v in bases.items()}
+        pot = {b: v + (min(gapPot, BASE_HEADROOM['Size']) if b == 'Size' else gapPot if b in BODY else gapPot / 2.0)
+               for b, v in true.items()}
+        state = {'bases': bases, 'trueBases': true, 'potentialBases': pot, 'noise': noise}
+        loadState(player, state)
+        syncSkills(player)
+        miss = abs(int(round(player.playerRating)) - old)
+        if best is None or miss < best[0]:
+            best = (miss, state)
+        if miss <= tolerance:
+            break
+    loadState(player, best[1])
+    syncSkills(player)
+    return old, int(round(player.playerRating))
 
 
 def withBases(player, which):

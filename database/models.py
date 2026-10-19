@@ -297,6 +297,11 @@ class PlayerAttributes(Base):
     true_skill_accuracy: Mapped[int] = mapped_column(Integer, default=0)
     true_skill_leg_strength: Mapped[int] = mapped_column(Integer, default=0)
 
+    # ⚠️ HIS BASES (base attributes step 5, `base_attributes`, `docs/BASE_ATTRIBUTES_DESIGN.md`): {'bases', 'trueBases',
+    # 'potentialBases', 'noise'} -- today, what he grows into, his ceiling, and his skills' own deviations. His skills,
+    # true skills and potentials above are recomputed from these every offseason. NULL: a player of the old generation.
+    bases: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+
     # Mental/skill attributes
     route_running: Mapped[int] = mapped_column(Integer)
     vision: Mapped[int] = mapped_column(Integer)

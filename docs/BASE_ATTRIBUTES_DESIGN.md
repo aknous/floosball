@@ -408,3 +408,31 @@ reader -- but that, too, sits inside the noise.
 
 Not yet: the corners'-minds skill (jumping a route he has seen) and a missed protection assignment have no decision place
 to reach; experience will feed them when they exist. Visibility (a fan reading his experience) is still the owner's call.
+
+## Step 5 done: storage and the regeneration (2026-10-18)
+
+**Stored.** `player_attributes.bases` (JSON, inline migration): {'bases', 'trueBases', 'potentialBases', 'noise'}. Written
+by both save paths (`base_attributes.stateOf`), read at load (`loadState`). ⚠️ A player loaded from the database is first
+BUILT by his position class, which under the flag draws bases of its own before the stored skills are written over them;
+`loadState` therefore sets the stored bases or CLEARS them, never leaves the constructor's.
+
+**Career games** (found on the way): a game adds to the career line's `gp`, but the career row was saved from `gamesPlayed`,
+which nothing increments, so `player_career_stats.games_played` was always 0 and a reload started every career at no games.
+The save now writes `gp`; the load sets `gp` from the sum of his season rows, which were always right. Experience reads it.
+
+**The regeneration** (`playerManager._regenerateFromBases`, at load, under `BASE_ATTRIBUTES` only): every active player
+with no bases is redrawn (`base_attributes.regeneratePlayer`) -- talents fitted from his skills, bases drawn from a seed
+fixed by his id, true and potential bases keeping the headroom he had, redrawn (up to 400 times) until his player rating
+moves no more than 2. ⚠️ NO MARKER: it touches only a player with no bases and the draw is seeded, so it is idempotent by
+its own data -- a restart before the week-end save redoes the identical draw. Retired players are left as they were.
+⚠️ THE STRETCH IS ONLY FOR BASE-DRAWN SKILLS: under the flag it was applied to every player, so an old-generation player's
+card moved at load before he was regenerated, and the redraw aimed at the moved card (S-tier 10 -> 19).
+
+**On a copy of production** (`tools/regen_check.py`, the local season-7 copy: 290 active, 195 users): every player within 2
+of his card (mean -0.02); against the stored `player_rating` 289 of 290 (one +3: stored ratings lag the recomputed by a
+point here and there). Tiers S / A / B / C / D 10 / 54 / 81 / 107 / 38 -> 10 / 51 / 80 / 111 / 38. By position K -0.5, QB +0.1,
+RB +0.4, TE -0.3, WR +0.1. Saved and reloaded: 290 of 290 with the same bases, skills and rating; a second load regenerates
+nobody. Experience from career games: mean 56.5, 69 players under 10.
+
+**To go live:** `FLOOS_BASE_ATTRIBUTES=1` in production. Its first boot migrates the column and regenerates the league; the
+first week-end save persists it. Run `tools/regen_check.py` on a fresh copy of production first.

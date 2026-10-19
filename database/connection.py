@@ -1438,6 +1438,15 @@ def _runPendingMigrations():
             except Exception:
                 conn.rollback()
 
+        # bases on player_attributes — a player drawn from base attributes (`base_attributes`, step 5). NULL for the
+        # old generation; the one-shot regeneration (`playerManager.regenerateFromBases`) fills it.
+        try:
+            conn.execute(text("ALTER TABLE player_attributes ADD COLUMN bases JSON"))
+            conn.commit()
+            logger.info("  Migration: added player_attributes.bases")
+        except Exception:
+            conn.rollback()
+
         # selfBelief on player_attributes — confidence stability axis.
         # Defaults to 80 for existing rows so legacy players sit at the
         # neutral point until the next offseason rolls them through training.

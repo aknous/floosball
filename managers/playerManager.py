@@ -359,6 +359,15 @@ class PlayerManager:
             
             logger.info(f"Found {len(db_players)} players in database, loading...")
             
+            # every player's career games, from his season rows (`_createPlayerFromDatabase`)
+            try:
+                from database.models import PlayerSeasonStats as _PSS
+                from sqlalchemy import func as _func
+                self._careerGames = dict(self.db_session.query(_PSS.player_id, _func.sum(_PSS.games_played))
+                                         .group_by(_PSS.player_id).all())
+            except Exception:
+                self._careerGames = {}
+
             # Convert database players to game Player objects
             loaded_players = []
             for db_player in db_players:
@@ -369,6 +378,8 @@ class PlayerManager:
             if not loaded_players:
                 logger.warning("No valid players could be loaded from database")
                 return False
+
+            self._regenerateFromBases(loaded_players)
 
             # Split by service_time. Retired players belong on retiredPlayers,
             # not activePlayers — without this, the Retired tab is empty after
@@ -409,6 +420,28 @@ class PlayerManager:
             logger.error(f"Failed to load players from database: {e}")
             return False
     
+    def _regenerateFromBases(self, players) -> None:
+        """⚠️ THE ONE-SHOT REGENERATION (base attributes step 5, owner 2026-10-18: *"regenerate skills"*). Under
+        `BASE_ATTRIBUTES`, every active player of the old generation (no bases) is redrawn from bases with his card held
+        within `REGEN_RATING_TOLERANCE` (`base_attributes.regeneratePlayer`). ⚠️ NO MARKER: it touches only a player with no
+        bases, and the draw is seeded by his id, so it is idempotent by its own data -- a restart before the next save redoes
+        the identical draw, and the week-end save persists it. Retired players are left as they were: their careers are
+        over and their numbers are history."""
+        import base_attributes as _BA
+        if not _BA.BASE_ATTRIBUTES:
+            return
+        from floosball_player import PlayerServiceTime as _PST
+        moves = []
+        for p in players:
+            if _BA.hasBases(p) or getattr(p, 'serviceTime', None) == _PST.Retired:
+                continue
+            before, after = _BA.regeneratePlayer(p)
+            moves.append(after - before)
+        if moves:
+            far = sum(abs(m) > _BA.REGEN_RATING_TOLERANCE for m in moves)
+            logger.info(f"BASE ATTRIBUTES: regenerated {len(moves)} players from bases; rating moves mean "
+                        f"{sum(moves) / len(moves):+.2f}, |move| > {_BA.REGEN_RATING_TOLERANCE}: {far}")
+
     def _createPlayerFromDatabase(self, db_player) -> FloosPlayer.Player:
         """Create a game Player object from database Player model"""
         try:
@@ -563,6 +596,9 @@ class PlayerManager:
                 player.attributes.favorite_category = getattr(attrs, 'favorite_category', None)
                 player.attributes.favorite_item = getattr(attrs, 'favorite_item', None)
                 player.attributes.motto = getattr(attrs, 'motto', None)
+                # his bases, or none (base attributes step 5; the constructor above may have drawn some)
+                import base_attributes as _BA
+                _BA.loadState(player, getattr(attrs, 'bases', None))
 
             # Load career stats from related table
             if db_player.career_stats:
@@ -591,6 +627,11 @@ class PlayerManager:
                         # via separate end-of-season rollup paths).
                         if hasattr(player, 'stat_tracker'):
                             player.stat_tracker.career_stats_dict = player.careerStatsDict
+            # ⚠️ HIS CAREER GAMES ARE HIS SEASON ROWS. A game adds to the career line's `gp`, but the career row was saved
+            # from `gamesPlayed`, which nothing increments, so `player_career_stats.games_played` stayed 0 and a reload
+            # started every career at no games. The season rows were always right; their sum is the career (and what his
+            # experience is earned from -- `Player.experience`).
+            player.careerStatsDict['gp'] = int(getattr(self, '_careerGames', {}).get(player.id, 0) or 0)
 
             # Recalculate dual ratings (offensive/defensive) from loaded attributes
             player.updateRating()
@@ -1693,6 +1734,7 @@ class PlayerManager:
     
     def _savePlayersToDatabase(self) -> None:
         """Save player data to database"""
+        import base_attributes as _BAsave
         logger.info("Saving player data to database")
         
         try:
@@ -1853,6 +1895,7 @@ class PlayerManager:
                             true_skill_arm_strength=getattr(attrs, 'trueSkillArmStrength', 0),
                             true_skill_accuracy=getattr(attrs, 'trueSkillAccuracy', 0),
                             true_skill_leg_strength=getattr(attrs, 'trueSkillLegStrength', 0),
+                            bases=_BAsave.stateOf(player),
                             route_running=attrs.routeRunning,
                             vision=attrs.vision,
                             blocking=attrs.blocking,
@@ -1912,6 +1955,7 @@ class PlayerManager:
                         db_attrs.true_skill_arm_strength = getattr(attrs, 'trueSkillArmStrength', 0)
                         db_attrs.true_skill_accuracy = getattr(attrs, 'trueSkillAccuracy', 0)
                         db_attrs.true_skill_leg_strength = getattr(attrs, 'trueSkillLegStrength', 0)
+                        db_attrs.bases = _BAsave.stateOf(player)
                         db_attrs.route_running = attrs.routeRunning
                         db_attrs.vision = attrs.vision
                         db_attrs.blocking = attrs.blocking
@@ -1958,7 +2002,7 @@ class PlayerManager:
                         db_career_stats = PlayerCareerStats(
                             player_id=player.id,
                             season=0,
-                            games_played=stats_dict.get('gamesPlayed', 0),
+                            games_played=stats_dict.get('gp') or stats_dict.get('gamesPlayed', 0),
                             fantasy_points=stats_dict.get('fantasyPoints', 0),
                             # Denormalized columns for leaderboards
                             passing_yards=passing.get('yards', 0),
@@ -1978,7 +2022,7 @@ class PlayerManager:
                         )
                         self.db_session.add(db_career_stats)
                     else:
-                        db_career_stats.games_played = stats_dict.get('gamesPlayed', 0)
+                        db_career_stats.games_played = stats_dict.get('gp') or stats_dict.get('gamesPlayed', 0)
                         db_career_stats.fantasy_points = stats_dict.get('fantasyPoints', 0)
                         # Update denormalized columns
                         db_career_stats.passing_yards = passing.get('yards', 0)

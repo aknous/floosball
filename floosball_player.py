@@ -280,7 +280,9 @@ class Player:
         is stretched around its mean to today's spread per position (`base_attributes.RATING_STRETCH`); the attributes,
         which the engine plays on, are not. Profile ratings only, under `BASE_ATTRIBUTES`."""
         import base_attributes as _BA
-        if not (_BA.BASE_ATTRIBUTES or _BA.hasBases(self)):
+        # ⚠️ ONLY A RATING OF BASE-DRAWN SKILLS (step 5): a player of the old generation loaded under the flag keeps his
+        # rating as it was -- stretched, his card moved before he was even regenerated, and the regeneration aimed at it
+        if not _BA.hasBases(self):
             return
         pos = self.position.name
         self.attributes.overallRating = _BA.stretchRating(pos, self.attributes.overallRating)
