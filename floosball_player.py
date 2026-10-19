@@ -267,6 +267,12 @@ kStatsDict = {
             }
 
 class Player:
+    @property
+    def experience(self):
+        """What he has learned of the game, 0 at his first game to 100, from his career games (base attributes 4b,
+        `field_state.experienced`): derived, so nothing new is stored or kept in step."""
+        return _BA.experienceOf((getattr(self, 'careerStatsDict', None) or {}).get('gp', 0))
+
     def _stretchRatings(self):
         """⚠️ A RATING OF LESS CORRELATED SKILLS IS NARROWER, AND IS STRETCHED BACK (owner, 2026-10-18: base attributes,
         *"stretch the rating"*). An average of skills that no longer move together spreads less -- regenerated from bases

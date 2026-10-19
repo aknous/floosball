@@ -51,7 +51,7 @@ RUSH_ORDER = ('dl1', 'dl4', 'dl2', 'dl3', 'dl5')   # who takes the 1st, 2nd... r
 
 def readSecondsFor(qb) -> float:
     """How long one read in his progression takes him."""
-    instinct = float((qb or {}).get('instinct', 80.0))
+    instinct = _fs.experienced(qb or {}, (qb or {}).get('instinct', 80.0))
     return READ_SECONDS * _fs.reactionOf(instinct) / _fs.reactionOf(80.0)
 
 
@@ -395,7 +395,7 @@ class PlayState:
         _qbA = self.field.get('qb')
         if _qbA is not None:
             for key in ('speed', 'agility', 'power', 'instinct', 'focus', 'poise', 'discipline',
-                        'creativity', 'xFactor', 'vision', 'armStrength', 'accuracy', 'pressureHandling'):
+                        'creativity', 'xFactor', 'vision', 'armStrength', 'accuracy', 'pressureHandling', 'experience'):
                 if self.qb.get(key) is not None:
                     setattr(_qbA, key, float(self.qb[key]))
             # ⚠️ AND HIS REACTION IS HIS OWN (the audit of 2026-10-05). `addActor` derives `reaction` from instinct
@@ -1715,7 +1715,7 @@ def _scrambleDecision(st, qb, passer, concept, rng):
             return _tuckAndRun(st, rng)
     elif _outsideTheBox(st.field, qb) and _daylight(st.field, qb) >= _runBar(qb):
         return _tuckAndRun(st, rng)
-    disc = max(0.0, min(1.0, (float(getattr(qb, 'discipline', 80.0)) - 60.0) / 40.0))
+    disc = max(0.0, min(1.0, (_fs.experienced(qb, getattr(qb, 'discipline', 80.0)) - 60.0) / 40.0))
     patience = (_fs.SCRAMBLE_PATIENCE_MIN
                 + (_fs.SCRAMBLE_PATIENCE_MAX - _fs.SCRAMBLE_PATIENCE_MIN) * (1.0 - disc))
     if st.now - passer.scrambleAt >= patience:
@@ -2435,7 +2435,7 @@ def _seenOpenness(state, actual, slot=None):
     if PASSER_VISION and slot is not None and getattr(state, 'field', None) is not None:
         believed = _fieldOpenness(state, slot, believed=True)
         return actual if believed is None else believed
-    v = float(state.qb.get('vision', state.qb.get('instinct', 78)))
+    v = _fs.experienced(state.qb, state.qb.get('vision', state.qb.get('instinct', 78)))
     sight = max(0.0, min(1.0, (v - 60.0) / 40.0))
     spread = READ_BLINDNESS * (1.0 - sight)
     return actual + (state.rng.gauss(0.0, spread) if spread > 1e-6 else 0.0)
@@ -2834,7 +2834,7 @@ def _throwValue(state, rec, seen: float) -> float:
     # throws. Standard shrink to the prior, with his own read error (`_seenOpenness`) as the noise,
     # so a sharp reader keeps nearly all of it and a poor one leans on what windows usually are.
     mu, sdTrue = THROW_WINDOW_PRIOR
-    v = float(state.qb.get('vision', state.qb.get('instinct', 78)))
+    v = _fs.experienced(state.qb, state.qb.get('vision', state.qb.get('instinct', 78)))
     noise = READ_BLINDNESS * (1.0 - max(0.0, min(1.0, (v - 60.0) / 40.0)))
     trust = sdTrue * sdTrue / (sdTrue * sdTrue + noise * noise)
     believed = mu + trust * (float(seen) - mu)
@@ -3587,7 +3587,10 @@ def _resolveThrow(state, receiver, openness, rng):
         # cannot run down, and the one the trailing defender is standing in. A poor passer now
         # throws the interception the coverage model was already built to take, instead of
         # scattering harmlessly in a circle.
-        anticip = max(0.0, min(1.0, (qb.get('instinct' if LEAD_BY_INSTINCT else 'accuracy', 80.0) - 60.0) / 40.0))
+        # (owner, 2026-10-18, base attributes 4b: where his receiver will be is reading another man's decision, so a veteran
+        # leads him better -- `field_state.experienced`)
+        anticip = max(0.0, min(1.0, (_fs.experienced(qb, qb.get('instinct' if LEAD_BY_INSTINCT else 'accuracy', 80.0))
+                                     - 60.0) / 40.0))
         # ⚠️ DRAWN ONCE AND REUSED. The re-lead loop below recomputes the aim from `pull`, so a
         # second draw there would have him leading his man by one error and throwing by another
         # -- the same lead-and-flight inconsistency that block already exists to close.

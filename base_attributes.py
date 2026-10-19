@@ -240,6 +240,15 @@ def withBases(player, which):
     return ctx()
 
 
+# ── experience (step 4b) ───────────────────────────────────────────────────────────────────────────────────────────────
+EXPERIENCE_GAMES = 112.0         # four seasons of 28: about half by his third season, ~85% by his sixth (owner: steady)
+
+
+def experienceOf(games):
+    """His experience, 0 at his first game to 100, from his career games (regular season; every game the same)."""
+    return 100.0 * (1.0 - math.exp(-max(0.0, float(games or 0)) / EXPERIENCE_GAMES))
+
+
 # ── regenerating an existing player (the migration's method, and the harness's test league) ───────────────────────────
 BODY_SKILLS_BY_POSITION = {
     'QB': ('arm_strength', 'accuracy', 'agility', 'speed', 'power', 'hands', 'reach'),

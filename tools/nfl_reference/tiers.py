@@ -12,7 +12,8 @@ league is fitted with average players; this is the check that the attributes the
 `attr:NAME` sets that one rating alone (everything else at 80), to find which one makes the spread.
 GROUP (owner: *"I'd also like to see how mental/non physical atributes affect performance"*): `all` sets every rating;
 `mental` sets only the mind -- instinct, focus, discipline, poise, vision, creativity, xFactor -- with his body held at
-80; `physical` the reverse (accuracy and hands count as body: they are skills of the hands and arm).
+80; `physical` the reverse (accuracy and hands count as body: they are skills of the hands and arm). `experience` sets
+his experience alone (the tiers are experience, 0 his first game to 100), everything else as drawn (base attributes 4b).
 Usage: python tools/nfl_reference/tiers.py qb|rb|wr|cb|de N [all|mental|physical] [tiers...]   (run from the repo root)"""
 import os
 import sys
@@ -52,6 +53,9 @@ PROFILES = {
 
 
 def setTier(d, tier, skip=('route',)):
+    if GROUP == 'experience':          # his experience alone (0 his first game .. 100), everything else as drawn
+        d['experience'] = float(tier)
+        return
     if isinstance(tier, str):
         prof = PROFILES[tier.split(':', 1)[1]]
         for k, v in list(d.items()):
@@ -97,7 +101,8 @@ def _pass(args):
         slot = 'cb1' if pos == 'cb' else 'de'
         if slot in d['attrs']:
             setTier(d['attrs'][slot], tier)
-            d['speeds'][slot] = _speed(tier)
+            if group != 'experience':
+                d['speeds'][slot] = _speed(tier)
         # ⚠️ AND HIS COVERAGE ENTRY, WHICH WINS: the harness also describes a cover man under the receiver he covers
         # (`defense['coverage']`), and the field lays that over his profile -- set only the profile, a corner's instinct and
         # vision stayed his own and his mind read as reaching nothing
@@ -105,7 +110,7 @@ def _pass(args):
         cov = (d.get('coverage') or {}).get(man)
         if isinstance(cov, dict):
             setTier(cov, tier, skip=('route', 'technique'))
-            if 'speed' in cov:
+            if 'speed' in cov and group != 'experience':
                 cov['speed'] = _speed(tier)
     r = initiative.resolve(o, d, c, dep, rng)
     return (r['outcome'], r.get('target'), r.get('aimYards'), r.get('airYards'), r.get('yac'), r.get('sackedBy'),
@@ -123,7 +128,8 @@ def _run(args):
     rng = random.Random(4242 * 1000003 + 7 + i)
     off, dfn = RR.carry(rng)
     setTier(off['attrs']['rb'], tier)
-    off['speeds']['rb'] = _speed(tier)
+    if group != 'experience':
+        off['speeds']['rb'] = _speed(tier)
     gap, concept = (off['call'][0], off['call'][1]) if off.get('call') else (FS.GAP_ORDER[i % 6], 'inside')
     r = I.resolveRun(off, dfn, gap=gap, concept=concept, rng=rng, formation=rng.choice(FS.RUN_FORMATIONS))
     return (r['yards'], r.get('afterContact'), len(r.get('moves') or ()), r.get('gap'), r.get('atLine'))
@@ -166,7 +172,7 @@ if __name__ == '__main__':
     sys.path.insert(0, '.')
     pos, n = sys.argv[1], int(sys.argv[2])
     rest = sys.argv[3:]
-    group = rest.pop(0) if rest and (rest[0] in ('all', 'mental', 'physical') or rest[0].startswith('attr:')) else 'all'
+    group = rest.pop(0) if rest and (rest[0] in ('all', 'mental', 'physical', 'experience') or rest[0].startswith('attr:')) else 'all'
     tiers = [x if x.startswith('profile:') else float(x) for x in rest] or TIERS
     fn = _run if pos == 'rb' else _pass
     with Pool(4) as p:

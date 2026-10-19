@@ -50,6 +50,16 @@ P=collections.defaultdict(list)
 if _os.environ.get('FLOOS_REGEN_BASES', '0') not in ('0', 'False'):
     import base_attributes as _BA
     raw = [_BA.regenerateRow(r, POS[r['position']], r['player_id']) for r in raw]
+# ⚠️ HIS EXPERIENCE IS HIS CAREER GAMES (base attributes 4b; the career line's column is empty in older databases, so the
+# season rows are summed), and the league's average man is this league's (`field_state.setLeagueExperience`)
+_games = dict(c.execute("""select player_id, coalesce(sum(games_played), 0) from player_season_stats
+  group by player_id""").fetchall())
+import base_attributes as _BAx
+import field_state as _FSx
+for r in raw:
+    r['experience'] = _BAx.experienceOf(_games.get(r['player_id'], 0))
+if raw:
+    _FSx.setLeagueExperience(sum(r['experience'] for r in raw) / len(raw))
 for r in raw:
     d={k:(compress(r[k]) if isinstance(r[k],(int,float)) and k in
         ('speed','agility','power','accuracy','hands','instinct','focus','discipline',
@@ -312,12 +322,20 @@ def defenderAttrs(d):
             'creativity': g('creativity'), 'xFactor': g('x_factor'),
             'vision': g('vision', g('instinct')), 'hands': g('hands'),
             'focus': g('focus'), 'pressureHandling': float(d.get('pressure_handling') or 0.0),
-            **_sizeOf(d)}
+            **_sizeOf(d, 'defense')}
 
 
-def _sizeOf(d):
-    """His build, for a player drawn from bases (`base_attributes`; `field_state.Actor.mass`) -- nothing otherwise."""
-    return {'size': float(d['size'])} if d.get('size') is not None else {}
+# which side carries his experience -- a diagnostic dial ('both', 'offense', 'defense', 'none')
+EXPERIENCE_SIDES = _os.environ.get('FLOOS_EXPERIENCE_SIDES', 'both')
+
+
+def _sizeOf(d, side='offense'):
+    """His build, for a player drawn from bases (`base_attributes`; `field_state.Actor.mass`) -- nothing otherwise -- and
+    his experience (`field_state.experienced`, from his career games)."""
+    out = {'size': float(d['size'])} if d.get('size') is not None else {}
+    if d.get('experience') is not None and EXPERIENCE_SIDES in ('both', side):
+        out['experience'] = float(d['experience'])
+    return out
 
 
 def defenseProfiles(rng):

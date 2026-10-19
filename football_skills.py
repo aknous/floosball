@@ -153,7 +153,7 @@ def anticipation(a) -> float:
     """How much of a defender's breakdown a runner reads into his forecast: his vision, none at 60 to all at 100."""
     if not ANTICIPATE_BREAKDOWN:
         return 0.0
-    return max(0.0, min(1.0, (float(getattr(a, 'vision', 80.0)) - 60.0) / 40.0))
+    return max(0.0, min(1.0, (FS.experienced(a, getattr(a, 'vision', 80.0)) - 60.0) / 40.0))
 
 
 def owedReaction(r: float, seen: float = 0.0) -> float:
@@ -1877,7 +1877,7 @@ class TackleDice(Tackle):
         cx, cy = car.x, car.y
         d = math.hypot(cx - a.x, cy - a.y)
         reach = 2.0 * FS.BODY_RADIUS + FS.armsOf(getattr(a, 'reach', 80.0))
-        skill = max(0.0, min(1.0, (float(getattr(a, 'instinct', 80.0)) - 60.0) / 40.0))
+        skill = max(0.0, min(1.0, (FS.experienced(a, getattr(a, 'instinct', 80.0)) - 60.0) / 40.0))
         cs = math.hypot(car.vxs, car.vys)
         toMe = ((a.x - cx) * car.vxs + (a.y - cy) * car.vys) / max(1e-6, cs * d) if cs > 0.5 and d > 1e-6 else -1.0
         if toMe > TACKLE_HEAD_ON_COS:

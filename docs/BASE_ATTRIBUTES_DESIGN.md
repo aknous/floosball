@@ -367,3 +367,44 @@ coach, seasons inside a career = up to longevity + 1):
 
 Bases live in memory only until step 5 (a player loaded from the database has none and keeps the old arc). Next: 4b,
 experience.
+
+## Step 4b done: experience (2026-10-18)
+
+`base_attributes.experienceOf(games)` = 100 x (1 - exp(-games / 112)): half by his third season, ~85% by his sixth.
+`Player.experience` derives it from his career games (`careerStatsDict['gp']`), so nothing new is stored. In the engine
+an actor carries `experience` (None = the league's average man, so every fixture and harness built without it is
+unchanged) and `field_state.experienced(a, value)` shifts the mind attribute a decision already reads:
+2 x `EXPERIENCE_SWING` x (experience - league mean) / 100. The league mean is the league's own
+(`setLeagueExperience`; the harness sets it from its roster, 56.5 locally; 58 derived for a league of 4-10-season careers).
+
+**Where it reaches** (decisions only -- never his eyes, his reaction or his body):
+1. *Reading others' decisions*: the runner's read of a tackler's breakdown (`football_skills.anticipation`), the tackler's
+   read of the cut (`TackleDice`), the passer leading his receiver to where he will be (the lead, `anticip`), a back
+   trusting a block to get there (`aboutToBeBlocked`).
+2. *Fewer bites*: play-action and every fake (`seesThrough`), the passer's eyes and the look-off (`readsTheEyes`), the double
+   move (`_doubleMoveBite`).
+3. *Faster reads*: a defender knowing it is a run (`runReadSeconds`), a read in the progression (`readSecondsFor`), the
+   passer's read of a window (`_seenOpenness`, the trust in a look).
+4. *Rookie mistakes*: holding the ball when nothing comes open (scramble patience).
+⚠️ NOT the throwing window: discipline there is caution, and caution is throwaways (discipline 60 -> 99: completion -4.2,
+throwaways 3.0 -> 10.7%); the NFL's second-year passer does not throw away more, he completes more.
+
+**Sized** against the NFL's year-one gap for the same passer (`pbp_experience.py`: completion +2.27 se 0.85, Y/A +0.31 se
+0.13, INT -0.03, sacks -0.28 se 0.40), rookie (0) against veteran (100), everything else as drawn (`tiers.py qb N experience
+0 100`): swing 9 -> completion +1.4, Y/A +0.14; 14 -> +2.9, +0.21, sacks -2.2, INT -0.1. **12** chosen (about +2.4 / +0.2).
+⚠️ The passer's mind is a weak lever in this engine (his whole mind 60 -> 99 moves completion 1.2 points), so the swing is
+large: a rookie decides at ~14 points below his rating, a seasoned man ~5 above. Y/A comes in short of the NFL's and
+sacks fall more than the NFL's (within its noise, -0.3 se 0.4).
+
+**The league holds** (`scorecard.py sim 12000`, every real player at his own experience against none): completion 61.2 ->
+61.4, Y/A 7.83 -> 7.90, INT 2.62 -> 2.49, sacks 6.3 -> 6.6, ypc 4.24 -> 4.25, stuffed 17.7 -> 17.3 -- all within noise. ⚠️ A
+4,000-play pair first read +1.6 completion; that was sampling. Split by side at 4,000 (`FLOOS_EXPERIENCE_SIDES`), the defence's
+experience leaned the defence weaker -- a bimodal league (a quarter near 0) and a defence about as good as its worst
+reader -- but that, too, sits inside the noise.
+
+**Other positions, rookie against veteran** (8,000 plays each): a back gains nothing (ypc 4.31 / 4.31, stuffed 17.0 / 17.2%)
+-- his run is his body and his eyes, and the block trust he reads barely changes his lane; a corner gives up a little less
+(yards a target at his man 8.62 -> 8.40, YAC 5.6 -> 5.3, his picks 49 -> 44). No NFL reference for either here.
+
+Not yet: the corners'-minds skill (jumping a route he has seen) and a missed protection assignment have no decision place
+to reach; experience will feed them when they exist. Visibility (a fan reading his experience) is still the owner's call.

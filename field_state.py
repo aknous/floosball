@@ -5811,6 +5811,8 @@ class Actor:
     reach: float = 80.0
     # his build (`base_attributes` Size): what he weighs (`mass`); None -- a player not drawn from bases -- weighs by power
     size: Optional[float] = None
+    # what he has learned (`experienced`): 0 at his first game to 100; None -- the league's average man -- shifts nothing
+    experience: Optional[float] = None
     ballSkills: float = 80.0                 # playing it in the air
     armStrength: float = 80.0
     # ⚠️ `poise` DECIDES HOW LATE A PASSER CAN WAIT, AND IT WAS NOT ON THE FIELD AT ALL. It is a
@@ -6943,7 +6945,7 @@ def readsTheEyes(a, field) -> Optional[str]:
         return None
     if real.clock - job.shownSince < float(getattr(a, 'reaction', REACTION_SECONDS)):
         return None
-    skill = max(0.0, min(1.0, (float(getattr(a, 'instinct', 80.0)) - 60.0) / 40.0))
+    skill = max(0.0, min(1.0, (experienced(a, getattr(a, 'instinct', 80.0)) - 60.0) / 40.0))
     odds = FAKE_SEEN_THROUGH_SLOW + (FAKE_SEEN_THROUGH_SHARP - FAKE_SEEN_THROUGH_SLOW) * skill
     k, _f = _knot(a, real.clock)
     roll = (_mixSeed(_slotId('eyes'), _slotId(a.slot), _slotId(shown), k) % 1000) / 1000.0
@@ -6980,7 +6982,7 @@ def seesThrough(viewer, target, at: float) -> bool:
     picture is asked the same question several times inside one decision, and a fresh roll each
     time would have a defender believing the fake and seeing through it in the same breath.
     """
-    skill = max(0.0, min(1.0, (float(getattr(viewer, 'instinct', 80.0)) - 60.0) / 40.0))
+    skill = max(0.0, min(1.0, (experienced(viewer, getattr(viewer, 'instinct', 80.0)) - 60.0) / 40.0))
     odds = FAKE_SEEN_THROUGH_SLOW + (FAKE_SEEN_THROUGH_SHARP - FAKE_SEEN_THROUGH_SLOW) * skill
     # ⚠️ HE READS THE PLAY, NOT EACH MAN SEPARATELY, so the seed carries the LIE and not the
     # liar. Rolled per target he would read one lineman of six correctly almost every snap
@@ -10775,6 +10777,42 @@ def sideRandom(field, *key):
     return _r.Random(h & 0xFFFFFFFFFFFF)
 
 
+# ── Experience (base attributes 4b; `docs/BASE_ATTRIBUTES_DESIGN.md`, owner 2026-10-18) ─────────────────────────────────
+# ⚠️ KNOWLEDGE OF THE GAME, EARNED BY PLAYING IT, AND IT CHANGES DECISIONS, NEVER THE BODY. Everybody forecasts where another
+# man CAN be; experience is predicting what he will DO. Earned by games played (every game the same), steady over a career:
+# 100 x (1 - exp(-games / EXPERIENCE_GAMES)), about half by his third season, ~85% by his sixth. At the decision places only
+# -- reading others' decisions, seeing through a fake, how fast he reads, the rookie's mistakes -- it shifts the mind
+# attribute that place already reads, around the league's average man (`EXPERIENCE_MEAN`, so the fit made with average
+# players holds): a rookie reads worse, a ten-year man better. Sized so a rookie and a veteran passer of the same talent
+# differ by the NFL's year-one gap (`tools/nfl_reference/pbp_experience.py`: completion +2.3, Y/A +0.31, INT and sacks within
+# noise): `tiers.py qb N experience 0 100` at a swing of 12 (14: completion +2.9, Y/A +0.21, sacks -2.2, INT -0.1; 9: +1.4,
+# +0.14). ⚠️ THE PASSER'S MIND IS A WEAK LEVER here -- his whole mind 60 -> 99 moves completion 1.2 points -- so the swing is
+# large; it reaches only the decision places, never his eyes or his body. ⚠️ NOT his throwing window (`_windowBar`): more
+# discipline there is more throwaways (discipline 60 -> 99: completion -4.2, throwaways 3.0 -> 10.7%), the NFL's veteran
+# does not throw away more. ⚠️ The league holds (12,000 plays, every real player at his own experience against none): all
+# averages within noise -- an earlier 4,000-play pair read +1.6 completion, which was sampling.
+EXPERIENCE = _os.environ.get('FLOOS_EXPERIENCE', '1') not in ('0', 'False')
+from base_attributes import experienceOf, EXPERIENCE_GAMES        # noqa: E402,F401  (100 x (1 - exp(-games / 112)))
+# the league's average man: careers of 4-10 seasons (+1) at mid-season, at this pace (the local league: 56.5). A league sets
+# its own (`setLeagueExperience`), so a young league is not a league of rookies against the fit.
+EXPERIENCE_MEAN = 58.0
+EXPERIENCE_SWING = float(_os.environ.get('FLOOS_EXPERIENCE_SWING', '12.0'))  # rating points, rookie to veteran = 2x this
+
+
+def setLeagueExperience(mean) -> None:
+    """The league's average experience, the man `experienced` shifts nothing for."""
+    global EXPERIENCE_MEAN
+    EXPERIENCE_MEAN = float(mean)
+
+
+def experienced(a, value) -> float:
+    """A mind attribute as he uses it at a decision: `value` shifted by his experience (an actor, or an attribute dict)."""
+    e = a.get('experience') if isinstance(a, dict) else getattr(a, 'experience', None)
+    if not EXPERIENCE or e is None:
+        return float(value)
+    return float(value) + 2.0 * EXPERIENCE_SWING * (float(e) - EXPERIENCE_MEAN) / 100.0
+
+
 def reactionOf(instinct: float) -> float:
     """How stale this player's picture of the field is, in seconds."""
     t = max(0.0, min(1.0, (float(instinct) - 60.0) / 40.0))
@@ -14249,7 +14287,8 @@ def aboutToBeBlocked(field, carrier) -> dict:
     if not FOLLOW_BLOCKERS:
         return {}
     real = getattr(field, 'field', field)
-    sight = max(0.0, min(1.0, (float(getattr(carrier, 'vision', 80.0)) - 60.0) / 40.0))
+    # (base attributes 4b: whether the block gets there is a forecast of what two other men will do -- `experienced`)
+    sight = max(0.0, min(1.0, (experienced(carrier, getattr(carrier, 'vision', 80.0)) - 60.0) / 40.0))
     out = {}
     for m in (real.side(OFFENSE) if hasattr(real, 'side') else ()):
         if m.slot == carrier.slot or m.engagedWith is not None:
@@ -17678,7 +17717,7 @@ def runReadSeconds(a, ballY: float) -> float:
     than by ability -- and it is what makes press-wide corners a real cost rather than a free
     extra defender in the box.
     """
-    t = max(0.0, min(1.0, (float(a.instinct) - 60.0) / 40.0))
+    t = max(0.0, min(1.0, (experienced(a, a.instinct) - 60.0) / 40.0))
     return (RUN_READ_SLOW + (RUN_READ_FAST - RUN_READ_SLOW) * t
             + abs(a.y - ballY) * RUN_READ_PER_YARD)
 
@@ -18717,6 +18756,7 @@ class FieldState:
                                   ballSkills=a.get('ballSkills', a.get('hands', 80.0)),
                                   reach=a.get('reach', 80.0),
                                   size=a.get('size'),
+                                  experience=a.get('experience'),
                                   armStrength=a.get('armStrength', 80.0),
                                   poise=a.get('poise', a.get('focus', 80.0)),
                                   pressureHandling=a.get('pressureHandling', 0.0),
@@ -20222,7 +20262,7 @@ class FieldState:
             if near is not None and _m.hypot(near.x - a.x, near.y - a.y) <= DOUBLE_MOVE_NEAR_YARDS:
                 on = [near]
         for d in on:
-            resist = 0.5 * (float(getattr(d, 'discipline', 80.0)) + float(getattr(d, 'instinct', 80.0)))
+            resist = experienced(d, 0.5 * (float(getattr(d, 'discipline', 80.0)) + float(getattr(d, 'instinct', 80.0))))
             hit = max(0.12, min(0.88, DOUBLE_MOVE_SUCCESS + (skill - resist) * MOVE_SWING))
             if rr.random() < hit:
                 d.sinceDecision -= DOUBLE_MOVE_BITE_SECONDS      # he drives on the sell: his next look comes late
