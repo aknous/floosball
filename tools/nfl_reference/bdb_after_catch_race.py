@@ -44,10 +44,11 @@ def summarize(label, rows):
         a, b = [r[0.0] for r in g if 0.0 in r], [r[1.0] for r in g if 1.0 in r]
         if len(a) >= 15 and len(b) >= 10:
             h = [r[0.5] for r in g if 0.5 in r]
-            print('    %-11s %4.1f%% | downfield at catch %3.0f%%, at 1 s %3.0f%% | gained by 1 s %.1f yd | nearest defender at catch %.1f, 0.5 s %.1f, 1 s %.1f yd | speed at 1 s %.1f' % (
+            print('    %-11s %4.1f%% | downfield at catch %3.0f%%, at 1 s %3.0f%% | gained by 1 s %.1f yd | nearest defender at catch %.1f, 0.5 s %.1f, 1 s %.1f yd | speed at catch %.1f, 0.5 s %.1f, 1 s %.1f' % (
                 fam, 100 * len(g) / len(rows), 100 * st.median(x['fwd'] for x in a), 100 * st.median(x['fwd'] for x in b),
                 st.median(x['gain'] for x in b), st.median(x['gap'] for x in a), st.median(x['gap'] for x in h),
-                st.median(x['gap'] for x in b), st.median(x['cs'] for x in b)))
+                st.median(x['gap'] for x in b), st.median(x['cs'] for x in a), st.median(x['cs'] for x in h),
+                st.median(x['cs'] for x in b)))
     c0 = [r[0.0]['close'] for r in rows if 0.0 in r and 'close' in r[0.0]]
     if c0:
         q = st.quantiles(c0, n=4)

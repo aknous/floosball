@@ -2991,3 +2991,11 @@ run game. **Still open:** the receiver catches it faster than the NFL's (5.8 aga
 securing, so with a man 1-4 yd off half a second later he runs 6.3-6.5 where the NFL's slows to 4.8-5.0; and deep catches
 are made with nobody in front (20+ air yd: 45% against 16%) -- the safeties do not break on the throw (closing -0.8 yd/s
 as it leaves the hand against 3.3; a throw-motion cue was tried and reverted, 4.6 -> 4.1 yd at the catch).
+
+**Securing the catch costs pace** (owner: *"look at the receivers speed after the catch"*; `CATCH_SECURE_PACE` 0.85). By
+route, the NFL's receiver loses 4-16% of his speed in the half second after the catch; the sim's kept it or gained, so
+half a second on, a man 1-4 yd off him, he ran 6.3-6.5 yd/s against 4.8-5.0. Securing at 0.85 of his catch speed:
+receivers' yards after the catch 5.10 -> 4.68 (NFL 4.44); between receivers (true sd), yards after the catch 1.55 -> 0.98
+(1.11) and yards a target 1.10 -> 0.75 (0.93); league Y/A 7.68 -> 7.36 (7.08), yards after the catch 5.24 -> 4.73 (5.18 --
+under now, the backs' and screens' catches behind the line still short of the NFL's 8.2); completion, picks, sacks and the
+run game unmoved. Still open: deep catches with nobody in front (20+ air yd, 10.2 yards after against 5.6).

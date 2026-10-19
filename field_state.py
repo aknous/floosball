@@ -17921,6 +17921,13 @@ PLAY_ACTION_MESH = (1.0, 0.8)    # the passer's mesh: this far behind where he t
 # gathers where he stands if he caught it nearly still or drifting back toward his own goal; then he is a runner.
 CATCH_SECURE_RUN = float(_os.environ.get('FLOOS_CATCH_SECURE_RUN', '0.4'))
 CATCH_SECURE_STILL = 1.5         # yd/s: slower than this at the catch, he gathers on the spot
+# ⚠️ AND SECURING IT COSTS HIM PACE (owner, 2026-10-19: *"look at the receivers speed after the catch"*). Held to the speed
+# he caught it at, the sim's receiver carried his route speed through the catch: half a second on, with a man 1-4 yd off,
+# 6.3-6.5 yd/s where the NFL's runs 4.8-5.0 (`bdb_after_catch_race.py`, by the nearest man). The NFL's receivers lose
+# 4-16% in that half second on every route caught at speed (flat, slant, out, cross, vertical, post) -- eyes and hands on
+# the ball, tucking it, turning up the field. At 0.85: receivers' yards after the catch 5.10 -> 4.68 (NFL 4.44), the spread
+# between them (true sd) 1.55 -> 0.98 (1.11), league Y/A 7.68 -> 7.36 (7.08); completion, picks, sacks and the run unmoved.
+CATCH_SECURE_PACE = float(_os.environ.get('FLOOS_CATCH_SECURE_PACE', '0.85'))   # of the speed he caught it at
 
 
 def secureTheCatch(field, a):
@@ -17932,7 +17939,7 @@ def secureTheCatch(field, a):
     # his line, unless it is taking him back toward his own goal: then he stops on it (a screen caught drifting back)
     a.secureDir = (a.vxs / s, a.vys / s) if s >= CATCH_SECURE_STILL and a.vxs >= 0.0 else None
     a.secureAt = (a.x, a.y)
-    a.secureSpeed = max(CATCH_SECURE_STILL, s)      # and no faster than he caught it
+    a.secureSpeed = max(CATCH_SECURE_STILL, s * CATCH_SECURE_PACE)      # and no faster than he caught it
 
 
 def _secureSpot(a, field):
