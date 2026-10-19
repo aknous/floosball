@@ -305,9 +305,21 @@ def _handFumble(play, c, sit):
         play.yardage = int(round(c['spotReal'] - los))
 
 
+# ⚠️ THE CLOCK BETWEEN PHYSICAL PLAYS (owner, 2026-10-19: *"yes go ahead with the refit"*). The live ball is the field's
+# own snap-to-whistle (`calculatePlayDuration`, below); the time between plays is still the game's model, and its dead-ball
+# charge (`constants.DEAD_BALL_ADMIN_SECONDS`, a stand-in for the NFL's penalty clock -- measured 4 s a running-clock snap)
+# was set at 2 as a trade against the derived play durations it was fitted with. Physical runs end sooner than those
+# (median 2.7 s against 4-6; the run model is settled, owner: *"the run game is in decent shape"*), so at 2 the light games
+# played 142 scrimmage snaps and 54.2 points a game (NFL ~123, 45.2). At the measured 4: 134.4 snaps and 48.3 +- 1.3
+# points over 120 games, one-score games 55%, every per-play rate unmoved (6 s: 127 snaps). Physical plays only: the live
+# game keeps its own 2 until the physical engine is its resolver.
+PHYSICAL_DEAD_BALL_SECONDS = int(__import__('os').environ.get('FLOOS_PHYSICAL_DEAD_BALL_SECS', '4'))
+
+
 def _install(seed=7):
     _seam.register(PhysicalResolver(seed))
     _seam.use('physical')
+    FG.DEAD_BALL_ADMIN_SECONDS = PHYSICAL_DEAD_BALL_SECONDS
     C.PUNT_BLOCK_ENABLED = False
     # the physical return has already run it back; the game's random return would run it back twice
     real = FG.Game._resolveDefensiveReturn
@@ -681,7 +693,10 @@ def play(games, seed=20260927):
                    seconds=phys.get('seconds'), clockOut=phys.get('clockOut'),
                    sideline=phys.get('sideline'), tier=phys.get('tier'),
                    concept=phys.get('concept'), result=str(getattr(p, 'playResult', '')),
-                   ret=phys.get('ret'), fumble=phys.get('fumble'))
+                   ret=phys.get('ret'), fumble=phys.get('fumble'),
+                   # what the game clock was charged for the live ball (`calculatePlayDuration`): the whistle -- for a
+                   # catch the tackle after it, where `seconds` is the catch
+                   drained=getattr(p, '_physicalSeconds', None))
         rows.append(pre)
 
     FG.Game.playCaller = hooked
