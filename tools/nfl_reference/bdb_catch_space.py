@@ -30,6 +30,41 @@ def space(cx, cy, defenders, sgn=1.0):
     return near, len(front), min(front, default=99.0), deep
 
 
+ROLE = {'CB': 'CB', 'DB': 'CB', 'SS': 'S', 'FS': 'S', 'S': 'S', 'ILB': 'LB', 'MLB': 'LB', 'OLB': 'LB', 'LB': 'LB',
+        'DE': 'DL', 'DT': 'DL', 'NT': 'DL'}
+
+
+def frontOf(cx, cy, tagged, sgn=1.0):
+    """(distance, role) of the nearest defender in front of him (downfield, within `LANE` across), or (None, None).
+    `tagged`: [(x, y, role)]."""
+    f = [(math.hypot(x - cx, y - cy), role) for x, y, role in tagged if sgn * (x - cx) > 0.0 and abs(y - cy) <= LANE]
+    return min(f) if f else (None, None)
+
+
+def whoInFront(rows, lo, hi):
+    """The role of the nearest man in front of a catch in this band: share, and his median distance."""
+    g = [r for r in rows if lo <= r['air'] < hi and r.get('frontWho')]
+    out = []
+    for role in ('CB', 'S', 'LB', 'DL'):
+        d = [r['frontDist'] for r in g if r['frontWho'] == role]
+        if d:
+            out.append('%s %2.0f%% at %.1f' % (role, 100 * len(d) / len(g), st.median(d)))
+    return ', '.join(out)
+
+
+def yacByRoom(label, rows, lo=5.0, hi=20.0):
+    """(owner, 2026-10-19, the tier check: receivers) YAC on 5-20 air-yard catches by the nearest defender's distance at
+    the catch: the same room, the same YAC? Splits too much YAC into too much room and too much made of it."""
+    g = [r for r in rows if lo <= r['air'] < hi]
+    out = []
+    for a, b in ((0, 1), (1, 2), (2, 3), (3, 5), (5, 99)):
+        h = [r['yac'] for r in g if a <= r['near'] < b]
+        if len(h) >= 10:
+            out.append('%d-%d yd: %3.0f%% YAC %4.1f (10+ %2.0f%%)' % (a, b if b < 99 else 99, 100 * len(h) / len(g),
+                                                                  st.mean(h), 100 * sum(y >= 10 for y in h) / len(h)))
+    print('  %s, %g-%g air yd, by the nearest man at the catch: %s' % (label, lo, hi, ' | '.join(out)))
+
+
 def summarize(label, rows):
     print('%s: %d catches | at the throw: defenders 12+ yd deep %.2f a play (none %2.0f%%, one %2.0f%%, two+ %2.0f%%), second-deepest p50 %.1f yd' % (
         label, len(rows), st.mean(r.get('n12', 0) for r in rows), 100 * sum(r.get('n12', 0) == 0 for r in rows) / len(rows),
@@ -46,6 +81,8 @@ def summarize(label, rows):
                   st.median(min(r['front'], 40.0) for r in g), st.median(r['deep'] for r in g),
                   st.median(r.get('deepThrow', 0.0) for r in g), st.median(r.get('deepSnap', 0.0) for r in g), st.mean(r['yac'] for r in g),
                   100 * sum(r['yac'] >= 20 for r in g) / len(g)))
+        if any(r.get('frontWho') for r in g):
+            print('               the man in front: %s' % whoInFront(rows, lo, hi))
 
 
 def measure(weeks=2):
@@ -84,13 +121,16 @@ def measure(weeks=2):
                 return
             defs = [(float(r['x']), float(r['y'])) for r in frames[cf] if r['team'] not in (off, 'football')]
             near, nfront, front, deep = space(cx, cy, defs, sgn)
+            frontDist, frontWho = frontOf(cx, cy, [(float(r['x']), float(r['y']), ROLE.get(r['position'], 'other'))
+                                                   for r in frames[cf] if r['team'] not in (off, 'football')], sgn)
             los = float(b0['x'])
             dt = max((sgn * (float(r['x']) - los) for r in frames.get(tf, ()) if r['team'] not in (off, 'football')), default=0.0)
             ds = max((sgn * (float(r['x']) - los) for r in frames.get(snap, ()) if r['team'] not in (off, 'football')), default=0.0)
             depths = sorted((sgn * (float(r['x']) - los) for r in frames.get(tf, ()) if r['team'] not in (off, 'football')), reverse=True)
             rows.append({'air': sgn * (cx - los), 'near': near, 'nfront': nfront, 'front': front, 'deep': deep,
                          'deepThrow': dt, 'deepSnap': ds, 'deep2': depths[1] if len(depths) > 1 else 0.0,
-                         'n12': sum(d >= 12.0 for d in depths), 'yac': sgn * (float(last['x']) - cx)})
+                         'n12': sum(d >= 12.0 for d in depths), 'yac': sgn * (float(last['x']) - cx),
+                         'frontDist': frontDist, 'frontWho': frontWho})
 
         for r in csv.DictReader(open(w)):
             k = (r['gameId'], r['playId'])
@@ -103,4 +143,6 @@ def measure(weeks=2):
 
 
 if __name__ == '__main__':
-    summarize('NFL', measure(int(sys.argv[1]) if len(sys.argv) > 1 else 2))
+    _rows = measure(int(sys.argv[1]) if len(sys.argv) > 1 else 2)
+    summarize('NFL', _rows)
+    yacByRoom('NFL', _rows)

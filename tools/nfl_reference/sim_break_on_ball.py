@@ -10,7 +10,7 @@ sys.path.insert(0, os.getcwd())
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 logging.disable(logging.CRITICAL)
 import field_state as FS, initiative as I, realroster_check as RC
-from bdb_break_on_ball import summarize, MARKS
+from bdb_break_on_ball import summarize, summarizeBy, MARKS
 
 tape = []
 real = FS.FieldState.step
@@ -46,7 +46,8 @@ for i in range(int(sys.argv[1])):
     dslot = min(tape[k1][3], key=lambda s: math.hypot(tape[k1][3][s][0] - bx, tape[k1][3][s][1] - by))
     t0 = tape[k0][0]
     k3 = next((k for k in range(k0, k1 + 1) if tape[k][0] >= t0 + 0.3), k1)
-    row = {'flight': tape[k1][0] - t0}
+    role = 'CB' if dslot.startswith('cb') else 'S' if dslot.startswith('s') else 'LB' if dslot.startswith('lb') else 'DL'
+    row = {'flight': tape[k1][0] - t0, 'role': role, 'air': o.get('airYards')}
     for m, k in (('throw', k0), ('+0.3 s', min(k3, k1)), ('halfway', (k0 + k1) // 2), ('catch', k1)):
         x, y, vx, vy = tape[k][3][dslot]
         dx, dy = bx - x, by - y
@@ -54,3 +55,4 @@ for i in range(int(sys.argv[1])):
         row[m] = (math.hypot(vx, vy), (vx * dx + vy * dy) / g, g)
     rows.append(row)
 summarize('sim', rows)
+summarizeBy(rows)

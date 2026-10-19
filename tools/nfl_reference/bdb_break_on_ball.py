@@ -23,6 +23,23 @@ def summarize(label, rows):
             m, st.median(x[0] for x in g), st.median(x[1] for x in g), st.median(x[2] for x in g)))
 
 
+ROLE = {'CB': 'CB', 'DB': 'CB', 'SS': 'S', 'FS': 'S', 'S': 'S', 'ILB': 'LB', 'MLB': 'LB', 'OLB': 'LB', 'LB': 'LB'}
+BANDS = ((0, 5), (5, 10), (10, 15), (15, 20), (20, 99))
+
+
+def summarizeBy(rows):
+    """(owner, 2026-10-19, the tier check: receivers) the same, by how deep the catch was and who the nearest man is."""
+    for lo, hi in BANDS:
+        for role in ('CB', 'S', 'LB'):
+            g = [r for r in rows if r.get('role') == role and r.get('air') is not None and lo <= r['air'] < hi]
+            if len(g) < 12:
+                continue
+            m = lambda k, i: st.median(r[k][i] for r in g)
+            print('  air %2d-%-2d %-2s n %4d | at the throw %4.1f yd away, closing %4.1f | +0.3 s closing %4.1f | '
+                  'halfway %4.1f | at the catch %4.1f yd' % (lo, hi, role, len(g), m('throw', 2), m('throw', 1),
+                                                            m('+0.3 s', 1), m('halfway', 1), m('catch', 2)))
+
+
 def measure(weeks=2):
     rows = []
     files = sorted(glob.glob(os.path.join(D, 'week*.csv')), key=lambda p: int(re.findall(r'\d+', os.path.basename(p))[0]))
@@ -51,7 +68,11 @@ def measure(weeks=2):
             if not defs:
                 return
             d = min(defs, key=lambda r: math.hypot(float(r['x']) - bx, float(r['y']) - by))
-            row = {'flight': (cf - tf) / 10.0}
+            snap = ev.get('ball_snap')
+            b0 = next((r for r in frames.get(snap, ()) if r['team'] == 'football'), None) if snap is not None else None
+            sgn = -1.0 if buf[0]['playDirection'] == 'left' else 1.0
+            row = {'flight': (cf - tf) / 10.0, 'role': ROLE.get(d['position'], 'other'),
+                   'air': sgn * (bx - float(b0['x'])) if b0 is not None else None}
             for m, f in (('throw', tf), ('+0.3 s', min(cf, tf + 3)), ('halfway', (tf + cf) // 2), ('catch', cf)):
                 r = next((x for x in frames.get(f, ()) if x['nflId'] == d['nflId']), None)
                 if r is None or r['dir'] in ('', 'NA'):
@@ -75,4 +96,8 @@ def measure(weeks=2):
 
 
 if __name__ == '__main__':
+    rows = measure(int(sys.argv[1]) if len(sys.argv) > 1 else 2)
+    summarize('NFL', rows)
+    summarizeBy(rows)
+    sys.exit(0)
     summarize('NFL', measure(int(sys.argv[1]) if len(sys.argv) > 1 else 2))
