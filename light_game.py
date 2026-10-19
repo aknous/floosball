@@ -756,13 +756,18 @@ def report(rows, games):
         print(f"  INT RETURNS {len(rets)}: {st.mean(ry):.1f} yds (median {ry[len(ry) // 2]:.1f}), "
               f"TD {pct(sum(x['touchdown'] for x in rets), len(rets)):.1f}%, 20+ {pct(sum(y >= 20 for y in ry), len(ry)):.0f}%, "
               f"out of bounds {pct(sum(x['outOfBounds'] for x in rets), len(rets)):.0f}%   NFL 12.6 (5.3), 10.7%, 28%, 16%")
-    fum = [r for r in rows if r.get('fumble')]
-    touches = [r for r in runs] + [r for r in passes if r['outcome'] == 'complete']
-    if touches:
-        lostN = sum(r['fumble']['lost'] for r in fum)
-        print(f"  FUMBLES {len(fum)} = {pct(len(fum), len(touches)):.2f}% of carries and catches, lost {lostN} "
-              f"({pct(lostN, len(fum)) if fum else 0:.0f}%), {sum(r['fumble']['td'] for r in fum)} returned for a score, "
-              f"{lostN / games:.2f} lost a game   NFL ~1.1% of touches, 60-65% lost")
+    # ⚠️ BY PLAY TYPE, EACH OVER ITS OWN PLAYS (2026-10-19, the fumbles). This read every fumble -- sack fumbles included --
+    # over runs and catches alone, against a quoted 60-65% lost, and showed 2.3% of touches, 46% lost: like for like the
+    # league was on the NFL's (0.90% against 1.00%, 50% lost against 53%). NFL 2021-23 regular season, nflverse play-by-play.
+    cats = (('designed runs', runs, 0.78, 58), ('scrambles', [r for r in passes if r['outcome'] == 'scramble'], 1.37, 48),
+            ('completions', comp, 1.21, 51), ('sacks', [r for r in passes if r['outcome'] == 'sack'], 12.96, 52),
+            ('runs + catches', runs + comp, 1.00, 53))
+    print("  FUMBLES                  plays  fumbled  lost of them  returned TD   NFL fumbled / lost")
+    for lbl, g, nflF, nflL in cats:
+        f = [r for r in g if r.get('fumble')]
+        lostN = sum(bool(r['fumble'].get('lost')) for r in f)
+        print(f"  {lbl:<22}{len(g):7d}  {pct(len(f), len(g)):6.2f}%  {pct(lostN, len(f)):8.0f}%  "
+              f"{sum(bool(r['fumble'].get('td')) for r in f):9d}     {nflF:5.2f}% / {nflL}%")
     # by down
     print("  BY DOWN          plays  pass%   ypc  comp%   Y/A")
     for d in (1, 2, 3, 4):
