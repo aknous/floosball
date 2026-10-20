@@ -177,3 +177,14 @@ byte-identical to before. Kick weather (fgAccuracy, puntDistance, returnYards) i
   clutch, 1 choke; legacy 1, 0.
 - Not carried: legacy's in-play confidence nudges inside its resolver and the gunslinger's turnover tax. Momentum
   events in the loop still move confidence after every play.
+
+## Done: H -- the defense's call (2026-10-20)
+
+`live_call`: the scheme the legacy resolver read inside its own code (`gameplan.getDefensiveScheme`; the pre-rolled one
+when the play caller left it) now makes the field's call. Coverage: man -> Cover 1 / Cover 2 man, zone -> Cover 3 / 4 / 2
+at their league shares within the family, match -> Cover 4. Blitz: a blitz package sends the fifth rusher, where the field
+flipped a 25% coin. Run or pass: the field's guess from the situation, tilted by the plan's run-stop focus ((focus - 0.5) x
+0.5). The rating multipliers have no place on a field of players; the call is what they stood for. 24 light games, the
+same seeds, without and with: sacks 6.8 -> 5.6% (fewer blitzes), completion 61.9 -> 63.4%, picks 1.7 -> 1.5%, ypc 4.7.
+Also fixed: the clutch tag reads `selectedTarget` as the legacy target entry (the man, his openness, his defender); the
+physical play now writes that shape -- with the pressure inputs stamped (G) the tag reached it and raised.

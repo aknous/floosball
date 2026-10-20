@@ -51,6 +51,10 @@ def deriveDefense(d):
 # ('def', slot) the defense at de / lb / cb1 / cb2 / s / s2 / dl1-5, ('rush', j) the j-th rusher, ('blitz',) the extra
 # rusher, ('cover', slot) the man covering that receiver.
 PICK = None
+# ...and the defense's call, when the live game makes it (`live_call`): whether the fifth man rushes, and whether the
+# defense expects run or pass. None: the harness's own coin and guess.
+BLITZ_CALL = None
+EXPECTS_CALL = None
 
 
 def draw(rng, pool, role):
@@ -402,7 +406,7 @@ def buildPass(rng):
         # the field builds him from a different man's profile (`initiative`, `pa`).
         rushers.append({'name':f'r{j}','rating':d['passRush'],'speed':d['speed'],
                         'blocker':b['blocking'],'attrs':defenderAttrs(d)})
-    if rng.random()<0.25:
+    if (BLITZ_CALL if BLITZ_CALL is not None else rng.random()<0.25):
         d=draw(rng, 'RB', ('blitz',))
         rushers.append({'name':'b','rating':d['passRush'],'speed':d['speed'],'blocker':None,
                         'attrs':defenderAttrs(d)})
@@ -440,7 +444,7 @@ def buildPass(rng):
                       'vision': pl['vision'], 'reach': float(pl.get('reach') or 80.0)}
         checkRelease = () if spec.get('rb') else ('rb',)
     # the defense's own call, drawn last so every earlier draw lands where it always did
-    expects = defenseExpects(sit, rng) if (sit is not None and DEFENSE_READS) else None
+    expects = (EXPECTS_CALL if EXPECTS_CALL is not None else defenseExpects(sit, rng)) if (sit is not None and DEFENSE_READS) else None
     return (
         {'qb':{'instinct':qb['instinct'],'focus':qb['focus'],
                'poise':qb['focus']*0.5+qb['discipline']*0.5,   # real poise proxy

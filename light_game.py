@@ -44,6 +44,7 @@ import realroster_check as RC
 import live_field as LF
 import live_credit as LC
 import live_powers as LP
+import live_call as LCALL
 import realrun_check as RN
 import constants as C
 from constants import RUN_CONCEPTS
@@ -90,6 +91,9 @@ POWERS_LIVE = __import__('os').environ.get('FLOOS_POWERS_LIVE', '1') not in ('0'
 # ⚠️ THE GAME'S WEATHER REACHES THE FIELD (audit F): the five keys the legacy resolver applied inside its own code
 # (`field_state.wx`). Off: a physical play with no weather.
 WEATHER_LIVE = __import__('os').environ.get('FLOOS_WEATHER_LIVE', '1') not in ('0', 'False')
+# ⚠️ AND THE DEFENSE'S GAME PLAN MAKES THE CALL (audit H): coverage, blitz and the run/pass guess (`live_call`).
+# Off: the field's own call at the league's rates.
+DEFENSE_CALL_LIVE = __import__('os').environ.get('FLOOS_DEFENSE_CALL_LIVE', '1') not in ('0', 'False')
 WEATHER_KEYS = ('fumbleRate', 'sackRate', 'passAccuracy', 'visibility', 'footing')
 
 
@@ -129,10 +133,15 @@ class PhysicalResolver(_seam.PlayResolver):
         RC.passSituation = lambda _rng: sit
         RC.callPass = lambda _s, _rng: (name, tier)
         RC.PICK = LF.picker(play.offense, play.defense) if LIVE_ROSTERS else None
+        sch = LCALL.arm(play, sit, self.rng, 'pass') if DEFENSE_CALL_LIVE else None
         try:
             offense, defense, concept, depth, _r, _q = RC.buildPass(self.rng)
         finally:
             RC.passSituation, RC.callPass, RC.PICK = keep
+            LCALL.disarm()
+        call = LCALL.coverageCall(sch, self.rng) if DEFENSE_CALL_LIVE else None
+        if call:
+            defense['coverageType'] = call
         defense['front'] = RC.schemeFront(defense.get('front'), defensiveScheme(play.defense))
         powers, glitches = LP.arm(play, 'pass') if POWERS_LIVE else (None, None)
         r = I.resolve(offense, defense, concept, depth, rng=self.rng,
@@ -146,7 +155,13 @@ class PhysicalResolver(_seam.PlayResolver):
         play.intendedPassTier = tier
         target = r.get('target')
         play.receiver = off.get(target) if target else None
-        play.selectedTarget = play.receiver
+        # the legacy target entry, which the clutch tag reads (`Game._evaluateClutchChoke`): the man, how open he was,
+        # and the defender across from him (`initiative._COVER_BY_RECEIVER`, the defense's own roster behind him)
+        cover = I._COVER_BY_RECEIVER.get(target) if target else None
+        play.selectedTarget = ({'receiver': play.receiver, 'openness': r.get('openness'),
+                                'actualOpenness': r.get('openness'),
+                                'coveringDefender': LC.defender(play, cover) if cover else None}
+                               if play.receiver is not None else None)
         # what the passer faced, for the coach's re-plan (`Play._tallyPassFacing`): a fifth rusher
         # the protection did not account for is a blitz, and a throw under pressure is pressure
         play.blitzKind = 'lb' if any(d.get('blocker', 0) is None for d in defense.get('rushers', ())) else None
@@ -222,10 +237,13 @@ class PhysicalResolver(_seam.PlayResolver):
         RN.runSituation = lambda _rng: sit
         RN.callRun = lambda _s, _rng: (gap, fieldConcept, concept)
         RC.PICK = LF.picker(play.offense, play.defense) if LIVE_ROSTERS else None
+        if DEFENSE_CALL_LIVE:
+            LCALL.arm(play, sit, self.rng, 'run')
         try:
             off, dfn = RN.carry(self.rng)
         finally:
             RN.runSituation, RN.callRun, RC.PICK = keep
+            LCALL.disarm()
         dfn['front'] = RC.schemeFront(dfn.get('front'), defensiveScheme(play.defense))
         powers, glitches = LP.arm(play, 'run') if POWERS_LIVE else (None, None)
         r = I.resolveRun(off, dfn, gap=gap, concept=fieldConcept, rng=self.rng,
@@ -498,7 +516,7 @@ def _applyFake(play, o, los, roles, fakeOf):
         play.playType = PT.Pass
         play.passer = off.get('k') if fakeOf == 'punt' else off.get('qb')
         play.receiver = who(o['target'], play.offense)
-        play.selectedTarget = play.receiver
+        play.selectedTarget = {"receiver": play.receiver} if play.receiver is not None else None   # the legacy target entry
         if o.get('intercepted'):
             play.isInterception = True
             play.interceptedBy = who(o['intercepted'], dfn)
