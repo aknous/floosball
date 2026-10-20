@@ -6029,7 +6029,7 @@ class Actor:
     def topSpeed(self) -> float:
         """Yards per second at full stride now: his rated top, fading toward his critical speed as he
         spends his sprint reserve (`SPRINT_FATIGUE`) -- and by a power or a glitch on him (`speedMult`)."""
-        top = _field.yardsPerSecond(self.speed) * getattr(self, 'speedMult', 1.0)
+        top = _field.yardsPerSecond(self.speed) * getattr(self, 'speedMult', 1.0) * getattr(self, 'footing', 1.0)
         if not SPRINT_FATIGUE:
             return top
         cs = top * CRITICAL_SPEED_SHARE
@@ -12490,6 +12490,46 @@ GLITCH_STUMBLE = (0.20, 0.5)
 GLITCH_DELAY = (0.3, 1.0)           # seconds into his carry it comes
 
 
+# ── the game's weather on the field (2026-10-20, `docs/PHYSICAL_RESOLVER_AUDIT.md` F) ────────────────────────────────────
+# The legacy resolver applied five of the venue's weather keys inside its own code -- as multipliers on outcome odds and
+# yardage -- and a physical play lost all five. The game hands the field its multipliers for the snap (`field.weather`,
+# `Game.wx`), and each acts on the physics it describes, each sized so its effect is about the legacy one's:
+#   fumbleRate                  x the fumble hazard (the same meaning)
+#   sackRate                    x the pass rushers' beat odds (`DICE_BEAT`)
+#   passAccuracy x visibility^h  the throw's carry and release error divided by it (`initiative`)
+#   footing                     x every man's top speed: bad ground slows everybody (`Actor.topSpeed`)
+#   visibility                  holds come off a carrier faster in poor sight: the tackler cannot see him (`holdCarrier`)
+# The physics damps a multiplier -- a rusher who beats his man still has to reach the passer, a wider throw is still caught
+# when it is near -- so each acts as a power of the key, sized on 2,000 seeded runs and passes against the legacy effect:
+#   sackRate 1.25: sacks +8% at ^1, +38% at ^3 -> ^2 (legacy +25%); passAccuracy 0.85: completion -3.6% at ^1, -13% at ^3
+#   (legacy ~-15%); visibility 0.85: catches -6%, run yards +4% at ^3; footing 0.85 / 1.15: run yards -9 / +9% at ^1,
+#   -12 / +13% at ^1.5 (legacy -15 / +15%); fumbleRate 1.30: run fumbles +25% at ^1. Footing slows the pursuit as much as
+#   the carrier, so yards after the catch barely move with it (legacy moved them with the run) -- the physics' answer.
+WEATHER_ON_FIELD = _os.environ.get('FLOOS_WEATHER_ON_FIELD', '1') not in ('0', 'False')
+WEATHER_ACCURACY_EXP = float(_os.environ.get('FLOOS_WX_ACC_EXP', '3.0'))      # the throw's error / (passAccuracy ...)^this
+WEATHER_VISIBILITY_SHARE = 0.5                                                 # ...x visibility^this (the legacy sqrt)
+WEATHER_TACKLE_EXP = float(_os.environ.get('FLOOS_WX_TACKLE_EXP', '3.0'))     # holds slip / visibility^this
+WEATHER_SACK_EXP = float(_os.environ.get('FLOOS_WX_SACK_EXP', '2.0'))         # beat odds x sackRate^this
+WEATHER_FOOTING_EXP = float(_os.environ.get('FLOOS_WX_FOOTING_EXP', '1.5'))   # top speed x footing^this
+
+
+def wx(field, key) -> float:
+    """This snap's weather multiplier for `key` (1.0 with none: a game without weather is neutral by construction)."""
+    w = getattr(field, 'weather', None) if WEATHER_ON_FIELD else None
+    try:
+        v = float(w.get(key, 1.0)) if w else 1.0
+    except (TypeError, ValueError):
+        return 1.0
+    return v if v > 0.0 else 1.0
+
+
+def armWeather(field, weather) -> None:
+    field.weather = dict(weather or {})
+    footing = wx(field, 'footing') ** WEATHER_FOOTING_EXP
+    for a in field.actors.values():
+        a.footing = footing
+
+
 def powerArmed(field, slot, situation) -> bool:
     p = getattr(field, 'powers', None)
     return bool(POWERS_ON_FIELD and p and slot and situation in p.get(slot, ()))
@@ -12598,7 +12638,7 @@ def _fumbleNow(field, rb, holders, dt) -> bool:
     rnd = sideRandom(field, rb.slot, 'fumble', round(field.clock, 4))
     if rnd is None:
         return False
-    return rnd.random() < 1.0 - _m.exp(-fumbleHazard(rb, holders) * dt)
+    return rnd.random() < 1.0 - _m.exp(-fumbleHazard(rb, holders) * wx(field, 'fumbleRate') * dt)
 
 
 @dataclass
@@ -13094,6 +13134,9 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
             rb.hitPending = None
             return None
     rates = {a.slot: gripBreakRate(rb, a, holders) for a in holders}
+    seen = wx(field, 'visibility')
+    if seen != 1.0:
+        rates = {k: v / seen ** WEATHER_TACKLE_EXP for k, v in rates.items()}   # he cannot see the man he holds
     for a in ([] if falling else list(holders)):
         lam = rates[a.slot]
         if rng is not None and rng.random() < 1.0 - _m.exp(-lam * dt):
@@ -19638,7 +19681,7 @@ class FieldState:
                 # ⚠️ A REP IS WON LATE (NFL 2021: an edge rusher gets past his man at a median 2.2 s, inside 2.5 -- the
                 # blocker wins the first exchange): the chance ramps in over the first `DICE_RAMP` s of the block
                 ramp = min(1.0, (self.clock - st['from']) / DICE_RAMP) if DICE_RAMP > 0.0 else 1.0
-                if self._diceRoll() < min(0.9, DICE_BEAT * beatX * drive ** DICE_BEAT_EXP * ramp):
+                if self._diceRoll() < min(0.9, DICE_BEAT * beatX * drive ** DICE_BEAT_EXP * ramp * wx(self, 'sackRate') ** WEATHER_SACK_EXP):
                     st['won'] = move
                     self._diceRelease(rs, beaten=True)
                     continue

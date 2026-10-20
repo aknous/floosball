@@ -154,3 +154,14 @@ armed is byte-identical to before (fixed-seed fingerprint). Tested on the same 6
   +3-12 on the yardage). **Stumble**: a stagger, only past the line and short of the marker: -0.4 yd.
 A power is spent only if its play made it (a perfect ball nobody reached spends nothing). Four light games with stand-in
 awakened players: 91 fires, 30 glitches, fired throws / runs / catches 28-31 yd, the narration and the books unchanged.
+
+## Done: F -- weather on the field (2026-10-20)
+
+The game hands the field its five in-play keys for the snap (`light_game._weather` -> `initiative` -> `field_state.wx`);
+each acts on the physics it describes, as a power of the key sized against the legacy effect (2,000 seeded runs and
+passes): fumbleRate x the fumble hazard (^1: 1.30 -> run fumbles +25%); sackRate x the rushers' beat odds (^2: 1.25 ->
+sacks +22%, legacy +25%); passAccuracy x visibility^0.5 dividing the throw's carry and release error (^3: accuracy 0.85
+-> completion -13%, legacy ~-15%); footing x everyone's top speed (^1.5: 0.85 / 1.15 -> run yards -12 / +13%, legacy
+-15 / +15%); visibility dividing the holds' grip (^3: 0.85 -> catches -6%, run yards +4%). Footing slows the pursuit as
+much as the carrier, so yards after the catch barely move with it, where legacy moved them with the run. No weather is
+byte-identical to before. Kick weather (fgAccuracy, puntDistance, returnYards) is the kicks step (K).

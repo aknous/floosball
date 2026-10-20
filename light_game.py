@@ -87,6 +87,16 @@ CREDIT_STATS = __import__('os').environ.get('FLOOS_CREDIT_STATS', '1') not in ('
 POWERS_LIVE = __import__('os').environ.get('FLOOS_POWERS_LIVE', '1') not in ('0', 'False')
 
 
+# ⚠️ THE GAME'S WEATHER REACHES THE FIELD (audit F): the five keys the legacy resolver applied inside its own code
+# (`field_state.wx`). Off: a physical play with no weather.
+WEATHER_LIVE = __import__('os').environ.get('FLOOS_WEATHER_LIVE', '1') not in ('0', 'False')
+WEATHER_KEYS = ('fumbleRate', 'sackRate', 'passAccuracy', 'visibility', 'footing')
+
+
+def _weather(game):
+    return {k: game.wx(k) for k in WEATHER_KEYS} if WEATHER_LIVE else None
+
+
 class PhysicalResolver(_seam.PlayResolver):
     """Every scrimmage snap on the physical field; the play fields the game loop reads."""
 
@@ -126,7 +136,8 @@ class PhysicalResolver(_seam.PlayResolver):
         defense['front'] = RC.schemeFront(defense.get('front'), defensiveScheme(play.defense))
         powers, glitches = LP.arm(play, 'pass') if POWERS_LIVE else (None, None)
         r = I.resolve(offense, defense, concept, depth, rng=self.rng,
-                      yardsToEndzone=sit['toEndzone'], hashY=sit['hashY'], powers=powers, glitches=glitches)
+                      yardsToEndzone=sit['toEndzone'], hashY=sit['hashY'], powers=powers, glitches=glitches,
+                      weather=_weather(g))
 
         off = play.offense.rosterDict
         play.playType = PT.Pass
@@ -219,7 +230,7 @@ class PhysicalResolver(_seam.PlayResolver):
         r = I.resolveRun(off, dfn, gap=gap, concept=fieldConcept, rng=self.rng,
                          formation=self.rng.choice(FS.RUN_FORMATIONS),
                          yardsToEndzone=sit['toEndzone'], hashY=sit['hashY'], carrier=carrier,
-                         powers=powers, glitches=glitches)
+                         powers=powers, glitches=glitches, weather=_weather(g))
         play.playType = PT.Run
         play.runner = play.offense.rosterDict.get(r.get('carrier') if r.get('carrier') in ('qb', 'wr1', 'wr2') else 'rb')
         if carrier:

@@ -734,8 +734,10 @@ def _stampSituation(field, sit):
     field.firstDownX = field.los + float(sit['ytg'])
 
 
-def _armPowers(field, powers, glitches, context) -> None:
-    """What the game armed for this snap (`field_state.powerArmed`), on the field before anybody has the ball."""
+def _armPowers(field, powers, glitches, context, weather=None) -> None:
+    """What the game armed for this snap (`field_state.powerArmed`) and its weather (`field_state.wx`), on the field
+    before anybody has the ball."""
+    _fs.armWeather(field, weather)
     field.powers = {k: tuple(v) for k, v in (powers or {}).items()}
     field.glitches = dict(glitches or {})
     field.powerContext = context
@@ -748,7 +750,7 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
                yardsToEndzone: Optional[float] = None, observer=None,
                maxSeconds: float = 30.0, recorder=None, formation=None,
                hashY: Optional[float] = None, carrier: Optional[str] = None, motion: bool = False,
-               reverseTo: Optional[str] = None, powers=None, glitches=None) -> Dict:
+               reverseTo: Optional[str] = None, powers=None, glitches=None, weather=None) -> Dict:
     """Run one carry, from the snap to the whistle, on one field. `carrier` names a receiver for an end-around
     (`field_state.isEndAround`: a sweep he carries); otherwise the back has it, or the quarterback on a sneak.
 
@@ -789,7 +791,7 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
         offenseSpeeds=offense.get('speeds'), defenseSpeeds=defense.get('speeds'),
         attrs=offense.get('attrs'), defAttrs=defense.get('attrs'))
     _stampSituation(field, sit)
-    _armPowers(field, powers, glitches, 'run')
+    _armPowers(field, powers, glitches, 'run', weather)
     # ⚠️ THE DEFENSE'S OWN CALL WHEN THE CALLER HAS ONE (`defense['expects']`, a guess from the
     # situation): then every defender reads the play instead of being told it, and the base call
     # is the same one a dropback gets -- man on the eligibles, four rushing. Without it the old
@@ -1274,7 +1276,7 @@ def _afterFumble(field, rng, los, atLine, moves, gap, recorder, observer, remain
 def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
             rng=None, maxSeconds: float = 30.0, observer=None,
             yardsToEndzone: Optional[float] = None, hashY: Optional[float] = None,
-            powers=None, glitches=None) -> Dict:
+            powers=None, glitches=None, weather=None) -> Dict:
     """Run one dropback until the play ends. `powers` / `glitches`: what the game armed on the field this snap
     (`field_state.powerArmed`); the result says what fired (`powersFired`, `glitchFired`).
 
@@ -1306,7 +1308,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
     st = PlayState(offense, defense, concept, dropbackDepth, rng,
                    yardsToEndzone=yardsToEndzone, hashY=hashY)
     _stampSituation(st.field, sit)
-    _armPowers(st.field, powers, glitches, 'pass')
+    _armPowers(st.field, powers, glitches, 'pass', weather)
     st._observer = observer
     if observer is not None:
         observer(st, 'snap')
@@ -3715,6 +3717,9 @@ def _resolveThrow(state, receiver, openness, rng):
     _tx, _ty = aimX - _frm[0], aimY - _frm[1]
     _td = max(1e-6, _math.hypot(_tx, _ty))
     _ux, _uy = _tx / _td, _ty / _td                    # along the throw
+    # the weather on the throw (`field_state.wx`): rain on the ball and poor sight widen both errors
+    _wxAcc = (_fs.wx(fld, 'passAccuracy') * _fs.wx(fld, 'visibility') ** _fs.WEATHER_VISIBILITY_SHARE) \
+        ** _fs.WEATHER_ACCURACY_EXP
     _perfect = _fs.powerArmed(fld, 'qb', 'throw')
     if _perfect:
         _fs.firePower(fld, 'qb', 'throw')           # his power: the ball goes where he meant it (`powerArmed`)
@@ -3728,7 +3733,7 @@ def _resolveThrow(state, receiver, openness, rng):
         _skill = touchOf(qb)[1]
         _flat = _fs.flightSeconds(_td, arm)
         _loft = max(1.0, secs / max(1e-6, _flat))
-        _sd = (_td * (CARRY_ERR_POOR + (CARRY_ERR_FINE - CARRY_ERR_POOR) * _skill) * _loft * CARRY_ERR_SCALE
+        _sd = (_td * (CARRY_ERR_POOR + (CARRY_ERR_FINE - CARRY_ERR_POOR) * _skill) * _loft * CARRY_ERR_SCALE / _wxAcc
                * (TOUCH_CARRY_KEEPS if ownsTouchThrow(fld.get('qb')) else 1.0)       # the touch throw (`TOUCH_THROW`)
                * (1.0 + THROW_FLINCH_JUDGE * float(getattr(fld.get('qb'), 'throwFlinch', 0.0) or 0.0)
                   * onTheRunShare(fld.get('qb'))))   # ...and the carry
@@ -3740,7 +3745,7 @@ def _resolveThrow(state, receiver, openness, rng):
         _rr = _fs.sideRandom(fld, 'qb', 'release', round(fld.clock, 3))
         # the moment: a big throw tightens an ice-cold passer's release and widens a choker's (`FS.clutchError`)
         _run = onTheRunShare(fld.get('qb'))          # an owner of the throw on the run pays a share (`THROW_ON_RUN`)
-        _sig = (releaseErrorDeg(qb.get('accuracy', 80.0)) * (1.0 + (onTheMoveFactor(fld.get('qb')) - 1.0) * _run)
+        _sig = (releaseErrorDeg(qb.get('accuracy', 80.0)) / _wxAcc * (1.0 + (onTheMoveFactor(fld.get('qb')) - 1.0) * _run)
                 * (1.0 + THROW_IMBALANCE_SPREAD * float(getattr(fld.get('qb'), 'releaseImbalance', 0.0) or 0.0) * _run)
                 # ⚠️ AND FALLING AWAY FROM IT IS AN OFF-PLATFORM THROW: the more of his step went away from the rusher, the
                 # wider his release (NFL, a rusher within 1.5 yd: the miss p75 3.00 against 2.29 clean, the median not
