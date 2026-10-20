@@ -41,8 +41,20 @@ These numbers are what make the players the right size for the field. Players 1.
 | 7 | `kneel` | 1 | Getting up off the ground |
 | 8 | `dive` | 1 | A tackler wrapping a man, and the tackled man on his way down |
 | 9 | `down` | 1 | On the ground (lying face forward, head to the right) |
+| 10 | `stiffarm` | 2 | A ball carrier's stiff arm (0.5 s from the moment the engine logs it) |
+| 11 | `juke` | 2 | A ball carrier's juke: the plant, then the cut (0.4 s) |
+| 12 | `spin` | 4 | A ball carrier's spin move (0.5 s) |
+| 13 | `hurdle` | 3 | A ball carrier hurdling a tackler: take-off, in the air, landing (0.55 s). **The page lifts it off the ground**: draw it standing on the anchor |
+| 14 | `leap` | 2 | A receiver going up for the ball (0.5 s). Lifted by the page like `hurdle` |
+| 15 | `stretch` | 1 | A ball carrier lunging for the line to gain (0.5 s) |
+| 16 | `pumpfake` | 1 | The passer's pump fake, ball in hand (**draw the ball**) (0.3 s) |
+| 17 | `swipe` | 1 | A defender raking at the ball as it arrives (0.3 s) |
+
+The move rows (10-17) play at the step where the engine made the move, which the film records by name. A missed dive, a diving tackle and a dive for a loose ball use `dive`.
 
 You can change the number of frames: draw more cells to the right and update `frames` (and `fps`) for that row in `players.json`. Animation **names** are fixed, because the page chooses an animation by name. A new kind of animation needs a code change.
+
+**A row your sheet does not have falls back to the built-in frames.** So when the page learns a new animation, a sheet you have already drawn keeps working, and the new animation shows in the built-in style until you draw it. Run `export_sheet.py` into a scratch copy to get the new rows' cells.
 
 **Do not draw the ball** except in `throw` frame 0. The page draws the carrier's ball at his chest, about 16 px above the anchor and 3 px in front.
 

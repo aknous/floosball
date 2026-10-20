@@ -1,5 +1,5 @@
-"""A reel for the film page from a captured game: drives D1 and D2 (or list them with no drive numbers).
-Usage: python build_reel.py game.json out.json [D1 D2]"""
+"""A reel for the film page from a captured game: the drives named, in order (or list them with no drive numbers).
+Usage: python build_reel.py game.json out.json [D1 D2 ...]"""
 import json, sys, collections, gzip
 d = json.load(open(sys.argv[1]))
 H = d['home']['abbr']
@@ -12,7 +12,7 @@ for f in d['feed']:
         drives.append(cur); cur = []
     cur.append(f)
 drives.append(cur)
-if len(sys.argv) < 5:
+if len(sys.argv) < 4 or sys.argv[3] == 'x' or not sys.argv[3].isdigit():
     print(d['home']['abbr'], d['away']['abbr'], d['final'])
     for i, dr in enumerate(drives):
         kinds = [t['kind'][7:] or 'pass' for f in dr for t in tapes.get(f['_pid'], [])]
@@ -41,9 +41,12 @@ def slim(t, f, every=2):
             row.extend((x, y, face, flags & (1 | 2 | 4 | 16), other))
         b = t['ball'][i]
         frames.append([row, b if b else None, round(t['clock'][i], 3)])
-    keep = ('catch', 'tackle', 'interception', 'sack', 'recovery', 'dropped', 'broken up', 'throw away', 'out of bounds', 'fair catch')
-    ev = [{'f': e['t'] // every, 'kind': e['kind'], 'who': slots.index(e['who']) if e.get('who') in slots else -1}
-          for e in t['events'] if e.get('kind') in keep]
+    keep = ('catch', 'tackle', 'interception', 'sack', 'recovery', 'dropped', 'broken up', 'throw away', 'out of bounds', 'fair catch',
+            'missed dive', 'diving tackle', 'grip broken', 'pump fake', 'goes up', 'stretch', 'rakes at it', 'dive for ball')
+    MOVES = ('juke', 'stiff arm', 'spin', 'hurdle')                    # the runner's moves the page draws (not releases, double moves)
+    ev = [dict({'f': e['t'] // every, 'kind': e['kind'], 'who': slots.index(e['who']) if e.get('who') in slots else -1},
+               **({'move': e['move']} if e['kind'] == 'move' else {}))
+          for e in t['events'] if e.get('kind') in keep or (e.get('kind') == 'move' and e.get('move') in MOVES)]
     names = {str(slots.index(s)): nm for s, nm in (t.get('names') or {}).items() if s in slots}
     pos = [POS.get(s, '') for s in slots]
     if t['kind'] == 'resolveKickoff':
@@ -51,7 +54,7 @@ def slim(t, f, every=2):
     return {'kind': KIND[t['kind']], 'team': team, 'pos': pos, 'slots': slots, 'los': t['los'], 'dir': 1 if offTeam == 0 else -1,
             'frames': frames, 'events': ev, 'names': names}
 out = {'home': d['home'], 'away': d['away'], 'plays': []}
-for f in drives[int(sys.argv[3])] + drives[int(sys.argv[4])]:
+for f in [f for n in sys.argv[3:] for f in drives[int(n)]]:
     for t in tapes.get(f['_pid'], []):
         s = slim(t, f)
         row = {k: f[k] for k in ('quarter', 'timeRemaining', 'down', 'distance', 'yardLine', 'yardsToEndzone',

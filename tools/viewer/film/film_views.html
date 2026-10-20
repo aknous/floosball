@@ -98,7 +98,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
 <div class="wrap">
   <header>
     <h1>Film Views</h1>
-    <p>Vancouver's twelve-play touchdown drive and Montreal's answer before halftime, from a physical game on your league's teams, captured after the extra point moved to the 42-degree arc: you'll see a missed extra point and a 50-yard field goal. <b>Overhead</b> is the pixel field: every player where the engine had him during the play, then getting up, walking back to the huddle and breaking it into the next formation. <b>Broadcast</b> is still here for comparison.</p>
+    <p>Vancouver's twelve-play touchdown drive, Montreal's answer before halftime and a fourth-quarter Vancouver drive, from a physical game on your league's teams: a juke on the touchdown, a stiff arm on a 21-yard catch, pump fakes, a missed extra point and a 50-yard field goal. <b>Overhead</b> is the pixel field: every player where the engine had him during the play, then getting up, walking back to the huddle and breaking it into the next formation. <b>Broadcast</b> is still here for comparison.</p>
   </header>
 
   <div class="screen" id="screen">
@@ -329,6 +329,24 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     celebrate1: P_(0, -2, [-1, -1, 2], [1, 1, 2], [-4, -10], [4, -10]),
     kneel0: P_(1, 5, [-1, -6, 0], [1, 3, 0], [2, 4], [3, 3]),
     dive0: P_(0, 0, [0, -2, 0], [0, -4, 0], [1, -10], [2, -10], { turn: true, lift: 4 }),
+    // the moves (placeholders for hand-drawn frames): a stiff arm, a juke's plant and cut, a spin, a hurdle, a receiver
+    // going up, a carrier stretching for the line, a pump fake, a defender raking at the ball
+    stiffarm0: P_(1, 0, [-1, -5, 2], [1, 5, 0], [2, 3], [7, -1]),
+    stiffarm1: P_(2, 0, [0, -2, 1], [0, 4, 0], [2, 3], [8, 0]),
+    juke0: P_(-1, 1, [-4, -5, 0], [3, 5, 0], [-3, 3], [4, 2]),
+    juke1: P_(2, 2, [-1, -6, 2], [1, 3, 0], [4, 4], [-2, 5]),
+    spin0: P_(0, 1, [-2, -3, 0], [2, 3, 0], [-5, 1], [5, 1]),
+    spin1: P_(0, 1, [0, -1, 0], [0, 1, 0], [-6, 0], [6, 0]),
+    spin2: P_(-1, 1, [2, 3, 0], [-2, -3, 0], [5, 1], [-5, 1]),
+    spin3: P_(0, 0, [-1, -4, 1], [1, 4, 0], [-3, 3], [3, 3]),
+    hurdle0: P_(1, 2, [-1, -3, 0], [1, 3, 0], [2, 2], [3, 1]),
+    hurdle1: P_(1, 0, [-1, -6, 4], [1, 6, 5], [3, -2], [4, -2]),
+    hurdle2: P_(1, 1, [-1, -2, 0], [1, 3, 0], [2, 4], [3, 4]),
+    leap0: P_(0, 0, [-1, -1, 2], [1, 1, 3], [0, -10], [2, -10]),
+    leap1: P_(0, 0, [0, 0, 4], [0, 1, 4], [1, -11], [2, -11]),
+    stretch0: P_(4, 4, [-3, -7, 0], [2, 4, 0], [6, 2], [8, 1]),
+    pumpfake0: P_(1, 0, [-2, -4, 0], [2, 4, 0], [3, 3], [3, -6], { ball: 'hand' }),
+    swipe0: P_(2, 1, [-2, -5, 0], [2, 3, 0], [3, 3], [7, 4]),
     down0: P_(0, 0, [0, -1, 0], [0, 1, 0], [-1, 6], [1, 6], { turn: true, lift: 0 }),
   };
   const SW = 22, SH = 32, CX = 10, FOOT = 28, OY = 2;          // OY: headroom for arms raised over the helmet
@@ -395,7 +413,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   // ⚠️ THE ANIMATIONS AND THEIR ORDER ARE THE SHEET'S ROWS. A sheet is drawn in KEY colours and recoloured here per team
   // and per skin tone, so one sheet dresses every club; every frame faces right and stands on the cell's anchor.
   const ANIMS = [['stand', 2], ['run', 4], ['walk', 4], ['block', 2], ['throw', 2], ['reach', 1], ['celebrate', 2],
-                 ['kneel', 1], ['dive', 1], ['down', 1]];
+                 ['kneel', 1], ['dive', 1], ['down', 1],
+                 ['stiffarm', 2], ['juke', 2], ['spin', 4], ['hurdle', 3], ['leap', 2], ['stretch', 1], ['pumpfake', 1], ['swipe', 1]];
   const CELL = 32, ANCHOR = [16, 30];
   const KEYS = { helmet: '#ff0000', helmetLit: '#ff8080', stripe: '#ffff00', jersey: '#00ff00', jerseyDark: '#008000',
                  trim: '#ff8000', pants: '#0000ff', pantsDark: '#000080', socks: '#00ffff', socksDark: '#008080',
@@ -487,9 +506,37 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   const skinOf = k => { const s = (film().slots || [])[k] || String(k); let h = state.idx * 7; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h % SKINS.length; };
 
   // which drawing for this man at this moment: the film's flags while the play is live, the choreography between plays
+  // ⚠️ THE MOVES ARE THE ENGINE'S, AT THE MOMENT IT MADE THEM: each film event names the move, the man and the step. The
+  // page plays that animation for a short window around it (and lifts a hurdle or a leap off the ground itself).
+  const MOVE_ANIM = {
+    'juke': ['juke', -0.1, 0.4, 0], 'stiff arm': ['stiffarm', -0.05, 0.5, 0], 'spin': ['spin', -0.1, 0.5, 0], 'hurdle': ['hurdle', -0.1, 0.55, 9],
+    'goes up': ['leap', -0.25, 0.5, 7], 'stretch': ['stretch', 0, 0.5, 0], 'pump fake': ['pumpfake', -0.05, 0.3, 0],
+    'rakes at it': ['swipe', -0.1, 0.3, 0], 'missed dive': ['dive', -0.05, 0.35, 0], 'diving tackle': ['dive', -0.05, 0.35, 0],
+    'dive for ball': ['dive', -0.05, 0.4, 0],
+  };
+  let moves = [];
+  function findMoves(f) {
+    moves = [];
+    for (const e of f.events) {
+      const spec = MOVE_ANIM[e.kind === 'move' ? e.move : e.kind];
+      if (!spec || e.who < 0) continue;
+      const when = f.frames[Math.min(e.f, f.frames.length - 1)][2];
+      moves.push({ k: e.who, anim: spec[0], start: when + spec[1], end: when + spec[1] + spec[2], hop: spec[3] });
+    }
+  }
+  function activeMove(k, t) {
+    if (state.phase !== 'live') return null;
+    for (const mv of moves) if (mv.k === k && t >= mv.start && t < mv.end) {
+      const u = (t - mv.start) / (mv.end - mv.start), n = animCount(mv.anim);
+      return { name: mv.anim + Math.min(n - 1, Math.floor(u * n)), hop: mv.hop ? Math.round(Math.sin(u * Math.PI) * mv.hop) : 0 };
+    }
+    return null;
+  }
   function frameName(m, k, t) {
     const q = m.P[k];
     let pose = q.pose;
+    const mv = !pose && !(q.flags & 4) ? activeMove(k, t) : null;
+    if (mv) return mv.name;
     if (!pose) {
       if (q.flags & 4) pose = 'down';
       else if (q.flags & 2) pose = 'dive';
@@ -531,7 +578,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     const order = m.P.map((q, k) => k).sort((a, b) => m.P[a].Z - m.P[b].Z);
     for (const k of order) {
       const q = m.P[k], name = frameName(m, k, state.t), spr = spriteFor(q.team, skinOf(k), name, q.dx < 0);
-      const sc = spr.scale || 1, x = px(q.X) - Math.round(spr.ax * sc), y = py(q.Z) - Math.round(spr.ay * sc);
+      const mvNow = q.pose ? null : activeMove(k, state.t), hop = mvNow ? mvNow.hop : 0;
+      const sc = spr.scale || 1, x = px(q.X) - Math.round(spr.ax * sc), y = py(q.Z) - Math.round(spr.ay * sc) - hop;
       if (x < -30 || x > PW + 30) continue;
       if (sc === 1) g.drawImage(spr, x, y); else g.drawImage(spr, x, y, Math.round(spr.width * sc), Math.round(spr.height * sc));
       if (k === m.carrier && !m.ball && !name.startsWith('throw')) {
@@ -717,11 +765,12 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     lab.querySelectorAll('.call').forEach(e => e.remove());
     if (state.phase !== 'live') return;
     for (const ev of f.events) {
-      if (ev.who < 0 || !CALL[ev.kind]) continue;
+      const word = ev.kind === 'move' ? ({ 'juke': 'JUKE', 'stiff arm': 'STIFF ARM', 'spin': 'SPIN', 'hurdle': 'HURDLE' })[ev.move] : CALL[ev.kind];
+      if (ev.who < 0 || !word) continue;
       const when = f.frames[Math.min(ev.f, f.frames.length - 1)][2];
       if (t < when || t > when + 1.8) continue;
       const p = project(m.P[ev.who].X, m.P[ev.who].Z, 46, 2.6);
-      const e = document.createElement('div'); e.className = 'call'; e.textContent = CALL[ev.kind];
+      const e = document.createElement('div'); e.className = 'call'; e.textContent = word;
       e.style.left = p.x + 'px'; e.style.top = p.y + 'px'; lab.appendChild(e);
     }
   }
@@ -924,6 +973,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       if ((now & 2) && !(before & 2)) hits.push({ t: f.frames[j][2], k, other: f.frames[j][0][5 * k + 4] });
     }
     qbIndex = f.pos.indexOf('QB');
+    findMoves(f);
     const rel = f.kind === 'pass' ? f.frames.find(fr => fr[1] && fr[1][2] > 18) : null;
     release = rel ? rel[2] : null;
     END = endOf();

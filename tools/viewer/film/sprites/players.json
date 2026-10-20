@@ -64,6 +64,46 @@
       "name": "down",
       "row": 9,
       "frames": 1
+    },
+    {
+      "name": "stiffarm",
+      "row": 10,
+      "frames": 2
+    },
+    {
+      "name": "juke",
+      "row": 11,
+      "frames": 2
+    },
+    {
+      "name": "spin",
+      "row": 12,
+      "frames": 4
+    },
+    {
+      "name": "hurdle",
+      "row": 13,
+      "frames": 3
+    },
+    {
+      "name": "leap",
+      "row": 14,
+      "frames": 2
+    },
+    {
+      "name": "stretch",
+      "row": 15,
+      "frames": 1
+    },
+    {
+      "name": "pumpfake",
+      "row": 16,
+      "frames": 1
+    },
+    {
+      "name": "swipe",
+      "row": 17,
+      "frames": 1
     }
   ],
   "keys": {

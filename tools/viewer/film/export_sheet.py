@@ -20,7 +20,9 @@ import build as B   # noqa: E402
 
 CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 ANIMS = [('stand', 2, 1.1), ('run', 4, 9.0), ('walk', 4, 4.2), ('block', 2, 3.0), ('throw', 2, None), ('reach', 1, None),
-         ('celebrate', 2, 4.0), ('kneel', 1, None), ('dive', 1, None), ('down', 1, None)]
+         ('celebrate', 2, 4.0), ('kneel', 1, None), ('dive', 1, None), ('down', 1, None),
+         ('stiffarm', 2, None), ('juke', 2, None), ('spin', 4, None), ('hurdle', 3, None), ('leap', 2, None),
+         ('stretch', 1, None), ('pumpfake', 1, None), ('swipe', 1, None)]
 KEYS = {'helmet': '#ff0000', 'helmetLit': '#ff8080', 'stripe': '#ffff00', 'jersey': '#00ff00', 'jerseyDark': '#008000',
         'trim': '#ff8000', 'pants': '#0000ff', 'pantsDark': '#000080', 'socks': '#00ffff', 'socksDark': '#008080',
         'skin': '#ff00ff', 'skinDark': '#800080'}
@@ -42,11 +44,15 @@ def main():
     open(page, 'w').write(html)
     shot = os.path.join(tmp, 'shot.png')
     subprocess.run([CHROME, '--headless=new', '--disable-gpu-sandbox', '--force-device-scale-factor=1', '--hide-scrollbars',
-                    '--default-background-color=00000000', '--window-size=400,400', '--virtual-time-budget=1500',
+                    '--default-background-color=00000000', '--virtual-time-budget=1500',
+                    '--window-size=%d,%d' % (max(n for _, n, _ in ANIMS) * CELL + 64, len(ANIMS) * CELL + 64),   # the whole sheet in the shot
                     '--screenshot=' + shot, 'file://' + page], capture_output=True)
     from PIL import Image
     cols = max(n for _, n, _ in ANIMS)
-    im = Image.open(shot).convert('RGBA').crop((0, 0, cols * CELL, len(ANIMS) * CELL))
+    im = Image.open(shot).convert('RGBA')
+    if im.width < cols * CELL or im.height < len(ANIMS) * CELL:
+        sys.exit('the screenshot (%dx%d) is smaller than the sheet' % im.size)
+    im = im.crop((0, 0, cols * CELL, len(ANIMS) * CELL))
     allowed = {tuple(int(h[i:i + 2], 16) for i in (1, 3, 5)) for h in list(KEYS.values()) + list(FIXED.values())}
     import numpy as np
     px = np.array(im).reshape(-1, 4)

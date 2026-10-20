@@ -17,7 +17,7 @@ How a physical play could look on the website: a pixel overhead camera (Retro Bo
 ```
 .venv/bin/python tools/viewer/film/capture.py 21 /tmp/game.json                          # from the repo root; ~1 min
 .venv/bin/python tools/viewer/film/build_reel.py /tmp/game.json x                        # list the drives
-.venv/bin/python tools/viewer/film/build_reel.py /tmp/game.json tools/viewer/film/reel.json 9 10
+.venv/bin/python tools/viewer/film/build_reel.py /tmp/game.json tools/viewer/film/reel.json 9 10 19   # any drives, in order
 .venv/bin/python tools/viewer/film/build.py
 ```
 
