@@ -1,0 +1,1038 @@
+<title>Floosball Film Views</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Graduate&family=Press+Start+2P&display=swap">
+<style>
+/* Layout: one 16:9 screen with two cameras (pixel overhead, broadcast) under shared overlays, the controls under it,
+   then the drive and the notes. One dark look on purpose: it sits inside the site's slate game page. */
+:root {
+  color-scheme: dark;
+  --page: #0f172a;
+  --panel: #1e293b;
+  --line: #334155;
+  --text: #e2e8f0;
+  --muted: #94a3b8;
+  --amber: #f59e0b;
+  --gold: #fbbf24;
+  --los: #38bdf8;
+  --pixel: 'Press Start 2P', 'pressStart', ui-monospace, monospace;
+  --body: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+html, body { background: var(--page); color: var(--text); }
+[hidden] { display: none !important; }
+body { font-family: var(--body); font-size: 14px; line-height: 1.5; }
+.wrap { max-width: 1240px; margin: 0 auto; padding-block: 24px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 16px; }
+header h1 { font-family: var(--pixel); font-size: 15px; letter-spacing: .04em; margin: 0 0 10px; text-wrap: balance; }
+header p { margin: 0; color: var(--muted); max-width: 78ch; }
+
+.screen { position: relative; width: 100%; aspect-ratio: 16 / 9; max-width: 100%; background: #0b1220; border-radius: 8px;
+  overflow: hidden; border: 1px solid var(--line); }
+.screen canvas.view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#pix { image-rendering: pixelated; image-rendering: crisp-edges; }
+.labels { position: absolute; inset: 0; pointer-events: none; }
+.tag { position: absolute; transform: translate(-50%, -100%); white-space: nowrap; font-size: clamp(10px, 1.05vw, 13px);
+  font-weight: 700; color: #0f172a; background: #f8fafc; border-radius: 3px; padding: 1px 6px; box-shadow: 0 1px 3px rgba(0,0,0,.5); }
+.tag.ball { background: var(--gold); }
+.tag.dim { background: rgba(248,250,252,.82); font-weight: 600; }
+.call { position: absolute; transform: translate(-50%, -100%); font-family: var(--pixel); font-size: clamp(9px, 1vw, 13px);
+  color: #fde68a; text-shadow: 0 0 3px #000, 0 2px 0 #000; white-space: nowrap; }
+.bug { position: absolute; left: 2.2%; bottom: 1.6%; display: flex; align-items: stretch; height: 7.6%; min-height: 24px;
+  background: rgba(15,23,42,.92); border: 1px solid rgba(148,163,184,.35); border-radius: 4px; overflow: hidden;
+  font-family: var(--pixel); font-size: clamp(8px, 1.1vw, 14px); }
+.bug .side { display: flex; align-items: center; gap: .6em; padding: 0 .8em; }
+.bug .abbr { padding: .2em .45em; border-radius: 2px; color: #0f172a; }
+.bug .pts { min-width: 2ch; text-align: right; font-variant-numeric: tabular-nums; }
+.bug .gap { width: 1px; background: rgba(148,163,184,.35); }
+.bug .info { display: flex; align-items: center; gap: .9em; padding: 0 .9em; color: var(--muted); font-size: .8em; }
+.bug .dd { color: var(--gold); }
+.bug .poss { color: var(--gold); font-size: .7em; }
+.third { position: absolute; left: 2.2%; right: 2.2%; bottom: 15%; background: rgba(15,23,42,.92); border-left: 4px solid var(--gold);
+  border-radius: 3px; padding: .55em .9em; font-size: clamp(11px, 1.3vw, 17px); opacity: 0; transform: translateY(6px);
+  transition: opacity .35s ease, transform .35s ease; }
+.third.on { opacity: 1; transform: none; }
+.third b { color: #fff; }
+.next { position: absolute; right: 2.2%; top: 3.5%; font-family: var(--pixel); font-size: clamp(8px, .9vw, 12px); color: var(--muted);
+  background: rgba(15,23,42,.85); padding: .5em .7em; border-radius: 3px; }
+.mini { position: absolute; right: 2.2%; bottom: 11%; width: 22%; aspect-ratio: 120 / 53.3; border: 1px solid rgba(148,163,184,.45);
+  border-radius: 3px; background: #1e4620; }
+.fade { position: absolute; inset: 0; background: #0b1220; opacity: 0; pointer-events: none; }
+.loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-family: var(--pixel); font-size: 11px; }
+
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { background: var(--panel); color: var(--muted); border: 0; padding: 7px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--gold); color: #111827; font-weight: 700; }
+.btn { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px 11px; font: inherit; font-size: 13px; cursor: pointer; }
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--amber); color: #111827; border-color: var(--amber); font-weight: 700; min-width: 92px; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--los); outline-offset: 2px; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+.scrub { flex: 1 1 200px; min-width: 140px; accent-color: var(--amber); }
+.small { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 6px; font: inherit; font-size: 12px; }
+
+.lower { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+@media (max-width: 860px) { .lower { grid-template-columns: minmax(0, 1fr); } }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; min-width: 0; }
+h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: var(--muted); margin: 0 0 12px; text-transform: uppercase; }
+.plays { display: grid; gap: 3px; max-height: 420px; overflow: auto; }
+.row { text-align: left; background: transparent; color: var(--text); border: 1px solid transparent; border-radius: 6px; padding: 6px 8px;
+  font: inherit; cursor: pointer; display: grid; grid-template-columns: 4px 1fr; gap: 0 9px; }
+.row:hover { background: #0f172a; }
+.row[aria-current="true"] { background: #0f172a; border-color: var(--line); }
+.row .bar { border-radius: 2px; grid-row: span 2; }
+.row .sit { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.row .txt { font-size: 12.5px; }
+.notes { display: grid; gap: 12px; }
+.note h3 { margin: 0 0 4px; font-size: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.note p { margin: 0; color: var(--muted); }
+.note p b { color: var(--text); font-weight: 600; }
+.pill { font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; border-radius: 999px; padding: 2px 8px; }
+.pill.done { background: #14532d; color: #bbf7d0; }
+.pill.open { background: #422006; color: #fde68a; }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Film Views</h1>
+    <p>Vancouver's twelve-play touchdown drive and Montreal's answer before halftime, from a physical game on your league's teams, captured after the extra point moved to the 42-degree arc: you'll see a missed extra point and a 50-yard field goal. <b>Overhead</b> is the pixel field: every player where the engine had him during the play, then getting up, walking back to the huddle and breaking it into the next formation. <b>Broadcast</b> is still here for comparison.</p>
+  </header>
+
+  <div class="screen" id="screen">
+    <canvas class="view" id="pix" width="960" height="540" aria-label="Overhead view of the play"></canvas>
+    <canvas class="view" id="view" aria-label="Broadcast view of the play" hidden></canvas>
+    <div class="labels" id="labels"></div>
+    <div class="third" id="third" aria-live="polite"></div>
+    <div class="bug">
+      <div class="side"><span class="abbr" id="hAbbr"></span><span class="pts" id="hPts"></span><span class="poss" id="hPoss"></span></div>
+      <div class="gap"></div>
+      <div class="side"><span class="abbr" id="aAbbr"></span><span class="pts" id="aPts"></span><span class="poss" id="aPoss"></span></div>
+      <div class="gap"></div>
+      <div class="info"><span id="clock"></span><span class="dd" id="dd"></span></div>
+    </div>
+    <div class="next" id="next" hidden></div>
+    <canvas class="mini" id="mini" width="480" height="213" aria-label="All-22 map" hidden></canvas>
+    <div class="fade" id="fade"></div>
+    <div class="loading" id="loading">Loading the field…</div>
+  </div>
+
+  <div class="controls">
+    <div class="seg" role="group" aria-label="Camera">
+      <button type="button" id="vOver" aria-pressed="true">Overhead</button>
+      <button type="button" id="vBroad" aria-pressed="false">Broadcast</button>
+    </div>
+    <button type="button" class="btn" id="prev" aria-label="Previous play">&#9664;&#9664;</button>
+    <button type="button" class="btn primary" id="play">&#9654; Play</button>
+    <button type="button" class="btn" id="next2" aria-label="Next play">&#9654;&#9654;</button>
+    <button type="button" class="btn" id="again">Replay</button>
+    <input type="range" class="scrub" id="scrub" min="0" max="1000" value="0" aria-label="Time in the play">
+    <label class="small" for="speed">Speed <select id="speed"><option value="0.5">0.5x</option><option value="1" selected>1x</option></select></label>
+    <label class="small" for="pace">Between snaps <select id="pace"><option value="8" selected>Game pace (8 s)</option><option value="3">Quick (3 s)</option></select></label>
+    <label class="small" for="names">Names <select id="names"><option value="ball" selected>Ball carrier</option><option value="all">Every named player</option><option value="none">None</option></select></label>
+    <label class="small" for="map"><input type="checkbox" id="map"> All-22 map</label>
+  </div>
+
+  <div class="lower">
+    <section class="panel" aria-label="The drive"><h2>The drive</h2><div class="plays" id="plays"></div></section>
+    <section class="panel notes" aria-label="Notes">
+      <h2>Where this stands</h2>
+      <div class="note"><h3>Overhead <span class="pill open">Second pass</span></h3><p>Steadier camera (everything moves in whole pixels together), redrawn players with run and walk cycles, a two-step throw, a dive for the tackle, and after the whistle: men getting up, walking back, huddling and breaking the huddle. Kicks rise at an overhead camera's scale.</p></div>
+      <div class="note"><h3>Broadcast <span class="pill open">Reframed</span></h3><p>The camera now frames the <b>whole width of the field</b> at all times and only follows up and down the field. Stems, turf markers and blocking bars are gone; only the skill players carry letters.</p></div>
+      <div class="note"><h3>Film for the current week only <span class="pill done">Decided</span></h3><p>Dropped at the week rollover with the play data.</p></div>
+      <div class="note"><h3>The next snap waits for the film <span class="pill done">Decided</span></h3><p>The gap between snaps starts when the film reaches the whistle.</p></div>
+    </section>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script type="application/json" id="reel">__REEL__</script>
+<script type="application/json" id="sprites">__SPRITES__</script>
+<script>
+(function () {
+  const R = JSON.parse(document.getElementById('reel').textContent);
+  const $ = id => document.getElementById(id);
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const HALF = 53.333 / 2;
+  const teams = [R.home, R.away];
+  // world: x along the field from home's end line (0..120); z across, near sideline +; yards
+  const toX = (x, dir) => dir === 1 ? 10 + x : 110 - x;
+  const toZ = (y, dir) => -dir * y;
+  const screen = $('screen');
+  const SKILL = new Set(['QB', 'RB', 'FB', 'WR', 'TE', 'LB', 'CB', 'S', 'DE', 'K', 'P', 'H', 'R']);
+
+  // ── shared: the play, the film, the clock ───────────────────────────────────
+  const state = { idx: 0, t: 0, phase: 'pre', wait: 0, playing: false, speed: 1, pace: 8, view: 'over' };
+  const PRE = 1.6;
+  let hits = [], release = null, qbIndex = -1, labelEls = [];
+  const camX = { v: 60, ready: false };
+  const film = () => R.plays[state.idx].film;
+  const duration = () => { const f = film().frames; return f[f.length - 1][2]; };
+  const ord = n => ({ 1: '1st', 2: '2nd', 3: '3rd', 4: '4th' })[n] || n + 'th';
+  const sit = p => p.playType === 'Kickoff' ? 'Kickoff' : (p.playType === 'ExtraPoint' ? 'PAT'
+    : `${ord(p.down)} & ${p.yardsToEndzone <= p.distance ? 'Goal' : p.distance}`);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  function bolded(p) {
+    let h = esc(p.text || '');
+    (p.names || []).slice().sort((a, b) => b.length - a.length).forEach(n => { if (n) h = h.split(esc(n)).join('<b>' + esc(n) + '</b>'); });
+    return h;
+  }
+  function at(t) {
+    const fr = film().frames;
+    let i = 0;
+    while (i < fr.length - 2 && fr[i + 1][2] <= t) i++;
+    const span = fr[i + 1] ? fr[i + 1][2] - fr[i][2] : 1;
+    return { i, u: Math.max(0, Math.min(1, (t - fr[i][2]) / (span || 1))) };
+  }
+  const cr = (a, b, c, d, u) => 0.5 * ((2 * b) + (-a + c) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (-a + 3 * b - 3 * c + d) * u * u * u);
+  function sample(k, t) {
+    const fr = film().frames, { i, u } = at(t);
+    const g = (n, o) => fr[Math.max(0, Math.min(fr.length - 1, n))][0][5 * k + o];
+    const x = cr(g(i - 1, 0), g(i, 0), g(i + 1, 0), g(i + 2, 0), u) / 10;
+    const y = cr(g(i - 1, 1), g(i, 1), g(i + 1, 1), g(i + 2, 1), u) / 10;
+    const a0 = g(i, 2), da = ((g(i + 1, 2) - a0 + 540) % 360) - 180;
+    return { x, y, face: (a0 + da * u) * Math.PI / 180, flags: g(i, 3), other: g(i, 4) };
+  }
+  function ballAt(t) {
+    const fr = film().frames, { i, u } = at(t);
+    const a = fr[i][1], b = fr[Math.min(i + 1, fr.length - 1)][1];
+    if (!a) return null;
+    const c = b || a;
+    return { x: (a[0] + (c[0] - a[0]) * u) / 10, y: (a[1] + (c[1] - a[1]) * u) / 10, z: (a[2] + (c[2] - a[2]) * u) / 10,
+             tx: a.length > 3 ? a[3] / 10 : null, ty: a.length > 4 ? a[4] / 10 : null };
+  }
+
+  // everything both cameras draw, worked out once a frame
+  function model(t) {
+    const f = film(), dir = f.dir, P = [];
+    let carrier = -1;
+    for (let k = 0; k < f.team.length; k++) {
+      const s = sample(k, t), s0 = sample(k, Math.max(0, t - 0.12));
+      const X = toX(s.x, dir), Z = toZ(s.y, dir);
+      P.push({ X, Z, dx: dir * Math.cos(s.face), flags: s.flags, other: s.other, team: f.team[k], pos: f.pos[k],
+               speed: Math.hypot(s.x - s0.x, s.y - s0.y) / 0.12 });
+      if (s.flags & 16) carrier = k;
+    }
+    const b = ballAt(t);
+    const ball = b ? { X: toX(b.x, dir), Z: toZ(b.y, dir), Y: Math.max(0, b.z),
+      tX: b.tx != null ? toX(b.tx, dir) : null, tZ: b.ty != null ? toZ(b.ty, dir) : null } : null;
+    const trail = [];
+    if (carrier >= 0) for (let j = 1; j <= 16; j++) {
+      const tj = t - j * 0.14; if (tj < 0) break;
+      const s = sample(carrier, tj); if (!(s.flags & 16)) break;
+      trail.push({ X: toX(s.x, dir), Z: toZ(s.y, dir), a: 1 - j / 18 });
+    }
+    const flight = [];
+    if (ball && ball.Y > 1.2) for (let j = 1; j <= 44; j++) {
+      const tj = t - j * 0.07; const a = tj >= 0 ? ballAt(tj) : null; if (!a || a.z < 0.6) break;
+      flight.push({ X: toX(a.x, dir), Z: toZ(a.y, dir), Y: a.z });
+    }
+    const bursts = [];
+    for (const h of hits) {
+      const age = t - h.t; if (age < 0 || age > 0.6) continue;
+      const a = P[h.k], o = h.other >= 0 && h.other < P.length ? P[h.other] : a;
+      bursts.push({ X: (a.X + o.X) / 2, Z: (a.Z + o.Z) / 2, k: age / 0.6 });
+    }
+    const pulses = [];
+    for (const e of f.events) {
+      if (e.who < 0 || !['catch', 'interception', 'fair catch', 'recovery'].includes(e.kind)) continue;
+      const age = t - f.frames[Math.min(e.f, f.frames.length - 1)][2];
+      if (age >= 0 && age <= 0.7) pulses.push({ X: P[e.who].X, Z: P[e.who].Z, k: age / 0.7 });
+    }
+    return { P, carrier, ball, trail, flight, bursts, pulses, kick: f.kind === 'kickoff' || f.kind === 'punt' };
+  }
+  // the camera follows the ball up and down the field; before the snap it sits just past the line
+  function aimX(m) {
+    const f = film();
+    if (state.phase === 'pre' && state.t <= 0) return toX(f.los / 10 + (m.kick ? 14 : 4), f.dir);
+    if (m.ball) return m.ball.X;
+    if (m.carrier >= 0) return m.P[m.carrier].X;
+    return toX(f.los / 10, f.dir);
+  }
+
+  // ── overhead: a pixel field, Retro Bowl style ───────────────────────────────
+  // ⚠️ ONE SCALE FOR HEIGHT: a man is 27 px tall for ~2.05 yd, so a ball in the air rises 13 px a yard -- a ball at his chest
+  // is drawn at his chest. 960x540 with 17.4 px a yard along keeps the framing sideline to sideline and puts a 11-px-wide
+  // man at 0.63 yd, a real man's width (at 640x360 he was 0.95 yd and the line hid 70% of itself).
+  const PW = 960, PH = 540, S = 17.4, K = 0.46, TOP = 60;                // px a yard along; across is squashed by K
+  const HB = 13.0;                                                       // px a yard of height, the players' own scale
+  const pix = $('pix'), pg = pix.getContext('2d');
+  pg.imageSmoothingEnabled = false;
+  const oy = Z => TOP + (Z + HALF) * S * K;
+  let camPx = 0;                                                          // the camera, snapped to whole pixels: everything moves off this one number
+  const ox = X => (X + 10) * S - camPx;
+  let bg = null;
+  function paintBg() {
+    const W = Math.ceil(140 * S), c = document.createElement('canvas'); c.width = W; c.height = PH;
+    const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
+    const X = x => Math.round((x + 10) * S);
+    g.fillStyle = '#0f1a2e'; g.fillRect(0, 0, W, TOP);
+    const hues = ['#334155', '#475569', '#64748b', '#1e293b', R.home.color, R.away.color, '#94a3b8'];
+    for (let i = 0; i < W * 10; i++) { g.fillStyle = hues[(i * 7919) % hues.length]; g.fillRect((i * 104729) % W, 5 + (i * 1299709) % (TOP - 16), 2, 3); }
+    g.fillStyle = '#1b4d1e'; g.fillRect(0, TOP - 6, W, PH - TOP + 6);
+    const fy0 = Math.round(oy(-HALF)), fy1 = Math.round(oy(HALF));
+    for (let yd = 10; yd < 110; yd += 5) { g.fillStyle = ((yd / 5) % 2) ? '#3a8f3a' : '#348534'; g.fillRect(X(yd), fy0, X(yd + 5) - X(yd), fy1 - fy0); }
+    [[0, R.home, -1], [110, R.away, 1]].forEach(([x0, t, rot]) => {
+      g.fillStyle = t.color; g.fillRect(X(x0), fy0, X(x0 + 10) - X(x0), fy1 - fy0);
+      g.save(); g.translate(X(x0 + 5), (fy0 + fy1) / 2); g.rotate(rot * Math.PI / 2);
+      g.fillStyle = 'rgba(15,23,42,.75)'; g.font = "24px 'Press Start 2P', monospace"; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(t.name.toUpperCase(), 0, 1); g.restore();
+    });
+    g.fillStyle = '#f8fafc';
+    for (let yd = 10; yd <= 110; yd += 5) g.fillRect(X(yd) - 1, fy0, yd % 10 === 0 ? 3 : 2, fy1 - fy0);
+    g.fillRect(X(0), fy0 - 3, X(120) - X(0), 3); g.fillRect(X(0), fy1, X(120) - X(0), 3);
+    for (let yd = 11; yd < 110; yd++) {
+      if (yd % 5 === 0) continue;
+      [oy(-3.08), oy(3.08), fy0 + 3, fy1 - 6].forEach(y => g.fillRect(X(yd), Math.round(y), 2, 3));
+    }
+    g.font = "15px 'Press Start 2P', monospace"; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = 'rgba(248,250,252,.85)';
+    [[20, '10'], [30, '20'], [40, '30'], [50, '40'], [60, '50'], [70, '40'], [80, '30'], [90, '20'], [100, '10']].forEach(([x, s]) => {
+      g.fillText(s, X(x), Math.round(oy(HALF - 10))); g.fillText(s, X(x), Math.round(oy(-HALF + 10)));
+    });
+    g.fillStyle = '#163f19'; g.fillRect(0, fy1 + 3, W, PH - fy1 - 3);
+    bg = c;
+  }
+
+  // ── the players: drawn a part at a time (legs, pants, jersey, arms, helmet), so every pose is a few numbers ──────
+  const hexMul = (hex, k) => { const n = parseInt(hex.slice(1), 16), c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => Math.max(0, Math.min(255, Math.round(v * k))));
+    return '#' + c.map(v => v.toString(16).padStart(2, '0')).join(''); };
+  const SKINS = ['#5c3a21', '#8d5524', '#a8693f', '#c68642', '#e0ac69', '#f1c27d'];
+  function kitOf(team) {
+    const t = teams[team].color;
+    return team === 0
+      ? { helmet: t, helmetLit: hexMul(t, 1.18), stripe: '#f8fafc', jersey: t, jerseyDark: hexMul(t, 0.72), trim: '#f8fafc',
+          pants: '#e5e7eb', pantsDark: '#b8bec8', socks: t, cleat: '#111827', mask: '#94a3b8' }
+      : { helmet: t, helmetLit: hexMul(t, 1.15), stripe: '#f8fafc', jersey: '#f8fafc', jerseyDark: '#c7ccd6', trim: t,
+          pants: t, pantsDark: hexMul(t, 0.72), socks: '#f8fafc', cleat: '#111827', mask: '#94a3b8' };
+  }
+  // a pose, facing right: lean and crouch move the upper body; legs [hip dx, foot dx, lift]; arms [hand dx, hand dy] from the shoulder
+  const P_ = (lean, crouch, back, front, armB, armF, extra) => Object.assign({ lean, crouch, back, front, armB, armF }, extra || {});
+  const POSE = {
+    stand0: P_(0, 0, [-1, -2, 0], [1, 2, 0], [-1, 6], [1, 6]),
+    stand1: P_(0, 1, [-1, -2, 0], [1, 2, 0], [-1, 5], [1, 5]),
+    run0: P_(1, 0, [-1, -5, 2], [1, 5, 0], [3, 4], [-3, 4]),
+    run1: P_(1, 1, [0, -1, 2], [0, 2, 0], [1, 5], [-1, 5]),
+    run2: P_(1, 0, [-1, 5, 0], [1, -5, 2], [-3, 4], [3, 4]),
+    run3: P_(1, 1, [0, 2, 0], [0, -1, 2], [-1, 5], [1, 5]),
+    walk0: P_(0, 0, [-1, -3, 0], [1, 3, 0], [1, 6], [-1, 6]),
+    walk1: P_(0, 1, [0, 1, 1], [0, -1, 0], [0, 6], [0, 6]),
+    walk2: P_(0, 0, [-1, 3, 0], [1, -3, 0], [-1, 6], [1, 6]),
+    walk3: P_(0, 1, [0, 1, 1], [0, -1, 0], [0, 6], [0, 6]),
+    block0: P_(2, 2, [-2, -6, 0], [2, 3, 0], [5, 1], [6, 0]),
+    block1: P_(3, 2, [-2, -7, 0], [2, 2, 0], [6, 1], [7, 0]),
+    throw0: P_(-1, 0, [-2, -4, 0], [2, 4, 0], [3, 3], [-5, -5], { ball: 'hand' }),
+    throw1: P_(2, 0, [-2, -5, 1], [2, 4, 0], [-3, 4], [6, -4]),
+    reach0: P_(0, -1, [-1, -1, 1], [1, 1, 1], [0, -10], [2, -10]),
+    celebrate0: P_(0, 0, [-2, -3, 0], [2, 3, 0], [-4, -9], [4, -9]),
+    celebrate1: P_(0, -2, [-1, -1, 2], [1, 1, 2], [-4, -10], [4, -10]),
+    kneel0: P_(1, 5, [-1, -6, 0], [1, 3, 0], [2, 4], [3, 3]),
+    dive0: P_(0, 0, [0, -2, 0], [0, -4, 0], [1, -10], [2, -10], { turn: true, lift: 4 }),
+    down0: P_(0, 0, [0, -1, 0], [0, 1, 0], [-1, 6], [1, 6], { turn: true, lift: 0 }),
+  };
+  const SW = 22, SH = 32, CX = 10, FOOT = 28, OY = 2;          // OY: headroom for arms raised over the helmet
+  function line(g, x0, y0, x1, y1, w, col) {
+    g.fillStyle = col;
+    const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
+    for (let i = 0; i <= n; i++) {
+      const x = Math.round(x0 + (x1 - x0) * i / n), y = Math.round(y0 + (y1 - y0) * i / n);
+      g.fillRect(x - (w >> 1), y, w, 1);
+    }
+  }
+  function figure(kit, skin, p) {
+    const c = document.createElement('canvas'); c.width = SW; c.height = SH;
+    const g = c.getContext('2d'); g.translate(0, OY);
+    const L = p.lean, C = p.crouch, hipY = 19 + C;
+    const leg = (spec, dark) => {
+      const hx = CX + spec[0], fx = CX + spec[1], fy = FOOT - 1 - spec[2];
+      const kx = Math.round((hx + fx) / 2 + 1), ky = Math.round((hipY + fy) / 2);
+      line(g, hx, hipY, kx, ky, 3, dark ? kit.pantsDark : kit.pants);
+      line(g, kx, ky + 1, fx, fy - 1, 3, dark ? kit.socksDark : kit.socks);
+      g.fillStyle = kit.cleat; g.fillRect(fx - 1, fy, 4, 2);
+    };
+    const arm = (hand, dark) => {
+      const sx = CX + L + (dark ? -3 : 3), sy = 12 + C, hx = sx + hand[0], hy = sy + hand[1];
+      const mx = Math.round(sx + (hx - sx) * 0.4), my = Math.round(sy + (hy - sy) * 0.4);
+      line(g, sx, sy, mx, my, 3, dark ? kit.jerseyDark : kit.jersey);
+      line(g, mx, my, hx, hy, 2, dark ? kit.skinDark : skin);
+      g.fillStyle = dark ? kit.skinDark : skin; g.fillRect(hx - 1, hy - 1, 2, 2);
+      return [hx, hy];
+    };
+    leg(p.back, true);
+    arm(p.armB, true);
+    // pants and jersey
+    g.fillStyle = kit.pants; g.fillRect(CX - 4 + Math.round(L / 2), 17 + C, 8, 4);
+    g.fillStyle = kit.trim; g.fillRect(CX - 4 + Math.round(L / 2), 17 + C, 8, 1);
+    g.fillStyle = kit.jersey; g.fillRect(CX - 4 + L, 11 + C, 8, 6);
+    g.fillStyle = kit.jerseyDark; g.fillRect(CX - 4 + L, 11 + C, 2, 6);
+    g.fillStyle = kit.jersey; g.fillRect(CX - 5 + L, 10 + C, 11, 2);                // the shoulder pads
+    g.fillStyle = kit.trim; g.fillRect(CX - 5 + L, 10 + C, 11, 1);
+    leg(p.front, false);
+    // the helmet: stripe on top, a highlight, the facemask, the ear hole
+    const hx = CX - 3 + L, hy = 2 + C;
+    g.fillStyle = kit.helmet; g.fillRect(hx + 1, hy, 6, 1); g.fillRect(hx, hy + 1, 8, 5); g.fillRect(hx + 1, hy + 6, 6, 2);
+    g.fillStyle = kit.helmetLit; g.fillRect(hx + 1, hy + 1, 2, 2);
+    g.fillStyle = kit.stripe; g.fillRect(hx + 2, hy, 4, 1);
+    g.fillStyle = skin; g.fillRect(hx + 6, hy + 3, 1, 3);
+    g.fillStyle = kit.mask; g.fillRect(hx + 7, hy + 3, 2, 1); g.fillRect(hx + 7, hy + 5, 2, 1); g.fillRect(hx + 8, hy + 3, 1, 4);
+    g.fillStyle = '#0b1220'; g.fillRect(hx + 3, hy + 4, 1, 1);
+    g.fillStyle = skin; g.fillRect(hx + 2, hy + 8, 3, 1);                          // the neck
+    const hand = arm(p.armF, false);
+    if (p.ball === 'hand') { g.fillStyle = '#7a3d14'; g.fillRect(hand[0] - 2, hand[1] - 3, 4, 3); g.fillStyle = '#f8fafc'; g.fillRect(hand[0] - 1, hand[1] - 2, 2, 1); }
+    return c;
+  }
+  function outlined(src) {
+    const w = src.width, h = src.height, c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d'); g.drawImage(src, 0, 0);
+    const im = g.getImageData(0, 0, w, h), d = im.data, a = (x, y) => (x < 0 || y < 0 || x >= w || y >= h) ? 0 : d[(y * w + x) * 4 + 3];
+    const add = [];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!a(x, y) && (a(x + 1, y) || a(x - 1, y) || a(x, y + 1) || a(x, y - 1))) add.push([x, y]);
+    g.fillStyle = '#0b1220'; add.forEach(([x, y]) => g.fillRect(x, y, 1, 1));
+    return c;
+  }
+  // ── frames: the built-in drawing, or a sprite sheet drawn by hand (sprites/README.md) ─────────────────────────────
+  // ⚠️ THE ANIMATIONS AND THEIR ORDER ARE THE SHEET'S ROWS. A sheet is drawn in KEY colours and recoloured here per team
+  // and per skin tone, so one sheet dresses every club; every frame faces right and stands on the cell's anchor.
+  const ANIMS = [['stand', 2], ['run', 4], ['walk', 4], ['block', 2], ['throw', 2], ['reach', 1], ['celebrate', 2],
+                 ['kneel', 1], ['dive', 1], ['down', 1]];
+  const CELL = 32, ANCHOR = [16, 30];
+  const KEYS = { helmet: '#ff0000', helmetLit: '#ff8080', stripe: '#ffff00', jersey: '#00ff00', jerseyDark: '#008000',
+                 trim: '#ff8000', pants: '#0000ff', pantsDark: '#000080', socks: '#00ffff', socksDark: '#008080',
+                 skin: '#ff00ff', skinDark: '#800080', mask: '#94a3b8', cleat: '#111827' };
+  const RECOLOURED = ['helmet', 'helmetLit', 'stripe', 'jersey', 'jerseyDark', 'trim', 'pants', 'pantsDark', 'socks', 'socksDark', 'skin', 'skinDark'];
+  function paletteFor(team, skin) {
+    const k = kitOf(team), sk = SKINS[skin];
+    return Object.assign({}, k, { socksDark: hexMul(k.socks, 0.8), skin: sk, skinDark: hexMul(sk, 0.8) });
+  }
+  // one frame of the built-in drawing in a palette, placed in a CELL x CELL cell with its ground point on ANCHOR
+  function builtInCell(pal, name) {
+    const p = POSE[name], c = document.createElement('canvas'); c.width = CELL; c.height = CELL;
+    const g = c.getContext('2d');
+    let src = figure(pal, pal.skin, p), ax = CX, ay = FOOT + OY;
+    if (p.turn) {                                                          // dive and down: the same figure turned flat, an exact quarter turn
+      const r = document.createElement('canvas'); r.width = SH; r.height = SW;
+      const rg = r.getContext('2d'); rg.translate(SH, 0); rg.rotate(Math.PI / 2); rg.drawImage(src, 0, 0);
+      src = r;
+      const im = rg.getImageData(0, 0, SH, SW).data;
+      let x0 = SH, x1 = 0, y1 = 0;
+      for (let y = 0; y < SW; y++) for (let x = 0; x < SH; x++) if (im[(y * SH + x) * 4 + 3]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+      ax = Math.round((x0 + x1) / 2); ay = y1 + p.lift;
+    }
+    g.drawImage(outlined(src), ANCHOR[0] - ax, ANCHOR[1] - ay);
+    return c;
+  }
+  // the starter sheet: every frame of the built-in drawing in key colours (tools/viewer/film/export_sheet.py)
+  function keySheet() {
+    const cols = Math.max(...ANIMS.map(a => a[1])), c = document.createElement('canvas');
+    c.width = cols * CELL; c.height = ANIMS.length * CELL;
+    const g = c.getContext('2d');
+    ANIMS.forEach(([name, n], row) => { for (let i = 0; i < n; i++) g.drawImage(builtInCell(KEYS, name + i), i * CELL, row * CELL); });
+    return c;
+  }
+  // the sheet against the built-in drawing, frame by frame, team by team, skin by skin (a sheet exported unedited matches)
+  function selfCheck() {
+    if (!sheetImg) return { sheet: false };
+    let frames = 0, differ = 0;
+    for (const [name, n] of ANIMS) for (let i = 0; i < n; i++) for (const team of [0, 1]) for (let skin = 0; skin < SKINS.length; skin++) for (const left of [false, true]) {
+      const a = spriteFor(team, skin, name + i, left), b0 = builtInCell(paletteFor(team, skin), name + i);
+      let b = b0;
+      if (left) { b = document.createElement('canvas'); b.width = b0.width; b.height = b0.height; const g = b.getContext('2d'); g.translate(b0.width, 0); g.scale(-1, 1); g.drawImage(b0, 0, 0); }
+      const da = a.getContext('2d').getImageData(0, 0, a.width, a.height).data, db = b.getContext('2d').getImageData(0, 0, b.width, b.height).data;
+      frames++;
+      if (da.length !== db.length || da.some((v, j) => v !== db[j])) differ++;
+    }
+    return { sheet: true, frames, differ };
+  }
+  window.__filmTools = { keySheet, selfCheck };
+  // a hand-drawn sheet, when the page was built with one
+  const SHEET = (() => { try { return JSON.parse(document.getElementById('sprites').textContent); } catch (e) { return null; } })();
+  let sheetImg = null;
+  const sheetAnims = {};
+  if (SHEET) SHEET.animations.forEach((a, row) => { sheetAnims[a.name] = Object.assign({ row: a.row ?? row }, a); });
+  const animCount = name => (sheetImg && sheetAnims[name]) ? sheetAnims[name].frames : (ANIMS.find(a => a[0] === name) || [0, 1])[1];
+  const hexRgb = h => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  const recolourCache = {};
+  function recoloured(team, skin) {
+    const key = team + '|' + skin;
+    if (recolourCache[key]) return recolourCache[key];
+    const c = document.createElement('canvas'); c.width = sheetImg.width; c.height = sheetImg.height;
+    const g = c.getContext('2d'); g.drawImage(sheetImg, 0, 0);
+    const im = g.getImageData(0, 0, c.width, c.height), d = im.data, pal = paletteFor(team, skin), keys = SHEET.keys || KEYS, swap = {};
+    RECOLOURED.forEach(n => { if (keys[n]) swap[hexRgb(keys[n]).join(',')] = hexRgb(pal[n]); });
+    for (let i = 0; i < d.length; i += 4) { if (!d[i + 3]) continue; const to = swap[d[i] + ',' + d[i + 1] + ',' + d[i + 2]]; if (to) { d[i] = to[0]; d[i + 1] = to[1]; d[i + 2] = to[2]; } }
+    g.putImageData(im, 0, 0);
+    return (recolourCache[key] = c);
+  }
+  const spriteCache = {};
+  function spriteFor(team, skin, name, left) {
+    const key = team + '|' + skin + '|' + name + '|' + (left ? 'L' : 'R') + (sheetImg ? 's' : 'b');
+    if (spriteCache[key]) return spriteCache[key];
+    const m = /^([a-z]+)(\d+)$/.exec(name), base = m[1], i = +m[2];
+    let cell, ax = ANCHOR[0], ay = ANCHOR[1], scale = 1, size = CELL;
+    if (sheetImg && sheetAnims[base]) {
+      const a = sheetAnims[base], [cw, ch] = SHEET.cell, an = a.anchor || SHEET.anchor;
+      cell = document.createElement('canvas'); cell.width = cw; cell.height = ch;
+      cell.getContext('2d').drawImage(recoloured(team, skin), (i % a.frames) * cw, a.row * ch, cw, ch, 0, 0, cw, ch);
+      ax = an[0]; ay = an[1]; scale = SHEET.scale || 1; size = cw;
+    } else cell = builtInCell(paletteFor(team, skin), base + (i % animCount(base)));
+    if (left) {
+      const mc = document.createElement('canvas'); mc.width = cell.width; mc.height = cell.height;
+      const g = mc.getContext('2d'); g.translate(cell.width, 0); g.scale(-1, 1); g.drawImage(cell, 0, 0);
+      cell = mc; ax = cell.width - 1 - ax;
+    }
+    cell.ax = ax; cell.ay = ay; cell.scale = scale;
+    return (spriteCache[key] = cell);
+  }
+  const skinOf = k => { const s = (film().slots || [])[k] || String(k); let h = state.idx * 7; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h % SKINS.length; };
+
+  // which drawing for this man at this moment: the film's flags while the play is live, the choreography between plays
+  function frameName(m, k, t) {
+    const q = m.P[k];
+    let pose = q.pose;
+    if (!pose) {
+      if (q.flags & 4) pose = 'down';
+      else if (q.flags & 2) pose = 'dive';
+      else if (k === qbIndex && release != null && t > release - 0.38 && t < release + 0.22) return t < release - 0.08 ? 'throw0' : 'throw' + Math.min(1, animCount('throw') - 1);
+      else {
+        const f = film();
+        for (const e of f.events) if (e.who === k && e.kind === 'catch') {
+          const when = f.frames[Math.min(e.f, f.frames.length - 1)][2];
+          if (t > when - 0.35 && t < when + 0.1) return 'reach0';
+        }
+        pose = (q.flags & 1) ? 'block' : (q.speed > 1.4 ? 'run' : (q.speed > 0.5 ? 'walk' : 'stand'));
+      }
+    }
+    const now = performance.now() / 1000;
+    const fps = { run: 7 + Math.min(4, q.speed / 2), walk: 4.2, block: 3, stand: 1.1, celebrate: 4 }[pose];
+    const clock = pose === 'run' ? t : now + k * 0.37;
+    if (fps) { const a = sheetImg && sheetAnims[pose]; return pose + (Math.floor(clock * (a && a.fps ? a.fps * (pose === 'run' ? fps / 9 : 1) : fps)) % animCount(pose)); }
+    return pose + '0';
+  }
+
+  function drawOverhead(m) {
+    if (!bg) paintBg();
+    camPx = Math.round((camX.v + 10) * S - PW / 2);
+    const f = film(), g = pg, p = R.plays[state.idx];
+    g.drawImage(bg, camPx, 0, PW, PH, 0, 0, PW, PH);
+    const fy0 = Math.round(oy(-HALF)), fy1 = Math.round(oy(HALF)), px = X => Math.round(ox(X)), py = Z => Math.round(oy(Z));
+    if (f.kind !== 'kickoff') { g.fillStyle = 'rgba(56,189,248,.9)'; g.fillRect(px(toX(f.los / 10, f.dir)) - 1, fy0, 3, fy1 - fy0); }
+    if ((f.kind === 'run' || f.kind === 'pass') && p.down > 0 && p.yardsToEndzone > p.distance) {
+      g.fillStyle = 'rgba(253,224,71,.95)'; g.fillRect(px(toX(f.los / 10 + p.distance, f.dir)) - 1, fy0, 3, fy1 - fy0);
+    }
+    if (m.ball && m.ball.Y > 1.2 && m.ball.tX != null) {
+      const x = px(m.ball.tX), y = py(m.ball.tZ);
+      g.fillStyle = '#fbbf24'; for (let d = -4; d <= 4; d++) { g.fillRect(x + d, y + d, 2, 2); g.fillRect(x + d, y - d, 2, 2); }
+    }
+    m.trail.forEach(q => { g.fillStyle = `rgba(251,191,36,${(0.8 * q.a).toFixed(2)})`; g.fillRect(px(q.X) - 1, py(q.Z), 3, 2); });
+    g.fillStyle = 'rgba(0,0,0,.28)';
+    m.P.forEach(q => { g.fillRect(px(q.X) - 4, py(q.Z) - 1, 9, 2); });
+    if (m.ball && m.ball.Y > 0.5) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(px(m.ball.X) - 2, py(m.ball.Z) - 1, 5, 2); }
+    const order = m.P.map((q, k) => k).sort((a, b) => m.P[a].Z - m.P[b].Z);
+    for (const k of order) {
+      const q = m.P[k], name = frameName(m, k, state.t), spr = spriteFor(q.team, skinOf(k), name, q.dx < 0);
+      const sc = spr.scale || 1, x = px(q.X) - Math.round(spr.ax * sc), y = py(q.Z) - Math.round(spr.ay * sc);
+      if (x < -30 || x > PW + 30) continue;
+      if (sc === 1) g.drawImage(spr, x, y); else g.drawImage(spr, x, y, Math.round(spr.width * sc), Math.round(spr.height * sc));
+      if (k === m.carrier && !m.ball && !name.startsWith('throw')) {
+        const turned = name.startsWith('down') || name.startsWith('dive');
+        const bx = turned ? px(q.X) - 2 : (q.dx < 0 ? px(q.X) - 7 : px(q.X) + 3), by = turned ? py(q.Z) - 6 : py(q.Z) - 16;
+        g.fillStyle = '#0b1220'; g.fillRect(bx - 1, by - 1, 6, 5);
+        g.fillStyle = '#7a3d14'; g.fillRect(bx, by, 4, 3); g.fillStyle = '#f8fafc'; g.fillRect(bx + 1, by + 1, 2, 1);
+      }
+      if (k === m.carrier) {
+        const ax = px(q.X), ay = y - 5 - (Math.floor(performance.now() / 250) % 2);
+        g.fillStyle = '#fbbf24'; g.fillRect(ax - 2, ay, 5, 1); g.fillRect(ax - 1, ay + 1, 3, 1); g.fillRect(ax, ay + 2, 1, 1);
+      }
+    }
+    m.flight.forEach((q, j) => { if (j % 2) return; g.fillStyle = 'rgba(248,250,252,.75)'; g.fillRect(px(q.X), Math.round(oy(q.Z) - q.Y * HB), 2, 2); });
+    if (m.ball && (m.ball.Y > 0.05 || !m.ball.rest)) {
+      const x = px(m.ball.X), y = Math.round(oy(m.ball.Z) - Math.max(0.6, m.ball.Y) * HB);
+      g.fillStyle = '#0b1220'; g.fillRect(x - 4, y - 2, 8, 5);
+      g.fillStyle = '#8a4a1f'; g.fillRect(x - 3, y - 1, 6, 3); g.fillStyle = '#f8fafc'; g.fillRect(x - 1, y - 1, 2, 1);
+    } else if (m.ball) {                                                      // a dead ball, lying on its spot
+      const x = px(m.ball.X), y = py(m.ball.Z);
+      g.fillStyle = '#0b1220'; g.fillRect(x - 3, y - 2, 6, 3); g.fillStyle = '#8a4a1f'; g.fillRect(x - 2, y - 1, 4, 1);
+    }
+    m.bursts.forEach(b => {
+      const x = px(b.X), y = py(b.Z) - 12, r = Math.round(3 + b.k * 7);
+      g.fillStyle = b.k < 0.5 ? '#fff7d6' : '#fbbf24';
+      for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; g.fillRect(x + Math.round(Math.cos(a) * r), y + Math.round(Math.sin(a) * r * 0.7), 2, 2); }
+    });
+    m.pulses.forEach(b => {
+      const x = px(b.X), y = py(b.Z) - 12, r = 4 + b.k * 10;
+      g.fillStyle = '#fbbf24';
+      for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8; g.fillRect(x + Math.round(Math.cos(a) * r), y + Math.round(Math.sin(a) * r * 0.6), 1, 1); }
+    });
+  }
+  function projOver(X, Z, h) {
+    const s = pix.clientWidth / PW;
+    return { x: ox(X) * s, y: (oy(Z) - h) * s, behind: false };
+  }
+
+  // ── broadcast: the sideline camera, now framing sideline to sideline ────────
+  let B = null;
+  function initBroadcast() {
+    if (B || typeof THREE === 'undefined') return B;
+    const canvas = $('view');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#0b1220');
+    // a high camera far back on the near side, aimed so both sidelines (plus a margin) always fit
+    const CH = 45, CZ = HALF + 50, a1 = Math.atan2(CH, CZ - (HALF + 7)), a2 = Math.atan2(CH, CZ + (HALF + 3));
+    const mid = (a1 + a2) / 2, LOOKZ = CZ - CH / Math.tan(mid), FOV = (a1 - a2) * 180 / Math.PI + 1.2;
+    const camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 1, 700);
+    scene.add(new THREE.HemisphereLight('#e0f2fe', '#1f3d1f', 0.8));
+    const sun = new THREE.DirectionalLight('#fff7e6', 0.75); sun.position.set(40, 80, 40); scene.add(sun);
+    const lin = c => new THREE.Color(c).convertSRGBToLinear();
+    const tex = (w, h, paint) => { const c = document.createElement('canvas'); c.width = w; c.height = h; paint(c.getContext('2d'), w, h);
+      const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t; };
+    const P = 20, FWp = 120 * P, FHp = Math.round(53.333 * P);
+    const fieldTex = tex(FWp, FHp, g => {
+      const Y = z => (z + HALF) * P;
+      for (let yd = 10; yd < 110; yd += 5) { g.fillStyle = ((yd / 5) % 2) ? '#2c6a2e' : '#286128'; g.fillRect(yd * P, 0, 5 * P, FHp); }
+      [[0, R.home], [110, R.away]].forEach(([x0, t]) => {
+        g.fillStyle = t.color; g.globalAlpha = 0.8; g.fillRect(x0 * P, 0, 10 * P, FHp); g.globalAlpha = 1;
+        g.save(); g.translate((x0 + 5) * P, FHp / 2); g.rotate(x0 === 0 ? -Math.PI / 2 : Math.PI / 2);
+        g.fillStyle = 'rgba(255,255,255,0.92)'; g.font = `${5.2 * P}px Graduate, Georgia, serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText(t.name.toUpperCase(), 0, 0); g.restore();
+      });
+      g.strokeStyle = '#f8fafc';
+      const vline = (x, w) => { g.lineWidth = w; g.beginPath(); g.moveTo(x * P, 0); g.lineTo(x * P, FHp); g.stroke(); };
+      vline(10, 7); vline(110, 7); for (let yd = 15; yd <= 105; yd += 5) vline(yd, 4);
+      g.lineWidth = 8; g.strokeRect(0, 0, FWp, FHp); g.lineWidth = 3;
+      for (let yd = 11; yd < 110; yd++) { if (yd % 5 === 0) continue;
+        [[-HALF + 0.3, -HALF + 1], [-3.41, -2.75], [2.75, 3.41], [HALF - 1, HALF - 0.3]].forEach(([a, b]) => { g.beginPath(); g.moveTo(yd * P, Y(a)); g.lineTo(yd * P, Y(b)); g.stroke(); }); }
+      g.fillStyle = 'rgba(248,250,252,0.9)'; g.font = `${2 * P}px Graduate, Georgia, serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      [[20, '10'], [30, '20'], [40, '30'], [50, '40'], [60, '50'], [70, '40'], [80, '30'], [90, '20'], [100, '10']].forEach(([x, s]) => {
+        g.fillText(s, x * P, Y(HALF - 12)); g.save(); g.translate(x * P, Y(-HALF + 12)); g.rotate(Math.PI); g.fillText(s, 0, 0); g.restore(); });
+    });
+    fieldTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(220, 160), new THREE.MeshLambertMaterial({ color: lin('#16361a') }));
+    apron.rotation.x = -Math.PI / 2; apron.position.set(60, -0.02, 0); scene.add(apron);
+    const field = new THREE.Mesh(new THREE.PlaneGeometry(120, 53.333), new THREE.MeshLambertMaterial({ map: fieldTex }));
+    field.rotation.x = -Math.PI / 2; field.position.set(60, 0, 0); scene.add(field);
+    const flatM = (geo, color, opacity) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: lin(color), transparent: true, opacity, depthWrite: false }));
+      m.rotation.x = -Math.PI / 2; scene.add(m); return m; };
+    const los = flatM(new THREE.PlaneGeometry(0.3, 53.333), '#38bdf8', 0.9), fd = flatM(new THREE.PlaneGeometry(0.34, 53.333), '#fde047', 0.9);
+    los.position.y = fd.position.y = 0.02;
+    const cache = {};
+    const ctex = (key, w, h, paint) => cache[key] || (cache[key] = tex(w, h, paint));
+    const chipTex = (team, label) => ctex('c' + team + label, 128, 128, g => {
+      const t = teams[team];
+      g.beginPath(); g.arc(64, 64, 54, 0, Math.PI * 2); g.fillStyle = team === 0 ? t.color : '#f8fafc'; g.fill();
+      g.lineWidth = 12; g.strokeStyle = team === 0 ? '#0f172a' : t.color; g.stroke();
+      if (label) { g.fillStyle = team === 0 ? '#0f172a' : '#' + new THREE.Color(t.color).multiplyScalar(0.55).getHexString();
+        g.font = '800 46px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, 64, 67); }
+    });
+    const spriteM = (map, size) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false })); s.scale.set(size, size, 1); scene.add(s); return s; };
+    const ringT = ctex('ring', 128, 128, g => { g.beginPath(); g.arc(64, 64, 54, 0, Math.PI * 2); g.lineWidth = 10; g.strokeStyle = '#fbbf24'; g.stroke(); });
+    const dotT = ctex('dot', 32, 32, g => { g.beginPath(); g.arc(16, 16, 12, 0, Math.PI * 2); g.fillStyle = '#fff'; g.fill(); });
+    const ballT = ctex('ball', 96, 64, g => { g.beginPath(); g.ellipse(48, 32, 40, 24, 0, 0, Math.PI * 2); g.fillStyle = '#8a4a1f'; g.fill(); g.lineWidth = 5; g.strokeStyle = '#f8fafc'; g.stroke(); });
+    const burstT = ctex('burst', 128, 128, g => { g.translate(64, 64); g.fillStyle = '#fde68a'; g.beginPath();
+      for (let i = 0; i < 20; i++) { const r = i % 2 ? 22 : 58, a = i / 20 * Math.PI * 2; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath(); g.fill(); });
+    const CHIP = 1.6, CY = 0.85;
+    const ring = spriteM(ringT, 2.15), ballS = spriteM(ballT, 0.9); ballS.material.depthTest = false;
+    const shadow = flatM(new THREE.CircleGeometry(0.24, 16), '#000000', 0.45);
+    const dots = Array.from({ length: 44 }, () => spriteM(dotT, 0.28));
+    const trail = Array.from({ length: 16 }, () => flatM(new THREE.CircleGeometry(0.22, 12), '#fbbf24', 0.8));
+    const aimG = new THREE.Group(); [Math.PI / 4, -Math.PI / 4].forEach(a => { const m = flatM(new THREE.PlaneGeometry(1.6, 0.24), '#fbbf24', 0.95);
+      scene.remove(m); m.rotation.z = a; m.position.y = 0.04; aimG.add(m); }); scene.add(aimG);
+    const bursts = Array.from({ length: 6 }, () => { const s = spriteM(burstT, 1); s.material.depthTest = false; return s; });
+    const pulses = Array.from({ length: 3 }, () => { const s = spriteM(ringT, 1); s.material.depthTest = false; return s; });
+    let chips = [];
+    function reload() {
+      chips.forEach(c => scene.remove(c));
+      const f = film();
+      chips = f.team.map((t, k) => {
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: chipTex(t, SKILL.has(f.pos[k]) ? f.pos[k] : ''), alphaTest: 0.4 }));
+        s.scale.set(CHIP, CHIP, 1); scene.add(s); return s;
+      });
+      const p = R.plays[state.idx];
+      los.visible = f.kind !== 'kickoff'; los.position.x = toX(f.los / 10, f.dir);
+      fd.visible = (f.kind === 'run' || f.kind === 'pass') && p.down > 0 && p.yardsToEndzone > p.distance;
+      fd.position.x = toX(f.los / 10 + p.distance, f.dir);
+    }
+    function resize() {
+      const w = screen.clientWidth, h = screen.clientHeight;
+      renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+    }
+    function draw(m) {
+      m.P.forEach((q, k) => {
+        const down = q.flags & 4;
+        chips[k].position.set(q.X, down ? 0.3 : CY, q.Z);
+        chips[k].material.opacity = down ? 0.6 : 1;
+      });
+      ring.visible = m.carrier >= 0;
+      if (ring.visible) ring.position.copy(chips[m.carrier].position);
+      trail.forEach((d, i) => { const q = m.trail[i]; d.visible = !!q; if (q) { d.position.set(q.X, 0.035, q.Z); d.material.opacity = 0.85 * q.a; } });
+      dots.forEach((d, i) => { const q = m.flight[i]; d.visible = !!q; if (q) d.position.set(q.X, q.Y + 0.2, q.Z); });
+      if (m.ball) {
+        ballS.visible = true; ballS.position.set(m.ball.X, Math.max(0.3, m.ball.Y) + 0.2, m.ball.Z);
+        shadow.visible = m.ball.Y > 0.6; shadow.position.set(m.ball.X, 0.04, m.ball.Z);
+        aimG.visible = m.ball.Y > 1.2 && m.ball.tX != null; if (aimG.visible) aimG.position.set(m.ball.tX, 0, m.ball.tZ);
+      } else {
+        shadow.visible = false; aimG.visible = false;
+        ballS.visible = m.carrier >= 0; if (ballS.visible) ballS.position.set(m.P[m.carrier].X, CY - 0.05, m.P[m.carrier].Z);
+      }
+      bursts.forEach((s, i) => { const b = m.bursts[i]; s.visible = !!b; if (b) { s.position.set(b.X, 1.0, b.Z); s.scale.set(0.8 + b.k * 1.9, 0.8 + b.k * 1.9, 1); s.material.opacity = 1 - b.k; } });
+      pulses.forEach((s, i) => { const b = m.pulses[i]; s.visible = !!b; if (b) { s.position.set(b.X, CY, b.Z); s.scale.set(1.3 + b.k * 2.4, 1.3 + b.k * 2.4, 1); s.material.opacity = 1 - b.k; } });
+      camera.position.set(camX.v, CH, CZ); camera.lookAt(camX.v, 0, LOOKZ);
+      renderer.render(scene, camera);
+    }
+    const v = new THREE.Vector3();
+    function project(X, Z, h) {
+      v.set(X, h, Z).project(camera);
+      return { x: (v.x + 1) / 2 * screen.clientWidth, y: (1 - v.y) / 2 * screen.clientHeight, behind: v.z > 1 };
+    }
+    const ray = new THREE.Raycaster(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3();
+    function window4() {
+      return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => { ray.setFromCamera({ x, y }, camera); return ray.ray.intersectPlane(ground, hit) ? [hit.x, hit.z] : null; });
+    }
+    B = { reload, resize, draw, project, window4 };
+    resize(); reload();
+    return B;
+  }
+  window.addEventListener('resize', () => { if (B) B.resize(); });
+
+  // ── names and call-outs, over whichever camera is on ────────────────────────
+  const CALL = { 'catch': 'CATCH', 'tackle': 'TACKLE', 'interception': 'PICKED OFF', 'sack': 'SACK', 'recovery': 'RECOVERED',
+    'dropped': 'DROPPED', 'broken up': 'BROKEN UP', 'throw away': 'THROWN AWAY', 'out of bounds': 'OUT OF BOUNDS', 'fair catch': 'FAIR CATCH' };
+  function project(X, Z, hOver, hBroad) {
+    return state.view === 'over' ? projOver(X, Z, hOver) : B.project(X, Z, hBroad);
+  }
+  function labels(m) {
+    const f = film(), mode = $('names').value, t = state.t;
+    labelEls.forEach((e, k) => {
+      if (!e) return;
+      const show = mode === 'all' || (mode === 'ball' && k === m.carrier);
+      if (!show) { e.hidden = true; return; }
+      const p = project(m.P[k].X, m.P[k].Z, 34, 1.9);
+      e.hidden = p.behind; e.style.left = p.x + 'px'; e.style.top = p.y + 'px';
+      e.className = 'tag' + (k === m.carrier ? ' ball' : (mode === 'all' ? ' dim' : ''));
+    });
+    const lab = $('labels');
+    lab.querySelectorAll('.call').forEach(e => e.remove());
+    if (state.phase !== 'live') return;
+    for (const ev of f.events) {
+      if (ev.who < 0 || !CALL[ev.kind]) continue;
+      const when = f.frames[Math.min(ev.f, f.frames.length - 1)][2];
+      if (t < when || t > when + 1.8) continue;
+      const p = project(m.P[ev.who].X, m.P[ev.who].Z, 46, 2.6);
+      const e = document.createElement('div'); e.className = 'call'; e.textContent = CALL[ev.kind];
+      e.style.left = p.x + 'px'; e.style.top = p.y + 'px'; lab.appendChild(e);
+    }
+  }
+
+  // ── the all-22 inset ────────────────────────────────────────────────────────
+  const mini = $('mini'), mg = mini.getContext('2d');
+  function drawMini(m) {
+    if (mini.hidden) return;
+    const W = mini.width, H = mini.height, sx = W / 120, sz = H / 53.333;
+    mg.fillStyle = '#1e4620'; mg.fillRect(0, 0, W, H);
+    mg.globalAlpha = 0.5; mg.fillStyle = R.home.color; mg.fillRect(0, 0, 10 * sx, H); mg.fillStyle = R.away.color; mg.fillRect(110 * sx, 0, 10 * sx, H); mg.globalAlpha = 1;
+    mg.strokeStyle = 'rgba(255,255,255,.25)'; mg.lineWidth = 1;
+    for (let yd = 10; yd <= 110; yd += 10) { mg.beginPath(); mg.moveTo(yd * sx, 0); mg.lineTo(yd * sx, H); mg.stroke(); }
+    let corners;
+    if (state.view === 'over') { const a = (camPx + 0) / S - 10, b = (camPx + PW) / S - 10; corners = [[a, -HALF], [b, -HALF], [b, HALF], [a, HALF]]; }
+    else corners = B.window4();
+    if (corners.every(Boolean)) {
+      mg.beginPath(); corners.forEach(([x, z], i) => { const px = x * sx, pz = (z + HALF) * sz; i ? mg.lineTo(px, pz) : mg.moveTo(px, pz); });
+      mg.closePath(); mg.fillStyle = 'rgba(251,191,36,.10)'; mg.fill(); mg.strokeStyle = 'rgba(251,191,36,.8)'; mg.lineWidth = 2; mg.stroke();
+    }
+    m.P.forEach(q => {
+      mg.beginPath(); mg.arc(q.X * sx, (q.Z + HALF) * sz, 4, 0, Math.PI * 2);
+      mg.fillStyle = q.team === 0 ? R.home.color : '#f1f5f9'; mg.fill();
+      mg.strokeStyle = q.team === 0 ? '#0f172a' : R.away.color; mg.lineWidth = 1.5; mg.stroke();
+    });
+    if (m.ball) { mg.beginPath(); mg.arc(m.ball.X * sx, (m.ball.Z + HALF) * sz, 3, 0, Math.PI * 2); mg.fillStyle = '#fbbf24'; mg.fill(); }
+  }
+
+  // ── between plays: the film ends at the whistle, and the field does not ─────────────────────────────────────────
+  // after the whistle every man coasts to a stop, the men on the ground get up one by one, and everyone walks: when the
+  // same offense snaps next, the offense to a huddle behind the next line and the defense to where it will line up;
+  // otherwise toward its own side of the spot. The next play opens with the offense breaking the huddle into formation.
+  const hash = (k, salt) => { const x = Math.sin(k * 12.9898 + salt * 78.233 + state.idx * 3.7) * 43758.5453; return x - Math.floor(x); };
+  const isScrimmage = f => f.kind === 'run' || f.kind === 'pass';
+  let END = null, CARRY = null, PRE_LEN = 1.6;
+  function endOf() {
+    const f = film(), d = duration(), p = R.plays[state.idx], out = [];
+    let carrier = -1;
+    for (let k = 0; k < f.team.length; k++) {
+      const s1 = sample(k, d), s0 = sample(k, Math.max(0, d - 0.125));
+      const X1 = toX(s1.x, f.dir), Z1 = toZ(s1.y, f.dir), X0 = toX(s0.x, f.dir), Z0 = toZ(s0.y, f.dir);
+      let vx = (X1 - X0) / 0.125, vz = (Z1 - Z0) / 0.125; const sp = Math.hypot(vx, vz);
+      if (sp > 8) { vx *= 8 / sp; vz *= 8 / sp; }
+      if (s1.flags & 16) carrier = k;
+      out.push({ X: X1, Z: Z1, vx, vz, fx: s1.x, down: !!(s1.flags & 4), dx: f.dir * Math.cos(s1.face) });
+    }
+    const b = ballAt(d);
+    let spot;
+    if (carrier >= 0) spot = { X: out[carrier].X + out[carrier].vx * 0.35, Z: out[carrier].Z + out[carrier].vz * 0.35 };
+    else if (b) spot = { X: toX(b.x, f.dir), Z: toZ(b.y, f.dir) };
+    else spot = { X: toX(f.los / 10, f.dir), Z: 0 };
+    const nx = R.plays[state.idx + 1];
+    const flows = !!nx && isScrimmage(f) && isScrimmage(nx.film) && nx.offense === p.offense;
+    const offTeam = p.offense === R.home.abbr ? 0 : 1;
+    // where each man walks to
+    const goals = out.map((e, k) => {
+      const team = f.team[k], slot = (f.slots || [])[k];
+      if (flows) {
+        const g = nx.film, j = (g.slots || []).indexOf(slot);
+        const losX = toX(g.los / 10, g.dir);
+        if (team === offTeam) {                                           // the huddle, eight yards behind the next line
+          const a = hash(k, 5) * Math.PI * 2, r = 1.6 + hash(k, 6) * 1.4;
+          return { X: losX - g.dir * 8 + Math.cos(a) * r, Z: Math.sin(a) * r * 1.3 };
+        }
+        if (j >= 0) { const s = g.frames[0][0]; return { X: toX(s[5 * j] / 10, g.dir) + g.dir * 2, Z: toZ(s[5 * j + 1] / 10, g.dir) }; }
+      }
+      const side = team === offTeam ? -1 : 1, dirOff = offTeam === 0 ? 1 : -1;
+      return { X: spot.X + side * dirOff * (2 + hash(k, 7) * 5), Z: e.Z * 0.6 + spot.Z * 0.4 + (hash(k, 8) - 0.5) * 6 };
+    });
+    // a score: the flag, or a carrier who is across the goal line he attacks when the whistle goes
+    const crossed = carrier >= 0 && isScrimmage(f) && out[carrier].fx >= 99.5;
+    const scorer = (p.isTouchdown || crossed) && carrier >= 0 ? carrier : -1;
+    let runIn = null;
+    if (scorer >= 0) {
+      // he does not stop on the line: he runs on into the end zone, slowing to a stop five to eight yards deep
+      const c = out[scorer], dirX = c.X > 60 ? 1 : -1, sp = Math.max(4, Math.hypot(c.vx, c.vz));
+      const deep = Math.min(4 + sp * 0.45, 8);
+      const x1 = dirX > 0 ? Math.min(118.5, Math.max(c.X, 110) + deep - 2) : Math.max(1.5, Math.min(c.X, 10) - deep + 2);
+      const z1 = Math.max(-HALF + 2.5, Math.min(HALF - 2.5, c.Z + c.vz * 0.5));
+      const T = Math.max(0.8, Math.min(2.0, Math.hypot(x1 - c.X, z1 - c.Z) / (sp * 0.6)));
+      runIn = { x0: c.X, z0: c.Z, x1, z1, T };
+      spot = { X: x1, Z: z1 };
+    }
+    // ⚠️ THE TACKLE: the film stops at the whistle, before the man is on the ground (the engine never flags a tackled
+    // carrier as down), so the fall is drawn here. A carrier who ends the play in bounds and short of the end zone with a
+    // defender wrapping him in the last second, or within a yard of him, was tackled: he goes down the way he was running,
+    // and the men wrapping him go down with him. A fair catch, a step out of bounds and a touchdown stay on their feet.
+    const tacklers = [];
+    if (carrier >= 0 && scorer < 0 && Math.abs(out[carrier].Z) < HALF - 0.3) {
+      const c = out[carrier], fr = f.frames, from = Math.max(0, fr.length - 9), them = f.team[carrier];
+      for (let k = 0; k < out.length; k++) {
+        if (f.team[k] === them) continue;
+        let wrapped = false;
+        for (let i = from; i < fr.length; i++) { const fl = fr[i][0][5 * k + 3], o = fr[i][0][5 * k + 4]; if ((fl & 2) && o === carrier) wrapped = true; }
+        if (wrapped || Math.hypot(out[k].X - c.X, out[k].Z - c.Z) < 1.1) tacklers.push({ k, wrapped });
+      }
+      if (tacklers.length) {
+        c.down = true; c.falling = true; c.slow = true;
+        if (Math.hypot(c.vx, c.vz) > 0.5) c.dx = c.vx;
+        tacklers.forEach(t => { if (t.wrapped || hash(t.k, 11) < 0.5) { out[t.k].down = true; out[t.k].falling = true; out[t.k].dx = c.X - out[t.k].X || out[t.k].dx; } });
+      }
+    }
+    return { men: out, carrier, spot, goals, flows, scorer, runIn, incomplete: carrier < 0 && !!b };
+  }
+  function postModel(tau) {
+    const f = film(), E = END, P = [], ri = E.runIn;
+    const scoringTeam = E.scorer >= 0 ? f.team[E.scorer] : -1;
+    for (let k = 0; k < E.men.length; k++) {
+      const e = E.men[k], tc = Math.min(tau, 0.7), c = tc - tc * tc / 1.4, team = f.team[k];
+      let X = e.X + e.vx * c, Z = e.Z + e.vz * c, dx = e.dx, pose, speed = Math.hypot(e.vx, e.vz) * Math.max(0, 1 - tau / 0.7);
+      const cX = e.X + e.vx * 0.35, cZ = e.Z + e.vz * 0.35;                 // where his momentum leaves him
+      const up = e.down ? (e.slow ? 1.0 : 0.5) + hash(k, 1) * 1.6 : 0;
+      // walk (or hustle) from where he stopped to a point, setting off at `start`: the farther he has to go, the faster
+      const travel = (G, start, fast) => {
+        const wx = G.X - cX, wz = G.Z - cZ, d = Math.hypot(wx, wz);
+        const sp = fast ? 5.5 + hash(k, 4) * 1.8 : Math.min(6.5, 1.3 + d * 0.16) * (0.85 + hash(k, 3) * 0.3);
+        if (tau <= start || d < 0.25) return null;
+        const go = Math.min(d, (tau - start) * sp);
+        return { X: cX + wx / d * go, Z: cZ + wz / d * go, dx: wx, moving: go < d - 0.05, sp };
+      };
+      if (e.falling && tau < 0.2) pose = 'dive';                          // on his way down
+      else if (e.down && tau < up) pose = 'down';
+      else if (e.down && tau < up + 0.45) pose = 'kneel';
+      else if (k === E.scorer) {                                          // on into the end zone, then the celebration
+        const u = Math.min(1, tau / ri.T), ease = 1 - (1 - u) * (1 - u);
+        X = ri.x0 + (ri.x1 - ri.x0) * ease; Z = ri.z0 + (ri.z1 - ri.z0) * ease; dx = ri.x1 - ri.x0;
+        pose = u < 1 ? 'run' : 'celebrate'; speed = u < 1 ? 6 : 0;
+      } else if (scoringTeam >= 0 && team === scoringTeam) {              // his teammates come running to him
+        const a = hash(k, 5) * Math.PI * 2, r = 1.2 + hash(k, 6) * 1.5;
+        const G = { X: ri.x1 + Math.cos(a) * r, Z: ri.z1 + Math.sin(a) * r * 0.8 };
+        const m = travel(G, Math.max(0.3, up + 0.45) + hash(k, 2) * 0.6, true);
+        if (m) { X = m.X; Z = m.Z; dx = m.moving ? m.dx : ri.x1 - m.X; pose = m.moving ? 'run' : 'celebrate'; speed = m.moving ? m.sp : 0; }
+        else pose = speed > 1.5 ? 'run' : 'stand';
+      } else if (scoringTeam >= 0) {                                      // the other side: slows up and drifts off
+        const back = ri.x1 > 60 ? -1 : 1;
+        const m = travel({ X: cX + back * (2 + hash(k, 7) * 4), Z: cZ * 0.85 }, 1.0 + hash(k, 2) * 1.2, false);
+        if (m) { X = m.X; Z = m.Z; dx = m.moving ? m.dx : ri.x1 - m.X; pose = m.moving ? 'walk' : 'stand'; speed = m.moving ? 1 : 0; }
+        else pose = speed > 1.5 ? 'run' : 'stand';
+      } else {                                                            // back to the huddle, or to his side of the ball
+        const start = Math.max(0.7, up + 0.45) + hash(k, 2) * 0.9;
+        const m = travel(E.goals[k], start, false);
+        if (m) { X = m.X; Z = m.Z; dx = m.dx; pose = m.moving ? (m.sp > 2.8 ? 'run' : 'walk') : 'stand'; speed = m.moving ? m.sp : 0; }
+        else pose = speed > 1.5 ? 'run' : 'stand';
+        if (pose === 'stand') dx = (E.flows && team !== (R.plays[state.idx].offense === R.home.abbr ? 0 : 1)) ? -dx : (E.spot.X - X) || dx;
+      }
+      P.push({ X, Z, dx, flags: 0, other: -1, team, pos: f.pos[k], speed, pose });
+    }
+    const carryT = E.scorer >= 0 ? ri.T : 0.7;
+    const carrying = E.carrier >= 0 && tau < carryT;
+    const ball = carrying ? null : { X: E.spot.X, Z: E.spot.Z, Y: 0, rest: true };
+    return { P, carrier: carrying ? E.carrier : -1, ball, trail: [], flight: [], bursts: [], pulses: [], kick: false };
+  }
+  function preModel(tau) {
+    const f = film(), dir = f.dir, P = [], fr = f.frames[0][0];
+    for (let k = 0; k < f.team.length; k++) {
+      const FX = toX(fr[5 * k] / 10, dir), FZ = toZ(fr[5 * k + 1] / 10, dir), face = fr[5 * k + 2] * Math.PI / 180;
+      let X = FX, Z = FZ, dx = dir * Math.cos(face), pose = 'stand';
+      const from = CARRY && CARRY[(f.slots || [])[k] + ':' + f.team[k]];
+      if (from) {
+        const delay = 0.15 + hash(k, 9) * 0.35, wx = FX - from.X, wz = FZ - from.Z, d = Math.hypot(wx, wz);
+        const sp = Math.max(3.2, d / Math.max(0.4, PRE_LEN - 0.6 - delay));
+        const go = Math.max(0, Math.min(d, (tau - delay) * sp));
+        if (go < d - 0.05) { X = from.X + (d ? wx / d * go : 0); Z = from.Z + (d ? wz / d * go : 0); pose = tau < delay ? 'stand' : (sp > 2.6 ? 'run' : 'walk'); if (tau >= delay) dx = wx || dx; }
+      }
+      P.push({ X, Z, dx, flags: fr[5 * k + 3] & 16, other: -1, team: f.team[k], pos: f.pos[k], speed: pose === 'run' ? 4 : 1, pose });
+    }
+    const carrier = P.findIndex(q => q.flags & 16);
+    return { P, carrier, ball: null, trail: [], flight: [], bursts: [], pulses: [], kick: f.kind === 'kickoff' || f.kind === 'punt' };
+  }
+  function currentModel() {
+    if (state.phase === 'pre') return preModel(state.wait);
+    if (state.phase === 'post') return postModel(state.wait);
+    return model(state.t);
+  }
+
+  // ── the drive, loading a play ───────────────────────────────────────────────
+  $('hAbbr').textContent = R.home.abbr; $('hAbbr').style.background = R.home.color;
+  $('aAbbr').textContent = R.away.abbr; $('aAbbr').style.background = R.away.color;
+  const list = $('plays');
+  R.plays.forEach((p, i) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'row';
+    const color = p.offense === R.home.abbr ? R.home.color : R.away.color;
+    b.innerHTML = `<span class="bar" style="background:${color}"></span><span class="sit">${p.offense} · ${sit(p)} · ${esc(p.yardLine || '')} · Q${p.quarter} ${p.timeRemaining}</span><span class="txt">${esc(p.text)}</span>`;
+    b.addEventListener('click', () => { CARRY = null; load(i); state.playing = true; syncPlay(); });
+    list.appendChild(b);
+  });
+  function fade() {
+    const el = $('fade'); el.style.transition = 'none'; el.style.opacity = '1';
+    requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = 'opacity .45s ease'; el.style.opacity = '0'; }));
+  }
+  function load(i) {
+    state.idx = Math.max(0, Math.min(R.plays.length - 1, i));
+    state.t = 0; state.phase = 'pre'; state.wait = 0;
+    const p = R.plays[state.idx], f = p.film;
+    PRE_LEN = CARRY ? 2.6 : 1.6;
+    if (!CARRY && camX.ready) fade();
+    hits = [];
+    for (let j = 1; j < f.frames.length; j++) for (let k = 0; k < f.team.length; k++) {
+      const now = f.frames[j][0][5 * k + 3], before = f.frames[j - 1][0][5 * k + 3];
+      if ((now & 2) && !(before & 2)) hits.push({ t: f.frames[j][2], k, other: f.frames[j][0][5 * k + 4] });
+    }
+    qbIndex = f.pos.indexOf('QB');
+    const rel = f.kind === 'pass' ? f.frames.find(fr => fr[1] && fr[1][2] > 18) : null;
+    release = rel ? rel[2] : null;
+    END = endOf();
+    const lab = $('labels'); lab.replaceChildren();
+    labelEls = f.team.map((t, k) => {
+      const nm = f.names[String(k)]; if (!nm) return null;
+      const e = document.createElement('div'); e.className = 'tag'; e.textContent = nm; e.hidden = true; lab.appendChild(e); return e;
+    });
+    if (B) B.reload();
+    $('hPts').textContent = p.home ?? 0; $('aPts').textContent = p.away ?? 0;
+    $('hPoss').textContent = p.offense === R.home.abbr ? '◀' : ''; $('aPoss').textContent = p.offense === R.away.abbr ? '◀' : '';
+    $('clock').textContent = `Q${p.quarter} ${p.timeRemaining}`;
+    $('dd').textContent = sit(p);
+    $('third').classList.remove('on');
+    [...list.children].forEach((c, k) => c.setAttribute('aria-current', k === state.idx ? 'true' : 'false'));
+    const row = list.children[state.idx];
+    if (row.offsetTop < list.scrollTop || row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = row.offsetTop - list.offsetTop - 8;
+    if (!camX.ready || !CARRY) { camX.v = toX(f.los / 10 + ((f.kind === 'kickoff' || f.kind === 'punt') ? 14 : 4), f.dir); camX.ready = true; }
+    CARRY = null;
+  }
+  // where everyone is at the end of the gap, handed to the next play when it is the same offense's snap
+  function handOff() {
+    if (!END || !END.flows) { CARRY = null; return; }
+    const m = postModel(state.wait), f = film();
+    CARRY = {};
+    m.P.forEach((q, k) => { CARRY[(f.slots || [])[k] + ':' + f.team[k]] = { X: q.X, Z: q.Z }; });
+  }
+
+  // ── the clock: the huddle breaking, the play, the whistle, the gap, the next snap ─────────────────────────────────
+  let last = null;
+  function frame(now) {
+    const dt = last == null ? 0 : Math.min(0.08, (now - last) / 1000);
+    last = now;
+    if (state.playing) {
+      if (state.phase === 'pre') { state.wait += dt; if (state.wait >= PRE_LEN) { state.phase = 'live'; state.wait = 0; } }
+      else if (state.phase === 'live') {
+        state.t = Math.min(duration(), state.t + dt * state.speed);
+        if (state.t >= duration()) { state.phase = 'post'; state.wait = 0; $('third').innerHTML = bolded(R.plays[state.idx]); $('third').classList.add('on'); }
+      } else if (state.phase === 'post') {
+        state.wait += dt * state.speed;
+        const more = state.idx < R.plays.length - 1, nextPre = END && END.flows ? 2.6 : 1.6;
+        const left = state.pace - nextPre - state.wait;
+        $('next').hidden = !more;
+        if (more) $('next').textContent = `Next snap ${Math.max(0, Math.ceil(left + nextPre))}`;
+        if (left <= 0) {
+          $('next').hidden = true;
+          if (more) { handOff(); load(state.idx + 1); } else { state.playing = false; syncPlay(); }
+        }
+      }
+    }
+    const m = currentModel();
+    let target;
+    if (state.phase === 'post') target = END.spot.X;
+    else if (state.phase === 'pre') target = toX(film().los / 10 + (m.kick ? 14 : 4), film().dir);
+    else target = aimX(m);
+    const half = PW / 2 / S;
+    camX.v += (target - camX.v) * Math.min(1, dt * 2.4);
+    camX.v = Math.max(half - 6, Math.min(120 - half + 6, camX.v));
+    if (state.view === 'over') drawOverhead(m); else if (B) B.draw(m);
+    labels(m);
+    drawMini(m);
+    $('scrub').value = state.phase === 'live' ? Math.round(1000 * state.t / Math.max(0.01, duration())) : (state.phase === 'post' ? 1000 : 0);
+    requestAnimationFrame(frame);
+  }
+  function syncPlay() { $('play').innerHTML = state.playing ? '&#10073;&#10073; Pause' : '&#9654; Play'; }
+  function setView(v) {
+    if (v === 'broad' && !initBroadcast()) return;
+    state.view = v;
+    $('pix').hidden = v !== 'over'; $('view').hidden = v !== 'broad';
+    $('vOver').setAttribute('aria-pressed', v === 'over'); $('vBroad').setAttribute('aria-pressed', v === 'broad');
+    if (B) B.resize();
+  }
+  $('vOver').addEventListener('click', () => setView('over'));
+  $('vBroad').addEventListener('click', () => setView('broad'));
+  if (typeof THREE === 'undefined') $('vBroad').disabled = true;
+  $('play').addEventListener('click', () => {
+    if (!state.playing && state.phase === 'post' && state.idx === R.plays.length - 1) { CARRY = null; load(0); }
+    state.playing = !state.playing; syncPlay();
+  });
+  $('prev').addEventListener('click', () => { CARRY = null; load(state.t > 1 ? state.idx : state.idx - 1); });
+  $('next2').addEventListener('click', () => { CARRY = null; load(state.idx + 1); });
+  $('again').addEventListener('click', () => { CARRY = null; load(state.idx); state.playing = true; syncPlay(); });
+  $('scrub').addEventListener('input', e => {
+    state.t = duration() * e.target.value / 1000; state.phase = 'live'; state.wait = 0;
+    $('third').classList.toggle('on', state.phase === 'post'); if (state.phase === 'post') $('third').innerHTML = bolded(R.plays[state.idx]);
+  });
+  $('speed').addEventListener('change', e => { state.speed = +e.target.value; });
+  $('pace').addEventListener('change', e => { state.pace = +e.target.value; });
+  $('map').addEventListener('change', e => { mini.hidden = !e.target.checked; });
+
+  function start() {
+    if (SHEET && SHEET.image && !start.tried) {                         // the hand-drawn sheet first, once
+      start.tried = true;
+      const im = new Image();
+      im.onload = () => { sheetImg = im; start(); };
+      im.onerror = () => { console.warn('sprite sheet failed to load; using the built-in drawing'); start(); };
+      im.src = SHEET.image;
+      return;
+    }
+    if (window.__filmNoStart) return;
+    load(0);
+    $('loading').hidden = true;
+    if (!reduced) state.playing = true;
+    syncPlay();
+    requestAnimationFrame(frame);
+  }
+  const fonts = document.fonts ? Promise.race([
+    Promise.all(['64px Graduate', "16px 'Press Start 2P'", "10px 'Press Start 2P'"].map(f => document.fonts.load(f))),
+    new Promise(r => setTimeout(r, 2500))]) : Promise.resolve();
+  fonts.then(start, start);
+})();
+</script>

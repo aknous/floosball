@@ -1,0 +1,90 @@
+{
+  "cell": [
+    32,
+    32
+  ],
+  "anchor": [
+    16,
+    30
+  ],
+  "scale": 1,
+  "facing": "right",
+  "animations": [
+    {
+      "name": "stand",
+      "row": 0,
+      "frames": 2,
+      "fps": 1.1
+    },
+    {
+      "name": "run",
+      "row": 1,
+      "frames": 4,
+      "fps": 9.0
+    },
+    {
+      "name": "walk",
+      "row": 2,
+      "frames": 4,
+      "fps": 4.2
+    },
+    {
+      "name": "block",
+      "row": 3,
+      "frames": 2,
+      "fps": 3.0
+    },
+    {
+      "name": "throw",
+      "row": 4,
+      "frames": 2
+    },
+    {
+      "name": "reach",
+      "row": 5,
+      "frames": 1
+    },
+    {
+      "name": "celebrate",
+      "row": 6,
+      "frames": 2,
+      "fps": 4.0
+    },
+    {
+      "name": "kneel",
+      "row": 7,
+      "frames": 1
+    },
+    {
+      "name": "dive",
+      "row": 8,
+      "frames": 1
+    },
+    {
+      "name": "down",
+      "row": 9,
+      "frames": 1
+    }
+  ],
+  "keys": {
+    "helmet": "#ff0000",
+    "helmetLit": "#ff8080",
+    "stripe": "#ffff00",
+    "jersey": "#00ff00",
+    "jerseyDark": "#008000",
+    "trim": "#ff8000",
+    "pants": "#0000ff",
+    "pantsDark": "#000080",
+    "socks": "#00ffff",
+    "socksDark": "#008080",
+    "skin": "#ff00ff",
+    "skinDark": "#800080"
+  },
+  "fixed": {
+    "outline": "#0b1220",
+    "facemask": "#94a3b8",
+    "cleats": "#111827",
+    "ball": "#7a3d14",
+    "laces": "#f8fafc"
+  }
+}

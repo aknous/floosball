@@ -1,0 +1,77 @@
+"""One real-league physical game with every field simulation taped, joined to the game's own play-by-play.
+
+    .venv/bin/python tools/viewer/film/capture.py SEED out.json        (from the repo root; inline physics, ~1 minute)"""
+import sys, os, asyncio, random, json, time
+ROOT = os.getcwd(); sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, 'tools')); sys.path.insert(0, os.path.join(ROOT, 'tools', 'viewer'))
+if __name__ == '__main__':
+    os.environ['FLOOS_PHYSICS_WORKERS'] = '0'
+    os.environ['FLOOS_PHYSICAL_RESOLVER'] = '1'
+    import parity_check as PCK
+    teams = PCK._load(os.path.join(ROOT, 'data', 'floosball.db'))
+    import floosball_game as FG, physics_worker as PW, initiative as I
+    import export as EX
+    from managers.timingManager import TimingManager, TimingMode
+    from game_rules import GameRules
+    I.FILM_AFTER_WHISTLE = EX.AFTER_WHISTLE_SECONDS
+    seed = int(sys.argv[1]) if len(sys.argv) > 1 else 3
+    rng = random.Random(seed)
+    home, away = rng.sample(teams, 2)
+    g = FG.Game(home, away, gameRules=GameRules(), timingManager=TimingManager(TimingMode.FAST)); g.id = 9100 + seed
+    tapes = []
+    orig = PW._run
+    def run(module, name, s, args, kw):
+        tape = EX.Tape(); EX._TAPE[0] = tape
+        t0 = time.perf_counter()
+        try:
+            r = orig(module, name, s, args, kw)
+        finally:
+            EX._TAPE[0] = None
+        dt = time.perf_counter() - t0
+        if tape.field is not None:
+            p = g.play
+            d = tape.payload({'kind': name})
+            d['sides'] = {s: v.get('side') for s, v in (d.get('info') or {}).items()}
+            d.pop('perception', None); d.pop('info', None)
+            d['playNumber'] = getattr(p, 'playNumber', None)
+            d['_pid'] = id(p)
+            off = getattr(getattr(p, 'offense', None), 'rosterDict', None) or {}
+            dfn = getattr(getattr(p, 'defense', None), 'rosterDict', None) or {}
+            names = {}
+            if name in ('resolve', 'resolveRun'):
+                for sl in ('qb', 'rb', 'wr1', 'wr2', 'te'):
+                    if off.get(sl) is not None: names[sl] = off[sl].name
+                for fs, rs in {'s': 'qb', 'lb': 'rb', 'cb1': 'wr1', 'cb2': 'wr2', 'de': 'te'}.items():
+                    if dfn.get(rs) is not None: names[fs] = dfn[rs].name
+            elif off.get('k') is not None:
+                for sl in ('k', 'p'):
+                    names[sl] = off['k'].name
+            d['names'] = names
+            d['offense'] = getattr(getattr(p, 'offense', None), 'abbr', None)
+            d['secs'] = round(dt, 3)
+            tapes.append(d)
+        return r
+    PW._run = run
+    asyncio.run(g.playGame())
+    feed = []
+    for e in reversed(g.gameFeed):
+        pl = e.get('play') if isinstance(e, dict) else None
+        if pl is None or not hasattr(pl, 'playText'):
+            continue
+        feed.append({'_pid': id(pl), 'playNumber': getattr(pl, 'playNumber', 0), 'quarter': getattr(pl, 'quarter', 0),
+                     'timeRemaining': getattr(pl, 'timeRemaining', ''), 'down': getattr(pl, 'down', 0),
+                     'distance': getattr(pl, 'yardsTo1st', 0), 'yardLine': getattr(pl, 'yardLine', ''),
+                     'yardsToEndzone': getattr(pl, 'yardsToEndzone', None),
+                     'playType': getattr(getattr(pl, 'playType', None), 'name', ''), 'yardsGained': getattr(pl, 'yardage', 0),
+                     'text': getattr(pl, 'playText', ''),
+                     'playResult': pl.playResult.value if getattr(pl, 'playResult', None) else None,
+                     'isTouchdown': bool(getattr(pl, 'isTd', False)),
+                     'isTurnover': bool(getattr(pl, 'isFumbleLost', False) or getattr(pl, 'isInterception', False)),
+                     'home': getattr(pl, 'homeTeamScore', None), 'away': getattr(pl, 'awayTeamScore', None),
+                     'offense': getattr(getattr(pl, 'offense', None), 'abbr', ''),
+                     'names': (g._involvedPlayerNames(pl) if hasattr(g, '_involvedPlayerNames') else [])})
+    out = {'home': {'abbr': home.abbr, 'name': home.name, 'city': getattr(home, 'city', ''), 'color': home.color},
+           'away': {'abbr': away.abbr, 'name': away.name, 'city': getattr(away, 'city', ''), 'color': away.color},
+           'final': [g.homeScore, g.awayScore], 'tapes': tapes, 'feed': feed}
+    json.dump(out, open(os.path.join(sys.argv[2]), 'w'))
+    print('%s %d - %d %s | %d tapes, %d feed plays, %.0f KB' % (home.abbr, g.homeScore, g.awayScore, away.abbr, len(tapes), len(feed),
+                                                              os.path.getsize(sys.argv[2]) / 1024))

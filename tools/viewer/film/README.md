@@ -1,0 +1,38 @@
+# Film page prototype
+
+How a physical play could look on the website: a pixel overhead camera (Retro Bowl style) and a broadcast camera. Each plays a drive of real-league physical film, including what happens between plays.
+
+| File | What it is |
+|---|---|
+| `film_views.html` | The page template. `__REEL__` and `__SPRITES__` are filled in by `build.py` |
+| `reel.json` | The drive it plays, from `build_reel.py` |
+| `sprites/` | The player sprite sheet and its spec (`sprites/README.md`) |
+| `build.py` | Template + reel + sheet -> `out/film_views.html`, one file that opens straight from disk |
+| `capture.py` | Plays one real-league physical game with every field simulation taped, then joins the tapes to the play-by-play |
+| `build_reel.py` | Picks two drives from a captured game and writes a reel |
+| `export_sheet.py` | Exports the built-in players as a starter sheet in key colours |
+
+## A new drive
+
+```
+.venv/bin/python tools/viewer/film/capture.py 21 /tmp/game.json                          # from the repo root; ~1 min
+.venv/bin/python tools/viewer/film/build_reel.py /tmp/game.json x                        # list the drives
+.venv/bin/python tools/viewer/film/build_reel.py /tmp/game.json tools/viewer/film/reel.json 9 10
+.venv/bin/python tools/viewer/film/build.py
+```
+
+Whole games do not replay from a seed, so each capture is a different game.
+
+## Decisions so far (owner, 2026-10-20)
+
+- Film is kept for the current week only, like play-by-play.
+- The next snap waits for the film to finish.
+- The overhead is the direction. It always shows sideline to sideline, with one scale for the players' and the ball's height.
+- Animation is simple pixel frames, not 3D bodies.
+
+Between plays the page draws its own choreography, because the film stops at the whistle:
+- a tackled man and his tacklers fall;
+- downed players get up;
+- a scorer runs on into the end zone and his team swarms him;
+- players walk or hustle back, with pace scaled to distance;
+- the offense huddles and breaks into the next formation when the same team snaps next.
