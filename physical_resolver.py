@@ -13,6 +13,7 @@ hook falls through to the game's own method for a legacy game, so a legacy game 
 import random
 import sys
 import play_resolver as _seam
+import physics_worker as PW
 import initiative as I
 import field_state as FS
 import realroster_check as RC
@@ -122,7 +123,7 @@ class PhysicalResolver(_seam.PlayResolver):
             defense['coverageType'] = call
         defense['front'] = RC.schemeFront(defense.get('front'), defensiveScheme(play.defense))
         powers, glitches = LP.arm(play, 'pass') if POWERS_LIVE else (None, None)
-        r = I.resolve(offense, defense, concept, depth, rng=self.rng,
+        r = PW.onField('initiative', 'resolve', self.rng, offense, defense, concept, depth,
                       yardsToEndzone=sit['toEndzone'], hashY=sit['hashY'], powers=powers, glitches=glitches,
                       weather=_weather(g))
 
@@ -227,7 +228,7 @@ class PhysicalResolver(_seam.PlayResolver):
             LCALL.disarm()
         dfn['front'] = RC.schemeFront(dfn.get('front'), defensiveScheme(play.defense))
         powers, glitches = LP.arm(play, 'run') if POWERS_LIVE else (None, None)
-        r = I.resolveRun(off, dfn, gap=gap, concept=fieldConcept, rng=self.rng,
+        r = PW.onField('initiative', 'resolveRun', self.rng, off, dfn, gap=gap, concept=fieldConcept,
                          formation=self.rng.choice(FS.RUN_FORMATIONS),
                          yardsToEndzone=sit['toEndzone'], hashY=sit['hashY'], carrier=carrier,
                          powers=powers, glitches=glitches, weather=_weather(g))
@@ -418,10 +419,13 @@ def startGame(game) -> None:
 
 def _install(seed=7):
     """The light-game harness: every game physical, the resolver seeded for replay."""
+    import os
     install(seed)
     FG.Game._physicalDefault = True
     _seam.use('physical')
-    C.PUNT_BLOCK_ENABLED = False
+    # a harness computes inline unless asked (`physics_worker`): a module flag a drill sets at runtime never reaches a
+    # spawned worker, and inline and worker give the same plays
+    os.environ.setdefault('FLOOS_PHYSICS_WORKERS', '0')
 
 
 def _patch():
@@ -601,13 +605,13 @@ def _maybeFake(g):
         if kind is None:
             return
         receiving['call'] = PUK.returnCall(rng)
-        o = PUK.resolveFake(kicking, receiving, rng, kind, los=los, ytg=ytg, hashY=_hashY(rng))
+        o = PW.onField('punt', 'resolveFake', rng, kicking, receiving, kind=kind, los=los, ytg=ytg, hashY=_hashY(rng))
         fakeOf = 'punt'
     else:
         kind = FGK.chooseFake(kicking, ytg, rng)
         if kind is None:
             return
-        o = FGK.resolveFake(kicking, receiving, rng, kind, los=los, ytg=ytg, hashY=_hashY(rng))
+        o = PW.onField('fieldgoal', 'resolveFake', rng, kicking, receiving, kind=kind, los=los, ytg=ytg, hashY=_hashY(rng))
         fakeOf = 'fg'
     _logKick(g, 'fake', o, fakeOf=fakeOf, fakeKind=kind, ytg=ytg)
     _applyFake(play, o, los, o.get('roles') or {}, fakeOf)
@@ -650,13 +654,13 @@ def _installKicks():
             kicking['accuracyMult'] = g.wx('fgAccuracy')
         los = FS.GOAL_LINE - float(self.yardsToEndzone)
         hy = _hashY(rng)
-        o = FGK.resolveFieldGoal(kicking, defending, rng, los=los, hashY=hy)
+        o = PW.onField('fieldgoal', 'resolveFieldGoal', rng, kicking, defending, los=los, hashY=hy)
         self.awakenedFire = None
         if (POWERS_LIVE and o['points'] <= 0 and not o['outcome'].startswith('blocked') and self.kicker is not None
                 and g._awakenedReadyFor(self.kicker, 'kick')):
             # ⚠️ HIS POWER, ON A KICK THAT WOULD MISS (the legacy rule: never spent on one already good, never on a
             # block): he strikes it again, true and long (`fieldgoal.FG_POWER_SPEED`), and the film is that kick
-            o2 = FGK.resolveFieldGoal({**kicking, 'perfect': True}, defending, rng, los=los, hashY=hy)
+            o2 = PW.onField('fieldgoal', 'resolveFieldGoal', rng, {**kicking, 'perfect': True}, defending, los=los, hashY=hy)
             if o2['points'] > 0:
                 o = o2
                 self.awakenedFire = g._awakenedTryFire('kick', self.kicker)
@@ -686,7 +690,7 @@ def _installKicks():
         kicking['pressure'] = _pressure(g)
         if WEATHER_LIVE:
             kicking['accuracyMult'] = g.wx('fgAccuracy')
-        o = FGK.resolveFieldGoal(kicking, defending, rng, los=FS.GOAL_LINE - FGK.XP_LINE_TO_GOAL, hashY=0.0, kind='xp')
+        o = PW.onField('fieldgoal', 'resolveFieldGoal', rng, kicking, defending, los=FS.GOAL_LINE - FGK.XP_LINE_TO_GOAL, hashY=0.0, kind='xp')
         self.isXpGood = o['points'] > 0
         self._physicalKick = o
         if self.kicker is not None:
@@ -704,7 +708,7 @@ def _installKicks():
         if WEATHER_LIVE:
             kicking['distanceMult'] = self.wx('puntDistance')
         los = FS.GOAL_LINE - float(yte)
-        o = PUK.resolvePunt(kicking, receiving, rng, los=los, hashY=_hashY(rng), fake=None)
+        o = PW.onField('punt', 'resolvePunt', rng, kicking, receiving, los=los, hashY=_hashY(rng), fake=None)
         self._physicalPunt = o
         _logKick(self, 'punt', o, landing=o.get('landingReal'))
         # the next snap, from the receiving team's own goal
@@ -744,7 +748,7 @@ def _installKicks():
         kind = 'onside' if onside else KOK.kickoffChoice(self.currentQuarter, self.gameClockSeconds,
                                                           score(kickingTeam) - score(receivingTeam), rng,
                                                           boldness=None if safety else _fakeBoldness(kickingTeam))
-        o = KOK.resolveKickoff(kicking, receiving, rng, kind=kind, safety=safety)
+        o = PW.onField('kickoff', 'resolveKickoff', rng, kicking, receiving, kind=kind, safety=safety)
         self._physicalKickoff = o
         _logKick(self, 'safety' if safety else 'ko' if kind == 'deep' else kind, o)
         secs = int(round(o.get('seconds') or 0.0))

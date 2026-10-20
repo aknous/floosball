@@ -263,3 +263,15 @@ available-plays, fakes and initiative tests pass (`test_resolver_seam` fails the
 not be fingerprinted -- whole games do not replay even at HEAD -- so legacy parity rests on the switch-off path: no import
 of the physics, the active resolver, the league's `DEAD_BALL_ADMIN_SECONDS`, no hooks. Next: the worker process (a
 physical snap is ~85 ms on the API's event loop), then base attributes, then the economy refit.
+
+**Step 2 (2026-10-20): the field runs off the event loop** (`physics_worker.py`). Every field simulation (snap, kick, fake)
+goes through `physics_worker.onField`; a physical game's coroutine runs under `physics_worker.drive`, in a greenlet, so the
+synchronous resolver can hand the field to a worker process and wait without blocking the loop -- no call site changed.
+Measured: snaps are 84% of a physical game's CPU, kicks 54-90 ms each, so both go to the worker. Inline and worker give
+the same plays (two seeded light games: inline, 1 worker and 4 workers byte-identical; 281 of 281 field calls went to the
+worker; the physics mutates none of its inputs). Eight real-league games at once with no delays: the loop's heartbeat
+went from blocked 1.7 s at a stretch (inline) to p50 1 ms / max 169 ms (once) with a worker, and two workers halved the
+wall time. In `run_api.py --fresh --timing=fast` with the switch on: 16 physical games at once, `/health` p50 1 ms / max
+13 ms over 240 requests, API ~195 MB + worker ~180 MB, three weeks played and saved (32 games, 43.7 points a game, box
+scores and player stat rows), no errors. Also fixed: a live physical punt rolled the legacy punt block too.
+Still to do before production: `fly.toml` to 2 cpus (owner's 2-core plan), base attributes, the economy refit.

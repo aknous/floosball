@@ -9590,6 +9590,13 @@ class Game:
 
     async def playGame(self):
         self._choosePhysical()
+        if self._physical:
+            # the field runs in a worker while this game waits off the loop (`physics_worker.drive`)
+            import physics_worker
+            return await physics_worker.drive(self._playGame())
+        return await self._playGame()
+
+    async def _playGame(self):
         # Reset scores so replayed games don't start with stale values
         self.homeScore = 0
         self.awayScore = 0
@@ -10535,7 +10542,9 @@ class Game:
                 if self.play.playType is PlayType.Punt:
                     self.play.playResult = PlayResult.Punt
                     from constants import PUNT_BLOCK_ENABLED, PUNT_BLOCK_CHANCE
-                    if PUNT_BLOCK_ENABLED and batched_random() * 100 < PUNT_BLOCK_CHANCE:
+                    # a physical punt is blocked (or not) on the field (`punt.resolvePunt`), never by this roll as well
+                    if (PUNT_BLOCK_ENABLED and not getattr(self, '_physical', False)
+                            and batched_random() * 100 < PUNT_BLOCK_CHANCE):
                         # Blocked punt — never travels; defense recovers at the line
                         # (a backed-up punting team is prime scoop-and-score territory).
                         self.play.isPuntBlocked = True
