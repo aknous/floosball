@@ -59,7 +59,9 @@ def slim(t, f, every=2):
     pos = [POS.get(s, '') for s in slots]
     if t['kind'] == 'resolveKickoff':
         pos = ['R' if s == 'pr' else ('K' if s == 'k' else '') for s in slots]
-    return {'kind': KIND[t['kind']], 'team': team, 'pos': pos, 'slots': slots, 'los': t['los'], 'dir': 1 if offTeam == 0 else -1,
+    # a fake punt or field goal is a play from scrimmage out of a kick formation: a pass if he threw it, a run if not
+    kind = KIND.get(t['kind']) or ('pass' if any(e.get('kind') == 'throw' for e in t['events']) else 'run')
+    return {'kind': kind, 'team': team, 'pos': pos, 'slots': slots, 'los': t['los'], 'dir': 1 if offTeam == 0 else -1,
             'frames': frames, 'events': ev, 'names': names}
 SCRIMMAGE = ('resolve', 'resolveRun')
 def nextSnap(f):

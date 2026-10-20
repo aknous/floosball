@@ -15108,6 +15108,7 @@ BASE_STALK = {'wr1': 'cb1', 'wr2': 'cb2'}   # the base set's own crack/stalk rul
 # ⚠️ WIDENED WITH THE STAGGER (`OL_OFF_THE_BALL`): a tackle now sets 1.2 behind the ball, which is still on the
 # line; the shallowest back is the I's lead back at 2.2 (`LEAD_BACK_DEPTH`), so the cut sits between them.
 INLINE_DEPTH = 1.7               # a blocker set within this of the ball is on the line, not behind it
+PASSER_WATCHES = _os.environ.get('FLOOS_PASSER_WATCHES', '1') not in ('0', 'False')   # (`LeadBlock.facing`)
 # The other half of the same pairing: who each named defender is responsible for until he reads
 # otherwise. The safety is deliberately absent -- his man is the quarterback, who never releases,
 # which is what makes him the free one.
@@ -15148,6 +15149,22 @@ class LeadBlock(Objective):
     # heels to the hole, and only then turns up and leads.
     pull: bool = False
     pulled: bool = False
+    watch: bool = False              # the passer, once he has thrown it (`assignCarryObjectives`, `PASSER_WATCHES`)
+
+    def facing(self, a, field, at):
+        """⚠️ THE PASSER WATCHES HIS THROW (owner, 2026-10-20, the film page: *"the QB is not looking downfield, they are
+        looking the other way"*). Made a lead blocker at the catch, he faced wherever his feet took him, and his feet were
+        settling him back off his drop: 1.0-2.5 s after the release he faced his own end zone 15-31% of the time against
+        the NFL's 10-15% (`tools/nfl_reference/bdb_passer_after_release.py`), while staying put like an NFL passer does
+        (median move +0.2 yd against 0.0). He keeps his eyes on the man with the ball unless he has a man of his own."""
+        if not (self.watch and PASSER_WATCHES) or a.engagedWith:
+            return None
+        c = field.get(field.ballCarrier) if field.ballCarrier else None
+        if c is None or c is a:
+            return None
+        dx, dy = c.x - a.x, c.y - a.y
+        n = _m.hypot(dx, dy)
+        return (dx / n, dy / n) if n > 1e-6 else None
 
     def intent(self, a, field) -> str:
         if self.pull and not self.pulled and not a.engagedWith:
@@ -19420,7 +19437,8 @@ class FieldState:
                     # ⚠️ A SCREEN'S WALL KEEPS ITS JOB, AND ITS MAN, THROUGH THE CATCH (2026-09-28):
                     # re-aimed here as a fresh lead blocker it forgot whom it was blocking and ran
                     # back to the ball (`ScreenBlock.target` knows what to do once it is caught)
-                    a.objective = ReturnBlock(gapY=a.y) if returning else LeadBlock(gapY=a.y)
+                    a.objective = (ReturnBlock(gapY=a.y) if returning else
+                                   LeadBlock(gapY=a.y, watch=isinstance(liveObjective(a), Passer)))
             else:
                 # ⚠️ ON A RETURN THE KICKER IS THE LAST MAN, NOT A PURSUER (2026-10-15): handed the chase at the catch, he
                 # ran down the middle at full speed level with the coverage and unblocked -- the return's blocks are for

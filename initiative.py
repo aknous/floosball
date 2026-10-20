@@ -4192,6 +4192,11 @@ class _PullUp(_fs.Objective):
         a.chosenSpeed = 0.0
         return (a.x + a.vxs * 0.4, a.y + a.vys * 0.4)
 
+    def facing(self, a, field, at):
+        """Easing off, he does not turn round: left to face where he drifted, a passer settling off his drop spun to
+        face his own end zone on the film of every incompletion. (Film only: `FILM_AFTER_WHISTLE` is 0 in a game.)"""
+        return (a.fx, a.fy)
+
 
 def _afterTheWhistle(st, ball=None, note=None, throwAway=False):
     fld = getattr(st, 'field', None)
