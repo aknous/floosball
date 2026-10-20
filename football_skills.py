@@ -1498,6 +1498,13 @@ DEEP_LANE_MARGIN = 3.0           # yards past the edge of his lane a man is stil
 DEEP_EYES_SHADE = float(os.environ.get('FLOOS_DEEP_EYES_SHADE', '0.15'))   # of the way to the man he reads the eyes onto
 DEEP_BACKPEDAL_SHARE = float(os.environ.get('FLOOS_DEEP_BACKPEDAL_SHARE', '0.45'))   # of his top, giving ground square
 DEEP_GATHERS = os.environ.get('FLOOS_DEEP_GATHERS', '1') not in ('0', 'False')   # (`CoverDeep.target`)
+# ⚠️ HE PLAYS THE BALL FROM OVER THE TOP (owner, 2026-10-19: *"lets look at deep YAC again"*). On the throw the deep man ran
+# to the very point the ball meets the receiver, and got there level or a step behind: on completions 20+ air yards his
+# help was -0.2 yd over the receiver at the catch, beaten 52% (NFL 2018, `bdb_deep_help.py`: +0.5, 38%), nobody in front of
+# the catcher 44% of the time on 20-30 yd catches (16%), and they gained 9.7 after the catch (6.0). Aimed this far past
+# the meeting point, on his own goal line's side, he arrives where theirs does (+0.6, 41%): 20-30 yd catches 8.4, 30+
+# 9.1 -> 7.1 (10.5); completion and interceptions unmoved.
+DEEP_OVER_TOP = float(os.environ.get('FLOOS_DEEP_OVER_TOP', '1.0'))
 DEEP_TURNS_ON_THREAT = os.environ.get('FLOOS_DEEP_TURNS_ON_THREAT', '1') not in ('0', 'False')   # (`CoverDeep.target`)
 
 
@@ -1585,7 +1592,7 @@ class CoverDeep(FS.Objective):
                                                     FS.standingCatchReach(rr) if rr is not None else 1.0)
                     self.phase = 'ball'
                     a.chosenSpeed = None
-                    return (wx, wy)
+                    return (wx + DEEP_OVER_TOP, wy)
                 where = FS.playTheBall(a, field)
                 if where is not None:
                     self.phase = 'ball'

@@ -3041,3 +3041,17 @@ seconds after the catch where the NFL's closes from 35 to 5.5. **One shed for ev
 returns met first by a man never blocked, 8 yards after the catch) is the coverage pace: every cover man is the team's own
 player at top speed (9.6 yd/s at the catch, NFL 8.5), 7 yards nearer at the catch (median man 31, NFL 38). Widening the
 blocks' meeting reach or odds barely moves it.
+
+## Deep yards after the catch: over the top (2026-10-19)
+
+Owner: *"lets look at deep YAC again. thats more important than interception returns"*. Measured on the same definitions
+(`bdb_deep_help.py` / `sim_deep_help.py`, BDB 2021 all 17 weeks): 20-30 yd completions gain 6.0 after the catch in the NFL,
+9.7 in the sim; 30+ 10.5 against 9.1. The receiver's depth and speed at the throw (14.3 / 7.7 yd/s; sim 14.5 / 7.8), the
+throw's timing and the nearest man at the catch all match. What differs: nobody in front of the catcher 44% of the time
+on 20-30 yd catches (NFL 16%), at every distance of the nearest man. The help -- the defender nearest the receiver among
+those deeper at the throw -- ends 2.4-3.0 yd across in both, but the NFL's half a yard PAST the catch (beaten 38%) and the
+sim's level or a step behind (52%): on the throw the deep man ran to the very point the ball meets him. Now he aims
+`DEEP_OVER_TOP` (1 yd) past it on his own goal line's side: help +0.6 at the catch, beaten 41%; 20-30 yd YAC 9.7 -> 8.4,
+30+ 9.1 -> 7.1; scorecard (nflverse bands) 15-20 7.5 -> 5.9 (4.2), 30+ 10.6 -> 9.3 (6.6); completion, picks, runs unmoved.
+Tried and dropped: no gather on the passer's set, a deeper drop (26), a securing receiver fighting a hold at a share of
+his strength (tight catches 3.4 -> 2.9 YAC; the breaks only move past the window). Still high: 20-30 yd YAC 8.4 against 6.0.
