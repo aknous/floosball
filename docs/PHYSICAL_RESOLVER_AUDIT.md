@@ -223,3 +223,23 @@ the marker (the field's ball stretch is not reported out yet).
 - **Kick weather, mechanism only** (owner, 2026-10-20: weather is inert in the live sim for now): `fgAccuracy` divides
   the strike's error (0.9 / 1.1 -> 50 yd 65 / 81%, plain 73%), `puntDistance` scales the punt's speed by its root (0.9 /
   1.1 -> gross 39.8 / 48.9, plain 44.8). `returnYards` is not carried.
+
+## Parity: the real league under each resolver (2026-10-20)
+
+`tools/parity_check.py`: the league's own teams from a copy of the database, the same 160 matchups and seeds per resolver.
+
+| | physical | legacy |
+|---|---|---|
+| points a game | 47.0 | 35.0 |
+| one-score games (<= 8) | 30% | 37% |
+| higher-rated team won | 71% | 80% |
+| ...rating gap 4+ | 87% | 89% |
+| pass / rush yds a team-game | 260 / 125 | 203 / 121 |
+| sacks / picks a team-game | 1.95 / 0.78 | 2.88 / 0.73 |
+| FG made | 83.5% | 82.8% |
+| fantasy points QB / RB / WR1 / WR2 / TE / K | 17.0 / 19.5 / 14.7 / 7.6 / 7.5 / 7.1 | 10.4 / 17.4 / 12.6 / 5.3 / 3.6 / 7.6 |
+
+The 77% favourite rate in light games was the synthetic league; on the real one the physical resolver is LESS predictable
+than legacy (71% against 80%). It scores twelve points more (the NFL's 45.2), passing carries most of it, and fantasy
+points move with it: QB +64%, TE +111%, WR2 +42%, RB +12%, K flat -- the cards, the Floobit curve and the awards were
+tuned on legacy's. (The loader reads no team Elo: every team 1500.)
