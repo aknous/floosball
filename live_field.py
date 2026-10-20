@@ -29,6 +29,23 @@ _ATTRS = (('speed', 'speed'), ('agility', 'agility'), ('power', 'power'), ('accu
           ('leg_strength', 'legStrength'), ('reach', 'reach'))
 
 
+EXECUTION_SKILLS = ('agility', 'power', 'accuracy', 'hands', 'instinct', 'focus', 'vision', 'route_running', 'blocking')
+
+
+def execution(a) -> float:
+    """`Game._confExecution` on his in-game attributes: rating points of execution from his confidence."""
+    try:
+        from constants import MENTAL_EXEC_GAIN, MENTAL_FROZEN_K
+    except Exception:                              # pragma: no cover
+        MENTAL_EXEC_GAIN, MENTAL_FROZEN_K = 3.0, 2.0
+    c = max(-1.0, min(1.0, float(getattr(a, 'confidenceModifier', 0.0) or 0.0) / 5.0))
+    val = c * MENTAL_EXEC_GAIN
+    if c < 0.0:
+        loose = max(0.0, min(1.0, (80.0 - float(getattr(a, 'discipline', 80.0) or 80.0)) / 20.0))
+        val -= -c * loose * MENTAL_FROZEN_K
+    return val
+
+
 def playerRow(player):
     """This player as the physics builders read a man: his in-game attributes under the database's names."""
     a = getattr(player, 'gameAttributes', None) or getattr(player, 'attributes', None)
@@ -36,6 +53,14 @@ def playerRow(player):
     for key, attr in _ATTRS:
         v = getattr(a, attr, None)
         row[key] = float(v) if isinstance(v, (int, float)) else 80.0
+    # ⚠️ HIS FORM ON THE DAY (audit G): the legacy resolver turned in-game confidence into rating points of execution on
+    # every gate (`Game._confExecution`: confidence x `MENTAL_EXEC_GAIN`, less a frozen penalty for a low, undisciplined
+    # man). His skills play at that shift here; his body (speed, size) does not. Game pressure is the field's own nerve
+    # (`field_state.nerveOf`), and determination already moves his xFactor.
+    shift = execution(a)
+    if shift:
+        for key in EXECUTION_SKILLS:
+            row[key] = max(1.0, min(100.0, row[key] + shift))
     row['pressure_handling'] = float(getattr(a, 'pressureHandling', 0.0) or 0.0)
     size = getattr(a, 'size', None)
     if size is not None:

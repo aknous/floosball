@@ -191,3 +191,18 @@ def creditPass(play, r):
     qb.addMissedPass(reg)
     if note.get('kind') == 'broken up':
         _tracker(defender(play, note.get('by')), 'add_pass_breakup', reg)
+
+
+def stampPressure(play):
+    """The pressure inputs the clutch / choke tag reads (`Game._evaluateClutchChoke`), as the legacy resolver set them:
+    the game's pressure, the passer's and the receiver's pressure modifiers on a pass, the runner's on a run."""
+    gp = float(getattr(play.game, 'gamePressure', 0.0) or 0.0)
+    play.gamePressure = gp
+    mod = lambda p: p.attributes.getPressureModifier(gp) if p is not None and hasattr(p, 'attributes') else 0
+    if getattr(play, 'runner', None) is not None and getattr(play, 'isScramble', False) is False \
+            and str(getattr(play, 'playType', '')).endswith('Run'):
+        play.keyPressureMod = mod(play.runner)
+        play.clutchPlayerName = play.runner.name
+    else:
+        play.qbPressureMod = mod(getattr(play, 'passer', None))
+        play.rcvPressureMod = mod(getattr(play, 'receiver', None))

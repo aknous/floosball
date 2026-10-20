@@ -165,3 +165,15 @@ sacks +22%, legacy +25%); passAccuracy x visibility^0.5 dividing the throw's car
 -15 / +15%); visibility dividing the holds' grip (^3: 0.85 -> catches -6%, run yards +4%). Footing slows the pursuit as
 much as the carrier, so yards after the catch barely move with it, where legacy moved them with the run. No weather is
 byte-identical to before. Kick weather (fgAccuracy, puntDistance, returnYards) is the kicks step (K).
+
+## Done: G -- mental state (2026-10-20)
+
+- **Confidence on the field** (`live_field.execution`): a player's skills (agility, power, accuracy, hands, instinct,
+  focus, vision, route running, blocking -- not his speed or size) play at the legacy resolver's execution shift,
+  `Game._confExecution`: confidence x `MENTAL_EXEC_GAIN` (+-3 at full), less the frozen penalty for a low, undisciplined
+  man (to -5). Determination already reaches the field through xFactor, and game pressure through the field's own nerve.
+- **Clutch and choke tags** (`live_credit.stampPressure`): the play carries the game pressure and the passer's,
+  receiver's or runner's pressure modifiers the tag reads, as the legacy resolver set them. Six games each: physical 1
+  clutch, 1 choke; legacy 1, 0.
+- Not carried: legacy's in-play confidence nudges inside its resolver and the gunslinger's turnover tax. Momentum
+  events in the loop still move confidence after every play.
