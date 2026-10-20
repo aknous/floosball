@@ -289,6 +289,14 @@ def _handFumble(play, c, sit):
     if not lost:
         if c.get('touchdown'):
             play.yardage = int(g.yardsToEndzone)
+            if play.playType is PT.Pass and getattr(play, "receiver", None) is None:
+                # ⚠️ A SACK FUMBLE THE OFFENSE SCOOPS AND SCORES (2026-10-19, the remeasure: seed 8116 raised in the game's
+                # touchdown branch, which credits a pass touchdown to the receiver): there was no catch, so it is the
+                # recoverer's run -- the passer's when a lineman, who has no roster slot, picked it up.
+                off = getattr(play, 'offense', None)
+                who = off.rosterDict.get(f.get('recoveredBy')) if off is not None and f.get('recoveredBy') else None
+                play.playType = PT.Run
+                play.runner = who or play.passer
         elif c.get('safety'):
             play.yardage = -int(g.yardsToSafety)
         else:
