@@ -34,5 +34,10 @@ Between plays the page draws its own choreography, because the film stops at the
 - a tackled man and his tacklers fall;
 - downed players get up;
 - a scorer runs on into the end zone and his team swarms him;
-- players walk or hustle back, with pace scaled to distance;
+- players walk, jog or hustle back, with pace scaled to distance, gathering at the next snap (the reel records where the game
+  really snapped next, so a touchback or an incompletion does not pull everyone to where the ball died);
 - the offense huddles and breaks into the next formation when the same team snaps next.
+
+The posts are edge-on to the overhead camera, so the page casts shadows toward midfield: the posts throw an H on the end
+zone and the ball's shadow crosses it where the ball crosses the posts. A kick also gets a GOOD / NO GOOD call-out from its result.
+Plays sit on their real hash: the tape is centred on the ball, and `build_reel.py` shifts it by the snap's `hash`.

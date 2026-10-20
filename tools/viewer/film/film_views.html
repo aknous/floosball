@@ -259,6 +259,14 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   // man at 0.63 yd, a real man's width (at 640x360 he was 0.95 yd and the line hid 70% of itself).
   const PW = 960, PH = 540, S = 17.4, K = 0.46, TOP = 60;                // px a yard along; across is squashed by K
   const HB = 13.0;                                                       // px a yard of height, the players' own scale
+  // ⚠️ THE GOALPOSTS ARE EDGE-ON TO THIS CAMERA: across the field and up are both up the screen, so a post drawn as it
+  // stands is one pole, and a ball between the uprights and over the bar looks the same as one wide or short. The sun
+  // separates them: a shadow lays height along the field, so the posts throw an H on the grass and the ball's shadow,
+  // cast by the same sun, crosses the H's shadow where the ball crosses the posts. Shadows fall toward midfield (none at
+  // the 50), so the H lies in the end zone and stays in frame however high the kick.
+  const POST_HALF = 6.167 / 2, CROSSBAR = 10 / 3, POST_TOP = 45 / 3;   // 18 ft 6 in apart, the bar at 10 ft, 35 ft above it
+  const SUN = 0.35;                                                      // yards of shadow along for a yard of height
+  const sunX = (X, Y) => X - Y * SUN * Math.max(-1, Math.min(1, (X - 60) / 30));
   const pix = $('pix'), pg = pix.getContext('2d');
   pg.imageSmoothingEnabled = false;
   const oy = Z => TOP + (Z + HALF) * S * K;
@@ -568,6 +576,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
         pose = (q.flags & 1) ? 'block' : q.speed > JOG_SPEED ? 'run' : q.speed > 1.4 ? (sheetImg && sheetAnims.jog ? 'jog' : 'run') : (q.speed > 0.5 ? 'walk' : 'stand');
       }
     }
+    if (pose === 'run' && q.speed <= JOG_SPEED && sheetImg && sheetAnims.jog) pose = 'jog';
     const now = performance.now() / 1000, base = pose;
     if (k === m.carrier && !m.ball && sheetImg && sheetAnims[pose + 'Carry']) pose = pose + 'Carry';   // arm tucked, ball drawn in
     const stride = 7 + Math.min(4, q.speed / 2), scaled = base === 'run' || base === 'jog';
@@ -594,10 +603,26 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     m.trail.forEach(q => { g.fillStyle = `rgba(251,191,36,${(0.8 * q.a).toFixed(2)})`; g.fillRect(px(q.X) - 1, py(q.Z), 3, 2); });
     g.fillStyle = 'rgba(0,0,0,.28)';
     m.P.forEach(q => { g.fillRect(px(q.X) - 4, py(q.Z) - 1, 9, 2); });
-    if (m.ball && m.ball.Y > 0.5) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(px(m.ball.X) - 2, py(m.ball.Z) - 1, 5, 2); }
+    if (m.ball && m.ball.Y > 0.5) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(px(sunX(m.ball.X, m.ball.Y)) - 2, py(m.ball.Z) - 1, 5, 2); }
+    for (const Xe of [0, 120]) {                                         // the goalposts on each end line
+      const x = px(Xe);
+      if (x < -120 || x > PW + 120) continue;
+      const xb = px(sunX(Xe, CROSSBAR)), xt = px(sunX(Xe, POST_TOP)), yl = py(-POST_HALF), yr = py(POST_HALF), y0 = py(0);
+      g.fillStyle = 'rgba(0,0,0,.30)';                                  // the shadow: the post, the bar, the two uprights
+      g.fillRect(Math.min(x, xb), y0 - 1, Math.abs(xb - x) + 1, 2);
+      g.fillRect(xb - 1, yl, 2, yr - yl + 1);
+      g.fillRect(Math.min(xb, xt), yl - 1, Math.abs(xt - xb) + 1, 2); g.fillRect(Math.min(xb, xt), yr - 1, Math.abs(xt - xb) + 1, 2);
+      const bar = Math.round(CROSSBAR * HB), top = Math.round(POST_TOP * HB);
+      g.fillStyle = '#a16207';                                          // the far upright, then the post, the bar and the near one
+      g.fillRect(x - 2, yl - top, 2, top - bar);
+      g.fillStyle = '#facc15';
+      g.fillRect(x - 1, y0 - bar, 3, bar);
+      g.fillRect(x - 1, yl - bar - 1, 3, yr - yl + 2);
+      g.fillRect(x, yr - top, 2, top - bar);
+    }
     const order = m.P.map((q, k) => k).sort((a, b) => m.P[a].Z - m.P[b].Z);
     for (const k of order) {
-      const q = m.P[k], name = frameName(m, k, state.t), spr = spriteFor(q.team, skinOf(k), name, q.dx < 0);
+      const q = m.P[k], name = frameName(m, k, state.phase === 'live' ? state.t : state.t + state.wait), spr = spriteFor(q.team, skinOf(k), name, q.dx < 0);
       const mvNow = q.pose ? null : activeMove(k, state.t), hop = mvNow ? mvNow.hop : 0;
       const sc = spr.scale || 1, x = px(q.X) - Math.round(spr.ax * sc), y = py(q.Z) - Math.round(spr.ay * sc) - hop;
       if (x < -30 || x > PW + 30) continue;
@@ -779,6 +804,16 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   // ── names and call-outs, over whichever camera is on ────────────────────────
   const CALL = { 'catch': 'CATCH', 'tackle': 'TACKLE', 'interception': 'PICKED OFF', 'sack': 'SACK', 'recovery': 'RECOVERED',
     'dropped': 'DROPPED', 'broken up': 'BROKEN UP', 'throw away': 'THROWN AWAY', 'out of bounds': 'OUT OF BOUNDS', 'fair catch': 'FAIR CATCH' };
+  let kickCall = null;                                                   // GOOD / NO GOOD, when the ball reaches the posts
+  function findKickCall(f, p) {
+    kickCall = null;
+    if (f.kind !== 'kick') return;
+    const word = /blocked/i.test(p.text) ? 'BLOCKED' : /no good|misses/i.test(p.text) ? 'NO GOOD' : /is good|converts/i.test(p.text) ? 'GOOD!' : null;
+    if (!word) return;
+    const fr = f.frames.filter(r => r[1]);
+    const at = fr.find(r => r[1][0] >= 1100) || fr[fr.length - 1];
+    if (at) kickCall = { t: at[2], word };
+  }
   function project(X, Z, hOver, hBroad) {
     return state.view === 'over' ? projOver(X, Z, hOver) : B.project(X, Z, hBroad);
   }
@@ -802,6 +837,11 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       if (t < when || t > when + 1.8) continue;
       const p = project(m.P[ev.who].X, m.P[ev.who].Z, 46, 2.6);
       const e = document.createElement('div'); e.className = 'call'; e.textContent = word;
+      e.style.left = p.x + 'px'; e.style.top = p.y + 'px'; lab.appendChild(e);
+    }
+    if (kickCall && t >= kickCall.t && t <= kickCall.t + 2.2) {
+      const p = project(toX(110, f.dir), 0, Math.round(POST_TOP * HB) + 14, POST_TOP + 1);
+      const e = document.createElement('div'); e.className = 'call'; e.textContent = kickCall.word;
       e.style.left = p.x + 'px'; e.style.top = p.y + 'px'; lab.appendChild(e);
     }
   }
@@ -854,7 +894,23 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     else if (b) spot = { X: toX(b.x, f.dir), Z: toZ(b.y, f.dir) };
     else spot = { X: toX(f.los / 10, f.dir), Z: 0 };
     const nx = R.plays[state.idx + 1];
-    const flows = !!nx && isScrimmage(f) && isScrimmage(nx.film) && nx.offense === p.offense;
+    // a reel skips plays, so the next item is not always the next play: f.next is where the game really snapped next
+    // (null when that was a kick). A reel built before it existed trusts the next item, as it always did.
+    const follows = !!nx && (!('next' in f) || (!!f.next && nx.film.los === f.next.los && nx.film.dir === f.next.dir));
+    // where the men gather: a tackled carrier's spot is the next snap, but a dead ball is not (a touchback, an
+    // incompletion, a kick through the uprights), so with no carrier they gather at the next snap, beside the man
+    // holding the ball when the next item is that play; with no next snap known, back at this play's line
+    let gather = spot;
+    if (carrier < 0) {
+      const at = f.next || (follows && isScrimmage(nx.film) ? { los: nx.film.los, dir: nx.film.dir } : null);
+      let hz = 0;
+      if (at && follows && isScrimmage(nx.film)) {
+        const s0 = nx.film.frames[0][0];
+        for (let j = 0; j < nx.film.team.length; j++) if (s0[5 * j + 3] & 16) hz = toZ(s0[5 * j + 1] / 10, nx.film.dir);
+      }
+      gather = at ? { X: toX(at.los / 10, at.dir), Z: hz } : { X: toX(f.los / 10, f.dir), Z: 0 };
+    }
+    const flows = follows && isScrimmage(f) && isScrimmage(nx.film) && nx.offense === p.offense;
     const offTeam = p.offense === R.home.abbr ? 0 : 1;
     // where each man walks to
     const goals = out.map((e, k) => {
@@ -869,7 +925,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
         if (j >= 0) { const s = g.frames[0][0]; return { X: toX(s[5 * j] / 10, g.dir) + g.dir * 2, Z: toZ(s[5 * j + 1] / 10, g.dir) }; }
       }
       const side = team === offTeam ? -1 : 1, dirOff = offTeam === 0 ? 1 : -1;
-      return { X: spot.X + side * dirOff * (2 + hash(k, 7) * 5), Z: e.Z * 0.6 + spot.Z * 0.4 + (hash(k, 8) - 0.5) * 6 };
+      return { X: gather.X + side * dirOff * (2 + hash(k, 7) * 5), Z: e.Z * 0.6 + gather.Z * 0.4 + (hash(k, 8) - 0.5) * 6 };
     });
     // a score: the flag, or a carrier who is across the goal line he attacks when the whistle goes
     const crossed = carrier >= 0 && isScrimmage(f) && out[carrier].fx >= 99.5;
@@ -883,7 +939,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       const z1 = Math.max(-HALF + 2.5, Math.min(HALF - 2.5, c.Z + c.vz * 0.5));
       const T = Math.max(0.8, Math.min(2.0, Math.hypot(x1 - c.X, z1 - c.Z) / (sp * 0.6)));
       runIn = { x0: c.X, z0: c.Z, x1, z1, T };
-      spot = { X: x1, Z: z1 };
+      spot = gather = { X: x1, Z: z1 };
     }
     // ⚠️ THE TACKLE: the film stops at the whistle, before the man is on the ground (the engine never flags a tackled
     // carrier as down), so the fall is drawn here. A carrier who ends the play in bounds and short of the end zone with a
@@ -904,7 +960,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
         tacklers.forEach(t => { if (t.wrapped || hash(t.k, 11) < 0.5) { out[t.k].down = true; out[t.k].falling = true; out[t.k].dx = c.X - out[t.k].X || out[t.k].dx; } });
       }
     }
-    return { men: out, carrier, spot, goals, flows, scorer, runIn, incomplete: carrier < 0 && !!b };
+    return { men: out, carrier, spot, gather, goals, flows, scorer, runIn, incomplete: carrier < 0 && !!b };
   }
   function postModel(tau) {
     const f = film(), E = END, P = [], ri = E.runIn;
@@ -945,7 +1001,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
         const m = travel(E.goals[k], start, false);
         if (m) { X = m.X; Z = m.Z; dx = m.dx; pose = m.moving ? (m.sp > 2.8 ? 'run' : 'walk') : 'stand'; speed = m.moving ? m.sp : 0; }
         else pose = speed > 1.5 ? 'run' : 'stand';
-        if (pose === 'stand') dx = (E.flows && team !== (R.plays[state.idx].offense === R.home.abbr ? 0 : 1)) ? -dx : (E.spot.X - X) || dx;
+        if (pose === 'stand') dx = (E.flows && team !== (R.plays[state.idx].offense === R.home.abbr ? 0 : 1)) ? -dx : (E.gather.X - X) || dx;
       }
       P.push({ X, Z, dx, flags: 0, other: -1, team, pos: f.pos[k], speed, pose });
     }
@@ -1005,6 +1061,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     }
     qbIndex = f.pos.indexOf('QB');
     findMoves(f);
+    findKickCall(f, p);
     const rel = f.kind === 'pass' ? f.frames.find(fr => fr[1] && fr[1][2] > 18) : null;
     release = rel ? rel[2] : null;
     END = endOf();
@@ -1057,7 +1114,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     }
     const m = currentModel();
     let target;
-    if (state.phase === 'post') target = END.spot.X;
+    if (state.phase === 'post') target = END.gather.X;
     else if (state.phase === 'pre') target = toX(film().los / 10 + (m.kick ? 14 : 4), film().dir);
     else target = aimX(m);
     const half = PW / 2 / S;

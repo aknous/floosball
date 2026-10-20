@@ -33,13 +33,18 @@ def slim(t, f, every=2):
         if t['kind'] in RETURNS:
             isOff = not isOff
         team.append(offTeam if isOff else 1 - offTeam)
+    # ⚠️ THE TAPE IS CENTRED ON THE BALL: the engine moves the sidelines for a hash snap, so the middle of the field is at
+    # y = -hash (`fieldgoal.resolveFieldGoal`). Shifted here, a play sits on its real hash and a kick lines up with the posts.
+    hy = round((t.get('hash') or 0.0) * 10)
     frames = []
     for i in range(0, len(t['frames']), every):
         fr, row = t['frames'][i], []
         for s in range(n):
             x, y, face, spd, ax, ay, flags, other = fr[s*per:s*per+8]
-            row.extend((x, y, face, flags & (1 | 2 | 4 | 16), other))
+            row.extend((x, y + hy, face, flags & (1 | 2 | 4 | 16), other))
         b = t['ball'][i]
+        if b:
+            b = [b[0], b[1] + hy, b[2], b[3], b[4] + hy]
         frames.append([row, b if b else None, round(t['clock'][i], 3)])
     keep = ('catch', 'tackle', 'interception', 'sack', 'recovery', 'dropped', 'broken up', 'throw away', 'out of bounds', 'fair catch',
             'missed dive', 'diving tackle', 'grip broken', 'pump fake', 'goes up', 'stretch', 'rakes at it', 'dive for ball')
@@ -53,10 +58,24 @@ def slim(t, f, every=2):
         pos = ['R' if s == 'pr' else ('K' if s == 'k' else '') for s in slots]
     return {'kind': KIND[t['kind']], 'team': team, 'pos': pos, 'slots': slots, 'los': t['los'], 'dir': 1 if offTeam == 0 else -1,
             'frames': frames, 'events': ev, 'names': names}
+SCRIMMAGE = ('resolve', 'resolveRun')
+def nextSnap(f):
+    """Where the game snapped next, when its next play is from scrimmage: a reel skips plays, so the page cannot tell from
+    the reel alone where the men should gather after a dead ball (a touchback, an incompletion)."""
+    i = d['feed'].index(f)
+    if i + 1 >= len(d['feed']):
+        return None
+    f2 = d['feed'][i + 1]
+    ts = tapes.get(f2['_pid'], [])
+    if not ts or ts[0]['kind'] not in SCRIMMAGE:
+        return None
+    return {'los': ts[0]['los'], 'dir': 1 if f2['offense'] == H else -1}
 out = {'home': d['home'], 'away': d['away'], 'plays': []}
 for f in [f for n in sys.argv[3:] for f in drives[int(n)]]:
-    for t in tapes.get(f['_pid'], []):
+    ts = tapes.get(f['_pid'], [])
+    for t in ts:
         s = slim(t, f)
+        s['next'] = nextSnap(f) if t is ts[-1] else None               # a field goal's next play is the kickoff in its own feed row
         row = {k: f[k] for k in ('quarter', 'timeRemaining', 'down', 'distance', 'yardLine', 'yardsToEndzone',
                                  'playType', 'yardsGained', 'text', 'isTouchdown', 'isTurnover', 'home', 'away', 'offense', 'names')}
         if s['kind'] == 'kickoff':
