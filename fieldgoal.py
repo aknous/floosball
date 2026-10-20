@@ -241,6 +241,14 @@ def judgeKick(path, postsX, postsY=0.0):
     return 'short', path[-1][2] - postsY, path[-1][3]
 
 
+# ⚠️ THE KICK'S WEATHER AND THE KICKER'S POWER (2026-10-20, `docs/PHYSICAL_RESOLVER_AUDIT.md` K): the legacy kick
+# multiplied its make chance by the day's `fgAccuracy` and let a charged kicker's power make a kick that would miss. Here
+# the weather divides the strike's error (`FG_WEATHER_EXP`, sized like the throw's) and the power strikes it with no
+# error and `FG_POWER_SPEED` of his leg's speed -- the game re-kicks a miss with it (`light_game.fieldGoalTry`).
+FG_WEATHER_EXP = 2.0
+FG_POWER_SPEED = 1.15
+
+
 def kickFieldGoal(field, kicker, holdX, holdY, rng, wind=None):
     """He kicks it: (KickedBall, details). Aimed at the middle of the uprights from where it is held. `wind`: (x, y)
     yd/s, or None for an unknown day's (`FG_WIND_SD`).
@@ -252,7 +260,12 @@ def kickFieldGoal(field, kicker, holdX, holdY, rng, wind=None):
     postsY = -float(getattr(field, 'hashY', 0.0) or 0.0)
     # the moment: a big kick widens a choker's miss and tightens an ice-cold man's (`FS.clutchError`)
     nerves, clutch = FS.clutchError(kicker, getattr(field, 'pressure', 0.0), rng)
-    speed = kickSpeed(kicker) + rng.gauss(0.0, _lerp(FG_SPEED_ERR, acc) * nerves)
+    # the weather divides his error (`fgAccuracy`, as the throw's); an awakened kicker's power strikes it true and long
+    nerves /= max(0.1, float(getattr(field, 'kickAccuracy', 1.0) or 1.0)) ** FG_WEATHER_EXP
+    perfect = bool(getattr(field, 'kickPerfect', False))
+    if perfect:
+        nerves = 0.0
+    speed = kickSpeed(kicker) * (FG_POWER_SPEED if perfect else 1.0) + rng.gauss(0.0, _lerp(FG_SPEED_ERR, acc) * nerves)
     angle = launchAngle(kicker, postsX - holdX) + rng.gauss(0.0, _lerp(FG_ANGLE_ERR, acc) * nerves)
     aim = _m.atan2(postsY - holdY, postsX - holdX)
     direction = aim + _m.radians(rng.gauss(0.0, _lerp(FG_DIRECTION_ERR, acc) * nerves))
@@ -405,6 +418,8 @@ def resolveFieldGoal(kicking, defending, rng, los=30.0, hashY=0.0, kind='fg', re
                                hashY=hashY, recorder=recorder)
     field = FS.FieldState(lineOfScrimmage=los, rng=rng, hashY=hashY)
     field.pressure = float(kicking.get('pressure', 0.0) or 0.0)    # the game's pressure on this kick, 0-1
+    field.kickAccuracy = float(kicking.get('accuracyMult', 1.0) or 1.0)   # the day's weather on the kick (`fgAccuracy`)
+    field.kickPerfect = bool(kicking.get('perfect'))                       # an awakened kicker's power (`kickFieldGoal`)
     field.kickPlay = True
     roles = alignFieldGoal(field, kicking, defending, rng, kind=kind)
     field.moveLog = []

@@ -118,3 +118,32 @@ def picker(offense, defense):
             row = man(defense, slot, defRows) if slot else None
         return row if row is not None else neutralRow(pool)
     return pick
+
+
+def teamUnit(team):
+    """A team's kicking or return unit as the kicking game reads one (`punt.harnessTeam`): its six men from their in-game
+    attributes, five unnamed bodies at the league's average, and its own kicker's skills (audit K)."""
+    import punt as _PU
+    import skills as _SK
+    pos = {'qb': 'QB', 'rb': 'RB', 'wr1': 'WR', 'wr2': 'WR', 'te': 'TE', 'k': 'K'}
+    roster = getattr(team, 'rosterDict', None) or {}
+    attrs, speeds = {}, {}
+    krow = None
+    for slot, pool in pos.items():
+        p = roster.get(slot)
+        row = playerRow(p) if p is not None else neutralRow(pool)
+        a = _PU._rosterAttrs(row)
+        a['armStrength'] = float(row.get('arm_strength') or 60.0)
+        attrs[slot], speeds[slot] = a, a['speed']
+        if slot == 'k':
+            krow = row
+    nameless = [_PU._rosterAttrs(neutralRow('TE')) for _ in range(5)]
+    k = roster.get('k')
+    sk = set(getattr(k, 'skills', None) or ())
+    if not sk and krow is not None:
+        import types
+        ns = types.SimpleNamespace(accuracy=krow.get('accuracy', 80), legStrength=krow.get('leg_strength', 75),
+                                   agility=krow.get('agility', 80), power=krow.get('power', 80))
+        rating = float(getattr(getattr(k, 'attributes', None), 'overallRating', 70) or 70)
+        sk = set(_SK.assign(ns, 'K', rating, int(krow.get('player_id') or 0)))
+    return {'attrs': attrs, 'speeds': speeds, 'nameless': nameless, 'skills': sk}

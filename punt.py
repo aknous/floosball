@@ -181,7 +181,8 @@ def _lerp(pair, t):
 # ── the kick ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 def kickSpeed(punter) -> float:
     """How fast his best kick comes off his foot, in yards per second: his leg."""
-    return _lerp((PUNT_SPEED_FLOOR, PUNT_SPEED_CEIL), _share(getattr(punter, 'legStrength', 75.0), 50.0, 100.0))
+    return (_lerp((PUNT_SPEED_FLOOR, PUNT_SPEED_CEIL), _share(getattr(punter, 'legStrength', 75.0), 50.0, 100.0))
+            * float(getattr(punter, 'distanceMult', 1.0) or 1.0) ** 0.5)   # the day's `puntDistance`: carry goes with v^2
 
 
 def puntRange(v: float, angle: float) -> float:
@@ -1071,6 +1072,7 @@ def alignPunt(field, kicking, receiving, kickingFrame=False):
     punter.legStrength = float(k.get('legStrength', 75.0))
     punter.accuracy = float(k.get('accuracy', 80.0))
     punter.skills = set(kicking.get('skills') or ())
+    punter.distanceMult = float(kicking.get('distanceMult', 1.0) or 1.0)
     # the returner: the most explosive of the two receivers and the back (the legacy rule)
     ret = max(('wr1', 'wr2', 'rb'), key=lambda s: FS.burstRating(ra.get(s, {}).get('agility', 80.0),
                                                                   ra.get(s, {}).get('power', 80.0)))

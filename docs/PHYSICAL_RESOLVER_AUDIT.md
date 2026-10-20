@@ -209,3 +209,17 @@ open"; `initiative` now keeps it on every arrival), pressure on a throwaway, the
 and a diving catch. With the tackler, sacker and interceptor already written (C), physical plays read "lasers one to the
 TE for 18 yards", "nearly connect, broken up at the catch point", "stiff-arms the QB away". Not carried: the stretch for
 the marker (the field's ball stretch is not reported out yet).
+
+## Done: K -- kicks (2026-10-20)
+
+- **The teams kick** (`live_field.teamUnit`, `light_game._kickTeams`): field goals, extra points, punts, kickoffs and fakes
+  were played by league men drawn at random, the kicker's own leg and accuracy never reaching his kick. Each unit is now
+  the team's six from their in-game attributes, five unnamed bodies at the league's average, and its own kicker's skills.
+  ⚠️ Six synthetic-league games: kickoff touchbacks 85% (were 58%, NFL 61%), field goals 95% good -- possibly the test
+  league's high-rated kickers; check against a real league (parity).
+- **The kicker's power** (the legacy rule: only on a kick that would miss, never a block): he re-kicks it with no error
+  and 1.15 of his leg's speed (`fieldgoal.FG_POWER_SPEED`); good 98% at 35, 50 and 60 yd (plain 90 / 73 / 41%).
+- **His longest kick** is booked (`kicking.longest`, the last legacy key the field left unwritten).
+- **Kick weather, mechanism only** (owner, 2026-10-20: weather is inert in the live sim for now): `fgAccuracy` divides
+  the strike's error (0.9 / 1.1 -> 50 yd 65 / 81%, plain 73%), `puntDistance` scales the punt's speed by its root (0.9 /
+  1.1 -> gross 39.8 / 48.9, plain 44.8). `returnYards` is not carried.

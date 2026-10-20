@@ -476,8 +476,12 @@ def _pressure(g) -> float:
         return 0.0
 
 
-def _kickTeams(rng):
+def _kickTeams(rng, kickingTeam=None, receivingTeam=None):
+    """The two units on a kick: the teams' own (`live_field.teamUnit`, audit K) -- before, league men drawn at random,
+    the kicker's own leg and accuracy never reaching his kick -- or the harness's draws with no teams given."""
     import punt as PUK
+    if LIVE_ROSTERS and kickingTeam is not None and receivingTeam is not None:
+        return LF.teamUnit(kickingTeam), LF.teamUnit(receivingTeam)
     return PUK.harnessTeam(rng, RC.P), PUK.harnessTeam(rng, RC.P)
 
 
@@ -555,7 +559,7 @@ def _maybeFake(g):
     import fieldgoal as FGK
     import punt as PUK
     rng = _kickRng(g)
-    kicking, receiving = _kickTeams(rng)
+    kicking, receiving = _kickTeams(rng, g.offensiveTeam, g.defensiveTeam)
     kicking['boldness'] = _fakeBoldness(g.offensiveTeam)
     yte = float(g.yardsToEndzone)
     ytg = min(g.yardsToFirstDown, g.yardsToEndzone)
@@ -607,11 +611,23 @@ def _installKicks():
         self.kicker = self.offense.rosterDict['k']
         dist = self.yardsToEndzone + 17
         self.fgDistance = dist
-        kicking, defending = _kickTeams(rng)
+        kicking, defending = _kickTeams(rng, self.offense, self.defense)
         kicking['wind'] = _windFor(g, self.offense, rng)
         kicking['pressure'] = _pressure(g)
+        if WEATHER_LIVE:
+            kicking['accuracyMult'] = g.wx('fgAccuracy')
         los = FS.GOAL_LINE - float(self.yardsToEndzone)
-        o = FGK.resolveFieldGoal(kicking, defending, rng, los=los, hashY=_hashY(rng))
+        hy = _hashY(rng)
+        o = FGK.resolveFieldGoal(kicking, defending, rng, los=los, hashY=hy)
+        self.awakenedFire = None
+        if (POWERS_LIVE and o['points'] <= 0 and not o['outcome'].startswith('blocked') and self.kicker is not None
+                and g._awakenedReadyFor(self.kicker, 'kick')):
+            # ⚠️ HIS POWER, ON A KICK THAT WOULD MISS (the legacy rule: never spent on one already good, never on a
+            # block): he strikes it again, true and long (`fieldgoal.FG_POWER_SPEED`), and the film is that kick
+            o2 = FGK.resolveFieldGoal({**kicking, 'perfect': True}, defending, rng, los=los, hashY=hy)
+            if o2['points'] > 0:
+                o = o2
+                self.awakenedFire = g._awakenedTryFire('kick', self.kicker)
         self.isFgBlocked = o['outcome'].startswith('blocked')
         self.isFgGood = o['points'] > 0
         self._physicalKick = o
@@ -619,6 +635,9 @@ def _installKicks():
             self.kicker.addFgAttempt(g.isRegularSeasonGame)
             if self.isFgGood:
                 self.kicker.addFg(dist, g.isRegularSeasonGame)
+                kd = self.kicker.gameStatsDict.get('kicking', {})
+                if dist > kd.get('longest', 0):
+                    kd['longest'] = dist              # the kicker's longest (`live_credit`: the legacy kick wrote it)
             else:
                 self.kicker.addMissedFg(dist, g.isRegularSeasonGame)
         self.insights['fg'] = {'distance': dist, 'isGood': self.isFgGood, 'verdict': o.get('verdict'),
@@ -630,9 +649,11 @@ def _installKicks():
         g = self.game
         rng = _kickRng(g)
         self.kicker = offense.rosterDict['k']
-        kicking, defending = _kickTeams(rng)
+        kicking, defending = _kickTeams(rng, offense, g.defensiveTeam if g.offensiveTeam is offense else g.offensiveTeam)
         kicking['wind'] = _windFor(g, offense, rng)
         kicking['pressure'] = _pressure(g)
+        if WEATHER_LIVE:
+            kicking['accuracyMult'] = g.wx('fgAccuracy')
         o = FGK.resolveFieldGoal(kicking, defending, rng, los=FS.GOAL_LINE - FGK.XP_LINE_TO_GOAL, hashY=0.0, kind='xp')
         self.isXpGood = o['points'] > 0
         self._physicalKick = o
@@ -646,8 +667,10 @@ def _installKicks():
 
     def resolvePunt(self, kicker, yte):
         rng = _kickRng(self)
-        kicking, receiving = _kickTeams(rng)
+        kicking, receiving = _kickTeams(rng, self.offensiveTeam, self.defensiveTeam)
         kicking['ytg'] = self.yardsToFirstDown
+        if WEATHER_LIVE:
+            kicking['distanceMult'] = self.wx('puntDistance')
         los = FS.GOAL_LINE - float(yte)
         o = PUK.resolvePunt(kicking, receiving, rng, los=los, hashY=_hashY(rng), fake=None)
         self._physicalPunt = o
@@ -682,7 +705,7 @@ def _installKicks():
         """One kickoff on the field, and where it leaves the ball. A return for a score is followed by its try and
         then, as in the game, by the scorer kicking off: the field again (`again` guards the loop)."""
         rng = _kickRng(self)
-        kicking, receiving = _kickTeams(rng)
+        kicking, receiving = _kickTeams(rng, kickingTeam, receivingTeam)
         kw = _windFor(self, kickingTeam, rng)
         kicking['wind'] = (-kw[0], -kw[1])           # the kickoff is played in the return team's frame
         score = lambda t: self.homeScore if t is self.homeTeam else self.awayScore
