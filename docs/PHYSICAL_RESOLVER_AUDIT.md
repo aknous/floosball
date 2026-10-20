@@ -1,0 +1,107 @@
+# The physical resolver in the live game: audit (2026-10-20)
+
+Owner, 2026-10-20: *"ok, lets do the audit, we do need to work out how glitches and powers work with the new model"*.
+
+The live game resolves every snap through `play_resolver.dispatch` (`Play.passPlay` / `Play.runPlay`, floosball_game.py
+17112 / 17142); the default is the legacy resolver (`_legacyPassPlay` 19179-20640, `_legacyRunPlay` 17145-17694). The
+physics engine plays games only through the light-game harness (`light_game.PhysicalResolver` plus `_install` /
+`_installKicks`, which patch the game's kicks, returns and play duration). Anything the legacy resolver does INSIDE those
+two functions is lost when the physical one replaces it; anything in the `playGame` loop around the dispatch is kept.
+
+Measured with `play_resolver.AUDIT` and a stat-key census over 6 light games each arm (legacy vs physical, same setup).
+
+## A. The field is not the two teams
+
+`PhysicalResolver` builds every snap from `realroster_check.buildPass` / `realrun_check.carry`: players drawn at random
+from the league pool (`RC.P`), the teams' rosters used only to credit the result afterwards. Kicks the same
+(`punt.harnessTeam`). So no player's `gameAttributes` (compression, fatigue, form, funding, disposition, rallies), mental
+state, weather or awakened state reaches the physical outcome, and the light-game numbers are league-average lineups.
+**Needed:** build the field from the offense's five skill players and the defense's same players' defensive side
+(QB->S, RB->LB, WR->CB, TE->DE), plus the unnamed linemen and backups, all from `gameAttributes`.
+
+## B. Stats: almost none are credited
+
+Nonzero stat keys over 6 games: legacy 68 player keys / 11 team aggregates, physical 21 / 6. Physical credits only
+touchdowns (the loop does that) and kicking. Missing:
+- passing: att, comp, yards, ints, longest, 20+, sacked, throws, throwQualitySum, good/badThrows, airYardsSum, missedPass
+- rushing: carries, yards, longest, 20+, fumblesLost, brokenTackles, tackleAttempts, moveAttempts, stuffs,
+  gapQualitySum, yardsAfterContact
+- receiving: targets, receptions, yards, yac, longest, 20+, drops, fumbles, contestedTargets/Catches, bailouts
+- defense: tackles, tfl, sacks, ints, passBreakups, forcedFumbles
+- team (`gameDefenseStats`): runYardsAlwd, passYardsAlwd, totalYardsAlwd, sacks, ints, fumRec
+- halftime tallies (HalfRunPlays/Yards, HalfWr1/2Yards)
+
+Everything downstream reads these: the box score, fantasy points, cards, awards, records, WPA attribution.
+**Needed:** credit every key from the physical result (who threw, caught, carried, tackled, sacked, broke up, forced).
+
+## C. Attribution fields never written
+
+`tackledBy`, `sackedBy`, `passBlockers`, `passIsDropped` (and the `blitzedBy` capture). Consequences: defensive WPA
+only credits turnovers, the receiver's drop share never applies, glitches can only land on a defender on a turnover,
+the personality trigger has no sacker, the play text has no tackle clause.
+
+## D. Glitches (anomalies)
+
+- **Cosmetic glitches (kept):** `_maybeFireAnomalies` (10127 -> 16162) runs after the play: glitch text, the glitched
+  player, an AnomalyEvent row. Works under physics once C is fixed (it picks from runner / receiver / passer / tackler /
+  sacker / interceptor / forcer).
+- **The outcome glitch, L3 (kept, but wrong under physics):** `_maybeApplyL3Glitch` (10747 -> 16350) rewrites
+  `p.yardage` after the play (surge or stumble). Under physics the film would show one play and the score another.
+
+## E. Awakened powers
+
+- **Kept:** the power assigned at load (`_loadAnomalyAttention`), the play-call bias toward an awakened player
+  (`_applyAwakenedMods` 5007), the charge meter (`_accumulateAwakenedCharge` 13089, from the play result), the kicker's fire
+  (`fieldGoalTry` -- but the light-game kick install replaces that too).
+- **Lost:** every non-kick fire -- `_awakenedTryFire` for run / strip (17416, 17422), scramble (17922), throw / catch /
+  pick (19889-19894); the forced outcomes (`_awakenedForcedGain`, the forced strip, the catch forced to 100 / 0, the INT
+  credited to the awakened defender); the openness bonus that makes the passer look at an awakened receiver.
+  **Consequence:** meters fill to fully charged and never discharge.
+
+## F. Weather inside resolution
+
+Kept (outside): deepPassChance and visibility in play calling, paceMod, and -- under the legacy kicks only -- fgAccuracy,
+puntDistance, returnYards. **Lost:** footing (run yards, YAC), passAccuracy x visibility (the catch), sackRate,
+fumbleRate (`_wxFumbleAdjust`), visibility on the tackler. Under the light-game kick install the kick keys go too.
+
+## G. Mental state, pressure, clutch
+
+Kept: momentum events, game pressure, rallies -- all of which WRITE confidence / determination. **Lost:** everything that
+READS them in resolution (`_confidenceState`, `_determinationState`, `_undiscipline`, `_defenderMentalMod`, the pressure
+modifiers on runner / passer / receiver, the choke INT / drop / fumble boosts, in-play confidence updates). Clutch and
+choke tagging (`_evaluateClutchChoke`) needs `keyPressureMod` etc., set only inside, so it never fires. The physics engine
+has its own nerve (`FS.nerveOf` / `clutchError`, fed the game's pressure).
+
+## H. The defense's call and the pre-snap read
+
+Kept: audibles, disguise, no-huddle, RPO / trick / sneak-look selection. **Lost:** `_applyPreSnapRead` (the run/pass
+commit and its multipliers), `getDefensiveScheme` (runDefMult, passDefMult, passRushMult, coverageType, blitzPackage --
+including the pre-rolled scheme), the lead ease-off, the blitzer capture. The physical resolver takes only the coach's
+front (`RC.schemeFront`) and calls its own coverage at league rates (`pickCoverage`).
+
+## I. Play variants
+
+Kept: hoop shots (never reach the resolver), the two-point wrapper (only its run/pass call is swapped). Replicated by
+physics: the QB sneak, reverse / end-around, scramble, strip-sack and pick returns. **Lost:** play-action and RPO
+effects, trick plays, the pass and run concepts' matchup edges, the RB checkdown, the darts hold-up cap
+(`_holdUpShortCap`; physics only clamps to the end zone), skill saves (`isCraftPlay`). Unverified: the Hail Mary (the
+tier defaults to 'short'), a two-point try's distance, how `initiative` uses the pressure it is passed.
+
+## J. Narration inputs
+
+`formatPlayText` is kept but its inputs from resolution are not: `insights` pass / run / defense / preSnapRead (throw
+quality, openness, protection), runnerMove, the stretch notes, scrambleReason, checkdownReason, the diving catch,
+sneakConverted, paWorked, conceptEdge, trickWorked, blitzedBy, tackledBy, sackedBy, heldUpShort, awakenedFire. Under
+physics the text falls back to generic lines. The physics engine knows all of these (it has the film); they have to be
+written back.
+
+## K. Kicks and returns
+
+The light-game install replaces field goals, punts, kickoffs and defensive returns, which drops weather (fgAccuracy,
+puntDistance, returnYards), the awakened kicker, and the legacy punt-return stats path (returner stats are re-credited
+for punts; check kickoffs).
+
+## Not in this audit
+
+Running physics off the event loop (a worker process computing the next play in the gap); base attributes going live;
+recalibrating fantasy, cards, Floobits, awards and records on the new stat distributions; the film reaching the client.
