@@ -134,3 +134,23 @@ recalibrating fantasy, cards, Floobits, awards and records on the new stat distr
   count for the team only; legacy always named a player. A design question for the defensive stats, fantasy and awards.
 - **Decided (owner, 2026-10-20):** *"dont worry about stats for unnamed defenders, just keep the stats for the actual named
   players"* -- what an unnamed defender does counts for the team only.
+
+## Done: D, E -- powers and the outcome glitch on the field (2026-10-20)
+
+`live_powers.arm` before the snap (the game's own readiness and defender gate; the legacy glitch gates, rolled per
+offensive man who could carry), the field plays them (`field_state.powerArmed` and friends), `live_powers.settle` after
+it spends what fired through `Game._awakenedTryFire` -- the meter, the beats and the narration are the game's. Nothing
+armed is byte-identical to before (fixed-seed fingerprint). Tested on the same 600 seeded plays, armed against unarmed:
+- **run**: the carrier surges -- 1.15 of his speed, through his first 4 tackle attempts (`POWER_SURGE_BREAKS`; the tackler
+  lunges at air), holds slip, no fumble, no slide. Mean 3.9 -> 26.1 yd, 10+ on 72% (legacy forced ~22, always). With
+  speed and slippery holds alone the first collision still stopped him (median 3.5 -> 4.2); 5 breaks: mean 32, 10+ 84%.
+- **scramble**: the same surge from the tuck; 11.1 -> 21.1 yd.
+- **throw**: no carry or release error, the target holds it and surges: completion 69 -> 94%, 30 yd a completion.
+- **catch**: held whenever he can reach it, then he surges: 88%, 30 yd a completion.
+- **pick**: he reads the throw as it leaves the hand, and catches it if he can reach it: one armed corner fires on 4.6%
+  of throws (a safety 1.1%), interceptions 2.6 -> 6.7%; otherwise the charge waits.
+- **strip**: his first hold knocks it out: fumbles 0.7 -> 50% of runs (it fires on his tackles).
+- **glitch surge**: a burst (1.3 x speed for 1 s, one tackle beaten) a moment into his carry: +1.7 yd a carry (legacy
+  +3-12 on the yardage). **Stumble**: a stagger, only past the line and short of the marker: -0.4 yd.
+A power is spent only if its play made it (a perfect ball nobody reached spends nothing). Four light games with stand-in
+awakened players: 91 fires, 30 glitches, fired throws / runs / catches 28-31 yd, the narration and the books unchanged.

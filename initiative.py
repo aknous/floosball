@@ -734,12 +734,21 @@ def _stampSituation(field, sit):
     field.firstDownX = field.los + float(sit['ytg'])
 
 
+def _armPowers(field, powers, glitches, context) -> None:
+    """What the game armed for this snap (`field_state.powerArmed`), on the field before anybody has the ball."""
+    field.powers = {k: tuple(v) for k, v in (powers or {}).items()}
+    field.glitches = dict(glitches or {})
+    field.powerContext = context
+    field.powersFired = []
+    field.glitchFired = None
+
+
 def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
                concept: str = 'inside',
                yardsToEndzone: Optional[float] = None, observer=None,
                maxSeconds: float = 30.0, recorder=None, formation=None,
                hashY: Optional[float] = None, carrier: Optional[str] = None, motion: bool = False,
-               reverseTo: Optional[str] = None) -> Dict:
+               reverseTo: Optional[str] = None, powers=None, glitches=None) -> Dict:
     """Run one carry, from the snap to the whistle, on one field. `carrier` names a receiver for an end-around
     (`field_state.isEndAround`: a sweep he carries); otherwise the back has it, or the quarterback on a sneak.
 
@@ -780,6 +789,7 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
         offenseSpeeds=offense.get('speeds'), defenseSpeeds=defense.get('speeds'),
         attrs=offense.get('attrs'), defAttrs=defense.get('attrs'))
     _stampSituation(field, sit)
+    _armPowers(field, powers, glitches, 'run')
     # ⚠️ THE DEFENSE'S OWN CALL WHEN THE CALLER HAS ONE (`defense['expects']`, a guess from the
     # situation): then every defender reads the play instead of being told it, and the base call
     # is the same one a dropback gets -- man on the eligibles, four rushing. Without it the old
@@ -812,6 +822,8 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
         out['carrier'] = reverseTo         # a reverse that reached him is his carry (`field_state.isReverse`)
         out['handedFrom'] = carrier
     out['formation'] = _fs.formationNamed(formation).name if formation else 'i'
+    out['powersFired'] = list(getattr(field, 'powersFired', None) or ())
+    out['glitchFired'] = getattr(field, 'glitchFired', None)
     return out
 
 
@@ -1072,7 +1084,7 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
                 return
             # a quarterback about to take a hit gives himself up first (`field_state.slideNow`)
             if _c is not None and not any(d.wrapping == has for d in field.side(_fs.DEFENSE)) \
-                    and _fs.slideNow(field, _c):
+                    and not getattr(_c, 'surging', False) and _fs.slideNow(field, _c):   # a power carries him on
                 _g['slide'] = has
                 field.moveLog = getattr(field, 'moveLog', []) + [(has, None, 'slide')]
                 if _r is not None:
@@ -1261,8 +1273,10 @@ def _afterFumble(field, rng, los, atLine, moves, gap, recorder, observer, remain
 
 def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
             rng=None, maxSeconds: float = 30.0, observer=None,
-            yardsToEndzone: Optional[float] = None, hashY: Optional[float] = None) -> Dict:
-    """Run one dropback until the play ends.
+            yardsToEndzone: Optional[float] = None, hashY: Optional[float] = None,
+            powers=None, glitches=None) -> Dict:
+    """Run one dropback until the play ends. `powers` / `glitches`: what the game armed on the field this snap
+    (`field_state.powerArmed`); the result says what fired (`powersFired`, `glitchFired`).
 
     ⚠️ THE PLAY IS UNBOUNDED AND ENDS WHEN IT DOES (owner) — `maxSeconds` is a runaway
     GUARD far above any real play, not a design cap. The free-agency draft's 100-round valve
@@ -1292,6 +1306,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
     st = PlayState(offense, defense, concept, dropbackDepth, rng,
                    yardsToEndzone=yardsToEndzone, hashY=hashY)
     _stampSituation(st.field, sit)
+    _armPowers(st.field, powers, glitches, 'pass')
     st._observer = observer
     if observer is not None:
         observer(st, 'snap')
@@ -1927,6 +1942,7 @@ def _tuckAndRun(st, rng):
     fld = st.field
     fld.assignCarryObjectives('qb', plaster=True)
     _obs = getattr(st, '_observer', None)
+    _fs.surgeIfArmed(fld, 'qb', 'scramble')     # his power: he breaks loose (`field_state.powerArmed`)
     carried = carryUntilDown(fld, 'qb', rng, maxSeconds=22.5, startX=fld.los,
                              startEvent='scramble',
                              observer=(lambda _f, label: _obs(st, label)) if _obs else None)
@@ -3699,7 +3715,13 @@ def _resolveThrow(state, receiver, openness, rng):
     _tx, _ty = aimX - _frm[0], aimY - _frm[1]
     _td = max(1e-6, _math.hypot(_tx, _ty))
     _ux, _uy = _tx / _td, _ty / _td                    # along the throw
-    if CARRY_JUDGMENT:
+    _perfect = _fs.powerArmed(fld, 'qb', 'throw')
+    if _perfect:
+        _fs.firePower(fld, 'qb', 'throw')           # his power: the ball goes where he meant it (`powerArmed`)
+    for _slot, _sits in (getattr(fld, 'powers', None) or {}).items():
+        if 'pick' in _sits and fld.get(_slot) is not None:
+            fld.get(_slot).reaction = 0.0           # his power: he reads the throw as it leaves the hand
+    if CARRY_JUDGMENT and not _perfect:
         # ⚠️ HE CAN MISJUDGE THE BALL AS WELL AS THE MAN (owner, 2026-10-07: *"part of it is just misjudgement, same as
         # overthrows"*). How far a throw of this speed and arc carries is judged, short or long, and a lofted ball is the
         # harder one to judge -- its share of the flattest flight. Touch's skill half (`accuracy`) sets how finely.
@@ -3714,7 +3736,7 @@ def _resolveThrow(state, receiver, openness, rng):
         if _cr is not None and _sd > 0.0:
             _e = _cr.gauss(0.0, _sd)
             aimX, aimY = aimX + _ux * _e, aimY + _uy * _e
-    if RELEASE_ERROR:
+    if RELEASE_ERROR and not _perfect:
         _rr = _fs.sideRandom(fld, 'qb', 'release', round(fld.clock, 3))
         # the moment: a big throw tightens an ice-cold passer's release and widens a choker's (`FS.clutchError`)
         _run = onTheRunShare(fld.get('qb'))          # an owner of the throw on the run pays a share (`THROW_ON_RUN`)
@@ -3728,7 +3750,7 @@ def _resolveThrow(state, receiver, openness, rng):
         _lat = _td * _math.tan(_th)
         aimX, aimY = aimX - _uy * _lat, aimY + _ux * _lat
         state.releaseAngle = _math.degrees(_th)
-    if miss > 0.0 and MISS_BY_CAUSE:
+    if miss > 0.0 and MISS_BY_CAUSE and not _perfect:
         # ⚠️ A MISS HAS A CAUSE, AND THE CAUSE IS AN ATTRIBUTE (owner, 2026-10-07: *"armstrength [shouldn't] be the only
         # attribute for underthrows"*). Which way an off-target throw went was a uniform angle, with a high-or-low lean
         # that read only the depth. Now, in order: SHORT because the throw used his arm's range (`armStrength`, the share
@@ -4121,7 +4143,9 @@ def _out(st, observer=None):
            'turnoverReturn': getattr(st, 'returnInfo', None),
            'carry': getattr(st, 'carry', None),
            # what happened at the arrival -- dropped, broken up and by whom (`resolveArrival`) -- for the stats
-           'catchNote': getattr(getattr(st, 'field', None), 'catchNote', None)}
+           'catchNote': getattr(getattr(st, 'field', None), 'catchNote', None),
+           'powersFired': list(getattr(getattr(st, 'field', None), 'powersFired', None) or ()),
+           'glitchFired': getattr(getattr(st, 'field', None), 'glitchFired', None)}
     # where the quarterback went down, from the line (2026-09-27, light games: the game needs the loss)
     if st.outcome == 'sack':
         q = st.field.get('qb') if getattr(st, 'field', None) is not None else None

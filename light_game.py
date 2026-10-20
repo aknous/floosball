@@ -43,6 +43,7 @@ import field_state as FS
 import realroster_check as RC
 import live_field as LF
 import live_credit as LC
+import live_powers as LP
 import realrun_check as RN
 import constants as C
 from constants import RUN_CONCEPTS
@@ -81,6 +82,9 @@ LIVE_ROSTERS = __import__('os').environ.get('FLOOS_LIVE_ROSTERS', '1') not in ('
 # ⚠️ AND THE PLAY IS CREDITED (audit B, C): the legacy resolver books every stat inside its own code, so a physical play
 # booked touchdowns and kicks and nothing else (`live_credit`). Off: the old, uncredited play.
 CREDIT_STATS = __import__('os').environ.get('FLOOS_CREDIT_STATS', '1') not in ('0', 'False')
+# ⚠️ AND POWERS AND THE OUTCOME GLITCH ARE PLAYED ON THE FIELD (audit D, E): armed before the snap, spent after it for
+# what fired (`live_powers`). Off: no power fires and no outcome glitch on a physical play.
+POWERS_LIVE = __import__('os').environ.get('FLOOS_POWERS_LIVE', '1') not in ('0', 'False')
 
 
 class PhysicalResolver(_seam.PlayResolver):
@@ -120,8 +124,9 @@ class PhysicalResolver(_seam.PlayResolver):
         finally:
             RC.passSituation, RC.callPass, RC.PICK = keep
         defense['front'] = RC.schemeFront(defense.get('front'), defensiveScheme(play.defense))
+        powers, glitches = LP.arm(play, 'pass') if POWERS_LIVE else (None, None)
         r = I.resolve(offense, defense, concept, depth, rng=self.rng,
-                      yardsToEndzone=sit['toEndzone'], hashY=sit['hashY'])
+                      yardsToEndzone=sit['toEndzone'], hashY=sit['hashY'], powers=powers, glitches=glitches)
 
         off = play.offense.rosterDict
         play.playType = PT.Pass
@@ -174,6 +179,8 @@ class PhysicalResolver(_seam.PlayResolver):
         play.playResult = _downResult(play)
         if CREDIT_STATS:
             LC.creditPass(play, r)
+        if POWERS_LIVE:
+            LP.settle(play, r)
         return r
 
     def runPlay(self, play):
@@ -208,9 +215,11 @@ class PhysicalResolver(_seam.PlayResolver):
         finally:
             RN.runSituation, RN.callRun, RC.PICK = keep
         dfn['front'] = RC.schemeFront(dfn.get('front'), defensiveScheme(play.defense))
+        powers, glitches = LP.arm(play, 'run') if POWERS_LIVE else (None, None)
         r = I.resolveRun(off, dfn, gap=gap, concept=fieldConcept, rng=self.rng,
                          formation=self.rng.choice(FS.RUN_FORMATIONS),
-                         yardsToEndzone=sit['toEndzone'], hashY=sit['hashY'], carrier=carrier)
+                         yardsToEndzone=sit['toEndzone'], hashY=sit['hashY'], carrier=carrier,
+                         powers=powers, glitches=glitches)
         play.playType = PT.Run
         play.runner = play.offense.rosterDict.get(r.get('carrier') if r.get('carrier') in ('qb', 'wr1', 'wr2') else 'rb')
         if carrier:
@@ -226,6 +235,8 @@ class PhysicalResolver(_seam.PlayResolver):
         play.playResult = _downResult(play)
         if CREDIT_STATS:
             LC.creditRun(play, r)
+        if POWERS_LIVE:
+            LP.settle(play, r)
         return r
 
 

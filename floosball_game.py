@@ -16371,6 +16371,8 @@ class Game:
         p = self.play
         if p is None:
             return
+        if getattr(p, '_glitchOnField', False):
+            return    # the physical resolver rolled it before the snap and played it on the field (`live_powers`)
         playType = getattr(p, 'playType', None)
         if playType not in (PlayType.Run, PlayType.Pass):
             return

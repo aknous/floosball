@@ -6028,8 +6028,8 @@ class Actor:
     @property
     def topSpeed(self) -> float:
         """Yards per second at full stride now: his rated top, fading toward his critical speed as he
-        spends his sprint reserve (`SPRINT_FATIGUE`)."""
-        top = _field.yardsPerSecond(self.speed)
+        spends his sprint reserve (`SPRINT_FATIGUE`) -- and by a power or a glitch on him (`speedMult`)."""
+        top = _field.yardsPerSecond(self.speed) * getattr(self, 'speedMult', 1.0)
         if not SPRINT_FATIGUE:
             return top
         cs = top * CRITICAL_SPEED_SHARE
@@ -8630,6 +8630,14 @@ def _resolveArrival(field, rng):
     field._arrivalJumps = (r.slot if (jumpR and canR) else None, best.slot if (jumpD and canD) else None)
     if not canR and not canD:
         return ('incomplete', None, dR, dD)     # nobody could play it; the ball hits the grass
+    if POWERS_ON_FIELD:
+        thrown = ('qb', 'throw') in (getattr(field, 'powersFired', None) or ())
+        if canR and (thrown or powerArmed(field, r.slot, 'catch')):
+            field.catchNote = {'kind': 'catch how', 'by': r.slot, 'how': 'power'}
+            return ('complete', b.to, dR, dD)   # held: the passer's or his own power (`powerArmed`)
+        if canD and best is not None and powerArmed(field, best.slot, 'pick'):
+            firePower(field, best.slot, 'pick')
+            return ('intercepted', best.slot, dR, dD)
     if CATCH_DICE and canR and best is not None:
         sep = min(_field.distance(r.pos, d.pos) for d in field.side(DEFENSE))
         if sep < CATCH_DICE_SEP:
@@ -11264,6 +11272,14 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             continue                          # still gaining: he takes him with his body, a step from now
         attempted.add(slot)
         field.__dict__.setdefault('_triedAt', {})[slot] = float(getattr(field, 'clock', 0.0))
+        if getattr(rb, 'surgeBreaks', 0) > 0:
+            # ⚠️ A SURGE BEATS THE MAN, NOT JUST HIS GRIP (`surge`): with only his speed and a slippery hold the first
+            # collision still stopped him (a fired run power: median 3.5 -> 4.2 yd). He goes through the attempt and
+            # the tackler lunges at air, as a juked man does.
+            rb.surgeBreaks -= 1
+            a.shedding = max(a.shedding, SHED_RECOVERY_SECONDS)
+            field.moveLog = getattr(field, 'moveLog', []) + [(rb.slot, a.slot, 'power')]
+            continue
         held = PILE_JOIN_WRAPS and any(d is not a and d.wrapping == rb.slot for d in field.side(DEFENSE))
         # He tries something before contact -- a move that only rescues an already-lost rep is a
         # consolation prize. ⚠️ NOT WHILE SOMEBODY HAS HIM: a man being held cannot cut, spin or
@@ -12448,8 +12464,117 @@ def tuckFactor(carrier) -> float:
 NO_FUMBLE_IN_STALLED_PILE = _os.environ.get('FLOOS_NO_FUMBLE_STALLED', '1') not in ('0', 'False')
 
 
+# ── awakened powers and the outcome glitch, on the field (2026-10-20, `docs/PHYSICAL_RESOLVER_AUDIT.md` D, E) ────────────
+# ⚠️ THE GAME DECIDES WHO IS ARMED; THE FIELD DECIDES WHETHER THE MOMENT COMES (owner: *"physical boost"*, *"a real event in
+# the play"*). Before the snap the game hands the field the charged powers of the men on it (`field.powers`, slot -> the
+# situations his power covers) and any outcome glitch rolled for its carriers (`field.glitches`, slot -> 'surge' /
+# 'stumble'). A power fires only when its moment comes -- he gets the carry, the ball is thrown to him, he gets a hold on
+# the carrier -- and the field reports what fired (`field.powersFired`, `field.glitchFired`) for the game to spend and
+# narrate. A moment that never comes spends nothing.
+#   run / scramble -- the carrier SURGES: `POWER_SURGE_SPEED` of his top speed, he goes through his first
+#                     `POWER_SURGE_BREAKS` tackle attempts, holds come off him `POWER_SURGE_BREAK` times as fast, no fumble
+#   catch          -- held whenever he can reach it, then he surges after the catch
+#   throw          -- no carry or release error, held by the man it is thrown to, who surges after the catch
+#   pick           -- he reads the throw the moment it leaves the passer's hand (no reaction), and if he can reach the
+#                     ball he catches it
+#   strip          -- his first hold on the carrier knocks the ball out (who recovers it is the loose ball's)
+# The glitch: a SURGE is a burst (`GLITCH_SURGE`) a moment into his carry; a STUMBLE is a stagger (`GLITCH_STUMBLE`) a
+# moment in, only while he is past the line and short of the marker (the game's guardrails decide whether it is rolled).
+POWERS_ON_FIELD = _os.environ.get('FLOOS_POWERS_ON_FIELD', '1') not in ('0', 'False')
+POWER_SURGE_SPEED = float(_os.environ.get('FLOOS_POWER_SURGE_SPEED', '1.15'))
+POWER_SURGE_BREAK = float(_os.environ.get('FLOOS_POWER_SURGE_BREAK', '8.0'))
+POWER_SURGE_BREAKS = int(_os.environ.get('FLOOS_POWER_SURGE_BREAKS', '4'))     # tackle attempts a power's surge beats
+GLITCH_SURGE_BREAKS = 1                                                         # ...and a glitch's
+GLITCH_SURGE = (1.30, 1.0)          # (share of his top speed, seconds)
+GLITCH_STUMBLE = (0.20, 0.5)
+GLITCH_DELAY = (0.3, 1.0)           # seconds into his carry it comes
+
+
+def powerArmed(field, slot, situation) -> bool:
+    p = getattr(field, 'powers', None)
+    return bool(POWERS_ON_FIELD and p and slot and situation in p.get(slot, ()))
+
+
+def firePower(field, slot, situation) -> None:
+    """It fired: record it for the game, and it is spent for the rest of the play."""
+    fired = getattr(field, 'powersFired', None)
+    if fired is None:
+        fired = field.powersFired = []
+    if (slot, situation) not in fired:
+        fired.append((slot, situation))
+    p = getattr(field, 'powers', None)
+    if p and slot in p:
+        p[slot] = tuple(x for x in p[slot] if x != situation)
+
+
+def surgeIfArmed(field, slot, situation) -> bool:
+    """The carrier's power fires on getting the ball: he surges."""
+    if not powerArmed(field, slot, situation):
+        return False
+    firePower(field, slot, situation)
+    surge(field, slot)
+    return True
+
+
+def surge(field, slot) -> None:
+    a = field.get(slot)
+    if a is not None:
+        a.surging = True
+        a.speedMult = POWER_SURGE_SPEED
+        a.surgeBreaks = max(getattr(a, 'surgeBreaks', 0), POWER_SURGE_BREAKS)
+
+
+def powersOnTheBall(field, slot) -> None:
+    """A new carrier: a power that covers this carry fires, and a glitch rolled for him is set to come."""
+    ctx = getattr(field, 'powerContext', None)
+    if not POWERS_ON_FIELD or not slot or (slot == 'qb' and ctx == 'pass'):
+        return                                       # a passer has it from the snap: his moments are the throw and the scramble
+    if ctx == 'run':
+        surgeIfArmed(field, slot, 'run')
+    elif ctx == 'pass':
+        if not surgeIfArmed(field, slot, 'catch') and ('qb', 'throw') in (getattr(field, 'powersFired', None) or ()):
+            surge(field, slot)                       # the passer's power: his man runs with it too
+    g = (getattr(field, 'glitches', None) or {}).get(slot)
+    a = field.get(slot)
+    if g and a is not None and getattr(a, 'glitchAt', None) is None:
+        rnd = sideRandom(field, slot, 'glitch', round(getattr(field, 'clock', 0.0), 3))
+        delay = GLITCH_DELAY[0] + (GLITCH_DELAY[1] - GLITCH_DELAY[0]) * (rnd.random() if rnd is not None else 0.5)
+        a.glitchAt, a.glitchKind = getattr(field, 'clock', 0.0) + delay, g
+
+
+def glitchClock(field) -> None:
+    """Start and end the carrier's glitch on the field clock (`FieldState.step`)."""
+    slot = getattr(field, 'ballCarrier', None)
+    a = field.get(slot) if slot else None
+    if a is None or getattr(a, 'glitchAt', None) is None:
+        return
+    now = getattr(field, 'clock', 0.0)
+    until = getattr(a, 'glitchUntil', None)
+    if until is not None:
+        if now >= until:
+            a.speedMult = POWER_SURGE_SPEED if getattr(a, 'surging', False) else 1.0
+            a.glitchAt = a.glitchUntil = float('inf')
+        return
+    if now < a.glitchAt:
+        return
+    kind = a.glitchKind
+    if kind == 'stumble':
+        marker = getattr(field, 'firstDownX', None)
+        if not (a.x > getattr(field, 'los', 0.0) and (marker is None or a.x < marker - 0.5)):
+            return                                   # not yet past the line, or already past the marker: wait
+        mult, secs = GLITCH_STUMBLE
+    else:
+        mult, secs = GLITCH_SURGE
+        a.surgeBreaks = max(getattr(a, 'surgeBreaks', 0), GLITCH_SURGE_BREAKS)
+    a.speedMult = mult * (POWER_SURGE_SPEED if getattr(a, 'surging', False) else 1.0)
+    a.glitchUntil = now + secs
+    field.glitchFired = (slot, kind)
+
+
 def fumbleHazard(rb, holders) -> float:
     """Per second: how fast the ball comes out of his arms with these men on him."""
+    if getattr(rb, 'surging', False):
+        return 0.0                                   # a power is carrying him (`surge`)
     oneHand = getattr(rb, 'windup', False) or getattr(rb, 'ballStretch', 0.0) > 0.0
     sec = max(1e-6, ballSecurity(rb) * (QB_WINDUP_SECURITY if oneHand else 1.0))
     if not BALL_TUCK:
@@ -12465,6 +12590,11 @@ def fumbleHazard(rb, holders) -> float:
 
 
 def _fumbleNow(field, rb, holders, dt) -> bool:
+    if POWERS_ON_FIELD and not getattr(rb, 'surging', False):
+        for h in holders:
+            if powerArmed(field, h.slot, 'strip'):
+                firePower(field, h.slot, 'strip')
+                return True                          # his first hold strips it (`powerArmed`)
     rnd = sideRandom(field, rb.slot, 'fumble', round(field.clock, 4))
     if rnd is None:
         return False
@@ -12866,7 +12996,8 @@ def gripBreakRate(rb, a, holders) -> float:
             fight *= _footing(rb, vx / sp, vy / sp)
     others = sum(h.gripDrive for h in holders if h is not a) if PILE_SHARES_FIGHT else 0.0
     mine = fight * fight / (fight + others) if others > 0.0 else fight
-    return GRIP_BREAK_RATE * mine / max(1e-6, a.gripHold * legShare(a))
+    surging = POWER_SURGE_BREAK if getattr(rb, 'surging', False) else 1.0
+    return surging * GRIP_BREAK_RATE * mine / max(1e-6, a.gripHold * legShare(a))
 
 
 WRAP_ENDS = _os.environ.get('FLOOS_WRAP_ENDS', '0') not in ('0', 'False')
@@ -18992,6 +19123,7 @@ class FieldState:
             new.heldTarget = None
             # nobody can disguise having the ball: whatever he was showing ends when he takes it
             new.shows = ''
+            powersOnTheBall(self, slot)             # a power for this carry, a glitch rolled for him
 
     def _exchange(self):
         """The handoff, when the quarterback and his back are close enough to make it.
@@ -20201,6 +20333,8 @@ class FieldState:
         penetrating at all while the pass rush ran to a 25% sack rate.
         """
         dt = STEP_SECONDS if dt is None else float(dt)
+        if POWERS_ON_FIELD:
+            glitchClock(self)
         self._resolveJams()
         self._reformEngagements()
         if LINE_DICE or KICK_DICE:
