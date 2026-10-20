@@ -954,6 +954,19 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
         for (let i = from; i < fr.length; i++) { const fl = fr[i][0][5 * k + 3], o = fr[i][0][5 * k + 4]; if ((fl & 2) && o === carrier) wrapped = true; }
         if (wrapped || Math.hypot(out[k].X - c.X, out[k].Z - c.Z) < 1.1) tacklers.push({ k, wrapped });
       }
+      // ⚠️ A DIVING TACKLE ENDS THE FILM MID-DIVE: the engine stops the play the moment the dive lands, with the diver still
+      // 1-3 yards off and never flagged as wrapping, so neither test above sees him (16 of 78 in-bounds tackles in one
+      // game). The film names him in the event; his momentum carries him the rest of the way into the man's legs.
+      const end = duration();
+      for (const ev of f.events) {
+        if (ev.kind !== 'diving tackle' || ev.who < 0 || f.team[ev.who] === them) continue;
+        if (fr[Math.min(ev.f, fr.length - 1)][2] < end - 0.3) continue;
+        const t = tacklers.find(t => t.k === ev.who);
+        if (t) { t.wrapped = true; continue; }
+        tacklers.push({ k: ev.who, wrapped: true });
+        const e = out[ev.who], wx = c.X + c.vx * 0.35 - e.X, wz = c.Z + c.vz * 0.35 - e.Z, dd = Math.hypot(wx, wz);   // where the man comes to rest
+        if (dd > 0.9) { const v = (dd - 0.8) / 0.35; e.vx = wx / dd * v; e.vz = wz / dd * v; }   // the coast covers 0.35 s of it
+      }
       if (tacklers.length) {
         c.down = true; c.falling = true; c.slow = true;
         if (Math.hypot(c.vx, c.vz) > 0.5) c.dx = c.vx;
