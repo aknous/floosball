@@ -206,3 +206,22 @@ def stampPressure(play):
     else:
         play.qbPressureMod = mod(getattr(play, 'passer', None))
         play.rcvPressureMod = mod(getattr(play, 'receiver', None))
+
+
+def narrate(play, r):
+    """What the play-by-play reads that the legacy resolver wrote inside its own code (audit J): the throw's quality and
+    the target's openness on the legacy scale (covered under 45, wide open 60+: the defender's margin to the ball at the
+    arrival, 1.5 yd reading 45 and 4 yd 60), pressure on a throwaway, the runner's move, a diving catch."""
+    ins = getattr(play, 'insights', None)
+    if isinstance(ins, dict) and str(getattr(play, 'playType', '')).endswith('Pass'):
+        sep = r.get('sepAtCatch')
+        openness = None if sep is None else max(0.0, min(100.0, 45.0 + (float(sep) - 1.5) * 6.0))
+        ins['pass'] = {**(ins.get('pass') or {}), 'throwQuality': r.get('throwQuality'),
+                       'rcvActualOpenness': openness, 'protectionDiff': -10 if r.get('pressured') else 0}
+    moves = r.get('moves') or r.get('carrierMoves') or ()
+    named = [m for m in moves if m in ('stiff arm', 'spin', 'hurdle')]
+    if named:
+        play.runnerMove = named[0]
+    note = r.get('catchNote') or {}
+    if note.get('kind') == 'catch how' and 'diving' in str(note.get('how') or ''):
+        play._diveCatch = True

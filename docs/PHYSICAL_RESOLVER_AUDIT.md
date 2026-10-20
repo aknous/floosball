@@ -200,3 +200,12 @@ physical play now writes that shape -- with the pressure inputs stamped (G) the 
   the result is read. Post-play, as the legacy resolver did it; the film still shows him crossing.
 - Already the field's: play-action (the playbook's `playAction` concepts), the QB sneak, the end-around, the check-release
   back. Two-point tries play from the try's distance (`_simulateConversionPlay` sets it). Hoop shots never reach a resolver.
+
+## Done: J -- narration (2026-10-20)
+
+`live_credit.narrate`: the inputs the play-by-play reads, from the field's own result -- the throw's quality, the target's
+openness on the legacy scale (the defender's margin to the ball at the arrival: 1.5 yd reads 45 "covered", 4 yd 60 "wide
+open"; `initiative` now keeps it on every arrival), pressure on a throwaway, the runner's move (stiff arm, spin, hurdle)
+and a diving catch. With the tackler, sacker and interceptor already written (C), physical plays read "lasers one to the
+TE for 18 yards", "nearly connect, broken up at the catch point", "stiff-arms the QB away". Not carried: the stretch for
+the marker (the field's ball stretch is not reported out yet).

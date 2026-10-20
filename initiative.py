@@ -3843,6 +3843,7 @@ def _resolveThrow(state, receiver, openness, rng):
     flying = fld.ball
     outcome, byWho, dR, dD = _fs.resolveArrival(fld, rng)
     sepAtCatch = max(0.0, dD - dR)
+    state.sepAtCatch = sepAtCatch                 # on every arrival: the narration reads how open he was (`live_credit.narrate`)
     if outcome == 'intercepted':
         state.interceptedBy = byWho
     fld.ball = None

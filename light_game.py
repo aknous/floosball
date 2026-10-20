@@ -210,6 +210,7 @@ class PhysicalResolver(_seam.PlayResolver):
         if CREDIT_STATS:
             LC.creditPass(play, r)
             LC.stampPressure(play)
+            LC.narrate(play, r)
         if POWERS_LIVE:
             LP.settle(play, r)
         return r
@@ -272,6 +273,7 @@ class PhysicalResolver(_seam.PlayResolver):
         if CREDIT_STATS:
             LC.creditRun(play, r)
             LC.stampPressure(play)
+            LC.narrate(play, r)
         if POWERS_LIVE:
             LP.settle(play, r)
         return r
