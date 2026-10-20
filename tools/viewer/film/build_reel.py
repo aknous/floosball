@@ -47,10 +47,13 @@ def slim(t, f, every=2):
             b = [b[0], b[1] + hy, b[2], b[3], b[4] + hy]
         frames.append([row, b if b else None, round(t['clock'][i], 3)])
     keep = ('catch', 'tackle', 'interception', 'sack', 'recovery', 'dropped', 'broken up', 'throw away', 'out of bounds', 'fair catch',
-            'missed dive', 'diving tackle', 'grip broken', 'pump fake', 'goes up', 'stretch', 'rakes at it', 'dive for ball')
+            'missed dive', 'diving tackle', 'grip broken', 'pump fake', 'goes up', 'stretch', 'rakes at it', 'dive for ball',
+            'whistle')
     MOVES = ('juke', 'stiff arm', 'spin', 'hurdle')                    # the runner's moves the page draws (not releases, double moves)
     ev = [dict({'f': e['t'] // every, 'kind': e['kind'], 'who': slots.index(e['who']) if e.get('who') in slots else -1},
-               **({'move': e['move']} if e['kind'] == 'move' else {}))
+               **({'move': e['move']} if e['kind'] == 'move' else {}),
+               **({'how': e['how'], 'by': slots.index(e['by']) if e.get('by') in slots else -1,
+                   'hands': [slots.index(h) for h in e.get('hands', []) if h in slots]} if e['kind'] == 'whistle' and 'how' in e else {}))
           for e in t['events'] if e.get('kind') in keep or (e.get('kind') == 'move' and e.get('move') in MOVES)]
     names = {str(slots.index(s)): nm for s, nm in (t.get('names') or {}).items() if s in slots}
     pos = [POS.get(s, '') for s in slots]

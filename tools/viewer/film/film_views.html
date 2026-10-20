@@ -98,7 +98,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
 <div class="wrap">
   <header>
     <h1>Film Views</h1>
-    <p>Three Vancouver drives from a physical game on your league's teams, in the v2 sprites with each team's secondary colours: a ten-play touchdown drive with a 22-yard pitch, a goal-line touchdown, and a drive of screens that ends in a punt. <b>Overhead</b> is the pixel field: every player where the engine had him during the play, then getting up, walking back to the huddle and breaking it into the next formation. <b>Broadcast</b> is still here for comparison.</p>
+    <p>Three drives from a physical game on your league's teams, in the v2 sprites with each team's secondary colours: Montreal's opening drive and punt, Vancouver's touchdown answer, and a Montreal drive with a sack. Every tackle is the engine's own call, from the whistle it records. <b>Overhead</b> is the pixel field: every player where the engine had him during the play, then getting up, walking back to the huddle and breaking it into the next formation. <b>Broadcast</b> is still here for comparison.</p>
   </header>
 
   <div class="screen" id="screen">
@@ -941,33 +941,42 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       runIn = { x0: c.X, z0: c.Z, x1, z1, T };
       spot = gather = { X: x1, Z: z1 };
     }
-    // ⚠️ THE TACKLE: the film stops at the whistle, before the man is on the ground (the engine never flags a tackled
-    // carrier as down), so the fall is drawn here. A carrier who ends the play in bounds and short of the end zone with a
-    // defender wrapping him in the last second, or within a yard of him, was tackled: he goes down the way he was running,
-    // and the men wrapping him go down with him. A fair catch, a step out of bounds and a touchdown stay on their feet.
+    // ⚠️ THE TACKLE: the film stops at the whistle, before the man is on the ground, so the fall is drawn here. The engine
+    // says how the play ended (the 'whistle' event, `initiative.carryUntilDown`): tackled or sacked, he goes down the way
+    // he was running, and the man who brought him down and the men with hands on him go down with him; a slide goes down
+    // alone; out of bounds and a touchdown stay on their feet. A film from before the event is guessed, as it always was.
     const tacklers = [];
-    if (carrier >= 0 && scorer < 0 && Math.abs(out[carrier].Z) < HALF - 0.3) {
-      const c = out[carrier], fr = f.frames, from = Math.max(0, fr.length - 9), them = f.team[carrier];
-      for (let k = 0; k < out.length; k++) {
-        if (f.team[k] === them) continue;
-        let wrapped = false;
-        for (let i = from; i < fr.length; i++) { const fl = fr[i][0][5 * k + 3], o = fr[i][0][5 * k + 4]; if ((fl & 2) && o === carrier) wrapped = true; }
-        if (wrapped || Math.hypot(out[k].X - c.X, out[k].Z - c.Z) < 1.1) tacklers.push({ k, wrapped });
+    const w = f.events.find(e => e.kind === 'whistle' && e.how);
+    if (carrier >= 0 && scorer < 0) {
+      const c = out[carrier], fr = f.frames, them = f.team[carrier];
+      let goesDown = false;
+      if (w) {
+        goesDown = w.how === 'tackled' || w.how === 'sacked' || w.how === 'slide';
+        if (w.how !== 'slide')
+          for (const k of [w.by, ...w.hands]) if (k >= 0 && f.team[k] !== them && !tacklers.some(t => t.k === k)) tacklers.push({ k, wrapped: w.hands.includes(k) });
+      } else if (Math.abs(c.Z) < HALF - 0.3) {
+        // the guess: a defender wrapping him in the last second or within a yard of him, or a diving tackle that landed
+        // as the film ended (the diver is still yards off and never flagged as wrapping)
+        const from = Math.max(0, fr.length - 9), end = duration();
+        for (let k = 0; k < out.length; k++) {
+          if (f.team[k] === them) continue;
+          let wrapped = false;
+          for (let i = from; i < fr.length; i++) { const fl = fr[i][0][5 * k + 3], o = fr[i][0][5 * k + 4]; if ((fl & 2) && o === carrier) wrapped = true; }
+          if (wrapped || Math.hypot(out[k].X - c.X, out[k].Z - c.Z) < 1.1) tacklers.push({ k, wrapped });
+        }
+        for (const ev of f.events) {
+          if (ev.kind !== 'diving tackle' || ev.who < 0 || f.team[ev.who] === them || tacklers.some(t => t.k === ev.who)) continue;
+          if (fr[Math.min(ev.f, fr.length - 1)][2] >= end - 0.3) tacklers.push({ k: ev.who, wrapped: true });
+        }
+        goesDown = tacklers.length > 0;
       }
-      // ⚠️ A DIVING TACKLE ENDS THE FILM MID-DIVE: the engine stops the play the moment the dive lands, with the diver still
-      // 1-3 yards off and never flagged as wrapping, so neither test above sees him (16 of 78 in-bounds tackles in one
-      // game). The film names him in the event; his momentum carries him the rest of the way into the man's legs.
-      const end = duration();
-      for (const ev of f.events) {
-        if (ev.kind !== 'diving tackle' || ev.who < 0 || f.team[ev.who] === them) continue;
-        if (fr[Math.min(ev.f, fr.length - 1)][2] < end - 0.3) continue;
-        const t = tacklers.find(t => t.k === ev.who);
-        if (t) { t.wrapped = true; continue; }
-        tacklers.push({ k: ev.who, wrapped: true });
-        const e = out[ev.who], wx = c.X + c.vx * 0.35 - e.X, wz = c.Z + c.vz * 0.35 - e.Z, dd = Math.hypot(wx, wz);   // where the man comes to rest
-        if (dd > 0.9) { const v = (dd - 0.8) / 0.35; e.vx = wx / dd * v; e.vz = wz / dd * v; }   // the coast covers 0.35 s of it
+      // ⚠️ A DIVING TACKLE ENDS THE FILM MID-DIVE: the engine stops the play the moment the dive lands, with the diver
+      // still 1-3 yards off. A man who brought him down from that far dove: his momentum carries him into the man's legs.
+      for (const t of tacklers) {
+        const e = out[t.k], wx = c.X + c.vx * 0.35 - e.X, wz = c.Z + c.vz * 0.35 - e.Z, dd = Math.hypot(wx, wz);   // where the man comes to rest
+        if (dd > 0.9) { t.wrapped = true; const v = (dd - 0.8) / 0.35; e.vx = wx / dd * v; e.vz = wz / dd * v; }   // the coast covers 0.35 s of it
       }
-      if (tacklers.length) {
+      if (goesDown) {
         c.down = true; c.falling = true; c.slow = true;
         if (Math.hypot(c.vx, c.vz) > 0.5) c.dx = c.vx;
         tacklers.forEach(t => { if (t.wrapped || hash(t.k, 11) < 0.5) { out[t.k].down = true; out[t.k].falling = true; out[t.k].dx = c.X - out[t.k].X || out[t.k].dx; } });

@@ -595,6 +595,11 @@ class Tape:
         self.perception[len(self.frames) - 1] = out
 
     def payload(self, meta):
+        # how the play ended, from the engine (`initiative.carryUntilDown`): who had it, why the whistle blew, who brought
+        # him down and who had hands on him. Without it the page guesses the tackle from who was near the man.
+        w = getattr(self.field, 'whistle', None)
+        if w and not any(e['kind'] == 'whistle' and 'how' in e for e in self.events):
+            self.mark('whistle', w['carrier'], how=w['how'], by=w['by'], hands=list(w['hands']))
         prot = getattr(self.field, '_protectionCall', None)
         return dict(meta, slots=self.slots, los=round(self.los * 10), info=self.info,
                     defenseCall=self.defenseCall, protection=dict(prot) if prot else None,

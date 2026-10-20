@@ -31,7 +31,9 @@ Whole games do not replay from a seed, so each capture is a different game.
 - Animation is simple pixel frames, not 3D bodies.
 
 Between plays the page draws its own choreography, because the film stops at the whistle:
-- a tackled man and his tacklers fall;
+- a tackled man and his tacklers fall: the engine says how each carry ended (`field.whistle`, set by
+  `initiative.carryUntilDown` and the sack: tackled, sacked, slide, out of bounds, touchdown, with the tackler and the
+  men with hands on him), and the tape files it as a `whistle` event. A film from before it is guessed from who was near;
 - downed players get up;
 - a scorer runs on into the end zone and his team swarms him;
 - players walk, jog or hustle back, with pace scaled to distance, gathering at the next snap (the reel records where the game

@@ -1028,6 +1028,7 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
     movesMade = []
     tackledBy = None
     atLine = None
+    field.whistle = None             # how this carry ends, set below (a fumble's carry sets its own)
     # ⚠️ THE RECORDER RIDES `onStep`, NOT `observer`. The observer fires once a ROUND (0.75s),
     # far too coarse to animate, and it is the sampling rate that produced a wrong run
     # diagnosis; `onStep` fires per SLICE, the rate the physics actually runs at. Record what
@@ -1170,6 +1171,15 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
     yards = min(rb.x, _fs.GOAL_LINE) - los
     if atLine is None:
         atLine = yards
+    # ⚠️ HOW THE PLAY ENDED, SAID ONCE (2026-10-20, the film page). A tackle stops both men where they are
+    # (`_bringDown`) and the whistle blows, so a film ends on a man still standing, and the page was guessing the
+    # tackle from who was near him -- and missed every diving tackle, whose diver is still yards off when it lands.
+    # A report only: nothing reads it back, and it rolls nothing (`tools/engine_fingerprint.py` holds it to that).
+    field.whistle = {'carrier': rb.slot,
+                     'how': ('touchdown' if rb.x >= _fs.GOAL_LINE else 'out of bounds' if wentOut else
+                             'slide' if slid else 'tackled' if tackledBy is not None else 'time'),
+                     'by': tackledBy,
+                     'hands': sorted(d.slot for d in field.side(_fs.DEFENSE) if d.wrapping == rb.slot)}
     if recorder is not None:
         recorder.capture(field)
         recorder.mark('whistle', carrier, yards=round(float(yards), 1))
@@ -2324,6 +2334,8 @@ def _finishSack(state, box, rng):
                                                   'touchdown', 'safety', 'touchback')}
     else:
         state.outcome, state.sackedBy = 'sack', box['by']
+        fld.whistle = {'carrier': 'qb', 'how': 'sacked', 'by': box['by'],           # (`carryUntilDown`)
+                       'hands': sorted(d.slot for d in fld.side(_fs.DEFENSE) if d.wrapping == 'qb')}
     state.now = fld.clock
     return _out(state)
 
