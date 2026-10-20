@@ -1,0 +1,49 @@
+{
+  "cell": [
+    16,
+    16
+  ],
+  "anchor": [
+    8,
+    8
+  ],
+  "scale": 1,
+  "animations": [
+    {
+      "name": "spiral",
+      "row": 0,
+      "rows": 4,
+      "angleStep": 45,
+      "frames": 4,
+      "fps": 14
+    },
+    {
+      "name": "tumble",
+      "row": 4,
+      "frames": 4,
+      "fps": 12
+    },
+    {
+      "name": "carry",
+      "row": 5,
+      "frames": 1
+    },
+    {
+      "name": "dead",
+      "row": 6,
+      "frames": 1,
+      "anchor": [
+        8,
+        9
+      ]
+    }
+  ],
+  "fixed": {
+    "outline": "#0b1220",
+    "lit": "#b56d3a",
+    "leather": "#8a4a1f",
+    "shade": "#5c2e12",
+    "laces": "#f8fafc",
+    "lacesShade": "#cbd5e1"
+  }
+}

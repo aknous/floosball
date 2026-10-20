@@ -98,7 +98,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
 <div class="wrap">
   <header>
     <h1>Film Views</h1>
-    <p>Vancouver's twelve-play touchdown drive, Montreal's answer before halftime and a fourth-quarter Vancouver drive, from a physical game on your league's teams: a juke on the touchdown, a stiff arm on a 21-yard catch, pump fakes, a missed extra point and a 50-yard field goal. <b>Overhead</b> is the pixel field: every player where the engine had him during the play, then getting up, walking back to the huddle and breaking it into the next formation. <b>Broadcast</b> is still here for comparison.</p>
+    <p>Three Vancouver drives from a physical game on your league's teams, in the v2 sprites with each team's secondary colours: a ten-play touchdown drive with a 22-yard pitch, a goal-line touchdown, and a drive of screens that ends in a punt. <b>Overhead</b> is the pixel field: every player where the engine had him during the play, then getting up, walking back to the huddle and breaking it into the next formation. <b>Broadcast</b> is still here for comparison.</p>
   </header>
 
   <div class="screen" id="screen">
@@ -150,6 +150,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script type="application/json" id="reel">__REEL__</script>
 <script type="application/json" id="sprites">__SPRITES__</script>
+<script type="application/json" id="ballsheet">__BALL__</script>
 <script>
 (function () {
   const R = JSON.parse(document.getElementById('reel').textContent);
@@ -299,13 +300,23 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   const hexMul = (hex, k) => { const n = parseInt(hex.slice(1), 16), c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => Math.max(0, Math.min(255, Math.round(v * k))));
     return '#' + c.map(v => v.toString(16).padStart(2, '0')).join(''); };
   const SKINS = ['#5c3a21', '#8d5524', '#a8693f', '#c68642', '#e0ac69', '#f1c27d'];
+  // kits: the primary carries the jersey and helmet; the secondary trims them (pads stripe, belt, helmet stripe, facemask,
+  // sock band) and takes the home pants. Every secondary is checked for contrast against what it sits on and falls back to
+  // the tertiary, then white or the primary. A pale tan or peach would read as bare legs, so it never becomes pants.
+  const kitRgb = h => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  const kitLum = h => kitRgb(h).map(v => (v /= 255) <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const kitContrast = (a, b) => { const x = kitLum(a), y = kitLum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const kitBest = (cands, on) => cands.find(c => c && kitContrast(c, on) >= 1.6) || cands.filter(Boolean).sort((a, b) => kitContrast(b, on) - kitContrast(a, on))[0];
+  const kitSkinLike = c => SKINS.some(k => { const a = kitRgb(c), b = kitRgb(k); return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 80; });
   function kitOf(team) {
-    const t = teams[team].color;
-    return team === 0
-      ? { helmet: t, helmetLit: hexMul(t, 1.18), stripe: '#f8fafc', jersey: t, jerseyDark: hexMul(t, 0.72), trim: '#f8fafc',
-          pants: '#e5e7eb', pantsDark: '#b8bec8', socks: t, cleat: '#111827', mask: '#94a3b8' }
-      : { helmet: t, helmetLit: hexMul(t, 1.15), stripe: '#f8fafc', jersey: '#f8fafc', jerseyDark: '#c7ccd6', trim: t,
-          pants: t, pantsDark: hexMul(t, 0.72), socks: '#f8fafc', cleat: '#111827', mask: '#94a3b8' };
+    const T = teams[team], t = T.color, s = T.secondaryColor, u = T.tertiaryColor, W = '#f8fafc';
+    const accent = kitBest([s, u, W], t), mask = kitBest([s, u, '#94a3b8'], t);
+    const base = { helmet: t, helmetLit: hexMul(t, 1.18), stripe: accent, cleat: '#111827', mask, maskShadow: hexMul(mask, 0.62) };
+    if (team === 0) {
+      const pants = s && kitContrast(s, t) >= 1.6 && !kitSkinLike(s) ? s : W;
+      return Object.assign(base, { jersey: t, jerseyDark: hexMul(t, 0.72), trim: accent, pants, pantsDark: hexMul(pants, 0.8), socks: t });
+    }
+    return Object.assign(base, { jersey: W, jerseyDark: '#c7ccd6', trim: kitBest([s, t, u], W), pants: t, pantsDark: hexMul(t, 0.72), socks: t });
   }
   // a pose, facing right: lean and crouch move the upper body; legs [hip dx, foot dx, lift]; arms [hand dx, hand dy] from the shoulder
   const P_ = (lean, crouch, back, front, armB, armF, extra) => Object.assign({ lean, crouch, back, front, armB, armF }, extra || {});
@@ -418,8 +429,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   const CELL = 32, ANCHOR = [16, 30];
   const KEYS = { helmet: '#ff0000', helmetLit: '#ff8080', stripe: '#ffff00', jersey: '#00ff00', jerseyDark: '#008000',
                  trim: '#ff8000', pants: '#0000ff', pantsDark: '#000080', socks: '#00ffff', socksDark: '#008080',
-                 skin: '#ff00ff', skinDark: '#800080', mask: '#94a3b8', cleat: '#111827' };
-  const RECOLOURED = ['helmet', 'helmetLit', 'stripe', 'jersey', 'jerseyDark', 'trim', 'pants', 'pantsDark', 'socks', 'socksDark', 'skin', 'skinDark'];
+                 skin: '#ff00ff', skinDark: '#800080', mask: '#94a3b8', maskShadow: '#5b6577', cleat: '#111827' };
+  const RECOLOURED = ['helmet', 'helmetLit', 'stripe', 'jersey', 'jerseyDark', 'trim', 'pants', 'pantsDark', 'socks', 'socksDark', 'skin', 'skinDark', 'mask', 'maskShadow'];
   function paletteFor(team, skin) {
     const k = kitOf(team), sk = SKINS[skin];
     return Object.assign({}, k, { socksDark: hexMul(k.socks, 0.8), skin: sk, skinDark: hexMul(sk, 0.8) });
@@ -467,6 +478,11 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   // a hand-drawn sheet, when the page was built with one
   const SHEET = (() => { try { return JSON.parse(document.getElementById('sprites').textContent); } catch (e) { return null; } })();
   let sheetImg = null;
+  // the ball sheet (sprites/ball.png + ball.json): spiral rows by nose angle, a tumble for kicks, a carry and a dead ball
+  const BALL = (() => { try { return JSON.parse(document.getElementById('ballsheet').textContent); } catch (e) { return null; } })();
+  let ballImg = null;
+  const ballAnim = name => BALL && BALL.animations.find(a => a.name === name);
+  function drawBallSprite(g, row, col, x, y, ay) { const [cw, ch] = BALL.cell; g.drawImage(ballImg, col * cw, row * ch, cw, ch, x - (cw >> 1), y - (ay ?? (ch >> 1)), cw, ch); }
   const sheetAnims = {};
   if (SHEET) SHEET.animations.forEach((a, row) => { sheetAnims[a.name] = Object.assign({ row: a.row ?? row }, a); });
   const animCount = name => (sheetImg && sheetAnims[name]) ? sheetAnims[name].frames : (ANIMS.find(a => a[0] === name) || [0, 1])[1];
@@ -478,7 +494,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     const c = document.createElement('canvas'); c.width = sheetImg.width; c.height = sheetImg.height;
     const g = c.getContext('2d'); g.drawImage(sheetImg, 0, 0);
     const im = g.getImageData(0, 0, c.width, c.height), d = im.data, pal = paletteFor(team, skin), keys = SHEET.keys || KEYS, swap = {};
-    RECOLOURED.forEach(n => { if (keys[n]) swap[hexRgb(keys[n]).join(',')] = hexRgb(pal[n]); });
+    RECOLOURED.forEach(n => { if (keys[n] && pal[n]) swap[hexRgb(keys[n]).join(',')] = hexRgb(pal[n]); });
     for (let i = 0; i < d.length; i += 4) { if (!d[i + 3]) continue; const to = swap[d[i] + ',' + d[i + 1] + ',' + d[i + 2]]; if (to) { d[i] = to[0]; d[i + 1] = to[1]; d[i + 2] = to[2]; } }
     g.putImageData(im, 0, 0);
     return (recolourCache[key] = c);
@@ -487,7 +503,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   function spriteFor(team, skin, name, left) {
     const key = team + '|' + skin + '|' + name + '|' + (left ? 'L' : 'R') + (sheetImg ? 's' : 'b');
     if (spriteCache[key]) return spriteCache[key];
-    const m = /^([a-z]+)(\d+)$/.exec(name), base = m[1], i = +m[2];
+    const m = /^([a-zA-Z]+)(\d+)$/.exec(name), base = m[1], i = +m[2];
     let cell, ax = ANCHOR[0], ay = ANCHOR[1], scale = 1, size = CELL;
     if (sheetImg && sheetAnims[base]) {
       const a = sheetAnims[base], [cw, ch] = SHEET.cell, an = a.anchor || SHEET.anchor;
@@ -532,6 +548,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     }
     return null;
   }
+  const JOG_SPEED = 4.5;
   function frameName(m, k, t) {
     const q = m.P[k];
     let pose = q.pose;
@@ -547,13 +564,16 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
           const when = f.frames[Math.min(e.f, f.frames.length - 1)][2];
           if (t > when - 0.35 && t < when + 0.1) return 'reach0';
         }
-        pose = (q.flags & 1) ? 'block' : (q.speed > 1.4 ? 'run' : (q.speed > 0.5 ? 'walk' : 'stand'));
+        // ⚠️ JOG_SPEED is a first guess at the split between a jog and a run; tune it against the engine's speeds
+        pose = (q.flags & 1) ? 'block' : q.speed > JOG_SPEED ? 'run' : q.speed > 1.4 ? (sheetImg && sheetAnims.jog ? 'jog' : 'run') : (q.speed > 0.5 ? 'walk' : 'stand');
       }
     }
-    const now = performance.now() / 1000;
-    const fps = { run: 7 + Math.min(4, q.speed / 2), walk: 4.2, block: 3, stand: 1.1, celebrate: 4 }[pose];
-    const clock = pose === 'run' ? t : now + k * 0.37;
-    if (fps) { const a = sheetImg && sheetAnims[pose]; return pose + (Math.floor(clock * (a && a.fps ? a.fps * (pose === 'run' ? fps / 9 : 1) : fps)) % animCount(pose)); }
+    const now = performance.now() / 1000, base = pose;
+    if (k === m.carrier && !m.ball && sheetImg && sheetAnims[pose + 'Carry']) pose = pose + 'Carry';   // arm tucked, ball drawn in
+    const stride = 7 + Math.min(4, q.speed / 2), scaled = base === 'run' || base === 'jog';
+    const fps = { run: stride, jog: stride, walk: 4.2, block: 3, stand: 1.1, celebrate: 4 }[base];
+    const clock = scaled ? t : now + k * 0.37;
+    if (fps) { const a = sheetImg && sheetAnims[pose]; return pose + (Math.floor(clock * (a && a.fps ? a.fps * (scaled ? fps / 9 : 1) : fps)) % animCount(pose)); }
     return pose + '0';
   }
 
@@ -582,11 +602,12 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       const sc = spr.scale || 1, x = px(q.X) - Math.round(spr.ax * sc), y = py(q.Z) - Math.round(spr.ay * sc) - hop;
       if (x < -30 || x > PW + 30) continue;
       if (sc === 1) g.drawImage(spr, x, y); else g.drawImage(spr, x, y, Math.round(spr.width * sc), Math.round(spr.height * sc));
-      if (k === m.carrier && !m.ball && !name.startsWith('throw')) {
+      if (k === m.carrier && !m.ball && !name.startsWith('throw') && !name.includes('Carry')) {
         const turned = name.startsWith('down') || name.startsWith('dive');
         const bx = turned ? px(q.X) - 2 : (q.dx < 0 ? px(q.X) - 7 : px(q.X) + 3), by = turned ? py(q.Z) - 6 : py(q.Z) - 16;
-        g.fillStyle = '#0b1220'; g.fillRect(bx - 1, by - 1, 6, 5);
-        g.fillStyle = '#7a3d14'; g.fillRect(bx, by, 4, 3); g.fillStyle = '#f8fafc'; g.fillRect(bx + 1, by + 1, 2, 1);
+        if (ballImg && ballAnim('carry')) drawBallSprite(g, ballAnim('carry').row, 0, bx + 2, by + 1, 7);
+        else { g.fillStyle = '#0b1220'; g.fillRect(bx - 1, by - 1, 6, 5);
+          g.fillStyle = '#7a3d14'; g.fillRect(bx, by, 4, 3); g.fillStyle = '#f8fafc'; g.fillRect(bx + 1, by + 1, 2, 1); }
       }
       if (k === m.carrier) {
         const ax = px(q.X), ay = y - 5 - (Math.floor(performance.now() / 250) % 2);
@@ -596,11 +617,21 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     m.flight.forEach((q, j) => { if (j % 2) return; g.fillStyle = 'rgba(248,250,252,.75)'; g.fillRect(px(q.X), Math.round(oy(q.Z) - q.Y * HB), 2, 2); });
     if (m.ball && (m.ball.Y > 0.05 || !m.ball.rest)) {
       const x = px(m.ball.X), y = Math.round(oy(m.ball.Z) - Math.max(0.6, m.ball.Y) * HB);
-      g.fillStyle = '#0b1220'; g.fillRect(x - 4, y - 2, 8, 5);
-      g.fillStyle = '#8a4a1f'; g.fillRect(x - 3, y - 1, 6, 3); g.fillStyle = '#f8fafc'; g.fillRect(x - 1, y - 1, 2, 1);
+      const sp = ballAnim('spiral'), tb = ballAnim('tumble');
+      if (ballImg && sp && tb) {
+        let ang = 0; const p = m.flight[0];                                   // 0.07 s earlier: the direction it is travelling on screen
+        if (p) { const vx = x - px(p.X), vy = y - Math.round(oy(p.Z) - p.Y * HB); if (vx || vy) ang = ((Math.atan2(-vy, vx) * 180 / Math.PI) % 180 + 180) % 180; }
+        const a = m.kick ? tb : sp, row = m.kick ? tb.row : sp.row + Math.round(ang / sp.angleStep) % sp.rows;
+        drawBallSprite(g, row, Math.floor(state.t * a.fps) % a.frames, x, y);
+      } else {
+        g.fillStyle = '#0b1220'; g.fillRect(x - 4, y - 2, 8, 5);
+        g.fillStyle = '#8a4a1f'; g.fillRect(x - 3, y - 1, 6, 3); g.fillStyle = '#f8fafc'; g.fillRect(x - 1, y - 1, 2, 1);
+      }
     } else if (m.ball) {                                                      // a dead ball, lying on its spot
       const x = px(m.ball.X), y = py(m.ball.Z);
-      g.fillStyle = '#0b1220'; g.fillRect(x - 3, y - 2, 6, 3); g.fillStyle = '#8a4a1f'; g.fillRect(x - 2, y - 1, 4, 1);
+      const d = ballAnim('dead');
+      if (ballImg && d) drawBallSprite(g, d.row, 0, x, y, (d.anchor || BALL.anchor)[1]);
+      else { g.fillStyle = '#0b1220'; g.fillRect(x - 3, y - 2, 6, 3); g.fillStyle = '#8a4a1f'; g.fillRect(x - 2, y - 1, 4, 1); }
     }
     m.bursts.forEach(b => {
       const x = px(b.X), y = py(b.Z) - 12, r = Math.round(3 + b.k * 7);
@@ -1071,6 +1102,14 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       im.onload = () => { sheetImg = im; start(); };
       im.onerror = () => { console.warn('sprite sheet failed to load; using the built-in drawing'); start(); };
       im.src = SHEET.image;
+      return;
+    }
+    if (BALL && BALL.image && !start.triedBall) {                      // then the ball sheet, once
+      start.triedBall = true;
+      const im = new Image();
+      im.onload = () => { ballImg = im; start(); };
+      im.onerror = () => { console.warn('ball sheet failed to load; drawing the ball'); start(); };
+      im.src = BALL.image;
       return;
     }
     if (window.__filmNoStart) return;

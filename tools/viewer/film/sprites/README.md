@@ -2,7 +2,7 @@
 
 The film page draws its players from `players.png`, described by `players.json`. When both files are here, `build.py` puts them in the page. Without them the page draws its built-in players.
 
-`players.png` was exported from the built-in players (`export_sheet.py`). Draw over it, rebuild, and the page uses your frames. Everything below is sized so a frame drops in **as drawn, with no rescaling**.
+`players.png` is drawn by `src/rig.js` (v2: a true-profile body with 16-bit shading, 8-frame run, jog and walk cycles, and carry rows). Draw over it, rebuild, and the page uses your frames. `ball.png` / `ball.json` are the ball's own sheet (see **The ball** below). `src/rig.js` and `src/ball.js` are the source; they run in a browser (`FloosRig.sheet()`, `FloosBall.ROWS`) and paint the frames pixel by pixel. ⚠️ `export_sheet.py --force` writes the old built-in frames over this sheet. Everything below is sized so a frame drops in **as drawn, with no rescaling**.
 
 ## Size: draw at 1:1
 
@@ -14,7 +14,7 @@ One sprite pixel is one pixel of the game picture. Keep `"scale": 1`.
 | Along the field | 17.4 px per yard |
 | Across the field | 8.0 px per yard (the overhead squashes depth to 0.46) |
 | Height | 13 px per yard (the ball in the air uses the same scale) |
-| A standing player | about 11 px wide and 27 px tall, plus a 1-px outline (13 x 29) |
+| A standing player | about 9 px wide and 27 px tall, plus a 1-px outline (11 x 29) |
 | A football | about 6 x 3 px |
 
 These numbers are what make the players the right size for the field. Players 1.5 yards apart across the field stand about 12 px apart up the screen, so a 27-px player overlaps the one behind him. That overlap is expected, and it is why the outline matters.
@@ -32,8 +32,8 @@ These numbers are what make the players the right size for the field. Players 1.
 | Row | Animation | Frames | Used when |
 |---|---|---|---|
 | 0 | `stand` | 2 | Standing still (an idle loop, 1.1 frames/s) |
-| 1 | `run` | 4 | Running. Speed-scaled: `fps` 9 is the base, faster for faster men |
-| 2 | `walk` | 4 | Walking between plays (4.2 frames/s) |
+| 1 | `run` | 8 | Running. Speed-scaled: `fps` 18 is the base (twice the old 9 for twice the frames), faster for faster men |
+| 2 | `walk` | 8 | Walking between plays (8.4 frames/s) |
 | 3 | `block` | 2 | Engaged with a man: blocking or shedding (3 frames/s) |
 | 4 | `throw` | 2 | The passer. Frame 0 is the ball cocked behind the helmet (**draw the ball**), frame 1 is the release (no ball) |
 | 5 | `reach` | 1 | The receiver's hands up for the catch |
@@ -49,6 +49,9 @@ These numbers are what make the players the right size for the field. Players 1.
 | 15 | `stretch` | 1 | A ball carrier lunging for the line to gain (0.5 s) |
 | 16 | `pumpfake` | 1 | The passer's pump fake, ball in hand (**draw the ball**) (0.3 s) |
 | 17 | `swipe` | 1 | A defender raking at the ball as it arrives (0.3 s) |
+| 18 | `jog` | 8 | Between walk and run, when the man is going faster than 1.4 and slower than `JOG_SPEED` (4.5, a first guess). Speed-scaled like `run`, base `fps` 12 |
+| 19 | `runCarry` | 8 | The ball carrier running: the same legs, the near arm tucked, **the ball drawn in** |
+| 20 | `jogCarry` | 8 | The ball carrier jogging |
 
 The move rows (10-17) play at the step where the engine made the move, which the film records by name. A missed dive, a diving tackle and a dive for a loose ball use `dive`.
 
@@ -56,11 +59,11 @@ You can change the number of frames: draw more cells to the right and update `fr
 
 **A row your sheet does not have falls back to the built-in frames.** So when the page learns a new animation, a sheet you have already drawn keeps working, and the new animation shows in the built-in style until you draw it. Run `export_sheet.py` into a scratch copy to get the new rows' cells.
 
-**Do not draw the ball** except in `throw` frame 0. The page draws the carrier's ball at his chest, about 16 px above the anchor and 3 px in front.
+**Do not draw the ball** except in `throw` frame 0, `pumpfake` and the carry rows. For a carrier, the page uses the `…Carry` row when the sheet has one and draws nothing over it. In any other frame (the moves) it draws the carry ball from `ball.png` at his chest, about 16 px above the anchor and 3 px in front.
 
 ## Colours: draw in the key, and the page dresses each team
 
-Every pixel in a **key colour** is replaced per team (home in its colour, away in white trimmed in its colour) and per player (six skin tones). Use these exact values: no anti-aliasing, and alpha either fully on or fully off.
+Every pixel in a **key colour** is replaced per team (see **Kits** below) and per player (six skin tones). Use these exact values: no anti-aliasing, and alpha either fully on or fully off.
 
 | Part | Key | Becomes |
 |---|---|---|
@@ -76,10 +79,39 @@ Every pixel in a **key colour** is replaced per team (home in its colour, away i
 | `socksDark` | `#008080` | the socks in shadow |
 | `skin` | `#ff00ff` | the player's skin tone |
 | `skinDark` | `#800080` | the skin in shadow |
+| `mask` | `#94a3b8` | the facemask: the secondary colour (or tertiary, or grey) if it shows on the helmet |
+| `maskShadow` | `#5b6577` | the facemask's lower bar and the ear hole, the mask colour at 0.62 |
 
-Any other colour is kept exactly as drawn. The exported sheet uses these fixed colours: outline `#0b1220`, facemask `#94a3b8`, cleats `#111827`, ball `#7a3d14` with laces `#f8fafc`. You can add new fixed colours. Just keep clear of the key colours.
+Any other colour is kept exactly as drawn. The sheet uses these fixed colours: outline `#0b1220`, cleats `#111827`, ball `#7a3d14` with laces `#f8fafc`, and the carried ball `#9a5427` / `#4a240e`. You can add new fixed colours. Just keep clear of the key colours.
 
 **Draw your own outline.** The page adds one to its built-in players but does not add one to a sheet. The exported frames already have it.
+
+## Kits
+
+`kitOf` in `film_views.html` dresses each team from `color`, `secondaryColor` and `tertiaryColor` (exported by `capture.py`). A reel captured before that falls back to the primary and white.
+
+| | Home | Away |
+|---|---|---|
+| helmet | primary, with a secondary stripe and mask | the same |
+| jersey | primary | white |
+| trim (pads stripe, belt, number, sock band) | secondary | secondary, or primary if the secondary doesn't show on white |
+| pants | secondary, with a primary stripe | primary, with a white stripe |
+| socks | primary | primary |
+
+Every secondary colour is checked against what it sits on (contrast at least 1.6). If it fails, the tertiary is tried, then white or the primary. A secondary close to a skin tone never becomes pants, because it reads as bare legs. Minnesota's pale gold is one, so the Pops wear white pants.
+
+## The ball
+
+`ball.png` uses 16 x 16 cells anchored at (8, 8), in fixed colours. The page reads it from `ball.json`.
+
+| Row | Animation | Frames | Used when |
+|---|---|---|---|
+| 0-3 | `spiral` | 4 each | A pass in the air. One row per nose angle (0, 45, 90, 135 degrees counter-clockwise from facing right), chosen from the ball's direction on screen; the laces roll through the 4 frames |
+| 4 | `tumble` | 4 | A kick in the air, end over end |
+| 5 | `carry` | 1 | The ball at a carrier's chest, when his frame has no ball drawn in |
+| 6 | `dead` | 1 | A dead ball, anchored on the ground (`anchor` in `ball.json`) |
+
+Without `ball.png`, the page draws its old rectangles.
 
 ## Workflow
 
@@ -89,4 +121,4 @@ Any other colour is kept exactly as drawn. The exported sheet uses these fixed c
 .venv/bin/python tools/viewer/film/build.py               # writes out/film_views.html, which uses your frames
 ```
 
-To check a sheet: open `out/film_views.html` and run `__filmTools.selfCheck()` in the console. It compares your frames with the built-in ones. An untouched export reports `differ: 0`, and an edited sheet reports how many frames you changed.
+To check a sheet: open `out/film_views.html` and run `__filmTools.selfCheck()` in the console. It compares your frames with the built-in ones. An untouched export reports `differ: 0`, and an edited sheet reports how many frames you changed. Every frame of the v2 sheet differs.

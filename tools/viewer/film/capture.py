@@ -69,8 +69,10 @@ if __name__ == '__main__':
                      'home': getattr(pl, 'homeTeamScore', None), 'away': getattr(pl, 'awayTeamScore', None),
                      'offense': getattr(getattr(pl, 'offense', None), 'abbr', ''),
                      'names': (g._involvedPlayerNames(pl) if hasattr(g, '_involvedPlayerNames') else [])})
-    out = {'home': {'abbr': home.abbr, 'name': home.name, 'city': getattr(home, 'city', ''), 'color': home.color},
-           'away': {'abbr': away.abbr, 'name': away.name, 'city': getattr(away, 'city', ''), 'color': away.color},
+    out = {'home': {'abbr': home.abbr, 'name': home.name, 'city': getattr(home, 'city', ''), 'color': home.color,
+                     'secondaryColor': getattr(home, 'secondaryColor', None), 'tertiaryColor': getattr(home, 'tertiaryColor', None)},
+           'away': {'abbr': away.abbr, 'name': away.name, 'city': getattr(away, 'city', ''), 'color': away.color,
+                     'secondaryColor': getattr(away, 'secondaryColor', None), 'tertiaryColor': getattr(away, 'tertiaryColor', None)},
            'final': [g.homeScore, g.awayScore], 'tapes': tapes, 'feed': feed}
     json.dump(out, open(os.path.join(sys.argv[2]), 'w'))
     print('%s %d - %d %s | %d tapes, %d feed plays, %.0f KB' % (home.abbr, g.homeScore, g.awayScore, away.abbr, len(tapes), len(feed),

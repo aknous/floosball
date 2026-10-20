@@ -19,20 +19,20 @@
     {
       "name": "run",
       "row": 1,
-      "frames": 4,
-      "fps": 9.0
+      "frames": 8,
+      "fps": 18
     },
     {
       "name": "walk",
       "row": 2,
-      "frames": 4,
-      "fps": 4.2
+      "frames": 8,
+      "fps": 8.4
     },
     {
       "name": "block",
       "row": 3,
       "frames": 2,
-      "fps": 3.0
+      "fps": 3
     },
     {
       "name": "throw",
@@ -48,7 +48,7 @@
       "name": "celebrate",
       "row": 6,
       "frames": 2,
-      "fps": 4.0
+      "fps": 4
     },
     {
       "name": "kneel",
@@ -104,6 +104,24 @@
       "name": "swipe",
       "row": 17,
       "frames": 1
+    },
+    {
+      "name": "jog",
+      "row": 18,
+      "frames": 8,
+      "fps": 12
+    },
+    {
+      "name": "runCarry",
+      "row": 19,
+      "frames": 8,
+      "fps": 18
+    },
+    {
+      "name": "jogCarry",
+      "row": 20,
+      "frames": 8,
+      "fps": 12
     }
   ],
   "keys": {
@@ -118,13 +136,16 @@
     "socks": "#00ffff",
     "socksDark": "#008080",
     "skin": "#ff00ff",
-    "skinDark": "#800080"
+    "skinDark": "#800080",
+    "mask": "#94a3b8",
+    "maskShadow": "#5b6577"
   },
   "fixed": {
     "outline": "#0b1220",
-    "facemask": "#94a3b8",
     "cleats": "#111827",
     "ball": "#7a3d14",
-    "laces": "#f8fafc"
+    "laces": "#f8fafc",
+    "carryBall": "#9a5427",
+    "carryBallShade": "#4a240e"
   }
 }
