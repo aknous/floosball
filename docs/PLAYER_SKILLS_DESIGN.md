@@ -3084,3 +3084,10 @@ Owner: *"yes look at the medium completion rate"*. 10-15 air yards completed 66.
   NFL's nearest man is a corner 55% of the time at 2.8 yd. Cover 3/4 corners at the throw: 12.0 deep with their nearest
   receiver at 6.4 (NFL 10.6 and 8.1), 6.7 yd from him (3.8). Neither the deep drop for corners nor a corner's give rate
   (1.13 for 3.4) moves them: the deep-lane job keeps him over the DEEPEST man in his lane, not the one the ball goes to.
+- **The deep-lane corner matching the man in front of him** (`CoverDeepMatch`, `DEEP_CORNER_MATCH`, built and OFF; owner:
+  *"yes, build it"*): he takes the receiver nearest the middle of his lane at the snap and plays him with the follow
+  corner's technique while that man stays in the lane. Zone windows then match (10-15 / 15-20 air 3.1 / 2.9 yd, NFL
+  3.1 / 3.2), the corner nearest the target 53% at 2.3 yd (55% at 2.8), 9.2 deep at the throw (10.6). But completion
+  falls to 59.0% and picks rise to 2.94% (2.35); with the catch-at-arrival terms off as well completion is 64.1 but
+  0-5 air 79.5 (73.0), 5-10 73.0 (67.1), 10-15 68.4 (55.6), 20-30 48.6 (40.5). The medium gap is not only the windows:
+  with them right, 10-15 yd throws still complete ~7 points high and gain 6 yards after the catch (NFL 3.4).

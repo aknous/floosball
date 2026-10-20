@@ -18761,8 +18761,11 @@ def defenseJob(a, call, field):
             return _SK.CoverDeep()                      # one deep: the single-high safety (`COVER_SKILLS`)
         if DEEP_LANES_SKILL:
             import football_skills as _SK
-            return _SK.CoverDeep(laneY=lane[0], laneWidth=lane[1],      # halves, thirds, quarters (`DEEP_LANES_SKILL`)
+            deep = _SK.CoverDeep(laneY=lane[0], laneWidth=lane[1],      # halves, thirds, quarters (`DEEP_LANES_SKILL`)
                                  home=lane[2] if len(lane) > 2 else None)
+            if _SK.DEEP_CORNER_MATCH and a.slot.startswith('cb'):
+                return _SK.CoverDeepMatch(deep)         # a corner's lane: the man in front of him (`CoverDeepMatch`)
+            return deep
         return DeepHelp(depth=DEEP_HELP_DEPTH, laneY=lane[0], laneWidth=lane[1])
     if a.slot in call.deepHelp():
         deep = call.deepHelp()

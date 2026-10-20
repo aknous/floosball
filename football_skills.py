@@ -1734,6 +1734,89 @@ class CoverDeep(FS.Objective):
         return False
 
 
+# ⚠️ A CORNER IN A DEEP LANE PLAYS THE MAN IN FRONT OF HIM (owner, 2026-10-20: *"yes, build it"*, medium completions). The
+# lane job keeps a man over the DEEPEST receiver in his lane, which is a safety's job; a Cover 3 / Cover 4 corner sat 12.0
+# yd deep at the throw with his nearest receiver at 6.4, 6.7 yd from him (NFL 2023, BDB 2026: 10.6, 8.1, 3.8), and zone
+# windows at 10-20 air yards were a yard wider than the NFL's (`bdb2026_release_window.py`). The NFL's deep-third and
+# quarters corners match the route in front of them: carry him if he goes deep, close on him if he breaks off. So he
+# takes the receiver in front of him at the snap -- the one nearest the middle of his lane across -- and plays him with
+# the follow corner's technique (`CoverFollow`, fitted to the NFL's man coverage) while that man stays in his lane;
+# out of it (a crosser gone inside, or no man at all) he plays the lane (`CoverDeep`).
+# ⚠️ BUILT AND OFF. It does what it is for -- zone windows at the release 10-15 / 15-20 / 20+ air yards 4.2 / 4.6 / 4.3
+# -> 3.1 / 2.9 / 1.9 yd (NFL 3.1 / 3.2 / 2.4), the corner nearest the target 53% at 2.3 yd (55% at 2.8) -- but the
+# league moves with it: completion 62.5 -> 59.0% (64.7), interceptions 2.27 -> 2.94% (2.35), 10-15 air 66.6 -> 62.7
+# (55.6) and 15-20 55.7 -> 46.6 (53.2). With the catch at the defender's arrival taken off (`CATCH_HIT_AT_CATCH`,
+# `CATCH_FOOTSTEPS` -- they charge again what the contested roll decides) completion is 64.1 but short throws rise
+# (0-5 79.5, NFL 73.0) and 10-15 is 68.4. Neither beats what is on; the medium gap is not only the windows.
+DEEP_CORNER_MATCH = os.environ.get('FLOOS_DEEP_CORNER_MATCH', '0') not in ('0', 'False')
+
+
+class CoverDeepMatch(FS.Objective):
+    """A corner's deep lane: the man in front of him while he is in the lane, the lane otherwise."""
+    looksLike = 'DeepHelp'
+
+    def __init__(self, deep):
+        self.deep = deep
+        self.follow = None
+        self.mark = None
+        self._picked = False
+
+    def _pick(self, a, field):
+        self._picked = True
+        los = getattr(field, 'los', 0.0)
+        men = [t for t in field.side(FS.OFFENSE) if t.slot in ('wr1', 'wr2', 'te', 'rb') and t.x >= los - 2.0
+               and self.deep._inLane(float(t.y))]
+        if men:
+            mid = self.deep.laneY if self.deep.laneY is not None else a.y
+            self.mark = min(men, key=lambda t: abs(float(t.y) - mid)).slot
+            self.follow = CoverFollow(mark=self.mark)
+
+    def current(self, a, field):
+        if not self._picked:
+            self._pick(a, field)
+        if self.follow is not None:
+            m = field.actors.get(self.mark)
+            if m is not None and FS.isJob(m, 'RunRoute') and self.deep._inLane(float(m.y)):
+                return self.follow
+        return self.deep
+
+    @property
+    def phase(self):
+        return getattr(self.follow, 'phase', None) if self.follow is not None and self.follow.phase == 'ball' else self.deep.phase
+
+    @property
+    def turned(self):
+        return self.deep.turned
+
+    @property
+    def eyed(self):
+        return self.deep.eyed
+
+    def _inLane(self, y):
+        return self.deep._inLane(y)
+
+    def _deepest(self, field):
+        return self.deep._deepest(field)
+
+    def intent(self, a, field):
+        return self.current(a, field).intent(a, field)
+
+    def target(self, a, field, at):
+        return self.current(a, field).target(a, field, at)
+
+    def facing(self, a, field, at):
+        return self.current(a, field).facing(a, field, at)
+
+    def look(self, a, field, at):
+        return self.current(a, field).look(a, field, at)
+
+    def cruise(self, a, field):
+        return self.current(a, field).cruise(a, field)
+
+    def arrive(self, a, field) -> bool:
+        return self.current(a, field).arrive(a, field)
+
+
 # ── Carry and Tackle as a cheap score and a roll (owner, 2026-10-14: *"do carry and tackle as dice"*) ─────────────────
 # ⚠️ PHYSICS FOR WHAT YOU SEE, DICE FOR WHAT HE DECIDES. The skills above forecast every defender against every line (a
 # Carry look was 22 ms, a Tackle look 1.6 ms -- ~85 ms of a dropback with both on, and production is 2.45x slower than
