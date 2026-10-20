@@ -3065,3 +3065,22 @@ before he could turn: 43% of returns went nowhere (27%). Now each man who lost t
 he has read it -- his instinct, 0.1-0.4 s, the surprise onside kick's read -- and only then pursues and can tackle
 (`ReadsTheTurnover`, `TURNOVER_READ_SECONDS`). Mean 12.5, median 3.1, nothing 33%, 20+ 20%, out of bounds 13% (16), pick
 sixes 15.8% of picks (10.7 -- somewhat high, which the owner accepts for return touchdowns). 0.3-0.7 s overshot (mean 17.2).
+
+## Medium completions: measured, not yet fixed (2026-10-20)
+
+Owner: *"yes look at the medium completion rate"*. 10-15 air yards completed 66.6% against the NFL's ~58% (throwaways out).
+- **Not the throw.** Where every targeted ball lands around its man (`sim_throw_landing.py` against BDB 2026's saved
+  scatter): the tails match (p90 along 2.2-2.5 against 2.5-2.8, across ~1.0 both); the sim has more balls within 0.75 yd
+  (49% against 36%), part of which may be the NFL's hands-ahead-of-body offset. FTN charting's "not catchable" (13.9% of
+  NFL attempts against the sim's 5.1% off target) is a charter's call that overlaps breakups -- it misled the first read.
+- **Not the catch.** Caught, by the miss and the separation at the landing (10-30 yd throws): the sim catches LESS than
+  the NFL in most cells -- 2-3 yd off a defender, a good ball 68% against 91% (the hit at the catch and the footsteps,
+  fitted 2026-10-12 before the contested roll, charge again what the roll decides: both off, 91.4%), and an open man off
+  a 1.5+ yd miss 70 / 40% against 86 / 65%. Turning those off lifts completion everywhere (67.7%, 10-15 air 73%), so it
+  waits on the windows.
+- **Not the passer's bar.** `WINDOW_AT_NEUTRAL` 26 -> 22 / 18 / 14 moves when he throws (sacks 6.0 -> 4.7%), not where.
+- **The windows: zone.** Separation at the release (`bdb2026_release_window.py`): man matches (10-15 air 2.1 yd against
+  1.8); zone does not -- 4.2 against 3.1 at 10-15, 4.6 against 3.2 at 15-20, under 2 yd 11 / 6% against 24 / 28%. The
+  NFL's nearest man is a corner 55% of the time at 2.8 yd. Cover 3/4 corners at the throw: 12.0 deep with their nearest
+  receiver at 6.4 (NFL 10.6 and 8.1), 6.7 yd from him (3.8). Neither the deep drop for corners nor a corner's give rate
+  (1.13 for 3.4) moves them: the deep-lane job keeps him over the DEEPEST man in his lane, not the one the ball goes to.
