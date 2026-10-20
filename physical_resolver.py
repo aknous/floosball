@@ -26,6 +26,7 @@ import constants as C
 from constants import RUN_CONCEPTS
 
 import floosball_game as FG
+import routes as ROUTES
 
 PT, PR, PassType = FG.PlayType, FG.PlayResult, FG.PassType
 RC.VERBOSE = False
@@ -134,6 +135,14 @@ class PhysicalResolver(_seam.PlayResolver):
         play.intendedPassTier = tier
         target = r.get('target')
         play.receiver = off.get(target) if target else None
+        # ⚠️ THE ROUTE HE THREW, NOT THE CALL (2026-10-20, the film page): the quarterback reads the concept and takes
+        # whoever is open, so a deep call can end in a checkdown -- and the play text ("goes deep to") and the game's
+        # pass-by-tier count read `passType` as the throw (`initiative_resolver`, the legacy `selectedTarget['route']`).
+        # The call stays in `intendedPassTier`; a sack or a ball thrown away keeps it here too.
+        route = ((concept.get('receivers') or {}).get(target) or {}).get('route') if target else None
+        thrown = (ROUTES.ROUTE_TREE.get(route) or {}).get('tier')
+        if thrown in FG._TIER_TO_PASSTYPE:
+            play.passType = FG._TIER_TO_PASSTYPE[thrown]
         # the legacy target entry, which the clutch tag reads (`Game._evaluateClutchChoke`): the man, how open he was,
         # and the defender across from him (`initiative._COVER_BY_RECEIVER`, the defense's own roster behind him)
         cover = I._COVER_BY_RECEIVER.get(target) if target else None
