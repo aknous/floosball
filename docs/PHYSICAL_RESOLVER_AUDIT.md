@@ -250,3 +250,16 @@ game (153), physical even throwing less (36.6 attempts a team against 39.9). Ask
 told the physics already runs near NFL snap counts (133.5 from scrimmage, NFL ~126) so ~35 would take ~100-105 snaps or
 legacy-like passing, the owner chose *"Accept ~42"*: snaps to the NFL's, passing left NFL-like, the economy recalibrated.
 `PHYSICAL_DEAD_BALL_SECONDS` 4 -> 8: 124.0 snaps from scrimmage, 43.0 points (40 games, se 1.8).
+
+**Step 1 of going live (2026-10-20): the resolver is in the engine behind a per-game switch.** `physical_resolver.py`
+holds the resolver and every hook (moved out of `light_game.py`, which keeps only the harness). `Game._choosePhysical`
+reads `constants.physicalResolverEnabled()` at kickoff -- env `FLOOS_PHYSICAL_RESOLVER`, else the
+`physical_resolver_enabled` app setting (admin `PUT /api/admin/app-settings`), else off -- and a physical game carries
+its own resolver and dead-ball seconds; the hooks fall through for a legacy game. Checked: four real-league games at once
+on one loop, two of each, routed every snap and field goal to their own engine (physical 127/134 snaps, legacy 121/135,
+none crossed); the switch reads absent/true/false and the env override; seam, bootleg, last-snap, no-huddle,
+available-plays, fakes and initiative tests pass (`test_resolver_seam` fails the same 4 at HEAD: its stub `Play` has no
+`game`). A physical game reads only `data/nfl_{dropback,run}_situations.json` (tracked, shipped). Legacy determinism could
+not be fingerprinted -- whole games do not replay even at HEAD -- so legacy parity rests on the switch-off path: no import
+of the physics, the active resolver, the league's `DEAD_BALL_ADMIN_SECONDS`, no hooks. Next: the worker process (a
+physical snap is ~85 ms on the API's event loop), then base attributes, then the economy refit.

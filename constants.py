@@ -3176,6 +3176,40 @@ REPLACEMENT_RATING = 67.0
 TRADING_ENABLED = True
 
 
+PHYSICAL_RESOLVER_ENABLED = False
+
+
+def physicalResolverEnabled(session=None) -> bool:
+    """THE reading of whether a game kicking off now is played on the physical field (`physical_resolver`): the
+    `FLOOS_PHYSICAL_RESOLVER` environment over the `physical_resolver_enabled` app setting over the constant.
+
+    ⚠️ HERE, NOT IN `physical_resolver`, so a legacy game never imports the physics: that module loads the player pool
+    at import, and a legacy game must run exactly as it always has (`Game._choosePhysical`).
+    ⚠️ FAILS CLOSED, unlike the market (`tradingEnabled`): an unreadable switch plays the legacy game, the one the league
+    has always played.
+    """
+    import os
+    env = os.environ.get('FLOOS_PHYSICAL_RESOLVER')
+    if env is not None:
+        return env not in ('0', 'False', 'false', '')
+    try:
+        from database.models import AppSetting
+        own = session is None
+        if own:
+            from database.connection import get_session
+            session = get_session()
+        try:
+            row = session.query(AppSetting).filter_by(key='physical_resolver_enabled').first()
+            if row is None or row.value is None:
+                return bool(PHYSICAL_RESOLVER_ENABLED)
+            return str(row.value).lower() == 'true'
+        finally:
+            if own:
+                session.close()
+    except Exception:
+        return False
+
+
 def tradingEnabled(session=None) -> bool:
     """THE single reading of whether the market runs — constant, overridden live by the
     `trading_enabled` app_setting the Admin panel writes.

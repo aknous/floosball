@@ -161,7 +161,7 @@ class PlayResolver:
 
     # ⚠️ THE CLOCK PLAYS ARE OPTIONAL AND THE DEFAULT DOES NOTHING. A kneel and a spike were never
     # behind the seam: `Play.kneel` / `Play.spike` set their own fields (-1 / 0 yards, the clock),
-    # and those stay the game's. A resolver that puts them on a field (`light_game`) overrides
+    # and those stay the game's. A resolver that puts them on a field (`physical_resolver`) overrides
     # these to replace the yards; one that does not leaves the legacy play exactly as it was, and
     # consumes no randomness doing it.
     def kneelPlay(self, play):
@@ -232,7 +232,10 @@ def dispatch(play, kind, *args):
     attribute lookup and a call, which is what makes the seam provably free — see
     `test_resolver_seam`. The audit is a development instrument, not part of the model.
     """
-    resolver = _RESOLVERS[_active]
+    # ⚠️ A GAME MAY CARRY ITS OWN (`Game._choosePhysical`): sixteen games run at once and each keeps the engine it
+    # kicked off with, so a switch flipped mid-day never changes a game in progress
+    name = getattr(getattr(play, 'game', None), '_resolverName', None) or _active
+    resolver = _RESOLVERS[name]
     fn = getattr(resolver, kind)
     if not AUDIT:
         return fn(play, *args)

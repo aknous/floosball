@@ -3,7 +3,7 @@
 Light games play synthetic teams; this plays the league's own teams, loaded from a COPY of a league database the way the
 app loads them (`TeamManager` -> `PlayerManager` -> `assignPlayersToTeams`), so the two resolvers can be compared on what
 the live sim would actually field: who wins, the scoring, the box score, fantasy points by position, and the kicks.
-One resolver per process (`physical` installs the light-game resolver, `legacy` keeps the game's own), the same seed and
+One resolver per process (`physical` installs `physical_resolver` for every game, `legacy` keeps the game's own), the same seed and
 the same list of matchups, each written to JSON; `--compare` reads two and prints them side by side.
 Usage: python tools/parity_check.py physical|legacy GAMES SEED OUT.json [source.db]
        python tools/parity_check.py --compare A.json B.json"""
@@ -82,11 +82,14 @@ def play(arm, games, seed, out, src):
             fp = {s: float((team.rosterDict[s].gameStatsDict or {}).get('fantasyPoints', 0) or 0) for s in SLOTS}
             d = opp.gameDefenseStats
             k = team.rosterDict['k'].gameStatsDict.get('kicking', {})
-            sides.append({'team': team.name, 'rating': getattr(team, 'overallRating', 0), 'elo': getattr(team, 'elo', 1500),
+            qbs = team.rosterDict['qb'].gameStatsDict.get('passing', {})
+            carries = sum((team.rosterDict[s].gameStatsDict.get('rushing', {}) or {}).get('carries', 0) for s in SLOTS)
+            sides.append({'att': qbs.get('att', 0), 'comp': qbs.get('comp', 0), 'carries': carries,
+                          'team': team.name, 'rating': getattr(team, 'overallRating', 0), 'elo': getattr(team, 'elo', 1500),
                           'fp': fp, 'passYds': d.get('passYardsAlwd', 0), 'runYds': d.get('runYardsAlwd', 0),
                           'sacked': d.get('sacks', 0), 'ints': d.get('ints', 0),
                           'fgAtt': k.get('fgAtt', 0), 'fgs': k.get('fgs', 0)})
-        rows.append({'home': sides[0], 'away': sides[1], 'hs': g.homeScore, 'as': g.awayScore})
+        rows.append({'home': sides[0], 'away': sides[1], 'hs': g.homeScore, 'as': g.awayScore, 'plays': g.totalPlays})
         print('  game %d/%d: %s %d - %d %s' % (gi + 1, games, home.abbr, g.homeScore, g.awayScore, away.abbr), file=sys.stderr)
     json.dump(rows, open(out, 'w'))
 
@@ -112,6 +115,13 @@ def summary(rows):
            'pass yds / team-game': st.mean(t['passYds'] for t in team), 'rush yds / team-game': st.mean(t['runYds'] for t in team),
            'sacks / team-game': st.mean(t['sacked'] for t in team), 'ints / team-game': st.mean(t['ints'] for t in team),
            'FG made %': 100 * sum(t['fgs'] for t in team) / max(1, sum(t['fgAtt'] for t in team))}
+    if team and 'att' in team[0]:
+        out['plays / game'] = st.mean(r.get('plays', 0) for r in rows)
+        out['pass att / team-game'] = st.mean(t['att'] for t in team)
+        out['completion %'] = 100 * sum(t['comp'] for t in team) / max(1, sum(t['att'] for t in team))
+        out['yds / attempt'] = sum(t['passYds'] for t in team) / max(1, sum(t['att'] for t in team))
+        out['carries / team-game'] = st.mean(t['carries'] for t in team)
+        out['yds / carry'] = sum(t['runYds'] for t in team) / max(1, sum(t['carries'] for t in team))
     for slot in SLOTS:
         out['FP %s' % slot] = st.mean(fp[slot])
     return out

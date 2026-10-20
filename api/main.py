@@ -6119,7 +6119,7 @@ async def get_app_settings():
         # Coerce booleans for keys we know are boolean (anomaly_intensity stays a string).
         for boolKey in ('feedback_visible', 'survey_visible',
                         'anomalies_enabled', 'criticality_enabled', 'awakened_powers_enabled',
-                        'trading_enabled'):
+                        'trading_enabled', 'physical_resolver_enabled'):
             if boolKey in settings:
                 settings[boolKey] = str(settings[boolKey]).lower() == 'true'
         # Surface the awakened-charge dials at their EFFECTIVE value (an admin-set app_setting if present,
@@ -6140,6 +6140,9 @@ async def get_app_settings():
         # happened to be live at the moment the row was written.
         from constants import TRADING_ENABLED as _tradingDefault
         settings.setdefault('trading_enabled', bool(_tradingDefault))
+        # same convention: absent means the constant (`constants.physicalResolverEnabled`, read at each kickoff)
+        from constants import PHYSICAL_RESOLVER_ENABLED as _physicalDefault
+        settings.setdefault('physical_resolver_enabled', bool(_physicalDefault))
         return settings
     finally:
         session.close()
@@ -6156,7 +6159,7 @@ async def admin_update_app_settings(payload: Dict[str, Any], _auth: None = Depen
     allowed = {'feedback_url', 'feedback_visible', 'survey_url', 'survey_visible', 'survey_text',
                'halftime_show_url', 'halftime_show_pause_seconds',
                'anomalies_enabled', 'criticality_enabled', 'awakened_powers_enabled', 'anomaly_intensity',
-               'trading_enabled',
+               'trading_enabled', 'physical_resolver_enabled',
                'awakened_involve_qb', 'awakened_involve_rb', 'awakened_involve_wr', 'awakened_involve_te',
                'awakened_involve_k', 'awakened_def_fire_chance'}
     session = get_session()

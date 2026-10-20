@@ -1,4 +1,4 @@
-"""A fake punt or field goal in a light game is handed back as the run or pass it became (`light_game._applyFake`).
+"""A fake punt or field goal on the physical field is handed back as the run or pass it became (`physical_resolver._applyFake`).
 
 These pin the hand-off, not how often a coach fakes (that is `punt.chooseFake` / `fieldgoal.chooseFake`)."""
 import logging
@@ -7,7 +7,8 @@ import unittest
 
 logging.disable(logging.CRITICAL)
 
-import light_game as LG
+import light_game                          # noqa: F401  (the circular-import dance)
+import physical_resolver as LG
 from floosball_game import PlayType as PT, PlayResult as PR
 
 

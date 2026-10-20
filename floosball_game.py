@@ -974,6 +974,13 @@ def _rnd(value) -> int:
     return int(np.floor(value + 0.5))
 
 
+def _deadBallSecs(game):
+    """The dead-ball administration charge on a running-clock snap: the game's own (a physical game's,
+    `physical_resolver.PHYSICAL_DEAD_BALL_SECONDS`) or the league's `DEAD_BALL_ADMIN_SECONDS`. A module function
+    rather than a method so the cost models it feeds still run on a bare stand-in game."""
+    return getattr(game, '_deadBallAdminSeconds', DEAD_BALL_ADMIN_SECONDS)
+
+
 class Game:
     def __init__(self, homeTeam, awayTeam, timingManager=None, personalityManager=None, gameRules=None):
         self.id = None  # Integer ID assigned by SeasonManager
@@ -2224,7 +2231,7 @@ class Game:
             # disagrees with what a snap actually costs reports room for a play that does
             # not fit.
             secs -= ((self._noHuddlePreSnapSecs() if self._isNoHuddle()
-                      else LAST_SNAP_HUDDLE_SECS) + DEAD_BALL_ADMIN_SECONDS)
+                      else LAST_SNAP_HUDDLE_SECS) + _deadBallSecs(self))
             if secs <= FINAL_SNAP_SECS:
                 return 0
         plays = 0
@@ -2243,7 +2250,7 @@ class Game:
                 # Running clock between snaps, so this one pays the administration too —
                 # unlike the timeout and spike branches above, which STOP the clock and
                 # therefore cannot be charged it.
-                secs -= 18 + DEAD_BALL_ADMIN_SECONDS
+                secs -= 18 + _deadBallSecs(self)
         return plays
 
     def _isNoHuddle(self) -> bool:
@@ -2378,7 +2385,7 @@ class Game:
                     need = float(LAST_SNAP_HUDDLE_SECS)
                 # The pre-snap block charges dead-ball administration on every
                 # running-clock snap, so the budget a snap really costs includes it.
-                need += DEAD_BALL_ADMIN_SECONDS
+                need += _deadBallSecs(self)
             else:
                 need = 0.0
             return secs < need + LAST_SNAP_LIVE_SECS
@@ -2402,7 +2409,7 @@ class Game:
             # neither. Under-stating the cost here declares the last snap LATE, which is how
             # a half expires with the offense still thinking it had one more.
             need += ((self._noHuddlePreSnapSecs() if self._isNoHuddle()
-                      else LAST_SNAP_HUDDLE_SECS) + DEAD_BALL_ADMIN_SECONDS)
+                      else LAST_SNAP_HUDDLE_SECS) + _deadBallSecs(self))
         return secs < need
 
     def leadEaseOffFactor(self) -> float:
@@ -2676,7 +2683,7 @@ class Game:
             # Leave it out and the offense declines the timeout for a snap that no longer
             # fits — the failure this safety net exists to prevent.
             if self.gameClockSeconds > (self._noHuddlePreSnapSecs() + LAST_SNAP_LIVE_SECS
-                                        + DEAD_BALL_ADMIN_SECONDS):
+                                        + _deadBallSecs(self)):
                 return
         # Chess clock: the possession budget IS the offense's clock and a timeout
         # skips the huddle drain, so PRESERVING budget kicks in earlier (a wider
@@ -4848,7 +4855,7 @@ class Game:
         # ⚠️ THE BOOTLEG IS A CALL, NOT A DRAW (`BOOT_BASE_SHARE`): at its base rate, more into a blitzing defense
         # (`OffensiveGameplan.bootBias`) -- and only where the resolver can play a fake and a roll; the legacy one cannot,
         # and it draws no randomness here, so a legacy game is untouched
-        if 'Boot' in passPlayBook and _play_resolver.activeName() != 'legacy':
+        if 'Boot' in passPlayBook and (getattr(self, '_resolverName', None) or _play_resolver.activeName()) != 'legacy':
             from constants import BOOT_BASE_SHARE, BOOT_BIAS_GAIN
             _bp = self.homeOffGameplan if self.offensiveTeam is self.homeTeam else self.awayOffGameplan
             if _random.random() < BOOT_BASE_SHARE * (1.0 + BOOT_BIAS_GAIN * getattr(_bp, 'bootBias', 0.0)):
@@ -9559,7 +9566,30 @@ class Game:
         self.awayTeamWinProbability = FloosMethods.calculateProbability(self.homeTeam.elo, self.awayTeamElo)
 
 
+    def _choosePhysical(self):
+        """Whether this game is played on the physical field (`physical_resolver.enabledForGame`), decided once at
+        kickoff and kept for the whole game: a switch flipped mid-day reaches the next game, never one in progress.
+        The module is imported only when the switch is on, so a legacy game runs exactly as it always has."""
+        forced = getattr(Game, '_physicalDefault', None)        # a harness's own (`physical_resolver._install`)
+        if forced is not None:
+            on = bool(forced)
+        else:
+            try:
+                from constants import physicalResolverEnabled
+                on = physicalResolverEnabled()
+            except Exception:
+                on = False
+        self._physical = False
+        if on:
+            try:
+                import physical_resolver as _phys
+                _phys.startGame(self)
+                self._physical = True
+            except Exception:
+                logging.exception('physical resolver unavailable: this game plays the legacy resolver')
+
     async def playGame(self):
+        self._choosePhysical()
         # Reset scores so replayed games don't start with stale values
         self.homeScore = 0
         self.awayScore = 0
@@ -10381,8 +10411,8 @@ class Game:
                     # snaps; firing that would put a visible 25-second hole in the feed with
                     # no flag to explain it, which reads as a bug. Spread thin it is
                     # invisible and sums to the same clock.
-                    if DEAD_BALL_ADMIN_SECONDS:
-                        self.consumeGameTime(DEAD_BALL_ADMIN_SECONDS)
+                    if _deadBallSecs(self):
+                        self.consumeGameTime(_deadBallSecs(self))
                         if self.gameClockSeconds <= 0:
                             break
                     preSnapTime = self.calculatePreSnapTime()
@@ -17129,7 +17159,7 @@ class Play():
         if g.currentQuarter > 2:
             return
         side = 'home' if self.offense is g.homeTeam else 'away'
-        if _play_resolver.activeName() != 'legacy':
+        if (getattr(g, '_resolverName', None) or _play_resolver.activeName()) != 'legacy':
             if not getattr(self, 'isScramble', False):
                 setattr(g, side + 'HalfPassAttempts', getattr(g, side + 'HalfPassAttempts') + 1)
             if getattr(self, 'isPassCompletion', False):
