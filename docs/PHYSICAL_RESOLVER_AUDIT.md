@@ -105,3 +105,14 @@ for punts; check kickoffs).
 
 Running physics off the event loop (a worker process computing the next play in the gap); base attributes going live;
 recalibrating fantasy, cards, Floobits, awards and records on the new stat distributions; the film reaching the client.
+
+## Decided (owner, 2026-10-20)
+
+- **Powers are a physical boost.** A charged power that fires changes the physics play itself -- the runner surges, his
+  first hit strips the ball, the throw has no release error and a perfect lead, the catch is held whenever he gets a hand
+  on it, the defender reads the throw at once -- so the film shows it. It nearly always works; a pick still needs the
+  defender to reach the ball. A moment that never comes does not spend the charge.
+- **The L3 glitch is a real event.** Rolled before the snap; the glitched player really bursts or stumbles at a moment
+  in the play. No yardage edit after it.
+- **Order:** real rosters and stats first (A, B, C), then glitches and powers (D, E), then weather, mental state, the
+  defense's call, variants, narration and kicks.
