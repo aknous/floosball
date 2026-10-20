@@ -3055,3 +3055,13 @@ sim's level or a step behind (52%): on the throw the deep man ran to the very po
 30+ 9.1 -> 7.1; scorecard (nflverse bands) 15-20 7.5 -> 5.9 (4.2), 30+ 10.6 -> 9.3 (6.6); completion, picks, runs unmoved.
 Tried and dropped: no gather on the passer's set, a deeper drop (26), a securing receiver fighting a hold at a share of
 his strength (tight catches 3.4 -> 2.9 YAC; the breaks only move past the window). Still high: 20-30 yd YAC 8.4 against 6.0.
+
+## Interception returns: the turnover is read (2026-10-19)
+
+Owner: *"lets look at interception returns next"*. Light games (640, 1,045 picks): mean 7.2 yd, median 0.5, 20+ 11%
+(NFL BDB 2018, `bdb_int_return.py`: 12.6, 5.3, 28%). At the pick the intended receiver is 1.3 yd from the interceptor
+(median) and every man of the passing team was a tackler that instant (`changePossession`), so the receiver wrapped him
+before he could turn: 43% of returns went nowhere (27%). Now each man who lost the ball keeps on along his own line until
+he has read it -- his instinct, 0.1-0.4 s, the surprise onside kick's read -- and only then pursues and can tackle
+(`ReadsTheTurnover`, `TURNOVER_READ_SECONDS`). Mean 12.5, median 3.1, nothing 33%, 20+ 20%, out of bounds 13% (16), pick
+sixes 15.8% of picks (10.7 -- somewhat high, which the owner accepts for return touchdowns). 0.3-0.7 s overshot (mean 17.2).

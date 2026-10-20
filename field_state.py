@@ -4883,6 +4883,50 @@ def breakingDown(a, field) -> bool:
     return d / closing <= BREAKDOWN_REACTIONS * float(getattr(a, 'reaction', REACTION_SECONDS))
 
 
+# ⚠️ THE BALL CHANGES HANDS BEFORE ANYBODY ON THE FIELD KNOWS IT (owner, 2026-10-19: *"lets look at interception returns
+# next"*). At the pick every man of the passing team was a tackler that instant -- the receiver 1.3 yd away (median) wrapped
+# the interceptor before he could turn, and 43% of returns went nowhere (NFL BDB 2018 27%; median 0.2 yd against 5.3).
+# Each man keeps on along his own line until he has read it -- his instinct, the surprise onside kick's read
+# (`kickoff.SURPRISE_READ_SECONDS`) -- and only then pursues. Returns (30,000 dropbacks): mean 7.2 -> 12.5 (NFL 12.6), median
+# 0.2 -> 3.1 (5.3), nothing 43 -> 33% (27), 20+ 13 -> 20% (28), out of bounds 7 -> 13% (16), touchdowns 9.4 -> 15.8% (10.7).
+TURNOVER_READ_SECONDS = (float(_os.environ.get('FLOOS_TURNOVER_READ_FAST', '0.1')),    # instinct 100
+                         float(_os.environ.get('FLOOS_TURNOVER_READ_SLOW', '0.4')))    # instinct 60
+
+
+class ReadsTheTurnover(Objective):
+    """The ball has changed hands and he has not seen it yet: he carries on along his own line until `until`, then does
+    `after`."""
+    def __init__(self, after, until):
+        self.after, self.until = after, until
+
+    def _read(self, field):
+        return float(getattr(field, 'clock', 0.0)) >= self.until
+
+    def intent(self, a, field):
+        return self.after.intent(a, field) if self._read(field) else 'has not seen it'
+
+    def target(self, a, field, at):
+        if self._read(field):
+            return self.after.target(a, field, at)
+        return (a.x + a.vxs * 0.5, a.y + a.vys * 0.5)
+
+    def facing(self, a, field, at):
+        f = getattr(self.after, 'facing', None)
+        return f(a, field, at) if (self._read(field) and f is not None) else None
+
+
+def readTheTurnover(field):
+    """Every man who just lost the ball: a read before he pursues (`TURNOVER_READ_SECONDS`)."""
+    fast, slow = TURNOVER_READ_SECONDS
+    if fast <= 0.0 and slow <= 0.0:
+        return
+    for a in field.side(DEFENSE):
+        inst = max(0.0, min(1.0, (experienced(a, getattr(a, 'instinct', 80.0)) - 60.0) / 40.0))
+        until = field.clock + slow + (fast - slow) * inst
+        a.readsTurnoverAt = until
+        a.objective = ReadsTheTurnover(a.objective, until)
+
+
 def liveObjective(a):
     """What he is ACTUALLY doing, looking through the run/pass read.
 
@@ -11160,6 +11204,8 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             continue                          # a drill's dummy is a body in the way, not a tackler
         if a.wrapping or a.downFor > 0.0 or a.shedding > 0.0:
             continue                          # already on him, on the ground, or regathering
+        if float(getattr(a, 'readsTurnoverAt', -1.0)) > float(getattr(field, 'clock', 0.0)):
+            continue                          # he has not seen the ball change hands yet (`ReadsTheTurnover`)
         near, when = closestApproach(rbWas, rb.pos, before.get(slot, a.pos), a.pos)
         upright = reachBetween(a, rb)
         if near > upright + DIVE_EXTRA_REACH:

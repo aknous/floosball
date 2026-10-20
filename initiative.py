@@ -971,6 +971,7 @@ def runItBack(field, slot, rng, maxSeconds=22.5, observer=None, recorder=None, s
     c = field.get(slot)
     fromX = field.realX(c.x) if c is not None else field.los
     field.changePossession(slot)
+    _fs.readTheTurnover(field)
     c = field.get(slot)
     x0 = c.x
     carried = carryUntilDown(field, slot, rng, maxSeconds=maxSeconds, recorder=recorder, observer=observer,
