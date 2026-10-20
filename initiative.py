@@ -1028,6 +1028,7 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
     # does not change when the step does. The tackle rework replaces the single roll; until
     # then this keeps today's behaviour.
     attempted = set()
+    wrappedBy = set()                # every man who got a hold on him on the way (tackle attempts, broken tackles)
     got = {}
     wentOut = False
     slid = False
@@ -1079,6 +1080,9 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
                     _r.mark('slide', has)
                 return
             who_, move_, _when_ = _fs.contestCarrier(field, rng, before, carrierSlot=has, attempted=_a)
+            for _d in field.side(_fs.DEFENSE):
+                if _d.wrapping == has:
+                    wrappedBy.add(_d.slot)
             if who_ is None:
                 who_ = _fs.holdCarrier(field, rng, has, before, field.sliceSeconds)
             if getattr(field, 'looseBall', None) is not None:
@@ -1161,6 +1165,7 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
     return {'outcome': 'carry', 'yards': float(yards), 'gap': gap,
             'afterContact': float(yards - atLine), 'moves': movesMade,
             'atLine': float(atLine), 'seconds': field.clock, 'tackledBy': tackledBy,
+            'wrappedBy': sorted(wrappedBy),
             'outOfBounds': wentOut, 'slid': slid,
             # ⚠️ WHERE THE BALL ENDS AND WHO HAS IT, relative to the team carrying when this carry began. With no
             # fumble that is always him; `_afterFumble` fills these in when the ball changed hands on the way.
@@ -4114,7 +4119,9 @@ def _out(st, observer=None):
            'coverage': getattr(st, 'coverageCall', None),
            'intendedAir': getattr(st, 'intendedAir', None),
            'turnoverReturn': getattr(st, 'returnInfo', None),
-           'carry': getattr(st, 'carry', None)}
+           'carry': getattr(st, 'carry', None),
+           # what happened at the arrival -- dropped, broken up and by whom (`resolveArrival`) -- for the stats
+           'catchNote': getattr(getattr(st, 'field', None), 'catchNote', None)}
     # where the quarterback went down, from the line (2026-09-27, light games: the game needs the loss)
     if st.outcome == 'sack':
         q = st.field.get('qb') if getattr(st, 'field', None) is not None else None

@@ -41,6 +41,8 @@ import play_resolver as _seam
 import initiative as I
 import field_state as FS
 import realroster_check as RC
+import live_field as LF
+import live_credit as LC
 import realrun_check as RN
 import constants as C
 from constants import RUN_CONCEPTS
@@ -72,6 +74,15 @@ def _downResult(play):
     return FG.downPlayResult(play.game.down + 1)
 
 
+# ⚠️ THE SNAP IS PLAYED BY THE TWO TEAMS ON THE FIELD (2026-10-20, `docs/PHYSICAL_RESOLVER_AUDIT.md` A). Every snap was
+# built from men drawn at random from the league, the rosters used only to credit the result; now the builders name the
+# offense's and the defense's own players from their in-game attributes (`live_field.picker`). Off: the old draw.
+LIVE_ROSTERS = __import__('os').environ.get('FLOOS_LIVE_ROSTERS', '1') not in ('0', 'False')
+# ⚠️ AND THE PLAY IS CREDITED (audit B, C): the legacy resolver books every stat inside its own code, so a physical play
+# booked touchdowns and kicks and nothing else (`live_credit`). Off: the old, uncredited play.
+CREDIT_STATS = __import__('os').environ.get('FLOOS_CREDIT_STATS', '1') not in ('0', 'False')
+
+
 class PhysicalResolver(_seam.PlayResolver):
     """Every scrimmage snap on the physical field; the play fields the game loop reads."""
 
@@ -100,13 +111,14 @@ class PhysicalResolver(_seam.PlayResolver):
             tier = 'short'
         pool = [n for n in FG.PASS_POOLS_BY_TIER.get(tier, ()) if n in RC.CONCEPTS] or list(RC.CONCEPTS)
         name = playKey if playKey in RC.CONCEPTS else self.rng.choice(pool)
-        keep = (RC.passSituation, RC.callPass)
+        keep = (RC.passSituation, RC.callPass, RC.PICK)
         RC.passSituation = lambda _rng: sit
         RC.callPass = lambda _s, _rng: (name, tier)
+        RC.PICK = LF.picker(play.offense, play.defense) if LIVE_ROSTERS else None
         try:
             offense, defense, concept, depth, _r, _q = RC.buildPass(self.rng)
         finally:
-            RC.passSituation, RC.callPass = keep
+            RC.passSituation, RC.callPass, RC.PICK = keep
         defense['front'] = RC.schemeFront(defense.get('front'), defensiveScheme(play.defense))
         r = I.resolve(offense, defense, concept, depth, rng=self.rng,
                       yardsToEndzone=sit['toEndzone'], hashY=sit['hashY'])
@@ -160,6 +172,8 @@ class PhysicalResolver(_seam.PlayResolver):
                           'fumble': _fumbleRow(r.get('carry') or {})}
         play._physicalSeconds = max(float(r.get('seconds') or 0.0), float(r.get('tackleSeconds') or 0.0))
         play.playResult = _downResult(play)
+        if CREDIT_STATS:
+            LC.creditPass(play, r)
         return r
 
     def runPlay(self, play):
@@ -185,13 +199,14 @@ class PhysicalResolver(_seam.PlayResolver):
             # far side comes back across and takes it to this edge
             gap, fieldConcept = f'D-{side}', 'sweep'
             carrier = 'wr1' if side == 'right' else 'wr2'
-        keep = (RN.runSituation, RN.callRun)
+        keep = (RN.runSituation, RN.callRun, RC.PICK)
         RN.runSituation = lambda _rng: sit
         RN.callRun = lambda _s, _rng: (gap, fieldConcept, concept)
+        RC.PICK = LF.picker(play.offense, play.defense) if LIVE_ROSTERS else None
         try:
             off, dfn = RN.carry(self.rng)
         finally:
-            RN.runSituation, RN.callRun = keep
+            RN.runSituation, RN.callRun, RC.PICK = keep
         dfn['front'] = RC.schemeFront(dfn.get('front'), defensiveScheme(play.defense))
         r = I.resolveRun(off, dfn, gap=gap, concept=fieldConcept, rng=self.rng,
                          formation=self.rng.choice(FS.RUN_FORMATIONS),
@@ -209,6 +224,8 @@ class PhysicalResolver(_seam.PlayResolver):
                           'clockOut': sit['clockOut'], 'sideline': False}
         play._physicalSeconds = float(r.get('seconds') or 0.0)
         play.playResult = _downResult(play)
+        if CREDIT_STATS:
+            LC.creditRun(play, r)
         return r
 
 

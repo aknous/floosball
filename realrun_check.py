@@ -109,9 +109,9 @@ def callRun(sit, rng):
 
 
 def carry(rng):
-    rb = rng.choice(P['RB']); te = rng.choice(P['TE'])
-    wr1, wr2 = rng.choice(P['WR']), rng.choice(P['WR'])
-    qb = rng.choice(P['QB'])
+    rb = RR.draw(rng, 'RB', ('off', 'rb')); te = RR.draw(rng, 'TE', ('off', 'te'))
+    wr1, wr2 = RR.draw(rng, 'WR', ('off', 'wr1')), RR.draw(rng, 'WR', ('off', 'wr2'))
+    qb = RR.draw(rng, 'QB', ('off', 'qb'))
     g = lambda p, n, d=80.0: float(p.get(n, d) or d)
     offAttrs, offSpeeds = {}, {}
     for slot, p in (('rb', rb), ('te', te), ('wr1', wr1), ('wr2', wr2), ('qb', qb)):
@@ -128,28 +128,28 @@ def carry(rng):
         offSpeeds[slot] = g(p,'speed')
     # the line: nameless, league average, with real spread on the blocking attribute
     for slot in FS.OFFENSE_LINE:
-        b = rng.choice(P['RB'])
+        b = RR.draw(rng, 'RB', ('off', 'line'))
         offAttrs[slot] = {'blocking': g(b,'blocking')}
         offSpeeds[slot] = 80.0
     # ⚠️ ONE BUILDER FOR EVERY DEFENDER (`realroster_check.defenderAttrs`), in the same draw order
     # as before, so the pass and run fields cannot describe the same defender two ways.
     defAttrs, defSpeeds = {}, {}
     for slot, pool in (('de','TE'), ('lb','RB'), ('cb1','WR'), ('cb2','WR'), ('s','QB')):
-        d = rng.choice(P[pool])
+        d = RR.draw(rng, pool, ('def', slot))
         defAttrs[slot] = RR.defenderAttrs(d)
         defSpeeds[slot] = g(d,'speed')
     for slot in FS.DEFENSE_LINE:
-        d = rng.choice(P['TE'])
+        d = RR.draw(rng, 'TE', ('def', slot))
         defAttrs[slot] = RR.defenderAttrs(d)
         defSpeeds[slot] = g(d,'speed')
     # ⚠️ THE ELEVENTH A SIDE, DRAWN LAST so every draw above lands on the same player it always
     # did. The blocking back is a tight end's body that only blocks; the second safety is drawn
     # from the same pool the first one is (S<-QB).
-    h = rng.choice(P['TE'])
+    h = RR.draw(rng, 'TE', ('off', 'hb'))
     offAttrs['hb'] = {'agility': g(h,'agility'), 'power': g(h,'power'),
                       'blocking': g(h,'blocking'), 'discipline': g(h,'discipline')}
     offSpeeds['hb'] = g(h,'speed')
-    d = rng.choice(P['QB'])
+    d = RR.draw(rng, 'QB', ('def', 's2'))
     defAttrs['s2'] = RR.defenderAttrs(d)
     defSpeeds['s2'] = g(d,'speed')
     call = None

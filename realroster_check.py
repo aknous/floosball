@@ -34,6 +34,32 @@ def compress(v):
     """The engine plays at compressed attributes, not profile ones."""
     return LEAGUE_COMPRESSION_MEAN + (v - LEAGUE_COMPRESSION_MEAN) * LEAGUE_COMPRESSION_FACTOR
 
+
+def deriveDefense(d):
+    """A player row's defensive ratings, from his attributes (the real derivations, floosball_player.py:1167+)."""
+    d['cbCoverage']=0.4*d['speed']+0.3*d['agility']+0.2*d['instinct']+0.1*d['discipline']
+    d['cbTackling']=0.5*d['power']+0.3*d['speed']+0.2*d['discipline']
+    d['sCoverage'] =0.3*d['vision']+0.3*d['instinct']+0.2*d['agility']+0.2*d['focus']
+    d['passRush']  =0.4*d['power']+0.3*d['speed']+0.2*d['agility']+0.1*d['instinct']
+    return d
+
+
+# ⚠️ WHO PLAYS EACH ROLE ON A SNAP (2026-10-20, the physical resolver in the live game). The harnesses draw every man from
+# the league (`P`); the live game names its own -- the two teams' players (`live_field.picker`). Every draw goes through
+# here, and with no picker it is exactly the draw it always was, so the harnesses keep their streams. Roles:
+# ('off', slot) the offense's man at qb / rb / wr1 / wr2 / te, ('off', 'line') / ('off', 'hb') the unnamed blockers,
+# ('def', slot) the defense at de / lb / cb1 / cb2 / s / s2 / dl1-5, ('rush', j) the j-th rusher, ('blitz',) the extra
+# rusher, ('cover', slot) the man covering that receiver.
+PICK = None
+
+
+def draw(rng, pool, role):
+    if PICK is not None:
+        d = PICK(pool, role)
+        if d is not None:
+            return d
+    return rng.choice(P[pool])
+
 # ⚠️ THIS CHECKOUT'S OWN DATABASE, NOT THE MAIN ONE (2026-09-28). The engine work lives in its own
 # worktree (floosball-engine) so the main checkout is free for bug fixes and weekly updates, and an
 # absolute path here meant running the league there silently changed the players every harness here
@@ -65,12 +91,7 @@ for r in raw:
         ('speed','agility','power','accuracy','hands','instinct','focus','discipline',
          'creativity','x_factor','blocking','route_running','vision','arm_strength')
         else r[k]) for k in r.keys()}
-    # the real derivations (floosball_player.py:1167+)
-    d['cbCoverage']=0.4*d['speed']+0.3*d['agility']+0.2*d['instinct']+0.1*d['discipline']
-    d['cbTackling']=0.5*d['power']+0.3*d['speed']+0.2*d['discipline']
-    d['sCoverage'] =0.3*d['vision']+0.3*d['instinct']+0.2*d['agility']+0.2*d['focus']
-    d['passRush']  =0.4*d['power']+0.3*d['speed']+0.2*d['agility']+0.1*d['instinct']
-    P[POS[r['position']]].append(d)
+    P[POS[r['position']]].append(deriveDefense(d))
 
 def _playbookConcepts():
     """The concepts the GAME runs, built the way `initiative_resolver` builds them.
@@ -343,7 +364,7 @@ def defenseProfiles(rng):
     """Every defender drawn from the real pool his position maps to: ({slot: attrs}, {slot: speed})."""
     attrs, speeds = {}, {}
     for slot, pool in DEFENDER_POOLS:
-        d = rng.choice(P[pool])
+        d = draw(rng, pool, ('def', slot))
         attrs[slot] = defenderAttrs(d)
         speeds[slot] = float(d.get('speed', 80.0) or 80.0)
     return attrs, speeds
@@ -361,10 +382,10 @@ def buildPass(rng):
     else:
         nm, calledTier = rng.choice(list(CONCEPTS)), None
     spec=CONCEPTS[nm]
-    qb=rng.choice(P['QB'])
+    qb=draw(rng, 'QB', ('off', 'qb'))
     recs={}
     for slot,route in spec['r'].items():
-        pl=rng.choice(P[SLOTPOS[slot]])
+        pl=draw(rng, SLOTPOS[slot], ('off', slot))
         recs[slot]={'route':route,'quickness':pl['agility'],'physicality':pl['power'], **_sizeOf(pl),
                     'pid': str(pl.get('player_id')),         # who he is, for the spread between receivers (a string, so no tier sets it)
                     'pressureHandling':float(pl.get('pressure_handling') or 0.0),
@@ -375,19 +396,19 @@ def buildPass(rng):
                     'vision':pl['vision'],'reach':float(pl.get('reach') or 80.0)}
     rushers=[]
     for j in range(4):
-        d=rng.choice(P['TE'] if j<2 else P['RB'])         # DE<-TE, LB<-RB
-        b=rng.choice(P['RB'])
+        d=draw(rng, 'TE' if j<2 else 'RB', ('rush', j))   # DE<-TE, LB<-RB
+        b=draw(rng, 'RB', ('off', 'line'))
         # ⚠️ THE RUSHER IS THIS PLAYER, ALL OF HIM (the audit of 2026-10-05): his attributes go with his rating, or
         # the field builds him from a different man's profile (`initiative`, `pa`).
         rushers.append({'name':f'r{j}','rating':d['passRush'],'speed':d['speed'],
                         'blocker':b['blocking'],'attrs':defenderAttrs(d)})
     if rng.random()<0.25:
-        d=rng.choice(P['RB'])
+        d=draw(rng, 'RB', ('blitz',))
         rushers.append({'name':'b','rating':d['passRush'],'speed':d['speed'],'blocker':None,
                         'attrs':defenderAttrs(d)})
     covd={}
     for slot in recs:
-        d=rng.choice(P['WR'] if slot!='te' else P['QB'])   # CB<-WR, S<-QB
+        d=draw(rng, 'WR' if slot!='te' else 'QB', ('cover', slot))   # CB<-WR, S<-QB
         covd[slot]={'coverage':d['cbCoverage'] if slot!='te' else d['sCoverage'],
                     'physicality':d['power'],'instinct':d['instinct'],'focus':d['focus'],
                     'speed':d['speed'],'ballSkills':d['hands'],
@@ -411,7 +432,7 @@ def buildPass(rng):
     # everything above, so every earlier draw lands on the same player it always did.
     checkRelease = ()
     if CHECK_RELEASE or spec.get('rb'):
-        pl = rng.choice(P['RB'])
+        pl = draw(rng, 'RB', ('off', 'rb'))
         recs['rb'] = {'route': spec.get('rb') or 'checkdown', 'quickness': pl['agility'], **_sizeOf(pl),
                       'physicality': pl['power'], 'instinct': pl['instinct'], 'focus': pl['focus'],
                       'hands': pl['hands'], 'speed': pl['speed'],

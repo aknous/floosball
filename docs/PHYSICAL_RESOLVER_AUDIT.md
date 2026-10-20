@@ -116,3 +116,19 @@ recalibrating fantasy, cards, Floobits, awards and records on the new stat distr
   in the play. No yardage edit after it.
 - **Order:** real rosters and stats first (A, B, C), then glitches and powers (D, E), then weather, mental state, the
   defense's call, variants, narration and kicks.
+
+## Done: A, B, C (2026-10-20)
+
+- **The two teams play the snap** (`live_field.picker`, `light_game.LIVE_ROSTERS`): every builder draw goes through
+  `realroster_check.draw`, which the live game answers with its own men from `gameAttributes` -- the offense's five, the
+  defense's same five on their other side, the league's average man where nobody is named. With no picker the draws are
+  exactly the old ones (fixed-seed fingerprint unchanged). 80 light games a side, the same teams: the higher-rated team
+  won 51% with random draws -- team quality decided nothing -- and 77% with the teams' own players. Watch it against
+  legacy on a real league (parity), and the blowout passing games it allows (one team 586 yd on 35 attempts).
+- **The play is credited** (`live_credit`, `light_game.CREDIT_STATS`): through the legacy resolver's own calls and keys.
+  Six games: 63 of the legacy's 68 player keys (left: kicking longest -- the kicks step; receiving fumbles -- rare;
+  gapQualitySum -- the physics has no gap quality), all 11 team aggregates. Per game the books balance: pass yards =
+  yards allowed = receiving yards, completions = receptions, rush yards = run yards allowed. Tackle attempts and broken
+  tackles are the men who got a hold on the carrier (`carryUntilDown`'s `wrappedBy`).
+- ⚠️ **Unnamed defenders get no line.** Most sacks (dl1-dl5) and many run tackles land on men with no roster player, so they
+  count for the team only; legacy always named a player. A design question for the defensive stats, fantasy and awards.
