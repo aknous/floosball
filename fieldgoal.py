@@ -103,7 +103,14 @@ FG_ANGLE = 42.0                  # a long kick's launch (the landings: every sho
 # which can afford a higher arc that the rush cannot reach. The NFL's block rate says the arc changes: 0.7% of extra
 # points and kicks under 40 yards are blocked against 1.4-3.4% from 40 to 59 (`bdb_fg.py`). The short-kick arc is
 # designed, not measured: tracking cannot see height, and the ground track cannot tell angles apart.
-FG_ANGLE_SHORT = 48.0            # his arc when the distance is no object
+# ⚠️ 42, THE SAME AS THE LONG KICK, SINCE 2026-10-20 (owner, after watching extra points on film: *"the extra point kick
+# seems to go way too high and too fast"*, then *"use 42 degrees for the extra point"*). At 48 an extra point peaked 24
+# yards up and crossed the posts at 71 feet; at 42 it peaks 20 and crosses at 59. An extra point is a short field goal, so
+# the arc is changed for every short kick rather than for the extra point alone. Measured, 4,000 kicks a cell, the same
+# kicks: made barely moves (XP 92.0 -> 91.9%, 18-29 yd 96.4 -> 96.1); blocks rise on the short kicks the higher arc was
+# for (XP 1.68 -> 2.02%, 18-29 yd 1.38 -> 1.87, 30-39 yd 0.93 -> 1.55; NFL ~0.7% under 40). The flattening machinery stays,
+# idle while the two angles are equal.
+FG_ANGLE_SHORT = 42.0            # his arc when the distance is no object
 FG_FLATTEN_FROM = 0.65           # ...flattening from this share of his range to the long-kick angle at all of it
 # the leg: launch speed, anchored so the league's median leg (77) leaves at the typical kick's 40.6 yd/s; each point is
 # 0.1 yd/s (designed), a range of 58 yards for the weakest leg in the league to 65 for the strongest
