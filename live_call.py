@@ -69,11 +69,20 @@ def expects(play, sit, rng):
     return 'run' if rng.random() < p else 'pass'
 
 
+def fooled(play, kind):
+    """The defense guessed wrong by design (audit I): a correct RPO read, or a trick play's fake, left the legacy resolver
+    a bonus to apply -- open receivers on the throw, a light box for the run. On the field that IS the defense expecting
+    the other play."""
+    if kind == 'pass':
+        return (getattr(play, '_rpoOpennessBonus', 0.0) or 0.0) > 0.0 or (getattr(play, '_trickOpennessBonus', 0.0) or 0.0) > 0.0
+    return (getattr(play, '_rpoRunRelief', 0.0) or 0.0) > 0.0 or (getattr(play, '_trickRunRelief', 0.0) or 0.0) > 0.0
+
+
 def arm(play, sit, rng, kind):
     """Set the builders' calls for this snap; returns the scheme (for the coverage name, on a pass)."""
     sch = scheme(play)
     RC.BLITZ_CALL = (sch.get('blitzPackage') is not None) if (sch is not None and kind == 'pass') else None
-    RC.EXPECTS_CALL = expects(play, sit, rng)
+    RC.EXPECTS_CALL = ('run' if kind == 'pass' else 'pass') if fooled(play, kind) else expects(play, sit, rng)
     return sch
 
 

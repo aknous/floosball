@@ -129,6 +129,8 @@ class PhysicalResolver(_seam.PlayResolver):
             tier = 'short'
         pool = [n for n in FG.PASS_POOLS_BY_TIER.get(tier, ()) if n in RC.CONCEPTS] or list(RC.CONCEPTS)
         name = playKey if playKey in RC.CONCEPTS else self.rng.choice(pool)
+        if str(playKey or '').startswith('HailMary') and 'FourVerts' in RC.CONCEPTS:
+            name, tier = 'FourVerts', 'deep'       # a heave: every receiver deep (the playbook's Hail Mary names no routes)
         keep = (RC.passSituation, RC.callPass, RC.PICK)
         RC.passSituation = lambda _rng: sit
         RC.callPass = lambda _s, _rng: (name, tier)
@@ -202,6 +204,8 @@ class PhysicalResolver(_seam.PlayResolver):
                                   if r.get('turnoverReturn') else None),
                           'fumble': _fumbleRow(r.get('carry') or {})}
         play._physicalSeconds = max(float(r.get('seconds') or 0.0), float(r.get('tackleSeconds') or 0.0))
+        if play.isPassCompletion and not play.isFumbleLost:
+            play.yardage = play._holdUpShortCap(play.yardage)    # darts: he pulls up short of a busting score
         play.playResult = _downResult(play)
         if CREDIT_STATS:
             LC.creditPass(play, r)
@@ -262,6 +266,8 @@ class PhysicalResolver(_seam.PlayResolver):
                           'oob': bool(r.get('outOfBounds')), 'seconds': r.get('seconds'),
                           'clockOut': sit['clockOut'], 'sideline': False}
         play._physicalSeconds = float(r.get('seconds') or 0.0)
+        if not play.isFumbleLost:
+            play.yardage = play._holdUpShortCap(play.yardage)    # darts: he pulls up short of a busting score
         play.playResult = _downResult(play)
         if CREDIT_STATS:
             LC.creditRun(play, r)

@@ -188,3 +188,15 @@ flipped a 25% coin. Run or pass: the field's guess from the situation, tilted by
 same seeds, without and with: sacks 6.8 -> 5.6% (fewer blitzes), completion 61.9 -> 63.4%, picks 1.7 -> 1.5%, ypc 4.7.
 Also fixed: the clutch tag reads `selectedTarget` as the legacy target entry (the man, his openness, his defender); the
 physical play now writes that shape -- with the pressure inputs stamped (G) the tag reached it and raised.
+
+## Done: I -- play variants (2026-10-20)
+
+- **RPOs and trick plays** (`live_call.fooled`): the legacy resolver applied a correct RPO read or a trick's fake as a
+  bonus (open receivers, a light box). On the field that is the defense expecting the other play: a fooled snap sets the
+  field's guess to the wrong one. About 3% of snaps (8 games: 24 runs, 10 passes).
+- **The Hail Mary** plays as Four Verts thrown deep (its playbook entry names no routes, so the field had played a random
+  short concept): heaves 45-52 air yards.
+- **Darts' hold-up** (`Play._holdUpShortCap`): a completion or a run that would bust the target is held at the 1 before
+  the result is read. Post-play, as the legacy resolver did it; the film still shows him crossing.
+- Already the field's: play-action (the playbook's `playAction` concepts), the QB sneak, the end-around, the check-release
+  back. Two-point tries play from the try's distance (`_simulateConversionPlay` sets it). Hoop shots never reach a resolver.
