@@ -243,3 +243,10 @@ The 77% favourite rate in light games was the synthetic league; on the real one 
 than legacy (71% against 80%). It scores twelve points more (the NFL's 45.2), passing carries most of it, and fantasy
 points move with it: QB +64%, TE +111%, WR2 +42%, RB +12%, K flat -- the cards, the Floobit curve and the awards were
 tuned on legacy's. (The loader reads no team Elo: every team 1500.)
+
+**Scoring decided (owner, 2026-10-20).** The physical resolver's extra ten points are passing efficiency, not volume:
+80 games each, physical 7.05 yd an attempt at 60.7% against legacy's 4.96 at 54.2% (NFL 7.1, 64.7), the same plays a
+game (153), physical even throwing less (36.6 attempts a team against 39.9). Asked to bring scoring toward ~35, then
+told the physics already runs near NFL snap counts (133.5 from scrimmage, NFL ~126) so ~35 would take ~100-105 snaps or
+legacy-like passing, the owner chose *"Accept ~42"*: snaps to the NFL's, passing left NFL-like, the economy recalibrated.
+`PHYSICAL_DEAD_BALL_SECONDS` 4 -> 8: 124.0 snaps from scrimmage, 43.0 points (40 games, se 1.8).

@@ -388,7 +388,11 @@ def _handFumble(play, c, sit):
 # played 142 scrimmage snaps and 54.2 points a game (NFL ~123, 45.2). At the measured 4: 134.4 snaps and 48.3 +- 1.3
 # points over 120 games, one-score games 55%, every per-play rate unmoved (6 s: 127 snaps). Physical plays only: the live
 # game keeps its own 2 until the physical engine is its resolver.
-PHYSICAL_DEAD_BALL_SECONDS = int(__import__('os').environ.get('FLOOS_PHYSICAL_DEAD_BALL_SECS', '4'))
+# ⚠️ 8 ON THE REAL LEAGUE (owner, 2026-10-20: *"Accept ~42"*). On the league's own teams (`tools/parity_check.py`) the
+# physical resolver ran 133.5 snaps from scrimmage at 4 s (NFL ~126) and 44.9 points; at 8 s, 124.0 snaps and 43.0
+# points (12 s: 114, 41.8). Scoring stays near the NFL's because the passing is NFL-like (7.0 yd an attempt; legacy's
+# 4.96 is why the league plays at ~35 today) -- the owner keeps it and recalibrates the economy rather than worse passing.
+PHYSICAL_DEAD_BALL_SECONDS = int(__import__('os').environ.get('FLOOS_PHYSICAL_DEAD_BALL_SECS', '8'))
 
 
 def _install(seed=7):
