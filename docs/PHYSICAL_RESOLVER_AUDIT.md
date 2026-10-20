@@ -132,3 +132,5 @@ recalibrating fantasy, cards, Floobits, awards and records on the new stat distr
   tackles are the men who got a hold on the carrier (`carryUntilDown`'s `wrappedBy`).
 - ⚠️ **Unnamed defenders get no line.** Most sacks (dl1-dl5) and many run tackles land on men with no roster player, so they
   count for the team only; legacy always named a player. A design question for the defensive stats, fantasy and awards.
+- **Decided (owner, 2026-10-20):** *"dont worry about stats for unnamed defenders, just keep the stats for the actual named
+  players"* -- what an unnamed defender does counts for the team only.
