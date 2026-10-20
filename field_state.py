@@ -15165,8 +15165,15 @@ RETURN_DICE = _os.environ.get('FLOOS_RETURN_DICE', '1') not in ('0', 'False')   
 # run's shed (`RUN_DICE_SHED`, fitted to a block the carrier reaches in about one) all but a few were shed first -- 610
 # sheds in 105 kick returns. And it forms on contact: a cover man at full speed rarely gave a blocker the engagement the
 # run dice waits for, and 71 of 105 tacklers had never been blocked.
-RETURN_DICE_SHED = float(_os.environ.get('FLOOS_RETURN_SHED', '0.05'))          # a kickoff's blocks (`kickoff.SealBlock`)
-RETURN_DICE_SHED_PUNT = float(_os.environ.get('FLOOS_RETURN_SHED_PUNT', '0.15'))  # a punt's (`ReturnBlock`, `punt.ViseBlock`)
+# ⚠️ ...BUT NOT FOR THE WHOLE RETURN (owner, 2026-10-19: *"look at the kickoff return touchdowns"*). A kickoff's blocks
+# shed at 0.05 a second, a third of a punt's, and a held cover man stood still (1.0 yd/s at a second after the catch, 56-68%
+# of the coverage held): the NFL's closes from 35 yards to 5.5 in three seconds (BDB 2018), the sim's from 31 to 17, so a
+# returner through the first wave had nobody left -- 50+ yard returns 6.5% (NFL 2.2), touchdowns 5.2% of returns (0.6).
+# One shed for every return block: 50+ 2.3%, touchdowns 1.7% of returns, 0.80% of kickoffs (NFL 0.22; the owner is fine
+# with return touchdowns somewhat high). ⚠️ The mean return fell 23.0 -> 18.5 (NFL 22.6): 23.0 was two errors cancelling,
+# and the short end (p25 10, NFL 17) is the coverage arriving 7 yards nearer at the catch, all at top speed (9.6 yd/s,
+# NFL 8.5) -- not the blocks (the meeting's reach and odds barely move it).
+RETURN_DICE_SHED = float(_os.environ.get('FLOOS_RETURN_SHED', '0.15'))   # every return block (`ReturnBlock`, `punt.ViseBlock`, `kickoff.SealBlock`)
 RETURN_DICE_REACH = float(_os.environ.get('FLOOS_RETURN_REACH', '1.8'))   # yards at which a cover man reaches a blocker
 # ⚠️ ...AND A BLOCK IS A MEETING, NOT A COLLISION (traced, seed 0: the front man set 26 yd out stood at 1-4 yd/s while his
 # cover man ran by 2-3 yd wide of him at 9.6, and chased him from behind). A cover man crossing a blocker's line to the
@@ -15187,7 +15194,7 @@ class ReturnBlock(LeadBlock):
     # (8.3). `RETURN_DICE` off: the physics' blocks, as fitted before.
     runDice = RETURN_DICE
     diceOnContact = True             # ...formed when a cover man reaches him (`FieldState._diceContact`)
-    diceShed = RETURN_DICE_SHED_PUNT
+    diceShed = RETURN_DICE_SHED
     looksLike: str = 'LeadBlock'
 
     def intent(self, a, field) -> str:

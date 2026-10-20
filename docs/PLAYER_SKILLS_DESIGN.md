@@ -3027,3 +3027,17 @@ official is only waiting on the whistle. **No fumble once forward progress is st
 runs 1.09%, catches 0.83% (NFL 1.21), the two together 0.97% (1.00), 52% lost (53), over 160 light games a setting. Tried
 and dropped: a catch not yet secured held in one hand (0.88 -> 0.89%). Left, as reasonable: sacks fumbled 17.6% (13.0);
 scramblers never fumble (a slide or the sideline ends most scrambles before a hold).
+
+## Kickoff return touchdowns (2026-10-19)
+
+Owner: *"yes look at the kickoff return touchdowns"*. The typical return was the NFL's (mean 23.0, NFL 2018-20 22.6) but
+the tail was not: 50+ yards 6.5% of returns (2.2), touchdowns 5.2% of returns, 2.12% of kickoffs (0.22). BDB 2018 tracking
+(`bdb_kick_return_second_level.py` and its `sim_` twin): once the returner had gained 25 yards the NFL had 5.7 cover men in
+front of him in his lane and 5.0 behind; the sim 3.7 and 2.5, with 4.7 in front but wide. A held cover man stood still --
+the kickoff's blocks shed at 0.05 a second, a third of a punt's -- so the coverage closed from 31 yards to 17 in three
+seconds after the catch where the NFL's closes from 35 to 5.5. **One shed for every return block** (`RETURN_DICE_SHED`
+0.15, the punt's): 50+ 2.3%, touchdowns 1.7% of returns, 0.87% of kickoffs. Punts unchanged.
+⚠️ OPEN: the mean return fell to 18.4 (22.6) -- 23.0 was two errors cancelling. The short end (p25 10, NFL 17; 37% of
+returns met first by a man never blocked, 8 yards after the catch) is the coverage pace: every cover man is the team's own
+player at top speed (9.6 yd/s at the catch, NFL 8.5), 7 yards nearer at the catch (median man 31, NFL 38). Widening the
+blocks' meeting reach or odds barely moves it.
