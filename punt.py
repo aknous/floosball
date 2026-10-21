@@ -811,6 +811,10 @@ class ViseBlock(FS.ReturnBlock):
         return super()._eligible(a, field, c, hx, hy, p, taken)
 
 
+PR_SQUARES_UP = FS._os.environ.get('FLOOS_PR_SQUARES_UP', '1') not in ('0', 'False')   # (`Returner.facing`)
+PR_SQUARE_YARDS = 3.0            # under the ball: this close to where it comes down, he turns to face it
+
+
 class Returner(FS.Objective):
     """Read the kick and make the call: field it and run, signal a fair catch, or let it go."""
     def __init__(self):
@@ -874,6 +878,23 @@ class Returner(FS.Objective):
                 continue
             near = min(near, _m.hypot(d.x - cx, d.y - cy) - d.topSpeed * max(0.0, left))
         self.call = 'fair' if near <= _lerp((PR_FAIR_YARDS[1], PR_FAIR_YARDS[0]), bold) else 'catch'
+
+    def facing(self, a, field, at):
+        """⚠️ HE FIELDS IT FACING IT (owner, 2026-10-20, the film: *"punt returners face away from the punt as its coming
+        to them"*). With no facing of his own his hips followed his feet, so a man who turned and ran back under a punt
+        stood waiting for it with his back to it. Running there he still turns and runs -- that costs him nothing -- and
+        once he is under it (`PR_SQUARE_YARDS` from where it comes down) he squares up to the ball."""
+        real = getattr(field, 'field', field)
+        b = real.ball
+        if not PR_SQUARES_UP or b is None or b.to != a.slot or self.call == 'let':
+            return None
+        cx, cy, _ = b.posAt(catchMoment(b))
+        if _m.hypot(cx - a.x, cy - a.y) > PR_SQUARE_YARDS:
+            return None
+        bx, by, _ = b.posAt(b.flown())
+        dx, dy = bx - a.x, by - a.y
+        n = _m.hypot(dx, dy)
+        return (dx / n, dy / n) if n > 0.5 else None
 
     def target(self, a, field, at):
         real = getattr(field, 'field', field)
