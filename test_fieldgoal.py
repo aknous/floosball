@@ -143,11 +143,11 @@ class TheBlock(unittest.TestCase):
         self.assertIsNone(FGM.blockedAt(field, ball, 68.0, 0.0))
 
     def testAManStillComingCanGetThere(self):
-        # five yards out, standing, the ball is past his hands before it is low enough to reach -- unless he is closing
-        # on it as it rises (the window is 4.75-5.25 yards on the 42-degree arc; it was 4.5 on the old 48)
-        field, ball = self._field((73.0, 0.0))
+        # four and a half yards out, standing, the ball is past his hands before it is low enough to reach -- unless he
+        # is closing on it as it rises
+        field, ball = self._field((72.5, 0.0))
         self.assertIsNone(FGM.blockedAt(field, ball, 68.0, 0.0))
-        field, ball = self._field((73.0, 0.0), vel=(-7.0, 0.0))
+        field, ball = self._field((72.5, 0.0), vel=(-7.0, 0.0))
         self.assertEqual(FGM.blockedAt(field, ball, 68.0, 0.0), 'd1')
 
 
