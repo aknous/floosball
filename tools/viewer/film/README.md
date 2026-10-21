@@ -48,3 +48,9 @@ A field goal or an extra point is watched from behind the kicker (`drawKick`): f
 cuts to itself turned round -- across the field along the screen at 17.4 px a yard, the field's length up it at the
 overhead's squash, height at 13 px a yard, sprites 1:1, the posts a flat H -- and the camera scrolls up the field keeping
 the ball and the ground under it in frame.
+
+Kicking and line frames (sheet rows 21-24): linemen (`OL`, `DL`, `DE`) within 2 yards of the line go down in a three-point
+stance once set, and stay down until they move after the snap (a lineman's slot standing off the ball stays up). `load()`
+finds the kick: the last frame with the ball low before it climbs past 2.5 yd. The `K` or `P` plants, strikes and follows
+through around it, and the `H` kneels with hands out, then stands the ball up until the kick; while he holds it neither view
+draws its own ball.

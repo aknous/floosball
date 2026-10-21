@@ -39,6 +39,8 @@
     else if (kind === 'hang') { pt.rect(ax - 1, ay + 1, 3, 1, F); pt.rect(ax - 1, ay + 2, 2, 1, F); }
     else if (kind === 'kick') { pt.rect(ax - 2, ay - 1, 2, 3, F); }
     else if (kind === 'toeup') { pt.rect(ax - 1, ay + 1, 4, 1, F); pt.rect(ax - 1, ay + 2, 2, 1, F); pt.put(ax + 2, ay, F); }
+    else if (kind === 'point') { pt.rect(ax + 1, ay, 2, 2, F); pt.put(ax + 3, ay, F); }               // toes driven forward
+    else if (kind === 'pointUp') { pt.rect(ax + 1, ay - 1, 2, 2, F); pt.put(ax + 2, ay - 2, F); }      // toes up, the leg high
     else pt.rect(ax - 1, ay + 1, 4, 2, F);
   }
   function leg(hx, hy, L, dark) {
@@ -81,6 +83,7 @@
     [21, 14, 19, 'P'],
     [22, 15, 19, 'p'],       // the shorts' hem in shadow
   ];
+  const NUMBER = ['TT.T', '.TTT', 'TT.T'];
   function torso(L, C) {
     const pt = new Part();
     // shift each row by the spine, then iron out one-row bumps and dents the rounding leaves on either edge
@@ -92,8 +95,9 @@
     [17, 18].forEach(y => pt.put(at(y).x0, y + C, 'j'));
     [20, 21].forEach(y => pt.put(at(y).x0, y + C, 'p'));
     pt.put(at(12).x1, 12 + C, 'j'); pt.put(at(13).x1, 13 + C, 'j');   // the pad's front edge rolls under
-    // the side number: two trim-coloured strokes behind the arm, too small to read but read as a number
-    ['T.T', 'T.T', 'T.T'].forEach((r, i) => { const y = 15 + i, x0 = at(y).x1 - 5;
+    // the side number: two digits that are not any two digits. Unequal shapes (a bar-and-hook, then a stem with a cross
+    // stroke) so it never reads as "11"; the arm covers part of it in some frames, as it would
+    NUMBER.forEach((r, i) => { const y = 15 + i, x0 = at(y).x1 - 5;
       for (let x = 0; x < r.length; x++) if (r[x] === 'T') pt.put(x0 + x, y + C, 'T'); });
     return pt;
   }
@@ -107,8 +111,9 @@
     pt.put(hx + 3, hy + 4, 'n');                                                                               // the ear hole
     // the face, with an eye, behind the cage
     pt.rect(hx + 5, hy + 3, 3, 3, 'K'); pt.put(hx + 6, hy + 3, '#'); pt.put(hx + 5, hy + 5, 'k');
-    // the cage stands off the face: a lit bar over a shadowed one, joined at the front
-    pt.rect(hx + 6, hy + 4, 4, 1, 'm'); pt.rect(hx + 5, hy + 6, 5, 1, 'n'); pt.rect(hx + 9, hy + 3, 1, 3, 'm'); pt.put(hx + 9, hy + 6, 'n');
+    // the facemask: a single old-school horizontal bar, a kicker's, from the jaw of the shell across the mouth and a pixel
+    // past the face. Lit on the face, in shadow where it meets the shell
+    pt.put(hx + 4, hy + 5, 'n'); pt.rect(hx + 5, hy + 5, 4, 1, 'm');
     return pt;
   }
   // the carrying arm: upper arm down to the ribs, a thin forearm under the ball, the hand cupping its nose
@@ -139,8 +144,15 @@
       ['.BBBB.', 'bblllb', '.DDDD.'].forEach((r, j) => { for (let i = 0; i < 6; i++) if (r[i] !== '.') bp.put(bx + i, by + j, r[i]); });
       composite(g, bp, 4, [0, 1, 3]);
     }
-    composite(g, p.tuck ? tuckArm(NS) : arm(...na, false), 5, p.tuck ? [0, 4] : [0]);
+    composite(g, p.tuck ? tuckArm(NS) : arm(...na, false), 5, p.tuck ? [0, 4] : p.tee ? [0, 4] : [0]);
     if (p.ball) composite(g, ball(na[4], na[5]), 6, [0, 1, 2, 3, 5]);
+    if (p.ballAt) composite(g, ball(p.ballAt[0], p.ballAt[1]), 6, [0, 1, 2, 3, 5]);
+    if (p.tee) {                                                          // the held ball, stood on its point, the holder's finger on top
+      const bp = new Part(), [bx, by] = p.tee;
+      bp.rect(bx, by, 2, 1, 'B'); bp.rect(bx - 1, by + 1, 3, 1, 'b'); bp.rect(bx - 1, by + 2, 1, 2, 'b'); bp.rect(bx, by + 2, 1, 2, 'l');
+      bp.rect(bx + 1, by + 2, 1, 2, 'D'); bp.rect(bx, by + 4, 2, 1, 'D');
+      composite(g, bp, 4, [0, 1, 2, 3]);
+    }
     let rows = g.map(r => r.map(c => c ? c[0] : '.'));
     if (p.turn) rows = laidDown(rows, p.lift || 0);
     return rows.map(r => r.join(''));
@@ -179,6 +191,35 @@
     pumpfake: [P_(1, 0, [-2, -4, 0], [2, 4, 0], [3, 3], [3, -6], { ball: true })],
     swipe: [P_(2, 1, [-2, -5, 0], [2, 3, 0], [3, 3], [7, 4])],
   };
+  // ── the kicking game ──
+  // field goal (kick): the plant beside the ball with the leg cocked behind, the strike through it, the follow-through
+  // high and leaning back on the toes of the plant foot; arms out for balance throughout
+  const KICK = [
+    { L: 1, C: 0, farLeg: { k: [18, 25], a: [18, 28], f: 'flat' }, nearLeg: { k: [15, 25], a: [11, 25], f: 'kick' },
+      farArm: { e: [3, 1], h: [6, -1] }, nearArm: { e: [-3, 2], h: [-6, 2] } },
+    { L: 0, C: 0, farLeg: { k: [18, 25], a: [18, 28], f: 'flat' }, nearLeg: { k: [19, 25], a: [22, 27], f: 'point' },
+      farArm: { e: [3, 0], h: [6, -2] }, nearArm: { e: [-3, 1], h: [-6, 0] } },
+    { L: -1, C: 0, farLeg: { k: [17, 25], a: [17, 28], f: 'heelup' }, nearLeg: { k: [21, 20], a: [24, 17], f: 'pointUp' },
+      farArm: { e: [3, -1], h: [5, -4] }, nearArm: { e: [-3, 1], h: [-6, -1] } },
+  ];
+  // punt: the ball held out at the waist in both hands, the drop and strike (the ball on the foot), the leg straight
+  // and above the waist on the follow-through
+  const PUNT = [
+    { L: 1, C: 0, farLeg: { k: [16, 25], a: [15, 28], f: 'flat' }, nearLeg: { k: [19, 25], a: [20, 28], f: 'flat' },
+      farArm: { e: [2, 3], h: [5, 4] }, nearArm: { e: [2, 3], h: [5, 4] }, ball: true },
+    { L: 0, C: 0, farLeg: { k: [17, 25], a: [17, 28], f: 'flat' }, nearLeg: { k: [20, 23], a: [23, 23], f: 'pointUp' },
+      farArm: { e: [3, 0], h: [6, -1] }, nearArm: { e: [-2, 2], h: [-5, 2] }, ballAt: [24, 21] },
+    { L: -1, C: 0, farLeg: { k: [17, 25], a: [17, 28], f: 'heelup' }, nearLeg: { k: [21, 18], a: [24, 13], f: 'pointUp' },
+      farArm: { e: [3, -1], h: [5, -4] }, nearArm: { e: [-3, 1], h: [-6, -1] } },
+  ];
+  // the holder, down on his back knee seven yards deep: hands out for the snap, then the ball stood on the turf with a
+  // finger on top
+  const HOLD = [
+    { L: 1, C: 5, farLeg: { k: [13, 29], a: [9, 29], f: 'kick' }, nearLeg: { k: [21, 24], a: [21, 28], f: 'flat' },
+      farArm: { e: [3, 2], h: [6, 2] }, nearArm: { e: [3, 2], h: [6, 3] } },
+    { L: 2, C: 5, farLeg: { k: [13, 29], a: [9, 29], f: 'kick' }, nearLeg: { k: [21, 24], a: [21, 28], f: 'flat' },
+      farArm: { e: [2, 4], h: [4, 6] }, nearArm: { e: [3, 3], h: [6, 6] }, tee: [24, 26] },
+  ];
   function fromPage(q) {
     if (q.farLeg) return q;
     const C = q.C, hipY = 21 + C;
@@ -260,16 +301,51 @@
       nearArm: carry ? TUCK : cy.arm[far], farArm: cy.arm[i], tuck: carry });
   }
 
+  // ── the three-point stance: the sunk torso (shoulders an arm's length off the turf, a flat back level with the hips,
+  // knees deeply bent, feet staggered on their toes), the helmet forward of the pads, and a thin forearm from under the
+  // pad to a small fist on the turf
+  function stance(v) {
+    const g = []; for (let y = 0; y < N; y++) g.push(new Array(N).fill(null));
+    const C = v ? 1 : 0;                                                    // frame 1 settles a pixel; feet and hand stay put
+    const legP = (hip, knee, ank, dark) => leg(hip[0], hip[1] + C, { k: [knee[0], knee[1] + C], a: ank, f: 'heelup' }, dark);
+    composite(g, legP([11, 22], [12, 25], [8, 27], true), 0, []);         // the back foot, staggered
+    const fa = new Part(); fa.line(17, 21 + C, 16, 24 + C, 2, 'k'); fa.line(16, 25 + C, 13, 25 + C, 1, 'k');   // far forearm across the thigh
+    composite(g, fa, 0, [0]);
+    // the torso lies flat: seat at the back, a vertical belt, the jersey running forward under the pads
+    const t = new Part();
+    [[19, 10, 12], [20, 9, 12], [21, 9, 12], [22, 9, 12], [23, 10, 12]].forEach(([y, x0, x1]) => t.rect(x0, y + C, x1 - x0 + 1, 1, 'P'));
+    t.put(9, 22 + C, 'p'); t.rect(10, 23 + C, 3, 1, 'p');
+    t.rect(13, 19 + C, 1, 5, 'T');
+    [[19, 14, 18], [20, 14, 20], [21, 14, 21], [22, 14, 21], [23, 14, 20]].forEach(([y, x0, x1]) => t.rect(x0, y + C, x1 - x0 + 1, 1, 'J'));
+    t.rect(14, 23 + C, 6, 1, 'j');                                          // the belly in shadow
+    t.rect(16, 18 + C, 4, 1, 'T'); t.rect(15, 19 + C, 6, 1, 'T');           // the pad crown, facing up
+    NUMBER.slice(0, 2).forEach((r, i) => { for (let x = 0; x < r.length; x++) if (r[x] === 'T') t.put(15 + x, 21 + i + C, 'T'); });
+    composite(g, t, 1, [0]);
+    composite(g, helmet(0, 6, 10 + C), 2, [0]);                             // set into the front of the pads, eyes downfield
+    composite(g, legP([12, 22], [15, 25], [13, 27], false), 3, [0]);
+    // the down arm: a sleeve tucked under the pad, a 2-px forearm (lit front, shaded back), a 2-px fist on the turf
+    const h = new Part();
+    h.rect(21, 22 + C, 2, 2, 'J');
+    for (let y = 24 + C; y <= 28; y++) { const x = y < 26 ? 21 : 22; h.put(x, y, 'k'); h.put(x + 1, y, 'K'); }
+    h.rect(22, 29, 2, 2, 'K'); h.put(22, 30, 'k');
+    composite(g, h, 4, [0, 1, 3]);
+    return g.map(r => r.map(c => c ? c[0] : '.').join(''));
+  }
+
   // the sheet's rows, in the page's order; the new rows go last so no existing row moves
   const ROWS = ['stand', 'run', 'walk', 'block', 'throw', 'reach', 'celebrate', 'kneel', 'dive', 'down',
-    'stiffarm', 'juke', 'spin', 'hurdle', 'leap', 'stretch', 'pumpfake', 'swipe', 'jog', 'runCarry', 'jogCarry'];
+    'stiffarm', 'juke', 'spin', 'hurdle', 'leap', 'stretch', 'pumpfake', 'swipe', 'jog', 'runCarry', 'jogCarry', 'stance', 'kick', 'punt', 'hold'];
   function frames(name) {
+    if (name === 'stance') return [stance(0), stance(1)];
+    if (name === 'kick') return KICK.map(draw);
+    if (name === 'punt') return PUNT.map(draw);
+    if (name === 'hold') return HOLD.map(draw);
     const cm = /^(run|jog|walk)Carry$/.exec(name);
     if (cm) { const cy = CYCLES[cm[1]]; return cy.leg.map((_, i) => cycleFrame(cy, i, true)); }
     if (CYCLES[name]) { const cy = CYCLES[name]; return cy.leg.map((_, i) => cycleFrame(cy, i)); }
     return POSE[name].map(q => draw(fromPage(q)));
   }
-  const fpsOf = name => { const b = name.replace(/Carry$/, ''); return CYCLES[b] ? CYCLES[b].fps : undefined; };
+  const fpsOf = name => { if (name === 'stance') return 0.8; const b = name.replace(/Carry$/, ''); return CYCLES[b] ? CYCLES[b].fps : undefined; };
   function sheet() { return ROWS.map((name, row) => ({ name, row, frames: frames(name), fps: fpsOf(name) })); }
   function paint(ctx, rows, ox, oy) {
     rows.forEach((r, y) => { for (let x = 0; x < r.length; x++) { const ch = r[x]; if (ch === '.') continue; ctx.fillStyle = KEY[ch]; ctx.fillRect(ox + x, oy + y, 1, 1); } });

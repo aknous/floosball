@@ -52,6 +52,10 @@ These numbers are what make the players the right size for the field. Players 1.
 | 18 | `jog` | 8 | Between walk and run, when the man is going faster than 1.4 and slower than `JOG_SPEED` (4.5, a first guess). Speed-scaled like `run`, base `fps` 12 |
 | 19 | `runCarry` | 8 | The ball carrier running: the same legs, the near arm tucked, **the ball drawn in** |
 | 20 | `jogCarry` | 8 | The ball carrier jogging |
+| 21 | `stance` | 2 | A lineman (`OL`, `DL`, `DE`) set at the line in a three-point stance: the body sunk so the shoulders sit an arm's length off the turf, a flat back level with the hips, the helmet set into the front of the pads, a thin forearm to a small fist on the turf. Held from the moment he arrives at the line until he moves after the snap |
+| 22 | `kick` | 3 | The place kicker: the plant with the leg cocked behind, the strike, the follow-through leaning back. Played around the moment the foot meets the ball |
+| 23 | `punt` | 3 | The punter: the ball out at the waist (**draw the ball**), the strike with the ball on the foot (**draw the ball**), the leg above the waist |
+| 24 | `hold` | 2 | The field-goal holder (`H`) on one knee: hands out for the snap, then the ball stood on its point with a finger on top (**draw the ball**) |
 
 The move rows (10-17) play at the step where the engine made the move, which the film records by name. A missed dive, a diving tackle and a dive for a loose ball use `dive`.
 
@@ -59,7 +63,7 @@ You can change the number of frames: draw more cells to the right and update `fr
 
 **A row your sheet does not have falls back to the built-in frames.** So when the page learns a new animation, a sheet you have already drawn keeps working, and the new animation shows in the built-in style until you draw it. Run `export_sheet.py` into a scratch copy to get the new rows' cells.
 
-**Do not draw the ball** except in `throw` frame 0, `pumpfake` and the carry rows. For a carrier, the page uses the `…Carry` row when the sheet has one and draws nothing over it. In any other frame (the moves) it draws the carry ball from `ball.png` at his chest, about 16 px above the anchor and 3 px in front.
+**Do not draw the ball** except in `throw` frame 0, `pumpfake`, the carry rows, `punt` frames 0-1 and `hold` frame 1. For a carrier, the page uses the `…Carry` row when the sheet has one and draws nothing over it. In any other frame (the moves) it draws the carry ball from `ball.png` at his chest, about 16 px above the anchor and 3 px in front.
 
 ## Colours: draw in the key, and the page dresses each team
 

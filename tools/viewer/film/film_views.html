@@ -557,11 +557,31 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     return null;
   }
   const JOG_SPEED = 4.5;
+  const LINEMEN = new Set(['OL', 'DL', 'DE']);                          // set in a three-point stance at the line
+  // ...when he is on it: a lineman's slot can stand off the ball at linebacker depth, and he stays up there
+  const setAtLine = (pos, X) => LINEMEN.has(pos) && has('stance') && Math.abs(X - toX(film().los / 10, film().dir)) < 2;
+  // the kicking game: who kicks, who holds, and the moment the foot meets the ball (found in load())
+  let KICK = null;
+  const has = n => sheetImg && sheetAnims[n];
   function frameName(m, k, t) {
     const q = m.P[k];
     let pose = q.pose;
     const mv = !pose && !(q.flags & 4) ? activeMove(k, t) : null;
     if (mv) return mv.name;
+    if (KICK && state.phase === 'live' && !(q.flags & 6)) {
+      const d = t - KICK.t;
+      // the kicker: the plant, the strike, the follow-through; the punter holds the ball out first
+      if (k === KICK.kicker && has(KICK.row)) {
+        const from = KICK.row === 'punt' ? -0.35 : -0.25;
+        if (d > from && d < 0.55) return KICK.row + (d < -0.05 ? 0 : d < 0.08 ? 1 : 2);
+      }
+      // the holder stays down: hands out until the snap reaches him, the ball stood up until it is kicked
+      if (k === KICK.holder && has('hold') && d < 0.45) {
+        const b = m.ball, held = d < 0.02 && b && b.Y < 0.6 && Math.abs(b.X - q.X) < 1.5 && Math.abs(b.Z - q.Z) < 1.5;
+        if (held) KICK.heldNow = true;                                   // his frame draws the ball; drawOverhead skips its own
+        return 'hold' + (held ? 1 : 0);
+      }
+    }
     if (!pose) {
       if (q.flags & 4) pose = 'down';
       else if (q.flags & 2) pose = 'dive';
@@ -577,10 +597,12 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       }
     }
     if (pose === 'run' && q.speed <= JOG_SPEED && sheetImg && sheetAnims.jog) pose = 'jog';
+    // a lineman holds his stance through the snap until he moves (preModel sets it before the snap)
+    if (pose === 'stand' && state.phase === 'live' && t < 0.15 && setAtLine(q.pos, q.X)) pose = 'stance';
     const now = performance.now() / 1000, base = pose;
     if (k === m.carrier && !m.ball && sheetImg && sheetAnims[pose + 'Carry']) pose = pose + 'Carry';   // arm tucked, ball drawn in
     const stride = 7 + Math.min(4, q.speed / 2), scaled = base === 'run' || base === 'jog';
-    const fps = { run: stride, jog: stride, walk: 4.2, block: 3, stand: 1.1, celebrate: 4 }[base];
+    const fps = { run: stride, jog: stride, walk: 4.2, block: 3, stand: 1.1, stance: 0.8, celebrate: 4 }[base];
     const clock = scaled ? t : now + k * 0.37;
     if (fps) { const a = sheetImg && sheetAnims[pose]; return pose + (Math.floor(clock * (a && a.fps ? a.fps * (scaled ? fps / 9 : 1) : fps)) % animCount(pose)); }
     return pose + '0';
@@ -588,6 +610,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
 
   function drawOverhead(m) {
     if (!bg) paintBg();
+    if (KICK) KICK.heldNow = false;
     camPx = Math.round((camX.v + 10) * S - PW / 2);
     const f = film(), g = pg, p = R.plays[state.idx];
     g.drawImage(bg, camPx, 0, PW, PH, 0, 0, PW, PH);
@@ -627,7 +650,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       const sc = spr.scale || 1, x = px(q.X) - Math.round(spr.ax * sc), y = py(q.Z) - Math.round(spr.ay * sc) - hop;
       if (x < -30 || x > PW + 30) continue;
       if (sc === 1) g.drawImage(spr, x, y); else g.drawImage(spr, x, y, Math.round(spr.width * sc), Math.round(spr.height * sc));
-      if (k === m.carrier && !m.ball && !name.startsWith('throw') && !name.includes('Carry')) {
+      if (k === m.carrier && !m.ball && !name.startsWith('throw') && !name.includes('Carry') && !/^(hold1|punt[01])$/.test(name)) {   // these frames draw their own ball
         const turned = name.startsWith('down') || name.startsWith('dive');
         const bx = turned ? px(q.X) - 2 : (q.dx < 0 ? px(q.X) - 7 : px(q.X) + 3), by = turned ? py(q.Z) - 6 : py(q.Z) - 16;
         if (ballImg && ballAnim('carry')) drawBallSprite(g, ballAnim('carry').row, 0, bx + 2, by + 1, 7);
@@ -640,7 +663,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       }
     }
     m.flight.forEach((q, j) => { if (j % 2) return; g.fillStyle = 'rgba(248,250,252,.75)'; g.fillRect(px(q.X), Math.round(oy(q.Z) - q.Y * HB), 2, 2); });
-    if (m.ball && (m.ball.Y > 0.05 || !m.ball.rest)) {
+    if (m.ball && !(KICK && KICK.heldNow) && (m.ball.Y > 0.05 || !m.ball.rest)) {
       const x = px(m.ball.X), y = Math.round(oy(m.ball.Z) - Math.max(0.6, m.ball.Y) * HB);
       const sp = ballAnim('spiral'), tb = ballAnim('tumble');
       if (ballImg && sp && tb) {
@@ -765,11 +788,13 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       g.fillStyle = '#facc15'; g.fillRect(x - 1, y0 - bar, 2, bar); g.fillRect(xl - 1, y0 - top, 2, top - bar); g.fillRect(xr - 1, y0 - top, 2, top - bar);
       g.fillRect(xl - 1, y0 - bar - 1, xr - xl + 4, 3);
     } });
+    if (KICK) KICK.heldNow = false;
     m.P.forEach((q, k) => {
       const pr = kcProj(c, q.X, q.Z, 0);
       if (pr.y < -40 || pr.y > PH + 40) return;
+      const name = frameName(m, k, clk);                                  // named before drawing: the holder's frame says whether the ball is his
       items.push({ d: pr.d, draw: () => {
-        const name = frameName(m, k, clk), spr = spriteFor(q.team, skinOf(k), name, (q.lat ?? 1) < 0), sc = spr.scale || 1;
+        const spr = spriteFor(q.team, skinOf(k), name, (q.lat ?? 1) < 0), sc = spr.scale || 1;
         g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(Math.round(pr.x) - 4, Math.round(pr.y) - 1, 9, 2);
         const x = Math.round(pr.x) - Math.round(spr.ax * sc), y = Math.round(pr.y) - Math.round(spr.ay * sc);
         if (sc === 1) g.drawImage(spr, x, y); else g.drawImage(spr, x, y, Math.round(spr.width * sc), Math.round(spr.height * sc));
@@ -780,7 +805,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       const pr = kcProj(c, q.X, q.Z, q.Y);
       items.push({ d: pr.d, draw: () => { g.fillStyle = 'rgba(248,250,252,.75)'; g.fillRect(Math.round(pr.x), Math.round(pr.y), 2, 2); } });
     });
-    if (m.ball) {
+    if (m.ball && !KICK?.heldNow) {
       const b = m.ball, pr = kcProj(c, b.X, b.Z, Math.max(0.6, b.Y)), sh = kcProj(c, b.X, b.Z, 0);
       items.push({ d: pr.d - 0.01, draw: () => {
         if (b.Y > 0.5) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(Math.round(sh.x) - 2, Math.round(sh.y) - 1, 5, 2); }
@@ -1167,11 +1192,17 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       const FX = toX(fr[5 * k] / 10, dir), FZ = toZ(fr[5 * k + 1] / 10, dir), face = fr[5 * k + 2] * Math.PI / 180;
       let X = FX, Z = FZ, dx = dir * Math.cos(face), pose = 'stand';
       const from = CARRY && CARRY[(f.slots || [])[k] + ':' + f.team[k]];
+      let arrived = true;
       if (from) {
         const delay = 0.15 + hash(k, 9) * 0.35, wx = FX - from.X, wz = FZ - from.Z, d = Math.hypot(wx, wz);
         const sp = Math.max(3.2, d / Math.max(0.4, PRE_LEN - 0.6 - delay));
         const go = Math.max(0, Math.min(d, (tau - delay) * sp));
+        arrived = go >= d - 0.05;
         if (go < d - 0.05) { X = from.X + (d ? wx / d * go : 0); Z = from.Z + (d ? wz / d * go : 0); pose = tau < delay ? 'stand' : (sp > 2.6 ? 'run' : 'walk'); if (tau >= delay) dx = wx || dx; }
+      }
+      if (pose === 'stand' && arrived) {                                 // once he's set: linemen down in a stance, the holder on a knee
+        if (setAtLine(f.pos[k], X)) pose = 'stance';
+        else if (KICK && k === KICK.holder && has('hold')) pose = 'hold';
       }
       P.push({ X, Z, dx, flags: fr[5 * k + 3] & 16, other: -1, team: f.team[k], pos: f.pos[k], speed: pose === 'run' ? 4 : 1, pose });
     }
@@ -1215,6 +1246,15 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     findKickCall(f, p);
     const rel = f.kind === 'pass' ? f.frames.find(fr => fr[1] && fr[1][2] > 18) : null;
     release = rel ? rel[2] : null;
+    // a field goal or a punt: the kick is the last moment the ball is low (held, or on the foot) before it climbs past 2.5 yd
+    KICK = null;
+    if (f.kind === 'kick' || f.kind === 'punt' || f.kind === 'kickoff') {
+      const kicker = f.pos.indexOf(f.kind === 'punt' ? 'P' : 'K'), up = f.frames.findIndex(r => r[1] && r[1][2] > 25);
+      if (kicker >= 0 && up > 0) {
+        let j = up - 1; while (j > 0 && f.frames[j][1] && f.frames[j][1][2] >= 12) j--;
+        KICK = { kicker, holder: f.kind === 'kick' ? f.pos.indexOf('H') : -1, t: f.frames[j][2], row: f.kind === 'punt' ? 'punt' : 'kick', heldNow: false };
+      }
+    }
     END = endOf();
     const lab = $('labels'); lab.replaceChildren();
     labelEls = f.team.map((t, k) => {

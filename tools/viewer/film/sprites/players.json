@@ -122,6 +122,27 @@
       "row": 20,
       "frames": 8,
       "fps": 12
+    },
+    {
+      "name": "stance",
+      "row": 21,
+      "frames": 2,
+      "fps": 0.8
+    },
+    {
+      "name": "kick",
+      "row": 22,
+      "frames": 3
+    },
+    {
+      "name": "punt",
+      "row": 23,
+      "frames": 3
+    },
+    {
+      "name": "hold",
+      "row": 24,
+      "frames": 2
     }
   ],
   "keys": {
