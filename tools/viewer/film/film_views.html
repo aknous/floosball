@@ -680,19 +680,45 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   // them -- which is the moment that matters.
   const KD = S * K;                                                      // px a yard of depth: the overhead's squash
   const KCAM = { y: 0 };
-  const kickCamOn = () => state.view === 'over' && state.phase === 'live' && film().kind === 'kick';
+  // ⚠️ IT HOLDS PAST THE WHISTLE (owner: *"its way too short, it barely shows what the ball does before it cuts back"*): a
+  // field goal's film ends as the ball reaches the posts, so the view cut away at the moment it was for. It stays
+  // `KC_LINGER` seconds into the whistle, the ball carrying on (`kickAfter`) and the call-out up, then cuts back.
+  const KC_LINGER = 2.5;
+  const kickCamOn = () => state.view === 'over' && film().kind === 'kick' &&
+    (state.phase === 'live' || (state.phase === 'post' && state.wait < KC_LINGER));
+  // the ball after the film: on from its last recorded velocity under gravity until it comes down (no drag: a second
+  // or two past the posts, it does not need it), and the trail it leaves
+  function kickAfter(m, tau) {
+    const fr = film().frames.filter(r => r[1]);
+    if (fr.length < 2) return m;
+    const a = fr[fr.length - 2], b = fr[fr.length - 1], dt = Math.max(1e-3, b[2] - a[2]), dir = film().dir;
+    const p = { x: b[1][0] / 10, y: b[1][1] / 10, z: b[1][2] / 10 };
+    const v = { x: (b[1][0] - a[1][0]) / 10 / dt, y: (b[1][1] - a[1][1]) / 10 / dt, z: (b[1][2] - a[1][2]) / 10 / dt };
+    if (p.z < 0.3) return m;
+    const G = 9.8 / 0.9144;
+    const land = (v.z + Math.sqrt(v.z * v.z + 2 * G * p.z)) / G;           // when it reaches the ground
+    const at = T => { const u = Math.min(T, land); return { X: toX(p.x + v.x * u, dir), Z: toZ(p.y + v.y * u, dir), Y: Math.max(0, p.z + v.z * u - G * u * u / 2) }; };
+    const now = at(tau);
+    m.ball = { X: now.X, Z: now.Z, Y: now.Y, rest: tau >= land };
+    m.camBall = at(0);
+    m.flight = [];
+    for (let k = 1; k <= 14; k++) if (tau - k * 0.07 > 0) m.flight.push(at(tau - k * 0.07));
+    m.carrier = -1;
+    return m;
+  }
   function kcCam() { const f = film(); return { X0: toX(f.los / 10 - 7, f.dir), dir: f.dir }; }   // the hold
   const kWorld = (c, X, h) => -((X - c.X0) * c.dir) * KD - h * HB;       // world px, up is negative
   function kcProj(c, X, Z, h) { return { x: PW / 2 + S * c.dir * Z, y: kWorld(c, X, h) - KCAM.y, d: (X - c.X0) * c.dir }; }
   const KC_HOLD_Y = 430;                                                 // where the hold sits on screen at the snap
   function kcTarget(m) {
     // the ball and the ground under it, both in frame: at the posts that is the ball against the bar it is crossing
-    const c = kcCam(), b = m.ball;
+    // past the posts it holds the framing it had as the ball crossed them, and the ball flies on out of shot
+    const c = kcCam(), b = m.camBall || m.ball;
     const want = b ? (kWorld(c, b.X, Math.max(0, b.Y)) + kWorld(c, b.X, 0)) / 2 - PH * 0.5 : -KC_HOLD_Y;
     return Math.min(-KC_HOLD_Y, want);
   }
   function drawKick(m) {
-    const g = pg, c = kcCam(), f = film();
+    const g = pg, c = kcCam(), f = film(), clk = state.phase === 'live' ? state.t : state.t + state.wait;
     const ry = X => Math.round(kWorld(c, X, 0) - KCAM.y);                 // a spot on the ground, on screen
     const rx = Z => Math.round(PW / 2 + S * c.dir * Z);
     const at = d => toX(10 + (d - 10), c.dir);                            // offense-frame yards -> field X
@@ -743,7 +769,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       const pr = kcProj(c, q.X, q.Z, 0);
       if (pr.y < -40 || pr.y > PH + 40) return;
       items.push({ d: pr.d, draw: () => {
-        const name = frameName(m, k, state.t), spr = spriteFor(q.team, skinOf(k), name, (q.lat ?? 1) < 0), sc = spr.scale || 1;
+        const name = frameName(m, k, clk), spr = spriteFor(q.team, skinOf(k), name, (q.lat ?? 1) < 0), sc = spr.scale || 1;
         g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(Math.round(pr.x) - 4, Math.round(pr.y) - 1, 9, 2);
         const x = Math.round(pr.x) - Math.round(spr.ax * sc), y = Math.round(pr.y) - Math.round(spr.ay * sc);
         if (sc === 1) g.drawImage(spr, x, y); else g.drawImage(spr, x, y, Math.round(spr.width * sc), Math.round(spr.height * sc));
@@ -759,7 +785,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       items.push({ d: pr.d - 0.01, draw: () => {
         if (b.Y > 0.5) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(Math.round(sh.x) - 2, Math.round(sh.y) - 1, 5, 2); }
         const tb = ballAnim('tumble');
-        if (ballImg && tb) drawBallSprite(g, tb.row, Math.floor(state.t * tb.fps) % tb.frames, Math.round(pr.x), Math.round(pr.y));
+        if (ballImg && tb) drawBallSprite(g, tb.row, b.rest ? 0 : Math.floor(clk * tb.fps) % tb.frames, Math.round(pr.x), Math.round(pr.y));
         else { g.fillStyle = '#0b1220'; g.fillRect(Math.round(pr.x) - 4, Math.round(pr.y) - 2, 8, 5); g.fillStyle = '#8a4a1f'; g.fillRect(Math.round(pr.x) - 3, Math.round(pr.y) - 1, 6, 3); }
       } });
     }
@@ -931,6 +957,12 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     });
     const lab = $('labels');
     lab.querySelectorAll('.call').forEach(e => e.remove());
+    const kt = state.phase === 'live' ? t : (kickCamOn() ? duration() + state.wait : null);
+    if (kickCall && kt != null && kt >= kickCall.t && kt <= kickCall.t + KC_LINGER + 0.5) {
+      const p = project(toX(110, f.dir), 0, Math.round(POST_TOP * HB) + 14, POST_TOP + 1);
+      const e = document.createElement('div'); e.className = 'call'; e.textContent = kickCall.word;
+      e.style.left = p.x + 'px'; e.style.top = p.y + 'px'; lab.appendChild(e);
+    }
     if (state.phase !== 'live') return;
     for (const ev of f.events) {
       const word = ev.kind === 'move' ? ({ 'juke': 'JUKE', 'stiff arm': 'STIFF ARM', 'spin': 'SPIN', 'hurdle': 'HURDLE' })[ev.move] : CALL[ev.kind];
@@ -939,11 +971,6 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       if (t < when || t > when + 1.8) continue;
       const p = project(m.P[ev.who].X, m.P[ev.who].Z, 46, 2.6);
       const e = document.createElement('div'); e.className = 'call'; e.textContent = word;
-      e.style.left = p.x + 'px'; e.style.top = p.y + 'px'; lab.appendChild(e);
-    }
-    if (kickCall && t >= kickCall.t && t <= kickCall.t + 2.2) {
-      const p = project(toX(110, f.dir), 0, Math.round(POST_TOP * HB) + 14, POST_TOP + 1);
-      const e = document.createElement('div'); e.className = 'call'; e.textContent = kickCall.word;
       e.style.left = p.x + 'px'; e.style.top = p.y + 'px'; lab.appendChild(e);
     }
   }
@@ -1153,7 +1180,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   }
   function currentModel() {
     if (state.phase === 'pre') return preModel(state.wait);
-    if (state.phase === 'post') return postModel(state.wait);
+    if (state.phase === 'post') return kickCamOn() ? kickAfter(postModel(state.wait), state.wait) : postModel(state.wait);
     return model(state.t);
   }
 
