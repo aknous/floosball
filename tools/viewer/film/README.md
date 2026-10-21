@@ -43,3 +43,7 @@ Between plays the page draws its own choreography, because the film stops at the
 The posts are edge-on to the overhead camera, so the page casts shadows toward midfield: the posts throw an H on the end
 zone and the ball's shadow crosses it where the ball crosses the posts. A kick also gets a GOOD / NO GOOD call-out from its result.
 Plays sit on their real hash: the tape is centred on the ball, and `build_reel.py` shifts it by the snap's `hash`.
+
+A field goal or an extra point is watched from behind the kicker (`drawKick`): from the snap to the whistle the overhead
+cuts to a camera 9 yards behind the holder and 3.5 up, the field drawn in perspective a scanline at a time, the posts as an
+H at their real size and spot, the players scaled by distance and the ball (never under ~8 px) with its trail.

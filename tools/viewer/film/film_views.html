@@ -212,7 +212,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     for (let k = 0; k < f.team.length; k++) {
       const s = sample(k, t), s0 = sample(k, Math.max(0, t - 0.12));
       const X = toX(s.x, dir), Z = toZ(s.y, dir);
-      P.push({ X, Z, dx: dir * Math.cos(s.face), flags: s.flags, other: s.other, team: f.team[k], pos: f.pos[k],
+      P.push({ X, Z, dx: dir * Math.cos(s.face), lat: -Math.sin(s.face), flags: s.flags, other: s.other, team: f.team[k], pos: f.pos[k],
                speed: Math.hypot(s.x - s0.x, s.y - s0.y) / 0.12 });
       if (s.flags & 16) carrier = k;
     }
@@ -669,6 +669,93 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8; g.fillRect(x + Math.round(Math.cos(a) * r), y + Math.round(Math.sin(a) * r * 0.6), 1, 1); }
     });
   }
+  // ── the kick cam: behind the holder, looking at the posts ───────────────────
+  // ⚠️ A FIELD GOAL IS WATCHED FROM BEHIND THE KICKER (owner, 2026-10-20: *"for field goals and XP kicks it changes view
+  // to behind the kicker to watch the ball go through the uprights"*). From the overhead the posts are edge-on and the ball
+  // crosses half the screen in a second; from here the uprights are an H and the ball flies away from the camera. A plain
+  // pinhole: depth along the field from a camera `KC.back` yards behind the holder and `KC.up` high, one scale for
+  // everything, the ground drawn a scanline at a time so its lines stay pixel-sharp. It is on while a field goal or an
+  // extra point is live; the overhead takes over again at the whistle.
+  const KC = { back: 9, up: 3.5, f: 380, horizon: 250 };
+  const kickCamOn = () => state.view === 'over' && state.phase === 'live' && film().kind === 'kick';
+  function kcCam() {
+    const f = film(), b0 = f.frames[0][1];
+    return { X: toX(f.los / 10 - 7 - KC.back, f.dir), Z: b0 ? toZ(b0[1] / 10, f.dir) : 0, dir: f.dir };
+  }
+  function kcProj(c, X, Z, h) {
+    const d = (X - c.X) * c.dir;
+    if (d < 0.6) return null;
+    return { x: PW / 2 + KC.f * c.dir * (Z - c.Z) / d, y: KC.horizon + KC.f * (KC.up - h) / d, s: KC.f / d, d };
+  }
+  function drawKick(m) {
+    const g = pg, c = kcCam(), f = film(), hz = KC.horizon;
+    // a dusk sky in bands, light enough that a ball's dark outline shows against it
+    ['#24406a', '#2b4a78', '#335587', '#3b6096', '#436ba4'].forEach((col, i, a) => { g.fillStyle = col; g.fillRect(0, Math.round(i * (hz - 64) / a.length), PW, Math.ceil((hz - 64) / a.length) + 1); });
+    g.fillStyle = '#1e293b'; g.fillRect(0, hz - 64, PW, 64);                // the stands across the far end
+    const hues = ['#334155', '#475569', '#64748b', '#1e293b', R.home.color, R.away.color, '#94a3b8'];
+    for (let i = 0; i < 2600; i++) { g.fillStyle = hues[(i * 7919) % hues.length]; g.fillRect((i * 104729) % PW, hz - 62 + (i * 1299709) % 58, 2, 2); }
+    for (let y = hz + 1; y < PH; y++) {                                      // the ground, a row at a time
+      const d0 = KC.f * KC.up / (y - hz), d1 = KC.f * KC.up / (y + 1 - hz), dm = (d0 + d1) / 2;
+      const Xa = c.X + c.dir * d1, Xb = c.X + c.dir * d0, Xm = c.X + c.dir * dm, lo = Math.min(Xa, Xb), hi = Math.max(Xa, Xb);
+      const sx = Z => PW / 2 + KC.f * c.dir * (Z - c.Z) / dm;
+      const l = Math.round(Math.min(sx(-HALF), sx(HALF))), r = Math.round(Math.max(sx(-HALF), sx(HALF)));
+      g.fillStyle = '#1b4d1e'; g.fillRect(0, y, PW, 1);
+      g.fillStyle = Xm < 0 || Xm > 120 ? '#163f19' : Xm < 10 ? R.home.color : Xm > 110 ? R.away.color : (Math.floor(Xm / 5) % 2 ? '#3a8f3a' : '#348534');
+      if (Xm >= 0 && Xm <= 120) g.fillRect(l, y, r - l, 1);
+      let line = false;
+      for (let L = 0; L <= 120; L += 5) if ((L <= 10 || L >= 110 ? (L === 0 || L === 10 || L === 110 || L === 120) : true) && L + 0.08 >= lo && L - 0.08 <= hi) line = true;
+      g.fillStyle = '#f8fafc';
+      if (line) g.fillRect(l, y, r - l, 1);
+      if (Xm >= 0 && Xm <= 120) { g.fillRect(l - 1, y, 2, 1); g.fillRect(r - 1, y, 2, 1); }
+    }
+    const items = [];                                                        // drawn far to near
+    const Xp = toX(110, f.dir), pp = kcProj(c, Xp, 0, 0);
+    if (pp) items.push({ d: pp.d, draw: () => {
+      const w = Math.max(2, Math.round(KC.f * 0.12 / pp.d));
+      const at = (Z, h) => kcProj(c, Xp, Z, h);
+      const base0 = at(0, 0), bar = at(0, CROSSBAR), l0 = at(-POST_HALF, CROSSBAR), r0 = at(POST_HALF, CROSSBAR), l1 = at(-POST_HALF, POST_TOP);
+      const x0 = Math.round(Math.min(l0.x, r0.x)), x1 = Math.round(Math.max(l0.x, r0.x));
+      g.fillStyle = 'rgba(0,0,0,.3)'; g.fillRect(x0, Math.round(base0.y) - 1, x1 - x0, 2);   // its shadow at noon
+      g.fillStyle = '#a16207';
+      g.fillRect(Math.round(base0.x - w / 2) + 1, Math.round(bar.y), w, Math.round(base0.y - bar.y));
+      g.fillStyle = '#facc15';
+      g.fillRect(Math.round(base0.x - w / 2), Math.round(bar.y), w, Math.round(base0.y - bar.y));
+      g.fillRect(x0 - Math.floor(w / 2), Math.round(bar.y) - Math.floor(w / 2), x1 - x0 + w, w);
+      g.fillRect(x0 - Math.floor(w / 2), Math.round(l1.y), w, Math.round(bar.y - l1.y));
+      g.fillRect(x1 - Math.floor(w / 2), Math.round(l1.y), w, Math.round(bar.y - l1.y));
+    } });
+    m.P.forEach((q, k) => {
+      const pr = kcProj(c, q.X, q.Z, 0);
+      if (!pr) return;
+      items.push({ d: pr.d, draw: () => {
+        const name = frameName(m, k, state.t), spr = spriteFor(q.team, skinOf(k), name, (q.lat ?? 1) < 0);
+        const sc = pr.s / HB * (spr.scale || 1);
+        g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(Math.round(pr.x - 5 * sc), Math.round(pr.y - sc), Math.round(10 * sc), Math.max(1, Math.round(2 * sc)));
+        g.drawImage(spr, Math.round(pr.x - spr.ax * sc), Math.round(pr.y - spr.ay * sc), Math.round(spr.width * sc), Math.round(spr.height * sc));
+      } });
+    });
+    m.flight.forEach((q, j) => {                                             // its path, as on the overhead
+      const pr = kcProj(c, q.X, q.Z, q.Y);
+      if (pr && j % 2 === 0) items.push({ d: pr.d, draw: () => { g.fillStyle = 'rgba(248,250,252,.8)'; g.fillRect(Math.round(pr.x) - 1, Math.round(pr.y) - 1, 2, 2); } });
+    });
+    if (m.ball) {
+      const b = m.ball, pr = kcProj(c, b.X, b.Z, Math.max(0, b.Y)), sh = kcProj(c, b.X, b.Z, 0);
+      if (pr) items.push({ d: pr.d - 0.01, draw: () => {
+        if (sh && b.Y > 0.3) { g.fillStyle = 'rgba(0,0,0,.35)'; const w = Math.max(2, Math.round(0.35 * sh.s)); g.fillRect(Math.round(sh.x - w / 2), Math.round(sh.y) - 1, w, Math.max(1, Math.round(w / 3))); }
+        const tb = ballAnim('tumble'), sc = Math.max(0.65, 0.31 * pr.s / 10);   // never smaller than ~8 px: a true-size ball is 3 px at the posts
+        if (ballImg && tb) {
+          const [cw, ch] = BALL.cell, w = Math.max(3, Math.round(cw * sc)), h = Math.max(3, Math.round(ch * sc));
+          g.drawImage(ballImg, (Math.floor(state.t * tb.fps) % tb.frames) * cw, tb.row * ch, cw, ch, Math.round(pr.x - w / 2), Math.round(pr.y - h / 2), w, h);
+        } else { const w = Math.max(3, Math.round(6 * sc)); g.fillStyle = '#7a3d14'; g.fillRect(Math.round(pr.x - w / 2), Math.round(pr.y - w / 3), w, Math.max(2, Math.round(w / 1.6))); }
+      } });
+    }
+    items.sort((a, b) => b.d - a.d).forEach(it => it.draw());
+  }
+  function projKick(X, Z, h) {
+    const p = kcProj(kcCam(), X, Z, h), s = pix.clientWidth / PW;
+    return p ? { x: p.x * s, y: p.y * s, behind: false } : { x: 0, y: 0, behind: true };
+  }
+
   function projOver(X, Z, h) {
     const s = pix.clientWidth / PW;
     return { x: ox(X) * s, y: (oy(Z) - h) * s, behind: false };
@@ -815,6 +902,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     if (at) kickCall = { t: at[2], word };
   }
   function project(X, Z, hOver, hBroad) {
+    if (kickCamOn()) return projKick(X, Z, hBroad);
     return state.view === 'over' ? projOver(X, Z, hOver) : B.project(X, Z, hBroad);
   }
   function labels(m) {
@@ -1142,7 +1230,9 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     const half = PW / 2 / S;
     camX.v += (target - camX.v) * Math.min(1, dt * 2.4);
     camX.v = Math.max(half - 6, Math.min(120 - half + 6, camX.v));
-    if (state.view === 'over') drawOverhead(m); else if (B) B.draw(m);
+    const kc = kickCamOn();                                              // a cut, both ways
+    if (kc !== frame.kick) { if (frame.kick !== undefined) fade(); frame.kick = kc; }
+    if (state.view === 'over') (kc ? drawKick(m) : drawOverhead(m)); else if (B) B.draw(m);
     labels(m);
     drawMini(m);
     $('scrub').value = state.phase === 'live' ? Math.round(1000 * state.t / Math.max(0.01, duration())) : (state.phase === 'post' ? 1000 : 0);
