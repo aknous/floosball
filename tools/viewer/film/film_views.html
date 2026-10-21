@@ -558,8 +558,18 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   }
   const JOG_SPEED = 4.5;
   const LINEMEN = new Set(['OL', 'DL', 'DE']);                          // set in a three-point stance at the line
-  // ...when he is on it: a lineman's slot can stand off the ball at linebacker depth, and he stays up there
-  const setAtLine = (pos, X) => LINEMEN.has(pos) && has('stance') && Math.abs(X - toX(film().los / 10, film().dir)) < 2;
+  const SET_POS = new Set(['WR', 'TE']);                                // a receiver's two-point stance, waiting on the snap
+  const READY_POS = new Set(['LB', 'CB', 'S', 'RB', 'FB']);              // a ready stance: defenders off the line, and the backs
+  const DEFENDERS = new Set(['LB', 'CB', 'S']);
+  // the pre-snap pose for a man who has reached his spot X, by position; null keeps him standing (the QB, kickers).
+  // A lineman goes down only on the line: his slot can stand off the ball at linebacker depth, and there he stands ready
+  function setPose(pos, X) {
+    const onLine = Math.abs(X - toX(film().los / 10, film().dir)) < 2;
+    if (LINEMEN.has(pos) && onLine && has('stance')) return 'stance';
+    if (SET_POS.has(pos) && has('set')) return 'set';
+    if ((READY_POS.has(pos) || LINEMEN.has(pos)) && has('ready')) return 'ready';
+    return null;
+  }
   // the kicking game: who kicks, who holds, and the moment the foot meets the ball (found in load())
   let KICK = null;
   const has = n => sheetImg && sheetAnims[n];
@@ -597,12 +607,15 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       }
     }
     if (pose === 'run' && q.speed <= JOG_SPEED && sheetImg && sheetAnims.jog) pose = 'jog';
-    // a lineman holds his stance through the snap until he moves (preModel sets it before the snap)
-    if (pose === 'stand' && state.phase === 'live' && t < 0.15 && setAtLine(q.pos, q.X)) pose = 'stance';
+    // through the snap every man holds his set pose (one still frame) until he moves; a defender still reading stays in it
+    if (pose === 'stand' && state.phase === 'live') {
+      const sp = setPose(q.pos, q.X);
+      if (sp && (t < 0.15 || (DEFENDERS.has(q.pos) && sp === 'ready'))) pose = sp;
+    }
     const now = performance.now() / 1000, base = pose;
     if (k === m.carrier && !m.ball && sheetImg && sheetAnims[pose + 'Carry']) pose = pose + 'Carry';   // arm tucked, ball drawn in
     const stride = 7 + Math.min(4, q.speed / 2), scaled = base === 'run' || base === 'jog';
-    const fps = { run: stride, jog: stride, walk: 4.2, block: 3, stand: 1.1, stance: 0.8, celebrate: 4 }[base];
+    const fps = { run: stride, jog: stride, walk: 4.2, block: 3, stand: 1.1, celebrate: 4 }[base];                        // stance, set and ready hold still
     const clock = scaled ? t : now + k * 0.37;
     if (fps) { const a = sheetImg && sheetAnims[pose]; return pose + (Math.floor(clock * (a && a.fps ? a.fps * (scaled ? fps / 9 : 1) : fps)) % animCount(pose)); }
     return pose + '0';
@@ -1205,8 +1218,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
         if (go < d - 0.05) { X = from.X + (d ? wx / d * go : 0); Z = from.Z + (d ? wz / d * go : 0); pose = tau < delay ? 'stand' : (sp > 2.6 ? 'run' : 'walk'); if (tau >= delay) dx = wx || dx; }
       }
       if (pose === 'stand' && arrived) {                                 // once he's set: linemen down in a stance, the holder on a knee
-        if (setAtLine(f.pos[k], X)) pose = 'stance';
-        else if (KICK && k === KICK.holder && has('hold')) pose = 'hold';
+        if (KICK && k === KICK.holder && has('hold')) pose = 'hold';
+        else pose = setPose(f.pos[k], X) || pose;
       }
       P.push({ X, Z, dx, flags: fr[5 * k + 3] & 16, other: -1, team: f.team[k], pos: f.pos[k], speed: pose === 'run' ? 4 : 1, pose });
     }

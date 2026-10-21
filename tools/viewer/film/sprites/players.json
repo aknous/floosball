@@ -13,8 +13,7 @@
     {
       "name": "stand",
       "row": 0,
-      "frames": 2,
-      "fps": 1.1
+      "frames": 2
     },
     {
       "name": "run",
@@ -31,8 +30,7 @@
     {
       "name": "block",
       "row": 3,
-      "frames": 2,
-      "fps": 3
+      "frames": 2
     },
     {
       "name": "throw",
@@ -47,8 +45,7 @@
     {
       "name": "celebrate",
       "row": 6,
-      "frames": 2,
-      "fps": 4
+      "frames": 2
     },
     {
       "name": "kneel",
@@ -126,8 +123,7 @@
     {
       "name": "stance",
       "row": 21,
-      "frames": 2,
-      "fps": 0.8
+      "frames": 1
     },
     {
       "name": "kick",
@@ -143,6 +139,16 @@
       "name": "hold",
       "row": 24,
       "frames": 2
+    },
+    {
+      "name": "set",
+      "row": 25,
+      "frames": 1
+    },
+    {
+      "name": "ready",
+      "row": 26,
+      "frames": 1
     }
   ],
   "keys": {

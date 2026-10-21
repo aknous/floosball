@@ -84,21 +84,23 @@
     [22, 15, 19, 'p'],       // the shorts' hem in shadow
   ];
   const NUMBER = ['TT.T', '.TTT', 'TT.T'];
-  function torso(L, C) {
-    const pt = new Part();
+  // the hinge: how far each row above the belt drops when a man bends at the hips (D at the pads, nothing at the belt)
+  const hinge = (D, y) => Math.round(D * Math.max(0, Math.min(1, (19 - y) / 8)));
+  function torso(L, C, D = 0) {
+    const pt = new Part(), Y = y => y + C + hinge(D, y);
     // shift each row by the spine, then iron out one-row bumps and dents the rounding leaves on either edge
     const rows = TORSO.map(([y, x0, x1, f]) => { const s = bend(L, y); return { y, x0: x0 + s, x1: x1 + s, f }; });
     ['x0', 'x1'].forEach(e => { for (let i = 1; i < rows.length - 1; i++) if (rows[i - 1][e] === rows[i + 1][e] && rows[i][e] !== rows[i - 1][e]) rows[i][e] = rows[i - 1][e]; });
-    rows.forEach(({ y, x0, x1, f }) => { for (let x = x0; x <= x1; x++) pt.put(x, y + C, f); });
+    rows.forEach(({ y, x0, x1, f }) => { for (let x = x0; x <= x1; x++) pt.put(x, Y(y), f); });
     // a little volume, all of it horizontal so the body never reads as turned: the seat and the small of the back
     const at = y => rows.find(r => r.y === y);
-    [17, 18].forEach(y => pt.put(at(y).x0, y + C, 'j'));
-    [20, 21].forEach(y => pt.put(at(y).x0, y + C, 'p'));
-    pt.put(at(12).x1, 12 + C, 'j'); pt.put(at(13).x1, 13 + C, 'j');   // the pad's front edge rolls under
+    [17, 18].forEach(y => pt.put(at(y).x0, Y(y), 'j'));
+    [20, 21].forEach(y => pt.put(at(y).x0, Y(y), 'p'));
+    pt.put(at(12).x1, Y(12), 'j'); pt.put(at(13).x1, Y(13), 'j');   // the pad's front edge rolls under
     // the side number: two digits that are not any two digits. Unequal shapes (a bar-and-hook, then a stem with a cross
     // stroke) so it never reads as "11"; the arm covers part of it in some frames, as it would
     NUMBER.forEach((r, i) => { const y = 15 + i, x0 = at(y).x1 - 5;
-      for (let x = 0; x < r.length; x++) if (r[x] === 'T') pt.put(x0 + x, y + C, 'T'); });
+      for (let x = 0; x < r.length; x++) if (r[x] === 'T') pt.put(x0 + x, Y(y), 'T'); });
     return pt;
   }
   function helmet(L, head, C) {
@@ -130,13 +132,13 @@
   // pose (all joints absolute except arm offsets): { L, head, C, farLeg, nearLeg: {k,a,f}, farArm, nearArm: {e,h} offsets from the shoulder, ball }
   function draw(p) {
     const g = []; for (let y = 0; y < N; y++) g.push(new Array(N).fill(null));
-    const C = p.C || 0, L = p.L || 0, hy = 21 + C, sb = bend(L, 13);
-    const FS = [15 + sb, 13 + C], NS = [17 + sb, 13 + C];               // both shoulders on the centre line
+    const C = p.C || 0, L = p.L || 0, D = p.D || 0, hy = 21 + C, sb = bend(L, 13);
+    const FS = [15 + sb, 13 + C + hinge(D, 13)], NS = [17 + sb, 13 + C + hinge(D, 13)];   // both shoulders on the centre line
     const armAbs = (S, A) => [S[0], S[1], S[0] + A.e[0], S[1] + A.e[1], S[0] + A.h[0], S[1] + A.h[1]];
     composite(g, leg(16, hy, p.farLeg, true), 0, []);
     composite(g, arm(...armAbs(FS, p.farArm), true), 0, [0]);
-    composite(g, torso(L, C), 1, [0]);
-    composite(g, helmet(L, p.head || 0, C), 2, [0]);
+    composite(g, torso(L, C, D), 1, [0]);
+    composite(g, helmet(L, p.head || 0, C + hinge(D, 8)), 2, [0]);
     composite(g, leg(17, hy, p.nearLeg, false), 3, [0]);
     const na = armAbs(NS, p.nearArm);
     if (p.tuck) {                                                         // the ball tucked against the chest, under the forearm
@@ -220,6 +222,42 @@
     { L: 2, C: 5, farLeg: { k: [13, 29], a: [9, 29], f: 'kick' }, nearLeg: { k: [21, 24], a: [21, 28], f: 'flat' },
       farArm: { e: [2, 4], h: [4, 6] }, nearArm: { e: [3, 3], h: [6, 6] }, tee: [24, 26] },
   ];
+  // ── set before the snap ──
+  // a receiver's two-point stance: inside foot forward and flat, back foot on its toes, knees bent, chest out over the
+  // front knee, arms cocked like a sprinter's (the near arm back, the far arm forward). Frame 1 sinks a pixel.
+  const SET = [0, 1].map(v => ({ L: 3, C: 2 + v,
+    farLeg: { k: [14, 25], a: [11, 27], f: 'heelup' }, nearLeg: { k: [21, 25 + v], a: [21, 28], f: 'flat' },
+    farArm: { e: [2, 3], h: [5, 1] }, nearArm: { e: [-2, 3], h: [-2, 6] } }));
+  // a defender's ready stance, drawn row by row: feet square, a soft bend in the knees, the back flat and tipped forward
+  // from the hips with a rounded seat, the head up, and arms of normal length (8 px) with the hands resting just above
+  // the knees. Frame 1 rocks the body a pixel lower; the feet stay put
+  function ready(v) {
+    const g = []; for (let y = 0; y < N; y++) g.push(new Array(N).fill(null));
+    const C = v;
+    const L = (h, k, a, dark) => leg(h[0], h[1] + C, { k: [k[0], k[1] + C], a, f: 'flat' }, dark);
+    composite(g, L([14, 20], [16, 24], [14, 28], true), 0, []);
+    // arms hang nearly straight with the elbow a pixel behind the line (never ahead of it, which reads as hyperextended)
+    const fa = new Part(); fa.line(18, 15 + C, 17, 18 + C, 2, 'k'); fa.line(17, 19 + C, 18, 21 + C, 2, 'k');
+    composite(g, fa, 0, [0]);
+    const t = new Part(), R = (y, x0, x1, f) => t.rect(x0, y + C, x1 - x0 + 1, 1, f);
+    R(13, 18, 20, 'T');                                                     // the pad crown, the shoulder stripe
+    R(14, 16, 21, 'J'); R(15, 15, 21, 'J'); R(16, 14, 20, 'J'); R(17, 13, 19, 'J');
+    // the seat: in line with the back, not pushed out behind it
+    R(18, 12, 12, 'P'); R(18, 13, 13, 'T'); R(18, 14, 18, 'J');
+    R(19, 12, 13, 'P'); R(19, 14, 14, 'T'); R(19, 15, 16, 'j');
+    R(20, 12, 15, 'P'); R(21, 13, 15, 'P'); R(21, 13, 13, 'p');
+    R(17, 17, 19, 'j'); R(18, 17, 18, 'j');                                 // the belly in shadow
+    [[15, 16], [15, 18], [16, 16], [16, 17], [16, 18]].forEach(([y, x]) => t.put(x, y + C, 'T'));   // the side number
+    composite(g, t, 1, [0]);
+    composite(g, helmet(0, 5, 4 + C), 2, [0]);                              // up and forward of the pads, eyes downfield
+    composite(g, L([14, 20], [18, 24], [17, 28], false), 3, [0]);
+    const na = new Part();
+    na.line(19, 15 + C, 18, 18 + C, 2, 'K'); na.line(18, 19 + C, 19, 21 + C, 2, 'K');
+    na.rect(19, 22 + C, 2, 1, 'K');                                         // the hand, resting on the front of the thigh above the knee
+    na.line(19, 15 + C, 19, 16 + C, 3, 'J');                                // the sleeve
+    composite(g, na, 4, [0, 3]);
+    return g.map(r => r.map(c => c ? c[0] : '.').join(''));
+  }
   function fromPage(q) {
     if (q.farLeg) return q;
     const C = q.C, hipY = 21 + C;
@@ -334,18 +372,20 @@
 
   // the sheet's rows, in the page's order; the new rows go last so no existing row moves
   const ROWS = ['stand', 'run', 'walk', 'block', 'throw', 'reach', 'celebrate', 'kneel', 'dive', 'down',
-    'stiffarm', 'juke', 'spin', 'hurdle', 'leap', 'stretch', 'pumpfake', 'swipe', 'jog', 'runCarry', 'jogCarry', 'stance', 'kick', 'punt', 'hold'];
+    'stiffarm', 'juke', 'spin', 'hurdle', 'leap', 'stretch', 'pumpfake', 'swipe', 'jog', 'runCarry', 'jogCarry', 'stance', 'kick', 'punt', 'hold', 'set', 'ready'];
   function frames(name) {
-    if (name === 'stance') return [stance(0), stance(1)];
+    if (name === 'stance') return [stance(0)];                          // the set poses hold still: one frame, no idle
     if (name === 'kick') return KICK.map(draw);
     if (name === 'punt') return PUNT.map(draw);
     if (name === 'hold') return HOLD.map(draw);
+    if (name === 'set') return [draw(SET[0])];
+    if (name === 'ready') return [ready(0)];
     const cm = /^(run|jog|walk)Carry$/.exec(name);
     if (cm) { const cy = CYCLES[cm[1]]; return cy.leg.map((_, i) => cycleFrame(cy, i, true)); }
     if (CYCLES[name]) { const cy = CYCLES[name]; return cy.leg.map((_, i) => cycleFrame(cy, i)); }
     return POSE[name].map(q => draw(fromPage(q)));
   }
-  const fpsOf = name => { if (name === 'stance') return 0.8; const b = name.replace(/Carry$/, ''); return CYCLES[b] ? CYCLES[b].fps : undefined; };
+  const fpsOf = name => { const b = name.replace(/Carry$/, ''); return CYCLES[b] ? CYCLES[b].fps : undefined; };
   function sheet() { return ROWS.map((name, row) => ({ name, row, frames: frames(name), fps: fpsOf(name) })); }
   function paint(ctx, rows, ox, oy) {
     rows.forEach((r, y) => { for (let x = 0; x < r.length; x++) { const ch = r[x]; if (ch === '.') continue; ctx.fillStyle = KEY[ch]; ctx.fillRect(ox + x, oy + y, 1, 1); } });

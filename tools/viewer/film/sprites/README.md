@@ -52,10 +52,12 @@ These numbers are what make the players the right size for the field. Players 1.
 | 18 | `jog` | 8 | Between walk and run, when the man is going faster than 1.4 and slower than `JOG_SPEED` (4.5, a first guess). Speed-scaled like `run`, base `fps` 12 |
 | 19 | `runCarry` | 8 | The ball carrier running: the same legs, the near arm tucked, **the ball drawn in** |
 | 20 | `jogCarry` | 8 | The ball carrier jogging |
-| 21 | `stance` | 2 | A lineman (`OL`, `DL`, `DE`) set at the line in a three-point stance: the body sunk so the shoulders sit an arm's length off the turf, a flat back level with the hips, the helmet set into the front of the pads, a thin forearm to a small fist on the turf. Held from the moment he arrives at the line until he moves after the snap |
+| 21 | `stance` | 1 | A lineman (`OL`, `DL`, `DE`) set at the line in a three-point stance: the body sunk so the shoulders sit an arm's length off the turf, a flat back level with the hips, the helmet set into the front of the pads, a thin forearm to a small fist on the turf. Held from the moment he arrives at the line until he moves after the snap |
 | 22 | `kick` | 3 | The place kicker: the plant with the leg cocked behind, the strike, the follow-through leaning back. Played around the moment the foot meets the ball |
 | 23 | `punt` | 3 | The punter: the ball out at the waist (**draw the ball**), the strike with the ball on the foot (**draw the ball**), the leg above the waist |
 | 24 | `hold` | 2 | The field-goal holder (`H`) on one knee: hands out for the snap, then the ball stood on its point with a finger on top (**draw the ball**) |
+| 25 | `set` | 1 | A receiver (`WR`, `TE`) set before the snap: a two-point stance: inside foot forward, back foot on its toes, knees bent, chest out over the front knee, arms cocked. Held still until he moves after the snap |
+| 26 | `ready` | 1 | A ready stance for the defenders off the line (`LB`, `CB`, `S`) and the backs (`RB`, `FB`): feet square, a soft bend in the knees, the back flat and tipped forward from the hips with a rounded seat, the head up, the hands resting just above the knees. Held still; a defender standing still after the snap keeps it |
 
 The move rows (10-17) play at the step where the engine made the move, which the film records by name. A missed dive, a diving tackle and a dive for a loose ball use `dive`.
 

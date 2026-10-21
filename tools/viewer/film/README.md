@@ -49,8 +49,11 @@ cuts to itself turned round -- across the field along the screen at 17.4 px a ya
 overhead's squash, height at 13 px a yard, sprites 1:1, the posts a flat H -- and the camera scrolls up the field keeping
 the ball and the ground under it in frame.
 
-Kicking and line frames (sheet rows 21-24): linemen (`OL`, `DL`, `DE`) within 2 yards of the line go down in a three-point
-stance once set, and stay down until they move after the snap (a lineman's slot standing off the ball stays up). `load()`
+Pre-snap and kicking frames (sheet rows 21-26): once a man reaches his spot before the snap he takes a still pose by position
+(`setPose`), held until he moves after the snap. Linemen (`OL`, `DL`, `DE`) within 2 yards of the line go down in a
+three-point `stance` (a lineman's slot standing off the ball stands `ready` instead), receivers (`WR`, `TE`) take a two-point
+`set`, and `LB`, `CB`, `S`, `RB` and `FB` stand `ready`; the QB and the kickers stand. A defender still reading after the
+snap keeps his ready stance. `load()`
 finds the kick: the last frame with the ball low before it climbs past 2.5 yd. The `K` or `P` plants, strikes and follows
 through around it, and the `H` kneels with hands out, then stands the ball up until the kick; while he holds it neither view
 draws its own ball.
