@@ -568,6 +568,12 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     if (LINEMEN.has(pos) && onLine && has('stance')) return 'stance';
     if (SET_POS.has(pos) && has('set')) return 'set';
     if ((READY_POS.has(pos) || LINEMEN.has(pos)) && has('ready')) return 'ready';
+    // the kicking units carry no positions, just the snapper and the returner: on the line of a field goal or a punt they go
+    // down like linemen, everyone else waits ready. A kickoff has no line to go down on, so the whole field stands ready
+    if (pos === '' || pos === 'LS' || pos === 'R') {
+      if (onLine && film().kind !== 'kickoff' && has('stance')) return 'stance';
+      if (has('ready')) return 'ready';
+    }
     return null;
   }
   // the kicking game: who kicks, who holds, and the moment the foot meets the ball (found in load())

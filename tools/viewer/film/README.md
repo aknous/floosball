@@ -53,7 +53,9 @@ Pre-snap and kicking frames (sheet rows 21-26): once a man reaches his spot befo
 (`setPose`), held until he moves after the snap. Linemen (`OL`, `DL`, `DE`) within 2 yards of the line go down in a
 three-point `stance` (a lineman's slot standing off the ball stands `ready` instead), receivers (`WR`, `TE`) take a two-point
 `set`, and `LB`, `CB`, `S`, `RB` and `FB` stand `ready`; the QB and the kickers stand. A defender still reading after the
-snap keeps his ready stance. `load()`
+snap keeps his ready stance. The kicking units carry no positions (only `LS`, `R`, `K`, `P`, `H`): on a field goal or a
+punt the men on the line go down in a stance and the rest stand ready; a kickoff has no line, so everyone but the kicker
+stands ready. `load()`
 finds the kick: the last frame with the ball low before it climbs past 2.5 yd. The `K` or `P` plants, strikes and follows
 through around it, and the `H` kneels with hands out, then stands the ball up until the kick; while he holds it neither view
 draws its own ball.
