@@ -669,91 +669,105 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8; g.fillRect(x + Math.round(Math.cos(a) * r), y + Math.round(Math.sin(a) * r * 0.6), 1, 1); }
     });
   }
-  // ── the kick cam: behind the holder, looking at the posts ───────────────────
+  // ── the kick cam: behind the kicker, in the overhead's own flat pixel style ──
   // ⚠️ A FIELD GOAL IS WATCHED FROM BEHIND THE KICKER (owner, 2026-10-20: *"for field goals and XP kicks it changes view
-  // to behind the kicker to watch the ball go through the uprights"*). From the overhead the posts are edge-on and the ball
-  // crosses half the screen in a second; from here the uprights are an H and the ball flies away from the camera. A plain
-  // pinhole: depth along the field from a camera `KC.back` yards behind the holder and `KC.up` high, one scale for
-  // everything, the ground drawn a scanline at a time so its lines stay pixel-sharp. It is on while a field goal or an
-  // extra point is live; the overhead takes over again at the whistle.
-  const KC = { back: 9, up: 3.5, f: 380, horizon: 285 };      // the horizon low enough that a 48-degree kick stays in frame
+  // to behind the kicker to watch the ball go through the uprights"*), ⚠️ AND IT IS THE OVERHEAD TURNED ROUND, NOT A 3D
+  // VIEW (*"it should retain the same 2D look as the overhead view"*): a perspective camera scaled the players and ran the
+  // field's lines to a vanishing point. Here across the field runs along the screen at the overhead's 17.4 px a yard (the
+  // whole width fits), the field's length runs up it at the overhead's squash, height is 13 px a yard as there, every
+  // sprite is drawn 1:1 and the camera scrolls up the field with the ball as the overhead's scrolls along it. Depth and
+  // height share the screen's vertical, so the ball's height reads true against the posts at the moment it reaches
+  // them -- which is the moment that matters.
+  const KD = S * K;                                                      // px a yard of depth: the overhead's squash
+  const KCAM = { y: 0 };
   const kickCamOn = () => state.view === 'over' && state.phase === 'live' && film().kind === 'kick';
-  function kcCam() {
-    const f = film(), b0 = f.frames[0][1];
-    return { X: toX(f.los / 10 - 7 - KC.back, f.dir), Z: b0 ? toZ(b0[1] / 10, f.dir) : 0, dir: f.dir };
-  }
-  function kcProj(c, X, Z, h) {
-    const d = (X - c.X) * c.dir;
-    if (d < 0.6) return null;
-    return { x: PW / 2 + KC.f * c.dir * (Z - c.Z) / d, y: KC.horizon + KC.f * (KC.up - h) / d, s: KC.f / d, d };
+  function kcCam() { const f = film(); return { X0: toX(f.los / 10 - 7, f.dir), dir: f.dir }; }   // the hold
+  const kWorld = (c, X, h) => -((X - c.X0) * c.dir) * KD - h * HB;       // world px, up is negative
+  function kcProj(c, X, Z, h) { return { x: PW / 2 + S * c.dir * Z, y: kWorld(c, X, h) - KCAM.y, d: (X - c.X0) * c.dir }; }
+  const KC_HOLD_Y = 430;                                                 // where the hold sits on screen at the snap
+  function kcTarget(m) {
+    // the ball and the ground under it, both in frame: at the posts that is the ball against the bar it is crossing
+    const c = kcCam(), b = m.ball;
+    const want = b ? (kWorld(c, b.X, Math.max(0, b.Y)) + kWorld(c, b.X, 0)) / 2 - PH * 0.5 : -KC_HOLD_Y;
+    return Math.min(-KC_HOLD_Y, want);
   }
   function drawKick(m) {
-    const g = pg, c = kcCam(), f = film(), hz = KC.horizon;
-    // a dusk sky in bands, light enough that a ball's dark outline shows against it
-    ['#24406a', '#2b4a78', '#335587', '#3b6096', '#436ba4'].forEach((col, i, a) => { g.fillStyle = col; g.fillRect(0, Math.round(i * (hz - 64) / a.length), PW, Math.ceil((hz - 64) / a.length) + 1); });
-    g.fillStyle = '#1e293b'; g.fillRect(0, hz - 64, PW, 64);                // the stands across the far end
+    const g = pg, c = kcCam(), f = film();
+    const ry = X => Math.round(kWorld(c, X, 0) - KCAM.y);                 // a spot on the ground, on screen
+    const rx = Z => Math.round(PW / 2 + S * c.dir * Z);
+    const at = d => toX(10 + (d - 10), c.dir);                            // offense-frame yards -> field X
+    g.fillStyle = '#0f1a2e'; g.fillRect(0, 0, PW, PH);
+    const fl = Math.min(rx(-HALF), rx(HALF)), fr = Math.max(rx(-HALF), rx(HALF));
+    // the stands behind the far end line, then the grass, a band a yard at a time
+    const sA = ry(toX(124, c.dir)), sB = ry(toX(140, c.dir));
+    g.fillStyle = '#1e293b'; g.fillRect(0, sB, PW, sA - sB);
     const hues = ['#334155', '#475569', '#64748b', '#1e293b', R.home.color, R.away.color, '#94a3b8'];
-    for (let i = 0; i < 2600; i++) { g.fillStyle = hues[(i * 7919) % hues.length]; g.fillRect((i * 104729) % PW, hz - 62 + (i * 1299709) % 58, 2, 2); }
-    for (let y = hz + 1; y < PH; y++) {                                      // the ground, a row at a time
-      const d0 = KC.f * KC.up / (y - hz), d1 = KC.f * KC.up / (y + 1 - hz), dm = (d0 + d1) / 2;
-      const Xa = c.X + c.dir * d1, Xb = c.X + c.dir * d0, Xm = c.X + c.dir * dm, lo = Math.min(Xa, Xb), hi = Math.max(Xa, Xb);
-      const sx = Z => PW / 2 + KC.f * c.dir * (Z - c.Z) / dm;
-      const l = Math.round(Math.min(sx(-HALF), sx(HALF))), r = Math.round(Math.max(sx(-HALF), sx(HALF)));
-      g.fillStyle = '#1b4d1e'; g.fillRect(0, y, PW, 1);
+    for (let i = 0; i < 2200; i++) { const y = sB + (i * 1299709) % Math.max(1, sA - sB - 4); g.fillStyle = hues[(i * 7919) % hues.length]; g.fillRect((i * 104729) % PW, y, 2, 3); }
+    g.fillStyle = '#1b4d1e'; g.fillRect(0, sA, PW, PH - sA);
+    for (let d = -12; d < 122; d++) {                                     // offense-frame yards from its own goal
+      const X0 = toX(d, c.dir), X1 = toX(d + 1, c.dir), y0 = ry(X1), y1 = ry(X0);
+      if (y1 < 0 || y0 > PH) continue;
+      const Xm = (X0 + X1) / 2;
       g.fillStyle = Xm < 0 || Xm > 120 ? '#163f19' : Xm < 10 ? R.home.color : Xm > 110 ? R.away.color : (Math.floor(Xm / 5) % 2 ? '#3a8f3a' : '#348534');
-      if (Xm >= 0 && Xm <= 120) g.fillRect(l, y, r - l, 1);
-      let line = false;
-      for (let L = 0; L <= 120; L += 5) if ((L <= 10 || L >= 110 ? (L === 0 || L === 10 || L === 110 || L === 120) : true) && L + 0.08 >= lo && L - 0.08 <= hi) line = true;
-      g.fillStyle = '#f8fafc';
-      if (line) g.fillRect(l, y, r - l, 1);
-      if (Xm >= 0 && Xm <= 120) { g.fillRect(l - 1, y, 2, 1); g.fillRect(r - 1, y, 2, 1); }
+      g.fillRect(fl, y0, fr - fl, y1 - y0);
     }
-    const items = [];                                                        // drawn far to near
-    const Xp = toX(110, f.dir), pp = kcProj(c, Xp, 0, 0);
-    if (pp) items.push({ d: pp.d, draw: () => {
-      const w = Math.max(2, Math.round(KC.f * 0.12 / pp.d));
-      const at = (Z, h) => kcProj(c, Xp, Z, h);
-      const base0 = at(0, 0), bar = at(0, CROSSBAR), l0 = at(-POST_HALF, CROSSBAR), r0 = at(POST_HALF, CROSSBAR), l1 = at(-POST_HALF, POST_TOP);
-      const x0 = Math.round(Math.min(l0.x, r0.x)), x1 = Math.round(Math.max(l0.x, r0.x));
-      g.fillStyle = 'rgba(0,0,0,.3)'; g.fillRect(x0, Math.round(base0.y) - 1, x1 - x0, 2);   // its shadow at noon
-      g.fillStyle = '#a16207';
-      g.fillRect(Math.round(base0.x - w / 2) + 1, Math.round(bar.y), w, Math.round(base0.y - bar.y));
-      g.fillStyle = '#facc15';
-      g.fillRect(Math.round(base0.x - w / 2), Math.round(bar.y), w, Math.round(base0.y - bar.y));
-      g.fillRect(x0 - Math.floor(w / 2), Math.round(bar.y) - Math.floor(w / 2), x1 - x0 + w, w);
-      g.fillRect(x0 - Math.floor(w / 2), Math.round(l1.y), w, Math.round(bar.y - l1.y));
-      g.fillRect(x1 - Math.floor(w / 2), Math.round(l1.y), w, Math.round(bar.y - l1.y));
+    g.fillStyle = '#f8fafc';
+    for (let yd = 0; yd <= 120; yd += 5) {                               // the lines across, as on the overhead
+      if ((yd < 10 || yd > 110) && yd !== 0 && yd !== 120) continue;
+      const y = ry(yd); if (y < -3 || y > PH) continue;
+      g.fillRect(fl, y - 1, fr - fl, yd % 10 === 0 ? 3 : 2);
+    }
+    g.fillRect(fl - 3, Math.max(0, sA), 3, PH); g.fillRect(fr, Math.max(0, sA), 3, PH);   // the sidelines
+    for (let yd = 11; yd < 110; yd++) {
+      if (yd % 5 === 0) continue;
+      const y = ry(yd); if (y < 0 || y > PH) continue;
+      [-3.08, 3.08].forEach(z => g.fillRect(rx(z) - 1, y, 3, 2)); g.fillRect(fl + 3, y, 3, 2); g.fillRect(fr - 6, y, 3, 2);
+    }
+    g.font = "15px 'Press Start 2P', monospace"; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = 'rgba(248,250,252,.85)';
+    for (let x = 20; x <= 100; x += 10) {
+      const y = ry(x); if (y < 0 || y > PH) continue;
+      const n = String(x <= 60 ? x - 10 : 110 - x);
+      g.fillText(n, rx(-(HALF - 10)), y); g.fillText(n, rx(HALF - 10), y);
+    }
+    const items = [];                                                     // drawn far to near
+    const Xp = toX(110, c.dir), dp = (Xp - c.X0) * c.dir;
+    items.push({ d: dp, draw: () => {                                     // the posts: a flat H on the end line
+      const x = rx(0), y0 = ry(Xp), bar = Math.round(CROSSBAR * HB), top = Math.round(POST_TOP * HB);
+      const xl = Math.min(rx(-POST_HALF), rx(POST_HALF)), xr = Math.max(rx(-POST_HALF), rx(POST_HALF));
+      g.fillStyle = 'rgba(0,0,0,.3)'; g.fillRect(x - 6, y0 - 1, 13, 3);
+      g.fillStyle = '#a16207'; g.fillRect(x + 1, y0 - bar, 2, bar); g.fillRect(xl + 1, y0 - top, 2, top - bar); g.fillRect(xr + 1, y0 - top, 2, top - bar);
+      g.fillStyle = '#facc15'; g.fillRect(x - 1, y0 - bar, 2, bar); g.fillRect(xl - 1, y0 - top, 2, top - bar); g.fillRect(xr - 1, y0 - top, 2, top - bar);
+      g.fillRect(xl - 1, y0 - bar - 1, xr - xl + 4, 3);
     } });
     m.P.forEach((q, k) => {
       const pr = kcProj(c, q.X, q.Z, 0);
-      if (!pr) return;
+      if (pr.y < -40 || pr.y > PH + 40) return;
       items.push({ d: pr.d, draw: () => {
-        const name = frameName(m, k, state.t), spr = spriteFor(q.team, skinOf(k), name, (q.lat ?? 1) < 0);
-        const sc = pr.s / HB * (spr.scale || 1);
-        g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(Math.round(pr.x - 5 * sc), Math.round(pr.y - sc), Math.round(10 * sc), Math.max(1, Math.round(2 * sc)));
-        g.drawImage(spr, Math.round(pr.x - spr.ax * sc), Math.round(pr.y - spr.ay * sc), Math.round(spr.width * sc), Math.round(spr.height * sc));
+        const name = frameName(m, k, state.t), spr = spriteFor(q.team, skinOf(k), name, (q.lat ?? 1) < 0), sc = spr.scale || 1;
+        g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(Math.round(pr.x) - 4, Math.round(pr.y) - 1, 9, 2);
+        const x = Math.round(pr.x) - Math.round(spr.ax * sc), y = Math.round(pr.y) - Math.round(spr.ay * sc);
+        if (sc === 1) g.drawImage(spr, x, y); else g.drawImage(spr, x, y, Math.round(spr.width * sc), Math.round(spr.height * sc));
       } });
     });
-    m.flight.forEach((q, j) => {                                             // its path, as on the overhead
+    m.flight.forEach((q, j) => {
+      if (j % 2) return;
       const pr = kcProj(c, q.X, q.Z, q.Y);
-      if (pr && j % 2 === 0) items.push({ d: pr.d, draw: () => { g.fillStyle = 'rgba(248,250,252,.8)'; g.fillRect(Math.round(pr.x) - 1, Math.round(pr.y) - 1, 2, 2); } });
+      items.push({ d: pr.d, draw: () => { g.fillStyle = 'rgba(248,250,252,.75)'; g.fillRect(Math.round(pr.x), Math.round(pr.y), 2, 2); } });
     });
     if (m.ball) {
-      const b = m.ball, pr = kcProj(c, b.X, b.Z, Math.max(0, b.Y)), sh = kcProj(c, b.X, b.Z, 0);
-      if (pr) items.push({ d: pr.d - 0.01, draw: () => {
-        if (sh && b.Y > 0.3) { g.fillStyle = 'rgba(0,0,0,.35)'; const w = Math.max(2, Math.round(0.35 * sh.s)); g.fillRect(Math.round(sh.x - w / 2), Math.round(sh.y) - 1, w, Math.max(1, Math.round(w / 3))); }
-        const tb = ballAnim('tumble'), sc = Math.max(0.65, 0.31 * pr.s / 10);   // never smaller than ~8 px: a true-size ball is 3 px at the posts
-        if (ballImg && tb) {
-          const [cw, ch] = BALL.cell, w = Math.max(3, Math.round(cw * sc)), h = Math.max(3, Math.round(ch * sc));
-          g.drawImage(ballImg, (Math.floor(state.t * tb.fps) % tb.frames) * cw, tb.row * ch, cw, ch, Math.round(pr.x - w / 2), Math.round(pr.y - h / 2), w, h);
-        } else { const w = Math.max(3, Math.round(6 * sc)); g.fillStyle = '#7a3d14'; g.fillRect(Math.round(pr.x - w / 2), Math.round(pr.y - w / 3), w, Math.max(2, Math.round(w / 1.6))); }
+      const b = m.ball, pr = kcProj(c, b.X, b.Z, Math.max(0.6, b.Y)), sh = kcProj(c, b.X, b.Z, 0);
+      items.push({ d: pr.d - 0.01, draw: () => {
+        if (b.Y > 0.5) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(Math.round(sh.x) - 2, Math.round(sh.y) - 1, 5, 2); }
+        const tb = ballAnim('tumble');
+        if (ballImg && tb) drawBallSprite(g, tb.row, Math.floor(state.t * tb.fps) % tb.frames, Math.round(pr.x), Math.round(pr.y));
+        else { g.fillStyle = '#0b1220'; g.fillRect(Math.round(pr.x) - 4, Math.round(pr.y) - 2, 8, 5); g.fillStyle = '#8a4a1f'; g.fillRect(Math.round(pr.x) - 3, Math.round(pr.y) - 1, 6, 3); }
       } });
     }
-    items.sort((a, b) => b.d - a.d).forEach(it => it.draw());
+    items.sort((p, q) => q.d - p.d).forEach(it => it.draw());
   }
   function projKick(X, Z, h) {
-    const p = kcProj(kcCam(), X, Z, h), s = pix.clientWidth / PW;
-    return p ? { x: p.x * s, y: p.y * s, behind: false } : { x: 0, y: 0, behind: true };
+    const p = kcProj(kcCam(), X, Z, 0), s = pix.clientWidth / PW;
+    return { x: p.x * s, y: (p.y - h) * s, behind: false };
   }
 
   function projOver(X, Z, h) {
@@ -902,7 +916,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     if (at) kickCall = { t: at[2], word };
   }
   function project(X, Z, hOver, hBroad) {
-    if (kickCamOn()) return projKick(X, Z, hBroad);
+    if (kickCamOn()) return projKick(X, Z, hOver);
     return state.view === 'over' ? projOver(X, Z, hOver) : B.project(X, Z, hBroad);
   }
   function labels(m) {
@@ -1231,7 +1245,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     camX.v += (target - camX.v) * Math.min(1, dt * 2.4);
     camX.v = Math.max(half - 6, Math.min(120 - half + 6, camX.v));
     const kc = kickCamOn();                                              // a cut, both ways
-    if (kc !== frame.kick) { if (frame.kick !== undefined) fade(); frame.kick = kc; }
+    if (kc !== frame.kick) { if (frame.kick !== undefined) fade(); frame.kick = kc; if (kc) KCAM.y = -KC_HOLD_Y; }
+    if (kc) KCAM.y += (kcTarget(m) - KCAM.y) * Math.min(1, dt * 2.4);   // up the field after the ball, as the overhead pans
     if (state.view === 'over') (kc ? drawKick(m) : drawOverhead(m)); else if (B) B.draw(m);
     labels(m);
     drawMini(m);

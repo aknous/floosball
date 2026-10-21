@@ -45,5 +45,6 @@ zone and the ball's shadow crosses it where the ball crosses the posts. A kick a
 Plays sit on their real hash: the tape is centred on the ball, and `build_reel.py` shifts it by the snap's `hash`.
 
 A field goal or an extra point is watched from behind the kicker (`drawKick`): from the snap to the whistle the overhead
-cuts to a camera 9 yards behind the holder and 3.5 up, the field drawn in perspective a scanline at a time, the posts as an
-H at their real size and spot, the players scaled by distance and the ball (never under ~8 px) with its trail.
+cuts to itself turned round -- across the field along the screen at 17.4 px a yard, the field's length up it at the
+overhead's squash, height at 13 px a yard, sprites 1:1, the posts a flat H -- and the camera scrolls up the field keeping
+the ball and the ground under it in frame.
