@@ -793,8 +793,12 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       const pr = kcProj(c, q.X, q.Z, 0);
       if (pr.y < -40 || pr.y > PH + 40) return;
       const name = frameName(m, k, clk);                                  // named before drawing: the holder's frame says whether the ball is his
+      // the holder faces his snapper, which from behind is straight away; in profile he turns to the kicker's side,
+      // where the ball is, so the ball his frame holds out is the one the kicker meets
+      const kicker = KICK && k === KICK.holder && name.startsWith('hold') ? m.P[KICK.kicker] : null;
+      const left = kicker ? kcProj(c, kicker.X, kicker.Z, 0).x < pr.x : (q.lat ?? 1) < 0;
       items.push({ d: pr.d, draw: () => {
-        const spr = spriteFor(q.team, skinOf(k), name, (q.lat ?? 1) < 0), sc = spr.scale || 1;
+        const spr = spriteFor(q.team, skinOf(k), name, left), sc = spr.scale || 1;
         g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(Math.round(pr.x) - 4, Math.round(pr.y) - 1, 9, 2);
         const x = Math.round(pr.x) - Math.round(spr.ax * sc), y = Math.round(pr.y) - Math.round(spr.ay * sc);
         if (sc === 1) g.drawImage(spr, x, y); else g.drawImage(spr, x, y, Math.round(spr.width * sc), Math.round(spr.height * sc));

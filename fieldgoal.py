@@ -103,6 +103,10 @@ FG_ANGLE = 42.0                  # a long kick's launch (the landings: every sho
 # which can afford a higher arc that the rush cannot reach. The NFL's block rate says the arc changes: 0.7% of extra
 # points and kicks under 40 yards are blocked against 1.4-3.4% from 40 to 59 (`bdb_fg.py`). The short-kick arc is
 # designed, not measured: tracking cannot see height, and the ground track cannot tell angles apart.
+# ⚠️ 48 AGAIN (owner, 2026-10-20). It was set to 42 for a few hours after the extra point looked too high on film, which
+# made every kick the same arc; restored once the film's kick cam showed why it looks that way (a full-speed kick tops out
+# ~37 yards out at any angle, so an extra point is still climbing at the posts) and the owner chose the rule: *"longer
+# kicks would be lower than short kicks"*. At 42 the short kicks' blocks rose toward 2% against the NFL's 0.7%.
 FG_ANGLE_SHORT = 48.0            # his arc when the distance is no object
 FG_FLATTEN_FROM = 0.65           # ...flattening from this share of his range to the long-kick angle at all of it
 # the leg: launch speed, anchored so the league's median leg (77) leaves at the typical kick's 40.6 yd/s; each point is
