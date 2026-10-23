@@ -1445,6 +1445,8 @@ GET_OPEN_AFTER = 1.2             # seconds run on past a break before he works o
 GET_OPEN_SIDELINE = 3.0          # ...or this near the sideline
 GET_OPEN_STEP = 3.0              # yards to the spots he weighs
 GET_OPEN_AIM = 6.0               # ...and how far down the way he picks he aims, running on through it
+GET_OPEN_KNOWS_LOS = _os.environ.get('FLOOS_GET_OPEN_LOS', '1') not in ('0', 'False')   # (`RunRoute._pastTheLine`)
+GET_OPEN_LOS_FLOOR = 1.0         # ...and never aims short of a yard past the line
 GET_OPEN_SEP_CAP = 6.0           # room beyond this is no better
 GET_OPEN_LANE_CAP = 4.0          # a lane clearer than this is no better
 GET_OPEN_LANE_WEIGHT = 0.5
@@ -1545,11 +1547,18 @@ class RunRoute(Objective):
         # staying put is a candidate too, but not below the depth floor
         hold = (max(a.x, field.los + SCRAMBLE_DRILL_MIN_DEPTH), a.y)
         best, bestScore = hold, score(*hold)
+        lo, hi = sidelines(field)
+        yLo, yHi = lo + ROUTE_SIDELINE_ROOM, hi - ROUTE_SIDELINE_ROOM
+        if ROUTE_SIDELINE_MOMENTUM:
+            # ...inside the room his speed toward the sideline still needs (`ROUTE_SIDELINE_MOMENTUM`; replayed: held to the
+            # edge's margin while moving at it at 2.6 yd/s, he was carried 1.2 yd out of bounds)
+            vy = getattr(a, 'vys', 0.0)
+            stop = vy * vy / (2.0 * ROUTE_SIDELINE_GRIP) + abs(vy) * ROUTE_SIDELINE_LOOK
+            yLo, yHi = yLo + (stop if vy < 0.0 else 0.0), yHi - (stop if vy > 0.0 else 0.0)
         for k in range(8):
             ang = k * _m.pi / 4.0
             x = max(field.los + SCRAMBLE_DRILL_MIN_DEPTH, a.x + SCRAMBLE_DRILL_STEP * _m.cos(ang))
-            lo, hi = sidelines(field)
-            y = max(lo + 1.5, min(hi - 1.5, a.y + SCRAMBLE_DRILL_STEP * _m.sin(ang)))
+            y = max(yLo, min(yHi, a.y + SCRAMBLE_DRILL_STEP * _m.sin(ang)))
             sc = score(x, y)
             if sc > bestScore:
                 best, bestScore = (x, y), sc
@@ -1838,8 +1847,9 @@ class RunRoute(Objective):
                 px, py = -uy, ux                                 # across his line...
                 if (py * (mid - a.y)) < 0.0:
                     px, py = -px, -py                            # ...toward the middle
-                return (a.x + px * GET_OPEN_AIM, a.y + py * GET_OPEN_AIM)
-            return (a.x + dx / n * GET_OPEN_AIM, a.y + dy / n * GET_OPEN_AIM) if n > 1e-6 else (sx, sy)
+                return self._pastTheLine(a, (a.x + px * GET_OPEN_AIM, a.y + py * GET_OPEN_AIM), field)
+            return self._pastTheLine(a, (a.x + dx / n * GET_OPEN_AIM, a.y + dy / n * GET_OPEN_AIM) if n > 1e-6 else (sx, sy),
+                                     field)
         if self.stemY is None:
             self.stemY = a.y
         if not self.releaseRead:
@@ -1853,6 +1863,21 @@ class RunRoute(Objective):
             self.window = self._settleWindow(a, field, spot)
             return self.window
         return spot
+
+    def _pastTheLine(self, a, aim, field):
+        """A getting-open aim held past the line of scrimmage (`GET_OPEN_KNOWS_LOS`).
+
+        ⚠️ HE GETS OPEN DOWNFIELD, NOT IN HIS OWN BACKFIELD (owner, 2026-10-23, the full-game film: *"the receiver came back
+        behind the LOS 5 yards, caught the ball and went out of bounds for a loss. the receivers when they're in this get open
+        mode need to be aware of where the LOS is"*). His spots were held a yard past the line (`openSpot`), but he aims
+        `GET_OPEN_AIM` on through the one he picks -- six yards -- so a spot back toward the line put his aim behind it, and
+        he drifted into the backfield after it (replayed: a hitch aimed 1.8 yd behind the line, caught there)."""
+        if not GET_OPEN_KNOWS_LOS:
+            return aim
+        # ...and coming back toward the line, he starts braking while his speed can still be taken off short of it
+        back = max(0.0, -getattr(a, 'vxs', 0.0))
+        stop = back * back / (2.0 * ROUTE_SIDELINE_GRIP) + back * ROUTE_SIDELINE_LOOK
+        return (max(aim[0], field.los + GET_OPEN_LOS_FLOOR + stop), aim[1])
 
     def _routeDone(self, a, field, spec) -> bool:
         """Has his route run its course with the ball still in the passer's hand (`GET_OPEN`): broken, and either sat on a
@@ -1902,8 +1927,9 @@ class RunRoute(Objective):
             sy = a.y + GET_OPEN_STEP * _m.sin(ang)
             if (sy < a.y and sy < inLo) or (sy > a.y and sy > inHi):
                 continue
-            spots.append((max(field.los + 1.0, a.x + GET_OPEN_STEP * _m.cos(ang)),
-                          max(lo + ROUTE_SIDELINE_ROOM, min(hi - ROUTE_SIDELINE_ROOM, sy))))
+            # ...and the spot itself is held inside his stopping room, not just the sideline's (`ROUTE_SIDELINE_MOMENTUM`)
+            yLo, yHi = (inLo, inHi) if ROUTE_SIDELINE_MOMENTUM else (lo + ROUTE_SIDELINE_ROOM, hi - ROUTE_SIDELINE_ROOM)
+            spots.append((max(field.los + 1.0, a.x + GET_OPEN_STEP * _m.cos(ang)), max(yLo, min(yHi, sy))))
         if not spots:
             return (a.x + GET_OPEN_STEP, a.y)
         scores = [score(x, y) for x, y in spots]
@@ -1967,8 +1993,21 @@ class RunRoute(Objective):
                 turnAt = max(ROUTE_SIDELINE_TURN, toward * toward / (2.0 * ROUTE_SIDELINE_GRIP)
                              + toward * ROUTE_SIDELINE_LOOK)        # ...and the ground he covers before he looks again
                 if y is not None and abs(edge - y) <= turnAt:
-                    return (max(tx, x + ROUTE_RUN_ON_YARDS), edge)
+                    # ...pulled in by the ground his speed toward it still needs, or he is carried over it
+                    pull = (toward * toward / (2.0 * ROUTE_SIDELINE_GRIP) + toward * ROUTE_SIDELINE_LOOK
+                            if ROUTE_SIDELINE_MOMENTUM else 0.0)
+                    return (max(tx, x + ROUTE_RUN_ON_YARDS), edge - pull if edge == hi else edge + pull)
                 ty = edge
+            if ROUTE_SIDELINE_MOMENTUM and y is not None and vy:
+                # ⚠️ AND HE IS CARRIED, NOT JUST AIMED (owner, 2026-10-23, the full-game film: *"the receiver is running out
+                # of bounds and tries to come back in bounds to catch the ball"*). The edge held only his aim, so a man
+                # squeezed toward the sideline with his aim well inside it ran on out on his own speed when he planted
+                # (replayed: 2 yd/s toward it at a comeback's plant, 1.2 yd out). When the ground he needs to take that
+                # speed off is more than he has left inside the edge, he aims that much further in.
+                edge = hi if vy > 0.0 else lo
+                stop = vy * vy / (2.0 * ROUTE_SIDELINE_GRIP) + abs(vy) * ROUTE_SIDELINE_LOOK
+                if abs(edge - y) <= stop or (vy > 0.0) != (edge > y):
+                    ty = min(ty, edge - stop) if vy > 0.0 else max(ty, edge + stop)
         return (tx, ty)
 
     def _routeDepth(self, spec, los) -> float:
@@ -3978,6 +4017,11 @@ def _feetIn(field, spot, a=None):
     return (spot[0], max(mid - edge, min(mid + edge, spot[1])))
 
 
+# ⚠️ A DEFENDER TIMES HIS ARRIVAL AT THE BALL (`playTheBall`, `FieldState.step`): on the spot he contests, arrive by the
+# ball's remaining flight rather than running through it.
+BALL_ARRIVE_TIMED = _os.environ.get('FLOOS_BALL_ARRIVE', '1') not in ('0', 'False')
+
+
 def playTheBall(a, field, mine=False):
     """Where this player goes when a ball is up, or None. The one definition everybody uses.
 
@@ -4021,6 +4065,8 @@ def playTheBall(a, field, mine=False):
         cut = cutOffAfterCatch(a, field, b, at)
         if cut is not None:
             return cut
+    if BALL_ARRIVE_TIMED:
+        a.playingBall = (at[0], at[1])            # the spot he contests: he times his arrival to it (`FieldState.step`)
     return at
 
 
@@ -6225,6 +6271,11 @@ class Actor:
                 # than about the sampling, and the catch timing is built on it.
                 if pace:
                     cap = min(cap, d / max(seconds, pace))
+                    if getattr(self, 'brakeOnPace', False):
+                        # ...and a defender meeting the ball stops on its spot (`BALL_ARRIVE_TIMED`): the deadline alone
+                        # lets the last slices run at full speed, and he went on through
+                        brake = gripAt(self.agility, _m.hypot(self.vxs, self.vys)) if GRIP_ENABLED else accel * MOMENTUM_DECEL_MULT
+                        cap = min(cap, (2.0 * brake * d) ** 0.5)
                 else:
                     brake = gripAt(self.agility, _m.hypot(self.vxs, self.vys)) if GRIP_ENABLED else accel * MOMENTUM_DECEL_MULT
                     cap = min(cap, (2.0 * brake * d) ** 0.5)
@@ -7587,6 +7638,7 @@ ROUTE_SIDELINE_ROOM = 1.5       # and he stays this far inside the sideline
 ROUTE_SIDELINE_GRIP = 7.0       # yd/s^2 he takes his speed toward the sideline off with, turning up it
 ROUTE_SIDELINE_LOOK = 0.3       # seconds between his looks: the ground he covers before the next one
 ROUTE_KNOWS_SIDELINE = _os.environ.get('FLOOS_ROUTE_SIDELINE', '1') not in ('0', 'False')   # every route (`RunRoute.aim`)
+ROUTE_SIDELINE_MOMENTUM = _os.environ.get('FLOOS_ROUTE_MOMENTUM', '1') not in ('0', 'False')   # ...and his speed toward it
 GET_OPEN_TURNS_INSIDE = _os.environ.get('FLOOS_GET_OPEN_INSIDE', '1') not in ('0', 'False')   # (`RunRoute.target`)
 GET_OPEN_SHARP_TURN = 100.0     # degrees: a spot needing more turn than this he reaches by cutting inside first
 ROUTE_SIDELINE_TURN = 1.0       # ...turning up it once his route's angle has brought him this close
@@ -20875,6 +20927,20 @@ class FieldState:
                         wantPace = a.objective.pace(a, self)
                     except Exception:
                         wantPace = None
+            pb = getattr(a, 'playingBall', None)
+            if (BALL_ARRIVE_TIMED and self.ball is not None and a.side == DEFENSE
+                    and ((pb is not None and _m.hypot(t[0] - pb[0], t[1] - pb[1]) < 0.75)
+                         or getattr(live, 'phase', None) == 'ball')):     # a coverage skill's own play on it
+                # ⚠️ A DEFENDER PLAYING THE BALL GETS THERE WITH IT, NOT THROUGH IT (owner, 2026-10-23, the full-game film:
+                # *"the corner completely out runs the receiver ... and then safety coming over to help also completely
+                # overshoots, runs past the ball landing spot"*). His coverage job runs THROUGH its points, which is right on
+                # a man, and the landing spot inherited it: a corner who could reach it a second early sprinted through it at
+                # 10 yd/s and was 7 yd past when the ball came down (replayed). On the spot he is contesting he arrives, by the
+                # ball's own deadline -- the timing a receiver's catch already runs on.
+                wantArrive, wantPace = True, max(1e-3, self.ball.seconds)
+                a.brakeOnPace = True
+            else:
+                a.brakeOnPace = False
             a.startCap = self._startCap(a, sliceSeconds) if DROPBACK_V2 else None
             a.paceCap = None
             pacer = a.objective if hasattr(a.objective, 'cruise') else live
