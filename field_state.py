@@ -1060,8 +1060,10 @@ class Passer(Objective):
     def facing(self, a, field, at):
         """His hips follow his feet on a scramble; once he is set they square up to the man he is reading,
         which is where a throw comes from. On the drop, see `_dropHips`."""
-        if self.scrambling or (self.rolling and not self.launched):
+        if self.scrambling:
             return None
+        if self.rolling and not self.launched:
+            return self._rollHips(a) if ROLL_FACES_FIELD else None
         if not self._set(a, field):
             return self._dropHips(a, field) if DROPBACK_V2 else None
         return self._toward(a, field)
@@ -1080,6 +1082,21 @@ class Passer(Objective):
         done = max(0.0, min(1.0, (field.los - a.x - self.dropFrom) / total))
         th = _m.radians(DROP_STANCE_DEG * done)
         return (_m.cos(th), -_m.sin(th))
+
+    def _rollHips(self, a):
+        """⚠️ HE ROLLS FACING THE FIELD, NOT HIS OWN END ZONE (owner, 2026-10-22, film: *"the QB is looking back away from the
+        play at first, something I thought we fixed already"*). `_dropHips` fixed the dropback; a designed roll handed his
+        hips back to his feet until his throws opened, and the roll's arc goes BACK first (`_rollArc`), so he spent the
+        first second and a half of it facing his own goal line. His hips follow his run while it is toward the field, and
+        never turn further than `ROLL_HIPS_MAX_DEG` off downfield: going back, he runs with his shoulders to the sideline
+        he is rolling to and his eyes downfield."""
+        cap = _m.radians(ROLL_HIPS_MAX_DEG)
+        sp = _m.hypot(a.vxs, a.vys)
+        side = 1.0 if (self.rolling or 0.0) >= 0.0 else -1.0
+        th = _m.atan2(a.vys, a.vxs) if sp > 0.5 else side * cap
+        if abs(th) > cap:
+            th = (1.0 if th > 0.0 else -1.0) * cap
+        return (_m.cos(th), _m.sin(th))
 
     def arrive(self, a, field) -> bool:
         """⚠️ A SCRAMBLE IS RUN THROUGH, NOT TO. He braked onto a point two yards off at every
@@ -2994,6 +3011,8 @@ POCKET_STEP_IS_A_BODY = False   # OFF: the big slides are hiding the free last y
 # ⚠️ ON (owner, 2026-10-06: *"ok it seems like our numbers are decent. not quite NFL numbers but reasonable"*, then
 # *"yes lets make the switch"*). `FLOOS_DROPBACK_V2=0` or `--set DROPBACK_V2=0` is the old dropback, kept as the control.
 DROPBACK_V2 = _os.environ.get('FLOOS_DROPBACK_V2', '1') not in ('0', 'False')
+ROLL_FACES_FIELD = _os.environ.get('FLOOS_ROLL_FACES_FIELD', '1') not in ('0', 'False')   # (`Passer._rollHips`)
+ROLL_HIPS_MAX_DEG = 80.0         # on a roll his hips never turn further than this off downfield
 DROP_STANCE_DEG = 65.0           # how far his hips have opened from downfield at the top of his drop (BDB 2023 `o`: ~60 gun, ~70 under centre)
 EDGE_ALIGN_OUTSIDE_TACKLE = 2.2  # yards outside his tackle a wide pass-rush end lines up (BDB 2023 edge rushers, median)
 # ⚠️ OFF (2026-10-06): measured both ways on the same 1,500 dropbacks, on it made 19.7% of dropbacks scrambles (NFL 11.2),
@@ -9309,8 +9328,9 @@ def downfieldWork(a, field, mine=None, escort=True):
         return None
     side = 1.0 if (a.x - c.x) * -hy + (a.y - c.y) * hx >= 0.0 else -1.0
     ahead = (a.x - c.x) * hx + (a.y - c.y) * hy
-    off = LEAD_ESCORT_SIDE + 0.5 * max(0.0, LEAD_ESCORT_AHEAD - ahead)
-    return (c.x + hx * LEAD_ESCORT_AHEAD - hy * side * off, c.y + hy * LEAD_ESCORT_AHEAD + hx * side * off), None
+    off = escortOffset(ahead)
+    return escortSpot((c.x + hx * LEAD_ESCORT_AHEAD - hy * side * off, c.y + hy * LEAD_ESCORT_AHEAD + hx * side * off),
+                      field), None
 
 
 BLOCK_RELEASE_PAST_YARDS = 1.0   # how far the ball must be past a blocked man to free him
@@ -15090,6 +15110,27 @@ LEAD_BLOCK_OFF_WEIGHT = 1.6      # yards off the path are worth this many yards 
 LEAD_PATH_DEPTH = 12.0           # how far up the runner's path he looks: the second level and the safeties' depth
 LEAD_ESCORT_AHEAD = 4.5          # with nobody on the path, how far in front of the ball he runs
 LEAD_ESCORT_SIDE = 1.0           # ...and how far off its lane, so he is not in the runner's way
+# ⚠️ AN ESCORT STAYS ON THE FIELD (owner, 2026-10-22, film: *"defenders running out on the sideline, even looks like
+# they're running in the stands"*). How far off the lane he goes grew without limit the further BEHIND the runner he was --
+# the pull-away is for a lead the runner is catching -- so a tight end trailing eight yards behind a receiver running down
+# the sideline aimed 7.25 yards outside him and ran the whole chase four yards out of bounds. Off the lane at most as far as
+# a man level with the runner goes, and never aimed past `ESCORT_SIDELINE_INSIDE` inside the sideline.
+ESCORT_STAYS_IN = _os.environ.get('FLOOS_ESCORT_STAYS_IN', '1') not in ('0', 'False')
+ESCORT_SIDELINE_INSIDE = 1.0
+
+
+def escortOffset(ahead: float) -> float:
+    """How far off the runner's lane an escort runs, given how far ahead of the runner he is (`LEAD_ESCORT_SIDE`)."""
+    pull = max(0.0, LEAD_ESCORT_AHEAD - ahead)
+    return LEAD_ESCORT_SIDE + 0.5 * (min(LEAD_ESCORT_AHEAD, pull) if ESCORT_STAYS_IN else pull)
+
+
+def escortSpot(spot, field):
+    """An escort's aiming point, kept inside the sidelines (`ESCORT_STAYS_IN`)."""
+    if not ESCORT_STAYS_IN:
+        return spot
+    lo, hi = sidelines(field)
+    return (spot[0], max(lo + ESCORT_SIDELINE_INSIDE, min(hi - ESCORT_SIDELINE_INSIDE, spot[1])))
 
 
 def carrierHeading(pic, carrier, call=None):
@@ -15383,9 +15424,9 @@ class LeadBlock(Objective):
                 # ⚠️ AND A LEAD WHO IS BEING CAUGHT GETS OUT OF THE LANE (1029: the runner ran him down and the two
                 # overlapped for half a second). The closer the runner is behind him, the further off the lane he goes.
                 ahead = (a.x - carrier.x) * hx + (a.y - carrier.y) * hy
-                sideOff = LEAD_ESCORT_SIDE + 0.5 * max(0.0, LEAD_ESCORT_AHEAD - ahead)
-                return (carrier.x + hx * LEAD_ESCORT_AHEAD + px * sideOff,
-                        carrier.y + hy * LEAD_ESCORT_AHEAD + py * sideOff)
+                sideOff = escortOffset(ahead)
+                return escortSpot((carrier.x + hx * LEAD_ESCORT_AHEAD + px * sideOff,
+                                   carrier.y + hy * LEAD_ESCORT_AHEAD + py * sideOff), field)
             self.committed = near.slot
             d = near
         else:
