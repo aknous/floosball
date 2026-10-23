@@ -652,6 +652,25 @@ def _step(self, *args, **kw):
 
 
 FS.FieldState.step = _step
+_origCarry = I.carryUntilDown
+
+
+def _carry(field, *args, **kw):
+    """Tape the carry's ends as well as its steps (owner, 2026-10-23, the full-game film: *"it says the pass is complete
+    but the ball is shown on the ground and the receiver isnt shown as tackled"*). A catch the tackle lands on in the same
+    instant is caught and brought down without the field taking a step, so the film ended on the ball still in the air
+    short of him, and nobody holding it: about one catch in a hundred. A frame as the carry starts, with the ball in his
+    hands, and one as it ends."""
+    tape = _TAPE[0]
+    if tape is not None and tape.field is field:
+        tape.capture()
+    out = _origCarry(field, *args, **kw)
+    if tape is not None and tape.field is field:
+        tape.capture()
+    return out
+
+
+I.carryUntilDown = _carry
 _origPreSnap = FS.FieldState.runPreSnap
 
 
