@@ -753,6 +753,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     if (p.isTouchdown) out.push({ side: p.isTurnover ? defSide : offSide, level: 3, t0: tdAt != null ? Math.max(0, tdAt - 0.4) : tEnd, hold: tEnd + 2.5 });
     else if (p.isTurnover && turned < Infinity) out.push({ side: defSide, level: 2.4, t0: turned, hold: tEnd + 1.5 });
     else if (scrim && (p.yardsGained || 0) >= 20) out.push({ side: offSide, level: p.yardsGained >= 40 ? 2.4 : 1.9, t0: firstPast(toX(f.los / 10 + 10, f.dir), Infinity) ?? tEnd, hold: tEnd + 1.2 });
+    else if (/safety/i.test(p.playResult || '')) out.push({ side: defSide, level: 2.4, t0: tEnd, hold: tEnd + 1.5 });
     else if (wh && wh.how === 'sacked') out.push({ side: defSide, level: 1.6, t0: tEnd, hold: tEnd + 1.0 });
     else if (/field goal/i.test(p.text || '') && /good/i.test(p.text || '') && !/no good|miss|block/i.test(p.text || '')) out.push({ side: offSide, level: 1.8, t0: tEnd, hold: tEnd + 1.5 });
     else if (scrim && p.down >= 3 && p.yardsToEndzone > p.distance) {
@@ -1362,12 +1363,15 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       const e = document.createElement('div'); e.className = 'call'; e.textContent = kickCall.word;
       e.style.left = p.x + 'px'; e.style.top = p.y + 'px'; lab.appendChild(e);
     }
-    if (state.phase !== 'live') return;
+    // a call made at the whistle stays up past it: the film ends there, and SACK, TOUCHDOWN and SAFETY are whistle calls
+    const tc = effectTime();
+    if (tc < 0) return;
     for (const ev of f.events) {
-      const word = ev.kind === 'move' ? ({ 'juke': 'JUKE', 'stiff arm': 'STIFF ARM', 'spin': 'SPIN', 'hurdle': 'HURDLE' })[ev.move] : CALL[ev.kind];
+      let word = ev.kind === 'move' ? ({ 'juke': 'JUKE', 'stiff arm': 'STIFF ARM', 'spin': 'SPIN', 'hurdle': 'HURDLE' })[ev.move] : CALL[ev.kind];
+      if (ev.kind === 'whistle' && /safety/i.test(R.plays[state.idx].playResult || '')) word = 'SAFETY';
       if (ev.who < 0 || !word) continue;
       const when = f.frames[Math.min(ev.f, f.frames.length - 1)][2];
-      if (t < when || t > when + 1.8) continue;
+      if (tc < when || tc > when + 1.8) continue;
       const p = project(m.P[ev.who].X, m.P[ev.who].Z, 46, 2.6);
       const e = document.createElement('div'); e.className = 'call'; e.textContent = word;
       e.style.left = p.x + 'px'; e.style.top = p.y + 'px'; lab.appendChild(e);
@@ -1662,7 +1666,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       const e = document.createElement('div'); e.className = 'tag'; e.textContent = nm; e.hidden = true; lab.appendChild(e); return e;
     });
     if (B) B.reload();
-    $('hPts').textContent = p.home ?? 0; $('aPts').textContent = p.away ?? 0;
+    scoreBug(true);
     $('hPoss').textContent = p.offense === R.home.abbr ? '◀' : ''; $('aPoss').textContent = p.offense === R.away.abbr ? '◀' : '';
     $('clock').textContent = `Q${p.quarter} ${p.timeRemaining}`;
     $('dd').textContent = sit(p);
@@ -1716,9 +1720,21 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     if (kc) KCAM.y += (kcTarget(m) - KCAM.y) * Math.min(1, dt * 2.4);   // up the field after the ball, as the overhead pans
     if (state.view === 'over') (kc ? drawKick(m) : drawOverhead(m)); else if (B) B.draw(m);
     labels(m);
+    scoreBug();
     drawMini(m);
     $('scrub').value = state.phase === 'live' ? Math.round(1000 * state.t / Math.max(0.01, duration())) : (state.phase === 'post' ? 1000 : 0);
     requestAnimationFrame(frame);
+  }
+  // ⚠️ THE POINTS GO UP WHEN THEY ARE SCORED (owner, 2026-10-23, the MON/SEA film, Q2 3:00: a sack in the end zone *"doesnt
+  // look like a safety was scored"*). The reel's score is the one after the play, so the bug showed it from the snap and
+  // nothing moved when the safety (or the touchdown) happened; it shows the score before until the whistle, then after.
+  function scoreBug(reset) {
+    const p = R.plays[state.idx], f = film(), b = p.before || [p.home, p.away];
+    if (reset) scoreBug.at = (f.events.find(e => e.kind === 'whistle') ? evTime(f, f.events.find(e => e.kind === 'whistle')) : duration());
+    const done = state.phase === 'post' || (state.phase === 'live' && state.t >= scoreBug.at);
+    const h = done ? (p.home ?? 0) : b[0], a = done ? (p.away ?? 0) : b[1];
+    if ($('hPts').textContent !== String(h)) $('hPts').textContent = h;
+    if ($('aPts').textContent !== String(a)) $('aPts').textContent = a;
   }
   function syncPlay() { $('play').innerHTML = state.playing ? '&#10073;&#10073; Pause' : '&#9654; Play'; }
   function setView(v) {

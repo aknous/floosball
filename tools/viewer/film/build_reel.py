@@ -83,8 +83,15 @@ for f in [f for n in sys.argv[3:] for f in drives[int(n)]]:
         s['next'] = nextSnap(f) if t is ts[-1] else None               # a field goal's next play is the kickoff in its own feed row
         row = {k: f[k] for k in ('quarter', 'timeRemaining', 'down', 'distance', 'yardLine', 'yardsToEndzone',
                                  'playType', 'yardsGained', 'text', 'isTouchdown', 'isTurnover', 'home', 'away', 'offense', 'names')}
+        # ⚠️ THE SCORE BEFORE THE PLAY TOO (owner, 2026-10-23: a safety *"doesnt look like a safety was scored"*): the feed's
+        # score is the one after it, so the page showed the points from the snap and nothing changed when they were scored
+        i = d['feed'].index(f)
+        prev = d['feed'][i - 1] if i > 0 else None
+        row['before'] = [prev['home'], prev['away']] if prev else [0, 0]
+        row['playResult'] = f.get('playResult')
         if s['kind'] == 'kickoff':
             row.update(text='%s kicks off' % f['offense'], playType='Kickoff', down=0, distance=0, yardsGained=None)
+            row.update(before=[f['home'], f['away']], playResult=None)  # the kick after a score: the points are on the board
         row['film'] = s
         out['plays'].append(row)
 raw = json.dumps(out, separators=(',', ':')).encode()
