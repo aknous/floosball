@@ -194,7 +194,11 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     let i = 0;
     while (i < fr.length - 2 && fr[i + 1][2] <= t) i++;
     const span = fr[i + 1] ? fr[i + 1][2] - fr[i][2] : 1;
-    return { i, u: Math.max(0, Math.min(1, (t - fr[i][2]) / (span || 1))) };
+    // ⚠️ A FRAME AT THE SAME INSTANT IS A LATER FRAME, NOT NONE (owner, 2026-10-23, the MON/SEA film, Q2 11:18: *"nothing
+    // shows the defense picking up the ball, it just stays on the ground"*). The engine films the man who fell on a fumble
+    // holding it in one more frame at the whistle's own time; a zero span read as u = 0 never reached it.
+    if (span <= 0) return { i, u: t >= fr[i][2] ? 1 : 0 };
+    return { i, u: Math.max(0, Math.min(1, (t - fr[i][2]) / span)) };
   }
   function hermite(p0, p1, p2, p3, t0, t1, t2, t3, u) {
     const h = t2 - t1, m1 = (p2 - p0) / Math.max(1e-6, t2 - t0) * h, m2 = (p3 - p1) / Math.max(1e-6, t3 - t1) * h;
@@ -214,7 +218,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     const y = hermite(g(i - 1, 1), g(i, 1), g(i + 1, 1), g(i + 2, 1), T0, T1, T2, T3, u) / 10;
 
     const a0 = g(i, 2), da = ((g(i + 1, 2) - a0 + 540) % 360) - 180;
-    return { x, y, face: (a0 + da * u) * Math.PI / 180, flags: g(i, 3), other: g(i, 4) };
+    const j = u >= 1 ? i + 1 : i;                                          // flags are a frame's, not a blend
+    return { x, y, face: (a0 + da * u) * Math.PI / 180, flags: g(j, 3), other: g(j, 4) };
   }
   function ballAt(t) {
     const fr = film().frames, { i, u } = at(t);
@@ -928,19 +933,18 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   // ⚠️ THE SPOT (owner, 2026-10-23: *"a mark on the field at the end of the play for where the runner was downed so the
   // viewer can see their forward progress, sometimes dives and tackles obscure where they actually went down"*). A pin over
   // the pile and a line on the grass through it, from the whistle to the next snap, at the engine's own spot.
+  // ⚠️ THE SPOT IS THE GOLD X (owner, 2026-10-23: *"re-use the same X marker that is used for the pass, but remove that from
+  // the pass plays and just use it as a down marker"*). Where the runner was downed, on the engine's spot, from the whistle to
+  // the next snap -- drawn over the pile, which is what it is for (*"sometimes dives and tackles obscure where they actually
+  // went down"*). A pass no longer marks where it is going.
   function drawSpot(g, px, py, T) {
     const mk = END && END.mark;
     if (!mk || T < mk.t) return;
-    const x = px(mk.X), y = py(mk.Z), age = T - mk.t, pop = age < 0.25 ? Math.round((1 - age / 0.25) * 6) : 0;
-    g.fillStyle = 'rgba(11,18,32,.55)'; g.fillRect(x - 1, y - 16, 3, 33);
-    g.fillStyle = 'rgba(248,250,252,.95)'; g.fillRect(x, y - 15, 1, 31);
-    const top = y - 62 - pop;                                             // the pin, above the heads and the name plate
+    const x = px(mk.X), y = py(mk.Z), r = T - mk.t < 0.2 ? 6 : 4;          // it lands a little large, then settles
     g.fillStyle = '#0b1220';
-    for (let r = 0; r < 6; r++) g.fillRect(x - 6 + r, top + r, 13 - 2 * r, 1);
-    g.fillRect(x - 6, top - 1, 13, 1);
+    for (let d = -r - 1; d <= r + 1; d++) { g.fillRect(x + d - 1, y + d - 1, 4, 4); g.fillRect(x + d - 1, y - d - 1, 4, 4); }
     g.fillStyle = '#fbbf24';
-    for (let r = 0; r < 5; r++) g.fillRect(x - 5 + r, top + r, 11 - 2 * r, 1);
-    g.fillStyle = '#fde68a'; g.fillRect(x - 4, top, 5, 1);
+    for (let d = -r; d <= r; d++) { g.fillRect(x + d, y + d, 2, 2); g.fillRect(x + d, y - d, 2, 2); }
   }
   function drawOverhead(m) {
     if (!bg) paintBg();
@@ -955,10 +959,6 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     if (f.kind !== 'kickoff') { g.fillStyle = 'rgba(56,189,248,.9)'; g.fillRect(px(toX(f.los / 10, f.dir)) - 1, fy0, 3, fy1 - fy0); }
     if ((f.kind === 'run' || f.kind === 'pass') && p.down > 0 && p.yardsToEndzone > p.distance) {
       g.fillStyle = 'rgba(253,224,71,.95)'; g.fillRect(px(toX(f.los / 10 + p.distance, f.dir)) - 1, fy0, 3, fy1 - fy0);
-    }
-    if (m.ball && m.ball.Y > 1.2 && m.ball.tX != null) {
-      const x = px(m.ball.tX), y = py(m.ball.tZ);
-      g.fillStyle = '#fbbf24'; for (let d = -4; d <= 4; d++) { g.fillRect(x + d, y + d, 2, 2); g.fillRect(x + d, y - d, 2, 2); }
     }
     m.trail.forEach(q => { g.fillStyle = `rgba(251,191,36,${(0.8 * q.a).toFixed(2)})`; g.fillRect(px(q.X) - 1, py(q.Z), 3, 2); });
     g.fillStyle = 'rgba(0,0,0,.28)';
