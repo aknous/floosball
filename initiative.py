@@ -1261,10 +1261,23 @@ def _afterFumble(field, rng, los, atLine, moves, gap, recorder, observer, remain
     if kind == 'fell':
         x = a.x
         if same:
-            return finish(min(x, _fs.GOAL_LINE), False, td=x >= _fs.GOAL_LINE, safety=x <= _fs.OWN_GOAL)
-        if x >= _fs.GOAL_LINE:
-            return finish(_fs.GOAL_LINE - 20.0, True, touchback=True)
-        return finish(max(x, _fs.OWN_GOAL), True, td=x <= _fs.OWN_GOAL)
+            res = finish(min(x, _fs.GOAL_LINE), False, td=x >= _fs.GOAL_LINE, safety=x <= _fs.OWN_GOAL)
+        elif x >= _fs.GOAL_LINE:
+            res = finish(_fs.GOAL_LINE - 20.0, True, touchback=True)
+        else:
+            res = finish(max(x, _fs.OWN_GOAL), True, td=x <= _fs.OWN_GOAL)
+        film = getattr(field, 'onCarryStep', None) if FILM_AFTER_WHISTLE > 0.0 else None   # the tape's hook (`export.Tape`)
+        if film is not None or (recorder is not None and FILM_AFTER_WHISTLE > 0.0):
+            # ⚠️ FILM ONLY: HE HAS IT (owner, 2026-10-23, the MON/SEA film, Q2 11:18: *"the runner fumbled and the defense
+            # recovered, but there's nothing that shows the defense picking up the ball, it just stays on the ground"*). The
+            # play ends the moment he falls on it, so the last frame showed a loose ball beside a man on the ground; one more
+            # frame puts it in his hands. The result is already decided above.
+            field.giveBall(slot)
+            if film is not None:
+                film(field)
+            if recorder is not None:
+                recorder.capture(field)
+        return res
     if same:
         field.giveBall(slot)
         field.assignCarryObjectives(slot, returning=True)
