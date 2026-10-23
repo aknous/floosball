@@ -28,7 +28,7 @@ body { font-family: var(--body); font-size: 14px; line-height: 1.5; }
 header h1 { font-family: var(--pixel); font-size: 15px; letter-spacing: .04em; margin: 0 0 10px; text-wrap: balance; }
 header p { margin: 0; color: var(--muted); max-width: 78ch; }
 
-.screen { position: relative; width: 100%; aspect-ratio: 16 / 9; max-width: 100%; background: #0b1220; border-radius: 8px;
+.screen { position: relative; width: 100%; aspect-ratio: 16 / 9; max-width: 100%; margin-inline: auto; background: #0b1220; border-radius: 8px;
   overflow: hidden; border: 1px solid var(--line); }
 .screen canvas.view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 #pix { image-rendering: pixelated; image-rendering: crisp-edges; }
@@ -39,7 +39,7 @@ header p { margin: 0; color: var(--muted); max-width: 78ch; }
 .tag.dim { background: rgba(248,250,252,.82); font-weight: 600; }
 .call { position: absolute; transform: translate(-50%, -100%); font-family: var(--pixel); font-size: clamp(9px, 1vw, 13px);
   color: #fde68a; text-shadow: 0 0 3px #000, 0 2px 0 #000; white-space: nowrap; }
-.bug { position: absolute; left: 2.2%; bottom: 1.6%; display: flex; align-items: stretch; height: 7.6%; min-height: 24px;
+.bug { position: absolute; left: 2.2%; top: 1.6%; display: flex; align-items: stretch; height: 7.6%; min-height: 24px;
   background: rgba(15,23,42,.92); border: 1px solid rgba(148,163,184,.35); border-radius: 4px; overflow: hidden;
   font-family: var(--pixel); font-size: clamp(8px, 1.1vw, 14px); }
 .bug .side { display: flex; align-items: center; gap: .6em; padding: 0 .8em; }
@@ -196,12 +196,23 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     const span = fr[i + 1] ? fr[i + 1][2] - fr[i][2] : 1;
     return { i, u: Math.max(0, Math.min(1, (t - fr[i][2]) / (span || 1))) };
   }
-  const cr = (a, b, c, d, u) => 0.5 * ((2 * b) + (-a + c) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (-a + 3 * b - 3 * c + d) * u * u * u);
+  function hermite(p0, p1, p2, p3, t0, t1, t2, t3, u) {
+    const h = t2 - t1, m1 = (p2 - p0) / Math.max(1e-6, t2 - t0) * h, m2 = (p3 - p1) / Math.max(1e-6, t3 - t1) * h;
+    const u2 = u * u, u3 = u2 * u;
+    return (2 * u3 - 3 * u2 + 1) * p1 + (u3 - 2 * u2 + u) * m1 + (-2 * u3 + 3 * u2) * p2 + (u3 - u2) * m2;
+  }
   function sample(k, t) {
     const fr = film().frames, { i, u } = at(t);
     const g = (n, o) => fr[Math.max(0, Math.min(fr.length - 1, n))][0][5 * k + o];
-    const x = cr(g(i - 1, 0), g(i, 0), g(i + 1, 0), g(i + 2, 0), u) / 10;
-    const y = cr(g(i - 1, 1), g(i, 1), g(i + 1, 1), g(i + 2, 1), u) / 10;
+    // ⚠️ THE CURVE KNOWS WHEN EACH FRAME WAS (owner, 2026-10-23: *"movement can be a bit stuttery"*). Frames come every 0.125 s
+    // except the extra ones taken at a catch or a tackle (256 of 5,336 spans in a game, in 119 of 155 plays), and a curve that
+    // treats every gap alike runs a short one at up to 2.4x the speed: a lurch at exactly the moments worth watching. Each
+    // frame's velocity is the chord over its neighbours' REAL times; on even frames this is the same curve as before.
+    const tt = n => fr[Math.max(0, Math.min(fr.length - 1, n))][2];
+    const T0 = tt(i - 1), T1 = tt(i), T2 = tt(i + 1), T3 = tt(i + 2);
+    const x = hermite(g(i - 1, 0), g(i, 0), g(i + 1, 0), g(i + 2, 0), T0, T1, T2, T3, u) / 10;
+    const y = hermite(g(i - 1, 1), g(i, 1), g(i + 1, 1), g(i + 2, 1), T0, T1, T2, T3, u) / 10;
+
     const a0 = g(i, 2), da = ((g(i + 1, 2) - a0 + 540) % 360) - 180;
     return { x, y, face: (a0 + da * u) * Math.PI / 180, flags: g(i, 3), other: g(i, 4) };
   }
@@ -279,7 +290,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   // ⚠️ ONE SCALE FOR HEIGHT: a man is 27 px tall for ~2.05 yd, so a ball in the air rises 13 px a yard -- a ball at his chest
   // is drawn at his chest. 960x540 with 17.4 px a yard along keeps the framing sideline to sideline and puts a 11-px-wide
   // man at 0.63 yd, a real man's width (at 640x360 he was 0.95 yd and the line hid 70% of itself).
-  const PW = 960, PH = 540, S = 17.4, K = 0.46, TOP = 60;                // px a yard along; across is squashed by K
+  let PW = 960; const PH = 540, S = 17.4, K = 0.46, TOP = 60;                // px a yard along; across is squashed by K
   const HB = 13.0;                                                       // px a yard of height, the players' own scale
   // ⚠️ THE GOALPOSTS ARE EDGE-ON TO THIS CAMERA: across the field and up are both up the screen, so a post drawn as it
   // stands is one pole, and a ball between the uprights and over the bar looks the same as one wide or short. The sun
@@ -291,6 +302,40 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   const sunX = (X, Y) => X - Y * SUN * Math.max(-1, Math.min(1, (X - 60) / 30));
   const pix = $('pix'), pg = pix.getContext('2d');
   pg.imageSmoothingEnabled = false;
+  // ⚠️ ONE GRID, THE SCREEN'S (owner, 2026-10-23: *"lines seem to widen and narrow as they move"*, *"movement can be a bit
+  // stuttery"*). The page drew 960x540 and let the browser stretch it to the box -- 1.24x on a plain screen, 2.48x of a Retina
+  // screen's pixels -- and at a stretch that is not a whole number an art pixel lands 2 screen pixels wide here and 3 there, so
+  // every line and outline changed width as the camera moved it. Worse, the camera and every player were rounded to whole ART
+  // pixels, so motion went in uneven 2-3 pixel hops and the name tags (page elements, placed exactly) slid against them.
+  // So the canvas is the screen's own size, every art pixel is DS screen pixels (a whole number), and positions round to a
+  // screen pixel rather than an art pixel. The height stays 540 art pixels -- sideline to sideline, as designed -- and the box
+  // takes the width it is given, showing a little more field rather than leaving bars (up to MAX_PW).
+  const MAX_PW = 1296;
+  let DS = 1, DPR = 1, still = null;                                    // still: the frame to repaint when nothing is playing (the preview hook)
+  const sn = v => Math.round(v * DS) / DS;                              // to the nearest screen pixel
+  function fitPix() {
+    DPR = window.devicePixelRatio || 1;
+    const cs = getComputedStyle(screen), border = parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
+    const avail = screen.parentElement.clientWidth - parseFloat(getComputedStyle(screen.parentElement).paddingLeft)
+      - parseFloat(getComputedStyle(screen.parentElement).paddingRight) - border;
+    const dev = Math.floor(avail * DPR);
+    DS = dev >= 960 ? Math.floor(dev / 960) : dev / 960;                // a whole number whenever the box can hold one
+    PW = Math.min(MAX_PW, Math.max(960, Math.floor(dev / DS)));
+    const w = PW * DS / DPR, h = PH * DS / DPR;
+    if (pix.width === Math.round(PW * DS) && pix.height === Math.round(PH * DS) && screen.style.width === w + 'px') return false;
+    screen.style.aspectRatio = 'auto'; screen.style.width = w + 'px'; screen.style.height = h + 'px';
+    pix.width = Math.round(PW * DS); pix.height = Math.round(PH * DS);
+    pix.style.width = w + 'px'; pix.style.height = h + 'px';
+    pg.setTransform(DS, 0, 0, DS, 0, 0); pg.imageSmoothingEnabled = false;
+    // and on a whole screen pixel: a canvas sitting half a pixel over is resampled, which is the blur all over again
+    screen.style.marginLeft = screen.style.marginTop = '';
+    const r = pix.getBoundingClientRect(), dx = Math.round(r.left * DPR) / DPR - r.left, dy = Math.round(r.top * DPR) / DPR - r.top;
+    const ml = parseFloat(getComputedStyle(screen).marginLeft) || 0;
+    if (dx) screen.style.marginLeft = (ml + dx) + 'px';
+    if (dy) screen.style.marginTop = dy + 'px';
+    return true;
+  }
+  fitPix();
   const oy = Z => TOP + (Z + HALF) * S * K;
   let camPx = 0;                                                          // the camera, snapped to whole pixels: everything moves off this one number
   const ox = X => (X + 10) * S - camPx;
@@ -676,13 +721,237 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     return pose + '0';
   }
 
+  // this page paints its own stadium (`paintBg`): no stadium images, its stands end above the apron
+  const bgImgs = [], tier = 3;
+  const STANDS_Y1 = TOP - 12;
+  const effectTime = () => state.phase === 'live' ? state.t : state.phase === 'post' ? duration() + state.wait : -1;
+  const evTime = (f, e) => f.frames[Math.min(e.f, f.frames.length - 1)][2];
+  // the crowd's timeline for a play: the effects page builds it with its effects, and this page has none
+  let CROWD = [];
+  function buildCrowd(f, p) {
+    const out = [], offTeam = f.dir === 1 ? 0 : 1, offSide = p.offense === R.home.abbr ? 0 : 1, defSide = 1 - offSide, scrim = isScrimmage(f);
+    const wh = f.events.find(e => e.kind === 'whistle'), tEnd = wh ? evTime(f, wh) : duration();
+    let turned = Infinity, tdAt = null;
+    for (const e of f.events) {
+      const t = evTime(f, e);
+      if (e.kind === 'catch' && e.who >= 0 && f.team[e.who] !== offTeam) turned = Math.min(turned, t);
+      else if (e.kind === 'fumble' && e.who >= 0 && /fumble/i.test(p.text || '')) turned = Math.min(turned, t);
+      else if (e.kind === 'whistle' && e.how === 'touchdown') tdAt = t;
+    }
+    const firstPast = (line, before) => {                               // when the offense's carrier first reaches a line
+      for (const fr of f.frames) {
+        if (fr[2] >= before) return null;
+        for (let k = 0; k < f.team.length; k++) if ((fr[0][5 * k + 3] & 16) && f.team[k] === offTeam && f.dir * (toX(fr[0][5 * k] / 10, f.dir) - line) >= 0) return fr[2];
+      }
+      return null;
+    };
+    if (p.isTouchdown) out.push({ side: p.isTurnover ? defSide : offSide, level: 3, t0: tdAt != null ? Math.max(0, tdAt - 0.4) : tEnd, hold: tEnd + 2.5 });
+    else if (p.isTurnover && turned < Infinity) out.push({ side: defSide, level: 2.4, t0: turned, hold: tEnd + 1.5 });
+    else if (scrim && (p.yardsGained || 0) >= 20) out.push({ side: offSide, level: p.yardsGained >= 40 ? 2.4 : 1.9, t0: firstPast(toX(f.los / 10 + 10, f.dir), Infinity) ?? tEnd, hold: tEnd + 1.2 });
+    else if (wh && wh.how === 'sacked') out.push({ side: defSide, level: 1.6, t0: tEnd, hold: tEnd + 1.0 });
+    else if (/field goal/i.test(p.text || '') && /good/i.test(p.text || '') && !/no good|miss|block/i.test(p.text || '')) out.push({ side: offSide, level: 1.8, t0: tEnd, hold: tEnd + 1.5 });
+    else if (scrim && p.down >= 3 && p.yardsToEndzone > p.distance) {
+      const t = firstPast(toX(f.los / 10 + p.distance, f.dir), turned);
+      if (t != null) out.push({ side: offSide, level: 1.3, t0: t, hold: tEnd + 0.8 });
+    }
+    return out;
+  }
+  // ── the far sideline: two team areas, the coaches, the chain crew ─────────────────────────────────────────────
+  // ⚠️ IT LIVES ON THE PAGE, NOT IN THE STADIUM IMAGE (owner, 2026-10-23: *"the sideline needs coaches and some movement,
+  // along with the chain gang and moving the chains every play"*). The stadium had a bench of players and two down markers
+  // painted in at fixed yard lines, so the chains sat at the 45s whatever the down. Both clubs' areas are on the far side
+  // (the near one is off the bottom of the screen), stylised; the crew works in front of them at the field's edge.
+  const HAIR = ['#3b2314', '#1f1309', '#6b4423', '#a0522d', '#d6b370', '#9ca3af'];
+  const AREAS = [{ x0: 31, x1: 55 }, { x0: 65, x1: 89 }];               // world X of each club's area: home, away
+  const ROW = { bench: TOP - 11, back: TOP - 7, coach: TOP - 4, crew: TOP - 1 };   // where feet stand, just above the field's top edge
+  const sh = (k, salt) => { const x = Math.sin(k * 12.9898 + salt * 78.233) * 43758.5453; return x - Math.floor(x); };
+  const BENCH = [0, 1].flatMap(t => Array.from({ length: 13 }, (_, i) => {
+    const a = AREAS[t], n = t * 100 + i;
+    return { t, i, X: a.x0 + 1 + (i + sh(n, 1) * 0.8) * (a.x1 - a.x0 - 2) / 13, y: sh(n, 2) < 0.5 ? ROW.bench : ROW.back,
+             skin: Math.floor(sh(n, 3) * SKINS.length), hair: Math.floor(sh(n, 9) * HAIR.length), pace: sh(n, 4) < 0.25,
+             kneel: sh(n, 4) > 0.85, ph: sh(n, 5) * 6.283, left: sh(n, 6) < 0.5 };
+  }));
+  const COACH = [0, 1].flatMap(t => [0, 1].map(j => ({ t, j, X: (AREAS[t].x0 + AREAS[t].x1) / 2 + j * 3, skin: Math.floor(sh(t * 7 + j, 8) * SKINS.length),
+                                                         hair: Math.floor(sh(t * 7 + j, 10) * HAIR.length), dist: 0 })));
+  const CREW = [0, 1, 2].map(j => ({ j, X: null, skin: Math.floor(sh(j, 11) * SKINS.length), dist: 0 }));   // rear rod, front rod, the box
+  let slClock = 0, slIdx = -1;
+  // the chains for a play: the box on its line, the rods on the series' ten yards (the series' own distance, which is a rule)
+  function chainsFor(i) {
+    const p = R.plays[i];
+    if (!p || !p.film || !(p.down > 0)) return null;
+    const f = p.film, los = f.los / 10, goal = p.yardsToEndzone <= p.distance;
+    let len = 10;
+    for (let j = i; j >= 0; j--) {
+      const q = R.plays[j];
+      if (!q.film || q.offense !== p.offense || !(q.down > 0)) break;
+      if (q.down === 1) { if (q.yardsToEndzone > q.distance) len = q.distance; break; }
+    }
+    return { rear: toX(los + p.distance - len, f.dir), front: toX(los + p.distance, f.dir), box: toX(los, f.dir), down: p.down, goal };
+  }
+  function nextChains() {
+    for (let i = state.idx + 1; i < R.plays.length && i <= state.idx + 3; i++) { const c = chainsFor(i); if (c) return c; }
+    return null;
+  }
+  // ⚠️ THE SIDELINE IS NOT DRESSED AS PLAYERS (owner, 2026-10-23: *"seems like the chain gang are wearing a football uniform
+  // with helmets"*). They were the player sheet recoloured, and a recoloured helmet is still a helmet. These are the art
+  // board's own civilians (art16/civ_rig.js -> civ.json): the coach in cap, polo and headset, the assistant, the chain crew
+  // in stripes with the rod and the box, the bench with its helmets off. 32x32 cells on the players' anchor (16, 30).
+  const CIV = {"coachSheet":{"stand":[["................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJ###..........",".............#jJJJ#GGg#.........",".............#jJJJ#GGg#.........","............##BBBB#GGg#.........","...........#k#PPPP#GGg#.........","...........#k#PPPPP####.........","............###ppPPP##..........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#pp#PPP#..........",".............#ppp#PP#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."],["................................","................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJ###..........",".............#jJJJ#GGg#.........",".............#jJJJ#GGg#.........","............##jJJJ#GGg#.........","...........#k#BBBB#GGg#.........","...........#k#PPPPP####.........","............##PPPPPP##..........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........",".............#ppp#PPP#..........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."]],"walk":[["................................","................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........","............##jJJJJK#...........",".............#jJJJK###..........","............##jJJJ#GGg#.........","............##jJJJ#GGg#.........","............##BBBB#GGg#.........","...........#k#PPPP#GGg#.........","...........#k#PPPPP####.........","...........#kk#ppPPP##..........","............##p##PPP#...........",".............#ppp#PPP#..........",".............#ppp##PP#..........","............#ppp#.#PPP#.........","...........#ccp#...#PPc#........","............#cc#..#cccc#........",".............#cc#.#cc##.........","..............##...##..........."],["................................","................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJK#...........",".............#jJJJKKJ#..........",".............#jJJJ####..........",".............#jJJ#GGg#..........",".............#BBB#GGg#..........","............##PPP#GGg#..........","............##PPP#GGg#..........","............#k#pPP####..........",".............####PPP#...........","..............#p#PPP#...........","..............#pp#PP#...........",".............#ppp#PP#...........","............#ccc##PP#...........","............#cc##cccc#..........",".............##.#cccc#..........",".................####..........."],["................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJKJJ#..........",".............#jJ###JJ#..........",".............#j#GGg#J#..........",".............#B#GGg##...........",".............#P#GGg##...........",".............#P#GGg##...........","..............#p###p#...........","...............#PPP#............","...............#PPP##...........","...............#PPP##...........","................#PP##...........","...............#PPP##...........","...............#PP##............","..............#cccc#............","..............#cccc#............","...............####............."],["................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJKJKJJ#..........",".............####KJJJ#..........",".............#GGg#JJJ#..........",".............#GGg#BB#...........",".............#GGg#PP#...........",".............#GGg#PP#...........","..............###PPp#...........","...............#PPP##...........","..............#PPP#pp#..........","..............#PPP#pp#..........","..............#PPP#ppp#.........","..............#PP#.#ppc#........",".............#PPP##cccc#........","............#cccc##cc##.........","............#cccc#.##...........",".............####..............."],["................................","................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJKJ#...........",".............#jJJKJJJ#..........",".............###KKJJJ#..........","............#GGg#JJJJ#..........","............#GGg#BBB#...........","............#GGg#PPP#...........","............#GGg#PPP#...........",".............###PPpp#...........","..............#PPP###...........",".............#PPP#ppp#..........",".............#PPP##pp#..........","............#PPP#.#ppp#.........","...........#ccP#...#ppc#........","............#cc#..#cccc#........",".............#cc#.#cc##.........","..............##...##..........."],["................................","................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJKJKJJ#..........",".............####KJJJ#..........",".............#GGg#JJJ#..........",".............#GGg#BB#...........",".............#GGg#PP#...........",".............#GGg#PP#...........","..............###PPp#...........","..............#PPP##............","..............#PPP#p#...........","..............#PP#pp#...........",".............#PPP#pp#...........","............#ccc##pp#...........","............#cc##cccc#..........",".............##.#cccc#..........",".................####..........."],["................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJKJJ#..........",".............#jJ###JJ#..........",".............#j#GGg#J#..........",".............#B#GGg##...........",".............#P#GGg##...........",".............#P#GGg##...........","..............#p###p#...........","...............##PPP#...........","...............##PPP#...........","...............#p#PP#...........","................##PP#...........","...............##ccc#...........","...............##cc#............","..............#cc###............","..............#cccc#............","...............####............."],["................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJK#...........",".............#jJJJKKJ#..........",".............#jJJ###J#..........",".............#jJ#GGg##..........",".............#BB#GGg#...........","............##PP#GGg#...........","............##PP#GGg#...........","............#k#pp####...........",".............####PPP#...........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#ppp#PPP#.........","..............#pp#.#PPc#........",".............#ppp##cccc#........","............#cccc##cc##.........","............#cccc#.##...........",".............####..............."]]},"coach":{"clap":[["................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJJJ#...........",".............#jJJJJJJ###........",".............#jJJJJJKKKK###.....",".............#jJJJJKKKKKKKK#....",".............#jJJJJJJ##KKKK#....",".............#jJJJJJJ#.####.....",".............#jJJJJJJ#..........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#pp#PPP#..........",".............#ppp#PP#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."],["................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJJ#............",".............#jJJJJJ#####.......",".............#jJJJJKKKKKK#......",".............#jJJJJKKKKKK#......",".............#jJJJJJJ####.......",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#pp#PPP#..........",".............#ppp#PP#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."]],"celebrate":[["................................","................................","................................","...............####.............",".........##...#AlAA#...##.......","........#kk#.#AAAAAA###KK#......","........#kkk##aaaaaaVVKKK#......",".........#kkk#AEEKKK##KK#.......","..........#kk#KEEK#KKKKK#.......","..........#kk#KEEKKKKKK#........","...........#k#kKKEJKKK#.........","............#j#kKJJJK#..........",".............##TTJJJK#..........",".............#jJJJJK#...........",".............#jJJJKJ#...........",".............#jJJJJJ#...........",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#ppPPP#...........","..............####PPP#..........",".............#ppp#PPP#..........",".............#ppp##PPP#.........",".............#ppp#.#PP#.........",".............#pp#.#PPP#.........","............#ppp#.#PP#..........","...........#cccc##cccc#.........","...........#cccc##cccc#.........","............####..####.........."],["................................",".........##....####....##.......","........#kk#..#AlAA#..#KK#......","........#kkk##AAAAAA##KKK#......",".........#kk##aaaaaaVVKK#.......",".........#kkk#AEEKKK#KKK#.......","..........#kk#KEEK#KKKK#........","..........#kk#KEEKKKKKK#........","...........#k#kKKEJKKK#.........","............#j#kKJJJK#..........",".............##TTJJJK#..........",".............#jJJJJK#...........",".............#jJJJKJ#...........",".............#jJJJJJ#...........",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#pPPPp#...........","..............###PPP#...........","..............#p#PPP#...........","..............#p#PPP#...........","...............#p#PP#...........","..............#p#PPP#...........","..............#p#PP#............",".............#c#ccc#............",".............#c#cc#.............","..............####..............","................................","................................"]],"frustrated":[["................................","................................","................................","...............####.............","...........##.#AlAA#.##.........","..........#kk#AAAAAA#KK#........","..........#kk#aaaaaaVKK#........","...........#k#AEEKKKKKK#........","...........#k#KEEK#KKK#.........","............##KEEKKKKK#.........","............##kKKEJKK#..........","............#j#kKJJJK#..........",".............##TTJJJ#...........",".............#jJJJJK#...........",".............#jJJJKJ#...........",".............#jJJJJJ#...........",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#pp#PPP#..........",".............#ppp#PP#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."],["................................","................................","................................","................................","...............####.............","............###AlAA###..........","...........#k#AAAAAAKK#.........","...........#k#aaaaaaKK#.........","............##AEEKKKKK#.........","............##KEEK#KKK#.........",".............#KEEKKKK#..........",".............#kKKEJKK#..........",".............##kKJJJK#..........",".............##TTJJJ#...........",".............#jJJJJK#...........",".............#jJJJKJ#...........",".............#jJJJJJ#...........",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........",".............#ppp#PPP#..........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."]]},"asst":{"stand":[["................................","................................","................................","...............####.............","..............#AaAA#............",".............#AAAAAA#...........",".............#AAAKKK#...........",".............#AKKKKK#...........",".............#KkKK#KK#..........",".............#KkKKKK#...........",".............#kKKKKK#...........","..............#kKKK#............","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJK#...........",".............#jJJJKKK#..........",".............#jJJJJKK#..........","............##BBBBBKKK#.........","...........#k#PPPPPPKK#.........","...........#k#PPPPPPKK#.........","............###ppPPP##..........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#pp#PPP#..........",".............#ppp#PP#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."],["................................","................................","................................","................................","...............####.............","..............#AaAA#............",".............#AAAAAA#...........",".............#AAAKKK#...........",".............#AKKKKK#...........",".............#KkKK#KK#..........",".............#KkKKKK#...........",".............#kKKKKK#...........","..............#kKKK#............","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJKK#..........",".............#jJJJJKK#..........","............##jJJJJKKK#.........","...........#k#BBBBBBKK#.........","...........#k#PPPPPPKK#.........","............##PPPPPP##..........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........",".............#ppp#PPP#..........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."]],"celebrate":[["................................","................................","................................","...............####.............",".........##...#AaAA#...##.......","........#kk#.#AAAAAA#.#KK#......","........#kkk##AAAKKK##KKK#......",".........#kkk#AKKKKK##KK#.......","..........#kk#KkKK#KKKKK#.......","..........#kk#KkKKKKKKK#........","...........#k#kKKKJKKK#.........","............#j#kKJJJK#..........",".............##TTJJJK#..........",".............#jJJJJK#...........",".............#jJJJKJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#ppPPP#...........","..............####PPP#..........",".............#ppp#PPP#..........",".............#ppp##PPP#.........",".............#ppp#.#PP#.........",".............#pp#.#PPP#.........","............#ppp#.#PP#..........","...........#cccc##cccc#.........","...........#cccc##cccc#.........","............####..####.........."],["................................",".........##....####....##.......","........#kk#..#AaAA#..#KK#......","........#kkk##AAAAAA##KKK#......",".........#kk##AAAKKK##KK#.......",".........#kkk#AKKKKK#KKK#.......","..........#kk#KkKK#KKKK#........","..........#kk#KkKKKKKKK#........","...........#k#kKKKJKKK#.........","............#j#kKJJJK#..........",".............##TTJJJK#..........",".............#jJJJJK#...........",".............#jJJJKJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#pPPPp#...........","..............###PPP#...........","..............#p#PPP#...........","..............#p#PPP#...........","...............#p#PP#...........","..............#p#PPP#...........","..............#p#PP#............",".............#c#ccc#............",".............#c#cc#.............","..............####..............","................................","................................"]],"clap":[["................................","................................","................................","...............####.............","..............#AaAA#............",".............#AAAAAA#...........",".............#AAAKKK#...........",".............#AKKKKK#...........",".............#KkKK#KK#..........",".............#KkKKKK#...........",".............#kKKKKK#...........","..............#kKKK#............","..............#TTJJJ#...........",".............#jJJJJJJ###........",".............#jJJJJJKKKK###.....",".............#jJJJJKKKKKKKK#....",".............#jJJJJJ###KKKK#....",".............#jJJJJJ#..####.....",".............#jJJJJJ#...........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#pp#PPP#..........",".............#ppp#PP#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."],["................................","................................","................................","...............####.............","..............#AaAA#............",".............#AAAAAA#...........",".............#AAAKKK#...........",".............#AKKKKK#...........",".............#KkKK#KK#..........",".............#KkKKKK#...........",".............#kKKKKK#...........","..............#kKKK#............","..............#TTJJ#............",".............#jJJJJJ#####.......",".............#jJJJJKKKKKK#......",".............#jJJJJKKKKKK#......",".............#jJJJJJ#####.......",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#pp#PPP#..........",".............#ppp#PP#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."]]},"refPole":{"hold":[["......................#RRR#.....","......................#RRR#.....","......................#RRR#.....","...............####....#O#......","..............#AlAA#...#O#......",".............#AAAAAA##.#O#......",".............#aaaaaaVV##O#......",".............#AKKKKK##.#O#......",".............#KkKK#KK#.#O#......",".............#KkKKKK#..#O#......",".............#kKKKKK#..#O#......","..............#kKKK#...#O#......","..............#ZZJZ#...#O#......",".............#jZJJJJ#..#O#......",".............#jZJJJJ#..#O#......",".............#jZJJJKK#####......",".............#jZJJZKKKKKK#......",".............#jZJJZJKKKKK#......",".............#jZJJZJ######......",".............#BBBBBB#..#O#......",".............#PPPPPP#..#O#......",".............#PPPPPP#..#O#......","..............#ppPPP#..#O#......","..............###PPP#..#O#......","..............#pp#PPP#.#O#......","..............#pp#PPP#.#O#......","..............#ppp#PP#.#O#......","..............#pp#PPP#.#O#......",".............#ppp#PP#..#O#......","............#ccc#cccc#.#O#......","............#ccc#cccc#..#.......",".............########..........."],["......................#RRR#.....","......................#RRR#.....","......................#RRR#.....",".......................#O#......","...............####....#O#......","..............#AlAA#...#O#......",".............#AAAAAA##.#O#......",".............#aaaaaaVV##O#......",".............#AKKKKK##.#O#......",".............#KkKK#KK#.#O#......",".............#KkKKKK#..#O#......",".............#kKKKKK#..#O#......","..............#kKKK#...#O#......","..............#ZZJJ#...#O#......",".............#jZJJJJ####O#......",".............#jZJJJKKKK###......",".............#jZJJZKKKKKK#......",".............#jZJJZJ##KKK#......",".............#jZJJZJ#.####......",".............#jZJJZJ#..#O#......",".............#BBBBBB#..#O#......",".............#PPPPPP#..#O#......",".............#PPPPPP#..#O#......","..............#ppPPP#..#O#......","..............###PPP#..#O#......","..............#pp#PPP#.#O#......","..............#pp#PPP#.#O#......","..............#ppp#PP#.#O#......",".............#ppp#PPP#.#O#......","............#ccc#cccc#.#O#......","............#ccc#cccc#..#.......",".............########..........."]],"walkHold":[["....................#RRR#.......","....................#RRR#.......","....................#RRR#.......",".....................#O#........","...............####..#O#........","..............#AlAA#.#O#........",".............#AAAAAA##O#........",".............#aaaaaaV#O#........",".............#AKKKKK##O#........",".............#KkKK#KK#O#........",".............#KkKKKK##O#........",".............#kKKKKK##O#........","..............#kKKK#.#O#........","..............#ZZJZ#.#O#........",".............#jZJJJJ##O#........",".............#jZJJJJ####........",".............#jZJJJK#KK#........",".............#jZJJKKKKK#........",".............#jZJJZKKK##........",".............#jZJJZJ##O#........",".............#BBBBBB##O#........",".............#PPPPPP##O#........",".............#PPPPPP##O#........","..............#ppPPP##O#........",".............#p##PPP##O#........",".............#ppp#PPP#O#........",".............#ppp##PP#O#........","............#ppp#.#PP#O#........","...........#ccp#...#P#O#........","............#cc#..#cc#O#........",".............#cc#.#cc##.........","..............##...##..........."],["....................#RRR#.......","....................#RRR#.......","....................#RRR#.......",".....................#O#........","...............####..#O#........","..............#AlAA#.#O#........",".............#AAAAAA##O#........",".............#aaaaaaV#O#........",".............#AKKKKK##O#........",".............#KkKK#KK#O#........",".............#KkKKKK##O#........",".............#kKKKKK##O#........","..............#kKKK#.#O#........","..............#ZZJZ#.#O#........",".............#jZJJJJ##O#........",".............#jZJJJJ####........",".............#jZJJJK#KK#........",".............#jZJJKKKKK#........",".............#jZJJZKKK##........",".............#jZJJZJ##O#........",".............#BBBBBB##O#........",".............#PPPPPP##O#........",".............#PPPPPP##O#........","..............#pPPPp##O#........","..............###PPP##O#........","..............#p#PPP##O#........","..............#pp#PP##O#........",".............#ppp#PP##O#........","............#ccc##PP##O#........","............#cc##cccc#O#........",".............##.#cccc##.........",".................####..........."],["....................#RRR#.......","....................#RRR#.......","....................#RRR#.......","...............####..#O#........","..............#AlAA#.#O#........",".............#AAAAAA##O#........",".............#aaaaaaV#O#........",".............#AKKKKK##O#........",".............#KkKK#KK#O#........",".............#KkKKKK##O#........",".............#kKKKKK##O#........","..............#kKKK#.#O#........","..............#ZZJZ#.#O#........",".............#jZJJJJ##O#........",".............#jZJJJJ####........",".............#jZJJJK#KK#........",".............#jZJJKKKKK#........",".............#jZJJZKKK##........",".............#jZJJZJ##O#........",".............#BBBBBB##O#........",".............#PPPPPP##O#........",".............#PPPPPP##O#........","..............#pPPPp##O#........","...............#PPP#.#O#........","...............#PPP###O#........","...............#PPP###O#........","................#PP###O#........","...............#PPP###O#........","...............#PP##.#O#........","..............#cccc#.#O#........","..............#cccc#..#.........","...............####............."],["....................#RRR#.......","....................#RRR#.......","....................#RRR#.......","...............####..#O#........","..............#AlAA#.#O#........",".............#AAAAAA##O#........",".............#aaaaaaV#O#........",".............#AKKKKK##O#........",".............#KkKK#KK#O#........",".............#KkKKKK##O#........",".............#kKKKKK##O#........","..............#kKKK#.#O#........","..............#ZZJZ#.#O#........",".............#jZJJJJ##O#........",".............#jZJJJJ####........",".............#jZJJJK#KK#........",".............#jZJJKKKKK#........",".............#jZJJZKKK##........",".............#jZJJZJ##O#........",".............#BBBBBB##O#........",".............#PPPPPP##O#........",".............#PPPPPP##O#........","..............#pPPPp##O#........","...............#PPP###O#........","..............#PPP#pp#O#........","..............#PPP#pp#O#........","..............#PPP#pp#O#........","..............#PP#.#p#O#........",".............#PPP##cc#O#........","............#cccc##cc#O#........","............#cccc#.##.#.........",".............####..............."],["....................#RRR#.......","....................#RRR#.......","....................#RRR#.......",".....................#O#........","...............####..#O#........","..............#AlAA#.#O#........",".............#AAAAAA##O#........",".............#aaaaaaV#O#........",".............#AKKKKK##O#........",".............#KkKK#KK#O#........",".............#KkKKKK##O#........",".............#kKKKKK##O#........","..............#kKKK#.#O#........","..............#ZZJZ#.#O#........",".............#jZJJJJ##O#........",".............#jZJJJJ####........",".............#jZJJJK#KK#........",".............#jZJJKKKKK#........",".............#jZJJZKKK##........",".............#jZJJZJ##O#........",".............#BBBBBB##O#........",".............#PPPPPP##O#........",".............#PPPPPP##O#........","..............#PPPpp##O#........","..............#PPP####O#........",".............#PPP#ppp#O#........",".............#PPP##pp#O#........","............#PPP#.#pp#O#........","...........#ccP#...#p#O#........","............#cc#..#cc#O#........",".............#cc#.#cc##.........","..............##...##..........."],["....................#RRR#.......","....................#RRR#.......","....................#RRR#.......",".....................#O#........","...............####..#O#........","..............#AlAA#.#O#........",".............#AAAAAA##O#........",".............#aaaaaaV#O#........",".............#AKKKKK##O#........",".............#KkKK#KK#O#........",".............#KkKKKK##O#........",".............#kKKKKK##O#........","..............#kKKK#.#O#........","..............#ZZJZ#.#O#........",".............#jZJJJJ##O#........",".............#jZJJJJ####........",".............#jZJJJK#KK#........",".............#jZJJKKKKK#........",".............#jZJJZKKK##........",".............#jZJJZJ##O#........",".............#BBBBBB##O#........",".............#PPPPPP##O#........",".............#PPPPPP##O#........","..............#pPPPp##O#........","..............#PPP##.#O#........","..............#PPP#p##O#........","..............#PP#pp##O#........",".............#PPP#pp##O#........","............#ccc##pp##O#........","............#cc##cccc#O#........",".............##.#cccc##.........",".................####..........."],["....................#RRR#.......","....................#RRR#.......","....................#RRR#.......","...............####..#O#........","..............#AlAA#.#O#........",".............#AAAAAA##O#........",".............#aaaaaaV#O#........",".............#AKKKKK##O#........",".............#KkKK#KK#O#........",".............#KkKKKK##O#........",".............#kKKKKK##O#........","..............#kKKK#.#O#........","..............#ZZJZ#.#O#........",".............#jZJJJJ##O#........",".............#jZJJJJ####........",".............#jZJJJK#KK#........",".............#jZJJKKKKK#........",".............#jZJJZKKK##........",".............#jZJJZJ##O#........",".............#BBBBBB##O#........",".............#PPPPPP##O#........",".............#PPPPPP##O#........","..............#pPPPp##O#........","...............##PPP##O#........","...............##PPP##O#........","...............#p#PP##O#........","................##PP##O#........","...............##ccc##O#........","...............##cc#.#O#........","..............#cc###.#O#........","..............#cccc#..#.........","...............####............."],["....................#RRR#.......","....................#RRR#.......","....................#RRR#.......","...............####..#O#........","..............#AlAA#.#O#........",".............#AAAAAA##O#........",".............#aaaaaaV#O#........",".............#AKKKKK##O#........",".............#KkKK#KK#O#........",".............#KkKKKK##O#........",".............#kKKKKK##O#........","..............#kKKK#.#O#........","..............#ZZJZ#.#O#........",".............#jZJJJJ##O#........",".............#jZJJJJ####........",".............#jZJJJK#KK#........",".............#jZJJKKKKK#........",".............#jZJJZKKK##........",".............#jZJJZJ##O#........",".............#BBBBBB##O#........",".............#PPPPPP##O#........",".............#PPPPPP##O#........","..............#ppPPP##O#........","..............###PPP##O#........","..............#pp#PPP#O#........","..............#ppp#PP#O#........","..............#ppp#PP#O#........","..............#pp#.#P#O#........",".............#ppp##cc#O#........","............#cccc##cc#O#........","............#cccc#.##.#.........",".............####..............."]]},"refBox":{"hold":[["....................#RRRRRRR#...","....................#RRRRRRR#...","....................#RRRRRRR#...","...............####.#RRRRRRR#...","..............#AlAA##RRRRRRR#...",".............#AAAAAA#RRRRRRR#...",".............#aaaaaaV###O###....",".............#AKKKKK##.#O#......",".............#KkKK#KK#.#O#......",".............#KkKKKK#..#O#......",".............#kKKKKK#..#O#......","..............#kKKK#...#O#......","..............#ZZJZ#...#O#......",".............#jZJJJJ#..#O#......",".............#jZJJJJ#..#O#......",".............#jZJJJKK#####......",".............#jZJJZKKKKKK#......",".............#jZJJZJKKKKK#......",".............#jZJJZJ######......",".............#BBBBBB#..#O#......",".............#PPPPPP#..#O#......",".............#PPPPPP#..#O#......","..............#ppPPP#..#O#......","..............###PPP#..#O#......","..............#pp#PPP#.#O#......","..............#pp#PPP#.#O#......","..............#ppp#PP#.#O#......","..............#pp#PPP#.#O#......",".............#ppp#PP#..#O#......","............#ccc#cccc#.#O#......","............#ccc#cccc#..#.......",".............########..........."],["....................#RRRRRRR#...","....................#RRRRRRR#...","....................#RRRRRRR#...","....................#RRRRRRR#...","...............####.#RRRRRRR#...","..............#AlAA##RRRRRRR#...",".............#AAAAAA####O###....",".............#aaaaaaVV##O#......",".............#AKKKKK##.#O#......",".............#KkKK#KK#.#O#......",".............#KkKKKK#..#O#......",".............#kKKKKK#..#O#......","..............#kKKK#...#O#......","..............#ZZJJ#...#O#......",".............#jZJJJJ####O#......",".............#jZJJJKKKK###......",".............#jZJJZKKKKKK#......",".............#jZJJZJ##KKK#......",".............#jZJJZJ#.####......",".............#jZJJZJ#..#O#......",".............#BBBBBB#..#O#......",".............#PPPPPP#..#O#......",".............#PPPPPP#..#O#......","..............#ppPPP#..#O#......","..............###PPP#..#O#......","..............#pp#PPP#.#O#......","..............#pp#PPP#.#O#......","..............#ppp#PP#.#O#......",".............#ppp#PPP#.#O#......","............#ccc#cccc#.#O#......","............#ccc#cccc#..#.......",".............########..........."]]},"ref":{"stand":[["................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AKKKKK##..........",".............#KkKK#KK#..........",".............#KkKKKK#...........",".............#kKKKKK#...........","..............#kKKK#............","..............#ZZJZ#............",".............#jZJJJJ#...........",".............#jZJJJJ#...........",".............#jZJJJJ#...........",".............#jZJJJK#...........",".............#jZJJKKK#..........",".............#jZJJZKK#..........","............##BBBBBKKK#.........","...........#k#PPPPPPKK#.........","...........#k#PPPPPPKK#.........","............###ppPPP##..........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#pp#PPP#..........",".............#ppp#PP#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."],["................................","................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AKKKKK##..........",".............#KkKK#KK#..........",".............#KkKKKK#...........",".............#kKKKKK#...........","..............#kKKK#............","..............#ZZJZ#............",".............#jZJJJJ#...........",".............#jZJJJJ#...........",".............#jZJJJJ#...........",".............#jZJJJKK#..........",".............#jZJJZKK#..........","............##jZJJZKKK#.........","...........#k#BBBBBBKK#.........","...........#k#PPPPPPKK#.........","............##PPPPPP##..........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........",".............#ppp#PPP#..........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."]]},"benchHelmet":{"stand":[["................................","................................","................................","...............####.............","..............#AaAA#............",".............#AAAAAA#...........",".............#AAAKKK#...........",".............#AKKKKK#...........",".............#KkKK#KK#..........",".............#KkKKKK#...........",".............#kKKKKK#...........","............#TTkKKKT#...........","...........#JJJJJJJJj#..........","...........#JJJJJJJJj#..........","............#JJJJJJJJ#..........","............#jTTjJJJ#...........","............#JJTTTJK#...........",".............#TTJTKKK#..........",".............#jJJJJ####.........","............##TTTT#HYYH#........","...........#k#pPP#HhhHHH#.......","...........#k#pPP#HHHHHm#.......","............###pp#HHHHHm#.......","..............###P#HHHH#........","..............#pp#P####.........","..............#pp#PJP#..........",".............#ssp#SPS#..........",".............#ss#TTT#...........","............#sss#SSS#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."],["................................","................................","................................","................................","...............####.............","..............#AaAA#............",".............#AAAAAA#...........",".............#AAAKKK#...........",".............#AKKKKK#...........",".............#KkKK#KK#..........",".............#KkKKKK#...........",".............#kKKKKK#...........","............#TTkKKKT#...........","...........#JJJJJJJJj#..........","...........#JJJJJJJJj#..........","............#JJJJJJJJ#..........","............#jTTjJJJ#...........","............#JJTTTJKK#..........",".............#TTJTJ####.........","............##jJJJ#HYYH#........","...........#k#TTT#HhhHHH#.......","...........#k#pPP#HHHHHm#.......","............##pPP#HHHHHm#.......","..............#ppP#HHHH#........","..............###PJ####.........","..............#pp#PJP#..........","..............#pp#PJP#..........",".............#ssp#SPS#..........","............#sss#TTT#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."]]},"bench":{"celebrate":[["................................","................................","................................","...............####.............",".........##...#AaAA#...##.......","........#kk#.#AAAAAA#.#KK#......","........#kkk##AAAKKK##KKK#......",".........#kkk#AKKKKK##KK#.......","..........#kk#KkKK#KKKKK#.......","..........#kk#KkKKKKKKK#........","...........#k#kKKKJKKK#.........","............#TTkKJJJK#..........","...........#JJJJJJJJK#..........","...........#JJJJJJJKj#..........","............#JJJJJKJJ#..........","............#jTTjTjj#...........","............#JJTTTJJ#...........",".............#TTJTJJ#...........",".............#jJJJJJ#...........",".............#TTTTTT#...........",".............#pPPPPP#...........",".............#pPPJPP#...........","..............#ppPJP#...........","..............####PJP#..........",".............#ppp#PJP#..........",".............#ppp##PJP#.........","............#ssp#.#SPS#.........","............#sss##TTT#..........","...........#sss#.#SSS#..........","...........#cccc##cccc#.........","...........#cccc##cccc#.........","............####..####.........."],["................................",".........##....####....##.......","........#kk#..#AaAA#..#KK#......","........#kkk##AAAAAA##KKK#......",".........#kk##AAAKKK##KK#.......",".........#kkk#AKKKKK#KKK#.......","..........#kk#KkKK#KKKK#........","..........#kk#KkKKKKKKK#........","...........#k#kKKKJKKK#.........","............#TTkKJJJK#..........","...........#JJJJJJJJK#..........","...........#JJJJJJJKj#..........","............#JJJJJKJJ#..........","............#jTTjTjj#...........","............#JJTTTJJ#...........",".............#TTJTJJ#...........",".............#jJJJJJ#...........",".............#TTTTTT#...........",".............#pPPPPP#...........",".............#pPPJPP#...........","..............#pPJPp#...........","..............###PJP#...........","..............#p#PJP#...........","..............#p#PJP#...........","..............#s#SPS#...........",".............#s#TTT#............",".............#s#SSS#............",".............#c#ccc#............",".............#c#cc#.............","..............####..............","................................","................................"]],"kneel":[["................................","................................","................................","................................","................................","................................","................................","................................","................####............","...............#AaAA#...........","..............#AAAAAA#..........","..............#AAAKKK#..........","..............#AKKKKK#..........","..............#KkKK#KK#.........","..............#KkKKKK#..........","..............#kKKKKK#..........",".............#TTkKKKT#..........","............#JJJJJJJJj#.........","............#JJJJJJJJj#.........",".............#JJJJJJJJ#.........",".............#jTTjJKK#..........",".............#JJTTTKK##.........",".............#jTTJTKKKK#........",".............#jJJJJJKKK#........",".............#TTTTTPPJP#........",".............#pPPPPJJPS#........",".............#pPPJJPPTT#........",".......########ppPPpSSS#........","......#ccsssspp#####SSS#........","......#ccsssppp#...#cccc#.......","......#ccssssp#....#cccc#.......",".......#######......####........"]]}};
+  const mixHex = (a, b, t) => { const x = hexRgb(a), y = hexRgb(b); return '#' + x.map((v, i) => Math.round(v * (1 - t) + y[i] * t).toString(16).padStart(2, '0')).join(''); };
+  const litH = (c, t) => mixHex(c, '#ffffff', t), dkH = (c, t) => mixHex(c, '#000000', t);
+  function civPalette(kind, team, skin, hair) {
+    const sk = SKINS[skin], hr = HAIR[hair], T = team == null ? null : teams[team];
+    const PRIM = T ? T.color : '#64748b', SEC = T ? kitBest([T.secondaryColor, T.tertiaryColor, '#f8fafc'], T.color) : '#f8fafc';
+    const b = { '#': '#0b1220', K: sk, k: dkH(sk, 0.28), c: '#111827', l: '#ffffff', E: '#1f2937', B: '#3b2314', G: '#f8fafc', g: '#cbd5e1', O: '#4b5563', R: '#f97316' };
+    if (kind === 'coach') Object.assign(b, { A: PRIM, a: dkH(PRIM, 0.3), V: SEC, J: PRIM, j: dkH(PRIM, 0.3), T: SEC, P: '#d6c7a1', p: '#a8987a' });
+    else if (kind === 'asst') Object.assign(b, { A: hr, a: litH(hr, 0.25), J: '#f1f5f9', j: '#c4ccd6', T: PRIM, P: '#334155', p: '#1e293b' });
+    else if (kind === 'ref') Object.assign(b, { A: '#f8fafc', a: '#cbd5e1', V: '#111827', J: '#f8fafc', j: '#cbd5e1', Z: '#111827', T: '#111827', P: '#111827', p: '#0b1220', c: '#0b1220' });
+    else if (kind === 'bench') Object.assign(b, { A: hr, a: litH(hr, 0.25), H: PRIM, h: litH(PRIM, 0.35), Y: SEC, J: PRIM, j: dkH(PRIM, 0.3), T: SEC,
+                                                  P: SEC, p: dkH(SEC, 0.3), S: PRIM, s: dkH(PRIM, 0.3), m: '#94a3b8', n: '#5b6577' });
+    return b;
+  }
+  const civCache = {};
+  function civSprite(style, name, frame, kind, team, skin, hair, left) {
+    const fr = CIV[style][name], i = ((frame % fr.length) + fr.length) % fr.length, key = [style, name, i, kind, team, skin, hair, left ? 'L' : 'R'].join('|');
+    if (civCache[key]) return civCache[key];
+    const c = document.createElement('canvas'); c.width = 32; c.height = 32;
+    const g = c.getContext('2d'), pal = civPalette(kind, team, skin, hair);
+    fr[i].forEach((row, y) => { for (let x = 0; x < row.length; x++) { const ch = row[x]; if (ch === '.') continue; g.fillStyle = pal[ch] || '#ff00ff'; g.fillRect(left ? 31 - x : x, y, 1, 1); } });
+    c.ax = left ? 15 : 16; c.ay = 30;
+    return (civCache[key] = c);
+  }
+  const DIG = ['111101101101111', '010110010010111', '111001111100111', '111001111001111', '101101111001001'];   // 3x5: 0-4
+  function crowdLevel(T) {
+    let amt = 0, side = 0;
+    for (const c of CROWD) {
+      const d = T - c.t0;
+      if (d < 0) continue;
+      const hold = Math.max(c.t0 + 1.2, c.hold) - c.t0;
+      const e = c.level * (d < 0.35 ? d / 0.35 : d < hold ? 1 : Math.exp(-(d - hold) / 1.6));
+      if (e > amt) { amt = e; side = c.side; }
+    }
+    return { amt, side };
+  }
+  function drawSideline(g, T, lv) {
+    const now = performance.now() / 1000, dt = Math.max(0, Math.min(0.1, now - slClock)); slClock = now;
+    const sx = X => sn((X + 10) * S - camPx);
+    const jumped = slIdx !== state.idx && slIdx !== state.idx - 1; slIdx = state.idx;
+    // the benches
+    const benchCol = tier <= 1 ? '#6b7280' : tier < 4 ? null : '#1f2937';
+    for (const t of [0, 1]) {
+      const a = AREAS[t], x0 = sx(a.x0), x1 = sx(a.x1);
+      g.fillStyle = '#0b1220'; g.fillRect(x0 - 1, ROW.bench - 8, x1 - x0 + 2, 6);
+      g.fillStyle = benchCol || teams[t].color; g.fillRect(x0, ROW.bench - 7, x1 - x0, 4);
+    }
+    const people = [];
+    // the players in each area: most stand, a few pace, and a club's bench jumps when its crowd does
+    for (const b of BENCH) {
+      const cheer = lv.amt > 1.1 && lv.side === b.t && sh(b.i + b.t * 50, 7) < 0.75;
+      let X = b.X, civ, left = b.left, hop = 0;
+      if (cheer) { civ = ['bench', 'celebrate', Math.floor(now * 5 + b.ph)]; hop = Math.round(Math.max(0, Math.sin(now * 10 + b.ph)) * 2); }
+      else if (b.pace) {
+        const u = Math.sin(now * 0.35 + b.ph), v = Math.cos(now * 0.35 + b.ph);
+        X = b.X + u * 1.4; left = v < 0;
+        civ = Math.abs(v) > 0.25 ? ['coachSheet', 'walk', Math.floor(now * 8 + b.ph)] : ['benchHelmet', 'stand', 0];
+      } else civ = b.kneel ? ['bench', 'kneel', 0] : ['benchHelmet', 'stand', Math.floor(now * 0.7 + b.ph)];
+      people.push({ civ, kind: 'bench', team: b.t, skin: b.skin, hair: b.hair, X, y: b.y, left, hop });
+    }
+    // the coaches: the head coach walks his area with the ball, his assistant a step behind
+    const ballX = camX.v;
+    for (const c of COACH) {
+      const a = AREAS[c.t], want = Math.max(a.x0 + 1.5, Math.min(a.x1 - 1.5, ballX)) - c.j * 2.5 * (c.t === 0 ? 1 : -1);
+      const step = Math.max(-2.4 * dt, Math.min(2.4 * dt, want - c.X)); c.X += step; c.dist += Math.abs(step);
+      const moving = Math.abs(want - c.X) > 0.15, cheer = lv.amt > 1.1 && lv.side === c.t, sour = lv.amt > 1.1 && lv.side !== c.t;
+      const kind = c.j === 0 ? 'coach' : 'asst';
+      const civ = cheer ? [kind, 'celebrate', Math.floor(now * 4 + c.j)]
+        : sour && c.j === 0 ? ['coach', 'frustrated', Math.floor(now * 2)]
+        : moving ? ['coachSheet', 'walk', Math.floor(c.dist / 0.22)]
+        : Math.sin(now * 0.4 + c.t * 2 + c.j) > 0.92 ? [kind, 'clap', Math.floor(now * 6)]
+        : [c.j === 0 ? 'coachSheet' : 'asst', 'stand', Math.floor(now * 0.5 + c.j)];
+      people.push({ civ, kind, team: c.t, skin: c.skin, hair: c.hair, X: c.X, y: ROW.coach - c.j, left: ballX < c.X, hop: cheer ? Math.round(Math.max(0, Math.sin(now * 9 + c.j)) * 2) : 0 });
+    }
+    // the chain crew: on this play's spots through the play, walking to the next play's once the whistle has gone
+    const here = chainsFor(state.idx), there = state.phase === 'post' && state.wait > 0.8 ? nextChains() : null, ch = there || here;
+    const want = ch ? [ch.rear, ch.front, ch.box] : CREW.map(c => c.X);
+    for (const c of CREW) {
+      const w = want[c.j];
+      if (w == null) continue;
+      if (c.X == null || jumped || state.phase === 'pre' && Math.abs(w - c.X) > 0.05 && !state.playing) c.X = w;
+      const step = Math.max(-3.2 * dt, Math.min(3.2 * dt, w - c.X)); c.X += step; c.dist += Math.abs(step);
+      const moving = Math.abs(w - c.X) > 0.1;
+      const lay = ch && ch.goal && c.j < 2;                                // goal to go: the rods are laid down, the box works on
+      const civ = lay ? ['ref', 'stand', 0] : c.j === 2 ? ['refBox', 'hold', 0] : moving ? ['refPole', 'walkHold', Math.floor(c.dist / 0.22)] : ['refPole', 'hold', Math.floor(now * 0.6 + c.j)];
+      people.push({ civ, kind: 'ref', team: null, skin: c.skin, hair: 0, X: c.X, y: ROW.crew, left: c.j === 0,
+                    hop: c.j === 2 && moving ? Math.floor(c.dist / 0.3) % 2 : 0, box: c.j === 2, down: ch ? ch.down : 1, lay });
+    }
+    people.sort((a, b) => a.y - b.y);
+    for (const q of people) {
+      const [style, name, frame] = q.civ, spr = civSprite(style, name, frame, q.kind, q.team, q.skin, q.hair, q.left), x = sx(q.X);
+      if (x < -40 || x > PW + 40) continue;
+      const x0 = x - spr.ax, y0 = q.y - spr.ay - q.hop;
+      g.drawImage(spr, x0, y0);
+      if (q.box) {                                                        // the down on the box's card (rows 1-5, the middle three columns)
+        const d = DIG[Math.max(0, Math.min(4, q.down))];
+        g.fillStyle = '#0b1220';
+        for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) if (d[r * 3 + c] === '1') g.fillRect(x0 + (q.left ? 31 - (23 + c) : 23 + c), y0 + 1 + r, 1, 1);
+      }
+      else if (q.lay) { g.fillStyle = '#0b1220'; g.fillRect(x - 12, q.y - 1, 25, 3); g.fillStyle = '#e5e7eb'; g.fillRect(x - 11, q.y, 23, 1); g.fillStyle = '#f97316'; g.fillRect(x + (q.left ? -14 : 11), q.y - 2, 4, 3); }
+    }
+  }
+  // the stands on their feet: columns of fans jump, towels wave in the cheering club's colour, the cameras flash
+  function drawCrowd(g, lv) {
+    const src = bgImgs[tier] || bg;
+    if (!src || lv.amt <= 0.05) return;
+    const now = performance.now() / 1000, CW = 4, y0 = 2, y1 = STANDS_Y1;
+    const c0 = Math.floor(camPx / CW) - 1, c1 = Math.ceil((camPx + PW) / CW) + 1, colr = teams[lv.side].color;
+    for (let c = c0; c <= c1; c++) {
+      const x = c * CW;
+      if (x < 0 || x + CW > src.width) continue;
+      const visitors = sh(Math.floor(c / 12), 9) < 0.16;                  // the visitors' section, in blocks of a dozen columns
+      if (visitors !== (lv.side === 1) || sh(c, 3) > Math.min(1, 0.2 + lv.amt * 0.3)) continue;
+      const bob = Math.round(Math.max(0, Math.sin(now * (7 + sh(c, 5) * 4) + sh(c, 4) * 6.283)) * Math.min(2, lv.amt));
+      if (bob) g.drawImage(src, x, y0, CW, y1 - y0, x - camPx, y0 - bob, CW, y1 - y0);
+      if (lv.amt > 1.5 && sh(c, 6) < 0.12 * lv.amt) {                     // a towel overhead
+        const ty = 8 + Math.floor(sh(c, 7) * 52), wave = Math.round(Math.sin(now * 11 + c) * 1.5);
+        g.fillStyle = '#0b1220'; g.fillRect(sn(x - camPx) + wave - 1, ty - 1, 4, 4);
+        g.fillStyle = colr; g.fillRect(sn(x - camPx) + wave, ty, 2, 2);
+      }
+    }
+    const flashes = Math.round(lv.amt * 5), tick = Math.floor(now * 12);
+    g.fillStyle = '#ffffff';
+    for (let i = 0; i < flashes; i++) {
+      const fx_ = sh(tick * 31 + i, 12) * PW, fy_ = 6 + sh(tick * 17 + i, 13) * 58;
+      g.fillRect(Math.round(fx_), Math.round(fy_), 1, 1);
+      if (lv.amt > 2) { g.fillRect(Math.round(fx_) - 1, Math.round(fy_), 3, 1); g.fillRect(Math.round(fx_), Math.round(fy_) - 1, 1, 3); }
+    }
+  }
+  // ⚠️ THE SPOT (owner, 2026-10-23: *"a mark on the field at the end of the play for where the runner was downed so the
+  // viewer can see their forward progress, sometimes dives and tackles obscure where they actually went down"*). A pin over
+  // the pile and a line on the grass through it, from the whistle to the next snap, at the engine's own spot.
+  function drawSpot(g, px, py, T) {
+    const mk = END && END.mark;
+    if (!mk || T < mk.t) return;
+    const x = px(mk.X), y = py(mk.Z), age = T - mk.t, pop = age < 0.25 ? Math.round((1 - age / 0.25) * 6) : 0;
+    g.fillStyle = 'rgba(11,18,32,.55)'; g.fillRect(x - 1, y - 16, 3, 33);
+    g.fillStyle = 'rgba(248,250,252,.95)'; g.fillRect(x, y - 15, 1, 31);
+    const top = y - 62 - pop;                                             // the pin, above the heads and the name plate
+    g.fillStyle = '#0b1220';
+    for (let r = 0; r < 6; r++) g.fillRect(x - 6 + r, top + r, 13 - 2 * r, 1);
+    g.fillRect(x - 6, top - 1, 13, 1);
+    g.fillStyle = '#fbbf24';
+    for (let r = 0; r < 5; r++) g.fillRect(x - 5 + r, top + r, 11 - 2 * r, 1);
+    g.fillStyle = '#fde68a'; g.fillRect(x - 4, top, 5, 1);
+  }
   function drawOverhead(m) {
     if (!bg) paintBg();
     if (KICK) KICK.heldNow = false;
-    camPx = Math.round((camX.v + 10) * S - PW / 2);
+    camPx = sn((camX.v + 10) * S - PW / 2);
     const f = film(), g = pg, p = R.plays[state.idx];
-    g.drawImage(bg, camPx, 0, PW, PH, 0, 0, PW, PH);
-    const fy0 = Math.round(oy(-HALF)), fy1 = Math.round(oy(HALF)), px = X => Math.round(ox(X)), py = Z => Math.round(oy(Z));
+    g.drawImage(bg, -camPx, 0);
+    const T0 = effectTime(), lv = crowdLevel(T0);
+    drawCrowd(g, lv);
+    drawSideline(g, T0, lv);
+    const fy0 = Math.round(oy(-HALF)), fy1 = Math.round(oy(HALF)), px = X => sn(ox(X)), py = Z => sn(oy(Z));
     if (f.kind !== 'kickoff') { g.fillStyle = 'rgba(56,189,248,.9)'; g.fillRect(px(toX(f.los / 10, f.dir)) - 1, fy0, 3, fy1 - fy0); }
     if ((f.kind === 'run' || f.kind === 'pass') && p.down > 0 && p.yardsToEndzone > p.distance) {
       g.fillStyle = 'rgba(253,224,71,.95)'; g.fillRect(px(toX(f.los / 10 + p.distance, f.dir)) - 1, fy0, 3, fy1 - fy0);
@@ -730,13 +999,14 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
         g.fillStyle = '#fbbf24'; g.fillRect(ax - 2, ay, 5, 1); g.fillRect(ax - 1, ay + 1, 3, 1); g.fillRect(ax, ay + 2, 1, 1);
       }
     }
-    drawTrail(g, m, (X, Z, Y) => [px(X), Math.round(oy(Z) - Y * HB)], (X, Z, Y) => [px(sunX(X, Y)), py(Z)]);
+    drawSpot(g, px, py, T0);
+    drawTrail(g, m, (X, Z, Y) => [px(X), sn(oy(Z) - Y * HB)], (X, Z, Y) => [px(sunX(X, Y)), py(Z)]);
     if (m.ball && !(KICK && KICK.heldNow) && (m.ball.Y > 0.05 || !m.ball.rest)) {
-      const x = px(m.ball.X), y = Math.round(oy(m.ball.Z) - Math.max(0.6, m.ball.Y) * HB);
+      const x = px(m.ball.X), y = sn(oy(m.ball.Z) - Math.max(0.6, m.ball.Y) * HB);
       const sp = ballAnim('spiral'), tb = ballAnim('tumble');
       if (ballImg && sp && tb) {
         let ang = 0; const p = m.flight[0];                                   // 0.07 s earlier: the direction it is travelling on screen
-        if (p) { const vx = x - px(p.X), vy = y - Math.round(oy(p.Z) - p.Y * HB); if (vx || vy) ang = ((Math.atan2(-vy, vx) * 180 / Math.PI) % 180 + 180) % 180; }
+        if (p) { const vx = x - px(p.X), vy = y - sn(oy(p.Z) - p.Y * HB); if (vx || vy) ang = ((Math.atan2(-vy, vx) * 180 / Math.PI) % 180 + 180) % 180; }
         const a = m.kick ? tb : sp, row = m.kick ? tb.row : sp.row + Math.round(ang / sp.angleStep) % sp.rows;
         drawBallSprite(g, row, Math.floor(state.t * a.fps) % a.frames, x, y);
       } else {
@@ -779,7 +1049,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   function plot(g, a, b, w, col) {                                   // a pixel line, a w x w brush
     const n = Math.max(1, Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
     g.fillStyle = col;
-    for (let i = 0; i <= n; i++) g.fillRect(Math.round(a[0] + (b[0] - a[0]) * i / n), Math.round(a[1] + (b[1] - a[1]) * i / n), w, w);
+    for (let i = 0; i <= n; i++) g.fillRect(sn(a[0] + (b[0] - a[0]) * i / n), sn(a[1] + (b[1] - a[1]) * i / n), w, w);
   }
   function drawTrail(g, m, P, ground) {
     if (!m.ball || m.ball.Y <= 1.2 && state.phase === 'live') return;
@@ -842,7 +1112,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   }
   function drawKick(m) {
     const g = pg, c = kcCam(), f = film(), clk = state.phase === 'live' ? state.t : state.t + state.wait;
-    const ry = X => Math.round(kWorld(c, X, 0) - KCAM.y);                 // a spot on the ground, on screen
+    const ry = X => sn(kWorld(c, X, 0) - KCAM.y);                 // a spot on the ground, on screen
     const rx = Z => Math.round(PW / 2 + S * c.dir * Z);
     const at = d => toX(10 + (d - 10), c.dir);                            // offense-frame yards -> field X
     g.fillStyle = '#0f1a2e'; g.fillRect(0, 0, PW, PH);
@@ -927,7 +1197,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
 
   function projOver(X, Z, h) {
     const s = pix.clientWidth / PW;
-    return { x: ox(X) * s, y: (oy(Z) - h) * s, behind: false };
+    return { x: sn(ox(X)) * s, y: sn(oy(Z) - h) * s, behind: false };
   }
 
   // ── broadcast: the sideline camera, now framing sideline to sideline ────────
@@ -1055,7 +1325,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     resize(); reload();
     return B;
   }
-  window.addEventListener('resize', () => { if (B) B.resize(); });
+  window.addEventListener('resize', () => { if (fitPix() && still) still(); if (B) B.resize(); });
 
   // ── names and call-outs, over whichever camera is on ────────────────────────
   const CALL = { 'catch': 'CATCH', 'tackle': 'TACKLE', 'interception': 'PICKED OFF', 'sack': 'SACK', 'recovery': 'RECOVERED',
@@ -1205,6 +1475,17 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     // alone; out of bounds and a touchdown stay on their feet. A film from before the event is guessed, as it always was.
     const tacklers = [];
     const w = f.events.find(e => e.kind === 'whistle' && e.how);
+    // the spot: where the next play really snapped, else this play's own yards -- the engine's answer, not the pile's --
+    // trusted only within four yards of where the man ended up (a reel can skip ahead, or the ends can change)
+    let mark = null;
+    if (carrier >= 0 && scorer < 0 && (!w || ['tackled', 'sacked', 'slide', 'out of bounds'].includes(w.how))) {
+      const c = out[carrier], cands = [];
+      if (f.next) cands.push(toX(f.next.los / 10, f.next.dir));
+      if (isScrimmage(f) && f.team[carrier] === offTeam && p.yardsGained != null) cands.push(toX(f.los / 10 + p.yardsGained, f.dir));
+      let X = c.X;
+      for (const x of cands) if (Math.abs(x - c.X) <= 4) { X = x; break; }
+      mark = { X, Z: Math.max(-HALF + 0.5, Math.min(HALF - 0.5, c.Z)), t: w ? evTime(f, w) : duration() };
+    }
     if (carrier >= 0 && scorer < 0) {
       const c = out[carrier], fr = f.frames, them = f.team[carrier];
       let goesDown = false;
@@ -1240,7 +1521,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
         tacklers.forEach(t => { if (t.wrapped || hash(t.k, 11) < 0.5) { out[t.k].down = true; out[t.k].falling = true; out[t.k].dx = c.X - out[t.k].X || out[t.k].dx; } });
       }
     }
-    return { men: out, carrier, spot, gather, goals, flows, scorer, runIn, incomplete: carrier < 0 && !!b };
+    return { men: out, carrier, spot, gather, goals, flows, scorer, runIn, incomplete: carrier < 0 && !!b, mark };
   }
   function postModel(tau) {
     const f = film(), E = END, P = [], ri = E.runIn;
@@ -1374,6 +1655,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       }
     }
     END = endOf();
+    CROWD = buildCrowd(film(), R.plays[state.idx]);
     const lab = $('labels'); lab.replaceChildren();
     labelEls = f.team.map((t, k) => {
       const nm = f.names[String(k)]; if (!nm) return null;
