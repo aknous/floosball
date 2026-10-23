@@ -8340,6 +8340,10 @@ class Game:
             self.broadcastGameState(includeLastPlay=True)
             self._attemptConversion(self.defensiveTeam, self.offensiveTeam, trackPtsAllowed=False)
             self.turnover(self.defensiveTeam, self.offensiveTeam, 80)
+            # ⚠️ THE SCORER KICKS OFF AFTER A DEFENSIVE SCORE TOO (owner, 2026-10-23, the BUF/NOR film: *"the first score in this
+            # game was an interception returned for a TD, and after the PAT, there was no kickoff"*). Every defensive-score branch
+            # handed the ball to the conceding team at its own 20 and never queued the kickoff the offensive branches do.
+            self._pendingKickoff = True
         else:
             self.broadcastGameState(includeLastPlay=True)
             self.turnover(self.offensiveTeam, self.defensiveTeam, self.yardsToSafety - returnYards)
@@ -10695,6 +10699,7 @@ class Game:
                                                 trackPtsAllowed=False)
                         self.turnover(self.defensiveTeam, self.offensiveTeam, 80)
                         self._pendingPossessionChange = True
+                        self._pendingKickoff = True                # the scorer kicks off (see the turnover branch)
                         lastPlayFormatted = True
                         break
 
@@ -10839,6 +10844,10 @@ class Game:
                         await self._pauseBetweenBeats()
                         self._attemptConversion(self.defensiveTeam, self.offensiveTeam, trackPtsAllowed=False)
                         self.turnover(self.defensiveTeam, self.offensiveTeam, possReset)
+                        # ⚠️ THE SCORER KICKS OFF AFTER A DEFENSIVE SCORE TOO (owner, 2026-10-23, the BUF/NOR film: *"the first score in this
+                        # game was an interception returned for a TD, and after the PAT, there was no kickoff"*). Every defensive-score branch
+                        # handed the ball to the conceding team at its own 20 and never queued the kickoff the offensive branches do.
+                        self._pendingKickoff = True
                     else:
                         self.broadcastGameState(includeLastPlay=True)
                         self.turnover(self.offensiveTeam, self.defensiveTeam, (self.yardsToSafety + self.play.yardage))
@@ -11017,6 +11026,8 @@ class Game:
                             self._attemptConversion(self.defensiveTeam, self.offensiveTeam, trackPtsAllowed=False)
 
                             self.turnover(self.defensiveTeam, self.offensiveTeam, possReset)
+                            self._pendingPossessionChange = True       # the scorer kicks off (see the turnover branch)
+                            self._pendingKickoff = True
                             break
                         else:
                             self._addScore(self.defensiveTeam, self.gameRules.safetyPoints)
