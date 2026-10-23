@@ -4226,9 +4226,11 @@ def _afterTheWhistle(st, ball=None, note=None, throwAway=False):
         vx, vy, vz = ball.velAt(t)
         r = fld.get(ball.to)
         if kind == 'dropped' and r is not None:
-            # off his hands: most of its pace gone, up and away
+            # off his hands: most of its pace gone, up and away -- from where it MET his hands, which is where the ball is.
+            # ⚠️ Started at his body (owner, 2026-10-23, the MON/SEA film, Q1 4:52: *"the ball takes a hard 90 degree turn
+            # towards the receiver"*): a ball he reached for 1.8 yd off his frame jumped those 1.8 yd sideways in one frame.
             ang = rr.random() * 2.0 * _math.pi
-            lb = _fs.LooseBall(r.x, r.y, 1.2, vx * 0.15 + 1.5 * _math.cos(ang), vy * 0.15 + 1.5 * _math.sin(ang), 2.5 + rr.random())
+            lb = _fs.LooseBall(bx, by, max(0.5, bz), vx * 0.15 + 1.5 * _math.cos(ang), vy * 0.15 + 1.5 * _math.sin(ang), 2.5 + rr.random())
         elif kind == 'broken up':
             # knocked away: a third of its pace, turned, and up
             turn = _math.radians((rr.random() * 2.0 - 1.0) * 70.0)

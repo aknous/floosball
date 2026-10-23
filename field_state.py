@@ -8640,9 +8640,21 @@ def catchNote(field, out):
     if who is not None:
         return {'kind': 'broken up', 'by': who, 'on': b.to, 'how': getattr(field, 'breakupHow', None)}
     r = field.get(b.to)
-    if r is not None and dR <= catchRadius(r) and catchStretch(r, z, dR) < 1.0:
+    # ⚠️ A DROP IS A BALL HE GOT HIS HANDS TO (owner, 2026-10-23, the MON/SEA film, Q1 4:52: *"the ball takes a hard 90 degree
+    # turn towards the receiver"*). `catchRadius` is the furthest any dive reaches, and a man who stayed on his feet never
+    # reached that far: a ball two yards off his frame was called "in the hands, dropped" and the film flew it sideways into
+    # him. Measured in 24 light games, 31 of 145 drops (21%) were past his standing reach with no dive -- against an NFL that
+    # drops 3.7% of attempts to the sim's 8.6% and calls 13.9% uncatchable to its 5.1%. He dove: his layout reach; else his arms.
+    if r is not None and DROP_NEEDS_HIS_REACH and r.slot not in (getattr(field, '_arrivalDives', None) or ()):
+        reach = standingCatchReach(r)
+    else:
+        reach = catchRadius(r) if r is not None else 0.0
+    if r is not None and dR <= reach and catchStretch(r, z, dR) < 1.0:
         return {'kind': 'dropped', 'by': b.to}
     return {'kind': 'off target', 'by': b.to}
+
+
+DROP_NEEDS_HIS_REACH = _os.environ.get('FLOOS_DROP_REACH', '1') not in ('0', 'False')   # (`catchNote`)
 
 
 CATCH_NEEDS_FEET_IN = True
