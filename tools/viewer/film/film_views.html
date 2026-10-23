@@ -392,6 +392,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   // and this has none. The size is whatever holds all but the two men furthest from the rest, and the ball (the deep man on
   // a kick until he has it), between Wide and Close (1x-2x), eased like the camera.
   const OFF = document.createElement('canvas'), OG = OFF.getContext('2d');
+  const FIT_MAX = 1.7;                                                 // the Players camera's closest, against Wide
   let fitS = 0, FITC = { X: 60, Z: 0 };
   function fitFrame(m, dt) {
     const f = film(), kick = f.kind === 'punt' || f.kind === 'kickoff', pts = [];
@@ -403,7 +404,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
     for (const q of use) { x0 = Math.min(x0, q.X); x1 = Math.max(x1, q.X); z0 = Math.min(z0, q.Z); z1 = Math.max(z1, q.Z); }
     const wArt = (x1 - x0) * S + 120, hArt = (z1 - z0) * S * K + 27 + 50;   // a margin round them, and a man's height
-    const want = Math.max(DS0, Math.min(DS0 * 2, pix.width / wArt, pix.height / hArt));   // between Wide and Close
+    // ⚠️ NO CLOSER THAN 1.7x (owner, 2026-10-23: *"I think it zooms in too far, can we make the max zoom around 1.7?"*)
+    const want = Math.max(DS0, Math.min(DS0 * FIT_MAX, pix.width / wArt, pix.height / hArt));
     fitS = !fitS || dt == null ? want : fitS + (want - fitS) * Math.min(1, dt * 1.2);
     DS = Math.ceil(fitS - 1e-6); PW = pix.width / fitS; VH = Math.min(PH, pix.height / fitS);
     FITC = { X: (x0 + x1) / 2, Z: (z0 + z1) / 2 };
