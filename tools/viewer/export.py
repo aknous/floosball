@@ -330,6 +330,8 @@ class Tape:
         # (`changePossession`), and read at the end the page drew both sidelines mirrored (Film Room 1479)
         self.hashY = float(field.realY(getattr(field, 'hashY', 0.0) or 0.0))
         self.info = {s: _profile(a) for s, a in field.actors.items()}
+        # the carry to the catch is one move, not steps: the field hands the tape its frames (`field_state._filmTheCarry`)
+        field.onCarryStep = lambda f: self.capture() if f is self.field else None
         call = next((a.playCall for a in field.actors.values()
                      if a.side == FS.DEFENSE and getattr(a, 'playCall', None) is not None), None)
         self.defenseCall = ({'expects': getattr(call, 'expects', None), 'reads': bool(getattr(call, 'reads', False)),

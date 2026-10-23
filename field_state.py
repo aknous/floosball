@@ -8431,6 +8431,9 @@ def _carryToCatch(field):
     if best == 0.0:
         return
     tt = T + best
+    film = getattr(field, 'onCarryStep', None)
+    if film is not None and best > 0.0:
+        _filmTheCarry(field, b, best, (vx, vy, vz0), film)
     for a in field.actors.values():                     # everyone carried on his own course to that moment
         if a.downFor <= 0.0:
             a.x, a.y = a.x + a.vxs * best, a.y + a.vys * best
@@ -8439,6 +8442,39 @@ def _carryToCatch(field):
                            origin=b.origin, z0=b.z0, total=tt)
     if best > 0.0:
         field.clock += best
+        if film is not None:
+            film(field)                                  # and the moment itself, where the catch is played
+
+
+def _filmTheCarry(field, b, best, v, film):
+    """The film's frames through the carry to the catch (`_carryToCatch`), one every physics step.
+
+    ⚠️ THE CARRY IS ONE MOVE, SO THE FILM HAD A HOLE IN IT (owner, 2026-10-22, a low diving catch read as an
+    incompletion): the field never steps through it, so the tape showed the ball stopping at its spot and the receiver,
+    a fifth of a second later and yards away, down with it. Each frame puts everyone where the carry passes him and the
+    ball where its arc is, hands the field to `film` (the tape's capture), then EVERY value is put back exactly before
+    the carry itself is made -- the play is byte-identical with the film on or off."""
+    vx, vy, vz0 = v
+    keep = {s: (a.x, a.y) for s, a in field.actors.items()}
+    clock0 = field.clock
+    try:
+        n = int(best / STEP_SECONDS - 1e-9)
+        for k in range(1, n + 1):
+            s = k * STEP_SECONDS
+            tt = b.total + s
+            for slot, a in field.actors.items():
+                if a.downFor <= 0.0:
+                    a.x, a.y = keep[slot][0] + a.vxs * s, keep[slot][1] + a.vys * s
+            field.ball = BallInAir(frm=b.frm, to=b.to, at=(b.origin[0] + vx * tt, b.origin[1] + vy * tt), seconds=0.0,
+                                   z=max(0.0, b.z0 + vz0 * tt - 0.5 * GRAVITY_YPSS * tt * tt), contested=b.contested,
+                                   origin=b.origin, z0=b.z0, total=tt)
+            field.clock = clock0 + s
+            film(field)
+    finally:
+        for slot, a in field.actors.items():
+            a.x, a.y = keep[slot]
+        field.ball = b
+        field.clock = clock0
 
 
 def resolveArrival(field, rng):
