@@ -76,10 +76,34 @@ def nextSnap(f):
         return None
     return {'los': ts[0]['los'], 'dir': 1 if f2['offense'] == H else -1}
 out = {'home': d['home'], 'away': d['away'], 'plays': []}
+A = d['away']['abbr']
+# ⚠️ A HALF OR AN OVERTIME PERIOD OPENS WITH A KICKOFF (owner, 2026-10-23), AND THE CAPTURE FILES A TAPE UNDER THE PLAY THE GAME
+# HELD WHEN IT RAN: the opening kick under no play at all (so it was dropped), the second half's under the last play of the
+# second quarter (so it read "Q2 0:00" in that play's team colours). A kickoff whose next play is in a later period is that
+# period's opening kick: its quarter, its full clock, kicked by the side that does not snap next.
+def periodNext(f):
+    i = d['feed'].index(f)
+    nx = d['feed'][i + 1] if i + 1 < len(d['feed']) else None
+    return nx if nx is not None and nx['quarter'] != f['quarter'] else None
+def periodClock(q):
+    return '10:00' if q >= 5 else '15:00'
+opening = [t for t in d['tapes'] if t['kind'] == 'resolveKickoff' and t['_pid'] not in {x['_pid'] for x in d['feed']}]
 for f in [f for n in sys.argv[3:] for f in drives[int(n)]]:
+    if f is d['feed'][0] and opening:                                  # the opening kickoff: before any play, so under none
+        f0 = dict(f, quarter=1, timeRemaining='15:00', offense=A if f['offense'] == H else H, home=0, away=0, names={})
+        s0 = slim(opening[0], f0)
+        first = tapes.get(f['_pid'], [])                                  # where the game snaps after it: the first play
+        s0['next'] = {'los': first[0]['los'], 'dir': 1 if f['offense'] == H else -1} if first and first[0]['kind'] in SCRIMMAGE else None
+        r0 = {k: f0[k] for k in ('quarter', 'timeRemaining', 'down', 'distance', 'yardLine', 'yardsToEndzone',
+                                 'playType', 'yardsGained', 'text', 'isTouchdown', 'isTurnover', 'home', 'away', 'offense', 'names')}
+        r0.update(text='%s kicks off' % f0['offense'], playType='Kickoff', down=0, distance=0, yardsGained=None,
+                  isTouchdown=False, isTurnover=False, before=[0, 0], playResult=None, film=s0)
+        out['plays'].append(r0)
     ts = tapes.get(f['_pid'], [])
     for t in ts:
-        s = slim(t, f)
+        nxp = periodNext(f) if t['kind'] == 'resolveKickoff' else None
+        fk = dict(f, offense=A if nxp['offense'] == H else H) if nxp else f
+        s = slim(t, fk)
         s['next'] = nextSnap(f) if t is ts[-1] else None               # a field goal's next play is the kickoff in its own feed row
         row = {k: f[k] for k in ('quarter', 'timeRemaining', 'down', 'distance', 'yardLine', 'yardsToEndzone',
                                  'playType', 'yardsGained', 'text', 'isTouchdown', 'isTurnover', 'home', 'away', 'offense', 'names')}
@@ -90,7 +114,9 @@ for f in [f for n in sys.argv[3:] for f in drives[int(n)]]:
         row['before'] = [prev['home'], prev['away']] if prev else [0, 0]
         row['playResult'] = f.get('playResult')
         if s['kind'] == 'kickoff':
-            row.update(text='%s kicks off' % f['offense'], playType='Kickoff', down=0, distance=0, yardsGained=None)
+            row.update(text='%s kicks off' % fk['offense'], playType='Kickoff', down=0, distance=0, yardsGained=None, offense=fk['offense'])
+            if nxp:
+                row.update(quarter=nxp['quarter'], timeRemaining=periodClock(nxp['quarter']))
             row.update(before=[f['home'], f['away']], playResult=None)  # the kick after a score: the points are on the board
         row['film'] = s
         out['plays'].append(row)
