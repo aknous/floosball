@@ -80,7 +80,7 @@ def broadcastStates(seed):
             return orig(self, *a, **k)
         finally:
             out.append((self._driveTeam is self.offensiveTeam,
-                        self.driveStartYardsToEZ, self.yardsToEndzone))
+                        self.driveStartYardsToEZ, self.yardsToEndzone, self.totalPlays))
     FG.Game.broadcastGameState = spy
     try:
         asyncio.run(gg.playGame())
@@ -90,7 +90,7 @@ def broadcastStates(seed):
 
 st = [r for r in broadcastStates(4) if r[0] and r[1] is not None and r[2] is not None]
 runs, cur = [], []
-for owned, start, now in st:
+for owned, start, now, _plays in st:
     if cur and cur[-1][0] != start:
         runs.append(cur); cur = []
     cur.append((start, now))
@@ -108,7 +108,10 @@ print("\n3b. The FIRST drive of the game has a start too")
 # until drive TWO. Measured on a full game: plays 1-6 reported no drive start at all, then
 # it worked from drive two on. Reported by the owner as the field showing no progress "at
 # the start of the game". The hook now runs per PLAY, immediately before the play.
-early = [r for r in broadcastStates(4) if r[2] not in (None, 0)][:6]
+# ⚠️ FROM THE FIRST PLAY, NOT THE FIRST BROADCAST (owner, 2026-10-23: the game now opens with a kickoff). The kickoff's own
+# possession-change broadcast comes first, with the ball placed and the receiver yet to snap, and like every kickoff it
+# reports no start until his first play -- so the opening drive is checked where the bug was: on its plays.
+early = [r for r in broadcastStates(4) if r[2] not in (None, 0) and r[3] >= 1][:6]
 expect(f"the opening drive reports a start on its first play ({early[0][1] if early else '-'})",
        bool(early) and early[0][1] is not None)
 expect("...and the same one for the rest of that drive",

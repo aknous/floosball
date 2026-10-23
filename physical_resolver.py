@@ -769,6 +769,18 @@ def _installKicks():
             scorer = kickingTeam if o.get('possessionLost') else receivingTeam
             other = receivingTeam if scorer is kickingTeam else kickingTeam
             self._addScore(scorer, self.gameRules.touchdownPoints)
+            if self.currentQuarter >= 5:
+                # ⚠️ OVERTIME OPENS WITH A KICKOFF NOW (owner, 2026-10-23), so a return score has to obey its rule: taken back
+                # by the kicking team it is a defensive score and a walk-off; by the receiver it is his possession, and the
+                # other side still gets one in the first period (`checkOvertimeEnd`). Any score ends a later period.
+                lost = bool(o.get('possessionLost'))
+                if not lost and scorer is getattr(self, 'otFirstPossTeam', None):
+                    self.otFirstPossComplete = True
+                if self.checkOvertimeEnd(defensiveScore=lost):
+                    self.otSecondPossComplete = True
+                    self.offensiveTeam, self.defensiveTeam = other, scorer
+                    self._otEndedOnKick = True
+                    return
             self._attemptConversion(scorer, other, trackPtsAllowed=False)
             self.offensiveTeam, self.defensiveTeam = other, scorer
             if again < 3 and self.gameClockSeconds > 0:
@@ -790,8 +802,10 @@ def _installKicks():
         ⚠️ AFTER A SAFETY IT IS A FREE KICK FROM THE KICKING TEAM'S 20 (`KOK.SAFETY_KICK_FROM`), punted or off the tee,
         and never onside here: the game sends a safety to the same kickoff branch as any score, and the play still on
         the game is the safety."""
-        safety = bool(getattr(getattr(self, 'play', None), 'isSafety', False))
-        onside = False if safety else original(self)
+        # a half's opening kick is a kickoff whatever the last play of the half was (a safety on it is not a free kick here)
+        startsHalf = bool(getattr(self, '_kickStartsHalf', False))
+        safety = not startsHalf and bool(getattr(getattr(self, 'play', None), 'isSafety', False))
+        onside = False if (safety or startsHalf) else original(self)
         kickoffOnField(self, self.defensiveTeam, self.offensiveTeam, onside=onside, safety=safety)
         return False
     FG.Game._shouldOnsideKick = shouldOnsideKick

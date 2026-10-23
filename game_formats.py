@@ -194,6 +194,12 @@ class GameFormat:
         walk it off."""
         return None
 
+    def opensWithKickoff(self) -> bool:
+        """Does each half open with a kickoff (`Game.playGame`: the coin toss, halftime)? ⚠️ THE GAME HAD NONE (owner,
+        2026-10-23: yes to adding them): the coin toss and halftime handed the receiver the ball at its own 20. A format
+        that decides possession its own way opts out -- innings starts every at-bat at the 20, frames at a frame boundary."""
+        return True
+
     def onPeriodStart(self, game) -> None:
         """Called when a new quarter/OT period begins (and at kickoff). No-op unless a
         format tracks per-period state (play budgets, chess-clock synthetic clock)."""
@@ -611,6 +617,9 @@ class InningsFormat(GameFormat):
     def openingOffense(self, game):
         return game.awayTeam   # away bats first (top) → home bats last (bottom)
 
+    def opensWithKickoff(self) -> bool:
+        return False           # every at-bat starts at the batting team's own 20
+
     def onPeriodStart(self, game) -> None:
         if game.currentQuarter == 1:
             game._inningsNumber = 1
@@ -868,6 +877,9 @@ class FramesFormat(GameFormat):
 
     def usesQuarterBreaks(self) -> bool:
         return False   # frames have no quarters — no quarter callouts or 2-min warning
+
+    def opensWithKickoff(self) -> bool:
+        return False   # each frame's possession is set at the frame boundary
 
     def _elapsed(self, game) -> int:
         # Regulation seconds elapsed (capped at the full game; OT is past all frames).

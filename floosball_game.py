@@ -9814,6 +9814,13 @@ class Game:
         self._coinFlipWinner = coinFlipWinner
         self._coinFlipLoser = coinFlipLoser
 
+        # ⚠️ THE GAME OPENS WITH A KICKOFF (owner, 2026-10-23). The toss used to hand the winner the ball at its own 20; the
+        # loser now kicks to it, through the same kickoff every score goes through (`_pendingKickoff`).
+        if self.format.opensWithKickoff():
+            self._pendingPossessionChange = True
+            self._pendingKickoff = True
+            self._kickStartsHalf = True
+
         self.status = GameStatus.Active
         self.gameFeed.insert(0, {'event':  {
                                                 'text': '{} wins the coin toss'.format(coinFlipWinner.name),
@@ -9968,6 +9975,11 @@ class Game:
                     # Switch possession for second half
                     self.turnover(coinFlipWinner, coinFlipLoser, possReset)
                     self.down = 1
+                    if self.format.opensWithKickoff():
+                        # ...and the second half opens with a kickoff too, the toss winner kicking (owner, 2026-10-23)
+                        self._pendingPossessionChange = True
+                        self._pendingKickoff = True
+                        self._kickStartsHalf = True
                 
                 elif oldQuarter == 4 and self.currentQuarter == 5:
                     # First Overtime period
@@ -10004,6 +10016,12 @@ class Game:
                     self.otFirstPossTeam = coinFlipWinner
                     self.turnover(coinFlipLoser, coinFlipWinner, possReset)
                     self.down = 1
+                    if self.format.opensWithKickoff():
+                        # ...and every overtime period opens with one (owner, 2026-10-23: *"needs to also include overtime
+                        # rounds"*), the toss loser kicking to the winner
+                        self._pendingPossessionChange = True
+                        self._pendingKickoff = True
+                        self._kickStartsHalf = True
 
                 elif oldQuarter == 5 and self.currentQuarter == 5:
                     # Additional OT period (still tied)
@@ -10039,6 +10057,10 @@ class Game:
                     })
                     self.turnover(coinFlipLoser, coinFlipWinner, possReset)
                     self.down = 1
+                    if self.format.opensWithKickoff():
+                        self._pendingPossessionChange = True
+                        self._pendingKickoff = True
+                        self._kickStartsHalf = True
                 
                 # Quarter start messages
                 if self.currentQuarter == 2 and self.format.usesQuarterBreaks():
@@ -10284,6 +10306,7 @@ class Game:
                             )
 
                         self._pendingKickoff = False
+                        self._kickStartsHalf = False
                         # Clock is stopped after every kickoff until the receiving
                         # team snaps (shouldClockRun restarts it on the first
                         # in-bounds play). The TD scoring branches don't reset
@@ -10297,6 +10320,8 @@ class Game:
                         # Punt/turnover: immediate possession-change broadcast
                         self.broadcastGameState(includeLastPlay=False, isPossessionChange=True)
                     self._pendingPossessionChange = False
+                    if getattr(self, '_otEndedOnKick', False):
+                        break                                       # a return that ended overtime (`physical_resolver`)
 
                     # Recompute yardLine for the post-kickoff offense — an onside
                     # recovery may have flipped possession and moved the ball to
