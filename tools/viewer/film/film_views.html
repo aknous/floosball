@@ -186,7 +186,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   function bolded(p) {
     let h = esc(p.text || '');
-    (p.names || []).slice().sort((a, b) => b.length - a.length).forEach(n => { if (n) h = h.split(esc(n)).join('<b>' + esc(n) + '</b>'); });
+    (Array.isArray(p.names) ? p.names : []).slice().sort((a, b) => b.length - a.length).forEach(n => { if (n) h = h.split(esc(n)).join('<b>' + esc(n) + '</b>'); });
     return h;
   }
   function at(t) {

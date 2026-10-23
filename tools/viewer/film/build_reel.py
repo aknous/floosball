@@ -90,7 +90,7 @@ def periodClock(q):
 opening = [t for t in d['tapes'] if t['kind'] == 'resolveKickoff' and t['_pid'] not in {x['_pid'] for x in d['feed']}]
 for f in [f for n in sys.argv[3:] for f in drives[int(n)]]:
     if f is d['feed'][0] and opening:                                  # the opening kickoff: before any play, so under none
-        f0 = dict(f, quarter=1, timeRemaining='15:00', offense=A if f['offense'] == H else H, home=0, away=0, names={})
+        f0 = dict(f, quarter=1, timeRemaining='15:00', offense=A if f['offense'] == H else H, home=0, away=0, names=[])
         s0 = slim(opening[0], f0)
         first = tapes.get(f['_pid'], [])                                  # where the game snaps after it: the first play
         s0['next'] = {'los': first[0]['los'], 'dir': 1 if f['offense'] == H else -1} if first and first[0]['kind'] in SCRIMMAGE else None
