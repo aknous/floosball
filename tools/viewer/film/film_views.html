@@ -1227,9 +1227,21 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     const fl = Math.min(rx(-HALF), rx(HALF)), fr = Math.max(rx(-HALF), rx(HALF));
     // the stands behind the far end line, then the grass, a band a yard at a time
     const sA = ry(toX(124, c.dir)), sB = ry(toX(140, c.dir));
-    g.fillStyle = '#1e293b'; g.fillRect(0, sB, PW, sA - sB);
-    const hues = ['#334155', '#475569', '#64748b', '#1e293b', R.home.color, R.away.color, '#94a3b8'];
-    for (let i = 0; i < 2200; i++) { const y = sB + (i * 1299709) % Math.max(1, sA - sB - 4); g.fillStyle = hues[(i * 7919) % hues.length]; g.fillRect((i * 104729) % PW, y, 2, 3); }
+    // ⚠️ THE STADIUM'S OWN STANDS (owner, 2026-10-23: *"seems like the kick view is broken, shows a dark background, not the
+    // stadiums"*). This view painted a stand-in -- a dark band of coloured dots -- that the stadium art never replaced, so
+    // beside the overhead it read as broken. The stadium image's stands (its rows down to the front wall) stand on the end
+    // line at their own pixel size, the scale this view draws at, and run off the top of the screen.
+    if (!bgImgs[tier] && !bg) paintBg();
+    const stadium = bgImgs[tier] || bg;
+    if (stadium) {
+      const sh = Math.min(STANDS_Y1 + 2, stadium.height), sx = Math.max(0, Math.min(stadium.width - PW, Math.round(70 * S - PW / 2)));
+      g.fillStyle = '#0b1220'; g.fillRect(0, Math.min(sB, sA - sh), PW, sA - Math.min(sB, sA - sh));
+      g.drawImage(stadium, sx, 0, PW, sh, 0, sA - sh, PW, sh);
+    } else {
+      g.fillStyle = '#1e293b'; g.fillRect(0, sB, PW, sA - sB);
+      const hues = ['#334155', '#475569', '#64748b', '#1e293b', R.home.color, R.away.color, '#94a3b8'];
+      for (let i = 0; i < 2200; i++) { const y = sB + (i * 1299709) % Math.max(1, sA - sB - 4); g.fillStyle = hues[(i * 7919) % hues.length]; g.fillRect((i * 104729) % PW, y, 2, 3); }
+    }
     g.fillStyle = '#1b4d1e'; g.fillRect(0, sA, PW, PH - sA);
     for (let d = -12; d < 122; d++) {                                     // offense-frame yards from its own goal
       const X0 = toX(d, c.dir), X1 = toX(d + 1, c.dir), y0 = ry(X1), y1 = ry(X0);
