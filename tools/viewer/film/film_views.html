@@ -361,7 +361,10 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   function zoomDS() {
     const z = ($('zoom') || {}).value || 'close';
     if (z === 'wide' || DS0 % 1) return DS0;
-    return z === 'closer' ? DS0 * 2 : (DS0 >= 2 ? Math.round(DS0 * 1.5) : DS0 + 1);
+    const close = DS0 >= 2 ? Math.round(DS0 * 1.5) : DS0 + 1;
+    // ⚠️ CLOSER IS ALWAYS A STEP PAST CLOSE (owner, 2026-10-23: *"doesnt seem like theres much of a different between close and
+    // closer"*): on a plain screen both came to 2, the next whole scale being the only one under 2x
+    return z === 'closer' ? Math.max(close + 1, DS0 * 2) : close;
   }
   function setScale(full) {
     DS = full ? DS0 : zoomDS();
