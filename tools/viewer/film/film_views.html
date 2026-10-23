@@ -39,9 +39,14 @@ header p { margin: 0; color: var(--muted); max-width: 78ch; }
 .tag.dim { background: rgba(248,250,252,.82); font-weight: 600; }
 .call { position: absolute; transform: translate(-50%, -100%); font-family: var(--pixel); font-size: clamp(9px, 1vw, 13px);
   color: #fde68a; text-shadow: 0 0 3px #000, 0 2px 0 #000; white-space: nowrap; }
-.bug { position: absolute; left: 2.2%; top: 1.6%; display: flex; align-items: stretch; height: 7.6%; min-height: 24px;
-  background: rgba(15,23,42,.92); border: 1px solid rgba(148,163,184,.35); border-radius: 4px; overflow: hidden;
-  font-family: var(--pixel); font-size: clamp(8px, 1.1vw, 14px); }
+/* ⚠️ THE SCOREBUG IS A STRIP ON TOP OF THE VIEWER, NOT ON IT (owner, 2026-10-23: *"move the scorebug to the top of the screen
+   where it doesnt block the field"*, then a closer camera that follows the ball down the field, where the top of the
+   view is field too). Its width is the viewer's (`fitPix`). */
+.stage { display: block; }
+.bug { position: relative; display: flex; align-items: stretch; height: 34px; margin: 0 auto; box-sizing: border-box;
+  background: #0b1220; border: 1px solid var(--line); border-bottom: 0; border-radius: 8px 8px 0 0; overflow: hidden;
+  font-family: var(--pixel); font-size: clamp(9px, 1.1vw, 14px); }
+.stage .screen { border-top-left-radius: 0; border-top-right-radius: 0; }
 .bug .side { display: flex; align-items: center; gap: .6em; padding: 0 .8em; }
 .bug .abbr { padding: .2em .45em; border-radius: 2px; color: #0f172a; }
 .bug .pts { min-width: 2ch; text-align: right; font-variant-numeric: tabular-nums; }
@@ -103,21 +108,23 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     <p>Three drives from a physical game on your league's teams, in the v2 sprites with each team's secondary colours, for the kicking game: Montreal's 43-yard field goal, their touchdown and extra point, and a Vancouver punt returned ten yards. Field goals and extra points are watched from behind the kicker; a short kick goes up at 48 degrees, a long one flattens toward 42. Every tackle is the engine's own call, from the whistle it records, and every pass is described by the route actually thrown. <b>Overhead</b> is the pixel field: every player where the engine had him during the play, then getting up, walking back to the huddle and breaking it into the next formation. <b>Broadcast</b> is still here for comparison.</p>
   </header>
 
+  <div class="stage">
+  <div class="bug">
+    <div class="side"><span class="abbr" id="hAbbr"></span><span class="pts" id="hPts"></span><span class="poss" id="hPoss"></span></div>
+    <div class="gap"></div>
+    <div class="side"><span class="abbr" id="aAbbr"></span><span class="pts" id="aPts"></span><span class="poss" id="aPoss"></span></div>
+    <div class="gap"></div>
+    <div class="info"><span id="clock"></span><span class="dd" id="dd"></span></div>
+  </div>
   <div class="screen" id="screen">
     <canvas class="view" id="pix" width="960" height="540" aria-label="Overhead view of the play"></canvas>
     <canvas class="view" id="view" aria-label="Broadcast view of the play" hidden></canvas>
     <div class="labels" id="labels"></div>
-    <div class="bug">
-      <div class="side"><span class="abbr" id="hAbbr"></span><span class="pts" id="hPts"></span><span class="poss" id="hPoss"></span></div>
-      <div class="gap"></div>
-      <div class="side"><span class="abbr" id="aAbbr"></span><span class="pts" id="aPts"></span><span class="poss" id="aPoss"></span></div>
-      <div class="gap"></div>
-      <div class="info"><span id="clock"></span><span class="dd" id="dd"></span></div>
-    </div>
     <div class="next" id="next" hidden></div>
     <canvas class="mini" id="mini" width="480" height="213" aria-label="All-22 map" hidden></canvas>
     <div class="fade" id="fade"></div>
     <div class="loading" id="loading">Loading the field…</div>
+  </div>
   </div>
   <div class="third" id="third" aria-live="polite"></div>
 
@@ -134,6 +141,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     <label class="small" for="speed">Speed <select id="speed"><option value="0.5">0.5x</option><option value="1" selected>1x</option></select></label>
     <label class="small" for="pace">Between snaps <select id="pace"><option value="8" selected>Game pace (8 s)</option><option value="3">Quick (3 s)</option></select></label>
     <label class="small" for="names">Names <select id="names"><option value="ball" selected>Ball carrier</option><option value="all">Every named player</option><option value="none">None</option></select></label>
+    <label class="small" for="zoom">Zoom <select id="zoom"><option value="wide">Wide</option><option value="close" selected>Close</option><option value="closer">Closer</option></select></label>
     <label class="small" for="map"><input type="checkbox" id="map"> All-22 map</label>
   </div>
 
@@ -329,9 +337,12 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     const w = PW * DS / DPR, h = PH * DS / DPR;
     if (pix.width === Math.round(PW * DS) && pix.height === Math.round(PH * DS) && screen.style.width === w + 'px') return false;
     screen.style.aspectRatio = 'auto'; screen.style.width = w + 'px'; screen.style.height = h + 'px';
+    const bugEl = screen.parentElement.querySelector('.bug');
+    if (bugEl) bugEl.style.width = (w + border) + 'px';                 // the strip on top is the viewer's width
     pix.width = Math.round(PW * DS); pix.height = Math.round(PH * DS);
     pix.style.width = w + 'px'; pix.style.height = h + 'px';
-    pg.setTransform(DS, 0, 0, DS, 0, 0); pg.imageSmoothingEnabled = false;
+    DS0 = DS;
+    setScale(true);
     // and on a whole screen pixel: a canvas sitting half a pixel over is resampled, which is the blur all over again
     screen.style.marginLeft = screen.style.marginTop = '';
     const r = pix.getBoundingClientRect(), dx = Math.round(r.left * DPR) / DPR - r.left, dy = Math.round(r.top * DPR) / DPR - r.top;
@@ -340,6 +351,41 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     if (dy) screen.style.marginTop = dy + 'px';
     return true;
   }
+  // ⚠️ CLOSER, AT A WHOLE SCALE (owner, 2026-10-23: *"it seems a bit zoomed out, like I'm watching from the nosebleeds"*).
+  // The box is fitted once at DS0 -- one or two screen pixels an art pixel, sideline to sideline -- and a closer view
+  // cannot be a fraction of that without the uneven pixels coming back, so it is the next whole scale (on a Retina
+  // screen 3 and 4 against 2, i.e. 1.5x and 2x; on a plain one 2 against 1) in the same box. Then the whole field no
+  // longer fits top to bottom, so the camera follows the ball across the field as well as along it (`cameraY`). The
+  // view from behind the kicker keeps its own framing (`setScale(true)`).
+  let DS0 = 1, VH = PH, camY = 0, camYv = 0;
+  function zoomDS() {
+    const z = ($('zoom') || {}).value || 'close';
+    if (z === 'wide' || DS0 % 1) return DS0;
+    return z === 'closer' ? DS0 * 2 : (DS0 >= 2 ? Math.round(DS0 * 1.5) : DS0 + 1);
+  }
+  function setScale(full) {
+    DS = full ? DS0 : zoomDS();
+    PW = Math.floor(pix.width / DS); VH = Math.min(PH, Math.floor(pix.height / DS));
+    if (full) { camY = 0; camYv = 0; }
+    pg.setTransform(DS, 0, 0, DS, 0, -Math.round(camY * DS)); pg.imageSmoothingEnabled = false;
+  }
+  const aimZ = m => m.ball ? m.ball.Z : m.carrier >= 0 ? m.P[m.carrier].Z : 0;
+  function cameraY(m, dt) {                                             // dt null: straight there (a still frame)
+    if (VH >= PH) { camY = 0; camYv = 0; }
+    else {
+      const zt = state.phase === 'post' && END ? END.gather.Z : aimZ(m);
+      const want = Math.max(0, Math.min(PH - VH, oy(zt) - 13 - VH / 2));   // his middle, not his feet, in the middle
+      camYv = dt == null ? want : camYv + (want - camYv) * Math.min(1, dt * 2.4);
+      camY = sn(camYv);
+    }
+    pg.setTransform(DS, 0, 0, DS, 0, -Math.round(camY * DS)); pg.imageSmoothingEnabled = false;
+  }
+  (() => {                                                              // the viewer's own choice, kept on this device
+    const z = $('zoom');
+    if (!z) return;
+    try { const v = localStorage.getItem('floosFilmZoom'); if (v) z.value = v; } catch (e) {}
+    z.addEventListener('change', () => { try { localStorage.setItem('floosFilmZoom', z.value); } catch (e) {} if (still) still(); });
+  })();
   fitPix();
   const oy = Z => TOP + (Z + HALF) * S * K;
   let camPx = 0;                                                          // the camera, snapped to whole pixels: everything moves off this one number
@@ -1198,7 +1244,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
 
   function projOver(X, Z, h) {
     const s = pix.clientWidth / PW;
-    return { x: sn(ox(X)) * s, y: sn(oy(Z) - h) * s, behind: false };
+    return { x: sn(ox(X)) * s, y: (sn(oy(Z) - h) - camY) * s, behind: false };
   }
 
   // ── broadcast: the sideline camera, now framing sideline to sideline ────────
@@ -1712,9 +1758,11 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     if (state.phase === 'post') target = END.gather.X;
     else if (state.phase === 'pre') target = toX(film().los / 10 + (m.kick ? 14 : 4), film().dir);
     else target = aimX(m);
+    setScale(state.view !== 'over' || kickCamOn());
     const half = PW / 2 / S;
     camX.v += (target - camX.v) * Math.min(1, dt * 2.4);
     camX.v = Math.max(half - 6, Math.min(120 - half + 6, camX.v));
+    cameraY(m, dt);
     const kc = kickCamOn();                                              // a cut, both ways
     if (kc !== frame.kick) { if (frame.kick !== undefined) fade(); frame.kick = kc; if (kc) KCAM.y = -KC_HOLD_Y; }
     if (kc) KCAM.y += (kcTarget(m) - KCAM.y) * Math.min(1, dt * 2.4);   // up the field after the ball, as the overhead pans
