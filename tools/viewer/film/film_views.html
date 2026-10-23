@@ -363,10 +363,10 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   function zoomDS() {
     const z = ($('zoom') || {}).value || 'close';
     if (z === 'wide' || DS0 % 1) return DS0;
-    const close = DS0 >= 2 ? Math.round(DS0 * 1.5) : DS0 + 1;
-    // ⚠️ CLOSER IS ALWAYS A STEP PAST CLOSE (owner, 2026-10-23: *"doesnt seem like theres much of a different between close and
-    // closer"*): on a plain screen both came to 2, the next whole scale being the only one under 2x
-    return z === 'closer' ? Math.max(close + 1, DS0 * 2) : close;
+    // ⚠️ THE SAME LADDER ON EVERY SCREEN: CLOSE 2x, CLOSER 3x (owner, 2026-10-23: *"players doesnt really seem to be different
+    // than close"*). On a Retina screen Close was the next whole scale, 1.5x, which is about what framing the players
+    // comes to, so the two looked alike; on a plain screen Close was already 2x. Players now has 1x-2x to work in.
+    return z === 'closer' ? DS0 * 3 : DS0 * 2;
   }
   function setScale(full) {
     DS = full ? DS0 : zoomDS();
@@ -390,7 +390,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   // so this one is drawn crisp at the next whole scale off the screen and shrunk smoothly to the size it wants (`beginFit`,
   // `endFit`): an art pixel lands a little soft at its edge but every line keeps one width -- the shimmer was uneven widths,
   // and this has none. The size is whatever holds all but the two men furthest from the rest, and the ball (the deep man on
-  // a kick until he has it), between Wide and Close, eased like the camera.
+  // a kick until he has it), between Wide and Close (1x-2x), eased like the camera.
   const OFF = document.createElement('canvas'), OG = OFF.getContext('2d');
   let fitS = 0, FITC = { X: 60, Z: 0 };
   function fitFrame(m, dt) {
@@ -403,8 +403,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
     for (const q of use) { x0 = Math.min(x0, q.X); x1 = Math.max(x1, q.X); z0 = Math.min(z0, q.Z); z1 = Math.max(z1, q.Z); }
     const wArt = (x1 - x0) * S + 120, hArt = (z1 - z0) * S * K + 27 + 50;   // a margin round them, and a man's height
-    const close = DS0 >= 2 ? Math.round(DS0 * 1.5) : DS0 + 1;
-    const want = Math.max(DS0, Math.min(close, pix.width / wArt, pix.height / hArt));
+    const want = Math.max(DS0, Math.min(DS0 * 2, pix.width / wArt, pix.height / hArt));   // between Wide and Close
     fitS = !fitS || dt == null ? want : fitS + (want - fitS) * Math.min(1, dt * 1.2);
     DS = Math.ceil(fitS - 1e-6); PW = pix.width / fitS; VH = Math.min(PH, pix.height / fitS);
     FITC = { X: (x0 + x1) / 2, Z: (z0 + z1) / 2 };
