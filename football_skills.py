@@ -1828,7 +1828,8 @@ DICE_LANE_YARDS = (2.0, 4.0, 7.0, 11.0, 16.0)      # where down each lane he ask
 DICE_LANE_TEMP = 1.5                               # yards of worth that make a lane e times likelier, at vision 80
 DICE_LANE_SCORES_WIN = os.environ.get('FLOOS_LANE_SCORES', '1') not in ('0', 'False')   # (`_diceLane`)
 DICE_LANE_SCORES = 10.0                            # a lane into the end zone: this over the open field's worth
-DICE_LANE_PAST = 20.0                              # a lane nobody reaches is worth this
+DICE_LANE_PAST = 20.0                              # a lane nobody reaches is worth this, straight downfield
+DICE_LANE_DOWNFIELD = os.environ.get('FLOOS_LANE_DOWNFIELD', '1') not in ('0', 'False')   # ...times its downfield share
 DICE_ANGLE_SD = 0.25                               # the spread of a chaser's lead, share of the time to the meeting, at 60
 DICE_READ_RIGHT = 0.75                             # face to face, the chance he takes the side the runner goes, at 80
 DICE_PLANTS = os.environ.get('FLOOS_DICE_PLANTS', '1') not in ('0', 'False')   # a hard change of lane is planted
@@ -1880,7 +1881,14 @@ def _diceLane(a, h, live, obstacles, goalX, halfWidth, who=False):
                 y = max(0.0, last) + V.AFTER_CONTACT_YARDS
                 return (y, m) if who else y
         last = px - a.x
-    return (DICE_LANE_PAST, None) if who else DICE_LANE_PAST
+    # ⚠️ A LANE NOBODY REACHES IS WORTH ITS GROUND DOWNFIELD, NOT A FLAT 20 (owner, 2026-10-22, film: *"the runner is home
+    # free to the endzone but slows down and lets the defenders tackle them"*). Flat, a lane 75 degrees off downfield tied
+    # the straight one whenever both were clear, so when a pursuer closed on his lane he re-rolled among the ties, could
+    # take the near-sideways one, planted for it (a 100-degree turn at 10 yd/s) and was run down from behind -- the
+    # 2026-10-15 fix covered only a runner already within the lanes' reach of the goal line. Worth its downfield share,
+    # an open lane straight at the goal stays 20 and the 75-degree one is 5.
+    past = DICE_LANE_PAST * max(0.0, ux) if DICE_LANE_DOWNFIELD else DICE_LANE_PAST
+    return (past, None) if who else past
 
 
 class CarryDice(Carry):
