@@ -141,7 +141,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     <label class="small" for="speed">Speed <select id="speed"><option value="0.5">0.5x</option><option value="1" selected>1x</option></select></label>
     <label class="small" for="pace">Between snaps <select id="pace"><option value="8" selected>Game pace (8 s)</option><option value="3">Quick (3 s)</option></select></label>
     <label class="small" for="names">Names <select id="names"><option value="ball" selected>Ball carrier</option><option value="all">Every named player</option><option value="none">None</option></select></label>
-    <label class="small" for="zoom">Zoom <select id="zoom"><option value="wide">Wide</option><option value="close" selected>Close</option><option value="closer">Closer</option></select></label>
+    <label class="small" for="zoom">Zoom <select id="zoom"><option value="wide">Wide</option><option value="fit">Players</option><option value="close" selected>Close</option><option value="closer">Closer</option></select></label>
     <label class="small" for="map"><input type="checkbox" id="map"> All-22 map</label>
   </div>
 
@@ -313,7 +313,9 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   const POST_HALF = 6.167 / 2, CROSSBAR = 10 / 3, POST_TOP = 45 / 3;   // 18 ft 6 in apart, the bar at 10 ft, 35 ft above it
   const SUN = 0.35;                                                      // yards of shadow along for a yard of height
   const sunX = (X, Y) => X - Y * SUN * Math.max(-1, Math.min(1, (X - 60) / 30));
-  const pix = $('pix'), pg = pix.getContext('2d');
+  const pix = $('pix');
+  let pg = pix.getContext('2d');
+  const PG = pg;
   pg.imageSmoothingEnabled = false;
   // ⚠️ ONE GRID, THE SCREEN'S (owner, 2026-10-23: *"lines seem to widen and narrow as they move"*, *"movement can be a bit
   // stuttery"*). The page drew 960x540 and let the browser stretch it to the box -- 1.24x on a plain screen, 2.48x of a Retina
@@ -373,15 +375,65 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     pg.setTransform(DS, 0, 0, DS, 0, -Math.round(camY * DS)); pg.imageSmoothingEnabled = false;
   }
   const aimZ = m => m.ball ? m.ball.Z : m.carrier >= 0 ? m.P[m.carrier].Z : 0;
-  function cameraY(m, dt) {                                             // dt null: straight there (a still frame)
+  function cameraY(m, dt, tz) {                                         // dt null: straight there (a still frame)
     if (VH >= PH) { camY = 0; camYv = 0; }
     else {
-      const zt = state.phase === 'post' && END ? END.gather.Z : aimZ(m);
+      const zt = tz != null ? tz : state.phase === 'post' && END ? END.gather.Z : aimZ(m);
       const want = Math.max(0, Math.min(PH - VH, oy(zt) - 13 - VH / 2));   // his middle, not his feet, in the middle
       camYv = dt == null ? want : camYv + (want - camYv) * Math.min(1, dt * 2.4);
       camY = sn(camYv);
     }
     pg.setTransform(DS, 0, 0, DS, 0, -Math.round(camY * DS)); pg.imageSmoothingEnabled = false;
+  }
+  // ⚠️ PLAYERS: BETWEEN WIDE AND CLOSE, FRAMED ON THE MEN (owner, 2026-10-23: *"I'd like an option between wide and close that
+  // shows most of the players on the field (punts can exclude the returner)"*). There is no whole scale between the two,
+  // so this one is drawn crisp at the next whole scale off the screen and shrunk smoothly to the size it wants (`beginFit`,
+  // `endFit`): an art pixel lands a little soft at its edge but every line keeps one width -- the shimmer was uneven widths,
+  // and this has none. The size is whatever holds all but the two men furthest from the rest, and the ball (the deep man on
+  // a kick until he has it), between Wide and Close, eased like the camera.
+  const OFF = document.createElement('canvas'), OG = OFF.getContext('2d');
+  let fitS = 0, FITC = { X: 60, Z: 0 };
+  function fitFrame(m, dt) {
+    const f = film(), kick = f.kind === 'punt' || f.kind === 'kickoff', pts = [];
+    m.P.forEach((q, k) => { if (!(kick && f.pos[k] === 'R' && k !== m.carrier)) pts.push({ X: q.X, Z: q.Z, keep: k === m.carrier }); });
+    const cx = pts.reduce((a, q) => a + q.X, 0) / Math.max(1, pts.length), cz = pts.reduce((a, q) => a + q.Z, 0) / Math.max(1, pts.length);
+    const far = pts.filter(q => !q.keep).sort((a, b) => Math.hypot(b.X - cx, b.Z - cz) - Math.hypot(a.X - cx, a.Z - cz)).slice(0, 2);
+    const use = pts.filter(q => !far.includes(q));
+    if (m.ball) use.push({ X: m.ball.X, Z: m.ball.Z });
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (const q of use) { x0 = Math.min(x0, q.X); x1 = Math.max(x1, q.X); z0 = Math.min(z0, q.Z); z1 = Math.max(z1, q.Z); }
+    const wArt = (x1 - x0) * S + 120, hArt = (z1 - z0) * S * K + 27 + 50;   // a margin round them, and a man's height
+    const close = DS0 >= 2 ? Math.round(DS0 * 1.5) : DS0 + 1;
+    const want = Math.max(DS0, Math.min(close, pix.width / wArt, pix.height / hArt));
+    fitS = !fitS || dt == null ? want : fitS + (want - fitS) * Math.min(1, dt * 1.2);
+    DS = Math.ceil(fitS - 1e-6); PW = pix.width / fitS; VH = Math.min(PH, pix.height / fitS);
+    FITC = { X: (x0 + x1) / 2, Z: (z0 + z1) / 2 };
+  }
+  // one camera step for a frame or a still: the scale, then along the field, then across it
+  function prepareView(m, dt, targetX) {
+    const kc = state.view === 'over' && kickCamOn();
+    const fitOn = state.view === 'over' && !kc && ($('zoom') || {}).value === 'fit' && !(DS0 % 1);
+    let tz = null;
+    if (fitOn) { fitFrame(m, dt); targetX = FITC.X; tz = FITC.Z; } else { fitS = 0; setScale(state.view !== 'over' || kc); }
+    const half = PW / 2 / S;
+    camX.v = dt == null ? targetX : camX.v + (targetX - camX.v) * Math.min(1, dt * 2.4);
+    camX.v = Math.max(half - 6, Math.min(120 - half + 6, camX.v));
+    cameraY(m, dt, tz);
+    return fitOn;
+  }
+  function beginFit() {
+    const w = Math.ceil(PW * DS), h = Math.ceil(VH * DS);
+    if (OFF.width !== w || OFF.height !== h) { OFF.width = w; OFF.height = h; }
+    pg = OG; pg.setTransform(DS, 0, 0, DS, 0, -Math.round(camY * DS)); pg.imageSmoothingEnabled = false;
+  }
+  function endFit() {
+    pg = PG; pg.setTransform(1, 0, 0, 1, 0, 0); pg.imageSmoothingEnabled = true; pg.imageSmoothingQuality = 'high';
+    const r = fitS / DS;
+    pg.drawImage(OFF, 0, 0, OFF.width, OFF.height, 0, 0, OFF.width * r, OFF.height * r);
+    pg.imageSmoothingEnabled = false;
+  }
+  function drawOver(m, fitOn) {
+    if (fitOn) { beginFit(); drawOverhead(m); endFit(); } else drawOverhead(m);
   }
   (() => {                                                              // the viewer's own choice, kept on this device
     const z = $('zoom');
@@ -1761,15 +1813,11 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     if (state.phase === 'post') target = END.gather.X;
     else if (state.phase === 'pre') target = toX(film().los / 10 + (m.kick ? 14 : 4), film().dir);
     else target = aimX(m);
-    setScale(state.view !== 'over' || kickCamOn());
-    const half = PW / 2 / S;
-    camX.v += (target - camX.v) * Math.min(1, dt * 2.4);
-    camX.v = Math.max(half - 6, Math.min(120 - half + 6, camX.v));
-    cameraY(m, dt);
+    const fitOn = prepareView(m, dt, target);
     const kc = kickCamOn();                                              // a cut, both ways
     if (kc !== frame.kick) { if (frame.kick !== undefined) fade(); frame.kick = kc; if (kc) KCAM.y = -KC_HOLD_Y; }
     if (kc) KCAM.y += (kcTarget(m) - KCAM.y) * Math.min(1, dt * 2.4);   // up the field after the ball, as the overhead pans
-    if (state.view === 'over') (kc ? drawKick(m) : drawOverhead(m)); else if (B) B.draw(m);
+    if (state.view === 'over') (kc ? drawKick(m) : drawOver(m, fitOn)); else if (B) B.draw(m);
     labels(m);
     scoreBug();
     drawMini(m);
