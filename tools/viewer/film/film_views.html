@@ -169,6 +169,13 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   // ── shared: the play, the film, the clock ───────────────────────────────────
   const state = { idx: 0, t: 0, phase: 'pre', wait: 0, playing: false, speed: 1, pace: 8, view: 'over' };
   const PRE = 1.6;
+  // ⚠️ THE SNAP IS THE PAGE'S, NOT THE TAPE'S (owner, 2026-10-23: *"we need to have snap animations, both when the QB is under
+  // center and in shotgun. right now the QB just starts the play with the ball"*). The engine hands the quarterback the
+  // ball at the first frame, so the page puts it at the center's hands until the snap and carries it back to him: hand to
+  // hand from under center, in a low arc from the gun (NFL shotgun snaps reach the passer in ~0.3 s).
+  const GUN_DEPTH = 2.0;                                                 // yd behind the line: deeper is a shotgun snap (`PASSER_GUN_DEPTH`)
+  const SNAP_UNDER = 0.12, SNAP_GUN = 0.3;                               // seconds from the center's hands to the quarterback's
+  let SNAP = null;
   let hits = [], release = null, qbIndex = -1, labelEls = [];
   const camX = { v: 60, ready: false };
   const film = () => R.plays[state.idx].film;
@@ -243,6 +250,12 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       if (e.who < 0 || !['catch', 'interception', 'fair catch', 'recovery'].includes(e.kind)) continue;
       const age = t - f.frames[Math.min(e.f, f.frames.length - 1)][2];
       if (age >= 0 && age <= 0.7) pulses.push({ X: P[e.who].X, Z: P[e.who].Z, k: age / 0.7 });
+    }
+    if (SNAP && t < SNAP.T && carrier === SNAP.qb) {
+      const u = Math.max(0, t / SNAP.T), q = P[SNAP.qb];
+      const Y = SNAP.gun ? 0.3 + 0.7 * u + 0.45 * Math.sin(Math.PI * u) : 0.25 + 0.6 * u;
+      return { P, carrier: -1, ball: { X: SNAP.X + (q.X - SNAP.X) * u, Z: SNAP.Z + (q.Z - SNAP.Z) * u, Y, tX: null, tZ: null },
+               trail: [], flight: [], bursts, pulses, kick: false };
     }
     return { P, carrier, ball, trail, flight, bursts, pulses, kick: f.kind === 'kickoff' || f.kind === 'punt' };
   }
@@ -603,6 +616,10 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   function frameName(m, k, t) {
     const q = m.P[k];
     let pose = q.pose;
+    if (SNAP && k === SNAP.qb && state.phase === 'live' && t < SNAP.T + 0.08) {
+      if (SNAP.gun && has('reach')) return 'reach0';
+      if (!SNAP.gun && has('ready')) return 'ready0';
+    }
     const mv = !pose && !(q.flags & 4) ? activeMove(k, t) : null;
     if (mv) return mv.name;
     if (KICK && state.phase === 'live' && !(q.flags & 6)) {
@@ -1287,6 +1304,11 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       P.push({ X, Z, dx, flags: fr[5 * k + 3] & 16, other: -1, team: f.team[k], pos: f.pos[k], speed: pose === 'run' ? 4 : 1, pose });
     }
     const carrier = P.findIndex(q => q.flags & 16);
+    if (SNAP) {
+      const q = P[SNAP.qb];
+      if (q.pose === 'stand' && has('ready')) q.pose = 'ready';            // crouched under center, or set in the gun
+      return { P, carrier: -1, ball: { X: SNAP.X, Z: SNAP.Z, Y: 0, rest: true }, trail: [], flight: [], bursts: [], pulses: [], kick: false };
+    }
     return { P, carrier, ball: null, trail: [], flight: [], bursts: [], pulses: [], kick: f.kind === 'kickoff' || f.kind === 'punt' };
   }
   function currentModel() {
@@ -1325,6 +1347,14 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     findMoves(f);
     findDistances(f);
     findKickCall(f, p);
+    SNAP = null;
+    if (f.kind === 'run' || f.kind === 'pass') {
+      const qb = f.pos.indexOf('QB'), center = (f.slots || []).indexOf('ol3'), fr0 = f.frames[0][0];
+      if (qb >= 0 && center >= 0 && (fr0[5 * qb + 3] & 16)) {
+        const depth = (f.los - fr0[5 * qb]) / 10, gun = depth > GUN_DEPTH;
+        SNAP = { qb, center, gun, T: gun ? SNAP_GUN : SNAP_UNDER, X: toX(f.los / 10, f.dir), Z: toZ(fr0[5 * center + 1] / 10, f.dir) };
+      }
+    }
     const rel = f.kind === 'pass' ? f.frames.find(fr => fr[1] && fr[1][2] > 18) : null;
     release = rel ? rel[2] : null;
     // a field goal or a punt: the kick is the last moment the ball is low (held, or on the foot) before it climbs past 2.5 yd
