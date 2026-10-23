@@ -141,7 +141,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     <label class="small" for="speed">Speed <select id="speed"><option value="0.5">0.5x</option><option value="1" selected>1x</option></select></label>
     <label class="small" for="pace">Between snaps <select id="pace"><option value="8" selected>Game pace (8 s)</option><option value="3">Quick (3 s)</option></select></label>
     <label class="small" for="names">Names <select id="names"><option value="ball" selected>Ball carrier</option><option value="all">Every named player</option><option value="none">None</option></select></label>
-    <label class="small" for="zoom">Zoom <select id="zoom"><option value="wide">Wide</option><option value="fit">Players</option><option value="close" selected>Close</option><option value="closer">Closer</option></select></label>
+    <label class="small" for="zoom">Zoom <select id="zoom"><option value="wide">Wide</option><option value="z12" selected>1.2×</option><option value="fit">Players</option><option value="close">Close</option><option value="closer">Closer</option></select></label>
     <label class="small" for="map"><input type="checkbox" id="map"> All-22 map</label>
   </div>
 
@@ -413,9 +413,14 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   // one camera step for a frame or a still: the scale, then along the field, then across it
   function prepareView(m, dt, targetX) {
     const kc = state.view === 'over' && kickCamOn();
-    const fitOn = state.view === 'over' && !kc && ($('zoom') || {}).value === 'fit' && !(DS0 % 1);
+    // ⚠️ A FIXED 1.2x (owner, 2026-10-23: *"can we try just a static 1.2 zoom?"*): drawn the Players way (off the screen at the
+    // next whole scale, shrunk smoothly), centred on the ball like Close
+    const zv = ($('zoom') || {}).value, fixed = zv === 'z12' ? 1.2 : 0;
+    const fitOn = state.view === 'over' && !kc && (zv === 'fit' || fixed > 0) && !(DS0 % 1);
     let tz = null;
-    if (fitOn) { fitFrame(m, dt); targetX = FITC.X; tz = FITC.Z; } else { fitS = 0; setScale(state.view !== 'over' || kc); }
+    if (fitOn && fixed) { fitS = DS0 * fixed; DS = Math.ceil(fitS - 1e-6); PW = pix.width / fitS; VH = Math.min(PH, pix.height / fitS); }
+    else if (fitOn) { fitFrame(m, dt); targetX = FITC.X; tz = FITC.Z; }
+    else { fitS = 0; setScale(state.view !== 'over' || kc); }
     const half = PW / 2 / S;
     camX.v = dt == null ? targetX : camX.v + (targetX - camX.v) * Math.min(1, dt * 2.4);
     camX.v = Math.max(half - 6, Math.min(120 - half + 6, camX.v));
