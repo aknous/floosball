@@ -44,6 +44,16 @@ def mix(a, b, t):
 
 WHITE, BLACK = C('ffffff'), C('000000')
 OUTL = C('0b1220')
+# ⚠️ AN OUTLINE IS THE COLOUR IT OUTLINES, DARKENED (owner, 2026-10-24: *"change the stadium scripts to shade the edges. we
+# should also try to do the same for the crest on the field"*), the film page's rule for its sprites (`shadeEdges`). OUTL
+# is still the colour of solid dark hardware -- the LED housings, the light-tower lamp bank, the level-4 ribbon -- which is
+# a panel, not an edge.
+EDGE_SHADE = 0.75
+
+
+def edge(c):
+    """The edge of something this colour."""
+    return np.round(np.asarray(c, dtype=np.float64) * EDGE_SHADE).astype(np.int16)
 
 
 def lit(c, t):
@@ -177,7 +187,7 @@ _CREST = {}
 
 def crest(w, h, outline=True):
     """The home team's real crest (rendered from avatar_generator), pixelated to w x h:
-    hard alpha, colors snapped to the team palette, a dark outline."""
+    hard alpha, colors snapped to the team palette, edged in its own colours darkened (`edge`)."""
     key = (w, h, outline)
     if key in _CREST:
         return _CREST[key]
@@ -196,8 +206,16 @@ def crest(w, h, outline=True):
         ring = np.zeros_like(m)
         ring[1:] |= m[:-1]; ring[:-1] |= m[1:]; ring[:, 1:] |= m[:, :-1]; ring[:, :-1] |= m[:, 1:]
         ring &= ~m
-        out[ring, :3] = OUTL
-        out[ring, 3] = 255
+        H2, W2 = m.shape
+        for y, x in zip(*np.nonzero(ring)):
+            votes = {}
+            for dx, dy, wgt in ((1, 0, 2), (-1, 0, 2), (0, 1, 2), (0, -1, 2), (1, 1, 1), (1, -1, 1), (-1, 1, 1), (-1, -1, 1)):
+                ny, nx = y + dy, x + dx
+                if 0 <= ny < H2 and 0 <= nx < W2 and m[ny, nx]:
+                    k = tuple(int(v) for v in out[ny, nx, :3])
+                    votes[k] = votes.get(k, 0) + wgt
+            out[y, x, :3] = edge(max(votes, key=votes.get))
+            out[y, x, 3] = 255
     _CREST[key] = out
     return out
 
@@ -762,7 +780,7 @@ def goal_posts(pic, tier):
             x, y = xa + (xb_ - xa) * i / n, ya + (yb - ya) * i / n
             if outline:
                 for k in range(-1, w + 1):
-                    pic.px(int(x) + k, int(y), OUTL)
+                    pic.px(int(x) + k, int(y), edge(ramp[1]))
             for k in range(w):
                 pic.px(int(x) + k, int(y), ramp[0] if k == 0 else ramp[2] if k == w - 1 else ramp[1])
 
@@ -860,7 +878,7 @@ def midfield_logo(pic, tier):
             if d > 1.16:
                 pic.px(x, y, WHITE)
             elif d > 1.0:
-                pic.px(x, y, OUTL if tier == 3 else SEC)
+                pic.px(x, y, edge(PRIM) if tier == 3 else SEC)
     put_crest(pic, cx, cy, 2 * rx, 2 * ry)
 
 
@@ -988,8 +1006,12 @@ def bleachers(pic, x0, x1, ytop, rows, rng, fill):
     for x in range(x0, x1, 40):
         pic.rect(x, ytop, 2, rows * 6, C('4b5563'))
         pic.rect(x, ytop, 1, rows * 6, C('6b7280'))
-    pic.rect(x0 - 1, ytop, 1, rows * 6, OUTL)
-    pic.rect(x1, ytop, 1, rows * 6, OUTL)
+    for r in range(rows):
+        ry = ytop + r * 6
+        for ex in (x0 - 1, x1):
+            pic.rect(ex, ry, 1, 4, edge(C('262c33')))
+            pic.px(ex, ry + 4, edge(C('e5e7eb')))
+            pic.px(ex, ry + 5, edge(C('9aa3ad')))
     for r in range(rows):
         ry = ytop + r * 6
         for sx in range(x0 + (2 if r % 2 else 0), x1 - 4, 5):
@@ -1194,7 +1216,7 @@ def front_wall(pic, tier, rng, y0=72):
         t = (ANIM or {}).get('t', 0)
         pic.rect(0, y0, W, 1, C('dbeefe'))            # the glass rail
         pic.rect(0, y0 + 1, W, 1, C('7fa6c8'))
-        pic.rect(0, y0 + 2, W, 11, OUTL)
+        pic.rect(0, y0 + 2, W, 11, edge(dk(PRIM, 0.45)))
         for y in range(y0 + 3, y0 + 12):
             for x in range(W):
                 wave = (math.sin((x + t * 6) / 38.0) + 1) / 2
@@ -1240,7 +1262,8 @@ def front_wall(pic, tier, rng, y0=72):
 
 
 def banner(pic, x, y):
-    pic.rect(x - 1, y - 1, 12, 19, OUTL)
+    pic.rect(x - 1, y - 1, 12, 19, edge(PRIM))
+    pic.rect(x - 1, y + 14, 12, 4, edge(SEC))
     pic.rect(x, y, 10, 17, PRIM)
     pic.rect(x, y, 1, 17, lit(PRIM, 0.25))
     pic.rect(x + 9, y, 1, 17, dk(PRIM, 0.3))
@@ -1282,7 +1305,7 @@ def light_tower(pic, x, foot=60):
 
 
 def board(pic, x, y, w, h, msg, scale):
-    pic.rect(x, y, w, h, OUTL)
+    pic.rect(x, y, w, h, edge(dk(PRIM, 0.35)))
     pic.rect(x + 1, y + 1, w - 2, 1, C('475569'))
     pic.rect(x + 2, y + 2, w - 4, h - 4, dk(PRIM, 0.35))
     for yy in range(y + 2, y + h - 2):
@@ -1296,7 +1319,7 @@ def board(pic, x, y, w, h, msg, scale):
     total = cs + 6 + tw
     x0 = x + (w - total) // 2
     put_crest(pic, x0 + cs // 2 + 1, y + h // 2, cs, cs)
-    itext(pic, msg, x0 + cs + 6, y + h // 2, scale, C('f8fafc'), shadow=OUTL)
+    itext(pic, msg, x0 + cs + 6, y + h // 2, scale, C('f8fafc'), shadow=dk(PRIM, 0.65))
 
 
 def suites(pic, y0, rng):
@@ -1346,14 +1369,15 @@ def stands(pic, tier, rng):
         # press box, on the 50
         x0 = int(round(yx(50))) - 65
         x1 = x0 + 130
-        pic.rect(x0 - 1, 6, x1 - x0 + 2, 29, OUTL)
+        pic.rect(x0 - 1, 6, x1 - x0 + 2, 29, edge(C('d8cfb8')))
+        pic.rect(x0 - 1, 6, x1 - x0 + 2, 5, edge(C('4b5563')))
         pic.rect(x0, 7, x1 - x0, 4, C('4b5563'))
         pic.rect(x0, 7, x1 - x0, 1, C('9ca3af'))
         pic.rect(x0, 11, x1 - x0, 23, C('d8cfb8'))
         pic.rect(x1 - 3, 11, 3, 23, C('b3a98f'))
         for i in range(7):
             wx = x0 + 5 + i * 18
-            pic.rect(wx, 14, 14, 11, OUTL)
+            pic.rect(wx, 14, 14, 11, edge(C('d8cfb8')))
             pic.rect(wx + 1, 15, 12, 3, C('93c5fd'))
             pic.rect(wx + 1, 18, 12, 4, C('3b82f6'))
             pic.rect(wx + 1, 22, 12, 2, C('1e3a8a'))
@@ -1404,7 +1428,7 @@ def stands(pic, tier, rng):
         terrace(pic, 0, W, 0, 3, rng, 0.95, seat=PRIM, dim=0.42)
         deck_aisles(pic, 0, 20, 140, 110, dim=0.42)
         suites(pic, 20, rng)
-        pic.rect(0, 44, W, 3, OUTL)
+        pic.rect(0, 44, W, 3, edge(PRIM))
         pic.rect(0, 45, W, 1, PRIM)
         terrace(pic, 0, W, 47, 4, rng, 0.95, seat=PRIM)
         deck_aisles(pic, 47, 72, 140, 40)
