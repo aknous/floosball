@@ -18316,6 +18316,8 @@ PLAY_ACTION_MESH = (1.0, 0.8)    # the passer's mesh: this far behind where he t
 # gathers where he stands if he caught it nearly still or drifting back toward his own goal; then he is a runner.
 CATCH_SECURE_RUN = float(_os.environ.get('FLOOS_CATCH_SECURE_RUN', '0.4'))
 CATCH_SECURE_STILL = 1.5         # yd/s: slower than this at the catch, he gathers on the spot
+CATCH_SECURE_LOOKS = _os.environ.get('FLOOS_CATCH_SECURE_LOOKS', '1') not in ('0', 'False')   # a new look when it ends
+CATCH_SECURE_TURNS = _os.environ.get('FLOOS_CATCH_SECURE_TURNS', '1') not in ('0', 'False')   # caught still: turns as he secures
 # ⚠️ AND SECURING IT COSTS HIM PACE (owner, 2026-10-19: *"look at the receivers speed after the catch"*). Held to the speed
 # he caught it at, the sim's receiver carried his route speed through the catch: half a second on, with a man 1-4 yd off,
 # 6.3-6.5 yd/s where the NFL's runs 4.8-5.0 (`bdb_after_catch_race.py`, by the nearest man). The NFL's receivers lose
@@ -18343,6 +18345,16 @@ def _secureSpot(a, field):
     if d is None:
         return getattr(a, 'secureAt', a.pos)
     return (a.x + d[0] * 3.0, a.y + d[1] * 3.0)
+
+
+def secureFacing(field, a):
+    """⚠️ CAUGHT STANDING, HE TURNS UPFIELD AS HE TUCKS IT (owner, 2026-10-23, the hitch that stands still). Gathering on
+    the spot (`_secureSpot`, no line of his own), nothing asked him to face anywhere, so he stood square to the passer for
+    the whole securing and only began his turn once it was over -- another quarter second before he was going anywhere.
+    His feet do not drive while he secures it; his hips can come round."""
+    if not CATCH_SECURE_TURNS or getattr(a, 'secureDir', 1) is not None or not field._securing(a):
+        return None
+    return (1.0, 0.0)
 
 
 def fakeFacing(field, a):
@@ -20836,8 +20848,20 @@ class FieldState:
                 a.picture = Picture(self, a, frozen=True)
                 a.heldTarget = self._defaultTarget(a, before)
                 a.sinceDecision = 0.0
+                a.heldSecuring = self._securing(a)
                 if DOUBLE_MOVE and a.side == OFFENSE:
                     self._doubleMoveBite(a)
+            elif CATCH_SECURE_LOOKS and getattr(a, 'heldSecuring', False) and not self._securing(a):
+                # ⚠️ THE BALL SECURED, HE LOOKS UP AT ONCE (owner, 2026-10-23: *"the receiver catches the ball and just
+                # stands still for almost a second before deciding to run"*). A target chosen while he secured the catch
+                # is the spot he caught it on (`_secureSpot`), and he held it to his next look -- up to a whole reaction
+                # past the end of the securing: Q1 2:00 of seed 141, a 0.317 reaction looked 0.025 s before the 0.4 s
+                # was up and stood on the spot until 3.18 s, 0.75 s after the catch. Securing it is his hands, not a
+                # cue he has to see, so the run starts when it ends (`CATCH_SECURE_RUN`).
+                a.picture = Picture(self, a, frozen=True)
+                a.heldTarget = self._defaultTarget(a, before)
+                a.sinceDecision = 0.0
+                a.heldSecuring = False
             elif ROUTE_BREAK_ON_DEPTH and isinstance(liveObjective(a), RunRoute) and liveObjective(a).breakDue(a, self):
                 # ⚠️ THE BREAK IS PART OF THE ROUTE HE WAS GIVEN, NOT SOMETHING HE HAS TO SEE (2026-10-12, route
                 # running). Taken at his next look, it came up to a reaction late -- 2-3 yards at a route's pace, so a
@@ -20898,7 +20922,8 @@ class FieldState:
             if slot in plan or a.objective is None or a.downFor > 0.0 or a.diceBody:
                 continue
             # ⚠️ NO TARGET IS NOT NO JOB: a man told to stay where he is still decides where to face
-            a.faceWant = fakeFacing(self, a) or a.objective.facing(a, a.picture or self, atBefore)
+            a.faceWant = (fakeFacing(self, a) or secureFacing(self, a)
+                         or a.objective.facing(a, a.picture or self, atBefore))
             look = getattr(a.objective, 'look', None)
             a.lookWant = look(a, a.picture or self, atBefore) if look is not None else None
             a.turnInPlace(_field.ROUND_SECONDS * max(1e-6, slice_))
@@ -20910,8 +20935,8 @@ class FieldState:
             # whichever object it is given: the facing call fires for every actor every slice,
             # so the read was always made against the truth and a fake could never reach it.
             # Measured, a draw was byte-identical with the lie sitting on the field.
-            a.faceWant = fakeFacing(self, a) or (a.objective.facing(a, a.picture or self, atBefore)
-                                                  if a.objective is not None else None)
+            a.faceWant = fakeFacing(self, a) or secureFacing(self, a) or (
+                a.objective.facing(a, a.picture or self, atBefore) if a.objective is not None else None)
             look = getattr(a.objective, 'look', None) if a.objective is not None else None
             a.lookWant = look(a, a.picture or self, atBefore) if look is not None else None
             # ⚠️ DRAG IS A PROPERTY OF MOVING, NOT A FAVOUR GRANTED TO ONE SLOT. `fractions`
@@ -22573,6 +22598,11 @@ class FieldState:
             return False
         return feelsHisMan(a, self, mark, getattr(o, 'feltV', None), getattr(o, 'heading', None))
 
+    def _securing(self, a) -> bool:
+        """Is he still securing the catch (`CATCH_SECURE_RUN`)?"""
+        sec = getattr(a, 'secureUntil', None)
+        return sec is not None and self.clock < sec and self.ballCarrier == a.slot
+
     def _defaultTarget(self, a: Actor, before=None) -> Optional[Tuple[float, float]]:
         """Where he goes if nobody said otherwise."""
         # ⚠️ A DECISION IS HANDED A PICTURE, NOT THE FIELD. `Picture.get` returns a `Seen` --
@@ -22605,8 +22635,7 @@ class FieldState:
         # rule reads "anyone holding the ball runs at the goal line", which is right for a
         # ball carrier and catastrophic for a quarterback in a dropback — `align()` hands
         # him the ball, so he matched it on every snap and sprinted 20 yards downfield.
-        sec = getattr(a, 'secureUntil', None)
-        if sec is not None and self.clock < sec and self.ballCarrier == a.slot:
+        if self._securing(a):
             return _secureSpot(a, self)       # securing the catch: on his line, no cut yet (`CATCH_SECURE_RUN`)
         fake = getattr(a, 'fakeTo', None)
         if (fake is not None and self.clock < a.fakeUntil
