@@ -16703,11 +16703,23 @@ def _inlineX() -> float:
     return -INLINE_END_DEPTH if OL_OFF_THE_BALL else 0.0
 
 
+# ⚠️ A RECEIVER ON THE LINE STANDS BEHIND IT (owner, 2026-10-24: *"the WRs line up ahead of the line of scrimmage and not
+# right behind it"*). They aligned exactly on it, x = 0, and his stance leans forward, so on the film he stood over the line.
+# The NFL's split ends, at the snap, a median 0.63 yd behind the ball (BDB 2021 week 1, 1,309 receivers more than 12 yd
+# outside it; p25 0.10, p75 1.14) and the slot 0.78 -- the tracking point is his shoulders, so his front foot is at the line.
+WR_OFF_THE_BALL = _os.environ.get('FLOOS_WR_OFF_BALL', '1') not in ('0', 'False')   # read at import: alignment is module data
+WR_SNAP_DEPTH = 0.65
+
+
+def _wrX() -> float:
+    return -WR_SNAP_DEPTH if WR_OFF_THE_BALL else 0.0
+
+
 OFFENSE_ALIGNMENT = {
     'qb':  (-1.5, 0.0),
     'rb':  (-4.5, 2.0),
-    'wr1': (0.0, -18.0),
-    'wr2': (0.0, 16.0),
+    'wr1': (_wrX(), -18.0),
+    'wr2': (_wrX(), 16.0),
     'te':  (_inlineX(), -6.0 * LINE_SPLIT),
     # ⚠️ THE LINE IS NAMELESS ON PURPOSE (owner, 2026-09-01). Floosball rosters are six
     # named players and the whole metagame is fantasy, which linemen do not produce. So
