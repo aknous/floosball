@@ -90,7 +90,9 @@ Every pixel in a **key colour** is replaced per team (see **Kits** below) and pe
 
 Any other colour is kept exactly as drawn. The sheet uses these fixed colours: outline `#0b1220`, cleats `#111827`, ball `#7a3d14` with laces `#f8fafc`, and the carried ball `#9a5427` / `#4a240e`. You can add new fixed colours. Just keep clear of the key colours.
 
-**Draw your own outline.** The page adds one to its built-in players but does not add one to a sheet. The exported frames already have it.
+**Draw your own outline, in `#0b1220`.** The page adds one to its built-in players but does not add one to a sheet. The exported frames already have it.
+
+**The page shades the outer outline.** After recolouring, every outline pixel on the outside of a figure (touching empty space or the edge of its frame) becomes the colour it borders inside the figure, darkened to 75% (`shadeEdges` in `film_views.html`). So skin gets a darker skin edge and a white jersey a grey one, for every club and skin tone. Outline pixels inside a figure, such as an eye or a line between an arm and the body, stay as drawn. The ball sheet, the effects sheet and the sideline crew get the same treatment, so draw them in `#0b1220` too.
 
 ## Kits
 
