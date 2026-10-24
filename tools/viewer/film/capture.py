@@ -5,7 +5,7 @@
 Each run and pass play's inputs are kept beside it in out.json.inputs/, so `refilm.py` can film that play again after an
 engine fix without replaying the game."""
 import sys, os, asyncio, random, json, time
-ROOT = os.getcwd(); sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, 'tools')); sys.path.insert(0, os.path.join(ROOT, 'tools', 'viewer'))
+ROOT = os.getcwd(); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, 'tools')); sys.path.insert(0, os.path.join(ROOT, 'tools', 'viewer'))
 if __name__ == '__main__':
     os.environ['FLOOS_PHYSICS_WORKERS'] = '0'
     os.environ['FLOOS_PHYSICAL_RESOLVER'] = '1'
@@ -81,11 +81,13 @@ if __name__ == '__main__':
                      'home': getattr(pl, 'homeTeamScore', None), 'away': getattr(pl, 'awayTeamScore', None),
                      'offense': getattr(getattr(pl, 'offense', None), 'abbr', ''),
                      'names': (g._involvedPlayerNames(pl) if hasattr(g, '_involvedPlayerNames') else [])})
+    import roster as RO
     out = {'home': {'abbr': home.abbr, 'name': home.name, 'city': getattr(home, 'city', ''), 'color': home.color,
                      'secondaryColor': getattr(home, 'secondaryColor', None), 'tertiaryColor': getattr(home, 'tertiaryColor', None)},
            'away': {'abbr': away.abbr, 'name': away.name, 'city': getattr(away, 'city', ''), 'color': away.color,
                      'secondaryColor': getattr(away, 'secondaryColor', None), 'tertiaryColor': getattr(away, 'tertiaryColor', None)},
            'final': [g.homeScore, g.awayScore], 'tapes': tapes, 'feed': feed}
+    out['home']['roster'], out['away']['roster'] = RO.rosterOf(home), RO.rosterOf(away)   # the players panel and name tags
     json.dump(out, open(os.path.join(sys.argv[2]), 'w'))
     print('%s %d - %d %s | %d tapes, %d feed plays, %.0f KB' % (home.abbr, g.homeScore, g.awayScore, away.abbr, len(tapes), len(feed),
                                                               os.path.getsize(sys.argv[2]) / 1024))

@@ -9,6 +9,7 @@ How a physical play could look on the website: a pixel overhead camera (Retro Bo
 | `sprites/` | The player sprite sheet and its spec (`sprites/README.md`) |
 | `build.py` | Template + reel + sheets + stadium + effects -> `out/film_views.html`, one file that opens straight from disk |
 | `art/` | The 16-bit placeholder art: stadium by level, kick view, sideline people, effects, weather (see below) |
+| `roster.py` | Each club's six players and their ratings (stars, overall, offence, defence, physical and position skills) for the page's players panel and name tags; `capture.py` records them, and `build_reel.py` reads them from the league database for a game captured before it did |
 | `refilm.py` | Films chosen plays of a captured game again from their saved inputs, after an engine fix |
 | `capture.py` | Plays one real-league physical game with every field simulation taped, then joins the tapes to the play-by-play; keeps each run and pass play's inputs in `out.json.inputs/` |
 | `build_reel.py` | Picks drives from a captured game, or the whole game (`all`), and writes a reel |

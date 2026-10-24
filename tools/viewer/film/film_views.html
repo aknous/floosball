@@ -104,6 +104,33 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
 .pill { font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; border-radius: 999px; padding: 2px 8px; }
 .pill.done { background: #14532d; color: #bbf7d0; }
 .pill.open { background: #422006; color: #fde68a; }
+/* the players: each club's six, how good they are, the man with the ball lit */
+.tag .ovr { color: var(--gold); font-weight: 700; margin-left: .5em; font-variant-numeric: tabular-nums; }
+.rosters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }   /* one club above the other: side by side a long name and the skills ran out of room */
+.roster h3 { margin: 0 0 6px; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+.roster h3 .chip { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.rwrap { overflow-x: auto; }
+.roster table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; table-layout: fixed; }
+/* the same columns in both clubs' tables, so the numbers line up from one to the other */
+.roster th:nth-child(1) { width: 64px; } .roster th:nth-child(2) { width: 210px; } .roster th:nth-child(3) { width: 74px; }
+.roster th:nth-child(n+4):nth-child(-n+10) { width: 46px; }
+.roster th { font-size: 10px; font-weight: 700; letter-spacing: .04em; color: var(--muted); text-align: right; padding: 3px 5px;
+  border-bottom: 1px solid var(--line); white-space: nowrap; cursor: help; }
+.roster td { text-align: right; padding: 4px 5px; border-bottom: 1px solid #263244; white-space: nowrap; }
+.roster th.l, .roster td.l { text-align: left; }
+.roster td.pos { color: var(--muted); font-size: 11px; }
+.roster td.nm { color: var(--text); font-weight: 600; }
+.roster td.nm .no { color: var(--muted); font-weight: 400; margin-right: 4px; }
+.roster td.stars { color: var(--gold); letter-spacing: -1px; text-align: left; }
+.roster td.stars .off { color: #475569; }
+.roster td.big { font-weight: 700; color: var(--text); }
+.roster td.skill { color: var(--muted); text-align: left; font-size: 11px; white-space: normal; }
+.roster td.skill .sk { white-space: nowrap; margin-right: 8px; }
+.roster td.skill b { color: var(--text); font-weight: 600; }
+.roster .hi { color: #86efac; }
+.roster .lo { color: #fca5a5; }
+.roster tr.carrier td { background: #0f172a; }
+.roster tr.carrier td:first-child { box-shadow: inset 3px 0 0 var(--gold); }
 </style>
 
 <div class="wrap">
@@ -152,6 +179,11 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     <label class="small" for="map"><input type="checkbox" id="map"> All-22 map</label>
   </div>
 
+  <section class="panel" id="playersPanel" aria-label="The players" hidden>
+    <h2>The players</h2>
+    <div class="rosters" id="rosters"></div>
+  </section>
+
   <div class="lower">
     <section class="panel" aria-label="The drive"><h2>The drive</h2><div class="plays" id="plays"></div></section>
     <section class="panel notes" aria-label="Notes">
@@ -178,6 +210,53 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const HALF = 53.333 / 2;
   const teams = [R.home, R.away];
+  // ⚠️ THE PLAYERS AND HOW GOOD THEY ARE (owner, 2026-10-24: *"on these preview film pages, can you also show me the skill
+  // levels for each player"*): each club's six from the reel (`roster.py`), a table per club, the rating for the job he is
+  // doing on a play on his name tag (offence or defence), and the row of the man with the ball lit as the play runs
+  const PLAYERS = teams.map(t => Object.fromEntries((t.roster || []).map(p => [p.name, p])));
+  const ROWS = [{}, {}], litRow = { el: null, name: null, team: -1 };
+  (function playersPanel() {
+    if (!teams.every(t => t.roster && t.roster.length)) return;
+    const COLS = [['spd', 'speed', 'Speed'], ['agi', 'agility', 'Agility'], ['pow', 'power', 'Power'], ['hnd', 'hands', 'Hands']];
+    const SKILLS = { QB: [['ARM', 'armStrength'], ['ACC', 'accuracy']], RB: [['VIS', 'vision']], WR: [['RTE', 'routeRunning'], ['RCH', 'reach']],
+                     TE: [['RTE', 'routeRunning'], ['BLK', 'blocking']], K: [['LEG', 'legStrength'], ['ACC', 'accuracy']] };
+    const grade = v => v >= 90 ? 'hi' : v < 70 ? 'lo' : '';
+    const el = (tag, cls, text, title) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; if (title) e.title = title; return e; };
+    const host = $('rosters');
+    teams.forEach((t, ti) => {
+      const box = el('div', 'roster'), h = el('h3');
+      const chip = el('span', 'chip'); chip.style.background = t.color;
+      h.append(chip, `${t.city} ${t.name}`); box.appendChild(h);
+      const wrap = el('div', 'rwrap'), tb = el('table'), head = el('tr');
+      [['Pos', 'l', 'Position on offence / on defence'], ['Player', 'l', ''], ['', 'l', 'Stars: the player tier, S (5) to D (1)'],
+       ['OVR', '', 'Overall rating'], ['OFF', '', 'Offence rating'], ['DEF', '', 'Defence rating'],
+       ...COLS.map(([a, , full]) => [a.toUpperCase(), '', full]), ['Skills', 'l', 'The position’s own skills']]
+        .forEach(([txt, cls, title]) => head.appendChild(el('th', cls, txt, title)));
+      const thead = el('thead'); thead.appendChild(head); tb.appendChild(thead);
+      const body = el('tbody');
+      t.roster.forEach(p => {
+        const tr = el('tr');
+        tr.appendChild(el('td', 'l pos', p.defPos ? `${p.pos} / ${p.defPos}` : p.pos));
+        const nm = el('td', 'l nm'); if (p.number != null) nm.appendChild(el('span', 'no', '#' + p.number)); nm.append(p.name); tr.appendChild(nm);
+        const st = el('td', 'stars', null, `${p.stars} star${p.stars === 1 ? '' : 's'}`);
+        st.append('★'.repeat(p.stars)); st.appendChild(el('span', 'off', '★'.repeat(5 - p.stars))); tr.appendChild(st);
+        tr.appendChild(el('td', 'big ' + grade(p.rating), p.rating));
+        tr.appendChild(el('td', grade(p.off), p.off));
+        tr.appendChild(el('td', p.def == null ? '' : grade(p.def), p.def == null ? '–' : p.def));
+        COLS.forEach(([, k]) => { const v = p.attrs[k]; tr.appendChild(el('td', v == null ? '' : grade(v), v == null ? '–' : v)); });
+        const sk = el('td', 'l skill');
+        (SKILLS[p.pos] || []).forEach(([lab, k]) => {             // each one kept whole, wrapping between them
+          if (p.attrs[k] == null) return;
+          const one = el('span', 'sk', lab + ' '); one.appendChild(el('b', grade(p.attrs[k]), p.attrs[k])); sk.appendChild(one);
+        });
+        tr.appendChild(sk);
+        body.appendChild(tr);
+        ROWS[ti][p.name] = tr;
+      });
+      tb.appendChild(body); wrap.appendChild(tb); box.appendChild(wrap); host.appendChild(box);
+    });
+    $('playersPanel').hidden = false;
+  })();
   // world: x along the field from home's end line (0..120); z across, near sideline +; yards
   const toX = (x, dir) => dir === 1 ? 10 + x : 110 - x;
   const toZ = (y, dir) => -dir * y;
@@ -1783,6 +1862,12 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   }
   function labels(m) {
     const f = film(), mode = $('names').value, t = state.t;
+    const cn = m.carrier >= 0 ? f.names[String(m.carrier)] : null, ct = m.carrier >= 0 ? f.team[m.carrier] : -1;
+    if (cn !== litRow.name || ct !== litRow.team) {
+      if (litRow.el) litRow.el.classList.remove('carrier');
+      litRow.el = (cn && ROWS[ct] && ROWS[ct][cn]) || null; litRow.name = cn; litRow.team = ct;
+      if (litRow.el) litRow.el.classList.add('carrier');
+    }
     labelEls.forEach((e, k) => {
       if (!e) return;
       const T = effectTime(), hitNow = FXL.some(x => (x.kind === 'hit' || x.kind === 'bighit') && x.who === k && T >= x.t && T < x.t + 0.6);
@@ -2104,6 +2189,9 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     labelEls = f.team.map((t, k) => {
       const nm = f.names[String(k)]; if (!nm) return null;
       const e = document.createElement('div'); e.className = 'tag'; e.textContent = nm; e.hidden = true;
+      const pl = PLAYERS[t] && PLAYERS[t][nm], onOffense = t === (f.dir === 1 ? 0 : 1) || f.kind === 'kick';
+      const r = pl ? (onOffense || pl.def == null ? pl.off : pl.def) : null;
+      if (r != null) { const o = document.createElement('span'); o.className = 'ovr'; o.textContent = r; o.title = onOffense ? 'Offence rating' : 'Defence rating'; e.appendChild(o); }
       e.style.setProperty('--team', teams[t].color); lab.appendChild(e); return e;
     });
     if (B) B.reload();

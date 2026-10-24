@@ -75,6 +75,15 @@ def nextSnap(f):
     if not ts or ts[0]['kind'] not in SCRIMMAGE:
         return None
     return {'los': ts[0]['los'], 'dir': 1 if f2['offense'] == H else -1}
+# each club's players and their ratings (`roster.py`): from the capture, or for a game captured before it kept them, from
+# the league database as it is now
+if not (d['home'].get('roster') and d['away'].get('roster')):
+    import os
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import roster as RO
+    found = RO.fromDatabase([d['home']['abbr'], d['away']['abbr']], os.getcwd())
+    for side in ('home', 'away'):
+        d[side].setdefault('roster', found.get(d[side]['abbr']))
 out = {'home': d['home'], 'away': d['away'], 'plays': []}
 A = d['away']['abbr']
 # ⚠️ A HALF OR AN OVERTIME PERIOD OPENS WITH A KICKOFF (owner, 2026-10-23), AND THE CAPTURE FILES A TAPE UNDER THE PLAY THE GAME
