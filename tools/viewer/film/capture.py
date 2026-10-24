@@ -1,6 +1,9 @@
 """One real-league physical game with every field simulation taped, joined to the game's own play-by-play.
 
-    .venv/bin/python tools/viewer/film/capture.py SEED out.json        (from the repo root; inline physics, ~1 minute)"""
+    .venv/bin/python tools/viewer/film/capture.py SEED out.json        (from the repo root; inline physics, ~1 minute)
+
+Each run and pass play's inputs are kept beside it in out.json.inputs/, so `refilm.py` can film that play again after an
+engine fix without replaying the game."""
 import sys, os, asyncio, random, json, time
 ROOT = os.getcwd(); sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, 'tools')); sys.path.insert(0, os.path.join(ROOT, 'tools', 'viewer'))
 if __name__ == '__main__':
@@ -21,6 +24,11 @@ if __name__ == '__main__':
     orig = PW._run
     def run(module, name, s, args, kw):
         tape = EX.Tape(); EX._TAPE[0] = tape
+        import pickle, copy as _cp
+        try:
+            _inputs = pickle.dumps((module, name, s, args, kw))
+        except Exception as _e:
+            _inputs = None
         t0 = time.perf_counter()
         try:
             r = orig(module, name, s, args, kw)
@@ -48,6 +56,10 @@ if __name__ == '__main__':
             d['names'] = names
             d['offense'] = getattr(getattr(p, 'offense', None), 'abbr', None)
             d['secs'] = round(dt, 3)
+            if _inputs is not None and name in ('resolveRun', 'resolve'):
+                os.makedirs(sys.argv[2] + '.inputs', exist_ok=True)
+                open(os.path.join(sys.argv[2] + '.inputs', '%d.pkl' % len(tapes)), 'wb').write(_inputs)
+            d['_idx'] = len(tapes)
             tapes.append(d)
         return r
     PW._run = run

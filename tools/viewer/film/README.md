@@ -4,12 +4,14 @@ How a physical play could look on the website: a pixel overhead camera (Retro Bo
 
 | File | What it is |
 |---|---|
-| `film_views.html` | The page template. `__REEL__` and `__SPRITES__` are filled in by `build.py` |
+| `film_views.html` | The page template. `__INTRO__`, `__REEL__`, `__SPRITES__`, `__BALL__`, `__FX__`, `__BG__` and `__DEMO__` are filled in by `build.py` |
 | `reel.json` | The drive it plays, from `build_reel.py` |
 | `sprites/` | The player sprite sheet and its spec (`sprites/README.md`) |
-| `build.py` | Template + reel + sheet -> `out/film_views.html`, one file that opens straight from disk |
-| `capture.py` | Plays one real-league physical game with every field simulation taped, then joins the tapes to the play-by-play |
-| `build_reel.py` | Picks two drives from a captured game and writes a reel |
+| `build.py` | Template + reel + sheets + stadium + effects -> `out/film_views.html`, one file that opens straight from disk |
+| `art/` | The 16-bit placeholder art: stadium by level, kick view, sideline people, effects, weather (see below) |
+| `refilm.py` | Films chosen plays of a captured game again from their saved inputs, after an engine fix |
+| `capture.py` | Plays one real-league physical game with every field simulation taped, then joins the tapes to the play-by-play; keeps each run and pass play's inputs in `out.json.inputs/` |
+| `build_reel.py` | Picks drives from a captured game, or the whole game (`all`), and writes a reel |
 | `export_sheet.py` | Exports the built-in players as a starter sheet in key colours |
 
 ## A new drive
@@ -22,6 +24,40 @@ How a physical play could look on the website: a pixel overhead camera (Retro Bo
 ```
 
 Whole games do not replay from a seed, so each capture is a different game.
+
+## A whole game
+
+```
+.venv/bin/python tools/viewer/film/art/crests.py                                         # once: the crests the stadium paints
+.venv/bin/python tools/viewer/film/capture.py 141 /tmp/game.json
+.venv/bin/python tools/viewer/film/build_reel.py /tmp/game.json /tmp/reel.json all
+.venv/bin/python tools/viewer/film/build.py /tmp/reel.json tools/viewer/film/out/full_game.html
+```
+
+`build.py` draws the stadium at all six levels and the effects sheet for the reel's two clubs into `out/assets/HOME_AWAY/` the
+first time it meets that matchup (about 15 s), and inlines them. To film a play again after an engine fix:
+`refilm.py /tmp/game.json /tmp/game.json IDX ...` (IDX is the tape's `_idx`), then rebuild the reel.
+
+## The placeholder art (`art/`)
+
+Generated, not drawn: every picture is a Python script, so a ruling changes code and the art follows for all 32 clubs. The
+home club's colours, lettering and crest go on the stadium; the visitors wear their road kit.
+
+| File | What it draws |
+|---|---|
+| `gen.py` | The field and stands for stadium levels 0-5 (`scene(tier)`), team lettering and crests, field wear; `set_matchup`, `set_camera` |
+| `gen2.py` | Players, plates, effects parts, the kick view and its end stands |
+| `gen3.py` | The animated boards: sideline, plates, effects, weather, kick view, scenes (`python3 gen3.py side plates fx wx kick scenes`) |
+| `civ_rig.js` + `civ_additions.js` -> `civ_dump.js` -> `civ.json` | The civilian rig (coaches, assistants, officials, chain crew, bench): `node civ_dump.js > civ.json` |
+| `civ.py` | Colours the civilian frames |
+| `wx_field.py` | Full-field weather by family and strength |
+| `teams.py`, `pack.py` | Every club's stadium at each level, kick view and kit card, and a sheet per club |
+| `crests.py` | Each club's crest from the site's avatar generator, and `teams.json` |
+| `bgs.py` | The stadium at each level as the film page's background, on the page's own grid |
+| `fxsheet.py` | The effects as sprite strips for the page (`fx.png` + `fx.json`) |
+
+The lettering font is the site's Inconsolata from the `floosball-react` checkout (`FLOOS_INCONSOLATA` to point elsewhere).
+Everything the scripts write is ignored by git. The owner's rulings on this art are in the Design canvas the art was approved on.
 
 ## Decisions so far (owner, 2026-10-20)
 

@@ -1,0 +1,12 @@
+# everything the generators write: rebuilt from the scripts (crests.py first)
+crests/
+anim/
+boards/
+teams/
+sheets/
+rr/
+__pycache__/
+*.png
+*.gif
+*.webp
+*.log

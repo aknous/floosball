@@ -1,5 +1,5 @@
-"""A reel for the film page from a captured game: the drives named, in order (or list them with no drive numbers).
-Usage: python build_reel.py game.json out.json [D1 D2 ...]"""
+"""A reel for the film page from a captured game: the drives named, in order, or the whole game (or list them with no drive numbers).
+Usage: python build_reel.py game.json out.json [D1 D2 ... | all]"""
 import json, sys, collections, gzip
 d = json.load(open(sys.argv[1]))
 H = d['home']['abbr']
@@ -12,7 +12,7 @@ for f in d['feed']:
         drives.append(cur); cur = []
     cur.append(f)
 drives.append(cur)
-if len(sys.argv) < 4 or sys.argv[3] == 'x' or not sys.argv[3].isdigit():
+if len(sys.argv) < 4 or sys.argv[3] == 'x' or not (sys.argv[3].isdigit() or sys.argv[3] == 'all'):
     print(d['home']['abbr'], d['away']['abbr'], d['final'])
     for i, dr in enumerate(drives):
         kinds = [t['kind'][7:] or 'pass' for f in dr for t in tapes.get(f['_pid'], [])]
@@ -48,7 +48,7 @@ def slim(t, f, every=2):
         frames.append([row, b if b else None, round(t['clock'][i], 3)])
     keep = ('catch', 'tackle', 'interception', 'sack', 'recovery', 'dropped', 'broken up', 'throw away', 'out of bounds', 'fair catch',
             'missed dive', 'diving tackle', 'grip broken', 'pump fake', 'goes up', 'stretch', 'rakes at it', 'dive for ball',
-            'whistle')
+            'whistle', 'fumble')
     MOVES = ('juke', 'stiff arm', 'spin', 'hurdle')                    # the runner's moves the page draws (not releases, double moves)
     ev = [dict({'f': e['t'] // every, 'kind': e['kind'], 'who': slots.index(e['who']) if e.get('who') in slots else -1},
                **({'move': e['move']} if e['kind'] == 'move' else {}),
@@ -88,7 +88,7 @@ def periodNext(f):
 def periodClock(q):
     return '10:00' if q >= 5 else '15:00'
 opening = [t for t in d['tapes'] if t['kind'] == 'resolveKickoff' and t['_pid'] not in {x['_pid'] for x in d['feed']}]
-for f in [f for n in sys.argv[3:] for f in drives[int(n)]]:
+for f in ([f for dr in drives for f in dr] if sys.argv[3] == 'all' else [f for n in sys.argv[3:] for f in drives[int(n)]]):
     if f is d['feed'][0] and opening:                                  # the opening kickoff: before any play, so under none
         f0 = dict(f, quarter=1, timeRemaining='15:00', offense=A if f['offense'] == H else H, home=0, away=0, names=[])
         s0 = slim(opening[0], f0)

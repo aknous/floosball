@@ -1,0 +1,290 @@
+[
+ {
+  "id": 1,
+  "city": "New York",
+  "name": "Strangers",
+  "abbr": "NYS",
+  "color": "#1B5E20",
+  "secondary": "#FFC72C",
+  "tertiary": "#2E7D32"
+ },
+ {
+  "id": 2,
+  "city": "Boston",
+  "name": "Normals",
+  "abbr": "BOS",
+  "color": "#FF8C00",
+  "secondary": "#1565C0",
+  "tertiary": "#FFA733"
+ },
+ {
+  "id": 3,
+  "city": "Philadelphia",
+  "name": "Broads",
+  "abbr": "PHI",
+  "color": "#C51162",
+  "secondary": "#00BCD4",
+  "tertiary": "#F50057"
+ },
+ {
+  "id": 4,
+  "city": "Washington",
+  "name": "Monuments",
+  "abbr": "WAS",
+  "color": "#FFB300",
+  "secondary": "#B71C1C",
+  "tertiary": "#FFD740"
+ },
+ {
+  "id": 5,
+  "city": "Pittsburgh",
+  "name": "Melons",
+  "abbr": "PIT",
+  "color": "#FF4081",
+  "secondary": "#76FF03",
+  "tertiary": "#FF80AB"
+ },
+ {
+  "id": 6,
+  "city": "Cleveland",
+  "name": "Rocks",
+  "abbr": "CLE",
+  "color": "#B2FF59",
+  "secondary": "#D50000",
+  "tertiary": "#CCFF90"
+ },
+ {
+  "id": 7,
+  "city": "Chicago",
+  "name": "Beans",
+  "abbr": "CHI",
+  "color": "#B0BEC5",
+  "secondary": "#0D47A1",
+  "tertiary": "#CFD8DC"
+ },
+ {
+  "id": 8,
+  "city": "Detroit",
+  "name": "Caddies",
+  "abbr": "DET",
+  "color": "#FFD600",
+  "secondary": "#1A237E",
+  "tertiary": "#FFE040"
+ },
+ {
+  "id": 9,
+  "city": "Minnesota",
+  "name": "Pops",
+  "abbr": "MIN",
+  "color": "#8E1B2E",
+  "secondary": "#F2D7A0",
+  "tertiary": "#6A3494"
+ },
+ {
+  "id": 10,
+  "city": "Seattle",
+  "name": "Cranes",
+  "abbr": "SEA",
+  "color": "#26C6DA",
+  "secondary": "#F4511E",
+  "tertiary": "#4DD0E1"
+ },
+ {
+  "id": 11,
+  "city": "Vancouver",
+  "name": "Pinecones",
+  "abbr": "VAN",
+  "color": "#8BC34A",
+  "secondary": "#7E57C2",
+  "tertiary": "#AED581"
+ },
+ {
+  "id": 12,
+  "city": "Colorado",
+  "name": "Oysters",
+  "abbr": "COL",
+  "color": "#F06292",
+  "secondary": "#536DFE",
+  "tertiary": "#F48FB1"
+ },
+ {
+  "id": 13,
+  "city": "New Orleans",
+  "name": "Tuesdays",
+  "abbr": "NOR",
+  "color": "#6B297F",
+  "secondary": "#546DFF",
+  "tertiary": "#283593"
+ },
+ {
+  "id": 14,
+  "city": "Kansas City",
+  "name": "Slippers",
+  "abbr": "KCS",
+  "color": "#C41E3A",
+  "secondary": "#ECEFF1",
+  "tertiary": "#E8294F"
+ },
+ {
+  "id": 15,
+  "city": "San Diego",
+  "name": "Sand Dollars",
+  "abbr": "SND",
+  "color": "#29B6F6",
+  "secondary": "#FF8A65",
+  "tertiary": "#4FC3F7"
+ },
+ {
+  "id": 16,
+  "city": "Arizona",
+  "name": "Dry Heat",
+  "abbr": "ARI",
+  "color": "#E64A19",
+  "secondary": "#6A1B9A",
+  "tertiary": "#FF7043"
+ },
+ {
+  "id": 17,
+  "city": "Las Vegas",
+  "name": "Residents",
+  "abbr": "LVR",
+  "color": "#FFD700",
+  "secondary": "#7B1FA2",
+  "tertiary": "#FFE040"
+ },
+ {
+  "id": 18,
+  "city": "Anaheim",
+  "name": "Rhyme",
+  "abbr": "ANA",
+  "color": "#00BFA5",
+  "secondary": "#FF5252",
+  "tertiary": "#1DE9B6"
+ },
+ {
+  "id": 19,
+  "city": "St. Louis",
+  "name": "Waffles",
+  "abbr": "STL",
+  "color": "#D4AF37",
+  "secondary": "#880E4F",
+  "tertiary": "#E0C25C"
+ },
+ {
+  "id": 20,
+  "city": "Anchorage",
+  "name": "Midnights",
+  "abbr": "ANC",
+  "color": "#319B87",
+  "secondary": "#232BC7",
+  "tertiary": "#546E7A"
+ },
+ {
+  "id": 21,
+  "city": "Miami",
+  "name": "Jetskis",
+  "abbr": "MIA",
+  "color": "#FF00B8",
+  "secondary": "#00FFFF",
+  "tertiary": "#FF40CC"
+ },
+ {
+  "id": 22,
+  "city": "San Francisco",
+  "name": "Phones",
+  "abbr": "SFP",
+  "color": "#0071E3",
+  "secondary": "#F5F5F0",
+  "tertiary": "#409EFF"
+ },
+ {
+  "id": 23,
+  "city": "Tampa Bay",
+  "name": "Bees",
+  "abbr": "TAM",
+  "color": "#8E24AA",
+  "secondary": "#FFD54F",
+  "tertiary": "#AB47BC"
+ },
+ {
+  "id": 24,
+  "city": "Georgia",
+  "name": "Classics",
+  "abbr": "GAC",
+  "color": "#3F51B5",
+  "secondary": "#FF8F00",
+  "tertiary": "#5C6BC0"
+ },
+ {
+  "id": 25,
+  "city": "Los Angeles",
+  "name": "Extras",
+  "abbr": "LAE",
+  "color": "#EDE7DA",
+  "secondary": "#5C2016",
+  "tertiary": "#0097A7"
+ },
+ {
+  "id": 26,
+  "city": "Toronto",
+  "name": "Raccoons",
+  "abbr": "TOR",
+  "color": "#1E5B2A",
+  "secondary": "#EFE4CE",
+  "tertiary": "#FF8F00"
+ },
+ {
+  "id": 27,
+  "city": "Montreal",
+  "name": "Curd",
+  "abbr": "MON",
+  "color": "#A8007E",
+  "secondary": "#FFE066",
+  "tertiary": "#6A1B9A"
+ },
+ {
+  "id": 28,
+  "city": "Seoul",
+  "name": "Trains",
+  "abbr": "SEO",
+  "color": "#E9E3D3",
+  "secondary": "#2F6C70",
+  "tertiary": "#B0BEC5"
+ },
+ {
+  "id": 29,
+  "city": "Hamburg",
+  "name": "Grillmeisters",
+  "abbr": "HAM",
+  "color": "#E8B22A",
+  "secondary": "#3D2A16",
+  "tertiary": "#FBC02D"
+ },
+ {
+  "id": 30,
+  "city": "Mexico City",
+  "name": "Exoticos",
+  "abbr": "MEX",
+  "color": "#FF9DC3",
+  "secondary": "#1BA563",
+  "tertiary": "#A1887F"
+ },
+ {
+  "id": 31,
+  "city": "Buffalo",
+  "name": "Buffalo",
+  "abbr": "BUF",
+  "color": "#1097BF",
+  "secondary": "#F4E3C8",
+  "tertiary": "#4FC3F7"
+ },
+ {
+  "id": 32,
+  "city": "Salt Lake City",
+  "name": "Sodas",
+  "abbr": "SLC",
+  "color": "#00897B",
+  "secondary": "#FFFFFF",
+  "tertiary": "#26A69A"
+ }
+]

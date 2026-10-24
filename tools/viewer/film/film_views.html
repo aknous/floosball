@@ -1,8 +1,8 @@
-<title>Floosball Film Views</title>
+<title>Floosball Film</title><script>window.onerror = (m, u, l) => { document.title = "ERR " + m + " @" + l; };</script>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Graduate&family=Press+Start+2P&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Graduate&family=Inconsolata:wght@600;700&family=Press+Start+2P&display=swap">
 <style>
 /* Layout: one 16:9 screen with two cameras (pixel overhead, broadcast) under shared overlays, the controls under it,
    then the drive and the notes. One dark look on purpose: it sits inside the site's slate game page. */
@@ -33,10 +33,14 @@ header p { margin: 0; color: var(--muted); max-width: 78ch; }
 .screen canvas.view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 #pix { image-rendering: pixelated; image-rendering: crisp-edges; }
 .labels { position: absolute; inset: 0; pointer-events: none; }
-.tag { position: absolute; transform: translate(-50%, -100%); white-space: nowrap; font-size: clamp(10px, 1.05vw, 13px);
-  font-weight: 700; color: #0f172a; background: #f8fafc; border-radius: 3px; padding: 1px 6px; box-shadow: 0 1px 3px rgba(0,0,0,.5); }
-.tag.ball { background: var(--gold); }
-.tag.dim { background: rgba(248,250,252,.82); font-weight: 600; }
+.tag { position: absolute; transform: translate(-50%, -100%); white-space: nowrap; font-family: Inconsolata, ui-monospace, monospace;
+  font-size: clamp(10px, 1.1vw, 14px); font-weight: 700; color: #f8fafc; background: #334155; border: 1px solid #0b1220;
+  border-left: 4px solid var(--team, #94a3b8); border-radius: 0; padding: 0 6px; line-height: 1.35; }
+.tag.ball { box-shadow: 0 0 0 1px #fbbf24; }
+.tag.dim { opacity: .85; }
+.tag.pow { box-shadow: 0 0 0 1px #fde047, 0 0 6px #facc15; color: #fef9c3; }
+.demo { position: absolute; left: 2.2%; top: 3.5%; font-family: var(--pixel); font-size: clamp(7px, .8vw, 10px); color: #c084fc;
+  background: rgba(15,23,42,.85); padding: .5em .7em; border-radius: 3px; border: 1px solid #7c3aed; }
 .call { position: absolute; transform: translate(-50%, -100%); font-family: var(--pixel); font-size: clamp(9px, 1vw, 13px);
   color: #fde68a; text-shadow: 0 0 3px #000, 0 2px 0 #000; white-space: nowrap; }
 /* ⚠️ THE SCOREBUG IS A STRIP ON TOP OF THE VIEWER, NOT ON IT (owner, 2026-10-23: *"move the scorebug to the top of the screen
@@ -104,8 +108,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
 
 <div class="wrap">
   <header>
-    <h1>Film Views</h1>
-    <p>Three drives from a physical game on your league's teams, in the v2 sprites with each team's secondary colours, for the kicking game: Montreal's 43-yard field goal, their touchdown and extra point, and a Vancouver punt returned ten yards. Field goals and extra points are watched from behind the kicker; a short kick goes up at 48 degrees, a long one flattens toward 42. Every tackle is the engine's own call, from the whistle it records, and every pass is described by the route actually thrown. <b>Overhead</b> is the pixel field: every player where the engine had him during the play, then getting up, walking back to the huddle and breaking it into the next formation. <b>Broadcast</b> is still here for comparison.</p>
+    <h1>Film</h1>
+    <p>__INTRO__</p>
   </header>
 
   <div class="stage">
@@ -121,6 +125,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     <canvas class="view" id="view" aria-label="Broadcast view of the play" hidden></canvas>
     <div class="labels" id="labels"></div>
     <div class="next" id="next" hidden></div>
+    <div class="demo" id="demoTag" hidden></div>
     <canvas class="mini" id="mini" width="480" height="213" aria-label="All-22 map" hidden></canvas>
     <div class="fade" id="fade"></div>
     <div class="loading" id="loading">Loading the field…</div>
@@ -142,17 +147,19 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     <label class="small" for="pace">Between snaps <select id="pace"><option value="8" selected>Game pace (8 s)</option><option value="3">Quick (3 s)</option></select></label>
     <label class="small" for="names">Names <select id="names"><option value="ball" selected>Ball carrier</option><option value="all">Every named player</option><option value="none">None</option></select></label>
     <label class="small" for="zoom">Zoom <select id="zoom"><option value="wide">Wide</option><option value="z12" selected>1.2×</option><option value="fit">Players</option><option value="close">Close</option><option value="closer">Closer</option></select></label>
+    <label class="small" for="trail">Ball trail <select id="trail"><option value="dots">Dots (current)</option><option value="line">Arc line</option><option value="comet">Comet</option><option value="dashes">Dashes</option><option value="ghosts">Afterimages</option><option value="spiral">Spiral</option><option value="sparkle">Sparkles</option><option value="shadow" selected>Shadow arc (your pick)</option><option value="none">None</option></select></label>
+    <label class="small" for="tier">Stadium <select id="tier"><option value="0">Level 0</option><option value="1">Level 1</option><option value="2">Level 2</option><option value="3" selected>Level 3</option><option value="4">Level 4</option><option value="5">Level 5</option></select></label>
     <label class="small" for="map"><input type="checkbox" id="map"> All-22 map</label>
   </div>
 
   <div class="lower">
     <section class="panel" aria-label="The drive"><h2>The drive</h2><div class="plays" id="plays"></div></section>
     <section class="panel notes" aria-label="Notes">
-      <h2>Where this stands</h2>
-      <div class="note"><h3>Overhead <span class="pill open">Second pass</span></h3><p>Steadier camera (everything moves in whole pixels together), redrawn players with run and walk cycles, a two-step throw, a dive for the tackle, and after the whistle: men getting up, walking back, huddling and breaking the huddle. Kicks rise at an overhead camera's scale.</p></div>
-      <div class="note"><h3>Broadcast <span class="pill open">Reframed</span></h3><p>The camera now frames the <b>whole width of the field</b> at all times and only follows up and down the field. Stems, turf markers and blocking bars are gone; only the skill players carry letters.</p></div>
-      <div class="note"><h3>Film for the current week only <span class="pill done">Decided</span></h3><p>Dropped at the week rollover with the play data.</p></div>
-      <div class="note"><h3>The next snap waits for the film <span class="pill done">Decided</span></h3><p>The gap between snaps starts when the film reaches the whistle.</p></div>
+      <h2>What to watch for</h2>
+      <div class="note"><h3>What is real <span class="pill done">The engine</span></h3><p>Every position, every tackle, catch, sack, turnover and kick is the engine's own, from its tape of the game. The page adds the snap, the walk back between plays and the effects at the events the tape records: the catch flash, the tackle burst, the big hit on a sack, the alert on a fumble or an interception, the first-down flash, the touchdown fireworks and the kick call.</p></div>
+      <div class="note"><h3>Not in the tape yet <span class="pill open">Open</span></h3><p>Glitches and power-ups: the engine does not record them, so they show only when a demo file lays them over chosen plays (<code>build.py --demo</code>), flagged on screen when they run.</p></div>
+      <div class="note"><h3>Ball trail <span class="pill done">Shadow arc</span></h3><p>The arc with its shadow along the grass is your pick and now the viewer's trail. The <b>Ball trail</b> menu under the screen still switches to the other seven for comparison.</p></div>
+      <div class="note"><h3>Not yet in the art <span class="pill open">Open</span></h3><p>Name plates are styled after the plate art rather than drawn from it.</p></div>
     </section>
   </div>
 </div>
@@ -161,6 +168,9 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
 <script type="application/json" id="reel">__REEL__</script>
 <script type="application/json" id="sprites">__SPRITES__</script>
 <script type="application/json" id="ballsheet">__BALL__</script>
+<script type="application/json" id="fxsheet">__FX__</script>
+<script type="application/json" id="stadium">__BG__</script>
+<script type="application/json" id="demo">__DEMO__</script>
 <script>
 (function () {
   const R = JSON.parse(document.getElementById('reel').textContent);
@@ -224,7 +234,6 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     const T0 = tt(i - 1), T1 = tt(i), T2 = tt(i + 1), T3 = tt(i + 2);
     const x = hermite(g(i - 1, 0), g(i, 0), g(i + 1, 0), g(i + 2, 0), T0, T1, T2, T3, u) / 10;
     const y = hermite(g(i - 1, 1), g(i, 1), g(i + 1, 1), g(i + 2, 1), T0, T1, T2, T3, u) / 10;
-
     const a0 = g(i, 2), da = ((g(i + 1, 2) - a0 + 540) % 360) - 180;
     const j = u >= 1 ? i + 1 : i;                                          // flags are a frame's, not a blend
     return { x, y, face: (a0 + da * u) * Math.PI / 180, flags: g(j, 3), other: g(j, 4) };
@@ -303,7 +312,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   // ⚠️ ONE SCALE FOR HEIGHT: a man is 27 px tall for ~2.05 yd, so a ball in the air rises 13 px a yard -- a ball at his chest
   // is drawn at his chest. 960x540 with 17.4 px a yard along keeps the framing sideline to sideline and puts a 11-px-wide
   // man at 0.63 yd, a real man's width (at 640x360 he was 0.95 yd and the line hid 70% of itself).
-  let PW = 960; const PH = 540, S = 17.4, K = 0.46, TOP = 60;                // px a yard along; across is squashed by K
+  let PW = 960; const PH = 540, S = 17.4, K = 0.46, TOP = 100;                // px a yard along; across is squashed by K
   const HB = 13.0;                                                       // px a yard of height, the players' own scale
   // ⚠️ THE GOALPOSTS ARE EDGE-ON TO THIS CAMERA: across the field and up are both up the screen, so a post drawn as it
   // stands is one pole, and a ball between the uprights and over the bar looks the same as one wide or short. The sun
@@ -452,6 +461,19 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   let camPx = 0;                                                          // the camera, snapped to whole pixels: everything moves off this one number
   const ox = X => (X + 10) * S - camPx;
   let bg = null;
+  // the placeholder stadium, one image a level, drawn on this grid (17.4 px a yard, the field from row 100)
+  const BGS = (() => { try { return JSON.parse(document.getElementById('stadium').textContent); } catch (e) { return null; } })();
+  const bgImgs = [];
+  let tier = 3;
+  // the effects sheet: one row an effect, `anchor` the point that goes on the spot
+  const FXM = (() => { try { return JSON.parse(document.getElementById('fxsheet').textContent); } catch (e) { return null; } })();
+  let FXI = null;
+  function fx(name, i, x, y, sc = 1) {
+    const e = FXM && FXM[name]; if (!e || !FXI) return;
+    i = Math.max(0, Math.min(e.frames - 1, i));
+    pg.drawImage(FXI, i * e.w, e.y, e.w, e.h, sn(x) - e.anchor[0] * sc, sn(y) - e.anchor[1] * sc, e.w * sc, e.h * sc);
+  }
+  const fxStep = (name, age) => Math.floor(age * 1000 / FXM[name].ms);
   function paintBg() {
     const W = Math.ceil(140 * S), c = document.createElement('canvas'); c.width = W; c.height = PH;
     const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
@@ -496,6 +518,11 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   const kitBest = (cands, on) => cands.find(c => c && kitContrast(c, on) >= 1.6) || cands.filter(Boolean).sort((a, b) => kitContrast(b, on) - kitContrast(a, on))[0];
   const kitSkinLike = c => SKINS.some(k => { const a = kitRgb(c), b = kitRgb(k); return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 80; });
   function kitOf(team) {
+    if (typeof team === 'string') {                                    // 'P:#rrggbb': the power-up's one-colour kit
+      const c = team.slice(2), hi = hexMul(c, 1.25);
+      return { helmet: c, helmetLit: hi, stripe: hi, cleat: '#111827', mask: hexMul(c, 0.8), maskShadow: hexMul(c, 0.6),
+               jersey: c, jerseyDark: hexMul(c, 0.72), trim: hi, pants: c, pantsDark: hexMul(c, 0.8), socks: c };
+    }
     const T = teams[team], t = T.color, s = T.secondaryColor, u = T.tertiaryColor, W = '#f8fafc';
     const accent = kitBest([s, u, W], t), mask = kitBest([s, u, '#94a3b8'], t);
     const base = { helmet: t, helmetLit: hexMul(t, 1.18), stripe: accent, cleat: '#111827', mask, maskShadow: hexMul(mask, 0.62) };
@@ -833,42 +860,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     return pose + '0';
   }
 
-  // this page paints its own stadium (`paintBg`): no stadium images, its stands end above the apron
-  const bgImgs = [], tier = 3;
-  const STANDS_Y1 = TOP - 12;
-  const effectTime = () => state.phase === 'live' ? state.t : state.phase === 'post' ? duration() + state.wait : -1;
-  const evTime = (f, e) => f.frames[Math.min(e.f, f.frames.length - 1)][2];
-  // the crowd's timeline for a play: the effects page builds it with its effects, and this page has none
-  let CROWD = [];
-  function buildCrowd(f, p) {
-    const out = [], offTeam = f.dir === 1 ? 0 : 1, offSide = p.offense === R.home.abbr ? 0 : 1, defSide = 1 - offSide, scrim = isScrimmage(f);
-    const wh = f.events.find(e => e.kind === 'whistle'), tEnd = wh ? evTime(f, wh) : duration();
-    let turned = Infinity, tdAt = null;
-    for (const e of f.events) {
-      const t = evTime(f, e);
-      if (e.kind === 'catch' && e.who >= 0 && f.team[e.who] !== offTeam) turned = Math.min(turned, t);
-      else if (e.kind === 'fumble' && e.who >= 0 && /fumble/i.test(p.text || '')) turned = Math.min(turned, t);
-      else if (e.kind === 'whistle' && e.how === 'touchdown') tdAt = t;
-    }
-    const firstPast = (line, before) => {                               // when the offense's carrier first reaches a line
-      for (const fr of f.frames) {
-        if (fr[2] >= before) return null;
-        for (let k = 0; k < f.team.length; k++) if ((fr[0][5 * k + 3] & 16) && f.team[k] === offTeam && f.dir * (toX(fr[0][5 * k] / 10, f.dir) - line) >= 0) return fr[2];
-      }
-      return null;
-    };
-    if (p.isTouchdown) out.push({ side: p.isTurnover ? defSide : offSide, level: 3, t0: tdAt != null ? Math.max(0, tdAt - 0.4) : tEnd, hold: tEnd + 2.5 });
-    else if (p.isTurnover && turned < Infinity) out.push({ side: defSide, level: 2.4, t0: turned, hold: tEnd + 1.5 });
-    else if (scrim && (p.yardsGained || 0) >= 20) out.push({ side: offSide, level: p.yardsGained >= 40 ? 2.4 : 1.9, t0: firstPast(toX(f.los / 10 + 10, f.dir), Infinity) ?? tEnd, hold: tEnd + 1.2 });
-    else if (/safety/i.test(p.playResult || '')) out.push({ side: defSide, level: 2.4, t0: tEnd, hold: tEnd + 1.5 });
-    else if (wh && wh.how === 'sacked') out.push({ side: defSide, level: 1.6, t0: tEnd, hold: tEnd + 1.0 });
-    else if (/field goal/i.test(p.text || '') && /good/i.test(p.text || '') && !/no good|miss|block/i.test(p.text || '')) out.push({ side: offSide, level: 1.8, t0: tEnd, hold: tEnd + 1.5 });
-    else if (scrim && p.down >= 3 && p.yardsToEndzone > p.distance) {
-      const t = firstPast(toX(f.los / 10 + p.distance, f.dir), turned);
-      if (t != null) out.push({ side: offSide, level: 1.3, t0: t, hold: tEnd + 0.8 });
-    }
-    return out;
-  }
+  const STANDS_Y1 = TOP - 30;                                          // the stadium image's stands end at its front wall
   // ── the far sideline: two team areas, the coaches, the chain crew ─────────────────────────────────────────────
   // ⚠️ IT LIVES ON THE PAGE, NOT IN THE STADIUM IMAGE (owner, 2026-10-23: *"the sideline needs coaches and some movement,
   // along with the chain gang and moving the chains every play"*). The stadium had a bench of players and two down markers
@@ -907,7 +899,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   }
   // ⚠️ THE SIDELINE IS NOT DRESSED AS PLAYERS (owner, 2026-10-23: *"seems like the chain gang are wearing a football uniform
   // with helmets"*). They were the player sheet recoloured, and a recoloured helmet is still a helmet. These are the art
-  // board's own civilians (art16/civ_rig.js -> civ.json): the coach in cap, polo and headset, the assistant, the chain crew
+  // board's own civilians (art/civ_rig.js -> civ.json): the coach in cap, polo and headset, the assistant, the chain crew
   // in stripes with the rod and the box, the bench with its helmets off. 32x32 cells on the players' anchor (16, 30).
   const CIV = {"coachSheet":{"stand":[["................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJ###..........",".............#jJJJ#GGg#.........",".............#jJJJ#GGg#.........","............##BBBB#GGg#.........","...........#k#PPPP#GGg#.........","...........#k#PPPPP####.........","............###ppPPP##..........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#pp#PPP#..........",".............#ppp#PP#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."],["................................","................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJ###..........",".............#jJJJ#GGg#.........",".............#jJJJ#GGg#.........","............##jJJJ#GGg#.........","...........#k#BBBB#GGg#.........","...........#k#PPPPP####.........","............##PPPPPP##..........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........",".............#ppp#PPP#..........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."]],"walk":[["................................","................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........","............##jJJJJK#...........",".............#jJJJK###..........","............##jJJJ#GGg#.........","............##jJJJ#GGg#.........","............##BBBB#GGg#.........","...........#k#PPPP#GGg#.........","...........#k#PPPPP####.........","...........#kk#ppPPP##..........","............##p##PPP#...........",".............#ppp#PPP#..........",".............#ppp##PP#..........","............#ppp#.#PPP#.........","...........#ccp#...#PPc#........","............#cc#..#cccc#........",".............#cc#.#cc##.........","..............##...##..........."],["................................","................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJK#...........",".............#jJJJKKJ#..........",".............#jJJJ####..........",".............#jJJ#GGg#..........",".............#BBB#GGg#..........","............##PPP#GGg#..........","............##PPP#GGg#..........","............#k#pPP####..........",".............####PPP#...........","..............#p#PPP#...........","..............#pp#PP#...........",".............#ppp#PP#...........","............#ccc##PP#...........","............#cc##cccc#..........",".............##.#cccc#..........",".................####..........."],["................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJKJJ#..........",".............#jJ###JJ#..........",".............#j#GGg#J#..........",".............#B#GGg##...........",".............#P#GGg##...........",".............#P#GGg##...........","..............#p###p#...........","...............#PPP#............","...............#PPP##...........","...............#PPP##...........","................#PP##...........","...............#PPP##...........","...............#PP##............","..............#cccc#............","..............#cccc#............","...............####............."],["................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJKJKJJ#..........",".............####KJJJ#..........",".............#GGg#JJJ#..........",".............#GGg#BB#...........",".............#GGg#PP#...........",".............#GGg#PP#...........","..............###PPp#...........","...............#PPP##...........","..............#PPP#pp#..........","..............#PPP#pp#..........","..............#PPP#ppp#.........","..............#PP#.#ppc#........",".............#PPP##cccc#........","............#cccc##cc##.........","............#cccc#.##...........",".............####..............."],["................................","................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJKJ#...........",".............#jJJKJJJ#..........",".............###KKJJJ#..........","............#GGg#JJJJ#..........","............#GGg#BBB#...........","............#GGg#PPP#...........","............#GGg#PPP#...........",".............###PPpp#...........","..............#PPP###...........",".............#PPP#ppp#..........",".............#PPP##pp#..........","............#PPP#.#ppp#.........","...........#ccP#...#ppc#........","............#cc#..#cccc#........",".............#cc#.#cc##.........","..............##...##..........."],["................................","................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJKJKJJ#..........",".............####KJJJ#..........",".............#GGg#JJJ#..........",".............#GGg#BB#...........",".............#GGg#PP#...........",".............#GGg#PP#...........","..............###PPp#...........","..............#PPP##............","..............#PPP#p#...........","..............#PP#pp#...........",".............#PPP#pp#...........","............#ccc##pp#...........","............#cc##cccc#..........",".............##.#cccc#..........",".................####..........."],["................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJKJJ#..........",".............#jJ###JJ#..........",".............#j#GGg#J#..........",".............#B#GGg##...........",".............#P#GGg##...........",".............#P#GGg##...........","..............#p###p#...........","...............##PPP#...........","...............##PPP#...........","...............#p#PP#...........","................##PP#...........","...............##ccc#...........","...............##cc#............","..............#cc###............","..............#cccc#............","...............####............."],["................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJK#...........",".............#jJJJKKJ#..........",".............#jJJ###J#..........",".............#jJ#GGg##..........",".............#BB#GGg#...........","............##PP#GGg#...........","............##PP#GGg#...........","............#k#pp####...........",".............####PPP#...........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#ppp#PPP#.........","..............#pp#.#PPc#........",".............#ppp##cccc#........","............#cccc##cc##.........","............#cccc#.##...........",".............####..............."]]},"coach":{"clap":[["................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJJJ#...........",".............#jJJJJJJ###........",".............#jJJJJJKKKK###.....",".............#jJJJJKKKKKKKK#....",".............#jJJJJJJ##KKKK#....",".............#jJJJJJJ#.####.....",".............#jJJJJJJ#..........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#pp#PPP#..........",".............#ppp#PP#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."],["................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJJ#............",".............#jJJJJJ#####.......",".............#jJJJJKKKKKK#......",".............#jJJJJKKKKKK#......",".............#jJJJJJJ####.......",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#pp#PPP#..........",".............#ppp#PP#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."]],"celebrate":[["................................","................................","................................","...............####.............",".........##...#AlAA#...##.......","........#kk#.#AAAAAA###KK#......","........#kkk##aaaaaaVVKKK#......",".........#kkk#AEEKKK##KK#.......","..........#kk#KEEK#KKKKK#.......","..........#kk#KEEKKKKKK#........","...........#k#kKKEJKKK#.........","............#j#kKJJJK#..........",".............##TTJJJK#..........",".............#jJJJJK#...........",".............#jJJJKJ#...........",".............#jJJJJJ#...........",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#ppPPP#...........","..............####PPP#..........",".............#ppp#PPP#..........",".............#ppp##PPP#.........",".............#ppp#.#PP#.........",".............#pp#.#PPP#.........","............#ppp#.#PP#..........","...........#cccc##cccc#.........","...........#cccc##cccc#.........","............####..####.........."],["................................",".........##....####....##.......","........#kk#..#AlAA#..#KK#......","........#kkk##AAAAAA##KKK#......",".........#kk##aaaaaaVVKK#.......",".........#kkk#AEEKKK#KKK#.......","..........#kk#KEEK#KKKK#........","..........#kk#KEEKKKKKK#........","...........#k#kKKEJKKK#.........","............#j#kKJJJK#..........",".............##TTJJJK#..........",".............#jJJJJK#...........",".............#jJJJKJ#...........",".............#jJJJJJ#...........",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#pPPPp#...........","..............###PPP#...........","..............#p#PPP#...........","..............#p#PPP#...........","...............#p#PP#...........","..............#p#PPP#...........","..............#p#PP#............",".............#c#ccc#............",".............#c#cc#.............","..............####..............","................................","................................"]],"frustrated":[["................................","................................","................................","...............####.............","...........##.#AlAA#.##.........","..........#kk#AAAAAA#KK#........","..........#kk#aaaaaaVKK#........","...........#k#AEEKKKKKK#........","...........#k#KEEK#KKK#.........","............##KEEKKKKK#.........","............##kKKEJKK#..........","............#j#kKJJJK#..........",".............##TTJJJ#...........",".............#jJJJJK#...........",".............#jJJJKJ#...........",".............#jJJJJJ#...........",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#pp#PPP#..........",".............#ppp#PP#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."],["................................","................................","................................","................................","...............####.............","............###AlAA###..........","...........#k#AAAAAAKK#.........","...........#k#aaaaaaKK#.........","............##AEEKKKKK#.........","............##KEEK#KKK#.........",".............#KEEKKKK#..........",".............#kKKEJKK#..........",".............##kKJJJK#..........",".............##TTJJJ#...........",".............#jJJJJK#...........",".............#jJJJKJ#...........",".............#jJJJJJ#...........",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........",".............#ppp#PPP#..........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."]]},"asst":{"stand":[["................................","................................","................................","...............####.............","..............#AaAA#............",".............#AAAAAA#...........",".............#AAAKKK#...........",".............#AKKKKK#...........",".............#KkKK#KK#..........",".............#KkKKKK#...........",".............#kKKKKK#...........","..............#kKKK#............","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJK#...........",".............#jJJJKKK#..........",".............#jJJJJKK#..........","............##BBBBBKKK#.........","...........#k#PPPPPPKK#.........","...........#k#PPPPPPKK#.........","............###ppPPP##..........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#pp#PPP#..........",".............#ppp#PP#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."],["................................","................................","................................","................................","...............####.............","..............#AaAA#............",".............#AAAAAA#...........",".............#AAAKKK#...........",".............#AKKKKK#...........",".............#KkKK#KK#..........",".............#KkKKKK#...........",".............#kKKKKK#...........","..............#kKKK#............","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJKK#..........",".............#jJJJJKK#..........","............##jJJJJKKK#.........","...........#k#BBBBBBKK#.........","...........#k#PPPPPPKK#.........","............##PPPPPP##..........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........",".............#ppp#PPP#..........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."]],"celebrate":[["................................","................................","................................","...............####.............",".........##...#AaAA#...##.......","........#kk#.#AAAAAA#.#KK#......","........#kkk##AAAKKK##KKK#......",".........#kkk#AKKKKK##KK#.......","..........#kk#KkKK#KKKKK#.......","..........#kk#KkKKKKKKK#........","...........#k#kKKKJKKK#.........","............#j#kKJJJK#..........",".............##TTJJJK#..........",".............#jJJJJK#...........",".............#jJJJKJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#ppPPP#...........","..............####PPP#..........",".............#ppp#PPP#..........",".............#ppp##PPP#.........",".............#ppp#.#PP#.........",".............#pp#.#PPP#.........","............#ppp#.#PP#..........","...........#cccc##cccc#.........","...........#cccc##cccc#.........","............####..####.........."],["................................",".........##....####....##.......","........#kk#..#AaAA#..#KK#......","........#kkk##AAAAAA##KKK#......",".........#kk##AAAKKK##KK#.......",".........#kkk#AKKKKK#KKK#.......","..........#kk#KkKK#KKKK#........","..........#kk#KkKKKKKKK#........","...........#k#kKKKJKKK#.........","............#j#kKJJJK#..........",".............##TTJJJK#..........",".............#jJJJJK#...........",".............#jJJJKJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#pPPPp#...........","..............###PPP#...........","..............#p#PPP#...........","..............#p#PPP#...........","...............#p#PP#...........","..............#p#PPP#...........","..............#p#PP#............",".............#c#ccc#............",".............#c#cc#.............","..............####..............","................................","................................"]],"clap":[["................................","................................","................................","...............####.............","..............#AaAA#............",".............#AAAAAA#...........",".............#AAAKKK#...........",".............#AKKKKK#...........",".............#KkKK#KK#..........",".............#KkKKKK#...........",".............#kKKKKK#...........","..............#kKKK#............","..............#TTJJJ#...........",".............#jJJJJJJ###........",".............#jJJJJJKKKK###.....",".............#jJJJJKKKKKKKK#....",".............#jJJJJJ###KKKK#....",".............#jJJJJJ#..####.....",".............#jJJJJJ#...........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#pp#PPP#..........",".............#ppp#PP#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."],["................................","................................","................................","...............####.............","..............#AaAA#............",".............#AAAAAA#...........",".............#AAAKKK#...........",".............#AKKKKK#...........",".............#KkKK#KK#..........",".............#KkKKKK#...........",".............#kKKKKK#...........","..............#kKKK#............","..............#TTJJ#............",".............#jJJJJJ#####.......",".............#jJJJJKKKKKK#......",".............#jJJJJKKKKKK#......",".............#jJJJJJ#####.......",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#pp#PPP#..........",".............#ppp#PP#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."]]},"refPole":{"hold":[["......................#RRR#.....","......................#RRR#.....","......................#RRR#.....","...............####....#O#......","..............#AlAA#...#O#......",".............#AAAAAA##.#O#......",".............#aaaaaaVV##O#......",".............#AKKKKK##.#O#......",".............#KkKK#KK#.#O#......",".............#KkKKKK#..#O#......",".............#kKKKKK#..#O#......","..............#kKKK#...#O#......","..............#ZZJZ#...#O#......",".............#jZJJJJ#..#O#......",".............#jZJJJJ#..#O#......",".............#jZJJJKK#####......",".............#jZJJZKKKKKK#......",".............#jZJJZJKKKKK#......",".............#jZJJZJ######......",".............#BBBBBB#..#O#......",".............#PPPPPP#..#O#......",".............#PPPPPP#..#O#......","..............#ppPPP#..#O#......","..............###PPP#..#O#......","..............#pp#PPP#.#O#......","..............#pp#PPP#.#O#......","..............#ppp#PP#.#O#......","..............#pp#PPP#.#O#......",".............#ppp#PP#..#O#......","............#ccc#cccc#.#O#......","............#ccc#cccc#..#.......",".............########..........."],["......................#RRR#.....","......................#RRR#.....","......................#RRR#.....",".......................#O#......","...............####....#O#......","..............#AlAA#...#O#......",".............#AAAAAA##.#O#......",".............#aaaaaaVV##O#......",".............#AKKKKK##.#O#......",".............#KkKK#KK#.#O#......",".............#KkKKKK#..#O#......",".............#kKKKKK#..#O#......","..............#kKKK#...#O#......","..............#ZZJJ#...#O#......",".............#jZJJJJ####O#......",".............#jZJJJKKKK###......",".............#jZJJZKKKKKK#......",".............#jZJJZJ##KKK#......",".............#jZJJZJ#.####......",".............#jZJJZJ#..#O#......",".............#BBBBBB#..#O#......",".............#PPPPPP#..#O#......",".............#PPPPPP#..#O#......","..............#ppPPP#..#O#......","..............###PPP#..#O#......","..............#pp#PPP#.#O#......","..............#pp#PPP#.#O#......","..............#ppp#PP#.#O#......",".............#ppp#PPP#.#O#......","............#ccc#cccc#.#O#......","............#ccc#cccc#..#.......",".............########..........."]],"walkHold":[["....................#RRR#.......","....................#RRR#.......","....................#RRR#.......",".....................#O#........","...............####..#O#........","..............#AlAA#.#O#........",".............#AAAAAA##O#........",".............#aaaaaaV#O#........",".............#AKKKKK##O#........",".............#KkKK#KK#O#........",".............#KkKKKK##O#........",".............#kKKKKK##O#........","..............#kKKK#.#O#........","..............#ZZJZ#.#O#........",".............#jZJJJJ##O#........",".............#jZJJJJ####........",".............#jZJJJK#KK#........",".............#jZJJKKKKK#........",".............#jZJJZKKK##........",".............#jZJJZJ##O#........",".............#BBBBBB##O#........",".............#PPPPPP##O#........",".............#PPPPPP##O#........","..............#ppPPP##O#........",".............#p##PPP##O#........",".............#ppp#PPP#O#........",".............#ppp##PP#O#........","............#ppp#.#PP#O#........","...........#ccp#...#P#O#........","............#cc#..#cc#O#........",".............#cc#.#cc##.........","..............##...##..........."],["....................#RRR#.......","....................#RRR#.......","....................#RRR#.......",".....................#O#........","...............####..#O#........","..............#AlAA#.#O#........",".............#AAAAAA##O#........",".............#aaaaaaV#O#........",".............#AKKKKK##O#........",".............#KkKK#KK#O#........",".............#KkKKKK##O#........",".............#kKKKKK##O#........","..............#kKKK#.#O#........","..............#ZZJZ#.#O#........",".............#jZJJJJ##O#........",".............#jZJJJJ####........",".............#jZJJJK#KK#........",".............#jZJJKKKKK#........",".............#jZJJZKKK##........",".............#jZJJZJ##O#........",".............#BBBBBB##O#........",".............#PPPPPP##O#........",".............#PPPPPP##O#........","..............#pPPPp##O#........","..............###PPP##O#........","..............#p#PPP##O#........","..............#pp#PP##O#........",".............#ppp#PP##O#........","............#ccc##PP##O#........","............#cc##cccc#O#........",".............##.#cccc##.........",".................####..........."],["....................#RRR#.......","....................#RRR#.......","....................#RRR#.......","...............####..#O#........","..............#AlAA#.#O#........",".............#AAAAAA##O#........",".............#aaaaaaV#O#........",".............#AKKKKK##O#........",".............#KkKK#KK#O#........",".............#KkKKKK##O#........",".............#kKKKKK##O#........","..............#kKKK#.#O#........","..............#ZZJZ#.#O#........",".............#jZJJJJ##O#........",".............#jZJJJJ####........",".............#jZJJJK#KK#........",".............#jZJJKKKKK#........",".............#jZJJZKKK##........",".............#jZJJZJ##O#........",".............#BBBBBB##O#........",".............#PPPPPP##O#........",".............#PPPPPP##O#........","..............#pPPPp##O#........","...............#PPP#.#O#........","...............#PPP###O#........","...............#PPP###O#........","................#PP###O#........","...............#PPP###O#........","...............#PP##.#O#........","..............#cccc#.#O#........","..............#cccc#..#.........","...............####............."],["....................#RRR#.......","....................#RRR#.......","....................#RRR#.......","...............####..#O#........","..............#AlAA#.#O#........",".............#AAAAAA##O#........",".............#aaaaaaV#O#........",".............#AKKKKK##O#........",".............#KkKK#KK#O#........",".............#KkKKKK##O#........",".............#kKKKKK##O#........","..............#kKKK#.#O#........","..............#ZZJZ#.#O#........",".............#jZJJJJ##O#........",".............#jZJJJJ####........",".............#jZJJJK#KK#........",".............#jZJJKKKKK#........",".............#jZJJZKKK##........",".............#jZJJZJ##O#........",".............#BBBBBB##O#........",".............#PPPPPP##O#........",".............#PPPPPP##O#........","..............#pPPPp##O#........","...............#PPP###O#........","..............#PPP#pp#O#........","..............#PPP#pp#O#........","..............#PPP#pp#O#........","..............#PP#.#p#O#........",".............#PPP##cc#O#........","............#cccc##cc#O#........","............#cccc#.##.#.........",".............####..............."],["....................#RRR#.......","....................#RRR#.......","....................#RRR#.......",".....................#O#........","...............####..#O#........","..............#AlAA#.#O#........",".............#AAAAAA##O#........",".............#aaaaaaV#O#........",".............#AKKKKK##O#........",".............#KkKK#KK#O#........",".............#KkKKKK##O#........",".............#kKKKKK##O#........","..............#kKKK#.#O#........","..............#ZZJZ#.#O#........",".............#jZJJJJ##O#........",".............#jZJJJJ####........",".............#jZJJJK#KK#........",".............#jZJJKKKKK#........",".............#jZJJZKKK##........",".............#jZJJZJ##O#........",".............#BBBBBB##O#........",".............#PPPPPP##O#........",".............#PPPPPP##O#........","..............#PPPpp##O#........","..............#PPP####O#........",".............#PPP#ppp#O#........",".............#PPP##pp#O#........","............#PPP#.#pp#O#........","...........#ccP#...#p#O#........","............#cc#..#cc#O#........",".............#cc#.#cc##.........","..............##...##..........."],["....................#RRR#.......","....................#RRR#.......","....................#RRR#.......",".....................#O#........","...............####..#O#........","..............#AlAA#.#O#........",".............#AAAAAA##O#........",".............#aaaaaaV#O#........",".............#AKKKKK##O#........",".............#KkKK#KK#O#........",".............#KkKKKK##O#........",".............#kKKKKK##O#........","..............#kKKK#.#O#........","..............#ZZJZ#.#O#........",".............#jZJJJJ##O#........",".............#jZJJJJ####........",".............#jZJJJK#KK#........",".............#jZJJKKKKK#........",".............#jZJJZKKK##........",".............#jZJJZJ##O#........",".............#BBBBBB##O#........",".............#PPPPPP##O#........",".............#PPPPPP##O#........","..............#pPPPp##O#........","..............#PPP##.#O#........","..............#PPP#p##O#........","..............#PP#pp##O#........",".............#PPP#pp##O#........","............#ccc##pp##O#........","............#cc##cccc#O#........",".............##.#cccc##.........",".................####..........."],["....................#RRR#.......","....................#RRR#.......","....................#RRR#.......","...............####..#O#........","..............#AlAA#.#O#........",".............#AAAAAA##O#........",".............#aaaaaaV#O#........",".............#AKKKKK##O#........",".............#KkKK#KK#O#........",".............#KkKKKK##O#........",".............#kKKKKK##O#........","..............#kKKK#.#O#........","..............#ZZJZ#.#O#........",".............#jZJJJJ##O#........",".............#jZJJJJ####........",".............#jZJJJK#KK#........",".............#jZJJKKKKK#........",".............#jZJJZKKK##........",".............#jZJJZJ##O#........",".............#BBBBBB##O#........",".............#PPPPPP##O#........",".............#PPPPPP##O#........","..............#pPPPp##O#........","...............##PPP##O#........","...............##PPP##O#........","...............#p#PP##O#........","................##PP##O#........","...............##ccc##O#........","...............##cc#.#O#........","..............#cc###.#O#........","..............#cccc#..#.........","...............####............."],["....................#RRR#.......","....................#RRR#.......","....................#RRR#.......","...............####..#O#........","..............#AlAA#.#O#........",".............#AAAAAA##O#........",".............#aaaaaaV#O#........",".............#AKKKKK##O#........",".............#KkKK#KK#O#........",".............#KkKKKK##O#........",".............#kKKKKK##O#........","..............#kKKK#.#O#........","..............#ZZJZ#.#O#........",".............#jZJJJJ##O#........",".............#jZJJJJ####........",".............#jZJJJK#KK#........",".............#jZJJKKKKK#........",".............#jZJJZKKK##........",".............#jZJJZJ##O#........",".............#BBBBBB##O#........",".............#PPPPPP##O#........",".............#PPPPPP##O#........","..............#ppPPP##O#........","..............###PPP##O#........","..............#pp#PPP#O#........","..............#ppp#PP#O#........","..............#ppp#PP#O#........","..............#pp#.#P#O#........",".............#ppp##cc#O#........","............#cccc##cc#O#........","............#cccc#.##.#.........",".............####..............."]]},"refBox":{"hold":[["....................#RRRRRRR#...","....................#RRRRRRR#...","....................#RRRRRRR#...","...............####.#RRRRRRR#...","..............#AlAA##RRRRRRR#...",".............#AAAAAA#RRRRRRR#...",".............#aaaaaaV###O###....",".............#AKKKKK##.#O#......",".............#KkKK#KK#.#O#......",".............#KkKKKK#..#O#......",".............#kKKKKK#..#O#......","..............#kKKK#...#O#......","..............#ZZJZ#...#O#......",".............#jZJJJJ#..#O#......",".............#jZJJJJ#..#O#......",".............#jZJJJKK#####......",".............#jZJJZKKKKKK#......",".............#jZJJZJKKKKK#......",".............#jZJJZJ######......",".............#BBBBBB#..#O#......",".............#PPPPPP#..#O#......",".............#PPPPPP#..#O#......","..............#ppPPP#..#O#......","..............###PPP#..#O#......","..............#pp#PPP#.#O#......","..............#pp#PPP#.#O#......","..............#ppp#PP#.#O#......","..............#pp#PPP#.#O#......",".............#ppp#PP#..#O#......","............#ccc#cccc#.#O#......","............#ccc#cccc#..#.......",".............########..........."],["....................#RRRRRRR#...","....................#RRRRRRR#...","....................#RRRRRRR#...","....................#RRRRRRR#...","...............####.#RRRRRRR#...","..............#AlAA##RRRRRRR#...",".............#AAAAAA####O###....",".............#aaaaaaVV##O#......",".............#AKKKKK##.#O#......",".............#KkKK#KK#.#O#......",".............#KkKKKK#..#O#......",".............#kKKKKK#..#O#......","..............#kKKK#...#O#......","..............#ZZJJ#...#O#......",".............#jZJJJJ####O#......",".............#jZJJJKKKK###......",".............#jZJJZKKKKKK#......",".............#jZJJZJ##KKK#......",".............#jZJJZJ#.####......",".............#jZJJZJ#..#O#......",".............#BBBBBB#..#O#......",".............#PPPPPP#..#O#......",".............#PPPPPP#..#O#......","..............#ppPPP#..#O#......","..............###PPP#..#O#......","..............#pp#PPP#.#O#......","..............#pp#PPP#.#O#......","..............#ppp#PP#.#O#......",".............#ppp#PPP#.#O#......","............#ccc#cccc#.#O#......","............#ccc#cccc#..#.......",".............########..........."]]},"ref":{"stand":[["................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AKKKKK##..........",".............#KkKK#KK#..........",".............#KkKKKK#...........",".............#kKKKKK#...........","..............#kKKK#............","..............#ZZJZ#............",".............#jZJJJJ#...........",".............#jZJJJJ#...........",".............#jZJJJJ#...........",".............#jZJJJK#...........",".............#jZJJKKK#..........",".............#jZJJZKK#..........","............##BBBBBKKK#.........","...........#k#PPPPPPKK#.........","...........#k#PPPPPPKK#.........","............###ppPPP##..........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#pp#PPP#..........",".............#ppp#PP#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."],["................................","................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AKKKKK##..........",".............#KkKK#KK#..........",".............#KkKKKK#...........",".............#kKKKKK#...........","..............#kKKK#............","..............#ZZJZ#............",".............#jZJJJJ#...........",".............#jZJJJJ#...........",".............#jZJJJJ#...........",".............#jZJJJKK#..........",".............#jZJJZKK#..........","............##jZJJZKKK#.........","...........#k#BBBBBBKK#.........","...........#k#PPPPPPKK#.........","............##PPPPPP##..........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........",".............#ppp#PPP#..........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."]]},"benchHelmet":{"stand":[["................................","................................","................................","...............####.............","..............#AaAA#............",".............#AAAAAA#...........",".............#AAAKKK#...........",".............#AKKKKK#...........",".............#KkKK#KK#..........",".............#KkKKKK#...........",".............#kKKKKK#...........","............#TTkKKKT#...........","...........#JJJJJJJJj#..........","...........#JJJJJJJJj#..........","............#JJJJJJJJ#..........","............#jTTjJJJ#...........","............#JJTTTJK#...........",".............#TTJTKKK#..........",".............#jJJJJ####.........","............##TTTT#HYYH#........","...........#k#pPP#HhhHHH#.......","...........#k#pPP#HHHHHm#.......","............###pp#HHHHHm#.......","..............###P#HHHH#........","..............#pp#P####.........","..............#pp#PJP#..........",".............#ssp#SPS#..........",".............#ss#TTT#...........","............#sss#SSS#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."],["................................","................................","................................","................................","...............####.............","..............#AaAA#............",".............#AAAAAA#...........",".............#AAAKKK#...........",".............#AKKKKK#...........",".............#KkKK#KK#..........",".............#KkKKKK#...........",".............#kKKKKK#...........","............#TTkKKKT#...........","...........#JJJJJJJJj#..........","...........#JJJJJJJJj#..........","............#JJJJJJJJ#..........","............#jTTjJJJ#...........","............#JJTTTJKK#..........",".............#TTJTJ####.........","............##jJJJ#HYYH#........","...........#k#TTT#HhhHHH#.......","...........#k#pPP#HHHHHm#.......","............##pPP#HHHHHm#.......","..............#ppP#HHHH#........","..............###PJ####.........","..............#pp#PJP#..........","..............#pp#PJP#..........",".............#ssp#SPS#..........","............#sss#TTT#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."]]},"bench":{"celebrate":[["................................","................................","................................","...............####.............",".........##...#AaAA#...##.......","........#kk#.#AAAAAA#.#KK#......","........#kkk##AAAKKK##KKK#......",".........#kkk#AKKKKK##KK#.......","..........#kk#KkKK#KKKKK#.......","..........#kk#KkKKKKKKK#........","...........#k#kKKKJKKK#.........","............#TTkKJJJK#..........","...........#JJJJJJJJK#..........","...........#JJJJJJJKj#..........","............#JJJJJKJJ#..........","............#jTTjTjj#...........","............#JJTTTJJ#...........",".............#TTJTJJ#...........",".............#jJJJJJ#...........",".............#TTTTTT#...........",".............#pPPPPP#...........",".............#pPPJPP#...........","..............#ppPJP#...........","..............####PJP#..........",".............#ppp#PJP#..........",".............#ppp##PJP#.........","............#ssp#.#SPS#.........","............#sss##TTT#..........","...........#sss#.#SSS#..........","...........#cccc##cccc#.........","...........#cccc##cccc#.........","............####..####.........."],["................................",".........##....####....##.......","........#kk#..#AaAA#..#KK#......","........#kkk##AAAAAA##KKK#......",".........#kk##AAAKKK##KK#.......",".........#kkk#AKKKKK#KKK#.......","..........#kk#KkKK#KKKK#........","..........#kk#KkKKKKKKK#........","...........#k#kKKKJKKK#.........","............#TTkKJJJK#..........","...........#JJJJJJJJK#..........","...........#JJJJJJJKj#..........","............#JJJJJKJJ#..........","............#jTTjTjj#...........","............#JJTTTJJ#...........",".............#TTJTJJ#...........",".............#jJJJJJ#...........",".............#TTTTTT#...........",".............#pPPPPP#...........",".............#pPPJPP#...........","..............#pPJPp#...........","..............###PJP#...........","..............#p#PJP#...........","..............#p#PJP#...........","..............#s#SPS#...........",".............#s#TTT#............",".............#s#SSS#............",".............#c#ccc#............",".............#c#cc#.............","..............####..............","................................","................................"]],"kneel":[["................................","................................","................................","................................","................................","................................","................................","................................","................####............","...............#AaAA#...........","..............#AAAAAA#..........","..............#AAAKKK#..........","..............#AKKKKK#..........","..............#KkKK#KK#.........","..............#KkKKKK#..........","..............#kKKKKK#..........",".............#TTkKKKT#..........","............#JJJJJJJJj#.........","............#JJJJJJJJj#.........",".............#JJJJJJJJ#.........",".............#jTTjJKK#..........",".............#JJTTTKK##.........",".............#jTTJTKKKK#........",".............#jJJJJJKKK#........",".............#TTTTTPPJP#........",".............#pPPPPJJPS#........",".............#pPPJJPPTT#........",".......########ppPPpSSS#........","......#ccsssspp#####SSS#........","......#ccsssppp#...#cccc#.......","......#ccssssp#....#cccc#.......",".......#######......####........"]]}};
   const mixHex = (a, b, t) => { const x = hexRgb(a), y = hexRgb(b); return '#' + x.map((v, i) => Math.round(v * (1 - t) + y[i] * t).toString(16).padStart(2, '0')).join(''); };
@@ -1055,11 +1047,12 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     for (let d = -r; d <= r; d++) { g.fillRect(x + d, y + d, 2, 2); g.fillRect(x + d, y - d, 2, 2); }
   }
   function drawOverhead(m) {
-    if (!bg) paintBg();
+    const stad = bgImgs[tier];
+    if (!stad && !bg) paintBg();
     if (KICK) KICK.heldNow = false;
     camPx = sn((camX.v + 10) * S - PW / 2);
     const f = film(), g = pg, p = R.plays[state.idx];
-    g.drawImage(bg, -camPx, 0);
+    g.drawImage(stad || bg, -camPx, 0);
     const T0 = effectTime(), lv = crowdLevel(T0);
     drawCrowd(g, lv);
     drawSideline(g, T0, lv);
@@ -1068,11 +1061,11 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     if ((f.kind === 'run' || f.kind === 'pass') && p.down > 0 && p.yardsToEndzone > p.distance) {
       g.fillStyle = 'rgba(253,224,71,.95)'; g.fillRect(px(toX(f.los / 10 + p.distance, f.dir)) - 1, fy0, 3, fy1 - fy0);
     }
-    m.trail.forEach(q => { g.fillStyle = `rgba(251,191,36,${(0.8 * q.a).toFixed(2)})`; g.fillRect(px(q.X) - 1, py(q.Z), 3, 2); });
+    if (!FXI) m.trail.forEach(q => { g.fillStyle = `rgba(251,191,36,${(0.8 * q.a).toFixed(2)})`; g.fillRect(px(q.X) - 1, py(q.Z), 3, 2); });
     g.fillStyle = 'rgba(0,0,0,.28)';
     m.P.forEach(q => { g.fillRect(px(q.X) - 4, py(q.Z) - 1, 9, 2); });
     if (m.ball && m.ball.Y > 0.5) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(px(sunX(m.ball.X, m.ball.Y)) - 2, py(m.ball.Z) - 1, 5, 2); }
-    for (const Xe of [0, 120]) {                                         // the goalposts on each end line
+    if (!stad) for (const Xe of [0, 120]) {                              // the goalposts on each end line (the stadium art draws its own)
       const x = px(Xe);
       if (x < -120 || x > PW + 120) continue;
       const xb = px(sunX(Xe, CROSSBAR)), xt = px(sunX(Xe, POST_TOP)), yl = py(-POST_HALF), yr = py(POST_HALF), y0 = py(0);
@@ -1088,13 +1081,16 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       g.fillRect(x - 1, yl - bar - 1, 3, yr - yl + 2);
       g.fillRect(x, yr - top, 2, top - bar);
     }
+    if (FXI && m.carrier >= 0) { const q = m.P[m.carrier]; fx('ring' + q.team, 0, px(q.X), py(q.Z)); }   // the ring at his feet
     const order = m.P.map((q, k) => k).sort((a, b) => m.P[a].Z - m.P[b].Z);
+    const effT = effectTime();
     for (const k of order) {
-      const q = m.P[k], name = frameName(m, k, state.phase === 'live' ? state.t : state.t + state.wait), spr = spriteFor(q.team, skinOf(k), name, q.dx < 0);
+      const q = m.P[k], name = frameName(m, k, state.phase === 'live' ? state.t : state.t + state.wait), spr = spriteFor(powerKit(k, effT) || q.team, skinOf(k), name, q.dx < 0);
       const mvNow = q.pose ? null : activeMove(k, state.t), hop = mvNow ? mvNow.hop : 0;
       const sc = spr.scale || 1, x = px(q.X) - Math.round(spr.ax * sc), y = py(q.Z) - Math.round(spr.ay * sc) - hop;
       if (x < -30 || x > PW + 30) continue;
-      if (sc === 1) g.drawImage(spr, x, y); else g.drawImage(spr, x, y, Math.round(spr.width * sc), Math.round(spr.height * sc));
+      if (sc !== 1) g.drawImage(spr, x, y, Math.round(spr.width * sc), Math.round(spr.height * sc));
+      else if (!glitchDraw(g, spr, x, y, k, effT, q)) g.drawImage(spr, x, y);
       if (k === m.carrier && !m.ball && !name.startsWith('throw') && !name.includes('Carry') && !/^(hold1|punt[01])$/.test(name)) {   // these frames draw their own ball
         const turned = name.startsWith('down') || name.startsWith('dive');
         const bx = turned ? px(q.X) - 2 : (q.dx < 0 ? px(q.X) - 7 : px(q.X) + 3), by = turned ? py(q.Z) - 6 : py(q.Z) - 16;
@@ -1102,7 +1098,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
         else { g.fillStyle = '#0b1220'; g.fillRect(bx - 1, by - 1, 6, 5);
           g.fillStyle = '#7a3d14'; g.fillRect(bx, by, 4, 3); g.fillStyle = '#f8fafc'; g.fillRect(bx + 1, by + 1, 2, 1); }
       }
-      if (k === m.carrier) {
+      if (k === m.carrier && !FXI) {
         const ax = px(q.X), ay = y - 5 - (Math.floor(performance.now() / 250) % 2);
         g.fillStyle = '#fbbf24'; g.fillRect(ax - 2, ay, 5, 1); g.fillRect(ax - 1, ay + 1, 3, 1); g.fillRect(ax, ay + 2, 1, 1);
       }
@@ -1127,12 +1123,13 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       if (ballImg && d) drawBallSprite(g, d.row, 0, x, y, (d.anchor || BALL.anchor)[1]);
       else { g.fillStyle = '#0b1220'; g.fillRect(x - 3, y - 2, 6, 3); g.fillStyle = '#8a4a1f'; g.fillRect(x - 2, y - 1, 4, 1); }
     }
-    m.bursts.forEach(b => {
+    drawEffects(m, px, py, fy0, fy1, effT);
+    if (!FXI) m.bursts.forEach(b => {
       const x = px(b.X), y = py(b.Z) - 12, r = Math.round(3 + b.k * 7);
       g.fillStyle = b.k < 0.5 ? '#fff7d6' : '#fbbf24';
       for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; g.fillRect(x + Math.round(Math.cos(a) * r), y + Math.round(Math.sin(a) * r * 0.7), 2, 2); }
     });
-    m.pulses.forEach(b => {
+    if (!FXI) m.pulses.forEach(b => {
       const x = px(b.X), y = py(b.Z) - 12, r = 4 + b.k * 10;
       g.fillStyle = '#fbbf24';
       for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8; g.fillRect(x + Math.round(Math.cos(a) * r), y + Math.round(Math.sin(a) * r * 0.6), 1, 1); }
@@ -1159,15 +1156,275 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     g.fillStyle = col;
     for (let i = 0; i <= n; i++) g.fillRect(sn(a[0] + (b[0] - a[0]) * i / n), sn(a[1] + (b[1] - a[1]) * i / n), w, w);
   }
+  let trailStyle = 'shadow';
+  const rgba = (hex, al) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${al.toFixed(2)})`; };
   function drawTrail(g, m, P, ground) {
-    if (!m.ball || m.ball.Y <= 1.2 && state.phase === 'live') return;
+    if (trailStyle === 'none' || !m.ball || m.ball.Y <= 1.2 && state.phase === 'live') return;
     const pts = trailPoints(m); if (pts.length < 2) return;
-    const sc = pts.map(q => P(q.X, q.Z, q.Y)), gs = pts.map(q => ground(q.X, q.Z, q.Y));
-    for (let j = 1; j < pts.length; j++) {
-      const al = Math.max(0, 1 - pts[j].age / 1.2); if (al <= 0) continue;
-      plot(g, gs[j - 1], gs[j], 2, `rgba(0,0,0,${(0.28 * al).toFixed(2)})`);
-      plot(g, sc[j - 1], sc[j], 1, `rgba(248,250,252,${(0.8 * al).toFixed(2)})`);
+    const team = teams[film().dir === 1 ? 0 : 1].color, sc = pts.map(q => P(q.X, q.Z, q.Y));
+    const fade = (age, life) => Math.max(0, 1 - age / life);
+    if (trailStyle === 'dots') {
+      pts.forEach((q, j) => { if (j % 7 || !j) return; g.fillStyle = 'rgba(248,250,252,.75)'; g.fillRect(sc[j][0], sc[j][1], 2, 2); });
+    } else if (trailStyle === 'line') {
+      for (let j = 1; j < pts.length; j++) { const al = 0.9 * fade(pts[j].age, 1.0); if (al > 0) plot(g, sc[j - 1], sc[j], 1, `rgba(248,250,252,${al.toFixed(2)})`); }
+    } else if (trailStyle === 'comet') {
+      for (let j = pts.length - 1; j >= 1; j--) {
+        const u = pts[j].age / 0.45; if (u > 1) continue;
+        const w = u < 0.25 ? 3 : u < 0.6 ? 2 : 1, col = u < 0.2 ? '#ffffff' : u < 0.45 ? '#fef08a' : team;
+        plot(g, [sc[j - 1][0] - (w >> 1), sc[j - 1][1] - (w >> 1)], [sc[j][0] - (w >> 1), sc[j][1] - (w >> 1)], w, rgba(col, 0.95 * (1 - u * 0.6)));
+      }
+    } else if (trailStyle === 'dashes') {
+      for (let j = 1; j < pts.length; j++) {
+        if (Math.floor((pts[j].age + state.t * 0) / 0.06) % 2) continue;
+        const al = fade(pts[j].age, 1.1); if (al <= 0) continue;
+        plot(g, [sc[j - 1][0], sc[j - 1][1] + 1], [sc[j][0], sc[j][1] + 1], 1, `rgba(11,18,32,${(0.6 * al).toFixed(2)})`);
+        plot(g, sc[j - 1], sc[j], 1, `rgba(255,255,255,${al.toFixed(2)})`);
+      }
+    } else if (trailStyle === 'ghosts') {
+      const sp = ballAnim('spiral'), tb = ballAnim('tumble'), a = m.kick ? tb : sp;
+      [[3, 0.45], [6, 0.3], [9, 0.18], [12, 0.08]].forEach(([j, al]) => {
+        if (!sc[j]) return;
+        g.globalAlpha = al;
+        if (ballImg && a) drawBallSprite(g, a.row, 0, sc[j][0], sc[j][1]);
+        else { g.fillStyle = '#8a4a1f'; g.fillRect(sc[j][0] - 3, sc[j][1] - 1, 6, 3); }
+        g.globalAlpha = 1;
+      });
+    } else if (trailStyle === 'spiral') {
+      for (let j = 1; j < pts.length; j++) {
+        const al = fade(pts[j].age, 0.8); if (al <= 0) continue;
+        const ph = (state.t - pts[j].age) * 30, o = Math.round(Math.sin(ph) * 2);
+        g.fillStyle = `rgba(248,250,252,${al.toFixed(2)})`; g.fillRect(sc[j][0], sc[j][1] + o, 1, 1);
+        g.fillStyle = `rgba(180,83,9,${al.toFixed(2)})`; g.fillRect(sc[j][0], sc[j][1] - o, 1, 1);
+      }
+    } else if (trailStyle === 'sparkle') {
+      for (let j = 4; j < pts.length; j += 4) {
+        const k = Math.floor(pts[j].age / 0.07), sz = [2, 2, 1, 1, 1, 0, 0, 0][k];
+        if (sz === undefined) continue;
+        fx('sparkle', sz, sc[j][0] + (j % 8 ? 1 : -1), sc[j][1] + (j % 12 ? 0 : 1));
+      }
+    } else if (trailStyle === 'shadow') {
+      const gs = pts.map(q => ground(q.X, q.Z, q.Y));
+      for (let j = 1; j < pts.length; j++) {
+        const al = fade(pts[j].age, 1.2); if (al <= 0) continue;
+        plot(g, gs[j - 1], gs[j], 2, `rgba(0,0,0,${(0.28 * al).toFixed(2)})`);
+        plot(g, sc[j - 1], sc[j], 1, `rgba(248,250,252,${(0.8 * al).toFixed(2)})`);
+      }
     }
+  }
+
+  // ── effects at the tape's events ───────────────────────────────────────────
+  // ⚠️ EVERY EFFECT HERE IS KEYED TO AN EVENT THE ENGINE TAPED, except what DEMO lays over: the tape has no glitch or
+  // power-up events yet, so those are placed by hand on chosen plays and flagged on screen while they run.
+  const DEMO = (() => { try { return JSON.parse(document.getElementById('demo').textContent) || {}; } catch (e) { return {}; } })();
+  let FXL = [], GL = [], POW = null, CROWD = [];
+  const effectTime = () => state.phase === 'live' ? state.t : state.phase === 'post' ? duration() + state.wait : -1;
+  const evTime = (f, e) => f.frames[Math.min(e.f, f.frames.length - 1)][2];
+  function findEffects(f, p) {
+    FXL = [];
+    const offTeam = f.dir === 1 ? 0 : 1;
+    let turned = Infinity;
+    for (const e of f.events) {
+      const t = evTime(f, e);
+      if (e.kind === 'catch' && e.who >= 0) {
+        if (f.team[e.who] !== offTeam) { FXL.push({ kind: 'alert', t, who: e.who }); turned = Math.min(turned, t); }
+        else FXL.push({ kind: 'catch', t, who: e.who });
+      } else if (e.kind === 'fumble' && e.who >= 0 && /fumble/i.test(p.text || '')) { FXL.push({ kind: 'alert', t, who: e.who }); turned = Math.min(turned, t); }
+      else if (e.kind === 'recovery' && e.who >= 0) FXL.push({ kind: 'alert', t, who: e.who });
+      else if (e.kind === 'whistle' && e.who >= 0) {
+        if (e.how === 'sacked') FXL.push({ kind: 'bighit', t, who: e.who, by: e.by });
+        else if (e.how === 'tackled') FXL.push({ kind: 'hit', t, who: e.who, by: e.by });
+        else if (e.how === 'touchdown') FXL.push({ kind: 'td', t, who: e.who });
+      }
+    }
+    // the first down: the moment the offense's carrier reaches the line to gain
+    if ((f.kind === 'run' || f.kind === 'pass') && p.down > 0 && p.yardsToEndzone > p.distance) {
+      const line = toX(f.los / 10 + p.distance, f.dir);
+      for (const fr of f.frames) {
+        if (fr[2] >= turned) break;
+        let hit = false;
+        for (let k = 0; k < f.team.length; k++) {
+          if (!(fr[0][5 * k + 3] & 16) || f.team[k] !== offTeam) continue;
+          if (f.dir * (toX(fr[0][5 * k] / 10, f.dir) - line) >= 0) hit = true;
+        }
+        if (hit) { FXL.push({ kind: 'first', t: fr[2], X: line }); break; }
+      }
+    }
+    // ⚠️ THE CROWD (owner, 2026-10-23: *"crowd reactions to big plays"*). Who is cheering and how hard, from what the play
+    // did: a touchdown, a takeaway, a big gain, a sack, a made kick, a conversion on a late down. Home fans fill the stands;
+    // the visitors have a section, and it is the one on its feet when they make the play.
+    CROWD = [];
+    const offSide = p.offense === R.home.abbr ? 0 : 1, defSide = 1 - offSide, scrim = f.kind === 'run' || f.kind === 'pass';
+    const wh = f.events.find(e => e.kind === 'whistle'), tEnd = wh ? evTime(f, wh) : duration();
+    const tdAt = (FXL.find(e => e.kind === 'td') || {}).t;
+    if (p.isTouchdown) CROWD.push({ side: p.isTurnover ? defSide : offSide, level: 3, t0: tdAt != null ? Math.max(0, tdAt - 0.4) : tEnd, hold: tEnd + 2.5 });
+    else if (p.isTurnover && turned < Infinity) CROWD.push({ side: defSide, level: 2.4, t0: turned, hold: tEnd + 1.5 });
+    else if (scrim && (p.yardsGained || 0) >= 20) {
+      let t0 = tEnd;                                                    // it builds as he breaks clear: ten yards past the line
+      const ten = toX(f.los / 10 + 10, f.dir);
+      for (const fr of f.frames) {
+        let past = false;
+        for (let k = 0; k < f.team.length; k++) if ((fr[0][5 * k + 3] & 16) && f.team[k] === offTeam && f.dir * (toX(fr[0][5 * k] / 10, f.dir) - ten) >= 0) past = true;
+        if (past) { t0 = fr[2]; break; }
+      }
+      CROWD.push({ side: offSide, level: p.yardsGained >= 40 ? 2.4 : 1.9, t0, hold: tEnd + 1.2 });
+    } else if (/safety/i.test(p.playResult || '')) CROWD.push({ side: defSide, level: 2.4, t0: tEnd, hold: tEnd + 1.5 });
+    else if (wh && wh.how === 'sacked') CROWD.push({ side: defSide, level: 1.6, t0: tEnd, hold: tEnd + 1.0 });
+    else if (/field goal/i.test(p.text || '') && /good/i.test(p.text || '') && !/no good|miss|block/i.test(p.text || ''))
+      CROWD.push({ side: offSide, level: 1.8, t0: tEnd, hold: tEnd + 1.5 });
+    else if (scrim && p.down >= 3) { const fd = FXL.find(e => e.kind === 'first'); if (fd) CROWD.push({ side: offSide, level: 1.3, t0: fd.t, hold: tEnd + 0.8 }); }
+    const d = DEMO[String(state.idx)] || {};
+    GL = d.glitch || []; POW = d.power || null;
+  }
+  const VIO = ['#f3e8ff', '#d8b4fe', '#c084fc', '#7c3aed'], CYAN = '#22d3ee', REDC = '#ef4444';
+  function drawEffects(m, px, py, fy0, fy1, T) {
+    if (!FXI || T < 0) return;
+    const g = pg;
+    let shake = 0;
+    for (const e of FXL) {
+      const age = T - e.t;
+      if (age < 0) continue;
+      const q = e.who >= 0 ? m.P[e.who] : null;
+      if (e.kind === 'catch' && age < 0.21 && q) fx('catch', fxStep('catch', age), px(q.X) + (q.dx < 0 ? -6 : 6), py(q.Z) - 20);
+      else if (e.kind === 'hit' && age < 0.49 && q) {
+        const o = e.by >= 0 ? m.P[e.by] : q;
+        fx('hit', fxStep('hit', age), (px(q.X) + px(o.X)) / 2, (py(q.Z) + py(o.Z)) / 2 - 14);
+      } else if (e.kind === 'bighit' && age < 0.56 && q) {
+        const k = fxStep('bighit', age), o = e.by >= 0 ? m.P[e.by] : q;
+        fx('bighit', k, (px(q.X) + px(o.X)) / 2, (py(q.Z) + py(o.Z)) / 2 - 14);
+        shake = shake || ({ 0: 3, 1: -2, 2: 1 })[k] || 0;
+      } else if (e.kind === 'alert' && age < 2.2 && q) {
+        const k = fxStep('alert', age);
+        fx('alert', k < 3 ? k : 3 + Math.floor((k - 3) / 3) % 4, px(q.X), py(q.Z) - 32);
+      } else if (e.kind === 'td' && age < 3.9 && q) {
+        // at twice the sprite scale (at 1x the fireworks read as specks), kept over the field near a sideline
+        const cy = Math.max(fy0 + 210, Math.min(fy1 - 50, py(q.Z) + 70));
+        fx('td' + q.team, fxStep('td' + q.team, age) % FXM['td' + q.team].frames, px(q.X), cy, 2);
+      } else if (e.kind === 'first' && age < 0.7) {
+        const k = Math.floor(age / 0.07), x = px(e.X);
+        if (k < 3) {
+          const w = [2, 5, 3][k];
+          for (let xx = -w; xx < w; xx++) { g.fillStyle = Math.abs(xx + 0.5) < w * 0.4 ? '#ffffff' : '#fef08a'; g.fillRect(x + xx, fy0, 1, fy1 - fy0); }
+        }
+        if (k >= 2) for (let j = 0; j < 6; j++) {
+          const y = fy1 - (age - 0.14) * 700 - j * 55;
+          if (y > fy0 && y < fy1) fx('sparkle', (k + j) % 2 ? 1 : 2, x + [-5, 6, -4, 5, -6, 4][j], y);
+        }
+      }
+    }
+    pix.style.transform = shake ? `translateX(${Math.round(shake * DS) / DPR}px)` : '';
+    // the power-up's trail: a sparkle dropped every 0.14 s, each living seven frames where it fell
+    if (POW && state.phase === 'live') {
+      for (let j = Math.max(0, Math.floor((T - POW.t - 0.49) / 0.14)); POW.t + j * 0.14 <= T; j++) {
+        const ts = POW.t + j * 0.14, a = Math.floor((T - ts) / 0.07), sz = [1, 2, 2, 1, 1, 0, 0][a];
+        if (sz === undefined || ts < POW.t + 0.42) continue;
+        const sp = sample(POW.who, ts), X = toX(sp.x, film().dir), Z = toZ(sp.y, film().dir);
+        fx('sparkle', 3 + sz, px(X) - film().dir * 4, py(Z) - 6 - Math.round(hash(j, 5) * 18));
+      }
+    }
+    const on = [...GL.filter(e => T >= e.t && T < e.t + GLITCH_LEN[e.level]).map(e => 'GLITCH L' + e.level + ' (demo)'),
+      ...(POW && T >= POW.t ? ['POWER-UP (demo)'] : [])];
+    $('demoTag').hidden = !on.length; $('demoTag').textContent = on.join(' · ');
+  }
+  const RAINBOW = ['#facc15', '#f8fafc', '#22d3ee', '#f472b6', '#a3e635', '#fb923c'];
+  function powerKit(k, T) {
+    if (!POW || k !== POW.who || T < POW.t) return null;
+    const age = T - POW.t, i = Math.floor(age / 0.14);
+    if (age < 0.42) return 'P:' + ['#facc15', '#fef9c3', '#facc15'][i];
+    return 'P:' + RAINBOW[i % 6];
+  }
+  // ── glitches: the sprite cut, split, doubled and broken, a phase each 70 ms ──
+  const GLITCH_LEN = { 1: Infinity, 2: Infinity, 3: 0.42 };   // 1 and 2 hold for the rest of the play
+  const tintCache = new WeakMap();
+  function tinted(spr, col) {
+    let m = tintCache.get(spr); if (!m) { m = {}; tintCache.set(spr, m); }
+    if (m[col]) return m[col];
+    const c = document.createElement('canvas'); c.width = spr.width; c.height = spr.height;
+    const g = c.getContext('2d'); g.drawImage(spr, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = col; g.fillRect(0, 0, c.width, c.height);
+    return (m[col] = c);
+  }
+  function inverted(spr) {
+    let m = tintCache.get(spr); if (!m) { m = {}; tintCache.set(spr, m); }
+    if (m.inv) return m.inv;
+    const c = document.createElement('canvas'); c.width = spr.width; c.height = spr.height;
+    const g = c.getContext('2d'); g.drawImage(spr, 0, 0);
+    const im = g.getImageData(0, 0, c.width, c.height);
+    for (let i = 0; i < im.data.length; i += 4) { im.data[i] = 255 - im.data[i]; im.data[i + 1] = 255 - im.data[i + 1]; im.data[i + 2] = 255 - im.data[i + 2]; }
+    g.putImageData(im, 0, 0);
+    return (m.inv = c);
+  }
+  function split(g, spr, x, y, d) { g.drawImage(tinted(spr, REDC), x - d, y); g.drawImage(tinted(spr, CYAN), x + d, y); }
+  function tear(g, spr, x, y, bands) {
+    const w = spr.width;
+    let row = 0;
+    for (const [y0, y1, dx] of bands.concat([[spr.height, spr.height, 0]])) {
+      if (y0 > row) g.drawImage(spr, 0, row, w, y0 - row, x, y + row, w, y0 - row);
+      if (y1 > y0) g.drawImage(spr, 0, y0, w, y1 - y0, x + dx, y + y0, w, y1 - y0);
+      row = y1;
+    }
+  }
+  function blocks(g, x, y, n, seed) {
+    for (let i = 0; i < n; i++) {
+      const bx = x + Math.floor(hash(i, seed) * 28) - 14, by = y + Math.floor(hash(i, seed + 1) * 22) - 12;
+      g.fillStyle = [VIO[2], CYAN, VIO[3], '#0b1220'][Math.floor(hash(i, seed + 2) * 4)];
+      g.fillRect(bx, by, 2 + Math.floor(hash(i, seed + 3) * 3), 1 + Math.floor(hash(i, seed + 4) * 2));
+    }
+  }
+  function dissolve(g, spr, x, y, k, seed) {
+    const w = spr.width;
+    for (let r = 0; r < spr.height; r++) {
+      if (r % 2 === k % 2 || hash(r, seed) < 0.25 * k) continue;
+      const dx = (2 + k) * ((r >> 1) % 2 ? 1 : -1);
+      g.drawImage(tinted(spr, r % 3 ? VIO[1] : CYAN), 0, r, w, 1, x + dx, y + r, w, 1);
+    }
+  }
+  // ⚠️ LEVELS 1 AND 2 ARE A STATE FOR THE WHOLE PLAY, NOT A BLIP (owner: a one-off was easy to miss). Between bursts he
+  // carries a colour fringe (level 2 adds scanlines crawling over him); a burst fires once every W seconds, at a moment
+  // fixed by the window and the man, so it is the same on every replay.
+  const BURST = { 1: { W: 0.6, B: 2 }, 2: { W: 0.33, B: 3 } };
+  function fringe(g, spr, x, y, d, a) { g.globalAlpha = a; split(g, spr, x, y, d); g.globalAlpha = 1; }
+  function glitchDraw(g, spr, x, y, k, T, q) {
+    const e = GL.find(e => e.who === k && T >= e.t && T < e.t + GLITCH_LEN[e.level]);
+    if (!e) return false;
+    const rel = T - e.t, fr = Math.floor(rel / 0.07), cx = x + 16, cy = y + 16, fwd = q.dx < 0 ? -1 : 1;
+    if (e.level !== 3) {
+      const { W, B } = BURST[e.level], w = Math.floor(rel / W), wf = Math.floor((rel - w * W) / 0.07);
+      const start = Math.floor(hash(w, k + 3) * Math.max(1, Math.floor(W / 0.07) - B)), b = wf >= start && wf < start + B ? wf - start : -1;
+      if (e.level === 1) {
+        if (b === 0) { split(g, spr, x, y, 2); g.drawImage(spr, x, y); g.fillStyle = VIO[2]; g.fillRect(x + 5, y + 9, 1, 1); g.fillStyle = CYAN; g.fillRect(x + 26, y + 17, 1, 1); }
+        else if (b === 1) { tear(g, spr, x, y, [[9, 13, 3], [19, 22, -2]]); g.fillStyle = VIO[2]; g.fillRect(x + 23, y + 11, 2, 1); }
+        else { fringe(g, spr, x, y, 1, 0.55); g.drawImage(spr, x, y); }
+        return true;
+      }
+      const ph = b < 0 ? -1 : (Math.floor(hash(w, k + 9) * 6) + b) % 6;
+      if (ph === 0) { split(g, spr, x, y, 2); g.drawImage(tinted(spr, VIO[2]), x, y); }
+      else if (ph === 1) { tear(g, spr, x, y, [[4, 10, -4], [10, 16, 3], [16, 22, -2], [22, 28, 5]]); blocks(g, cx, cy, 5, 11 + w); }
+      else if (ph === 2) { g.globalAlpha = 0.6; g.drawImage(tinted(spr, VIO[3]), x + 7 * fwd, y); g.globalAlpha = 1; g.drawImage(spr, x, y); blocks(g, cx, cy, 3, 23 + w); }
+      else if (ph === 3) { tear(g, spr, x, y, [[6, 12, 3], [12, 19, -4], [19, 26, 2]]); for (let xx = -24; xx < 56; xx++) { g.fillStyle = xx % 4 ? CYAN : VIO[1]; g.fillRect(x + xx, y + 14, 1, 1); } }
+      else if (ph === 4) { g.drawImage(inverted(spr), x, y); blocks(g, cx, cy, 4, 37 + w); }
+      else if (ph === 5) { split(g, spr, x, y, 2); g.drawImage(spr, x, y); }
+      else {                                                            // the standing state: fringe and crawling scanlines
+        fringe(g, spr, x, y, 1 + (fr % 4 === 0 ? 1 : 0), 0.75);
+        g.drawImage(spr, x, y);
+        g.globalAlpha = 0.85;
+        for (let r = 0; r < spr.height; r++) if ((r + fr) % 5 === 0) g.drawImage(tinted(spr, r % 2 ? VIO[1] : CYAN), 0, r, spr.width, 1, x + ((fr + r) % 3) - 1, y + r, spr.width, 1);
+        g.globalAlpha = 1;
+        if (fr % 3 === 0) blocks(g, cx, cy, 1, fr);
+      }
+      return true;
+    }
+    const ph = fr;
+    {
+      if (ph === 0) { split(g, spr, x, y, 2); tear(g, spr, x, y, [[8, 14, 2], [18, 24, -3]]); }
+      else if (ph <= 3) {
+        dissolve(g, spr, x, y, ph, ph * 7);
+        for (let j = 0; j < 3; j++) for (let s = -14; s < 10 + ph * 4; s++) {
+          if ((s + j) % 3 === 0) continue;
+          g.fillStyle = s % 2 ? VIO[1] : CYAN; g.fillRect(cx + s * fwd, y + 10 + j * 7, 1, 1);
+        }
+      } else if (ph === 4) { dissolve(g, spr, x, y, 1, 41); g.globalAlpha = 0.7; g.drawImage(spr, x, y); g.globalAlpha = 1; }
+      else { split(g, spr, x, y, 2); g.drawImage(spr, x, y); }
+    }
+    return true;
   }
 
   // ── the kick cam: behind the kicker, in the overhead's own flat pixel style ──
@@ -1309,6 +1566,11 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       } });
     }
     items.sort((p, q) => q.d - p.d).forEach(it => it.draw());
+    const kt = state.phase === 'live' ? state.t : duration() + state.wait;
+    if (FXI && kickCall && kt >= kickCall.t && kickCall.word !== 'BLOCKED') {
+      const name = kickCall.word === 'GOOD!' ? 'good' : 'nogood', k = fxStep(name, kt - kickCall.t);
+      fx(name, k < 16 ? k : 4 + (k - 4) % 12, rx(0), ry(Xp) - Math.round(POST_TOP * HB) - 42);
+    }
   }
   function projKick(X, Z, h) {
     const p = kcProj(kcCam(), X, Z, 0), s = pix.clientWidth / PW;
@@ -1468,16 +1730,17 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     const f = film(), mode = $('names').value, t = state.t;
     labelEls.forEach((e, k) => {
       if (!e) return;
-      const show = mode === 'all' || (mode === 'ball' && k === m.carrier);
+      const T = effectTime(), hitNow = FXL.some(x => (x.kind === 'hit' || x.kind === 'bighit') && x.who === k && T >= x.t && T < x.t + 0.6);
+      const show = !hitNow && (mode === 'all' || (mode === 'ball' && k === m.carrier));   // the plate steps aside for the hit
       if (!show) { e.hidden = true; return; }
       const p = project(m.P[k].X, m.P[k].Z, 34, 1.9);
       e.hidden = p.behind; e.style.left = p.x + 'px'; e.style.top = p.y + 'px';
-      e.className = 'tag' + (k === m.carrier ? ' ball' : (mode === 'all' ? ' dim' : ''));
+      e.className = 'tag' + (k === m.carrier ? ' ball' : (mode === 'all' ? ' dim' : '')) + (POW && k === POW.who && effectTime() >= POW.t ? ' pow' : '');
     });
     const lab = $('labels');
     lab.querySelectorAll('.call').forEach(e => e.remove());
     const kt = state.phase === 'live' ? t : (kickCamOn() ? duration() + state.wait : null);
-    if (kickCall && kt != null && kt >= kickCall.t && kt <= kickCall.t + KC_LINGER + 0.5) {
+    if (!FXI && kickCall && kt != null && kt >= kickCall.t && kt <= kickCall.t + KC_LINGER + 0.5) {
       const p = project(toX(110, f.dir), 0, Math.round(POST_TOP * HB) + 14, POST_TOP + 1);
       const e = document.createElement('div'); e.className = 'call'; e.textContent = kickCall.word;
       e.style.left = p.x + 'px'; e.style.top = p.y + 'px'; lab.appendChild(e);
@@ -1487,7 +1750,10 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     if (tc < 0) return;
     for (const ev of f.events) {
       let word = ev.kind === 'move' ? ({ 'juke': 'JUKE', 'stiff arm': 'STIFF ARM', 'spin': 'SPIN', 'hurdle': 'HURDLE' })[ev.move] : CALL[ev.kind];
-      if (ev.kind === 'whistle' && /safety/i.test(R.plays[state.idx].playResult || '')) word = 'SAFETY';
+      if (ev.kind === 'catch' && ev.who >= 0 && f.team[ev.who] !== (f.dir === 1 ? 0 : 1)) word = 'PICKED OFF';
+      else if (FXI && (ev.kind === 'catch' || ev.kind === 'tackle')) word = null;
+      if (ev.kind === 'fumble') word = 'FUMBLE';
+      if (ev.kind === 'whistle') word = /safety/i.test(R.plays[state.idx].playResult || '') ? 'SAFETY' : ({ sacked: 'SACK', touchdown: 'TOUCHDOWN' })[ev.how];
       if (ev.who < 0 || !word) continue;
       const when = f.frames[Math.min(ev.f, f.frames.length - 1)][2];
       if (tc < when || tc > when + 1.8) continue;
@@ -1766,6 +2032,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
         SNAP = { qb, center, gun, T: gun ? SNAP_GUN : SNAP_UNDER, X: toX(f.los / 10, f.dir), Z: toZ(fr0[5 * center + 1] / 10, f.dir) };
       }
     }
+    findEffects(f, p);
     const rel = f.kind === 'pass' ? f.frames.find(fr => fr[1] && fr[1][2] > 18) : null;
     release = rel ? rel[2] : null;
     // a field goal or a punt: the kick is the last moment the ball is low (held, or on the foot) before it climbs past 2.5 yd
@@ -1778,11 +2045,11 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       }
     }
     END = endOf();
-    CROWD = buildCrowd(film(), R.plays[state.idx]);
     const lab = $('labels'); lab.replaceChildren();
     labelEls = f.team.map((t, k) => {
       const nm = f.names[String(k)]; if (!nm) return null;
-      const e = document.createElement('div'); e.className = 'tag'; e.textContent = nm; e.hidden = true; lab.appendChild(e); return e;
+      const e = document.createElement('div'); e.className = 'tag'; e.textContent = nm; e.hidden = true;
+      e.style.setProperty('--team', teams[t].color); lab.appendChild(e); return e;
     });
     if (B) B.reload();
     scoreBug(true);
@@ -1878,6 +2145,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   $('speed').addEventListener('change', e => { state.speed = +e.target.value; });
   $('pace').addEventListener('change', e => { state.pace = +e.target.value; });
   $('map').addEventListener('change', e => { mini.hidden = !e.target.checked; });
+  $('tier').addEventListener('change', e => { tier = +e.target.value; });
+  $('trail').addEventListener('change', e => { trailStyle = e.target.value; });
 
   function start() {
     if (SHEET && SHEET.image && !start.tried) {                         // the hand-drawn sheet first, once
@@ -1896,9 +2165,29 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       im.src = BALL.image;
       return;
     }
+    if (FXM && FXM.image && !start.triedFx) {
+      start.triedFx = true;
+      const im = new Image(); im.onload = () => { FXI = im; start(); }; im.onerror = () => start(); im.src = FXM.image; return;
+    }
+    if (BGS && !start.triedBg) {
+      start.triedBg = true;
+      let left = BGS.length;
+      BGS.forEach((src, i) => { const im = new Image(); im.onload = im.onerror = () => { if (im.naturalWidth) bgImgs[i] = im; if (--left === 0) start(); }; im.src = src; });
+      return;
+    }
     if (window.__filmNoStart) return;
     load(0);
     $('loading').hidden = true;
+    const H = new URLSearchParams(location.hash.slice(1));
+    if (H.has('play')) {
+      load(+H.get('play')); if (H.has('trail')) { trailStyle = H.get('trail'); $('trail').value = trailStyle; } if (H.has('tier')) { tier = +H.get('tier'); $('tier').value = tier; }
+      if (H.has('post')) { state.phase = 'post'; state.t = duration(); state.wait = +H.get('post'); $('third').innerHTML = '<span>' + bolded(R.plays[state.idx]) + '</span>'; $('third').classList.add('on'); }
+      else { state.phase = 'live'; state.t = +(H.get('t') || 0); }
+      const m = currentModel(), half = PW / 2 / S; camX.v = state.phase === 'post' ? END.gather.X : aimX(m);
+      camX.v = Math.max(half - 6, Math.min(120 - half + 6, camX.v)); $('fade').style.display = 'none';
+      still = () => { const fitOn = prepareView(m, null, camX.v); if (kickCamOn()) { KCAM.y = kcTarget(m); drawKick(m); } else drawOver(m, fitOn); labels(m); scoreBug(); };
+      still(); document.title = 'ready'; return;
+    }
     if (!reduced) state.playing = true;
     syncPlay();
     requestAnimationFrame(frame);
