@@ -60,10 +60,11 @@ def helmet(front, b, sx=0):
     px += [(15, 4 + b, 'Y'), (16, 4 + b, 'Y'), (15, 5 + b, 'Y'), (16, 5 + b, 'Y'), (15, 6 + b, 'Y'), (16, 6 + b, 'Y'),
            (13, 5 + b, 'h'), (13, 6 + b, 'h'), (14, 5 + b, 'h')]
     if front:
-        px += rect(14, 7 + b, 4, 1, 'K') + [(14, 7 + b, '#'), (17, 7 + b, '#')]       # the face, the eyes
-        px += rect(14, 8 + b, 4, 1, 'm')                                                # the mask's bar
-        px += rect(14, 9 + b, 4, 1, 'K') + [(15, 9 + b, 'n'), (16, 9 + b, 'n')]        # the chin behind the cage
-        px += rect(14, 10 + b, 4, 1, 'm')
+        # ⚠️ ONE BAR, LIKE THE PROFILES (owner, 2026-10-24: *"they all are supposed to have just a single bar facemask like a
+        # kicker"*): the face, the bar across it at the mouth, the chin below
+        px += rect(14, 7 + b, 4, 2, 'K') + [(14, 7 + b, '#'), (17, 7 + b, '#')]       # the face, the eyes
+        px += rect(13, 9 + b, 6, 1, 'm')                                                # the bar, from side to side
+        px += rect(14, 10 + b, 4, 1, 'K') + [(14, 10 + b, 'k'), (17, 10 + b, 'k')]     # the chin
     else:
         px += [(15, y + b, 'Y') for y in range(7, 10)] + [(16, y + b, 'Y') for y in range(7, 10)]
         px += rect(14, 10 + b, 4, 1, 'H') + [(15, 11 + b, 'K'), (16, 11 + b, 'K')]    # the back of the neck
