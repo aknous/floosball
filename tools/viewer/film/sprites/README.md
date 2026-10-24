@@ -58,6 +58,10 @@ These numbers are what make the players the right size for the field. Players 1.
 | 24 | `hold` | 2 | The field-goal holder (`H`) on one knee: hands out for the snap, then the ball stood on its point with a finger on top (**draw the ball**) |
 | 25 | `set` | 1 | A receiver (`WR`, `TE`) set before the snap: a two-point stance: inside foot forward, back foot on its toes, knees bent, chest out over the front knee, arms cocked. Held still until he moves after the snap |
 | 26 | `ready` | 1 | A ready stance for the defenders off the line (`LB`, `CB`, `S`) and the backs (`RB`, `FB`): feet square, a soft bend in the knees, the back flat and tipped forward from the hips with a rounded seat, the head up, the hands resting just above the knees. Held still; a defender standing still after the snap keeps it |
+| 27 | `runToward` | 8 | Running or jogging facing more across the field than along it (past 50 degrees), coming at the camera: seen from the front, facemask and the number on the chest. Not mirrored. Drawn by `src/views.py` |
+| 28 | `runAway` | 8 | The same going away from the camera: seen from behind, the helmet's stripe and the number on the back |
+| 29 | `runTowardCarry` | 8 | `runToward` with the ball tucked under his left arm (screen right) |
+| 30 | `runAwayCarry` | 8 | `runAway` with the ball under his arm: from behind, only a sliver of it shows |
 
 The move rows (10-17) play at the step where the engine made the move, which the film records by name. A missed dive, a diving tackle and a dive for a loose ball use `dive`.
 

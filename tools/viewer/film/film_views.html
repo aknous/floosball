@@ -937,6 +937,16 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   // the kicking game: who kicks, who holds, and the moment the foot meets the ball (found in load())
   let KICK = null;
   const has = n => sheetImg && sheetAnims[n];
+  const VIEW_ACROSS = Math.tan(50 * Math.PI / 180);                    // across the field over along it: past 50 degrees
+  // 'Toward' (coming at the camera, the near sideline), 'Away', or '' for the profile: from his facing on the tape, only
+  // while he runs or jogs in a play (between plays the model carries no facing across the field)
+  function acrossView(q, base) {
+    if ((base !== 'run' && base !== 'jog') || q.lat == null || !has('runToward') || !has('runAway')) return '';
+    const fz = film().dir * q.lat, fx = q.dx;                           // his facing in the world: across (+ near side), along
+    if (Math.abs(fz) <= Math.abs(fx) * VIEW_ACROSS) return '';
+    return fz > 0 ? 'Toward' : 'Away';
+  }
+  const isAcross = name => /^run(Toward|Away)/.test(name);
   function frameName(m, k, t) {
     const q = m.P[k];
     let pose = q.pose;
@@ -981,6 +991,13 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       if (sp && (t < 0.15 || (DEFENDERS.has(q.pos) && sp === 'ready'))) pose = sp;
     }
     const now = performance.now() / 1000, base = pose;
+    // ⚠️ RUNNING ACROSS THE FIELD HE IS SEEN FROM THE FRONT OR FROM BEHIND (owner, 2026-10-24: *"we need to have another
+    // sprite for when players are running toward and away from the camera, because it just looks like the RB is looking back
+    // at the QB"*). Every frame was a profile, so a back running straight across the field showed his facemask pointing up or
+    // down it. Facing more across the field than along it (`VIEW_ACROSS`), a man running or jogging takes the front view
+    // coming at the camera and the back view going away (`sprites/src/views.py`)
+    const view = acrossView(q, base);
+    if (view) pose = 'run' + view;
     if (k === m.carrier && !m.ball && sheetImg && sheetAnims[pose + 'Carry']) pose = pose + 'Carry';   // arm tucked, ball drawn in
     const stride = 7 + Math.min(4, q.speed / 2), scaled = base === 'run' || base === 'jog';
     const fps = { run: stride, jog: stride, walk: 4.2, block: 3, stand: 1.1, celebrate: 4 }[base];                        // stance, set and ready hold still
@@ -1219,7 +1236,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     const order = m.P.map((q, k) => k).sort((a, b) => m.P[a].Z - m.P[b].Z);
     const effT = effectTime();
     for (const k of order) {
-      const q = m.P[k], name = frameName(m, k, state.phase === 'live' ? state.t : state.t + state.wait), spr = spriteFor(powerKit(k, effT) || q.team, skinOf(k), name, q.dx < 0);
+      const q = m.P[k], name = frameName(m, k, state.phase === 'live' ? state.t : state.t + state.wait), spr = spriteFor(powerKit(k, effT) || q.team, skinOf(k), name, !isAcross(name) && q.dx < 0);
       const mvNow = q.pose ? null : activeMove(k, state.t), hop = mvNow ? mvNow.hop : 0;
       const sc = spr.scale || 1, x = px(q.X) - Math.round(spr.ax * sc), y = py(q.Z) - Math.round(spr.ay * sc) - hop;
       if (x < -30 || x > PW + 30) continue;
@@ -1673,7 +1690,9 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     m.P.forEach((q, k) => {
       const pr = kcProj(c, q.X, q.Z, 0);
       if (pr.y < -40 || pr.y > PH + 40) return;
-      const name = frameName(m, k, clk);                                  // named before drawing: the holder's frame says whether the ball is his
+      // named before drawing: the holder's frame says whether the ball is his. This camera looks down the field, so a man
+      // running across it is in profile here: the front and back views are the overhead's
+      const name = frameName(m, k, clk).replace(/^run(Toward|Away)/, 'run');
       // the holder faces his snapper, which from behind is straight away; in profile he turns to the kicker's side,
       // where the ball is, so the ball his frame holds out is the one the kicker meets
       const kicker = KICK && k === KICK.holder && name.startsWith('hold') ? m.P[KICK.kicker] : null;

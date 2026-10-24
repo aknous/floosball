@@ -149,6 +149,30 @@
       "name": "ready",
       "row": 26,
       "frames": 1
+    },
+    {
+      "name": "runToward",
+      "row": 27,
+      "frames": 8,
+      "fps": 18
+    },
+    {
+      "name": "runAway",
+      "row": 28,
+      "frames": 8,
+      "fps": 18
+    },
+    {
+      "name": "runTowardCarry",
+      "row": 29,
+      "frames": 8,
+      "fps": 18
+    },
+    {
+      "name": "runAwayCarry",
+      "row": 30,
+      "frames": 8,
+      "fps": 18
     }
   ],
   "keys": {
