@@ -63,8 +63,6 @@ These numbers are what make the players the right size for the field. Players 1.
 | 29 | `runTowardCarry` | 8 | `runToward` with the ball tucked under his left arm (screen right) |
 | 30 | `runAwayCarry` | 8 | `runAway` with the ball under his arm: from behind, only a sliver of it shows |
 
-The profile frames' facemask is a two-bar cage: the chin bar, an upright at its front and a short upper bar in front of the eyes (`src/facemask.py`, which cages any profile frame still showing a single bar and leaves the rest alone).
-
 The move rows (10-17) play at the step where the engine made the move, which the film records by name. A missed dive, a diving tackle and a dive for a loose ball use `dive`.
 
 You can change the number of frames: draw more cells to the right and update `frames` (and `fps`) for that row in `players.json`. Animation **names** are fixed, because the page chooses an animation by name. A new kind of animation needs a code change.
