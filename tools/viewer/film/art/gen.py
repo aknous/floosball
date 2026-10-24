@@ -229,6 +229,26 @@ def crest_colors():
     return [c.astype(np.int16) for c in keep]
 
 
+def put_crest_rimmed(pic, cx, cy, arr, rim=None):
+    """A crest array (`crest`, turned however it lies) centred on (cx, cy), in a white border `rim` px wide following its
+    outline -- the end-zone crests (`end_zones`, the kick view): edged in its own colours it sinks into an end zone
+    painted the same team colour."""
+    rim = EZ_CREST_RIM if rim is None else rim
+    hh, ww = arr.shape[:2]
+    x0, y0 = cx - ww // 2, cy - hh // 2
+    solid = arr[..., 3] > 0
+    ring = np.pad(solid, rim)
+    for _ in range(rim):
+        grown = ring.copy()
+        grown[1:] |= ring[:-1]; grown[:-1] |= ring[1:]; grown[:, 1:] |= ring[:, :-1]; grown[:, :-1] |= ring[:, 1:]
+        ring = grown
+    ring &= ~np.pad(solid, rim)
+    for y, x in zip(*np.nonzero(ring)):
+        pic.px(x0 + x - rim, y0 + y - rim, WHITE)
+    for y, x in zip(*np.nonzero(solid)):
+        pic.px(x0 + x, y0 + y, arr[y, x, :3].astype(np.int16))
+
+
 def put_crest(pic, cx, cy, w, h, outline=True):
     arr = crest(w, h, outline)
     hh, ww = arr.shape[:2]
@@ -755,19 +775,8 @@ def end_zones(pic, tier, rng):
             # ⚠️ A WHITE BORDER, AS THE MIDFIELD CREST HAS (owner, 2026-10-24: *"what if we do the same thing that we do with
             # the midfield crest and give it a white border?"*): edged in its own colours (`edge`) the crest sank into an end
             # zone painted the same team colour, where the old black ring had held it apart
-            solid = arr[..., 3] > 0
-            rim = np.pad(solid, EZ_CREST_RIM)
-            for _ in range(EZ_CREST_RIM):
-                grown = rim.copy()
-                grown[1:] |= rim[:-1]; grown[:-1] |= rim[1:]; grown[:, 1:] |= rim[:, :-1]; grown[:, :-1] |= rim[:, 1:]
-                rim = grown
-            rim &= ~np.pad(solid, EZ_CREST_RIM)
             for cy in (FY + 62, FY + FH - 62):
-                ox, oy = (x0 + x1) // 2 - ww // 2, cy - hh // 2
-                for y, x in zip(*np.nonzero(rim)):
-                    pic.px(ox + x - EZ_CREST_RIM, oy + y - EZ_CREST_RIM, WHITE)
-                for y, x in zip(*np.nonzero(arr[..., 3] > 0)):
-                    pic.px(ox + x, oy + y, arr[y, x, :3].astype(np.int16))
+                put_crest_rimmed(pic, (x0 + x1) // 2 - ww // 2 + ww // 2, cy, arr)
 
 
 def goal_posts(pic, tier):

@@ -35,16 +35,19 @@ def uri(path, mime):
 
 
 def art_assets(home, away):
-    """The six stadium backgrounds and the effects sheet for this matchup, drawn once and kept in out/assets."""
+    """The six stadium backgrounds, the six kick-camera strips and the effects sheet for this matchup, drawn once and
+    kept in out/assets."""
     d = os.path.join(HERE, 'out', 'assets', '%s_%s' % (home, away))
-    if not all(os.path.exists(os.path.join(d, f)) for f in ['fx.json', 'fx.png'] + ['bg%d.webp' % t for t in range(6)]):
+    if not all(os.path.exists(os.path.join(d, f)) for f in ['fx.json', 'fx.png'] + ['bg%d.webp' % t for t in range(6)]
+               + ['kick%d.webp' % t for t in range(6)]):
         if not os.path.isdir(os.path.join(ART, 'crests')):
             sys.exit('no crests: run art/crests.py from the repo root first')
         for script in ('bgs.py', 'fxsheet.py'):
             subprocess.run([sys.executable, os.path.join(ART, script), home, away, d], check=True, stdout=subprocess.DEVNULL)
     fx = json.load(open(os.path.join(d, 'fx.json')))
     fx['image'] = uri(os.path.join(d, 'fx.png'), 'image/png')
-    return json.dumps(fx, separators=(',', ':')), json.dumps([uri(os.path.join(d, 'bg%d.webp' % t), 'image/webp') for t in range(6)])
+    return (json.dumps(fx, separators=(',', ':')), json.dumps([uri(os.path.join(d, 'bg%d.webp' % t), 'image/webp') for t in range(6)]),
+            json.dumps([uri(os.path.join(d, 'kick%d.webp' % t), 'image/webp') for t in range(6)]))
 
 
 def intro(r):
@@ -66,8 +69,8 @@ def build(reel=None, out=None, sprites=True, demo=None):
     sheet = sheet_json('players') if sprites else 'null'
     page = page.replace('__SPRITES__', sheet)
     page = page.replace('__BALL__', sheet_json('ball') if sprites else 'null')
-    fx, bgs = art_assets(r['home']['abbr'], r['away']['abbr'])
-    page = page.replace('__FX__', fx).replace('__BG__', bgs)
+    fx, bgs, kicks = art_assets(r['home']['abbr'], r['away']['abbr'])
+    page = page.replace('__FX__', fx).replace('__BG__', bgs).replace('__KICK__', kicks)
     page = page.replace('__DEMO__', open(demo).read() if demo else '{}')
     os.makedirs(os.path.dirname(out), exist_ok=True)
     open(out, 'w').write(page)

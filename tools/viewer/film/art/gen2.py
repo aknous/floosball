@@ -238,6 +238,12 @@ MINI = {'1': [' # ', '## ', ' # ', ' # ', '###'], '2': ['## ', '  #', ' # ', '# 
 
 
 # ---------------------------------------------------------------- kick view
+# The film page's kick camera scrolls up the field with the ball, so it takes the whole field as one strip (`kick_view`,
+# `strip`): rows 0-193 the end stands, the far end line at 250, its goal line at 330, 8 px a yard down to the near goal
+# line, the near end zone, then the apron.
+KICK_NEAR_GOAL = 330 + 100 * 8
+KICK_NEAR_END = KICK_NEAR_GOAL + 80
+KICK_STRIP_H = KICK_NEAR_END + 60
 def kick_backdrop(pic, tier, rng):
     """The end behind the goal posts, by stadium level: rows 0..192, closer up than the
     sideline stands, built from the same pieces."""
@@ -379,9 +385,14 @@ def kick_diamond_marks(pic, hx, hy, chalk):
     pic.rect(hx - 1, hy + 1, 3, 1, C('f8fafc'))
 
 
-def kick_view(actors=True, save_png=True, tier=2, diamond=False):
+def kick_view(actors=True, save_png=True, tier=2, diamond=False, strip=False):
+    """The view from behind the kicker at the far end zone. With `strip`, the whole field, end to end, for the film
+    page's kick camera to scroll over (`KICK_STRIP_H` rows: the end stands, the far end zone from row 250, the field 8 px
+    a yard, the near end zone and its apron), with no posts and no men -- the page draws those where they are."""
     rng = np.random.default_rng(55)
-    W, H = 960, 540
+    W, H = 960, (KICK_STRIP_H if strip else 540)
+    F1 = KICK_NEAR_END if strip else H              # the field's last row: the near end line, or the picture's foot
+    G1 = KICK_NEAR_GOAL if strip else H             # ...and the last row of the field of play
     pic = Pic(W, H)
     kick_backdrop(pic, tier, rng)
     # the ground beyond the end line and along the sidelines
@@ -394,9 +405,9 @@ def kick_view(actors=True, save_png=True, tier=2, diamond=False):
     pic.a[193:H] = np.array([[dk(c, 0.18) for c in row] for row in g])
     # the field: low tiers are worn grass with no paint, mowed bands from level 2 up
     if tier < 2:
-        g = gen.turf(tier, rng, w=H - 250, h=928, patches=False)
+        g = gen.turf(tier, rng, w=F1 - 250, h=928, patches=False)
         g = np.transpose(g, (1, 0, 2))     # its mowing runs across the screen here
-        pic.a[250:H, 16:944] = g
+        pic.a[250:F1, 16:944] = g
         Y, X = np.arange(H)[:, None], np.arange(W)[None, :]
         if diamond:   # facing the left end: the near sideline is on our left
             along, across = -10 + (Y - 250) / 8.0, gen.WX - (X - 16) / gen.YD
@@ -409,7 +420,7 @@ def kick_view(actors=True, save_png=True, tier=2, diamond=False):
         grain = rng.random((H, W))
         wr = [C(c) for c in gen.WORN]
         dr = [C(c) for c in gen.DIRT]
-        for y in range(250, H):
+        for y in range(250, F1):
             for x in range(16, 944):
                 pv = p[y, x]
                 if pv > dirt_lim:
@@ -427,17 +438,17 @@ def kick_view(actors=True, save_png=True, tier=2, diamond=False):
         rb = [C(c) for c in gen.TURF[tier][1]]
         noise = {2: 0.08, 3: 0.07, 4: 0.04, 5: 0.03}[tier]
         fine = rng.random((H, W))
-        for y in range(250, H):
+        for y in range(250, F1):
             band = ((y - 330) // 40) % 2 if y >= 330 else 1
             r = rb if band else ra
             for x in range(16, 944):
                 i = 0 if fine[y, x] < noise else (2 if fine[y, x] > 1 - noise else 1)
                 pic.px(x, y, r[i])
         if tier == 5:
-            for y, x in zip(*np.nonzero(rng.random((H - 250, 928)) < 0.02)):
+            for y, x in zip(*np.nonzero(rng.random((F1 - 250, 928)) < 0.02)):
                 pic.px(x + 16, y + 250, C('1b4d2e'))
         blades = {2: 0.015, 3: 0.012, 4: 0.006, 5: 0.004}[tier]
-        for y in range(250, H - 1):
+        for y in range(250, F1 - 1):
             for x in range(16, 944):
                 if fine[y, x] > 1 - blades * 0.5 or (0.5 < fine[y, x] < 0.5 + blades * 0.5):
                     c = pic.get(x, y)
@@ -449,8 +460,18 @@ def kick_view(actors=True, save_png=True, tier=2, diamond=False):
                 pic.px(x, y, PRIM if BAYER4[y % 4, x % 4] < 0.88 else lit(PRIM, 0.08))
         m = gen.squash(gen.ez_lettering(tier), ky=gen.K)     # the game view's lettering, seen end on
         gen.paint_mask(pic, m, 480 - m.shape[1] // 2, 290 - m.shape[0] // 2, SEC, shadow=dk(PRIM, 0.45), shade=True, d=2)
-        for cx in (150, 810):                       # the crest painted flat on either side of the name
-            gen.put_crest(pic, cx, 290, gen.EZ_CREST, round(gen.EZ_CREST * gen.K))
+        arr = gen.crest(gen.EZ_CREST, round(gen.EZ_CREST * gen.K))
+        for cx in (150, 810):                       # the crest painted flat on either side of the name, in its white border
+            gen.put_crest_rimmed(pic, cx, 290, arr)
+        if strip:                                   # the near end zone, seen from behind it: upside down
+            for y in range(G1, F1):
+                for x in range(16, 944):
+                    pic.px(x, y, PRIM if BAYER4[y % 4, x % 4] < 0.88 else lit(PRIM, 0.08))
+            mn = np.rot90(m, 2)
+            gen.paint_mask(pic, mn, 480 - mn.shape[1] // 2, (G1 + F1) // 2 - mn.shape[0] // 2, SEC,
+                           shadow=dk(PRIM, 0.45), shade=True, d=2)
+            for cx in (150, 810):
+                gen.put_crest_rimmed(pic, cx, (G1 + F1) // 2, np.rot90(arr, 2))
     infield = None
     if tier == 0 and diamond:
         infield, home = kick_diamond(pic, rng)
@@ -479,6 +500,9 @@ def kick_view(actors=True, save_png=True, tier=2, diamond=False):
         st = Pic(W, H)
         m = gen.squash(gen.ez_lettering(tier), ky=gen.K)
         gen.paint_mask(st, m, 480 - m.shape[1] // 2, 290 - m.shape[0] // 2, WHITE)
+        if strip:
+            mn = np.rot90(m, 2)
+            gen.paint_mask(st, mn, 480 - mn.shape[1] // 2, (G1 + F1) // 2 - mn.shape[0] // 2, WHITE)
         for y, x in zip(*np.nonzero(st.a.sum(2) > 0)):
             chalk(x, y, main)
     if tier == 0:     # the soccer box, in yellow, under the posts
@@ -495,31 +519,35 @@ def kick_view(actors=True, save_png=True, tier=2, diamond=False):
                 if y > 394:
                     chalk(x, y, sm)
         pic.rect(479, 346, 3, 2, sm)
-    for yl in (330, 370, 410, 450, 490, 530):
+    for yl in (range(330, G1 + 1, 40) if strip else (330, 370, 410, 450, 490, 530)):
         hline(16, yl, 928, main)
         hline(16, yl + 1, 928, shade)
         if wear is None:
             for x in range(16, 944):
                 pic.px(x, yl + 2, dk(pic.get(x, yl + 2), 0.22))
-    if wear is None:
-        pic.rect(16, 328, 928, 2, WHITE)
-    else:
-        hline(16, 329, 928, main)
+    for gl in ((330, G1) if strip else (330,)):     # the goal lines, heavier
+        if wear is None:
+            pic.rect(16, gl - 2, 928, 2, WHITE)
+        else:
+            hline(16, gl - 1, 928, main)
     for x0 in (16, 940):
-        for y in range(250, H):
+        for y in range(250, F1 + 2 if strip else H):
             for k in range(3):
                 chalk(x0 + k, y, main)
             chalk(x0 + 3, y, shade)
-    hline(16, 250, 928, main)
-    hline(16, 251, 928, main)
-    for y in range(330, H, 8):
+    for el in ((250, F1) if strip else (250,)):    # the end lines
+        hline(16, el, 928, main)
+        hline(16, el + 1, 928, main)
+    for y in range(330, G1 if strip else H, 8):
         if (y - 330) % 40:
             hline(424, y, 5, main)
             hline(532, y, 5, main)
             hline(21, y, 3, main)
             hline(936, y, 3, main)
     if tier >= 1:
-        for yl, num in ((410, '10'), (490, '20')):
+        marks = ([(330 + 80 * k, str(10 * min(k, 10 - k))) for k in range(1, 10)] if strip
+                 else [(410, '10'), (490, '20')])
+        for yl, num in marks:
             for side in (0, 1):
                 ga, gb = glyph(num[0], 2, True), glyph(num[1], 2, True)
                 if side == 0:
@@ -544,6 +572,8 @@ def kick_view(actors=True, save_png=True, tier=2, diamond=False):
                     pic.px(x, y, lit(pic.get(x, y), 0.11))
     if tier == 4:     # the stands throw a shadow across the far end
         pic.shade(0, 193, W, 44, 0.25, dither=True)
+    if strip:
+        return pic                                  # the page draws the posts and the men where they are
     # goal posts
     post = np.zeros((H, W), bool)
     post[205:210, 425:536] = True

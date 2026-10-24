@@ -202,6 +202,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
 <script type="application/json" id="ballsheet">__BALL__</script>
 <script type="application/json" id="fxsheet">__FX__</script>
 <script type="application/json" id="stadium">__BG__</script>
+<script type="application/json" id="kickstrips">__KICK__</script>
 <script type="application/json" id="demo">__DEMO__</script>
 <script>
 (function () {
@@ -543,6 +544,9 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   // the placeholder stadium, one image a level, drawn on this grid (17.4 px a yard, the field from row 100)
   const BGS = (() => { try { return JSON.parse(document.getElementById('stadium').textContent); } catch (e) { return null; } })();
   const bgImgs = [];
+  // the same stadium from behind the kicker, the whole field as one strip for the kick camera (`art/gen2.kick_view`)
+  const KICKS = (() => { try { return JSON.parse(document.getElementById('kickstrips').textContent); } catch (e) { return null; } })();
+  const kickImgs = [];
   let tier = 3;
   // the effects sheet: one row an effect, `anchor` the point that goes on the spot
   const FXM = (() => { try { return JSON.parse(document.getElementById('fxsheet').textContent); } catch (e) { return null; } })();
@@ -1626,12 +1630,44 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     const want = b ? (kWorld(c, b.X, Math.max(0, b.Y)) + kWorld(c, b.X, 0)) / 2 - PH * 0.5 : -KC_HOLD_Y;
     return Math.min(-KC_HOLD_Y, want);
   }
+  // ⚠️ THE STADIUM'S OWN KICK VIEW (owner, 2026-10-24: *"the kick view is not right. the field doesnt match the field in the
+  // side view, there's nothing in the endzones, the actual stadium doesnt fill the view above the field"*). This view
+  // painted a flat field of its own, plain team-coloured end zones and a thin band of the overhead's stands. The art has its
+  // own view from behind the posts at this very scale (17.4 px a yard across, 8 deep): the end stands, the level's turf and
+  // wear, the end zone's name and crests. Drawn as one strip of the whole field (`KICK_STRIP` rows), its far goal line on
+  // the world's, its middle on the camera's; the posts, the men and the ball are drawn on it where they are.
+  const KICK_STRIP = { goal: 330, mid: 480, field: [16, 944], above: 250 };
+  // above the art, when the camera climbs with the ball: the sky carried on at levels 0-2; at 3-5 a band of the crowd with no
+  // board in it repeated up (a stretched top row read as stripes)
+  const KICK_SKY = new Set([0, 1, 2]), KICK_CROWD = { 3: [0, 70], 4: [50, 63], 5: [0, 16] };
+  function drawKickStrip(g, c, ry) {
+    const im = kickImgs[tier];
+    if (!im) return false;
+    const top = ry(toX(110, c.dir)) - KICK_STRIP.goal, x0 = Math.round(PW / 2) - KICK_STRIP.mid, H = im.height, W = im.width;
+    if (top > 0) {
+      const band = KICK_CROWD[tier];
+      if (band && !KICK_SKY.has(tier)) {
+        const h = band[1] - band[0];
+        for (let y = top - h; y > -h; y -= h) for (const dx of [-W, 0, W]) g.drawImage(im, 0, band[0], W, h, x0 + dx, y, W, h);
+      } else g.drawImage(im, KICK_STRIP.mid, 0, 1, 1, 0, 0, PW, top);      // the sky's own colour
+    }
+    for (const dx of [-W, W]) {                                       // wider than the art: its stands repeat either side...
+      if (x0 + dx + W <= 0 || x0 + dx >= PW) continue;
+      g.drawImage(im, 0, 0, W, KICK_STRIP.above, x0 + dx, top, W, KICK_STRIP.above);
+      const [a] = KICK_STRIP.field;                                  // ...and beside the field, its apron
+      for (let x = x0 + dx; x < x0 + dx + W; x += a) g.drawImage(im, 0, KICK_STRIP.above, a, H - KICK_STRIP.above, x, top + KICK_STRIP.above, a, H - KICK_STRIP.above);
+    }
+    g.drawImage(im, x0, top);
+    if (top + H < PH) g.drawImage(im, 0, H - 1, W, 1, x0 - W, top + H, 3 * W, PH - top - H);
+    return true;
+  }
   function drawKick(m) {
     const g = pg, c = kcCam(), f = film(), clk = state.phase === 'live' ? state.t : state.t + state.wait;
     const ry = X => sn(kWorld(c, X, 0) - KCAM.y);                 // a spot on the ground, on screen
     const rx = Z => Math.round(PW / 2 + S * c.dir * Z);
     const at = d => toX(10 + (d - 10), c.dir);                            // offense-frame yards -> field X
     g.fillStyle = '#0f1a2e'; g.fillRect(0, 0, PW, PH);
+    if (!drawKickStrip(g, c, ry)) {
     const fl = Math.min(rx(-HALF), rx(HALF)), fr = Math.max(rx(-HALF), rx(HALF));
     // the stands behind the far end line, then the grass, a band a yard at a time
     const sA = ry(toX(124, c.dir)), sB = ry(toX(140, c.dir));
@@ -1675,6 +1711,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       const y = ry(x); if (y < 0 || y > PH) continue;
       const n = String(x <= 60 ? x - 10 : 110 - x);
       g.fillText(n, rx(-(HALF - 10)), y); g.fillText(n, rx(HALF - 10), y);
+    }
     }
     const items = [];                                                     // drawn far to near
     const Xp = toX(110, c.dir), dp = (Xp - c.X0) * c.dir;
@@ -2335,6 +2372,12 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       start.triedBg = true;
       let left = BGS.length;
       BGS.forEach((src, i) => { const im = new Image(); im.onload = im.onerror = () => { if (im.naturalWidth) bgImgs[i] = im; if (--left === 0) start(); }; im.src = src; });
+      return;
+    }
+    if (KICKS && !start.triedKick) {
+      start.triedKick = true;
+      let left = KICKS.length;
+      KICKS.forEach((src, i) => { const im = new Image(); im.onload = im.onerror = () => { if (im.naturalWidth) kickImgs[i] = im; if (--left === 0) start(); }; im.src = src; });
       return;
     }
     if (window.__filmNoStart) return;
