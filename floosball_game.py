@@ -15018,10 +15018,16 @@ class Game:
         change already advanced the innings counters — a fresh Play() would stamp the beat
         with the NEXT at-bat (and, on the final inning, the WP graph would jump the point to
         the far end). The beat belongs to the at-bat that scored, so carry that play's
-        inning/half/try onto it. No-op off innings (inning is None)."""
-        prevInning = self.play.inning
-        prevHalf = self.play.inningHalf
-        prevTry = self.play.inningTry
+        inning/half/try onto it. No-op off innings (inning is None).
+
+        ⚠️ A KICKOFF RETURNED FOR A SCORE HAS NO PLAY BEHIND IT (2026-10-24): the physical kickoff
+        (`physical_resolver.kickoffOnField`) runs between plays with `self.play` None, and its score goes
+        straight to the try -- which read `self.play.inning` and raised AttributeError, ending the game.
+        Found by a 120-game measurement run. With no play there is no at-bat to carry."""
+        prev = self.play
+        prevInning = getattr(prev, 'inning', None)
+        prevHalf = getattr(prev, 'inningHalf', None)
+        prevTry = getattr(prev, 'inningTry', None)
         self.play = Play(self)
         if prevInning is not None:
             self.play.inning = prevInning
