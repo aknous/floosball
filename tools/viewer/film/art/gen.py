@@ -282,6 +282,7 @@ def ez_lettering(tier):
 
 K = 8 / 17.4            # across-field screen px per along-field px: the film camera's squash
 EZ_CREST = 70           # the end-zone crests are 4 yards square on the ground
+EZ_CREST_RIM = 2         # px of white round them (`end_zones`)
 
 
 # ---------------------------------------------------------------- font
@@ -751,8 +752,20 @@ def end_zones(pic, tier, rng):
         if tier >= 2:      # the crests lie the same way as the name, tops toward the end line
             arr = np.rot90(crest(round(EZ_CREST * K), EZ_CREST), 1 if end < 50 else -1)
             hh, ww = arr.shape[:2]
+            # ⚠️ A WHITE BORDER, AS THE MIDFIELD CREST HAS (owner, 2026-10-24: *"what if we do the same thing that we do with
+            # the midfield crest and give it a white border?"*): edged in its own colours (`edge`) the crest sank into an end
+            # zone painted the same team colour, where the old black ring had held it apart
+            solid = arr[..., 3] > 0
+            rim = np.pad(solid, EZ_CREST_RIM)
+            for _ in range(EZ_CREST_RIM):
+                grown = rim.copy()
+                grown[1:] |= rim[:-1]; grown[:-1] |= rim[1:]; grown[:, 1:] |= rim[:, :-1]; grown[:, :-1] |= rim[:, 1:]
+                rim = grown
+            rim &= ~np.pad(solid, EZ_CREST_RIM)
             for cy in (FY + 62, FY + FH - 62):
                 ox, oy = (x0 + x1) // 2 - ww // 2, cy - hh // 2
+                for y, x in zip(*np.nonzero(rim)):
+                    pic.px(ox + x - EZ_CREST_RIM, oy + y - EZ_CREST_RIM, WHITE)
                 for y, x in zip(*np.nonzero(arr[..., 3] > 0)):
                     pic.px(ox + x, oy + y, arr[y, x, :3].astype(np.int16))
 
