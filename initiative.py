@@ -2041,6 +2041,14 @@ LEAD_SOLVE_PASSES = 8             # a runaway guard; it settles in three or four
 # the passer aims at the receiver's far hand -- his body and his arms on the side the defender comes from -- and his
 # anticipation error still applies on top of it.
 PLACE_AWAY = _os.environ.get('FLOOS_PLACE_AWAY', '1') not in ('0', 'False')
+# ⚠️ NO PASS HANGS LONGER THAN A 45-DEGREE THROW OVER ITS DISTANCE (owner, 2026-10-24, seed 146 Q1 4:47: *"the ball basically
+# looks like it goes straight up in the air"*). A timing ball waits in the air for the man to turn (`timingWait`), and
+# nothing bounded the wait: answering the rush, the passer threw an RB screen while the back was still drifting out to
+# sell it, 2.27 s from setting up, and the ball was asked to hang 2.32 s over 3.7 yards -- where a 45-degree throw is up
+# 0.83 s (`maxHangSeconds`, past which he "is not lofting it, he is punting it") -- so it went up nearly vertically and
+# came down where the back set. A man who cannot be ready within any real flight is not thrown a timing ball: he is led as
+# he runs, like any receiver on the move. And whatever the solve says, the ball never hangs past the 45-degree bound.
+THROW_HANG_CAPPED = _os.environ.get('FLOOS_THROW_HANG_CAPPED', '1') not in ('0', 'False')
 PLACE_LOG = None                  # a list to record each throw's placement read into (measurement only)
 LEAD_SOLVE_YARDS = 0.1            # the catch point has stopped moving
 
@@ -3678,6 +3686,9 @@ def _resolveThrow(state, receiver, openness, rng):
             # the lead and the flight agree rather than for two passes.
             secs = _fs.chooseFlight(passer, frm, (aimX, aimY), None,
                                     field=fld, skip=('qb', receiver['slot']))
+            if (THROW_HANG_CAPPED and timingWait is not None
+                    and timingWait > _fs.maxHangSeconds(_math.hypot(aimX - frm[0], aimY - frm[1]))):
+                timingWait = None                    # he cannot be ready within any real throw: led as he runs
             if timingWait is not None:
                 secs = max(secs, timingWait)
             reLead = _projectedCatch(fld, rcv, secs)
@@ -3834,8 +3845,12 @@ def _resolveThrow(state, receiver, openness, rng):
             ang = _math.atan2(_frm[1] - aimY, _frm[0] - aimX)       # back along the throw
             ballZ = _fs.THROW_Z_CHEST                                 # short, not high: who gets there first
             state.underthrown = True
-    fld.throw('qb', receiver['slot'],
-              (aimX + miss * _math.cos(ang), aimY + miss * _math.sin(ang)), secs, z=ballZ)
+    _land = (aimX + miss * _math.cos(ang), aimY + miss * _math.sin(ang))
+    if THROW_HANG_CAPPED:
+        _pq = fld.get('qb')
+        _o = (_pq.x, _pq.y) if _pq is not None else (fld.los, 0.0)
+        secs = min(secs, _fs.maxHangSeconds(_math.hypot(_land[0] - _o[0], _land[1] - _o[1])))
+    fld.throw('qb', receiver['slot'], _land, secs, z=ballZ)
     state.flight = secs
     # where the ball was aimed, downfield of the line at the release -- the NFL's air yards, read the same way for every
     # throw whatever became of it (`airYards` is the catch depth for a completion and the route's tier otherwise)
