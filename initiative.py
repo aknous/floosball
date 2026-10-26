@@ -824,6 +824,7 @@ def resolveRun(offense: Dict, defense: Dict, gap: str = 'B-right', rng=None,
         out['carrier'] = reverseTo         # a reverse that reached him is his carry (`field_state.isReverse`)
         out['handedFrom'] = carrier
     out['formation'] = _fs.formationNamed(formation).name if formation else 'i'
+    out['moveLog'] = [tuple(m) for m in (getattr(field, 'moveLog', None) or ())]    # (a report, as `_out` carries it)
     out['powersFired'] = list(getattr(field, 'powersFired', None) or ())
     out['glitchFired'] = getattr(field, 'glitchFired', None)
     return out
@@ -1028,6 +1029,7 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
     movesMade = []
     tackledBy = None
     atLine = None
+    crossY = None              # where he crossed the line, across the field from the snap: the play text's lane (a report)
     field.whistle = None             # how this carry ends, set below (a fumble's carry sets its own)
     # ⚠️ THE RECORDER RIDES `onStep`, NOT `observer`. The observer fires once a ROUND (0.75s),
     # far too coarse to animate, and it is the sampling rate that produced a wrong run
@@ -1143,7 +1145,7 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
         # it until the exchange, and a loss at the mesh is his yardage.
         rb = field.get(field.ballCarrier) or rb
         if atLine is None and rb.x - los >= _fs.RUN_THROUGH_YARDS:
-            atLine = rb.x - los
+            atLine, crossY = rb.x - los, rb.y
         if got.get('fumble'):
             return _afterFumble(field, rng, los, atLine, movesMade, gap, recorder, observer,
                                 maxSeconds - (field.clock - start), flippedAtStart)
@@ -1186,7 +1188,7 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
     # ⚠️ WHETHER HE WENT OUT IS PART OF THE RESULT (2026-09-27, light games): the game stops the
     # clock on it, and the carry knew and never said -- every run and catch read as in bounds.
     end = min(rb.x, _fs.GOAL_LINE)
-    return {'outcome': 'carry', 'yards': float(yards), 'gap': gap,
+    return {'outcome': 'carry', 'yards': float(yards), 'gap': gap, 'crossY': crossY, 'endY': rb.y,
             'afterContact': float(yards - atLine), 'moves': movesMade,
             'atLine': float(atLine), 'seconds': field.clock, 'tackledBy': tackledBy,
             'wrappedBy': sorted(wrappedBy),
@@ -4190,6 +4192,9 @@ def _out(st, observer=None):
            'carry': getattr(st, 'carry', None),
            # what happened at the arrival -- dropped, broken up and by whom (`resolveArrival`) -- for the stats
            'catchNote': getattr(getattr(st, 'field', None), 'catchNote', None),
+           # what happened along the way, in order -- moves, missed tackles, the pocket, a slide (`field.moveLog`): a
+           # report the play text reads, as the film's exporter does (`tools/viewer/export.py`)
+           'moveLog': [tuple(m) for m in (getattr(getattr(st, 'field', None), 'moveLog', None) or ())],
            'powersFired': list(getattr(getattr(st, 'field', None), 'powersFired', None) or ()),
            'glitchFired': getattr(getattr(st, 'field', None), 'glitchFired', None)}
     # where the quarterback went down, from the line (2026-09-27, light games: the game needs the loss)

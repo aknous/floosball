@@ -8530,7 +8530,16 @@ class Game:
                 play.insights['players'].append(playerEntry)
 
         text = None
-        if getattr(self.play, 'isHoopShot', False):
+        # ⚠️ A SNAP THE PHYSICAL FIELD PLAYED IS NARRATED FROM ITS OWN RECORD (`play_text`, owner 2026-10-26), and the
+        # legacy flavor below -- the run concept, play-action, the route concept, the RPO, the trick, the blitz, the
+        # diving catch, the move, the stretch, out of bounds -- stays out of it: each read a legacy label the field never
+        # saw. The legacy engine keeps this text as it was.
+        import play_text as _playText
+        fieldText = None if getattr(self.play, 'isHoopShot', False) else _playText.describe(self.play)
+        legacyFlavor = fieldText is None
+        if fieldText is not None:
+            text = fieldText
+        elif getattr(self.play, 'isHoopShot', False):
             # Sideline Goal — a throw at a sideline hoop for a bonus point. A miss is an
             # incompletion (drive continues), not a turnover.
             qbName = self.play.passer.name if getattr(self.play, 'passer', None) else self.offensiveTeam.abbr
@@ -8828,7 +8837,7 @@ class Game:
         # and let the verb carry the deception outcome — sold, telegraphed, or clean.
         # E.g. "Jett Duke takes the draw handoff and runs wide for 5 yards."
         # 'power' is the vanilla default and stays unnarrated; scrambles excluded.
-        if (text and self.play.playType is PlayType.Run
+        if (legacyFlavor and text and self.play.playType is PlayType.Run
                 and not getattr(self.play, 'isScramble', False)
                 and getattr(self.play, 'runner', None) is not None):
             _concept = getattr(self.play, 'runConcept', 'power')
@@ -8846,7 +8855,7 @@ class Game:
 
         # Play-action flavor: weave the fake into the pass narration; when it worked
         # the fake froze the second level, otherwise it's just a play-action look.
-        if (text and self.play.playType is PlayType.Pass
+        if (legacyFlavor and text and self.play.playType is PlayType.Pass
                 and getattr(self.play, 'playAction', False)
                 and getattr(self.play, 'passer', None) is not None):
             _pn = self.play.passer.name
@@ -8861,7 +8870,7 @@ class Game:
         # Route-concept flavor (skipped when it's play-action, or when the pass
         # became a dump-off/RB screen — the checkdown path narrates that itself,
         # so we'd otherwise get "sets up a screen and throws a screen").
-        if (text and self.play.playType is PlayType.Pass
+        if (legacyFlavor and text and self.play.playType is PlayType.Pass
                 and not getattr(self.play, 'playAction', False)
                 and not getattr(self.play, 'checkdownReason', None)
                 and getattr(self.play, 'passer', None) is not None):
@@ -8877,7 +8886,7 @@ class Game:
                     text = '{} {} {}'.format(_pn2, _lead2, text[len(_pn2) + 1:]).replace(' and and ', ' and ')
 
         # RPO flavor — the QB read the box and chose the give or the pull.
-        if text and getattr(self.play, 'isRpo', False):
+        if legacyFlavor and text and getattr(self.play, 'isRpo', False):
             if self.play.playType is PlayType.Run and getattr(self.play, 'runner', None) is not None:
                 _rn3 = self.play.runner.name
                 if text.startswith(_rn3 + ' '):
@@ -8889,7 +8898,7 @@ class Game:
 
         # Trick-play flavor — rare gadgets get a distinctive callout.
         _trick = getattr(self.play, 'trickPlay', None)
-        if text and _trick:
+        if legacyFlavor and text and _trick:
             _worked = getattr(self.play, 'trickWorked', False)
             if _trick == 'flea_flicker' and getattr(self.play, 'passer', None) is not None:
                 _pn4 = self.play.passer.name
@@ -8904,7 +8913,7 @@ class Game:
                 if text.startswith(_rn4 + ' '):
                     text = '{} takes {} {}'.format(_rn4, _phrase, text[len(_rn4) + 1:]).replace(' and and ', ' and ')
 
-        if text and self.play.blitzKind and self.play.playType == PlayType.Pass:
+        if legacyFlavor and text and self.play.blitzKind and self.play.playType == PlayType.Pass:
             pressureFelt = (
                 self.play.isSack
                 or getattr(self.play, 'rushDifferential', 0) > 0
@@ -8939,12 +8948,14 @@ class Game:
                 tdText = 'Pick six!' if self.play.isInterception else 'Taken to the house!'
                 text += (' ' + tdText) if endsBang else ('. ' + tdText)
             else:
-                ydText = 'returned {} yard{}'.format(returnYds, '' if returnYds == 1 else 's')
+                # ⚠️ A RETURN CAN LOSE GROUND: "returned -3 yards" read as a typo (2026-10-26, the play text rework)
+                ydText = ('returned {} yard{}'.format(returnYds, '' if returnYds == 1 else 's') if returnYds > 0 else
+                          'lost {} yard{} on the return'.format(-returnYds, '' if returnYds == -1 else 's'))
                 text += (' Defense ' + ydText + '.') if endsBang else (', ' + ydText)
 
         # Surface a diving catch (a confident receiver laid out for a contested ball).
         # Never on a screen or dump-off — those are caught in stride at the line.
-        if (getattr(self.play, '_diveCatch', False) and self.play.isPassCompletion
+        if (legacyFlavor and getattr(self.play, '_diveCatch', False) and self.play.isPassCompletion
                 and not self.play.isFumble
                 and getattr(self.play, 'passConcept', 'standard') != 'screen'
                 and not getattr(self.play, 'checkdownReason', None)):
@@ -8959,7 +8970,7 @@ class Game:
         # in: beat the tackler, then reach for the marker. Skipped on a fumble —
         # the move popped it loose and the fumble text carries that.
         _mv = getattr(self.play, 'runnerMove', None)
-        if _mv and not self.play.isFumble and not getattr(self.play, '_moveClauseUsed', False):
+        if legacyFlavor and _mv and not self.play.isFumble and not getattr(self.play, '_moveClauseUsed', False):
             _made = not _mv.endswith('_miss')
             _name = _mv[:-5] if not _made else _mv
             # No defender is named here, because this branch only runs when the
@@ -8981,7 +8992,7 @@ class Game:
         # Surface the stretch-for-the-marker decision (see _stretchForFirst). Skip on
         # a fumble (the reach popped it loose — the fumble text already tells that story).
         _stNote = getattr(self.play, '_stretchNote', None)
-        if _stNote and not self.play.isFumble:
+        if legacyFlavor and _stNote and not self.play.isFumble:
             _stText = {
                 'stretch_first': ', and reaches the ball across the marker for the first down!',
                 'stretch_goal':  ', and stretches the ball across the goal line!',
@@ -8996,7 +9007,7 @@ class Game:
         # the run ended out of bounds — no intent narration ("to stop the clock").
         # A player can be tackled AND pushed out, so this can sit after a "tackled
         # by" clause. Passes get their out-of-bounds clause in the pass branch.
-        if (getattr(self.play, 'runner', None) is not None
+        if (legacyFlavor and getattr(self.play, 'runner', None) is not None
                 and not self.play.isInBounds and not self.play.isTd
                 and not getattr(self.play, '_stretchNote', None)
                 and ', out of bounds' not in text):

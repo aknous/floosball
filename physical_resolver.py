@@ -188,7 +188,8 @@ class PhysicalResolver(_seam.PlayResolver):
                           'route': None,
                           'ret': ({k: r['turnoverReturn'][k] for k in ('yards', 'touchdown', 'touchback', 'outOfBounds')}
                                   if r.get('turnoverReturn') else None),
-                          'fumble': _fumbleRow(r.get('carry') or {})}
+                          'fumble': _fumbleRow(r.get('carry') or {}),
+                          'rec': _passRecord(r, concept, name, target, route)}
         play._physicalSeconds = max(float(r.get('seconds') or 0.0), float(r.get('tackleSeconds') or 0.0))
         if play.isPassCompletion and not play.isFumbleLost:
             play.yardage = play._holdUpShortCap(play.yardage)    # darts: he pulls up short of a busting score
@@ -251,7 +252,7 @@ class PhysicalResolver(_seam.PlayResolver):
         _handFumble(play, r, sit)
         play._physical = {'kind': 'run', 'outcome': 'run', 'concept': concept, 'fumble': _fumbleRow(r),
                           'oob': bool(r.get('outOfBounds')), 'seconds': r.get('seconds'),
-                          'clockOut': sit['clockOut'], 'sideline': False}
+                          'clockOut': sit['clockOut'], 'sideline': False, 'rec': _runRecord(r)}
         play._physicalSeconds = float(r.get('seconds') or 0.0)
         if not play.isFumbleLost:
             play.yardage = play._holdUpShortCap(play.yardage)    # darts: he pulls up short of a busting score
@@ -290,6 +291,27 @@ class PhysicalResolver(_seam.PlayResolver):
 
     def spikePlay(self, play):
         return self._clockPlay(play, 'spike')
+
+
+# ⚠️ WHAT THE FIELD DID, KEPT FOR THE PLAY TEXT (owner, 2026-10-26: *"I think we need to do a total re-work of the play
+# text"*). The text was written from the legacy engine's own labels -- a "screen" or "crossing routes" rolled apart from
+# the concept the field ran, a play-action fake the field never saw -- so it read one play while the film showed another.
+# `play_text` writes the sentence from these facts alone.
+def _passRecord(r, concept, name, target, route):
+    return {'kind': 'pass', 'outcome': r.get('outcome'), 'concept': name, 'target': target, 'route': route,
+            'playAction': bool(concept.get('playAction')), 'rollout': concept.get('rollout'),
+            'screen': concept.get('screen'), 'catchNote': r.get('catchNote'),
+            'pressured': bool(r.get('pressured')), 'sackedBy': r.get('sackedBy'),
+            'interceptedBy': r.get('interceptedBy'), 'tackledBy': r.get('tackledBy'),
+            'outOfBounds': bool(r.get('outOfBounds')), 'slid': bool(r.get('slid')),
+            'touchdown': bool((r.get('carry') or {}).get('touchdown')), 'moveLog': list(r.get('moveLog') or ())}
+
+
+def _runRecord(r):
+    return {'kind': 'run', 'concept': r.get('concept'), 'carrier': r.get('carrier'), 'handedFrom': r.get('handedFrom'),
+            'crossY': r.get('crossY') if r.get('crossY') is not None else r.get('endY'), 'tackledBy': r.get('tackledBy'), 'outOfBounds': bool(r.get('outOfBounds')),
+            'slid': bool(r.get('slid')), 'touchdown': bool(r.get('touchdown')), 'safety': bool(r.get('safety')),
+            'moveLog': list(r.get('moveLog') or ())}
 
 
 # ⚠️ WHO ON THE FIELD IS WHO ON THE ROSTER, for the defense. A player's defensive position comes from his offensive
