@@ -8572,6 +8572,7 @@ def resolveArrival(field, rng):
     # the window it came down in, receiver to the nearest defender (a report, `bdb_window.py`'s separation)
     field.arrivalSep = (min((_field.distance(rr.pos, d.pos) for d in field.side(DEFENSE)), default=None)
                         if rr is not None else None)
+    field.arrivalAir = (b.at[0] - field.los) if b is not None else None   # downfield from the line where it came down
     out = _resolveArrival(field, rng)
     if CATCH_NEEDS_FEET_IN and out[0] in ('intercepted', 'complete') and out[1]:
         who = field.get(out[1])
