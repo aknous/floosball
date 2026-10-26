@@ -2566,6 +2566,15 @@ RELEASE_ERR_PER_POINT = float(_os.environ.get('FLOOS_RELEASE_PER_POINT', '0.0063
 # rest is breakups, 15.3% against 9.6), INT 2.3 -> 2.7. ⚠️ A pressured passer still throws it away (19%) more than he
 # sprays it: pressured throws read 10% uncatchable against the NFL's 26% with the QB hit.
 BAD_BALL_SHARE = float(_os.environ.get('FLOOS_BAD_BALL', '1.0'))
+# ...and a deep ball goes bad more often than the dice's flat 0.6% a yard says (2026-10-26). NFL 2023 (FTN) calls 10 / 12 /
+# 18 / 22 / 32 / 40% of attempts uncatchable at 0-5 / 5-10 / 10-15 / 15-20 / 20-30 / 30+ air yards; with the share alone
+# the field read 8 / 9 / 11 / 11% short / medium / long / deep, and the misses came back as breakups and deep catches.
+# Each yard of depth past `BAD_BALL_DEPTH_FROM` adds this much to the bad-ball chance. With `CATCH_DICE_L0` 0.4, 60 light
+# games against the flag (0.0, -0.08): points 45.4 -> 45.1, completion 58.8 -> 60.3, Y/A 7.06 -> 7.08, INT 2.7 -> 2.55,
+# breakups 15.3 -> 13.2, deep uncatchable 10.9 -> 16.2 (NFL 32). ⚠️ Most deep bad balls are still PLAYED -- the short
+# one by the trailing corner, the wide one run down -- and the contested-catch dice books them as breakups.
+BAD_BALL_PER_YARD = float(_os.environ.get('FLOOS_BAD_BALL_PER_YARD', '0.024'))
+BAD_BALL_DEPTH_FROM = float(_os.environ.get('FLOOS_BAD_BALL_FROM', '10.0'))
 
 
 def releaseErrorDeg(accuracy):
@@ -3610,7 +3619,9 @@ def _resolveThrow(state, receiver, openness, rng):
     if RELEASE_ERROR and BAD_BALL_SHARE > 0.0:
         _br = _fs.sideRandom(fld, 'qb', 'badball', round(fld.clock, 3))
         _bRoll = _br.random if _br is not None else rng.random
-        onTarget = _bRoll() >= BAD_BALL_SHARE * (1.0 - _onChance)
+        _deep = max(air, (rcv.x - fld.los) if rcv is not None else 0.0)
+        onTarget = _bRoll() >= (BAD_BALL_SHARE * (1.0 - _onChance)
+                                + BAD_BALL_PER_YARD * max(0.0, _deep - BAD_BALL_DEPTH_FROM))
         miss = 0.0 if onTarget else (1.2 + _bRoll() * 2.2)
     else:
         onTarget = RELEASE_ERROR or rng.random() < _onChance

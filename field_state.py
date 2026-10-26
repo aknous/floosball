@@ -8879,7 +8879,7 @@ def _resolveArrival(field, rng):
 # vision; not caught, picked on odds that grow with depth and with the defender nearer it.
 CATCH_DICE = _os.environ.get('FLOOS_CATCH_DICE', '1') not in ('0', 'False')
 CATCH_DICE_SEP = 2.0             # yards: a defender this close to him makes it contested
-CATCH_DICE_L0 = float(_os.environ.get('FLOOS_CATCH_DICE_L0', '-0.08'))     # log-odds of the catch, at the line, 1 yd, even
+CATCH_DICE_L0 = float(_os.environ.get('FLOOS_CATCH_DICE_L0', '0.4'))     # log-odds of the catch, at the line, 1 yd, even (-0.08 before the bad ball, `initiative.BAD_BALL_PER_YARD`)
 CATCH_DICE_LD = float(_os.environ.get('FLOOS_CATCH_DICE_LD', '4.0'))     # ...less this per 10 air yards
 CATCH_DICE_KNEE = float(_os.environ.get('FLOOS_CATCH_DICE_KNEE', '13.0'))   # ...flat to this depth (NFL: 54/54/49% to 15)
 CATCH_DICE_DROP_MAX = float(_os.environ.get('FLOOS_CATCH_DICE_DROP_MAX', '1.5'))   # ...falling no more than this
