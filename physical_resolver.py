@@ -309,7 +309,8 @@ def _passRecord(r, concept, name, target, route):
             # what made the throw, for the harnesses (`light_game`): the passer's accuracy, the spread he threw with
             'arrivalSep': r.get('arrivalSep'), 'missCause': r.get('missCause'), 'dropParts': r.get('dropParts'),
             'arrivalAir': r.get('arrivalAir'), 'intendedAir': r.get('intendedAir'),
-            'throwawayWhy': r.get('throwawayWhy'), 'outOfPocket': r.get('outOfPocket'),
+            'throwawayWhy': r.get('throwawayWhy'), 'outOfPocket': r.get('outOfPocket'), 'throwSpeed': r.get('throwSpeed'),
+            'coverage': r.get('coverage'),
             'qbAccuracy': (concept.get('_qbAccuracy')), 'releaseSigma': r.get('releaseSigma'),
             'throwFlinch': r.get('throwFlinch'), 'airYards': r.get('airYards')}
 

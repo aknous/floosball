@@ -439,6 +439,7 @@ class PlayState:
         # (`DE_RUSH_SHARE`, NFL ends rush ~9 dropbacks in 10) he trades places with the lineman on his edge (`DE_SWAP_WITH`),
         # rushes with his own ratings and his own moves (`FieldState._diceLineMove`), and that man takes his job.
         self.deRushes = False
+        self.deHandedTo = None
         if (DE_RUSHES and self.varied is None and DE_SWAP_WITH in frontSlots and self.field.get('de') is not None
                 and 'de' not in frontSlots and rushRatings):
             _dr = _fs.sideRandom(self.field, 'deRush')
@@ -578,6 +579,12 @@ class PlayState:
             playAction=bool(concept.get('playAction')), rollout=float(concept.get('rollout') or 0.0))
         if DEEP_SHELL and self.coverageCall in NAMED_COVERAGES:
             self._alignShell(self.coverageCall, deepLanes)      # after the front is placed: the call's shell on it
+        _h = getattr(self, 'deHandedTo', None)
+        _hm, _te = (self.field.get(_h), self.field.get(coverage.get(_h))) if _h else (None, None)
+        if _hm is not None and _te is not None:
+            # the man who takes the end's man lines up on him, as a man defender does (`DE_MAN_HANDOFF_DEPTH`)
+            _hm.x, _hm.y = self.field.los + DE_MAN_HANDOFF_DEPTH, _te.y
+            _resetDepth(_hm, self.field)
 
 
     def _alignShell(self, name, deepLanes):
@@ -646,13 +653,24 @@ class PlayState:
         f = self.field
         mid = -float(getattr(f, 'hashY', 0.0) or 0.0)
         coverage, lanes = {}, {}
-        for slot, job in NAMED_COVERAGES[name].items():
+        jobs = dict(NAMED_COVERAGES[name])
+        handTo = DE_MAN_HANDOFF.get(name) if (DE_MAN_TO_COVER and getattr(self, 'deRushes', False)) else None
+        if (handTo in jobs and jobs.get('de', ('',))[0] == 'man' and handTo not in rushing
+                and manMap.get(DE_SWAP_WITH, manMap.get('de')) is not None
+                and handTo not in self.blitzers and f.get(handTo) is not None):
+            jobs['de'], jobs[handTo] = jobs[handTo], ('man', 'te')   # the end's man goes to a cover man, his job to the lineman
+            self.deHandedTo = handTo
+        for slot, job in jobs.items():
             if slot == 'de' and getattr(self, 'deRushes', False):
                 slot = DE_SWAP_WITH                       # his job goes to the man in his spot
             if slot in rushing or slot in self.blitzers or f.get(slot) is None:
                 continue
             kind = job[0]
-            if kind == 'man':
+            if kind == 'man' and len(job) > 1:
+                rcv = manMap.get(DE_SWAP_WITH, manMap.get('de'))      # the receiver the end had (`DE_MAN_HANDOFF`)
+                if rcv is not None:
+                    coverage[slot] = rcv
+            elif kind == 'man':
                 if slot in manMap:
                     coverage[slot] = manMap[slot]
             elif kind == 'zone':
@@ -3570,7 +3588,11 @@ def _passingOverHim(fld, state):
 def _resolveThrow(state, receiver, openness, rng):
     """Ball in the air, then whatever happens after it comes down."""
     _job = _fs.liveObjective(state.field.get('qb')) if state.field is not None and state.field.get('qb') is not None else None
-    state.thrownOnRun = bool(_job is not None and (getattr(_job, 'scrambling', False) or getattr(_job, 'rolling', 0.0)))   # (a report)
+    state.thrownOnRun = ('scramble' if _job is not None and getattr(_job, 'scrambling', False)
+                         else 'roll' if _job is not None and getattr(_job, 'rolling', 0.0) and getattr(_job, 'rollDesigned', False)
+                         else 'rolled' if _job is not None and getattr(_job, 'rolling', 0.0) else None)   # (a report)
+    _q0 = state.field.get('qb') if state.field is not None else None
+    state.throwSpeed = (_math.hypot(_q0.vxs, _q0.vys) if _q0 is not None else None)   # his speed at the release (a report)
     if THROW_MOTION and _throwingMotion(state, rng, receiver) == 'sack':
         return _out(state)
     d = state.defenders.get(receiver['slot'], {})
@@ -4093,6 +4115,15 @@ THROW_SIDELINE_ROOM = 1.0        # yards inside the sideline he puts a boundary 
 DE_RUSHES = _os.environ.get('FLOOS_DE_RUSHES', '1') not in ('0', 'False')
 DE_RUSH_SHARE = float(_os.environ.get('FLOOS_DE_RUSH_SHARE', '0.9'))
 DE_SWAP_WITH = 'dl1'             # the lineman on his edge, who takes his place and his job
+# ⚠️ BUT NOT HIS MAN (owner, 2026-10-26: *"ok lets try option 1"*). The end's man is the tight end, and handing it to the
+# lineman who took his spot put a defensive tackle in man coverage on him on ~9 man-coverage dropbacks in 10 -- the
+# nearest defender at the catch a lineman 2.4 yd off, and on the bootleg (play action, the tight end leaking into the
+# flat) 4.7 yd: Boot 12.0 yd a dropback against the NFL's 6.82 for play-action rollouts, 90% to the tight end's flat.
+# In a man call the tight end goes to a cover man -- the robber in Cover 1, the underneath zone in Cover 2 man -- and the
+# lineman takes that man's zone. A zone call keeps the swap as it was: the lineman drops into the end's zone.
+DE_MAN_TO_COVER = _os.environ.get('FLOOS_DE_MAN_TO_COVER', '1') not in ('0', 'False')
+DE_MAN_HANDOFF = {'cover1': 's2', 'cover2man': 'dl5'}
+DE_MAN_HANDOFF_DEPTH = 6.0       # ...and lines up this far off, over him (a safety on a tight end in man)
 DEEP_SHELL = _os.environ.get('FLOOS_DEEP_SHELL', '1') not in ('0', 'False')
 SHELL_DEPTH = 14.0
 SHELL_DEPTH_QUARTERS = 12.5
@@ -4244,6 +4275,7 @@ def _out(st, observer=None):
            'dropParts': getattr(getattr(st, 'field', None), 'dropParts', None),
            'arrivalAir': getattr(getattr(st, 'field', None), 'arrivalAir', None),
            'throwawayWhy': getattr(st, 'throwawayWhy', None),   # which branch gave up the down (a report)
+           'throwSpeed': getattr(st, 'throwSpeed', None),
            'outOfPocket': (getattr(st, 'thrownOnRun', None) if st.outcome != 'throwaway'
                            else getattr(st, 'throwawayWhy', None) in ('scrambleGiveUp', 'scramblePatience')),
            'powersFired': list(getattr(getattr(st, 'field', None), 'powersFired', None) or ()),
