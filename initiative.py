@@ -1431,7 +1431,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                         and alt[0]['slot'] in (concept.get('checkRelease') or ())):
                     st.target, st.openness, st.forced = alt[0], alt[1], False
                     return _resolveThrow(st, alt[0], alt[1], rng)
-                st.outcome, st.openness = 'throwaway', hold[1]
+                st.outcome, st.openness, st.throwawayWhy = 'throwaway', hold[1], 'checkHold'
                 return _out(st)
             else:
                 # ⚠️ HE WATCHES THE ROUTE WHILE HE WAITS. A receiver the coverage slows breaks
@@ -1617,7 +1617,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                 if alt[0] is not None and alt[2] >= _bar:
                     best, bestOpen, bestSeen = alt
             if _want == 'away' and bestSeen < _bar and not _justRolled(st):
-                st.outcome, st.openness = 'throwaway', bestOpen
+                st.outcome, st.openness, st.throwawayWhy = 'throwaway', bestOpen, 'readAway'
                 return _out(st)
             # ⚠️ HE HAS JUST DECIDED TO LEAVE THE POCKET: nothing is thrown from it this beat, forced
             # or not. The scramble takes it from here.
@@ -1635,7 +1635,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
             if bestSeen < _bar and forced:
                 best, bestOpen, bestSeen = _bestLookSoFar(st, concept, readCheckpoint)
                 if FORCED_THROW_BY_VALUE and best is not None and not _worthThrowing(st, best, bestSeen, False):
-                    st.outcome, st.openness = 'throwaway', bestOpen
+                    st.outcome, st.openness, st.throwawayWhy = 'throwaway', bestOpen, 'forcedNotWorth'
                     return _out(st)
             if best is not None and (bestSeen >= _bar or forced):
                 # ⚠️ THE THROW IS NOT THE END OF THE PLAY. Ball flight is its own ticks,
@@ -1648,7 +1648,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                 st.forced = bestSeen < _bar
                 return _resolveThrow(st, best, bestOpen, rng)
             if readCheckpoint >= _patience(concept) + 1:
-                st.outcome, st.openness = 'throwaway', bestOpen
+                st.outcome, st.openness, st.throwawayWhy = 'throwaway', bestOpen, 'outOfReads'
                 return _out(st)
             if best is not None and bestSeen < _bar and not forced:
                 _pumpFake(st, best)            # covered, and more reads to come: an owner may pump at him
@@ -1673,7 +1673,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
             if alt[0] is None or not _worthThrowing(st, alt[0], alt[2], False):
                 if _want == 'stand' or _justRolled(st):
                     continue                 # a reckless passer stands in and takes it; a rolling one is still running
-                st.outcome, st.openness = 'throwaway', bestOpen
+                st.outcome, st.openness, st.throwawayWhy = 'throwaway', bestOpen, 'nothingWorth'
                 return _out(st)
             choice = (alt[0], alt[1], True)
         rcv, op, wasForced = choice
@@ -1683,7 +1683,7 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
             continue
         st.target, st.openness, st.forced = rcv, op, wasForced
         return _resolveThrow(st, rcv, op, rng)
-    st.outcome = 'throwaway'
+    st.outcome, st.throwawayWhy = 'throwaway', 'loopEnd'
     return _out(st)
 
 
@@ -1773,9 +1773,13 @@ def _scrambleDecision(st, qb, passer, concept, rng):
             st.target, st.openness, st.forced = best, bestOpen, True
             st.pressuredNow = True
             return _resolveThrow(st, best, bestOpen, rng)
-        st.outcome, st.openness = 'throwaway', bestOpen
+        st.outcome, st.openness, st.throwawayWhy = 'throwaway', bestOpen, 'scramblePatience'
         return _out(st)
     return None
+
+
+RUN_DOWN_FORCES = _os.environ.get('FLOOS_RUN_DOWN_FORCES', '0') not in ('0', 'False')
+RUN_DOWN_WINDOW_SHARE = float(_os.environ.get('FLOOS_RUN_DOWN_SHARE', '0.5'))   # ...of his own window, under the window rule
 
 
 def _runDownDecision(st, qb, passer, concept, rng, mayGiveUp=True):
@@ -1808,7 +1812,14 @@ def _runDownDecision(st, qb, passer, concept, rng, mayGiveUp=True):
         return _tuckAndRun(st, rng)
     if not mayGiveUp:
         return None                      # he keeps running before he gives up the down
-    st.outcome, st.openness = 'throwaway', bestOpen
+    # the best man if he beats giving up the down, as out of patience (`_scrambleDecision`), before out of bounds
+    if RUN_DOWN_FORCES and best is not None and (
+            bestSeen >= RUN_DOWN_WINDOW_SHARE * (concept.get('throwBar') or _windowHeTakes(st)) if _byWindow(concept)
+            else bestScore >= 0.0):
+        st.target, st.openness, st.forced = best, bestOpen, True
+        st.pressuredNow = True
+        return _resolveThrow(st, best, bestOpen, rng)
+    st.outcome, st.openness, st.throwawayWhy = 'throwaway', bestOpen, 'scrambleGiveUp'
     return _out(st)
 
 
@@ -2261,7 +2272,7 @@ def _answerTheRush(st, qb, passer, concept, rng, decided, want):
         passer.scrambling, passer.scrambleAt = True, float(st.now)
         return None
     if want == 'away':
-        st.outcome, st.openness = 'throwaway', alt[1]
+        st.outcome, st.openness, st.throwawayWhy = 'throwaway', alt[1], 'rushAway'
         return _out(st)
     if want == 'stand' and alt[0] is not None:
         # ⚠️ STANDING IN IS FORCING IT, NOT WAITING (the read-loop note above: *"in that window he either forces it into
@@ -2270,7 +2281,7 @@ def _answerTheRush(st, qb, passer, concept, rng, decided, want):
         # answered a read. The reckless passer gets it out to the best man he has seen; the disciplined one throws it
         # away ('away'); with nobody seen at all he takes the hit.
         if FORCED_THROW_BY_VALUE and not _worthThrowing(st, alt[0], alt[2], False):
-            st.outcome, st.openness = 'throwaway', alt[1]
+            st.outcome, st.openness, st.throwawayWhy = 'throwaway', alt[1], 'rushStandNotWorth'
             return _out(st)
         st.target, st.openness, st.forced = alt[0], alt[1], True
         return _resolveThrow(st, alt[0], alt[1], rng)
@@ -3558,6 +3569,8 @@ def _passingOverHim(fld, state):
 
 def _resolveThrow(state, receiver, openness, rng):
     """Ball in the air, then whatever happens after it comes down."""
+    _job = _fs.liveObjective(state.field.get('qb')) if state.field is not None and state.field.get('qb') is not None else None
+    state.thrownOnRun = bool(_job is not None and (getattr(_job, 'scrambling', False) or getattr(_job, 'rolling', 0.0)))   # (a report)
     if THROW_MOTION and _throwingMotion(state, rng, receiver) == 'sack':
         return _out(state)
     d = state.defenders.get(receiver['slot'], {})
@@ -4230,6 +4243,9 @@ def _out(st, observer=None):
            'arrivalSep': getattr(getattr(st, 'field', None), 'arrivalSep', None), 'missCause': getattr(st, 'missCause', None),
            'dropParts': getattr(getattr(st, 'field', None), 'dropParts', None),
            'arrivalAir': getattr(getattr(st, 'field', None), 'arrivalAir', None),
+           'throwawayWhy': getattr(st, 'throwawayWhy', None),   # which branch gave up the down (a report)
+           'outOfPocket': (getattr(st, 'thrownOnRun', None) if st.outcome != 'throwaway'
+                           else getattr(st, 'throwawayWhy', None) in ('scrambleGiveUp', 'scramblePatience')),
            'powersFired': list(getattr(getattr(st, 'field', None), 'powersFired', None) or ()),
            'glitchFired': getattr(getattr(st, 'field', None), 'glitchFired', None)}
     # where the quarterback went down, from the line (2026-09-27, light games: the game needs the loss)
