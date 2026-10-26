@@ -339,19 +339,27 @@ def kick_backdrop(pic, tier, rng):
             gen.light_tower(pic, x, foot=72)
 
 
-def kick_diamond(pic, rng):
+def kick_diamond(pic, rng, H=540, near_goal=None):
     """The level 0 field's baseball diamond, seen from behind the end zone it faces.
 
     Home plate sits on the 17-yard line, near the left sideline from here; the third-base
     line runs straight across the field and the first-base line comes toward the camera,
-    so the skinned infield fills the near left corner. Same layout as gen.baseball."""
-    W, H = 960, 540
-    hx, hy = 81, 469
+    so the skinned infield fills the near left corner. Same layout as gen.baseball.
+
+    With `near_goal` (the strip facing the OTHER end): the diamond is behind the kicker, by the
+    near goal line, and turned half round -- home plate by the near sideline, now on our right,
+    the infield reaching up the screen toward midfield."""
+    W = 960
+    if near_goal is None:
+        hx, hy, sgn, rows, cols = 81, 469, 1, range(469 - 30, H), range(16, 620)
+    else:
+        hx, hy, sgn = W - 81, near_goal - 139, -1
+        rows, cols = range(250, min(H, hy + 31)), range(W - 620, 944)
     mu = 10.8
     mask = np.zeros((H, W), bool)
-    for y in range(hy - 30, H):
-        for x in range(16, 620):
-            u, v = (x - hx) / gen.YD, (y - hy) / 8
+    for y in rows:
+        for x in cols:
+            u, v = sgn * (x - hx) / gen.YD, sgn * (y - hy) / 8
             home = math.hypot(u, v * 1.15) <= 3.2
             if not home and (u < -1.2 or v < -1.2):
                 continue
@@ -370,8 +378,8 @@ def kick_diamond(pic, rng):
         elif y + 1 < H and not mask[y + 1, x]:
             c = cl[3]
         pic.px(x, y, c)
-    for y in range(hy - 30, H):        # grass lip over the clay
-        for x in range(16, 620):
+    for y in rows:                     # grass lip over the clay
+        for x in cols:
             if not mask[y, x] and y + 1 < H and mask[y + 1, x]:
                 pic.px(x, y, C(gen.WORN[0]))
             elif not mask[y, x] and mask[y - 1, x]:
@@ -474,7 +482,9 @@ def kick_view(actors=True, save_png=True, tier=2, diamond=False, strip=False):
                 gen.put_crest_rimmed(pic, cx, (G1 + F1) // 2, np.rot90(arr, 2))
     infield = None
     if tier == 0 and diamond:
-        infield, home = kick_diamond(pic, rng)
+        infield, home = kick_diamond(pic, rng, H=H)
+    elif tier == 0 and strip:       # facing the other end, the whole field's strip still has the diamond, behind the kicker
+        infield, home = kick_diamond(pic, rng, H=H, near_goal=G1)
     main, shade, hi = (C(c) for c in gen.LINE[tier])
     gap, fade = (0.70, 0.56) if tier == 0 else (0.84, 0.70)
 
