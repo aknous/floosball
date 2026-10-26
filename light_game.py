@@ -97,6 +97,7 @@ def play(games, seed=20260927):
                    bpath=((phys.get('rec') or {}).get('catchNote') or {}).get('path'),
                    bdetail=((phys.get('rec') or {}).get('catchNote') or {}).get('detail'),
                    sep=(phys.get('rec') or {}).get('arrivalSep'), miss=(phys.get('rec') or {}).get('missCause'),
+                   dparts=(phys.get('rec') or {}).get('dropParts'),
                    airRec=(phys.get('rec') or {}).get('airYards'),
                    pressured=(phys.get('rec') or {}).get('pressured'), flinch=(phys.get('rec') or {}).get('throwFlinch'),
                    acc=(phys.get('rec') or {}).get('qbAccuracy'), sigma=(phys.get('rec') or {}).get('releaseSigma'),

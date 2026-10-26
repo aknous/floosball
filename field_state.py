@@ -8703,6 +8703,7 @@ def _resolveArrival(field, rng):
     field.breakupHow = None
     field.breakupPath = None                  # which branch broke it up, for measurement; it decides nothing
     field.breakupDetail = None
+    field.dropParts = None
     if best is not None and getattr(field, 'arrivalPoint', None):
         field.arrivalPoint['d'] = {best.slot: (best.x, best.y)}    # for the film; it decides nothing
     # ⚠️ HOW FAST IT IS TRAVELLING WHEN IT REACHES HIM -- the full 3D speed, so a ball dropping
@@ -8850,19 +8851,24 @@ def _resolveArrival(field, rng):
     else:
         contestPart = (CONTEST_DROP - DROP_AT_EVEN) if contested else 0.0
     drop = DROP_AT_EVEN + contestPart - (r.hands - 80.0) * 0.004
+    _parts = {'base': drop - contestPart, 'contest': contestPart}
     # a defender already at the ball and one arriving on the receiver are one disruption: the larger of the two
     hit = hitAtTheCatch(r, best) if CATCH_HIT_AT_CATCH else 0.0
     drop += max(0.0, hit - contestPart)
     footsteps = footstepsAtTheCatch(r, best) if CATCH_FOOTSTEPS else 0.0
     drop += footsteps
-    drop += max(oneHandExtraDrop(r, dR, z, jumpR, r.hands) * oneHandShare(r),   # a dive past his arm is one hand too
-                overShoulderExtraDrop(r, b, r.hands))
+    _hands = max(oneHandExtraDrop(r, dR, z, jumpR, r.hands) * oneHandShare(r),   # a dive past his arm is one hand too
+                 overShoulderExtraDrop(r, b, r.hands))
+    drop += _hands
     drop += stretchR
-    if diveR:
-        drop += diveLandingCost(r, shareR)
-    if jumpR:
-        drop += jumpLandingCost(r, z)
-    drop += catchDifficulty(r, b.at, ballSpeed, r.hands, away=not (CATCH_TECHNIQUE and squaredToBall(r, b)))
+    _land = (diveLandingCost(r, shareR) if diveR else 0.0) + (jumpLandingCost(r, z) if jumpR else 0.0)
+    drop += _land
+    _diff = catchDifficulty(r, b.at, ballSpeed, r.hands, away=not (CATCH_TECHNIQUE and squaredToBall(r, b)))
+    drop += _diff
+    # what made up his drop chance, for measurement (`light_game`); it decides nothing
+    _parts.update(hit=max(0.0, hit - contestPart), foot=footsteps, hands=_hands, stretch=stretchR, land=_land, diff=_diff,
+                  total=drop, dSep=(_m.hypot(r.x - best.x, r.y - best.y) if best is not None else None))
+    field.dropParts = _parts
     if rng.random() < max(0.01, min(0.95, drop)):
         if contested or hit > 0.0:
             # in his hands and not held: knocked loose by the man on him, or at the ball through his hands
@@ -8941,7 +8947,7 @@ def _diceCatch(field, rng, r, d, b, dR, dD, sep, stretchR, stretchD):
 # man who reaches his body inside `CATCH_HIT_SECONDS` rakes or hits it loose, the sooner the likelier.
 CATCH_HIT_AT_CATCH = _os.environ.get('FLOOS_CATCH_HIT', '1') not in ('0', 'False')
 CATCH_HIT_SECONDS = float(_os.environ.get('FLOOS_CATCH_HIT_SECONDS', '0.7'))
-CATCH_HIT_DROP = float(_os.environ.get('FLOOS_CATCH_HIT_DROP', '0.36'))   # added drop, a defender there at once
+CATCH_HIT_DROP = float(_os.environ.get('FLOOS_CATCH_HIT_DROP', '0.16'))   # added drop, a defender there at once (0.36 before the dice; see `CATCH_FOOTSTEPS_DROP`)
 CATCH_HIT_SKILL = 0.004          # per point of the hitter's ball skills from 80
 
 
@@ -8952,7 +8958,13 @@ CATCH_HIT_SKILL = 0.004          # per point of the hitter's ball skills from 80
 # break-up -- nobody touched it -- falling off with the defender's distance (gone at `CATCH_FOOTSTEPS_YARDS`), steadied
 # by his focus.
 CATCH_FOOTSTEPS = _os.environ.get('FLOOS_CATCH_FOOTSTEPS', '1') not in ('0', 'False')
-CATCH_FOOTSTEPS_DROP = float(_os.environ.get('FLOOS_CATCH_FOOTSTEPS_DROP', '0.27'))   # at the defender's shoulder
+# ⚠️ RE-SIZED ONCE THE DICE OWNED THE TIGHT WINDOW (owner, 2026-10-26: *"yes lets go with that"*). Both this and the hit
+# were sized on 2026-10-12 against the NFL at 0-5 yd; two days later the contested-catch dice (`CATCH_DICE`, inside
+# `CATCH_DICE_SEP`) took everything under 2 yd, so they act only from 2 yd out, where their straight-line falloff was too
+# steep. Balls on him (no stretch, two hands), caught at 2-3 / 3-5 / 5+ yd: 74 / 89 / 96 at 0.27 and 0.36, 87 / 93 / 97
+# at 0.12 and 0.16 (NFL 89 / 90 / 94). 60 light games: drops 5.7 -> 4.2, completion 60.3 -> 61.4, Y/A 7.08 -> 7.36,
+# points 45.1 -> 46.0.
+CATCH_FOOTSTEPS_DROP = float(_os.environ.get('FLOOS_CATCH_FOOTSTEPS_DROP', '0.12'))   # at the defender's shoulder
 CATCH_FOOTSTEPS_YARDS = float(_os.environ.get('FLOOS_CATCH_FOOTSTEPS_YARDS', '4.5'))
 CATCH_FOOTSTEPS_FOCUS = 0.005    # per point of his focus from 80
 
