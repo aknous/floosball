@@ -1450,7 +1450,9 @@ GET_OPEN_LOS_FLOOR = 1.0         # ...and never aims short of a yard past the li
 GET_OPEN_SEP_CAP = 6.0           # room beyond this is no better
 GET_OPEN_LANE_CAP = 4.0          # a lane clearer than this is no better
 GET_OPEN_LANE_WEIGHT = 0.5
-GET_OPEN_DEPTH = 15.0            # past this he does not drift deeper
+GET_OPEN_DEPTH = float(_os.environ.get('FLOOS_GET_OPEN_DEPTH', '15.0'))   # past this he does not drift deeper
+GET_OPEN_STAYS = _os.environ.get('FLOOS_GET_OPEN_STAYS', '1') not in ('0', 'False')
+GET_OPEN_DRIFT = float(_os.environ.get('FLOOS_GET_OPEN_DRIFT', '2.0'))   # yards past his route's depth he works open in
 GET_OPEN_TEMP = 1.0              # yards of worth that make a spot e times likelier, at instinct 80
 
 
@@ -1830,6 +1832,8 @@ class RunRoute(Objective):
             # ⚠️ GETTING OPEN IS MOVEMENT, NOT A SERIES OF STOPS (owner, 2026-10-14: *"when receivers finish their route
             # they freeze momentarily and then proceed"*). Braking onto a spot three yards off and waiting there for his next
             # look was a stop-start; he picks his way by the spots and runs on through it (`arrive`).
+            if not getattr(self, 'gettingOpen', False):
+                self.openFrom = a.x - field.los             # how deep he finished his route
             self.gettingOpen = True
             sx, sy = self.openSpot(a, field)
             dx, dy = sx - a.x, sy - a.y
@@ -1913,7 +1917,16 @@ class RunRoute(Objective):
             return best
         def score(x, y):
             sep = min((_m.hypot(d.x - x, d.y - y) for d in foes), default=GET_OPEN_SEP_CAP)
-            deep = max(0.0, x - (field.los + GET_OPEN_DEPTH))
+            cap = GET_OPEN_DEPTH
+            if GET_OPEN_STAYS:
+                # ⚠️ HE WORKS OPEN IN HIS AREA, NOT AWAY FROM THE PASSER (owner, 2026-10-26: *"yes start with that"*): with
+                # only `GET_OPEN_DEPTH` (15) holding him, the emptiest grass is usually deeper, and a drag that leveled at 6
+                # was caught at 11.5 thrown after 3 s (NFL crossers 8). He stays within `GET_OPEN_DRIFT` of the deeper of his
+                # route's depth and where he finished it.
+                spec = _routes.ROUTE_TREE.get(self.route or '') or {}
+                own = self._routeDepth(spec, field.los) if spec and 'depth' not in spec else 0.0
+                cap = min(cap, max(own, getattr(self, 'openFrom', 0.0) or 0.0) + GET_OPEN_DRIFT)
+            deep = max(0.0, x - (field.los + cap))
             return min(sep, GET_OPEN_SEP_CAP) + GET_OPEN_LANE_WEIGHT * lane(x, y) - deep
         # ⚠️ NOT A SPOT HE CANNOT STOP SHORT OF THE SIDELINE FOR (owner: receivers ran off the field): with his speed
         # toward a sideline, spots further toward it than his stopping room allows are not on the list

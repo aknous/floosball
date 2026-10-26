@@ -102,6 +102,7 @@ def play(games, seed=20260927):
                    awayWhy=(phys.get('rec') or {}).get('throwawayWhy'),
                    oop=(phys.get('rec') or {}).get('outOfPocket'),
                    qbSpeed=(phys.get('rec') or {}).get('throwSpeed'),
+                   releaseAt=(phys.get('rec') or {}).get('releaseAt'),
                    target=(phys.get('rec') or {}).get('target'), route=(phys.get('rec') or {}).get('route'),
                    coverage=(phys.get('rec') or {}).get('coverage'),
                    airRec=(phys.get('rec') or {}).get('airYards'),

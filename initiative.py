@@ -3593,6 +3593,7 @@ def _resolveThrow(state, receiver, openness, rng):
                          else 'rolled' if _job is not None and getattr(_job, 'rolling', 0.0) else None)   # (a report)
     _q0 = state.field.get('qb') if state.field is not None else None
     state.throwSpeed = (_math.hypot(_q0.vxs, _q0.vys) if _q0 is not None else None)   # his speed at the release (a report)
+    state.releaseAt = state.field.clock if state.field is not None else None          # when he let it go (a report)
     if THROW_MOTION and _throwingMotion(state, rng, receiver) == 'sack':
         return _out(state)
     d = state.defenders.get(receiver['slot'], {})
@@ -4276,6 +4277,7 @@ def _out(st, observer=None):
            'arrivalAir': getattr(getattr(st, 'field', None), 'arrivalAir', None),
            'throwawayWhy': getattr(st, 'throwawayWhy', None),   # which branch gave up the down (a report)
            'throwSpeed': getattr(st, 'throwSpeed', None),
+           'releaseAt': getattr(st, 'releaseAt', None),
            'outOfPocket': (getattr(st, 'thrownOnRun', None) if st.outcome != 'throwaway'
                            else getattr(st, 'throwawayWhy', None) in ('scrambleGiveUp', 'scramblePatience')),
            'powersFired': list(getattr(getattr(st, 'field', None), 'powersFired', None) or ()),
