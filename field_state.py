@@ -8641,7 +8641,8 @@ def catchNote(field, out):
         tags = how(field.get(who), dD)
         return {'kind': 'pick how', 'by': who, 'how': ' '.join(tags)} if tags else None
     if who is not None:
-        return {'kind': 'broken up', 'by': who, 'on': b.to, 'how': getattr(field, 'breakupHow', None)}
+        return {'kind': 'broken up', 'by': who, 'on': b.to, 'how': getattr(field, 'breakupHow', None),
+                'path': getattr(field, 'breakupPath', None)}
     r = field.get(b.to)
     # ⚠️ A DROP IS A BALL HE GOT HIS HANDS TO (owner, 2026-10-23, the MON/SEA film, Q1 4:52: *"the ball takes a hard 90 degree
     # turn towards the receiver"*). `catchRadius` is the furthest any dive reaches, and a man who stayed on his feet never
@@ -8697,6 +8698,7 @@ def _resolveArrival(field, rng):
             best, dD = d, gap
     z = float(getattr(b, 'z', 1.2))
     field.breakupHow = None
+    field.breakupPath = None                  # which branch broke it up, for measurement; it decides nothing
     if best is not None and getattr(field, 'arrivalPoint', None):
         field.arrivalPoint['d'] = {best.slot: (best.x, best.y)}    # for the film; it decides nothing
     # ⚠️ HOW FAST IT IS TRAVELLING WHEN IT REACHES HIM -- the full 3D speed, so a ball dropping
@@ -8793,7 +8795,7 @@ def _resolveArrival(field, rng):
             chance -= diveLandingCost(best, (dD - standD) / max(1e-6, reachD - standD))
         if rng.random() < max(0.02, min(0.85, chance)):
             return ('intercepted', best.slot, dR, dD)
-        field.breakupHow = 'ball'
+        field.breakupHow, field.breakupPath = 'ball', 'first'
         return ('incomplete', best.slot, dR, dD)   # broken up
     if not canR:
         return ('incomplete', None, dR, dD)
@@ -8828,7 +8830,7 @@ def _resolveArrival(field, rng):
             return ('complete', b.to, dR, dD)
         if rng.random() < holdD:
             return ('intercepted', best.slot, dR, dD)
-        field.breakupHow = 'ball'
+        field.breakupHow, field.breakupPath = 'ball', 'both'
         return ('incomplete', best.slot, dR, dD)
     if CONTEST_BY_REACH and contested:
         # ⚠️ HOW CLOSE HE IS DECIDES HOW MUCH HE DISRUPTS IT (owner, 2026-09-27: *"keep looking at why
@@ -8861,6 +8863,7 @@ def _resolveArrival(field, rng):
         if contested or hit > 0.0:
             # in his hands and not held: knocked loose by the man on him, or at the ball through his hands
             field.breakupHow = 'hit' if hit > (contestPart if contested else 0.0) else 'hands'
+            field.breakupPath = 'drop'
         return ('incomplete', best.slot if (contested or hit > 0.0) else None, dR, dD)
     return ('complete', b.to, dR, dD)
 
@@ -8914,6 +8917,7 @@ def _diceCatch(field, rng, r, d, b, dR, dD, sep, stretchR, stretchD):
     if rng.random() < min(0.7, pick):
         return ('intercepted', d.slot, dR, dD)
     field.breakupHow = 'ball' if nearer < 0 else 'hands'
+    field.breakupPath = 'dice'
     return ('incomplete', d.slot, dR, dD)
 
 
