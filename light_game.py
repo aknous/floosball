@@ -93,6 +93,9 @@ def play(games, seed=20260927):
                    sideline=phys.get('sideline'), tier=phys.get('tier'),
                    concept=phys.get('concept'), result=str(getattr(p, 'playResult', '')),
                    ret=phys.get('ret'), fumble=phys.get('fumble'),
+                   note=((phys.get('rec') or {}).get('catchNote') or {}).get('kind'),
+                   pressured=(phys.get('rec') or {}).get('pressured'), flinch=(phys.get('rec') or {}).get('throwFlinch'),
+                   acc=(phys.get('rec') or {}).get('qbAccuracy'), sigma=(phys.get('rec') or {}).get('releaseSigma'),
                    # what the game clock was charged for the live ball (`calculatePlayDuration`): the whistle -- for a
                    # catch the tackle after it, where `seconds` is the catch
                    drained=getattr(p, '_physicalSeconds', None))
@@ -149,6 +152,17 @@ def report(rows, games):
         print(f"  SCRAMBLES {len(sc)}: {st.mean(sy):.2f} yds (median {sy[len(sy) // 2]}), "
               f"10+ {pct(sum(y >= 10 for y in sy), len(sy)):.1f}%, out of bounds "
               f"{pct(sum(bool(r['oob']) for r in sc), len(sc)):.1f}%   NFL 7.9 (6), 29%, 35%")
+    # ⚠️ HOW A PASS FAILED, NOT ONLY HOW OFTEN (2026-10-26, drops): league completion can be right because three wrong
+    # rates cancel -- too many drops and breakups, too few balls nobody could catch. NFL 2023, FTN charting (nflverse), as
+    # a share of attempts: dropped 3.7, defensed 9.6, not catchable 13.9, thrown away 4.1.
+    att = [r for r in passes if r['outcome'] in ('complete', 'incomplete', 'interception', 'throwaway')]
+    if att:
+        inc = [r for r in att if r['outcome'] == 'incomplete']
+        mix = lambda k: pct(sum(r.get('note') == k for r in inc), len(att))
+        print(f"  INCOMPLETIONS of {len(att)} attempts: dropped {mix('dropped'):.1f}%, broken up {mix('broken up'):.1f}%, "
+              f"off target {mix('off target'):.1f}%, thrown away {pct(sum(r['outcome'] == 'throwaway' for r in att), len(att)):.1f}%, "
+              f"other {pct(sum(r.get('note') not in ('dropped', 'broken up', 'off target') for r in inc), len(att)):.1f}%   "
+              f"NFL 3.7 / 9.6 / 13.9 / 4.1")
     rets = [r['ret'] for r in passes if r.get('ret')]
     if rets:
         ry = sorted(x['yards'] for x in rets)

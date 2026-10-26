@@ -2549,11 +2549,23 @@ THROW_MISS_REF_YARDS = 19.5      # ...and by the old fixed amount at the median 
 # were the throw, ~0.8-0.9 with the constant offset (the quickest throws') taken out. 1.0 is the middle; the first
 # guess, 1.5, sat above the bracket. Like for like (go routes, the receiver adjusting) it catches 70% at 30-45 yd,
 # the NFL's 70%. ⚠️ NO PRESSURE TERM YET: the dice charged a pressured or forced throw (`coverage.onTargetChance`);
-# this does not, so under a rush the release is as clean as in the drills. Settle before the light games.
+# this does not, so under a rush the release is as clean as in the drills. Settle before the light games. (The bad ball
+# below now carries the dice's pressure term, `BAD_BALL_SHARE`; the scatter itself still does not.)
 CLUTCH_ACCURACY_POINTS = float(_os.environ.get('FLOOS_CLUTCH_ACC', '15.0'))   # accuracy a full-pressure rise (or tightening) is worth
 RELEASE_ERROR = _os.environ.get('FLOOS_RELEASE_ERROR', '1') not in ('0', 'False')
 RELEASE_ERR_DEG = float(_os.environ.get('FLOOS_RELEASE_DEG', '1.0'))
 RELEASE_ERR_PER_POINT = float(_os.environ.get('FLOOS_RELEASE_PER_POINT', '0.0063'))
+# ⚠️ THE BAD BALL (owner, 2026-10-26: *"is this back to the issue with the passer being too accurate across the
+# spectrum?"*). With the release error on, `onTarget` was always True, so the off-target dice never fired and nothing in
+# the league made a big miss: a Gaussian angle has no tail, and a 1-2 deg lateral miss on a 10-yard throw is a third of a
+# yard the receiver runs down by design. Light games threw 6% uncatchable against the NFL's 14% (FTN 2023) on clean and
+# pressured throws alike, and the misses came back as drops and breakups instead. Doubling the angle (2.2 deg) moved it
+# to 7%. Now a share of the old off-target odds (`coverage.onTargetChance`: accuracy, depth, pressure, poise) misses BY
+# CAUSE (short / high / wide, `MISS_BY_CAUSE`) on top of the scatter. Measured over 60 light games with `DROP_AT_EVEN`
+# 0.03: uncatchable 6.2 -> 11.1%, Y/A 7.74 -> 7.06 (NFL 7.1), points 48.2 -> 45.4 (45.2), completion 62.0 -> 58.8 (the
+# rest is breakups, 15.3% against 9.6), INT 2.3 -> 2.7. ⚠️ A pressured passer still throws it away (19%) more than he
+# sprays it: pressured throws read 10% uncatchable against the NFL's 26% with the QB hit.
+BAD_BALL_SHARE = float(_os.environ.get('FLOOS_BAD_BALL', '1.0'))
 
 
 def releaseErrorDeg(accuracy):
@@ -3593,10 +3605,16 @@ def _resolveThrow(state, receiver, openness, rng):
     rcv = fld.get(receiver['slot'])
     arm = qb.get('armStrength', qb.get('accuracy', 80.0))
     secs = _fs.flightSeconds(air, arm)      # provisional: the aim point needs a flight time
-    onTarget = RELEASE_ERROR or rng.random() < _cov.onTargetChance(
-        qb.get('accuracy', 80.0), air, state.forced, duressSkill=qb.get('poise', 80.0),
-        pressured=bool(state.pressuredNow))
-    miss = 0.0 if onTarget else (1.2 + rng.random() * 2.2)
+    _onChance = _cov.onTargetChance(qb.get('accuracy', 80.0), air, state.forced, duressSkill=qb.get('poise', 80.0),
+                                    pressured=bool(state.pressuredNow))
+    if RELEASE_ERROR and BAD_BALL_SHARE > 0.0:
+        _br = _fs.sideRandom(fld, 'qb', 'badball', round(fld.clock, 3))
+        _bRoll = _br.random if _br is not None else rng.random
+        onTarget = _bRoll() >= BAD_BALL_SHARE * (1.0 - _onChance)
+        miss = 0.0 if onTarget else (1.2 + _bRoll() * 2.2)
+    else:
+        onTarget = RELEASE_ERROR or rng.random() < _onChance
+        miss = 0.0 if onTarget else (1.2 + rng.random() * 2.2)
     ang = rng.random() * 6.283185
     # ⚠️ A RELEASE ERROR IS AN ANGLE, SO THE MISS GROWS WITH THE DISTANCE (owner, 2026-09-27: *"fix the
     # deep ball being too easy"*). The miss was a fixed 1.2-3.4 yards however far the ball went, so a
@@ -3793,6 +3811,8 @@ def _resolveThrow(state, receiver, openness, rng):
         _lat = _td * _math.tan(_th)
         aimX, aimY = aimX - _uy * _lat, aimY + _ux * _lat
         state.releaseAngle = _math.degrees(_th)
+        state.releaseSigma = _sig                      # the spread he threw with (a report: what made the throw)
+        state.throwFlinch = float(getattr(fld.get('qb'), 'throwFlinch', 0.0) or 0.0)
     if miss > 0.0 and MISS_BY_CAUSE and not _perfect:
         # ⚠️ A MISS HAS A CAUSE, AND THE CAUSE IS AN ATTRIBUTE (owner, 2026-10-07: *"armstrength [shouldn't] be the only
         # attribute for underthrows"*). Which way an off-target throw went was a uniform angle, with a high-or-low lean
@@ -4195,6 +4215,7 @@ def _out(st, observer=None):
            # what happened along the way, in order -- moves, missed tackles, the pocket, a slide (`field.moveLog`): a
            # report the play text reads, as the film's exporter does (`tools/viewer/export.py`)
            'moveLog': [tuple(m) for m in (getattr(getattr(st, 'field', None), 'moveLog', None) or ())],
+           'releaseSigma': getattr(st, 'releaseSigma', None), 'throwFlinch': getattr(st, 'throwFlinch', None),
            'powersFired': list(getattr(getattr(st, 'field', None), 'powersFired', None) or ()),
            'glitchFired': getattr(getattr(st, 'field', None), 'glitchFired', None)}
     # where the quarterback went down, from the line (2026-09-27, light games: the game needs the loss)

@@ -181,6 +181,7 @@ class PhysicalResolver(_seam.PlayResolver):
             play.isInBounds = not r.get('outOfBounds')
         else:
             play.yardage = 0                       # incomplete or thrown away
+        concept = dict(concept, _qbAccuracy=(offense.get('qb') or {}).get('accuracy'))
         play._physical = {'kind': 'pass', 'outcome': outcome, 'tier': tier, 'concept': name,
                           'air': r.get('airYards'), 'yac': r.get('yac'),
                           'oob': bool(r.get('outOfBounds')), 'seconds': r.get('seconds'),
@@ -304,7 +305,10 @@ def _passRecord(r, concept, name, target, route):
             'pressured': bool(r.get('pressured')), 'sackedBy': r.get('sackedBy'),
             'interceptedBy': r.get('interceptedBy'), 'tackledBy': r.get('tackledBy'),
             'outOfBounds': bool(r.get('outOfBounds')), 'slid': bool(r.get('slid')),
-            'touchdown': bool((r.get('carry') or {}).get('touchdown')), 'moveLog': list(r.get('moveLog') or ())}
+            'touchdown': bool((r.get('carry') or {}).get('touchdown')), 'moveLog': list(r.get('moveLog') or ()),
+            # what made the throw, for the harnesses (`light_game`): the passer's accuracy, the spread he threw with
+            'qbAccuracy': (concept.get('_qbAccuracy')), 'releaseSigma': r.get('releaseSigma'),
+            'throwFlinch': r.get('throwFlinch'), 'airYards': r.get('airYards')}
 
 
 def _runRecord(r):

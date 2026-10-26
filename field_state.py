@@ -8319,7 +8319,10 @@ def catchDifficulty(a, at, ballSpeed: float, skill: float, away: bool = True) ->
 PICK_AT_EVEN = 0.550              # a defender first to the ball, at even skill
 PICK_SWING = 0.006
 PICK_FACING_EXP = 1.40           # how hard being turned away costs him the catch
-DROP_AT_EVEN = 0.06              # a clean catch he still puts on the floor
+# a clean catch he still puts on the floor. ⚠️ 0.06 -> 0.03 with the bad ball (`initiative.BAD_BALL_SHARE`, 2026-10-26):
+# the field dropped 6.7% of attempts against the NFL's 3.7 (FTN 2023) because its misses landed in reach; halved, 4.6%.
+# The rest is the contested and one-handed drop, which keep their own numbers (`CONTEST_DROP`, `ONE_HAND_DROP_EXPONENT`).
+DROP_AT_EVEN = float(_os.environ.get('FLOOS_DROP_AT_EVEN', '0.03'))
 CONTEST_DROP = 0.220              # ...and one with a body on him
 CONTEST_BY_REACH = True          # ...scaled by how much of the defender's reach the ball sits in
 CONTEST_REACH_SCALE = 0.455      # ...sized so the mean over 688 measured contested catches stays 0.22
