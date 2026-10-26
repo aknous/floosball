@@ -103,6 +103,7 @@ def play(games, seed=20260927):
                    oop=(phys.get('rec') or {}).get('outOfPocket'),
                    qbSpeed=(phys.get('rec') or {}).get('throwSpeed'),
                    releaseAt=(phys.get('rec') or {}).get('releaseAt'),
+                   moves=[m[2] for m in ((phys.get('rec') or {}).get('moveLog') or ()) if m and m[0] == (phys.get('rec') or {}).get('target')],
                    target=(phys.get('rec') or {}).get('target'), route=(phys.get('rec') or {}).get('route'),
                    coverage=(phys.get('rec') or {}).get('coverage'),
                    airRec=(phys.get('rec') or {}).get('airYards'),
