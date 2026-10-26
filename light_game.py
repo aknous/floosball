@@ -95,6 +95,9 @@ def play(games, seed=20260927):
                    ret=phys.get('ret'), fumble=phys.get('fumble'),
                    note=((phys.get('rec') or {}).get('catchNote') or {}).get('kind'),
                    bpath=((phys.get('rec') or {}).get('catchNote') or {}).get('path'),
+                   bdetail=((phys.get('rec') or {}).get('catchNote') or {}).get('detail'),
+                   sep=(phys.get('rec') or {}).get('arrivalSep'), miss=(phys.get('rec') or {}).get('missCause'),
+                   airRec=(phys.get('rec') or {}).get('airYards'),
                    pressured=(phys.get('rec') or {}).get('pressured'), flinch=(phys.get('rec') or {}).get('throwFlinch'),
                    acc=(phys.get('rec') or {}).get('qbAccuracy'), sigma=(phys.get('rec') or {}).get('releaseSigma'),
                    # what the game clock was charged for the live ball (`calculatePlayDuration`): the whistle -- for a

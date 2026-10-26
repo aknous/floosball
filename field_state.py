@@ -8569,6 +8569,9 @@ def resolveArrival(field, rng):
     rr = field.get(b.to) if b is not None else None
     field.arrivalPoint = (dict(ball=(b.at[0], b.at[1], float(getattr(b, 'z', 1.2))), r=(rr.x, rr.y), to=b.to)
                           if b is not None and rr is not None else None)
+    # the window it came down in, receiver to the nearest defender (a report, `bdb_window.py`'s separation)
+    field.arrivalSep = (min((_field.distance(rr.pos, d.pos) for d in field.side(DEFENSE)), default=None)
+                        if rr is not None else None)
     out = _resolveArrival(field, rng)
     if CATCH_NEEDS_FEET_IN and out[0] in ('intercepted', 'complete') and out[1]:
         who = field.get(out[1])
@@ -8642,7 +8645,7 @@ def catchNote(field, out):
         return {'kind': 'pick how', 'by': who, 'how': ' '.join(tags)} if tags else None
     if who is not None:
         return {'kind': 'broken up', 'by': who, 'on': b.to, 'how': getattr(field, 'breakupHow', None),
-                'path': getattr(field, 'breakupPath', None)}
+                'path': getattr(field, 'breakupPath', None), 'detail': getattr(field, 'breakupDetail', None)}
     r = field.get(b.to)
     # ⚠️ A DROP IS A BALL HE GOT HIS HANDS TO (owner, 2026-10-23, the MON/SEA film, Q1 4:52: *"the ball takes a hard 90 degree
     # turn towards the receiver"*). `catchRadius` is the furthest any dive reaches, and a man who stayed on his feet never
@@ -8699,6 +8702,7 @@ def _resolveArrival(field, rng):
     z = float(getattr(b, 'z', 1.2))
     field.breakupHow = None
     field.breakupPath = None                  # which branch broke it up, for measurement; it decides nothing
+    field.breakupDetail = None
     if best is not None and getattr(field, 'arrivalPoint', None):
         field.arrivalPoint['d'] = {best.slot: (best.x, best.y)}    # for the film; it decides nothing
     # ⚠️ HOW FAST IT IS TRAVELLING WHEN IT REACHES HIM -- the full 3D speed, so a ball dropping
@@ -8916,8 +8920,16 @@ def _diceCatch(field, rng, r, d, b, dR, dD, sep, stretchR, stretchD):
     pick *= _m.exp(-tilt * 0.5)
     if rng.random() < min(0.7, pick):
         return ('intercepted', d.slot, dR, dD)
+    # ⚠️ A BALL NOBODY TOUCHED IS NOT A BREAKUP (owner, 2026-10-26). The dice credited the defender with every contested
+    # ball not caught; with the receiver there first and the ball outside the defender's reach, it is the receiver's (a
+    # drop, or a ball he could not get to -- `catchNote` reads which). 0.8% of attempts over 120 light games.
+    if nearer > 0 and not (dD <= catchRadius(d) and stretchD < 1.0):
+        return ('incomplete', None, dR, dD)
     field.breakupHow = 'ball' if nearer < 0 else 'hands'
     field.breakupPath = 'dice'
+    field.breakupDetail = {'nearer': nearer, 'dReach': dD <= catchRadius(d) and stretchD < 1.0,
+                           'dStand': dD <= standingCatchReach(d), 'rStretch': stretchR > 0.0,
+                           'rDive': dR > standingCatchReach(r), 'air': air}
     return ('incomplete', d.slot, dR, dD)
 
 

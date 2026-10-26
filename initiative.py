@@ -4227,6 +4227,7 @@ def _out(st, observer=None):
            # report the play text reads, as the film's exporter does (`tools/viewer/export.py`)
            'moveLog': [tuple(m) for m in (getattr(getattr(st, 'field', None), 'moveLog', None) or ())],
            'releaseSigma': getattr(st, 'releaseSigma', None), 'throwFlinch': getattr(st, 'throwFlinch', None),
+           'arrivalSep': getattr(getattr(st, 'field', None), 'arrivalSep', None), 'missCause': getattr(st, 'missCause', None),
            'powersFired': list(getattr(getattr(st, 'field', None), 'powersFired', None) or ()),
            'glitchFired': getattr(getattr(st, 'field', None), 'glitchFired', None)}
     # where the quarterback went down, from the line (2026-09-27, light games: the game needs the loss)
