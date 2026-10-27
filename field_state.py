@@ -1476,6 +1476,7 @@ GET_OPEN_LANE_WEIGHT = 0.5
 GET_OPEN_DEPTH = float(_os.environ.get('FLOOS_GET_OPEN_DEPTH', '15.0'))   # past this he does not drift deeper
 GET_OPEN_STAYS = _os.environ.get('FLOOS_GET_OPEN_STAYS', '1') not in ('0', 'False')
 GET_OPEN_DRIFT = float(_os.environ.get('FLOOS_GET_OPEN_DRIFT', '2.0'))   # yards past his route's depth he works open in
+GET_OPEN_PLANTS = _os.environ.get('FLOOS_GET_OPEN_PLANTS', '1') not in ('0', 'False')   # (`RunRoute.routeCap`)
 GET_OPEN_TEMP = 1.0              # yards of worth that make a spot e times likelier, at instinct 80
 
 
@@ -1819,6 +1820,22 @@ class RunRoute(Objective):
         by the break point."""
         spec = _routes.ROUTE_TREE.get(self.route or '') or {}
         cap = routePace(a, self.route or '', self.brokeOn is not None)
+        if GET_OPEN_PLANTS and getattr(self, 'gettingOpen', False):
+            # ⚠️ GETTING OPEN, A TURN BACK IS A PLANT, NOT A LOOP (owner, 2026-10-27, the PHI/SFP film, Q4 14:11: *"they
+            # circled back toward the LOS and ended up behind the LOS ... Receivers do need to come back closer to the LOS
+            # to give the QB a good outlet pass, but they shouldnt be coming behind the LOS like that"*). He runs on
+            # through his spots (`arrive`), so a spot behind him was turned to at full speed on grip alone: a shallow
+            # cross at 7.7 yd/s swung a circle seven yards across and came round eight yards behind the line, his aim
+            # upfield the whole way. As at a route's break (`ROUTE_PLANT_DEGREES`), a turn that sharp he plants: he takes
+            # his speed down to what the hard cut is made at, then goes.
+            sp = _m.hypot(a.vxs, a.vys)
+            if sp > 1.0 and (a.aimx or a.aimy):
+                c = max(-1.0, min(1.0, (a.aimx * a.vxs + a.aimy * a.vys) / sp))
+                turn = _m.degrees(_m.acos(c))
+                if turn >= ROUTE_PLANT_DEGREES:
+                    push = max(0.05, min(1.0, getattr(a, 'push', 1.0)))
+                    plant = gripAt(a.agility, a.currentSpeed) * push * ROUTE_HARD_CUT_SECONDS / _m.radians(turn)
+                    cap = plant if cap is None else min(cap, plant)
         cut = self.cutDegrees()
         if self.brokeOn is not None or cut < 1.0 or 'depth' in spec:
             return cap
