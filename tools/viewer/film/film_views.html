@@ -328,10 +328,24 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     let c = b || a;
     if (!b && i + 1 < fr.length) {
       const nx = fr[i + 1][0];
-      for (let k = 0; k < nx.length / 5; k++) if (nx[5 * k + 3] & 16) { c = [nx[5 * k], nx[5 * k + 1], 10, a[3], a[4]]; break; }
+      for (let k = 0; k < nx.length / 5; k++) if (nx[5 * k + 3] & 16) {
+        // ⚠️ TO HIS HANDS, NOT HIS CHEST (owner, 2026-10-26, the film: *"the ball looks like its going behind the receiver and
+        // it snaps to their position"*): a ball he reached back for came down a yard and more off his body, and travelled
+        // that in one frame to his chest. It ends where his hands met it (`catchOff`), and is pulled in after (`model`).
+        const o = catchOff(k, i + 1);
+        c = o ? [nx[5 * k] + o[0], nx[5 * k + 1] + o[1], Math.max(4, o[2]), a[3], a[4]] : [nx[5 * k], nx[5 * k + 1], 10, a[3], a[4]];
+        break;
+      }
     }
     return { x: (a[0] + (c[0] - a[0]) * u) / 10, y: (a[1] + (c[1] - a[1]) * u) / 10, z: (a[2] + (c[2] - a[2]) * u) / 10,
              tx: a.length > 3 ? a[3] / 10 : null, ty: a.length > 4 ? a[4] / 10 : null };
+  }
+
+  // where the ball met a catcher, off his body in tape units (x, y, height), from the catch event at or just before frame `fi`
+  const PULL_IN = 0.3;                                                    // seconds to bring a reached ball into his body
+  function catchOff(k, fi) {
+    for (const e of film().events) if (e.kind === 'catch' && e.who === k && e.off && Math.abs(e.f - fi) <= 1) return e.off;
+    return null;
   }
 
   // everything both cameras draw, worked out once a frame
@@ -346,8 +360,19 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       if (s.flags & 16) carrier = k;
     }
     const b = ballAt(t);
-    const ball = b ? { X: toX(b.x, dir), Z: toZ(b.y, dir), Y: Math.max(0, b.z),
+    let ball = b ? { X: toX(b.x, dir), Z: toZ(b.y, dir), Y: Math.max(0, b.z),
       tX: b.tx != null ? toX(b.tx, dir) : null, tZ: b.ty != null ? toZ(b.ty, dir) : null } : null;
+    if (!ball && carrier >= 0) {
+      // ...and brought in from his hands over `PULL_IN`, rather than tucked the instant he has it
+      for (const e of f.events) {
+        if (e.kind !== 'catch' || e.who !== carrier || !e.off) continue;
+        const tc = f.frames[Math.min(e.f, f.frames.length - 1)][2], u = (t - tc) / PULL_IN;
+        if (u < 0 || u >= 1) continue;
+        const s = sample(carrier, t), k = 1 - u * u * (3 - 2 * u);
+        ball = { X: toX(s.x + e.off[0] / 10 * k, dir), Z: toZ(s.y + e.off[1] / 10 * k, dir),
+                 Y: (Math.max(4, e.off[2]) / 10) * k + 1.0 * (1 - k), tX: null, tZ: null };
+      }
+    }
     const trail = [];
     if (carrier >= 0) for (let j = 1; j <= 16; j++) {
       const tj = t - j * 0.14; if (tj < 0) break;
@@ -402,6 +427,12 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   const POST_HALF = 6.167 / 2, CROSSBAR = 10 / 3, POST_TOP = 45 / 3;   // 18 ft 6 in apart, the bar at 10 ft, 35 ft above it
   const SUN = 0.35;                                                      // yards of shadow along for a yard of height
   const sunX = (X, Y) => X - Y * SUN * Math.max(-1, Math.min(1, (X - 60) / 30));
+  // ⚠️ THE BALL'S SHADOW TAKES THE SUN ONLY ON A KICK AT THE POSTS (owner, 2026-10-26, the film: *"the punt takes a weird
+  // trajectory ... it seems to slightly change direction and speed up at some point in the air"*). The sun's lean turns with
+  // where the ball is (toward midfield, none at the 50) and grows with its height, so a punt thirty yards up had its shadow
+  // shoved ten yards one way and swung across as it passed midfield -- bending and speeding up under a ball flying straight.
+  // Only a field goal needs it, to cross the uprights' shadow where the ball crosses them; everything else falls straight down.
+  const ballSunX = (X, Y) => (film().kind === 'kick' ? sunX(X, Y) : X);
   const pix = $('pix');
   let pg = pix.getContext('2d');
   const PG = pg;
@@ -1219,7 +1250,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     if (!FXI) m.trail.forEach(q => { g.fillStyle = `rgba(251,191,36,${(0.8 * q.a).toFixed(2)})`; g.fillRect(px(q.X) - 1, py(q.Z), 3, 2); });
     g.fillStyle = 'rgba(0,0,0,.28)';
     m.P.forEach(q => { g.fillRect(px(q.X) - 4, py(q.Z) - 1, 9, 2); });
-    if (m.ball && m.ball.Y > 0.5) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(px(sunX(m.ball.X, m.ball.Y)) - 2, py(m.ball.Z) - 1, 5, 2); }
+    if (m.ball && m.ball.Y > 0.5) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(px(ballSunX(m.ball.X, m.ball.Y)) - 2, py(m.ball.Z) - 1, 5, 2); }
     if (!stad) for (const Xe of [0, 120]) {                              // the goalposts on each end line (the stadium art draws its own)
       const x = px(Xe);
       if (x < -120 || x > PW + 120) continue;
@@ -1259,7 +1290,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       }
     }
     drawSpot(g, px, py, T0);
-    drawTrail(g, m, (X, Z, Y) => [px(X), sn(oy(Z) - Y * HB)], (X, Z, Y) => [px(sunX(X, Y)), py(Z)]);
+    drawTrail(g, m, (X, Z, Y) => [px(X), sn(oy(Z) - Y * HB)], (X, Z, Y) => [px(ballSunX(X, Y)), py(Z)]);
     if (m.ball && !(KICK && KICK.heldNow) && (m.ball.Y > 0.05 || !m.ball.rest)) {
       const x = px(m.ball.X), y = sn(oy(m.ball.Z) - Math.max(0.6, m.ball.Y) * HB);
       const sp = ballAnim('spiral'), tb = ballAnim('tumble');

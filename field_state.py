@@ -686,9 +686,11 @@ def isCarrying(job) -> bool:
     return isinstance(job, CarryTheBall) or (getattr(job, 'looksLike', None) or type(job).__name__) == 'Carry'
 
 
-def carrySkill():
+def carrySkill(caught=False):
     import football_skills as _SK
-    return (_SK.CarryDice if SKILLS_DICE else _SK.Carry)(goalX=GOAL_LINE)
+    job = (_SK.CarryDice if SKILLS_DICE else _SK.Carry)(goalX=GOAL_LINE)
+    job.caught = bool(caught)        # he has it off a catch, at speed (`football_skills.CATCH_KEEPS_MOMENTUM`)
+    return job
 
 
 def pursuer():
@@ -19629,7 +19631,7 @@ class FieldState:
                                                    meshSeconds=0.0, committed=True, tookIt=True,
                                                    turnedUp=QB_TUCK_TURNS_UP)
                     elif CARRY_SKILL:
-                        a.objective = carrySkill()      # in his hands past the line: the Carry skill
+                        a.objective = carrySkill(caught=not returning and carrier != 'qb')   # in his hands past the line: the Carry skill
                     else:
                         a.objective = CarryTheBall(gap=called, meshSeconds=0.0,
                                                    committed=True, tookIt=True,

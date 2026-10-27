@@ -52,6 +52,7 @@ def slim(t, f, every=2):
     MOVES = ('juke', 'stiff arm', 'spin', 'hurdle')                    # the runner's moves the page draws (not releases, double moves)
     ev = [dict({'f': e['t'] // every, 'kind': e['kind'], 'who': slots.index(e['who']) if e.get('who') in slots else -1},
                **({'move': e['move']} if e['kind'] == 'move' else {}),
+               **({'off': e['off']} if e['kind'] == 'catch' and e.get('off') else {}),   # where the ball met him (`export.Tape.reach`)
                **({'how': e['how'], 'by': slots.index(e['by']) if e.get('by') in slots else -1,
                    'hands': [slots.index(h) for h in e.get('hands', []) if h in slots]} if e['kind'] == 'whistle' and 'how' in e else {}))
           for e in t['events'] if e.get('kind') in keep or (e.get('kind') == 'move' and e.get('move') in MOVES)]

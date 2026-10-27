@@ -1824,6 +1824,10 @@ class CoverDeepMatch(FS.Objective):
 # better, the speed he can still cut at, a planted cut; the tackler's breakdown, the read of a side, the lead on a man
 # he is chasing -- and put a race and a roll where the forecast was.
 DICE_LANES = (-75, -50, -25, 0, 25, 50, 75)        # degrees off downfield he weighs
+DICE_PLANT_COST = os.environ.get('FLOOS_DICE_PLANT_COST', '0') not in ('0', 'False')   # (`CarryDice`)
+# ...and a man who has it off a catch pays it (owner, 2026-10-26: *"receivers cant just be stopping once they catch the ball.
+# they need to continue their momentum"*): only him, so the run game -- fitted with its own cuts as they are -- is untouched
+CATCH_KEEPS_MOMENTUM = os.environ.get('FLOOS_CATCH_MOMENTUM', '1') not in ('0', 'False')
 DICE_LANE_YARDS = (2.0, 4.0, 7.0, 11.0, 16.0)      # where down each lane he asks who gets there first
 DICE_LANE_TEMP = 1.5                               # yards of worth that make a lane e times likelier, at vision 80
 DICE_LANE_SCORES_WIN = os.environ.get('FLOOS_LANE_SCORES', '1') not in ('0', 'False')   # (`_diceLane`)
@@ -1917,6 +1921,22 @@ class CarryDice(Carry):
         eyes = FS.headToward(a.fx, a.fy, (1.0, 0.0))
         worth = {h: _diceLane(a, h, live, obstacles, self.goalX, self.halfWidth)
                  for h in linesInView(a, DICE_LANES, look=eyes)}
+        if DICE_PLANT_COST or (CATCH_KEEPS_MOMENTUM and getattr(self, 'caught', False)):
+            # ⚠️ A LANE HE HAS TO STOP TO TURN ONTO COSTS HIM THE STOP (owner, 2026-10-26, the film: *"the receiver makes the
+            # catch on a crossing route and just stops after the catch, why?"*). Every lane was scored as if he were already
+            # on it, so a receiver caught running across chose straight upfield -- a 90-degree turn -- and planted for it to
+            # a standstill while the man trailing him closed. The plant costs the ground he loses braking to his plant speed
+            # and getting back up to speed: (speed - plant)^2 / grip, the `Carry` skill's own `plant` reckoning.
+            sp0 = math.hypot(a.vxs, a.vys)
+            if sp0 > 0.5:
+                g = FS.gripAt(a.agility, sp0) * max(0.05, min(1.0, a.push))
+                cur0 = math.atan2(a.vys, a.vxs)
+                for h0 in list(worth):
+                    turn0 = abs(_wrap(math.radians(h0) - cur0))
+                    if turn0 > 1e-3:
+                        vp = g * CUT_TURN_SECONDS / turn0
+                        if vp < sp0:
+                            worth[h0] -= (sp0 - vp) ** 2 / max(1.0, g)
         if self.track and (self.trackUntilX is None or a.x < self.trackUntilX):
             while len(self.track) > 1 and (a.x - self.track[0][0]) ** 2 + (a.y - self.track[0][1]) ** 2 < 1.0:
                 self.track.pop(0)
