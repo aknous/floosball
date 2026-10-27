@@ -600,6 +600,24 @@ def reactsReach(m, qb, vd: float, reach: float) -> float:
         react *= 2.0
     return max(0.0, reach - vd * react)
 PASSER_AWAY_MIN_HELD = 1.20      # he will not throw one away before he has had a real look
+# ⚠️ A SACK BEHIND HIS OWN GOAL LINE IS A SAFETY, AND HE PLAYS LIKE IT (owner, 2026-10-26, the film: *"theyd want to get
+# away from their own goal line as quick as possible ... not drop back into their endzone and risk a sack"*). The play
+# caller already matched the NFL there (inside the 5: 54% runs, short throws), but the passer played the down like any
+# other and was sacked on 8.8% of dropbacks against the NFL's 2.6% (2021-23; ~7% everywhere else). `sackDanger` is how
+# close a sack would put him to the end zone -- 0 from `SACK_SAFETY_CUSHION` yards out, 1 at the goal line and behind it --
+# and it moves three of his choices: he feels the rush sooner (`BACKED_UP_FEEL`), takes a smaller window
+# (`initiative.BACKED_UP_WINDOW`), and out of time throws it away rather than stand in (`BACKED_UP_AWAY`).
+BACKED_UP_PASSER = _os.environ.get('FLOOS_BACKED_UP', '1') not in ('0', 'False')
+SACK_SAFETY_CUSHION = 3.0
+BACKED_UP_FEEL = float(_os.environ.get('FLOOS_BACKED_UP_FEEL', '1.0'))
+BACKED_UP_AWAY = 0.5
+
+
+def sackDanger(a) -> float:
+    """0..1: how near a sack of this passer would be to a safety (`BACKED_UP_PASSER`)."""
+    if not BACKED_UP_PASSER or a is None:
+        return 0.0
+    return max(0.0, min(1.0, (SACK_SAFETY_CUSHION - (float(a.x) - OWN_GOAL)) / SACK_SAFETY_CUSHION))
 # ⚠️ HE MOVES IN THE POCKET (2026-10-01, once sacks became tackles). Holding or standing in, he stood on the
 # spot at the top of his drop, so every rusher who got near him found him exactly where he was heading -- the
 # old sack roll's 72% escape had been standing in for this, and with the roll gone pressured dropbacks ended in
@@ -834,7 +852,8 @@ class Passer(Objective):
 
     def bar(self, a) -> float:
         poise = max(0.0, min(1.0, (float(getattr(a, 'poise', getattr(a, 'focus', 80.0))) - 60.0) / 40.0))
-        return POCKET_FEEL_SECONDS - PASSER_POISE_SECONDS * (poise - 0.5) * 2.0
+        base = POCKET_FEEL_SECONDS - PASSER_POISE_SECONDS * (poise - 0.5) * 2.0
+        return base * (1.0 + BACKED_UP_FEEL * sackDanger(a))     # a sack that is a safety is felt sooner
 
     def pressured(self, a, pic) -> bool:
         """He feels the rush (the one bar): he gives ground to it and keeps working his read."""
@@ -980,6 +999,8 @@ class Passer(Objective):
             if commit:
                 self.scrambling, self.scrambleAt = True, float(pic.clock)
             return 'escape'
+        if sackDanger(a) >= BACKED_UP_AWAY:
+            return 'away'                    # a sack here is a safety: nobody stands in and takes it (`BACKED_UP_PASSER`)
         if felt > self.outOfTime(a) * (1.0 - recklessOf(a)):
             return 'stand'
         return 'away' if self.answered else 'stand'

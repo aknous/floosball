@@ -2700,6 +2700,7 @@ THROW_WINDOW_PRIOR = (23.7, 15.0)
 
 WINDOW_AT_NEUTRAL = float(_os.environ.get('FLOOS_WINDOW_NEUTRAL', '26.0'))         # openness a league-average passer calls throwable
 WINDOW_DISCIPLINE_SWING = 8.0     # ...and how much his discipline moves it
+BACKED_UP_WINDOW = float(_os.environ.get('FLOOS_BACKED_UP_WINDOW', '16.0'))   # ...less this with a safety behind him (`field_state.BACKED_UP_PASSER`)
 
 
 # ⚠️ THE READ IS A GLANCE, NOT A SIMULATION (owner, 2026-10-14: *"we can also consider going back to more of a dice roll
@@ -2907,7 +2908,9 @@ def _windowHeTakes(state):
     """
     qb = getattr(state, 'qb', None) or {}
     disc = max(0.0, min(1.0, (float(qb.get('discipline', 80.0)) - 60.0) / 40.0))
-    return WINDOW_AT_NEUTRAL + WINDOW_DISCIPLINE_SWING * (disc - 0.5) * 2.0
+    _fld = getattr(state, 'field', None)
+    danger = _fs.sackDanger(_fld.get('qb')) if _fld is not None else 0.0
+    return WINDOW_AT_NEUTRAL + WINDOW_DISCIPLINE_SWING * (disc - 0.5) * 2.0 - BACKED_UP_WINDOW * danger
 
 
 def _byWindow(concept) -> bool:
