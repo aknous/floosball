@@ -41,7 +41,7 @@ def slim(t, f, every=2):
         fr, row = t['frames'][i], []
         for s in range(n):
             x, y, face, spd, ax, ay, flags, other = fr[s*per:s*per+8]
-            row.extend((x, y + hy, face, flags & (1 | 2 | 4 | 16), other))
+            row.extend((x, y + hy, face, flags & (1 | 2 | 4 | 16 | 64), other))
         b = t['ball'][i]
         if b:
             b = [b[0], b[1] + hy, b[2], b[3], b[4] + hy]
@@ -63,7 +63,7 @@ def slim(t, f, every=2):
     # a fake punt or field goal is a play from scrimmage out of a kick formation: a pass if he threw it, a run if not
     kind = KIND.get(t['kind']) or ('pass' if any(e.get('kind') == 'throw' for e in t['events']) else 'run')
     return {'kind': kind, 'team': team, 'pos': pos, 'slots': slots, 'los': t['los'], 'dir': 1 if offTeam == 0 else -1,
-            'frames': frames, 'events': ev, 'names': names}
+            'frames': frames, 'events': ev, 'names': names, **({'hangFlag': True} if t.get('hangFlag') else {})}
 SCRIMMAGE = ('resolve', 'resolveRun')
 def nextSnap(f):
     """Where the game snapped next, when its next play is from scrimmage: a reel skips plays, so the page cannot tell from

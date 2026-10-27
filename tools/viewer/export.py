@@ -354,7 +354,8 @@ class Tape:
             flags = ((1 if a.engagedWith else 0) | (2 if a.wrapping else 0)
                      | (4 if a.downFor > 0.0 else 0) | (8 if a.shedding > 0.0 else 0)
                      | (16 if f.ballCarrier == slot else 0)
-                     | (32 if getattr(a, 'slipLeft', 0.0) > 0.0 else 0))
+                     | (32 if getattr(a, 'slipLeft', 0.0) > 0.0 else 0)
+                     | (64 if a.wrapping and getattr(a, 'hanging', False) else 0))   # off his feet, holding on (`HANG_ON`)
             other = a.wrapping or a.engagedWith
             row.extend((round(rx(a.x) * 10), round(ry(a.y) * 10),
                         round(math.degrees(math.atan2(sg * a.fy, sg * a.fx))),
@@ -609,7 +610,7 @@ class Tape:
         prot = getattr(self.field, '_protectionCall', None)
         return dict(meta, slots=self.slots, los=round(self.los * 10), info=self.info,
                     defenseCall=self.defenseCall, protection=dict(prot) if prot else None,
-                    hash=round(self.hashY, 2),
+                    hash=round(self.hashY, 2), hangFlag=True,     # frames carry flag 64, off his feet holding on
                     clock=self.clock, frames=(_smooth.smoothFrames(self.frames, self.clock, len(self.slots))
                                               if SMOOTH else self.frames), ball=self.ball,
                     events=self.events,

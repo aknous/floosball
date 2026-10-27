@@ -1008,7 +1008,11 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     }
     if (!pose) {
       if (q.flags & 4) pose = 'down';
-      else if (q.flags & 2) pose = 'dive';
+      // ⚠️ HOLDING HIM IS NOT LYING ON THE GROUND (owner, 2026-10-27, the KCS/COL film: *"they're all shown on the ground,
+      // not upright and grappling. the receiver cant be physically dragging two players who are on the ground"*). Every
+      // man with hold of the carrier was drawn diving; only one off his feet and hanging on (`HANG_ON`, flag 64) is. On his
+      // feet he grapples, in the engaged frame. A tape from before the flag keeps the old look.
+      else if (q.flags & 2) pose = (q.flags & 64) || !film().hangFlag ? 'dive' : 'block';
       else if (k === qbIndex && release != null && t > release - 0.38 && t < release + 0.22) return t < release - 0.08 ? 'throw0' : 'throw' + Math.min(1, animCount('throw') - 1);
       else {
         const f = film();
