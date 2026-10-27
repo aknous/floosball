@@ -1880,7 +1880,10 @@ def _groundingSpot(st):
         return None
     best = None
     for m in fld.side(_fs.OFFENSE):
-        if m.slot == 'qb' or not isinstance(_fs.liveObjective(m), _fs.RunRoute):
+        # a man on a route, or the back on his checkdown, released or still in protection: an eligible receiver in the
+        # area, ready for a pass or not (owner, 2026-10-27: *"the RB can still be a target for a throwaway spike even if
+        # they arent ready, but not for a purposeful checkdown pass"*)
+        if m.slot == 'qb' or not (isinstance(_fs.liveObjective(m), _fs.RunRoute) or isinstance(m.objective, _fs.CheckRelease)):
             continue
         d = _math.hypot(m.x - qb.x, m.y - qb.y)
         if d <= GROUNDING_SHORT + 1.0:
@@ -2785,6 +2788,37 @@ READ_BALL_SHARE = 0.85            # the ball's speed over the ground on an ordin
 READ_NEAREST = 3                  # defenders asked about each window
 
 
+# ⚠️ A CHECKDOWN IS THROWN TO A MAN WHO IS READY FOR IT, NOT ON TIME (owner, 2026-10-27, the KCS/COL film Q1 11:32: *"for
+# the checkdowns, the receiver needs to be settled in an area and looking back at the QB ready to receive a pass. if the RB
+# is still trying to get out of the pocket to get open, they are not ready to receive a pass. the QB needs to recognize
+# this when checking down, its not a timing pass"*). Released late, a back walled in by the collapsing pocket read open
+# -- his window projected out in the flat where he never got to -- and the passer, out of reads, forced it to him in the
+# pile seven yards behind the line.
+# ⚠️ READY IS OUT OF THE TRAFFIC, NOT STOPPED. Read first as "sat down in his window" it cut checkdowns 8.7 -> 0.3 a game:
+# the back is a median 5 yd from his window at 5.8 yd/s when he is read, and so are the NFL's -- at the throw a back on a
+# short pass is moving a median 5.1 yd/s, facing the passer 44% of the time (BDB 2021, `nfl_rb_ready.py`, 572 throws). What
+# the NFL's never are is in a crowd: nobody within 2 yd of him on 93%, one man on 7%, two or more on none. So he is a read
+# once he is clear of the pile -- fewer than `CHECKDOWN_CROWD` players either side within `CHECKDOWN_CLEAR_YARDS` -- and a
+# back still in it is not one, as a back still in protection is not. (He is still a man to throw it away at: `_groundingSpot`.)
+# ⚠️ OFF, AND WHY (2026-10-27): on, checkdowns 8.7 -> 6.1 a game and points +4.3 (3 seeds x 60) -- the reads it removed went
+# down the field. 30% of the sim's checkdown reads find the back in a crowd, against none of the NFL's, because he is read
+# 0.75 s after he releases, still 3.8 yd behind the line and 2.4 wide on his diagonal behind the pass-blocking pile (the
+# NFL's at the throw: 7.9 wide, 0.9 behind). The release is the fault; this waits on it (owner: *"fix the RB release"*).
+CHECKDOWN_SETTLES = _os.environ.get('FLOOS_CHECKDOWN_SETTLES', '0') not in ('0', 'False')   # OFF until the back's release is fixed (see below)
+CHECKDOWN_CLEAR_YARDS = 2.0
+CHECKDOWN_CROWD = 2
+
+
+def _checkdownReady(r, field=None) -> bool:
+    """A back on his checkdown is clear of the traffic (`CHECKDOWN_SETTLES`); any other route is ready as it is."""
+    job = _fs.liveObjective(r)
+    if field is None or not isinstance(job, _fs.RunRoute) or job.route != 'checkdown':
+        return True
+    crowd = sum(1 for o in field.actors.values() if o is not r and o.slot != 'qb'
+                and _math.hypot(o.x - r.x, o.y - r.y) <= CHECKDOWN_CLEAR_YARDS)
+    return crowd < CHECKDOWN_CROWD
+
+
 def _quickAhead(r, secs: float):
     """Where a receiver will be `secs` from now: toward the point he is running at, at the speed he has (at least his
     route pace), stopping there if he gets there."""
@@ -2823,6 +2857,8 @@ def _quickWindow(state, slot, believed=False):
     if r is None:
         return None
     if isinstance(r.objective, _fs.CheckRelease) and not r.objective.released:
+        return None
+    if CHECKDOWN_SETTLES and not _checkdownReady(r, fld):
         return None
     qb = fld.get('qb')
     if qb is None:
@@ -2876,6 +2912,8 @@ def _fieldOpenness(state, slot, believed=False):
     # ⚠️ A BACK STILL IN PROTECTION IS NOT A READ. He is a receiver only once he has released
     # (`CheckRelease`); until then there is no window, because nobody is going to be in it.
     if isinstance(r.objective, _fs.CheckRelease) and not r.objective.released:
+        return None
+    if CHECKDOWN_SETTLES and not _checkdownReady(r, fld):
         return None
     qb = fld.get('qb')
     catch, secs = (r.x, r.y), 0.0
@@ -4147,7 +4185,13 @@ def _resolveThrow(state, receiver, openness, rng):
     # so it broke the viewer and nothing else, silently.
     _obs = getattr(state, '_observer', None)
     carried = carryUntilDown(fld, receiver['slot'], rng, maxSeconds=22.5,
-                             startX=caught.x if caught is not None else fld.los,
+                             # ⚠️ A CATCH IN THE END ZONE IS A TOUCHDOWN FROM THE GOAL LINE (owner, 2026-10-27, the KCS/COL film Q2
+                             # 9:54: *"it looks like COL scored a TD, but then they play 2 more plays after that"*). His yards
+                             # after the catch ran from where he caught it to where he went down, held at the goal line -- so a
+                             # ball caught 2.8 yd deep booked 11 air yards and -2.8 after the catch, 8 yards to the 3, and 154 of
+                             # 170 end-zone catches in 180 light games lost the touchdown. The air yards stop at the goal line;
+                             # so does the start of the run after the catch.
+                             startX=min(caught.x, _fs.GOAL_LINE) if caught is not None else fld.los,
                              startEvent='catch', jarrable=True,
                              observer=(lambda _f, label: _obs(state, label)) if _obs else None)
     if carried.get('outcome') == 'jarred':

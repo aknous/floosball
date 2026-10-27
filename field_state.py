@@ -3500,7 +3500,7 @@ class ProtectPocket(Objective):
 # measured on real rosters, 30% of throws were forced and 11% of dropbacks thrown away against a
 # real ~3.5%. A back in pass protection is taught to CHECK-RELEASE: block the man who comes, and if
 # nobody does, get out into the flat as the checkdown.
-CHECK_RELEASE_WIDTH = 2.5        # yards outside the tackle he releases through
+CHECK_RELEASE_WIDTH = float(_os.environ.get('FLOOS_CHECK_RELEASE_WIDTH', '2.5'))   # yards outside the tackle he releases through
 
 
 @dataclass
@@ -7871,6 +7871,13 @@ def chooseFlight(passer, frm, aim, receiver, field=None, skip=()) -> float:
 BALL_RELEASE_FLOOR = 20.0        # yards per second off the hand at armStrength 60
 BALL_RELEASE_CEIL = 27.0         # ...and at 100 (max range v^2/g: 37 yd to 68 yd)
 THROW_LANE_HALF_WIDTH = 1.0      # yards either side of the line that counts as "in the way"
+# ⚠️ ...FOR A MAN WHO CAN PUT A HAND OUT TO IT. A blocker, and the man he is blocking, have their hands on each other: what
+# is in the way is the body (owner, 2026-10-27, the KCS/COL film Q2 5:50: *"this screen pass was completed 5 yards past
+# the LOS. why is the QB throwing it that far down field?"*). The screen's tight end, 0.7 yd off the line of the throw
+# a yard in front of the catch, was charged as a man a yard wide, so the ball had to clear him: the flight solve flipped
+# between a 1.8 s lob and a 0.9 s line and settled on a ball that hung 1.7 s while the receiver came forward to meet it.
+THROW_LANE_BY_BODY = _os.environ.get('FLOOS_THROW_LANE_BODY', '1') not in ('0', 'False')
+THROW_BODY_MARGIN = 0.2          # yards of daylight past a busy man's body
 THROW_CLEARANCE = 0.25           # yards of daylight over a raised hand
 THROW_ANGLE_STEP = 0.0175        # ~1 degree, the granularity he picks his arc at
 
@@ -7942,7 +7949,9 @@ def laneObstacles(field, frm, aim, skip=()) -> List[Tuple[float, float]]:
         along = ox * ux + oy * uy
         if along <= 0.3 or along >= d:
             continue                          # behind him, or past the target
-        if abs(-ox * uy + oy * ux) > THROW_LANE_HALF_WIDTH:
+        busy = a.side == mine or getattr(a, 'engagedWith', None)
+        if abs(-ox * uy + oy * ux) > ((BODY_RADIUS + THROW_BODY_MARGIN) if (THROW_LANE_BY_BODY and busy)
+                                      else THROW_LANE_HALF_WIDTH):
             continue                          # not on the line
         # ⚠️ A DEFENDER ON THE CATCH POINT IS COVERAGE, NOT TRAFFIC (owner, 2026-09-27, play 1003: a
         # screen *"hangs in the air for so long"*). The corner standing a yard in front of the catch
