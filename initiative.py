@@ -603,6 +603,16 @@ class PlayState:
                 a.x = min(back, f.los + (SHELL_DEPTH_QUARTERS if name == 'cover4' else SHELL_DEPTH))
                 if len(deepSafeties) == 1:
                     a.y = deepLanes[s][0]
+                elif SHELL_TWO_DEEP_SPLIT and len(deepSafeties) == 2:
+                    # ⚠️ TWO DEEP LINE UP OVER THEIR HALVES (owner, 2026-10-27, the SFP/PHI film Q1 10:06: *"the corner lets
+                    # the receiver go, the safety doesnt come over to help and the receiver it wide open. flaw with the
+                    # coverage logic or players being bad at defense?"*). Only a lone deep safety was moved across; with two
+                    # deep each stayed where the FRONT had put him -- and a run front (`box`) has one in the middle and one
+                    # walked down in the B gap, so Cover 2 was played with both halves from the middle of the field and the
+                    # sideline half 18 yd from its safety (a square out at 16 yd, caught with him 9 yd off). Each takes the
+                    # two-high width on his half's side (`field_state.TWO_HIGH_WIDTH`), off the middle of the field.
+                    mid = -float(getattr(f, 'hashY', 0.0) or 0.0)
+                    a.y = mid + (1.0 if deepLanes[s][0] >= 0.0 else -1.0) * _fs.TWO_HIGH_WIDTH
             else:
                 a.x = min(back, f.los + SHELL_ROTATED_DEPTH)
             _resetDepth(a, f)
@@ -2804,16 +2814,19 @@ READ_NEAREST = 3                  # defenders asked about each window
 # down the field. 30% of the sim's checkdown reads find the back in a crowd, against none of the NFL's, because he is read
 # 0.75 s after he releases, still 3.8 yd behind the line and 2.4 wide on his diagonal behind the pass-blocking pile (the
 # NFL's at the throw: 7.9 wide, 0.9 behind). The release is the fault; this waits on it (owner: *"fix the RB release"*).
-CHECKDOWN_SETTLES = _os.environ.get('FLOOS_CHECKDOWN_SETTLES', '0') not in ('0', 'False')   # OFF until the back's release is fixed (see below)
+CHECKDOWN_SETTLES = _os.environ.get('FLOOS_CHECKDOWN_SETTLES', '1') not in ('0', 'False')
 CHECKDOWN_CLEAR_YARDS = 2.0
 CHECKDOWN_CROWD = 2
 
 
 def _checkdownReady(r, field=None) -> bool:
-    """A back on his checkdown is clear of the traffic (`CHECKDOWN_SETTLES`); any other route is ready as it is."""
+    """A back on his checkdown has got out of the pocket (`CHECKDOWN_SETTLES`): swung clear of the box on his release
+    (`field_state.CheckRelease.swungOut`), or, without the swing, clear of the traffic. Any other route is ready as it is."""
     job = _fs.liveObjective(r)
     if field is None or not isinstance(job, _fs.RunRoute) or job.route != 'checkdown':
         return True
+    if _fs.CHECK_SWING and isinstance(r.objective, _fs.CheckRelease):
+        return r.objective.swungOut
     crowd = sum(1 for o in field.actors.values() if o is not r and o.slot != 'qb'
                 and _math.hypot(o.x - r.x, o.y - r.y) <= CHECKDOWN_CLEAR_YARDS)
     return crowd < CHECKDOWN_CROWD
@@ -4334,6 +4347,7 @@ def _resetDepth(a, f):
             job.depth = a.x - f.los
         if hasattr(job, 'depth0'):
             job.depth0 = a.x - f.los
+SHELL_TWO_DEEP_SPLIT = _os.environ.get('FLOOS_TWO_DEEP_SPLIT', '1') not in ('0', 'False')   # (`_alignShell`)
 COVER2_SAFETY_Y = float(_os.environ.get('FLOOS_COVER2_SAFETY_Y', '9.5'))   # yards off the middle a Cover 2 half is played from
 NAMED_COVERAGES = {
     # three deep, four under: the league's most common call

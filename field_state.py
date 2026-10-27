@@ -3501,6 +3501,9 @@ class ProtectPocket(Objective):
 # real ~3.5%. A back in pass protection is taught to CHECK-RELEASE: block the man who comes, and if
 # nobody does, get out into the flat as the checkdown.
 CHECK_RELEASE_WIDTH = float(_os.environ.get('FLOOS_CHECK_RELEASE_WIDTH', '2.5'))   # yards outside the tackle he releases through
+CHECK_SWING = _os.environ.get('FLOOS_CHECK_SWING', '1') not in ('0', 'False')   # he swings out behind the pile (`CheckRelease.target`)
+CHECK_SWING_CLEAR = float(_os.environ.get('FLOOS_CHECK_SWING_CLEAR', '1.0'))   # yards outside the tackle's body he is clear
+CHECK_SWING_PAST = 2.0           # ...and he aims this far past that, running through it
 
 
 @dataclass
@@ -3519,6 +3522,7 @@ class CheckRelease(Objective):
     current: Optional[Objective] = None
     released: bool = False
     committed: bool = False
+    swungOut: bool = False                   # past the box on his release (`CHECK_SWING`)
 
     def __post_init__(self):
         if self.protect is None:
@@ -3575,7 +3579,19 @@ class CheckRelease(Objective):
         return (self.current or self.protect).intent(a, field)
 
     def target(self, a, field, at):
-        return self._live(a, field).target(a, field, at)
+        live = self._live(a, field)
+        if CHECK_SWING and self.released and live is self.runner and not self.swungOut:
+            # ⚠️ HE SWINGS OUT BEHIND THE PILE, THEN TURNS UP (owner, 2026-10-27: *"fix the RB release"*). Released, he ran
+            # his stem on a diagonal from five yards deep toward the line -- straight into the backs of his own blockers
+            # and the men they were holding: read 0.75 s later he was 3.8 yd behind the line and 2.4 wide, in the pile, on
+            # 30% of checkdowns (NFL backs targeted short: 7.9 wide, 0.9 behind, nobody within 2 yd of them, BDB 2021). He
+            # gets outside the box first, flat at his own depth, and his route starts from there.
+            box = max(abs(OFFENSE_ALIGNMENT[s][1]) for s in OFFENSE_LINE) + BODY_RADIUS + CHECK_SWING_CLEAR
+            side = 1.0 if (self.runner.stemY or a.y) >= 0.0 else -1.0
+            if a.y * side < box and a.x < field.los:
+                return (a.x, side * (box + CHECK_SWING_PAST))
+            self.swungOut = True
+        return live.target(a, field, at)
 
     def facing(self, a, field, at):
         return self._live(a, field).facing(a, field, at)
@@ -4134,6 +4150,15 @@ def playTheBall(a, field, mine=False):
     return at
 
 
+ZONE_CARRY = _os.environ.get('FLOOS_ZONE_CARRY', '1') not in ('0', 'False')   # (`CoverZone.target`)
+ZONE_CARRY_YARDS = 6.0           # yards past his zone's depth he carries a vertical (a 6 yd flat to 12, the NFL's carry)
+ZONE_CARRY_RELEASE = 4.0         # ...and he lets him go this far past that: the deep help has him
+ZONE_CARRY_UNDER = 1.0           # ...playing a yard under him
+ZONE_CARRY_WIDTH = 2.0           # ...while the man stays this near his area across the field
+ZONE_HOLDS_DEPTH = _os.environ.get('FLOOS_ZONE_HOLDS_DEPTH', '1') not in ('0', 'False')   # (`football_skills.CoverZoneSkill`)
+ZONE_HOLD_FORWARD = 1.0          # yards in front of his zone's depth an underneath defender comes to play a man
+
+
 @dataclass
 class CoverZone(Objective):
     """Hold an area, and play the man once he is in it.
@@ -4189,6 +4214,17 @@ class CoverZone(Objective):
                 return (ex + e.vx, ey + e.vy)
         threats = [t for t in field.side(OFFENSE) if z.contains(at(t.slot))]
         if not threats:
+            if ZONE_CARRY and self.entered:
+                # ⚠️ HE CARRIES A VERTICAL OUT OF HIS AREA UNTIL IT IS SOMEBODY ELSE'S (owner, 2026-10-27, the SFP/PHI film Q1
+                # 10:06: *"the corner lets the receiver go, the safety doesnt come over to help"*). The man he had left his area
+                # going deep with nobody else in it, and he went straight back to his spot -- a Cover 2 corner six yards off
+                # the line while his receiver ran a square out at sixteen. An underneath zone sinks with a vertical, under him,
+                # until a man comes into his area or the man is past where the deep help takes him (`ZONE_CARRY_YARDS`).
+                m = field.get(self.entered)
+                if m is not None:
+                    mx, my = at(m.slot)
+                    if z.x < mx <= z.x + ZONE_CARRY_YARDS + ZONE_CARRY_RELEASE and abs(my - z.y) <= z.radius + ZONE_CARRY_WIDTH:
+                        return (min(mx - ZONE_CARRY_UNDER, z.x + ZONE_CARRY_YARDS), my)
             self.entered = None
             return z.landmark
         deepest = max(threats, key=lambda t: at(t.slot)[0])
@@ -17937,6 +17973,9 @@ THREE_FOUR_EDGE = True           # the outside backers set the edge on a run (`E
 OLB_SIDES = ('de', 'dl3')        # the 3-4's left and right outside backer
 
 
+UNDER_ZONES_MERGE = _os.environ.get('FLOOS_UNDER_MERGE', '1') not in ('0', 'False')   # (`rebalanceCoverage`)
+
+
 def rebalanceCoverage(field, call):
     """Hand the coverage jobs of `call.rebalance` to whichever of those men are not rushing, each job to the man nearest it
     across the field once both sides are set; a man left over sits in a hook in front of him. In place on `call`.
@@ -17952,6 +17991,22 @@ def rebalanceCoverage(field, call):
     roles = [s for s in men if s in cov or s in lanes]
     jobs = {s: (cov.pop(s, None), lanes.pop(s, None)) for s in roles}
     droppers = [s for s in men if s not in rushing]
+    if UNDER_ZONES_MERGE and len(roles) > len(droppers):
+        # ⚠️ ONE FEWER UNDERNEATH MAN, ONE FEWER UNDERNEATH ZONE -- THE MIDDLE ONE (owner, 2026-10-27, the SFP/PHI film Q1 9:19:
+        # *"i just want to make sure the instructions that we're giving players is correct"*). With a fifth man rushing,
+        # Cover 3's four underneath zones went to three droppers by nearest-across, and the job left over was dropped: the
+        # backer took the rusher's left hook and his own right hook stood empty -- where the slant was caught. Three under,
+        # three deep: the two hooks nearest the middle become one between them, the curl-flats stay where they are.
+        mid = -float(getattr(getattr(field, 'field', field), 'hashY', 0.0) or 0.0)
+        zr = sorted([r for r in roles if isinstance(jobs[r][0], Zone) and jobs[r][1] is None], key=lambda r: jobs[r][0].y)
+        while len(roles) > len(droppers) and len(zr) >= 2:
+            i = min(range(len(zr) - 1), key=lambda j: abs((jobs[zr[j]][0].y + jobs[zr[j + 1]][0].y) / 2.0 - mid))
+            a, b = jobs[zr[i]][0], jobs[zr[i + 1]][0]
+            jobs[zr[i]] = (Zone(x=(a.x + b.x) / 2.0, y=(a.y + b.y) / 2.0,
+                                radius=max(a.radius, b.radius, abs(a.y - b.y) / 2.0), label=a.label + '+' + b.label), None)
+            gone = zr.pop(i + 1)
+            del jobs[gone]
+            roles.remove(gone)
 
     def jobY(job):
         c, lane = job

@@ -2057,6 +2057,11 @@ class CoverZoneSkill(FS.CoverZone):
     looksLike = 'CoverZone'
 
     def target(self, a, field, at):
+        # ⚠️ HIS OWN PACE, NOT THE LAST JOB'S (owner, 2026-10-27, the SFP/PHI film Q1 10:06: *"the corner lets the receiver go"*).
+        # This job sets no speed, so the cap his read-step job left (`_follow`, 0.5 yd/s while he squared up to his man)
+        # rode on with him into the zone: a Cover 2 corner walked at half a yard a second for the whole play, the ball
+        # in the air included. A zone defender runs as his steering asks.
+        a.chosenSpeed = None
         onBall = FS.playTheBall(a, field)
         if onBall is not None:
             return onBall
@@ -2082,6 +2087,13 @@ class CoverZoneSkill(FS.CoverZone):
             if d <= reach:
                 near[t.slot] = (t, px, py, d)
         if self.entered not in near:
+            if FS.ZONE_CARRY and self.entered is not None and not near:
+                # he carries a vertical out of his area until it is somebody else's (`field_state.ZONE_CARRY`): sinking under
+                # the man he had while nobody else comes in, to `ZONE_CARRY_YARDS` past his zone's depth
+                m = field.get(self.entered)
+                if (m is not None and z.x < m.x <= z.x + FS.ZONE_CARRY_YARDS + FS.ZONE_CARRY_RELEASE
+                        and abs(m.y - z.y) <= z.radius + FS.ZONE_CARRY_WIDTH):
+                    return (min(m.x - FS.ZONE_CARRY_UNDER, z.x + FS.ZONE_CARRY_YARDS), m.y)
             self.entered = None
             if near:
                 w = {sl: math.exp(-v[3] / max(0.5, z.radius * 0.5)) for sl, v in near.items()}
@@ -2101,6 +2113,11 @@ class CoverZoneSkill(FS.CoverZone):
             dx, dy = qb.x - px, qb.y - py                        # between him and the passer
             n = math.hypot(dx, dy) or 1.0
             sx, sy = px + dx / n * ZONE_UNDER, py + dy / n * ZONE_UNDER
+            if FS.ZONE_HOLDS_DEPTH:
+                # ⚠️ ...AT HIS DEPTH, NOT DOWNHILL AT A MAN COMING UP THE FIELD AT HIM (2026-10-27): under a vertical coming at
+                # him the point between the man and the passer is near the line, and a flat corner ran from six yards to
+                # two to meet it -- then turned to chase as the man went by. He keeps his depth and lets him come.
+                sx = max(sx, z.x - FS.ZONE_HOLD_FORWARD)
         ox, oy = sx - z.x, sy - z.y
         far = math.hypot(ox, oy)
         leash = z.radius * ZONE_LEASH
