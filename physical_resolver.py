@@ -733,7 +733,7 @@ def _installKicks():
         self.isXpGood = o['points'] > 0
         self._physicalKick = o
         if self.kicker is not None:
-            (self.kicker.addExtraPoint if self.isXpGood else self.kicker.addMissedExtraPoint)()
+            (self.kicker.addExtraPoint if self.isXpGood else self.kicker.addMissedExtraPoint)(g.isRegularSeasonGame)
         if o.get('defensePoints'):
             other = g.defensiveTeam if g.offensiveTeam is offense else g.offensiveTeam
             g._addScore(other, o['defensePoints'])

@@ -129,6 +129,8 @@ for f in ([f for dr in drives for f in dr] if sys.argv[3] == 'all' else [f for n
                 row.update(quarter=nxp['quarter'], timeRemaining=periodClock(nxp['quarter']))
             row.update(before=[f['home'], f['away']], playResult=None)  # the kick after a score: the points are on the board
         row['film'] = s
+        if f.get('stats'):
+            row['stats'] = f['stats']                                   # every player's game line after this play (`capture.py`)
         out['plays'].append(row)
 raw = json.dumps(out, separators=(',', ':')).encode()
 open(sys.argv[2], 'wb').write(raw)

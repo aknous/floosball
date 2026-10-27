@@ -131,6 +131,19 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
 .roster .lo { color: #fca5a5; }
 .roster tr.carrier td { background: #0f172a; }
 .roster tr.carrier td:first-child { box-shadow: inset 3px 0 0 var(--gold); }
+/* the box score as the game goes (`capture.py` stats): each club's lines, the numbers the last play changed lit */
+.boxwhen { font-size: 11px; font-weight: 400; color: var(--muted); margin-left: 8px; }
+.boxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.boxteam h3 { margin: 0 0 6px; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+.boxteam h3 .chip { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.boxteam h4 { margin: 10px 0 2px; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.boxteam table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.boxteam th { font-size: 10px; font-weight: 700; color: var(--muted); text-align: right; padding: 2px 5px; border-bottom: 1px solid #263244; }
+.boxteam td { text-align: right; padding: 3px 5px; border-bottom: 1px solid #1e293b; white-space: nowrap; }
+.boxteam th.l, .boxteam td.l { text-align: left; }
+.boxteam td.l { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+.boxteam td.chg { color: var(--gold); font-weight: 700; }
+.boxteam .none { color: var(--muted); font-size: 11px; padding: 2px 0; }
 </style>
 
 <div class="wrap">
@@ -182,6 +195,11 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   <section class="panel" id="playersPanel" aria-label="The players" hidden>
     <h2>The players</h2>
     <div class="rosters" id="rosters"></div>
+  </section>
+
+  <section class="panel" id="boxPanel" aria-label="Box score" hidden>
+    <h2>Box score <span class="boxwhen" id="boxWhen"></span></h2>
+    <div class="boxes" id="boxes"></div>
   </section>
 
   <div class="lower">
@@ -258,6 +276,63 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     });
     $('playersPanel').hidden = false;
   })();
+  // ⚠️ THE BOX SCORE AS THE GAME GOES (owner, 2026-10-27: *"in the viewer, it would be nice to see player stats as the game is
+  // played"*): every player's game line from the engine's stat tracker after each play (`capture.py`, `stats` on a reel play).
+  // While a play runs it shows the totals before it; at the whistle, after it, with what that play changed lit.
+  const BOX = { key: null };
+  const HAS_BOX = R.plays.some(p => p.stats);
+  const BOX_CATS = [
+    ['Passing', l => l[1] > 0, ['C/ATT', 'YDS', 'TD', 'INT'], l => [`${l[0]}/${l[1]}`, l[2], l[3], l[4]], [[0, 1], [2], [3], [4]]],
+    ['Rushing', l => l[5] > 0, ['CAR', 'YDS', 'AVG', 'TD'], l => [l[5], l[6], (l[6] / l[5]).toFixed(1), l[7]], [[5], [6], [5, 6], [7]]],
+    ['Receiving', l => l[9] > 0, ['REC', 'TGT', 'YDS', 'TD'], l => [l[8], l[9], l[10], l[11]], [[8], [9], [10], [11]]],
+    ['Defense', l => l[12] + l[13] + l[14] > 0, ['TKL', 'SCK', 'INT'], l => [l[12], l[13], l[14]], [[12], [13], [14]]],
+    ['Kicking', l => l[16] + l[18] > 0, ['FG', 'XP'], l => [`${l[15]}/${l[16]}`, `${l[17]}/${l[18]}`], [[15, 16], [17, 18]]],
+  ];
+  function statsBefore(i) {
+    for (let j = i - 1; j >= 0; j--) if (R.plays[j].stats) return R.plays[j].stats;
+    return null;
+  }
+  function updateBox() {
+    if (!HAS_BOX) return;
+    const after = state.phase === 'post';
+    const key = state.idx + (after ? 'a' : 'b');
+    if (BOX.key === key) return;
+    BOX.key = key;
+    const cur = after ? (R.plays[state.idx].stats || statsBefore(state.idx)) : statsBefore(state.idx);
+    const was = after ? statsBefore(state.idx) : null;          // lit: what this play changed
+    const p = R.plays[state.idx];
+    $('boxWhen').textContent = after ? `after ${p.quarter <= 4 ? 'Q' + p.quarter : 'OT'} ${p.timeRemaining}` : (cur ? 'before this play' : 'kickoff');
+    const host = $('boxes'); host.innerHTML = '';
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    teams.forEach((t, ti) => {
+      const box = el('div', 'boxteam'), h = el('h3'), chip = el('span', 'chip');
+      chip.style.background = t.color; h.append(chip, `${t.city} ${t.name}`); box.appendChild(h);
+      const lines = (cur && cur[t.abbr]) || {}, prev = (was && was[t.abbr]) || {};
+      const order = (t.roster || []).map(r => r.name).filter(n => lines[n]);
+      Object.keys(lines).forEach(n => { if (!order.includes(n)) order.push(n); });
+      let any = false;
+      BOX_CATS.forEach(([title, show, cols, vals, idx]) => {
+        const who = order.filter(n => show(lines[n]));
+        if (!who.length) return;
+        any = true;
+        box.appendChild(el('h4', null, title));
+        const tb = el('table'), hr = el('tr');
+        hr.appendChild(el('th', 'l', ''));
+        cols.forEach(c => hr.appendChild(el('th', null, c)));
+        tb.appendChild(hr);
+        who.forEach(n => {
+          const l = lines[n], o = prev[n], tr = el('tr');
+          tr.appendChild(el('td', 'l', n));
+          vals(l).forEach((v, ci) => tr.appendChild(el('td', o && idx[ci].some(k => l[k] !== o[k]) ? 'chg' : null, String(v))));
+          tb.appendChild(tr);
+        });
+        box.appendChild(tb);
+      });
+      if (!any) box.appendChild(el('div', 'none', 'No stats yet'));
+      host.appendChild(box);
+    });
+    $('boxPanel').hidden = false;
+  }
   // world: x along the field from home's end line (0..120); z across, near sideline +; yards
   const toX = (x, dir) => dir === 1 ? 10 + x : 110 - x;
   const toZ = (y, dir) => -dir * y;
@@ -355,7 +430,14 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     for (let k = 0; k < f.team.length; k++) {
       const s = sample(k, t), s0 = sample(k, Math.max(0, t - 0.12));
       const X = toX(s.x, dir), Z = toZ(s.y, dir);
-      P.push({ X, Z, dx: dir * Math.cos(s.face), lat: -Math.sin(s.face), flags: s.flags, other: s.other, team: f.team[k], pos: f.pos[k],
+      let dx = dir * Math.cos(s.face);
+      // ⚠️ HE DIVES AT THE BALL, NOT THE WAY HE WAS FACING (owner, 2026-10-27, the STL/ARI film Q1 13:13: *"the receiver had to
+      // dive for the ball but the viewer shows it diving the other way while physically moving toward the ball"*). Running
+      // downfield with the ball arriving behind him, he laid out back for it and the dive and the fall were drawn facing on
+      // downfield. Through the dive and while he is down after it, he faces where the ball met him (`catch` / `dropped` off).
+      const dv = DIVES[k];
+      if (dv && t >= dv.t - 0.35 && (t <= dv.t + 0.4 || (s.flags & 4))) dx = dir * dv.sx;
+      P.push({ X, Z, dx, lat: -Math.sin(s.face), flags: s.flags, other: s.other, team: f.team[k], pos: f.pos[k],
                speed: Math.hypot(s.x - s0.x, s.y - s0.y) / 0.12 });
       if (s.flags & 16) carrier = k;
     }
@@ -2279,6 +2361,17 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     const el = $('fade'); el.style.transition = 'none'; el.style.opacity = '1';
     requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = 'opacity .45s ease'; el.style.opacity = '0'; }));
   }
+  // the dives for the ball on this play: who, when, and which way along the field the ball was from him (`model`)
+  let DIVES = {};
+  function findDives(f) {
+    DIVES = {};
+    for (const e of f.events) {
+      if (e.kind !== 'dive for ball' || e.who < 0) continue;
+      const m = f.events.find(o => o.who === e.who && o.off && Math.abs(o.f - e.f) <= 1 && (o.kind === 'catch' || o.kind === 'dropped'));
+      if (!m || Math.abs(m.off[0]) < 3) continue;                        // tenths of a yard: a ball beside him keeps his facing
+      DIVES[e.who] = { t: f.frames[Math.min(e.f, f.frames.length - 1)][2], sx: Math.sign(m.off[0]) };
+    }
+  }
   function load(i) {
     state.idx = Math.max(0, Math.min(R.plays.length - 1, i));
     state.t = 0; state.phase = 'pre'; state.wait = 0;
@@ -2294,6 +2387,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     findMoves(f);
     findDistances(f);
     findKickCall(f, p);
+    findDives(f);
     SNAP = null;
     if (f.kind === 'run' || f.kind === 'pass') {
       const qb = f.pos.indexOf('QB'), center = (f.slots || []).indexOf('ol3'), fr0 = f.frames[0][0];
@@ -2349,6 +2443,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   function frame(now) {
     const dt = last == null ? 0 : Math.min(0.08, (now - last) / 1000);
     last = now;
+    updateBox();
     if (state.playing) {
       if (state.phase === 'pre') { state.wait += dt; if (state.wait >= PRE_LEN) { state.phase = 'live'; state.wait = 0; } }
       else if (state.phase === 'live') {
@@ -2464,7 +2559,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       else { state.phase = 'live'; state.t = +(H.get('t') || 0); }
       const m = currentModel(), half = PW / 2 / S; camX.v = state.phase === 'post' ? END.gather.X : aimX(m);
       camX.v = Math.max(half - 6, Math.min(120 - half + 6, camX.v)); $('fade').style.display = 'none';
-      still = () => { const fitOn = prepareView(m, null, camX.v); if (kickCamOn()) { KCAM.y = kcTarget(m); drawKick(m); } else drawOver(m, fitOn); labels(m); scoreBug(); };
+      still = () => { const fitOn = prepareView(m, null, camX.v); if (kickCamOn()) { KCAM.y = kcTarget(m); drawKick(m); } else drawOver(m, fitOn); labels(m); scoreBug(); updateBox(); };
       still(); document.title = 'ready'; return;
     }
     if (!reduced) state.playing = true;

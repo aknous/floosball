@@ -16967,9 +16967,9 @@ class Play():
         
         if (adjustedRating + 15) >= x:
             self.isXpGood = True
-            self.kicker.addExtraPoint()
+            self.kicker.addExtraPoint(self.game.isRegularSeasonGame)
         else:
-            self.kicker.addMissedExtraPoint()
+            self.kicker.addMissedExtraPoint(self.game.isRegularSeasonGame)
 
         self.kicker.updateInGameRating()
 

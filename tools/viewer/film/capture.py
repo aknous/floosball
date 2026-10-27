@@ -21,6 +21,29 @@ if __name__ == '__main__':
     home, away = rng.sample(teams, 2)
     g = FG.Game(home, away, gameRules=GameRules(), timingManager=TimingManager(TimingMode.FAST)); g.id = 9100 + seed
     tapes = []
+    # ⚠️ THE BOX SCORE AS THE GAME GOES (owner, 2026-10-27: *"in the viewer, it would be nice to see player stats as the game
+    # is played"*): every player's game line, from the engine's own stat tracker, the moment each play goes into the feed
+    # -- after it is resolved and credited -- so the page shows what the box score said after that play.
+    STATS = {}
+    def statLine(pl):
+        s_ = getattr(pl, 'gameStatsDict', None) or {}
+        pa, ru, rc = s_.get('passing') or {}, s_.get('rushing') or {}, s_.get('receiving') or {}
+        df, kk = s_.get('defense') or {}, s_.get('kicking') or {}
+        v = [pa.get('comp', 0), pa.get('att', 0), pa.get('yards', 0), pa.get('tds', 0), pa.get('ints', 0),
+             ru.get('carries', 0), ru.get('yards', 0), ru.get('tds', 0),
+             rc.get('receptions', 0), rc.get('targets', 0), rc.get('yards', 0), rc.get('tds', 0),
+             df.get('tackles', 0), df.get('sacks', 0), df.get('ints', 0),
+             kk.get('fgs', 0), kk.get('fgAtt', 0), kk.get('xps', 0), kk.get('xpAtt', 0)]
+        return [int(round(float(x or 0))) for x in v]
+    def snapshot():
+        return {t.abbr: {pl.name: statLine(pl) for pl in t.rosterDict.values() if pl is not None} for t in (home, away)}
+    class FeedList(list):
+        def insert(self, i, item):
+            super().insert(i, item)
+            pl = item.get('play') if isinstance(item, dict) else None
+            if pl is not None:
+                STATS[id(pl)] = snapshot()
+    g.gameFeed = FeedList()
     orig = PW._run
     def run(module, name, s, args, kw):
         tape = EX.Tape(); EX._TAPE[0] = tape
@@ -80,7 +103,8 @@ if __name__ == '__main__':
                      'isTurnover': bool(getattr(pl, 'isFumbleLost', False) or getattr(pl, 'isInterception', False)),
                      'home': getattr(pl, 'homeTeamScore', None), 'away': getattr(pl, 'awayTeamScore', None),
                      'offense': getattr(getattr(pl, 'offense', None), 'abbr', ''),
-                     'names': (g._involvedPlayerNames(pl) if hasattr(g, '_involvedPlayerNames') else [])})
+                     'names': (g._involvedPlayerNames(pl) if hasattr(g, '_involvedPlayerNames') else []),
+                     'stats': STATS.get(id(pl))})
     import roster as RO
     out = {'home': {'abbr': home.abbr, 'name': home.name, 'city': getattr(home, 'city', ''), 'color': home.color,
                      'secondaryColor': getattr(home, 'secondaryColor', None), 'tertiaryColor': getattr(home, 'tertiaryColor', None)},

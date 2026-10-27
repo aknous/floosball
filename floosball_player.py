@@ -17,7 +17,7 @@ import numpy as np
 import floosball_methods as FloosMethods
 from floosball_team import Team
 from constants import POTENTIAL_HEADROOM, LONG_RANGE_FG_BONUS
-from stat_tracker import StatTracker
+from stat_tracker import StatTracker, StatCategory
 from player_development import PlayerDevelopment
 import base_attributes as _BA
 
@@ -795,10 +795,16 @@ class Player:
                 self.careerStatsDict['kicking']['fgOver50att'] = self.careerStatsDict['kicking'].get('fgOver50att', 0) + 1
 
 
-    def addExtraPoint(self):
+    # ⚠️ AN EXTRA POINT IS A KICK IN THE BOX SCORE, NOT ONLY FANTASY POINTS (found 2026-10-27, building the film's live box
+    # score). These awarded the fantasy points and counted nothing, so `kicking.xpAtt` / `xps` stayed 0 for every kicker in
+    # every game -- the game API's `extraPointsAttempted` / `extraPointsMade` and the season XP% included.
+    def addExtraPoint(self, isRegularSeason=True):
+        self.stat_tracker.add_stat(StatCategory.KICKING, 'xpAtt', 1, isRegularSeason)
+        self.stat_tracker.add_stat(StatCategory.KICKING, 'xps', 1, isRegularSeason)
         self.stat_tracker.add_fantasy_points(1)
 
-    def addMissedExtraPoint(self):
+    def addMissedExtraPoint(self, isRegularSeason=True):
+        self.stat_tracker.add_stat(StatCategory.KICKING, 'xpAtt', 1, isRegularSeason)
         self.stat_tracker.add_fantasy_points(-3)
 
 
