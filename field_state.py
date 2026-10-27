@@ -2153,6 +2153,17 @@ class RunRoute(Objective):
             # point sits far down the route's direction, so nothing but his legs sets his pace.
             across, down = after
             side = -inside if brk == 'out' else inside
+            spread = spec.get('outByRoom')
+            if spread is not None and brk == 'out' and bounds is not None and y is not None:
+                # ⚠️ HE DRIFTS OUT AS FAR AS THERE IS ROOM TO (owner, 2026-10-26, the SEA/MON film: *"the QB is throwing the
+                # ball out to the sideline, making the receiver run there to catch it, and then just runs out of bounds"*).
+                # A screen's turn up and out (`routes._AFTER`) took him the same way whatever was outside him: from 5.6 yd
+                # off the sideline he ran 2.6 yd toward it to meet the ball and 78% of those went out of bounds (3.2 YAC).
+                # The NFL's (BDB 2021, `nfl_screen_side.py`): with 8-12 yd of room he goes straight up (toward the sideline
+                # -0.04 of his heading, 20% out of bounds), 12-18 yd +0.42, 18+ +0.87 -- the slot man drifts, the wide man
+                # does not.
+                room = (y - bounds[0]) if side < 0 else (bounds[1] - y)
+                across *= max(0.0, min(1.0, (room - spread[0]) / max(1e-6, spread[1] - spread[0])))
             n = max(1e-6, (across * across + down * down) ** 0.5)
             # ⚠️ ITS DIRECTION FROM WHERE HE IS, NOT A POINT ON THE LINE FROM THE BREAK (2026-10-12, route running). Run
             # as a curve (`ROUTE_CURVES`), the turn carries him off the line drawn from the break point, and steering
@@ -8598,12 +8609,14 @@ def resolveArrival(field, rng):
     over the sideline. Applied after the contest, so every other catch draws exactly what it did.
     """
     field._arrivalAtSpot = None
+    field.pendingJar = None
     if CATCH_ALONG_PATH and getattr(field, 'ball', None) is not None:
         _carryToCatch(field)
     # where the ball and its receiver met, kept for the film (`export.Tape.reach`); it decides nothing
     b, rr = getattr(field, 'ball', None), None
     rr = field.get(b.to) if b is not None else None
-    field.arrivalPoint = (dict(ball=(b.at[0], b.at[1], float(getattr(b, 'z', 1.2))), r=(rr.x, rr.y), to=b.to)
+    field.arrivalPoint = (dict(ball=(b.at[0], b.at[1], float(getattr(b, 'z', 1.2))), r=(rr.x, rr.y), to=b.to,
+                                flipped=bool(getattr(getattr(field, 'field', field), 'flipped', False)))
                           if b is not None and rr is not None else None)
     # the window it came down in, receiver to the nearest defender (a report, `bdb_window.py`'s separation)
     field.arrivalSep = (min((_field.distance(rr.pos, d.pos) for d in field.side(DEFENSE)), default=None)
@@ -8906,6 +8919,25 @@ def _resolveArrival(field, rng):
     _parts.update(hit=max(0.0, hit - contestPart), foot=footsteps, hands=_hands, stretch=stretchR, land=_land, diff=_diff,
                   total=drop, dSep=(_m.hypot(r.x - best.x, r.y - best.y) if best is not None else None))
     field.dropParts = _parts
+    hitPart = max(0.0, hit - contestPart)
+    if CATCH_HIT_ON_CONTACT and hitPart > 0.0 and getattr(field, '_jarLater', False) and best is not None:
+        # ⚠️ THE HIT KNOCKS IT LOOSE WHEN IT LANDS, NOT WHEN THE BALL DOES (owner, 2026-10-26, the SEA/MON film, Q2 11:55:
+        # *"pass is right on the money to the receiver but its marked as broken up. the defenders dont look like they're
+        # close enough"*). Every ball knocked loose by a man arriving on him came out the instant it reached him -- in 180
+        # light games all 171 with the hitter over 2 yd off, median 2.8 -- so the film showed it popping out of a clean catch
+        # with nobody there. He catches it and starts securing it; if the hitter reaches him inside `CATCH_HIT_SECONDS`
+        # the ball comes out then, on the odds that make the total what it was (`jarOnContact`), and if the hitter never
+        # gets there it is a catch.
+        pre = max(0.01, min(0.95, drop - hitPart))
+        total = max(0.01, min(0.95, drop))
+        if rng.random() < pre:
+            if contested:
+                field.breakupHow, field.breakupPath = 'hands', 'drop'
+                return ('incomplete', best.slot, dR, dD)
+            return ('incomplete', None, dR, dD)
+        field.pendingJar = {'by': best.slot, 'on': r.slot, 'until': float(field.clock) + CATCH_HIT_SECONDS,
+                            'p': max(0.0, min(1.0, (total - pre) / max(1e-6, 1.0 - pre)))}
+        return ('complete', b.to, dR, dD)
     if rng.random() < max(0.01, min(0.95, drop)):
         if contested or hit > 0.0:
             # in his hands and not held: knocked loose by the man on him, or at the ball through his hands
@@ -8986,6 +9018,29 @@ CATCH_HIT_AT_CATCH = _os.environ.get('FLOOS_CATCH_HIT', '1') not in ('0', 'False
 CATCH_HIT_SECONDS = float(_os.environ.get('FLOOS_CATCH_HIT_SECONDS', '0.7'))
 CATCH_HIT_DROP = float(_os.environ.get('FLOOS_CATCH_HIT_DROP', '0.16'))   # added drop, a defender there at once (0.36 before the dice; see `CATCH_FOOTSTEPS_DROP`)
 CATCH_HIT_SKILL = 0.004          # per point of the hitter's ball skills from 80
+CATCH_HIT_ON_CONTACT = _os.environ.get('FLOOS_CATCH_HIT_ON_CONTACT', '1') not in ('0', 'False')   # (`_resolveArrival`)
+
+
+def jarOnContact(field, rng):
+    """A hit due on a receiver still securing the catch (`field.pendingJar`, `CATCH_HIT_ON_CONTACT`): None while it is
+    still coming, else the hitter's slot if the ball comes out when he reaches him, or False if it does not (he held it,
+    or the hitter never got there in time)."""
+    pj = getattr(field, 'pendingJar', None)
+    if pj is None:
+        return None
+    c, h = field.get(pj['on']), field.get(pj['by'])
+    if field.clock > pj['until'] + 1e-9 or field.ballCarrier != pj['on'] or c is None or h is None:
+        field.pendingJar = None
+        return False
+    if _field.distance(c.pos, h.pos) > 2.0 * BODY_RADIUS + armsOf(float(getattr(h, 'reach', 80.0))):
+        return None
+    field.pendingJar = None
+    if rng.random() >= pj['p']:
+        return False
+    field.breakupHow, field.breakupPath = 'hit', 'drop'
+    field.catchNote = {'kind': 'broken up', 'by': pj['by'], 'on': pj['on'], 'how': 'hit', 'path': 'drop',
+                       'detail': None, 'late': True}
+    return pj['by']
 
 
 # ⚠️ AND A MAN WHO HEARS HIM COMING DROPS MORE (2026-10-12). With the hit made physical -- the defender has to close on

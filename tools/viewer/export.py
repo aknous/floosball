@@ -405,22 +405,25 @@ class Tape:
         gap = math.hypot(bx - rx_, by - ry_)
         hands = 'dive' if gap > FS.standingCatchReach(a) else 'two' if gap <= FS.twoHandReach(a, bz) else 'one'
         # in the tape's frame: a turnover would have rotated the field (`capture`)
-        ox = f.realX(bx) - f.realX(rx_)
-        oy = f.realY(by) - f.realY(ry_)
+        # ⚠️ IN THE FRAME IT WAS TAKEN IN, NOT THE ONE NOW (2026-10-27, a diving pick drawn 3 yd behind the ball): a pick turns
+        # the field round (`changePossession`) before this mark, and the arrival point was measured before it
+        sgn = -1.0 if pt.get('flipped', False) else 1.0
+        ox = sgn * (bx - rx_)
+        oy = sgn * (by - ry_)
         return {'off': [round(ox * 10), round(oy * 10), round(bz * 10)], 'hands': hands, 'gap': round(gap, 2)}
 
     def handsOn(self, note):
         """The hands to draw on a broken-up ball: at the ball, the defender's on it; knocked loose, the receiver's on a
         ball he did not hold (`reachWho` says whose)."""
-        if note.get('kind') != 'broken up' or not note.get('by'):
-            return {}
+        if note.get('kind') != 'broken up' or not note.get('by') or note.get('late'):
+            return {}                         # (knocked loose after the catch: the ball is in his arms, not his hands)
         who = note.get('on') if note.get('how') in ('hit', 'hands') else note['by']
         got = self.reach(who) if who else {}
         return dict(got, reachWho=who) if got and got.get('gap', 99.0) <= 2.5 else {}
 
     def rakes(self, note):
         """Knocked loose with the defender within arm's length of the ball as it came in: his arm in at it too."""
-        if note.get('kind') != 'broken up' or note.get('how') not in ('hit', 'hands') or not note.get('by'):
+        if note.get('kind') != 'broken up' or note.get('how') not in ('hit', 'hands') or not note.get('by') or note.get('late'):
             return
         got = self.reach(note['by'])
         if got and got.get('gap', 99.0) <= RAKE_YARDS:
@@ -532,7 +535,8 @@ class Tape:
         note = getattr(f, 'catchNote', None)
         if note is not None and note is not getattr(self, '_note', None):
             self.mark(note['kind'], note.get('by'), **{k: v for k, v in note.items() if k in ('on', 'how')},
-                      **self.handsOn(note))
+                      **self.handsOn(note),
+                      **(self.reach(note['by']) if note['kind'] == 'dropped' and note.get('by') else {}))
             self.rakes(note)
         self._note = note
         air = f.ball is not None

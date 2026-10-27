@@ -972,6 +972,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   // the kicking game: who kicks, who holds, and the moment the foot meets the ball (found in load())
   let KICK = null;
   const has = n => sheetImg && sheetAnims[n];
+  const LOW_CATCH_Z = 0.55;      // yards: knee height (`field_state.REACH_LOW`); a catch below it is a scoop
   const VIEW_ACROSS = Math.tan(50 * Math.PI / 180);                    // across the field over along it: past 50 degrees
   // 'Toward' (coming at the camera, the near sideline), 'Away', or '' for the profile: from his facing on the tape, only
   // while he runs or jogs in a play (between plays the model carries no facing across the field)
@@ -1011,9 +1012,14 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       else if (k === qbIndex && release != null && t > release - 0.38 && t < release + 0.22) return t < release - 0.08 ? 'throw0' : 'throw' + Math.min(1, animCount('throw') - 1);
       else {
         const f = film();
-        for (const e of f.events) if (e.who === k && e.kind === 'catch') {
+        // ...and for a ball he gets his hands to and drops (owner, 2026-10-26, Q4 10:58: *"its not shown actually even
+        // reaching the intended receiver, it stops in mid air and falls"*): he reaches for it as he would to catch it
+        for (const e of f.events) if (e.who === k && (e.kind === 'catch' || e.kind === 'dropped')) {
           const when = f.frames[Math.min(e.f, f.frames.length - 1)][2];
-          if (t > when - 0.35 && t < when + 0.1) return 'reach0';
+          // ⚠️ A BALL TAKEN BELOW HIS KNEES IS SCOOPED, NOT REACHED UP FOR (owner, 2026-10-26, Q4 10:54: *"I'm guessing this
+          // was a shoestring catch, but the way its animated makes it look like it skipped off the ground"*): arms up, the
+          // ball came off the turf up into them. Low (`LOW_CATCH_Z`, the engine's `REACH_LOW` knee height) he gets down to it.
+          if (t > when - 0.35 && t < when + 0.1) return (e.off && e.off[2] / 10 < LOW_CATCH_Z && has('stretch')) ? 'stretch0' : 'reach0';
         }
         // ⚠️ JOG_SPEED is a first guess at the split between a jog and a run; tune it against the engine's speeds
         pose = (q.flags & 1) ? 'block' : q.speed > JOG_SPEED ? 'run' : q.speed > 1.4 ? (sheetImg && sheetAnims.jog ? 'jog' : 'run') : (q.speed > 0.5 ? 'walk' : 'stand');

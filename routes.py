@@ -342,6 +342,10 @@ if __import__('os').environ.get('FLOOS_SCREEN_COMES_FORWARD', '1') not in ('0', 
     _AFTER['rbScreen'] = (0.92, 0.40)
 for _name, _vec in _AFTER.items():
     ROUTE_TREE[_name]['after'] = _vec
+# ...and out only as far as there is room outside him: no drift at `outByRoom[0]` yards to the sideline, all of it at
+# `[1]` (`field_state.RunRoute`; NFL, BDB 2021: 8-12 yd of room straight up, 12-18 a little out, 18+ out)
+if __import__('os').environ.get('FLOOS_SCREEN_ROOM', '1') not in ('0', 'False'):
+    ROUTE_TREE['nowScreen']['outByRoom'] = (10.0, 18.0)
 for _name in ('stick', 'checkdown'):
     ROUTE_TREE[_name]['settle'] = True
 

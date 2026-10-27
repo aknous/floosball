@@ -1023,7 +1023,7 @@ def runItBack(field, slot, rng, maxSeconds=22.5, observer=None, recorder=None, s
 
 
 def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer=None,
-                   gap=None, startX=None, startEvent='snap'):
+                   gap=None, startX=None, startEvent='snap', jarrable=False):
     """Run the ball until somebody brings him down. THE only carrier loop.
 
     ⚠️ THERE WERE TWO, AND THE SECOND ONE DECIDED EVERY YARD AFTER A CATCH (owner, 2026-09-06:
@@ -1088,6 +1088,13 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
                 return                       # the play is already over; later slices are moot
             # ⚠️ NOBODY HAS IT WHILE THE TOSS IS IN THE AIR: there is no carrier to tackle (`field_state.SWEEP_TOSS`).
             if getattr(field, 'tossInFlight', None):
+                if _r is not None:
+                    _r.capture(field)
+                    _r.intents(field)
+                return
+            # a man arriving on a receiver still securing it knocks it loose when he gets there (`field_state.jarOnContact`)
+            if jarrable and _fs.jarOnContact(field, rng):
+                _g['jarred'] = field.catchNote['by']
                 if _r is not None:
                     _r.capture(field)
                     _r.intents(field)
@@ -1164,6 +1171,9 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
         rb = field.get(field.ballCarrier) or rb
         if atLine is None and rb.x - los >= _fs.RUN_THROUGH_YARDS:
             atLine, crossY = rb.x - los, rb.y
+        if got.get('jarred'):
+            field.pendingJar = None
+            return {'outcome': 'jarred', 'jarredBy': got['jarred'], 'yards': 0.0, 'seconds': field.clock}
         if got.get('fumble'):
             return _afterFumble(field, rng, los, atLine, movesMade, gap, recorder, observer,
                                 maxSeconds - (field.clock - start), flippedAtStart)
@@ -1449,8 +1459,11 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                         and alt[0]['slot'] in (concept.get('checkRelease') or ())):
                     st.target, st.openness, st.forced = alt[0], alt[1], False
                     return _resolveThrow(st, alt[0], alt[1], rng)
-                st.outcome, st.openness, st.throwawayWhy = 'throwaway', hold[1], 'checkHold'
-                return _out(st)
+                done = _throwItAway(st, hold[1], 'checkHold')
+                if done is not None:
+                    return done
+                hold = None
+                continue
             else:
                 # ⚠️ HE WATCHES THE ROUTE WHILE HE WAITS. A receiver the coverage slows breaks
                 # late, and a release fixed at the read would leave on the original schedule and
@@ -1635,8 +1648,10 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                 if alt[0] is not None and alt[2] >= _bar:
                     best, bestOpen, bestSeen = alt
             if _want == 'away' and bestSeen < _bar and not _justRolled(st):
-                st.outcome, st.openness, st.throwawayWhy = 'throwaway', bestOpen, 'readAway'
-                return _out(st)
+                done = _throwItAway(st, bestOpen, 'readAway')
+                if done is not None:
+                    return done
+                continue
             # ⚠️ HE HAS JUST DECIDED TO LEAVE THE POCKET: nothing is thrown from it this beat, forced
             # or not. The scramble takes it from here.
             if _want == 'escape' and bestSeen < _bar:
@@ -1653,8 +1668,10 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
             if bestSeen < _bar and forced:
                 best, bestOpen, bestSeen = _bestLookSoFar(st, concept, readCheckpoint)
                 if FORCED_THROW_BY_VALUE and best is not None and not _worthThrowing(st, best, bestSeen, False):
-                    st.outcome, st.openness, st.throwawayWhy = 'throwaway', bestOpen, 'forcedNotWorth'
-                    return _out(st)
+                    done = _throwItAway(st, bestOpen, 'forcedNotWorth')
+                    if done is not None:
+                        return done
+                    continue
             if best is not None and (bestSeen >= _bar or forced):
                 # ⚠️ THE THROW IS NOT THE END OF THE PLAY. Ball flight is its own ticks,
                 # the defence reacts during them, and a catch hands off into pursuit.
@@ -1666,8 +1683,10 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
                 st.forced = bestSeen < _bar
                 return _resolveThrow(st, best, bestOpen, rng)
             if readCheckpoint >= _patience(concept) + 1:
-                st.outcome, st.openness, st.throwawayWhy = 'throwaway', bestOpen, 'outOfReads'
-                return _out(st)
+                done = _throwItAway(st, bestOpen, 'outOfReads')
+                if done is not None:
+                    return done
+                continue
             if best is not None and bestSeen < _bar and not forced:
                 _pumpFake(st, best)            # covered, and more reads to come: an owner may pump at him
             continue
@@ -1691,8 +1710,10 @@ def resolve(offense: Dict, defense: Dict, concept: Dict, dropbackDepth: float,
             if alt[0] is None or not _worthThrowing(st, alt[0], alt[2], False):
                 if _want == 'stand' or _justRolled(st):
                     continue                 # a reckless passer stands in and takes it; a rolling one is still running
-                st.outcome, st.openness, st.throwawayWhy = 'throwaway', bestOpen, 'nothingWorth'
-                return _out(st)
+                done = _throwItAway(st, bestOpen, 'nothingWorth')
+                if done is not None:
+                    return done
+                continue
             choice = (alt[0], alt[1], True)
         rcv, op, wasForced = choice
         release = _onTimeRelease(st, rcv)
@@ -1791,8 +1812,7 @@ def _scrambleDecision(st, qb, passer, concept, rng):
             st.target, st.openness, st.forced = best, bestOpen, True
             st.pressuredNow = True
             return _resolveThrow(st, best, bestOpen, rng)
-        st.outcome, st.openness, st.throwawayWhy = 'throwaway', bestOpen, 'scramblePatience'
-        return _out(st)
+        return _throwItAway(st, bestOpen, 'scramblePatience')
     return None
 
 
@@ -1837,7 +1857,58 @@ def _runDownDecision(st, qb, passer, concept, rng, mayGiveUp=True):
         st.target, st.openness, st.forced = best, bestOpen, True
         st.pressuredNow = True
         return _resolveThrow(st, best, bestOpen, rng)
-    st.outcome, st.openness, st.throwawayWhy = 'throwaway', bestOpen, 'scrambleGiveUp'
+    return _throwItAway(st, bestOpen, 'scrambleGiveUp')
+
+
+# ⚠️ NO THROWING IT AWAY FROM THE POCKET (owner, 2026-10-26: *"on throwaways, the QB isn't allowed to throw the ball away
+# from the pocket, they have to attempt to target a receiver and just throw it short to them. if they cant do that then they
+# need to escape the pocket before they are allowed to just throw it away"*). Intentional grounding: inside the tackle box
+# (`_outsideTheBox`) a passer giving up the down throws it at a man out on a route, into the ground short of him where no
+# defender can get to it; outside the box he may throw it out of bounds. With nobody he can put it in front of, he cannot
+# give it up from the pocket at all -- he leaves it (the scramble takes over) or stands in.
+GROUNDING = _os.environ.get('FLOOS_GROUNDING', '1') not in ('0', 'False')
+GROUNDING_SHORT = 1.5            # yards short of him it goes into the ground
+GROUNDING_CLEAR = 2.0            # ...with no defender this close to where it lands
+
+
+def _groundingSpot(st):
+    """Where a passer in the pocket can put a throwaway: short of the nearest man out on a route, with no defender near
+    where it comes down. None if there is nobody."""
+    fld = st.field
+    qb = fld.get('qb') if fld is not None else None
+    if qb is None:
+        return None
+    best = None
+    for m in fld.side(_fs.OFFENSE):
+        if m.slot == 'qb' or not isinstance(_fs.liveObjective(m), _fs.RunRoute):
+            continue
+        d = _math.hypot(m.x - qb.x, m.y - qb.y)
+        if d <= GROUNDING_SHORT + 1.0:
+            continue
+        k = (d - GROUNDING_SHORT) / d
+        spot = (qb.x + (m.x - qb.x) * k, qb.y + (m.y - qb.y) * k)
+        if any(_math.hypot(o.x - spot[0], o.y - spot[1]) < GROUNDING_CLEAR for o in fld.side(_fs.DEFENSE)):
+            continue
+        if best is None or d < best[0]:
+            best = (d, spot, m.slot)
+    return (best[1], best[2]) if best is not None else None
+
+
+def _throwItAway(st, openness, why):
+    """He gives up the down -- if the rules let him from where he is (`GROUNDING`). Returns the play's result, or None if
+    he may not: then he is told to leave the pocket (`Passer.scrambling`) and the play goes on."""
+    st.awayAt = None
+    fld = st.field
+    qb = fld.get('qb') if fld is not None else None
+    if GROUNDING and qb is not None and not _outsideTheBox(fld, qb):
+        spot = _groundingSpot(st)
+        if spot is None:
+            job = _fs.liveObjective(qb)
+            if isinstance(job, _fs.Passer) and not job.scrambling:
+                job.scrambling, job.scrambleAt = True, float(st.now)
+            return None
+        st.awayAt = spot
+    st.outcome, st.openness, st.throwawayWhy = 'throwaway', openness, why
     return _out(st)
 
 
@@ -2290,8 +2361,7 @@ def _answerTheRush(st, qb, passer, concept, rng, decided, want):
         passer.scrambling, passer.scrambleAt = True, float(st.now)
         return None
     if want == 'away':
-        st.outcome, st.openness, st.throwawayWhy = 'throwaway', alt[1], 'rushAway'
-        return _out(st)
+        return _throwItAway(st, alt[1], 'rushAway')
     if want == 'stand' and alt[0] is not None:
         # ⚠️ STANDING IN IS FORCING IT, NOT WAITING (the read-loop note above: *"in that window he either forces it into
         # coverage or wears the sack"*). Waiting for his next read under `DROPBACK_V2`, he held the ball while a man who
@@ -2299,8 +2369,7 @@ def _answerTheRush(st, qb, passer, concept, rng, decided, want):
         # answered a read. The reckless passer gets it out to the best man he has seen; the disciplined one throws it
         # away ('away'); with nobody seen at all he takes the hit.
         if FORCED_THROW_BY_VALUE and not _worthThrowing(st, alt[0], alt[2], False):
-            st.outcome, st.openness, st.throwawayWhy = 'throwaway', alt[1], 'rushStandNotWorth'
-            return _out(st)
+            return _throwItAway(st, alt[1], 'rushStandNotWorth')
         st.target, st.openness, st.forced = alt[0], alt[1], True
         return _resolveThrow(st, alt[0], alt[1], rng)
     return None
@@ -3565,6 +3634,50 @@ def _throwingMotion(state, rng, receiver=None):
 # flight he is checked: with the ball inside his reach, its spot outside it, and the ball now going away from him, the
 # flight ends where the ball is.
 CATCH_AS_IT_PASSES = _os.environ.get('FLOOS_CATCH_AS_IT_PASSES', '1') not in ('0', 'False')
+# ⚠️ ...AND IT CAN GO OVER HIM BETWEEN TWO LOOKS (owner, 2026-10-26, the SEA/MON film, Q2 7:21: *"the pass is shown arcing
+# over the receivers head, but then snaps back to the receiver"*). A step is an eighth of a second and a ball at 19 yd/s
+# covers 2.4 yd of it, so one look had it still coming to him and the next already out of his reach past him: neither
+# fired, it flew on to its spot, and the catch was carried back to the moment it went over. Each step now looks along
+# the stretch of flight it is about to run, with him going on as he is going, and stops the step where the ball is
+# deepest inside his reach.
+CATCH_OVER_HIM_LOOKAHEAD = _os.environ.get('FLOOS_CATCH_LOOKAHEAD', '1') not in ('0', 'False')
+CATCH_LOOKAHEAD_STEP = 0.01      # seconds between the looks along it
+
+
+def _overHimWithin(fld, dt):
+    """Seconds into the next `dt` at which the ball is deepest inside the receiver's reach on its way past him, if it
+    goes over him inside that stretch with its spot out of his reach; else None."""
+    b = fld.ball
+    r = fld.get(b.to)
+    if r is None:
+        return None
+    t0 = b.flown()
+    sx, sy, sz = b.posAt(b.total)
+    if _math.hypot(sx - (r.x + r.vxs * b.seconds), sy - (r.y + r.vys * b.seconds)) \
+            <= _fs.standingReachAt(r, max(0.01, sz), _fs.JUMP_FOR_BALL):
+        return None                                       # its spot is his anyway: let it come down there
+    best, bestEx, n = None, None, max(1, int(_math.ceil(dt / CATCH_LOOKAHEAD_STEP)))
+    for i in range(n + 1):
+        u = dt * i / n
+        bx, by, bz = b.posAt(t0 + u)
+        if bz <= 0.0:
+            break
+        reach = _fs.standingReachAt(r, bz, _fs.JUMP_FOR_BALL)
+        if reach < 0.0:
+            continue
+        ex = _math.hypot(bx - (r.x + r.vxs * u), by - (r.y + r.vys * u)) - reach
+        if bestEx is None or ex < bestEx:
+            best, bestEx = u, ex
+    if bestEx is None or bestEx > 0.0 or best >= dt - 1e-9:
+        return None                                       # out of his reach, or still coming to him at the end of it
+    return best
+
+
+def _endFlightHere(fld):
+    b = fld.ball
+    t = b.flown()
+    bx, by, bz = b.posAt(t)
+    b.at, b.z, b.total, b.seconds = (bx, by), bz, max(1e-6, t), 0.0
 
 
 def _passingOverHim(fld, state):
@@ -3943,8 +4056,16 @@ def _resolveThrow(state, receiver, openness, rng):
         # phase, the same shape `CoverMan` already had -- a target pushed in from the caller
         # would be the corner's and the receiver's identical behaviour built twice, and it
         # would give the feed no `intent` to narrate.
-        fld.step(min(_fs.STEP_SECONDS, fld.ball.seconds))
+        dt = min(_fs.STEP_SECONDS, fld.ball.seconds)
+        over = _overHimWithin(fld, dt) if (CATCH_AS_IT_PASSES and CATCH_OVER_HIM_LOOKAHEAD) else None
+        if over is not None and over > 1e-6:
+            fld.step(over)
         state.now = fld.clock
+        if over is not None:
+            _endFlightHere(fld)
+        else:
+            fld.step(dt)
+            state.now = fld.clock
         if CATCH_AS_IT_PASSES and fld.ball is not None and fld.ball.seconds > 1e-9:
             _passingOverHim(fld, state)
         obs = getattr(state, '_observer', None)
@@ -3953,7 +4074,14 @@ def _resolveThrow(state, receiver, openness, rng):
             obs(state, 'ball in the air')
     state.ballFlight = None
     flying = fld.ball
+    fld._jarLater = _fs.CATCH_HIT_ON_CONTACT       # a hit coming lands when he gets there (`field_state.jarOnContact`)
     outcome, byWho, dR, dD = _fs.resolveArrival(fld, rng)
+    fld._jarLater = False
+    # ⚠️ THE BALL AS THE ARRIVAL LEFT IT (owner, 2026-10-27, Q2 1:27: *"on pass breakups or possibly any incompletion, the
+    # ball has a tendency to bounce around wildly"*). Played on along its path to where he could get to it
+    # (`field_state._carryToCatch`), the ball is a new one further on; the film's loose ball started from the old one's
+    # spot, so it jumped back a yard and flew on again.
+    flying = fld.ball or flying
     sepAtCatch = max(0.0, dD - dR)
     state.sepAtCatch = sepAtCatch                 # on every arrival: the narration reads how open he was (`live_credit.narrate`)
     if outcome == 'intercepted':
@@ -3990,6 +4118,7 @@ def _resolveThrow(state, receiver, openness, rng):
     # `air - separation` = -4.2, THIRTEEN yards behind the catch. Nothing was between the
     # ball and the safeties, and that one route averaged 29.8 yards after the catch
     # against the 2.0 the same route gains from a tight end.
+    _airBefore = state.airYards
     _caught = state.field.get(receiver['slot'])
     if _caught is not None:
         # a ball caught in the end zone is a touchdown from the line of scrimmage, no further
@@ -4019,8 +4148,16 @@ def _resolveThrow(state, receiver, openness, rng):
     _obs = getattr(state, '_observer', None)
     carried = carryUntilDown(fld, receiver['slot'], rng, maxSeconds=22.5,
                              startX=caught.x if caught is not None else fld.los,
-                             startEvent='catch',
+                             startEvent='catch', jarrable=True,
                              observer=(lambda _f, label: _obs(state, label)) if _obs else None)
+    if carried.get('outcome') == 'jarred':
+        # knocked loose before he had it secured: an incomplete pass, broken up by the man who hit him
+        state.outcome = 'incomplete'
+        state.airYards = _airBefore
+        state.now = fld.clock
+        out = _out(state)
+        _afterTheWhistle(state, note=fld.catchNote)
+        return out
     state.yac = float(carried['yards'])
     state.outOfBounds = bool(carried.get('outOfBounds'))
     state.tackleSeconds = float(carried.get('seconds', 0.0))
@@ -4333,14 +4470,27 @@ def _afterTheWhistle(st, ball=None, note=None, throwAway=False):
         q = fld.get('qb')
         if q is None:
             return
-        lo, hi = _fs.sidelines(fld)
-        edge = lo if (q.y - lo) < (hi - q.y) else hi
-        out = -1.0 if edge == lo else 1.0
-        lx, ly = max(fld.los + 2.0, q.x + 5.0 + 8.0 * rr.random()), edge + out * (1.5 + 3.0 * rr.random())
-        secs = max(0.35, _math.hypot(lx - q.x, ly - q.y) / 23.0)      # thrown hard and flat, out of play
+        away = getattr(st, 'awayAt', None)
+        if away is not None:
+            # from the pocket: into the ground short of his man (`GROUNDING`)
+            lx, ly = away[0]
+            secs = max(0.3, _math.hypot(lx - q.x, ly - q.y) / 20.0)
+        else:
+            lo, hi = _fs.sidelines(fld)
+            edge = lo if (q.y - lo) < (hi - q.y) else hi
+            out = -1.0 if edge == lo else 1.0
+            lx, ly = max(fld.los + 2.0, q.x + 5.0 + 8.0 * rr.random()), edge + out * (1.5 + 3.0 * rr.random())
+            secs = max(0.35, _math.hypot(lx - q.x, ly - q.y) / 23.0)      # thrown hard and flat, out of play
         z0 = 1.9
         lb = _fs.LooseBall(q.x, q.y, z0, (lx - q.x) / secs, (ly - q.y) / secs, (0.5 * _fs.GRAVITY_YPSS * secs * secs - z0) / secs)
         fld.moveLog = getattr(fld, 'moveLog', []) + [('qb', None, 'throws it away')]
+    elif (note or {}).get('late') and fld.get(note.get('on')) is not None:
+        # jarred loose by the hit (`field_state.jarOnContact`): out of his arms the way the hitter was going, and up
+        c, h = fld.get(note['on']), fld.get(note.get('by'))
+        hx, hy = ((h.vxs, h.vys) if h is not None else (0.0, 0.0))
+        ang = rr.random() * 2.0 * _math.pi
+        lb = _fs.LooseBall(c.x, c.y, 1.1, c.vxs * 0.5 + hx * 0.4 + 1.2 * _math.cos(ang),
+                           c.vys * 0.5 + hy * 0.4 + 1.2 * _math.sin(ang), 2.5 + rr.random())
     elif ball is not None:
         t = ball.total
         bx, by, bz = ball.posAt(t)
@@ -4351,7 +4501,9 @@ def _afterTheWhistle(st, ball=None, note=None, throwAway=False):
             # ⚠️ Started at his body (owner, 2026-10-23, the MON/SEA film, Q1 4:52: *"the ball takes a hard 90 degree turn
             # towards the receiver"*): a ball he reached for 1.8 yd off his frame jumped those 1.8 yd sideways in one frame.
             ang = rr.random() * 2.0 * _math.pi
-            lb = _fs.LooseBall(bx, by, max(0.5, bz), vx * 0.15 + 1.5 * _math.cos(ang), vy * 0.15 + 1.5 * _math.sin(ang), 2.5 + rr.random())
+            # ⚠️ ...and it goes on through them (owner, 2026-10-26, Q4 10:58: *"it stops in mid air and falls"*): off his hands
+            # at 15% of its pace it read as a ball stopping short of him; a ball that hits the hands keeps a third of it
+            lb = _fs.LooseBall(bx, by, max(0.5, bz), vx * 0.35 + 1.5 * _math.cos(ang), vy * 0.35 + 1.5 * _math.sin(ang), 2.5 + rr.random())
         elif kind == 'broken up':
             # knocked away: a third of its pace, turned, and up
             turn = _math.radians((rr.random() * 2.0 - 1.0) * 70.0)
