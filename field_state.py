@@ -16900,6 +16900,34 @@ def _wrX() -> float:
     return -WR_SNAP_DEPTH if WR_OFF_THE_BALL else 0.0
 
 
+# ⚠️ AN OUTSIDE RECEIVER LINES UP OFF THE SIDELINE, NOT OFF THE BALL (owner, 2026-10-27: *"lets look at ... receiver
+# alignment"*; first raised by the screens run out of bounds). Split a fixed 18 / 16 yd from the ball, a hash snap put the
+# boundary receiver 5.6 / 7.6 yd from his sideline -- 48% of WR screens went to a man under 8 yd from it, against the NFL's
+# 2% -- and the field-side man 21+ yd out. The NFL's outside receivers sit ~10.5 yd from their sideline whichever hash the
+# ball is on (BDB 2021, `nfl_split_room.py`: p10 8.2, p50 10.6; split 13.2 to the short side, 19.2 to the wide side). He
+# takes that room, and the corner over him moves with him (`splitToSideline`).
+WR_SPLIT_BY_SIDELINE = _os.environ.get('FLOOS_WR_SPLIT_SIDELINE', '1') not in ('0', 'False')
+WR_SIDELINE_ROOM = float(_os.environ.get('FLOOS_WR_SIDELINE_ROOM', '10.5'))
+
+
+def splitToSideline(field):
+    """Each outside receiver still on his base spot takes `WR_SIDELINE_ROOM` off his own sideline; his corner, still on
+    his, moves the same. A man the formation put elsewhere (motion, a trick, the victory set) is left where he is."""
+    lo, hi = sidelines(field)
+    for wr, cb in (('wr1', 'cb1'), ('wr2', 'cb2')):
+        w = field.get(wr)
+        base = OFFENSE_ALIGNMENT.get(wr)
+        if w is None or base is None or abs(w.y - base[1]) > 0.5:
+            continue
+        want = (hi - WR_SIDELINE_ROOM) if w.y >= 0.0 else (lo + WR_SIDELINE_ROOM)
+        dy = want - w.y
+        w.y = want
+        c = field.get(cb)
+        cbase = DEFENSE_ALIGNMENT.get(cb)
+        if c is not None and cbase is not None and abs(c.y - cbase[1]) <= 3.0:
+            c.y += dy
+
+
 OFFENSE_ALIGNMENT = {
     'qb':  (-1.5, 0.0),
     'rb':  (-4.5, 2.0),
@@ -20445,6 +20473,9 @@ class FieldState:
             offense.align(self)
         if defense is not None:
             defense.align(self)
+        if WR_SPLIT_BY_SIDELINE and offense is not None:
+            splitToSideline(self)
+        if defense is not None:
             if defense.rebalance:
                 rebalanceCoverage(self, defense)
         for a in self.actors.values():
