@@ -49,9 +49,38 @@ def _hashY(rng):
 def _downResult(play):
     if play.yardage >= play.game.yardsToEndzone:
         return PR.Touchdown
-    if play.yardage >= play.game.yardsToFirstDown:
+    earns = getattr(play.game, '_earnsFirstDown', None)          # the true spot (`Game._partialYards`), else whole yards
+    if (earns(play) if earns is not None else play.yardage >= play.game.yardsToFirstDown):
         return PR.FirstDown
     return FG.downPlayResult(play.game.down + 1)
+
+
+def _gain(g, yards):
+    """The field's exact gain as the box score's whole yards: the difference of the whole-yard spots either side of it
+    (`Game.officialSpot`), so a ball downed 0.4 short of the goal line is not a touchdown. Whole yards off."""
+    if not g._partialYards():
+        return int(round(yards))
+    return g.yardsToEndzone - g.officialSpot(g.trueYardsToEndzone() - float(yards))
+
+
+def _settle(play, yards, endY=None):
+    """Where the ball really is after the play (`Game._settleTrueSpot`), once the whole yards are final: the field's
+    exact spot, unless something else set the whole yards (a sack's yard, the darts hold-up), then that whole yard.
+    And across the field: where he went down, kept between the hashes (outside them, or out of bounds, it goes to the
+    nearer one); a ball not caught goes back to where it was snapped."""
+    g = play.game
+    if not g._partialYards():
+        return
+    play._trueSpotBefore = g.trueYardsToEndzone()
+    after = play._trueSpotBefore - float(yards)
+    if g.officialSpot(after) != g.yardsToEndzone - int(play.yardage or 0):
+        after = float(g.yardsToEndzone - int(play.yardage or 0))
+    play._trueSpotAfter = after
+    snapY = getattr(play, '_snapHashY', None)
+    if endY is None or snapY is None:
+        play._spotY = snapY
+    else:
+        play._spotY = max(-FS.HASH_Y, min(FS.HASH_Y, float(endY) + float(snapY)))
 
 
 # ⚠️ THE SNAP IS PLAYED BY THE TWO TEAMS ON THE FIELD (2026-10-20, `docs/PHYSICAL_RESOLVER_AUDIT.md` A). Every snap was
@@ -93,8 +122,16 @@ class PhysicalResolver(_seam.PlayResolver):
             hurry = bool(g._isHurryUp())
         except Exception:
             hurry = False
+        # ⚠️ THE BALL IS SPOTTED WHERE THE LAST PLAY ENDED (owner, 2026-10-28: *"yes fix the lateral spot"*), not on a
+        # hash drawn afresh each snap: between the hashes where he went down, on the nearer hash when he went down
+        # outside them or out of bounds, and back where it was on a ball not caught (`_settle`). A new possession, a
+        # kick or a score draws a hash as before (`Game.snapY` is None).
+        hashY = g.snapY() if g._partialYards() else None
+        if hashY is None:
+            hashY = _hashY(self.rng)
+        play._snapHashY = round(hashY, 2)
         return {'down': g.down, 'ytg': min(g.yardsToFirstDown, g.yardsToEndzone),
-                'toEndzone': float(g.yardsToEndzone), 'hashY': round(_hashY(self.rng), 2),
+                'toEndzone': g.trueYardsToEndzone(), 'hashY': round(hashY, 2),
                 'clockOut': bool(sideline or hurry), 'sideline': bool(sideline),
                 'pressure': _pressure(g)}
 
@@ -160,8 +197,8 @@ class PhysicalResolver(_seam.PlayResolver):
         outcome = r['outcome']
         if outcome == 'complete':
             play.isPassCompletion = True
-            gained = int(round((r.get('airYards') or 0.0) + (r.get('yac') or 0.0)))
-            play.yardage = min(gained, g.yardsToEndzone)
+            exact = (r.get('airYards') or 0.0) + (r.get('yac') or 0.0)
+            play.yardage = min(_gain(g, exact), g.yardsToEndzone)
             play.isInBounds = not r.get('outOfBounds')
             _handFumble(play, r.get('carry') or {}, sit)
         elif outcome == 'interception':
@@ -170,16 +207,19 @@ class PhysicalResolver(_seam.PlayResolver):
             _handTurnover(play, r, sit)
         elif outcome == 'sack':
             play.isSack = True
-            play.yardage = min(-1, int(round(r.get('sackYards') or -6)))
+            exact = r.get('sackYards') if r.get('sackYards') is not None else -6.0
+            play.yardage = min(-1, _gain(g, exact))
             _handFumble(play, r.get('carry') or {}, sit)        # a strip-sack
         elif outcome == 'scramble':
             # the game's own scramble: a pass play that became a run by the passer
             play.playType = PT.Run
             play.runner = play.passer
             play.isScramble = True
-            play.yardage = min(int(round(r.get('rushYards') or 0.0)), g.yardsToEndzone)
+            exact = r.get('rushYards') or 0.0
+            play.yardage = min(_gain(g, exact), g.yardsToEndzone)
             play.isInBounds = not r.get('outOfBounds')
         else:
+            exact = 0.0
             play.yardage = 0                       # incomplete or thrown away
         concept = dict(concept, _qbAccuracy=(offense.get('qb') or {}).get('accuracy'))
         play._physical = {'kind': 'pass', 'outcome': outcome, 'tier': tier, 'concept': name,
@@ -194,6 +234,8 @@ class PhysicalResolver(_seam.PlayResolver):
         play._physicalSeconds = max(float(r.get('seconds') or 0.0), float(r.get('tackleSeconds') or 0.0))
         if play.isPassCompletion and not play.isFumbleLost:
             play.yardage = play._holdUpShortCap(play.yardage)    # darts: he pulls up short of a busting score
+        if outcome != 'interception':
+            _settle(play, exact, r.get('endY') if outcome in ('complete', 'sack', 'scramble') else None)
         play.playResult = _downResult(play)
         if CREDIT_STATS:
             LC.creditPass(play, r)
@@ -248,7 +290,7 @@ class PhysicalResolver(_seam.PlayResolver):
         if carrier:
             concept = 'endaround'
         play.isFumble = play.isFumbleLost = False
-        play.yardage = min(int(round(r['yards'])), g.yardsToEndzone)
+        play.yardage = min(_gain(g, r['yards']), g.yardsToEndzone)
         play.isInBounds = not r.get('outOfBounds')
         _handFumble(play, r, sit)
         play._physical = {'kind': 'run', 'outcome': 'run', 'concept': concept, 'fumble': _fumbleRow(r),
@@ -257,6 +299,7 @@ class PhysicalResolver(_seam.PlayResolver):
         play._physicalSeconds = float(r.get('seconds') or 0.0)
         if not play.isFumbleLost:
             play.yardage = play._holdUpShortCap(play.yardage)    # darts: he pulls up short of a busting score
+        _settle(play, r['yards'], r.get('endY'))
         play.playResult = _downResult(play)
         if CREDIT_STATS:
             LC.creditRun(play, r)
@@ -308,6 +351,7 @@ def _passRecord(r, concept, name, target, route):
             'touchdown': bool((r.get('carry') or {}).get('touchdown')), 'moveLog': list(r.get('moveLog') or ()),
             # what made the throw, for the harnesses (`light_game`): the passer's accuracy, the spread he threw with
             'arrivalSep': r.get('arrivalSep'), 'missCause': r.get('missCause'), 'dropParts': r.get('dropParts'),
+            'catchChance': r.get('catchChance'),
             'arrivalAir': r.get('arrivalAir'), 'intendedAir': r.get('intendedAir'),
             'throwawayWhy': r.get('throwawayWhy'), 'outOfPocket': r.get('outOfPocket'), 'throwSpeed': r.get('throwSpeed'), 'releaseAt': r.get('releaseAt'),
             'coverage': r.get('coverage'),

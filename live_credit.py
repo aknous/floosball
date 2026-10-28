@@ -163,6 +163,7 @@ def creditPass(play, r):
             rcv.addYAC(int(round(r.get('yac') or 0.0)), reg)
             _adv(rcv, SC.RECEIVING, 'contestedCatches', 1 if contested else 0, reg)
             _adv(rcv, SC.RECEIVING, 'bailouts', 1 if (tq is not None and tq < _BAD) else 0, reg)
+            _adv(rcv, SC.RECEIVING, 'greatCatches', 1 if note.get('great') else 0, reg)
             _long(rcv, 'receiving', yards)
         _long(qb, 'passing', yards)
         play.defense.gameDefenseStats['passYardsAlwd'] += yards
@@ -183,8 +184,8 @@ def creditPass(play, r):
             play.interceptedBy = who
         _tracker(who, 'add_defensive_int', reg)
         return
-    # incomplete: dropped, broken up, or never his to catch
-    if note.get('kind') == 'dropped' and rcv is not None:
+    # incomplete: dropped, broken up, or never his to catch -- a ball he went and got but could not hold is no drop
+    if note.get('kind') == 'dropped' and not note.get('effort') and rcv is not None:
         rcv.addPassDrop(reg)
         play.passIsDropped = True
         return

@@ -94,7 +94,8 @@ if __name__ == '__main__':
             continue
         feed.append({'_pid': id(pl), 'playNumber': getattr(pl, 'playNumber', 0), 'quarter': getattr(pl, 'quarter', 0),
                      'timeRemaining': getattr(pl, 'timeRemaining', ''), 'down': getattr(pl, 'down', 0),
-                     'distance': getattr(pl, 'yardsTo1st', 0), 'yardLine': getattr(pl, 'yardLine', ''),
+                     'distance': getattr(pl, 'yardsTo1st', 0), 'toGo': getattr(pl, 'trueToGo', None),
+                     'yardLine': getattr(pl, 'yardLine', ''),
                      'yardsToEndzone': getattr(pl, 'yardsToEndzone', None),
                      'playType': getattr(getattr(pl, 'playType', None), 'name', ''), 'yardsGained': getattr(pl, 'yardage', 0),
                      'text': getattr(pl, 'playText', ''),

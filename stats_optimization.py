@@ -139,6 +139,7 @@ class ReceivingStats:
     contestedTargets: int = 0    # targeted while covered
     contestedCatches: int = 0    # ...and caught it anyway
     bailouts: int = 0    # caught a ball below BAD_THROW_THRESHOLD
+    greatCatches: int = 0    # caught a ball he had little chance to hold (`field_state.GREAT_CATCH_CHANCE`)
 
 
     def reset(self):
@@ -157,6 +158,7 @@ class ReceivingStats:
         self.contestedTargets = 0
         self.contestedCatches = 0
         self.bailouts = 0
+        self.greatCatches = 0
 
     def copy_from(self, other: 'ReceivingStats'):
         """Copy values from another ReceivingStats instance"""
@@ -175,6 +177,7 @@ class ReceivingStats:
         self.contestedTargets = other.contestedTargets
         self.contestedCatches = other.contestedCatches
         self.bailouts = other.bailouts
+        self.greatCatches = other.greatCatches
 @dataclass
 class KickingStats:
     """Optimized kicking statistics structure"""
@@ -384,7 +387,8 @@ class OptimizedPlayerStats:
                 'fumbles': self.receiving.fumbles,
                 'contestedTargets': self.receiving.contestedTargets,
                 'contestedCatches': self.receiving.contestedCatches,
-                'bailouts': self.receiving.bailouts
+                'bailouts': self.receiving.bailouts,
+                'greatCatches': self.receiving.greatCatches
             },
             'kicking': {
                 'fgAtt': self.kicking.fgAtt,

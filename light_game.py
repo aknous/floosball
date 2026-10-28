@@ -94,10 +94,13 @@ def play(games, seed=20260927):
                    concept=phys.get('concept'), result=str(getattr(p, 'playResult', '')),
                    ret=phys.get('ret'), fumble=phys.get('fumble'),
                    note=((phys.get('rec') or {}).get('catchNote') or {}).get('kind'),
+                   great=bool(((phys.get('rec') or {}).get('catchNote') or {}).get('great')),
+                   effort=bool(((phys.get('rec') or {}).get('catchNote') or {}).get('effort')),
                    bpath=((phys.get('rec') or {}).get('catchNote') or {}).get('path'),
                    bdetail=((phys.get('rec') or {}).get('catchNote') or {}).get('detail'),
                    sep=(phys.get('rec') or {}).get('arrivalSep'), miss=(phys.get('rec') or {}).get('missCause'),
                    dparts=(phys.get('rec') or {}).get('dropParts'),
+                   cchance=(phys.get('rec') or {}).get('catchChance'),
                    landAir=(phys.get('rec') or {}).get('arrivalAir'), aimAir=(phys.get('rec') or {}).get('intendedAir'),
                    awayWhy=(phys.get('rec') or {}).get('throwawayWhy'),
                    oop=(phys.get('rec') or {}).get('outOfPocket'),
@@ -171,11 +174,16 @@ def report(rows, games):
     att = [r for r in passes if r['outcome'] in ('complete', 'incomplete', 'interception', 'throwaway')]
     if att:
         inc = [r for r in att if r['outcome'] == 'incomplete']
-        mix = lambda k: pct(sum(r.get('note') == k for r in inc), len(att))
+        # a ball he went and got but could not hold is FTN's not-catchable, not a drop (`field_state.GREAT_CATCH_CHANCE`)
+        noteOf = lambda r: 'off target' if (r.get('note') == 'dropped' and r.get('effort')) else r.get('note')
+        mix = lambda k: pct(sum(noteOf(r) == k for r in inc), len(att))
         print(f"  INCOMPLETIONS of {len(att)} attempts: dropped {mix('dropped'):.1f}%, broken up {mix('broken up'):.1f}%, "
-              f"off target {mix('off target'):.1f}%, thrown away {pct(sum(r['outcome'] == 'throwaway' for r in att), len(att)):.1f}%, "
-              f"other {pct(sum(r.get('note') not in ('dropped', 'broken up', 'off target') for r in inc), len(att)):.1f}%   "
+              f"off target {mix('off target'):.1f}% (of it, got to but not held {pct(sum(bool(r.get('effort')) for r in inc), len(att)):.1f}), "
+              f"thrown away {pct(sum(r['outcome'] == 'throwaway' for r in att), len(att)):.1f}%, "
+              f"other {pct(sum(noteOf(r) not in ('dropped', 'broken up', 'off target') for r in inc), len(att)):.1f}%   "
               f"NFL 3.7 / 9.6 / 13.9 / 4.1")
+        nG = len({r.get('game') for r in passes}) or 1
+        print(f"  GREAT CATCHES {sum(bool(r.get('great')) for r in att)}: {sum(bool(r.get('great')) for r in att) / nG:.2f} a game")
     rets = [r['ret'] for r in passes if r.get('ret')]
     if rets:
         ry = sorted(x['yards'] for x in rets)

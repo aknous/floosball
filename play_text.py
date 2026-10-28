@@ -163,7 +163,28 @@ def _ending(play, rec, carrier):
                f', tripped up by {tackler}' if trip else f', tackled by {tackler}')
     else:
         end = ''
-    return (', stretching for extra yardage' if stretched else '') + end
+    return (', stretching for extra yardage' if stretched else '') + end + _inches(play)
+
+
+# ⚠️ INCHES (owner, 2026-10-28: *"in football theres the possibility of 'inches'"*): a physical game keeps where the ball
+# and the line to gain really are (`Game._partialYards`), so a carry that ends under half a yard either side of the line
+# says so. Read off the spot the play started from (`physical_resolver._settle`) and the distance it was snapped at.
+INCHES = 0.5
+
+
+def _inches(play):
+    before, after = getattr(play, '_trueSpotBefore', None), getattr(play, '_trueSpotAfter', None)
+    toGo = getattr(play, 'trueToGo', None)
+    if before is None or after is None or toGo is None or after <= 0.0:
+        return ''
+    if getattr(play, 'yardsTo1st', None) == 'Goal':
+        return ', inches short of the goal line' if after < INCHES else ''
+    margin = (before - after) - toGo
+    if -INCHES < margin < 0.0:
+        return ', inches short of the marker'
+    if 0.0 <= margin < INCHES:
+        return ', moving the chains by inches'
+    return ''
 
 
 def _catchHow(rec):
@@ -172,8 +193,15 @@ def _catchHow(rec):
         return ''
     tags = str(note.get('how') or '').split()
     style = next((t for t in ('diving', 'leaping') if t in tags), None)
+    great = bool(note.get('great'))            # one he had little chance to hold (`field_state.GREAT_CATCH_CHANCE`)
     if 'toe tap' in str(note.get('how') or ''):
-        return ', toe-tapping the sideline'
+        return ', a great toe-tap catch on the sideline' if great else ', toe-tapping the sideline'
+    if great:
+        if style and 'contested' in tags:
+            return f', a spectacular {style} catch in traffic'
+        if style:
+            return f', a spectacular {style} catch'
+        return ', a great catch in traffic' if 'contested' in tags else ', a great catch'
     if style and 'contested' in tags:
         return f', a {style} catch in traffic'
     if style:
@@ -233,6 +261,8 @@ def _pass(play, rec):
         d = _name(play, rec.get('interceptedBy'))
         how = str(note.get('how') or '') if kind == 'pick how' else ''
         result = (f'intercepted by {d}' if d else 'intercepted') + (', a diving pick' if 'diving' in how else '')
+    elif kind == 'dropped' and note.get('effort'):
+        result = 'off his fingertips'          # he went and got it and could not hold on: no drop
     elif kind == 'dropped':
         result = 'dropped'
     elif kind == 'broken up':

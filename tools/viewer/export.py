@@ -535,7 +535,7 @@ class Tape:
         self._moves = len(moves)
         note = getattr(f, 'catchNote', None)
         if note is not None and note is not getattr(self, '_note', None):
-            self.mark(note['kind'], note.get('by'), **{k: v for k, v in note.items() if k in ('on', 'how')},
+            self.mark(note['kind'], note.get('by'), **{k: v for k, v in note.items() if k in ('on', 'how', 'great', 'effort')},
                       **self.handsOn(note),
                       **(self.reach(note['by']) if note['kind'] == 'dropped' and note.get('by') else {}))
             self.rakes(note)
@@ -798,7 +798,7 @@ def record(kind, seed):
     # a ball that falls incomplete ends the play on the step it arrives, so its note is read at the whistle
     note = getattr(tape.field, 'catchNote', None) if tape.field is not None else None
     if note is not None and note is not getattr(tape, '_note', None):
-        extra = {k: v for k, v in note.items() if k in ('on', 'how')}
+        extra = {k: v for k, v in note.items() if k in ('on', 'how', 'great', 'effort')}
         if note['kind'] == 'dropped' and note.get('by'):
             extra.update(tape.reach(note['by']))          # his hands got there: draw them on the ball he lost
         else:

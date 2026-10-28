@@ -1099,7 +1099,12 @@ class ItSurvivesTheEngine(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.finals = playDarts(24)
+        # ⚠️ 72, NOT 24 (2026-10-28). The certification below is a RATE, ~63% of games landing on the target, and 24
+        # games put one sample in twelve under its 50% bar: measured over 14 seeds, 63.7% before the huddle moved to the
+        # snap and 63.1% after (`Game._preSnap`), with single seeds from 12/24 to 20/24 on either. The move reshuffled
+        # this seed to 10/24 and the test read as a regression that was not there. At 72 the same rate misses the bar
+        # well under one run in a hundred.
+        cls.finals = playDarts(72)
 
     def test_nobodyEverExceedsTheTargetInRegulation(self):
         """The format's inviolable rule, now scoped to where it still holds.
@@ -1148,7 +1153,7 @@ class ItSurvivesTheEngine(unittest.TestCase):
                         'teams are stalling one or two short — is the hoop off?')
 
     def test_gamesActuallyFinish(self):
-        self.assertEqual(len(self.finals), 24)
+        self.assertEqual(len(self.finals), 72)
         self.assertTrue(any(h != a for h, a in self.finals), 'every game drawn?')
 
 

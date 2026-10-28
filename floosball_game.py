@@ -958,6 +958,14 @@ def _depthClosing(passType) -> float:
     return _K * max(0.0, _PDM[name] - _PDM['short'])
 
 
+# partial yards in a physical game (`Game._partialYards`); off plays whole yards as before
+PARTIAL_YARDS = __import__('os').environ.get('FLOOS_PARTIAL_YARDS', '1') not in ('0', 'False')
+
+
+class _ClockRanOut(BaseException):    # not an Exception: no broad `except Exception` in the play caller may swallow it
+    """The quarter ran out in the huddle: no snap (`Game._snapNow`)."""
+
+
 def _rnd(value) -> int:
     """Unbiased round to int, replacing int() on every random yardage draw.
 
@@ -1141,6 +1149,7 @@ class Game:
         self.yardLine = None
         self.yardsToFirstDown = 0
         self.yardsToEndzone = 0
+        self._trueSpot = self._trueMarker = self._spotY = None     # partial yards (`_partialYards`)
         self.yardsToSafety = 0
         # Where the current drive began, as yards to the offense's target end zone. Paired
         # with `yardsToEndzone` this is the whole of a drive: started there, is here now.
@@ -4298,10 +4307,159 @@ class Game:
         p = float(np.interp(dist, FOURTH_TYPICAL_FG_DIST, FOURTH_TYPICAL_FG_PROB))
         return 1.0 / (1.0 + math.exp(-(p - FOURTH_KICK_MID) / FOURTH_KICK_SCALE))
 
+    # ⚠️ THE HUDDLE COMES BEFORE THE SNAP, AND A PLAY THE CLOCK RAN OUT ON NEVER HAPPENED (owner, 2026-10-28, the MEX/SFP film,
+    # Q1 0:08: *"the receiver catches the ball and is clearly at least 3 yards past the LOS, but the ball is spotted right at
+    # the LOS"*). A run or a pass is PLAYED inside `playCaller` -- the call and the resolution are one step -- and the huddle
+    # was charged after it: when the huddle ran the quarter out, the loop broke and the play was thrown away, but it had
+    # already been credited, put in the feed and filmed. That one was a 3-yard screen the receiver and passer kept in their
+    # lines while the next quarter opened on the same down from the same spot. So the play takes the huddle itself, the
+    # instant before it is played (`Play.runPlay` / `passPlay`, a sideline-goal shot): if the clock runs out in it, nothing
+    # of the play happens (`_ClockRanOut`). A kick, a kneel or a spike is played after the call and takes it there, as it
+    # always did. Either way it runs once a snap (`_snapPending`), so the tempo record and its no-huddle latch are written
+    # once, after the call and before the snap.
+    def _snapNow(self):
+        if getattr(self, '_snapPending', False) and not self._preSnap():
+            raise _ClockRanOut()
+
+    def _preSnap(self) -> bool:
+        """The time between the whistle and the snap: False when the clock ran out in it, and there is no snap."""
+        self._snapPending = False
+        # A snap has now been committed — the post-warning dead-clock
+        # window is over (timeouts allowed again on the next stoppage).
+        self._clockStoppedByWarning = False
+
+        # Tempo intent is captured on every play so the play insights
+        # always show the offense's intent (hurry-up / burn / neutral),
+        # even when the clock is stopped going into the snap.
+        self.recordTempoIntent()
+
+        # PRE-SNAP: Consume huddle/snap time AFTER play type is known.
+        # Skip for kneels and spikes — they handle their own clock internally.
+        if self.clockRunning and self.play.playType not in (PlayType.Kneel, PlayType.Spike):
+            # Safety net: spend a timeout to save the snap if the huddle
+            # would otherwise burn the clock (may set clockRunning False).
+            self._maybeCallTimeoutToSaveSnap()
+        if self.clockRunning and self.play.playType not in (PlayType.Kneel, PlayType.Spike):
+            # ⚠️ DEAD-BALL ADMINISTRATION — THE CLOCK THIS SIM HAS NO SYSTEM FOR.
+            # A real game spends time between snaps that no play accounts for, and
+            # overwhelmingly that is PENALTIES: measured over 1,424 NFL games, 11.9
+            # flags a game at 24.8s each = 295s, 8% of the game clock. This sim has
+            # none, so that time went into extra snaps instead — 74.5 a team-game
+            # against the NFL's 68.5, and the surplus (6.0) matched what the penalty
+            # clock buys (6.1) to within 2%.
+            # ⚠️ IT IS A STAND-IN, NOT A MODEL: no flag, no yardage, no replayed
+            # down. It exists so every downstream rate is measured against a
+            # realistic number of snaps. Delete it the day penalties are built.
+            # ⚠️ RUNNING CLOCK ONLY — time cannot come off a stopped clock, which is
+            # also what real football does (a stoppage holds until the snap). That
+            # is ~56% of snaps, so the charge is ~3.7s to average the 2.1s per snap
+            # the measurement calls for.
+            # ⚠️ FLAT, NOT LUMPY, ON PURPOSE. Real penalties are ~25s on 9% of
+            # snaps; firing that would put a visible 25-second hole in the feed with
+            # no flag to explain it, which reads as a bug. Spread thin it is
+            # invisible and sums to the same clock.
+            if _deadBallSecs(self):
+                self.consumeGameTime(_deadBallSecs(self))
+                if self.gameClockSeconds <= 0:
+                    return False
+            preSnapTime = self.calculatePreSnapTime()
+            # Frames: don't AWARD a frame while the pre-snap huddle drains the clock
+            # (the snap hasn't happened yet). Deferring the award to the play's own
+            # clock burn keeps a play — and its score — in the frame its drive was
+            # in, instead of leaking into the next frame.
+            self._inPreSnap = True
+            self.consumeGameTime(preSnapTime)
+            self._inPreSnap = False
+            self.checkTwoMinuteWarning()
+
+            # Check if clock expired during pre-snap
+            if self.gameClockSeconds <= 0:
+                return False
+        return True
+
     def _freshSeriesDistance(self) -> int:
         """Yards to go for a new set of downs at the current spot: the rule's first-down
         distance, or the goal line when that is closer. Read AFTER the spot is final."""
         return max(1, min(int(self.gameRules.firstDownDistance), int(self.yardsToEndzone)))
+
+    # ⚠️ PARTIAL YARDS (owner, 2026-10-28: *"can we make yards be partial? ... in football theres the possibility of
+    # 'inches'"*). The field plays from the exact spot and downs the carrier at an exact spot, but every gain came back
+    # rounded to a whole yard and the spot, the marker and the goal line were whole yards: a back stopped 0.4 short of
+    # the sticks had the first down, and one stopped 0.4 short of the goal line scored. A physical game now keeps the
+    # TRUE spot of the ball and of the line to gain beside the whole-yard ones, and decides first downs and scores on
+    # them. The whole-yard spot is the official one -- the box score's yards are the difference of whole-yard spots, so
+    # they still sum to the drive -- and it never reads the goal line or the end line while the ball is short of it.
+    # Each true value is kept with the whole-yard value it belongs to and the team that had the ball; anything else
+    # that moves the ball (a kick, a turnover, a penalty-free respot) changes the whole yard or the team, and the true
+    # value falls back to the whole one by itself. Legacy games never set them and play exactly as before.
+    def _partialYards(self) -> bool:
+        return PARTIAL_YARDS and bool(getattr(self, '_physical', False))
+
+    def trueYardsToEndzone(self) -> float:
+        t = getattr(self, '_trueSpot', None)
+        if t is not None and t[0] is self.offensiveTeam and t[1] == self.yardsToEndzone:
+            return t[2]
+        return float(self.yardsToEndzone)
+
+    def _trueMarkerAt(self) -> float:
+        """Yards to the end zone of the line to gain (0 when it is goal to go)."""
+        m = getattr(self, '_trueMarker', None)
+        if m is not None and m[0] is self.offensiveTeam and m[1] == self.yardsToEndzone - self.yardsToFirstDown:
+            return m[2]
+        return float(max(0, self.yardsToEndzone - self.yardsToFirstDown))
+
+    def trueYardsToGo(self) -> float:
+        return self.trueYardsToEndzone() - self._trueMarkerAt()
+
+    @staticmethod
+    def officialSpot(trueYte: float) -> int:
+        """The whole-yard spot of a ball `trueYte` from the end zone: 0 only once it is in, 100 only once it is behind
+        his own goal line."""
+        if trueYte <= 0.0:
+            return 0
+        if trueYte >= 100.0:
+            return 100
+        return max(1, min(99, int(math.floor(trueYte + 0.5))))
+
+    def _trueAfter(self, play) -> float:
+        t = getattr(play, '_trueSpotAfter', None)
+        return float(t) if t is not None else self.trueYardsToEndzone() - float(play.yardage or 0)
+
+    def _earnsFirstDown(self, play) -> bool:
+        if not self._partialYards():
+            return play.yardage >= self.yardsToFirstDown
+        return self._trueAfter(play) <= self._trueMarkerAt() + 1e-6
+
+    def _clearTrueSpot(self):
+        self._trueSpot = self._trueMarker = self._spotY = None
+
+    def _settleTrueSpot(self, trueAfter: float, newSeries: bool, markerAt: float, spotY=None):
+        """After the main loop has moved the whole-yard spot: keep where the ball and the line to gain really are,
+        and the whole-yard distance that goes with them."""
+        if not self._partialYards():
+            return
+        team = self.offensiveTeam
+        if newSeries:
+            if self.yardsToFirstDown >= self.yardsToEndzone:
+                markerAt = 0.0
+            else:
+                markerAt = trueAfter - float(self.yardsToFirstDown)
+        elif markerAt > 0.0:
+            # the whole yards to go, from the true ones (the box score's yards round the other way at times)
+            self.yardsToFirstDown = max(1, min(self.yardsToEndzone, int(math.floor(trueAfter - markerAt + 0.5))))
+        else:
+            self.yardsToFirstDown = self.yardsToEndzone
+        self._trueSpot = (team, self.yardsToEndzone, trueAfter)
+        self._trueMarker = (team, self.yardsToEndzone - self.yardsToFirstDown, markerAt)
+        if spotY is not None:
+            self._spotY = (team, self.yardsToEndzone, spotY)
+
+    def snapY(self):
+        """Where across the field the ball is spotted for this snap, if the last play said (None: draw a hash)."""
+        t = getattr(self, '_spotY', None)
+        if t is not None and t[0] is self.offensiveTeam and t[1] == self.yardsToEndzone:
+            return t[2]
+        return None
 
     def _getBasePlayWeights(self) -> dict:
         """Return raw down/distance base weights before any modifier layers.
@@ -6505,6 +6663,7 @@ class Game:
         INCOMPLETION (no turnover). BOTH consume the down and the drive continues via
         the normal down-advance; the pair is locked for the drive. Sets play flags the
         loop reads; does NOT format/broadcast (the loop does)."""
+        self._snapNow()                          # the huddle first; it may end the quarter (`_preSnap`)
         from constants import (SIDELINE_GOAL_BASE_MAKE, SIDELINE_GOAL_DISTANCE_PENALTY,
                                SIDELINE_GOAL_ACCURACY_SPAN, SIDELINE_GOAL_PRESSURE_PENALTY,
                                SIDELINE_GOAL_MIN_MAKE, SIDELINE_GOAL_MAX_MAKE)
@@ -8073,6 +8232,7 @@ class Game:
         # keeps it with the batting team until 3 outs). Default returns the defense, so
         # standard/other formats flip normally. `newDriveYardsToEndzone` lets a format
         # spot EVERY new possession at a fixed place (innings: the batting team's own 20).
+        self._clearTrueSpot()                    # a new possession is spotted on a whole yard
         receiver = self.format.possessionReceiver(self, offense, defense)
         fixedStart = self.format.newDriveYardsToEndzone(self)
         if receiver is offense:
@@ -10404,77 +10564,34 @@ class Game:
                 self._noteDriveStart()
                 # Call and execute play
                 self._timeoutCalled = False
-                self.playCaller()
-                # ⚠️ THE ONE PLACE A BUSTING KICK CAN BE STOPPED. See _refuseBustingKick —
-                # the rule has ~35 entrances and one enforcement point, and this is it.
-                # A no-op in every non-bust format.
-                self._refuseBustingKick()
-                # ⚠️ AND THE MIRROR: a darts offense whose ONLY remaining score is a field
-                # goal takes it on any down — see _dartsForceKick. Runs AFTER the refusal,
-                # since the two are mutually exclusive by their need tests and the refusal
-                # owns the busting-kick case. A no-op in every non-bust format.
-                self._dartsForceKick()
-                # ⚠️ AND THE DEAD END: a darts drive that can no longer score works closer
-                # and then kneels it out, rather than punting from the opponent's 1 — see
-                # _dartsKneelOut. A no-op in every non-bust format.
-                self._dartsKneelOut()
-                # ⚠️ AND THE FINAL DOWN'S HOOP DECISION, which `_fourthDownCaller` bypasses
-                # entirely — see _dartsFinalDownHoop. A no-op in every non-bust format.
-                self._dartsFinalDownHoop()
+                self._snapPending = True                 # the huddle is still to come (`_preSnap`)
+                try:
+                    self.playCaller()
+                    # ⚠️ THE ONE PLACE A BUSTING KICK CAN BE STOPPED. See _refuseBustingKick —
+                    # the rule has ~35 entrances and one enforcement point, and this is it.
+                    # A no-op in every non-bust format.
+                    self._refuseBustingKick()
+                    # ⚠️ AND THE MIRROR: a darts offense whose ONLY remaining score is a field
+                    # goal takes it on any down — see _dartsForceKick. Runs AFTER the refusal,
+                    # since the two are mutually exclusive by their need tests and the refusal
+                    # owns the busting-kick case. A no-op in every non-bust format.
+                    self._dartsForceKick()
+                    # ⚠️ AND THE DEAD END: a darts drive that can no longer score works closer
+                    # and then kneels it out, rather than punting from the opponent's 1 — see
+                    # _dartsKneelOut. A no-op in every non-bust format.
+                    self._dartsKneelOut()
+                    # ⚠️ AND THE FINAL DOWN'S HOOP DECISION, which `_fourthDownCaller` bypasses
+                    # entirely — see _dartsFinalDownHoop. A no-op in every non-bust format.
+                    self._dartsFinalDownHoop()
+                except _ClockRanOut:
+                    # the quarter ran out in the huddle: no snap, and nothing of the play happened (`_snapNow`)
+                    self._snapPending = False
+                    break
                 if self._timeoutCalled and self.timingManager:
                     await self.timingManager.waitAfterTimeout()
-
-                # A snap has now been committed — the post-warning dead-clock
-                # window is over (timeouts allowed again on the next stoppage).
-                self._clockStoppedByWarning = False
-
-                # Tempo intent is captured on every play so the play insights
-                # always show the offense's intent (hurry-up / burn / neutral),
-                # even when the clock is stopped going into the snap.
-                self.recordTempoIntent()
-
-                # PRE-SNAP: Consume huddle/snap time AFTER play type is known.
-                # Skip for kneels and spikes — they handle their own clock internally.
-                if self.clockRunning and self.play.playType not in (PlayType.Kneel, PlayType.Spike):
-                    # Safety net: spend a timeout to save the snap if the huddle
-                    # would otherwise burn the clock (may set clockRunning False).
-                    self._maybeCallTimeoutToSaveSnap()
-                if self.clockRunning and self.play.playType not in (PlayType.Kneel, PlayType.Spike):
-                    # ⚠️ DEAD-BALL ADMINISTRATION — THE CLOCK THIS SIM HAS NO SYSTEM FOR.
-                    # A real game spends time between snaps that no play accounts for, and
-                    # overwhelmingly that is PENALTIES: measured over 1,424 NFL games, 11.9
-                    # flags a game at 24.8s each = 295s, 8% of the game clock. This sim has
-                    # none, so that time went into extra snaps instead — 74.5 a team-game
-                    # against the NFL's 68.5, and the surplus (6.0) matched what the penalty
-                    # clock buys (6.1) to within 2%.
-                    # ⚠️ IT IS A STAND-IN, NOT A MODEL: no flag, no yardage, no replayed
-                    # down. It exists so every downstream rate is measured against a
-                    # realistic number of snaps. Delete it the day penalties are built.
-                    # ⚠️ RUNNING CLOCK ONLY — time cannot come off a stopped clock, which is
-                    # also what real football does (a stoppage holds until the snap). That
-                    # is ~56% of snaps, so the charge is ~3.7s to average the 2.1s per snap
-                    # the measurement calls for.
-                    # ⚠️ FLAT, NOT LUMPY, ON PURPOSE. Real penalties are ~25s on 9% of
-                    # snaps; firing that would put a visible 25-second hole in the feed with
-                    # no flag to explain it, which reads as a bug. Spread thin it is
-                    # invisible and sums to the same clock.
-                    if _deadBallSecs(self):
-                        self.consumeGameTime(_deadBallSecs(self))
-                        if self.gameClockSeconds <= 0:
-                            break
-                    preSnapTime = self.calculatePreSnapTime()
-                    # Frames: don't AWARD a frame while the pre-snap huddle drains the clock
-                    # (the snap hasn't happened yet). Deferring the award to the play's own
-                    # clock burn keeps a play — and its score — in the frame its drive was
-                    # in, instead of leaking into the next frame.
-                    self._inPreSnap = True
-                    self.consumeGameTime(preSnapTime)
-                    self._inPreSnap = False
-                    self.checkTwoMinuteWarning()
-
-                    # Check if clock expired during pre-snap
-                    if self.gameClockSeconds <= 0:
-                        break
+                # ⚠️ THE HUDDLE, IF THE PLAY HAS NOT ALREADY TAKEN IT AT ITS SNAP (`_preSnap`): a kick, a kneel, a spike
+                if self._snapPending and not self._preSnap():
+                    break
                 # ⚠️ NO STOPPED-CLOCK CHARGE ANY MORE. This used to drain the budget even
                 # with the game clock stopped, so that clock-stopping plays "aren't nearly
                 # free". Under the corrected time model they ARE free, and correctly so: a
@@ -10482,8 +10599,6 @@ class Game:
                 # and a stopped clock ticks nothing. The play count is no longer at risk
                 # from this either — the period now ends on the game clock rather than on
                 # budget spent, so cheap snaps cannot stall it.
-                    if self.gameClockSeconds <= 0:
-                        break
                 self.totalPlays += 1
                 self.play.playNumber = self.totalPlays
                 # Game format tick (play_limit drives its synthetic clock from here).
@@ -10992,7 +11107,8 @@ class Game:
                         lastPlayFormatted = True
                         break
 
-                    elif self.play.yardage >= self.yardsToFirstDown:
+                    elif self._earnsFirstDown(self.play):
+                        _trueAfter = self._trueAfter(self.play)     # before the whole-yard spot moves
                         downBefore = self.down
                         self.play.down = downBefore  # Store pre-play down for clutch/choke evaluation
                         self.down = 1
@@ -11018,6 +11134,7 @@ class Game:
                         self.yardsToSafety += self.play.yardage
                         self.yardsToEndzone -= self.play.yardage
                         self.yardsToFirstDown = self._freshSeriesDistance()
+                        self._settleTrueSpot(_trueAfter, True, 0.0, getattr(self.play, '_spotY', None))
                         # Drive Clock: a first down refills it in 'series' mode; in
                         # 'possession' mode it keeps draining, so a spent hard cap
                         # ends the drive even on a first down.
@@ -11110,10 +11227,12 @@ class Game:
                             lastPlayFormatted = True
                             break
 
-                    elif self.play.yardage < self.yardsToFirstDown:
+                    elif not self._earnsFirstDown(self.play):
+                        _trueAfter, _markerAt = self._trueAfter(self.play), self._trueMarkerAt()
                         self.yardsToEndzone -= self.play.yardage
                         self.yardsToSafety += self.play.yardage
                         self.yardsToFirstDown -= self.play.yardage
+                        self._settleTrueSpot(_trueAfter, False, _markerAt, getattr(self.play, '_spotY', None))
                         # A spent Drive Clock ends the drive here even on an early
                         # down (a stalled series that ran out of its shot clock).
                         if self.down < self.gameRules.downsPerSeries and not self._driveClockExpired():
@@ -16082,6 +16201,7 @@ class Game:
             team: The team to award points to (homeTeam or awayTeam)
             points: Number of points to add
         """
+        self._clearTrueSpot()                    # the try and the kick after it are spotted on whole yards
         # Format-owned scoring: bust rounds points to whole numbers and VOIDS a score
         # that would push the team over the target X (a bust — the play banks nothing;
         # the calling scoring branch turns the ball over). Identity/no-op for others, so
@@ -16636,10 +16756,15 @@ class Play():
         self.yardsToSafety = game.yardsToSafety
         # ⚠️ Goal to go is the MARKER at or past the goal line, not the ball inside the 10: 1st & 10
         # from the 14 then 4 yards is 3rd & 6 at the 10 (owner, 2026-10-27, film Q1 5:36).
+        _partial = bool(getattr(game, '_partialYards', lambda: False)())
         if game.yardsToFirstDown >= self.yardsToEndzone:
             self.yardsTo1st = 'Goal'
+        elif _partial and game.trueYardsToGo() < 0.5:
+            self.yardsTo1st = 'Inches'          # the marker is under a yard off and rounds to nothing (`_partialYards`)
         else:
             self.yardsTo1st = game.yardsToFirstDown
+        # the true distance to the line to gain, for the film's yellow line (`_partialYards`); None in a legacy game
+        self.trueToGo = round(game.trueYardsToGo(), 2) if _partial else None
         self.yardage = 0
         self.fgDistance = 0
         self.playType: PlayType = None
@@ -17209,6 +17334,7 @@ class Play():
     # merely claimed: with the legacy resolver selected the RNG stream is byte-identical,
     # so any divergence in a paired run is a real difference and not the seam.
     def passPlay(self, playKey):
+        self.game._snapNow()                     # the huddle first; it may end the quarter (`Game._preSnap`)
         result = _play_resolver.dispatch(self, 'passPlay', playKey)
         self._tallyPassFacing()
         return result
@@ -17239,6 +17365,7 @@ class Play():
             setattr(g, side + 'HalfBlitzesFaced', getattr(g, side + 'HalfBlitzesFaced', 0) + 1)
 
     def runPlay(self):
+        self.game._snapNow()                     # the huddle first; it may end the quarter (`Game._preSnap`)
         return _play_resolver.dispatch(self, 'runPlay')
 
     def _legacyRunPlay(self):

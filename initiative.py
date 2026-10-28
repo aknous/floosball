@@ -2090,6 +2090,7 @@ def _tuckAndRun(st, rng):
     st.outOfBounds = bool(carried.get('outOfBounds'))
     st.slid = bool(carried.get('slid'))
     st.rushYards = float(carried['yards'])
+    st.endY = carried.get('endY')
     st.tackleSeconds = float(carried.get('seconds', 0.0))
     st.tackledBy = carried.get('tackledBy')
     st.carrierMoves = carried.get('moves', [])
@@ -4230,6 +4231,7 @@ def _resolveThrow(state, receiver, openness, rng):
     state.tackledBy = carried.get('tackledBy')
     state.carrierMoves = carried.get('moves', [])
     state.carry = {k: carried.get(k) for k in ('fumble', 'possessionLost', 'spotReal', 'touchdown', 'safety', 'touchback')}
+    state.endY = carried.get('endY')
     return _out(state)
 
 
@@ -4473,6 +4475,8 @@ def _out(st, observer=None):
            'intendedAir': getattr(st, 'intendedAir', None),
            'turnoverReturn': getattr(st, 'returnInfo', None),
            'carry': getattr(st, 'carry', None),
+           # where across the field from the snap the ball carrier went down: the next snap's spot (`physical_resolver`)
+           'endY': getattr(st, 'endY', None),
            # what happened at the arrival -- dropped, broken up and by whom (`resolveArrival`) -- for the stats
            'catchNote': getattr(getattr(st, 'field', None), 'catchNote', None),
            # what happened along the way, in order -- moves, missed tackles, the pocket, a slide (`field.moveLog`): a
@@ -4481,6 +4485,7 @@ def _out(st, observer=None):
            'releaseSigma': getattr(st, 'releaseSigma', None), 'throwFlinch': getattr(st, 'throwFlinch', None),
            'arrivalSep': getattr(getattr(st, 'field', None), 'arrivalSep', None), 'missCause': getattr(st, 'missCause', None),
            'dropParts': getattr(getattr(st, 'field', None), 'dropParts', None),
+           'catchChance': getattr(getattr(st, 'field', None), 'catchChance', None),   # his odds of holding it (a report)
            'arrivalAir': getattr(getattr(st, 'field', None), 'arrivalAir', None),
            'throwawayWhy': getattr(st, 'throwawayWhy', None),   # which branch gave up the down (a report)
            'throwSpeed': getattr(st, 'throwSpeed', None),
@@ -4493,6 +4498,7 @@ def _out(st, observer=None):
     if st.outcome == 'sack':
         q = st.field.get('qb') if getattr(st, 'field', None) is not None else None
         out['sackYards'] = min(0.0, q.x - st.field.los) if q is not None else None
+        out['endY'] = q.y if q is not None else None
     _record(st, out)
     if st.outcome == 'throwaway' and FILM_AFTER_WHISTLE > 0.0 and not getattr(st, '_whistled', False):
         _afterTheWhistle(st, throwAway=True)

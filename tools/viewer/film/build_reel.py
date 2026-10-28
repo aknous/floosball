@@ -50,8 +50,12 @@ def slim(t, f, every=2):
             'missed dive', 'diving tackle', 'grip broken', 'pump fake', 'goes up', 'stretch', 'rakes at it', 'dive for ball',
             'whistle', 'fumble')
     MOVES = ('juke', 'stiff arm', 'spin', 'hurdle')                    # the runner's moves the page draws (not releases, double moves)
+    # a great catch rides the catch (`field_state.GREAT_CATCH_CHANCE`); a ball he went and got and lost rides the drop
+    greatBy = {e.get('who') for e in t['events'] if e.get('kind') == 'catch how' and e.get('great')}
     ev = [dict({'f': e['t'] // every, 'kind': e['kind'], 'who': slots.index(e['who']) if e.get('who') in slots else -1},
                **({'move': e['move']} if e['kind'] == 'move' else {}),
+               **({'great': 1} if e['kind'] == 'catch' and e.get('who') in greatBy else {}),
+               **({'effort': 1} if e['kind'] == 'dropped' and e.get('effort') else {}),
                **({'off': e['off']} if e['kind'] in ('catch', 'dropped') and e.get('off') else {}),   # where the ball met him (`export.Tape.reach`)
                **({'how': e['how'], 'by': slots.index(e['by']) if e.get('by') in slots else -1,
                    'hands': [slots.index(h) for h in e.get('hands', []) if h in slots]} if e['kind'] == 'whistle' and 'how' in e else {}))
@@ -117,6 +121,8 @@ for f in ([f for dr in drives for f in dr] if sys.argv[3] == 'all' else [f for n
         s['next'] = nextSnap(f) if t is ts[-1] else None               # a field goal's next play is the kickoff in its own feed row
         row = {k: f[k] for k in ('quarter', 'timeRemaining', 'down', 'distance', 'yardLine', 'yardsToEndzone',
                                  'playType', 'yardsGained', 'text', 'isTouchdown', 'isTurnover', 'home', 'away', 'offense', 'names')}
+        if f.get('toGo') is not None:
+            row['toGo'] = f['toGo']                                    # the true distance to the line to gain (partial yards)
         # ⚠️ THE SCORE BEFORE THE PLAY TOO (owner, 2026-10-23: a safety *"doesnt look like a safety was scored"*): the feed's
         # score is the one after it, so the page showed the points from the snap and nothing changed when they were scored
         i = d['feed'].index(f)

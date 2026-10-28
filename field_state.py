@@ -8672,6 +8672,7 @@ def resolveArrival(field, rng):
     """
     field._arrivalAtSpot = None
     field.pendingJar = None
+    field.catchChance = None
     if CATCH_ALONG_PATH and getattr(field, 'ball', None) is not None:
         _carryToCatch(field)
     # where the ball and its receiver met, kept for the film (`export.Tape.reach`); it decides nothing
@@ -8689,7 +8690,7 @@ def resolveArrival(field, rng):
         who = field.get(out[1])
         if (who is not None and not inBounds(who.pos, field) and out[0] == 'complete'
                 and ownsToeTap(who) and _toeTaps(field, who)):
-            field.catchNote = {'kind': 'catch how', 'by': out[1], 'how': 'toe tap'}
+            field.catchNote = _graded(field, {'kind': 'catch how', 'by': out[1], 'how': 'toe tap'})
             field.moveLog = getattr(field, 'moveLog', []) + [(who.slot, None, 'toe tap')]
             _landDives(field)
             return out
@@ -8751,7 +8752,8 @@ def catchNote(field, out):
         near = min((_field.distance(d.pos, b.at) for d in field.side(DEFENSE)), default=99.0)
         if near <= CATCH_RADIUS_FLOOR:
             tags.append('contested')
-        return {'kind': 'catch how', 'by': who, 'how': ' '.join(tags)} if tags else None
+        note = _graded(field, {'kind': 'catch how', 'by': who, 'how': ' '.join(tags)})
+        return note if tags or note.get('great') else None
     if kind == 'intercepted':
         tags = how(field.get(who), dD)
         return {'kind': 'pick how', 'by': who, 'how': ' '.join(tags)} if tags else None
@@ -8769,8 +8771,37 @@ def catchNote(field, out):
     else:
         reach = catchRadius(r) if r is not None else 0.0
     if r is not None and dR <= reach and catchStretch(r, z, dR) < 1.0:
+        # ⚠️ A BALL HE HAD TO GO AND GET IS NOT HIS DROP (owner, 2026-10-28: *"if a receiver has to expend extra effort to
+        # catch a ball but doesnt quite get it, is that considered a drop?"*). NFL charting (FTN, PFF) calls a drop only on
+        # a ball he should have held with normal effort; a layout or a leap he could not finish, or one he had little
+        # chance to hold, is an incompletion. The ball still comes off his hands on the film (`effort` rides the note).
+        hard = r.slot in (getattr(field, '_arrivalDives', None) or ()) or r.slot in (getattr(field, '_arrivalJumps', None) or ())
+        chance = getattr(field, 'catchChance', None)
+        if hard or (chance is not None and chance <= DROP_EFFORT_CHANCE):
+            return {'kind': 'dropped', 'by': b.to, 'effort': True}
         return {'kind': 'dropped', 'by': b.to}
     return {'kind': 'off target', 'by': b.to}
+
+
+# ⚠️ A GREAT CATCH IS ONE HE HAD LITTLE CHANCE TO HOLD (owner, 2026-10-28: *"some kind of effect for great catches, as in
+# balls that the receiver had to put extra effort into catching"*; on the bar, *"go with 45%"*: at 70% -- a 30% drop
+# chance -- it was 3.3 a game, nearly all contested catches; at 45% 1.3, at 40% 0.6).
+# `field.catchChance` is his odds of coming down with it once he got to it, from whichever branch decided it -- the drop
+# parts (a hand or two, the stretch, the dive or the leap to land, the ball's pace, a man on him), the both-hands contest
+# or the contested-catch dice. A catch made at `GREAT_CATCH_CHANCE` or less is great: the film marks it, the receiver is
+# credited (`greatCatches`) and the play text says so. A miss at `DROP_EFFORT_CHANCE` or less, or after a dive or a
+# leap, is no drop.
+GREAT_CATCH_CHANCE = float(_os.environ.get('FLOOS_GREAT_CATCH', '0.45'))
+# ...and a ball he got to and lost is no drop at these odds or worse (kept apart from the great-catch bar: drops are
+# charted against the NFL's 3.7% of attempts, great catches against how often the film should stop for one)
+DROP_EFFORT_CHANCE = float(_os.environ.get('FLOOS_DROP_EFFORT', '0.70'))
+
+
+def _graded(field, note):
+    chance = getattr(field, 'catchChance', None)
+    if chance is not None and chance <= GREAT_CATCH_CHANCE:
+        note = dict(note, great=True, chance=round(chance, 3))
+    return note
 
 
 DROP_NEEDS_HIS_REACH = _os.environ.get('FLOOS_DROP_REACH', '1') not in ('0', 'False')   # (`catchNote`)
@@ -8943,6 +8974,7 @@ def _resolveArrival(field, rng):
             holdR *= 1.0 - late
         else:
             holdD *= 1.0 - late
+        field.catchChance = holdR
         if rng.random() < holdR:
             return ('complete', b.to, dR, dD)
         if rng.random() < holdD:
@@ -8982,6 +9014,7 @@ def _resolveArrival(field, rng):
                   total=drop, dSep=(_m.hypot(r.x - best.x, r.y - best.y) if best is not None else None))
     field.dropParts = _parts
     hitPart = max(0.0, hit - contestPart)
+    field.catchChance = 1.0 - max(0.01, min(0.95, drop))
     if CATCH_HIT_ON_CONTACT and hitPart > 0.0 and getattr(field, '_jarLater', False) and best is not None:
         # ⚠️ THE HIT KNOCKS IT LOOSE WHEN IT LANDS, NOT WHEN THE BALL DOES (owner, 2026-10-26, the SEA/MON film, Q2 11:55:
         # *"pass is right on the money to the receiver but its marked as broken up. the defenders dont look like they're
@@ -9051,7 +9084,8 @@ def _diceCatch(field, rng, r, d, b, dR, dD, sep, stretchR, stretchD):
          + CATCH_DICE_LS * (sep - 1.0)
          + CATCH_DICE_LN * nearer + tilt
          - 2.0 * max(0.0, stretchR))
-    if rng.random() < 1.0 / (1.0 + _m.exp(-max(-30.0, min(30.0, z)))):
+    field.catchChance = 1.0 / (1.0 + _m.exp(-max(-30.0, min(30.0, z))))
+    if rng.random() < field.catchChance:
         return ('complete', b.to, dR, dD)
     pick = CATCH_DICE_I0 * _m.exp(CATCH_DICE_IA * air / 10.0) * (CATCH_DICE_IN if nearer < 0 else 1.0 / CATCH_DICE_IN)
     pick *= _m.exp(-tilt * 0.5)

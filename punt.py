@@ -1607,6 +1607,7 @@ PUNT_TURN_SD = {'spiral': 12.0, 'end': 22.0}                 # degrees, sd, a bo
 PUNT_KEEP = {'spiral': (0.70, 0.92), 'end': (0.60, 0.95)}    # share of its ground speed a bounce keeps
 PUNT_BAD_HOP = 0.12                                          # ...and now and then one goes anywhere
 PUNT_BAD_HOP_TURN = 60.0
+PUNT_OUT_WHERE_CROSSED = FS._os.environ.get('FLOOS_PUNT_OUT_CROSSED', '1') not in ('0', 'False')   # (`_sidelineCrossing`)
 PUNT_ROLL_DECEL = float(FS._os.environ.get('FLOOS_PUNT_ROLL_DECEL', '3.5'))   # yd/s^2 on the ground
 
 
@@ -1616,6 +1617,7 @@ class PuntBall(FS.LooseBall):
 
     def advance(self, dt, rnd):
         self.age += dt
+        self.prev = (self.x, self.y)               # where it was a step ago: where it crossed the sideline is between
         self.x += self.vx * dt
         self.y += self.vy * dt
         kind = 'end' if self.endOver else 'spiral'
@@ -1642,6 +1644,39 @@ class PuntBall(FS.LooseBall):
             self.vx, self.vy = self.vx * k, self.vy * k
 
 
+# ⚠️ A PUNT OUT OF BOUNDS IS SPOTTED WHERE IT CROSSED THE SIDELINE (owner, 2026-10-28: *"if it lands out of bounds ... the
+# ball gets spotted where it actually crossed out of bounds in the air, not placed laterally from there it came down"*).
+# A punt over the sideline in flight flew on to where it would have come down and was spotted level with THAT, past the
+# sideline -- yards downfield of where it went out on a ball kicked across the field -- and one bouncing or rolling out
+# was spotted where the step ended, a little past the line. Both now take the point where its path crossed it.
+def _sidelineCrossing(field, p0, p1):
+    """Where the ground path from p0 (in bounds) to p1 (out) crosses a sideline, or None if it never left by a side."""
+    lo, hi = FS.sidelines(field)
+    y0, y1 = p0[1], p1[1]
+    edge = hi if y1 >= hi else lo if y1 <= lo else None
+    if edge is None or abs(y1 - y0) < 1e-9:
+        return None
+    t = max(0.0, min(1.0, (edge - y0) / (y1 - y0)))
+    return (p0[0] + (p1[0] - p0[0]) * t, edge)
+
+
+def _flightOutOfBounds(field, ball):
+    """Where an untouched punt first crossed the sideline in the air, or None: its path sampled, then the crossing
+    found between the last sample in bounds and the first out."""
+    T = max(1e-6, float(ball.total))
+    n = max(8, int(T / 0.02))
+    prev = ball.posAt(0.0)
+    if not FS.inBounds(prev[:2], field):
+        return None
+    for i in range(1, n + 1):
+        cur = ball.posAt(T * i / n)
+        lo, hi = FS.sidelines(field)
+        if not (lo < cur[1] < hi):
+            return _sidelineCrossing(field, prev[:2], cur[:2])
+        prev = cur
+    return None
+
+
 def _untouched(field, rng, dt):
     """One step of a punt on the ground that nobody on the return team has touched: (ending, slot) or None."""
     b = field.looseBall
@@ -1650,6 +1685,7 @@ def _untouched(field, rng, dt):
     if b.x <= FS.OWN_GOAL:
         return ('touchback', None)
     if not FS.inBounds(b.pos, field):
+        b.crossedAt = _sidelineCrossing(field, getattr(b, 'prev', b.pos), b.pos)
         return ('out of bounds', None)
     if b.z <= FS.RECOVER_HEIGHT:
         for d in field.side(FS.DEFENSE):
@@ -1789,6 +1825,15 @@ def resolvePunt(kicking, receiving, rng, los=30.0, hashY=0.0, recorder=None, obs
         out.update(outcome='muffed, lost' if lost else 'muffed, recovered', possessionLost=lost,
                    spotReal=carried.get('spotReal'), touchdown=bool(carried.get('touchdown')),
                    recoveredBy=(carried.get('fumble') or {}).get('recoveredBy'))
+    elif PUNT_OUT_WHERE_CROSSED and _flightOutOfBounds(field, b) is not None:
+        # over the sideline in the air: out where it crossed (`_flightOutOfBounds`), whatever the stands do with it
+        at = _flightOutOfBounds(field, b)
+        field.ball = None
+        kind_ = 'touchback' if at[0] <= FS.OWN_GOAL else 'out of bounds'
+        spot = FS.OWN_GOAL + 20.0 if kind_ == 'touchback' else at[0]
+        field.moveLog.append(('pr', None, kind_))
+        out.update(outcome=kind_, spotReal=round(field.realX(spot), 1), downedBy=None, returnYards=0.0,
+                   outOfBoundsInAir=True)
     else:
         # it comes down untouched and goes where it goes
         bv = b.velAt(b.total)
@@ -1819,7 +1864,8 @@ def resolvePunt(kicking, receiving, rng, los=30.0, hashY=0.0, recorder=None, obs
         if kind_ == 'touchback':
             spot = FS.OWN_GOAL + 20.0
         elif kind_ == 'out of bounds':
-            spot = FS.clampToField(lb.pos, field=field)[0]
+            crossed = getattr(lb, 'crossedAt', None) if PUNT_OUT_WHERE_CROSSED else None
+            spot = crossed[0] if crossed is not None else FS.clampToField(lb.pos, field=field)[0]
         else:
             spot = lb.x
         field.moveLog.append((who or 'pr', None, kind_))

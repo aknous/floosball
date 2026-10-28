@@ -43,6 +43,8 @@ header p { margin: 0; color: var(--muted); max-width: 78ch; }
   background: rgba(15,23,42,.85); padding: .5em .7em; border-radius: 3px; border: 1px solid #7c3aed; }
 .call { position: absolute; transform: translate(-50%, -100%); font-family: var(--pixel); font-size: clamp(9px, 1vw, 13px);
   color: #fde68a; text-shadow: 0 0 3px #000, 0 2px 0 #000; white-space: nowrap; }
+.call.great { color: #facc15; font-size: clamp(11px, 1.3vw, 17px); animation: greatPop .35s steps(4) both; }
+@keyframes greatPop { from { transform: translate(-50%, -100%) scale(.4); } to { transform: translate(-50%, -100%) scale(1); } }
 /* ⚠️ THE SCOREBUG IS A STRIP ON TOP OF THE VIEWER, NOT ON IT (owner, 2026-10-23: *"move the scorebug to the top of the screen
    where it doesnt block the field"*, then a closer camera that follows the ball down the field, where the top of the
    view is field too). Its width is the viewer's (`fitPix`). */
@@ -354,8 +356,12 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   const film = () => R.plays[state.idx].film;
   const duration = () => { const f = film().frames; return f[f.length - 1][2]; };
   const ord = n => ({ 1: '1st', 2: '2nd', 3: '3rd', 4: '4th' })[n] || n + 'th';
+  // ⚠️ THE LINE TO GAIN IS WHERE IT REALLY IS (owner, 2026-10-28, partial yards): `toGo` is the true distance from the ball
+  // to the marker (the goal line on goal to go), `distance` the whole-yard one the scorebug reads ('Goal', 'Inches')
+  const isGoal = p => p.distance === 'Goal' || (typeof p.distance === 'number' && p.yardsToEndzone <= p.distance);
+  const togo = p => typeof p.toGo === 'number' ? p.toGo : (typeof p.distance === 'number' ? p.distance : p.yardsToEndzone);
   const sit = p => p.playType === 'Kickoff' ? 'Kickoff' : (p.playType === 'ExtraPoint' ? 'PAT'
-    : `${ord(p.down)} & ${p.yardsToEndzone <= p.distance ? 'Goal' : p.distance}`);
+    : `${ord(p.down)} & ${isGoal(p) ? 'Goal' : p.distance}`);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   function bolded(p) {
     let h = esc(p.text || '');
@@ -1161,14 +1167,14 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   function chainsFor(i) {
     const p = R.plays[i];
     if (!p || !p.film || !(p.down > 0)) return null;
-    const f = p.film, los = f.los / 10, goal = p.yardsToEndzone <= p.distance;
+    const f = p.film, los = f.los / 10, goal = isGoal(p);
     let len = 10;
     for (let j = i; j >= 0; j--) {
       const q = R.plays[j];
       if (!q.film || q.offense !== p.offense || !(q.down > 0)) break;
-      if (q.down === 1) { if (q.yardsToEndzone > q.distance) len = q.distance; break; }
+      if (q.down === 1) { if (!isGoal(q)) len = togo(q); break; }
     }
-    return { rear: toX(los + p.distance - len, f.dir), front: toX(los + p.distance, f.dir), box: toX(los, f.dir), down: p.down, goal };
+    return { rear: toX(los + togo(p) - len, f.dir), front: toX(los + togo(p), f.dir), box: toX(los, f.dir), down: p.down, goal };
   }
   function nextChains() {
     for (let i = state.idx + 1; i < R.plays.length && i <= state.idx + 3; i++) { const c = chainsFor(i); if (c) return c; }
@@ -1336,8 +1342,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     drawSideline(g, T0, lv);
     const fy0 = Math.round(oy(-HALF)), fy1 = Math.round(oy(HALF)), px = X => sn(ox(X)), py = Z => sn(oy(Z));
     if (f.kind !== 'kickoff') { g.fillStyle = 'rgba(56,189,248,.9)'; g.fillRect(px(toX(f.los / 10, f.dir)) - 1, fy0, 3, fy1 - fy0); }
-    if ((f.kind === 'run' || f.kind === 'pass') && p.down > 0 && p.yardsToEndzone > p.distance) {
-      g.fillStyle = 'rgba(253,224,71,.95)'; g.fillRect(px(toX(f.los / 10 + p.distance, f.dir)) - 1, fy0, 3, fy1 - fy0);
+    if ((f.kind === 'run' || f.kind === 'pass') && p.down > 0 && !isGoal(p)) {
+      g.fillStyle = 'rgba(253,224,71,.95)'; g.fillRect(px(toX(f.los / 10 + togo(p), f.dir)) - 1, fy0, 3, fy1 - fy0);
     }
     if (!FXI) m.trail.forEach(q => { g.fillStyle = `rgba(251,191,36,${(0.8 * q.a).toFixed(2)})`; g.fillRect(px(q.X) - 1, py(q.Z), 3, 2); });
     g.fillStyle = 'rgba(0,0,0,.28)';
@@ -1505,7 +1511,10 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       const t = evTime(f, e);
       if (e.kind === 'catch' && e.who >= 0) {
         if (f.team[e.who] !== offTeam) { FXL.push({ kind: 'alert', t, who: e.who }); turned = Math.min(turned, t); }
-        else FXL.push({ kind: 'catch', t, who: e.who });
+        else {
+          FXL.push({ kind: 'catch', t, who: e.who });
+          if (e.great) FXL.push({ kind: 'great', t, who: e.who });     // one he had little chance to hold (`GREAT_CATCH_CHANCE`)
+        }
       } else if (e.kind === 'fumble' && e.who >= 0 && /fumble/i.test(p.text || '')) { FXL.push({ kind: 'alert', t, who: e.who }); turned = Math.min(turned, t); }
       else if (e.kind === 'recovery' && e.who >= 0) FXL.push({ kind: 'alert', t, who: e.who });
       else if (e.kind === 'whistle' && e.who >= 0) {
@@ -1515,8 +1524,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       }
     }
     // the first down: the moment the offense's carrier reaches the line to gain
-    if ((f.kind === 'run' || f.kind === 'pass') && p.down > 0 && p.yardsToEndzone > p.distance) {
-      const line = toX(f.los / 10 + p.distance, f.dir);
+    if ((f.kind === 'run' || f.kind === 'pass') && p.down > 0 && !isGoal(p)) {
+      const line = toX(f.los / 10 + togo(p), f.dir);
       for (const fr of f.frames) {
         if (fr[2] >= turned) break;
         let hit = false;
@@ -1549,6 +1558,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     else if (wh && wh.how === 'sacked') CROWD.push({ side: defSide, level: 1.6, t0: tEnd, hold: tEnd + 1.0 });
     else if (/field goal/i.test(p.text || '') && /good/i.test(p.text || '') && !/no good|miss|block/i.test(p.text || ''))
       CROWD.push({ side: offSide, level: 1.8, t0: tEnd, hold: tEnd + 1.5 });
+    else if (FXL.some(e => e.kind === 'great')) CROWD.push({ side: offSide, level: 2.0, t0: FXL.find(e => e.kind === 'great').t, hold: tEnd + 1.2 });
     else if (scrim && p.down >= 3) { const fd = FXL.find(e => e.kind === 'first'); if (fd) CROWD.push({ side: offSide, level: 1.3, t0: fd.t, hold: tEnd + 0.8 }); }
     const d = DEMO[String(state.idx)] || {};
     GL = d.glitch || []; POW = d.power || null;
@@ -1563,6 +1573,16 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       if (age < 0) continue;
       const q = e.who >= 0 ? m.P[e.who] : null;
       if (e.kind === 'catch' && age < 0.21 && q) fx('catch', fxStep('catch', age), px(q.X) + (q.dx < 0 ? -6 : 6), py(q.Z) - 20);
+      else if (e.kind === 'great' && age < 0.9 && q) {
+        // ⚠️ A GREAT CATCH GETS ITS MOMENT (owner, 2026-10-28: *"a visual flourish for exceptional plays"*): the catch
+        // burst at twice the size, then a ring of sparkles thrown out from him, under the GREAT CATCH call
+        if (age < 0.21) fx('catch', fxStep('catch', age), px(q.X) + (q.dx < 0 ? -6 : 6), py(q.Z) - 20, 2);
+        const k = Math.floor(age / 0.07), r = 10 + age * 130;
+        for (let j = 0; j < 12; j++) {
+          const a = j * Math.PI / 6 + age * 1.5;
+          fx('sparkle', 3 + (j + k) % 3, px(q.X) + Math.cos(a) * r, py(q.Z) - 18 + Math.sin(a) * r * 0.6);
+        }
+      }
       else if (e.kind === 'hit' && age < 0.49 && q) {
         const o = e.by >= 0 ? m.P[e.by] : q;
         fx('hit', fxStep('hit', age), (px(q.X) + px(o.X)) / 2, (py(q.Z) + py(o.Z)) / 2 - 14);
@@ -2010,8 +2030,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       });
       const p = R.plays[state.idx];
       los.visible = f.kind !== 'kickoff'; los.position.x = toX(f.los / 10, f.dir);
-      fd.visible = (f.kind === 'run' || f.kind === 'pass') && p.down > 0 && p.yardsToEndzone > p.distance;
-      fd.position.x = toX(f.los / 10 + p.distance, f.dir);
+      fd.visible = (f.kind === 'run' || f.kind === 'pass') && p.down > 0 && !isGoal(p);
+      fd.position.x = toX(f.los / 10 + togo(p), f.dir);
     }
     function resize() {
       const w = screen.clientWidth, h = screen.clientHeight;
@@ -2103,14 +2123,16 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     for (const ev of f.events) {
       let word = ev.kind === 'move' ? ({ 'juke': 'JUKE', 'stiff arm': 'STIFF ARM', 'spin': 'SPIN', 'hurdle': 'HURDLE' })[ev.move] : CALL[ev.kind];
       if (ev.kind === 'catch' && ev.who >= 0 && f.team[ev.who] !== (f.dir === 1 ? 0 : 1)) word = 'PICKED OFF';
+      else if (ev.kind === 'catch' && ev.great) word = 'GREAT CATCH!';
       else if (FXI && (ev.kind === 'catch' || ev.kind === 'tackle')) word = null;
+      if (ev.kind === 'dropped' && ev.effort) word = 'FINGERTIPS';    // he went and got it and could not hold on: no drop
       if (ev.kind === 'fumble') word = 'FUMBLE';
       if (ev.kind === 'whistle') word = /safety/i.test(R.plays[state.idx].playResult || '') ? 'SAFETY' : ({ sacked: 'SACK', touchdown: 'TOUCHDOWN' })[ev.how];
       if (ev.who < 0 || !word) continue;
       const when = f.frames[Math.min(ev.f, f.frames.length - 1)][2];
       if (tc < when || tc > when + 1.8) continue;
       const p = project(m.P[ev.who].X, m.P[ev.who].Z, 46, 2.6);
-      const e = document.createElement('div'); e.className = 'call'; e.textContent = word;
+      const e = document.createElement('div'); e.className = 'call' + (ev.great ? ' great' : ''); e.textContent = word;
       e.style.left = p.x + 'px'; e.style.top = p.y + 'px'; lab.appendChild(e);
     }
   }
@@ -2146,6 +2168,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   const hash = (k, salt) => { const x = Math.sin(k * 12.9898 + salt * 78.233 + state.idx * 3.7) * 43758.5453; return x - Math.floor(x); };
   const isScrimmage = f => f.kind === 'run' || f.kind === 'pass';
   let END = null, CARRY = null, PRE_LEN = 1.6;
+  const FALL_ON = 0.45;                  // yards a tackled man goes on past where he was brought down (`endOf`)
   function endOf() {
     const f = film(), d = duration(), p = R.plays[state.idx], out = [];
     let carrier = -1;
@@ -2249,6 +2272,21 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
           if (fr[Math.min(ev.f, fr.length - 1)][2] >= end - 0.3) tacklers.push({ k: ev.who, wrapped: true });
         }
         goesDown = tacklers.length > 0;
+      }
+      // ⚠️ A TACKLED MAN FALLS ON ABOUT HALF A YARD, NOT HIS MOMENTUM (owner, 2026-10-28: *"when a runner is marked down,
+      // it puts the mark too far back"*). Every man coasts on for 0.35 s of his speed after the whistle, and the carrier with
+      // them -- two to three yards past the spot at full speed, so the mark (the engine's spot, which is right) read yards
+      // short of where he lay. NFL tracking (BDB 2019, 2017 runs and catches, `nflspot/spot2019.py`): the official spot is
+      // at his body at the tackle (median +0.07 yd runs, +0.05 catches) and his body ends +0.35 / +0.47 yd past it a second
+      // later. So a man going down keeps at most `FALL_ON` of his momentum; his tacklers follow him there.
+      if (goesDown) {
+        const sp = Math.hypot(c.vx, c.vz), cap = FALL_ON / 0.35;
+        if (sp > cap) {
+          c.vx *= cap / sp; c.vz *= cap / sp;
+          const at = { X: c.X + c.vx * 0.35, Z: c.Z + c.vz * 0.35 };
+          if (gather === spot) gather = at;
+          spot = at;
+        }
       }
       // ⚠️ A DIVING TACKLE ENDS THE FILM MID-DIVE: the engine stops the play the moment the dive lands, with the diver
       // still 1-3 yards off. A man who brought him down from that far dove: his momentum carries him into the man's legs.

@@ -157,6 +157,7 @@ playerStatsDict =   {
                             'contestedTargets': 0,  # targeted while covered
                             'contestedCatches': 0,  # ...and caught it anyway
                             'bailouts': 0,          # caught a ball below BAD_THROW_THRESHOLD
+                            'greatCatches': 0,      # caught a ball he had little chance to hold
                         },
                         'kicking': {
                             'fgAtt': 0,
