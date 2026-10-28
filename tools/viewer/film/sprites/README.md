@@ -62,6 +62,7 @@ These numbers are what make the players the right size for the field. Players 1.
 | 28 | `runAway` | 8 | The same going away from the camera: seen from behind, the helmet's stripe and the number on the back |
 | 29 | `runTowardCarry` | 8 | `runToward` with the ball tucked under his left arm (screen right) |
 | 30 | `runAwayCarry` | 8 | `runAway` with the ball under his arm: from behind, only a sliver of it shows |
+| 31 | `slide` | 2 | A ball carrier giving himself up feet first (a quarterback's slide): frame 0 dropping onto the hip, the lead leg out low; frame 1 sliding seated, the lead leg flat with the toe up, the trail knee up, leaning back with a hand down behind him. **Draw the ball**, tucked to the chest. Drawn by `src/rig.js` (`SLIDE`) and written in by `src/rig_rows.py slide` |
 
 The move rows (10-17) play at the step where the engine made the move, which the film records by name. A missed dive, a diving tackle and a dive for a loose ball use `dive`.
 
@@ -69,7 +70,7 @@ You can change the number of frames: draw more cells to the right and update `fr
 
 **A row your sheet does not have falls back to the built-in frames.** So when the page learns a new animation, a sheet you have already drawn keeps working, and the new animation shows in the built-in style until you draw it. Run `export_sheet.py` into a scratch copy to get the new rows' cells.
 
-**Do not draw the ball** except in `throw` frame 0, `pumpfake`, the carry rows, `punt` frames 0-1 and `hold` frame 1. For a carrier, the page uses the `…Carry` row when the sheet has one and draws nothing over it. In any other frame (the moves) it draws the carry ball from `ball.png` at his chest, about 16 px above the anchor and 3 px in front.
+**Do not draw the ball** except in `throw` frame 0, `pumpfake`, the carry rows, `punt` frames 0-1, `hold` frame 1 and `slide`. For a carrier, the page uses the `…Carry` row when the sheet has one and draws nothing over it. In any other frame (the moves) it draws the carry ball from `ball.png` at his chest, about 16 px above the anchor and 3 px in front.
 
 ## Colours: draw in the key, and the page dresses each team
 

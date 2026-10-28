@@ -780,6 +780,9 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     pumpfake0: P_(1, 0, [-2, -4, 0], [2, 4, 0], [3, 3], [3, -6], { ball: 'hand' }),
     swipe0: P_(2, 1, [-2, -5, 0], [2, 3, 0], [3, 3], [7, 4]),
     down0: P_(0, 0, [0, -1, 0], [0, 1, 0], [-1, 6], [1, 6], { turn: true, lift: 0 }),
+    // the slide, feet first (the sheet's own frames are drawn by `sprites/src/rig.js`; these stand in without one)
+    slide0: P_(-2, 4, [-1, -4, 0], [1, 7, 1], [-5, 6], [2, 2]),
+    slide1: P_(-3, 7, [1, 4, 3], [1, 9, 0], [-6, 8], [2, 1]),
   };
   const SW = 22, SH = 32, CX = 10, FOOT = 28, OY = 2;          // OY: headroom for arms raised over the helmet
   function line(g, x0, y0, x1, y1, w, col) {
@@ -895,7 +898,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   // and per skin tone, so one sheet dresses every club; every frame faces right and stands on the cell's anchor.
   const ANIMS = [['stand', 2], ['run', 4], ['walk', 4], ['block', 2], ['throw', 2], ['reach', 1], ['celebrate', 2],
                  ['kneel', 1], ['dive', 1], ['down', 1],
-                 ['stiffarm', 2], ['juke', 2], ['spin', 4], ['hurdle', 3], ['leap', 2], ['stretch', 1], ['pumpfake', 1], ['swipe', 1]];
+                 ['stiffarm', 2], ['juke', 2], ['spin', 4], ['hurdle', 3], ['leap', 2], ['stretch', 1], ['pumpfake', 1], ['swipe', 1],
+                 ['slide', 2]];
   const CELL = 32, ANCHOR = [16, 30];
   const KEYS = { helmet: '#ff0000', helmetLit: '#ff8080', stripe: '#ffff00', jersey: '#00ff00', jerseyDark: '#008000',
                  trim: '#ff8000', pants: '#0000ff', pantsDark: '#000080', socks: '#00ffff', socksDark: '#008080',
@@ -1075,6 +1079,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   function frameName(m, k, t) {
     const q = m.P[k];
     let pose = q.pose;
+    if (pose && q.frame != null) return pose + Math.min(q.frame, animCount(pose) - 1);   // a set frame (the slide)
     if (SNAP && k === SNAP.qb && state.phase === 'live' && t < SNAP.T + 0.08) {
       if (SNAP.gun && has('reach')) return 'reach0';
       if (!SNAP.gun && has('ready')) return 'ready0';
@@ -1376,7 +1381,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       if (x < -30 || x > PW + 30) continue;
       if (sc !== 1) g.drawImage(spr, x, y, Math.round(spr.width * sc), Math.round(spr.height * sc));
       else if (!glitchDraw(g, spr, x, y, k, effT, q)) g.drawImage(spr, x, y);
-      if (k === m.carrier && !m.ball && !name.startsWith('throw') && !name.includes('Carry') && !/^(hold1|punt[01])$/.test(name)) {   // these frames draw their own ball
+      if (k === m.carrier && !m.ball && !name.startsWith('throw') && !name.includes('Carry') && !/^(hold1|punt[01]|slide[01])$/.test(name)) {   // these frames draw their own ball
         const turned = name.startsWith('down') || name.startsWith('dive');
         const bx = turned ? px(q.X) - 2 : (q.dx < 0 ? px(q.X) - 7 : px(q.X) + 3), by = turned ? py(q.Z) - 6 : py(q.Z) - 16;
         if (ballImg && ballAnim('carry')) drawBallSprite(g, ballAnim('carry').row, 0, bx + 2, by + 1, 7);
@@ -2170,6 +2175,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   const isScrimmage = f => f.kind === 'run' || f.kind === 'pass';
   let END = null, CARRY = null, PRE_LEN = 1.6;
   const FALL_ON = 0.45;                  // yards a tackled man goes on past where he was brought down (`endOf`)
+  const SLIDE_ON = 1.5;                  // ...and a man sliding feet first, on the seat of his pants
   function endOf() {
     const f = film(), d = duration(), p = R.plays[state.idx], out = [];
     let carrier = -1;
@@ -2280,8 +2286,13 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       // short of where he lay. NFL tracking (BDB 2019, 2017 runs and catches, `nflspot/spot2019.py`): the official spot is
       // at his body at the tackle (median +0.07 yd runs, +0.05 catches) and his body ends +0.35 / +0.47 yd past it a second
       // later. So a man going down keeps at most `FALL_ON` of his momentum; his tacklers follow him there.
+      // ⚠️ A SLIDE IS GIVING HIMSELF UP, NOT FALLING OVER (owner, 2026-10-28: *"we need to make a sliding animation for
+      // when a qb or any player goes down voluntarily. right now it uses the diving frame and it just looks like they fall
+      // over and looks silly"*). He drops onto his hip and slides on feet first (`slide`, `SLIDE_ON`), the spot staying
+      // where he gave himself up, and is back on his feet quickly; nobody goes down with him.
+      const sliding = !!w && w.how === 'slide';
       if (goesDown) {
-        const sp = Math.hypot(c.vx, c.vz), cap = FALL_ON / 0.35;
+        const sp = Math.hypot(c.vx, c.vz), cap = (sliding ? SLIDE_ON : FALL_ON) / 0.35;
         if (sp > cap) {
           c.vx *= cap / sp; c.vz *= cap / sp;
           const at = { X: c.X + c.vx * 0.35, Z: c.Z + c.vz * 0.35 };
@@ -2295,7 +2306,10 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
         const e = out[t.k], wx = c.X + c.vx * 0.35 - e.X, wz = c.Z + c.vz * 0.35 - e.Z, dd = Math.hypot(wx, wz);   // where the man comes to rest
         if (dd > 0.9) { t.wrapped = true; const v = (dd - 0.8) / 0.35; e.vx = wx / dd * v; e.vz = wz / dd * v; }   // the coast covers 0.35 s of it
       }
-      if (goesDown) {
+      if (goesDown && sliding) {
+        c.down = true; c.sliding = true;
+        if (Math.hypot(c.vx, c.vz) > 0.5) c.dx = c.vx;
+      } else if (goesDown) {
         c.down = true; c.falling = true; c.slow = true;
         if (Math.hypot(c.vx, c.vz) > 0.5) c.dx = c.vx;
         tacklers.forEach(t => { if (t.wrapped || hash(t.k, 11) < 0.5) { out[t.k].down = true; out[t.k].falling = true; out[t.k].dx = c.X - out[t.k].X || out[t.k].dx; } });
@@ -2310,7 +2324,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       const e = E.men[k], tc = Math.min(tau, 0.7), c = tc - tc * tc / 1.4, team = f.team[k];
       let X = e.X + e.vx * c, Z = e.Z + e.vz * c, dx = e.dx, pose, speed = Math.hypot(e.vx, e.vz) * Math.max(0, 1 - tau / 0.7);
       const cX = e.X + e.vx * 0.35, cZ = e.Z + e.vz * 0.35;                 // where his momentum leaves him
-      const up = e.down ? (e.slow ? 1.0 : 0.5) + hash(k, 1) * 1.6 : 0;
+      const up = e.sliding ? 0.75 + hash(k, 1) * 0.35 : e.down ? (e.slow ? 1.0 : 0.5) + hash(k, 1) * 1.6 : 0;
       // walk (or hustle) from where he stopped to a point, setting off at `start`: the farther he has to go, the faster
       const travel = (G, start, fast) => {
         const wx = G.X - cX, wz = G.Z - cZ, d = Math.hypot(wx, wz);
@@ -2319,7 +2333,9 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
         const go = Math.min(d, (tau - start) * sp);
         return { X: cX + wx / d * go, Z: cZ + wz / d * go, dx: wx, moving: go < d - 0.05, sp };
       };
-      if (e.falling && tau < 0.2) pose = 'dive';                          // on his way down
+      let setFrame = null;                                                 // (not `frame`: that is the page's draw loop)
+      if (e.sliding && tau < up) { pose = 'slide'; setFrame = tau < 0.12 ? 0 : 1; }   // onto the hip, then on along the turf
+      else if (e.falling && tau < 0.2) pose = 'dive';                     // on his way down
       else if (e.down && tau < up) pose = 'down';
       else if (e.down && tau < up + 0.45) pose = 'kneel';
       else if (k === E.scorer) {                                          // on into the end zone, then the celebration
@@ -2344,7 +2360,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
         else pose = speed > 1.5 ? 'run' : 'stand';
         if (pose === 'stand') dx = (E.flows && team !== (R.plays[state.idx].offense === R.home.abbr ? 0 : 1)) ? -dx : (E.gather.X - X) || dx;
       }
-      P.push({ X, Z, dx, flags: 0, other: -1, team, pos: f.pos[k], speed, pose });
+      P.push({ X, Z, dx, flags: 0, other: -1, team, pos: f.pos[k], speed, pose, frame: setFrame });
     }
     const carryT = E.scorer >= 0 ? ri.T : 0.7;
     const carrying = E.carrier >= 0 && tau < carryT;

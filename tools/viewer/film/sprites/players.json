@@ -173,6 +173,11 @@
       "row": 30,
       "frames": 8,
       "fps": 18
+    },
+    {
+      "name": "slide",
+      "row": 31,
+      "frames": 2
     }
   ],
   "keys": {

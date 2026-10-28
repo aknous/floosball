@@ -370,6 +370,17 @@
     return g.map(r => r.map(c => c ? c[0] : '.').join(''));
   }
 
+  // ── the slide (owner, 2026-10-28: *"we need to make a sliding animation for when a qb or any player goes down
+  // voluntarily. right now it uses the diving frame and it just looks like they fall over"*): feet first, giving himself
+  // up. Frame 0 drops onto the hip, the lead leg reaching out low and the trail leg folding under; frame 1 slides seated
+  // on the turf, the lead leg out flat with the toe up, the trail knee up, leaning back with a hand down behind him and
+  // the ball tucked to his chest. Joints absolute (the hip sits at 21 + C), as `kneel` and the kicks are.
+  const SLIDE = [
+    { L: -2, C: 4, tuck: true, farLeg: { k: [15, 28], a: [11, 29], f: 'kick' }, nearLeg: { k: [21, 27], a: [25, 28], f: 'toeup' },
+      farArm: { e: [-3, 3], h: [-6, 6] }, nearArm: { e: [1, 3], h: [3, 4] } },
+    { L: -4, C: 7, tuck: true, farLeg: { k: [20, 25], a: [22, 28], f: 'flat' }, nearLeg: { k: [22, 28], a: [27, 28], f: 'toeup' },
+      farArm: { e: [-2, 4], h: [-4, 8] }, nearArm: { e: [1, 3], h: [3, 4] } },
+  ];
   // the sheet's rows, in the page's order; the new rows go last so no existing row moves
   const ROWS = ['stand', 'run', 'walk', 'block', 'throw', 'reach', 'celebrate', 'kneel', 'dive', 'down',
     'stiffarm', 'juke', 'spin', 'hurdle', 'leap', 'stretch', 'pumpfake', 'swipe', 'jog', 'runCarry', 'jogCarry', 'stance', 'kick', 'punt', 'hold', 'set', 'ready'];
@@ -379,6 +390,7 @@
     if (name === 'punt') return PUNT.map(draw);
     if (name === 'hold') return HOLD.map(draw);
     if (name === 'set') return [draw(SET[0])];
+    if (name === 'slide') return SLIDE.map(draw);
     if (name === 'ready') return [ready(0)];
     const cm = /^(run|jog|walk)Carry$/.exec(name);
     if (cm) { const cy = CYCLES[cm[1]]; return cy.leg.map((_, i) => cycleFrame(cy, i, true)); }
