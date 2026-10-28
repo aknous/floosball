@@ -4448,6 +4448,32 @@ LEAGUE_COMPRESSION_FACTOR = float(_os.environ.get('FLOOS_COMPRESSION', '0.45')) 
 # gameAttributes copy). Measured: +1 mean ~= +0.2 pts/team. See _applyLeagueCompression.
 LEAGUE_COMPRESSION_MEAN = 84        # Center of the curve
 
+# ⚠️ THE PHYSICAL FIELD PLAYS PLAYERS AT THEIR REAL GAPS (owner, 2026-10-27: *"I'd like to remove the skill compression with
+# this physical model"*). Compression was written for the legacy dice, where a rating gap bought an outcome directly and had
+# to be damped; on the field a gap only buys a step, a degree or a yard, and squeezed to 45% an elite passer played 7
+# in-game points above a poor one (skill harness: one elite QB 66% to win, his arm strength unmeasurable). A physical game
+# keeps every gap and lifts the whole league by `PHYSICAL_ATTR_LIFT` instead -- the same lift compression gave the
+# league's average man (raw ~77 -> ~81), so the average player still plays where the engine was tuned (80).
+# `PHYSICAL_COMPRESSION` on restores the old squeeze. Legacy games are untouched.
+# ⚠️ ...BUT NOT ALL OF THEM (owner, 2026-10-27, after the skill harness: *"lets put some compression back in"*). At the full
+# gaps a p90 lineup beat an average one 98% of the time by 19 points (both receivers p90: 94%), against 75% under the legacy
+# squeeze. `PHYSICAL_SPREAD` keeps 0.6 of every gap: p90 v average 80%, one p90 QB 75% (was 65), the receiver pair 85%; the
+# real league's higher-rated team wins 67.6% (66.5 under the legacy squeeze, 200 games each, `tools/parity_check.py`),
+# 82% at a 4+ rating gap (76). 0.75 measured 89% / 72% / 87% -- most games settled before kickoff.
+PHYSICAL_COMPRESSION = _os.environ.get('FLOOS_PHYSICAL_COMPRESSION', '0') not in ('0', 'False')
+PHYSICAL_ATTR_LIFT = float(_os.environ.get('FLOOS_PHYSICAL_LIFT', '3.5'))
+# ...and keeps this share of every gap, squeezed toward the lifted average man (`PHYSICAL_SPREAD_CENTER`), so the average
+# player plays at the same level whatever the share. 1.0 = the real gaps; the legacy squeeze is 0.45.
+PHYSICAL_SPREAD = float(_os.environ.get('FLOOS_PHYSICAL_SPREAD', '0.6'))
+PHYSICAL_SPREAD_CENTER = 80.5
+
+
+def physicalAttribute(v):
+    """A profile attribute as the physical field plays it."""
+    if PHYSICAL_COMPRESSION:
+        return LEAGUE_COMPRESSION_MEAN + (v - LEAGUE_COMPRESSION_MEAN) * LEAGUE_COMPRESSION_FACTOR
+    return PHYSICAL_SPREAD_CENTER + (v + PHYSICAL_ATTR_LIFT - PHYSICAL_SPREAD_CENTER) * PHYSICAL_SPREAD
+
 # ── End-game snap estimate ────────────────────────────────────────────────
 # A play (or a FG) only needs to be SNAPPED before the clock hits 0:00 — it may finish
 # after. So the closing-snap estimate (_estimateAvailablePlays) reserves only a snap's

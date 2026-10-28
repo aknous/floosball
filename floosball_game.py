@@ -11863,6 +11863,9 @@ class Game:
             'armStrength', 'accuracy', 'legStrength',
             'focus', 'discipline', 'instinct', 'creativity',
         )
+        # ⚠️ A PHYSICAL GAME KEEPS THE GAPS (`constants.physicalAttribute`): the whole league lifted, nobody squeezed
+        from constants import physicalAttribute
+        physical = bool(getattr(self, '_physical', False))
         for player in team.rosterDict.values():
             if player is None or player.gameAttributes is None:
                 continue
@@ -11870,7 +11873,7 @@ class Game:
                 val = getattr(player.gameAttributes, attr, None)
                 if val is None:
                     continue
-                compressed = mean + (val - mean) * factor
+                compressed = physicalAttribute(val) if physical else mean + (val - mean) * factor
                 # Stay within the engine's expected 30-100 envelope.
                 compressed = max(30, min(100, round(compressed)))
                 setattr(player.gameAttributes, attr, compressed)

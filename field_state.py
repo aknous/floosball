@@ -11269,7 +11269,13 @@ TACKLE_CONTACT_YARDS = 0.9       # how close two men are once one has hold of th
 # value -- tried once on the drills and reverted (front 89 -> 100%), now measured on the replays: behind credited once
 # reached 77 -> 83% (NFL 82), tackled 60 -> 65% (66), head on tackled 93 -> 88% (88), yards within 0.2 everywhere.
 # `leverage` stays in the signatures below for their callers; it no longer scales the hold.
-TACKLE_QUALITY = 1.065
+# ⚠️ ...AND A HOLD IS FIRMER WITH THE GAPS WIDER (owner, 2026-10-27: *"lets try 2"*). Wider gaps (`constants.PHYSICAL_SPREAD`)
+# lengthened the run game, because a back's speed, agility and power compound along a carry -- power breaks the first
+# contact, agility the cut, speed the chase -- so a good back gains more than a poor one loses (pinned back, the three
+# +-17 at the full gaps: 6.67 / 4.11 / 2.93 ypc). That is the back being a back, not a fault, so the gaps stay and every
+# tackler holds a little firmer to put the league back where it was. 3 seeds x 60 light games at spread 0.6: 1.065 -> 1.14
+# takes ypc back to 4.62 (4.53 before the spread), 20+ 2.5%, points 43.8 (44.6). At the full gaps it took 1.35.
+TACKLE_QUALITY = float(_os.environ.get('FLOOS_TACKLE_QUALITY', '1.14'))
 # ⚠️ `TACKLE_FLOOR`, `BLOCKED_TACKLE_RELIEF` AND `BLOCKED_AT_EVEN` ARE DELETED, and one number
 # replaces all three. They were three fitted answers to one physical question -- how much of a
 # tackler is left when a blocker has hold of him -- asked as a probability floor, a relief

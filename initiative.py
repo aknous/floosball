@@ -2686,6 +2686,13 @@ BAD_BALL_SHARE = float(_os.environ.get('FLOOS_BAD_BALL', '1.0'))
 # one by the trailing corner, the wide one run down -- and the contested-catch dice books them as breakups.
 BAD_BALL_PER_YARD = float(_os.environ.get('FLOOS_BAD_BALL_PER_YARD', '0.024'))
 BAD_BALL_DEPTH_FROM = float(_os.environ.get('FLOOS_BAD_BALL_FROM', '10.0'))
+# ⚠️ ...AND DEEP IS MEASURED AGAINST HIS ARM, NOT THE YARD LINES (owner, 2026-10-27: *"start with 1"*, making arm strength
+# matter). The depth term priced every passer's 30-yard ball alike, so a cannon and a noodle went bad equally often and arm
+# strength moved nothing measurable (pinned-QB light games, +-8 arm: Y/A 7.24 / 7.41, 20+ yd completion 39 / 39%) though
+# the stronger ball did arrive with more room (20+ yd separation 1.62 / 1.18 yd). A throw is hard by how much of his range
+# it uses: its depth counts in an average arm's yards, `deep x range(80) / range(his arm)` (range flat out at 45 degrees,
+# `releaseSpeed`), so an average arm is priced exactly as before, a strong one goes bad later and a weak one sooner.
+BAD_BALL_BY_RANGE = _os.environ.get('FLOOS_BAD_BALL_BY_RANGE', '1') not in ('0', 'False')
 
 
 def releaseErrorDeg(accuracy):
@@ -3823,6 +3830,8 @@ def _resolveThrow(state, receiver, openness, rng):
         _br = _fs.sideRandom(fld, 'qb', 'badball', round(fld.clock, 3))
         _bRoll = _br.random if _br is not None else rng.random
         _deep = max(air, (rcv.x - fld.los) if rcv is not None else 0.0)
+        if BAD_BALL_BY_RANGE:
+            _deep *= (_fs.releaseSpeed(80.0) / _fs.releaseSpeed(arm)) ** 2
         onTarget = _bRoll() >= (BAD_BALL_SHARE * (1.0 - _onChance)
                                 + BAD_BALL_PER_YARD * max(0.0, _deep - BAD_BALL_DEPTH_FROM))
         miss = 0.0 if onTarget else (1.2 + _bRoll() * 2.2)

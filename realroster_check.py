@@ -31,8 +31,9 @@ from constants import LEAGUE_COMPRESSION_MEAN, LEAGUE_COMPRESSION_FACTOR
 
 POS={1:'QB',2:'RB',3:'WR',4:'TE',5:'K'}
 def compress(v):
-    """The engine plays at compressed attributes, not profile ones."""
-    return LEAGUE_COMPRESSION_MEAN + (v - LEAGUE_COMPRESSION_MEAN) * LEAGUE_COMPRESSION_FACTOR
+    """The attribute as the field plays it, not the profile one (`constants.physicalAttribute`)."""
+    from constants import physicalAttribute
+    return physicalAttribute(v)
 
 
 def deriveDefense(d):
