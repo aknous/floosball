@@ -16634,7 +16634,9 @@ class Play():
         self.yardLine = game.yardLine
         self.yardsToEndzone = game.yardsToEndzone
         self.yardsToSafety = game.yardsToSafety
-        if self.yardsToEndzone <= 10:
+        # ⚠️ Goal to go is the MARKER at or past the goal line, not the ball inside the 10: 1st & 10
+        # from the 14 then 4 yards is 3rd & 6 at the 10 (owner, 2026-10-27, film Q1 5:36).
+        if game.yardsToFirstDown >= self.yardsToEndzone:
             self.yardsTo1st = 'Goal'
         else:
             self.yardsTo1st = game.yardsToFirstDown
