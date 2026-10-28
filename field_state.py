@@ -8834,7 +8834,7 @@ def _resolveArrival(field, rng):
     if r is None:
         return ('incomplete', None, 99.0, 99.0)
     dR = _field.distance(r.pos, b.at)
-    dR -= backShoulderGain(r, b.at)            # he read the underthrow and worked back to it (`BACK_SHOULDER`)
+    dR -= backShoulderGain(r, b.at, float(getattr(b, 'z', 1.2)))   # he read the underthrow and worked back to it (`BACK_SHOULDER`)
     best, dD = None, 1e9
     for d in field.side(DEFENSE):
         # his reach to the ball goes round the receiver's body, not through it (`RECEIVER_SHIELD`)
@@ -13705,10 +13705,18 @@ BACK_SHOULDER = _os.environ.get('FLOOS_BACK_SHOULDER', '1') not in ('0', 'False'
 BACK_SHOULDER_YARDS = float(_os.environ.get('FLOOS_BACK_SHOULDER_YARDS', '0.75'))
 
 
-def backShoulderGain(r, at) -> float:
+def backShoulderGain(r, at, z=None) -> float:
     """Yards nearer an underthrown ball an owner gets by working back to it: the share of the ball behind his run, up to
-    `BACK_SHOULDER_YARDS` (0 for a ball ahead of him, a man standing, or one who does not own the move)."""
+    `BACK_SHOULDER_YARDS` (0 for a ball ahead of him, a man standing, or one who does not own the move).
+
+    ⚠️ NOT FOR A BALL AT HIS FEET (owner, 2026-10-28, the SEO/BOS film Q1 5:43: *"it looks like the ball lands short but its
+    a catch ... the ball kind of skips into the receivers hands"*). Working back to an underthrow is meeting it in the air,
+    at the shoulder; one that has come down below his knees behind him has beaten him to the ground. That go route was
+    caught 3 inches off the turf, 1.3 yd away and 0.7 behind a man running on at 4 yd/s, at 79%: the credit took it
+    inside a standing reach. Below `REACH_LOW` he gets nothing for it, and a ball out of his reach is one he dives for."""
     if not (BACK_SHOULDER and ARSENAL):
+        return 0.0
+    if z is not None and z < REACH_LOW:
         return 0.0
     sp = _m.hypot(r.vxs, r.vys)
     if sp < 1.0 or 'back shoulder' not in receiverArsenalOf(r):

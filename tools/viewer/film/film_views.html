@@ -441,8 +441,9 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       // dive for the ball but the viewer shows it diving the other way while physically moving toward the ball"*). Running
       // downfield with the ball arriving behind him, he laid out back for it and the dive and the fall were drawn facing on
       // downfield. Through the dive and while he is down after it, he faces where the ball met him (`catch` / `dropped` off).
-      const dv = DIVES[k];
+      const dv = DIVES[k], rc = REACHES[k];
       if (dv && t >= dv.t - 0.35 && (t <= dv.t + 0.4 || (s.flags & 4))) dx = dir * dv.sx;
+      else if (rc && t > rc.t - 0.35 && t < rc.t + 0.1) dx = dir * rc.sx;
       P.push({ X, Z, dx, lat: -Math.sin(s.face), flags: s.flags, other: s.other, team: f.team[k], pos: f.pos[k],
                speed: Math.hypot(s.x - s0.x, s.y - s0.y) / 0.12 });
       if (s.flags & 16) carrier = k;
@@ -2400,9 +2401,16 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = 'opacity .45s ease'; el.style.opacity = '0'; }));
   }
   // the dives for the ball on this play: who, when, and which way along the field the ball was from him (`model`)
-  let DIVES = {};
+  let DIVES = {}, REACHES = {};
   function findDives(f) {
-    DIVES = {};
+    DIVES = {}; REACHES = {};
+    // ⚠️ AND HE REACHES FOR IT WHERE IT IS (owner, 2026-10-28, the SEO/BOS film Q1 5:43: *"the receiver is shown like they
+    // are leaning the opposite direction to make the catch"*): a ball that meets him behind his run is reached back for,
+    // not caught leaning on downfield. Through the reach (`frameName`'s reach0 / stretch0) he faces where the ball met him.
+    for (const e of f.events) {
+      if ((e.kind !== 'catch' && e.kind !== 'dropped') || e.who < 0 || !e.off || Math.abs(e.off[0]) < 3) continue;
+      REACHES[e.who] = { t: f.frames[Math.min(e.f, f.frames.length - 1)][2], sx: Math.sign(e.off[0]) };
+    }
     for (const e of f.events) {
       if (e.kind !== 'dive for ball' || e.who < 0) continue;
       const m = f.events.find(o => o.who === e.who && o.off && Math.abs(o.f - e.f) <= 1 && (o.kind === 'catch' || o.kind === 'dropped'));
