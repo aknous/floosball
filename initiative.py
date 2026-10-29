@@ -2325,6 +2325,12 @@ def _rusherRating(state, slot) -> float:
 # error (`READ_BLINDNESS`, one gaussian on the window) is the same for every defender, and 91% of the men who made the
 # pick were in his clear view at the release. Turn this on once a man he can see is read as what he is.
 FORCED_THROW_BY_VALUE = _os.environ.get('FLOOS_FORCED_VALUE', '0') not in ('0', 'False')
+# ⚠️ OFF, AND WHY (2026-10-29). Out of time, judged by value instead of the window bar: throwaways 7.8 -> 2.5% of attempts
+# (NFL 4.1) and interceptions 3.31 -> 4.35% (2.3), pressured throws picked 4.6 -> 7.2% -- on the regenerated table too.
+# In expected points nearly any throw beats giving up the down, even a tight deep ball picked 15% of the time, so a
+# passer maximising it throws everything. What the value cannot see is that a pressured throw misses far more often than
+# an unpressured one in the NFL (26% uncatchable with the passer hit against ~10% here): fix that and revisit.
+AWAY_BY_VALUE = _os.environ.get('FLOOS_AWAY_BY_VALUE', '0') not in ('0', 'False')   # (`_answerTheRush`)
 
 
 def _answerTheRush(st, qb, passer, concept, rng, decided, want):
@@ -2357,6 +2363,14 @@ def _answerTheRush(st, qb, passer, concept, rng, decided, want):
                 glance = (r, o, seen)
         if glance is not None:
             ok = glance[2] >= bar if _byWindow(concept) else _worthThrowing(st, glance[0], glance[2], False)
+            if not ok and want == 'away' and AWAY_BY_VALUE:
+                # ⚠️ OUT OF TIME, THE QUESTION IS WHETHER IT BEATS GIVING UP THE DOWN, NOT WHETHER THE WINDOW CLEARS HIS BAR
+                # (owner, 2026-10-29: *"lets look at the tuck/throw decision"*). The bar (`_windowHeTakes`) is the one he
+                # holds a clean pocket to while he can wait for a better read; with the pocket gone the alternative is the
+                # throwaway, which is `_worthThrowing`'s own question -- and the scramble's (`_scrambleDecision`, out of
+                # patience). Measured at 201 pocket throwaways: every one had a man worth throwing to, a median 1.56
+                # points over the throwaway, the lane clear; the window bar (~27) turned all of them down.
+                ok = _worthThrowing(st, glance[0], glance[2], False)
             if ok:
                 st.target, st.openness, st.forced = glance[0], glance[1], False
                 return _resolveThrow(st, glance[0], glance[1], rng)
@@ -2881,13 +2895,14 @@ THROW_DEPTH_BANDS = (('short', -99.0, 6.0), ('mid', 6.0, 15.0), ('deep', 15.0, 9
 # (completion rate, interception rate, yards AFTER the catch when complete) per `THROW_WINDOW_EDGES`
 # bin, per `THROW_DEPTH_BANDS` band -- the catch point is known when he decides, so what he adds to
 # it is the run after. ⚠️ MEASURED, NOT CHOSEN: `pass_value_check.py` over 6,000 real-roster
-# dropbacks under the plain window bar (re-measured 2026-09-27 with the passer's eyes, the settle
-# window, landmarks and the defense reading his eyes; cells under 30 throws take the cell below). It is the passer
-# knowing the game he plays in -- regenerate it when the catch, coverage or read physics moves.
+# dropbacks under the plain window bar (re-measured 2026-10-29, 5,111 throws over 3 seeds x 2,000, after the bad ball, the
+# reach in flight and the lane read: the 09-27 table priced a tight deep throw at a 3.2% pick where it is now 14.8%, so out
+# of time the passer threw into them; cells under 30 throws take the cell below). It is the passer knowing the game he
+# plays in -- regenerate it when the catch, coverage or read physics moves.
 THROW_OUTCOMES = {
-    'short': ((0.459, 0.052, 2.0), (0.466, 0.034, 3.1), (0.581, 0.023, 4.6), (0.662, 0.021, 4.4), (0.724, 0.005, 3.8), (0.79, 0.0, 3.3), (0.562, 0.0, 9.5)),
-    'mid': ((0.491, 0.138, 2.6), (0.525, 0.056, 3.4), (0.6, 0.053, 5.7), (0.748, 0.03, 6.8), (0.828, 0.013, 9.0), (0.761, 0.0, 10.6), (0.761, 0.0, 10.6)),
-    'deep': ((0.425, 0.032, 6.4), (0.53, 0.06, 11.5), (0.609, 0.039, 11.4), (0.743, 0.026, 13.2), (0.763, 0.014, 17.6), (0.839, 0.0, 26.0), (0.839, 0.0, 26.0)),
+    'short': ((0.551, 0.04, 3.8), (0.712, 0.021, 3.6), (0.685, 0.03, 3.0), (0.727, 0.018, 3.6), (0.789, 0.023, 4.1), (0.796, 0.005, 4.5), (0.779, 0.007, 5.6)),
+    'mid': ((0.432, 0.096, 3.5), (0.583, 0.056, 2.9), (0.58, 0.044, 2.8), (0.611, 0.023, 3.1), (0.612, 0.071, 2.6), (0.712, 0.036, 2.3), (0.712, 0.036, 2.3)),
+    'deep': ((0.348, 0.148, 5.7), (0.556, 0.083, 11.3), (0.476, 0.143, 7.2), (0.476, 0.143, 7.2), (0.476, 0.143, 7.2), (0.476, 0.143, 7.2), (0.476, 0.143, 7.2)),
 }
 # ⚠️ WHAT AN INTERCEPTION COSTS, IN YARDS, OVER THE INCOMPLETION HE WOULD OTHERWISE HAVE THROWN. An
 # expected-points model prices a pick about 3.5 points worse than an incompletion, and a yard of

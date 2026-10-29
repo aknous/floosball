@@ -31,7 +31,7 @@ def measure(n=2000, seed=21):
     def throw(st, rec, op, rng):
         f = st.field
         catch, _secs, _fl = I._timedCatch(f, f.get(rec['slot']), f.get('qb'), rec['slot'])
-        cur.update(op=op, air=catch[0] - f.los)
+        cur.update(op=op, air=catch[0] - f.los, pressured=bool(getattr(st, 'pressuredNow', False)))
         return realThrow(st, rec, op, rng)
 
     def read(st, concept, k):
@@ -60,7 +60,7 @@ def measure(n=2000, seed=21):
                 gain = ((r.get('airYards') or 0.0) + (r.get('yac') or 0.0)
                         if r['outcome'] == 'complete' else 0.0)
                 yac = (r.get('yac') or 0.0) if r['outcome'] == 'complete' else 0.0
-                rows.append((cur['op'], cur['air'], r['outcome'], gain, yac))
+                rows.append((cur['op'], cur['air'], r['outcome'], gain, yac, cur.get('pressured', False)))
     finally:
         I._resolveThrow, I._read = realThrow, realRead
     return rows, reads
