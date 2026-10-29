@@ -181,6 +181,7 @@ CAP_BLEEDS_AT_GRIP = True
 # his grip for a third of a second -- the fill since grounded, below. The untouched-fall bound (~0.4-1.6 a game, `bdb_falls.py`) is a sanity check on
 # what emerges, never a target.
 BALANCE_ENABLED = False
+SCRAMBLER_RUNS_AS_CARRIER = _os.environ.get('FLOOS_SCRAMBLER_CARRIER', '1') not in ('0', 'False')   # see `_withinGrip`
 BALANCE_SAFE_SHARE = 0.85          # of the grip the ground offers now; below it nothing builds
 # ⚠️ GROUNDED, AND THE FIRST GUESS FAILED IT: real players stay above 85% of their own limit for p50 0.2 / p99 0.6-0.7 /
 # max ~1.0 s (`bdb_envelope.py`, unbroken spells, four weeks, every position group alike) -- healthy men, every week. A
@@ -6472,7 +6473,12 @@ class Actor:
         ground = grip                                   # what the ground will take this step
         # movement balance: everyone with `BALANCE_ENABLED`, or just this man while his job needs it (a passer's
         # throwing motion: `initiative._throwingMotion`)
-        balanced = BALANCE_ENABLED or getattr(self, 'balanceOn', False)
+        # ⚠️ THE PASSER'S BALANCE IS A PASSER'S (owner, 2026-10-29, Q1 12:55: *"the QB scrambled and ran downfield and fell
+        # forward ... it just looks like he randomly fell over"*). On for his drop and his pocket (`PASSER_BALANCE`), it rode
+        # on once he tucked it and ran, so a scrambler was the one carrier on the field who could fall untouched -- every
+        # other runs with it off, since the carry skills do not yet choose how hard to push a cut (`BALANCE_ENABLED`).
+        balanced = BALANCE_ENABLED or (getattr(self, 'balanceOn', False)
+                                       and not (SCRAMBLER_RUNS_AS_CARRIER and isCarrying(self.objective)))
         if balanced:
             if self.slipLeft > 0.0:
                 ground = grip = grip * SLIP_GRIP_SHARE  # his feet are gone
@@ -9407,6 +9413,27 @@ def pocketRead(field, qb, rng=None):
     return best
 
 
+# ⚠️ A MAN WITH A BLOCKER AT ARM'S LENGTH IS BLOCKED, TOUCHING OR NOT (owner, 2026-10-29, Q1 14:10: *"the QB throws the
+# ball away due to pressure. but it doesnt look like hes under and pressure"*). The free-man reading (`_pocketClosest`)
+# took any rusher not engaged this instant and with no blocker exactly on his line to the passer as FREE, priced at how fast
+# he COULD get there -- so an end whose tackle was still setting to meet him at 6.6 yards, and a tackle off his block for a
+# beat, read 0.8-1.0 s away, under the passer's bar, and he left a pocket nobody was in. A blocker close enough to take
+# hold (the 2.4 yards a block forms from, `ENGAGE_RADIUS`) and on the passer's side of him has him.
+POCKET_BLOCKER_NEAR = _os.environ.get('FLOOS_POCKET_BLOCKER_NEAR', '1') not in ('0', 'False')
+
+
+def _blockerOnHim(field, d, qb) -> bool:
+    """Is one of the passer's blockers close enough to take hold of this rusher, and not beaten behind him."""
+    toQb = _m.hypot(qb.x - d.x, qb.y - d.y)
+    for m in field.side(OFFENSE):
+        if m.slot == getattr(qb, 'slot', 'qb'):
+            continue
+        if (_m.hypot(m.x - d.x, m.y - d.y) <= 2.0 * ENGAGE_RADIUS
+                and _m.hypot(qb.x - m.x, qb.y - m.y) < toQb):
+            return True
+    return False
+
+
 def _blockerBetween(field, d, qb) -> bool:
     """Is one of the passer's blockers standing between this rusher and the passer: on the rusher's line to him, past
     0.3 yards and within 0.7 of it -- the reference's own 'between' (`protection_report._where`). A rusher with a blocker in
@@ -9475,7 +9502,8 @@ def _pocketClosest(field, qb):
             return 0.0, d
         qvx, qvy = getattr(qb, 'vxs', 0.0), getattr(qb, 'vys', 0.0)
         closing = ((d.vxs - qvx) * dx + (d.vys - qvy) * dy) / gap   # yards per second of gap lost
-        if DROPBACK_V2 and getattr(d, 'engagedWith', None) is None and not _blockerBetween(field, d, qb):
+        if (DROPBACK_V2 and getattr(d, 'engagedWith', None) is None and not _blockerBetween(field, d, qb)
+                and not (POCKET_BLOCKER_NEAR and _blockerOnHim(field, d, qb))):
             # ⚠️ A FREE MAN IS AS CLOSE AS HE COULD BE, NOT AS CLOSE AS HE IS COMING (`DROPBACK_V2`). Time-to-arrival at his
             # current closing rate let a free man two yards off, walking in, read as far away until he was on him: with
             # arm's reach counted, the passer then registered the pocket had run out with the man already there (true time
