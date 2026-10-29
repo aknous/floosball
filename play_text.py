@@ -270,7 +270,8 @@ def _pass(play, rec):
         how = str(note.get('how') or '') if kind == 'pick how' else ''
         tipped = _name(play, note.get('off')) if 'tipped' in how else None
         result = ((f'intercepted by {d}' if d else 'intercepted') + (f' off {tipped}\'s hands' if tipped else '')
-                  + (', a diving pick' if 'diving' in how else ''))
+                  + (', a diving pick' if 'diving' in how else '')
+                  + (', stepping in front of it' if 'undercut' in how else ''))
     elif kind == 'dropped' and note.get('effort'):
         result = 'off his fingertips'          # he went and got it and could not hold on: no drop
     elif kind == 'dropped':

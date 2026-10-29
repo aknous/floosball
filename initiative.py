@@ -2605,11 +2605,121 @@ def _seeDefender(state, d, qb, look, focus, now):
     return g, off <= VISION_HEADING_DEG
 
 
+# ⚠️ HE THROWS THROUGH A LANE, NOT ONLY TO A WINDOW (owner, 2026-10-29: *"yes lets build the QB lane read next"*). Once a
+# man the ball goes by can play it (`_reachInFlight`), a passer who judged only the window where it arrives threw through
+# the linebackers sitting in front of it: interceptions 2.74 -> 3.61% of attempts. He reads the lane with the same physics
+# the defenders play it with (`_handChance`, `_pickChance`) along the throw he would make (`_timedCatch`, the arc
+# `solveThrow` gives it), for every man he can see, where each man will be when the ball gets to him: the window he sees
+# shrinks to the share of balls that get through, and what does not get through is a pick as often as those hands hold it.
+LANE_READ = _os.environ.get('FLOOS_LANE_READ', '1') not in ('0', 'False')
+LANE_STEP_YARDS = 0.5            # how finely he follows the ball down the lane
+
+
+def _laneRead(state, slot):
+    """(share of balls that get through the lane, chance one is picked in it) for a throw to `slot` now."""
+    fld = getattr(state, 'field', None)
+    if fld is None:
+        return (1.0, 0.0)
+    cache = state.__dict__.setdefault('_laneCache', {})
+    key = (slot, round(fld.clock, 4))
+    if key in cache:
+        return cache[key]
+    out = (1.0, 0.0)
+    r, qb = fld.get(slot), fld.get('qb')
+    if r is not None and qb is not None:
+        motion = THROW_MOTION_SECONDS if THROW_MOTION else 0.0
+        catch, arrive, flight = _timedCatch(fld, r, qb, slot, motion=motion)
+        frm = (qb.x, qb.y)
+        d = _math.hypot(catch[0] - frm[0], catch[1] - frm[1])
+        if d > 1.0 and flight > 1e-3:
+            _secs, th = _fs.solveThrow(qb, frm, catch, field=fld, skip=('qb', slot))
+            z0, dz = _fs.THROW_Z_RELEASE, _fs.THROW_Z_CHEST - _fs.THROW_Z_RELEASE
+            ux, uy = (catch[0] - frm[0]) / d, (catch[1] - frm[1]) / d
+            vx, vy = ux * d / flight, uy * d / flight
+            lead = max(0.0, arrive - flight)                  # until it leaves his hand
+            hands = float(getattr(r, 'hands', 80.0))
+            seen = [m for m in fld.side(_fs.DEFENSE) if getattr(m, 'downFor', 0.0) <= 0.0 and _fs.canSee(qb, m)]
+            men = []
+            n = max(1, int(d / LANE_STEP_YARDS))
+            job = _fs.liveObjective(qb)
+            stare = getattr(job, 'shownEyes', None) or getattr(job, 'eyes', None)
+            lookingOff = stare is not None and getattr(job, 'eyes', None) is not None and stare != job.eyes
+            staredFor = fld.clock - float(getattr(job, 'shownSince', fld.clock) or fld.clock)
+            for m in seen:
+                best = None
+                # where he will be: drifting as he is until he has seen it thrown, then -- if he is a man who plays this
+                # ball, by the rule every defender plays one (`field_state.playTheBall`) -- running at where it arrives
+                mreact = float(getattr(m, 'reaction', _fs.REACTION_SECONDS))
+                react = lead + mreact
+                sight = max(0.0, min(1.0, (float(getattr(m, 'vision', 80.0)) - 60.0) / 40.0))
+                breaks = (sight >= _fs.BALL_BREAK_SIGHT and _math.hypot(catch[0] - m.x, catch[1] - m.y)
+                          <= _fs._field.yardsPerSecond(m.speed) * flight * _fs.BALL_BREAK_REACH)
+                # ⚠️ ...OR SOONER, OFF HIS EYES (owner, 2026-10-29: *"lets try A"*). A zone defender who can see him and has
+                # watched him stare at this man for his reaction time breaks before the ball is out (`readsTheEyes`): half the
+                # clean throws a man undercut were men who had read the stare, two yards nearer the lane than a break at the
+                # release puts them. The passer knows how long he has been staring and who can see him, and weighs it at the
+                # man's own odds of reading it (his instinct, `FAKE_SEEN_THROUGH_*`); a look-off sends him nowhere.
+                eyeOdds = 0.0
+                if (_fs.QB_EYES_READ and breaks and stare == slot and not lookingOff and _fs.canSee(m, qb)
+                        and isinstance(_fs.liveObjective(m), _fs.CoverZone)):
+                    z = getattr(_fs.liveObjective(m), 'zone', None)
+                    if z is not None and _math.hypot(r.x - z.x, r.y - z.y) <= z.radius * _fs.EYES_ZONE_REACH:
+                        skill = max(0.0, min(1.0, (_fs.experienced(m, getattr(m, 'instinct', 80.0)) - 60.0) / 40.0))
+                        eyeOdds = ((_fs.FAKE_SEEN_THROUGH_SLOW + (_fs.FAKE_SEEN_THROUGH_SHARP - _fs.FAKE_SEEN_THROUGH_SLOW)
+                                    * skill) * _fs.STARE_READ_SCALE)
+                early = max(0.0, mreact - staredFor)
+
+                def breakFrom(start):
+                    rx, ry = m.x + m.vxs * start, m.y + m.vys * start
+                    return (rx, ry, catch[0] - rx, catch[1] - ry)
+                plans = [(react, breakFrom(react), 1.0 - eyeOdds)] + ([(early, breakFrom(early), eyeOdds)] if eyeOdds > 0.0 else [])
+
+                def whereAt(tau, start, plan):
+                    rx, ry, tox, toy = plan
+                    toLen = _math.hypot(tox, toy)
+                    if not breaks or tau <= start or toLen < 1e-6:
+                        return (m.x + m.vxs * tau, m.y + m.vys * tau)
+                    k = min(toLen, _fs.distanceIn(m, tau - start)) / toLen
+                    return (rx + tox * k, ry + toy * k)
+                for i in range(1, n):
+                    x = d * i / n
+                    t = flight * i / n
+                    if t <= BAT_LINE_SECONDS and not _fs.isCoverJob(_fs.liveObjective(m)):
+                        continue                              # a rusher's bat at the line is a bat (`_batAtLine`)
+                    if t < float(getattr(m, 'reaction', _fs.REACTION_SECONDS)):
+                        continue                              # he will not have seen it thrown
+                    bx, by = frm[0] + ux * x, frm[1] + uy * x
+                    bz = _fs.ballHeightAt(x, d, th, z0, dz)
+                    if _math.hypot(catch[0] - bx, catch[1] - by) <= max(0.0, _fs.standingReachAt(r, bz, _fs.JUMP_FOR_BALL)):
+                        break                                 # his man's to play from here (`_reachInFlight`)
+                    p = 0.0
+                    for start, plan, w in plans:
+                        mx, my = whereAt(lead + t, start, plan)
+                        # broken on it, he is looking at it (`playTheBall` turns him to the ball): square to it; drifting,
+                        # his hips are where they are now
+                        playing = breaks and lead + t > start
+                        p += w * _handChance(m, bx, by, bz, mx, my, (-vx, -vy), square=1.0 if playing else None)
+                    if p > 0.0 and (best is None or p > best[1]):
+                        best = (x, p, (bx, by, bz))
+                if best is not None:
+                    men.append((best[0], best[1], _pickChance(m, hands, best[2], (vx, vy))))
+            through, picked = 1.0, 0.0
+            for _x, p, pk in sorted(men):
+                picked += through * p * pk
+                through *= 1.0 - p
+            out = (through, picked)
+    cache[key] = out
+    return out
+
+
 def _seenOpenness(state, actual, slot=None):
     """What this passer THINKS a receiver's openness is."""
     if PASSER_VISION and slot is not None and getattr(state, 'field', None) is not None:
         believed = _fieldOpenness(state, slot, believed=True)
-        return actual if believed is None else believed
+        believed = actual if believed is None else believed
+        if LANE_READ and believed is not None:
+            believed *= _laneRead(state, slot)[0]             # a lane he cannot get it through is no window
+        return believed
     v = _fs.experienced(state.qb, state.qb.get('vision', state.qb.get('instinct', 78)))
     sight = max(0.0, min(1.0, (v - 60.0) / 40.0))
     spread = READ_BLINDNESS * (1.0 - sight)
@@ -3085,6 +3195,8 @@ def _throwValue(state, rec, seen: float) -> float:
     o = max(edges[0], min(edges[-1] - 1e-6, believed))
     i = next(j for j in range(len(edges) - 1) if edges[j] <= o < edges[j + 1])
     pC, pI, yac = THROW_OUTCOMES[band][i]
+    if LANE_READ:
+        pI = pI + _laneRead(state, rec['slot'])[1]            # picked in the lane (`_laneRead`)
     qb = state.field.get('qb')
     careless = 1.0 - 0.5 * (_fs.recklessOf(qb) if qb is not None else 0.5)
     sit = (getattr(state, 'concept', None) or {}).get('situation') or {}
@@ -3915,6 +4027,140 @@ def _batAtLine(fld, dt, rng, engaged):
     return None
 
 
+# ⚠️ A MAN THE BALL GOES BY REACHES FOR IT (owner, 2026-10-29, film g30 Q1 9:32: *"the defender right in front of the
+# receiver is shown looking in the direction that the ball is being thrown from and the ball literally looks like it goes
+# through the top of their head"*, and *"I feel like it should be part of the player behavior to reach for a ball in the
+# air"*). The flight asked only whether the RECEIVER could play a ball going by him (`_passingOverHim`); a defender had a
+# say at the catch point and nowhere else, so a safety squared up in the lane let it through his hands to the man behind.
+# Now anyone in coverage the ball passes within reach of, before his receiver can reach it, plays it -- once he has seen
+# the throw (his reaction since the release) and as often as he is square to it (`squareToBall`: facing it he gets a hand
+# to it, turned side-on half the time, back to it never). He catches it as a defender first to the ball does
+# (`PICK_AT_EVEN` and its facing, skill and difficulty terms); a ball off his hands is a live tip (`_liveTip`). The line's
+# first `BAT_LINE_SECONDS` stay the rushers' (`_batAtLine`). Measured before (30 light games): 1.2% of throws, 0.7 a game,
+# went by a man in coverage within his reach -- 13 caught by the receiver, 7 incomplete, none touched.
+REACH_IN_FLIGHT = _os.environ.get('FLOOS_REACH_IN_FLIGHT', '1') not in ('0', 'False')
+
+
+def _handChance(d, bx, by, bz, dx, dy, incoming, square=None) -> float:
+    """The chance a man at (dx, dy) gets a hand to a ball at (bx, by, bz) coming along `incoming`: as often as he is
+    square to it, and as deep inside his reach as it is -- through his body every time, at the very tips of his fingers
+    almost never (the catch point's own measure of a man's hands on it, `resolveArrival`'s share of his reach). The one
+    reading of it, for the man reaching (`_reachInFlight`) and the passer judging his lane (`_laneRead`)."""
+    reach = _fs.standingReachAt(d, bz, _fs.JUMP_FOR_BALL)
+    if reach < 0.0:
+        return 0.0
+    gap = _math.hypot(bx - dx, by - dy)
+    if gap > reach:
+        return 0.0
+    sq = _fs.squareToBall(d, (bx, by), incoming) if square is None else square
+    return sq * max(0.0, 1.0 - gap / max(1e-6, reach))
+
+
+def _pickChance(a, rcvHands, pos, vel) -> float:
+    """A defender with his hands on a ball going by comes down with it: a defender first to the ball (`PICK_AT_EVEN` and
+    its skill, facing and difficulty terms), less the landing if he went up for it."""
+    skill = float(getattr(a, 'ballSkills', 80.0))
+    speed = _math.hypot(vel[0], vel[1])
+    pick = ((_fs.PICK_AT_EVEN + (skill - float(rcvHands)) * _fs.PICK_SWING)
+            * _fs.squareToBall(a, pos[:2], (-vel[0], -vel[1])) ** _fs.PICK_FACING_EXP)
+    pick -= _fs.catchDifficulty(a, pos[:2], speed, skill)
+    if _fs.standingReachAt(a, pos[2], False) < 0.0:
+        pick -= _fs.jumpLandingCost(a, pos[2])                # up for it
+    return max(0.02, min(0.85, pick))
+
+
+def _reachInFlight(fld, dt, rcvSlot, releaseAt):
+    """A defender the ball passes within reach of, within the next `dt`, before his receiver can play it, who sees it and
+    gets a hand to it: (seconds, slot) or None. ⚠️ ONE CHANCE A MAN A THROW, where it comes nearest him: rolled at every
+    look while the ball crossed his reach, a ball a tenth of a second going by had five."""
+    b = fld.ball
+    t0 = b.flown()
+    r = fld.get(rcvSlot)
+    tried = b.__dict__.setdefault('reachTried', set())
+    due = getattr(b, 'reachDue', None)
+    if due is not None:
+        # a hand found further along the ball's path than this step: it comes when the ball gets there
+        return (due[0] - t0, due[1]) if due[0] - t0 <= dt + 1e-9 else None
+    n = max(1, int(_math.ceil(dt / TIP_STEP)))
+    bvx, bvy = (b.at[0] - b.origin[0]) / max(1e-6, b.total), (b.at[1] - b.origin[1]) / max(1e-6, b.total)
+
+    def receiverHasIt(u, bx, by, bz):
+        if r is None:
+            return False
+        rr = _fs.standingReachAt(r, bz, _fs.JUMP_FOR_BALL)
+        return rr >= 0.0 and _math.hypot(bx - (r.x + r.vxs * u), by - (r.y + r.vys * u)) <= rr
+
+    def inside(d, u):
+        """(gap, reach) if the ball is inside his reach at `u` seconds on, else None."""
+        bx, by, bz = b.posAt(t0 + u)
+        reach = _fs.standingReachAt(d, bz, _fs.JUMP_FOR_BALL)
+        if reach < 0.0:
+            return None
+        gap = _math.hypot(bx - (d.x + d.vxs * u), by - (d.y + d.vys * u))
+        return (gap, reach) if gap <= reach else None
+
+    for i in range(1, n + 1):
+        u = dt * i / n
+        if t0 + u >= b.total:
+            break
+        bx, by, bz = b.posAt(t0 + u)
+        if bz <= 0.05 or receiverHasIt(u, bx, by, bz):
+            return None                                       # down, or his receiver can play it: the arrival's contest
+        for d in fld.side(_fs.DEFENSE):
+            if d.slot in tried or getattr(d, 'downFor', 0.0) > 0.0:
+                continue
+            if t0 + u <= BAT_LINE_SECONDS and not _fs.isCoverJob(_fs.liveObjective(d)):
+                continue                                      # at the line it is a rusher's bat (`_batAtLine`)
+            if releaseAt is not None and fld.clock + u - releaseAt < float(getattr(d, 'reaction', _fs.REACTION_SECONDS)):
+                continue                                      # he has not seen it thrown yet
+            here = inside(d, u)
+            if here is None:
+                continue
+            # where it comes nearest him on its way through, before his receiver can have it
+            best, w = (u, here), u
+            while True:
+                w += TIP_STEP
+                if t0 + w >= b.total:
+                    break
+                nx, ny, nz = b.posAt(t0 + w)
+                if receiverHasIt(w, nx, ny, nz):
+                    break
+                nxt = inside(d, w)
+                if nxt is None or nxt[0] > best[1][0]:
+                    break
+                best = (w, nxt)
+            tried.add(d.slot)
+            (uc, (gap, reach)) = best
+            cx, cy, _cz = b.posAt(t0 + uc)
+            hand = _handChance(d, cx, cy, b.posAt(t0 + uc)[2], d.x + d.vxs * uc, d.y + d.vys * uc, (-bvx, -bvy))
+            rnd = _fs.sideRandom(fld, d.slot, 'reach', round(fld.clock + uc, 3))
+            if rnd is not None and rnd.random() < hand:
+                if uc <= dt + 1e-9:
+                    return (uc, d.slot)
+                b.reachDue = (t0 + uc, d.slot)                # the field steps no further than a step at a time
+                return None
+    return None
+
+
+def _playInFlight(state, fld, rng, slot, rcvSlot, pos, vel):
+    """He has his hands on a ball going by (`_reachInFlight`): caught, or off his hands. (outcome, byWho, dR, dD)."""
+    a, r = fld.get(slot), fld.get(rcvSlot)
+    pick = _pickChance(a, getattr(r, 'hands', 80.0) if r is not None else 80.0, pos, vel)
+    rnd = _fs.sideRandom(fld, slot, 'reachcatch', round(fld.clock, 3)) or rng
+    if rnd.random() < pick:
+        if _fs.FEET_DOWN and not (_fs.inBounds(a.pos, fld) and _fs.feetComeDown(a, fld)):
+            fld.catchNote = {'kind': 'feet out', 'by': slot}
+            fld.moveLog = getattr(fld, 'moveLog', []) + [(slot, None, 'feet out')]
+            return ('incomplete', slot, 99.0, 0.0)
+        fld.catchNote = {'kind': 'pick how', 'by': slot, 'how': 'undercut'}
+        fld.moveLog = getattr(fld, 'moveLog', []) + [(slot, rcvSlot, 'undercuts it')]
+        return ('intercepted', slot, 99.0, 0.0)
+    fld.catchNote = {'kind': 'broken up', 'by': slot, 'on': rcvSlot, 'how': 'hands', 'path': 'flight'}
+    fld.moveLog = getattr(fld, 'moveLog', []) + [(slot, rcvSlot, 'gets a hand to it')]
+    live, who = _liveTip(state, fld, rng, slot, 'breakup', pos, vel)
+    return (live, who if live != 'incomplete' else slot, 99.0, 0.0)
+
+
 def _liveTip(state, fld, rng, toucher, kind, pos, vel):
     """Play a touched ball until it is caught or hits the ground: ('complete' | 'intercepted' | 'incomplete', slot)."""
     rnd = _fs.sideRandom(fld, toucher or 'ball', 'tip', round(fld.clock, 3)) or rng
@@ -4339,7 +4585,7 @@ def _resolveThrow(state, receiver, openness, rng):
     engagedAtRelease = {a.slot for a in fld.side(_fs.DEFENSE) if a.engagedWith is not None}   # `_batAtLine`
     fld.throw('qb', receiver['slot'], _land, secs, z=ballZ)
     state.flight = secs
-    batted = None
+    batted, reached = None, None
     # where the ball was aimed, downfield of the line at the release -- the NFL's air yards, read the same way for every
     # throw whatever became of it (`airYards` is the catch depth for a completion and the route's tier otherwise)
     state.aimYards = aimX - fld.los
@@ -4366,6 +4612,14 @@ def _resolveThrow(state, receiver, openness, rng):
                 fld.step(bat[0])
             state.now = fld.clock
             batted = bat[1]
+            break
+        got = _reachInFlight(fld, dt, receiver['slot'], getattr(state, 'releaseAt', None)) \
+            if (TIP_LIVE and REACH_IN_FLIGHT) else None
+        if got is not None:
+            if got[0] > 1e-6:
+                fld.step(got[0])
+            state.now = fld.clock
+            reached = got[1]
             break
         over = _overHimWithin(fld, dt) if (CATCH_AS_IT_PASSES and CATCH_OVER_HIM_LOOKAHEAD) else None
         if over is not None and over > 1e-6:
@@ -4396,6 +4650,15 @@ def _resolveThrow(state, receiver, openness, rng):
         outcome, byWho, dR, dD = live, who, 99.0, 99.0
         if live == 'incomplete':
             byWho = batted
+        flying = None
+    elif reached is not None:
+        # a man the ball goes by on its way to his receiver plays it: he catches it, or it comes off his hands and is
+        # knocked down or played on (`_reachInFlight`, `_liveTip`)
+        b = fld.ball
+        pos, vel = b.posAt(b.flown()), b.velAt(b.flown())
+        fld.ball = None
+        outcome, byWho, dR, dD = _playInFlight(state, fld, rng, reached, receiver['slot'], pos, vel)
+        note0 = {'kind': 'broken up', 'by': reached}           # a tip off him that somebody caught was off his hands
         flying = None
     else:
         fld._jarLater = _fs.CATCH_HIT_ON_CONTACT       # a hit coming lands when he gets there (`field_state.jarOnContact`)
