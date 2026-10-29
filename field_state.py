@@ -9162,9 +9162,15 @@ CATCH_DICE_DROP_MAX = float(_os.environ.get('FLOOS_CATCH_DICE_DROP_MAX', '1.5'))
 CATCH_DICE_LS = float(_os.environ.get('FLOOS_CATCH_DICE_LS', '0.8'))     # ...more this per yard of separation over 1
 CATCH_DICE_LN = float(_os.environ.get('FLOOS_CATCH_DICE_LN', '0.8'))     # ...this either way by who is nearer the ball
 CATCH_DICE_SKILL = float(_os.environ.get('FLOOS_CATCH_DICE_SKILL', '1.0'))   # ...and this per 20 points of skill between them
-CATCH_DICE_I0 = float(_os.environ.get('FLOOS_CATCH_DICE_I0', '0.041'))    # picked, of the ones not caught, at the line
-CATCH_DICE_IA = float(_os.environ.get('FLOOS_CATCH_DICE_IA', '0.7'))    # ...growing by e^(this) per 10 air yards
-CATCH_DICE_IN = 2.5              # ...times this with the defender nearer the ball, divided by it with the receiver nearer
+# ⚠️ PICKED, OF THE ONES NOT CAUGHT, DOES NOT GROW WITH DEPTH (owner, 2026-10-29: *"lets look at the deep picks next"*). The
+# first fit (4 weeks) read a curve growing e^0.7 per 10 air yards; over the whole 2018 season (BDB 2021, 14,993 throws,
+# `bdb_window.py`) it is flat -- receiver nearer the ball 2.3 / 3.1 / 2.9 / 2.3 / 2.2 / 2.0%, defender nearer 13.9 / 15.0
+# / 13.2 / 13.3 / 12.4 / 19.7% at 0-5 / 5-10 / 10-15 / 15-20 / 20-30 / 30+ yd: what decides a pick is who is nearer the
+# ball, and depth only makes the CATCH rarer (`CATCH_DICE_LD`). The curve put a deep ball's at 9 / 59%, and the tight
+# window made 95% of deep picks: INT at 20+ air yards 10.8% against the NFL's 6.3.
+CATCH_DICE_I0 = float(_os.environ.get('FLOOS_CATCH_DICE_I0', '0.059'))    # picked, of the ones not caught (geometric mean of the two)
+CATCH_DICE_IA = float(_os.environ.get('FLOOS_CATCH_DICE_IA', '0.0'))    # ...growing by e^(this) per 10 air yards (0.7 before)
+CATCH_DICE_IN = float(_os.environ.get('FLOOS_CATCH_DICE_IN', '2.37'))   # ...times this, defender nearer; divided, receiver nearer (2.5)
 
 
 CATCH_DICE_CLUTCH = 1.5           # log-odds per unit of the clutch roll's error scale (`clutchError`)
