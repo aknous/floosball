@@ -2711,17 +2711,18 @@ def _laneRead(state, slot):
                     bz = _fs.ballHeightAt(x, d, th, z0, dz)
                     if _math.hypot(catch[0] - bx, catch[1] - by) <= max(0.0, _fs.standingReachAt(r, bz, _fs.JUMP_FOR_BALL)):
                         break                                 # his man's to play from here (`_reachInFlight`)
-                    p = 0.0
+                    p, gapW = 0.0, 0.0
                     for start, plan, w in plans:
                         mx, my = whereAt(lead + t, start, plan)
                         # broken on it, he is looking at it (`playTheBall` turns him to the ball): square to it; drifting,
                         # his hips are where they are now
                         playing = breaks and lead + t > start
                         p += w * _handChance(m, bx, by, bz, mx, my, (-vx, -vy), square=1.0 if playing else None)
+                        gapW += w * _math.hypot(bx - mx, by - my)
                     if p > 0.0 and (best is None or p > best[1]):
-                        best = (x, p, (bx, by, bz))
+                        best = (x, p, (bx, by, bz), gapW)
                 if best is not None:
-                    men.append((best[0], best[1], _pickChance(m, hands, best[2], (vx, vy))))
+                    men.append((best[0], best[1], _pickChance(m, hands, best[2], (vx, vy, 0.0), gap=best[3], square=1.0)))
             through, picked = 1.0, 0.0
             for _x, p, pk in sorted(men):
                 picked += through * p * pk
@@ -4075,6 +4076,7 @@ def _batAtLine(fld, dt, rng, engaged):
 # first `BAT_LINE_SECONDS` stay the rushers' (`_batAtLine`). Measured before (30 light games): 1.2% of throws, 0.7 a game,
 # went by a man in coverage within his reach -- 13 caught by the receiver, 7 incomplete, none touched.
 REACH_IN_FLIGHT = _os.environ.get('FLOOS_REACH_IN_FLIGHT', '1') not in ('0', 'False')
+IN_FLIGHT_HANDS = _os.environ.get('FLOOS_IN_FLIGHT_HANDS', '1') not in ('0', 'False')   # (`_pickChance`)
 
 
 def _handChance(d, bx, by, bz, dx, dy, incoming, square=None) -> float:
@@ -4092,16 +4094,30 @@ def _handChance(d, bx, by, bz, dx, dy, incoming, square=None) -> float:
     return sq * max(0.0, 1.0 - gap / max(1e-6, reach))
 
 
-def _pickChance(a, rcvHands, pos, vel) -> float:
+def _pickChance(a, rcvHands, pos, vel, gap=None, square=None) -> float:
     """A defender with his hands on a ball going by comes down with it: a defender first to the ball (`PICK_AT_EVEN` and
-    its skill, facing and difficulty terms), less the landing if he went up for it."""
+    its skill, facing and difficulty terms), less the landing if he went up for it -- and only as much of it as his hands
+    have time for (`IN_FLIGHT_HANDS`). `gap`: the ball from his middle (None: on him); `square`: his facing, if known."""
     skill = float(getattr(a, 'ballSkills', 80.0))
     speed = _math.hypot(vel[0], vel[1])
-    pick = ((_fs.PICK_AT_EVEN + (skill - float(rcvHands)) * _fs.PICK_SWING)
-            * _fs.squareToBall(a, pos[:2], (-vel[0], -vel[1])) ** _fs.PICK_FACING_EXP)
+    sq = _fs.squareToBall(a, pos[:2], (-vel[0], -vel[1])) if square is None else square
+    pick = (_fs.PICK_AT_EVEN + (skill - float(rcvHands)) * _fs.PICK_SWING) * sq ** _fs.PICK_FACING_EXP
     pick -= _fs.catchDifficulty(a, pos[:2], speed, skill)
     if _fs.standingReachAt(a, pos[2], False) < 0.0:
         pick -= _fs.jumpLandingCost(a, pos[2])                # up for it
+    if IN_FLIGHT_HANDS and gap is not None:
+        # ⚠️ A BALL GOING BY IS IN HIS REACH FOR AS LONG AS IT TAKES TO CROSS IT (owner, 2026-10-29: *"yea lets try that"*).
+        # Priced as a defender first to the ball -- a man under it, his hands set -- a hand on a ball whipping past was a
+        # pick 40% of the time, where the NFL keeps about one in five balls a defender gets to (2.3% of attempts picked
+        # against 9.6% broken up). His hands have to get from his body to the ball's line (`HAND_SPEED`) and close on it
+        # (`CATCH_SECURE_SECONDS`) while it is still inside his reach -- the receiver's own catch physics -- and with one
+        # hand out to it, its drop too (`oneHandExtraDrop`). What his hands do not hold is a touch: a knockdown or a live tip.
+        reach = max(1e-6, _fs.standingReachAt(a, pos[2], _fs.JUMP_FOR_BALL))
+        g = min(float(gap), reach)
+        window = 2.0 * _math.sqrt(max(0.0, reach * reach - g * g)) / max(1.0, _math.hypot(speed, vel[2] if len(vel) > 2 else 0.0))
+        need = g / _fs.HAND_SPEED + _fs.CATCH_SECURE_SECONDS
+        pick *= min(1.0, window / need)
+        pick *= 1.0 - _fs.oneHandExtraDrop(a, g, pos[2], _fs.standingReachAt(a, pos[2], False) < 0.0, skill)
     return max(0.02, min(0.85, pick))
 
 
@@ -4184,7 +4200,8 @@ def _playInFlight(state, fld, rng, slot, rcvSlot, pos, vel):
     # where it met him, for the film (`export.Tape.reach`): his hands to it, at the catch point's own record; decides nothing
     fld.arrivalPoint = dict(ball=(pos[0], pos[1], pos[2]), r=((r.x, r.y) if r is not None else (pos[0], pos[1])),
                             to=rcvSlot, d={slot: (a.x, a.y)}, flipped=bool(getattr(fld, 'flipped', False)))
-    pick = _pickChance(a, getattr(r, 'hands', 80.0) if r is not None else 80.0, pos, vel)
+    pick = _pickChance(a, getattr(r, 'hands', 80.0) if r is not None else 80.0, pos, vel,
+                       gap=_math.hypot(pos[0] - a.x, pos[1] - a.y))
     rnd = _fs.sideRandom(fld, slot, 'reachcatch', round(fld.clock, 3)) or rng
     if rnd.random() < pick:
         if _fs.FEET_DOWN and not (_fs.inBounds(a.pos, fld) and _fs.feetComeDown(a, fld)):
