@@ -146,6 +146,14 @@ def _ending(play, rec, carrier):
         if getattr(play, 'isFumbleLost', False):
             d = getattr(getattr(play, 'defense', None), 'abbr', 'the defense')
             return f', {forced} forces a fumble, {d} recover' if forced else f', fumbles, {d} recover'
+        # ⚠️ WHO HAS IT, NOT "HE RECOVERS IT" (owner, 2026-10-29, film g31 Q1 0:26: a dropped pitch the quarterback fell
+        # on read as the back recovering his own fumble). The man who came up with it, named when he is not the man who
+        # fumbled; a lineman has no name in the box score, so it is his team's ball.
+        by, got = getattr(play, 'fumbleBySlot', None), getattr(play, 'fumbleRecoveredSlot', None)
+        if got and got != by:
+            off = getattr(play, 'offense', None)
+            who = getattr(getattr(off, 'rosterDict', {}).get(got), 'name', None) if off is not None else None
+            return f', fumbles, {who} recovers' if who else f", fumbles, {getattr(off, 'abbr', 'the offense')} recover"
         return ', fumbles but recovers it'
     stretched = any(c == carrier and m == 'stretch' for c, _t, m in rec.get('moveLog') or ())
     if rec.get('touchdown'):

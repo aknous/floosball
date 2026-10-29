@@ -416,6 +416,9 @@ def _handFumble(play, c, sit):
     lost = bool(c.get('possessionLost'))
     play.isFumble, play.isFumbleLost = True, lost
     play.forcedFumbleBy = roster(f.get('forcedBy'))
+    # who fumbled it and who came up with it, by the field's slots (the play text names a recoverer who is not the man
+    # who put it on the ground, `play_text._ending`)
+    play.fumbleBySlot, play.fumbleRecoveredSlot = f.get('by'), f.get('recoveredBy')
     if not lost:
         if c.get('touchdown'):
             play.yardage = int(g.yardsToEndzone)
